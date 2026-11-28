@@ -103,3 +103,4 @@ jobs:
             sleep 1
           done
           pnpm --filter taxibee test:browser
+          pnpm --filter taxibee exec node scripts/csp-smoke.mjs

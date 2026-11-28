@@ -241,3 +241,5 @@ html.taxibee-preview-route .home-redesign :is(.topbar, .search-row, .home-greeti
   .taxibee-nav-shell, .taxibee-install-prompt { scroll-behavior: auto; }
   #mobile-nav .mobile-nav-item, #mobile-nav .mobile-nav-item svg { transition: none !important; }
 }
+
+.drawer-user-info:hover { background-color: rgba(0,0,0,0.04); }

@@ -1,11 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script>
-    if (new URLSearchParams(location.search).get('preview') === '1') {
-      document.documentElement.classList.add('taxibee-preview-route');
-    }
-  </script>
+  <script src="preview-route.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0a0a0a">
@@ -28,11 +24,11 @@
   <link rel="preload" as="image" href="assets/taxibee-onboarding1-branded.png">
   <link rel="preload" as="image" href="assets/taxibee-onboarding2-branded.png">
   <link rel="preload" as="image" href="assets/taxibee-onboarding3-branded.png">
-  <script defer src="script.js?v=15"></script>
+  <script defer src="script.js?v=16"></script>
   <script defer src="customer-header.js?v=6"></script>
-  <script defer src="live.js?v=12"></script>
+  <script defer src="live.js?v=13"></script>
   <link rel="stylesheet" href="customer-header.css?v=12">
-<link rel="stylesheet" href="taxibee.css?v=9">
+<link rel="stylesheet" href="taxibee.css?v=10">
 <link rel="stylesheet" href="customer-auth.css">
 <link rel="stylesheet" href="customer-auth-adapter.css">
 <link rel="icon" href="assets/peebee-logo.svg">
@@ -214,7 +210,7 @@
     <div class="side-drawer__backdrop" data-action="close-drawer"></div>
     <div class="side-drawer__content">
       <div class="side-drawer__header">
-        <div class="drawer-user-info" data-screen="profile" role="button" tabindex="0" style="flex: 1; min-width: 0; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-radius: 12px; transition: background-color 0.2s ease; margin-right: 0;" title="View Profile" onmouseover="this.style.backgroundColor='rgba(0,0,0,0.04)'" onmouseout="this.style.backgroundColor='transparent'">
+        <div class="drawer-user-info" data-screen="profile" role="button" tabindex="0" style="flex: 1; min-width: 0; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-radius: 12px; transition: background-color 0.2s ease; margin-right: 0;" title="View Profile">
           <img src="assets/christo-avatar.jpg" alt="Christo I." class="profile-avatar" style="margin: 0; width: 38px; height: 38px; border-radius: 50%; object-fit: cover;">
           <div style="flex: 1; min-width: 0;">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px;">

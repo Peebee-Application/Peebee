@@ -67,7 +67,15 @@
       "sharp": "link:./tools/stubs/sharp",
       "source-map-js": "^1.2.2",
       "proxy-addr@<2.0.8": "2.0.8",
-      "undici@>=7.0.0 <7.30.1": "7.30.1"
+      "undici@>=7.0.0 <7.30.1": "7.30.1",
+      "brace-expansion@<1.1.21": "1.1.21",
+      "brace-expansion@>=2.0.0 <2.1.7": "2.1.7",
+      "brace-expansion@>=5.0.0 <5.0.12": "5.0.12",
+      "body-parser@>=2.0.0 <2.4.0": "2.4.0",
+      "postcss-selector-parser@<6.1.5": "6.1.5",
+      "qs@>=6.7.0 <6.16.1": "6.16.1",
+      "eslint-plugin-react-hooks>zod": "4.6.7",
+      "zod-validation-error>zod": "4.6.7"
     }
   }
 }

@@ -41,6 +41,9 @@ test('non-API requests use assets and cannot turn the gateway into an open proxy
   assert.equal(requested, 'https://taxibee.peebee.online/https://other.invalid');
   assert.equal(r.status, 404);
   assert.equal(r.headers.get('x-frame-options'), 'DENY');
+  const csp = r.headers.get('content-security-policy');
+  assert.match(csp, /script-src-attr 'none'/);
+  assert.doesNotMatch(csp.split(';').find(d => d.trim().startsWith('script-src ')), /unsafe-inline|unsafe-eval/);
 });
 
 test('upstream network errors produce a non-cacheable API error without internals', async () => {

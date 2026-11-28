@@ -89,7 +89,7 @@ export async function handleRequest(request, env) {
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(self), payment=()');
   response.headers.set('Content-Security-Policy', [
     "default-src 'self'", "base-uri 'self'", "object-src 'none'", "frame-ancestors 'none'", "form-action 'self'",
-    "script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client https://maps.googleapis.com https://maps.gstatic.com https://api.mapbox.com",
+    "script-src-attr 'none'", "script-src 'self' https://accounts.google.com/gsi/client https://maps.googleapis.com https://maps.gstatic.com https://api.mapbox.com",
     "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style https://api.mapbox.com",
     "frame-src https://accounts.google.com/gsi/", "img-src 'self' data: blob: https:",
     "font-src 'self' data:", "media-src 'self' blob:", "worker-src 'self' blob:",
