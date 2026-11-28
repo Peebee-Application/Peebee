@@ -1,4 +1,11 @@
 import { isSessionMarker, markerFor, sessionToken, sessionCookie } from './session.mjs';
+function rewrittenJson(data, response) {
+  const headers = new Headers(response.headers);
+  // The representation changed; upstream framing/compression/validators no
+  // longer describe this body. Let the edge frame and compress it afresh.
+  for (const name of ['Content-Length', 'Content-Encoding', 'ETag', 'Content-MD5', 'Digest']) headers.delete(name);
+  return Response.json(data, { status: response.status, statusText: response.statusText, headers });
+}
 // Fixed-origin gateway: customer authentication and all records remain in Peebee.
 export async function handleRequest(request, env) {
   const url = new URL(request.url);
@@ -54,14 +61,14 @@ export async function handleRequest(request, env) {
     response = new Response(response.body, response);
     response.headers.set('Cache-Control', 'no-store');
     response.headers.delete('Set-Cookie');
-    const logout = upstream.pathname === '/v1/auth/logout';
+    const logout = request.method === 'POST' && upstream.pathname === '/v1/auth/logout';
     if (logout || (usedCookie && response.status === 401)) response.headers.set('Set-Cookie', sessionCookie(''));
     if (response.ok && unsafe && upstream.pathname.startsWith('/v1/auth/') && response.headers.get('content-type')?.includes('application/json')) {
       const data = await response.clone().json().catch(() => null);
       if (data && typeof data.token === 'string' && data.token.length > 0 && data.token.length <= 4096) {
         const token = data.token;
         data.token = await markerFor(token);
-        response = Response.json(data, response);
+        response = rewrittenJson(data, response);
         response.headers.set('Set-Cookie', sessionCookie(token));
       }
     } else if (response.ok && upstream.pathname === '/v1/auth/me') {
@@ -71,7 +78,7 @@ export async function handleRequest(request, env) {
       if (auth?.startsWith('Bearer ') && !isSessionMarker(auth.slice(7))) {
         const data = await response.clone().json().catch(() => null);
         if (data?.user) {
-          response = Response.json({ ...data, sessionMarker: await markerFor(auth.slice(7)) }, response);
+          response = rewrittenJson({ ...data, sessionMarker: await markerFor(auth.slice(7)) }, response);
           response.headers.set('Set-Cookie', sessionCookie(auth.slice(7)));
         }
       }
