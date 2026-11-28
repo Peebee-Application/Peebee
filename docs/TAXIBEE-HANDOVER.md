@@ -21,7 +21,7 @@ artwork, integrations, or branding.
   Inspect whether this PR has merged; do not reimplement its changes.
 - Read [the security report](security/TAXIBEE-2026-11-28.md) for evidence,
   limitations, remaining findings and Cloudflare changes. The latest local
-  audit had zero production advisories and two moderate tooling advisories.
+  audit had zero known advisories in both production and the full workspace.
 - Phase-1 API deployment succeeded in GitHub run `46183147043`.
   Explicit Taxibee live release was requested in run `46183458283`.
   Check their actual status and newer releases; a requested release is not

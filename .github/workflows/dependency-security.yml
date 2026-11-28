@@ -27,5 +27,5 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Reject moderate or worse production advisories
         run: pnpm audit --prod --audit-level moderate
-      - name: Reject high or critical tooling advisories
-        run: pnpm audit --audit-level high
+      - name: Reject moderate or worse workspace advisories
+        run: pnpm audit --audit-level moderate
