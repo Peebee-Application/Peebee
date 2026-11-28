@@ -22,7 +22,7 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(500); res.end('test gateway failed'); }
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
+const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: ['--no-sandbox'] });
 try {
   const context = await browser.newContext();
   const page = await context.newPage();
