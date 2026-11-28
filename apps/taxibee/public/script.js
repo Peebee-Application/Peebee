@@ -1219,7 +1219,7 @@ function renderAuth() {
           <span id="signin-error-text">Invalid username or passcode.</span>
         </div>
 
-        <form id="signin-form" autocomplete="on" novalidate onsubmit="handlePlatformLogin(event)">
+        <form id="signin-form" autocomplete="on" novalidate data-source-submit="login">
           <div class="field">
             <label for="signin-username">Username or Telephone</label>
             <div class="input-group">
@@ -1331,7 +1331,7 @@ function renderAuth() {
         <p class="eyebrow">Passenger Registration</p>
         <h2>Register Passenger Account</h2>
         <p class="muted">Create your username and passcode to access Taxibee.</p>
-        <form id="register-form" onsubmit="handlePlatformRegister(event)">
+        <form id="register-form" data-source-submit="register">
           <div class="form-grid">
             <div class="field field--full"><label for="reg-name">Full name</label><input id="reg-name" name="name" type="text" autocomplete="name" required value="Christo I."></div>
             <div class="field field--full"><label for="reg-username">Username</label><input id="reg-username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required placeholder="Choose a username" value="christo_passenger"></div>
@@ -1794,7 +1794,7 @@ function renderLoginLogsScreen() {
               class="log-search-input" 
               placeholder="Search by username, date, device..." 
               value="${escapeHtml(state.logSearchQuery || '')}"
-              oninput="handleLogSearch(this.value)"
+              data-source-input="log-search"
             >
           </div>
 
@@ -1957,7 +1957,7 @@ function renderHome() {
           </div>
 
           <!-- 3. SEARCH AND FILTER ROW -->
-          <form class="search-row" onsubmit="event.preventDefault(); handleSearchSubmit(this.querySelector('.search-input').value);">
+          <form class="search-row" data-source-submit="search">
             <div style="position: relative; display: flex; align-items: center; min-width: 0;">
               <svg style="position: absolute; left: 17px; width: 20px; height: 20px; color: var(--blue-800); pointer-events: none; z-index: 5;"><use href="#i-search"></use></svg>
               <input class="search-input" type="text" placeholder="Search route, stage or service..." style="width: 100%; min-height: 58px; border: 0; border-radius: 19px; background: rgba(255,255,255,.92); box-shadow: var(--shadow-sm); padding: 0 17px 0 48px; color: var(--ink); font-weight: 650; outline: none; transition: transform var(--ease), box-shadow var(--ease); font-size: 15px;" value="${escapeHtml(state.homeSearchQuery || '')}" />
@@ -2419,7 +2419,7 @@ function renderBook() {
                       const dObj = driversData[trip.driverName.toLowerCase()] || {};
                       const avatarUrl = dObj.avatar || 'assets/driver_1-branded.png';
                       return `
-                        <div class="taxi-driver-row" onclick="event.stopPropagation(); showDriverProfileModal('${trip.driverName.toLowerCase()}');" title="View driver details">
+                        <div class="taxi-driver-row" data-source-click="driver-profile" data-source-value="${escapeHtml(trip.driverName.toLowerCase())}" data-source-stop="true" title="View driver details">
                           <div class="driver-circle-avatar" style="overflow: hidden; border-radius: 50%;">
                             <img src="${avatarUrl}" alt="${trip.driverName}" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">
                           </div>
@@ -2627,7 +2627,7 @@ function renderTripResult(trip) {
           const dObj = driversData[trip.driverName.toLowerCase()] || {};
           const avatarUrl = dObj.avatar || 'assets/driver_1-branded.png';
           return `
-            <div class="taxi-driver-row" onclick="event.stopPropagation(); showDriverProfileModal('${trip.driverName.toLowerCase()}');">
+            <div class="taxi-driver-row" data-source-click="driver-profile" data-source-value="${escapeHtml(trip.driverName.toLowerCase())}" data-source-stop="true">
               <div class="driver-circle-avatar" style="overflow: hidden; border-radius: 50%;">
                 <img src="${avatarUrl}" alt="${trip.driverName}" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;">
               </div>
@@ -2726,7 +2726,7 @@ function renderTripDetails() {
         return `
           <article class="card unified-driver-transit-card" style="margin: 0 0 16px 0; padding: 16px; border: 1px solid var(--border); box-shadow: var(--shadow-sm); background: white; border-radius: 20px; display: grid; grid-template-columns: 88px 1fr; gap: 16px; align-items: center;">
             <!-- Left Profile Column -->
-            <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; position: relative;" onclick="event.stopPropagation(); showDriverProfileModal('${trip.driverName.toLowerCase()}');">
+            <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; position: relative;" data-source-click="driver-profile" data-source-value="${escapeHtml(trip.driverName.toLowerCase())}" data-source-stop="true">
               <div style="width: 84px; height: 84px; border-radius: 50%; overflow: hidden; background: var(--surface-alt); border: 3px solid white; box-shadow: 0 4px 14px rgba(26,26,26,0.15);">
                 <img src="${driverAvatar}" alt="${trip.driverName}" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" />
               </div>
@@ -2741,7 +2741,7 @@ function renderTripDetails() {
         <div style="display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-width: 0;">
           <div>
             <span style="font-size: 0.72rem; text-transform: uppercase; font-weight: 700; color: var(--slate); letter-spacing: 0.05em; display: block;">Your Driver</span>
-            <h2 style="margin: 2px 0 0 0; font-size: 1.25rem; font-weight: 850; color: var(--brand-blue-dark); cursor: pointer;" onclick="showDriverProfileModal('${trip.driverName.toLowerCase()}');">${trip.driverName}</h2>
+            <h2 style="margin: 2px 0 0 0; font-size: 1.25rem; font-weight: 850; color: var(--brand-blue-dark); cursor: pointer;" data-source-click="driver-profile" data-source-value="${escapeHtml(trip.driverName.toLowerCase())}">${trip.driverName}</h2>
             <div style="font-size: 0.84rem; color: var(--muted); font-weight: 600; margin-top: 2px;">
               ${trip.vehicle} · <span class="text-success" style="font-weight: 700;">${trip.plate}</span>
             </div>
@@ -3234,7 +3234,7 @@ function renderDigitalTicketCard(ticketData = {}, isModal = false) {
           </div>
         </div>
         ${isModal ? `
-          <button type="button" class="icon-button" onclick="closeTicketModal();" style="background: rgba(255,255,255,0.2); color: white; border: none; padding: 6px; border-radius: 50%; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;" title="Close">
+          <button type="button" class="icon-button" data-source-click="close-ticket" style="background: rgba(255,255,255,0.2); color: white; border: none; padding: 6px; border-radius: 50%; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;" title="Close">
             <i data-lucide="x"></i>
           </button>
         ` : ''}
@@ -3303,23 +3303,23 @@ function renderDigitalTicketCard(ticketData = {}, isModal = false) {
 
       <!-- Action Footer Buttons -->
       <footer class="ticket-actions">
-        <button class="button button--primary button--small" type="button" onclick="toast('Digital ticket downloaded', 'success');">
+        <button class="button button--primary button--small" type="button" data-source-click="download-ticket">
           <i data-lucide="download"></i>Download Ticket
         </button>
         ${ticket.status === 'active' ? `
-          <button class="button button--ghost button--small" type="button" onclick="${isModal ? 'closeTicketModal();' : ''} loadTracking();">
+          <button class="button button--ghost button--small" type="button" data-source-click="tracking" data-source-close-ticket="${isModal ? 'true' : 'false'}">
             <i data-lucide="navigation"></i>Track Travel
           </button>
         ` : `
-          <button class="button button--primary button--small" type="button" style="background: var(--brand-blue-dark); color: #ffffff !important; border: none !important; box-shadow: none;" onclick="${isModal ? 'closeTicketModal();' : ''} navigate('book');">
+          <button class="button button--primary button--small" type="button" style="background: var(--brand-blue-dark); color: #ffffff !important; border: none !important; box-shadow: none;" data-source-click="book" data-source-close-ticket="${isModal ? 'true' : 'false'}">
             <i data-lucide="rotate-cw" style="color: #ffffff;"></i><span style="color: #ffffff !important;">Rebook Travel</span>
           </button>
         `}
-        <button class="button button--ghost button--small" type="button" onclick="toast('Ticket link copied to clipboard', 'info');">
+        <button class="button button--ghost button--small" type="button" data-source-click="copy-ticket">
           <i data-lucide="share-2"></i>Share Ticket
         </button>
         ${isModal ? `
-          <button class="button button--ghost button--small" type="button" onclick="closeTicketModal();">
+          <button class="button button--ghost button--small" type="button" data-source-click="close-ticket">
             Close
           </button>
         ` : ''}
@@ -3583,7 +3583,7 @@ function renderTickets() {
           </div>
           <h3 style="margin: 0 0 6px 0; font-size: 1.15rem; font-weight: 800; color: var(--brand-blue-dark);">No Tickets Found</h3>
           <p class="muted" style="margin: 0 0 20px 0; font-size: 0.88rem;">You have no ${filter} tickets at the moment.</p>
-          <button class="btn btn--primary" type="button" onclick="navigate('book');">
+          <button class="btn btn--primary" type="button" data-source-click="book">
             <i data-lucide="ticket-plus"></i> Book a Travel
           </button>
         </div>
@@ -3626,7 +3626,7 @@ function renderTickets() {
                   </div>
 
                   <!-- Interactive QR Code Preview Badge -->
-                  <div class="ticket-qr-trigger" role="button" tabindex="0" onclick="showTicketDetailsModal('${ticket.id}');" style="cursor: pointer; text-align: center; background: #ffffff; padding: 6px 8px; border-radius: 16px; border: 1.5px solid var(--border); box-shadow: 0 2px 8px rgba(26,26,26,0.06); flex-shrink: 0; transition: all 0.2s ease; display: flex; flex-direction: column; align-items: center; justify-content: center;" title="Click to view full digital pass">
+                  <div class="ticket-qr-trigger" role="button" tabindex="0" data-source-click="ticket-details" data-source-value="${escapeHtml(ticket.id)}" style="cursor: pointer; text-align: center; background: #ffffff; padding: 6px 8px; border-radius: 16px; border: 1.5px solid var(--border); box-shadow: 0 2px 8px rgba(26,26,26,0.06); flex-shrink: 0; transition: all 0.2s ease; display: flex; flex-direction: column; align-items: center; justify-content: center;" title="Click to view full digital pass">
                     <div style="width: 46px; height: 46px;">
                       ${generateQrSvg(ticket.id, 46)}
                     </div>
@@ -3648,15 +3648,15 @@ function renderTickets() {
                   </div>
 
                   <div style="display: flex; gap: 8px;">
-                    <button type="button" class="btn btn--sm btn--outline" style="font-size: 0.82rem; font-weight: 800; border-radius: 12px; height: 38px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px;" onclick="showTicketDetailsModal('${ticket.id}');">
+                    <button type="button" class="btn btn--sm btn--outline" style="font-size: 0.82rem; font-weight: 800; border-radius: 12px; height: 38px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px;" data-source-click="ticket-details" data-source-value="${escapeHtml(ticket.id)}">
                       <i data-lucide="ticket" style="width: 16px; height: 16px;"></i> View
                     </button>
                     ${ticket.status === 'active' ? `
-                      <button type="button" class="btn btn--sm btn--primary" style="font-size: 0.82rem; font-weight: 800; border-radius: 12px; height: 38px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px;" onclick="loadTracking();">
+                      <button type="button" class="btn btn--sm btn--primary" style="font-size: 0.82rem; font-weight: 800; border-radius: 12px; height: 38px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px;" data-source-click="tracking">
                         <i data-lucide="navigation" style="width: 16px; height: 16px;"></i> Track Van
                       </button>
                     ` : `
-                      <button type="button" class="btn btn--sm btn--primary" style="font-size: 0.82rem; font-weight: 800; border-radius: 12px; height: 38px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px; background: var(--brand-blue-dark); color: #ffffff !important; border: none !important; box-shadow: none;" onclick="navigate('book');">
+                      <button type="button" class="btn btn--sm btn--primary" style="font-size: 0.82rem; font-weight: 800; border-radius: 12px; height: 38px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px; background: var(--brand-blue-dark); color: #ffffff !important; border: none !important; box-shadow: none;" data-source-click="book">
                         <i data-lucide="rotate-cw" style="width: 16px; height: 16px; color: #ffffff;"></i> <span style="color: #ffffff !important;">Rebook</span>
                       </button>
                     `}
@@ -3678,8 +3678,8 @@ function showTicketDetailsModal(ticketId) {
   if (!ticket) return;
 
   const modalHtml = `
-    <div class="modal-backdrop is-visible" id="ticket-modal-backdrop" onclick="closeTicketModal();" style="display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 9999;">
-      <div class="modal-wrapper" onclick="event.stopPropagation();" style="max-width: 680px; width: 100%; max-height: 90vh; overflow-y: auto; border-radius: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.3);">
+    <div class="modal-backdrop is-visible" id="ticket-modal-backdrop" data-source-click="close-ticket" style="display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 9999;">
+      <div class="modal-wrapper" data-source-click="stop" style="max-width: 680px; width: 100%; max-height: 90vh; overflow-y: auto; border-radius: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.3);">
         ${renderDigitalTicketCard(ticket, true)}
       </div>
     </div>
@@ -4239,7 +4239,7 @@ function renderSpecialHire() {
 
                   <!-- Mobile In-Card Inline Form (Visible ONLY on Mobile when Selected) -->
                   ${isSelected ? `
-                    <div class="vehicle-card__mobile-inline-form" onclick="event.stopPropagation();">
+                    <div class="vehicle-card__mobile-inline-form" data-source-click="stop">
                       <!-- Selected Vehicle Header Banner -->
                       <div class="mobile-hire-selected-banner" style="background: rgba(26,26,26, 0.07); border: 1px solid rgba(26,26,26, 0.15); border-radius: 16px; padding: 12px; display: flex; align-items: center; gap: 14px; margin-bottom: 16px;">
                         <img src="${v.img}" alt="${escapeHtml(v.name)}" style="width: 58px; height: 44px; object-fit: contain; flex-shrink: 0;" />
@@ -4776,8 +4776,8 @@ function renderParcelList() {
             <span><i data-lucide="user-round"></i>To: Joan Nankya</span>
           </div>
         </div>
-        <div class="parcel-list-card__footer" onclick="event.stopPropagation();">
-          <span class="parcel-list-card__driver" role="button" tabindex="0" onclick="event.stopPropagation(); showDriverProfileModal('isaac muwonge');" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px;" title="View Driver Profile"><img src="assets/driver_1-branded.png" alt="Isaac Muwonge" style="width:24px;height:24px;border-radius:50%;object-fit:cover;">Isaac Muwonge · UBM 245K</span>
+        <div class="parcel-list-card__footer" data-source-click="stop">
+          <span class="parcel-list-card__driver" role="button" tabindex="0" data-source-click="driver-profile" data-source-value="isaac muwonge" data-source-stop="true" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px;" title="View Driver Profile"><img src="assets/driver_1-branded.png" alt="Isaac Muwonge" style="width:24px;height:24px;border-radius:50%;object-fit:cover;">Isaac Muwonge · UBM 245K</span>
           <span class="muted text-small">Updated 3 min ago</span>
         </div>
       </article>
@@ -4867,7 +4867,7 @@ function renderParcelTracking() {
         
         <hr class="parcel-live-card__divider">
         
-        <div class="parcel-live-card__driver" role="button" tabindex="0" onclick="event.stopPropagation(); showDriverProfileModal('isaac muwonge');" style="cursor: pointer;">
+        <div class="parcel-live-card__driver" role="button" tabindex="0" data-source-click="driver-profile" data-source-value="isaac muwonge" data-source-stop="true" style="cursor: pointer;">
           <div class="parcel-live-card__driver-left">
             <img src="assets/driver_1-branded.png" alt="Isaac Muwonge" class="parcel-live-card__avatar">
             <div class="parcel-live-card__driver-info">
@@ -4875,7 +4875,7 @@ function renderParcelTracking() {
               <span>Driver</span>
             </div>
           </div>
-          <div class="parcel-live-card__actions" onclick="event.stopPropagation();">
+          <div class="parcel-live-card__actions" data-source-click="stop">
             <button class="circle-btn" type="button" data-action="chat-driver" aria-label="Chat with driver"><i data-lucide="message-square"></i></button>
             <button class="circle-btn" type="button" data-action="call-driver" aria-label="Call driver"><i data-lucide="phone"></i></button>
           </div>
@@ -5122,7 +5122,7 @@ function showDriverProfileModal(driverNameKey) {
         <h4 style="margin: 0 0 8px 0; font-size: 0.78rem; font-weight: 800; color: var(--slate); text-transform: uppercase; letter-spacing: 0.06em;">Vehicle Information</h4>
         <div style="display: flex; align-items: center; gap: 14px; background: var(--surface-alt); border: 1px solid var(--border-subtle); padding: 12px; border-radius: 18px;">
           <div style="width: 120px; height: 80px; border-radius: 12px; overflow: hidden; background: #faf8ef; position: relative; flex-shrink: 0; box-shadow: 0 4px 12px rgba(26,26,26,0.08); border: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: center; padding: 4px;">
-            <img src="${vehicleHeroImg}" alt="${driver.vehicle}" style="max-width: 100%; max-height: 100%; object-fit: contain;" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+            <img src="${vehicleHeroImg}" alt="${driver.vehicle}" style="max-width: 100%; max-height: 100%; object-fit: contain;" data-source-error="vehicle-fallback" />
             <div style="display: none; width: 100%; height: 100%; align-items: center; justify-content: center; background: #0a0a0a; color: white;">
               <i data-lucide="bus-front" style="width: 28px; height: 28px;"></i>
             </div>
@@ -5189,13 +5189,13 @@ function renderDriverChat() {
         <div class="chat-driver-header">
           <div class="chat-driver-header__info">
             <div>
-              <strong style="cursor: pointer;" onclick="showDriverProfileModal('${driverNameKey.replace(/'/g, "\\'")}')">${driver.name}</strong>
+              <strong style="cursor: pointer;" data-source-click="driver-profile" data-source-value="${escapeHtml(driverNameKey)}">${driver.name}</strong>
               <span class="chat-driver-status"><span class="chat-driver-status__dot"></span>Online</span>
             </div>
           </div>
           <div class="chat-driver-header__actions">
             <button class="icon-button" type="button" data-action="call-driver" aria-label="Call driver"><i data-lucide="phone"></i></button>
-            <button class="icon-button" type="button" onclick="showDriverProfileModal('${driverNameKey.replace(/'/g, "\\'")}')" aria-label="View driver profile" style="padding: 0; overflow: hidden; border: 2px solid rgba(255,255,255,0.85); background: rgba(255,255,255,0.15);">
+            <button class="icon-button" type="button" data-source-click="driver-profile" data-source-value="${escapeHtml(driverNameKey)}" aria-label="View driver profile" style="padding: 0; overflow: hidden; border: 2px solid rgba(255,255,255,0.85); background: rgba(255,255,255,0.15);">
               ${avatarUrl ? `<img src="${avatarUrl}" alt="${driver.name}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;">` : initials}
             </button>
           </div>
@@ -5624,7 +5624,7 @@ function renderTrackingHubCard(item, idx) {
 
         <!-- Driver Info Row -->
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px;">
-          <div style="display: flex; align-items: center; gap: 10px; cursor: pointer;" onclick="showDriverProfileModal('${item.driverKey}');">
+          <div style="display: flex; align-items: center; gap: 10px; cursor: pointer;" data-source-click="driver-profile" data-source-value="${escapeHtml(item.driverKey)}">
             <img src="${item.avatar}" alt="${item.driver}" style="width: 42px; height: 42px; border-radius: 50%; object-fit: cover; border: 2px solid var(--brand-blue);">
             <div>
               <strong style="display: block; font-size: 0.9rem; color: var(--brand-blue-dark); line-height: 1.2; font-weight: 850;">${item.driver}</strong>
@@ -5728,7 +5728,7 @@ function renderTracking() {
             </div>
 
             <div class="tracking-bottom-nav-card__driver">
-              <div class="tracking-bottom-nav-card__driver-left" role="button" tabindex="0" onclick="showDriverProfileModal('${selectedItem.driverKey}');" style="cursor: pointer;">
+              <div class="tracking-bottom-nav-card__driver-left" role="button" tabindex="0" data-source-click="driver-profile" data-source-value="${escapeHtml(selectedItem.driverKey)}" style="cursor: pointer;">
                 <img src="${selectedItem.avatar}" alt="${selectedItem.driver}" class="tracking-bottom-nav-card__avatar">
                 <div class="tracking-bottom-nav-card__driver-info">
                   <strong>${selectedItem.driver}</strong>
@@ -7814,26 +7814,26 @@ function showEditProfile() {
     <div class="edit-profile-container">
       <!-- Profile Picture Update Section -->
       <div class="profile-photo-edit-section" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 18px; background: linear-gradient(135deg, rgba(26, 26, 26, 0.05), rgba(26,26,26, 0.02)); border-radius: 18px; border: 1px solid var(--border-strong); margin-bottom: 18px;">
-        <div class="profile-avatar-wrapper" style="position: relative; cursor: pointer;" onclick="document.getElementById('profile-file-input').click();" title="Click to upload new photo">
+        <div class="profile-avatar-wrapper" style="position: relative; cursor: pointer;" data-source-click="avatar-file" title="Click to upload new photo">
           <img id="edit-avatar-preview" src="${currentAvatar}" alt="Profile Avatar" style="width: 90px; height: 90px; border-radius: 50%; object-fit: cover; border: 3px solid #ffffff; box-shadow: 0 4px 16px rgba(26,26,26, 0.22);">
           <div class="avatar-camera-overlay" style="position: absolute; bottom: 0; right: 0; background: var(--brand-blue); color: white; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; border: 2.5px solid white; box-shadow: 0 2px 6px rgba(0,0,0,0.2);">
             <i data-lucide="camera" style="width: 16px; height: 16px;"></i>
           </div>
         </div>
         
-        <input type="file" id="profile-file-input" accept="image/*" style="display: none;" onchange="handleAvatarFileSelect(this)">
+        <input type="file" id="profile-file-input" accept="image/*" style="display: none;" data-source-change="avatar-file">
         
         <div style="margin-top: 10px; text-align: center;">
-          <button type="button" class="button button--ghost button--tiny" onclick="document.getElementById('profile-file-input').click();" style="border-radius: 10px; font-weight: 750; color: var(--brand-blue);">
+          <button type="button" class="button button--ghost button--tiny" data-source-click="avatar-file" style="border-radius: 10px; font-weight: 750; color: var(--brand-blue);">
             <i data-lucide="upload" style="width: 14px; height: 14px;"></i> Upload New Photo
           </button>
         </div>
 
         <div style="margin-top: 12px; display: flex; align-items: center; gap: 8px;">
           <span style="font-size: 0.72rem; color: var(--slate); font-weight: 750;">Presets:</span>
-          <img src="assets/christo-avatar.jpg" onclick="setAvatarPreset('assets/christo-avatar.jpg')" alt="Preset 1" style="width: 32px; height: 32px; border-radius: 50%; cursor: pointer; object-fit: cover; border: 2px solid var(--border);" title="Christo Avatar">
-          <img src="assets/sam-mcalen.png" onclick="setAvatarPreset('assets/sam-mcalen.png')" alt="Preset 2" style="width: 32px; height: 32px; border-radius: 50%; cursor: pointer; object-fit: cover; border: 2px solid var(--border);" title="Sam Avatar">
-          <img src="assets/peebee-logo.svg" onclick="setAvatarPreset('assets/peebee-logo.svg')" alt="Preset 3" style="width: 32px; height: 32px; border-radius: 50%; cursor: pointer; object-fit: cover; border: 2px solid var(--border);" title="Taxibee Logo">
+          <img src="assets/christo-avatar.jpg" data-source-click="avatar-preset" data-source-value="assets/christo-avatar.jpg" alt="Preset 1" style="width: 32px; height: 32px; border-radius: 50%; cursor: pointer; object-fit: cover; border: 2px solid var(--border);" title="Christo Avatar">
+          <img src="assets/sam-mcalen.png" data-source-click="avatar-preset" data-source-value="assets/sam-mcalen.png" alt="Preset 2" style="width: 32px; height: 32px; border-radius: 50%; cursor: pointer; object-fit: cover; border: 2px solid var(--border);" title="Sam Avatar">
+          <img src="assets/peebee-logo.svg" data-source-click="avatar-preset" data-source-value="assets/peebee-logo.svg" alt="Preset 3" style="width: 32px; height: 32px; border-radius: 50%; cursor: pointer; object-fit: cover; border: 2px solid var(--border);" title="Taxibee Logo">
         </div>
         <input type="hidden" id="edit-avatar-url" value="${currentAvatar}">
       </div>
@@ -8221,7 +8221,7 @@ function renderSearchResultsScreen() {
   return `
     ${screenHead('Search Corridors', `Search results for "${escapeHtml(query)}"`)}
     
-    <form class="search-row" onsubmit="event.preventDefault(); handleSearchSubmit(this.querySelector('.search-input').value);" style="margin-top: 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; margin-bottom: 22px;">
+    <form class="search-row" data-source-submit="search" style="margin-top: 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; margin-bottom: 22px;">
       <div style="position: relative; display: flex; align-items: center; min-width: 0;">
         <i data-lucide="search" style="position: absolute; left: 16px; color: var(--muted); width: 18px; height: 18px; pointer-events: none;"></i>
         <input class="search-input" type="text" placeholder="Search route, stage or service..." style="width: 100%; min-height: 50px; border-radius: 14px; border: 1px solid var(--border); padding: 0 16px 0 46px; background: white; font-weight: 650; color: var(--ink); outline: none; font-size: 0.95rem;" value="${escapeHtml(query)}" />
@@ -8279,9 +8279,9 @@ function renderSearchResultsScreen() {
             <p class="muted" style="margin: 0; font-size: 0.88rem; max-width: 280px; margin-inline: auto;">We couldn't find any active transit corridors matching "${escapeHtml(query)}".</p>
           </div>
           <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px;">
-            <button class="button button--ghost button--small" type="button" onclick="handleSearchSubmit('Kajjansi')">Try Kajjansi</button>
-            <button class="button button--ghost button--small" type="button" onclick="handleSearchSubmit('Masaka')">Try Masaka</button>
-            <button class="button button--ghost button--small" type="button" onclick="handleSearchSubmit('Kampala')">Try Kampala</button>
+            <button class="button button--ghost button--small" type="button" data-source-click="search" data-source-value="Kajjansi">Try Kajjansi</button>
+            <button class="button button--ghost button--small" type="button" data-source-click="search" data-source-value="Masaka">Try Masaka</button>
+            <button class="button button--ghost button--small" type="button" data-source-click="search" data-source-value="Kampala">Try Kampala</button>
           </div>
         </div>
       `}

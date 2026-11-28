@@ -1,6 +1,46 @@
 # Taxibee continuation handover
 
-Updated 23 November 2026. **Continue this implementation. Do not start over.**
+Updated 28 November 2026. **Continue the existing app. Do not start over.**
+
+## Current security continuation — read before the historical notes
+
+The original implementation below has already been merged and substantially
+expanded. It is historical context, not a request to recreate the app, its
+artwork, integrations, or branding.
+
+- Fetch GitHub and inspect current `origin/main`, PRs, workflow runs and local
+  status before acting. Preserve all local work and follow `AGENTS.md`.
+- Security phase 1 is merged in [PR 550](https://github.com/Peebee-Application/Peebee/pull/550),
+  merge commit `1a2b4076c02b10a0e643d91cd75bbbdc191015da`.
+  It introduces HttpOnly cookie sessions, origin checks, fixed upstream,
+  safe payment URL handling, trusted client IP forwarding and Hono patches.
+- Security phase 2 is [PR 551](https://github.com/Peebee-Application/Peebee/pull/551),
+  branch `codex/taxibee-security-phase2`. It removes inline JavaScript from
+  Taxibee's enforcing CSP, replaces source handlers with explicit listeners,
+  patches Next.js/OpenNext/tooling and adds continuous dependency audits.
+  Inspect whether this PR has merged; do not reimplement its changes.
+- Read [the security report](security/TAXIBEE-2026-11-28.md) for evidence,
+  limitations, remaining findings and Cloudflare changes. The latest local
+  audit had zero known advisories in both production and the full workspace.
+- Phase-1 API deployment succeeded in GitHub run `46183147043`.
+  Explicit Taxibee live release was requested in run `46183458283`.
+  Check their actual status and newer releases; a requested release is not
+  proof of publication. Deploy only clean `main` matching `origin/main`.
+- Cloudflare readback confirms zone minimum TLS 1.2 and Taxibee-host-scoped
+  Cloudflare Managed Free Ruleset execution. Do not overwrite unrelated
+  Cloudflare configuration or rotate shared secrets during continuation.
+- Full phase-1 CI passed, including the real P2P browser fixture. Local audio
+  checks could not generate ICE network candidates. Phase-2 CI reruns the
+  full suite. The Customer OpenNext Worker build passed locally with patches.
+- The user authorized deployment and security hardening autonomously. They
+  asked for bank-grade/unattackable security; explain that no system is
+  unattackable and do not claim certification. MFA, authenticated independent
+  testing, recovery drills and the report's open findings remain necessary.
+- No new database migrations were added. Do not provision a separate backend,
+  duplicate users/databases, weaken tests, bypass deployment preflight, or
+  ask for secrets in chat. Use the existing environment secrets securely.
+
+## Historical implementation handover — 23 November 2026
 
 ## Read first
 

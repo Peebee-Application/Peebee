@@ -1,4 +1,5 @@
 import { redirectToCheckout } from './payment-redirect.mjs';
+import { bindSourceEvents } from './source-events';
 import {installAccountTools} from './account-tools';
 import { isSessionMarker } from './session.mjs';
 import { createApiClient,type TaxipressBookingInput } from '../../../packages/shared/src/api-client';
@@ -20,6 +21,7 @@ import { addConfiguredMapTiles } from './map-tiles';
 // The presentation is intentionally retained verbatim. This boundary is the only
 // place that translates Peebee records into the source interface's view model.
 const ui = window as unknown as Record<string, any>;
+bindSourceEvents(ui);
 ui.addTaxibeeMapTiles = (map: any, fallback?: HTMLElement | null, attributionPosition?: "topleft" | "topright" | "bottomleft" | "bottomright") => addConfiguredMapTiles(ui.L, map, fallback, attributionPosition);
 const { appData, state, driversData } = ui.TaxibeeSource;
 const luggageCatalog = appData.luggage.map((item: any) => ({ ...item }));

@@ -41,6 +41,9 @@ test('non-API requests use assets and cannot turn the gateway into an open proxy
   assert.equal(requested, 'https://taxibee.peebee.online/https://other.invalid');
   assert.equal(r.status, 404);
   assert.equal(r.headers.get('x-frame-options'), 'DENY');
+  const csp = r.headers.get('content-security-policy');
+  assert.match(csp, /script-src-attr 'none'/);
+  assert.doesNotMatch(csp.split(';').find(d => d.trim().startsWith('script-src ')), /unsafe-inline|unsafe-eval/);
 });
 
 test('upstream network errors produce a non-cacheable API error without internals', async () => {
@@ -160,4 +163,27 @@ test('non-local HTTP traffic redirects to TLS before serving assets or forwardin
   const r = await handleRequest(new Request('http://taxibee.peebee.online/api/v1/auth/login', { method: 'POST' }), {});
   assert.equal(r.status, 308);
   assert.equal(r.headers.get('location'), 'https://taxibee.peebee.online/api/v1/auth/login');
+});
+
+test('rewritten authentication JSON removes upstream representation headers', async () => {
+  const old = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ token: 'test.backend.secret', user: { id: 'customer-a' } }, {
+    headers: { 'Content-Length': '12', 'Content-Encoding': 'gzip', ETag: 'old-body', Digest: 'old-digest', 'Content-MD5': 'old-hash' },
+  });
+  try {
+    const r = await handleRequest(new Request('https://taxibee.peebee.online/api/v1/auth/login', { method: 'POST', headers: { Origin: 'https://taxibee.peebee.online' } }), {});
+    for (const name of ['content-length', 'content-encoding', 'etag', 'digest', 'content-md5']) assert.equal(r.headers.get(name), null);
+    assert.equal((await r.json()).token, await markerFor('test.backend.secret'));
+    assert.match(r.headers.get('set-cookie'), /HttpOnly/);
+  } finally { globalThis.fetch = old; }
+});
+
+test('a cross-site GET to logout cannot clear the browser session', async () => {
+  const old = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ error: 'not_found' }, { status: 404 });
+  try {
+    const r = await handleRequest(new Request('https://taxibee.peebee.online/api/v1/auth/logout', { headers: { Origin: 'https://external.invalid' } }), {});
+    assert.equal(r.status, 404);
+    assert.equal(r.headers.get('set-cookie'), null);
+  } finally { globalThis.fetch = old; }
 });
