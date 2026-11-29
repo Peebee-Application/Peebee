@@ -24,6 +24,7 @@ import {
   randomSecurityToken,
   recoveryHash,
   securityHash,
+  securityActionHash,
 } from "./crypto.js";
 export async function passwordProof(userId: string, password: string) {
   const key = "security-password:" + userId;
@@ -136,7 +137,7 @@ export async function actionFingerprint(c: Context) {
           args: [order[1]],
         })
       ).rows[0] || null;
-  return securityHash(
+  return securityActionHash(
     JSON.stringify([
       c.req.method,
       c.req.path,

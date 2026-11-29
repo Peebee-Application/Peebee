@@ -14,6 +14,7 @@ import {
   matchedTotpStep,
   newTotpSecret,
   recoveryHash,
+  securityActionHash,
 } from "./crypto.js";
 import { securityAccount } from "./state.js";
 import { factorProof } from "./challenges.js";
@@ -441,5 +442,24 @@ test("enrolled payments require a fresh TOTP; parallel retries consume only one 
     );
   } finally {
     x.db.close();
+  }
+});
+
+test("payment fingerprints are keyed and rotate with the server key", () => {
+  const previous = process.env.JWT_SECRET;
+  try {
+    process.env.JWT_SECRET = "fixture-one";
+    const first = securityActionHash("fixture-sensitive-payment-body");
+    assert.equal(securityActionHash("fixture-sensitive-payment-body"), first);
+    process.env.JWT_SECRET = "fixture-two";
+    assert.notEqual(
+      securityActionHash("fixture-sensitive-payment-body"),
+      first,
+    );
+    delete process.env.JWT_SECRET;
+    assert.throws(() => securityActionHash("fixture-sensitive-payment-body"));
+  } finally {
+    if (previous === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previous;
   }
 });

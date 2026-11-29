@@ -8,6 +8,17 @@ const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 export const randomSecurityToken = () => randomBytes(32).toString("base64url");
 export const securityHash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
+/** Key request fingerprints so a database disclosure cannot be used to guess
+ * low-entropy payment fields (for example a card CVV) offline. */
+export function securityActionHash(value: string) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret)
+    throw Error("JWT_SECRET is required for payment approval binding.");
+  return createHmac("sha256", secret)
+    .update("peebee-payment-action:v1\0")
+    .update(value)
+    .digest("hex");
+}
 export function newTotpSecret() {
   const bytes = randomBytes(20);
   let bits = 0,
