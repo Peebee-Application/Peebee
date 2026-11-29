@@ -1,5 +1,6 @@
 import {getCustomerTools,customerToolsSchema} from '../account-tools/settings.js';
 import { attentionSettingsSchema, getAttentionSettings } from "../orders/attention.js";
+import { invalidateSettingsCache } from "../lib/settings.js";
 import { setRawSetting } from "../lib/settings.js";
 import { patchSchema } from "../lib/patch-schema.js";
 import { MODULE_NOTICE_MESSAGE_MAX } from "@peebee/shared";
@@ -1675,3 +1676,16 @@ settingsRoutes.put('/admin/customer-tools',requireAuth,requireRole('admin'),requ
  const p=customerToolsSchema.safeParse(await c.req.json().catch(()=>null));if(!p.success)return c.json({message:'Invalid customer-tool settings.',issues:p.error.issues},400);
  const before=await getCustomerTools();await setSetting('customer_tools',JSON.stringify(p.data));await logActivity({actor:c.get('user'),action:'customer.tools.settings',summary:'Updated customer account and support tools',entityType:'settings',before,after:p.data,ip:clientIp(c)});return c.json({settings:p.data});
 });
+
+settingsRoutes.get('/admin/security/policy',requireAuth,requireRole('admin'),requirePermission('settings.manage'),async c=>{
+ const {getSecurityPolicy}=await import('../security/policy.js');const {securityReady}=await import('../security/state.js');return c.json({settings:await getSecurityPolicy(),ready:await securityReady()});
+});
+settingsRoutes.put('/admin/security/policy',requireAuth,requireRole('admin'),requireSuperAdmin(),async c=>{
+ const {getSecurityPolicy,securityPolicySchema}=await import('../security/policy.js');const {securityReady,securityAccount}=await import('../security/state.js');
+ const p=securityPolicySchema.safeParse(await c.req.json().catch(()=>null));if(!p.success)return c.json({message:'Invalid security policy.',issues:p.error.issues},400);
+ if(!await securityReady())return c.json({message:'Apply migration 0177_mfa_and_step_up.sql first.'},503);
+ if(p.data.requireAdminMfa&&!(await securityAccount(c.get('user').sub))?.enabled_at)return c.json({message:'Enroll your own authenticator before requiring staff MFA.'},409);
+ const before=await getSecurityPolicy();const {executeBatch}=await import('../db/client.js');await executeBatch([{sql:"INSERT INTO settings(key,value,updated_at) VALUES('security_policy',?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",args:[JSON.stringify(p.data)]},{sql:"INSERT INTO security_audit_log(id,user_id,event,details_json) VALUES(?,?,'policy.updated',?)",args:[crypto.randomUUID(),c.get('user').sub,JSON.stringify({before,after:p.data})]}]);invalidateSettingsCache();await logActivity({actor:c.get('user'),action:'security.policy.updated',entityType:'settings',summary:'Updated MFA and payment confirmation policy',before,after:p.data,ip:clientIp(c)});return c.json({settings:p.data});
+});
+
+settingsRoutes.get('/admin/security/events',requireAuth,requireRole('admin'),requirePermission('settings.manage'),async c=>{const {securityReady}=await import('../security/state.js');if(!await securityReady())return c.json({events:[]});return c.json({events:(await db.execute('SELECT id,user_id,actor_kind,event,created_at FROM security_audit_log ORDER BY created_at DESC LIMIT 100')).rows});});

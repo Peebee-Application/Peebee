@@ -200,3 +200,24 @@ test('ticket landing pages do not disclose their capability in referrers or inde
  const r=await handleRequest(new Request('https://taxibee.peebee.online/?ticket=v1.capability'),{ASSETS:{fetch:async()=>new Response('ticket shell')}});
  assert.equal(r.headers.get('referrer-policy'),'no-referrer');assert.match(r.headers.get('x-robots-tag'),/noindex/);
 });
+
+test('MFA session rotation stays HttpOnly and one-use payment grants reach the API', async () => {
+ const original=globalThis.fetch;
+ globalThis.fetch=async(url,init)=>{
+  assert.equal(init.headers.get('x-security-grant'),'test-one-use-grant');
+  return Response.json({token:'private.mfa.backend-token',user:{id:'test'}});
+ };
+ try{
+  const response=await handleRequest(new Request('https://taxibee.peebee.online/api/v1/security/challenges/test/verify',{method:'POST',headers:{Origin:'https://taxibee.peebee.online','X-Security-Grant':'test-one-use-grant'},body:'{}'}),{});
+  const body=await response.json();assert.ok(body.token.startsWith(SESSION_MARKER+':'));assert.doesNotMatch(JSON.stringify(body),/private.mfa.backend-token/);assert.match(response.headers.get('set-cookie'),/HttpOnly/);assert.equal(response.headers.get('cache-control'),'no-store');
+ }finally{globalThis.fetch=original;}
+});
+
+test('an old authenticated 401 never clears a cookie that another request may have rotated',async()=>{
+ const old=globalThis.fetch;globalThis.fetch=async()=>Response.json({error:'session_ended'},{status:401});
+ try{
+  const marker=await markerFor('old.jwt.token');
+  const response=await handleRequest(new Request('https://taxibee.peebee.online/api/v1/auth/me',{headers:{Authorization:'Bearer '+marker,Cookie:`${COOKIE_NAME}=old.jwt.token`}}),{});
+  assert.equal(response.status,401);assert.equal(response.headers.get('set-cookie'),null);
+ }finally{globalThis.fetch=old;}
+});

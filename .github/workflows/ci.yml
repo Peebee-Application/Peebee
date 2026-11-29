@@ -44,6 +44,8 @@ jobs:
             (cd apps/$app && npx tsc --noEmit)
             echo "::endgroup::"
           done
+      - name: App-update publisher credential tests
+        run: node --test scripts/bootstrap-app-update-token.test.mjs
       - name: API tests
         working-directory: apps/api
         run: npm test
@@ -94,6 +96,8 @@ jobs:
         run: pnpm --filter taxibee exec playwright install --with-deps chromium
       - name: Test HttpOnly browser session boundary
         run: pnpm --filter taxibee exec node scripts/session-smoke.mjs
+      - name: Test MFA, payment approvals and browser session rotation
+        run: pnpm --filter taxibee exec node scripts/security-smoke.mjs
       - name: Test account isolation across real browser tabs
         run: pnpm --filter taxibee exec node scripts/session-tabs-smoke.mjs
       - name: Test public browsing, customer sign-in and booking flows

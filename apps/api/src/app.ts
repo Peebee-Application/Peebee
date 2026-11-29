@@ -1,3 +1,4 @@
+import {securityRoutes} from "./security/routes.js";
 import {accountToolsRoutes} from './account-tools/routes.js';
 import { attentionRoutes } from "./orders/attention.js";
 import { Hono } from "hono";
@@ -166,7 +167,7 @@ app.use("*", (c, next) => {
       return undefined;
     },
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization", "X-Chat-Secret", "X-Merchant-Id", "X-File-Name", "X-Phone-Proof", "X-Upload-Length"],
+    allowHeaders: ["Content-Type", "Authorization", "X-Chat-Secret", "X-Merchant-Id", "X-File-Name", "X-Phone-Proof", "X-Upload-Length", "X-Security-Grant"],
   })(c, next);
 });
 
@@ -318,6 +319,7 @@ app.use("/v1/*", async (_c, next) => {
 // before the authenticated routers mounted on the shared /v1 prefix.
 app.route("/v1/forecast-guest", financialGuestRoutes);
 app.route("/v1", appUpdatesRoutes);
+app.route("/v1/security", securityRoutes);
 app.route("/v1/auth", authRoutes);
 app.route("/v1", onboardingRoutes);
 app.route("/v1/auth", verifyRoutes);

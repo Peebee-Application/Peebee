@@ -62,7 +62,7 @@ export async function createAndSendOtp(
 
   if (channel === "email" && configured) {
     const verifyLink = linkToken
-      ? `${process.env.PUBLIC_API_URL ?? "https://peebee-api.peebeeapp.workers.dev"}/v1/auth/verify/confirm-link?token=${linkToken}`
+      ? `${process.env.PUBLIC_API_URL ?? "https://api.peebee.online"}/v1/auth/verify/confirm-link?token=${linkToken}`
       : undefined;
     await sendVerificationEmail(target, code, verifyLink, purpose);
     return {};

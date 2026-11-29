@@ -5,6 +5,7 @@
  */
 
 import bcrypt from "bcryptjs";
+import {replacePassword} from "../security/passwords.js";
 import { db } from "../db/client.js";
 import { randomToken } from "../lib/random.js";
 import { sendStaffInviteEmail } from "../verify/email.js";
@@ -108,12 +109,7 @@ export async function resetStaffPassword(userId: string): Promise<ResetStaffPass
 
   const tempPassword = randomToken(15);
   const passwordHash = await bcrypt.hash(tempPassword, 10);
-  await db.execute({
-    sql: `UPDATE users SET password_hash = ?, force_password_change = 1,
-                 sessions_valid_from = datetime('now'), updated_at = datetime('now')
-          WHERE id = ?`,
-    args: [passwordHash, userId],
-  });
+  await replacePassword(userId,passwordHash,{forceChange:true});
 
   let emailed = false;
   if (row.email) {

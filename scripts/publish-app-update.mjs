@@ -28,7 +28,7 @@ const files = walk(folder).map((path) => {
 });
 
 async function call(method, path, body, headers = {}) {
-  const res = await fetch(`${api}/v1/app-updates/${app}/${path}`, { method, headers: { Authorization: `Bearer ${token}`, ...headers }, body });
+  const res = await fetch(`${api}/v1/app-updates/${app}/${path}`, { method, headers: { Authorization: `Bearer ${token}`, "User-Agent": "Peebee-App-Updates/1.0 (+https://peebee.online)", Accept: "application/json", "Accept-Language": "en-US,en;q=0.9", ...headers }, body });
   const text = await res.text();
   if (!res.ok) throw new Error(`${method} ${path} -> ${res.status} ${text.slice(0, 300)}`);
   return text ? JSON.parse(text) : {};

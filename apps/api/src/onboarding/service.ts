@@ -6,7 +6,7 @@ import { db, executeBatch, type DbStatement } from '../db/client.js';
 import { newId } from '../lib/ids.js';
 import { getPlatformEnvironment } from '../lib/settings.js';
 import { merchantBusinessStatements } from '../merchants/service.js';
-import { signToken } from '../auth/jwt.js';
+import { issueSessionToken as signToken } from "../security/tokens.js";
 import { toAuthUser } from '../auth/serialize.js';
 import { ActivationDeliveryRejected, onboardingSettings, sendActivation } from './messaging.js';
 import { ResendDeliveryError } from '../verify/email-keys.js';
