@@ -34,7 +34,7 @@ function bindDatabase(client: Client) {
 const KAMPALA = { lat: 0.3136, lng: 32.5811 };
 const ENTEBBE = { lat: 0.0512, lng: 32.4637 };
 
-test("taxipress: a ticket can be sent on, and its code shows the details", async () => {
+test("taxipress: a ticket can be sent on, and a separate secure capability shows limited details", async () => {
   const client = createClient({ url: "file::memory:" });
   const previousSecret = process.env.JWT_SECRET;
   process.env.JWT_SECRET = "taxipress-ticket-share-tests-only";
@@ -48,6 +48,7 @@ test("taxipress: a ticket can be sent on, and its code shows the details", async
     for (const [id, role, phone] of people) {
       await client.execute({ sql: "INSERT INTO users (id, phone, name, password_hash, role) VALUES (?, ?, ?, 'hash', ?)", args: [id, phone, `${id} Person`, role] });
     }
+    await client.execute("UPDATE users SET phone_verified_at = datetime('now') WHERE id = 'friend'");
     await client.execute("UPDATE users SET admin_role = 'super_admin' WHERE id = 'staff'");
     const app = new Hono().route("/v1/taxipress-ticket", ticketCodeRoutes).route("/v1", orderRoutes).route("/v1", relayRoutes).route("/v1", taxipressRoutes);
     const tokens = Object.fromEntries(await Promise.all(people.map(async ([sub, role]) => [sub, await signToken({ sub, role } as never)] as const)));
@@ -79,10 +80,15 @@ test("taxipress: a ticket can be sent on, and its code shows the details", async
     assert.equal((await call("stranger", `taxipress/bookings/${id}/send`, { name: "Rose", phone: "0700000004" })).status, 404);
     assert.equal((await call("buyer", `taxipress/bookings/${id}/send`, { name: "R", phone: "x" })).status, 400);
 
-    const sent = await json<{ ok: boolean; code: string; onPeebee: boolean }>(await call("buyer", `taxipress/bookings/${id}/send`, { name: "Rose Nakato", phone: "+256 700 000 004" }));
+    const sent = await json<{ ok: boolean; code: string; publicViewToken: string; onPeebee: boolean }>(await call("buyer", `taxipress/bookings/${id}/send`, { name: "Rose Nakato", phone: "+256 700 000 004" }));
     assert.equal(sent.ok, true);
     assert.equal(sent.code, ticketCode);
     assert.equal(sent.onPeebee, true);
+
+    await client.execute("INSERT INTO users (id, phone, name, password_hash, role, phone_verified_at) VALUES ('foreign', '+254700000004', 'Foreign Customer', 'hash', 'customer', datetime('now'))");
+    tokens.foreign = await signToken({sub:'foreign',role:'customer'});
+    assert.equal((await json<{bookings:unknown[]}>(await call('foreign','taxipress/bookings/mine'))).bookings.length,0,'matching last digits in another country do not establish identity');
+    assert.equal((await call('foreign',`taxipress/bookings/${id}`)).status,404);
 
     const mine = await json<{ bookings: Array<{ id: string; sharedWithMe?: boolean; sentBy?: string | null }> }>(await call("friend", "taxipress/bookings/mine"));
     assert.equal(mine.bookings[0]?.id, id);
@@ -92,23 +98,41 @@ test("taxipress: a ticket can be sent on, and its code shows the details", async
     assert.equal((await call("stranger", `taxipress/bookings/${id}`)).status, 404);
 
     // The code opens the details with no sign-in, with or without the prefix, and never shows phones.
-    for (const typed of [ticketCode, ticketCode.replace("TXP-", "").toLowerCase()]) {
+    for (const typed of [sent.publicViewToken]) {
       const res = await app.request(`/v1/taxipress-ticket/${encodeURIComponent(typed)}`);
       assert.equal(res.status, 200);
       const ticket = (await json<{ ticket: Record<string, unknown> }>(res)).ticket;
       assert.equal(ticket.code, ticketCode);
-      assert.equal(ticket.travellerName, "Rose Nakato");
-      assert.equal(ticket.bookedBy, "buyer");
+      assert.equal(ticket.travellerName, "Rose");
+      assert.equal(ticket.bookedBy, null);
+      assert.equal(ticket.assistance, null);
+      assert.equal(ticket.language, null);
+      assert.equal(res.headers.get("cache-control"), "no-store");
       assert.equal((ticket.route as { toName: string }).toName, "Entebbe Stage");
       assert.equal((ticket.taxi as { plate: string }).plate.toUpperCase(), "UAZ 111A");
       assert.ok(!JSON.stringify(ticket).includes("0700000"), "no phone numbers in a public ticket");
     }
+    assert.equal((await app.request(`/v1/taxipress-ticket/${ticketCode}`)).status, 404, 'boarding codes are not public credentials');
+    assert.equal((await app.request(`/v1/taxipress-ticket/${sent.publicViewToken.slice(0,-2)}xx`)).status, 404, 'tampered capability');
+    await client.execute("UPDATE users SET phone_verified_at = NULL WHERE id = 'friend'");
+    assert.equal((await json<{bookings:unknown[]}>(await call('friend','taxipress/bookings/mine'))).bookings.length,0,'unverified phone cannot claim shared tickets');
+    assert.equal((await call('friend',`taxipress/bookings/${id}`)).status,404);
+    await client.execute("UPDATE users SET phone_verified_at = datetime('now') WHERE id = 'friend'");
+    const changed = await json<{publicViewToken:string}>(await call('buyer', `taxipress/bookings/${id}/send`, {name:'Other Traveller',phone:'0700000005'}));
+    assert.equal((await app.request(`/v1/taxipress-ticket/${sent.publicViewToken}`)).status, 404, 'reassignment invalidates old viewing links');
+    assert.equal((await app.request(`/v1/taxipress-ticket/${changed.publicViewToken}`)).status, 200);
+    const fresh = await json<{publicViewToken:string}>(await call('buyer', `taxipress/bookings/${id}/send`, {name:'Rose Nakato',phone:'0700000004'}));
+    sent.publicViewToken = fresh.publicViewToken;
     assert.equal((await app.request("/v1/taxipress-ticket/TXP-ZZZZZZ")).status, 404);
     assert.equal((await app.request("/v1/taxipress-ticket/nope")).status, 404);
 
+    await client.execute({sql:"UPDATE taxipress_bookings SET status = 'completed' WHERE id = ?",args:[id]});
+    assert.equal((await app.request(`/v1/taxipress-ticket/${sent.publicViewToken}`)).status,404,'ended journey links no longer disclose travel details');
+    await client.execute({sql:"UPDATE taxipress_bookings SET status = 'booked' WHERE id = ?",args:[id]});
+
     // Staff can turn sharing off: the code stops working and sending is refused.
     assert.equal((await call("staff", "admin/taxipress/settings", { ticketSharingEnabled: false }, "PUT")).status, 200);
-    assert.equal((await app.request(`/v1/taxipress-ticket/${ticketCode}`)).status, 404);
+    assert.equal((await app.request(`/v1/taxipress-ticket/${sent.publicViewToken}`)).status, 404);
     assert.notEqual((await call("buyer", `taxipress/bookings/${id}/send`, { name: "Rose Nakato", phone: "0700000004" })).status, 200);
     assert.equal((await json<{ bookings: unknown[] }>(await call("friend", "taxipress/bookings/mine"))).bookings.length, 0);
   } finally {

@@ -2,6 +2,7 @@ import { redirectToCheckout } from './payment-redirect.mjs';
 import { bindSourceEvents } from './source-events';
 import {installAccountTools} from './account-tools';
 import { isSessionMarker } from './session.mjs';
+import { createBrowserSession } from './browser-session.mjs';
 import { createApiClient,type TaxipressBookingInput } from '../../../packages/shared/src/api-client';
 import type { AuthUser, CustomerWallet } from '../../../packages/shared/src/domain';
 import type { TaxipressBooking, TaxipressConfig } from '../../../packages/shared/src/taxipress';
@@ -29,6 +30,18 @@ const preview = new URLSearchParams(location.search).get('preview') === '1';
 const customerHeader = (window as Window & { TaxibeeHeader?: TaxibeeHeader }).TaxibeeHeader;
 if (!preview) installPwa();
 const TOKEN = 'taxibee_customer_token';
+const SESSION_EVENT = 'taxibee-session-change-v1';
+const browserSession = createBrowserSession(localStorage, sessionStorage, TOKEN, SESSION_EVENT);
+const getToken = browserSession.getToken;
+const announceSession = browserSession.notify;
+const storeToken = (token: string, persistent?: boolean) => browserSession.set(token, persistent);
+const checkSession = () => {
+  if (!browserSession.current()) { location.reload(); throw new Error('The account changed in another tab.'); }
+};
+window.addEventListener('storage', event => {
+  if (event.storageArea === localStorage && (event.key === SESSION_EVENT || ((event.key === TOKEN || event.key === null) && !browserSession.current()))) location.reload();
+});
+window.addEventListener('pageshow', () => { if (!browserSession.current()) location.reload(); });
 let user: AuthUser | null = null;
 let config: TaxipressConfig | null = null;
 let bookings: TaxipressBooking[] = [];
@@ -68,11 +81,13 @@ const kampalaDate = (d: Date) => new Intl.DateTimeFormat('en-CA',{timeZone:'Afri
 const message = (e: unknown) => e instanceof Error ? e.message : 'Please try again.';
 const api = createApiClient({
   baseUrl: location.origin + '/api',
-  getToken: () => sessionStorage.getItem(TOKEN) || localStorage.getItem(TOKEN),
+  getToken: () => getToken(),
   onUnauthorized: () => { if (!user && !sessionStorage.getItem(TOKEN) && !localStorage.getItem(TOKEN)) return; account?.rememberBooking(); clearSession(false); if (!booting) account?.open(state.screen, false); },
   fetchImpl: async (input, init) => {
+    checkSession();
     const version = sessionVersion;
     const response = await fetch(input, init);
+    if (!browserSession.current()) { await response.body?.cancel(); checkSession(); }
     if (version !== sessionVersion) {
       await response.body?.cancel();
       throw new Error('The signed-in session changed.');
@@ -84,10 +99,8 @@ const readCurrentAccount = api.me.bind(api);
 api.me = async () => {
   const result = await readCurrentAccount();
   // /auth/me migrated any legacy bearer to the gateway's HttpOnly cookie.
-  for (const storage of [sessionStorage, localStorage]) {
-    const marker = (result as typeof result & { sessionMarker?: string }).sessionMarker;
-    if (storage.getItem(TOKEN) && isSessionMarker(marker)) storage.setItem(TOKEN, marker!);
-  }
+  const marker = (result as typeof result & { sessionMarker?: string }).sessionMarker;
+  if (getToken() && isSessionMarker(marker)) storeToken(marker!);
   return result;
 };
 // Compatibility for the source's QR constructor, bundled locally for offline use.
@@ -103,7 +116,7 @@ const empty = (title: string, copy: string) => `<section class="taxibee-empty" r
 const report = (e: unknown) => ui.toast(message(e), 'danger');
 ui.emptyState = (_icon: string, title: string, copy: string) => `<div class="empty-state"><h3>${escape(title)}</h3><p>${escape(copy)}</p></div>`;
 async function savedDepartureRequest(method:'GET'|'PUT'|'DELETE',queueId?:string) {
-  const version=sessionVersion,token=sessionStorage.getItem(TOKEN)||localStorage.getItem(TOKEN);
+  const version=sessionVersion,token=getToken();
   const response=await fetch(`/api/v1/taxipress/saved-departures${queueId?`/${encodeURIComponent(queueId)}`:''}`,{method,headers:{...(token?{Authorization:`Bearer ${token}`}:{})}});
   if(version!==sessionVersion){await response.body?.cancel();throw new Error('The signed-in session changed.');}
   const result=await response.json();
@@ -125,7 +138,8 @@ function clearSession(discardDraft = true) {
   document.documentElement.classList.remove('taxibee-header-signed-in');
   customerHeader?.sync();
   restoreSavedDepartures();restoreSearchFilters();
-  localStorage.removeItem(TOKEN); sessionStorage.removeItem(TOKEN);
+  browserSession.clear();
+  announceSession();
   state.tickets = []; state.walletBalance = 0; appData.transactions = [];
   state.taxibeeOfferCode = ''; state.taxibeeOpenTicket = false;
   state.emergencyContact = ''; state.otherTravelerName = ''; state.otherTravelerPhone = ''; state.isBookingForSomeoneElse = false;
@@ -572,11 +586,11 @@ if (!preview) {
 
 if (!preview) features = installCustomerFeatures({
   ui, api,
-  token: () => sessionStorage.getItem(TOKEN) || localStorage.getItem(TOKEN),
+  token: () => getToken(),
   user: () => user, config: () => config, bookings: () => bookings,
   selected: () => selectedBooking, select: b => { selectedBooking = b; },
   applyUser, refresh,
-  saveToken: token => { ++sessionVersion; (localStorage.getItem(TOKEN) ? localStorage : sessionStorage).setItem(TOKEN, token); },
+  saveToken: token => { ++sessionVersion; storeToken(token); },
   requestLogin: screen => account?.open(screen),
   finishSession: result => account!.finish(result),
 });
@@ -589,14 +603,14 @@ if (!preview) account = installCustomerAuth({
   discardToken: apiLogoutToken,
   establish: async result => {
     clearSession(false);
-    localStorage.setItem(TOKEN, result.token); applyUser(result.user);
+    storeToken(result.token, true); applyUser(result.user);
     await refresh().catch(report);
     if (user?.id !== result.user.id) throw new Error('Please sign in again.');
   },
 });
 if (!preview) seating = installSeatSelection({ ui,api,user: () => user,quantity: () => ui.passengerTotal(),
   requestLogin: screen => account?.open(screen),remember: () => account?.rememberBooking() });
-if (!preview) services = installParcelCharter({ui,api,user:()=>user,token:()=>sessionStorage.getItem(TOKEN)||localStorage.getItem(TOKEN),login:screen=>account?.open(screen),sponsor:{choices:method=>travelCredit?.choices(method,'svc-payment')||'',fields:()=>travelCredit?.fields('travel-service')||'',review:async(id,method)=>{await travelCredit?.review(id,method);}}});
+if (!preview) services = installParcelCharter({ui,api,user:()=>user,token:()=>getToken(),login:screen=>account?.open(screen),sponsor:{choices:method=>travelCredit?.choices(method,'svc-payment')||'',fields:()=>travelCredit?.fields('travel-service')||'',review:async(id,method)=>{await travelCredit?.review(id,method);}}});
 if(!preview)returnPackages=installReturnPackages({ui,api,user:()=>user,config:()=>config,trips:()=>trips,bookings:()=>bookings,selected:()=>selectedBooking,
   input:bookingInput,prepareSeats:async()=>seating?.prepare(),refresh,select:b=>{selectedBooking=b;},requestLogin:s=>account?.open(s),clearDraft:()=>{account?.clearDraft();seating?.consumed();},sponsor:{options:()=>travelCredit?.options()||'',fields:()=>travelCredit?.fields('travel-return')||'',review:async(id,method)=>{await travelCredit?.review(id,method);}}});
 if(!preview)travelCredit=installTravelCredit({ui,api,user:()=>user,complete:async orderId=>{
@@ -605,7 +619,7 @@ if(!preview)travelCredit=installTravelCredit({ui,api,user:()=>user,complete:asyn
   selectedBooking=b;pendingOrder=null;account?.clearDraft();seating?.consumed();returnPackages?.settled();ui.navigate('ticket');
 }});
 
-if(!preview)accountTools=installAccountTools({ui,api,token:()=>sessionStorage.getItem(TOKEN)||localStorage.getItem(TOKEN),user:()=>user,order:()=>selectedBooking?.orderId||bookings[0]?.orderId||null,applyUser,login:s=>account?.open(s)});
+if(!preview)accountTools=installAccountTools({ui,api,token:()=>getToken(),user:()=>user,order:()=>selectedBooking?.orderId||bookings[0]?.orderId||null,applyUser,login:s=>account?.open(s)});
 
 document.addEventListener('input', event => {
   if (!preview && (event.target as HTMLElement).id === 'taxibee-offer-code') state.taxibeeOfferCode = (event.target as HTMLInputElement).value;
@@ -832,7 +846,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (e) { $('#auth-content')!.innerHTML = `<article class="card"><h1>Ticket unavailable</h1><p>${escape(message(e))}</p><a href="/">Open Taxibee</a></article>`; }
     return;
   }
-  if (sessionStorage.getItem(TOKEN) || localStorage.getItem(TOKEN)) {
+  if (getToken()) {
     try { applyUser((await api.me()).user); } catch { clearSession(false); }
   }
   if (!user) applyGuest();
@@ -847,11 +861,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   mountHeader({
       api,
       getUser: () => user,
-      getToken: () => sessionStorage.getItem(TOKEN) || localStorage.getItem(TOKEN),
+      getToken: () => getToken(),
       updateUser: next => applyUser(next, true),
       setSession: (token, next) => {
         ++sessionVersion;
-        (localStorage.getItem(TOKEN) ? localStorage : sessionStorage).setItem(TOKEN, token);
+        storeToken(token);
         applyUser(next, true);
       },
       signIn: () => account?.open(state.screen),

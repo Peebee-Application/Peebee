@@ -94,6 +94,8 @@ jobs:
         run: pnpm --filter taxibee exec playwright install --with-deps chromium
       - name: Test HttpOnly browser session boundary
         run: pnpm --filter taxibee exec node scripts/session-smoke.mjs
+      - name: Test account isolation across real browser tabs
+        run: pnpm --filter taxibee exec node scripts/session-tabs-smoke.mjs
       - name: Test public browsing, customer sign-in and booking flows
         run: |
           pnpm --filter taxibee exec wrangler dev --port 3015 > /tmp/taxibee-dev.log 2>&1 &

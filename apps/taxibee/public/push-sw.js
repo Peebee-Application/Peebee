@@ -1,6 +1,6 @@
 // Taxibee app-shell and push worker. It deliberately never caches API, account,
 // booking, ticket, payment, or attachment responses.
-const SHELL_CACHE = "taxibee-shell-v19";
+const SHELL_CACHE = "taxibee-shell-v20";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
@@ -13,7 +13,7 @@ const SHELL_ASSETS = [
   "/customer-auth-adapter.css",
   "/leaflet.css",
   "/script.js?v=16",
-  "/live.js?v=13",
+  "/live.js?v=14",
   "/customer-header.js?v=6",
   "/customer-header.css?v=12",
   "/brand/header-roboto.ttf",

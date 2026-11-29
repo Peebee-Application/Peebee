@@ -27,10 +27,16 @@ const nextConfig: NextConfig = {
     ];
   },
   async headers() {
-    return securityHeaderRules({
-      apiUrl: process.env.NEXT_PUBLIC_API_URL,
-      dev: process.env.NODE_ENV === "development",
-    });
+    return [
+      ...securityHeaderRules({
+        apiUrl: process.env.NEXT_PUBLIC_API_URL,
+        dev: process.env.NODE_ENV === "development",
+      }),
+      { source: "/ticket/:path*", headers: [
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+      ] },
+    ];
   },
   webpack(config) {
     // @peebee/shared uses explicit ".js" extensions on relative imports (required by

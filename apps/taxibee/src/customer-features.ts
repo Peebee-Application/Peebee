@@ -58,7 +58,7 @@ export function installCustomerFeatures(c: Context) {
   const originalWallet = ui.renderWallet;
   const loading = () => loadError ? notice('Unable to load', loadError) + button('taxibee-feature-refresh', 'Try again') : notice('Loading', 'Getting the latest information from Peebee…');
   const selectedId = () => booking()?.id || '';
-  const ticketUrl = (b: TaxipressBooking) => `${location.origin}/?ticket=${encodeURIComponent(b.ticketCode || '')}`;
+  const ticketUrl = (b: TaxipressBooking) => b.publicViewToken ? `${location.origin}/?ticket=${encodeURIComponent(b.publicViewToken)}` : null;
 
   async function supportRequest<T>(path: string, body?: object, secret?: string): Promise<T> {
     const response = await fetch('/api/v1/support-chat' + path, {
@@ -282,8 +282,8 @@ export function installCustomerFeatures(c: Context) {
     }
     if (action === 'taxibee-ticket-download') {
       const b = requireBooking(); if (!b.ticketCode) throw new Error('This ticket has no boarding code yet.');
-      const qr = await owned(QRCode.toDataURL(ticketUrl(b), { width: 240, margin: 1 }));
-      download(`Taxibee-${b.id.replace(/[^a-z0-9_-]/gi, '')}.html`, `<!doctype html><html><head><meta charset="utf-8"><title>Taxibee ticket</title><style>body{font:18px system-ui;max-width:560px;margin:40px auto;padding:24px;color:#1a1a1a;background:#faf8ef}img{width:240px}h1{border-bottom:4px solid #c9a227}</style></head><body><h1>Taxibee by Peebee</h1><h2>${esc(b.route.fromName)} → ${esc(b.route.toName)}</h2><p>Passenger: ${esc(b.details?.travellerName || c.user()?.name)}</p><p>Reference: ${esc(b.id)}</p><p>${esc(b.taxi.plate)} · ${b.seats} space(s)</p>${b.seatNumbers?.length ? `<p>Seat numbers: ${esc(b.seatNumbers.join(', '))}</p>` : ''}<p>Booking: ${esc(b.status)} · Payment: ${esc(b.paymentStatus)}</p><p>Amount: ${money(b.amount)}</p><img src="${qr}" alt="Boarding QR"><h2>${esc(b.ticketCode)}</h2><p><a href="${esc(ticketUrl(b))}">Check current ticket status</a></p><p>Saved ${esc(new Date().toISOString())}. Current server status determines boarding eligibility.</p></body></html>`, 'text/html');
+      const qr = await owned(QRCode.toDataURL(b.ticketCode, { width: 240, margin: 1 }));
+      download(`Taxibee-${b.id.replace(/[^a-z0-9_-]/gi, '')}.html`, `<!doctype html><html><head><meta charset="utf-8"><title>Taxibee ticket</title><style>body{font:18px system-ui;max-width:560px;margin:40px auto;padding:24px;color:#1a1a1a;background:#faf8ef}img{width:240px}h1{border-bottom:4px solid #c9a227}</style></head><body><h1>Taxibee by Peebee</h1><h2>${esc(b.route.fromName)} → ${esc(b.route.toName)}</h2><p>Passenger: ${esc(b.details?.travellerName || c.user()?.name)}</p><p>Reference: ${esc(b.id)}</p><p>${esc(b.taxi.plate)} · ${b.seats} space(s)</p>${b.seatNumbers?.length ? `<p>Seat numbers: ${esc(b.seatNumbers.join(', '))}</p>` : ''}<p>Booking: ${esc(b.status)} · Payment: ${esc(b.paymentStatus)}</p><p>Amount: ${money(b.amount)}</p><img src="${qr}" alt="Boarding QR"><h2>${esc(b.ticketCode)}</h2>${ticketUrl(b) ? `<p><a href="${esc(ticketUrl(b))}">Check current ticket status</a></p>` : ''}<p>Saved ${esc(new Date().toISOString())}. Current server status determines boarding eligibility.</p></body></html>`, 'text/html');
       return;
     }
     if (action === 'taxibee-wallet-statement') {

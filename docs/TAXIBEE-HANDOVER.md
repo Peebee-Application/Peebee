@@ -2,6 +2,15 @@
 
 Updated 28 November 2026. **Continue the existing app. Do not start over.**
 
+## Latest follow-up — 29 November 2026
+
+Continue the ticket-capability and tab-session hardening on
+`codex/taxibee-security-phase3` (or current `origin/main` if merged). Read
+[the follow-up report](security/TAXIBEE-2026-11-29.md), inspect the branch/PR and
+release status, and preserve the work. Do not recreate the app or the previous
+security releases. This batch intentionally stops short boarding-code URLs from
+opening public details; customers use fresh secure links. No new migration.
+
 ## Current security continuation — read before the historical notes
 
 The original implementation below has already been merged and substantially

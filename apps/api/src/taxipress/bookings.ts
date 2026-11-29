@@ -13,6 +13,8 @@ import { lineOf, queueReady } from "./queue.js";
 import { decorateLine, detailsColumnsReady, loadDetails, luggageCount, phoneTail, priceBooking, saveDetails, type BookingDetails, type BookingDetailsInput } from "./details.js";
 import { getTaxipressSettings, offeredLanguages, offeredLuggageTypes } from "./settings.js";
 import { SeatError, bookingSeats, cleanupSeatHolds, releaseReservedBooking, reserveNumberedBooking, seatingReady } from './seats.js';
+import { normalizePhone } from "../lib/validation.js";
+import { ticketViewToken } from './ticket-capability.js';
 
 type Row = Record<string, unknown>;
 
@@ -38,6 +40,7 @@ export type TaxipressBooking = {
   paymentStatus: TaxipressPaymentStatus;
   /** What the driver checks at boarding. Only the passenger is sent it. */
   ticketCode: string | null;
+  publicViewToken?: string | null;
   createdAt: string;
   /** An app payment still due must be made by this time or the seats are given back. */
   payBy: string | null;
@@ -124,6 +127,7 @@ async function toBooking(row: Row, forPassenger: boolean): Promise<TaxipressBook
     paymentMethod: cash ? "cash" : "app",
     paymentStatus,
     ticketCode: forPassenger ? String(row.ticket_code) : null,
+    publicViewToken: forPassenger && settings.ticketSharingEnabled ? await ticketViewToken(String(row.bk_id), String(row.ticket_code), details?.travellerPhone) : null,
     createdAt: String(row.bk_created_at),
     payBy: paymentStatus === "unpaid" && Number.isFinite(createdMs) ? new Date(createdMs + settings.payWithinMinutes * 60_000).toISOString() : null,
     route: {
@@ -155,9 +159,13 @@ async function toBooking(row: Row, forPassenger: boolean): Promise<TaxipressBook
 const SENT_TO_ME = `b.for_someone_else = 1 AND b.passenger_id <> ? AND b.status != 'cancelled'
   AND substr(REPLACE(REPLACE(REPLACE(COALESCE(b.traveller_phone, ''), ' ', ''), '-', ''), '+', ''), -9) = ?`;
 
-async function myPhoneTail(userId: string): Promise<string | null> {
-  const tail = phoneTail(((await db.execute({ sql: "SELECT phone FROM users WHERE id = ?", args: [userId] })).rows[0] as Row | undefined)?.phone as string | undefined);
-  return tail.length === 9 && (await detailsColumnsReady()) ? tail : null;
+async function myVerifiedPhone(userId: string): Promise<{canonical:string;tail:string} | null> {
+  if (!await hasColumn('users', 'phone_verified_at') || !await detailsColumnsReady()) return null;
+  const row = (await db.execute({sql:'SELECT phone, phone_verified_at FROM users WHERE id = ?',args:[userId]})).rows[0];
+  if (!row?.phone_verified_at || typeof row.phone !== 'string') return null;
+  const canonical = normalizePhone(row.phone);
+  const tail = phoneTail(row.phone);
+  return canonical && tail.length === 9 ? {canonical,tail} : null;
 }
 
 async function asSent(row: Row): Promise<TaxipressBooking> {
@@ -172,10 +180,10 @@ export async function myBookings(passengerId: string): Promise<TaxipressBooking[
   await releaseStaleBookings();
   const rows = (await db.execute({ sql: `${SQL} WHERE b.passenger_id = ? ORDER BY b.created_at DESC LIMIT 50`, args: [passengerId] })).rows as Row[];
   const own = await Promise.all(rows.map((row) => toBooking(row, true)));
-  const tail = await myPhoneTail(passengerId);
-  if (!tail || !(await getTaxipressSettings()).ticketSharingEnabled) return own;
-  const sent = (await db.execute({ sql: `${SQL} WHERE ${SENT_TO_ME} ORDER BY b.created_at DESC LIMIT 20`, args: [passengerId, tail] })).rows as Row[];
-  const received = (await Promise.all(sent.map(asSent))).filter((b) => b.paymentStatus === "paid" || b.paymentStatus === "pay_driver");
+  const phone = await myVerifiedPhone(passengerId);
+  if (!phone || !(await getTaxipressSettings()).ticketSharingEnabled) return own;
+  const sent = (await db.execute({ sql: `${SQL} WHERE ${SENT_TO_ME} ORDER BY b.created_at DESC LIMIT 20`, args: [passengerId, phone.tail] })).rows as Row[];
+  const received = (await Promise.all(sent.map(asSent))).filter((b) => normalizePhone(b.details?.travellerPhone || "") === phone.canonical && (b.paymentStatus === "paid" || b.paymentStatus === "pay_driver"));
   return [...received, ...own].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
@@ -185,15 +193,17 @@ export async function bookingFor(id: string, passengerId: string): Promise<Taxip
   const row = (await db.execute({ sql: `${SQL} WHERE b.id = ? AND b.passenger_id = ?`, args: [id, passengerId] })).rows[0] as Row | undefined;
   if (row) return toBooking(row, true);
   // A ticket someone sent to this person: they may see it and show it to the driver, but it stays the buyer's to cancel.
-  const tail = await myPhoneTail(passengerId);
-  if (!tail || !(await getTaxipressSettings()).ticketSharingEnabled) return null;
-  const sent = (await db.execute({ sql: `${SQL} WHERE b.id = ? AND ${SENT_TO_ME}`, args: [id, passengerId, tail] })).rows[0] as Row | undefined;
-  return sent ? asSent(sent) : null;
+  const phone = await myVerifiedPhone(passengerId);
+  if (!phone || !(await getTaxipressSettings()).ticketSharingEnabled) return null;
+  const sent = (await db.execute({ sql: `${SQL} WHERE b.id = ? AND ${SENT_TO_ME}`, args: [id, passengerId, phone.tail] })).rows[0] as Row | undefined;
+  if (!sent) return null;
+  const booking = await asSent(sent);
+  return normalizePhone(booking.details?.travellerPhone || '') === phone.canonical ? booking : null;
 }
 
-/** A ticket by its code, for the public code page. Returns the booking and who bought it. */
-export async function ticketRowByCode(code: string): Promise<{ booking: TaxipressBooking; passengerId: string } | null> {
-  const row = (await db.execute({ sql: `${SQL} WHERE b.ticket_code = ?`, args: [code] })).rows[0] as Row | undefined;
+/** Internal lookup: callers must verify a public capability before using it. */
+export async function ticketRowById(id: string): Promise<{ booking: TaxipressBooking; passengerId: string } | null> {
+  const row = (await db.execute({ sql: `${SQL} WHERE b.id = ?`, args: [id] })).rows[0] as Row | undefined;
   return row ? { booking: await toBooking(row, true), passengerId: String(row.passenger_id) } : null;
 }
 
