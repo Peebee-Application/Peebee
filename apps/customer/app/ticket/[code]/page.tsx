@@ -68,7 +68,7 @@ export default function TicketCodePage() {
         <section className="home-card space-y-2 border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-6 text-center">
           <TicketX className="mx-auto h-9 w-9 text-ink-500" aria-hidden />
           <h1 className="text-xl font-black text-ink">Ticket not found</h1>
-          <p className="text-sm text-ink-500" role="alert">{error || "Check the code and try again."}</p>
+          <p className="text-sm text-ink-500" role="alert">{error || "Ask the booker for a current secure ticket link."}</p>
         </section>
       )}
     </main>

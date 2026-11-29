@@ -187,3 +187,16 @@ test('a cross-site GET to logout cannot clear the browser session', async () => 
     assert.equal(r.headers.get('set-cookie'), null);
   } finally { globalThis.fetch = old; }
 });
+
+test('legacy bearer from an old tab cannot cross a newer cookie session', async () => {
+ const old=globalThis.fetch;globalThis.fetch=async()=>{throw Error('must not reach upstream')};
+ try{
+  const r=await handleRequest(new Request('https://taxibee.peebee.online/api/v1/wallet',{headers:{Authorization:'Bearer legacy-a',Cookie:`${COOKIE_NAME}=new-b`}}),{});
+  assert.equal(r.status,401);assert.equal(r.headers.get('set-cookie'),null);assert.equal((await r.json()).error,'session_changed');
+ }finally{globalThis.fetch=old}
+});
+
+test('ticket landing pages do not disclose their capability in referrers or indexing',async()=>{
+ const r=await handleRequest(new Request('https://taxibee.peebee.online/?ticket=v1.capability'),{ASSETS:{fetch:async()=>new Response('ticket shell')}});
+ assert.equal(r.headers.get('referrer-policy'),'no-referrer');assert.match(r.headers.get('x-robots-tag'),/noindex/);
+});

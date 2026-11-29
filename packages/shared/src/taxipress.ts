@@ -327,6 +327,8 @@ export type TaxipressBooking = {
   paymentStatus: TaxipressPaymentStatus;
   /** What the driver checks at boarding (also shown as a QR code). */
   ticketCode: string | null;
+  /** Separate bearer capability for public ticket viewing; never the boarding code. */
+  publicViewToken?: string | null;
   createdAt: string;
   /** An app payment still due must be made by this time or the seats are given back. */
   payBy: string | null;
@@ -449,4 +451,4 @@ export type PublicTaxipressTicket = {
   taxi: { plate: string; seatLayout: "14" | "18"; driverName: string | null; status: string; position: number | null };
 };
 
-export type TaxipressSendResult = { ok: true; code: string; onPeebee: boolean; travellerName: string; travellerPhone: string };
+export type TaxipressSendResult = { ok: true; code: string; publicViewToken?: string; onPeebee: boolean; travellerName: string; travellerPhone: string };

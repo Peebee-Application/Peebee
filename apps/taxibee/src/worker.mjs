@@ -33,6 +33,8 @@ export async function handleRequest(request, env) {
       if (request.headers.has(name)) headers.set(name, request.headers.get(name));
     }
     const credential = headers.get('authorization')?.replace(/^Bearer /, '');
+    // An old tab must not replay its legacy bearer through a newer cookie session.
+    if (cookie && credential && !isSessionMarker(credential) && credential !== cookie) return Response.json({ error: 'session_changed' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
     let usedCookie = false;
     if (isSessionMarker(credential)) {
       if (cookie && credential !== await markerFor(cookie)) return Response.json({ error: 'session_changed' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
@@ -90,7 +92,8 @@ export async function handleRequest(request, env) {
   }
   response.headers.set('X-Content-Type-Options', 'nosniff');
   if (url.protocol === 'https:') response.headers.set('Strict-Transport-Security', 'max-age=31536000');
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  response.headers.set('Referrer-Policy', url.searchParams.has('ticket') ? 'no-referrer' : 'strict-origin-when-cross-origin');
+  if (url.searchParams.has('ticket')) response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
   response.headers.set('X-Frame-Options', 'DENY');
   response.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(self), payment=()');

@@ -186,7 +186,7 @@ try {
   const routeData = { id: 'shared-route', fromName: 'Entebbe', toName: 'Kampala', directionLabel: 'EBB - KLA', farePerSeat: 5000, stops: ['Entebbe','Kampala'] };
   const cfg = { enabled: true, scheduledDeparturesEnabled: true, scheduleMaxAdvanceDays: 60, routes: [routeData], cashEnabled: true, maxSeatsPerBooking: 4, maxLapChildren: 2, childSeatFarePercent: 100, luggageEnabled: true, luggageTypes: ['personal','standard'], luggagePrices: { personal: 0, standard: 2000 }, languages: [{ code: 'en', name: 'English' }], assistanceEnabled: true, languageEnabled: true, ticketSharingEnabled: true, openTicketsEnabled: true };
   const vipDeparture = { id: 'vip-future', routeId: routeData.id, departsAt: new Date(Date.now()+24*60*60_000).toISOString(), seatsLeft: 13, farePerSeat: 7500, plate: 'UBV 013V', seatLayout: '18', serviceClass: 'vip', fromName: 'Entebbe', toName: 'Kampala' };
-  const booking = { id: 'shared-booking', orderId: 'shared-order', status: 'booked', seats: 1, farePerSeat: 5000, amount: 5000, paymentMethod: 'app', paymentStatus: 'unpaid', ticketCode: null, createdAt: new Date().toISOString(), cancel: { allowed: true, free: true, fee: 0, refund: 0 }, route: routeData, taxi: { queueId: 'shared-queue', plate: 'UBM 123A', seatLayout: '14', driverName: 'Peebee Driver', status: 'in_line', seatsLeft: 10 } };
+  const booking = { id: 'shared-booking', orderId: 'shared-order', status: 'booked', seats: 1, farePerSeat: 5000, amount: 5000, paymentMethod: 'app', paymentStatus: 'unpaid', ticketCode: null, publicViewToken: 'v1.browser-fixture.secure-view-capability', createdAt: new Date().toISOString(), cancel: { allowed: true, free: true, fee: 0, refund: 0 }, route: routeData, taxi: { queueId: 'shared-queue', plate: 'UBM 123A', seatLayout: '14', driverName: 'Peebee Driver', status: 'in_line', seatsLeft: 10 } };
   const writes = []; let rejectedLogin = true;
   let balance = 70000, transferAttempt = 0, supportText = '', sentChat = '';
   let savedPassengers = [], savedLocations = [], savedDepartureIds=[];
@@ -253,7 +253,7 @@ try {
     else if (path === '/v1/locations' && method === 'POST') { savedLocations.push({ id: 'saved-place', ...request.postDataJSON() }); data = { location: savedLocations[0] }; }
     else if (path === '/v1/locations') data = { locations: savedLocations };
     else if (path === '/v1/locations/saved-place' && method === 'DELETE') { savedLocations = []; data = { ok: true }; }
-    else if (path === '/v1/taxipress-ticket/654321') data = { ticket: { code: '654321', status: 'booked', paymentStatus: 'paid', seats: 1, route: routeData, taxi: booking.taxi, travellerName: 'Shared traveller', amountDue: null } };
+    else if (path === '/v1/taxipress-ticket/v1.browser-fixture.secure-view-capability') data = { ticket: { code: '654321', status: 'booked', paymentStatus: 'paid', seats: 1, route: routeData, taxi: booking.taxi, travellerName: 'Shared traveller', amountDue: null } };
     else { status = 404; data = { error: 'unexpected_test_request', message: path }; }
     await r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
   });
@@ -332,7 +332,7 @@ try {
   const download = p.waitForEvent('download');
   await p.click('[data-action="taxibee-ticket-download"]');
   const ticketHtml = await readFile(await (await download).path(), 'utf8');
-  assert.match(ticketHtml, /\?ticket=654321/);
+  assert.match(ticketHtml, /\?ticket=v1\.browser-fixture\.secure-view-capability/);
   assert.doesNotMatch(ticketHtml, /482 915|FX-260718/);
   const calendarDownload=p.waitForEvent('download');await p.click('[data-action="taxibee-calendar-export"][data-kind="stage"]');
   const calendarText=await readFile(await (await calendarDownload).path(),'utf8');
@@ -468,7 +468,7 @@ try {
   assert.match(await p.locator('#main-content').innerText(), /UGX 7,500\/seat/);
   assert.doesNotMatch(await p.locator('#main-content').innerText(), /Prototype choice|12 of 18 reserved|Position 04/);
   await p.screenshot({ path: evidence + '/taxibee-vip-live-passengers-mobile.png', fullPage: true });
-  await p.goto(base + '/?ticket=654321');
+  await p.goto(base + '/?ticket=v1.browser-fixture.secure-view-capability');
   await p.waitForFunction(() => document.body.innerText.includes('Shared traveller'));
   assert.match(await p.locator('#auth-content').innerText(), /booked · paid/);
   assert.deepEqual(liveErrors, []);

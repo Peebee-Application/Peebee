@@ -86,10 +86,11 @@ export default function TaxipressTicketPage() {
 
   /** The words that carry the ticket to a phone without the app: the code, the trip and what to do. */
   function shareText(b: TaxipressBooking, code: string) {
-    return `Taxipress ticket ${code}: ${taxipressTown(b.route.fromName)} to ${taxipressTown(b.route.toName)}, taxi ${b.taxi.plate}, ${b.seats} seat${b.seats === 1 ? "" : "s"}. Show this code to the driver when you board. See the details: ${window.location.origin}/ticket/${code}`;
+    return `Taxipress ticket ${code}: ${taxipressTown(b.route.fromName)} to ${taxipressTown(b.route.toName)}, taxi ${b.taxi.plate}, ${b.seats} seat${b.seats === 1 ? "" : "s"}. Show this code to the driver when you board. See the details: ${window.location.origin}/ticket/${encodeURIComponent(sent?.publicViewToken || b.publicViewToken || "")}`;
   }
 
   async function shareCode(b: TaxipressBooking, code: string) {
+    if (!sent?.publicViewToken && !b.publicViewToken) { setSendError('Refresh this ticket to get its secure viewing link.'); return; }
     const text = shareText(b, code);
     try {
       if (navigator.share) await navigator.share({ text });
@@ -195,7 +196,7 @@ export default function TaxipressTicketPage() {
               </div>
               {!sent && booking.details?.forSomeoneElse && <button type="button" onClick={() => setPicking(true)} className="text-xs font-semibold text-ink-500 underline-offset-2 hover:underline">Send to someone else</button>}
               {sendError && <p className="text-sm text-ink-500" role="alert">{sendError}</p>}
-              <p className="text-xs text-ink-500">The code opens the ticket's details on any phone, so it also works for someone without a smartphone.</p>
+              <p className="text-xs text-ink-500">The secure link opens the ticket's details on any phone, so it also works for someone without a smartphone.</p>
             </section>
           )}
 

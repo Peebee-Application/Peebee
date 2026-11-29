@@ -970,7 +970,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getTaxipressTracking(id: string) {
       return request<import("./taxipress.js").TaxipressTracking>(`/v1/taxipress/bookings/${encodeURIComponent(id)}/tracking`);
     },
-    /** Public: the details behind a ticket code, for a traveller who is not signed in. */
+    /** Public: accepts only a signed publicViewToken. Boarding codes are rejected. The method name is retained for client compatibility. */
     async getTaxipressTicketByCode(code: string) {
       return request<{ ticket: PublicTaxipressTicket }>(`/v1/taxipress-ticket/${encodeURIComponent(code)}`);
     },
