@@ -44,6 +44,8 @@ jobs:
             (cd apps/$app && npx tsc --noEmit)
             echo "::endgroup::"
           done
+      - name: App-update publisher credential tests
+        run: node --test scripts/bootstrap-app-update-token.test.mjs
       - name: API tests
         working-directory: apps/api
         run: npm test

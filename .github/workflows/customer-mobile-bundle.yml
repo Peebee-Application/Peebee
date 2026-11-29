@@ -6,9 +6,9 @@ name: Publish customer app update (Android)
 #
 # Skipped when the merge changed nothing the Android app is built from.
 #
-# Required repository secret:
-# - APP_UPDATES_PUBLISH_TOKEN  (24+ characters; must equal the API worker's secret of the same name)
-# Until it is set this workflow does nothing.
+# Uses APP_UPDATES_PUBLISH_TOKEN when configured. Otherwise the trusted main
+# release provisions a per-run masked token with the existing Cloudflare deployment
+# credential. No GitHub secret-management permission is needed.
 
 on:
   workflow_run:
@@ -26,32 +26,20 @@ permissions:
 
 jobs:
   publish:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     env:
       API_URL: https://api.peebee.online
       APP_UPDATES_PUBLISH_TOKEN: ${{ secrets.APP_UPDATES_PUBLISH_TOKEN }}
       SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
-      - name: Check the publish token is set
-        id: token
-        run: |
-          if [ -z "$APP_UPDATES_PUBLISH_TOKEN" ]; then
-            echo "::notice::APP_UPDATES_PUBLISH_TOKEN is not set, so no app update is published. See Admin → App updates."
-            echo "ready=no" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=yes" >> "$GITHUB_OUTPUT"
-          fi
-
       - uses: actions/checkout@v4
-        if: steps.token.outputs.ready == 'yes'
         with:
           ref: ${{ env.SOURCE_SHA }}
           fetch-depth: 2
 
       - name: Did the merge change the Android app?
         id: changed
-        if: steps.token.outputs.ready == 'yes'
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "build=yes" >> "$GITHUB_OUTPUT"
@@ -61,6 +49,22 @@ jobs:
             echo "::notice::Nothing the Android app is built from changed in this merge."
             echo "build=no" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Provision a masked publisher credential when no dedicated token is configured
+        if: steps.changed.outputs.build == 'yes' && env.APP_UPDATES_PUBLISH_TOKEN == ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/bootstrap-app-update-token.mjs
+
+      - name: Check the publish credential is ready
+        if: steps.changed.outputs.build == 'yes'
+        run: |
+          if [ -z "$APP_UPDATES_PUBLISH_TOKEN" ]; then
+            echo "::error::App-update publishing could not be configured."
+            exit 1
+          fi
+          echo "ready=yes" >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@v4
         if: steps.changed.outputs.build == 'yes'

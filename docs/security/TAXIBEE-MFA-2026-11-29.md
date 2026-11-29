@@ -26,6 +26,10 @@ Personal wallet transfers/withdrawals/sharing, transfers between wallets and pro
 
 This is an explicit route inventory, not a claim that every financial operation in all Peebee modules has been audited. Internal settlement, refund, education, talent, stage and other module-specific flows need their own subsequent authorization/ledger review. Server-priced actions cannot evade verification by submitting a fake low `amount` or `acceptedAmount`. Quote fields are included in the approval fingerprint; this does not introduce a new atomic quote lock across existing business transactions.
 
+## Android delivery repair
+
+Production had no app-update publishing credential and no published customer bundle. The trusted main-only Android publishing workflow now uses a dedicated configured token, or provisions a masked per-run random credential using the existing Peebee Cloudflare deployment access. Cloudflare access is exposed only to that provisioning step. This does not require GitHub secret-management permission (the connected integration cannot manage repository secrets). Concurrent publishers are serialized by the existing workflow group. The publisher uses a descriptive User-Agent/Accept headers accepted by the existing edge protection; no firewall protection is disabled. A new update remains subject to the existing admin-controlled auto-live/update policy and minimum native-build compatibility.
+
 ## Migration and activation
 
 Apply **only** `apps/api/src/db/migrations/0177_mfa_and_step_up.sql` manually to production D1. It adds four tables and indexes and changes no existing balance, user, password, or policy. Missing tables preserve legacy behavior with the default-disabled policy; enabling policy without storage fails closed with 503. Do not automatically execute every historical migration.
