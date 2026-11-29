@@ -404,13 +404,13 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     return token ? { Authorization: `Bearer ${token}` } : {};
   }
 
-  async function json<T>(res: Response): Promise<T> {
+  async function json<T>(res: Response, anonymous = false): Promise<T> {
     if (!res.ok) {
       // A practice session lasts a day. When it ends, the person goes back to their own session instead of being signed out.
-      if (res.status === 401 && isServerPractice() && typeof window !== "undefined") {
+      if (!anonymous && res.status === 401 && isServerPractice() && typeof window !== "undefined") {
         endServerPractice();
         window.location.replace("/");
-      } else if (res.status === 401 && getToken?.()) onUnauthorized?.();
+      } else if (!anonymous && res.status === 401 && getToken?.()) onUnauthorized?.();
       const body = await res.json().catch(() => ({}));
       const code = (body as { error?: string }).error;
       const message = (body as { message?: string }).message ?? code ?? res.statusText;
@@ -420,17 +420,18 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     return (await res.json()) as T;
   }
 
-  async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  async function request<T>(path: string, init?: RequestInit, anonymous = false): Promise<T> {
     return json<T>(
       await f(`${root}${path}`, {
         ...init,
         headers: {
           // A file upload (FormData) must not carry a JSON content type; the browser sets the multipart boundary itself.
           ...(typeof FormData !== "undefined" && init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
-          ...authHeaders(),
+          ...(anonymous ? {} : authHeaders()),
           ...(init?.headers ?? {}),
         },
       }),
+      anonymous,
     );
   }
 
@@ -972,7 +973,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
     /** Public: accepts only a signed publicViewToken. Boarding codes are rejected. The method name is retained for client compatibility. */
     async getTaxipressTicketByCode(code: string) {
-      return request<{ ticket: PublicTaxipressTicket }>(`/v1/taxipress-ticket/${encodeURIComponent(code)}`);
+      return request<{ ticket: PublicTaxipressTicket }>(`/v1/taxipress-ticket/${encodeURIComponent(code)}`, { credentials: "omit" }, true);
     },
     /** Send a ticket you bought to the person travelling; they get it in My tickets, and you get the code to pass on. */
     async sendTaxipressTicket(id: string, input: { name: string; phone: string }) {

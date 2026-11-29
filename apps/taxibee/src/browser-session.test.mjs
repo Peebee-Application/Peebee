@@ -15,3 +15,10 @@ test('migration and private session updates stay bound to this document',()=>{
  assert.equal(a.getToken(),'marker-a');assert.equal(tab.getItem('token'),'marker-a');assert.equal(local.getItem('token'),null);assert.equal(a.current(),true);
  a.clear();assert.equal(tab.getItem('token'),null);
 });
+test('private account changes invalidate a suspended tab even when its own storage is unchanged',()=>{
+ const local=memory(),privateA=memory(),privateB=memory();privateA.setItem('token','private-a');
+ const a=createBrowserSession(local,privateA,'token'),b=createBrowserSession(local,privateB,'token');
+ b.set('private-b',false);
+ assert.equal(local.getItem('token'),null);assert.equal(privateA.getItem('token'),'private-a');
+ assert.equal(a.current(),false);assert.equal(a.getToken(),'private-a');assert.equal(b.current(),true);
+});

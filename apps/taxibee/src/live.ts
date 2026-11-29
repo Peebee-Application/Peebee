@@ -30,11 +30,11 @@ const preview = new URLSearchParams(location.search).get('preview') === '1';
 const customerHeader = (window as Window & { TaxibeeHeader?: TaxibeeHeader }).TaxibeeHeader;
 if (!preview) installPwa();
 const TOKEN = 'taxibee_customer_token';
-const browserSession = createBrowserSession(localStorage, sessionStorage, TOKEN);
-const getToken = browserSession.getToken;
 const SESSION_EVENT = 'taxibee-session-change-v1';
-const announceSession = () => localStorage.setItem(SESSION_EVENT, crypto.randomUUID());
-const storeToken = (token: string, persistent?: boolean) => { browserSession.set(token, persistent); announceSession(); };
+const browserSession = createBrowserSession(localStorage, sessionStorage, TOKEN, SESSION_EVENT);
+const getToken = browserSession.getToken;
+const announceSession = browserSession.notify;
+const storeToken = (token: string, persistent?: boolean) => browserSession.set(token, persistent);
 const checkSession = () => {
   if (!browserSession.current()) { location.reload(); throw new Error('The account changed in another tab.'); }
 };
@@ -139,6 +139,7 @@ function clearSession(discardDraft = true) {
   customerHeader?.sync();
   restoreSavedDepartures();restoreSearchFilters();
   browserSession.clear();
+  announceSession();
   state.tickets = []; state.walletBalance = 0; appData.transactions = [];
   state.taxibeeOfferCode = ''; state.taxibeeOpenTicket = false;
   state.emergencyContact = ''; state.otherTravelerName = ''; state.otherTravelerPhone = ''; state.isBookingForSomeoneElse = false;
@@ -579,7 +580,7 @@ if (!preview) {
   ui.renderTripTabContent = () => [...scheduledTickets.map(t=>`<article class="card"><h3>${escape(t.fromName)} → ${escape(t.toName)} · ${t.service_class==='vip'?'Taxibee VIP · ':''}${t.queueId?'Trip':'Scheduled'}</h3><p>${escape(t.plate)}${t.service_class==='vip'?' · Highroof · 13 seats':''} · ${escape(t.state)} · ${money(Number(t.amount))}</p><button class="button button--primary" data-action="taxibee-future-ticket" data-id="${escape(t.id)}">View ticket</button></article>`),...bookings.map(b => `<article class="card"><h3>${escape(b.route.fromName)} → ${escape(b.route.toName)}</h3><p>${escape(b.taxi.plate)} · ${escape(b.status)} · ${money(b.amount)}</p><button class="button button--primary" data-action="taxibee-ticket" data-id="${escape(b.id)}">View ticket</button></article>`)].join('') || empty('No journeys yet', 'Bookings made in either customer app appear here.');
   ui.signOut = async () => {
     if (!user) { account?.open('profile'); return; }
-    try { await accountTools?.beforeSignOut(); await seating?.release(); await api.logout(); } finally { clearSession(); announceSession(); applyGuest(); await refresh().catch(report); account?.browse('home'); }
+    try { await accountTools?.beforeSignOut(); await seating?.release(); await api.logout(); } finally { clearSession(); applyGuest(); await refresh().catch(report); account?.browse('home'); }
   };
 }
 
