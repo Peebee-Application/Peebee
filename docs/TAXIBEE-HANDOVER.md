@@ -2,17 +2,66 @@
 
 Updated 29 November 2026. **Continue the existing app. Do not start over.**
 
-## Active continuation — shared MFA and payment verification
+## Live rollout checkpoint — 29 November 2026
 
-Continue `codex/shared-mfa-payment-security`, or current `origin/main` once merged.
-PR 552's ticket/tab hardening is already merged and deployed. **Do not redo it.**
-Read [the MFA release report](security/TAXIBEE-MFA-2026-11-29.md) for scope,
-migration, tests, rollout order and explicit remaining risks. Inspect GitHub CI,
-deployment and actual policy before assuming release/activation is complete.
-Migration 0177 is additive and manually applied; it defaults enforcement off.
-Do not enroll the owner's authenticator or expose secrets/codes in chat.
-The owner enrolls their device and saves codes before mandatory staff MFA.
-API previews must remain disabled until staging has isolated data and secrets.
+**Continue the merged work; do not recreate the app or MFA implementation.**
+[PR 553](https://github.com/Peebee-Application/Peebee/pull/553) merged as
+`c4f8b5e51e110c59412b41b4e478b05614e95389`. Its final CI, browser tests and
+dependency audit passed. See [the security report](security/TAXIBEE-MFA-2026-11-29.md).
+
+The shared deployment [run 46263209802](https://github.com/Peebee-Application/Peebee/actions/runs/46263209802)
+completed every frontend job successfully; **the API job failed**. The direct
+Cloudflare API identified the blocker: code **10136**, “R2 binding error for
+bucket 'peebee': Please enable R2 through the Cloudflare Dashboard.” Listing
+R2 buckets independently returns HTTP 403/code 10042 with the same instruction.
+The deployment token is active with the required permissions. Retrying and
+inheriting existing bindings did not permit deployment. Do not remove the R2
+binding or enable public backend previews as a workaround.
+
+- The owner must enable R2 in the [Peebee Cloudflare account](https://dash.cloudflare.com/5b3ae942adb5457f1fa4d7f5effbf3ff/r2/overview).
+  This requires Cloudflare dashboard setup; no billing changes were made by the agent.
+- API production remains on version `b6a04157-7915-4315-bc5a-a7e6abdd65a8`.
+  The new MFA/password/guest/push API protections are **not yet live**.
+- Taxibee frontend/Worker deployed from verified clean main `c4f8b5e5`, active
+  version `627248fa-b835-4b1a-a8dc-39a96d48197a` (100%). Other web frontends
+  are also published. This does not mean the blocked API security release is active.
+- Migration **0177_mfa_and_step_up.sql** was manually applied successfully;
+  four additive security tables/indexes exist. An operator audit records it.
+- API and Taxibee workers.dev/version previews are disabled and read back false/false.
+  The custom API domain still works. An operator audit records closing API previews.
+- No `security_policy` setting has been written: enrollment/payment enforcement
+  remains at the default off state. Do not claim deployment or activation from source alone.
+
+After R2 setup, verify its API reports success, then deploy the API from clean,
+current main through the usual preflight. Prefer a fresh manual workflow:
+
+```sh
+gh workflow run deploy.yml --ref main -f apps=api -f target=live
+# Wait for successful deployment, then publish the compatible native screens:
+gh workflow run customer-mobile-bundle.yml --ref main
+```
+
+The Android/native publisher repair is already merged: it provisions a masked
+per-run publish credential using existing scoped deployment access if no dedicated
+publish token is configured. No GitHub secret-management access is needed.
+Verify the actual live customer update manifest and checksum before enabling payment
+checks. This is a delivery/build step, not a reason to rewrite any app code.
+
+Only after API/web/native readiness: validate and persist the security policy
+with an operator audit (enable enrollment/payment step-up; initially keep mandatory
+staff MFA and mandatory payment MFA off). The owner enrolls their own authenticator
+and saves recovery codes privately before requiring staff MFA. Never generate the
+owner's factor or request secrets/codes in chat. Continue the explicit remaining
+security review in the report; there is no claim of an unattackable application.
+
+## Retained evidence on the same cloud machine
+
+`/workspace/.onboarding/peebee/` contains the applied-schema, closed-preview,
+blocked-rollout and live-check JSON records. `/tmp/security-mobile-main-build.log`
+records the fresh native bundle build from main; `apps/customer-mobile/www/` is
+build output, not application source. `/tmp/mfa-lazy-dependencies.patch` is a
+**discarded diagnostic experiment**, not a required fix: the R2 error established
+the real deployment blocker. Do not reapply it or redo the implemented security work.
 
 ## Current security continuation — read before the historical notes
 
