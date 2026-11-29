@@ -46,3 +46,17 @@ Backend tests cover RFC 6238 SHA-1 vectors, enrollment encryption and recovery h
 At the first feature commit, deployment and policy activation are **pending**. Inspect the PR/workflow and production readback; do not infer deployment or activation from source code or this document. Final operational evidence will be recorded in the PR and handover.
 
 Remaining work: owner enrollment and staff-MFA enforcement, passkeys/phishing-resistant MFA, broader module-specific payment review, review of other apps' browser token/DOM boundaries, independent authenticated penetration testing, restore exercises, and incident-response/monitoring procedures. Existing GitHub branch-protection configuration is preserved; integration permissions do not allow inspection.
+
+
+## Operational checkpoint after merge
+
+PR 553 merged as c4f8b5e5. Final PR CI and all browser/dependency checks passed.
+Taxibee version 627248fa-b835-4b1a-a8dc-39a96d48197a and every other web frontend
+were published. Migration 0177 is applied and API/Taxibee preview aliases are closed.
+**The shared API deployment is blocked by Cloudflare R2 not being enabled.**
+Explicit API calls returned 10136 on deployment and 403/10042 on bucket listing,
+requesting R2 dashboard activation. The token is valid; all retries preserved the
+existing bindings and active API version b6a04157-7915-4315-bc5a-a7e6abdd65a8.
+No billing setup or replacement storage was provisioned. Enrollment/payment policy
+has not been enabled. Follow docs/TAXIBEE-HANDOVER.md after the owner enables R2;
+do not infer that the API findings are fixed in production from the merged source.
