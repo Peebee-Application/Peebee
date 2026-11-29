@@ -463,3 +463,130 @@ test("payment fingerprints are keyed and rotate with the server key", () => {
     else process.env.JWT_SECRET = previous;
   }
 });
+
+test("guest payment refresh stays bound to one order and cannot subscribe to account-wide pushes", async () => {
+  const x = await setup();
+  try {
+    for (const id of ["guest-own", "guest-other"]) {
+      await x.db.execute({
+        sql: "INSERT INTO lists(id,customer_id,title) VALUES(?,?,?)",
+        args: [id, "security_owner", id],
+      });
+      await x.db.execute({
+        sql: "INSERT INTO orders(id,list_id,customer_id,stage) VALUES(?,?,?,?)",
+        args: [id, id, "security_owner", "Fund"],
+      });
+      await x.db.execute({
+        sql: "INSERT INTO payments(id,order_id,type,amount,status) VALUES(?,?,'collection',100,'successful')",
+        args: [id, id],
+      });
+    }
+    const guest = await issueSessionToken({
+      sub: "security_owner",
+      role: "customer",
+      guestOrderId: "guest-own",
+    });
+    assert.equal(
+      (await x.call("/payments/guest-own/refresh", "GET", undefined, guest))
+        .status,
+      200,
+    );
+    assert.equal(
+      (await x.call("/payments/guest-other/refresh", "GET", undefined, guest))
+        .status,
+      403,
+    );
+    assert.equal(
+      (
+        await x.call(
+          "/push/subscribe",
+          "POST",
+          {
+            endpoint: "https://push.invalid/fixture",
+            keys: { p256dh: "fixture", auth: "fixture" },
+          },
+          guest,
+        )
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await x.db.execute(
+          "SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id='security_owner'",
+        )
+      ).rows[0].n,
+      0,
+    );
+  } finally {
+    x.db.close();
+  }
+});
+test("factor enable and removal revoke existing push endpoints along with account sessions", async () => {
+  const x = await setup();
+  try {
+    const insert = () =>
+      x.db.execute(
+        "INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth) VALUES('fixture','security_owner','https://push.invalid/fixture','fixture','fixture')",
+      );
+    const count = async () =>
+      (
+        await x.db.execute(
+          "SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id='security_owner'",
+        )
+      ).rows[0].n;
+    await insert();
+    const m = await enroll(x);
+    assert.equal(await count(), 0);
+    await insert();
+    const removed = await x.call(
+      "/security/mfa/disable",
+      "POST",
+      { password, method: "recovery", code: m.recoveryCodes[0] },
+      m.token,
+    );
+    assert.equal(removed.status, 200, await removed.clone().text());
+    assert.equal(await count(), 0);
+    assert.equal(
+      (await x.call("/auth/me", "GET", undefined, m.token)).status,
+      401,
+    );
+  } finally {
+    x.db.close();
+  }
+});
+
+test("password changes revoke push endpoints atomically, and failed changes preserve them", async () => {
+  const x = await setup();
+  try {
+    const insert = () =>
+      x.db.execute(
+        "INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth) VALUES('fixture','security_owner','https://push.invalid/fixture','fixture','fixture')",
+      );
+    const count = async () =>
+      (
+        await x.db.execute(
+          "SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id='security_owner'",
+        )
+      ).rows[0].n;
+    const hash = (
+      await x.db.execute(
+        "SELECT password_hash FROM users WHERE id='security_owner'",
+      )
+    ).rows[0].password_hash as string;
+    await insert();
+    await replacePassword(
+      "security_owner",
+      await bcrypt.hash("new-fixture-password", 4),
+      { oldHash: hash },
+    );
+    assert.equal(await count(), 0);
+    await insert();
+    await assert.rejects(() =>
+      replacePassword("security_owner", "hash", { oldHash: hash }),
+    );
+    assert.equal(await count(), 1);
+  } finally {
+    x.db.close();
+  }
+});

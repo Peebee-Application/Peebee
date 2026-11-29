@@ -4,6 +4,7 @@ import {
   requireChangedRow,
   type DbStatement,
 } from "../db/client.js";
+import { hasTable } from "../lib/schema.js";
 import { securityReady } from "./state.js";
 import { randomSecurityToken } from "./crypto.js";
 /** Password replacement, reset-code consumption and token invalidation commit together. */
@@ -65,5 +66,12 @@ export async function replacePassword(
         ],
       },
     );
+  // Push endpoints also carry account data. Revoke them with the password,
+  // including subscriptions without a session_jti from older app versions.
+  if (await hasTable("push_subscriptions"))
+    statements.push({
+      sql: "DELETE FROM push_subscriptions WHERE user_id=?",
+      args: [userId],
+    });
   await executeBatch(statements);
 }

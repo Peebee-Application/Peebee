@@ -1,5 +1,5 @@
-import {enforceAccountSecurity} from '../security/enforce.js';
-import {observeSession} from '../account-tools/sessions.js';
+import { enforceAccountSecurity } from "../security/enforce.js";
+import { observeSession } from "../account-tools/sessions.js";
 import type { Context, Next } from "hono";
 import { db } from "../db/client.js";
 import { isAdminRole, type AdminRole } from "../admin/permissions.js";
@@ -53,11 +53,15 @@ function guestMayCall(method: string, path: string, orderId: string): boolean {
   if (path === `${own}/fund`) return method === "POST";
   if (path === `${own}/chat`) return method === "GET" || method === "POST";
   if (path === `${own}/chat/read`) return method === "POST";
-  if (path === `${own}/voice-note`) return method === "POST" || method === "GET";
+  if (path === `${own}/voice-note`)
+    return method === "POST" || method === "GET";
   if (path === `${own}/photos`) return method === "POST" || method === "GET";
-  if (path.startsWith(`${own}/photos/`) && /^[\w-]+$/.test(path.slice(own.length + 8))) return method === "GET";
+  if (
+    path.startsWith(`${own}/photos/`) &&
+    /^[\w-]+$/.test(path.slice(own.length + 8))
+  )
+    return method === "GET";
   if (/^\/v1\/payments\/[\w-]+\/refresh$/.test(path)) return method === "GET";
-  if (path === "/v1/push/subscribe") return method === "POST";
   return false;
 }
 
@@ -78,18 +82,49 @@ export async function requireAuth(c: Context, next: Next) {
   const header = c.req.header("Authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
   if (!token) {
-    return c.json({ error: "unauthorized", message: "Missing bearer token" }, 401);
+    return c.json(
+      { error: "unauthorized", message: "Missing bearer token" },
+      401,
+    );
   }
 
   let payload: AuthTokenPayload;
   try {
     payload = await verifyToken(token);
   } catch {
-    return c.json({ error: "unauthorized", message: "Invalid or expired token" }, 401);
+    return c.json(
+      { error: "unauthorized", message: "Invalid or expired token" },
+      401,
+    );
   }
 
-  if (payload.guestOrderId && !guestMayCall(c.req.method, c.req.path, payload.guestOrderId)) {
-    return c.json({ error: "guest_scope", message: "Sign in to do that." }, 403);
+  if (
+    payload.guestOrderId &&
+    !guestMayCall(c.req.method, c.req.path, payload.guestOrderId)
+  ) {
+    return c.json(
+      { error: "guest_scope", message: "Sign in to do that." },
+      403,
+    );
+  }
+
+  // A guest capability must never expand from one order to every payment
+  // belonging to the same phone/account, including an MFA-enrolled identity.
+  if (payload.guestOrderId && c.req.method === "GET") {
+    const payment = /^\/v1\/payments\/([\w-]+)\/refresh$/.exec(c.req.path);
+    if (payment) {
+      const row = (
+        await db.execute({
+          sql: "SELECT order_id FROM payments WHERE id=?",
+          args: [payment[1]],
+        })
+      ).rows[0];
+      if (row?.order_id !== payload.guestOrderId)
+        return c.json(
+          { error: "guest_scope", message: "Sign in to see that payment." },
+          403,
+        );
+    }
   }
 
   const res = await db.execute({
@@ -110,33 +145,74 @@ export async function requireAuth(c: Context, next: Next) {
     | undefined;
 
   if (!row) {
-    return c.json({ error: "unauthorized", message: "Invalid or expired token" }, 401);
+    return c.json(
+      { error: "unauthorized", message: "Invalid or expired token" },
+      401,
+    );
   }
   if (row.revoked) {
-    return c.json({ error: "session_ended", message: "You've been signed out. Please log in again." }, 401);
+    return c.json(
+      {
+        error: "session_ended",
+        message: "You've been signed out. Please log in again.",
+      },
+      401,
+    );
   }
   if (row.status === "suspended") {
-    return c.json({ error: "account_suspended", message: "This account has been suspended" }, 403);
+    return c.json(
+      {
+        error: "account_suspended",
+        message: "This account has been suspended",
+      },
+      403,
+    );
   }
   if (!(await hasPeebeeRole(payload.sub, payload.role))) {
-    return c.json({ error: "profile_required", message: "This Peebee app profile is no longer active." }, 403);
+    return c.json(
+      {
+        error: "profile_required",
+        message: "This Peebee app profile is no longer active.",
+      },
+      403,
+    );
   }
   if (payload.role === "admin" && !isAdminRole(row.admin_role)) {
-    return c.json({ error: "admin_access_required", message: "Admin access must be granted by Peebee staff." }, 403);
+    return c.json(
+      {
+        error: "admin_access_required",
+        message: "Admin access must be granted by Peebee staff.",
+      },
+      403,
+    );
   }
   if (await isAwaitingActivation(payload.sub)) {
-    return c.json({ error: "activation_required", message: "Activate your account using the link sent by your sales agent." }, 403);
+    return c.json(
+      {
+        error: "activation_required",
+        message:
+          "Activate your account using the link sent by your sales agent.",
+      },
+      403,
+    );
   }
   if (row.sessions_valid_from) {
     // Both sides are whole seconds, and a token issued by the same request
     // that moved the cutoff shares its second — so equal has to pass.
     if (payload.iat < sqliteSeconds(row.sessions_valid_from)) {
-      return c.json({ error: "session_ended", message: "Please log in again." }, 401);
+      return c.json(
+        { error: "session_ended", message: "Please log in again." },
+        401,
+      );
     }
   }
 
   const forcePasswordChange = !!row.force_password_change;
-  if (forcePasswordChange && !ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED.has(c.req.path) && !c.req.path.startsWith('/v1/security/')) {
+  if (
+    forcePasswordChange &&
+    !ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED.has(c.req.path) &&
+    !c.req.path.startsWith("/v1/security/")
+  ) {
     return c.json(
       {
         error: "password_change_required",
@@ -152,12 +228,12 @@ export async function requireAuth(c: Context, next: Next) {
     adminRole: isAdminRole(row.admin_role) ? row.admin_role : null,
     forcePasswordChange,
   });
-  if (!c.get('securityChecked')) {
-    const denied = await enforceAccountSecurity(c,c.get('user'));
+  if (!c.get("securityChecked")) {
+    const denied = await enforceAccountSecurity(c, c.get("user"));
     if (denied) return denied;
-    c.set('securityChecked',true);
+    c.set("securityChecked", true);
   }
-  await observeSession(c,payload);
+  await observeSession(c, payload);
   await next();
 }
 
@@ -165,7 +241,10 @@ export function requireRole(...roles: AuthTokenPayload["role"][]) {
   return async (c: Context, next: Next) => {
     const user = c.get("user");
     if (!user || !roles.includes(user.role)) {
-      return c.json({ error: "forbidden", message: `Requires role: ${roles.join(" or ")}` }, 403);
+      return c.json(
+        { error: "forbidden", message: `Requires role: ${roles.join(" or ")}` },
+        403,
+      );
     }
     await next();
   };

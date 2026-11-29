@@ -1,3 +1,4 @@
+import { hasTable } from "../lib/schema.js";
 import { Hono } from "hono";
 import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { requireAuth } from "../auth/middleware.js";
@@ -185,6 +186,14 @@ securityRoutes.post("/mfa/confirm", async (c) => {
       sql: "INSERT INTO security_recovery_codes(code_hash,user_id,factor_version) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM account_security WHERE user_id=? AND factor_version=?)",
       args: [recoveryHash(code), user.sub, version, user.sub, version],
     })),
+    ...((await hasTable("push_subscriptions"))
+      ? [
+          {
+            sql: "DELETE FROM push_subscriptions WHERE user_id=? AND EXISTS(SELECT 1 FROM account_security WHERE user_id=? AND factor_version=?)",
+            args: [user.sub, user.sub, version],
+          },
+        ]
+      : []),
   ]);
   if (result[0] !== 1)
     return c.json(
@@ -270,17 +279,30 @@ securityRoutes.post("/mfa/disable", async (c) => {
       },
       400,
     );
-  const removed = await db.execute({
-    sql: "UPDATE account_security SET token_epoch=?,secret_cipher=NULL,factor_version=NULL,enabled_at=NULL,pending_cipher=NULL,pending_jti=NULL,pending_expires_at=NULL WHERE user_id=? AND factor_version=? AND COALESCE(token_epoch,'')=?",
-    args: [
-      randomSecurityToken(),
-      user.sub,
-      state.factor_version,
-      user.authEpoch || "",
-    ],
-  });
-  if (removed.rowsAffected !== 1)
+  try {
+    await executeBatch([
+      {
+        sql: "UPDATE account_security SET token_epoch=?,secret_cipher=NULL,factor_version=NULL,enabled_at=NULL,pending_cipher=NULL,pending_jti=NULL,pending_expires_at=NULL WHERE user_id=? AND factor_version=? AND COALESCE(token_epoch,'')=?",
+        args: [
+          randomSecurityToken(),
+          user.sub,
+          state.factor_version,
+          user.authEpoch || "",
+        ],
+      },
+      requireChangedRow,
+      ...((await hasTable("push_subscriptions"))
+        ? [
+            {
+              sql: "DELETE FROM push_subscriptions WHERE user_id=?",
+              args: [user.sub],
+            },
+          ]
+        : []),
+    ]);
+  } catch {
     return c.json({ message: "Account security changed. Start again." }, 409);
+  }
   await securityAudit(user.sub, "mfa.disabled");
   return c.json({ ok: true, signInAgain: true });
 });
