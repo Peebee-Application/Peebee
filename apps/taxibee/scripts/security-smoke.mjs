@@ -23,6 +23,9 @@ let verified = false,
   spent = false,
   spends = 0,
   checks = 0;
+let parallelMode = false,
+  primaryReads = 0,
+  releaseLate;
 globalThis.fetch = async (url, init) => {
   const auth = init.headers.get("authorization"),
     path = url.pathname;
@@ -38,6 +41,10 @@ globalThis.fetch = async (url, init) => {
     return Response.json({ token: strong, user, ok: true });
   }
   if (path === "/v1/auth/me") {
+    if (parallelMode && auth === "Bearer " + primary && ++primaryReads === 3) {
+      await new Promise((resolve) => (releaseLate = resolve));
+      return Response.json({ error: "session_ended" }, { status: 401 });
+    }
     if (auth === "Bearer " + strong && verified) return Response.json({ user });
     return Response.json(
       {
@@ -180,6 +187,47 @@ try {
   assert.equal(await page.evaluate(() => window.error), undefined);
   assert.equal(spends, 1);
   assert.deepEqual(errors, []);
+  // Parallel reads share one proof. A late old-token 401 must not erase the
+  // newly rotated cookie or sign out the now-verified account.
+  parallelMode = true;
+  verified = false;
+  primaryReads = 0;
+  await page.evaluate(async () => {
+    const login = await (
+      await fetch("/api/v1/auth/login", { method: "POST" })
+    ).json();
+    localStorage.setItem("token", login.token);
+    window.parallelCompleted = 0;
+    window.parallel = Promise.all(
+      Array.from({ length: 3 }, () =>
+        window.client.me().then((x) => {
+          window.parallelCompleted++;
+          return x;
+        }),
+      ),
+    )
+      .then(() => (window.parallelOk = true))
+      .catch((e) => (window.parallelError = e.code || e.message));
+  });
+  await page.getByRole("dialog", { name: "Two-step verification" }).waitFor();
+  await page
+    .getByLabel("Fresh authenticator or unused recovery code")
+    .fill("123456");
+  await page.getByRole("button", { name: "Verify", exact: true }).click();
+  await page.waitForFunction(
+    (token) => localStorage.getItem("token") === token,
+    result.token,
+  );
+  assert.equal(typeof releaseLate, "function");
+  releaseLate();
+  await page.waitForFunction(() => window.parallelOk || window.parallelError);
+  assert.equal(await page.evaluate(() => window.parallelError), undefined);
+  assert.equal(await page.evaluate(() => window.parallelCompleted), 3);
+  assert.equal(
+    (await context.cookies()).find((c) => c.name === COOKIE_NAME)?.value,
+    strong,
+  );
+  assert.equal(await page.evaluate(() => window.unauthorized), undefined);
   // A pending MFA dialog must never overwrite a newer account login.
   verified = false;
   await page.evaluate(() => {
@@ -199,11 +247,12 @@ try {
     await page.evaluate(() => localStorage.getItem("token")),
     "newer-account-session",
   );
-  assert.equal(checks, 1);
+  assert.equal(checks, 2);
   console.log(
     "PASS: MFA login before persistence, HttpOnly cookie rotation, exact payment prompt, grant forwarding and newer-account preservation",
   );
 } finally {
+  releaseLate?.();
   await browser.close();
   server.close();
   globalThis.fetch = originalFetch;

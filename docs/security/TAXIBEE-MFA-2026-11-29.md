@@ -18,7 +18,7 @@ Password-only accounts confirm protected payments with their current Peebee pass
 
 Guest OTP sessions retain their one-order scope. Payment-status reads now check the exact guest order, not just the customer ID. Account-wide push subscriptions require a full sign-in; guests can track their individual order in the app. They cannot spend account wallets, shared wallets or travel allowances; external/cash checkout still uses the existing provider controls. Practice exemptions apply only in the signed practice database context.
 
-Taxibee handles new JWTs through its existing host-only Secure/HttpOnly/SameSite cookie; the browser receives only a session marker. The shared SDK handles verification, token rotation and account-change races for consuming apps. Setup QR codes render locally, never through a third-party QR service. Recovery codes are shown once. Native Android clients need the updated customer bundle; old clients fail closed on protected writes and must update.
+Taxibee handles new JWTs through its existing host-only Secure/HttpOnly/SameSite cookie; the browser receives only a session marker. The shared SDK handles verification, token rotation and account-change races for consuming apps. Parallel reads coalesce MFA proof and retry obsolete authentication responses after same-session rotation; a late old-token 401 does not erase a newly rotated Taxibee cookie. Explicit logout still clears it. Setup QR codes render locally, never through a third-party QR service. Recovery codes are shown once. Native Android clients need the updated customer bundle; old clients fail closed on protected writes and must update.
 
 ## Payment coverage in this release
 

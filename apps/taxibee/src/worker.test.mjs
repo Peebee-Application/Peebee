@@ -212,3 +212,12 @@ test('MFA session rotation stays HttpOnly and one-use payment grants reach the A
   const body=await response.json();assert.ok(body.token.startsWith(SESSION_MARKER+':'));assert.doesNotMatch(JSON.stringify(body),/private.mfa.backend-token/);assert.match(response.headers.get('set-cookie'),/HttpOnly/);assert.equal(response.headers.get('cache-control'),'no-store');
  }finally{globalThis.fetch=original;}
 });
+
+test('an old authenticated 401 never clears a cookie that another request may have rotated',async()=>{
+ const old=globalThis.fetch;globalThis.fetch=async()=>Response.json({error:'session_ended'},{status:401});
+ try{
+  const marker=await markerFor('old.jwt.token');
+  const response=await handleRequest(new Request('https://taxibee.peebee.online/api/v1/auth/me',{headers:{Authorization:'Bearer '+marker,Cookie:`${COOKIE_NAME}=old.jwt.token`}}),{});
+  assert.equal(response.status,401);assert.equal(response.headers.get('set-cookie'),null);
+ }finally{globalThis.fetch=old;}
+});

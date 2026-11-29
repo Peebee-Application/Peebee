@@ -35,10 +35,9 @@ export async function handleRequest(request, env) {
     const credential = headers.get('authorization')?.replace(/^Bearer /, '');
     // An old tab must not replay its legacy bearer through a newer cookie session.
     if (cookie && credential && !isSessionMarker(credential) && credential !== cookie) return Response.json({ error: 'session_changed' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
-    let usedCookie = false;
     if (isSessionMarker(credential)) {
       if (cookie && credential !== await markerFor(cookie)) return Response.json({ error: 'session_changed' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
-      if (cookie) { headers.set('authorization', `Bearer ${cookie}`); usedCookie = true; }
+      if (cookie) { headers.set('authorization', `Bearer ${cookie}`); }
       else headers.delete('authorization');
     }
     // Cloudflare overwrites this inbound field at the edge. Never accept the
@@ -64,7 +63,9 @@ export async function handleRequest(request, env) {
     response.headers.set('Cache-Control', 'no-store');
     response.headers.delete('Set-Cookie');
     const logout = request.method === 'POST' && upstream.pathname === '/v1/auth/logout';
-    if (logout || (usedCookie && response.status === 401)) response.headers.set('Set-Cookie', sessionCookie(''));
+    // A late 401 for an older token must not erase a newly rotated cookie.
+    // The client invalidates its own failed marker; explicit logout clears it.
+    if (logout) response.headers.set('Set-Cookie', sessionCookie(''));
     if (response.ok && unsafe && (upstream.pathname.startsWith('/v1/auth/') || upstream.pathname.startsWith('/v1/security/')) && response.headers.get('content-type')?.includes('application/json')) {
       const data = await response.clone().json().catch(() => null);
       if (data && typeof data.token === 'string' && data.token.length > 0 && data.token.length <= 4096) {

@@ -438,7 +438,15 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     const headers:Record<string,string>={...(typeof FormData !== "undefined" && init?.body instanceof FormData?{}:{'Content-Type':'application/json'}),...Object.fromEntries(new Headers(anonymous?{}:authHeaders()).entries()),...Object.fromEntries(new Headers(init?.headers).entries())};
     for(let attempt=0;attempt<3;attempt++) {
       const response=await f(root+path,{...init,headers});
-      if(!anonymous && getToken?.()!==baseline){await response.body?.cancel();throw new ApiError(409,'session_changed','The signed-in account changed.');}
+      if(!anonymous && getToken?.()!==baseline){
+        const current=getToken?.(),authorization=headers.Authorization||headers.authorization||'';
+        // Another request may just have completed MFA for this same session.
+        // Retry an obsolete authentication response; never clear the new login.
+        if(baseline&&current&&latestToken(baseline)===current&&authorization==='Bearer '+baseline){
+          baseline=current;headers.Authorization='Bearer '+current;delete headers.authorization;
+          if(response.status===401||response.status===428){await response.body?.cancel();continue;}
+        }else{await response.body?.cancel();throw new ApiError(409,'session_changed','The signed-in account changed.');}
+      }
       if(!anonymous&&response.status===428){
         const data=await response.clone().json().catch(()=>null);
         if(['security_verification_required','security_enrollment_required'].includes(data?.error)){
