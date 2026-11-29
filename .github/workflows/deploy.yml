@@ -148,8 +148,12 @@ jobs:
           pnpm run deploy
           echo "| ${{ matrix.app }} | 🟢 Live | Deployed to production |" >> $GITHUB_STEP_SUMMARY
 
+      - name: API previews require isolated security and database bindings
+        if: ${{ env.TARGET != 'live' && matrix.app == 'api' }}
+        run: echo 'Backend version previews are disabled because they share production credentials and data. Use local tests until an isolated API staging environment is configured.'
+
       - name: Deploy ${{ matrix.app }} (PREVIEW)
-        if: ${{ env.TARGET != 'live' && matrix.app != 'taxibee' }}
+        if: ${{ env.TARGET != 'live' && matrix.app != 'taxibee' && matrix.app != 'api' }}
         working-directory: apps/${{ matrix.app }}
         run: |
           echo "🔍 Deploying ${{ matrix.app }} to Cloudflare PREVIEW (alias: $ALIAS)..."

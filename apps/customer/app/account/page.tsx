@@ -8,16 +8,21 @@ import { ProfilePhoto } from "../../components/ProfilePhoto";
 import { PracticeModeCard } from "../../components/PracticeMode";
 import { SavedLocations } from "../../components/SavedLocations";
 import { useAuth } from "../../lib/auth-context";
+import {api,errorMessage} from "../../lib/api";
+import {useState} from "react";
 import { useTranslate } from "../../lib/i18n";
 
 export default function AccountPage() {
   const t = useTranslate();
+  const [securityError,setSecurityError]=useState('');
   const { user, logout } = useAuth();
 
   return (
     <div className="space-y-5 px-4 pb-6 pt-4">
       <h1 className="text-xl font-bold text-ink">{t("account_title")}</h1>
 
+      <button type="button" className="home-card flex w-full items-center gap-3 text-left" onClick={()=>{setSecurityError('');void api.manageAccountSecurity().catch(e=>setSecurityError(errorMessage(e)));}}><Shield className="h-5 w-5 text-gold"/>Authenticator and recovery codes</button>
+      {securityError&&<p role="alert">{securityError}</p>}
       <section className="home-card flex items-center gap-3">
         <ProfilePhoto />
         <span>

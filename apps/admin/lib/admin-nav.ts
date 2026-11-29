@@ -82,6 +82,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "money",
     label: "Money",
     items: [
+      { href: "/settings/security", label: "Account security", icon: CreditCard, hint: "MFA and payment confirmation", visible: can("settings.manage") },
       { href: "/settings/payments", label: "Payments", icon: CreditCard, hint: "MTN / Airtel aggregators", visible: can("payments.manage") },
       { href: "/pricing", label: "Pricing", icon: Calculator, hint: "Fares, distance bands, fuel and rush-hour multipliers, fees", keywords: "price fare per km minimum fuel surge peak night traffic weather cancel waiting delay", visible: can("payments.manage") },
       { href: "/income", label: "Income streams", icon: Banknote, hint: "Every way Peebee earns, by area", keywords: "revenue commission subscription fees ads plans earn", visible: can("stats.view") },

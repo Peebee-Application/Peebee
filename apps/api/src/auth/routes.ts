@@ -19,7 +19,9 @@ import { hashCode, timingSafeEqual } from "../verify/otp.js";
 import { ensureAccountCode, ensureRiderCode } from "../lib/profile-codes.js";
 import { appBaseUrl, createAndSendOtp, maskTarget } from "../verify/service.js";
 import { toAuthUser } from "./serialize.js";
-import { signToken, TOKEN_TTL_SECONDS } from "./jwt.js";
+import { TOKEN_TTL_SECONDS } from "./jwt.js";
+import { issueSessionToken as signToken } from "../security/tokens.js";
+import { replacePassword } from "../security/passwords.js";
 import { requireAuth } from "./middleware.js";
 import { activateGoogleAgent } from "../onboarding/access.js";
 import { addPeebeeRole, hasPeebeeRole, type PeebeeRole } from "./roles.js";
@@ -406,7 +408,7 @@ authRoutes.post("/profiles/activate", requireAuth, async (c) => {
 
   const row = await db.execute({ sql: "SELECT * FROM users WHERE id = ?", args: [user.sub] });
   if (!row.rows[0]) return c.json({ error: "not_found" }, 404);
-  const token = await signToken({ sub: user.sub, role, phone: user.phone });
+  const token = await signToken({ sub: user.sub, role, phone: user.phone }, user);
   return c.json({
     token,
     user: toAuthUser(row.rows[0], role),
@@ -562,22 +564,8 @@ authRoutes.post("/password/reset/confirm", async (c) => {
   }
 
   const passwordHash = await bcrypt.hash(newPassword, 10);
-  await db.execute({
-    sql: "UPDATE otp_codes SET consumed_at = datetime('now') WHERE id = ?",
-    args: [otp.id],
-  });
-  // sessions_valid_from is the point of a reset: someone resetting because
-  // their account was taken needs the intruder's existing session to stop
-  // working, not just their next login attempt to fail. The token issued
-  // below shares this second, and requireAuth treats equal as still valid.
-  // password_set_at also moves forward here — this is a Google-only
-  // account's route to gaining a password it actually knows (see 0020).
-  await db.execute({
-    sql: `UPDATE users SET password_hash = ?, sessions_valid_from = datetime('now'),
-                 password_set_at = datetime('now'), force_password_change = 0, updated_at = datetime('now')
-          WHERE id = ?`,
-    args: [passwordHash, row.id],
-  });
+  try { await replacePassword(row.id,passwordHash,{reset:{id:otp.id,maxAttempts:RESET_MAX_ATTEMPTS}}); }
+  catch { return c.json({error:'invalid_code',message:'This reset code is expired or already used.'},409); }
   // A fresh password also means the old failed-attempt tally is meaningless.
   await clearFailures(`login:${await hashKey(identifier)}`);
 
@@ -630,20 +618,11 @@ authRoutes.post("/password/change", requireAuth, async (c) => {
   }
 
   const passwordHash = await bcrypt.hash(newPassword, 10);
-  // Same reasoning as the OTP reset path: bump sessions_valid_from so every
-  // *other* signed-in session (another device, a stolen token) stops
-  // working. The replacement token issued below shares this second, so
-  // this request's own session survives — changing your password from
-  // Settings shouldn't log you out mid-flow.
-  await db.execute({
-    sql: `UPDATE users SET password_hash = ?, sessions_valid_from = datetime('now'),
-                 password_set_at = datetime('now'), force_password_change = 0, updated_at = datetime('now')
-          WHERE id = ?`,
-    args: [passwordHash, user.sub],
-  });
+  try { await replacePassword(user.sub,passwordHash,{oldHash:row.password_hash,epoch:user.authEpoch}); }
+  catch { return c.json({error:'account_changed',message:'Account security changed. Sign in again.'},409); }
   await clearFailures(lockKey);
 
-  const token = await signToken({ sub: row.id, role: row.role, phone: row.phone });
+  const token = await signToken({ sub: row.id, role: row.role, phone: row.phone }, user);
   const userRow = await db.execute({ sql: "SELECT * FROM users WHERE id = ?", args: [user.sub] });
   return c.json({ token, user: toAuthUser(userRow.rows[0]) });
 });

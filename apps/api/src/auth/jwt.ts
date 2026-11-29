@@ -29,6 +29,10 @@ export type AuthTokenPayload = {
   jti: string;
   /** Seconds since the epoch, compared against users.sessions_valid_from. */
   iat: number;
+  authEpoch?: string;
+  mfaVersion?: string;
+  mfaAt?: number;
+  exp?: number;
   /** Set on a guest-checkout token: it only works on that one order (see GUEST_ALLOWED in middleware). */
   guestOrderId?: string;
   /** Set on a practice-session token: every request it makes runs against the practice database. */
@@ -44,15 +48,19 @@ export async function signToken(payload: {
   phone?: string | null;
   guestOrderId?: string;
   practice?: boolean;
+  authEpoch?: string;
+  mfaVersion?: string;
+  mfaAt?: number;
+  sessionExpiresAt?: number;
 }): Promise<string> {
-  return new SignJWT({ role: payload.role, phone: payload.phone ?? null, ...(payload.guestOrderId ? { gst: payload.guestOrderId } : {}), ...(payload.practice ? { prc: 1 } : {}) })
+  return new SignJWT({ ...(payload.mfaVersion ? {mv:payload.mfaVersion,ma:payload.mfaAt} : {}), ...(payload.authEpoch ? {av:payload.authEpoch} : {}), role: payload.role, phone: payload.phone ?? null, ...(payload.guestOrderId ? { gst: payload.guestOrderId } : {}), ...(payload.practice ? { prc: 1 } : {}) })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(payload.sub)
     .setJti(crypto.randomUUID())
     .setIssuer(ISSUER)
     .setAudience(AUDIENCE)
     .setIssuedAt()
-    .setExpirationTime(`${payload.practice ? PRACTICE_TOKEN_TTL_SECONDS : TOKEN_TTL_SECONDS}s`)
+    .setExpirationTime(payload.sessionExpiresAt ?? `${payload.practice ? PRACTICE_TOKEN_TTL_SECONDS : TOKEN_TTL_SECONDS}s`)
     .sign(secretKey());
 }
 
@@ -60,8 +68,13 @@ export async function verifyToken(token: string): Promise<AuthTokenPayload> {
   const { payload } = await jwtVerify(token, secretKey(), {
     issuer: ISSUER,
     audience: AUDIENCE,
+    algorithms: ["HS256"],
   });
   return {
+    mfaVersion: typeof payload.mv === "string" ? payload.mv : undefined,
+    mfaAt: typeof payload.ma === "number" ? payload.ma : undefined,
+    exp: typeof payload.exp === "number" ? payload.exp : undefined,
+    authEpoch: typeof payload.av === "string" ? payload.av : undefined,
     sub: payload.sub as string,
     role: payload.role as AuthTokenPayload["role"],
     phone: (payload.phone as string | null | undefined) ?? null,

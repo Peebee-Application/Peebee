@@ -35,6 +35,12 @@ const browserSession = createBrowserSession(localStorage, sessionStorage, TOKEN,
 const getToken = browserSession.getToken;
 const announceSession = browserSession.notify;
 const storeToken = (token: string, persistent?: boolean) => browserSession.set(token, persistent);
+window.addEventListener('peebee-security-session', event => {
+  const detail=(event as CustomEvent).detail;
+  if(detail?.previous!==getToken())return;
+  // MFA rotates credentials for this same account. Keep active screen reads valid.
+  event.preventDefault();storeToken(detail.token);
+});
 const checkSession = () => {
   if (!browserSession.current()) { location.reload(); throw new Error('The account changed in another tab.'); }
 };

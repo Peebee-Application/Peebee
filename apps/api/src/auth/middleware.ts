@@ -1,3 +1,4 @@
+import {enforceAccountSecurity} from '../security/enforce.js';
 import {observeSession} from '../account-tools/sessions.js';
 import type { Context, Next } from "hono";
 import { db } from "../db/client.js";
@@ -24,6 +25,7 @@ export type RequestUser = AuthTokenPayload & {
 declare module "hono" {
   interface ContextVariableMap {
     user: RequestUser;
+    securityChecked: boolean;
   }
 }
 
@@ -134,7 +136,7 @@ export async function requireAuth(c: Context, next: Next) {
   }
 
   const forcePasswordChange = !!row.force_password_change;
-  if (forcePasswordChange && !ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED.has(c.req.path)) {
+  if (forcePasswordChange && !ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED.has(c.req.path) && !c.req.path.startsWith('/v1/security/')) {
     return c.json(
       {
         error: "password_change_required",
@@ -150,6 +152,11 @@ export async function requireAuth(c: Context, next: Next) {
     adminRole: isAdminRole(row.admin_role) ? row.admin_role : null,
     forcePasswordChange,
   });
+  if (!c.get('securityChecked')) {
+    const denied = await enforceAccountSecurity(c,c.get('user'));
+    if (denied) return denied;
+    c.set('securityChecked',true);
+  }
   await observeSession(c,payload);
   await next();
 }

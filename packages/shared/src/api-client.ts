@@ -1,3 +1,5 @@
+import {persistSecuritySession} from './security-session.js';
+import {completeSecurityCheck,openAccountSecurity} from './security-dialog.js';
 import type { AttentionParty, AttentionSettings, AttentionSignal, FollowUpMessage, FollowUpMessagePreview } from "./attention.js";
 import type { PublicReceipt } from "./receipt.js";
 import type { AppUpdatesSettings, AppUpdatesUpdate } from "./app-updates.js";
@@ -420,19 +422,58 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     return (await res.json()) as T;
   }
 
+  const sessionChecks = new Map<string,Promise<any>>();
+  const rotations = new Map<string,string>();
+  const latestToken=(token:string):string=>{let current=token;for(let i=0;i<8&&rotations.has(current);i++)current=rotations.get(current)!;return current;};
+  async function securityCall(path:string,data:object|undefined,headers:Record<string,string>,baseline:()=>string|null|undefined,rotate?:(next:any)=>void) {
+    if (getToken?.() !== baseline()) throw new ApiError(409,'session_changed','The signed-in account changed.');
+    const res=await f(root+'/v1/security'+path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json',...headers},...(data?{body:JSON.stringify(data)}:{})});
+    if (getToken?.() !== baseline()) { await res.body?.cancel(); throw new ApiError(409,'session_changed','The signed-in account changed.'); }
+    const result=await json<any>(res);
+    if(typeof result?.token==='string'&&result.user)rotate?.(result);
+    return result;
+  }
   async function request<T>(path: string, init?: RequestInit, anonymous = false): Promise<T> {
-    return json<T>(
-      await f(`${root}${path}`, {
-        ...init,
-        headers: {
-          // A file upload (FormData) must not carry a JSON content type; the browser sets the multipart boundary itself.
-          ...(typeof FormData !== "undefined" && init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
-          ...(anonymous ? {} : authHeaders()),
-          ...(init?.headers ?? {}),
-        },
-      }),
-      anonymous,
-    );
+    let baseline=getToken?.();
+    const headers:Record<string,string>={...(typeof FormData !== "undefined" && init?.body instanceof FormData?{}:{'Content-Type':'application/json'}),...Object.fromEntries(new Headers(anonymous?{}:authHeaders()).entries()),...Object.fromEntries(new Headers(init?.headers).entries())};
+    for(let attempt=0;attempt<3;attempt++) {
+      const response=await f(root+path,{...init,headers});
+      if(!anonymous && getToken?.()!==baseline){await response.body?.cancel();throw new ApiError(409,'session_changed','The signed-in account changed.');}
+      if(!anonymous&&response.status===428){
+        const data=await response.clone().json().catch(()=>null);
+        if(['security_verification_required','security_enrollment_required'].includes(data?.error)){
+          const proofHeaders={Authorization:headers.Authorization||headers.authorization||''};
+          const call=(p:string,b?:object)=>securityCall(p,b,proofHeaders,()=>baseline,next=>{
+            const previous=proofHeaders.Authorization.replace(/^Bearer /,'');
+            rotations.set(previous,next.token);if(rotations.size>64)rotations.delete(rotations.keys().next().value!);
+            if(previous===baseline){persistSecuritySession(previous,next.token,next.user);baseline=getToken?.();}
+            proofHeaders.Authorization='Bearer '+next.token;headers.Authorization='Bearer '+next.token;delete headers.authorization;
+          });
+          const session=data.error==='security_enrollment_required'||data.challenge?.purpose==='session';
+          const key=headers.Authorization||headers.authorization||'';
+          let pending=session?sessionChecks.get(key):undefined;
+          if(!pending){pending=completeSecurityCheck(data,call);if(session)sessionChecks.set(key,pending);}
+          let result;try{result=await pending;}finally{if(session)sessionChecks.delete(key);}
+          const rotated=latestToken(key.replace(/^Bearer /,''));
+          if(rotated!==key.replace(/^Bearer /,'')) {
+            if(baseline===key.replace(/^Bearer /,'')&&getToken?.()===rotated)baseline=rotated;
+            headers.Authorization='Bearer '+rotated;delete headers.authorization;
+          }
+          if(getToken?.()!==baseline)throw new ApiError(409,'session_changed','The signed-in account changed.');
+          if(result?.grant)headers['x-security-grant']=result.grant;
+          continue;
+        }
+      }
+      const data=await json<T>(response,anonymous);
+      // Complete MFA before handing an authentication result to a client UI.
+      if(!anonymous&&path.startsWith('/v1/auth/')&&path!=='/v1/auth/me'&&typeof (data as any)?.token==='string'&&(data as any)?.user){
+        const accepted=await request<{user:AuthUser}>('/v1/auth/me',{headers:{Authorization:'Bearer '+(data as any).token}});
+        if(getToken?.()!==baseline)throw new ApiError(409,'session_changed','The signed-in account changed.');
+        return {...data,token:latestToken((data as any).token),user:accepted.user};
+      }
+      return data;
+    }
+    throw new ApiError(428,'security_retry_required','Start this action again to complete security verification.');
   }
 
   async function activateRequestedProfile<T extends { token: string; user: AuthUser; riderStatus?: "pending_verification"; profileRequired?: "customer" | "rider" }>(
@@ -500,6 +541,17 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
      * as revoked, a copy taken beforehand still works. Callers should clear
      * local storage regardless of whether this succeeds.
      */
+    async manageAccountSecurity() {
+      let baseline=getToken?.();const headers=authHeaders();
+      return openAccountSecurity((path,data)=>securityCall(path,data,headers,()=>baseline,next=>{
+        const previous=(headers.Authorization||'').replace(/^Bearer /,'');
+        if(previous===baseline){persistSecuritySession(previous,next.token,next.user);baseline=getToken?.();}
+        headers.Authorization='Bearer '+next.token;
+      }));
+    },
+    getSecurityEvents:()=>request<{events:{id:string;created_at:string;actor_kind:string;event:string}[]}>('/v1/admin/security/events'),
+    async getSecurityPolicy() { return request<{settings:Record<string,boolean|number>;ready:boolean}>('/v1/admin/security/policy'); },
+    async setSecurityPolicy(settings:Record<string,boolean|number>) { return request<{settings:Record<string,boolean|number>}>('/v1/admin/security/policy',{method:'PUT',body:JSON.stringify(settings)}); },
     async logout() {
       return request<{ ok: true }>("/v1/auth/logout", { method: "POST" });
     },

@@ -29,7 +29,7 @@ export async function handleRequest(request, env) {
     upstream.pathname = url.pathname.slice(4);
     upstream.search = url.search;
     const headers = new Headers();
-    for (const name of ['authorization', 'content-type', 'accept', 'idempotency-key', 'user-agent']) {
+    for (const name of ['authorization', 'content-type', 'accept', 'idempotency-key', 'user-agent', 'x-security-grant']) {
       if (request.headers.has(name)) headers.set(name, request.headers.get(name));
     }
     const credential = headers.get('authorization')?.replace(/^Bearer /, '');
@@ -65,7 +65,7 @@ export async function handleRequest(request, env) {
     response.headers.delete('Set-Cookie');
     const logout = request.method === 'POST' && upstream.pathname === '/v1/auth/logout';
     if (logout || (usedCookie && response.status === 401)) response.headers.set('Set-Cookie', sessionCookie(''));
-    if (response.ok && unsafe && upstream.pathname.startsWith('/v1/auth/') && response.headers.get('content-type')?.includes('application/json')) {
+    if (response.ok && unsafe && (upstream.pathname.startsWith('/v1/auth/') || upstream.pathname.startsWith('/v1/security/')) && response.headers.get('content-type')?.includes('application/json')) {
       const data = await response.clone().json().catch(() => null);
       if (data && typeof data.token === 'string' && data.token.length > 0 && data.token.length <= 4096) {
         const token = data.token;
