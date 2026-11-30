@@ -1,0 +1,34 @@
+{
+  "date": "2026-11-30",
+  "node": "v26.13.0",
+  "checks": [
+    {
+      "app": "api",
+      "command": "pnpm exec tsc --noEmit",
+      "exitCode": 0,
+      "diagnostics": []
+    },
+    {
+      "app": "admin",
+      "command": "pnpm exec tsc --noEmit",
+      "exitCode": 0,
+      "diagnostics": []
+    },
+    {
+      "app": "customer",
+      "command": "pnpm exec tsc --noEmit",
+      "exitCode": 0,
+      "diagnostics": []
+    }
+  ],
+  "eslint": [
+    {
+      "file": "apps/admin/app/settings/delivery/page.tsx",
+      "exitCode": 0
+    },
+    {
+      "file": "apps/customer/app/shoplist/page.tsx",
+      "exitCode": 0
+    }
+  ]
+}

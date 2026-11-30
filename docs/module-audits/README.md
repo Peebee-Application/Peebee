@@ -6,7 +6,7 @@ This is the repeatable audit process for reviewing Peebee services as individual
 
 | Module | Boundary | Baseline | Review | Report |
 | --- | --- | --- | --- | --- |
-| Concierge | Customer shopping list → rider shopping → delivery → settlement | `376935b1b66f29a6afcfc4dea3c110bd712fefda` | Initial audit; see report for findings and unverified gates | [Concierge](concierge/README.md) |
+| Concierge | Customer shopping list → rider shopping → delivery → settlement | `376935b1b66f29a6afcfc4dea3c110bd712fefda` | Six findings addressed in code; local retest recorded; release gates remain | [Audit](concierge/README.md), [remediation](concierge/remediation.md) |
 
 ## Procedure
 

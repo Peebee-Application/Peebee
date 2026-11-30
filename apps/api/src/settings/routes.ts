@@ -491,6 +491,9 @@ const updateSchema = z.object({
   roadDistanceFactor: z.number().min(1).max(3).optional(),
   routingServerUrl: z.union([z.literal(""), z.string().url().max(300).regex(/^https?:\/\//)]).optional(),
   shoppingDeliveryFee: z.number().int().nonnegative().max(1_000_000).optional(),
+  maxOrderValue: z.number().int().min(500).max(100_000_000).optional(),
+  deliveryDefaultEtaMinutes: z.number().int().min(1).max(1440).optional(),
+  conciergePriceChanges: z.enum(["before_funding", "within_funded_amount"]).optional(),
   shoppingUnits: shoppingUnitSettingsSchema.optional(),
   shoppingFeatures: shoppingFeaturesSchema.optional(),
   productVariations: productVariationsSchema.optional(),
@@ -718,6 +721,7 @@ const updateSchema = z.object({
 });
 
 const PAYMENTS_FIELDS = [
+  "conciergePriceChanges",
   "timeFees",
   "paymentsActiveProviders",
   "paymentsDemoMode",
@@ -805,6 +809,10 @@ settingsRoutes.put(
     }
 
     const before = await fullSettings();
+
+    if (parsed.data.maxOrderValue != null) await setSetting("max_order_value", String(parsed.data.maxOrderValue));
+    if (parsed.data.deliveryDefaultEtaMinutes != null) await setSetting("delivery_default_eta_minutes", String(parsed.data.deliveryDefaultEtaMinutes));
+    if (parsed.data.conciergePriceChanges != null) await setSetting("concierge_price_changes", parsed.data.conciergePriceChanges);
 
     if (parsed.data.timeFees) await setSetting("time_fees", JSON.stringify(parsed.data.timeFees));
     if (parsed.data.shoppingUnits) await setSetting("shopping_units_config", JSON.stringify(parsed.data.shoppingUnits));

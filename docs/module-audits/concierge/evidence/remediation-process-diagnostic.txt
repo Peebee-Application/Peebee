@@ -1,0 +1,212 @@
+TAP version 13
+# LibsqlError: SQLITE_ERROR: no such table: failure_injection_missing_table
+#     at mapSqliteError (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:372:16)
+#     at executeStmt (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:277:15)
+#     at file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:90:24
+#     ... 5 lines matching cause stack trace ...
+#     at async settleLegacyShopping (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\shopping-integrity.ts:166:20)
+#     at async <anonymous> (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\routes.ts:3380:19) {
+#   code: 'SQLITE_ERROR',
+#   rawCode: 1,
+#   [cause]: SqliteError: no such table: failure_injection_missing_table
+#       at convertError (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\node_modules\\.pnpm\\libsql@0.4.7\\node_modules\\libsql\\index.js:51:12)
+#       at Database.prepare (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\node_modules\\.pnpm\\libsql@0.4.7\\node_modules\\libsql\\index.js:119:13)
+#       at executeStmt (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:248:28)
+#       at file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:90:24
+#       at Array.map (<anonymous>)
+#       at Sqlite3Client.batch (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:86:38)
+#       at Object.batch (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\concierge-integrity.integration.test.ts:38:26)
+#       at executeBatch (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\db\\client.ts:102:37)
+#       at postLedgerTransaction (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\ledger\\service.ts:105:11)
+#       at async settleLegacyShopping (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\shopping-integrity.ts:166:20) {
+#     code: 'SQLITE_ERROR',
+#     rawCode: 1
+#   }
+# }
+# Subtest: Concierge lifecycle integrity
+    # Subtest: approval replay is rejected and cancellation stays terminal
+    ok 1 - approval replay is rejected and cancellation stays terminal
+      ---
+      duration_ms: 2.0423
+      type: 'test'
+      ...
+    # Subtest: pending approval blocks departure and service switches block creation
+    ok 2 - pending approval blocks departure and service switches block creation
+      ---
+      duration_ms: 70.1593
+      type: 'test'
+      ...
+    # Subtest: duplicate creation cannot create another active order, but cancelled lists can be reused
+    ok 3 - duplicate creation cannot create another active order, but cancelled lists can be reused
+      ---
+      duration_ms: 44.4421
+      type: 'test'
+      ...
+    # Subtest: concurrent legacy settlement pays once and the ledger balances
+    ok 4 - concurrent legacy settlement pays once and the ledger balances
+      ---
+      duration_ms: 13.8941
+      type: 'test'
+      ...
+    # Subtest: shortfall cannot close or pay out; an approved budget reduction resolves it
+    ok 5 - shortfall cannot close or pay out; an approved budget reduction resolves it
+      ---
+      duration_ms: 102.1924
+      type: 'test'
+      ...
+    # Subtest: batch approval is once-only under concurrency and rejects invalid totals and foreign items
+    ok 6 - batch approval is once-only under concurrency and rejects invalid totals and foreign items
+      ---
+      duration_ms: 104.3762
+      type: 'test'
+      ...
+    # Subtest: paid budgets, pending collections and the Admin price-change policy are respected
+    ok 7 - paid budgets, pending collections and the Admin price-change policy are respected
+      ---
+      duration_ms: 57.3578
+      type: 'test'
+      ...
+    # Subtest: failure rolls back payout, refund, ledger and terminal state; retry succeeds
+    ok 8 - failure rolls back payout, refund, ledger and terminal state; retry succeeds
+      ---
+      duration_ms: 147.4666
+      type: 'test'
+      ...
+    # Subtest: cash commission is deducted exactly once
+    ok 9 - cash commission is deducted exactly once
+      ---
+      duration_ms: 67.0411
+      type: 'test'
+      ...
+    # Subtest: unused principal returns once to the original shared wallet
+    ok 10 - unused principal returns once to the original shared wallet
+      ---
+      duration_ms: 54.4938
+      type: 'test'
+      ...
+    # Subtest: refunded promotional money remains restricted credit
+    ok 11 - refunded promotional money remains restricted credit
+      ---
+      duration_ms: 37.4633
+      type: 'test'
+      ...
+    # Subtest: new Admin controls validate, persist, appear publicly and are logged
+    ok 12 - new Admin controls validate, persist, appear publicly and are logged
+      ---
+      duration_ms: 156.4094
+      type: 'test'
+      ...
+    # Subtest: creation request keys replay once, reject changed input and stay scoped to the account
+    ok 13 - creation request keys replay once, reject changed input and stay scoped to the account
+      ---
+      duration_ms: 173.7992
+      type: 'test'
+      ...
+    # Subtest: sandbox payout and refund never touch live balances
+    ok 14 - sandbox payout and refund never touch live balances
+      ---
+      duration_ms: 54.3681
+      type: 'test'
+      ...
+    # Subtest: Admin maximum rejects newly created orders over the ceiling
+    ok 15 - Admin maximum rejects newly created orders over the ceiling
+      ---
+      duration_ms: 17.0641
+      type: 'test'
+      ...
+    # Subtest: missing optional accounting tables retain once-only atomic payout
+    ok 16 - missing optional accounting tables retain once-only atomic payout
+      ---
+      duration_ms: 90.7853
+      type: 'test'
+      ...
+    1..16
+ok 1 - Concierge lifecycle integrity
+  ---
+  duration_ms: 6429.5353
+  type: 'test'
+  ...
+# Collection timed out while pending; marking failed p1
+# Provider check failed while forcing a payment time-out p1 Error: MTN MoMo API user is not set
+#     at apiUser (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\mtn\\wire.ts:45:20)
+#     at async getAccessToken (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\mtn\\wire.ts:126:16)
+#     at async getRequestToPayStatus (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\mtn\\wire.ts:182:17)
+#     at async check (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\mtn\\wire.ts:271:40)
+#     at async Object.checkStatus (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\mtn\\wire.ts:273:88)
+#     at async checkPaymentStatus (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\service.ts:295:18)
+#     at async reconcilePayment (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\reconciliation.ts:237:14)
+#     at async sweepStuckFunding (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\unpaid-release.ts:123:9)
+#     at async TestContext.<anonymous> (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\unpaid-release.integration.test.ts:183:20)
+#     at async Test.run (node:internal/test_runner/test:1409:7)
+# Collection timed out while pending; marking failed p1
+# Subtest: a rider matched to an order nobody pays for is released after the admin-set wait
+    # Subtest: is on by default at 15 minutes, and does nothing at 0
+    ok 1 - is on by default at 15 minutes, and does nothing at 0
+      ---
+      duration_ms: 8.5329
+      type: 'test'
+      ...
+    # Subtest: frees the rider only on old, unpaid, ordinary escrow orders
+    ok 2 - frees the rider only on old, unpaid, ordinary escrow orders
+      ---
+      duration_ms: 30.5959
+      type: 'test'
+      ...
+    # Subtest: running it again changes nothing
+    ok 3 - running it again changes nothing
+      ---
+      duration_ms: 2.3096
+      type: 'test'
+      ...
+    1..3
+ok 2 - a rider matched to an order nobody pays for is released after the admin-set wait
+  ---
+  duration_ms: 4829.8831
+  type: 'test'
+  ...
+# Subtest: an order stuck at Funding is unlocked after the admin-set wait
+    # Subtest: does nothing at 0
+    ok 1 - does nothing at 0
+      ---
+      duration_ms: 1.7557
+      type: 'test'
+      ...
+    # Subtest: moves old stuck orders on and leaves the rest
+    ok 2 - moves old stuck orders on and leaves the rest
+      ---
+      duration_ms: 12.3296
+      type: 'test'
+      ...
+    # Subtest: then the unpaid-assignment sweep frees the rider, and a second run changes nothing
+    ok 3 - then the unpaid-assignment sweep frees the rider, and a second run changes nothing
+      ---
+      duration_ms: 9.1929
+      type: 'test'
+      ...
+    1..3
+ok 3 - an order stuck at Funding is unlocked after the admin-set wait
+  ---
+  duration_ms: 4988.8579
+  type: 'test'
+  ...
+# Subtest: a customer can cancel an order stuck at Funding, even with a payment still pending
+ok 4 - a customer can cancel an order stuck at Funding, even with a payment still pending
+  ---
+  duration_ms: 4403.309
+  type: 'test'
+  ...
+# Subtest: a payment provider that errors does not keep a stuck order locked
+ok 5 - a payment provider that errors does not keep a stuck order locked
+  ---
+  duration_ms: 4465.6277
+  type: 'test'
+  ...
+1..5
+# tests 27
+# suites 0
+# pass 27
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 22140.4942

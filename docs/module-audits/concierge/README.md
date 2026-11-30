@@ -1,5 +1,7 @@
 # Concierge: individual-module audit
 
+**Remediation update, 2026-11-30:** all six findings have code changes and local regression coverage on `codex/concierge-remediation`. See the [remediation and retest record](remediation.md) for current disposition, policy, scope and release gates. The audit below remains the historical baseline; its open-finding descriptions are not the current implementation status.
+
 Date: **2026-11-30, Africa/Kampala**. Baseline: **`376935b1b66f29a6afcfc4dea3c110bd712fefda`** (`origin/main` at audit start). Branch: `codex/concierge-audit`. Source references below are repository-relative and refer to that baseline, unless they point to audit artifacts added here.
 
 ## Verdict and scope
