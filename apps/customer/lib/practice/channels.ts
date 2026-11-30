@@ -19,7 +19,7 @@ export function createChannelsSimulation() {
   let causes: CauseView[] = [sampleCause()];
   let live: LiveHostView | null = null;
   let liveComments: Array<{ id: number; body: string; author: string; createdAt: string; pinned: boolean; mine: boolean }> = [];
-  let tiers = [{ id: "practice-tier", channelId: channel.id, name: "Community supporter", priceUgx: 5000, perks: "Sample member posts", active: true, memberCount: 12 }];
+  let tiers = [{ id: "practice-tier", channelId: channel.id, name: "Community supporter", description: "A sample membership", priceUgx: 5000, periodDays: 30, perks: ["Sample member posts"], active: true, members: 12 }];
   let accounts = [{ id: "practice-payout", network: "MTN", msisdn: "256700000000", maskedMsisdn: "25670••••000", accountName: "Amina (practice)", status: "verified", usableAt: now(), createdAt: now() }];
   const airings: Array<Record<string, unknown>> = [];
   const asset = { id: "practice-video", provider: "mock", source: "platform", title: "Sample video", status: "ready", durationSeconds: 15, width: 640, height: 480, posterUrl: "/home-screensaver/learn.webp", visibility: "public", error: null, createdAt: now() };
