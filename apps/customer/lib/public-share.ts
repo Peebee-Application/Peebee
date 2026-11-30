@@ -1,3 +1,4 @@
+import { handlePracticeRequest } from "@peebee/shared";
 /**
  * Server-side data and text for a product's or dish's own shareable page:
  * what search engines and link previews (WhatsApp, Facebook, X, Telegram…)
@@ -25,8 +26,9 @@ export type PublicDish = {
   };
 };
 
-async function getJson<T>(path: string): Promise<T | null> {
+async function getJson<T>(path: string, practice = false): Promise<T | null> {
   try {
+    if (practice) { const response = handlePracticeRequest("customer", `/v1${path}`, "GET", {}); return response.ok ? await response.json() as T : null; }
     const res = await fetch(`${API_URL}/v1${path}`, { next: { revalidate: 300 } });
     return res.ok ? ((await res.json()) as T) : null;
   } catch {
@@ -36,8 +38,8 @@ async function getJson<T>(path: string): Promise<T | null> {
 
 type Raw = Record<string, unknown>;
 
-export async function fetchPublicProduct(id: string): Promise<PublicProduct | null> {
-  const res = await getJson<{ product?: Raw; store?: Raw | null }>(`/marketplace/products/${encodeURIComponent(id)}`);
+export async function fetchPublicProduct(id: string, practice = false): Promise<PublicProduct | null> {
+  const res = await getJson<{ product?: Raw; store?: Raw | null }>(`/marketplace/products/${encodeURIComponent(id)}`, practice);
   const p = res?.product;
   if (!p) return null;
   const variants = Array.isArray(p.variants) ? (p.variants as Raw[]) : [];
@@ -59,8 +61,8 @@ export async function fetchPublicProduct(id: string): Promise<PublicProduct | nu
   };
 }
 
-export async function fetchPublicDish(restaurantId: string, itemId: string): Promise<PublicDish | null> {
-  return getJson<PublicDish>(`/public/food/${encodeURIComponent(restaurantId)}/items/${encodeURIComponent(itemId)}`);
+export async function fetchPublicDish(restaurantId: string, itemId: string, practice = false): Promise<PublicDish | null> {
+  return getJson<PublicDish>(`/public/food/${encodeURIComponent(restaurantId)}/items/${encodeURIComponent(itemId)}`, practice);
 }
 
 export const productPath = (id: string) => `/product/${encodeURIComponent(id)}`;

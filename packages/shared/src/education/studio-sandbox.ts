@@ -143,6 +143,9 @@ function load(): Store {
   return memory;
 }
 
+/** A detached demo snapshot for the standalone Customer learner simulation. */
+export function practiceStudioSnapshot() { return structuredClone(load()); }
+
 function save(store: Store) {
   memory = store;
   try {

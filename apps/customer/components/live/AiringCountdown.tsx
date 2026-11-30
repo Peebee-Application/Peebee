@@ -1,4 +1,5 @@
 "use client";
+import { customerDocumentUrl } from "../../lib/practice/mode";
 
 import type { AiringView, PostView } from "@peebee/shared";
 import { Bell, BellRing, CalendarClock, Radio } from "lucide-react";
@@ -50,7 +51,7 @@ export function AiringCountdown({ post, event, fullscreen, onStarted }: { post: 
   }, [left > 0]);
 
   async function toggle() {
-    if (!user) { window.location.href = "/login"; return; }
+    if (!user) { window.location.href = customerDocumentUrl("/login"); return; }
     setBusy(true);
     setError(null);
     try {

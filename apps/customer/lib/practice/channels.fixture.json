@@ -1,0 +1,103 @@
+{
+  "enabled": true,
+  "channelsOpen": true,
+  "ageDeclarationRequired": true,
+  "minAge": 13,
+  "handle": {
+    "min": 3,
+    "max": 30
+  },
+  "maxBioChars": 300,
+  "maxLinks": 5,
+  "publishing": {
+    "personalPosting": true,
+    "publishers": [
+      "channel",
+      "store",
+      "restaurant",
+      "learn",
+      "driver"
+    ],
+    "postTypes": [
+      "video",
+      "image",
+      "carousel",
+      "text"
+    ],
+    "maxCaptionChars": 2200,
+    "maxCarouselImages": 10,
+    "maxPollOptions": 4,
+    "maxTags": 10,
+    "maxImageMb": 8,
+    "maxAudioMb": 25,
+    "schedulingEnabled": true,
+    "commentsEnabled": true,
+    "reactionsEnabled": true,
+    "maxCommentChars": 500
+  },
+  "moderationMode": "after",
+  "live": {
+    "enabled": true,
+    "commentsEnabled": true,
+    "helperEnabled": true,
+    "maxMinutes": 120,
+    "broadcastsEnabled": false,
+    "premieresEnabled": false,
+    "minLeadMinutes": 2,
+    "maxLeadDays": 30,
+    "maxProgramItems": 12,
+    "maxLoops": 5,
+    "remindersEnabled": true
+  },
+  "monetization": {
+    "enabled": true,
+    "memberships": true,
+    "payPerView": true,
+    "tips": true,
+    "gifts": true,
+    "giftOptions": "Rose:1000,Star:5000,Crown:20000",
+    "maxTiers": 3,
+    "minTierPriceUgx": 1000,
+    "maxTierPriceUgx": 500000,
+    "minPayPerViewUgx": 500,
+    "maxPayPerViewUgx": 100000,
+    "minTipUgx": 500,
+    "maxTipUgx": 500000,
+    "maxPreviewSeconds": 60,
+    "earningsToWalletEnabled": true
+  },
+  "kyc": {
+    "required": true,
+    "withdrawalsEnabled": true,
+    "minWithdrawUgx": 5000,
+    "idTypes": [
+      "national_id",
+      "passport",
+      "driving_permit"
+    ],
+    "requireSelfie": true,
+    "requireIdBack": false,
+    "minAge": 18
+  },
+  "causes": {
+    "enabled": true,
+    "requireApproval": true,
+    "minGoalUgx": 10000,
+    "maxGoalUgx": 100000000,
+    "minDays": 1,
+    "maxDays": 90,
+    "allowAllOrNothing": false,
+    "defaultFundingMode": "keep",
+    "guestDonations": true,
+    "donorTipEnabled": true,
+    "minDonationUgx": 1000,
+    "maxDonationUgx": 5000000,
+    "allowAnonymous": true,
+    "allowWalletPayment": true,
+    "allowMobileMoney": true
+  },
+  "rewards": {
+    "enabled": false,
+    "minCashoutPoints": 1000
+  }
+}

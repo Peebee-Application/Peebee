@@ -1,3 +1,4 @@
+import { customerDocumentUrl } from "./practice/mode";
 import { configurePracticeSession, createApiClient, friendlyErrorMessage } from "@peebee/shared";
 import { createCustomerFetch, leavePracticeForLiveSession } from "./live-session";
 
@@ -20,7 +21,7 @@ function onUnauthorized() {
   leavePracticeForLiveSession(TOKEN_KEY, null);
   window.localStorage.removeItem(TOKEN_KEY);
   window.localStorage.removeItem(USER_KEY);
-  if (!window.location.pathname.startsWith("/login")) window.location.href = "/login";
+  if (!window.location.pathname.startsWith("/login")) window.location.href = customerDocumentUrl("/login");
 }
 
 export const api = createApiClient({

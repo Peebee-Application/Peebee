@@ -1,4 +1,8 @@
 export { OrderStage, ORDER_STAGES } from "./order-stage.js";
+export { handlePracticeRequest } from "./practice-runtime.js";
+export { practiceSpotlightPosts } from "./practice-spotlight-posts.js";
+export { practiceStudioSnapshot } from "./education/studio-sandbox.js";
+export { practiceWalletBalance, practiceWalletSpend, practiceWalletRefund } from "./practice-wallet.js";
 export type { OrderStage as OrderStageValue } from "./order-stage.js";
 export { PaymentRail } from "./payment-rail.js";
 export { roundedFromNote, roundFare, round500, roundNearest, floor500, ceil500, snap500, roundWith, setRoundingRule, getRoundingRule, normaliseRoundingRule, DEFAULT_ROUNDING_RULE } from "./fare.js";

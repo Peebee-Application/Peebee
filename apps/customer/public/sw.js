@@ -236,6 +236,9 @@ async function networkFirst(request, cacheName) {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
+  // UI practice uses the real pages with disposable RAM ports. Do not cache
+  // its documents, route payloads or assets from an already-controlling worker.
+  if (url.searchParams.get("practice") === "ui" || (request.referrer && new URL(request.referrer).searchParams.get("practice") === "ui")) return;
 
   if (ON_OLD_HOST && url.origin === self.location.origin) {
     // Same path and query on the new address (the browser keeps the #fragment). Everything else goes to the network.

@@ -833,7 +833,7 @@ function practiceGuestRequest(path: string, method: string, body: Record<string,
   return practiceError("Creating an account from a guest order isn't part of practice. Your live account was not changed.");
 }
 
-function handlePracticeRequest(role: PracticeRole, path: string, method: string, body: Record<string, unknown>, query = new URLSearchParams()): Response {
+export function handlePracticeRequest(role: PracticeRole, path: string, method: string, body: Record<string, unknown>, query = new URLSearchParams()): Response {
   let state = loadState(role);
   const save = (patch: Partial<PracticeState>) => {
     // A new simulated checkout must not inherit the previous order's purchases.
@@ -1825,28 +1825,31 @@ async function overlayTaxipressSettings(sample: Response, real: () => Promise<Re
   }
 }
 
-export function createPracticeFetch(role: PracticeRole, realFetch: typeof fetch = fetch): typeof fetch {
+export function createPracticeFetch(role: PracticeRole, realFetch: typeof fetch = fetch, isolated?: { settings: unknown; user: unknown }): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     // Practising against the shared world: the server answers, nothing is simulated here.
-    if (isServerPractice()) return realFetch(input, init);
+    if (!isolated && isServerPractice()) return realFetch(input, init);
     const request = input instanceof Request ? input : null;
     const url = new URL(request?.url ?? String(input), typeof window !== "undefined" ? window.location.origin : "http://localhost");
     const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
-    const practice = isPracticeMode();
+    const practice = !!isolated || isPracticeMode();
     const sandbox = !practice && isSandboxDemo();
 
     // The settings are always the real ones; they also tell this app whether staff have put the platform in sandbox.
     if (url.pathname === "/v1/settings") {
+      if (isolated) return jsonResponse({ settings: isolated.settings });
       const response = await realFetch(input, init);
       if (method === "GET") void response.clone().json().then((body: { settings?: { platformEnvironment?: unknown } }) => rememberPlatformEnvironment(body?.settings?.platformEnvironment)).catch(() => undefined);
       return response;
     }
     if (!practice && !sandbox) return realFetch(input, init);
+    if (isolated && url.pathname === "/v1/auth/me") return jsonResponse({ user: isolated.user });
+    if (isolated && url.pathname.startsWith("/v1/practice/")) return jsonResponse({ ok: true, available: true, practice: { shouldPrompt: false, completed: false } });
     if (url.pathname.startsWith("/v1/practice/") || (url.pathname === "/v1/auth/me" && method === "GET")) return realFetch(input, init);
     // Signing in and out stays real in sandbox: the developer still uses their own account.
     if (sandbox && url.pathname.startsWith("/v1/auth/")) return realFetch(input, init);
     if (url.pathname === "/v1/auth/logout" && method === "POST") return jsonResponse({ ok: true });
-    if (!url.pathname.startsWith("/v1/")) return realFetch(input, init);
+    if (!url.pathname.startsWith("/v1/")) return isolated ? jsonResponse({ error: "practice_external_request", message: "This request is simulated in practice." }, 503) : realFetch(input, init);
     // Channels, creator video and ads. Sandbox talks to the real sandbox data; practice mode never creates anything real.
     if (CHANNELS_PATHS.test(url.pathname)) {
       if (sandbox) return realFetch(input, init);
@@ -1864,7 +1867,7 @@ export function createPracticeFetch(role: PracticeRole, realFetch: typeof fetch 
     const sample = handlePracticeRequest(role, url.pathname, method, parseBody(init), url.searchParams);
     // Taxipress's routes and taxis are the sample's, but the options staff control (luggage, assistance, languages, cash, limits)
     // are the platform's real settings, so what admin changes shows up here too.
-    if (role === "customer" && method === "GET" && url.pathname === "/v1/taxipress/config") return overlayTaxipressSettings(sample, () => realFetch(input, init));
+    if (!isolated && role === "customer" && method === "GET" && url.pathname === "/v1/taxipress/config") return overlayTaxipressSettings(sample, () => realFetch(input, init));
     return sample;
   }) as typeof fetch;
 }

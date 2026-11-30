@@ -3,12 +3,12 @@ import { absoluteImage } from "../../../lib/public-share";
 import { channelPath, clipText, fetchPublicChannel, siteUrl } from "../../../lib/public-channels";
 import { ChannelPageClient } from "./ChannelPageClient";
 
-type Props = { params: Promise<{ handle: string }> };
+type Props = { params: Promise<{ handle: string }>; searchParams: Promise<{ practice?: string }> };
 
 /** A channel's own page: its name, bio and picture for search engines and link previews. */
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { handle } = await params;
-  const data = await fetchPublicChannel(handle);
+  const data = await fetchPublicChannel(handle, (await searchParams).practice === "ui");
   if (!data) return { title: "Channel | Peebee", robots: { index: false } };
   const c = data.channel;
   const title = `${c.displayName} (@${c.handle}) on Peebee`;
@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function ChannelPage({ params }: Props) {
+export default async function ChannelPage({ params, searchParams }: Props) {
   const { handle } = await params;
   return <ChannelPageClient handle={handle} />;
 }

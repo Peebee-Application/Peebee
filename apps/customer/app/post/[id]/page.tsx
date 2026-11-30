@@ -3,12 +3,12 @@ import { absoluteImage } from "../../../lib/public-share";
 import { clipText, fetchPublicPost, postPath, siteUrl } from "../../../lib/public-channels";
 import { PostPageClient } from "./PostPageClient";
 
-type Props = { params: Promise<{ id: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ practice?: string }> };
 
 /** One post's own link. A locked post previews only what its creator lets the public see. */
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { id } = await params;
-  const data = await fetchPublicPost(id);
+  const data = await fetchPublicPost(id, (await searchParams).practice === "ui");
   if (!data) return { title: "Post | Peebee", robots: { index: false } };
   const p = data.post;
   const who = p.publisher?.name ?? "Peebee";
@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function PostPage({ params }: Props) {
+export default async function PostPage({ params, searchParams }: Props) {
   const { id } = await params;
   return <PostPageClient id={id} />;
 }

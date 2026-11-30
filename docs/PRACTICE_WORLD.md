@@ -1,5 +1,7 @@
 # The shared practice world
 
+Customer practice now uses a separate, UI-only session: see [Customer practice replica](CUSTOMER_PRACTICE.md). It renders the existing Customer pages with fictional responses held only in RAM. The database-backed world below still describes the other apps until their individual conversion.
+
 Practice and Sandbox are the same thing seen two ways, on **one database**: demo customers, riders, merchants, restaurants, stores, menus and orders, all tagged `sandbox`.
 
 - **Sandbox** (Admin → Platform state) is the whole platform looking at that data. Everyone sees it.

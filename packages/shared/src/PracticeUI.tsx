@@ -5,20 +5,17 @@ import { createPortal } from "react-dom";
 import { endServerPractice, launchServerPractice, type ServerRole } from "./practice-server.js";
 import { isPracticeMode } from "./practice-runtime.js";
 
-/** The one Peebee practice blue (matches the "Start practice" button). Practice is blue. */
-export const PRACTICE_BLUE = "#0284c7";
+/** Navy identifies practice without drawing an outline around the app. */
+export const PRACTICE_BLUE = "#142b46";
 
 /* Self-contained styles: apps' Tailwind builds don't scan this package, and the
  * colours here must not depend on app-specific theme variables. */
 const CSS = `
-.pb-practice-frame{position:fixed;z-index:2147483000;pointer-events:none;
-  top:env(safe-area-inset-top,0px);right:env(safe-area-inset-right,0px);bottom:env(safe-area-inset-bottom,0px);left:env(safe-area-inset-left,0px);
-  border:3px solid ${PRACTICE_BLUE};border-radius:14px}
 .pb-practice-tab{position:fixed;z-index:2147483001;pointer-events:none;display:flex;align-items:center;gap:2px;
   top:env(safe-area-inset-top,0px);right:calc(env(safe-area-inset-right,0px) + 26px);
   height:24px;padding:0 3px 0 11px;background:${PRACTICE_BLUE};color:#fff;
   border-radius:0 0 12px 12px;font:700 11px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:.02em;
-  box-shadow:0 6px 14px -8px rgba(2,132,199,.7)}
+  box-shadow:0 6px 14px -8px rgba(20,43,70,.7)}
 .pb-practice-tab::before,.pb-practice-tab::after{content:"";position:absolute;top:0;width:12px;height:12px;pointer-events:none}
 .pb-practice-tab::before{left:-12px;background:radial-gradient(circle at 0 100%,transparent 11.5px,${PRACTICE_BLUE} 12px)}
 .pb-practice-tab::after{right:-12px;background:radial-gradient(circle at 100% 100%,transparent 11.5px,${PRACTICE_BLUE} 12px)}
@@ -73,26 +70,18 @@ export function usePracticeModeActive(): boolean {
 }
 
 /**
- * Practice-mode indicator for every app: a blue border around the visible
- * screen (inside safe areas) with a "Practice mode" tab hanging from the top
- * edge at the right, joined to the border with inner curves. Only the X takes
- * taps; it calls the app's own exit logic.
+ * Practice-mode indicator: a navy tab with the app's own exit action.
+ * It adds no frame, spacing, or outline to the real application layout.
  */
 export function PracticeModeFrame({ onExit, label = "Practice mode" }: { onExit: () => void | Promise<void>; label?: string }) {
   const active = usePracticeModeActive();
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (!active) return;
-    document.documentElement.classList.add("peebee-practice");
-    return () => document.documentElement.classList.remove("peebee-practice");
-  }, [active]);
   if (!active) return null;
   async function exit() { setBusy(true); try { await onExit(); } finally { setBusy(false); } }
   // Portalled to <body> so no transformed/overflowing app container can trap or clip it.
   return createPortal(
     <>
       <PracticeStyles />
-      <div className="pb-practice-frame" aria-hidden="true" />
       <div className="pb-practice-tab" role="status" aria-label="Practice mode is on">
         <span>{label}</span>
         <button type="button" className="pb-practice-x" onClick={exit} disabled={busy} aria-label="Exit practice mode" title="Exit practice mode">

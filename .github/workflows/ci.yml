@@ -73,6 +73,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build ${{ matrix.app }}
         run: pnpm --filter ${{ matrix.app }} build
+      - name: Install Customer practice test browser
+        if: matrix.app == 'customer'
+        run: pnpm --filter customer exec playwright install --with-deps chromium
+      - name: Verify Customer UI practice isolation
+        if: matrix.app == 'customer'
+        run: |
+          pnpm --filter customer exec next start -p 3110 > /tmp/customer-practice.log 2>&1 &
+          trap 'kill $!' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:3110/practice > /dev/null; then break; fi
+            sleep 1
+          done
+          pnpm --filter customer test:practice
 
   taxibee:
     runs-on: ubuntu-latest

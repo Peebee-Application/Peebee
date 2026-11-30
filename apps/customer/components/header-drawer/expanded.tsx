@@ -8,7 +8,6 @@ import {
   exitPracticeMode,
   isPracticeJourneyComplete,
   isPracticeMode,
-  launchPractice,
 } from "@peebee/shared";
 import {
   BadgeDollarSign,
@@ -29,6 +28,7 @@ import {
   Wallet,
 } from "lucide-react";
 import Link from "next/link";
+import { exitCustomerPractice, isCustomerUiPractice, openCustomerPractice } from "../../lib/practice/mode";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
@@ -296,6 +296,7 @@ function DrawerPractice() {
   if (available == null) return null;
   if (active) {
     async function exit() {
+      if (isCustomerUiPractice()) { exitCustomerPractice("/"); return; }
       const completed = isPracticeJourneyComplete("customer");
       exitPracticeMode("customer");
       if (completed) await api.completePractice("customer").catch(() => undefined);
@@ -321,7 +322,7 @@ function DrawerPractice() {
         type="button"
         disabled={!available}
         className="d-btn d-btn-sky"
-        onClick={() => { void launchPractice("customer").then((path) => window.location.assign(path)); }}
+        onClick={() => openCustomerPractice()}
       >
         {available ? "Open customer practice" : "Practice is currently unavailable"}
       </button>

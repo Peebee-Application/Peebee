@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "ready": true,
+  "aiEnabled": true,
+  "tutoringEnabled": true,
+  "uploadsEnabled": true,
+  "publishingEnabled": true,
+  "sellingEnabled": true,
+  "maxUploadMb": 20,
+  "maxModules": 6,
+  "maxLessons": 5,
+  "maxResources": 10,
+  "reviewRequired": true
+}

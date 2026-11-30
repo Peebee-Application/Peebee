@@ -5,8 +5,8 @@ import { ugx } from "../../lib/public-share";
 export const metadata = { title: "Give | Peebee" };
 
 /** Public give home: lists live causes. Uses the normal app nav, not the wallet track. */
-export default async function GivePage() {
-  const data = await fetchPublicCauses();
+export default async function GivePage({ searchParams }: { searchParams: Promise<{ practice?: string }> }) {
+  const data = await fetchPublicCauses((await searchParams).practice === "ui");
   const causes = data?.causes ?? [];
   return (
     <div className="px-5 pb-8 pt-4">

@@ -1,11 +1,12 @@
 import type { JawgLightStyle } from "@peebee/shared";
 import { api } from "./api";
+import { isCustomerUiPractice } from "./practice/mode";
 
 const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 export type Tiles = { url: string; attribution: string; jawg?: { accessToken: string; adminLightStyle: JawgLightStyle } };
 
-export const OSM_TILES: Tiles = { url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: OSM_ATTR };
+export const OSM_TILES: Tiles = { get url() { return isCustomerUiPractice() ? "/practice-map.svg" : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"; }, attribution: OSM_ATTR };
 
 /** Same provider choice as LocationMapPicker. Google and Mapbox need their
  * own SDKs for an interactive map, so these maps use plain OpenStreetMap

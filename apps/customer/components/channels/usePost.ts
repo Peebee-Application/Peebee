@@ -1,4 +1,5 @@
 "use client";
+import { customerDocumentUrl } from "../../lib/practice/mode";
 
 import type { PostView } from "@peebee/shared";
 import { useCallback, useState } from "react";
@@ -15,7 +16,7 @@ export function usePost(initial: PostView) {
   const [sheet, setSheet] = useState<null | "comments" | "tip" | "report">(null);
 
   const toggleLike = useCallback(async () => {
-    if (!user) { window.location.href = "/login"; return; }
+    if (!user) { window.location.href = customerDocumentUrl("/login"); return; }
     const was = liked;
     setLiked(!was);
     setLikes((n) => Math.max(0, n + (was ? -1 : 1)));

@@ -129,7 +129,7 @@ settingsRoutes.put("/admin/staff/:id/financial-access", requireAuth, requireRole
   return c.json({ ok: true });
 });
 
-async function fullSettings() {
+export async function fullSettings() {
   const [delivery, matching, activeProviders, demoMode, flwDirectMobileMoney, flwDirectCard, paymentsPendingTimeout, paymentsLateWatch, requireVerifiedNumbers, wallet, voiceNoteMaxSeconds, monetization, platformEnvironment, practiceModeEnabled, riderReserve, callsActiveProvider, mapsActiveProvider, navMode, merchantPayments, merchantSandbox, merchantCustody, merchantFrozen, vsla, lugandaAudio, pro, services] =
     await Promise.all([
       getDeliverySettings(),

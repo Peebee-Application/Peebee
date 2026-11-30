@@ -1,9 +1,5 @@
-"use client";
-
-import { launchPractice } from "@peebee/shared";
-import { useEffect } from "react";
+import { redirect } from "next/navigation";
 
 export default function PracticeEntryPage() {
-  useEffect(() => { void launchPractice("customer").then((path) => window.location.replace(path)); }, []);
-  return <p className="p-5 text-sm text-ink-500">Opening the real customer app with safe practice data…</p>;
+  redirect("/?practice=ui");
 }

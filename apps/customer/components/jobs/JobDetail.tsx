@@ -1,4 +1,5 @@
 "use client";
+import { customerDocumentUrl } from "../../lib/practice/mode";
 
 import type { TalentApplicant, TalentConfig, TalentJob } from "@peebee/shared";
 import { BadgeCheck, Flag, MapPin, MessageCircle, Rocket, UserPlus } from "lucide-react";
@@ -221,7 +222,7 @@ function EmployerPanel({ job, config, reload }: { job: TalentJob; config: Talent
               </div>
             ) : null}
             {a.contractId ? <Link href={`/services/hire/contracts/${a.contractId}`} className={primaryBtn}>Open the job</Link> : null}
-            {open === a.id ? <AcceptPanel applicant={a} job={job} config={config} onDone={(contractId) => { setOpen(null); loadApplicants(); reload(); if (contractId) window.location.assign(`/services/hire/contracts/${contractId}`); }} onError={setFailure} /> : null}
+            {open === a.id ? <AcceptPanel applicant={a} job={job} config={config} onDone={(contractId) => { setOpen(null); loadApplicants(); reload(); if (contractId) window.location.assign(customerDocumentUrl(`/services/hire/contracts/${contractId}`)); }} onError={setFailure} /> : null}
             {a.status !== "rejected" ? (
               <details className="rounded-2xl border border-[var(--border-faint)] p-3"><summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold"><MessageCircle className="h-4 w-4 text-gold" aria-hidden />Messages</summary><div className="pt-3"><ApplicationChat applicationId={a.id} /></div></details>
             ) : null}

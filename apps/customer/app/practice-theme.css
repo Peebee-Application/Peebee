@@ -1,0 +1,77 @@
+/* The same UI and component styles, with a practice-only navy token palette.
+   The live app never receives data-practice-ui, so its palette is unchanged. */
+:root[data-practice-ui="customer"] {
+  --color-black: 10 27 48;
+  --color-black-700: 20 43 70;
+  --color-black-900: 8 22 40;
+  --color-ink: 16 38 65;
+  --color-ink-500: 77 97 122;
+  --color-ink-900: 10 27 48;
+  --color-ink-gold: 10 27 48;
+  --color-navy: 16 38 65;
+  --color-navy-400: 40 69 105;
+  --color-navy-700: 10 27 48;
+  --border-faint: rgb(16 38 65 / .1);
+  --restaurant-cover-base-tint: 10 27 48;
+  --restaurant-cover-scroll-tint: 10 27 48;
+  --scene-primary: 20 43 70;
+  --scene-secondary: 28 55 86;
+  --stage-ink: #0a1b30;
+}
+
+:root[data-practice-ui="customer"][data-theme="dark"] {
+  --color-cream: 8 22 40;
+  --color-cream-50: 8 22 40;
+  --color-cream-100: 16 38 65;
+  --color-ink: 245 245 245;
+  --color-ink-500: 167 187 209;
+  --color-ink-900: 245 245 245;
+  --color-navy: 198 213 230;
+  --color-navy-400: 220 230 242;
+  --color-navy-700: 167 187 209;
+  --surface-card: 16 38 65;
+  --surface-muted: 24 49 78;
+  --surface-input: 20 43 70;
+  --border-faint: rgb(198 213 230 / .14);
+  --stage-card: #102641;
+  --chat-bg: 20 43 70;
+}
+
+:root[data-practice-ui="customer"].customer-drawer-stage,
+:root[data-practice-ui="customer"].customer-drawer-stage body {
+  --stage-ink: #0a1b30;
+  background-color: rgb(var(--color-black)) !important;
+}
+
+:root[data-practice-ui="customer"][data-theme="dark"] .customer-drawer {
+  background: rgb(var(--surface-card));
+}
+
+:root[data-practice-ui="customer"]:has(.customer-chrome) .chat-drawer {
+  --surface-card: 16 38 65;
+  --surface-muted: 24 49 78;
+  --surface-input: 20 43 70;
+}
+
+:root[data-practice-ui="customer"] .follow-up-footer,
+:root[data-practice-ui="customer"][data-theme="dark"] .customer-nav-capsule {
+  background: rgb(var(--color-black-900));
+}
+
+:root[data-practice-ui="customer"][data-theme="dark"] .customer-nav-scrim {
+  --scrim-tint: 8 22 40;
+}
+
+:root[data-practice-ui="customer"] .customer-drawer {
+  --d-ink: rgb(var(--color-ink));
+  --d-muted: rgb(var(--color-ink-500));
+  --d-card: rgb(var(--surface-card));
+  --d-field: rgb(var(--surface-input));
+  --d-line: var(--border-faint);
+}
+
+:root[data-practice-ui="customer"] .d-btn-gold,
+:root[data-practice-ui="customer"] .d-radio-dot.is-on,
+:root[data-practice-ui="customer"] .d-match-card.is-selected {
+  color: rgb(var(--color-ink-gold));
+}
