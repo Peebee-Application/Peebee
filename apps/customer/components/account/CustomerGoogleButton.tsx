@@ -6,6 +6,7 @@ import { api } from "../../lib/api";
 import { classifyAuthError, type AuthNotice } from "../../lib/auth-notice";
 import { useAuth } from "../../lib/auth-context";
 import { AuthNoticeView, GoogleMark } from "./AuthUi";
+import { isCustomerUiPractice } from "../../lib/practice/mode";
 
 declare global {
   interface Window {
@@ -29,6 +30,7 @@ const CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
  * explains that email or phone still works.
  */
 export function CustomerGoogleButton({ onSignedIn, onNotice }: { onSignedIn?: () => void; onNotice?: (notice: AuthNotice | null) => void }) {
+  const practice = isCustomerUiPractice();
   const { setSession } = useAuth();
   const buttonRef = useRef<HTMLDivElement>(null);
   const [scriptReady, setScriptReady] = useState(false);
@@ -47,7 +49,7 @@ export function CustomerGoogleButton({ onSignedIn, onNotice }: { onSignedIn?: ()
   }, [busy]);
 
   useEffect(() => {
-    if (!scriptReady || !CLIENT_ID || !buttonRef.current || !window.google) return;
+    if (practice || !scriptReady || !CLIENT_ID || !buttonRef.current || !window.google) return;
     const node = buttonRef.current;
     window.google.accounts.id.initialize({
       client_id: CLIENT_ID,
@@ -87,9 +89,9 @@ export function CustomerGoogleButton({ onSignedIn, onNotice }: { onSignedIn?: ()
     const observer = new ResizeObserver(render);
     if (node.parentElement) observer.observe(node.parentElement);
     return () => observer.disconnect();
-  }, [scriptReady, setSession, onSignedIn, show]);
+  }, [practice, scriptReady, setSession, onSignedIn, show]);
 
-  if (CLIENT_ID && !scriptReady) {
+  if (!practice && CLIENT_ID && !scriptReady) {
     return (
       <>
         <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" onReady={() => setScriptReady(true)} onError={() => show({ tone: "google", message: "Google sign-in didn't work. Use email or phone instead." })} />
@@ -101,13 +103,17 @@ export function CustomerGoogleButton({ onSignedIn, onNotice }: { onSignedIn?: ()
 
   return (
     <div className="space-y-3">
-      {CLIENT_ID && <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" onReady={() => setScriptReady(true)} onError={() => show({ tone: "google", message: "Google sign-in didn't work. Use email or phone instead." })} />}
+      {CLIENT_ID && !practice && <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" onReady={() => setScriptReady(true)} onError={() => show({ tone: "google", message: "Google sign-in didn't work. Use email or phone instead." })} />}
       <div className={`account-google account-btn account-btn-dark${busy ? " is-busy" : ""}`} aria-busy={busy || undefined}>
         {busy && <span className="account-spin" aria-hidden />}
         <GoogleMark />
         <span>{busy ? "Signing you in…" : "Continue with Google"}</span>
-        {CLIENT_ID ? <div ref={buttonRef} className="account-google-hit" /> : (
-          <button type="button" className="account-google-fallback" aria-label="Continue with Google" onClick={() => show({ tone: "google", message: "Google sign-in didn't work. Use email or phone instead." })} />
+        {CLIENT_ID && !practice ? <div ref={buttonRef} className="account-google-hit" /> : (
+          <button type="button" className="account-google-fallback" aria-label="Continue with Google" onClick={() => {
+            if (!practice) { show({ tone: "google", message: "Google sign-in didn't work. Use email or phone instead." }); return; }
+            setBusy(true);
+            void api.googleAuth("practice-credential", "customer").then((result) => { setSession(result.token, result.user); onSignedIn?.(); }).catch((error) => show(classifyAuthError(error))).finally(() => setBusy(false));
+          }} />
         )}
       </div>
       {slow && busy && <AuthNoticeView notice={{ tone: "info", message: "Still working…" }} />}

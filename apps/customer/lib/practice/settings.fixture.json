@@ -1,0 +1,2071 @@
+{
+  "shoppingUnits": {
+    "enabled": true,
+    "autoSelect": true,
+    "allowCustom": true,
+    "allowBudget": true,
+    "suggestedCount": 3,
+    "minimumPrefixLength": 3,
+    "customUnitMaxLength": 40,
+    "fallbackUnits": [
+      "pcs",
+      "kg",
+      "l"
+    ],
+    "rules": [
+      {
+        "keywords": [
+          "matooke",
+          "matoke",
+          "amatooke"
+        ],
+        "units": [
+          "bunch",
+          "cluster",
+          "kg"
+        ],
+        "priority": 0
+      },
+      {
+        "keywords": [
+          "rice",
+          "beans",
+          "flour",
+          "matooke flour",
+          "banana flour",
+          "sugar",
+          "maize",
+          "posho",
+          "groundnuts",
+          "peas",
+          "lentils",
+          "omuceere",
+          "obuwunga"
+        ],
+        "units": [
+          "kg",
+          "bag",
+          "packet"
+        ],
+        "priority": 0
+      },
+      {
+        "keywords": [
+          "milk",
+          "water",
+          "juice",
+          "oil",
+          "paint",
+          "petrol",
+          "diesel",
+          "amata",
+          "amazi"
+        ],
+        "units": [
+          "l",
+          "ml",
+          "packet"
+        ],
+        "priority": 0
+      },
+      {
+        "keywords": [
+          "greens",
+          "spinach",
+          "sukuma wiki",
+          "dodo",
+          "nakati"
+        ],
+        "units": [
+          "bundle",
+          "kg",
+          "pcs"
+        ],
+        "priority": 0
+      },
+      {
+        "keywords": [
+          "tomatoes",
+          "onions",
+          "potatoes",
+          "carrots",
+          "oranges",
+          "apples",
+          "bananas"
+        ],
+        "units": [
+          "kg",
+          "pcs",
+          "bag"
+        ],
+        "priority": 0
+      },
+      {
+        "keywords": [
+          "eggs",
+          "eggi",
+          "amagi"
+        ],
+        "units": [
+          "pcs",
+          "box",
+          "packet"
+        ],
+        "priority": 0
+      },
+      {
+        "keywords": [
+          "charcoal",
+          "amakala"
+        ],
+        "units": [
+          "sack",
+          "bag",
+          "kg"
+        ],
+        "priority": 0
+      },
+      {
+        "keywords": [
+          "shoes",
+          "socks",
+          "gloves",
+          "slippers",
+          "sandals",
+          "engatto"
+        ],
+        "units": [
+          "pair",
+          "pcs",
+          "set"
+        ],
+        "priority": 0
+      },
+      {
+        "keywords": [
+          "nails",
+          "screws",
+          "bolts"
+        ],
+        "units": [
+          "packet",
+          "kg",
+          "box"
+        ],
+        "priority": 0
+      },
+      {
+        "keywords": [
+          "fabric",
+          "cloth",
+          "wire",
+          "cable",
+          "rope",
+          "timber"
+        ],
+        "units": [
+          "m",
+          "roll",
+          "pcs"
+        ],
+        "priority": 0
+      },
+      {
+        "keywords": [
+          "cement",
+          "sand",
+          "gravel"
+        ],
+        "units": [
+          "bag",
+          "sack",
+          "kg"
+        ],
+        "priority": 0
+      },
+      {
+        "keywords": [
+          "soap",
+          "bread",
+          "chairs",
+          "plates",
+          "cups",
+          "books"
+        ],
+        "units": [
+          "pcs",
+          "packet",
+          "box"
+        ],
+        "priority": 0
+      },
+      {
+        "keywords": [
+          "matooke chips",
+          "banana chips",
+          "biscuits",
+          "cookies",
+          "crisps"
+        ],
+        "units": [
+          "packet",
+          "box",
+          "pcs"
+        ],
+        "priority": 0
+      },
+      {
+        "keywords": [
+          "worth",
+          "buy for",
+          "for ugx"
+        ],
+        "units": [
+          "budget"
+        ],
+        "priority": 20
+      },
+      {
+        "keywords": [
+          "bag",
+          "bags"
+        ],
+        "units": [
+          "bag",
+          "kg",
+          "pcs"
+        ],
+        "priority": 10
+      },
+      {
+        "keywords": [
+          "box",
+          "boxes"
+        ],
+        "units": [
+          "box",
+          "pcs",
+          "packet"
+        ],
+        "priority": 10
+      },
+      {
+        "keywords": [
+          "packet",
+          "packets",
+          "pack",
+          "packs"
+        ],
+        "units": [
+          "packet",
+          "pcs",
+          "kg"
+        ],
+        "priority": 10
+      },
+      {
+        "keywords": [
+          "pair",
+          "pairs"
+        ],
+        "units": [
+          "pair",
+          "pcs",
+          "set"
+        ],
+        "priority": 10
+      },
+      {
+        "keywords": [
+          "set",
+          "sets"
+        ],
+        "units": [
+          "set",
+          "pcs",
+          "pair"
+        ],
+        "priority": 10
+      },
+      {
+        "keywords": [
+          "roll",
+          "rolls"
+        ],
+        "units": [
+          "roll",
+          "m",
+          "pcs"
+        ],
+        "priority": 10
+      },
+      {
+        "keywords": [
+          "sack",
+          "sacks"
+        ],
+        "units": [
+          "sack",
+          "bag",
+          "kg"
+        ],
+        "priority": 10
+      },
+      {
+        "keywords": [
+          "bunch",
+          "bunches"
+        ],
+        "units": [
+          "bunch",
+          "cluster",
+          "pcs"
+        ],
+        "priority": 10
+      },
+      {
+        "keywords": [
+          "bundle",
+          "bundles"
+        ],
+        "units": [
+          "bundle",
+          "pcs",
+          "kg"
+        ],
+        "priority": 10
+      },
+      {
+        "keywords": [
+          "kg",
+          "kilo",
+          "kilos",
+          "kilogram",
+          "kilograms"
+        ],
+        "units": [
+          "kg",
+          "g",
+          "bag"
+        ],
+        "priority": 10
+      },
+      {
+        "keywords": [
+          "litre",
+          "litres",
+          "liter",
+          "liters"
+        ],
+        "units": [
+          "l",
+          "ml",
+          "packet"
+        ],
+        "priority": 10
+      },
+      {
+        "keywords": [
+          "metre",
+          "metres",
+          "meter",
+          "meters"
+        ],
+        "units": [
+          "m",
+          "roll",
+          "pcs"
+        ],
+        "priority": 10
+      }
+    ]
+  },
+  "shoppingFeatures": {
+    "cameraSearchEnabled": false,
+    "memberBadgeEnabled": false,
+    "memberBadgeLabel": "Peebee member",
+    "inStoreCodeEnabled": false,
+    "membershipBannerEnabled": false,
+    "membershipBannerTitle": "",
+    "membershipBannerBody": "",
+    "membershipBannerHref": "/account",
+    "heroEnabled": false,
+    "heroSlides": []
+  },
+  "productVariations": {
+    "quickAddEnabled": true,
+    "maxCardOptions": 2,
+    "allowCustomOptions": true,
+    "maxOptionsPerProduct": 3,
+    "maxVariantsPerProduct": 100,
+    "types": [
+      {
+        "key": "color",
+        "name": "Colour",
+        "display": "swatch",
+        "showOnBuyCard": true,
+        "suggestedValues": [
+          "Black",
+          "White",
+          "Red",
+          "Blue",
+          "Green",
+          "Yellow",
+          "Brown",
+          "Grey"
+        ]
+      },
+      {
+        "key": "size",
+        "name": "Size",
+        "display": "chips",
+        "showOnBuyCard": true,
+        "suggestedValues": [
+          "XS",
+          "S",
+          "M",
+          "L",
+          "XL",
+          "XXL"
+        ]
+      },
+      {
+        "key": "storage",
+        "name": "Storage",
+        "display": "chips",
+        "showOnBuyCard": false,
+        "suggestedValues": [
+          "64GB",
+          "128GB",
+          "256GB",
+          "512GB"
+        ]
+      },
+      {
+        "key": "material",
+        "name": "Material",
+        "display": "chips",
+        "showOnBuyCard": false,
+        "suggestedValues": [
+          "Cotton",
+          "Leather",
+          "Plastic",
+          "Metal"
+        ]
+      },
+      {
+        "key": "flavour",
+        "name": "Flavour",
+        "display": "chips",
+        "showOnBuyCard": false,
+        "suggestedValues": []
+      },
+      {
+        "key": "pack",
+        "name": "Pack size",
+        "display": "chips",
+        "showOnBuyCard": false,
+        "suggestedValues": [
+          "Single",
+          "6 pack",
+          "12 pack"
+        ]
+      }
+    ]
+  },
+  "homeMenu": {
+    "header": {
+      "chatEnabled": true
+    },
+    "navigation": {
+      "streamLabel": "Stream",
+      "exploreLabel": "Explore",
+      "spacesLabel": "Spaces",
+      "spacesEnabled": true,
+      "confirmPercent": 85
+    },
+    "clusters": {
+      "ride": {
+        "label": "Ride"
+      },
+      "shopping": {
+        "label": "Buy"
+      },
+      "food": {
+        "label": "Eat"
+      },
+      "learn": {
+        "label": "Learn"
+      },
+      "hive": {
+        "label": "Work"
+      }
+    },
+    "hive": {
+      "eyebrow": "Peebee gets it done",
+      "description": "Laundry, cleaning and repairs at a clear price. Tell us what you need and Peebee takes care of it.",
+      "altLabel": "",
+      "labelSeconds": 4,
+      "shortcuts": [
+        {
+          "id": "clean",
+          "label": "Clean",
+          "enabled": true
+        },
+        {
+          "id": "laundry",
+          "label": "Laundry",
+          "enabled": true
+        },
+        {
+          "id": "fix",
+          "label": "Fix",
+          "enabled": true
+        },
+        {
+          "id": "workers",
+          "label": "Work",
+          "enabled": true
+        },
+        {
+          "id": "hire",
+          "label": "Talent",
+          "enabled": true
+        }
+      ],
+      "hireBanner": {
+        "enabled": true,
+        "title": "Need a person instead?",
+        "text": "Get a worker for a quick odd job, or hire someone for a project or a longer contract."
+      }
+    }
+  },
+  "homeTemplates": {
+    "personalization": {
+      "enabled": true,
+      "historyEnabled": true,
+      "clockEnabled": true,
+      "clockHoldSeconds": 4,
+      "morningHour": 5,
+      "afternoonHour": 12,
+      "eveningHour": 17,
+      "nightHour": 22,
+      "commuteEndHour": 10,
+      "lunchEndHour": 15,
+      "historyDays": 60,
+      "historyLimit": 50,
+      "routineMinTrips": 2,
+      "weekendHelp": true,
+      "rideSuggestions": true,
+      "foodSuggestions": true,
+      "learningSuggestions": true
+    },
+    "enabled": true,
+    "rotateOnReturn": false,
+    "templates": [
+      "04",
+      "07",
+      "08",
+      "09",
+      "11",
+      "12",
+      "16",
+      "17",
+      "18",
+      "20"
+    ],
+    "eligibleShortcuts": [
+      "boda",
+      "car",
+      "carpool",
+      "selfdrive",
+      "move",
+      "parcel",
+      "taxipress",
+      "luxury",
+      "ambulance",
+      "shopping",
+      "groceries",
+      "stores",
+      "pharmacy",
+      "restaurants",
+      "kitchens",
+      "streetfood",
+      "juices",
+      "bakeries",
+      "clean",
+      "laundry",
+      "fix",
+      "workers",
+      "hire",
+      "learn",
+      "myclass",
+      "liveclasses",
+      "tv",
+      "certificates",
+      "connect",
+      "spotlight"
+    ],
+    "preferredShortcuts": [],
+    "preferredWeight": 3,
+    "shortcutCount": 4,
+    "minIntervalSeconds": 90,
+    "maxIntervalSeconds": 180,
+    "interactionPauseSeconds": 15,
+    "exploreTypeMs": 65,
+    "exploreHoldSeconds": 4,
+    "exploreLines": [
+      {
+        "module": "ride",
+        "text": "Your next stop starts here."
+      },
+      {
+        "module": "eat",
+        "text": "Find your next favourite bite."
+      },
+      {
+        "module": "buy",
+        "text": "Big finds. Little effort."
+      },
+      {
+        "module": "work",
+        "text": "Less to do. More living."
+      },
+      {
+        "module": "learn",
+        "text": "Feed your curiosity."
+      },
+      {
+        "module": "ride",
+        "text": "Verified riders in your area."
+      }
+    ]
+  },
+  "rideTracking": {
+    "enabled": true,
+    "showEstimates": true,
+    "locationIntervalSeconds": 5,
+    "staleAfterSeconds": 60,
+    "routeRefreshSeconds": 30,
+    "rideMode": true
+  },
+  "timeFees": {
+    "cancellationEnabled": true,
+    "cancellationType": "flat",
+    "cancellationValue": 500,
+    "waitingEnabled": true,
+    "waitingType": "flat",
+    "waitingValue": 500,
+    "freeWaitingMinutes": 5,
+    "waitingWarningMinutes": 2
+  },
+  "jobExpiry": {
+    "enabled": true,
+    "value": 6,
+    "unit": "hours"
+  },
+  "bidding": {
+    "enabled": false,
+    "minPercent": 50,
+    "maxPercent": 150
+  },
+  "car": {
+    "enabled": false,
+    "onDemandEnabled": false,
+    "matchingMode": "customer_selects",
+    "followCustomerChoice": true,
+    "shares": {
+      "owner": 60,
+      "driver": 30,
+      "platform": 10
+    },
+    "maxPickupKm": 10,
+    "emergencyNumber": "999",
+    "sandboxDemo": true,
+    "sandboxDemoStepSeconds": 12,
+    "servicePricing": {
+      "engine": {
+        "profiles": {
+          "boda": {
+            "baseFare": 0,
+            "bands": [],
+            "perMinute": 0,
+            "expectedSpeedKmh": 25,
+            "distanceFactor": 1,
+            "maximumFare": 0
+          },
+          "car_convenient": {
+            "baseFare": 0,
+            "bands": [
+              {
+                "fromKm": 0,
+                "ratePercent": 100
+              },
+              {
+                "fromKm": 20,
+                "ratePercent": 90
+              },
+              {
+                "fromKm": 50,
+                "ratePercent": 80
+              }
+            ],
+            "perMinute": 0,
+            "expectedSpeedKmh": 25,
+            "distanceFactor": 1,
+            "maximumFare": 0
+          },
+          "car_comfort": {
+            "baseFare": 0,
+            "bands": [
+              {
+                "fromKm": 0,
+                "ratePercent": 100
+              },
+              {
+                "fromKm": 20,
+                "ratePercent": 90
+              },
+              {
+                "fromKm": 50,
+                "ratePercent": 80
+              }
+            ],
+            "perMinute": 0,
+            "expectedSpeedKmh": 25,
+            "distanceFactor": 1,
+            "maximumFare": 0
+          },
+          "car_xl": {
+            "baseFare": 0,
+            "bands": [
+              {
+                "fromKm": 0,
+                "ratePercent": 100
+              },
+              {
+                "fromKm": 20,
+                "ratePercent": 90
+              },
+              {
+                "fromKm": 50,
+                "ratePercent": 80
+              }
+            ],
+            "perMinute": 0,
+            "expectedSpeedKmh": 25,
+            "distanceFactor": 1,
+            "maximumFare": 0
+          },
+          "parcel": {
+            "baseFare": 0,
+            "bands": [],
+            "perMinute": 0,
+            "expectedSpeedKmh": 25,
+            "distanceFactor": 1,
+            "maximumFare": 0
+          },
+          "shopping": {
+            "baseFare": 0,
+            "bands": [],
+            "perMinute": 0,
+            "expectedSpeedKmh": 25,
+            "distanceFactor": 1,
+            "maximumFare": 0
+          }
+        },
+        "multipliers": {
+          "fuel": {
+            "enabled": true,
+            "percent": 0,
+            "perService": {}
+          },
+          "peak": {
+            "enabled": false,
+            "percent": 15,
+            "windows": [
+              {
+                "days": [
+                  1,
+                  2,
+                  3,
+                  4,
+                  5
+                ],
+                "from": "07:00",
+                "to": "09:00"
+              },
+              {
+                "days": [
+                  1,
+                  2,
+                  3,
+                  4,
+                  5
+                ],
+                "from": "17:00",
+                "to": "20:00"
+              }
+            ]
+          },
+          "night": {
+            "enabled": false,
+            "percent": 20,
+            "windows": [
+              {
+                "days": [],
+                "from": "22:00",
+                "to": "05:00"
+              }
+            ]
+          },
+          "demand": {
+            "enabled": false,
+            "levels": [
+              {
+                "ratio": 1.5,
+                "percent": 10
+              },
+              {
+                "ratio": 2,
+                "percent": 20
+              },
+              {
+                "ratio": 3,
+                "percent": 35
+              }
+            ]
+          },
+          "traffic": {
+            "enabled": false,
+            "active": false,
+            "percent": 15
+          },
+          "weather": {
+            "enabled": false,
+            "active": false,
+            "percent": 15
+          },
+          "zone": {
+            "enabled": false,
+            "zones": []
+          },
+          "holiday": {
+            "enabled": false,
+            "periods": [
+              {
+                "label": "Christmas",
+                "from": "12-24",
+                "to": "12-26",
+                "percent": 20
+              }
+            ]
+          },
+          "combine": "add",
+          "maxMultiplier": 2.5
+        },
+        "fees": {
+          "bookingFee": {
+            "enabled": false,
+            "amount": 500
+          },
+          "scheduledFee": {
+            "enabled": false,
+            "amount": 1000
+          },
+          "stopFee": 1000,
+          "zoneFees": {
+            "enabled": false,
+            "zones": []
+          },
+          "returnTripDiscountPercent": 0
+        },
+        "tzOffsetMinutes": 180
+      },
+      "ratePerKm": 5000,
+      "minimumFare": 10000,
+      "comfortPremiumPercent": 30,
+      "xlPremiumPercent": 50,
+      "xlMinSeats": 6
+    },
+    "withdrawalsEnabled": false,
+    "withdrawalMinAmount": 0,
+    "scheduled": {
+      "enabled": false,
+      "maxAdvanceHours": null,
+      "minLeadMinutes": 30,
+      "openMinutes": 60,
+      "watchMinutes": 30,
+      "noSignalMinutes": 10,
+      "avgSpeedKmh": 25
+    },
+    "carpool": {
+      "enabled": false,
+      "maxSeatsPerBooking": 4,
+      "maxRepeatWeeks": 0,
+      "cutoffMinutes": 15,
+      "payWithinMinutes": 15,
+      "matchRadiusKm": 10
+    },
+    "selfDrive": {
+      "enabled": false,
+      "platformPercent": null,
+      "maxDays": 30,
+      "minDeposit": 0,
+      "approveWithinHours": 12,
+      "overtimeGraceHours": 3,
+      "inspectionsRequired": true
+    },
+    "vehiclePhotos": {
+      "max": 8,
+      "minRequired": 0
+    },
+    "kyc": {
+      "ownerIdRequired": true,
+      "driverIdRequired": true,
+      "driverLicenceRequired": true
+    },
+    "deals": {
+      "enabled": false,
+      "shareEnabled": true,
+      "rentEnabled": true,
+      "minOwnerSharePercent": 40,
+      "maxOwnerSharePercent": 80,
+      "maxRentPerDay": 0
+    }
+  },
+  "gas": {
+    "enabled": true,
+    "dailyLimitUgx": 60000,
+    "voucherExpiryMinutes": 60,
+    "platformDiscountPercent": 0,
+    "sessionHours": 12,
+    "pinMaxAttempts": 5,
+    "withdrawalMinUgx": 5000,
+    "voucherLookupsPer5Min": 20
+  },
+  "work": {
+    "enabled": true,
+    "serviceTypes": [
+      "clean"
+    ],
+    "pricingModes": [
+      "fixed",
+      "quote"
+    ],
+    "matchingModes": [
+      "broadcast",
+      "customer_picks"
+    ],
+    "defaultMatching": "broadcast",
+    "providerKinds": [
+      "individual",
+      "company"
+    ],
+    "commissionPercent": 15,
+    "requireApproval": true,
+    "offerWindowMinutes": 60,
+    "radiusKm": 15,
+    "maxNotified": 20,
+    "minLeadMinutes": 30,
+    "maxAdvanceDays": 30,
+    "quoteValidHours": 24,
+    "maxQuoteUgx": 5000000,
+    "freeCancelMinutes": 10,
+    "lateCancelFeePercent": 20,
+    "autoConfirmHours": 24,
+    "disputeWindowHours": 48,
+    "jobsPerHour": 6,
+    "rematchOnProviderCancel": true,
+    "maxRematches": 2,
+    "photosEnabled": true,
+    "maxPhotosPerJob": 8,
+    "maxPhotoKb": 4096,
+    "chatEnabled": true,
+    "trackingEnabled": true,
+    "onsiteCheckEnabled": false,
+    "onsiteRadiusM": 150,
+    "onsiteMinMinutes": 20,
+    "onsiteAction": "flag",
+    "onsiteFlagNoLocation": true,
+    "onsiteRequireLocation": true,
+    "onsiteSuspendAfterFlags": 0,
+    "onsiteWindowDays": 30,
+    "locationRetentionDays": 30,
+    "scheduleQuickMinutes": [
+      60,
+      180
+    ],
+    "scheduleTomorrowEnabled": true,
+    "scheduleTomorrowTime": "09:00"
+  },
+  "pharmacy": {
+    "enabled": true,
+    "maxImageMb": 6,
+    "submissionsPerHour": 10
+  },
+  "marketplace": {
+    "enabled": true,
+    "liveEnabled": true,
+    "commissionPercent": 10,
+    "proPricingMode": "free",
+    "proStorePriceUgx": 35000,
+    "proLivePriceUgx": 75000,
+    "proTrialDays": 14,
+    "adMinBudgetUgx": 10000,
+    "adFeePercent": 5,
+    "minOrderAmountUgx": 5000,
+    "liveMaxDurationMins": 180,
+    "deliveryBaseFeeUgx": 3000,
+    "cartExpiryHours": 12,
+    "eliteEnabled": true,
+    "elitePriceUgx": 150000,
+    "eliteCommissionPercent": 5,
+    "proMaxProducts": 50,
+    "eliteMaxProducts": 5000,
+    "proMaxCollections": 3,
+    "eliteMaxCollections": 100,
+    "proMaxDiscounts": 2,
+    "eliteMaxDiscounts": 200,
+    "eliteB2bEnabled": true,
+    "eliteMultiOutletInventoryEnabled": true,
+    "eliteCustomDomainEnabled": true,
+    "eliteLoyaltyEnabled": true,
+    "eliteMaxLoyaltyCashbackPercent": 15,
+    "elitePosEnabled": true,
+    "eliteStockTransfersEnabled": true,
+    "eliteCrmEnabled": true,
+    "elitePurchaseOrdersEnabled": true,
+    "eliteBundlesEnabled": true,
+    "eliteWinbackEnabled": true,
+    "eliteStorefrontSectionsEnabled": true,
+    "eliteSmsAlertsEnabled": true,
+    "eliteSmsCostPerMessageUgx": 35,
+    "smsProvider": "simulator",
+    "eliteDigitalProductsEnabled": true,
+    "eliteLmsSyncEnabled": true,
+    "eliteMaxCourses": 50,
+    "eliteMaxDigitalProducts": 200
+  },
+  "maxOrderValue": 5000000,
+  "deliveryDefaultEtaMinutes": 15,
+  "conciergePriceChanges": "within_funded_amount",
+  "deliveryRatePerKm": 1000,
+  "minimumDeliveryFee": 2000,
+  "serviceRangeKm": 7,
+  "riderVisibilityRangeKm": 20,
+  "shoppingDeliveryFee": 3000,
+  "rideRatePerKm": 1500,
+  "rideMinimumFare": 2500,
+  "rideForOtherEnabled": true,
+  "rideForOtherDistanceM": 500,
+  "roadDistanceFactor": 1.3,
+  "routingServerUrl": "",
+  "services": {
+    "shopping": true,
+    "parcel": true,
+    "ride": true,
+    "food": true,
+    "cargo": true
+  },
+  "modules": {
+    "flags": {
+      "ride": {
+        "live": true,
+        "practice": true
+      },
+      "ride.boda": {
+        "live": true,
+        "practice": true
+      },
+      "ride.for_other": {
+        "live": true,
+        "practice": true
+      },
+      "ride.bidding": {
+        "live": true,
+        "practice": true
+      },
+      "ride.car": {
+        "live": true,
+        "practice": true
+      },
+      "ride.car.ondemand": {
+        "live": true,
+        "practice": true
+      },
+      "ride.car.scheduled": {
+        "live": true,
+        "practice": true
+      },
+      "ride.car.carpool": {
+        "live": true,
+        "practice": true
+      },
+      "ride.car.selfdrive": {
+        "live": true,
+        "practice": true
+      },
+      "ride.car.deals": {
+        "live": true,
+        "practice": true
+      },
+      "ride.luxury": {
+        "live": true,
+        "practice": true
+      },
+      "ride.ambulance": {
+        "live": true,
+        "practice": true
+      },
+      "ride.move": {
+        "live": true,
+        "practice": true
+      },
+      "ride.taxipress": {
+        "live": true,
+        "practice": true
+      },
+      "deliver": {
+        "live": true,
+        "practice": true
+      },
+      "deliver.parcel": {
+        "live": true,
+        "practice": true
+      },
+      "deliver.relay": {
+        "live": true,
+        "practice": true
+      },
+      "buy": {
+        "live": true,
+        "practice": true
+      },
+      "buy.shopping": {
+        "live": true,
+        "practice": true
+      },
+      "buy.food": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.live": {
+        "live": true,
+        "practice": true
+      },
+      "buy.pharmacy": {
+        "live": true,
+        "practice": true
+      },
+      "buy.gas": {
+        "live": true,
+        "practice": true
+      },
+      "buy.guest": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.b2b": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.multi_outlet": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.domain": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.loyalty": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.pos": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.transfers": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.crm": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.purchase_orders": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.bundles": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.winback": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.sections": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.sms": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.digital": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.lms": {
+        "live": true,
+        "practice": true
+      },
+      "ride.taxipress.luggage": {
+        "live": true,
+        "practice": true
+      },
+      "ride.taxipress.assistance": {
+        "live": true,
+        "practice": true
+      },
+      "ride.taxipress.language": {
+        "live": true,
+        "practice": true
+      },
+      "ride.taxipress.others": {
+        "live": true,
+        "practice": true
+      },
+      "learn": {
+        "live": true,
+        "practice": true
+      },
+      "learn.masterclasses": {
+        "live": true,
+        "practice": true
+      },
+      "learn.paid_courses": {
+        "live": true,
+        "practice": true
+      },
+      "learn.live": {
+        "live": true,
+        "practice": true
+      },
+      "learn.tv": {
+        "live": true,
+        "practice": true
+      },
+      "learn.certificates": {
+        "live": true,
+        "practice": true
+      },
+      "learn.assignments": {
+        "live": true,
+        "practice": true
+      },
+      "learn.reviews": {
+        "live": true,
+        "practice": true
+      },
+      "learn.subscriptions": {
+        "live": true,
+        "practice": true
+      },
+      "learn.enrolments": {
+        "live": true,
+        "practice": true
+      },
+      "learn.uploads": {
+        "live": true,
+        "practice": true
+      },
+      "learn.fees": {
+        "live": true,
+        "practice": true
+      },
+      "learn.live_lessons": {
+        "live": true,
+        "practice": true
+      },
+      "learn.trial_classes": {
+        "live": true,
+        "practice": true
+      },
+      "learn.badges": {
+        "live": true,
+        "practice": true
+      },
+      "learn.drip": {
+        "live": true,
+        "practice": true
+      },
+      "learn.prerequisites": {
+        "live": true,
+        "practice": true
+      },
+      "learn.coupons": {
+        "live": true,
+        "practice": true
+      },
+      "learn.bundles": {
+        "live": true,
+        "practice": true
+      },
+      "learn.qa": {
+        "live": true,
+        "practice": true
+      },
+      "learn.announcements": {
+        "live": true,
+        "practice": true
+      },
+      "learn.cohorts": {
+        "live": true,
+        "practice": true
+      },
+      "learn.instructors": {
+        "live": true,
+        "practice": true
+      },
+      "hive": {
+        "live": true,
+        "practice": true
+      },
+      "hive.work": {
+        "live": true,
+        "practice": true
+      },
+      "hive.work.chat": {
+        "live": true,
+        "practice": true
+      },
+      "hive.work.tracking": {
+        "live": true,
+        "practice": true
+      },
+      "hive.work.photos": {
+        "live": true,
+        "practice": true
+      },
+      "hive.work.tomorrow": {
+        "live": true,
+        "practice": true
+      },
+      "hive.work.onsite": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.gigs": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.projects": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.hiring": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.search": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.reviews": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.chat": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.recurring": {
+        "live": true,
+        "practice": true
+      },
+      "channels": {
+        "live": true,
+        "practice": true
+      },
+      "channels.open": {
+        "live": true,
+        "practice": true
+      },
+      "channels.posts.video": {
+        "live": true,
+        "practice": true
+      },
+      "channels.posts.image": {
+        "live": true,
+        "practice": true
+      },
+      "channels.posts.carousel": {
+        "live": true,
+        "practice": true
+      },
+      "channels.posts.text": {
+        "live": true,
+        "practice": true
+      },
+      "channels.posts.audio": {
+        "live": true,
+        "practice": true
+      },
+      "channels.scheduling": {
+        "live": true,
+        "practice": true
+      },
+      "channels.comments": {
+        "live": true,
+        "practice": true
+      },
+      "channels.likes": {
+        "live": true,
+        "practice": true
+      },
+      "channels.live": {
+        "live": true,
+        "practice": true
+      },
+      "channels.live.comments": {
+        "live": true,
+        "practice": true
+      },
+      "channels.live.helper": {
+        "live": true,
+        "practice": true
+      },
+      "channels.live.broadcasts": {
+        "live": true,
+        "practice": true
+      },
+      "channels.live.premieres": {
+        "live": true,
+        "practice": true
+      },
+      "channels.live.reminders": {
+        "live": true,
+        "practice": true
+      },
+      "channels.money": {
+        "live": true,
+        "practice": true
+      },
+      "channels.money.memberships": {
+        "live": true,
+        "practice": true
+      },
+      "channels.money.payperview": {
+        "live": true,
+        "practice": true
+      },
+      "channels.money.tips": {
+        "live": true,
+        "practice": true
+      },
+      "channels.money.gifts": {
+        "live": true,
+        "practice": true
+      },
+      "channels.causes": {
+        "live": true,
+        "practice": true
+      },
+      "channels.rewards": {
+        "live": true,
+        "practice": true
+      },
+      "channels.withdrawals": {
+        "live": true,
+        "practice": true
+      },
+      "money": {
+        "live": true,
+        "practice": true
+      },
+      "money.pro": {
+        "live": true,
+        "practice": true
+      },
+      "money.luganda_audio": {
+        "live": true,
+        "practice": true
+      }
+    },
+    "available": {
+      "ride": {
+        "live": true,
+        "practice": true
+      },
+      "ride.boda": {
+        "live": true,
+        "practice": true
+      },
+      "ride.for_other": {
+        "live": true,
+        "practice": true
+      },
+      "ride.bidding": {
+        "live": true,
+        "practice": true
+      },
+      "ride.car": {
+        "live": true,
+        "practice": true
+      },
+      "ride.car.ondemand": {
+        "live": true,
+        "practice": true
+      },
+      "ride.car.scheduled": {
+        "live": true,
+        "practice": true
+      },
+      "ride.car.carpool": {
+        "live": true,
+        "practice": true
+      },
+      "ride.car.selfdrive": {
+        "live": true,
+        "practice": true
+      },
+      "ride.car.deals": {
+        "live": true,
+        "practice": true
+      },
+      "ride.luxury": {
+        "live": true,
+        "practice": true
+      },
+      "ride.ambulance": {
+        "live": true,
+        "practice": true
+      },
+      "ride.move": {
+        "live": true,
+        "practice": true
+      },
+      "ride.taxipress": {
+        "live": true,
+        "practice": true
+      },
+      "deliver": {
+        "live": true,
+        "practice": true
+      },
+      "deliver.parcel": {
+        "live": true,
+        "practice": true
+      },
+      "deliver.relay": {
+        "live": true,
+        "practice": true
+      },
+      "buy": {
+        "live": true,
+        "practice": true
+      },
+      "buy.shopping": {
+        "live": true,
+        "practice": true
+      },
+      "buy.food": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.live": {
+        "live": true,
+        "practice": true
+      },
+      "buy.pharmacy": {
+        "live": true,
+        "practice": true
+      },
+      "buy.gas": {
+        "live": true,
+        "practice": true
+      },
+      "buy.guest": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.b2b": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.multi_outlet": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.domain": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.loyalty": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.pos": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.transfers": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.crm": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.purchase_orders": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.bundles": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.winback": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.sections": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.sms": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.digital": {
+        "live": true,
+        "practice": true
+      },
+      "buy.marketplace.elite.lms": {
+        "live": true,
+        "practice": true
+      },
+      "ride.taxipress.luggage": {
+        "live": true,
+        "practice": true
+      },
+      "ride.taxipress.assistance": {
+        "live": true,
+        "practice": true
+      },
+      "ride.taxipress.language": {
+        "live": true,
+        "practice": true
+      },
+      "ride.taxipress.others": {
+        "live": true,
+        "practice": true
+      },
+      "learn": {
+        "live": true,
+        "practice": true
+      },
+      "learn.masterclasses": {
+        "live": true,
+        "practice": true
+      },
+      "learn.paid_courses": {
+        "live": true,
+        "practice": true
+      },
+      "learn.live": {
+        "live": true,
+        "practice": true
+      },
+      "learn.tv": {
+        "live": true,
+        "practice": true
+      },
+      "learn.certificates": {
+        "live": true,
+        "practice": true
+      },
+      "learn.assignments": {
+        "live": true,
+        "practice": true
+      },
+      "learn.reviews": {
+        "live": true,
+        "practice": true
+      },
+      "learn.subscriptions": {
+        "live": true,
+        "practice": true
+      },
+      "learn.enrolments": {
+        "live": true,
+        "practice": true
+      },
+      "learn.uploads": {
+        "live": true,
+        "practice": true
+      },
+      "learn.fees": {
+        "live": true,
+        "practice": true
+      },
+      "learn.live_lessons": {
+        "live": true,
+        "practice": true
+      },
+      "learn.trial_classes": {
+        "live": true,
+        "practice": true
+      },
+      "learn.badges": {
+        "live": true,
+        "practice": true
+      },
+      "learn.drip": {
+        "live": true,
+        "practice": true
+      },
+      "learn.prerequisites": {
+        "live": true,
+        "practice": true
+      },
+      "learn.coupons": {
+        "live": true,
+        "practice": true
+      },
+      "learn.bundles": {
+        "live": true,
+        "practice": true
+      },
+      "learn.qa": {
+        "live": true,
+        "practice": true
+      },
+      "learn.announcements": {
+        "live": true,
+        "practice": true
+      },
+      "learn.cohorts": {
+        "live": true,
+        "practice": true
+      },
+      "learn.instructors": {
+        "live": true,
+        "practice": true
+      },
+      "hive": {
+        "live": true,
+        "practice": true
+      },
+      "hive.work": {
+        "live": true,
+        "practice": true
+      },
+      "hive.work.chat": {
+        "live": true,
+        "practice": true
+      },
+      "hive.work.tracking": {
+        "live": true,
+        "practice": true
+      },
+      "hive.work.photos": {
+        "live": true,
+        "practice": true
+      },
+      "hive.work.tomorrow": {
+        "live": true,
+        "practice": true
+      },
+      "hive.work.onsite": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.gigs": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.projects": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.hiring": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.search": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.reviews": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.chat": {
+        "live": true,
+        "practice": true
+      },
+      "hive.hire.recurring": {
+        "live": true,
+        "practice": true
+      },
+      "channels": {
+        "live": true,
+        "practice": true
+      },
+      "channels.open": {
+        "live": true,
+        "practice": true
+      },
+      "channels.posts.video": {
+        "live": true,
+        "practice": true
+      },
+      "channels.posts.image": {
+        "live": true,
+        "practice": true
+      },
+      "channels.posts.carousel": {
+        "live": true,
+        "practice": true
+      },
+      "channels.posts.text": {
+        "live": true,
+        "practice": true
+      },
+      "channels.posts.audio": {
+        "live": true,
+        "practice": true
+      },
+      "channels.scheduling": {
+        "live": true,
+        "practice": true
+      },
+      "channels.comments": {
+        "live": true,
+        "practice": true
+      },
+      "channels.likes": {
+        "live": true,
+        "practice": true
+      },
+      "channels.live": {
+        "live": true,
+        "practice": true
+      },
+      "channels.live.comments": {
+        "live": true,
+        "practice": true
+      },
+      "channels.live.helper": {
+        "live": true,
+        "practice": true
+      },
+      "channels.live.broadcasts": {
+        "live": true,
+        "practice": true
+      },
+      "channels.live.premieres": {
+        "live": true,
+        "practice": true
+      },
+      "channels.live.reminders": {
+        "live": true,
+        "practice": true
+      },
+      "channels.money": {
+        "live": true,
+        "practice": true
+      },
+      "channels.money.memberships": {
+        "live": true,
+        "practice": true
+      },
+      "channels.money.payperview": {
+        "live": true,
+        "practice": true
+      },
+      "channels.money.tips": {
+        "live": true,
+        "practice": true
+      },
+      "channels.money.gifts": {
+        "live": true,
+        "practice": true
+      },
+      "channels.causes": {
+        "live": true,
+        "practice": true
+      },
+      "channels.rewards": {
+        "live": true,
+        "practice": true
+      },
+      "channels.withdrawals": {
+        "live": true,
+        "practice": true
+      },
+      "money": {
+        "live": true,
+        "practice": true
+      },
+      "money.pro": {
+        "live": true,
+        "practice": true
+      },
+      "money.luganda_audio": {
+        "live": true,
+        "practice": true
+      }
+    },
+    "notices": {},
+    "sync": false,
+    "display": "hide"
+  },
+  "enabledModes": [
+    "first_to_claim",
+    "customer_selects"
+  ],
+  "nearestWindowSeconds": 90,
+  "maxAssignmentMinutes": 5,
+  "autoAssignWithoutAcceptance": false,
+  "unpaidMatchReleaseMinutes": 15,
+  "stuckFundingReleaseMinutes": 30,
+  "oneActiveRideEnabled": true,
+  "riderCloseUnpaidMinutes": 3,
+  "ridePayFirstEnabled": false,
+  "paymentsActiveProviders": [
+    "yo"
+  ],
+  "paymentsDemoMode": true,
+  "paymentsFlutterwaveDirectMobileMoney": true,
+  "paymentsFlutterwaveDirectCard": false,
+  "paymentsPendingTimeoutMinutes": 10,
+  "paymentsLateWatchHours": 24,
+  "withdrawalNumbersRequireVerification": false,
+  "merchantPaymentsEnabled": false,
+  "merchantLiveCustodyApproved": false,
+  "merchantWithdrawalsFrozen": false,
+  "walletUnverifiedCap": 200000,
+  "walletVerifiedCap": 2000000,
+  "walletMaxTopup": 1000000,
+  "walletMaxAccounts": 5,
+  "walletSuggestedNames": "Home, Office, Travel, Family Expenses, Personal Savings, Groceries, Emergency Fund",
+  "walletTransferPerHour": 10,
+  "providerWalletTransfersEnabled": false,
+  "walletLookupPerHour": 20,
+  "walletShareInvitePerHour": 10,
+  "walletFreezeEnabled": true,
+  "walletSendFromShared": false,
+  "walletContactsMax": 50,
+  "walletContactNicknames": true,
+  "walletIncludeFrozenInTotal": true,
+  "walletRequestsEnabled": true,
+  "walletRequestExpiryHours": 168,
+  "walletRequestMaxOpen": 10,
+  "walletRequestContactsOnly": false,
+  "walletRequestAllowCancel": true,
+  "walletRequestDeclinesVisible": true,
+  "walletRequestLaterHours": 24,
+  "walletRequestNotify": true,
+  "walletRequestPerHour": 10,
+  "walletIdempotencyHours": 24,
+  "walletAlertEmailSent": true,
+  "walletAlertEmailReceived": true,
+  "walletAlertSmsSent": false,
+  "walletAlertSmsReceived": false,
+  "walletAlertChatSent": true,
+  "walletAlertChatReceived": true,
+  "walletAlertNotificationsSent": true,
+  "walletAlertNotificationsReceived": true,
+  "walletAlertPushSent": true,
+  "walletAlertPushReceived": true,
+  "voiceNoteMaxSeconds": 60,
+  "platformEnvironment": "live",
+  "practiceModeEnabled": true,
+  "riderMinimumBalanceEnabled": false,
+  "riderMinimumBalanceAmount": 2000,
+  "callsActiveProvider": "mock",
+  "mapsActiveProvider": "streetmaps",
+  "mapsGoogleApiKey": null,
+  "mapsMapboxAccessToken": null,
+  "mapsMaptilerApiKey": null,
+  "mapsStadiaApiKey": null,
+  "mapsThunderforestApiKey": null,
+  "mapsJawgAccessToken": null,
+  "mapsTomtomApiKey": null,
+  "mapsJawgLightStyle": "normal",
+  "navMode": "external",
+  "deliveryCommissionEnabled": false,
+  "deliveryCommissionParcelPercent": 0,
+  "deliveryCommissionShoppingPercent": 0,
+  "serviceFeeEnabled": false,
+  "serviceFeeType": "flat",
+  "serviceFeeValue": 0,
+  "serviceFeeMaxSharePercent": 50,
+  "processingFeeEnabled": false,
+  "processingFeePercent": 0,
+  "processingFeeMode": "customer",
+  "processingFeeSplitCustomerPercent": 50,
+  "cashFeeSource": "wallet",
+  "subscriptionEnabled": false,
+  "subscriptionMode": "recurring",
+  "subscriptionAmount": 0,
+  "subscriptionCadence": "weekly",
+  "vslaLoanInterestEnabled": true,
+  "vslaDefaultInterestRate": 8,
+  "vslaDefaultLoanableMultiple": 2,
+  "vslaDefaultCycleMonths": 12,
+  "vslaDefaultMaxLoanMonths": 3,
+  "vslaContributionRecorderRole": "any_officer",
+  "vslaCashDoubleCheckRequired": false,
+  "vslaAdminLedgerVisibility": "read_only_all",
+  "vslaUnconfirmedIntentEscalationHours": 6,
+  "vslaFeaturePlacement": "home_card_and_screen",
+  "vslaDefaultSharePrice": 1000,
+  "vslaRequiresPro": false,
+  "vslaCustodialMode": false,
+  "lugandaAudioEnabled": false,
+  "lugandaAudioVoices": [
+    {
+      "id": "Kore",
+      "label": "Voice 1"
+    }
+  ],
+  "lugandaAudioDefaultVoice": "Kore",
+  "lugandaAudioRequiresPro": false,
+  "lugandaTranslateMode": "per_item",
+  "proSubscriptionEnabled": false,
+  "proRecurringEnabled": false,
+  "proRecurringAmount": 0,
+  "proRecurringCadence": "weekly",
+  "proOnetimeEnabled": false,
+  "proOnetimeAmount": 0
+}

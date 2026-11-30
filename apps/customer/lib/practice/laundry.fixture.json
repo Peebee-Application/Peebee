@@ -1,0 +1,27 @@
+{
+  "pricing": {
+    "wash_fold": "fixed",
+    "dry_clean": "fixed",
+    "iron": "fixed",
+    "custom": "fixed"
+  },
+  "offerMinPercent": 80,
+  "offerMaxPercent": 130,
+  "offerStepUgx": 500,
+  "ridePayerPickup": "customer",
+  "ridePayerDelivery": "provider",
+  "rideSplitCustomerPercent": 50,
+  "rideFeeUgx": 0,
+  "overageUgxPerLb": 0,
+  "tipFreeEnabled": true,
+  "tipConditionalEnabled": true,
+  "tipMaxUgx": 50000,
+  "tipOntimeHours": 48,
+  "commissionTiming": "on_payout",
+  "cancelCommission": "refund",
+  "providerCommissionPercent": 15,
+  "customerFeeEnabled": false,
+  "customerFeeType": "flat",
+  "customerFeeValue": 0,
+  "customerFeeMaxSharePercent": 50
+}

@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+
+// Run against `pnpm --filter customer exec next start -p 3110` after building.
+const origin = process.env.PRACTICE_URL ?? "http://localhost:3110";
+const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}) });
+const context = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: { cookies: [{ name: "practice-test-live-cookie", value: "untouched", domain: new URL(origin).hostname, path: "/", expires: -1, httpOnly: false, secure: false, sameSite: "Lax" }], origins: [{ origin, localStorage: [{ name: "peebee_customer_token", value: "live-token-must-survive" }, { name: "unrelated-test-key", value: "untouched" }] }] } });
+const network = [], errors = [];
+await context.addInitScript(() => {
+  window.__nativeStorage = [];
+  for (const method of ["getItem", "setItem", "removeItem", "clear"]) Storage.prototype[method] = function () { window.__nativeStorage.push(method); throw new Error("Native storage is forbidden inside practice"); };
+});
+await context.route("**/*", async (route) => {
+  const url = new URL(route.request().url());
+  if (url.origin !== origin || url.pathname.startsWith("/v1/")) { network.push(url.href); return route.abort(); }
+  return route.continue();
+});
+const page = await context.newPage();
+page.on("pageerror", (error) => errors.push(error.message));
+const active = () => page.getByRole("status", { name: "Practice mode is on" });
+async function open(path) {
+  await page.goto(`${origin}${path}${path.includes("?") ? "&" : "?"}practice=ui`);
+  await active().waitFor({ timeout: 60000 });
+  await page.waitForTimeout(400);
+}
+async function assertIsolated(label) {
+  assert.deepEqual(network, [], `${label}: API/provider request escaped`);
+  assert.deepEqual(errors, [], `${label}: browser error`);
+  assert.deepEqual(await page.evaluate(() => window.__nativeStorage), [], `${label}: native storage accessed`);
+  assert.equal(new URL(page.url()).searchParams.get("practice"), "ui");
+}
+try {
+  await open("/");
+  const palettes = await page.evaluate(() => {
+    const root = document.documentElement;
+    const dimensions = () => [".customer-chrome", ".customer-content-pane", ".customer-nav"].map((selector) => { const rect = document.querySelector(selector)?.getBoundingClientRect(); return rect ? [rect.x, rect.y, rect.width, rect.height] : null; });
+    const read = () => ({ black: getComputedStyle(root).getPropertyValue("--color-black").trim(), surface: getComputedStyle(root).getPropertyValue("--surface-card").trim(), dimensions: dimensions() });
+    const practice = read();
+    root.removeAttribute("data-practice-ui"); const live = read();
+    root.setAttribute("data-practice-ui", "customer"); root.setAttribute("data-theme", "dark"); const dark = read();
+    root.setAttribute("data-theme", "light");
+    return { practice, live, dark, frame: document.querySelector(".pb-practice-frame") !== null };
+  });
+  assert.equal(palettes.practice.black, "10 27 48");
+  assert.equal(palettes.live.black, "10 10 10");
+  assert.equal(palettes.dark.surface, "16 38 65");
+  assert.deepEqual(palettes.practice.dimensions, palettes.live.dimensions, "Practice changed the real UI layout");
+  assert.equal(palettes.frame, false);
+  await assertIsolated("home/palette");
+
+  // Real controls, real route and real payment drawer; only the data port differs.
+  await open("/ride/boda");
+  await page.getByRole("button", { name: /Practice home/ }).click();
+  await page.getByRole("button", { name: "Confirm route", exact: true }).click();
+  await page.waitForURL(/\/orders\/.*\/pay/, { timeout: 60000 });
+  await page.getByText("Total fare", { exact: true }).waitFor();
+  await page.waitForTimeout(800);
+  await page.getByRole("button", { name: /Slide to confirm/ }).press("Enter");
+  await page.waitForURL((url) => url.pathname === "/orders/practice-order", { timeout: 60000 });
+  await page.getByRole("heading", { name: /on the way|ride is here|Ride on/ }).waitFor({ timeout: 30000 });
+  assert.ok(await page.evaluate(() => window.__peebeePracticeSession.requests.some((request) => request.path.endsWith("/fund") && request.method === "POST" && request.status === 200)));
+  await assertIsolated("ride booking/payment");
+
+  // Data changes survive client navigation, then disappear on a document refresh.
+  const memory = await page.evaluate(async () => {
+    const call = async (path, method = "GET", body) => (await window.__peebeePracticeSession.respond(`${location.origin}/v1${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) })).json();
+    await call("/locations", "POST", { label: "Session-only place", lat: 0.06, lng: 32.46 });
+    return call("/locations");
+  });
+  assert.ok(memory.locations.some((place) => place.label === "Session-only place"));
+  await page.reload(); await active().waitFor();
+  const reset = await page.evaluate(async () => (await window.__peebeePracticeSession.respond(`${location.origin}/v1/locations`)).json());
+  assert.equal(reset.locations.some((place) => place.label === "Session-only place"), false);
+
+  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
+  for (const route of routes) {
+    await open(route); await assertIsolated(route);
+    const failed = await page.evaluate(() => window.__peebeePracticeSession.requests.filter((request) => request.status >= 400));
+    assert.deepEqual(failed, [], `${route}: missing simulation`);
+    console.log(`PASS ${route}`);
+  }
+  const state = await context.storageState();
+  assert.equal(state.origins[0].localStorage.find((entry) => entry.name === "peebee_customer_token").value, "live-token-must-survive");
+  assert.equal(state.origins[0].localStorage.find((entry) => entry.name === "unrelated-test-key").value, "untouched");
+  assert.equal(state.cookies.find((entry) => entry.name === "practice-test-live-cookie").value, "untouched");
+  console.log("PASS navy palette, unchanged layout, real ride/payment UI, RAM reset, route isolation and live session preservation");
+} finally { await browser.close(); }

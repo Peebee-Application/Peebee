@@ -3,12 +3,12 @@ import { SharedItemGate } from "../../../components/SharedItemGate";
 import { absoluteImage, fetchPublicProduct, jsonLd, productJsonLd, productPath, productText, SITE_URL, ugx } from "../../../lib/public-share";
 import { ProductPageClient } from "./ProductPageClient";
 
-type Props = { params: Promise<{ id: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ practice?: string }> };
 
 /** Each product's own page: its title, description and image for search engines and link previews. */
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { id } = await params;
-  const product = await fetchPublicProduct(id);
+  const product = await fetchPublicProduct(id, (await searchParams).practice === "ui");
   if (!product) return { title: "Product | Peebee", robots: { index: false } };
   const text = productText(product);
   const url = `${SITE_URL}${productPath(product.id)}`;
@@ -36,9 +36,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function ProductPage({ params }: Props) {
+export default async function ProductPage({ params, searchParams }: Props) {
   const { id } = await params;
-  const product = await fetchPublicProduct(id);
+  const product = await fetchPublicProduct(id, (await searchParams).practice === "ui");
   if (!product) return <ProductPageClient />;
   const text = productText(product);
   return (

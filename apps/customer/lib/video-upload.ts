@@ -1,12 +1,14 @@
 "use client";
 
 import type { VideoUploadInstructions } from "@peebee/shared";
+import { isCustomerUiPractice } from "./practice/mode";
 
 /**
  * Sends a video file straight to the provider that will keep it (never through Peebee), the way that
  * provider asks: a form post, a plain PUT, or a resumable (tus) upload. Reports progress as 0 to 1.
  */
 export async function uploadToProvider(file: File, upload: VideoUploadInstructions, onProgress: (fraction: number) => void): Promise<void> {
+  if (isCustomerUiPractice()) { onProgress(1); return; }
   if (upload.protocol === "tus") {
     const { Upload } = await import("tus-js-client");
     await new Promise<void>((resolve, reject) => {

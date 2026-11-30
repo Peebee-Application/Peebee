@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 // Plain .mjs shared by all three apps — see that file for what the policy
 // does and doesn't cover.
-import { securityHeaderRules } from "../../packages/shared/security-headers.mjs";
+import { buildSecurityHeaders, securityHeaderRules } from "../../packages/shared/security-headers.mjs";
 
 const nextConfig: NextConfig = {
   ...(process.env.STANDALONE ? { output: "standalone" } : {}),
@@ -32,6 +32,11 @@ const nextConfig: NextConfig = {
         apiUrl: process.env.NEXT_PUBLIC_API_URL,
         dev: process.env.NODE_ENV === "development",
       }),
+      { source: "/:path*", has: [{ type: "query", key: "practice", value: "ui" }], headers: [
+        ...buildSecurityHeaders({ dev: process.env.NODE_ENV === "development" }).filter((header) => header.key === "Content-Security-Policy").map((header) => ({ ...header, value: header.value.replace(/connect-src [^;]+/, `connect-src 'self'${process.env.NODE_ENV === "development" ? " ws://localhost:* ws://127.0.0.1:*" : ""}`).replace(/script-src [^;]+/, `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`).replace(/img-src [^;]+/, "img-src 'self' data: blob:").replace(/media-src [^;]+/, "media-src 'self' data: blob:").replace(/frame-src [^;]+/, "frame-src 'none'") })),
+        { key: "Permissions-Policy", value: "geolocation=(), microphone=(), camera=(), payment=(), usb=()" },
+        { key: "Cache-Control", value: "no-store" },
+      ] },
       { source: "/ticket/:path*", headers: [
         { key: "Referrer-Policy", value: "no-referrer" },
         { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },

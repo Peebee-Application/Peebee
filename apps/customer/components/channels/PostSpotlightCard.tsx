@@ -1,4 +1,5 @@
 "use client";
+import { customerDocumentUrl } from "../../lib/practice/mode";
 
 import type { PostView } from "@peebee/shared";
 import { Plus } from "lucide-react";
@@ -48,7 +49,7 @@ export function PostSpotlightCard({ post: initial, muted, topInset, bottomPad = 
 
   async function toggleFollow() {
     if (!channelId) return;
-    if (!user) { window.location.href = "/login"; return; }
+    if (!user) { window.location.href = customerDocumentUrl("/login"); return; }
     onFollowChange(channelId, !following);
     try {
       if (following) await api.unfollowChannel(channelId); else await api.followChannel(channelId);

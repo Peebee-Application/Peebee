@@ -1,4 +1,5 @@
 "use client";
+import { customerDocumentUrl } from "../../../lib/practice/mode";
 
 import type { CauseView, ChannelView, PostView, TierView } from "@peebee/shared";
 import { BadgeCheck, Link2, Settings2, Users } from "lucide-react";
@@ -43,7 +44,7 @@ export function ChannelPageClient({ handle }: { handle: string }) {
 
   async function toggleFollow() {
     if (!data) return;
-    if (!user) { rememberReturnTo(`/c/${handle}`); window.location.href = "/login"; return; }
+    if (!user) { rememberReturnTo(`/c/${handle}`); window.location.href = customerDocumentUrl("/login"); return; }
     const was = following;
     setFollowing(!was);
     setFollowers((n) => n + (was ? -1 : 1));
@@ -56,7 +57,7 @@ export function ChannelPageClient({ handle }: { handle: string }) {
   }
 
   async function join(tierId: string) {
-    if (!user) { rememberReturnTo(`/c/${handle}`); window.location.href = "/login"; return; }
+    if (!user) { rememberReturnTo(`/c/${handle}`); window.location.href = customerDocumentUrl("/login"); return; }
     setBusy(tierId);
     setError(null);
     try {

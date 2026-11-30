@@ -1,4 +1,6 @@
 import { createPracticeFetch, discardPracticeSession } from "@peebee/shared";
+import { isCustomerUiPractice } from "./practice/mode";
+import { customerPracticeFetch } from "./practice/transport";
 
 /** Session calls that must hit the live API even while practice mode is still flagged on. */
 const LIVE_AUTH_POSTS = new Set([
@@ -19,6 +21,7 @@ const LIVE_AUTH_POSTS = new Set([
 export function createCustomerFetch(getToken: () => string | null | undefined, realFetch: typeof fetch = fetch): typeof fetch {
   const practice = createPracticeFetch("customer", realFetch);
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (isCustomerUiPractice()) return customerPracticeFetch(input, init);
     const request = input instanceof Request ? input : null;
     const raw = request?.url ?? String(input);
     const url = new URL(raw, typeof window !== "undefined" ? window.location.origin : "http://localhost");
@@ -31,6 +34,7 @@ export function createCustomerFetch(getToken: () => string | null | undefined, r
 
 /** Ends the one token. A failure is ignored: the local session is already going. */
 export function revokeToken(token: string | null | undefined) {
+  if (isCustomerUiPractice()) return;
   if (!token || typeof fetch === "undefined") return;
   const base = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000").replace(/\/$/, "");
   void fetch(`${base}/v1/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
@@ -42,6 +46,7 @@ export function revokeToken(token: string | null | undefined) {
  * callers can still read it.
  */
 export function leavePracticeForLiveSession(tokenKey: string, keepToken?: string | null): Record<string, string | null> | null {
+  if (isCustomerUiPractice()) return null;
   const backup = discardPracticeSession();
   const backed = backup?.[tokenKey];
   if (backed && backed !== keepToken) revokeToken(backed);

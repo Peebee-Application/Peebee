@@ -1,5 +1,6 @@
 import type { DeliverySettings, JawgLightStyle } from "@peebee/shared";
 import { jawgTileUrl } from "./mapStyle";
+import { isCustomerUiPractice } from "./practice/mode";
 
 const OSM_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
@@ -21,6 +22,7 @@ export type NavTiles = {
 };
 
 export function resolveNavTiles(settings: DeliverySettings): NavTiles {
+  if (isCustomerUiPractice()) return { tileUrl: "/practice-map.svg", attribution: "Practice map" };
   switch (settings.mapsActiveProvider) {
     case "maptiler":
       if (settings.mapsMaptilerApiKey) {
