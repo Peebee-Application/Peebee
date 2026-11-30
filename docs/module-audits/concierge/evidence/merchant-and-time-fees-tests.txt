@@ -1,0 +1,19 @@
+✔ platform ledger history survives a brand change without moving funds (2509.9245ms)
+✔ merchant onboarding exposes the approved taxonomy and excludes restaurants (4847.5204ms)
+✔ merchant allocation preserves principal and cannot double-credit (4498.7652ms)
+✔ list QR purchases reserve distinct items, require the correct merchant and settle only after customer receipt (5458.4871ms)
+✔ accurate GPS inside 50 metres passes (1.0726ms)
+✔ medium distance requires step-up evidence (0.2005ms)
+✔ merchant re-authentication and receipt satisfy an uncertain reading (0.1317ms)
+✔ a clearly remote accurate scan is rejected (0.1057ms)
+✔ missing GPS needs the documented fallback (0.1248ms)
+✔ default cancellation and waiting fees are simple UGX 500 charges (26.2056ms)
+✔ percentage fees still resolve to a whole UGX 500 denomination (0.6618ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13622.6099
