@@ -71,4 +71,3 @@
 .modal[open] { display: grid; gap: 18px; }
 .modal::backdrop { background: rgb(var(--color-ink) / .6); }
 @media (max-width: 360px) { .main { padding-inline: 14px; } .header { padding-inline: 14px; } .outcome { grid-template-columns: 1fr; gap: 6px; } .panel { padding: 16px; } }
-
