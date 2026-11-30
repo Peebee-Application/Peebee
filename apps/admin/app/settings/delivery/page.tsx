@@ -13,6 +13,9 @@ export default function DeliveryPricingPage() {
   const [deliveryRatePerKm, setDeliveryRatePerKm] = useState("");
   const [minimumDeliveryFee, setMinimumDeliveryFee] = useState("");
   const [shoppingDeliveryFee, setShoppingDeliveryFee] = useState("");
+  const [maxOrderValue, setMaxOrderValue] = useState("");
+  const [defaultEta, setDefaultEta] = useState("");
+  const [priceChanges, setPriceChanges] = useState<"before_funding" | "within_funded_amount">("within_funded_amount");
   const [rideRatePerKm, setRideRatePerKm] = useState("");
   const [rideMinimumFare, setRideMinimumFare] = useState("");
   const [rideForOtherEnabled, setRideForOtherEnabled] = useState(true);
@@ -32,6 +35,9 @@ export default function DeliveryPricingPage() {
         setDeliveryRatePerKm(String(settings.deliveryRatePerKm));
         setMinimumDeliveryFee(String(settings.minimumDeliveryFee));
         setShoppingDeliveryFee(String(settings.shoppingDeliveryFee));
+        setMaxOrderValue(String(settings.maxOrderValue));
+        setDefaultEta(String(settings.deliveryDefaultEtaMinutes));
+        setPriceChanges(settings.conciergePriceChanges);
         setRideRatePerKm(String(settings.rideRatePerKm));
         setRideMinimumFare(String(settings.rideMinimumFare));
         setRideForOtherEnabled(settings.rideForOtherEnabled);
@@ -66,6 +72,9 @@ export default function DeliveryPricingPage() {
         deliveryRatePerKm: Number(deliveryRatePerKm),
         minimumDeliveryFee: Number(minimumDeliveryFee),
         shoppingDeliveryFee: Number(shoppingDeliveryFee),
+        maxOrderValue: Number(maxOrderValue),
+        deliveryDefaultEtaMinutes: Number(defaultEta),
+        conciergePriceChanges: priceChanges,
         rideRatePerKm: Number(rideRatePerKm),
         rideMinimumFare: Number(rideMinimumFare),
         rideForOtherEnabled,
@@ -77,6 +86,9 @@ export default function DeliveryPricingPage() {
       setDeliveryRatePerKm(String(res.settings.deliveryRatePerKm));
       setMinimumDeliveryFee(String(res.settings.minimumDeliveryFee));
       setShoppingDeliveryFee(String(res.settings.shoppingDeliveryFee));
+      setMaxOrderValue(String(res.settings.maxOrderValue));
+      setDefaultEta(String(res.settings.deliveryDefaultEtaMinutes));
+      setPriceChanges(res.settings.conciergePriceChanges);
       setRideRatePerKm(String(res.settings.rideRatePerKm));
       setRideMinimumFare(String(res.settings.rideMinimumFare));
       setRideForOtherEnabled(res.settings.rideForOtherEnabled);
@@ -95,6 +107,27 @@ export default function DeliveryPricingPage() {
   return (
     <SettingsPageShell title="Delivery pricing" loading={loading}>
       <form onSubmit={onSubmit} className="space-y-5">
+        <section className="home-card space-y-3">
+          <h2 className="font-semibold text-ink">Concierge safeguards</h2>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-ink-500" htmlFor="max-order-value">Maximum order value (UGX)</label>
+            <input id="max-order-value" type="number" min={500} max={100000000} step={1} required value={maxOrderValue} onChange={e => setMaxOrderValue(e.target.value)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" />
+            <p className="text-xs text-ink-500">Applies to new shopping and other orders that use the platform order ceiling. Already accepted totals are preserved.</p>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-ink-500" htmlFor="delivery-default-eta">Default delivery ETA (minutes)</label>
+            <input id="delivery-default-eta" type="number" min={1} max={1440} step={1} required value={defaultEta} onChange={e => setDefaultEta(e.target.value)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" />
+            <p className="text-xs text-ink-500">Used when the rider and order have no delivery estimate. An existing order estimate is kept.</p>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-ink-500" htmlFor="concierge-price-changes">Shopping price changes</label>
+            <Select id="concierge-price-changes" value={priceChanges} onValueChange={value => setPriceChanges(value as typeof priceChanges)}>
+              <option value="within_funded_amount">Allow changes within the paid budget</option>
+              <option value="before_funding">Allow changes only before payment</option>
+            </Select>
+            <p className="text-xs text-ink-500">The customer approves changes. A paid shopping budget cannot be exceeded; unused shopping funds are returned when the order is settled. Discounted orders need a support review before their price changes.</p>
+          </div>
+        </section>
         <section className="home-card space-y-3">
           <div className="space-y-1">
             <label className="text-xs font-semibold text-ink-500" htmlFor="rate">

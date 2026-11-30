@@ -1,0 +1,76 @@
+{
+  "baseline": "376935b1b66f29a6afcfc4dea3c110bd712fefda",
+  "database": "file::memory:",
+  "migrations": 184,
+  "node": "v26.13.0",
+  "observations": [
+    {
+      "probe": "single-substitution-replay",
+      "statuses": [
+        200,
+        200
+      ],
+      "totals": [
+        14000,
+        15000
+      ]
+    },
+    {
+      "probe": "approval-after-cancellation",
+      "status": 200,
+      "stage": "Approve",
+      "total": 16000
+    },
+    {
+      "probe": "other-customer-denied",
+      "status": 403
+    },
+    {
+      "probe": "delivery-with-unapproved-substitution",
+      "status": 200,
+      "stage": "Deliver",
+      "pending": 1
+    },
+    {
+      "probe": "parent-buy-off-direct-create",
+      "effectiveShoppingOn": false,
+      "status": 403
+    },
+    {
+      "probe": "shopping-service-off-direct-create",
+      "status": 403,
+      "error": "service_paused"
+    },
+    {
+      "probe": "duplicate-create-same-list",
+      "statuses": [
+        201,
+        201
+      ],
+      "activeOrders": 3,
+      "note": "One pre-existing active order plus two new requests"
+    },
+    {
+      "probe": "concurrent-legacy-settlement",
+      "statuses": [
+        200,
+        200
+      ],
+      "errors": [
+        null,
+        null
+      ],
+      "collected": 13000,
+      "riderBalanceIncrease": 26000
+    },
+    {
+      "probe": "legacy-shortfall-settles-without-topup",
+      "status": 200,
+      "stage": "Settle",
+      "finalTotal": 15000,
+      "collected": 13000,
+      "riderBalanceIncrease": 13000,
+      "shortfallEvents": 1
+    }
+  ]
+}

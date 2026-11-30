@@ -41,3 +41,7 @@ infra/           # env matrix, deploy notes
 
 Never commit `.env` or secrets. Cloudflare secrets are set via `wrangler secret put` (see
 `infra/CLOUDFLARE.md`). See `infra/ENV.md` for the full env name matrix.
+
+## Module audits
+
+The [module audit register](docs/module-audits/README.md) records the repeatable review process, module reports, evidence, open findings and retest requirements. Concierge is the first reviewed module.

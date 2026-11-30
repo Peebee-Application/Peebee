@@ -1,0 +1,161 @@
+✔ platform ledger history survives a brand change without moving funds (4837.0948ms)
+✔ merchant onboarding exposes the approved taxonomy and excludes restaurants (5162.0435ms)
+✔ merchant allocation preserves principal and cannot double-credit (4204.6478ms)
+✔ list QR purchases reserve distinct items, require the correct merchant and settle only after customer receipt (5840.033ms)
+✔ accurate GPS inside 50 metres passes (2.3588ms)
+✔ medium distance requires step-up evidence (0.5262ms)
+✔ merchant re-authentication and receipt satisfy an uncertain reading (0.4795ms)
+✔ a clearly remote accurate scan is rejected (1.5458ms)
+✔ missing GPS needs the documented fallback (0.5305ms)
+▶ applicant profiles and assignment lifecycle
+  ✔ selecting B removes the rider from A and C, without affecting sandbox applications (136.3458ms)
+  ✔ competing assignments reserve the rider only once and completed work releases them (8.3752ms)
+  ✔ profiles count completed categories, paginate every review, and enforce customer access (153.4809ms)
+✔ applicant profiles and assignment lifecycle (5678.7648ms)
+▶ bidding code is safe on a database that hasn't had migration 0064 yet
+  ✔ a bid is politely refused, plain applying still works (117.7988ms)
+  ✔ the customer can still see applicants and choose one (49.486ms)
+  ✔ once the migration is applied the feature switches on (64.3439ms)
+✔ bidding code is safe on a database that hasn't had migration 0064 yet (5358.46ms)
+▶ price bidding on rides
+  ✔ a bid is refused while bidding is off, but plain applying still works (81.1499ms)
+  ✔ bids are refused unless 'customer selects' (several applications) is an enabled mode (15.8499ms)
+  ✔ bids must stay within the admin's limits and shopping orders never bid (114.6901ms)
+  ✔ the customer sees every bid beside the app price, best price first (15.7222ms)
+  ✔ choosing a bid makes it the price, keeps the app price, and resets the fee policy (34.0062ms)
+  ✔ picking an applicant who didn't bid leaves the app price alone (30.721ms)
+✔ price bidding on rides (5377.2701ms)
+▶ a combined delivery is paid once and every pickup is funded together
+  ✔ the first pickup quotes the total for every pickup; a later pickup must be paid from the first (102.3598ms)
+  ✔ one wallet payment funds both pickups with a payment, ledger line and fee record each (78.6286ms)
+  ✔ an insufficient wallet changes nothing (26.5691ms)
+  ✔ the rider sees every restaurant of a combined delivery in order (13.9349ms)
+  ✔ cash on delivery starts both pickups (21.5834ms)
+  ✔ one Mobile Money request covers the total and both pickups follow its result (68.5604ms)
+  ✔ a failed Mobile Money request fails the linked payment of every pickup (30.6103ms)
+  ✔ a combined delivery that was part-paid under the old flow still pays pickup by pickup (51.9191ms)
+✔ a combined delivery is paid once and every pickup is funded together (5592.2ms)
+▶ checkout methods preserve payment ownership and held funds
+  ✔ quotes include only the relevant fees and require ownership (208.1254ms)
+  ✔ main wallet is debited once and rider is not paid yet (56.1824ms)
+  ✔ named and shared wallets debit only the chosen wallet (72.0337ms)
+  ✔ insufficient wallet can switch to cash with no wallet debit (63.5048ms)
+  ✔ pending payments and completed collections cannot become cash (25.7328ms)
+  ✔ captured Mobile Money returns to the main Peebee wallet on cancellation (10.0948ms)
+  ✔ phone detection selects the matching direct provider or Yo (6.3791ms)
+✔ checkout methods preserve payment ownership and held funds (5652.5127ms)
+LibsqlError: SQLITE_ERROR: no such table: failure_injection_missing_table
+    at mapSqliteError (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:372:16)
+    at executeStmt (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:277:15)
+    at file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:90:24
+    ... 5 lines matching cause stack trace ...
+    at async settleLegacyShopping (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\orders\shopping-integrity.ts:166:20)
+    at async <anonymous> (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\orders\routes.ts:3380:19) {
+  code: 'SQLITE_ERROR',
+  rawCode: 1,
+  [cause]: SqliteError: no such table: failure_injection_missing_table
+      at convertError (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\node_modules\.pnpm\libsql@0.4.7\node_modules\libsql\index.js:51:12)
+      at Database.prepare (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\node_modules\.pnpm\libsql@0.4.7\node_modules\libsql\index.js:119:13)
+      at executeStmt (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:248:28)
+      at file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:90:24
+      at Array.map (<anonymous>)
+      at Sqlite3Client.batch (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:86:38)
+      at Object.batch (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\orders\concierge-integrity.integration.test.ts:38:26)
+      at executeBatch (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\db\client.ts:102:37)
+      at postLedgerTransaction (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\ledger\service.ts:105:11)
+      at async settleLegacyShopping (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\orders\shopping-integrity.ts:166:20) {
+    code: 'SQLITE_ERROR',
+    rawCode: 1
+  }
+}
+▶ Concierge lifecycle integrity
+  ✔ approval replay is rejected and cancellation stays terminal (1.9941ms)
+  ✔ pending approval blocks departure and service switches block creation (49.4742ms)
+  ✔ duplicate creation cannot create another active order, but cancelled lists can be reused (28.7432ms)
+  ✔ concurrent legacy settlement pays once and the ledger balances (7.5634ms)
+  ✔ shortfall cannot close or pay out; an approved budget reduction resolves it (85.9084ms)
+  ✔ batch approval is once-only under concurrency and rejects invalid totals and foreign items (108.6961ms)
+  ✔ paid budgets, pending collections and the Admin price-change policy are respected (60.8193ms)
+  ✔ failure rolls back payout, refund, ledger and terminal state; retry succeeds (88.2792ms)
+  ✔ cash commission is deducted exactly once (43.9843ms)
+  ✔ unused principal returns once to the original shared wallet (50.4254ms)
+  ✔ refunded promotional money remains restricted credit (38.2015ms)
+  ✔ new Admin controls validate, persist, appear publicly and are logged (135.7955ms)
+  ✔ creation request keys replay once, reject changed input and stay scoped to the account (133.7508ms)
+  ✔ sandbox payout and refund never touch live balances (34.4953ms)
+  ✔ Admin maximum rejects newly created orders over the ceiling (8.3435ms)
+  ✔ missing optional accounting tables retain once-only atomic payout (43.1706ms)
+✔ Concierge lifecycle integrity (6461.3014ms)
+▶ job expiry sweep
+  ✔ duration converts minutes and hours (2.1227ms)
+  ✔ is on by default at 6 hours, and does nothing when an admin switches it off (15.7055ms)
+  ✔ expires only old, unserved jobs and refunds what was paid (43.4871ms)
+  ✔ expired jobs go back to drafts the customer can resend (123.3862ms)
+  ✔ running again is a no-op and a shorter limit expires the recent job (18.0033ms)
+  ✔ recent places: newest first, de-duplicated, no cancelled orders, own orders only (11.3325ms)
+✔ job expiry sweep (5512.9744ms)
+✔ order photos: upload, attach, view, limits and access (4870.1846ms)
+✔ order photos: a guest uploads straight onto their own order (4493.6187ms)
+✔ order photos: before migration 0163 the feature reports unavailable (4599.2569ms)
+▶ A first-come ride can be paid before a rider is found, only when the admin switch is on
+  ✔ off by default: the customer pays after a rider is matched (81.6923ms)
+  ✔ on: first-come rides are paid first, rides the customer picks and parcels are not (80.7169ms)
+  ✔ paying first holds the money and leaves the ride waiting for a rider; cash is refused (52.8899ms)
+✔ A first-come ride can be paid before a rider is found, only when the admin switch is on (5382.8109ms)
+✔ default cancellation and waiting fees are simple UGX 500 charges (33.7014ms)
+✔ percentage fees still resolve to a whole UGX 500 denomination (0.6102ms)
+Collection timed out while pending; marking failed p1
+Provider check failed while forcing a payment time-out p1 Error: MTN MoMo API user is not set
+    at apiUser (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\payments\mtn\wire.ts:45:20)
+    at async getAccessToken (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\payments\mtn\wire.ts:126:16)
+    at async getRequestToPayStatus (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\payments\mtn\wire.ts:182:17)
+    at async check (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\payments\mtn\wire.ts:271:40)
+    at async Object.checkStatus (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\payments\mtn\wire.ts:273:88)
+    at async checkPaymentStatus (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\payments\service.ts:295:18)
+    at async reconcilePayment (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\payments\reconciliation.ts:237:14)
+    at async sweepStuckFunding (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\orders\unpaid-release.ts:123:9)
+    at async TestContext.<anonymous> (C:\Users\xrist\OneDrive\Documents\ChatGPT\Peebee-codex-concierge-remediation\apps\api\src\orders\unpaid-release.integration.test.ts:183:20)
+    at async Test.run (node:internal/test_runner/test:1409:7)
+Collection timed out while pending; marking failed p1
+▶ a rider matched to an order nobody pays for is released after the admin-set wait
+  ✔ is on by default at 15 minutes, and does nothing at 0 (8.8024ms)
+  ✔ frees the rider only on old, unpaid, ordinary escrow orders (30.1688ms)
+  ✔ running it again changes nothing (2.0863ms)
+✔ a rider matched to an order nobody pays for is released after the admin-set wait (4048.4782ms)
+▶ an order stuck at Funding is unlocked after the admin-set wait
+  ✔ does nothing at 0 (2.9664ms)
+  ✔ moves old stuck orders on and leaves the rest (17.3097ms)
+  ✔ then the unpaid-assignment sweep frees the rider, and a second run changes nothing (9.4764ms)
+✔ an order stuck at Funding is unlocked after the admin-set wait (4620.064ms)
+✔ a customer can cancel an order stuck at Funding, even with a payment still pending (4623.7762ms)
+✔ a payment provider that errors does not keep a stuck order locked (4676.2044ms)
+✖ src\orders\unpaid-release.integration.test.ts (20541.49ms)
+✔ food outlet code is shown only to the assigned rider and admins (3.1536ms)
+✔ the registry is consistent (2.665ms)
+▶ Live and Practice switches are independent, and a module obeys the ones above it
+  ✔ defaults: Live mirrors the older switches, Practice is on everywhere (15.3117ms)
+  ✔ a Channels module is a switch inside the Channels config, one value for both screens (56.2591ms)
+  ✔ a notice is kept for a module that is off, hidden once it is on, and cleared with null (68.6379ms)
+  ✔ kept the same: off in either world is off in both, and a switch in one sets both (115.193ms)
+  ✔ kept the same does not touch Channels, which has no Practice (41.8747ms)
+  ✔ a module can be on in Practice and off in Live (22.3168ms)
+  ✔ Boda is its own switch under Rides (122.5191ms)
+  ✔ a cluster off pauses what is under it, and switching it back restores each one as it was (43.3407ms)
+  ✔ an older settings page saving 'off' while a cluster is off does not switch the module off for good (8.3925ms)
+  ✔ Practice flags never touch Live (40.5077ms)
+  ✔ a car sub-feature needs Peebee Car, which needs Rides (13.2094ms)
+✔ Live and Practice switches are independent, and a module obeys the ones above it (4961.7685ms)
+ℹ tests 99
+ℹ suites 0
+ℹ pass 98
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30672.7136
+
+✖ failing tests:
+
+test at src\orders\unpaid-release.integration.test.ts:1:1
+✖ src\orders\unpaid-release.integration.test.ts (20541.49ms)
+  'test failed'

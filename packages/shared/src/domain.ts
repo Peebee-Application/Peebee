@@ -825,6 +825,9 @@ export type DeliverySettings = {
    * — see apps/api/src/lib/settings.ts for why shopping can't be priced by
    * distance the way a parcel ride is. */
   shoppingDeliveryFee: number;
+  maxOrderValue: number;
+  deliveryDefaultEtaMinutes: number;
+  conciergePriceChanges: "before_funding" | "within_funded_amount";
   shoppingUnits?: import("./shopping-units.js").ShoppingUnitSettings;
   shoppingFeatures?: import("./shopping-features.js").ShoppingFeatureSettings;
   productVariations?: import("./product-variations.js").ProductVariationSettings;

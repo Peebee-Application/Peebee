@@ -6,7 +6,8 @@ import { Hono, type Context } from "hono";
 import { roadKm } from "../lib/road-distance.js";
 import { z } from "zod";
 import type { InArgs } from "@libsql/client";
-import { db, executeBatch } from "../db/client.js";
+import { db, executeBatch, requireChangedRow } from "../db/client.js";
+import { decideShoppingSubstitutions, isConcierge, orderTotal, proposeShoppingSubstitutions, settleLegacyShopping, shoppingFunding, ShoppingConflict, validateShoppingTotal } from "./shopping-integrity.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { haversineKm } from "../lib/geo.js";
 import { newId, newPin, newShareToken } from "../lib/ids.js";
@@ -400,6 +401,21 @@ export async function createOrderFromInput(
   car?: { fare: number; matchingMode: MatchingMode; matchingDeadlineAt?: string; /** Seat tickets and rides booked for later may sit beside an on-demand ride. */ allowConcurrent?: boolean; /** Keep the order out of rider matching until its service-specific reservation is attached. */ deferredMatching?: boolean },
 ) {
   const user = c.get("user");
+  const requestKey = !car && c.req.path === "/v1/orders" ? c.req.header("Idempotency-Key")?.trim() : undefined;
+  if (requestKey && requestKey.length > 120) return c.json({ error: "invalid_idempotency_key" }, 400);
+  const digest = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))).map(byte => byte.toString(16).padStart(2,"0")).join("");
+  const requestOrderId = requestKey ? `ord_${await digest(`${user.sub}:${requestKey}`)}` : null;
+  const fingerprint = requestKey ? await digest(JSON.stringify(d)) : null;
+  const replayCreation = async () => {
+    if (!requestOrderId) return null;
+    const saved = await getOrder(requestOrderId);
+    if (!saved) return null;
+    const event = (await db.execute({ sql: "SELECT 1 FROM order_events WHERE id=? AND order_id=?", args: [`create-request:${requestOrderId}:${fingerprint}`, requestOrderId] })).rows[0];
+    return event ? c.json({ order: saved },200) : c.json({ error: "idempotency_key_reused", message: "This request key was already used for another order input." },409);
+  };
+  const replay = await replayCreation();
+  if (replay) return replay;
+
 
   // An admin can switch a whole service off: no new orders of that kind
   // (anything already in flight carries on).
@@ -589,7 +605,7 @@ export async function createOrderFromInput(
         ? new Date(Date.now() + maxAssignmentMinutes * 60 * 1000).toISOString()
         : null);
 
-  const orderId = newId("ord");
+  const orderId = requestOrderId ?? newId("ord");
   // Inherits the list's own environment rather than re-reading whatever's
   // currently active — keeps a list+order pair consistent even if an admin
   // flips platform_environment in the gap between the two requests.
@@ -597,14 +613,15 @@ export async function createOrderFromInput(
   const initialStage = car?.deferredMatching ? "Scheduled" : "Create";
   const supportsBundleHold = await hasColumn("orders", "delivery_bundle_hold");
   const holdForPickupChoice = supportsBundleHold && d.type === "shopping" && d.pickupLat != null && d.pickupLng != null ? 1 : 0;
-  await db.execute({
+  const creation = {
     sql: `INSERT INTO orders (
             id, list_id, customer_id, stage, type, payment_rail, estimated_total, delivery_fee,
             pickup_area, pickup_address, pickup_lat, pickup_lng,
             destination_area, destination_address, destination_lat, destination_lng, distance_km,
             matching_mode, matching_deadline_at, environment, is_ride${supportsBundleHold ? ",delivery_bundle_hold" : ""}
           )
-          VALUES (${Array.from({ length: supportsBundleHold ? 22 : 21 }, () => "?").join(", ")})`,
+          SELECT ${Array.from({ length: supportsBundleHold ? 22 : 21 }, () => "?").join(", ")}
+          WHERE NOT EXISTS (SELECT 1 FROM orders WHERE list_id = ? AND stage NOT IN ('Cancelled','Settle'))`,
     args: [
       orderId,
       d.listId,
@@ -628,13 +645,31 @@ export async function createOrderFromInput(
       orderEnvironment,
       isRide ? 1 : 0,
       ...(supportsBundleHold ? [holdForPickupChoice] : []),
+      d.listId,
     ],
-  });
+  };
+  let createdOrder: { rowsAffected: number };
+  try {
+    if (requestOrderId) {
+      const changes = await executeBatch([creation, requireChangedRow, { sql: "INSERT INTO order_events(id,order_id,stage,note,actor_id) VALUES(?,?,'Create','Order created',?)", args: [`create-request:${requestOrderId}:${fingerprint}`,orderId,user.sub] }]);
+      createdOrder = { rowsAffected: changes[0] };
+    } else createdOrder = await db.execute(creation);
+  } catch (error) {
+    const replay = await replayCreation();
+    if (replay) return replay;
+    const active = await db.execute({sql:"SELECT 1 FROM orders WHERE list_id=? AND stage NOT IN ('Cancelled','Settle')",args:[d.listId]});
+    if (!active.rows.length) throw error;
+    createdOrder = { rowsAffected: 0 };
+  }
+  if (!createdOrder.rowsAffected) {
+    const active = await db.execute({ sql: "SELECT id FROM orders WHERE list_id=? AND stage NOT IN ('Cancelled','Settle') LIMIT 1", args: [d.listId] });
+    return c.json({ error: "active_order", orderId: active.rows[0]?.id, message: "This list already has an active order. Open it to continue." }, 409);
+  }
   await db.execute({
     sql: "UPDATE lists SET status = 'active', updated_at = datetime('now') WHERE id = ?",
     args: [d.listId],
   });
-  await logEvent(orderId, initialStage, car?.deferredMatching ? "Scheduled service order created" : "Order created", user.sub);
+  if (!requestOrderId) await logEvent(orderId, initialStage, car?.deferredMatching ? "Scheduled service order created" : "Order created", user.sub);
   await saveFareBreakdown(orderId, fareBreakdown);
   if (relayPlan) {
     await insertRelayLegs(orderId, relayPlan, relayLastMile, relayMeet);
@@ -2463,13 +2498,12 @@ orderRoutes.post("/orders/:id/substitutions", async (c) => {
   const parsed = substituteSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
 
-  const subId = newId("sub");
-  await db.execute({
-    sql: `INSERT INTO substitutions (id, order_id, item_id, original_name, substitute_name, price_delta)
-          VALUES (?, ?, ?, ?, ?, ?)`,
-    args: [subId, id, parsed.data.itemId ?? null, parsed.data.originalName, parsed.data.substituteName, parsed.data.priceDelta],
-  });
-  await touchOrder(id, { stage: "Substitute" });
+  let subId: string;
+  try { [subId] = await proposeShoppingSubstitutions(order, [parsed.data], user.sub); }
+  catch (error) {
+    if (error instanceof ShoppingConflict) return c.json({ error: "order_changed", message: error.message }, 409);
+    throw error;
+  }
   await logEvent(id, "Substitute", `Proposed: ${parsed.data.originalName} → ${parsed.data.substituteName}`, user.sub);
 
   return c.json({ substitution: subId }, 201);
@@ -2509,14 +2543,11 @@ orderRoutes.post("/orders/:id/substitutions/batch", async (c) => {
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
 
   const batchId = newId("batch");
-  for (const change of parsed.data.changes) {
-    await db.execute({
-      sql: `INSERT INTO substitutions (id, order_id, item_id, original_name, substitute_name, price_delta, batch_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      args: [newId("sub"), id, change.itemId ?? null, change.originalName, change.substituteName, change.priceDelta, batchId],
-    });
+  try { await proposeShoppingSubstitutions(order, parsed.data.changes, user.sub, batchId); }
+  catch (error) {
+    if (error instanceof ShoppingConflict) return c.json({ error: "order_changed", message: error.message }, 409);
+    throw error;
   }
-  await touchOrder(id, { stage: "Substitute" });
   const netDelta = parsed.data.changes.reduce((sum, ch) => sum + ch.priceDelta, 0);
   await logEvent(
     id,
@@ -2528,101 +2559,32 @@ orderRoutes.post("/orders/:id/substitutions/batch", async (c) => {
   return c.json({ batchId, order: await getOrder(id) }, 201);
 });
 
-orderRoutes.post("/orders/:id/substitutions/batch/:batchId/decision", async (c) => {
-  const id = c.req.param("id");
-  const batchId = c.req.param("batchId");
-  const user = c.get("user");
-  const order = await getOrder(id);
-  if (!order) return c.json({ error: "not_found" }, 404);
-  try {
-    assertCustomer(order, user.sub);
-  } catch (e) {
-    if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
-    throw e;
-  }
-
-  const parsed = decisionSchema.safeParse(await c.req.json().catch(() => ({})));
-  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
-
-  const batchRes = await db.execute({
-    sql: "SELECT * FROM substitutions WHERE order_id = ? AND batch_id = ? AND status = 'pending'",
-    args: [id, batchId],
-  });
-  const rows = batchRes.rows as Row[];
-  if (rows.length === 0) return c.json({ error: "not_found" }, 404);
-
-  const status = parsed.data.approve ? "approved" : "rejected";
-  await db.execute({
-    sql: "UPDATE substitutions SET status = ?, updated_at = datetime('now') WHERE order_id = ? AND batch_id = ?",
-    args: [status, id, batchId],
-  });
-
-  if (parsed.data.approve) {
-    const netDelta = rows.reduce((sum, r) => sum + ((r.price_delta as number) ?? 0), 0);
-    if (netDelta) {
-      const currentTotal = (order.final_total as number | null) ?? (order.estimated_total as number | null) ?? 0;
-      await touchOrder(id, { final_total: currentTotal + netDelta });
-    }
-  }
-
-  await logEvent(id, "Approve", `Batch of ${rows.length} change(s) ${status}`, user.sub);
-
-  const remaining = await db.execute({
-    sql: "SELECT COUNT(*) as n FROM substitutions WHERE order_id = ? AND status = 'pending'",
-    args: [id],
-  });
-  if ((remaining.rows[0]?.n as number) === 0) {
-    await touchOrder(id, { stage: "Approve" });
-  }
-
-  return c.json({ order: await getOrder(id) });
-});
-
 const decisionSchema = z.object({ approve: z.boolean() });
 
-orderRoutes.post("/orders/:id/substitutions/:subId/decision", async (c) => {
-  const id = c.req.param("id");
-  const subId = c.req.param("subId");
-  const user = c.get("user");
+async function substitutionDecision(c: Context, batch: boolean) {
+  const id = c.req.param("id")!;
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
-  try {
-    assertCustomer(order, user.sub);
-  } catch (e) {
-    if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
-    throw e;
-  }
-
+  const user = c.get("user");
+  if (order.customer_id !== user.sub) return c.json({ error: "forbidden" }, 403);
+  if (!["Shop", "Substitute", "Approve"].includes(String(order.stage))) return c.json({ error: "invalid_stage", message: "This order no longer accepts substitution decisions." }, 409);
   const parsed = decisionSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
-
-  const subRes = await db.execute({ sql: "SELECT * FROM substitutions WHERE id = ? AND order_id = ?", args: [subId, id] });
-  const sub = subRes.rows[0];
-  if (!sub) return c.json({ error: "not_found" }, 404);
-
-  const status = parsed.data.approve ? "approved" : "rejected";
-  await db.execute({
-    sql: "UPDATE substitutions SET status = ?, updated_at = datetime('now') WHERE id = ?",
-    args: [status, subId],
+  const selected = await db.execute({
+    sql: `SELECT id FROM substitutions WHERE order_id=? AND ${batch ? "batch_id" : "id"}=? AND status='pending'`,
+    args: [id, c.req.param(batch ? "batchId" : "subId")!],
   });
-
-  if (parsed.data.approve && sub.price_delta) {
-    const currentTotal = (order.final_total as number | null) ?? (order.estimated_total as number | null) ?? 0;
-    await touchOrder(id, { final_total: currentTotal + (sub.price_delta as number) });
+  if (!selected.rows.length) return c.json({ error: "decision_already_made", message: "This change is no longer awaiting a decision." }, 409);
+  try {
+    if (!await decideShoppingSubstitutions(order, selected.rows.map(row => String(row.id)), parsed.data.approve, user.sub)) return c.json({ error: "order_changed", message: "The order changed. Refresh before continuing." }, 409);
+  } catch (error) {
+    if (error instanceof ShoppingConflict) return c.json({ error: "shopping_budget", message: error.message }, 409);
+    throw error;
   }
-
-  await logEvent(id, "Approve", `Substitution ${status}: ${sub.substitute_name}`, user.sub);
-
-  const remaining = await db.execute({
-    sql: "SELECT COUNT(*) as n FROM substitutions WHERE order_id = ? AND status = 'pending'",
-    args: [id],
-  });
-  if ((remaining.rows[0]?.n as number) === 0) {
-    await touchOrder(id, { stage: "Approve" });
-  }
-
   return c.json({ order: await getOrder(id) });
-});
+}
+orderRoutes.post("/orders/:id/substitutions/batch/:batchId/decision", c => substitutionDecision(c, true));
+orderRoutes.post("/orders/:id/substitutions/:subId/decision", c => substitutionDecision(c, false));
 
 // ---------------------------------------------------------------------------
 // Fee proposals — rider suggests a different total than the auto-calculated
@@ -2645,21 +2607,26 @@ orderRoutes.post("/orders/:id/fee-proposals", async (c) => {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
     throw e;
   }
-  if (order.stage === "Create" || order.stage === "Settle") {
+  if (["Create", "Settle", "Cancelled"].includes(String(order.stage))) {
     return c.json({ error: "invalid_stage", message: `Cannot propose a fee from stage ${order.stage}` }, 409);
   }
 
   const parsed = proposeFeeSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
 
+  if (isConcierge(order)) {
+    const invalid = await validateShoppingTotal(order, parsed.data.proposedTotal);
+    if (invalid) return c.json({ error: "shopping_budget", message: invalid }, 409);
+  }
   const previousTotal = (order.final_total as number | null) ?? (order.estimated_total as number | null) ?? 0;
   const proposedTotal = order.type === "parcel" ? roundFare(parsed.data.proposedTotal) : parsed.data.proposedTotal;
   const proposalId = newId("fee");
-  await db.execute({
+  const proposed = await db.execute({
     sql: `INSERT INTO fee_proposals (id, order_id, previous_total, proposed_total, reason)
-          VALUES (?, ?, ?, ?, ?)`,
-    args: [proposalId, id, previousTotal, proposedTotal, parsed.data.reason ?? null],
+          SELECT ?,id,?,?,? FROM orders WHERE id=? AND rider_id=? AND stage=? AND COALESCE(final_total,estimated_total,0)=?`,
+    args: [proposalId, previousTotal, proposedTotal, parsed.data.reason ?? null, id, user.sub, String(order.stage), previousTotal],
   });
+  if (!proposed.rowsAffected) return c.json({ error: "order_changed", message: "The order changed. Refresh before proposing a new price." }, 409);
   await logEvent(
     id,
     order.stage as string,
@@ -2694,17 +2661,23 @@ orderRoutes.post("/orders/:id/fee-proposals/:proposalId/decision", async (c) => 
   if (!proposal) return c.json({ error: "not_found" }, 404);
   if (proposal.kind === "counter") return decideFareCounter(c, id, order, proposal, parsed.data.approve, user.sub);
 
+  if (["Cancelled", "Settle", "Fund"].includes(String(order.stage))) return c.json({ error: "invalid_stage" }, 409);
   const status = parsed.data.approve ? "approved" : "rejected";
-  await db.execute({
-    sql: "UPDATE fee_proposals SET status = ?, updated_at = datetime('now') WHERE id = ?",
-    args: [status, proposalId],
-  });
-
-  if (parsed.data.approve) {
-    await touchOrder(id, {
-      final_total: proposal.proposed_total,
-      ...(order.type === "parcel" ? { delivery_fee: proposal.proposed_total } : {}),
-    });
+  if (parsed.data.approve && isConcierge(order)) {
+    const invalid = await validateShoppingTotal(order, Number(proposal.proposed_total));
+    if (invalid) return c.json({ error: "shopping_budget", message: invalid }, 409);
+  }
+  try {
+    await executeBatch([
+      { sql: `UPDATE orders SET final_total=?, delivery_fee=?, updated_at=datetime('now') WHERE id=? AND stage=? AND COALESCE(final_total,estimated_total,0)=? AND EXISTS(SELECT 1 FROM fee_proposals WHERE id=? AND order_id=? AND status='pending')`,
+        args: [parsed.data.approve ? proposal.proposed_total : orderTotal(order), parsed.data.approve && order.type === "parcel" ? proposal.proposed_total : order.delivery_fee ?? null, id, String(order.stage), orderTotal(order), proposalId, id] }, requireChangedRow,
+      { sql: "UPDATE fee_proposals SET status=?,updated_at=datetime('now') WHERE id=? AND status='pending'", args: [status, proposalId] }, requireChangedRow,
+    ]);
+  } catch (error) {
+    const fresh = await getOrder(id);
+    const prop = (await db.execute({ sql: "SELECT status FROM fee_proposals WHERE id=?", args: [proposalId] })).rows[0];
+    if (fresh?.stage !== order.stage || orderTotal(fresh ?? {}) !== orderTotal(order) || prop?.status !== "pending") return c.json({ error: "order_changed", message: "The order changed. Refresh before continuing." }, 409);
+    throw error;
   }
   await logEvent(
     id,
@@ -3175,6 +3148,15 @@ orderRoutes.post("/orders/:id/deliver", async (c) => {
   const parsed = deliverSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
 
+  if (order.type === "shopping") {
+    const pending = await db.execute({ sql: "SELECT 1 FROM substitutions WHERE order_id=? AND status='pending' UNION ALL SELECT 1 FROM fee_proposals WHERE order_id=? AND status='pending' LIMIT 1", args: [id, id] });
+    if (pending.rows.length) return c.json({ error: "approval_required", message: "Wait for the customer to resolve the proposed item and price changes before delivery." }, 409);
+    if (isConcierge(order) && order.payment_rail === "escrow") {
+      const funding = await shoppingFunding(order);
+      if (funding.pending || orderTotal(order) > funding.budget) return c.json({ error: "shopping_budget", message: "The agreed total is not fully funded. Agree a price within the paid budget before delivery." }, 409);
+    }
+  }
+
   if (order.type === "shopping" && order.funds_model === "merchant_allocations_v1") {
     const allocation = await db.execute({
       sql: `SELECT b.principal_funded, b.principal_allocated,
@@ -3202,8 +3184,8 @@ orderRoutes.post("/orders/:id/deliver", async (c) => {
 
   const pin = (order.pin_code as string | null) ?? newPin();
   const departed = await db.execute({
-    sql: "UPDATE orders SET stage = 'Deliver', eta_minutes = ?, pin_code = ?, rider_departed_at = ?, updated_at = datetime('now') WHERE id = ? AND rider_id = ? AND stage = ?",
-    args: [parsed.data.etaMinutes ?? order.eta_minutes ?? 15, pin, new Date().toISOString(), id, user.sub, String(order.stage)] as InArgs,
+    sql: "UPDATE orders SET stage = 'Deliver', eta_minutes = ?, pin_code = ?, rider_departed_at = ?, updated_at = datetime('now') WHERE id = ? AND rider_id = ? AND stage = ? AND (type != 'shopping' OR (NOT EXISTS (SELECT 1 FROM substitutions WHERE order_id=orders.id AND status='pending') AND NOT EXISTS (SELECT 1 FROM fee_proposals WHERE order_id=orders.id AND status='pending')))",
+    args: [parsed.data.etaMinutes ?? order.eta_minutes ?? (await getDeliverySettings()).deliveryDefaultEtaMinutes, pin, new Date().toISOString(), id, user.sub, String(order.stage)] as InArgs,
   });
   if (!departed.rowsAffected) return c.json({ error: "invalid_stage", message: "This journey has changed. Refresh the order." }, 409);
   await logEvent(id, "Deliver", "Rider en route", user.sub);
@@ -3367,8 +3349,50 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
   if (order.rider_id !== user.sub && user.role !== "admin") {
     return c.json({ error: "forbidden", message: "Only the assigned rider can settle this order" }, 403);
   }
+  if (order.stage === "Settle") return c.json({ order });
   if (order.stage !== "Handover") {
     return c.json({ error: "invalid_stage", message: `Cannot settle from stage ${order.stage}` }, 409);
+  }
+
+  if (isConcierge(order) && order.funds_model !== "merchant_allocations_v1") {
+    const funding = await shoppingFunding(order);
+    const pending = await db.execute({ sql: "SELECT 1 FROM substitutions WHERE order_id=? AND status='pending' UNION ALL SELECT 1 FROM fee_proposals WHERE order_id=? AND status='pending' LIMIT 1", args: [id,id] });
+    if (pending.rows.length) return c.json({ error: "approval_required", message: "Resolve the pending item and price changes before settling." }, 409);
+    const total = orderTotal(order);
+    if (order.payment_rail === "escrow" && (funding.pending || funding.collected <= 0 || funding.refunded > 0 || total > funding.budget)) return c.json({ error: "shopping_budget", message: "The agreed total is not fully funded. Ask the rider to propose a total within the paid budget, approve it, then settle again. No money has been released." }, 409);
+    const extra = await extraCommissionFor(order, order.payment_rail === "float" ? total - funding.discount : total);
+    let serviceFee = Number(funding.fees?.service_fee ?? 0), processingFeeCustomer = Number(funding.fees?.processing_fee_customer ?? 0);
+    let payout: number, refund = 0, commission: number;
+    if (order.payment_rail === "escrow") {
+      const used = Math.max(0, total - funding.discount + funding.surcharge);
+      refund = funding.collected - used;
+      const fees = funding.fees;
+      commission = Number(fees?.delivery_commission ?? 0);
+      payout = Math.max(0, used - funding.surcharge - Number(fees?.processing_fee_rider ?? 0) - commission - extra);
+    } else {
+      const fees = computeCheckoutFees(await getMonetizationSettings(), { baseAmount: total - funding.discount, deliveryFee: Number(order.delivery_fee ?? 0), orderType: "shopping", payingWithWallet: false });
+      commission = fees.deliveryCommission;
+      serviceFee = fees.serviceFee;
+      processingFeeCustomer = fees.processingFeeCustomer;
+      payout = -(fees.totalSurcharge + fees.deliveryCommission + fees.processingFeeRider + extra);
+    }
+    try {
+      const won = await settleLegacyShopping(order, { actorId: user.sub, payout, collected: funding.collected, refund, note: `Order settled once: rider wallet ${formatAmount(payout)}; unused budget returned ${formatAmount(refund)}` });
+      if (!won) return c.json({ order: await getOrder(id) });
+    } catch (error) {
+      if (error instanceof ShoppingConflict) return c.json({ error: "refund_review_required", message: error.message }, 409);
+      const fresh = await getOrder(id);
+      if (fresh?.stage !== "Handover" || orderTotal(fresh ?? {}) !== total) return c.json({ error: "order_changed", message: "The order changed. Refresh before continuing." }, 409);
+      throw error;
+    }
+    // Optional incentives run only for the winning completion, after the atomic principal/payout/refund.
+    try {
+      const outcome = await settleOffersForOrder(order, order.payment_rail === "float" ? -payout : commission + extra);
+      if (outcome.commissionRelief > 0) await creditActiveWallet("rider", String(order.rider_id), outcome.commissionRelief, order.environment === "sandbox" ? "sandbox" : "live", "Commission excused", id);
+      await afterRideSettled(order);
+      await recordOrderSplit(order, { collected: order.payment_rail === "float" ? total - funding.discount : funding.collected - refund, legacyCommission: commission, extraCommission: extra, commissionRelief: outcome.commissionRelief, serviceFee, processingFeeCustomer, discount: funding.platformDiscount });
+    } catch (error) { console.error("Concierge post-settlement incentives need review", error); }
+    return c.json({ order: await getOrder(id) });
   }
 
   const total = (order.final_total as number | null) ?? (order.estimated_total as number | null) ?? 0;

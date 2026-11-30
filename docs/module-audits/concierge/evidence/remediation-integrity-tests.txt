@@ -1,0 +1,137 @@
+TAP version 13
+# LibsqlError: SQLITE_ERROR: no such table: failure_injection_missing_table
+#     at mapSqliteError (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:372:16)
+#     at executeStmt (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:277:15)
+#     at file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:90:24
+#     ... 5 lines matching cause stack trace ...
+#     at async settleLegacyShopping (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\shopping-integrity.ts:166:20)
+#     at async <anonymous> (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\routes.ts:3380:19) {
+#   code: 'SQLITE_ERROR',
+#   rawCode: 1,
+#   [cause]: SqliteError: no such table: failure_injection_missing_table
+#       at convertError (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\node_modules\\.pnpm\\libsql@0.4.7\\node_modules\\libsql\\index.js:51:12)
+#       at Database.prepare (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\node_modules\\.pnpm\\libsql@0.4.7\\node_modules\\libsql\\index.js:119:13)
+#       at executeStmt (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:248:28)
+#       at file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:90:24
+#       at Array.map (<anonymous>)
+#       at Sqlite3Client.batch (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:86:38)
+#       at Object.batch (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\concierge-integrity.integration.test.ts:38:26)
+#       at executeBatch (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\db\\client.ts:102:37)
+#       at postLedgerTransaction (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\ledger\\service.ts:105:11)
+#       at async settleLegacyShopping (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\shopping-integrity.ts:166:20) {
+#     code: 'SQLITE_ERROR',
+#     rawCode: 1
+#   }
+# }
+# Subtest: Concierge lifecycle integrity
+    # Subtest: approval replay is rejected and cancellation stays terminal
+    ok 1 - approval replay is rejected and cancellation stays terminal
+      ---
+      duration_ms: 2.2199
+      type: 'test'
+      ...
+    # Subtest: pending approval blocks departure and service switches block creation
+    ok 2 - pending approval blocks departure and service switches block creation
+      ---
+      duration_ms: 49.311
+      type: 'test'
+      ...
+    # Subtest: duplicate creation cannot create another active order, but cancelled lists can be reused
+    ok 3 - duplicate creation cannot create another active order, but cancelled lists can be reused
+      ---
+      duration_ms: 32.9573
+      type: 'test'
+      ...
+    # Subtest: concurrent legacy settlement pays once and the ledger balances
+    ok 4 - concurrent legacy settlement pays once and the ledger balances
+      ---
+      duration_ms: 7.9091
+      type: 'test'
+      ...
+    # Subtest: shortfall cannot close or pay out; an approved budget reduction resolves it
+    ok 5 - shortfall cannot close or pay out; an approved budget reduction resolves it
+      ---
+      duration_ms: 66.2099
+      type: 'test'
+      ...
+    # Subtest: batch approval is once-only under concurrency and rejects invalid totals and foreign items
+    ok 6 - batch approval is once-only under concurrency and rejects invalid totals and foreign items
+      ---
+      duration_ms: 97.0562
+      type: 'test'
+      ...
+    # Subtest: paid budgets, pending collections and the Admin price-change policy are respected
+    ok 7 - paid budgets, pending collections and the Admin price-change policy are respected
+      ---
+      duration_ms: 51.3742
+      type: 'test'
+      ...
+    # Subtest: failure rolls back payout, refund, ledger and terminal state; retry succeeds
+    ok 8 - failure rolls back payout, refund, ledger and terminal state; retry succeeds
+      ---
+      duration_ms: 110.8495
+      type: 'test'
+      ...
+    # Subtest: cash commission is deducted exactly once
+    ok 9 - cash commission is deducted exactly once
+      ---
+      duration_ms: 67.7153
+      type: 'test'
+      ...
+    # Subtest: unused principal returns once to the original shared wallet
+    ok 10 - unused principal returns once to the original shared wallet
+      ---
+      duration_ms: 69.6231
+      type: 'test'
+      ...
+    # Subtest: refunded promotional money remains restricted credit
+    ok 11 - refunded promotional money remains restricted credit
+      ---
+      duration_ms: 60.4496
+      type: 'test'
+      ...
+    # Subtest: new Admin controls validate, persist, appear publicly and are logged
+    ok 12 - new Admin controls validate, persist, appear publicly and are logged
+      ---
+      duration_ms: 267.297
+      type: 'test'
+      ...
+    # Subtest: creation request keys replay once, reject changed input and stay scoped to the account
+    ok 13 - creation request keys replay once, reject changed input and stay scoped to the account
+      ---
+      duration_ms: 166.0902
+      type: 'test'
+      ...
+    # Subtest: sandbox payout and refund never touch live balances
+    ok 14 - sandbox payout and refund never touch live balances
+      ---
+      duration_ms: 55.6283
+      type: 'test'
+      ...
+    # Subtest: Admin maximum rejects newly created orders over the ceiling
+    ok 15 - Admin maximum rejects newly created orders over the ceiling
+      ---
+      duration_ms: 15.1726
+      type: 'test'
+      ...
+    # Subtest: missing optional accounting tables retain once-only atomic payout
+    ok 16 - missing optional accounting tables retain once-only atomic payout
+      ---
+      duration_ms: 74.062
+      type: 'test'
+      ...
+    1..16
+ok 1 - Concierge lifecycle integrity
+  ---
+  duration_ms: 3706.5315
+  type: 'test'
+  ...
+1..1
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5661.156

@@ -1,0 +1,646 @@
+TAP version 13
+# Subtest: platform ledger history survives a brand change without moving funds
+ok 1 - platform ledger history survives a brand change without moving funds
+  ---
+  duration_ms: 8982.4825
+  type: 'test'
+  ...
+# Subtest: merchant onboarding exposes the approved taxonomy and excludes restaurants
+ok 2 - merchant onboarding exposes the approved taxonomy and excludes restaurants
+  ---
+  duration_ms: 4820.0031
+  type: 'test'
+  ...
+# Subtest: merchant allocation preserves principal and cannot double-credit
+ok 3 - merchant allocation preserves principal and cannot double-credit
+  ---
+  duration_ms: 4330.8666
+  type: 'test'
+  ...
+# Subtest: list QR purchases reserve distinct items, require the correct merchant and settle only after customer receipt
+ok 4 - list QR purchases reserve distinct items, require the correct merchant and settle only after customer receipt
+  ---
+  duration_ms: 5119.2058
+  type: 'test'
+  ...
+# Subtest: accurate GPS inside 50 metres passes
+ok 5 - accurate GPS inside 50 metres passes
+  ---
+  duration_ms: 6.7212
+  type: 'test'
+  ...
+# Subtest: medium distance requires step-up evidence
+ok 6 - medium distance requires step-up evidence
+  ---
+  duration_ms: 0.9455
+  type: 'test'
+  ...
+# Subtest: merchant re-authentication and receipt satisfy an uncertain reading
+ok 7 - merchant re-authentication and receipt satisfy an uncertain reading
+  ---
+  duration_ms: 0.9699
+  type: 'test'
+  ...
+# Subtest: a clearly remote accurate scan is rejected
+ok 8 - a clearly remote accurate scan is rejected
+  ---
+  duration_ms: 0.5882
+  type: 'test'
+  ...
+# Subtest: missing GPS needs the documented fallback
+ok 9 - missing GPS needs the documented fallback
+  ---
+  duration_ms: 0.8073
+  type: 'test'
+  ...
+# Subtest: applicant profiles and assignment lifecycle
+    # Subtest: selecting B removes the rider from A and C, without affecting sandbox applications
+    ok 1 - selecting B removes the rider from A and C, without affecting sandbox applications
+      ---
+      duration_ms: 210.0482
+      type: 'test'
+      ...
+    # Subtest: competing assignments reserve the rider only once and completed work releases them
+    ok 2 - competing assignments reserve the rider only once and completed work releases them
+      ---
+      duration_ms: 8.552
+      type: 'test'
+      ...
+    # Subtest: profiles count completed categories, paginate every review, and enforce customer access
+    ok 3 - profiles count completed categories, paginate every review, and enforce customer access
+      ---
+      duration_ms: 498.8998
+      type: 'test'
+      ...
+    1..3
+ok 10 - applicant profiles and assignment lifecycle
+  ---
+  duration_ms: 5332.4167
+  type: 'test'
+  ...
+# Subtest: bidding code is safe on a database that hasn't had migration 0064 yet
+    # Subtest: a bid is politely refused, plain applying still works
+    ok 1 - a bid is politely refused, plain applying still works
+      ---
+      duration_ms: 128.7291
+      type: 'test'
+      ...
+    # Subtest: the customer can still see applicants and choose one
+    ok 2 - the customer can still see applicants and choose one
+      ---
+      duration_ms: 57.3521
+      type: 'test'
+      ...
+    # Subtest: once the migration is applied the feature switches on
+    ok 3 - once the migration is applied the feature switches on
+      ---
+      duration_ms: 54.0063
+      type: 'test'
+      ...
+    1..3
+ok 11 - bidding code is safe on a database that hasn't had migration 0064 yet
+  ---
+  duration_ms: 4849.4289
+  type: 'test'
+  ...
+# Subtest: price bidding on rides
+    # Subtest: a bid is refused while bidding is off, but plain applying still works
+    ok 1 - a bid is refused while bidding is off, but plain applying still works
+      ---
+      duration_ms: 224.3282
+      type: 'test'
+      ...
+    # Subtest: bids are refused unless 'customer selects' (several applications) is an enabled mode
+    ok 2 - bids are refused unless 'customer selects' (several applications) is an enabled mode
+      ---
+      duration_ms: 34.4933
+      type: 'test'
+      ...
+    # Subtest: bids must stay within the admin's limits and shopping orders never bid
+    ok 3 - bids must stay within the admin's limits and shopping orders never bid
+      ---
+      duration_ms: 796.5667
+      type: 'test'
+      ...
+    # Subtest: the customer sees every bid beside the app price, best price first
+    ok 4 - the customer sees every bid beside the app price, best price first
+      ---
+      duration_ms: 98.1102
+      type: 'test'
+      ...
+    # Subtest: choosing a bid makes it the price, keeps the app price, and resets the fee policy
+    ok 5 - choosing a bid makes it the price, keeps the app price, and resets the fee policy
+      ---
+      duration_ms: 44.758
+      type: 'test'
+      ...
+    # Subtest: picking an applicant who didn't bid leaves the app price alone
+    ok 6 - picking an applicant who didn't bid leaves the app price alone
+      ---
+      duration_ms: 44.9201
+      type: 'test'
+      ...
+    1..6
+ok 12 - price bidding on rides
+  ---
+  duration_ms: 4439.5509
+  type: 'test'
+  ...
+# Subtest: a combined delivery is paid once and every pickup is funded together
+    # Subtest: the first pickup quotes the total for every pickup; a later pickup must be paid from the first
+    ok 1 - the first pickup quotes the total for every pickup; a later pickup must be paid from the first
+      ---
+      duration_ms: 324.5634
+      type: 'test'
+      ...
+    # Subtest: one wallet payment funds both pickups with a payment, ledger line and fee record each
+    ok 2 - one wallet payment funds both pickups with a payment, ledger line and fee record each
+      ---
+      duration_ms: 556.0013
+      type: 'test'
+      ...
+    # Subtest: an insufficient wallet changes nothing
+    ok 3 - an insufficient wallet changes nothing
+      ---
+      duration_ms: 45.7724
+      type: 'test'
+      ...
+    # Subtest: the rider sees every restaurant of a combined delivery in order
+    ok 4 - the rider sees every restaurant of a combined delivery in order
+      ---
+      duration_ms: 21.2918
+      type: 'test'
+      ...
+    # Subtest: cash on delivery starts both pickups
+    ok 5 - cash on delivery starts both pickups
+      ---
+      duration_ms: 46.7536
+      type: 'test'
+      ...
+    # Subtest: one Mobile Money request covers the total and both pickups follow its result
+    ok 6 - one Mobile Money request covers the total and both pickups follow its result
+      ---
+      duration_ms: 85.4218
+      type: 'test'
+      ...
+    # Subtest: a failed Mobile Money request fails the linked payment of every pickup
+    ok 7 - a failed Mobile Money request fails the linked payment of every pickup
+      ---
+      duration_ms: 40.123
+      type: 'test'
+      ...
+    # Subtest: a combined delivery that was part-paid under the old flow still pays pickup by pickup
+    ok 8 - a combined delivery that was part-paid under the old flow still pays pickup by pickup
+      ---
+      duration_ms: 50.5023
+      type: 'test'
+      ...
+    1..8
+ok 13 - a combined delivery is paid once and every pickup is funded together
+  ---
+  duration_ms: 4600.7609
+  type: 'test'
+  ...
+# Subtest: checkout methods preserve payment ownership and held funds
+    # Subtest: quotes include only the relevant fees and require ownership
+    ok 1 - quotes include only the relevant fees and require ownership
+      ---
+      duration_ms: 199.4102
+      type: 'test'
+      ...
+    # Subtest: main wallet is debited once and rider is not paid yet
+    ok 2 - main wallet is debited once and rider is not paid yet
+      ---
+      duration_ms: 59.2788
+      type: 'test'
+      ...
+    # Subtest: named and shared wallets debit only the chosen wallet
+    ok 3 - named and shared wallets debit only the chosen wallet
+      ---
+      duration_ms: 94.5464
+      type: 'test'
+      ...
+    # Subtest: insufficient wallet can switch to cash with no wallet debit
+    ok 4 - insufficient wallet can switch to cash with no wallet debit
+      ---
+      duration_ms: 69.3349
+      type: 'test'
+      ...
+    # Subtest: pending payments and completed collections cannot become cash
+    ok 5 - pending payments and completed collections cannot become cash
+      ---
+      duration_ms: 50.2992
+      type: 'test'
+      ...
+    # Subtest: captured Mobile Money returns to the main Peebee wallet on cancellation
+    ok 6 - captured Mobile Money returns to the main Peebee wallet on cancellation
+      ---
+      duration_ms: 16.741
+      type: 'test'
+      ...
+    # Subtest: phone detection selects the matching direct provider or Yo
+    ok 7 - phone detection selects the matching direct provider or Yo
+      ---
+      duration_ms: 11.0327
+      type: 'test'
+      ...
+    1..7
+ok 14 - checkout methods preserve payment ownership and held funds
+  ---
+  duration_ms: 4467.6526
+  type: 'test'
+  ...
+# LibsqlError: SQLITE_ERROR: no such table: failure_injection_missing_table
+#     at mapSqliteError (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:372:16)
+#     at executeStmt (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:277:15)
+#     at file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:90:24
+#     ... 5 lines matching cause stack trace ...
+#     at async settleLegacyShopping (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\shopping-integrity.ts:166:20)
+#     at async <anonymous> (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\routes.ts:3380:19) {
+#   code: 'SQLITE_ERROR',
+#   rawCode: 1,
+#   [cause]: SqliteError: no such table: failure_injection_missing_table
+#       at convertError (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\node_modules\\.pnpm\\libsql@0.4.7\\node_modules\\libsql\\index.js:51:12)
+#       at Database.prepare (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\node_modules\\.pnpm\\libsql@0.4.7\\node_modules\\libsql\\index.js:119:13)
+#       at executeStmt (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:248:28)
+#       at file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:90:24
+#       at Array.map (<anonymous>)
+#       at Sqlite3Client.batch (file:///C:/Users/xrist/OneDrive/Documents/ChatGPT/Peebee-codex-concierge-remediation/node_modules/.pnpm/@libsql+client@0.14.0/node_modules/@libsql/client/lib-esm/sqlite3.js:86:38)
+#       at Object.batch (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\concierge-integrity.integration.test.ts:38:26)
+#       at executeBatch (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\db\\client.ts:102:37)
+#       at postLedgerTransaction (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\ledger\\service.ts:105:11)
+#       at async settleLegacyShopping (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\shopping-integrity.ts:166:20) {
+#     code: 'SQLITE_ERROR',
+#     rawCode: 1
+#   }
+# }
+# Subtest: Concierge lifecycle integrity
+    # Subtest: approval replay is rejected and cancellation stays terminal
+    ok 1 - approval replay is rejected and cancellation stays terminal
+      ---
+      duration_ms: 2.4263
+      type: 'test'
+      ...
+    # Subtest: pending approval blocks departure and service switches block creation
+    ok 2 - pending approval blocks departure and service switches block creation
+      ---
+      duration_ms: 82.3185
+      type: 'test'
+      ...
+    # Subtest: duplicate creation cannot create another active order, but cancelled lists can be reused
+    ok 3 - duplicate creation cannot create another active order, but cancelled lists can be reused
+      ---
+      duration_ms: 36.6514
+      type: 'test'
+      ...
+    # Subtest: concurrent legacy settlement pays once and the ledger balances
+    ok 4 - concurrent legacy settlement pays once and the ledger balances
+      ---
+      duration_ms: 13.0209
+      type: 'test'
+      ...
+    # Subtest: shortfall cannot close or pay out; an approved budget reduction resolves it
+    ok 5 - shortfall cannot close or pay out; an approved budget reduction resolves it
+      ---
+      duration_ms: 83.2768
+      type: 'test'
+      ...
+    # Subtest: batch approval is once-only under concurrency and rejects invalid totals and foreign items
+    ok 6 - batch approval is once-only under concurrency and rejects invalid totals and foreign items
+      ---
+      duration_ms: 107.802
+      type: 'test'
+      ...
+    # Subtest: paid budgets, pending collections and the Admin price-change policy are respected
+    ok 7 - paid budgets, pending collections and the Admin price-change policy are respected
+      ---
+      duration_ms: 62.1485
+      type: 'test'
+      ...
+    # Subtest: failure rolls back payout, refund, ledger and terminal state; retry succeeds
+    ok 8 - failure rolls back payout, refund, ledger and terminal state; retry succeeds
+      ---
+      duration_ms: 104.3336
+      type: 'test'
+      ...
+    # Subtest: cash commission is deducted exactly once
+    ok 9 - cash commission is deducted exactly once
+      ---
+      duration_ms: 60.1975
+      type: 'test'
+      ...
+    # Subtest: unused principal returns once to the original shared wallet
+    ok 10 - unused principal returns once to the original shared wallet
+      ---
+      duration_ms: 44.1877
+      type: 'test'
+      ...
+    # Subtest: refunded promotional money remains restricted credit
+    ok 11 - refunded promotional money remains restricted credit
+      ---
+      duration_ms: 36.2033
+      type: 'test'
+      ...
+    # Subtest: new Admin controls validate, persist, appear publicly and are logged
+    ok 12 - new Admin controls validate, persist, appear publicly and are logged
+      ---
+      duration_ms: 181.4065
+      type: 'test'
+      ...
+    # Subtest: creation request keys replay once, reject changed input and stay scoped to the account
+    ok 13 - creation request keys replay once, reject changed input and stay scoped to the account
+      ---
+      duration_ms: 133.4919
+      type: 'test'
+      ...
+    # Subtest: sandbox payout and refund never touch live balances
+    ok 14 - sandbox payout and refund never touch live balances
+      ---
+      duration_ms: 47.843
+      type: 'test'
+      ...
+    # Subtest: Admin maximum rejects newly created orders over the ceiling
+    ok 15 - Admin maximum rejects newly created orders over the ceiling
+      ---
+      duration_ms: 15.7805
+      type: 'test'
+      ...
+    # Subtest: missing optional accounting tables retain once-only atomic payout
+    ok 16 - missing optional accounting tables retain once-only atomic payout
+      ---
+      duration_ms: 74.7119
+      type: 'test'
+      ...
+    1..16
+ok 15 - Concierge lifecycle integrity
+  ---
+  duration_ms: 5654.6032
+  type: 'test'
+  ...
+# Subtest: job expiry sweep
+    # Subtest: duration converts minutes and hours
+    ok 1 - duration converts minutes and hours
+      ---
+      duration_ms: 2.176
+      type: 'test'
+      ...
+    # Subtest: is on by default at 6 hours, and does nothing when an admin switches it off
+    ok 2 - is on by default at 6 hours, and does nothing when an admin switches it off
+      ---
+      duration_ms: 9.3917
+      type: 'test'
+      ...
+    # Subtest: expires only old, unserved jobs and refunds what was paid
+    ok 3 - expires only old, unserved jobs and refunds what was paid
+      ---
+      duration_ms: 55.2114
+      type: 'test'
+      ...
+    # Subtest: expired jobs go back to drafts the customer can resend
+    ok 4 - expired jobs go back to drafts the customer can resend
+      ---
+      duration_ms: 139.0141
+      type: 'test'
+      ...
+    # Subtest: running again is a no-op and a shorter limit expires the recent job
+    ok 5 - running again is a no-op and a shorter limit expires the recent job
+      ---
+      duration_ms: 11.6559
+      type: 'test'
+      ...
+    # Subtest: recent places: newest first, de-duplicated, no cancelled orders, own orders only
+    ok 6 - recent places: newest first, de-duplicated, no cancelled orders, own orders only
+      ---
+      duration_ms: 12.7118
+      type: 'test'
+      ...
+    1..6
+ok 16 - job expiry sweep
+  ---
+  duration_ms: 4345.5459
+  type: 'test'
+  ...
+# Subtest: order photos: upload, attach, view, limits and access
+ok 17 - order photos: upload, attach, view, limits and access
+  ---
+  duration_ms: 4203.0412
+  type: 'test'
+  ...
+# Subtest: order photos: a guest uploads straight onto their own order
+ok 18 - order photos: a guest uploads straight onto their own order
+  ---
+  duration_ms: 4253.6519
+  type: 'test'
+  ...
+# Subtest: order photos: before migration 0163 the feature reports unavailable
+ok 19 - order photos: before migration 0163 the feature reports unavailable
+  ---
+  duration_ms: 4815.4586
+  type: 'test'
+  ...
+# Subtest: A first-come ride can be paid before a rider is found, only when the admin switch is on
+    # Subtest: off by default: the customer pays after a rider is matched
+    ok 1 - off by default: the customer pays after a rider is matched
+      ---
+      duration_ms: 106.5513
+      type: 'test'
+      ...
+    # Subtest: on: first-come rides are paid first, rides the customer picks and parcels are not
+    ok 2 - on: first-come rides are paid first, rides the customer picks and parcels are not
+      ---
+      duration_ms: 101.7748
+      type: 'test'
+      ...
+    # Subtest: paying first holds the money and leaves the ride waiting for a rider; cash is refused
+    ok 3 - paying first holds the money and leaves the ride waiting for a rider; cash is refused
+      ---
+      duration_ms: 56.5999
+      type: 'test'
+      ...
+    1..3
+ok 20 - A first-come ride can be paid before a rider is found, only when the admin switch is on
+  ---
+  duration_ms: 3496.4356
+  type: 'test'
+  ...
+# Subtest: default cancellation and waiting fees are simple UGX 500 charges
+ok 21 - default cancellation and waiting fees are simple UGX 500 charges
+  ---
+  duration_ms: 21.8139
+  type: 'test'
+  ...
+# Subtest: percentage fees still resolve to a whole UGX 500 denomination
+ok 22 - percentage fees still resolve to a whole UGX 500 denomination
+  ---
+  duration_ms: 0.2748
+  type: 'test'
+  ...
+# Collection timed out while pending; marking failed p1
+# Provider check failed while forcing a payment time-out p1 Error: MTN MoMo API user is not set
+#     at apiUser (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\mtn\\wire.ts:45:20)
+#     at async getAccessToken (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\mtn\\wire.ts:126:16)
+#     at async getRequestToPayStatus (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\mtn\\wire.ts:182:17)
+#     at async check (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\mtn\\wire.ts:271:40)
+#     at async Object.checkStatus (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\mtn\\wire.ts:273:88)
+#     at async checkPaymentStatus (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\service.ts:295:18)
+#     at async reconcilePayment (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\payments\\reconciliation.ts:237:14)
+#     at async sweepStuckFunding (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\unpaid-release.ts:123:9)
+#     at async TestContext.<anonymous> (C:\\Users\\xrist\\OneDrive\\Documents\\ChatGPT\\Peebee-codex-concierge-remediation\\apps\\api\\src\\orders\\unpaid-release.integration.test.ts:183:20)
+#     at async Test.run (node:internal/test_runner/test:1054:7)
+# Collection timed out while pending; marking failed p1
+# Subtest: a rider matched to an order nobody pays for is released after the admin-set wait
+    # Subtest: is on by default at 15 minutes, and does nothing at 0
+    ok 1 - is on by default at 15 minutes, and does nothing at 0
+      ---
+      duration_ms: 12.4846
+      type: 'test'
+      ...
+    # Subtest: frees the rider only on old, unpaid, ordinary escrow orders
+    ok 2 - frees the rider only on old, unpaid, ordinary escrow orders
+      ---
+      duration_ms: 41.7693
+      type: 'test'
+      ...
+    # Subtest: running it again changes nothing
+    ok 3 - running it again changes nothing
+      ---
+      duration_ms: 2.5034
+      type: 'test'
+      ...
+    1..3
+ok 23 - a rider matched to an order nobody pays for is released after the admin-set wait
+  ---
+  duration_ms: 2770.8562
+  type: 'test'
+  ...
+# Subtest: an order stuck at Funding is unlocked after the admin-set wait
+    # Subtest: does nothing at 0
+    ok 1 - does nothing at 0
+      ---
+      duration_ms: 4.5378
+      type: 'test'
+      ...
+    # Subtest: moves old stuck orders on and leaves the rest
+    ok 2 - moves old stuck orders on and leaves the rest
+      ---
+      duration_ms: 20.9636
+      type: 'test'
+      ...
+    # Subtest: then the unpaid-assignment sweep frees the rider, and a second run changes nothing
+    ok 3 - then the unpaid-assignment sweep frees the rider, and a second run changes nothing
+      ---
+      duration_ms: 15.7717
+      type: 'test'
+      ...
+    1..3
+ok 24 - an order stuck at Funding is unlocked after the admin-set wait
+  ---
+  duration_ms: 4758.5884
+  type: 'test'
+  ...
+# Subtest: a customer can cancel an order stuck at Funding, even with a payment still pending
+ok 25 - a customer can cancel an order stuck at Funding, even with a payment still pending
+  ---
+  duration_ms: 4832.878
+  type: 'test'
+  ...
+# Subtest: a payment provider that errors does not keep a stuck order locked
+ok 26 - a payment provider that errors does not keep a stuck order locked
+  ---
+  duration_ms: 4618.1103
+  type: 'test'
+  ...
+# Subtest: food outlet code is shown only to the assigned rider and admins
+ok 27 - food outlet code is shown only to the assigned rider and admins
+  ---
+  duration_ms: 1.0087
+  type: 'test'
+  ...
+# Subtest: the registry is consistent
+ok 28 - the registry is consistent
+  ---
+  duration_ms: 1.8515
+  type: 'test'
+  ...
+# Subtest: Live and Practice switches are independent, and a module obeys the ones above it
+    # Subtest: defaults: Live mirrors the older switches, Practice is on everywhere
+    ok 1 - defaults: Live mirrors the older switches, Practice is on everywhere
+      ---
+      duration_ms: 44.6193
+      type: 'test'
+      ...
+    # Subtest: a Channels module is a switch inside the Channels config, one value for both screens
+    ok 2 - a Channels module is a switch inside the Channels config, one value for both screens
+      ---
+      duration_ms: 108.4485
+      type: 'test'
+      ...
+    # Subtest: a notice is kept for a module that is off, hidden once it is on, and cleared with null
+    ok 3 - a notice is kept for a module that is off, hidden once it is on, and cleared with null
+      ---
+      duration_ms: 103.5708
+      type: 'test'
+      ...
+    # Subtest: kept the same: off in either world is off in both, and a switch in one sets both
+    ok 4 - kept the same: off in either world is off in both, and a switch in one sets both
+      ---
+      duration_ms: 156.5616
+      type: 'test'
+      ...
+    # Subtest: kept the same does not touch Channels, which has no Practice
+    ok 5 - kept the same does not touch Channels, which has no Practice
+      ---
+      duration_ms: 47.1847
+      type: 'test'
+      ...
+    # Subtest: a module can be on in Practice and off in Live
+    ok 6 - a module can be on in Practice and off in Live
+      ---
+      duration_ms: 28.8599
+      type: 'test'
+      ...
+    # Subtest: Boda is its own switch under Rides
+    ok 7 - Boda is its own switch under Rides
+      ---
+      duration_ms: 200.1771
+      type: 'test'
+      ...
+    # Subtest: a cluster off pauses what is under it, and switching it back restores each one as it was
+    ok 8 - a cluster off pauses what is under it, and switching it back restores each one as it was
+      ---
+      duration_ms: 62.0827
+      type: 'test'
+      ...
+    # Subtest: an older settings page saving 'off' while a cluster is off does not switch the module off for good
+    ok 9 - an older settings page saving 'off' while a cluster is off does not switch the module off for good
+      ---
+      duration_ms: 11.3444
+      type: 'test'
+      ...
+    # Subtest: Practice flags never touch Live
+    ok 10 - Practice flags never touch Live
+      ---
+      duration_ms: 57.2231
+      type: 'test'
+      ...
+    # Subtest: a car sub-feature needs Peebee Car, which needs Rides
+    ok 11 - a car sub-feature needs Peebee Car, which needs Rides
+      ---
+      duration_ms: 18.8143
+      type: 'test'
+      ...
+    1..11
+ok 29 - Live and Practice switches are independent, and a module obeys the ones above it
+  ---
+  duration_ms: 4108.7232
+  type: 'test'
+  ...
+1..29
+# tests 98
+# suites 0
+# pass 98
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 59611.9025

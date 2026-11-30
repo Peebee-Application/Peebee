@@ -102,6 +102,8 @@ const DEFAULTS = {
    * rider ends up shopping, unknown until one claims the job) — so this
    * is a flat admin-set amount rather than distance × rate. */
   shopping_delivery_fee: "3000",
+  delivery_default_eta_minutes: "15",
+  concierge_price_changes: "within_funded_amount",
   /** A passenger ride's own per-km rate and floor (UGX) — priced the same
    * way as a parcel (distance × rate, never below the floor) but tracked
    * separately since carrying a person is a different real-world fare
@@ -1400,6 +1402,9 @@ export async function setPlatformEnvironment(env: PlatformEnvironment): Promise<
 }
 
 export async function getDeliverySettings(): Promise<{
+  maxOrderValue: number;
+  deliveryDefaultEtaMinutes: number;
+  conciergePriceChanges: "before_funding" | "within_funded_amount";
   deliveryRatePerKm: number;
   minimumDeliveryFee: number;
   serviceRangeKm: number;
@@ -1422,6 +1427,9 @@ export async function getDeliverySettings(): Promise<{
   ]);
   const visibility = Number(await getSetting("rider_visibility_range_km"));
   return {
+    maxOrderValue: await getMaxOrderValue(),
+    deliveryDefaultEtaMinutes: Number(await getSetting("delivery_default_eta_minutes")) || Number(DEFAULTS.delivery_default_eta_minutes),
+    conciergePriceChanges: (await getSetting("concierge_price_changes")) === "before_funding" ? "before_funding" : "within_funded_amount",
     deliveryRatePerKm: Number(rate) || Number(DEFAULTS.delivery_rate_per_km),
     minimumDeliveryFee: Number(minimumFee) || Number(DEFAULTS.minimum_delivery_fee),
     serviceRangeKm: Number(range) || Number(DEFAULTS.service_range_km),
