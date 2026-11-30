@@ -1,9 +1,7 @@
-"use client";
+import { CustomerPractice } from "../../components/practice/CustomerPractice";
 
-import { launchPractice } from "@peebee/shared";
-import { useEffect } from "react";
+export const metadata = { title: "Peebee Customer Practice", manifest: null, robots: { index: false, follow: false } };
 
 export default function PracticeEntryPage() {
-  useEffect(() => { void launchPractice("customer").then((path) => window.location.replace(path)); }, []);
-  return <p className="p-5 text-sm text-ink-500">Opening the real customer app with safe practice data…</p>;
+  return <CustomerPractice />;
 }

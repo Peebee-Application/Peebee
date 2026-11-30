@@ -1,5 +1,7 @@
 # The shared practice world
 
+**Customer has moved to a standalone UI-only practice experience.** See [Customer practice UI](CUSTOMER_PRACTICE_UI.md). The shared-world implementation below remains for the other apps pending their individual rebuilds; it no longer describes Customer's practice entry or runtime.
+
 Practice and Sandbox are the same thing seen two ways, on **one database**: demo customers, riders, merchants, restaurants, stores, menus and orders, all tagged `sandbox`.
 
 - **Sandbox** (Admin → Platform state) is the whole platform looking at that data. Everyone sees it.

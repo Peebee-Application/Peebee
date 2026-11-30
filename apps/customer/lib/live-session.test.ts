@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isPracticeMode, startPracticeMode } from "@peebee/shared";
-import { createCustomerFetch } from "./live-session";
+import { createCustomerFetch, retireLegacyCustomerPractice } from "./live-session";
 
 function installStorage() {
   const values = new Map<string, string>();
@@ -29,7 +29,7 @@ test("a signed-out customer never uses practice data, including on the login scr
   assert.deepEqual(calls, ["/v1/auth/login", "/v1/auth/google", "/v1/marketplace/stores"]);
 });
 
-test("signing in and out reach the live API while practice is on, and everything else stays practice", async () => {
+test("legacy practice flags cannot redirect the normal Customer app to a simulator", async () => {
   installStorage();
   startPracticeMode("customer");
   const calls: string[] = [];
@@ -40,8 +40,21 @@ test("signing in and out reach the live API while practice is on, and everything
   const fetchImpl = createCustomerFetch(() => "live-token", real);
   assert.equal(((await (await fetchImpl("https://customer.test/v1/auth/login", { method: "POST", body: "{}" })).json()) as { real: boolean }).real, true);
   assert.equal(((await (await fetchImpl("https://customer.test/v1/auth/logout", { method: "POST" })).json()) as { real: boolean }).real, true);
-  const blocked = await (await fetchImpl("https://customer.test/v1/auth/password/change", { method: "POST", body: "{}" })).json() as { error: string; message: string };
-  assert.equal(blocked.error, "practice_action_unavailable");
-  assert.match(blocked.message, /live account was not changed/);
-  assert.deepEqual(calls, ["/v1/auth/login", "/v1/auth/logout"]);
+  await fetchImpl("https://customer.test/v1/auth/password/change", { method: "POST", body: "{}" });
+  assert.deepEqual(calls, ["/v1/auth/login", "/v1/auth/logout", "/v1/auth/password/change"]);
+});
+
+test("retiring a shared-world Customer session restores its saved live identity locally", () => {
+  installStorage();
+  window.localStorage.setItem("peebee_practice_mode", "1");
+  window.localStorage.setItem("peebee_customer_token", "old-demo-token");
+  window.localStorage.setItem("peebee_customer_user", '{"id":"demo-person"}');
+  window.localStorage.setItem("peebee_practice_server", JSON.stringify({ role: "customer", backup: { peebee_customer_token: "saved-live-token", peebee_customer_user: '{"id":"real-person"}' } }));
+  retireLegacyCustomerPractice();
+  assert.equal(window.localStorage.getItem("peebee_customer_token"), "saved-live-token");
+  assert.equal(window.localStorage.getItem("peebee_customer_user"), '{"id":"real-person"}');
+  assert.equal(window.localStorage.getItem("peebee_practice_server"), null);
+  assert.equal(isPracticeMode(), false);
+  retireLegacyCustomerPractice();
+  assert.equal(window.localStorage.getItem("peebee_customer_token"), "saved-live-token");
 });

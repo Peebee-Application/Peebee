@@ -5,10 +5,6 @@ import {
   MATCHING_MODE_DESCRIPTIONS,
   MATCHING_MODE_LABELS,
   type MatchingMode,
-  exitPracticeMode,
-  isPracticeJourneyComplete,
-  isPracticeMode,
-  launchPractice,
 } from "@peebee/shared";
 import {
   BadgeDollarSign,
@@ -29,6 +25,7 @@ import {
   Wallet,
 } from "lucide-react";
 import Link from "next/link";
+import { openCustomerPractice } from "../../lib/open-customer-practice";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
@@ -286,42 +283,25 @@ function DrawerMatching() {
 
 function DrawerPractice() {
   const [available, setAvailable] = useState<boolean | null>(null);
-  const [active, setActive] = useState(false);
   useEffect(() => {
     api.getSettings().then(({ settings }) => setAvailable(settings.practiceModeEnabled)).catch(() => setAvailable(false));
   }, []);
-  useEffect(() => { // eslint-disable-next-line react-hooks/set-state-in-effect -- practice mode is stored outside React
-    setActive(isPracticeMode());
-  }, []);
   if (available == null) return null;
-  if (active) {
-    async function exit() {
-      const completed = isPracticeJourneyComplete("customer");
-      exitPracticeMode("customer");
-      if (completed) await api.completePractice("customer").catch(() => undefined);
-      window.location.replace("/");
-    }
-    return (
-      <button type="button" onClick={() => void exit()} className="d-btn d-btn-outline" style={{ width: "100%" }}>
-        Exit practice
-      </button>
-    );
-  }
   return (
     <div className="d-practice">
       <div className="d-practice-head">
         <span className="d-practice-ico"><FlaskConical size={20} strokeWidth={2} aria-hidden /></span>
         <span>
           <span className="d-push-title block">Practice Mode</span>
-          <span className="d-push-hint block">Practise inside the real customer app with safe sample data.</span>
+          <span className="d-push-hint block">Explore Customer features with fictional people and simulated outcomes.</span>
         </span>
       </div>
-      <p className="d-practice-note">The screens and controls are the same as live. No real orders, notifications, balances or payments are used.</p>
+      <p className="d-practice-note">Practice runs independently. Your sample activity disappears on refresh.</p>
       <button
         type="button"
         disabled={!available}
-        className="d-btn d-btn-sky"
-        onClick={() => { void launchPractice("customer").then((path) => window.location.assign(path)); }}
+        className="d-btn d-btn-gold"
+        onClick={openCustomerPractice}
       >
         {available ? "Open customer practice" : "Practice is currently unavailable"}
       </button>

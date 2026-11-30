@@ -5,7 +5,7 @@ import { resetNotificationSnapshots } from "@peebee/shared";
 import type { AuthUser } from "@peebee/shared";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { api, TOKEN_KEY, USER_KEY } from "./api";
-import { leavePracticeForLiveSession, revokeToken } from "./live-session";
+import { leavePracticeForLiveSession, retireLegacyCustomerPractice, revokeToken } from "./live-session";
 import { unsubscribeFromPush } from "./push";
 import { AUTH_CHANGE_EVENT } from "./cart";
 
@@ -29,6 +29,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     try {
+      retireLegacyCustomerPractice();
       const raw = window.localStorage.getItem(USER_KEY);
       if (raw) setUser(JSON.parse(raw) as AuthUser);
     } catch {

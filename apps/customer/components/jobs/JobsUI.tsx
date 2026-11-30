@@ -1,4 +1,5 @@
 "use client";
+import { openHirePractice } from "../../lib/open-customer-practice";
 
 import { Loader2, Star } from "lucide-react";
 import Link from "next/link";
@@ -85,9 +86,9 @@ export function Unavailable({ failure }: { failure: JobsFailure }) {
     <section className={`${cardClass} space-y-3 p-6 text-center`}>
       <h2 className="text-lg font-bold">{failure.pending ? "Almost ready" : failure.disabled ? "Hire is switched off" : "Something went wrong"}</h2>
       <p className="text-sm text-ink-500">{failure.message}</p>
-      <Link href="/services/hire/practice" className="flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-gold px-4 font-bold text-ink-gold">
+      <button type="button" onClick={openHirePractice} className="flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-gold px-4 font-bold text-ink-gold">
         Explore with sample jobs (practice mode)
-      </Link>
+      </button>
       <Link href="/services" className={secondaryBtn}>
         Back to Services
       </Link>

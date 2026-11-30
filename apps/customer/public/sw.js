@@ -243,6 +243,13 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Standalone practice never uses Cache Storage, including when this worker
+  // already controls the browser from an earlier live visit. Code and CSS are
+  // ordinary network assets; no practice state is persisted.
+  const practicePath = (path) => path === "/practice" || path.startsWith("/practice/") || path === "/services/hire/practice";
+  const referrerPath = request.referrer ? new URL(request.referrer).pathname : "";
+  if (practicePath(url.pathname) || practicePath(referrerPath)) return;
+
   // A mutation (POST/PUT/DELETE — funding an order, sending a message,
   // claiming a job) always goes straight to the network, exactly as
   // before. Only reads are ever served from a cache.

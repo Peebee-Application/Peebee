@@ -11,22 +11,18 @@ import "./food-subhome.css";
 import "./eat-home.css";
 import "./personalized-home.css";
 import "./customer-chrome.css";
-import { AppShell } from "../components/AppShell";
-import { CallOverlay } from "../components/CallOverlay";
-import { InstallPrompt } from "../components/InstallPrompt";
-import { PushNotifications } from "../components/PushNotifications";
-import { ServiceWorkerRegister } from "../components/ServiceWorkerRegister";
-import { AuthProvider } from "../lib/auth-context";
-import { CallsProvider } from "../lib/calls-context";
-import { LanguageProvider } from "../lib/i18n";
+import { CustomerRuntime } from "../components/CustomerRuntime";
 import { SITE_URL } from "../lib/public-share";
-import { DataRefresh } from "@peebee/shared/data-refresh";
 
 // Runs before paint so there's no flash of the wrong theme — reads the
 // user's saved choice, falling back to their OS preference.
 const THEME_INIT_SCRIPT = `
 (function () {
   try {
+    if (location.pathname === "/practice" || location.pathname.indexOf("/practice/") === 0 || location.pathname === "/services/hire/practice") {
+      document.documentElement.setAttribute("data-theme", "light");
+      return;
+    }
     var stored = localStorage.getItem("peebee-theme"); // "light" | "dark" | "auto" | null
     var mode = stored === "light" || stored === "dark" || stored === "auto" ? stored : "auto";
     var theme;
@@ -86,17 +82,7 @@ export default function RootLayout({
         <Script id="theme-init" strategy="beforeInteractive">
           {THEME_INIT_SCRIPT}
         </Script>
-        <ServiceWorkerRegister />
-        <AuthProvider>
-          <LanguageProvider>
-            <CallsProvider>
-              <AppShell><DataRefresh>{children}</DataRefresh></AppShell>
-              <PushNotifications />
-              <CallOverlay />
-            </CallsProvider>
-          </LanguageProvider>
-        </AuthProvider>
-        <InstallPrompt />
+        <CustomerRuntime>{children}</CustomerRuntime>
       </body>
     </html>
   );

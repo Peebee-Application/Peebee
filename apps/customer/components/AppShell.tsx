@@ -16,7 +16,7 @@ import { ChatDrawerShell } from "../lib/chat-drawer";
 import { FoodBusinessTheme } from "./FoodBusinessTheme";
 import { OfflineBanner } from "./OfflineBanner";
 import { GuestAccessProvider } from "../lib/guest-access";
-import { PracticeModeBanner, PracticeModeGuard, PracticeModePrompt } from "./PracticeMode";
+import { PracticeModePrompt } from "./PracticeMode";
 import { isNavigationOverlayOpen, subscribeToNavigationOverlay } from "../lib/location-flow-state";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -59,9 +59,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <AuthGate>
       <ChatDrawerShell>
 
-      {user && <PracticeModeGuard role="customer" pathname={pathname} />}
       {user && !isAuthPage && <PracticeModePrompt role="customer" />}
-      {user && !isAuthPage && <PracticeModeBanner role="customer" />}
       <HeaderDrawerProvider expandMenu={showHeader}>
       {showHeader ? (
         <CustomerChrome navigation={navigation} hasNav={showNav}>{page}</CustomerChrome>

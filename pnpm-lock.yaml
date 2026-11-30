@@ -183,6 +183,9 @@ importers:
       eslint-config-next:
         specifier: ^16.4.6
         version: 16.4.6(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3)
+      playwright:
+        specifier: 1.65.1
+        version: 1.65.1
       postcss:
         specifier: ^8.4.49
         version: 8.5.28

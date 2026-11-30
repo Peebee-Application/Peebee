@@ -396,13 +396,13 @@ html[data-theme="dark"] .d-radio { box-shadow: inset 0 0 0 2px rgba(245, 242, 23
   gap: 10px;
   padding: 14px;
   border-radius: 20px;
-  background: #f3fafe;
-  box-shadow: inset 0 0 0 1.5px rgba(2, 132, 199, 0.28), var(--d-shadow);
+  background: rgb(var(--surface-card));
+  box-shadow: inset 0 0 0 1.5px var(--border-faint), var(--d-shadow);
   color: var(--d-ink);
 }
 html[data-theme="dark"] .d-practice {
-  background: rgba(8, 47, 73, 0.45);
-  box-shadow: inset 0 0 0 1.5px rgba(56, 189, 248, 0.35);
+  background: rgb(var(--surface-card));
+  box-shadow: inset 0 0 0 1.5px var(--border-faint);
 }
 .d-practice-head { display: flex; align-items: flex-start; gap: 12px; }
 .d-practice-ico {
@@ -413,18 +413,18 @@ html[data-theme="dark"] .d-practice {
   width: 40px;
   height: 40px;
   border-radius: 999px;
-  background: rgba(2, 132, 199, 0.12);
-  color: #0369a1;
+  background: rgb(var(--color-gold));
+  color: rgb(var(--color-ink-gold));
 }
 html[data-theme="dark"] .d-practice-ico {
-  background: rgba(56, 189, 248, 0.16);
-  color: #7dd3fc;
+  background: rgb(var(--color-gold));
+  color: rgb(var(--color-ink-gold));
 }
 .d-practice-note {
   border-radius: 12px;
   padding: 10px 12px;
-  background: rgba(2, 132, 199, 0.08);
-  color: #164e63;
+  background: rgb(var(--surface-muted));
+  color: rgb(var(--color-ink));
   font-size: 12px;
   font-weight: 600;
   line-height: 1.35;

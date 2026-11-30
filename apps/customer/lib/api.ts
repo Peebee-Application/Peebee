@@ -1,11 +1,12 @@
-import { configurePracticeSession, createApiClient, friendlyErrorMessage } from "@peebee/shared";
-import { createCustomerFetch, leavePracticeForLiveSession } from "./live-session";
+import { createApiClient, friendlyErrorMessage } from "@peebee/shared";
+import { createCustomerFetch, leavePracticeForLiveSession, retireLegacyCustomerPractice } from "./live-session";
 
 export const TOKEN_KEY = "peebee_customer_token";
 export const USER_KEY = "peebee_customer_user";
 
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
+  retireLegacyCustomerPractice();
   return window.localStorage.getItem(TOKEN_KEY);
 }
 
@@ -29,9 +30,6 @@ export const api = createApiClient({
   getToken: getStoredToken,
   onUnauthorized,
 });
-
-/** Practice signs in as a demo persona on the shared practice world; the real session is put back on exit. */
-configurePracticeSession({ api, apply: (r) => ({ [TOKEN_KEY]: r.token, [USER_KEY]: JSON.stringify(r.user) }) });
 
 /** Extracts a human-readable message from an ApiClient error — never a
  * raw "API 400: xxx" string. */

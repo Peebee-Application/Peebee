@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 // Plain .mjs shared by all three apps — see that file for what the policy
 // does and doesn't cover.
-import { securityHeaderRules } from "../../packages/shared/security-headers.mjs";
+import { buildSecurityHeaders, securityHeaderRules } from "../../packages/shared/security-headers.mjs";
 
 const nextConfig: NextConfig = {
   ...(process.env.STANDALONE ? { output: "standalone" } : {}),
@@ -32,6 +32,13 @@ const nextConfig: NextConfig = {
         apiUrl: process.env.NEXT_PUBLIC_API_URL,
         dev: process.env.NODE_ENV === "development",
       }),
+      // Practice is a static UI: forbid connections even if a future component
+      // accidentally attempts one. Navigation on exit is a full document load.
+      ...["/practice/:path*", "/services/hire/practice"].map((source) => ({ source, headers: [
+        ...buildSecurityHeaders().filter((header) => header.key === "Content-Security-Policy").map((header) => ({ ...header, value: header.value.replace(/connect-src [^;]+/, "connect-src 'none'") })),
+        { key: "Permissions-Policy", value: "geolocation=(), microphone=(), camera=(), payment=(), usb=()" },
+        { key: "Cache-Control", value: "no-store" },
+      ] })),
       { source: "/ticket/:path*", headers: [
         { key: "Referrer-Policy", value: "no-referrer" },
         { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
