@@ -68,7 +68,7 @@ try {
     return call("/locations");
   });
   assert.ok(memory.locations.some((place) => place.label === "Session-only place"));
-  await page.reload(); await active().waitFor();
+  await open("/");
   const reset = await page.evaluate(async () => (await window.__peebeePracticeSession.respond(`${location.origin}/v1/locations`)).json());
   assert.equal(reset.locations.some((place) => place.label === "Session-only place"), false);
 
