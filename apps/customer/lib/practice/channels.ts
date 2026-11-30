@@ -23,6 +23,7 @@ export function createChannelsSimulation() {
   let accounts = [{ id: "practice-payout", network: "MTN", msisdn: "256700000000", maskedMsisdn: "25670••••000", accountName: "Amina (practice)", status: "verified", usableAt: now(), createdAt: now() }];
   const airings: Array<Record<string, unknown>> = [];
   const asset = { id: "practice-video", provider: "mock", source: "platform", title: "Sample video", status: "ready", durationSeconds: 15, width: 640, height: 480, posterUrl: "/home-screensaver/learn.webp", visibility: "public", error: null, createdAt: now() };
+  const earnings = { availableUgx: 185000, lifetimeUgx: 420000, members: 12, last30Days: [{ kind: "membership", netUgx: 60000, count: 12 }], recent: [{ id: "practice-earning", kind: "membership", grossUgx: 60000, feeUgx: 3000, netUgx: 57000, note: "Sample community supporters", createdAt: now() }] };
   const kyc = { status: "approved", required: false, fullName: "Amina (practice)", idType: "national_id", idNumberMasked: "••••0000", dateOfBirth: "1990-01-01", submittedAt: now(), reviewedAt: now(), expiresAt: null, reason: null, rejectionReason: null };
   return (url: URL, method: string, body: Record<string, unknown>): Response | null => {
     const path = url.pathname;
@@ -58,7 +59,8 @@ export function createChannelsSimulation() {
       if (["report", "view", "vote"].includes(postMatch[2] ?? "")) return json({ ok: true, counted: false });
     }
     if (path.startsWith("/v1/comments/")) return json({ ok: true });
-    if (path === "/v1/creator/earnings") return json({ availableUgx: 40000, lifetimeUgx: 65000, members: 12, last30Days: [], recent: [] });
+    if (path === "/v1/creator/earnings") return json(earnings);
+    if (path === "/v1/creator/rewards") return json({ enabled: true, points: 1200, lifetimePoints: 5000, estimatedValueUgx: 6000, currentRateUgxPer1000: 5000, rateBasis: "Current practice rate", minCashoutPoints: 1000, nextCashoutAt: null, history: [] });
     if (path === "/v1/creator/kyc") return json(kyc);
     if (path.startsWith("/v1/creator/payout-accounts")) {
       if (method === "POST") accounts.push({ ...accounts[0], ...body, id: id("payout") });

@@ -41,6 +41,8 @@ export function createExtraSimulation() {
       return json({ items: (detail.items ?? []).map((item: { name: string; quantity: number; estimated_price: number | null }) => ({ orderId: order.id, storeName: null, name: item.name, quantity: item.quantity, price: item.estimated_price })), itemsSubtotal: Math.max(0, total - delivery), delivery: { total: delivery, mode: "rider", pickups: [order.pickup_address ?? "Entebbe"] }, total });
     }
     if (path === "/v1/orders/bundle-candidates") return json({ orders: [] });
+    if (path === "/v1/personal-wallet/status") return json({ walletType: "personal", active: true, activationAvailable: true });
+    if (path === "/v1/personal-wallet/activate" && method === "POST") return json({ walletType: "personal", active: true });
     if (path === "/v1/locations") {
       if (method === "POST") { const location = { ...locations[0], ...body, id: `practice-place-${crypto.randomUUID()}` }; locations.push(location); return json({ location, id: location.id }); }
       return json({ locations });
