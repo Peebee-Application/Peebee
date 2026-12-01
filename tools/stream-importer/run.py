@@ -70,6 +70,13 @@ def timestamp(value):
     return None
 
 
+class ApifyError(RuntimeError):
+    def __init__(self, status, reason):
+        super().__init__("Social search provider rejected the request")
+        self.status = status
+        self.reason = reason
+
+
 def apify_items(actor, payload, cfg):
     token = os.environ.get("APIFY_TOKEN", "").strip()
     if not token:
@@ -82,8 +89,17 @@ def apify_items(actor, payload, cfg):
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
             return None
-    with urllib.request.build_opener(NoRedirect()).open(request, timeout=cfg["downloadTimeoutSeconds"]) as response:
-        entries = json.load(response)
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=cfg["downloadTimeoutSeconds"]) as response:
+            entries = json.load(response)
+    except urllib.error.HTTPError as error:
+        # Read only the structured error type, never log arbitrary bodies or messages.
+        try:
+            category = json.load(error).get("error", {}).get("type")
+        except (ValueError, AttributeError, TypeError):
+            category = None
+        allowed = {"token-not-provided", "invalid-token", "token-expired", "insufficient-permissions", "actor-not-found", "user-insufficient-usage-credits", "actor-is-not-runnable"}
+        raise ApifyError(error.code, category if category in allowed else "provider_rejected") from None
     if not isinstance(entries, list):
         raise ValueError("Search provider returned an invalid dataset")
     errors = [item for item in entries if isinstance(item, dict) and item.get("error")]

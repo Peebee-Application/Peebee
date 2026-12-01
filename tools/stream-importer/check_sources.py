@@ -4,7 +4,7 @@ import os
 import sys
 import urllib.error
 
-from run import search_videos
+from run import ApifyError, search_videos
 
 
 def main():
@@ -16,6 +16,8 @@ def main():
     if not query or len(query) > 200:
         raise ValueError("Enter a search phrase of up to 200 characters")
     failed = False
+    token = os.environ.get("APIFY_TOKEN", "").strip()
+    print(json.dumps({"token_present": bool(token), "token_format_expected": token.startswith("apify_api_") and not any(c.isspace() for c in token)}))
     for provider in platforms:
         try:
             videos = search_videos(query, provider, {"searchResultLimit": 3, "downloadTimeoutSeconds": 300})
@@ -24,7 +26,7 @@ def main():
             failed |= measurable == 0
         except Exception as error:
             # Never print upstream error bodies, tokens, or signed media addresses.
-            print(json.dumps({"provider": provider, "error": type(error).__name__, "status": error.code if isinstance(error, urllib.error.HTTPError) else None}))
+            print(json.dumps({"provider": provider, "error": type(error).__name__, "status": error.status if isinstance(error, ApifyError) else error.code if isinstance(error, urllib.error.HTTPError) else None, "reason": error.reason if isinstance(error, ApifyError) else None}))
             failed = True
     return int(failed)
 
