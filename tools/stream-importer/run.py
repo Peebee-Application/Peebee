@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import urllib.error
@@ -17,7 +18,7 @@ def api(path, body):
     request = urllib.request.Request(
         base + "/v1/internal/stream-imports/" + path,
         data=json.dumps(body).encode(), method="POST",
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["STREAM_IMPORT_RUNNER_TOKEN"]},
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["STREAM_IMPORT_RUNNER_TOKEN"].strip()},
     )
     # Never forward the machine credential through a redirect.
     class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -91,7 +92,18 @@ def discover(work):
     return videos
 
 
+def ensure_media_tools():
+    if all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe", "curl")):
+        return
+    if os.environ.get("STREAM_IMPORT_INSTALL_MEDIA_TOOLS") != "true":
+        raise RuntimeError("Install ffmpeg, ffprobe and curl on the downloader host")
+    # Hosted searches need no media binaries. Install them only for a selected video.
+    subprocess.run(["sudo", "apt-get", "update"], check=True, timeout=300)
+    subprocess.run(["sudo", "apt-get", "install", "-y", "--no-install-recommends", "ffmpeg", "curl"], check=True, timeout=300)
+
+
 def download(work, directory):
+    ensure_media_tools()
     cfg = work["config"]
     output = ytdlp([
         "--no-playlist", "--no-simulate", "--no-progress", "--max-filesize", str(cfg["maxVideoMb"]) + "M",
@@ -182,5 +194,6 @@ if __name__ == "__main__":
     try:
         run()
     except Exception as error:
-        print(f"Runner stopped error={type(error).__name__}", file=sys.stderr)
+        status = f" status={error.code}" if isinstance(error, urllib.error.HTTPError) else ""
+        print(f"Runner stopped error={type(error).__name__}{status}", file=sys.stderr)
         sys.exit(1)

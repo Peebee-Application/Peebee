@@ -16,6 +16,8 @@ YouTube search runs through yt-dlp. TikTok keyword search uses the `clockworks/t
 
 The included `.github/workflows/stream-importer.yml` is the default hosted runner. It supports on-demand wakeups and a five-minute polling schedule, with one workflow run at a time. It only operates after repository variable `STREAM_IMPORT_RUNNER_ENABLED=true` is set. Configure:
 
+The hosted runner caches Python packages and installs FFmpeg only when an explicitly selected video needs downloading; keyword searches do not wait for system package installation. The hosted workflow opts into this lazy installation through `STREAM_IMPORT_INSTALL_MEDIA_TOOLS=true`; other hosts must provide their own tools. Allow a longer task lease (for example 30 minutes) for the first hosted video while media tools are installed. A runner machine credential ignores surrounding whitespace and HTTP failures report the status code without exposing credentials.
+
 - Repository secret `STREAM_IMPORT_RUNNER_TOKEN`: the same random machine credential as the API Worker.
 - API Worker secret `STREAM_IMPORT_GITHUB_TOKEN`: a repository-scoped fine-grained GitHub token with Actions write permission, to wake the workflow when a user searches or publishes. Optional `STREAM_IMPORT_GITHUB_REPOSITORY` defaults to `Peebee-Application/Peebee`.
 - Repository secret `STREAM_IMPORT_APIFY_TOKEN`: Apify token, required for TikTok keyword search only.
