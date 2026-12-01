@@ -13,6 +13,16 @@ CONFIG = {"maxVideoMb": 40, "maxDurationSeconds": 180, "maxHeight": 720, "downlo
 
 
 class ImporterTests(unittest.TestCase):
+    def test_search_can_use_public_listing_when_full_player_metadata_fails(self):
+        listing = {"entries": [{"url": "https://www.youtube.com/watch?v=abcdefghijk", "title": "Food", "duration": 30, "view_count": 800}]}
+        failure = subprocess.CalledProcessError(1, ["yt-dlp"], stderr="Sign in to confirm you're not a bot")
+        with patch.object(runner, "ytdlp", side_effect=[failure, json.dumps(listing)]) as search:
+            result = runner.search_videos("Uganda food", "youtube", CONFIG)
+            self.assertIn("--flat-playlist", search.call_args.args[0])
+            self.assertEqual(result[0]["views"], 800)
+            self.assertIsNone(result[0]["width"])
+            self.assertIsNone(result[0]["timestamp"])
+
     def test_api_identifies_service_and_normalizes_machine_credential(self):
         with patch.dict(runner.os.environ, {"PEEBEE_API_URL": "https://api.peebee.online", "STREAM_IMPORT_RUNNER_TOKEN": " test-only-token\n"}), patch.object(runner.urllib.request, "build_opener") as opener:
             opener.return_value.open.return_value = io.BytesIO(b'{"kind":"idle"}')
