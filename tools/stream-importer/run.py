@@ -47,7 +47,22 @@ def normalize_video(entry):
 
 def search_videos(query, platform, cfg):
     if platform == "youtube":
-        info = json.loads(ytdlp(["--ignore-errors", "--skip-download", "--dump-single-json", "--", f"ytsearch{cfg['searchResultLimit']}:{query}"], cfg["downloadTimeoutSeconds"]))
+        target = f"ytsearch{cfg['searchResultLimit']}:{query}"
+        try:
+            info = json.loads(ytdlp(["--ignore-errors", "--skip-download", "--dump-single-json", "--", target], cfg["downloadTimeoutSeconds"]))
+            if not any(info.get("entries") or []):
+                raise ValueError("Full metadata unavailable")
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError) as error:
+            reason = "metadata_unavailable"
+            diagnostic = str(getattr(error, "stderr", "") or "").lower()
+            if "confirm" in diagnostic and "bot" in diagnostic:
+                reason = "source_verification_required"
+            elif "certificate" in diagnostic:
+                reason = "source_certificate_error"
+            print(f"YouTube search falling back to listing metadata reason={reason}", file=sys.stderr)
+            # Search listings can remain public when individual player metadata is restricted.
+            # Keep missing fields unknown so filters never infer views, age or orientation.
+            info = json.loads(ytdlp(["--flat-playlist", "--skip-download", "--dump-single-json", "--", target], cfg["downloadTimeoutSeconds"]))
         return [normalize_video(v) for v in (info.get("entries") or []) if v][:cfg["searchResultLimit"]]
     # yt-dlp has no TikTok keyword-search extractor. Use a bounded hosted search adapter.
     token = os.environ.get("APIFY_TOKEN")
