@@ -4,12 +4,12 @@ import { requireAuth } from "../auth/middleware.js";
 import { newId } from "../lib/ids.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
 import { consume } from "../lib/ratelimit.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import { ChannelsError, fail, requireChannels } from "./common.js";
 
 /**
  * Pictures and audio for channels and posts (public, cached) and ID documents (private, never served
- * to anyone but staff). Files go to the R2 bucket under separate prefixes so the two can never mix.
+ * to anyone but staff). Files go to Cloudinary under separate prefixes so the two can never mix.
  */
 export const mediaRoutes = new Hono();
 
@@ -44,7 +44,7 @@ mediaRoutes.post("/channels/media", requireAuth, bodyLimit({ maxSize: 101 * 1024
       throw new ChannelsError("file_too_large", `Files can be up to ${isAudio ? cfg.publishing.maxAudioMb : cfg.publishing.maxImageMb} MB.`, 413);
     }
     const key = `${PUBLIC_MEDIA_PREFIX}${user.sub}/${newId(isAudio ? "aud" : "img")}.${extensionForMime(type, isAudio ? "mp3" : "jpg")}`;
-    await getR2Bucket().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: type } });
+    await getMediaStorage().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: type } });
     const path = `/v1/public/media/${key}`;
     return c.json({ key, path, url: `${new URL(c.req.url).origin}${path}`, kind: isAudio ? "audio" : typeof kind === "string" ? kind : "image" }, 201);
   } catch (err) {
@@ -57,7 +57,7 @@ mediaRoutes.get("/public/media/*", async (c) => {
   const key = decodeURIComponent(new URL(c.req.url).pathname.replace(/^\/v1\/public\/media\//, ""));
   // Product photos and videos from the add-item wizard are public too (marketplace/store-items.ts).
   if (!(key.startsWith(PUBLIC_MEDIA_PREFIX) || key.startsWith("store-media/")) || key.includes("..")) return c.json({ error: "not_found" }, 404);
-  const object = await getR2Bucket().get(key);
+  const object = await getMediaStorage().get(key);
   if (!object) return c.json({ error: "not_found" }, 404);
   return new Response(object.body, { headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream"), "Cache-Control": "public, max-age=31536000, immutable" } });
 });
@@ -78,7 +78,7 @@ export function ownMediaPath(value: unknown): string | null {
 /** ID documents: private, owned by one person, never returned by any public route. */
 export async function saveKycDocument(userId: string, file: File, type: string): Promise<string> {
   const key = `${KYC_PREFIX}${userId}/${newId("doc")}.${extensionForMime(type, "jpg")}`;
-  await getR2Bucket().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: type } });
+  await getMediaStorage().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: type } });
   return key;
 }
 

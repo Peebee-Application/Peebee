@@ -7,6 +7,7 @@ import {
   CreditCard,
   FlaskConical,
   Languages,
+  Image,
   Mic,
   Map as MapIcon,
   KeyRound,
@@ -60,6 +61,13 @@ export const SETTINGS_LINKS: SettingsLink[] = [
     label: "Email API keys",
     description: "Resend live and testing keys, timed rotation, account budgets and usage.",
     icon: KeyRound,
+    show: (role) => hasPermission(role, "settings.manage"),
+  },
+  {
+    href: "/settings/media-storage",
+    label: "Media storage",
+    description: "Link Cloudinary accounts and set the daily upload rotation.",
+    icon: Image,
     show: (role) => hasPermission(role, "settings.manage"),
   },
   {

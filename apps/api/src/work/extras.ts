@@ -8,7 +8,7 @@ import { haversineKm } from "../lib/geo.js";
 import { newId } from "../lib/ids.js";
 import { consume } from "../lib/ratelimit.js";
 import { notifyUser } from "../lib/webpush.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import { getJob } from "./jobs.js";
 import { hasFreshLocation, recordTrailPoint } from "./onsite.js";
 import { canWork, logEvent, openJobsFor, providerFor, toDb, workExtrasReady, workOnsiteReady, type Row } from "./service.js";
@@ -107,7 +107,7 @@ async function addPhoto(c: Context, jobId: string, forSide: "customer" | "provid
 
   const id = newId("wph");
   const key = `work/${job.id}/${id}.${detected.ext}`;
-  await getR2Bucket().put(key, bytes, { httpMetadata: { contentType: detected.type } });
+  await getMediaStorage().put(key, bytes, { httpMetadata: { contentType: detected.type } });
   await db.execute({
     sql: `INSERT INTO work_job_photos (id, job_id, uploader_id, uploader_kind, phase, storage_key, content_type, size_bytes, note, environment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [id, job.id, user.sub, forSide, phase, key, detected.type, bytes.length, note, job.environment === "sandbox" ? "sandbox" : "live"],
@@ -150,7 +150,7 @@ extrasRoutes.get("/photos/:photoId", async (c) => {
     allowed = !!ctx && ctx.role === "owner" && canWork(ctx.provider, settings) && (await openJobsFor(ctx.provider, settings)).some((j) => j.id === photo.job_id);
   }
   if (!allowed) return c.json({ error: "not_found" }, 404);
-  const object = await getR2Bucket().get(String(photo.storage_key));
+  const object = await getMediaStorage().get(String(photo.storage_key));
   if (!object) return c.json({ error: "not_found" }, 404);
   return new Response(object.body, { headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType, String(photo.content_type)), "Cache-Control": "private, no-store" } });
 });

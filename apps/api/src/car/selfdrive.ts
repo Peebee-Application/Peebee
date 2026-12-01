@@ -10,7 +10,7 @@ import { notifyUser } from "../lib/webpush.js";
 import { creditWallet, debitWallet } from "../wallet/service.js";
 import { creditProviderWorkWallet } from "../wallet/provider-work-wallet.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import { postLedgerTransaction } from "../ledger/service.js";
 
 type Row = Record<string, unknown>;
@@ -253,7 +253,7 @@ selfDriveRoutes.post("/car/rentals/renter-profile", requireRole("customer"), asy
     if (!RENTER_KYC_MIME.has(baseMimeType(item.file.type))) return c.json({ error: "unsupported_file_type", message: "Documents must be JPG, PNG, WebP or PDF." }, 400);
     if (item.file.size > RENTER_KYC_MAX_BYTES) return c.json({ error: "file_too_large", message: "Each document must be 8 MB or smaller." }, 400);
   }
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   const keys: Record<string, string> = {};
   const uploaded: string[] = [];
   try {
@@ -639,8 +639,8 @@ selfDriveRoutes.post("/car/rentals/:id/inspections", async (c) => {
     });
   }
 
-  // Upload photos to R2
-  const bucket = getR2Bucket();
+  // Upload photos to Cloudinary-backed media storage.
+  const bucket = getMediaStorage();
   const createdPhotos = [];
   for (const item of incomingPhotos) {
     const photoId = newId("rpho");
@@ -745,7 +745,7 @@ selfDriveRoutes.get("/car/rentals/inspections/photos/:photoId", async (c) => {
   if (user.sub !== row.renter_id && user.sub !== row.owner_id && user.role !== "admin") {
     return c.json({ error: "forbidden" }, 403);
   }
-  const object = await getR2Bucket().get(String(row.photo_key));
+  const object = await getMediaStorage().get(String(row.photo_key));
   if (!object) return c.json({ error: "not_found" }, 404);
   return new Response(object.body, {
     headers: {

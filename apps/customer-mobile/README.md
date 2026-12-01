@@ -74,7 +74,7 @@ How it fits together:
   not already have (the ones inside the APK or from earlier updates are reused, matched by checksum), and switches to it the next time
   the app goes to the background. `native/ServiceWorkerRegister.tsx` tells the plugin the new copy started; if it does
   not, the plugin goes back to the last copy that worked (`appReadyTimeout`).
-- **Server** (`apps/api/src/app-updates`): stores each file once, by its SHA-256, in the existing R2 bucket, plus a list of
+- **Server** (`apps/api/src/app-updates`): stores each file once, by its SHA-256, in Cloudinary, plus a list of
   files per version; the versions, and which one is live, are kept in the `settings` table. No migration. It checks each
   upload against its checksum (the phone checks again), refuses a version without `index.html`, keeps the last ten
   versions and deletes files no kept version uses. A typical release downloads a few hundred KB, not the whole app.
@@ -100,7 +100,7 @@ changes, a Capacitor upgrade). Raise `minNativeVersionCode` in `update-compat.js
 screens they cannot run.
 
 Not covered: the files are protected by HTTPS, a checksum and the publish token, but they are not signed with a
-separate key. Anyone holding the publish token, or write access to the R2 bucket, could change what phones run, so
+separate key. Anyone holding the publish token, or Cloudinary API credentials, could change what phones run, so
 treat both like production credentials.
 
 ## Native platform configuration

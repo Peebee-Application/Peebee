@@ -20,7 +20,7 @@ import {
 } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
-import { getR2Bucket } from "../storage/r2.js";
+import { getMediaStorage } from "../storage/media.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { hasColumn, hasTable, tablesExist } from "../lib/schema.js";
 import { getLearnSettings } from "./settings.js";
@@ -343,7 +343,7 @@ async function purgeLessonData(lessonIds: string, args: unknown[]): Promise<void
   await db.execute({ sql: `DELETE FROM edu_live_attendance WHERE lesson_id IN (${lessonIds})`, args: args as never }).catch((err) => {
     if (!/no such table/i.test(String(err))) throw err;
   });
-  for (const key of keys) await getR2Bucket().delete(key).catch(() => undefined);
+  for (const key of keys) await getMediaStorage().delete(key).catch(() => undefined);
 }
 
 /** Removes live classroom sessions (and their cues, members and answers) that point at the given rows; a no-op until migration 0112 is applied. */

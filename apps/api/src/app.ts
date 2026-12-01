@@ -95,6 +95,7 @@ import { pharmacyRoutes } from "./pharmacy/routes.js";
 import { educationAdminRoutes } from "./education/admin.js";
 import { tvRoutes } from "./education/classroom.js";
 import { educationRoutes } from "./education/routes.js";
+import { mediaAdminRoutes } from "./storage/admin-routes.js";
 
 /** Hono app shared by the Node entry (local dev) and the Cloudflare Worker entry. */
 const app = new Hono();
@@ -388,6 +389,7 @@ app.route("/v1", mobileNumberRoutes);
 app.route("/v1", callRoutes);
 app.route("/v1", attentionRoutes);
 app.route("/v1", settingsRoutes);
+app.route("/v1", mediaAdminRoutes);
 app.route("/v1", homeRoutes);
 app.route("/v1", practiceRoutes);
 app.route("/v1", speechRoutes);

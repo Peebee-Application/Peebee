@@ -83,7 +83,7 @@ export type OrderRow = {
   distance_km: number | null;
   matched_out_of_range: number;
   voice_note_key: string | null;
-  /** Which voice the cached Luganda list-audio was generated with, its R2
+  /** Which voice the cached Luganda list-audio was generated with, its media
    * object key, and a fingerprint of the list contents used to detect when
    * the cache is stale (list changed, or the rider changed their voice
    * preference) — see GET /orders/:id/list-audio. */

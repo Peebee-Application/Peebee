@@ -26,7 +26,7 @@ import { passengerSchema } from "../passengers/routes.js";
 import { ensureSandboxCarDrivers } from "./sandbox-demo.js";
 import { categoryFare, endAssignment, MAX_HIRE_HOURS, nearbyCategoryDrivers, quoteFare } from "./service.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import { openForDriversSql, scheduledAvailable, toDbTime, validateScheduledFor } from "./scheduled.js";
 import { acceptsTier, effectiveKindSql, nearbyTierCounts, standardCategoryOnly, tierFare, tierFareDetail, type CarServiceTier } from "./tiers.js";
 
@@ -911,7 +911,7 @@ carRoutes.post("/car/vehicles/:id/photos", async (c) => {
   });
   if (reserved.rowsAffected === 0) return c.json({ error: "too_many_photos", message: `A vehicle can have up to ${vehiclePhotos.max} photos.` }, 409);
   try {
-    await getR2Bucket().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+    await getMediaStorage().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
   } catch (err) {
     await db.execute({ sql: "DELETE FROM vehicle_photos WHERE id = ?", args: [id] });
     console.error("Vehicle photo upload failed:", err);
@@ -931,7 +931,7 @@ carRoutes.delete("/car/vehicles/:id/photos/:photoId", async (c) => {
   })).rows[0] as Row | undefined;
   if (!row) return c.json({ error: "not_found" }, 404);
   await db.execute({ sql: "DELETE FROM vehicle_photos WHERE id = ?", args: [photoId] });
-  await getR2Bucket().delete(String(row.object_key)).catch(() => undefined);
+  await getMediaStorage().delete(String(row.object_key)).catch(() => undefined);
   return c.json({ ok: true });
 });
 
@@ -951,7 +951,7 @@ carRoutes.get("/car/vehicles/:id/photos/:photoId", async (c) => {
   })).rows[0] as Row | undefined;
   if (!row) return c.json({ error: "not_found" }, 404);
   if (row.owner_id !== user.sub && !row.is_driver && !row.is_listed && user.role !== "admin") return c.json({ error: "forbidden" }, 403);
-  const object = await getR2Bucket().get(String(row.object_key));
+  const object = await getMediaStorage().get(String(row.object_key));
   if (!object) return c.json({ error: "not_found" }, 404);
   return new Response(object.body, { headers: uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream") });
 });
@@ -1011,12 +1011,12 @@ carRoutes.post("/car/partner/documents", async (c) => {
 
   const id = newId("doc");
   const key = `partners/${user.sub}/${kind}-${id}.${extensionForMime(file.type, "jpg")}`;
-  await getR2Bucket().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+  await getMediaStorage().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
   const previous = (await db.execute({ sql: "SELECT id, object_key FROM car_partner_documents WHERE user_id = ? AND kind = ?", args: [user.sub, kind] })).rows as Row[];
   await db.execute({ sql: "INSERT INTO car_partner_documents (id, user_id, kind, object_key) VALUES (?, ?, ?, ?)", args: [id, user.sub, kind, key] });
   for (const old of previous) {
     await db.execute({ sql: "DELETE FROM car_partner_documents WHERE id = ?", args: [String(old.id)] });
-    await getR2Bucket().delete(String(old.object_key)).catch(() => undefined);
+    await getMediaStorage().delete(String(old.object_key)).catch(() => undefined);
   }
   return c.json({ id }, 201);
 });
@@ -1030,7 +1030,7 @@ carRoutes.get("/car/partner/documents/:userId/:kind", async (c) => {
   if (!(await hasTable("car_partner_documents"))) return c.json({ error: "documents_unavailable" }, 503);
   const row = (await db.execute({ sql: "SELECT object_key FROM car_partner_documents WHERE user_id = ? AND kind = ? ORDER BY created_at DESC LIMIT 1", args: [userId, kind] })).rows[0] as Row | undefined;
   if (!row) return c.json({ error: "not_found" }, 404);
-  const object = await getR2Bucket().get(String(row.object_key));
+  const object = await getMediaStorage().get(String(row.object_key));
   if (!object) return c.json({ error: "not_found" }, 404);
   return new Response(object.body, { headers: uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream") });
 });

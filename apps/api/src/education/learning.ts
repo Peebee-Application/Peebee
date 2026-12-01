@@ -7,7 +7,7 @@ import { newId } from "../lib/ids.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import { creditWallet, debitWallet, resolveCustomerByIdentifier } from "../wallet/service.js";
 import { getLearnSettings } from "./settings.js";
 import { chargeAndPayOut, splitPayment } from "./payments.js";
@@ -104,7 +104,7 @@ async function readHead(stream: ReadableStream<Uint8Array>, want = 16): Promise<
   return head;
 }
 
-/** R2 needs a stream of known length; Workers provide FixedLengthStream for exactly that. */
+/** The media upload adapter needs the known byte length when it packages large files. */
 function withKnownLength(stream: ReadableStream<Uint8Array>, length: number): ReadableStream<Uint8Array> {
   const Fixed = (globalThis as unknown as { FixedLengthStream?: new (n: number) => { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> } }).FixedLengthStream;
   if (!Fixed) return stream;
@@ -149,7 +149,7 @@ mediaRoutes.get("/media/:token", async (c) => {
   const range = parseRange(c.req.header("range"), size);
   if (range === "invalid") return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
 
-  const object = await getR2Bucket().get(String(row.r2_key), range ? { range } : undefined);
+  const object = await getMediaStorage().get(String(row.r2_key), range ? { range } : undefined);
   if (!object) return c.json({ error: "not_found", message: "This video is no longer available." }, 404);
   const headers: Record<string, string> = {
     ...uploadResponseHeaders(String(row.content_type), "application/octet-stream"),
@@ -205,7 +205,7 @@ studioLearningRoutes.put("/lessons/:id/media", async (c) => {
   }
 
   const r2Key = `learn/${lesson.id}/${crypto.randomUUID()}.${detected.ext}`;
-  await getR2Bucket().put(r2Key, withKnownLength(upload, length), { httpMetadata: { contentType: detected.type } });
+  await getMediaStorage().put(r2Key, withKnownLength(upload, length), { httpMetadata: { contentType: detected.type } });
 
   const previous = await one("SELECT r2_key FROM edu_lesson_media WHERE lesson_id = ?", [lesson.id]);
   await db.execute({
@@ -215,7 +215,7 @@ studioLearningRoutes.put("/lessons/:id/media", async (c) => {
             size_bytes = excluded.size_bytes, uploaded_by = excluded.uploaded_by, created_at = datetime('now')`,
     args: [lesson.id as string, r2Key, detected.type, length, g.userId],
   });
-  if (previous?.r2_key) await getR2Bucket().delete(String(previous.r2_key)).catch(() => undefined);
+  if (previous?.r2_key) await getMediaStorage().delete(String(previous.r2_key)).catch(() => undefined);
   return c.json({ ok: true, media: { contentType: detected.type, sizeBytes: length } }, 201);
 });
 
@@ -225,7 +225,7 @@ studioLearningRoutes.delete("/lessons/:id/media", async (c) => {
   const row = await one("SELECT r2_key FROM edu_lesson_media WHERE lesson_id = ?", [lesson.id]);
   if (row) {
     await db.execute({ sql: "DELETE FROM edu_lesson_media WHERE lesson_id = ?", args: [lesson.id as string] });
-    await getR2Bucket().delete(String(row.r2_key)).catch(() => undefined);
+    await getMediaStorage().delete(String(row.r2_key)).catch(() => undefined);
   }
   return c.json({ ok: true });
 });
@@ -253,7 +253,7 @@ async function setCover(c: Context, table: CoverTable, owned: (g: { userId: stri
   if (!replace) {
     if (row.cover_key) {
       await db.execute({ sql: `UPDATE ${table} SET cover_key = NULL WHERE id = ?`, args: [row.id as string] });
-      await getR2Bucket().delete(String(row.cover_key)).catch(() => undefined);
+      await getMediaStorage().delete(String(row.cover_key)).catch(() => undefined);
     }
     return c.json({ ok: true });
   }
@@ -269,9 +269,9 @@ async function setCover(c: Context, table: CoverTable, owned: (g: { userId: stri
   if (!detected || bytes.length === 0 || bytes.length > g.settings.maxCoverMb * 1024 * 1024) return c.json({ error: "unsupported_file_type", message: "Use a JPEG, PNG or WebP picture." }, 400);
 
   const r2Key = `learn/covers/${row.id}/${crypto.randomUUID()}.${detected.ext}`;
-  await getR2Bucket().put(r2Key, bytes, { httpMetadata: { contentType: detected.type } });
+  await getMediaStorage().put(r2Key, bytes, { httpMetadata: { contentType: detected.type } });
   await db.execute({ sql: `UPDATE ${table} SET cover_key = ?, updated_at = datetime('now') WHERE id = ?`, args: [r2Key, row.id as string] });
-  if (row.cover_key) await getR2Bucket().delete(String(row.cover_key)).catch(() => undefined);
+  if (row.cover_key) await getMediaStorage().delete(String(row.cover_key)).catch(() => undefined);
   return c.json({ ok: true }, 201);
 }
 

@@ -5,7 +5,6 @@ import { renewSubscriptions } from "./riders/subscription.js";
 import { renewProSubscriptions } from "./riders/pro-subscription.js";
 import { sweepProviderOperations } from "./payments/reconciliation.js";
 import { sweepPendingTopups } from "./wallet/topup-settle.js";
-import { setR2Binding, type R2Bucket } from "./storage/r2.js";
 import { sweepExpiredOrders } from "./orders/expiry.js";
 import { sweepStuckFunding, sweepUnpaidAssignments } from "./orders/unpaid-release.js";
 import { sweepScheduledRides } from "./car/scheduled.js";
@@ -42,7 +41,6 @@ type CfExecutionContext = { waitUntil(promise: Promise<unknown>): void; passThro
 
 type WorkerEnv = Record<string, unknown> & {
   DB?: D1Database;
-  RIDER_DOCS?: R2Bucket;
   AI?: AiBinding;
   FINANCIAL_ASSETS?: { fetch(request: Request): Promise<Response> };
 };
@@ -62,7 +60,6 @@ function bindEnv(env: WorkerEnv): void {
     if (typeof value === "string") process.env[key] = value;
   }
   setD1Binding(env.DB);
-  setR2Binding(env.RIDER_DOCS);
   setAiBinding(env.AI);
 }
 

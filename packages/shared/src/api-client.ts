@@ -2074,6 +2074,21 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async adminDeleteEmailKey(id: string) {
       return request<EmailKeysOverview>(`/v1/admin/email-keys/${id}`, { method: "DELETE" });
     },
+    async adminCloudinaryMedia() {
+      return request<{ tableReady: boolean; encryptionConfigured: boolean; rotationTimezone: string; activeAccountId: string | null; accounts: Array<{ id: string; label: string; cloudName: string; enabled: boolean; createdAt: string }> }>("/v1/admin/media/cloudinary");
+    },
+    async adminAddCloudinaryAccount(input: { label: string; cloudName: string; apiKey: string; apiSecret: string }) {
+      return request<{ tableReady: boolean; encryptionConfigured: boolean; rotationTimezone: string; activeAccountId: string | null; accounts: Array<{ id: string; label: string; cloudName: string; enabled: boolean; createdAt: string }> }>("/v1/admin/media/cloudinary/accounts", { method: "POST", body: JSON.stringify(input) });
+    },
+    async adminSetCloudinaryAccountEnabled(id: string, enabled: boolean) {
+      return request<{ tableReady: boolean; encryptionConfigured: boolean; rotationTimezone: string; activeAccountId: string | null; accounts: Array<{ id: string; label: string; cloudName: string; enabled: boolean; createdAt: string }> }>(`/v1/admin/media/cloudinary/accounts/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
+    },
+    async adminDeleteCloudinaryAccount(id: string) {
+      return request<{ tableReady: boolean; encryptionConfigured: boolean; rotationTimezone: string; activeAccountId: string | null; accounts: Array<{ id: string; label: string; cloudName: string; enabled: boolean; createdAt: string }> }>(`/v1/admin/media/cloudinary/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
+    },
+    async adminSetCloudinaryRotationTimezone(rotationTimezone: string) {
+      return request<{ tableReady: boolean; encryptionConfigured: boolean; rotationTimezone: string; activeAccountId: string | null; accounts: Array<{ id: string; label: string; cloudName: string; enabled: boolean; createdAt: string }> }>("/v1/admin/media/cloudinary/settings", { method: "PUT", body: JSON.stringify({ rotationTimezone }) });
+    },
 
     // People a customer books rides for — see apps/api/src/passengers/routes.ts.
     async getPassengers() {

@@ -2771,7 +2771,7 @@ export default function MerchantProStorePage() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label htmlFor="store-field-35" className="block text-[11px] font-bold uppercase text-ink-500 mb-1">Download File URL (R2 / CDN / Google Drive)</label>
+                      <label htmlFor="store-field-35" className="block text-[11px] font-bold uppercase text-ink-500 mb-1">Download File URL (Cloudinary / CDN / Google Drive)</label>
                       <input id="store-field-35"
                         type="url"
                         value={digFileUrl}

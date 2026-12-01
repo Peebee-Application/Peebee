@@ -44,7 +44,7 @@ Prioritized work list (proposed responsibilities, no individual assigned):
 | Shared order engine | `apps/api/src/orders/routes.ts`, `assignment.ts`, `matching.ts`, `time-fees.ts`, `expiry.ts`, `unpaid-release.ts` | Yes; reused by other services |
 | Identity and money | Auth, users/riders, payments/reconciliation, customer/rider wallets, costing, offers, ledger | Yes; do not remove when hiding other product modules |
 | Merchant purchase allocation | `apps/api/src/merchants/service.ts:205`, `list-purchases.ts` | Conditional; enabled for eligible newly funded shopping orders |
-| Maps, uploads, communication | Destination selection, location, R2 photos/voice notes, order chat, push/calls | Core capability or explicitly chosen optional capability; preserve API support |
+| Maps, uploads, communication | Destination selection, location, Cloudinary photos/voice notes, order chat, push/calls | Core capability or explicitly chosen optional capability; preserve API support |
 | Background recovery | `apps/api/src/worker.ts:126`, `:131`, `:136` | Yes; expiry and unpaid/stuck-funding recovery |
 
 Main records: `lists`, `list_items`, `orders`, `order_events`, `substitutions`, `fee_proposals`, `order_applications`, `payments`, `order_fees`, wallet balances/ledger. Merchant mode additionally uses `order_budgets`, `rider_order_locks`, `merchant_payments`, `list_merchant_purchases`, their item rows, and the double-entry ledger.

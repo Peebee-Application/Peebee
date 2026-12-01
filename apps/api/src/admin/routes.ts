@@ -8,7 +8,7 @@ import { requireAuth, requireRole } from "../auth/middleware.js";
 import { peebeeRolePredicate } from "../auth/roles.js";
 import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
 import { paymentsIntegrationStatus } from "../payments/service.js";
-import { getR2Bucket } from "../storage/r2.js";
+import { getMediaStorage, mediaStorageIsReady } from "../storage/media.js";
 import { logActivity, revertActivity } from "./activity.js";
 import {
   ADMIN_ROLES,
@@ -26,7 +26,7 @@ import { financialInviteRoutes, financialRequestRoutes } from "./financial-guest
 import { countSuperAdmins, inviteStaff, listStaff, resetStaffPassword } from "./staff.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { refundOrderToWallet } from "../wallet/service.js";
-import { uploadResponseHeaders } from "../storage/r2.js";
+import { uploadResponseHeaders } from "../storage/media.js";
 
 export const adminRoutes = new Hono();
 // Scoped to /admin/* rather than "*" on purpose. This router is mounted on
@@ -99,7 +99,7 @@ adminRoutes.get("/admin/people/:kind/:id/photo", async (c, next) => {
   const result = await db.execute({sql:queries[kind],args:[id]});
   const key=result.rows[0]?.photo;
   if (!key) return c.json({error:"not_found"},404);
-  const object=await getR2Bucket().get(String(key));
+  const object=await getMediaStorage().get(String(key));
   if (!object) return c.json({error:"not_found"},404);
   return new Response(object.body,{headers:{...uploadResponseHeaders(object.httpMetadata?.contentType,"image/jpeg"),"Cache-Control":"private, no-store"}});
 });
@@ -248,12 +248,7 @@ adminRoutes.get("/admin/stats/orders", requirePermission("stats.view"), async (c
 });
 
 adminRoutes.get("/admin/integrations", requirePermission("integrations.view"), async (c) => {
-  let storageConfigured = true;
-  try {
-    getR2Bucket();
-  } catch {
-    storageConfigured = false;
-  }
+  const storageConfigured = await mediaStorageIsReady();
 
   const failed = await db.execute({
     sql: `SELECT p.id, p.order_id, p.type, p.amount, p.currency, p.msisdn, p.created_at,

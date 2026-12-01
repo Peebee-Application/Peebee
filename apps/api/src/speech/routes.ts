@@ -2,13 +2,13 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
 import { getLugandaAudioSettings } from "../lib/settings.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import { synthesizeLuganda, translateToLuganda } from "./gemini.js";
 
 export const speechRoutes = new Hono();
 
 /** Fixed phrase, so a preview clip only ever needs generating once per
- * voice, ever — cached in R2 forever rather than per-order like list audio. */
+ * voice, ever — cached in Cloudinary rather than per-order like list audio. */
 const PREVIEW_TEXT_EN = "Hello, this is how I will read your shopping list to you.";
 
 const previewQuery = z.object({ voice: z.string().max(60) });
@@ -23,7 +23,7 @@ speechRoutes.get("/speech/voice-preview", requireAuth, async (c) => {
   if (!enabled || !voices.some((v) => v.id === parsed.data.voice)) return c.json({ error: "unknown_voice" }, 400);
 
   const key = `tts-previews/lug-gemini/${parsed.data.voice}.wav`;
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   const cached = await bucket.get(key);
   if (cached) {
     return new Response(cached.body, { headers: uploadResponseHeaders(cached.httpMetadata?.contentType, "audio/wav") });

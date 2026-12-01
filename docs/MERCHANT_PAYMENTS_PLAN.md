@@ -609,7 +609,7 @@ Deliberately not live-enabled until operational prerequisites are complete:
 - Licensed-provider confirmation of the Uganda custody/safeguarding and merchant-settlement model.
 - Negotiated live UGX payout configuration, limits, fee schedules, and reconciliation credentials.
 - Compliance approval of KYC, privacy, dispute, reserve, and settlement policies.
-- Production deployment, migration, R2 KYC-document storage binding, and controlled pilot activation.
+- Production deployment, migration, Cloudinary KYC-document storage, and controlled pilot activation.
 - Merchant Lite, SMS/USSD support, informal-market onboarding, advanced incentives, and multi-order rider capacity.
 
 ### Phase 7 — Scale and optimization

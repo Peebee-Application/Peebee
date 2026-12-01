@@ -8,7 +8,7 @@ import { consume } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { getMarketplaceSettings } from "../lib/settings.js";
 import { getOptions } from "../lib/option-settings.js";
-import { getR2Bucket } from "../storage/r2.js";
+import { getMediaStorage } from "../storage/media.js";
 import { planLimits, storePlan } from "./plans.js";
 import { VariationError, getProductVariationSettings, variationsSchema, writeProductVariations } from "./variations.js";
 
@@ -80,7 +80,7 @@ storeItemRoutes.post(
     const maxMb = detected.kind === "video" ? limits.videoMb : limits.imageMb;
     if (bytes.byteLength > maxMb * 1024 * 1024) return c.json({ error: "file_too_large", message: `Up to ${maxMb} MB.` }, 413);
     const key = `${STORE_MEDIA_PREFIX}${String(ctx.store.id)}/${newId(detected.kind === "video" ? "vid" : "img")}.${detected.ext}`;
-    await getR2Bucket().put(key, bytes, { httpMetadata: { contentType: detected.type } });
+    await getMediaStorage().put(key, bytes, { httpMetadata: { contentType: detected.type } });
     const path = `/v1/public/media/${key}`;
     const origin = new URL(c.req.url).origin.replace(/^http:\/\/(?!localhost|127\.)/, "https://");
     return c.json({ key, kind: detected.kind, path, url: `${origin}${path}` }, 201);

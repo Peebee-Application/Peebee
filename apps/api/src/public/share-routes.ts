@@ -9,7 +9,7 @@ import { Hono } from "hono";
 import { demoFoodMenu, demoFoodPhotoPath, demoFoodRestaurant } from "@peebee/shared/demo-food";
 import { db } from "../db/client.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 
 type Row = Record<string, unknown>;
 
@@ -96,7 +96,7 @@ publicShareRoutes.get("/public/menu-items/:id/photo", async (c) => {
     args: [id, await getPlatformEnvironment()],
   })).rows[0] as Row | undefined;
   if (!row?.photo_key) return c.json({ error: "not_found" }, 404);
-  const object = await getR2Bucket().get(String(row.photo_key));
+  const object = await getMediaStorage().get(String(row.photo_key));
   if (!object) return c.json({ error: "not_found" }, 404);
   return new Response(object.body, {
     headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType, "image/jpeg"), "Cache-Control": "public, max-age=86400" },

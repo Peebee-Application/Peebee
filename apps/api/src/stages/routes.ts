@@ -7,7 +7,7 @@ import { requireAuth, requireRole } from "../auth/middleware.js";
 import { requirePermission } from "../admin/permissions.js";
 import { newId } from "../lib/ids.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import { getVslaSettings } from "../lib/settings.js";
 import { isProSubscriptionCurrent } from "../riders/pro-subscription.js";
 import { notifyUser } from "../lib/webpush.js";
@@ -772,7 +772,7 @@ stageRoutes.post("/stages/elections/:electionId/apply", async (c) => {
   return c.json({ ok: true });
 });
 
-/** Uploads/replaces the applicant's own voice-note pitch — same R2 pattern
+/** Uploads/replaces the applicant's own voice-note pitch — same private media pattern
  * as contribution/repayment proof photos, just an audio mime allowlist. */
 stageRoutes.post("/stages/elections/:electionId/apply/voice", async (c) => {
   const electionId = c.req.param("electionId");
@@ -793,7 +793,7 @@ stageRoutes.post("/stages/elections/:electionId/apply/voice", async (c) => {
 
   const ext = extensionForMime(file.type, "m4a");
   const key = `stages/${nomination.stage_id}/elections/${electionId}/${user.sub}.${ext}`;
-  await getR2Bucket().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+  await getMediaStorage().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
   await db.execute({ sql: "UPDATE stage_officer_nominations SET voice_note_key = ? WHERE election_id = ? AND candidate_rider_id = ?", args: [key, electionId, user.sub] });
   return c.json({ ok: true });
 });
@@ -814,7 +814,7 @@ stageRoutes.get("/stages/elections/:electionId/voice/:candidateRiderId", async (
   const membership = await getMembership(nomination.stage_id, user.sub);
   if (!membership) return c.json({ error: "not_a_member", message: "You're not a member of this stage circle." }, 403);
 
-  const object = await getR2Bucket().get(nomination.voice_note_key);
+  const object = await getMediaStorage().get(nomination.voice_note_key);
   if (!object) return c.json({ error: "not_found", message: "That couldn't be found." }, 404);
   return new Response(object.body, { headers: uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream") });
 });
@@ -1201,7 +1201,7 @@ stageRoutes.post("/stages/contributions/:id/proof", async (c) => {
 
   const ext = extensionForMime(file.type, "jpg");
   const key = `stages/${contribution.stage_id}/contributions/${id}.${ext}`;
-  await getR2Bucket().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+  await getMediaStorage().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
   await db.execute({
     sql: "UPDATE stage_contributions SET proof_photo_key = ?, proof_reminder_dismissed = 1 WHERE id = ?",
     args: [key, id],
@@ -1481,7 +1481,7 @@ stageRoutes.post("/stages/repayments/:id/proof", async (c) => {
 
   const ext = extensionForMime(file.type, "jpg");
   const key = `stages/${repayment.stage_id}/repayments/${id}.${ext}`;
-  await getR2Bucket().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+  await getMediaStorage().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
   await db.execute({
     sql: "UPDATE stage_repayments SET proof_photo_key = ?, proof_reminder_dismissed = 1 WHERE id = ?",
     args: [key, id],

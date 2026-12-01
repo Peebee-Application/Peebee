@@ -18,7 +18,7 @@ import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
 import { notifyUser } from "../lib/webpush.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 
 export const restaurantChatRoutes = new Hono();
 
@@ -89,7 +89,7 @@ async function storeMedia(
   const messageId = newId("rmsg");
   const ext = extensionForMime(file.type, type === "image" ? "jpg" : "webm");
   const key = `${keyPrefix}/${messageId}.${ext}`;
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   await bucket.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
   const replyToIdRaw = form?.get("replyToId");
   return { type, key, replyToIdRaw: typeof replyToIdRaw === "string" && replyToIdRaw ? replyToIdRaw : null };
@@ -365,7 +365,7 @@ restaurantChatRoutes.post("/restaurant-chat/:messageId/delete", requireAuth, asy
       return c.json({ error: "forbidden", message: "You can only delete your own messages for everyone." }, 403);
     }
     if (message.media_key) {
-      await getR2Bucket()
+      await getMediaStorage()
         .delete(message.media_key as string)
         .catch(() => {});
     }
@@ -405,7 +405,7 @@ restaurantChatRoutes.get("/restaurant-chat/media/:messageId", requireAuth, async
     return c.json({ error: "forbidden" }, 403);
   }
 
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   const object = await bucket.get(row.media_key as string);
   if (!object) return c.json({ error: "not_found" }, 404);
 

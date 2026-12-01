@@ -75,7 +75,7 @@ How to read this: **Decided** items come from the product owner and are binding.
 4. Views, points, tips and donations keep accumulating while this is pending. Nothing is lost by delaying.
 5. Once approved, one KYC covers channel earnings, rewards and cause withdrawals. The payout account name must match the verified name.
 
-Follows the existing patterns: `merchant_policies.kyc_gate = before_withdrawal` and the `selfdrive_renter_kyc` / `merchant_kyc_cases` review tables. Documents are stored privately (R2), never shown on any public page.
+Follows the existing patterns: `merchant_policies.kyc_gate = before_withdrawal` and the `selfdrive_renter_kyc` / `merchant_kyc_cases` review tables. Documents are stored as private Cloudinary media, never shown on any public page.
 
 Admin settings: KYC required for withdrawal (on), minimum and maximum single withdrawal, daily/monthly caps, cooling-off after a payout-account change, which ID types are accepted, minimum age to withdraw (**Default 18**), re-verification interval.
 

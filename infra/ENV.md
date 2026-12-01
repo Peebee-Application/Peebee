@@ -21,9 +21,11 @@ there. See `docs/MTN_GO_LIVE.md` for the move from sandbox to production.
 - `MAPS_API_KEY` (server)
 - Public map key only if required; restrict by HTTP referrer
 
-## Storage (R2)
-- `RIDER_DOCS` Worker R2 binding (private rider, order, chat, restaurant, and merchant KYC files)
-- Optional S3-compatible keys only if a non-Worker process must access the bucket
+## Media storage (Cloudinary)
+- Set `CREDENTIALS_ENCRYPTION_KEY` as an API Worker secret. Cloudinary API keys and secrets are encrypted in D1.
+- Link one or more Cloudinary accounts in Admin → Settings → Media storage. Peebee verifies each account before saving it.
+- Enabled accounts rotate by day in the configured IANA timezone; each file remains mapped to the account that owns it.
+- Apply `apps/api/src/db/migrations/0172_cloudinary_media.sql` to D1 before linking accounts. Migrations are applied by hand, not by deploy.
 
 ## WebRTC TURN
 - `TURN_URLS`

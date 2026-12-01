@@ -18,7 +18,7 @@ import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import { demoFoodImage } from "@peebee/shared/demo-food";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { hasColumn } from "../lib/schema.js";
@@ -378,7 +378,7 @@ menuRoutes.post("/restaurants/me/menu/items/:id/photo", requireAuth, requireRole
 
   const ext = extensionForMime(file.type, "jpg");
   const key = `menu-items/${id}/photo.${ext}`;
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   await bucket.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
 
   await db.execute({
@@ -411,7 +411,7 @@ menuRoutes.get("/restaurants/menu-items/:id/photo", requireAuth, async (c) => {
   const isOwnerOrAdmin = row.owner_id === user.sub || user.role === "admin";
   if (!isOwnerOrAdmin && row.restaurant_status !== "active") return c.json({ error: "forbidden" }, 403);
 
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   const object = await bucket.get(row.photo_key as string);
   if (!object) return c.json({ error: "not_found" }, 404);
 

@@ -71,7 +71,7 @@ import {
   paymentProviderHttpStatus,
   UnsupportedNetworkError,
 } from "../payments/service.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import { appBaseUrl } from "../verify/service.js";
 import { walletIsFrozen } from "../wallet/freeze.js";
 import { payFromWallet, payFromWalletWithCredit } from "../wallet/service.js";
@@ -945,7 +945,7 @@ orderRoutes.post("/orders/:id/voice-note", async (c) => {
 
   const ext = extensionForMime(file.type, "webm");
   const key = `orders/${id}/voice-note.${ext}`;
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   await bucket.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
 
   await touchOrder(id, { voice_note_key: key });
@@ -965,7 +965,7 @@ orderRoutes.get("/orders/:id/voice-note", async (c) => {
   const key = order.voice_note_key as string | null;
   if (!key) return c.json({ error: "not_found" }, 404);
 
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   const object = await bucket.get(key);
   if (!object) return c.json({ error: "not_found" }, 404);
 
@@ -1017,7 +1017,7 @@ async function storeOrderPhoto(c: Context, userId: string, file: unknown, prefix
   const detected = detectImage(bytes);
   if (!detected) return c.json({ error: "unsupported_file_type", message: "That file isn't a valid photo." }, 400);
   const key = `${prefix}/${crypto.randomUUID()}.${detected.ext}`;
-  await getR2Bucket().put(key, bytes, { httpMetadata: { contentType: detected.type } });
+  await getMediaStorage().put(key, bytes, { httpMetadata: { contentType: detected.type } });
   return { key };
 }
 
@@ -1099,7 +1099,7 @@ orderRoutes.post("/orders/:id/photos", async (c) => {
   }
   const items = await db.execute({ sql: "SELECT id FROM list_items WHERE list_id = ? ORDER BY rowid", args: [order.list_id as string] });
   const itemIds = items.rows.map((r) => String(r.id));
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   let position = existing.length;
   for (const p of entries) {
     if (bucket.head && !(await bucket.head(p.key))) return c.json({ error: "not_found", message: "That photo didn't finish uploading. Try again." }, 404);
@@ -1131,7 +1131,7 @@ orderRoutes.get("/orders/:id/photos/:photoId", async (c) => {
   if (!(await orderPhotosAvailable())) return c.json({ error: "not_found" }, 404);
   const row = (await db.execute({ sql: "SELECT r2_key FROM order_photos WHERE id = ? AND order_id = ?", args: [c.req.param("photoId"), id] })).rows[0];
   if (!row) return c.json({ error: "not_found" }, 404);
-  const object = await getR2Bucket().get(String(row.r2_key));
+  const object = await getMediaStorage().get(String(row.r2_key));
   if (!object) return c.json({ error: "not_found" }, 404);
   return new Response(object.body, {
     headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType, "image/jpeg"), "Cache-Control": "private, max-age=3600" },
@@ -1142,7 +1142,7 @@ orderRoutes.get("/orders/:id/photos/:photoId", async (c) => {
 // Luganda list audio — reads a rider's own preferred voice (see
 // riders.preferred_lug_voice, set in apps/rider's account settings) the
 // shopping list, for a rider who isn't comfortable reading the typed list
-// themselves. Cached in R2 per order; regenerated whenever the list
+// themselves. Cached in Cloudinary per order; regenerated whenever the list
 // contents or the rider's chosen voice change. See ../speech/gemini.ts and
 // ./list-narration.ts.
 // ---------------------------------------------------------------------------
@@ -1181,7 +1181,7 @@ orderRoutes.get("/orders/:id/list-audio", async (c) => {
   // this lets the cache check happen before any of that runs.
   const textHash = `gemini:${voice}:${JSON.stringify(items.map((i) => [i.id, i.quantity, i.name, i.unit_price]))}`;
 
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   if (order.list_audio_key && order.list_audio_text_hash === textHash) {
     const cached = await bucket.get(order.list_audio_key as string);
     if (cached) {
@@ -3035,7 +3035,7 @@ orderRoutes.post("/orders/:id/fee-proposals/:proposalId/voice-note", async (c) =
 
   const ext = extensionForMime(file.type, "webm");
   const key = `orders/${id}/fee-proposals/${proposalId}/voice-note.${ext}`;
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   await bucket.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
 
   await db.execute({
@@ -3063,7 +3063,7 @@ orderRoutes.get("/orders/:id/fee-proposals/:proposalId/voice-note", async (c) =>
   const key = (propRes.rows[0] as Row | undefined)?.reason_voice_key as string | null | undefined;
   if (!key) return c.json({ error: "not_found" }, 404);
 
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   const object = await bucket.get(key);
   if (!object) return c.json({ error: "not_found" }, 404);
 
@@ -3785,7 +3785,7 @@ async function resolveReplyToId(rawReplyToId: unknown, order: Row): Promise<stri
   return res.rows[0] ? rawReplyToId : null;
 }
 
-/** Every photo or voice message is up to 6-10MB kept in R2 indefinitely, and
+/** Every photo or voice message is up to 6-10MB kept in Cloudinary indefinitely, and
  * nothing deletes it — so an ordinary signed-in account can run up storage
  * at will. Both ceilings are well past what a real conversation uses in an
  * hour; they exist to stop a script, not a chatty customer. */
@@ -3833,7 +3833,7 @@ orderRoutes.post("/orders/:id/chat", async (c) => {
     const messageId = newId("msg");
     const ext = extensionForMime(file.type, type === "image" ? "jpg" : "webm");
     const key = `orders/${id}/chat/${messageId}.${ext}`;
-    const bucket = getR2Bucket();
+    const bucket = getMediaStorage();
     await bucket.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
 
     await db.execute({
@@ -3950,7 +3950,7 @@ orderRoutes.post("/chat/:messageId/delete", async (c) => {
       return c.json({ error: "forbidden", message: "You can only delete your own messages for everyone." }, 403);
     }
     if (message.media_key) {
-      await getR2Bucket()
+      await getMediaStorage()
         .delete(message.media_key as string)
         .catch(() => {});
     }
@@ -3970,7 +3970,7 @@ orderRoutes.post("/chat/:messageId/delete", async (c) => {
 });
 
 /**
- * Streams a chat photo or voice note from R2. Not scoped to a particular
+ * Streams a chat photo or voice note from Cloudinary. Not scoped to a particular
  * order in the URL — a message shown in a thread view may belong to an
  * older order than whichever one's currently open (see GET /orders/:id/chat
  * above) — so access is checked against the message's own denormalized
@@ -4000,7 +4000,7 @@ orderRoutes.get("/chat/media/:messageId", async (c) => {
     background(c, db.execute({ sql: "UPDATE chat_messages SET played_at = datetime('now') WHERE id = ?", args: [messageId] }));
   }
 
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   const object = await bucket.get(key);
   if (!object) return c.json({ error: "not_found" }, 404);
 

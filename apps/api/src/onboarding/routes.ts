@@ -10,7 +10,7 @@ import { db, executeBatch } from '../db/client.js';
 import { hasTable } from '../lib/schema.js';
 import { newId } from '../lib/ids.js';
 import { clientIp, consume, hashKey } from '../lib/ratelimit.js';
-import { getR2Bucket } from '../storage/r2.js';
+import { getMediaStorage } from '../storage/media.js';
 import { extensionForMime, baseMimeType } from '../lib/mime.js';
 import { activate, activationPreview, enroll, enrollmentSchema, invite, OnboardingError, normalizePhone } from './service.js';
 import { onboardingSettings, saveOnboardingSettings, settingsSchema } from './messaging.js';
@@ -121,11 +121,11 @@ onboardingRoutes.post('/sales/onboarding',bodyLimit({maxSize:30*1024*1024}),asyn
   const stored:string[]=[];
   let result:{id:string;replayed:boolean};
   try {
-    for(const upload of uploads){await getR2Bucket().put(upload.key,await upload.file.arrayBuffer(),{httpMetadata:{contentType:upload.file.type}});stored.push(upload.key);}
+    for(const upload of uploads){await getMediaStorage().put(upload.key,await upload.file.arrayBuffer(),{httpMetadata:{contentType:upload.file.type}});stored.push(upload.key);}
     result=await enroll(input,user.sub,documents);
-  }catch(error){await Promise.allSettled(stored.map(key=>getR2Bucket().delete(key)));throw error;}
+  }catch(error){await Promise.allSettled(stored.map(key=>getMediaStorage().delete(key)));throw error;}
   if(result.replayed) {
-    await Promise.allSettled(stored.map(key=>getR2Bucket().delete(key)));
+    await Promise.allSettled(stored.map(key=>getMediaStorage().delete(key)));
     return c.json({id:result.id,replayed:true},200);
   }
   await logActivity({actor:user,action:'onboarding.create',entityType:'onboarding',entityId:result.id,summary:`Registered ${input.accountType} ${input.name}`,ip:clientIp(c)});

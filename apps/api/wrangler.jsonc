@@ -22,12 +22,6 @@
       "migrations_dir": "src/db/migrations"
     }
   ],
-  "r2_buckets": [
-    {
-      "binding": "RIDER_DOCS",
-      "bucket_name": "peebee"
-    }
-  ],
   "ai": {
     "binding": "AI"
   },
