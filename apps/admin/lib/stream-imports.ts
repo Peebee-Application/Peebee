@@ -1,8 +1,12 @@
 import { getStoredToken, onUnauthorized } from "./api";
 
+export const IMPORT_PLATFORMS = ["youtube", "tiktok", "x", "instagram", "facebook"] as const;
+export type ImportPlatform = typeof IMPORT_PLATFORMS[number];
+export const PLATFORM_LABELS: Record<ImportPlatform, string> = { youtube: "YouTube / Shorts", tiktok: "TikTok", x: "X videos", instagram: "Instagram Reels", facebook: "Facebook Reels" };
+
 export type ImportFilters = { maxDurationSeconds: number; minViews: number; maxAgeDays: number; verticalOnly: boolean; excludeKeywords: string; sort: "relevance" | "views" | "newest" };
 export type ImportVideo = { url: string; title: string; creator: string; duration: number | null; views: number | null; width: number | null; height: number | null; timestamp: number | null; thumbnail: string | null };
-export type ImportSource = { id: string; botId: string; url: string; query: string; platform: "youtube" | "tiktok"; filters: ImportFilters; selectCount: number; intervalMinutes: number; enabled: boolean };
+export type ImportSource = { id: string; botId: string; url: string; query: string; platform: ImportPlatform; filters: ImportFilters; selectCount: number; intervalMinutes: number; enabled: boolean };
 export type ImportSettings = {
   enabled: boolean; reviewRequired: boolean; includeSourceCredit: boolean;
   maxVideosPerBotPerDay: number; maxDurationSeconds: number; maxVideoMb: number; maxHeight: number;
@@ -12,7 +16,7 @@ export type ImportSettings = {
 };
 export type ImportBot = { user_id: string; name: string; gender: string; category: string; active: number; handle: string };
 export type ImportJob = { id: string; title: string; bot_id: string; status: string; attempts: number; error: string | null; original_url: string; post_id: string | null };
-export type ImportOverview = { migrationApplied: boolean; runnerConfigured: boolean; bots: ImportBot[]; jobs: ImportJob[]; sources: { id: string; next_check_at: string; last_error: string | null }[] };
+export type ImportOverview = { migrationApplied: boolean; socialPlatformsReady?: boolean; runnerConfigured: boolean; bots: ImportBot[]; jobs: ImportJob[]; sources: { id: string; next_check_at: string; last_error: string | null }[] };
 
 export async function importRequest<T>(path: string, body?: unknown, method?: string): Promise<T> {
   const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1${path}`, {

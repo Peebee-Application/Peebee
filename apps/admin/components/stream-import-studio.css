@@ -7,8 +7,8 @@
 .stream-destination { display: flex; align-items: center; gap: 8px; font-size: 11px; white-space: nowrap; color: rgb(var(--color-ink-500)); border: 1px solid var(--border-faint); border-radius: 999px; padding: 9px 13px; }
 .stream-destination-dot { width: 6px; height: 6px; background: rgb(var(--color-gold)); border-radius: 50%; }
 .stream-search-panel { border: 1px solid var(--border-faint); background: rgb(var(--surface-card)); border-radius: 20px; padding: 20px 22px 0; }
-.stream-search-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-.stream-platforms { display: flex; gap: 5px; padding: 4px; border-radius: 12px; background: rgb(var(--surface-muted)); }
+.stream-search-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.stream-platforms { display: flex; flex-wrap: wrap; max-width: 100%; gap: 5px; padding: 4px; border-radius: 12px; background: rgb(var(--surface-muted)); }
 .stream-platforms button { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12px; font-weight: 650; padding: 9px 13px; border-radius: 9px; color: rgb(var(--color-ink-500)); }
 .stream-platforms button.is-active { background: rgb(var(--surface-card)); color: rgb(var(--color-ink)); box-shadow: var(--shadow-card); }
 .stream-platforms button.is-active svg { color: rgb(var(--color-gold)); }

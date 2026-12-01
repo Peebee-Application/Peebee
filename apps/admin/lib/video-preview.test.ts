@@ -17,3 +17,18 @@ test("studio preview: frame permission is opt-in and leaves unrelated app polici
   assert.match(preview, /frame-ancestors 'none'/);
   assert.match(preview, /object-src 'none'/);
 });
+
+
+test("studio preview: social frames use only canonical video IDs and opt-in origins", () => {
+  assert.equal(videoPreview("https://twitter.com/creator/status/12345/video/1")?.src, "https://platform.twitter.com/embed/Tweet.html?id=12345&dnt=true");
+  assert.equal(videoPreview("https://x.com/i/web/status/12345")?.platform, "x");
+  assert.equal(videoPreview("https://www.instagram.com/p/Ab_cd-1/?tracking=1")?.src, "https://www.instagram.com/reel/Ab_cd-1/embed/");
+  assert.equal(videoPreview("https://www.facebook.com/watch/?v=12345")?.platform, "facebook");
+  assert.equal(videoPreview("https://www.facebook.com/reel/12345/")?.src, "https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F12345%2F&show_text=false&autoplay=true");
+  for (const host of ["platform.twitter.com", "www.instagram.com", "www.facebook.com"]) {
+    const policy = (enabled: boolean) => buildSecurityHeaders({ videoPreview: enabled }).find(h => h.key === "Content-Security-Policy")!.value.split("; ").find(v => v.startsWith("frame-src"))!;
+    assert.ok(policy(true).includes(host));
+    assert.ok(!policy(false).includes(host));
+  }
+  for (const url of ["https://x.com.evil.test/u/status/123", "https://instagram.com@evil.test/reel/abc/", "https://instagram.com:444/reel/abc/", "https://facebook.com/plugins/video.php?href=https://evil.test", "https://facebook.com/reel/<script>"]) assert.equal(videoPreview(url), null);
+});

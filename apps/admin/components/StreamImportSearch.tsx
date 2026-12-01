@@ -4,7 +4,7 @@ import Image from "next/image";
 import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronDown, Clock3, Film, Loader2, Play, Search, SlidersHorizontal, Sparkles, Users, X, Youtube } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../lib/api";
-import { importRequest, type ImportBot, type ImportFilters, type ImportSource, type ImportVideo } from "../lib/stream-imports";
+import { IMPORT_PLATFORMS, PLATFORM_LABELS, importRequest, type ImportPlatform, type ImportBot, type ImportFilters, type ImportSource, type ImportVideo } from "../lib/stream-imports";
 import { videoPreview } from "../lib/video-preview";
 import { Switch } from "./ui/Switch";
 import "./stream-import-studio.css";
@@ -33,7 +33,7 @@ function VideoDialog({ video, selected, index, total, onClose, onToggle, onPrevi
       <div className="stream-player">{embed ? <iframe key={video.url} title={`Play ${video.title}`} src={embed.src} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen /> : <div className="stream-player-unavailable"><Film /><p>Preview unavailable for this source.</p></div>}<button type="button" className="stream-preview-close" aria-label="Close preview" onClick={close}><X size={20} /></button></div>
       <div className="stream-preview-details">
         <div className="stream-preview-top"><span className="stream-eyebrow">VIDEO PREVIEW · {index + 1} / {total}</span></div>
-        <span className="stream-platform-note">{embed?.platform === "tiktok" ? "TikTok" : "YouTube / Shorts"}</span>
+        <span className="stream-platform-note">{embed ? PLATFORM_LABELS[embed.platform] : "Video"}</span>
         <h2 id="stream-preview-title">{video.title}</h2><p className="stream-preview-creator">{video.creator || "Original creator"}</p>
         <div className="stream-preview-stats"><span><strong>{compact(video.views)}</strong> views</span><span><strong>{duration(video.duration)}</strong> duration</span></div>
         <p className="stream-preview-note">Watch here, then select the videos you want in Stream. Selected videos are downloaded to Cloudinary when you publish.</p>
@@ -47,7 +47,7 @@ function VideoDialog({ video, selected, index, total, onClose, onToggle, onPrevi
 
 export function StreamImportSearch({ bots, onRule, onPublished }: { bots: ImportBot[]; onRule: (source: ImportSource) => void; onPublished: () => Promise<void> }) {
   const [query, setQuery] = useState("");
-  const [platform, setPlatform] = useState<"youtube" | "tiktok">("youtube");
+  const [platform, setPlatform] = useState<ImportPlatform>("youtube");
   const [searchId, setSearchId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [status, setStatus] = useState("idle");
@@ -112,7 +112,8 @@ export function StreamImportSearch({ bots, onRule, onPublished }: { bots: Import
   async function search(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError(null); setMessage("");
     try {
-      const response = await importRequest<{ searchId: string; dispatched: boolean; query?: string }>("/admin/stream-imports/search", { query, platform });
+      const response = await importRequest<{ searchId: string; dispatched: boolean; query?: string; platform?: ImportPlatform }>("/admin/stream-imports/search", { query, platform });
+      if (response.platform) setPlatform(response.platform);
       setSearchId(response.searchId); setSearchQuery(response.query ?? query); setStatus("queued"); setResults([]); setSelected([]); setPreviewUrl(null);
       setMessage(response.dispatched ? "Finding videos for you…" : "Your search is queued. Results will appear here automatically.");
     } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
@@ -130,7 +131,7 @@ export function StreamImportSearch({ bots, onRule, onPublished }: { bots: Import
   return <section className="stream-discovery" aria-label="Video discovery studio">
     <div className="stream-discovery-heading"><div><h2>Discover videos</h2><p>Watch the previews. Build a batch. Publish to Stream.</p></div><div className="stream-destination"><span className="stream-destination-dot" /> Cloudinary destination</div></div>
     <div className="stream-search-panel">
-      <div className="stream-search-top"><div className="stream-platforms" aria-label="Search platform">{(["youtube", "tiktok"] as const).map(p => <button type="button" key={p} aria-pressed={platform === p} className={platform === p ? "is-active" : ""} onClick={() => setPlatform(p)}>{p === "youtube" ? <Youtube size={17} /> : <Film size={17} />}{p === "youtube" ? "YouTube / Shorts" : "TikTok"}</button>)}</div><span className="stream-search-hint">Search across creators, topics & trends</span></div>
+      <div className="stream-search-top"><div className="stream-platforms" aria-label="Search platform">{IMPORT_PLATFORMS.map(p => <button type="button" key={p} aria-pressed={platform === p} className={platform === p ? "is-active" : ""} onClick={() => setPlatform(p)}>{p === "youtube" ? <Youtube size={17} /> : <Film size={17} />}{PLATFORM_LABELS[p]}</button>)}</div><span className="stream-search-hint">Search across creators, topics & trends</span></div>
       <form className="stream-search-form" onSubmit={search}>
         <div className="field-box stream-query"><Search size={22} aria-hidden /><input aria-label="Search terms" required maxLength={200} value={query} placeholder="Try Ugandan street food, travel, football…" onChange={e => setQuery(e.target.value)} /><kbd>↵</kbd></div>
         <button disabled={busy || searching} className="stream-action stream-action-primary">{searching ? <Loader2 size={19} className="stream-spin" /> : <Search size={19} />}<span>{searching ? "Searching" : "Find videos"}</span></button>
@@ -159,7 +160,7 @@ export function StreamImportSearch({ bots, onRule, onPublished }: { bots: Import
             {video.thumbnail ? <Image unoptimized src={video.thumbnail} alt="" width={405} height={720} className="stream-video-image" /> : <div className="stream-cover-empty"><Film size={36} /><span>Video preview</span></div>}
             <span className="stream-cover-shade" /><span className="stream-play-circle"><Play size={25} fill="currentColor" /></span><span className="stream-cover-caption">Watch preview</span>
           </button><button type="button" role="checkbox" aria-checked={isSelected} aria-label={`Select ${video.title}`} className="stream-video-check" onClick={e => toggleVideo(video.url, e.shiftKey)}>{isSelected ? <Check size={17} strokeWidth={3} /> : <span />}</button>
-            <span className="stream-video-platform">{source === "youtube" ? <Youtube size={14} /> : <Film size={14} />}{source === "youtube" ? "YouTube" : "TikTok"}</span><span className="stream-video-duration">{duration(video.duration)}</span>{isSelected && <span className="stream-selection-number">{selection.findIndex(v => v.url === video.url) + 1}</span>}
+            <span className="stream-video-platform">{source === "youtube" ? <Youtube size={14} /> : <Film size={14} />}{PLATFORM_LABELS[source]}</span><span className="stream-video-duration">{duration(video.duration)}</span>{isSelected && <span className="stream-selection-number">{selection.findIndex(v => v.url === video.url) + 1}</span>}
           </div><div className="stream-video-copy"><button type="button" className="stream-video-title" onClick={() => setPreviewUrl(video.url)}>{video.title}</button><p>{video.creator || "Original creator"}</p><div className="stream-video-meta"><span>{compact(video.views)} views</span><span>Video {index + 1}</span></div></div>
         </article>;
       })}</div>
@@ -172,7 +173,7 @@ export function StreamImportSearch({ bots, onRule, onPublished }: { bots: Import
       <div className="stream-bulk-controls"><label className="field-box stream-bot-picker"><Users size={17} /><select aria-label="Assign to bot" value={botId} onChange={e => setBotId(e.target.value)}><option value="">Assign to a bot</option>{activeBots.map(bot => <option key={bot.user_id} value={bot.user_id}>{bot.name}</option>)}</select><ChevronDown size={14} /></label><button type="button" className="stream-action stream-action-primary" disabled={busy || !botId || !selection.length || !searchId} onClick={() => void publish()}>{busy ? <Loader2 size={18} className="stream-spin" /> : <ArrowRight size={18} />}Publish{selection.length ? ` ${selection.length}` : " selected"}</button></div>
     </div>}
     <div className="stream-automation-prompt"><div className="stream-automation-icon"><Sparkles size={21} /></div><div><h3>Find a search that works? Put it on repeat.</h3><p>Save the filters, pick a bot, and let new matches flow into Stream.</p></div><button type="button" className="stream-action stream-action-secondary" disabled={!query.trim()} onClick={() => setShowSchedule(!showSchedule)} aria-expanded={showSchedule}><Clock3 size={17} />Automate search</button></div>
-    {showSchedule && <div className="stream-schedule-panel"><div><h3>Make this a recurring search</h3><p>“{query}” · {platform === "youtube" ? "YouTube" : "TikTok"} · your current filters</p></div><div className="stream-schedule-fields"><label><span>Publish as</span><select aria-label="Scheduled bot" value={botId} onChange={e => setBotId(e.target.value)}><option value="">Choose a bot</option>{activeBots.map(bot => <option key={bot.user_id} value={bot.user_id}>{bot.name}</option>)}</select></label><label><span>Every (minutes)</span><input type="number" min={5} max={10080} value={repeatMinutes} onChange={e => setRepeatMinutes(Number(e.target.value))} /></label><label><span>New videos per run</span><input type="number" min={1} max={50} value={count} onChange={e => setCount(Number(e.target.value))} /></label></div><button type="button" className="stream-action stream-action-primary" disabled={!query.trim() || !botId} onClick={() => { onRule({ id: crypto.randomUUID(), query: query.trim(), platform, url: "", botId, filters, selectCount: count, intervalMinutes: repeatMinutes, enabled: true }); setShowSchedule(false); setMessage("Search rule added. Save your automation settings to activate it."); }}><Check size={17} />Add scheduled search rule</button></div>}
+    {showSchedule && <div className="stream-schedule-panel"><div><h3>Make this a recurring search</h3><p>“{query}” · {PLATFORM_LABELS[platform]} · your current filters</p></div><div className="stream-schedule-fields"><label><span>Publish as</span><select aria-label="Scheduled bot" value={botId} onChange={e => setBotId(e.target.value)}><option value="">Choose a bot</option>{activeBots.map(bot => <option key={bot.user_id} value={bot.user_id}>{bot.name}</option>)}</select></label><label><span>Every (minutes)</span><input type="number" min={5} max={10080} value={repeatMinutes} onChange={e => setRepeatMinutes(Number(e.target.value))} /></label><label><span>New videos per run</span><input type="number" min={1} max={50} value={count} onChange={e => setCount(Number(e.target.value))} /></label></div><button type="button" className="stream-action stream-action-primary" disabled={!query.trim() || !botId} onClick={() => { onRule({ id: crypto.randomUUID(), query: query.trim(), platform, url: "", botId, filters, selectCount: count, intervalMinutes: repeatMinutes, enabled: true }); setShowSchedule(false); setMessage("Search rule added. Save your automation settings to activate it."); }}><Check size={17} />Add scheduled search rule</button></div>}
     {preview && <VideoDialog video={preview} selected={selected.includes(preview.url)} index={previewIndex} total={visible.length} onClose={() => setPreviewUrl(null)} onToggle={() => toggleVideo(preview.url)} onPrevious={() => setPreviewUrl(visible[previewIndex - 1]?.url ?? preview.url)} onNext={() => setPreviewUrl(visible[previewIndex + 1]?.url ?? preview.url)} />}
     <div className="stream-studio-footnote"><Users size={14} />{activeBots.length} active curators · Original creator credit included</div>
   </section>;

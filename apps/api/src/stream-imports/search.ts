@@ -3,7 +3,7 @@ import { db, executeBatch } from "../db/client.js";
 import { ChannelsError } from "../channels/common.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { filterVideos, socialUrl, type SearchFilters, type SearchVideo } from "./settings.js";
-import { requireImports } from "./service.js";
+import { requireImports, requireImportPlatform } from "./service.js";
 
 /** Wake the hosted worker. Without a dispatch token, the scheduled runner picks up queued work. */
 export async function wakeRunner() {
@@ -17,12 +17,13 @@ export async function wakeRunner() {
 }
 export async function queueSearch(query: string, platform: string, actorId: string) {
   await requireImports();
+  await requireImportPlatform(platform);
   const env = await getPlatformEnvironment();
-  const pending = (await db.execute({ sql: "SELECT id, query FROM stream_import_searches WHERE created_by = ? AND environment = ? AND (status = 'queued' OR (status = 'running' AND lease_until > datetime('now'))) LIMIT 1", args: [actorId, env] })).rows[0];
-  if (pending) return { searchId: String(pending.id), query: String(pending.query), dispatched: false };
+  const pending = (await db.execute({ sql: "SELECT id, query, platform FROM stream_import_searches WHERE created_by = ? AND environment = ? AND (status = 'queued' OR (status = 'running' AND lease_until > datetime('now'))) LIMIT 1", args: [actorId, env] })).rows[0];
+  if (pending) return { searchId: String(pending.id), query: String(pending.query), platform: String(pending.platform), dispatched: false };
   const id = `search_${randomUUID()}`;
   await db.execute({ sql: "INSERT INTO stream_import_searches (id, query, platform, created_by, environment) VALUES (?, ?, ?, ?, ?)", args: [id, query, platform, actorId, env] });
-  return { searchId: id, query, dispatched: await wakeRunner() };
+  return { searchId: id, query, platform, dispatched: await wakeRunner() };
 }
 export async function searchResult(id: string, token: string, videos: SearchVideo[], error: string | null) {
   const valid = videos.filter(v => socialUrl(v.url, true)).map(v => ({ ...v, url: socialUrl(v.url, true)!.url, thumbnail: v.thumbnail?.startsWith("https://") ? v.thumbnail : null }));
@@ -38,6 +39,7 @@ export async function enqueueSelection(searchId: string, urls: string[], botId: 
   if (!search) throw new ChannelsError("search_not_ready", "Search results are not ready.", 409);
   const results = filterVideos(JSON.parse(String(search.results_json)) as SearchVideo[], filters).filter(v => urls.includes(v.url));
   if (!results.length) throw new ChannelsError("no_selection", "Select videos matching the current filters.", 400);
+  for (const platform of new Set(results.map(v => socialUrl(v.url, true)!.platform))) await requireImportPlatform(platform);
   const counts = await executeBatch(results.map(video => {
     const parsed = socialUrl(video.url, true)!;
     return { sql: "INSERT OR IGNORE INTO stream_import_jobs (id, source_id, source_url, platform, external_id, original_url, title, creator, bot_id, environment) VALUES (?, 'manual', ?, ?, ?, ?, ?, ?, ?, ?)", args: [`imp_${randomUUID()}`, searchId, parsed.platform, parsed.id, parsed.url, video.title, video.creator, botId, env] };

@@ -1,5 +1,8 @@
 """One bounded cron run: discover -> download -> Cloudinary -> bot-owned Stream post."""
 import json
+import math
+from datetime import datetime
+from email.utils import parsedate_to_datetime
 import os
 from pathlib import Path
 import subprocess
@@ -45,6 +48,103 @@ def normalize_video(entry):
             "timestamp": entry.get("timestamp"), "thumbnail": str(thumbnail)[:2000] if thumbnail else None}
 
 
+def number(value, scale=1):
+    try:
+        result = float(value) / scale
+        return result if math.isfinite(result) and result >= 0 else None
+    except (ValueError, TypeError):
+        return None
+
+
+def timestamp(value):
+    if number(value) is not None:
+        return number(value)
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            try:
+                return parsedate_to_datetime(value).timestamp()
+            except (ValueError, TypeError):
+                pass
+    return None
+
+
+class ApifyError(RuntimeError):
+    def __init__(self, status, reason):
+        super().__init__("Social search provider rejected the request")
+        self.status = status
+        self.reason = reason
+
+
+def apify_items(actor, payload, cfg):
+    token = os.environ.get("APIFY_TOKEN", "").strip()
+    if not token:
+        raise ValueError("Social keyword search requires APIFY_TOKEN on the hosted runner")
+    request = urllib.request.Request(
+        f"https://api.apify.com/v2/acts/{actor}/run-sync-get-dataset-items?timeout={min(300, cfg['downloadTimeoutSeconds'])}",
+        data=json.dumps(payload).encode(), method="POST",
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", "User-Agent": "Peebee-Stream-Importer/1.0"})
+    # Credentials must never follow an upstream redirect to another origin.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=cfg["downloadTimeoutSeconds"]) as response:
+            entries = json.load(response)
+    except urllib.error.HTTPError as error:
+        # Read only the structured error type, never log arbitrary bodies or messages.
+        try:
+            category = json.load(error).get("error", {}).get("type")
+        except (ValueError, AttributeError, TypeError):
+            category = None
+        allowed = {"token-not-provided", "invalid-token", "token-expired", "insufficient-permissions", "actor-not-found", "user-insufficient-usage-credits", "actor-is-not-runnable"}
+        raise ApifyError(error.code, category if category in allowed else "provider_rejected") from None
+    if not isinstance(entries, list):
+        raise ValueError("Search provider returned an invalid dataset")
+    errors = [item for item in entries if isinstance(item, dict) and item.get("error")]
+    if errors and len(errors) == len(entries) and any(item.get("error") != "no_items" for item in errors):
+        raise ValueError("Search provider returned an error dataset")
+    return [item for item in entries if isinstance(item, dict) and not item.get("error")][:cfg["searchResultLimit"]]
+
+
+def social_search(query, platform, cfg):
+    limit = cfg["searchResultLimit"]
+    if platform == "tiktok":
+        entries = apify_items("clockworks~tiktok-scraper", {"searchQueries": [query], "searchSection": "/video", "resultsPerPage": limit, "shouldDownloadVideos": False}, cfg)
+    elif platform == "x":
+        entries = apify_items("apidojo~twitter-scraper-lite", {"searchTerms": [f"({query}) filter:videos -filter:retweets"], "maxItems": limit, "sort": "Top"}, cfg)
+    elif platform == "instagram":
+        # This actor interprets commas as separate searches. Bound this to one keyword query.
+        entries = apify_items("apify~instagram-search-scraper", {"search": query.replace(",", " "), "searchType": "popular", "searchLimit": limit}, cfg)
+    elif platform == "facebook":
+        entries = apify_items("apify~facebook-search-scraper", {"categories": [query], "searchType": "reels", "resultsLimit": limit}, cfg)
+    else:
+        raise ValueError("Unsupported search platform")
+    videos = []
+    for item in entries:
+        if platform == "tiktok":
+            meta, author = item.get("videoMeta") or {}, item.get("authorMeta") or {}
+            video = {"webpage_url": item.get("webVideoUrl"), "title": item.get("text"), "uploader": author.get("name") or item.get("authorMeta.name"), "duration": number(meta.get("duration") or item.get("videoMeta.duration")), "width": number(meta.get("width")), "height": number(meta.get("height")), "view_count": number(item.get("playCount")), "timestamp": timestamp(item.get("createTime")), "thumbnail": meta.get("coverUrl")}
+        elif platform == "instagram":
+            if item.get("type") != "Video" and not item.get("videoUrl"):
+                continue
+            video = {"webpage_url": item.get("url") or ("https://www.instagram.com/reel/" + item["shortCode"] + "/" if item.get("shortCode") else ""), "title": item.get("caption"), "uploader": item.get("ownerUsername") or item.get("ownerFullName"), "duration": number(item.get("videoDuration")), "width": number(item.get("dimensionsWidth")), "height": number(item.get("dimensionsHeight")), "view_count": number(item.get("videoPlayCount") if item.get("videoPlayCount") is not None else item.get("videoViewCount")), "timestamp": timestamp(item.get("timestamp")), "thumbnail": item.get("displayUrl")}
+        elif platform == "facebook":
+            video = {"webpage_url": item.get("url"), "title": item.get("caption"), "uploader": item.get("authorName"), "duration": number(item.get("durationMs"), 1000), "width": number(item.get("width")), "height": number(item.get("height")), "view_count": number(item.get("playCount")), "timestamp": timestamp(item.get("timestamp")), "thumbnail": item.get("thumbnailUrl")}
+        else:
+            media = (item.get("extendedEntities") or item.get("extended_entities") or {}).get("media") or (item.get("entities") or {}).get("media") or []
+            clip = next((m for m in media if isinstance(m, dict) and m.get("type") == "video"), None)
+            if not clip:
+                continue
+            meta = clip.get("video_info") or clip.get("videoInfo") or {}
+            video = {"webpage_url": item.get("url") or item.get("twitterUrl"), "title": item.get("text"), "uploader": (item.get("author") or {}).get("userName"), "duration": number(meta.get("duration_millis") if meta.get("duration_millis") is not None else meta.get("durationMillis"), 1000), "width": number(clip.get("original_info", {}).get("width")), "height": number(clip.get("original_info", {}).get("height")), "view_count": number(item.get("viewCount")), "timestamp": timestamp(item.get("createdAt")), "thumbnail": clip.get("media_url_https")}
+        normalized = normalize_video(video)
+        if normalized["url"] and normalized["url"] not in {v["url"] for v in videos}:
+            videos.append(normalized)
+    return videos
+
+
 def search_videos(query, platform, cfg):
     if platform == "youtube":
         target = f"ytsearch{cfg['searchResultLimit']}:{query}"
@@ -64,25 +164,7 @@ def search_videos(query, platform, cfg):
             # Keep missing fields unknown so filters never infer views, age or orientation.
             info = json.loads(ytdlp(["--flat-playlist", "--skip-download", "--dump-single-json", "--", target], cfg["downloadTimeoutSeconds"]))
         return [normalize_video(v) for v in (info.get("entries") or []) if v][:cfg["searchResultLimit"]]
-    # yt-dlp has no TikTok keyword-search extractor. Use a bounded hosted search adapter.
-    token = os.environ.get("APIFY_TOKEN")
-    if not token:
-        raise ValueError("TikTok keyword search requires APIFY_TOKEN on the hosted runner")
-    request = urllib.request.Request(
-        "https://api.apify.com/v2/acts/clockworks~tiktok-scraper/run-sync-get-dataset-items?timeout=" + str(min(300, cfg["downloadTimeoutSeconds"])),
-        data=json.dumps({"searchQueries": [query], "searchSection": "/video", "resultsPerPage": cfg["searchResultLimit"], "shouldDownloadVideos": False}).encode(),
-        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(request, timeout=cfg["downloadTimeoutSeconds"]) as response:
-        entries = json.load(response)
-    videos = []
-    for item in entries[:cfg["searchResultLimit"]]:
-        meta = item.get("videoMeta") or {}
-        author = item.get("authorMeta") or {}
-        videos.append(normalize_video({"webpage_url": item.get("webVideoUrl"), "title": item.get("text"),
-            "uploader": author.get("name") or item.get("authorMeta.name"), "duration": meta.get("duration") or item.get("videoMeta.duration"),
-            "width": meta.get("width"), "height": meta.get("height"), "view_count": item.get("playCount"),
-            "timestamp": item.get("createTime"), "thumbnail": meta.get("coverUrl")}))
-    return videos
+    return social_search(query, platform, cfg)
 
 
 def discover(work):

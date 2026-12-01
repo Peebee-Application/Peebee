@@ -1,6 +1,16 @@
 name: Peebee Stream importer
 on:
   workflow_dispatch:
+    inputs:
+      verify_platform:
+        description: Search provider check only (does not import or publish)
+        type: choice
+        default: none
+        options: [none, tiktok, x, instagram, facebook, all]
+      verify_query:
+        description: Search phrase for the provider check
+        type: string
+        default: Uganda food
   schedule:
     - cron: '*/5 * * * *'
 permissions:
@@ -32,4 +42,11 @@ jobs:
           STREAM_IMPORT_RUNNER_TOKEN: ${{ secrets.STREAM_IMPORT_RUNNER_TOKEN }}
           APIFY_TOKEN: ${{ secrets.STREAM_IMPORT_APIFY_TOKEN }}
           STREAM_IMPORT_INSTALL_MEDIA_TOOLS: 'true'
-        run: python tools/stream-importer/run.py
+          VERIFY_PLATFORM: ${{ inputs.verify_platform }}
+          VERIFY_QUERY: ${{ inputs.verify_query }}
+        run: |
+          if [ -n "$VERIFY_PLATFORM" ] && [ "$VERIFY_PLATFORM" != "none" ]; then
+            python tools/stream-importer/check_sources.py
+          else
+            python tools/stream-importer/run.py
+          fi
