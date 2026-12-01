@@ -174,7 +174,7 @@ async function validateContent(userId: string, input: PostInput, cfg: ChannelsCo
 }
 
 /** Creates a draft, schedules it, or publishes it. */
-export async function createPost(user: { sub: string; role: string }, input: PostInput, opts: { event?: boolean } = {}): Promise<PostRow> {
+export async function createPost(user: { sub: string; role: string }, input: PostInput, opts: { event?: boolean; postId?: string; forceReview?: boolean } = {}): Promise<PostRow> {
   const cfg = await requireChannels();
   const identity = await resolveIdentity(user, input.publisherType, input.publisherId);
   if (!identity) throw new ChannelsError("not_your_identity", "You cannot post as that.", 403);
@@ -207,15 +207,16 @@ export async function createPost(user: { sub: string; role: string }, input: Pos
     }
     if (status === "draft") {
       if (cleaned.video && cleaned.video.status !== "ready") throw new ChannelsError("video_not_ready", "Your video is still processing. Try again in a moment.", 409);
-      status = (await needsReview(identity.type, identity.id, `${cleaned.caption ?? ""} ${cleaned.poll?.options.join(" ") ?? ""}`, cfg)) ? "review" : "published";
+      status = (opts.forceReview || await needsReview(identity.type, identity.id, `${cleaned.caption ?? ""} ${cleaned.poll?.options.join(" ") ?? ""}`, cfg)) ? "review" : "published";
     }
   }
 
-  const id = newId("pst");
+  // Only trusted server callers supply a stable ID, making repeated import callbacks safe.
+  const id = opts.postId ?? newId("pst");
   await db.execute({
     sql: `INSERT INTO posts (id, publisher_type, publisher_id, author_id, type, caption, tags_json, language, media_json, video_asset_id, cover_url, poll_json,
             product_ref_type, product_ref_id, access, price_ugx, preview_seconds, min_tier_id, to_channel, to_spotlight, status, scheduled_at, published_at, live_status, environment)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
     args: [
       id, identity.type, identity.id, user.sub, input.type, cleaned.caption, JSON.stringify(cleaned.tags), input.language?.slice(0, 8) ?? null,
       JSON.stringify(cleaned.media), cleaned.video?.id ?? null, cleaned.coverPath, cleaned.poll ? JSON.stringify(cleaned.poll) : null,
