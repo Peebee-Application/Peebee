@@ -68,6 +68,8 @@ export const streamImportsSchema = z.object({
   maxHeight: integer(144, 2160, 720),
   discoveryLimit: integer(1, 100, 20),
   searchResultLimit: integer(1, 50, 12),
+  searchMode: z.enum(["interactive", "runner"]).default("interactive"),
+  searchTimeoutSeconds: integer(10, 120, 60),
   jobsPerRun: integer(1, 100, 4),
   checkIntervalMinutes: integer(2, 10080, 30),
   retryMinutes: integer(1, 1440, 30),

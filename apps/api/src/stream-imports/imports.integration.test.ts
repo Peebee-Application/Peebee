@@ -35,7 +35,7 @@ async function world() {
   assert.equal(seeded.json.bots.length, 8);
   const bot = seeded.json.bots[0];
   const source = { id: "youtube-food", botId: bot.user_id, url: "https://www.youtube.com/@food/shorts", enabled: true };
-  const config = streamImportsSchema.parse({ enabled: true, sources: [source] });
+  const config = streamImportsSchema.parse({ enabled: true, searchMode: "runner", sources: [source] });
   const save = (patch: object) => t.call("/admin/settings/stream-imports", { token: admin, method: "PUT", body: { ...config, ...patch } });
   assert.equal((await save({})).status, 200);
   async function discover() {
@@ -206,4 +206,63 @@ test("imports: social migration preserves old jobs and guards providers until ap
   assert.equal((await w.call("/admin/stream-imports", { token: w.admin })).json.socialPlatformsReady, true);
   const after = await w.call("/admin/stream-imports/search", { token: w.admin, body: { query: "Food", platform: "instagram" } });
   assert.equal(after.status, 200, after.text);
+});
+
+
+test("imports: interactive search returns results without dispatching or leasing runner work", async () => {
+  const w = await world();
+  await w.save({ enabled: false, searchMode: "interactive" });
+  const originalFetch = globalThis.fetch;
+  process.env.STREAM_IMPORT_APIFY_TOKEN = "apify_api_test_fixture";
+  const requests: { url: string; input: Record<string, unknown> }[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    assert.match(url, /^https:\/\/api\.apify\.com\/v2\/acts\/streamers~youtube-scraper\//);
+    assert.equal(init?.redirect, "manual");
+    assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer apify_api_test_fixture");
+    assert.ok(!url.includes("test_fixture"));
+    requests.push({ url, input: JSON.parse(String(init?.body)) });
+    return new Response(JSON.stringify([{ url: "https://www.youtube.com/shorts/abcdefghijk", title: "Food", channelName: "Chef", duration: "00:00:31", viewCount: 1234, thumbnailUrl: "https://i.ytimg.com/vi/abcdefghijk/default.jpg" }, { url: "https://evil.test/clip", duration: 30 }]));
+  };
+  try {
+    const result = await w.call("/admin/stream-imports/search", { token: w.admin, body: { query: "Ugandan Food", platform: "youtube" } });
+    assert.equal(result.status, 200, result.text);
+    assert.equal(result.json.status, "complete");
+    assert.equal(result.json.results.length, 1);
+    assert.equal(result.json.results[0].duration, 31);
+    assert.equal(result.json.results[0].url, "https://www.youtube.com/watch?v=abcdefghijk");
+    assert.equal(requests[0]!.input.maxResultsShorts, w.config.searchResultLimit);
+    assert.equal(requests[0]!.input.maxResults, 0);
+    assert.equal((await w.runner("next")).json.kind, "idle");
+    const stored = await w.call(`/admin/stream-imports/search/${result.json.searchId}`, { token: w.admin });
+    assert.equal(stored.json.status, "complete");
+    const preview = await w.runner("search-preview", { query: "Food", platform: "youtube" });
+    assert.equal(preview.json.videos.length, 1);
+    assert.equal((await w.client.execute("SELECT COUNT(*) AS n FROM stream_import_searches")).rows[0]!.n, 1, "diagnostic preview never creates search records");
+    const publish = await w.call("/admin/stream-imports/publish", { token: w.admin, body: { searchId: result.json.searchId, urls: [result.json.results[0].url], botId: w.bot.user_id, filters: w.config.sources[0]!.filters } });
+    assert.equal(publish.json.queued, 1, publish.text);
+  } finally { globalThis.fetch = originalFetch; delete process.env.STREAM_IMPORT_APIFY_TOKEN; }
+});
+
+test("imports: interactive provider failures finish the search and expired jobs stop polling", async () => {
+  const w = await world();
+  await w.save({ enabled: false, searchMode: "interactive" });
+  const originalFetch = globalThis.fetch;
+  process.env.STREAM_IMPORT_APIFY_TOKEN = "apify_api_test_fixture";
+  try {
+    for (const status of [401, 408, 402]) {
+      globalThis.fetch = async () => new Response("private provider details", { status });
+      const result = await w.call("/admin/stream-imports/search", { token: w.admin, body: { query: "Food", platform: "tiktok" } });
+      assert.equal(result.status, 503, result.text);
+      assert.ok(!result.text.includes("private provider details"));
+      const searches = (await w.client.execute("SELECT status FROM stream_import_searches")).rows;
+      assert.ok(searches.every(row => row.status === "failed"));
+    }
+    globalThis.fetch = async () => { throw new DOMException("request timed out", "TimeoutError"); };
+    const timeout = await w.call("/admin/stream-imports/search", { token: w.admin, body: { query: "Food", platform: "youtube" } });
+    assert.equal(timeout.json.error, "search_timeout");
+    await w.client.execute({ sql: "INSERT INTO stream_import_searches(id,query,platform,created_by,environment,status,lease_until) VALUES ('expired_search','Food','youtube',?,'sandbox','running',datetime('now','-1 minute'))", args: [String((await w.client.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1")).rows[0]!.id)] });
+    const expired = await w.call("/admin/stream-imports/search/expired_search", { token: w.admin });
+    assert.equal(expired.json.status, "failed", expired.text);
+  } finally { globalThis.fetch = originalFetch; delete process.env.STREAM_IMPORT_APIFY_TOKEN; }
 });

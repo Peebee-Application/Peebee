@@ -14,7 +14,7 @@ const { chromium } = require('../../apps/customer/node_modules/playwright');
       localStorage.setItem('peebee_admin_token', 'local-fixture');
       localStorage.setItem('peebee_admin_user', JSON.stringify(user));
     }, { user });
-    let config = { enabled: false, reviewRequired: true, includeSourceCredit: true, maxVideosPerBotPerDay: 2, maxDurationSeconds: 180, maxVideoMb: 40, maxHeight: 720, discoveryLimit: 20, searchResultLimit: 12, jobsPerRun: 4, checkIntervalMinutes: 30, retryMinutes: 30, maxAttempts: 3, leaseMinutes: 20, downloadTimeoutSeconds: 300, uploadTimeoutSeconds: 300, sources: [] };
+    let config = { searchMode: "interactive", searchTimeoutSeconds: 60, enabled: false, reviewRequired: true, includeSourceCredit: true, maxVideosPerBotPerDay: 2, maxDurationSeconds: 180, maxVideoMb: 40, maxHeight: 720, discoveryLimit: 20, searchResultLimit: 12, jobsPerRun: 4, checkIntervalMinutes: 30, retryMinutes: 30, maxAttempts: 3, leaseMinutes: 20, downloadTimeoutSeconds: 300, uploadTimeoutSeconds: 300, sources: [] };
     const bots = [{ user_id: 'bot1', name: 'Nakato Namusoke', gender: 'woman', category: 'Food', active: 1 }, { user_id: 'bot2', name: 'Kato Ssemakula', gender: 'man', category: 'Sports', active: 1 }];
     const videos = ['abcdefghijk', 'bcdefghijkl', 'cdefghijklm', 'defghijklmn'].map((id, i) => ({ url: `https://www.youtube.com/watch?v=${id}`, title: `Video ${i}`, creator: 'Chef', duration: i === 3 ? 500 : 30, views: i * 100 + 100, width: 405, height: 720, timestamp: Date.now() / 1000, thumbnail: null }));
     let published;
@@ -26,7 +26,7 @@ const { chromium } = require('../../apps/customer/node_modules/playwright');
       if (path === '/admin/settings/stream-imports') {
         if (request.method() === 'PUT') config = request.postDataJSON();
         json = { config };
-      } else if (path === '/admin/stream-imports') json = { migrationApplied: true, runnerConfigured: true, bots, jobs: [], sources: [] };
+      } else if (path === '/admin/stream-imports') json = { migrationApplied: true, searchConfigured: true, runnerConfigured: true, bots, jobs: [], sources: [] };
       else if (path === '/admin/stream-imports/search') json = { searchId: 'search1', dispatched: true };
       else if (path === '/admin/stream-imports/search/search1') json = { status: 'complete', results: videos, error: null };
       else if (path === '/admin/stream-imports/publish') { published = request.postDataJSON(); json = { queued: published.urls.length, duplicates: 0 }; }

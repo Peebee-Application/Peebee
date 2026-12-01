@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import { db, executeBatch } from "../db/client.js";
 import { ChannelsError } from "../channels/common.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
-import { filterVideos, socialUrl, type SearchFilters, type SearchVideo } from "./settings.js";
+import { filterVideos, getStreamImportsConfig, socialUrl, type ImportPlatform, type SearchFilters, type SearchVideo } from "./settings.js";
 import { requireImports, requireImportPlatform } from "./service.js";
+import { interactiveSearch } from "./interactive.js";
 
 /** Wake the hosted worker. Without a dispatch token, the scheduled runner picks up queued work. */
 export async function wakeRunner() {
@@ -15,10 +16,28 @@ export async function wakeRunner() {
     return response.ok;
   } catch { return false; }
 }
-export async function queueSearch(query: string, platform: string, actorId: string) {
+export async function queueSearch(query: string, platform: ImportPlatform, actorId: string) {
   await requireImports();
   await requireImportPlatform(platform);
   const env = await getPlatformEnvironment();
+  const config = await getStreamImportsConfig();
+  if (config.searchMode === "interactive") {
+    const id = `search_${randomUUID()}`;
+    const token = randomUUID();
+    await executeBatch([
+      { sql: "UPDATE stream_import_searches SET status = 'failed', error = 'Replaced by a new search.', lease_token = NULL, lease_until = NULL WHERE created_by = ? AND environment = ? AND status IN ('queued', 'running')", args: [actorId, env] },
+      { sql: "INSERT INTO stream_import_searches (id, query, platform, created_by, environment, status, lease_token, lease_until) VALUES (?, ?, ?, ?, ?, 'running', ?, datetime('now', ?))", args: [id, query, platform, actorId, env, token, `+${config.searchTimeoutSeconds + 5} seconds`] },
+    ]);
+    try {
+      const results = await interactiveSearch(query, platform, config);
+      await searchResult(id, token, results, null);
+      return { searchId: id, query, platform, dispatched: true, status: "complete", results };
+    } catch (error) {
+      const message = error instanceof ChannelsError ? error.clientMessage : "Search failed. Please try again.";
+      await db.execute({ sql: "UPDATE stream_import_searches SET status = 'failed', error = ?, lease_until = NULL WHERE id = ? AND environment = ? AND lease_token = ?", args: [message, id, env, token] });
+      throw error;
+    }
+  }
   const pending = (await db.execute({ sql: "SELECT id, query, platform FROM stream_import_searches WHERE created_by = ? AND environment = ? AND (status = 'queued' OR (status = 'running' AND lease_until > datetime('now'))) LIMIT 1", args: [actorId, env] })).rows[0];
   if (pending) return { searchId: String(pending.id), query: String(pending.query), platform: String(pending.platform), dispatched: false };
   const id = `search_${randomUUID()}`;
