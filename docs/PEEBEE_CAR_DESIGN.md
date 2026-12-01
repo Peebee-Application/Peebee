@@ -34,7 +34,7 @@ Legend: **[V]** verified in the repo at `main` (file named). **[A]** assumption 
 | Matching | `matching_mode` (first_to_claim / nearest_window / customer_selects), `order_applications`, `rider_order_locks` |
 | Notifications | `lib/webpush.ts notifyUser()`, `push/routes.ts` |
 | Chat / calls / ratings | order chat, `calls/*`, `order_ratings` |
-| Files | R2 binding `RIDER_DOCS` via `storage/r2.ts` (admin-only retrieval pattern) |
+| Files | Cloudinary media via `storage/media.ts` (admin-only retrieval pattern) |
 | Scheduled work | Cron `*/2 * * * *` and `0 3 * * *` in `worker.ts` / `wrangler.jsonc` (e.g. `sweepExpiredOrders`) |
 | Place picking | `PlaceFlow` (map / search / saved places) for pickup, destination, route |
 | Vetting pattern | rider verify flow, `merchant_kyc_cases`, restaurant `pending_approval → active → suspended` |
@@ -103,7 +103,7 @@ All money tables carry `environment ('live'|'sandbox')`, integer UGX, `created_a
 
 ### 3.4 Self-drive
 
-- `renter_licences` — `user_id, licence_key (R2), licence_number_hash, expiry, method ('registry'|'manual_photo'), status ('pending'|'verified'|'rejected'), verified_by, verified_at`.
+- `renter_licences` — `user_id, licence_key (Cloudinary media key), licence_number_hash, expiry, method ('registry'|'manual_photo'), status ('pending'|'verified'|'rejected'), verified_by, verified_at`.
 - `rental_deposits` — `id, booking_id, amount, status ('held'|'released'|'partly_forfeited'|'forfeited'), ledger_tx_hold, ledger_tx_release, environment`.
 - `rental_inspections` — `id, booking_id, phase ('pickup'|'return'), taken_by, completed_at` and `rental_inspection_photos` — `id, inspection_id, slot ('front'|'rear'|'left'|'right'|'interior'|'odometer'|'fuel'|…), r2_key, taken_at (server time), device_ts, lat, lng`. Required slots set by admin; a phase cannot complete until every slot has a photo (server-enforced).
 - `rental_disputes` — `id, booking_id, raised_by, reason, status, resolution, amount` (links both inspections as evidence).
@@ -132,7 +132,7 @@ Existing `order_events` (stage notes) on the shadow order + `car_booking_events`
 
 ## 5. Vetting & KYC
 
-- **Baseline (all partners and renters):** phone verified + national ID scan (R2, admin-only retrieval) + admin approval — the existing rider/merchant pattern, tracked in `partner_kyc_cases`.
+- **Baseline (all partners and renters):** phone verified + national ID scan (private Cloudinary media, admin-only retrieval) + admin approval — the existing rider/merchant pattern, tracked in `partner_kyc_cases`.
 - **Drivers:** + driving licence photo + expiry. **Owners:** + per-vehicle logbook/insurance/inspection; a vehicle cannot list until `approved`; expired documents auto-pause listings.
 - **Renters:** licence photo cross-checked against the account identity by an admin (`method='manual_photo'`); a `LicenceVerifier` interface lets a registry adapter replace it later [A: registry access unknown].
 - **RSLA-ready:** `car_partners.kyc_level` ('baseline' now; 'enhanced' later) so partners can later join RSLA at the deeper tier. The enhanced requirements themselves aren't defined in the repo [?].

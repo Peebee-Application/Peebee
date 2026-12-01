@@ -9,7 +9,7 @@ import { newId } from "../lib/ids.js";
 import { bookingFor, bookSeats, manifestFor, myBookings, releaseStaleBookings } from "./bookings.js";
 import { activeQueue, applyTaxi, arrive, driverView, goOnRoad, joinLine, leaveLine, lineOf, listTaxis, onRoadOf, removeFromLine, startBoarding, TaxipressError, updateLocation, updateTaxi, walkUp } from "./queue.js";
 import { decorateLine, detailsColumnsReady, detailsReady, stopsFor, taxiProfile } from "./details.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import { getTaxipressSettings, LANGUAGE_CODE, LUGGAGE_TYPES, MAX_LANGUAGES, offeredLanguages, offeredLuggageTypes, setTaxipressSettings } from "./settings.js";
 import { cancelBooking, expireOpenTickets, markNoShow } from "./cancellation.js";
 import { sendTicket } from "./ticket-share.js";
@@ -59,7 +59,7 @@ taxipressRoutes.get("/taxipress/queue/:queueId/driver-photo", requireAuth, async
   })).rows[0] as Record<string, unknown> | undefined;
   const key = row?.k ? String(row.k) : null;
   if (!key) return c.json({ error: "not_found" }, 404);
-  const object = await getR2Bucket().get(key);
+  const object = await getMediaStorage().get(key);
   if (!object) return c.json({ error: "not_found" }, 404);
   return new Response(object.body, {
     headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType, "image/jpeg"), "Cache-Control": "private, max-age=600" },

@@ -20,7 +20,7 @@ import {
   paymentProviderHttpStatus,
 } from "../payments/service.js";
 import { reconcileMerchantSettlement } from "../payments/reconciliation.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import {
   assessPurchaseLocation,
   createMerchantBusiness,
@@ -198,7 +198,7 @@ merchantRoutes.post("/merchants/:id/kyc-documents/:type", requireAuth, async (c)
   if (file.size > MAX_KYC_DOCUMENT_BYTES) return c.json({ error: "file_too_large" }, 400);
   const ext = extensionForMime(file.type, "bin");
   const key = `merchants/${merchantId}/kyc/${type}.${ext}`;
-  await getR2Bucket().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+  await getMediaStorage().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
   const column = type === "owner-id" ? "owner_id_key" : "business_document_key";
   await db.execute({
     sql: `UPDATE merchant_kyc_cases SET ${column}=?, status=CASE
@@ -1184,7 +1184,7 @@ merchantRoutes.get("/admin/merchants/:id/kyc-documents/:type", requireAuth, requ
   const result = await db.execute({ sql: `SELECT ${column} AS object_key FROM merchant_kyc_cases WHERE merchant_id=?`, args: [merchantId] });
   const key = (result.rows[0] as Row | undefined)?.object_key;
   if (!key) return c.json({ error: "not_found" }, 404);
-  const object = await getR2Bucket().get(String(key));
+  const object = await getMediaStorage().get(String(key));
   if (!object) return c.json({ error: "not_found" }, 404);
   return new Response(object.body, { headers: uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream") });
 });

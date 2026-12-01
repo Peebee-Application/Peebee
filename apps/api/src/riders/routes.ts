@@ -34,7 +34,7 @@ import {
 import { isCashDepositOk } from "../lib/monetization.js";
 import { getRiderSubscriptionView, isSubscriptionCurrent, nextPaidThrough } from "./subscription.js";
 import { getRiderProSubscriptionView, nextProPaidThrough } from "./pro-subscription.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 
 export const riderRoutes = new Hono();
 
@@ -145,7 +145,7 @@ riderRoutes.post("/riders/apply", requireAuth, requireRole("rider"), async (c) =
 const MAX_ID_DOCUMENT_BYTES = 8 * 1024 * 1024;
 const ALLOWED_ID_MIME = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
 
-/** Uploads the rider's National ID scan to R2 for manual admin verification only — never served publicly. */
+/** Uploads the rider's National ID scan to private Cloudinary media for manual admin verification only — never served publicly. */
 riderRoutes.post("/riders/id-document", requireAuth, requireRole("rider"), async (c) => {
   const user = c.get("user");
   const form = await c.req.formData().catch(() => null);
@@ -156,7 +156,7 @@ riderRoutes.post("/riders/id-document", requireAuth, requireRole("rider"), async
 
   const ext = extensionForMime(file.type, "bin");
   const key = `riders/${user.sub}/national-id.${ext}`;
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   await bucket.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
 
   await db.execute({
@@ -198,7 +198,7 @@ riderRoutes.post("/riders/profile-photo", requireAuth, requireRole("rider"), asy
 
   const ext = extensionForMime(file.type, "jpg");
   const key = `riders/${user.sub}/profile-photo.${ext}`;
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   await bucket.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
 
   await db.execute({
@@ -244,7 +244,7 @@ riderRoutes.get("/riders/:userId/photo", requireAuth, async (c) => {
   const key = res.rows[0]?.profile_photo_key as string | null | undefined;
   if (!key) return c.json({ error: "not_found" }, 404);
 
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   const object = await bucket.get(key);
   if (!object) return c.json({ error: "not_found" }, 404);
 
@@ -1204,7 +1204,7 @@ riderRoutes.get("/admin/riders", requireAuth, requireRole("admin"), requirePermi
   return c.json({ riders: res.rows });
 });
 
-/** Streams a rider's National ID scan from R2 for manual admin review. Never a public route. */
+/** Streams a rider's National ID scan from private Cloudinary media for manual admin review. Never a public route. */
 riderRoutes.get(
   "/admin/riders/:userId/id-document",
   requireAuth,
@@ -1216,7 +1216,7 @@ riderRoutes.get(
     const key = res.rows[0]?.national_id_key as string | null | undefined;
     if (!key) return c.json({ error: "not_found" }, 404);
 
-    const bucket = getR2Bucket();
+    const bucket = getMediaStorage();
     const object = await bucket.get(key);
     if (!object) return c.json({ error: "not_found" }, 404);
 

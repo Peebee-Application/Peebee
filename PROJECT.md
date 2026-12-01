@@ -60,7 +60,7 @@ Shared code lives in `packages/shared` (`@peebee/shared`).
  ┌─────────────────────┐   HTTPS   ┌──────────────────────────────────────┐
  │ Customer, Rider,    │ ────────▶ │ API Worker  (Hono, TypeScript)       │
  │ Restaurant, Admin…  │           │   ├─ D1 database  (SQLite)           │
- │ (Next.js PWAs)      │ ◀──────── │   ├─ R2 bucket    (private files)    │
+ │ (Next.js PWAs)      │ ◀──────── │   ├─ Cloudinary   (private media)    │
  │  + service worker   │   JSON    │   ├─ Workers AI   (voice/speech)     │
  └─────────────────────┘           │   ├─ Cron         (sweeps, renewals) │
           ▲                        │   └─ Web Push, calls (TURN), email   │
@@ -72,7 +72,7 @@ Shared code lives in `packages/shared` (`@peebee/shared`).
 - **Front ends**: Next.js apps compiled for Cloudflare Workers with OpenNext. Each is its own Worker with its own domain and its own `wrangler.jsonc`.
 - **API**: a Hono application (`apps/api/src/app.ts`) running as one Cloudflare Worker, mounted under `/v1/...`. The code is split by area: `auth`, `orders`, `riders`, `restaurants`, `merchants`, `wallet`, `ledger`, `payments`, `car`, `work`, `talent` (Hire), `education`, `pharmacy`, `gas`, `relay`, `stages`, `marketplace`, `guest`, `push`, `calls`, `speech`, `voice`, `admin`, `settings` and more.
 - **Database**: Cloudflare **D1** (SQLite), bound directly to the API Worker. Local development uses a Turso/libSQL database, because D1 bindings only exist inside a Worker.
-- **Files**: Cloudflare **R2** (`RIDER_DOCS` binding) holds private documents such as ID scans, chat media, restaurant and merchant KYC files, and fetching them is permission-checked.
+- **Files**: **Cloudinary** stores private media. The API maps each stable application file key to its Cloudinary account and asset; retrieval remains permission-checked through the API.
 - **Scheduled work**: Worker cron triggers (every 2 minutes and daily at 03:00 UTC) expire stale orders, renew subscriptions and run scheduled car and Hire jobs.
 - **Notifications**: Web Push with VAPID keys, with an in-app notification sound. Voice and video calls use WebRTC with a TURN server.
 - **Maps**: map tiles, OpenStreetMap geocoding and an OSRM router for road routes; the customer and rider apps draw live tracking maps.

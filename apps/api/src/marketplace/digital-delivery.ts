@@ -8,7 +8,7 @@ import { migrationPending, publicRateLimit } from "../lib/guards.js";
 import { newCode, makeChallenge, proofIsValid } from "../lib/phone-proof.js";
 import { sendSms, smsIsReal } from "../lib/sms-gateway.js";
 import { isHttpsUrl } from "../lib/validation.js";
-import { getR2Bucket, r2IsReady } from "../storage/r2.js";
+import { getMediaStorage, mediaStorageIsReady } from "../storage/media.js";
 import {
   downloadPageUrl, licensePoolCounts, newAccessToken, purchaseDigitalProduct, refundFulfillment, sha256Hex, signFileLink, verifyFileLink,
 } from "./digital-sales.js";
@@ -168,7 +168,7 @@ digitalDeliveryRoutes.post("/marketplace/digital-fulfillments/:token/download", 
 
   const options = await getOptions(["digital_storage_backend", "digital_proxy_trusted_hosts"]);
   const backend = String(options.digital_storage_backend);
-  // Refuse before charging a download attempt. Private R2 files are unaffected.
+  // Refuse before charging a download attempt. Peebee-hosted private files are unaffected.
   if (!row.product_file_key && backend !== "external_url_via_redirect" &&
       !trustedFileUrl(String(row.product_file_url), options.digital_proxy_trusted_hosts as string[])) {
     return c.json({ error: "file_host_untrusted", message: "This file's host is not approved. Ask the store to upload the file to Peebee." }, 409);
@@ -208,8 +208,8 @@ digitalDeliveryRoutes.get("/marketplace/digital-files/:link", async (c) => {
     "Cache-Control": "private, no-store",
   };
   if (row.file_key) {
-    if (!r2IsReady()) return c.json({ error: "storage_unavailable", message: "File storage is not available right now." }, 503);
-    const object = await getR2Bucket().get(String(row.file_key));
+    if (!(await mediaStorageIsReady())) return c.json({ error: "storage_unavailable", message: "File storage is not available right now." }, 503);
+    const object = await getMediaStorage().get(String(row.file_key));
     if (!object) return c.json({ error: "file_missing", message: "The file is missing. Please tell the store." }, 404);
     headers["Content-Type"] = object.httpMetadata?.contentType ?? "application/octet-stream";
     if (object.size != null) headers["Content-Length"] = String(object.size);
@@ -270,7 +270,7 @@ digitalDeliveryRoutes.put("/merchants/me/digital-products/:id/file", requireAuth
   const pending = await migrationPending(c, "0138_digital_fulfillment.sql", "store_digital_products");
   if (pending) return pending;
   if (!(await hasColumn("store_digital_products", "file_key"))) return c.json({ error: "migration_pending", message: "File uploads are being set up (0138_digital_fulfillment.sql is not applied yet)." }, 503);
-  if (!r2IsReady()) return c.json({ error: "storage_unavailable", message: "File storage is not connected on this platform yet." }, 503);
+  if (!(await mediaStorageIsReady())) return c.json({ error: "storage_unavailable", message: "File storage is not connected on this platform yet." }, 503);
 
   const product = (await db.execute({ sql: "SELECT id, file_key FROM store_digital_products WHERE id = ? AND store_id = ?", args: [c.req.param("id")!, String(store.id)] })).rows[0] as Row | undefined;
   if (!product) return c.json({ error: "not_found", message: "That product isn't yours." }, 404);
@@ -302,8 +302,8 @@ digitalDeliveryRoutes.put("/merchants/me/digital-products/:id/file", requireAuth
 
   const key = `digital/${String(store.id)}/${String(product.id)}/${crypto.randomUUID()}`;
   const mime = (c.req.header("content-type") ?? "application/octet-stream").split(";")[0].trim().slice(0, 100);
-  await getR2Bucket().put(key, upload as unknown as ReadableStream, { httpMetadata: { contentType: mime } });
-  if (product.file_key) await getR2Bucket().delete(String(product.file_key)).catch(() => undefined);
+  await getMediaStorage().put(key, upload as unknown as ReadableStream, { httpMetadata: { contentType: mime } });
+  if (product.file_key) await getMediaStorage().delete(String(product.file_key)).catch(() => undefined);
   await db.execute({
     sql: "UPDATE store_digital_products SET file_key = ?, file_name = ?, file_size_bytes = ?, mime_type = ?, file_url = '', updated_at = datetime('now') WHERE id = ?",
     args: [key, rawName, length, mime, String(product.id)],

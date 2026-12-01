@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { SignJWT, jwtVerify } from "jose";
 import { creatorDb as db } from "./creator-db.js";
-import { getR2Bucket, r2IsReady } from "../storage/r2.js";
+import { getMediaStorage, mediaStorageIsReady } from "../storage/media.js";
 import { newId } from "../lib/ids.js";
 import { one } from "./studio.js";
 import {
@@ -98,7 +98,7 @@ creatorResourceRoutes.post("/courses/:id/resources", async (c) => {
   if (
     !o.learn_creator_enabled ||
     !o.learn_creator_uploads_enabled ||
-    !r2IsReady()
+    !(await mediaStorageIsReady())
   )
     throw new CreatorError(
       503,
@@ -212,7 +212,7 @@ creatorResourceRoutes.post("/courses/:id/resources", async (c) => {
     stream = fixed.readable;
   }
   try {
-    await getR2Bucket().put(key, stream, {
+    await getMediaStorage().put(key, stream, {
       httpMetadata: { contentType: type.mime },
     });
     const inserted = await db.execute({
@@ -236,7 +236,7 @@ creatorResourceRoutes.post("/courses/:id/resources", async (c) => {
         "This course has reached its uploaded storage allowance.",
       );
   } catch (err) {
-    await getR2Bucket().delete(key);
+    await getMediaStorage().delete(key);
     throw err;
   }
   return c.json(
@@ -326,7 +326,7 @@ creatorFileRoutes.get("/:id", async (c) => {
         status: 416,
         headers: { "Content-Range": `bytes */${size}` },
       });
-    const obj = await getR2Bucket().get(
+    const obj = await getMediaStorage().get(
       String(r.r2_key),
       match ? { range: { offset: start, length: end - start + 1 } } : undefined,
     );

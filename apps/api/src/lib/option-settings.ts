@@ -2,7 +2,7 @@ import { logActivity } from "../admin/activity.js";
 import { getRawSetting, setRawSetting } from "./settings.js";
 import { hasColumn, hasTable } from "./schema.js";
 import { smsIsReal } from "./sms-gateway.js";
-import { r2IsReady } from "../storage/r2.js";
+import { mediaStorageIsReady } from "../storage/media.js";
 import { emailIsReady } from "./email-gateway.js";
 import {
   OPTION_SETTINGS,
@@ -33,7 +33,7 @@ export async function loadSchemaProbe(): Promise<SchemaProbe> {
   }
   const have = new Set<string>();
   const smsReady = await smsIsReal();
-  const r2Ready = r2IsReady();
+  const storageReady = await mediaStorageIsReady();
   const emailReady = await emailIsReady().catch(() => false);
   await Promise.all([
     ...[...tables].map(async (t) => { if (await hasTable(t)) have.add(`t:${t}`); }),
@@ -43,7 +43,7 @@ export async function loadSchemaProbe(): Promise<SchemaProbe> {
     hasTable: (name) => have.has(`t:${name}`),
     hasColumn: (table, column) => have.has(`c:${table}.${column}`),
     smsReady: () => smsReady,
-    r2Ready: () => r2Ready,
+    mediaStorageReady: () => storageReady,
     emailReady: () => emailReady,
   };
 }

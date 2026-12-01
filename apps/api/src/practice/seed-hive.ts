@@ -1,5 +1,5 @@
 import { db, type DbStatement } from "../db/client.js";
-import { getR2Bucket } from "../storage/r2.js";
+import { getMediaStorage, mediaStorageIsReady } from "../storage/media.js";
 import { seedSandboxDemo } from "../talent/seed.js";
 import { installWorkDemo } from "../work/demo.js";
 import { runSeed } from "./batch.js";
@@ -79,8 +79,8 @@ export async function seedHive(): Promise<void> {
     args: [String(live.id), PRACTICE_CUSTOMERS[3]!.lat + Number(d), PRACTICE_CUSTOMERS[3]!.lng],
   }));
   const photos: Array<[string, string, string, string]> = [["prac_wp_1", "prac_wj_1", "before", "Before"], ["prac_wp_2", "prac_wj_1", "after", "After"], ["prac_wp_3", "prac_wj_4", "before", "Kitchen"], ["prac_wp_4", "prac_wj_3", "request", "The leaking tap"]];
-  let bucket: ReturnType<typeof getR2Bucket> | null = null;
-  try { bucket = getR2Bucket(); } catch { /* no file store here: the rows exist, the pictures appear once one is bound */ }
+  let bucket: ReturnType<typeof getMediaStorage> | null = null;
+  if (await mediaStorageIsReady()) bucket = getMediaStorage();
   for (const [id, job, phase, label] of photos) {
     const key = `work/practice/${id}.svg`;
     if (bucket) await bucket.put(key, photoSvg(label, phase === "after" ? "#3b8f5f" : "#8a6f3b"), { httpMetadata: { contentType: "image/svg+xml" } });

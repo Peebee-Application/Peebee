@@ -39,7 +39,7 @@ export async function seedMoney(): Promise<void> {
 /** Gives one practice shopping list a Luganda reading (a short audio file) so the "listen in Luganda" button has something to play. */
 export async function attachLugandaAudio(): Promise<void> {
   const { db } = await import("../db/client.js");
-  const { getR2Bucket } = await import("../storage/r2.js");
+  const { getMediaStorage } = await import("../storage/media.js");
   const order = (await db.execute("SELECT id FROM orders WHERE type = 'shopping' AND restaurant_id IS NULL AND customer_id LIKE 'prac\\_%' ESCAPE '\\' AND list_audio_key IS NULL ORDER BY created_at LIMIT 1")).rows[0];
   if (!order) return;
   const key = `list-audio/practice/${String(order.id)}.wav`;
@@ -51,7 +51,7 @@ export async function attachLugandaAudio(): Promise<void> {
     text(0, "RIFF"); view.setUint32(4, 36 + samples, true); text(8, "WAVE"); text(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
     view.setUint32(24, rate, true); view.setUint32(28, rate, true); view.setUint16(32, 1, true); view.setUint16(34, 8, true); text(36, "data"); view.setUint32(40, samples, true);
     data.fill(128, 44);
-    await getR2Bucket().put(key, data, { httpMetadata: { contentType: "audio/wav" } });
+    await getMediaStorage().put(key, data, { httpMetadata: { contentType: "audio/wav" } });
   } catch { /* no file store here: the order is still marked, the audio appears once one is bound */ }
   await db.execute({ sql: "UPDATE orders SET list_audio_voice = 'luganda_female', list_audio_key = ?, list_audio_text_hash = 'practice' WHERE id = ?", args: [key, String(order.id)] });
 }

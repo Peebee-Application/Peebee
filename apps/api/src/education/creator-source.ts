@@ -1,6 +1,6 @@
 import { unzipSync, strFromU8 } from "fflate";
 import { Buffer } from "node:buffer";
-import { getR2Bucket } from "../storage/r2.js";
+import { getMediaStorage } from "../storage/media.js";
 import { CreatorError, type Row } from "./creator-service.js";
 
 export type LearningMaterial = {
@@ -61,7 +61,7 @@ export async function readLearningSource(
       400,
       "This file is too large for AI analysis. Add a shorter excerpt or transcript; the original remains available to learners.",
     );
-  const object = await getR2Bucket().get(String(resource.r2_key));
+  const object = await getMediaStorage().get(String(resource.r2_key));
   if (!object) throw new CreatorError(404, "That source file wasn't found.");
   const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
   if (bytes.length > maxBytes)

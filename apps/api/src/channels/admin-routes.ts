@@ -7,7 +7,7 @@ import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db } from "../db/client.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { hasTable } from "../lib/schema.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import { freezeCause, refundCause, reviewCause, serializeCause, getCauseById, type CauseRow } from "./causes.js";
 import { ageOn, reviewKyc } from "./kyc.js";
 import { ChannelsError, channelsReady, fail, type Row } from "./common.js";
@@ -233,7 +233,7 @@ channelsAdminRoutes.get("/admin/channels/kyc/:userId/document/:which", ...kycGat
   const k = (await db.execute({ sql: "SELECT id_front_key, id_back_key, selfie_key FROM creator_kyc WHERE user_id = ?", args: [c.req.param("userId") as string] })).rows[0] as Row | undefined;
   const key = k ? ({ front: k.id_front_key, back: k.id_back_key, selfie: k.selfie_key } as Record<string, unknown>)[c.req.param("which") as string] : null;
   if (typeof key !== "string") return c.json({ error: "not_found" }, 404);
-  const object = await getR2Bucket().get(key);
+  const object = await getMediaStorage().get(key);
   if (!object) return c.json({ error: "not_found" }, 404);
   return new Response(object.body, { headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType, "image/jpeg"), "Cache-Control": "private, no-store" } });
 });

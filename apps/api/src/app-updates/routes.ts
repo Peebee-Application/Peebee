@@ -7,7 +7,7 @@ import { requirePermission } from "../admin/permissions.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { getSetting, getSettingRaw, setSetting, type SettingKey } from "../lib/settings.js";
 import { clientIp } from "../lib/ratelimit.js";
-import { getR2Bucket } from "../storage/r2.js";
+import { getMediaStorage } from "../storage/media.js";
 import { MAX_FILES_PER_VERSION, MAX_FILE_BYTES, MAX_VERSION_BYTES, addVersion, decideCheck, fileKey, isSafePath, isSha256, isUpdateApp, isValidVersionId, manifestKey, parseManifest, parseRegistry, safeEqual, sha256Hex, type ManifestEntry } from "./logic.js";
 
 const registryKey = (app: AppUpdateApp): SettingKey => `app_updates_${app}` as SettingKey;
@@ -21,7 +21,7 @@ async function saveRegistry(app: AppUpdateApp, registry: ReturnType<typeof parse
 }
 
 async function loadManifest(app: AppUpdateApp, id: string): Promise<ManifestEntry[] | null> {
-  const object = await getR2Bucket().get(manifestKey(app, id));
+  const object = await getMediaStorage().get(manifestKey(app, id));
   return object ? parseManifest(await new Response(object.body).text()) : null;
 }
 
@@ -32,7 +32,7 @@ async function loadManifest(app: AppUpdateApp, id: string): Promise<ManifestEntr
 async function dropVersions(app: AppUpdateApp, ids: string[], remaining: string[]) {
   if (!ids.length) return;
   try {
-    const bucket = getR2Bucket();
+    const bucket = getMediaStorage();
     const stillUsed = new Set<string>();
     for (const id of remaining) for (const e of (await loadManifest(app, id)) ?? []) stillUsed.add(e.sha256);
     const orphans = new Set<string>();
@@ -91,7 +91,7 @@ appUpdatesRoutes.get("/app-updates/:app/files/:sha256", async (c) => {
   const app = c.req.param("app");
   const sha = c.req.param("sha256");
   if (!isUpdateApp(app) || !isSha256(sha)) return c.json({ error: "not_found" }, 404);
-  const object = await getR2Bucket().get(fileKey(app, sha));
+  const object = await getMediaStorage().get(fileKey(app, sha));
   if (!object) return c.json({ error: "not_found" }, 404);
   return new Response(object.body, {
     headers: {
@@ -121,7 +121,7 @@ appUpdatesRoutes.post("/app-updates/:app/files/missing", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { hashes?: unknown };
   const hashes = Array.isArray(body.hashes) ? body.hashes : [];
   if (hashes.length > 40 || !hashes.every(isSha256)) return c.json({ error: "invalid_body", message: "Send up to 40 checksums." }, 400);
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   const present = await Promise.all(hashes.map(async (sha) => Boolean(await (bucket.head ? bucket.head(fileKey(app, sha)) : bucket.get(fileKey(app, sha))))));
   return c.json({ missing: hashes.filter((_, i) => !present[i]) });
 });
@@ -138,7 +138,7 @@ appUpdatesRoutes.put("/app-updates/:app/files/:sha256", async (c) => {
   const bytes = new Uint8Array(await c.req.arrayBuffer());
   if (bytes.length > MAX_FILE_BYTES) return c.json({ error: "too_large" }, 413);
   if ((await sha256Hex(bytes)) !== sha) return c.json({ error: "checksum_mismatch", message: "The upload does not match its checksum." }, 400);
-  await getR2Bucket().put(fileKey(app, sha), bytes);
+  await getMediaStorage().put(fileKey(app, sha), bytes);
   return c.json({ ok: true });
 });
 
@@ -170,7 +170,7 @@ appUpdatesRoutes.post("/app-updates/:app/publish", async (c) => {
   const size = files.reduce((sum, f) => sum + f.size, 0);
   if (size > MAX_VERSION_BYTES) return c.json({ error: "too_large" }, 413);
 
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   const unique = [...new Set(files.map((f) => f.sha256))];
   const present = await Promise.all(unique.map(async (sha) => Boolean(await (bucket.head ? bucket.head(fileKey(app, sha)) : bucket.get(fileKey(app, sha))))));
   const missing = unique.filter((_, i) => !present[i]);

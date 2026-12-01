@@ -2,6 +2,8 @@
 
 Updated 29 November 2026. **Continue the existing app. Do not start over.**
 
+> **Storage note:** The R2 deployment recommendation below predates the Cloudinary cutover in [docs/CLOUDINARY-MEDIA.md](CLOUDINARY-MEDIA.md). The API no longer binds R2. Enable R2 only if existing objects need to be backfilled; do not treat the old instruction to retain the binding as current storage guidance.
+
 ## Live rollout checkpoint — 29 November 2026
 
 **Continue the merged work; do not recreate the app or MFA implementation.**

@@ -11,7 +11,7 @@ import { z } from "zod";
 import { db } from "../db/client.js";
 import { requireAuth } from "../auth/middleware.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 
 export const userRoutes = new Hono();
 userRoutes.use("*", requireAuth);
@@ -36,7 +36,7 @@ userRoutes.post("/users/me/profile-photo", async (c) => {
 
   const ext = extensionForMime(file.type, "jpg");
   const key = `users/${user.sub}/profile-photo.${ext}`;
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   await bucket.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
 
   await db.execute({
@@ -78,7 +78,7 @@ userRoutes.get("/users/:userId/photo", async (c) => {
   const key = res.rows[0]?.profile_photo_key as string | null | undefined;
   if (!key) return c.json({ error: "not_found" }, 404);
 
-  const bucket = getR2Bucket();
+  const bucket = getMediaStorage();
   const object = await bucket.get(key);
   if (!object) return c.json({ error: "not_found" }, 404);
 

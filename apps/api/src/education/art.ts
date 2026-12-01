@@ -3,7 +3,7 @@ import { EDUCATION_STREAMS } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { clientIp, consume, tooManyRequests } from "../lib/ratelimit.js";
 import { hasColumn } from "../lib/schema.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import { studioReady } from "./studio.js";
 
 /**
@@ -94,7 +94,7 @@ const svg = (body: string) =>
   new Response(body, { status: 200, headers: { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" } });
 
 async function cover(key: string): Promise<Response | null> {
-  const object = await getR2Bucket().get(key);
+  const object = await getMediaStorage().get(key);
   if (!object) return null;
   return new Response(object.body, { status: 200, headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType, "image/jpeg"), "Cache-Control": "public, max-age=300" } });
 }

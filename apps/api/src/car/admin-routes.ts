@@ -9,7 +9,7 @@ import { clientIp } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { completeRental } from "./selfdrive.js";
 import { getCarSettings } from "../lib/settings.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 import { documentKinds, vehiclePhotoIds } from "./routes.js";
 import { endAssignment } from "./service.js";
 
@@ -282,7 +282,7 @@ carAdminRoutes.get("/admin/car/renters/:userId/kyc/:kind", requirePermission("ca
   if (!column) return c.json({ error: "not_found" }, 404);
   const row = (await db.execute({ sql: `SELECT ${column} AS object_key FROM selfdrive_renter_kyc WHERE user_id = ?`, args: [userId] })).rows[0] as Row | undefined;
   if (!row?.object_key) return c.json({ error: "not_found" }, 404);
-  const object = await getR2Bucket().get(String(row.object_key));
+  const object = await getMediaStorage().get(String(row.object_key));
   if (!object) return c.json({ error: "not_found" }, 404);
   const headers = { ...uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream"), "Cache-Control": "private, no-store" };
   return new Response(object.body, { headers });

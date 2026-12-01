@@ -8,7 +8,7 @@ import { newId } from "../lib/ids.js";
 import { consume } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { getDeliverySettings, getPharmacySettings, getPlatformEnvironment } from "../lib/settings.js";
-import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { getMediaStorage, uploadResponseHeaders } from "../storage/media.js";
 
 /**
  * Prescriptions are medical records. The rules here:
@@ -164,7 +164,7 @@ pharmacyRoutes.post("/uploads", async (c) => {
   if (!detected) return c.json({ error: "unsupported_file_type", message: "That file isn't a valid photo." }, 400);
 
   const key = `rx/${user.sub}/${crypto.randomUUID()}.${detected.ext}`;
-  await getR2Bucket().put(key, bytes, { httpMetadata: { contentType: detected.type } });
+  await getMediaStorage().put(key, bytes, { httpMetadata: { contentType: detected.type } });
   return c.json({ key }, 201);
 });
 
@@ -187,7 +187,7 @@ pharmacyRoutes.post("/prescriptions", async (c) => {
   if (!d.prescriptionImageKey.startsWith(`rx/${user.sub}/`) || d.prescriptionImageKey.includes("..")) {
     return c.json({ error: "invalid_image", message: "Upload the prescription photo again." }, 400);
   }
-  if (!(await getR2Bucket().get(d.prescriptionImageKey))) {
+  if (!(await getMediaStorage().get(d.prescriptionImageKey))) {
     return c.json({ error: "invalid_image", message: "Upload the prescription photo again." }, 400);
   }
 
@@ -256,7 +256,7 @@ pharmacyRoutes.get("/prescriptions/:id/image", async (c) => {
   if (!viewer && (await pharmaciesFor(user.sub)).some((s) => s.id === row.pharmacy_id)) viewer = "pharmacist";
   if (!viewer) return c.json({ error: "not_found" }, 404); // same answer as a missing one
 
-  const object = await getR2Bucket().get(String(row.prescription_image_url));
+  const object = await getMediaStorage().get(String(row.prescription_image_url));
   if (!object) return c.json({ error: "not_found" }, 404);
   if (viewer === "pharmacist") {
     await logEvent(String(row.id), user.sub, "pharmacist", "viewed_slip").catch((err) => console.error("[pharmacy] audit write failed:", err));

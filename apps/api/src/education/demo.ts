@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { db, executeBatch, type DbStatement } from "../db/client.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
-import { getR2Bucket } from "../storage/r2.js";
+import { getMediaStorage, mediaStorageIsReady } from "../storage/media.js";
 import { liveReady } from "./classroom.js";
 import { demoVideoBytes } from "./demo-media.js";
 import { DEMO_EDUCATORS, DEMO_TRIALS, VIDEO_BY_STREAM, demoIds, findCourse, type DemoEducator, type DemoLesson, type DemoTrial } from "./demo/index.js";
@@ -192,7 +192,7 @@ async function installEducator(e: DemoEducator, password: string | undefined): P
   // Videos: one tiny placeholder per lesson that has one. Skip those already stored so a second install is quick.
   if (videos.length === 0) return;
   // Without a file store (local development, tests) the lessons simply have no video.
-  try { getR2Bucket(); } catch { return; }
+  if (!(await mediaStorageIsReady())) return;
   const placeholders = videos.map(() => "?").join(",");
   const have = new Set(((await db.execute({ sql: `SELECT lesson_id FROM edu_lesson_media WHERE lesson_id IN (${placeholders})`, args: videos.map((v) => v.lessonId) as never })).rows as Row[]).map((r) => String(r.lesson_id)));
   const rows: DbStatement[] = [];
@@ -200,7 +200,7 @@ async function installEducator(e: DemoEducator, password: string | undefined): P
     if (have.has(v.lessonId)) continue;
     const bytes = demoVideoBytes(VIDEO_BY_STREAM[v.stream]);
     const key = demoIds.mediaKey(v.lessonId);
-    await getR2Bucket().put(key, bytes, { httpMetadata: { contentType: "video/mp4" } });
+    await getMediaStorage().put(key, bytes, { httpMetadata: { contentType: "video/mp4" } });
     rows.push({
       sql: "INSERT OR IGNORE INTO edu_lesson_media (lesson_id, r2_key, content_type, size_bytes, uploaded_by) VALUES (?, ?, 'video/mp4', ?, ?)",
       args: [v.lessonId, key, bytes.length, demoIds.user(e.key)],
@@ -360,8 +360,8 @@ export async function removeDemo(): Promise<RemoveResult> {
     { sql: `DELETE FROM edu_classes WHERE school_id IN (${schools})` },
     { sql: `DELETE FROM edu_schools WHERE is_demo = 1` },
   ]);
-  // The real R2 binding deletes many keys in one call; the local type only describes the single-key form.
-  if (keys.length > 0) await (getR2Bucket() as unknown as { delete(keys: string[]): Promise<void> }).delete(keys).catch(() => undefined);
+  // Delete each media key separately; the storage adapter accepts one key per call.
+  if (keys.length > 0) await (getMediaStorage() as unknown as { delete(keys: string[]): Promise<void> }).delete(keys).catch(() => undefined);
 
   // The accounts go too, unless an admin who signed in as one built something else under it.
   let removed = 0;

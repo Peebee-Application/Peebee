@@ -103,7 +103,6 @@
 
   const workers = "https://developers.cloudflare.com/workers/platform/pricing/";
   const d1 = "https://developers.cloudflare.com/d1/platform/pricing/";
-  const r2 = "https://developers.cloudflare.com/r2/pricing/";
   const streamPricing = "https://developers.cloudflare.com/stream/pricing/";
   const technologyCosts = [
     ["Cloudflare Workers paid plan", "account subscriptions", "5", "0", workers, "$5/month minimum if the account is on Workers Paid. Enter 1 subscription if applicable."],
@@ -112,9 +111,6 @@
     ["Cloudflare D1 reads", "million rows read", "0.001", "25000", d1, "Workers Paid allowance. Enter rows read, including scans."],
     ["Cloudflare D1 writes", "million rows written", "1", "50", d1, "Workers Paid allowance across D1 databases."],
     ["Cloudflare D1 storage", "GB-month", "0.75", "5", d1, "Workers Paid database storage."],
-    ["Cloudflare R2 storage", "GB-month", "0.015", "10", r2, "Standard storage pricing."],
-    ["Cloudflare R2 writes and lists", "million Class A operations", "4.50", "1", r2, "Standard storage operation pricing."],
-    ["Cloudflare R2 reads", "million Class B operations", "0.36", "10", r2, "Standard storage operation pricing."],
     ["Cloudflare Stream storage", "blocks of 1,000 stored minutes", "5", "0", streamPricing, "Enter the number of prepaid 1,000-minute blocks, rounded up."],
     ["Cloudflare Stream delivery", "thousand viewer-minutes", "1", "0", streamPricing, "Video on demand and live viewing billed by delivered minutes."],
     ["Cloudflare Realtime calls", "GB of metered egress", "0.05", "1000", "https://developers.cloudflare.com/realtime/sfu/platform/pricing/", "Cloudflare SFU and TURN share one allowance. Use the aggregate for both."],

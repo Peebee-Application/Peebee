@@ -26,8 +26,8 @@ export type OptionRequirement = {
   migration?: string;
   /** Needs a real SMS provider (not the simulator) with its credentials set. */
   sms?: boolean;
-  /** Needs the private file storage (R2) to be connected. */
-  r2?: boolean;
+  /** Needs at least one enabled Cloudinary account plus its media tables. */
+  mediaStorage?: boolean;
   /** Needs an email provider to be connected. */
   email?: boolean;
 };
@@ -244,7 +244,7 @@ export const OPTION_SETTINGS: SettingDef[] = [
     description: "Files are only ever reached through a purchase token, never a public link.",
     default: "r2_private_signed",
     options: [
-      opt("r2_private_signed", "Private storage with short-lived links", true, { recommended: true, requires: { r2: true, columns: [["store_digital_products", "file_key"]], migration: "0138_digital_fulfillment.sql" } }),
+      opt("r2_private_signed", "Private Cloudinary storage streamed through Peebee", true, { recommended: true, requires: { mediaStorage: true, columns: [["store_digital_products", "file_key"]], migration: "0138_digital_fulfillment.sql" } }),
       opt("worker_stream_proxy", "Streamed through Peebee", true, { requires: { columns: [["store_digital_products", "file_key"]], migration: "0138_digital_fulfillment.sql" } }),
       opt("external_url_via_redirect", "Merchant-hosted file behind the token", true, { hint: "The previous behaviour: the token gates a redirect to the merchant's own URL." }),
     ],
@@ -568,7 +568,7 @@ export function decodeValue(def: SettingDef, raw: string | undefined | null): Op
 
 export type Availability = { available: boolean; reason?: "not_built" | "migration_pending" | "sms_provider_pending" | "storage_pending" | "email_pending" };
 /** Which database objects exist right now; supplied by the caller (see option-settings.ts). */
-export type SchemaProbe = { hasTable(name: string): boolean; hasColumn(table: string, column: string): boolean; smsReady?(): boolean; r2Ready?(): boolean; emailReady?(): boolean };
+export type SchemaProbe = { hasTable(name: string): boolean; hasColumn(table: string, column: string): boolean; smsReady?(): boolean; mediaStorageReady?(): boolean; emailReady?(): boolean };
 
 export function choiceAvailability(choice: OptionChoice, schema: SchemaProbe): Availability {
   if (!choice.built) return { available: false, reason: "not_built" };
@@ -576,7 +576,7 @@ export function choiceAvailability(choice: OptionChoice, schema: SchemaProbe): A
   if (need?.tables?.some((t) => !schema.hasTable(t))) return { available: false, reason: "migration_pending" };
   if (need?.columns?.some(([t, c]) => !schema.hasColumn(t, c))) return { available: false, reason: "migration_pending" };
   if (need?.sms && !schema.smsReady?.()) return { available: false, reason: "sms_provider_pending" };
-  if (need?.r2 && !schema.r2Ready?.()) return { available: false, reason: "storage_pending" };
+  if (need?.mediaStorage && !schema.mediaStorageReady?.()) return { available: false, reason: "storage_pending" };
   if (need?.email && !schema.emailReady?.()) return { available: false, reason: "email_pending" };
   return { available: true };
 }
