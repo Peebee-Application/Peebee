@@ -6,6 +6,8 @@ import type { InArgs } from "@libsql/client";
 import { db } from "../db/client.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { peebeeRolePredicate } from "../auth/roles.js";
+import { hasTable } from "../lib/schema.js";
+import { roleCountSelect } from "./role-count.js";
 import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
 import { d1BackoffActive, isD1Overloaded, noteD1Overload } from "../lib/d1-load.js";
 import { paymentsIntegrationStatus } from "../payments/service.js";
@@ -153,13 +155,13 @@ adminRoutes.get("/admin/stats", requirePermission("stats.view"), async (c) => {
   const environment = resolveViewEnvironment(c, await getPlatformEnvironment());
   const cached = readOverviewCache(`stats:${environment}`);
   if (cached) return c.json(cached);
-  const customerRole = await peebeeRolePredicate("u", "customer");
-  const riderRole = await peebeeRolePredicate("u", "rider");
+  const demo = demoPeopleFilter(environment, "u.id");
+  const rolesReady = await hasTable("user_roles");
   const [users, riders, restaurants, ordersByStage, paymentsByStatus, settled] = await Promise.all([
     db.execute(
-      `SELECT 'customer' AS role, COUNT(*) AS n FROM users u WHERE ${customerRole} AND ${demoPeopleFilter(environment, "u.id")}
+      `${roleCountSelect("customer", demo, rolesReady)}
        UNION ALL
-       SELECT 'rider' AS role, COUNT(*) AS n FROM users u WHERE ${riderRole} AND ${demoPeopleFilter(environment, "u.id")}`,
+       ${roleCountSelect("rider", demo, rolesReady)}`,
     ),
     db.execute(
       `SELECT
@@ -349,21 +351,24 @@ adminRoutes.get("/admin/customers", requirePermission("customers.view"), async (
   // their most recent order's pickup point, the closest thing to "where
   // this customer actually is" that already exists in the schema.
   const citySubquery = `(SELECT o.pickup_area FROM orders o WHERE o.customer_id = u.id AND o.environment = ? ORDER BY o.created_at DESC LIMIT 1) as city`;
+  // Pick the 100 accounts first. The order count and city lookup then run
+  // only for those rows, not once per user before the limit.
+  const accountSql = `SELECT id, name, phone, email, status, created_at, profile_photo_key, phone_verified_at, email_verified_at
+    FROM users u WHERE ${customerRole} AND ${demoPeopleFilter(environment, "u.id")}`;
   const res = await db.execute(
     q
       ? {
           sql: `SELECT u.id, u.name, u.phone, u.email, u.status, u.created_at, u.profile_photo_key, u.phone_verified_at, u.email_verified_at,
                   (SELECT COUNT(*) FROM orders WHERE customer_id = u.id AND environment = ?) as order_count,
                   ${citySubquery}
-                FROM users u WHERE ${customerRole} AND ${demoPeopleFilter(environment, "u.id")} AND (u.name LIKE ? OR u.phone LIKE ?)
-                ORDER BY u.created_at DESC LIMIT 100`,
+                FROM (${accountSql} AND (u.name LIKE ? OR u.phone LIKE ?) ORDER BY u.created_at DESC LIMIT 100) u`,
           args: [environment, environment, `%${q}%`, `%${q}%`],
         }
       : {
           sql: `SELECT u.id, u.name, u.phone, u.email, u.status, u.created_at, u.profile_photo_key, u.phone_verified_at, u.email_verified_at,
              (SELECT COUNT(*) FROM orders WHERE customer_id = u.id AND environment = ?) as order_count,
              ${citySubquery}
-           FROM users u WHERE ${customerRole} AND ${demoPeopleFilter(environment, "u.id")} ORDER BY u.created_at DESC LIMIT 100`,
+           FROM (${accountSql} ORDER BY u.created_at DESC LIMIT 100) u`,
           args: [environment, environment],
         },
   );
