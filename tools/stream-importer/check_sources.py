@@ -38,7 +38,8 @@ def main():
         except Exception as error:
             # Never print upstream error bodies, tokens, or signed media addresses.
             diagnostic = str(getattr(error, "stderr", "") or "").lower()
-            reason = error.reason if isinstance(error, ApifyError) else "source_login_required" if "login" in diagnostic or "log in" in diagnostic or "sign in" in diagnostic else "format_unavailable" if "requested format" in diagnostic else "source_unavailable" if isinstance(error, subprocess.CalledProcessError) else None
+            validation = {"Downloaded video exceeds duration limit": "duration_limit", "Downloaded video exceeds size limit": "size_limit", "Downloaded video exceeds resolution limit": "resolution_limit", "Downloader skipped video": "skipped", "No short video candidate": "no_short_candidate", "Downloaded file has no valid video stream": "invalid_media"}
+            reason = error.reason if isinstance(error, ApifyError) else validation.get(str(error)) if isinstance(error, ValueError) else "source_login_required" if "login" in diagnostic or "log in" in diagnostic or "sign in" in diagnostic else "format_unavailable" if "requested format" in diagnostic else "source_unavailable" if isinstance(error, subprocess.CalledProcessError) else None
             print(json.dumps({"provider": provider, "error": type(error).__name__, "status": error.status if isinstance(error, ApifyError) else error.code if isinstance(error, urllib.error.HTTPError) else None, "reason": reason}))
             failed = True
     return int(failed)

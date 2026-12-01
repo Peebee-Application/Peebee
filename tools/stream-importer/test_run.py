@@ -96,6 +96,29 @@ class ImporterTests(unittest.TestCase):
             self.assertEqual(videos[0]["url"], "https://www.youtube.com/watch?v=abcdefghijk")
             self.assertEqual(videos[0]["creator"], "Chef")
 
+    def test_download_resizes_original_only_sources_and_checks_final_media(self):
+        with tempfile.TemporaryDirectory() as directory:
+            original = Path(directory) / "video.mp4"
+            original.write_bytes(b"source")
+            normalized = Path(directory) / "video-normalized.mp4"
+            calls = []
+            def process(args, **kwargs):
+                calls.append(args)
+                if args[0] == "ffmpeg":
+                    normalized.write_bytes(b"normalized")
+                    return subprocess.CompletedProcess(args, 0, "")
+                height = 1080 if args[-1] == str(original.resolve()) else 720
+                return subprocess.CompletedProcess(args, 0, json.dumps({"format": {"duration": "25"}, "streams": [{"codec_type": "video", "height": height}]}))
+            with patch.object(runner, "ensure_media_tools"), patch.object(runner, "ytdlp", return_value=str(original)) as extractor, patch.object(runner.subprocess, "run", side_effect=process):
+                self.assertEqual(runner.download({"config": CONFIG, "url": "https://www.facebook.com/reel/123/"}, directory), normalized.resolve())
+                self.assertTrue(extractor.call_args.args[0][extractor.call_args.args[0].index("--format") + 1].endswith("/best"))
+                self.assertEqual([args[0] for args in calls], ["ffprobe", "ffmpeg", "ffprobe"])
+                self.assertIn("scale=-2:trunc(min(ih\\,720)/2)*2", calls[1])
+            normalized.write_bytes(b"stale")
+            with patch.object(runner, "ensure_media_tools"), patch.object(runner, "ytdlp", return_value=str(original)), patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps({"format": {"duration": "25"}, "streams": []}))):
+                with self.assertRaisesRegex(ValueError, "valid video"):
+                    runner.download({"config": CONFIG, "url": "https://www.facebook.com/reel/123/"}, directory)
+
     def test_download_checks_actual_media_and_file_stays_in_temporary_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             file = Path(directory) / "video.mp4"

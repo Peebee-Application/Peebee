@@ -9,6 +9,7 @@ import subprocess
 import shutil
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
@@ -202,13 +203,19 @@ def ensure_media_tools():
 def download(work, directory):
     ensure_media_tools()
     cfg = work["config"]
+    deadline = time.monotonic() + cfg["downloadTimeoutSeconds"]
+    def remaining():
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise TimeoutError("Video transfer exceeded its time budget")
+        return seconds
     output = ytdlp([
         "--no-playlist", "--no-simulate", "--no-progress", "--max-filesize", str(cfg["maxVideoMb"]) + "M",
         "--match-filter", "duration <= " + str(cfg["maxDurationSeconds"]),
-        "--format", f"bv[height<={cfg['maxHeight']}]+ba/b[height<={cfg['maxHeight']}]",
+        "--format", f"bv[height<={cfg['maxHeight']}]+ba/b[height<={cfg['maxHeight']}]/best",
         "--merge-output-format", "mp4", "--print", "after_move:filepath",
         "--output", str(Path(directory) / "video.%(ext)s"), "--", work["url"],
-    ], cfg["downloadTimeoutSeconds"])
+    ], remaining())
     lines = output.strip().splitlines()
     if not lines:
         raise ValueError("Downloader skipped video")
@@ -217,12 +224,27 @@ def download(work, directory):
         raise ValueError("Downloader returned an invalid output file")
     if path.stat().st_size > cfg["maxVideoMb"] * 1024 * 1024:
         raise ValueError("Downloaded video exceeds size limit")
-    # Validate actual media, including limits missing from upstream metadata.
-    metadata = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)], capture_output=True, text=True, check=True, timeout=30).stdout)
-    if float(metadata["format"]["duration"]) > cfg["maxDurationSeconds"]:
-        raise ValueError("Downloaded video exceeds duration limit")
-    if any(int(s.get("height", 0)) > cfg["maxHeight"] for s in metadata["streams"] if s.get("codec_type") == "video"):
+    def probe(file):
+        return json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(file)], capture_output=True, text=True, check=True, timeout=min(30, remaining())).stdout)
+    def validate(metadata):
+        if not 0 < float(metadata["format"]["duration"]) <= cfg["maxDurationSeconds"]:
+            raise ValueError("Downloaded video exceeds duration limit")
+        streams = [s for s in metadata["streams"] if s.get("codec_type") == "video"]
+        if not streams or any(int(s.get("height", 0)) <= 0 for s in streams):
+            raise ValueError("Downloaded file has no valid video stream")
+        return streams
+    # Validate the source before spending time encoding. Some social sites provide only
+    # their original resolution, so select that bounded file and resize it when necessary.
+    streams = validate(probe(path))
+    if any(int(s["height"]) > cfg["maxHeight"] for s in streams):
+        normalized = Path(directory).resolve() / "video-normalized.mp4"
+        subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-i", str(path), "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"scale=-2:trunc(min(ih\\,{cfg['maxHeight']})/2)*2", "-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart", str(normalized)], capture_output=True, text=True, check=True, timeout=remaining())
+        path = normalized
+        streams = validate(probe(path))
+    if any(int(s["height"]) > cfg["maxHeight"] for s in streams):
         raise ValueError("Downloaded video exceeds resolution limit")
+    if path.stat().st_size > cfg["maxVideoMb"] * 1024 * 1024:
+        raise ValueError("Downloaded video exceeds size limit")
     return path
 
 
