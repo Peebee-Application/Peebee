@@ -148,6 +148,16 @@ jobs:
           pnpm run deploy
           echo "| ${{ matrix.app }} | 🟢 Live | Deployed to production |" >> $GITHUB_STEP_SUMMARY
 
+      - name: Connect interactive Stream search (LIVE API)
+        if: ${{ env.TARGET == 'live' && matrix.app == 'api' }}
+        env:
+          STREAM_IMPORT_APIFY_TOKEN: ${{ secrets.STREAM_IMPORT_APIFY_TOKEN }}
+        run: |
+          node scripts/preflight-deploy.mjs
+          if [ -n "$STREAM_IMPORT_APIFY_TOKEN" ]; then
+            printf '%s' "$STREAM_IMPORT_APIFY_TOKEN" | pnpm --filter api exec wrangler secret put STREAM_IMPORT_APIFY_TOKEN
+          fi
+
       - name: API previews require isolated security and database bindings
         if: ${{ env.TARGET != 'live' && matrix.app == 'api' }}
         run: echo 'Backend version previews are disabled because they share production credentials and data. Use local tests until an isolated API staging environment is configured.'

@@ -14,7 +14,7 @@ const numbers = [
   ["maxVideosPerBotPerDay", "Videos per bot per rolling day"], ["maxDurationSeconds", "Maximum video length (seconds)"],
   ["maxVideoMb", "Maximum file size (MB)"], ["maxHeight", "Maximum video height (pixels)"],
   ["discoveryLimit", "Videos checked per source"], ["jobsPerRun", "Tasks per cron run"],
-  ["searchResultLimit", "Results fetched per keyword search"],
+  ["searchResultLimit", "Results fetched per keyword search"], ["searchTimeoutSeconds", "Search timeout (seconds)"],
   ["checkIntervalMinutes", "Check each source every (minutes)"], ["retryMinutes", "Retry delay (minutes)"],
   ["maxAttempts", "Attempts before marking failed"], ["leaseMinutes", "Task lease (minutes)"],
   ["downloadTimeoutSeconds", "Download timeout (seconds)"], ["uploadTimeoutSeconds", "Upload timeout (seconds)"],
@@ -47,7 +47,7 @@ export default function StreamImportsPage() {
       {(!overview.migrationApplied || !overview.runnerConfigured) && tab === "discover" && <div className="stream-notice"><span>Finish connecting your video importer to start searching.</span><button type="button" className="stream-text-button" onClick={() => setTab("settings")}>Open setup</button></div>}
       <section hidden={tab !== "settings"} className="space-y-3 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
         <h2 className="font-bold">Setup</h2>
-        <p className="text-sm text-ink-500">Database: {overview.migrationApplied ? "ready" : "migration required"}. Social sources: {overview.socialPlatformsReady ? "ready" : "migration 0181 required"}. Downloader token: {overview.runnerConfigured ? "configured" : "not configured"}.</p>
+        <p className="text-sm text-ink-500">Database: {overview.migrationApplied ? "ready" : "migration required"}. Direct search: {overview.searchConfigured ? "connected" : "not connected"}. Social sources: {overview.socialPlatformsReady ? "ready" : "migration 0181 required"}. Downloader token: {overview.runnerConfigured ? "configured" : "not configured"}.</p>
         <p className="text-sm text-ink-500">Enable Channels and platform video, configure <Link href="/settings/video-ads" className="underline">Cloudinary in Video & ads</Link>, and connect the cron downloader. Cloudinary hosts every imported video.</p>
         <Link href="/settings/channels/review" className="inline-block text-sm font-bold underline">Open content review queue</Link>
       </section>
@@ -59,7 +59,7 @@ export default function StreamImportsPage() {
           <label className="flex items-center gap-2 text-sm"><Switch aria-label={`Enable ${bot.name}`} checked={!!bot.active} disabled={busy} onChange={e => void action(`/admin/stream-imports/bots/${bot.user_id}`, { active: e.target.checked }, "PUT")} />Active</label>
         </div>)}</div>
       </section>
-      <div hidden={tab !== "discover"}><StreamImportSearch bots={overview.bots} onRule={source => { change({ ...config, sources: [...config.sources, source] }); setTab("automation"); }} onPublished={refresh} /></div>
+      <div hidden={tab !== "discover"}><StreamImportSearch searchTimeoutSeconds={config.searchTimeoutSeconds} bots={overview.bots} onRule={source => { change({ ...config, sources: [...config.sources, source] }); setTab("automation"); }} onPublished={refresh} /></div>
       <form hidden={tab !== "automation" && tab !== "settings"} className="space-y-5" onSubmit={async e => {
         e.preventDefault(); setBusy(true); setError(null); setSaved(false);
         try { const result = await importRequest<{ config: ImportSettings }>("/admin/settings/stream-imports", config, "PUT"); setConfig(result.config); setSaved(true); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
@@ -67,6 +67,7 @@ export default function StreamImportsPage() {
         <fieldset hidden={tab !== "settings"} disabled={busy} className="space-y-4 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
           <legend className="font-bold">Publishing controls</legend>
           {([["enabled", "Enable scheduled imports"], ["reviewRequired", "Require staff review before publishing"], ["includeSourceCredit", "Include original creator and source link"]] as const).map(([key, label]) => <label key={key} className="flex items-center gap-3 text-sm"><Switch checked={config[key]} onChange={e => change({ ...config, [key]: e.target.checked })} />{label}</label>)}
+          <label className="block space-y-1 text-sm"><span>Interactive search mode</span><select className={field} value={config.searchMode} onChange={e => change({ ...config, searchMode: e.target.value as ImportSettings["searchMode"] })}><option value="interactive">Search directly</option><option value="runner">Queue for the background runner</option></select></label>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{numbers.map(([key, label]) => <label key={key} className="space-y-1 text-sm"><span>{label}</span><input type="number" min={1} required value={config[key]} className={field} onChange={e => change({ ...config, [key]: Number(e.target.value) })} /></label>)}</div>
           <p className="text-xs text-ink-500">The task lease must exceed both transfer timeouts plus three minutes. Existing Channels moderation and video limits still apply.</p>
         </fieldset>

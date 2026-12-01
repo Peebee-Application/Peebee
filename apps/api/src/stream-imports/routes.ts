@@ -8,7 +8,8 @@ import { fail } from "../channels/common.js";
 import { db } from "../db/client.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { botRows, discoveryResult, failJob, finishJob, importsReady, jobRows, nextWork, requireImports, seedBots, socialPlatformsReady } from "./service.js";
-import { importPlatformSchema, searchFiltersSchema, searchVideoSchema } from "./settings.js";
+import { getStreamImportsConfig, importPlatformSchema, searchFiltersSchema, searchVideoSchema } from "./settings.js";
+import { interactiveSearch } from "./interactive.js";
 import { enqueueSelection, queueSearch, searchResult } from "./search.js";
 
 export const streamImportsRoutes = new Hono();
@@ -21,6 +22,8 @@ streamImportsRoutes.post("/admin/stream-imports/search", ...admin, async c => {
 streamImportsRoutes.get("/admin/stream-imports/search/:id", ...admin, async c => {
   try {
     await requireImports();
+    const cfg = await getStreamImportsConfig();
+    await db.execute({ sql: "UPDATE stream_import_searches SET status = 'failed', error = 'The search timed out. Please try again.', lease_until = NULL WHERE id = ? AND environment = ? AND ((status = 'running' AND lease_until < datetime('now')) OR (status = 'queued' AND created_at < datetime('now', ?)))", args: [c.req.param("id") ?? "", await getPlatformEnvironment(), `-${cfg.leaseMinutes} minutes`] });
     const search = (await db.execute({ sql: "SELECT id, status, results_json, error FROM stream_import_searches WHERE id = ? AND environment = ?", args: [c.req.param("id") ?? "", await getPlatformEnvironment()] })).rows[0];
     if (!search) return c.json({ error: "not_found" }, 404);
     return c.json({ id: search.id, status: search.status, results: JSON.parse(String(search.results_json ?? "[]")), error: search.error });
@@ -38,7 +41,7 @@ streamImportsRoutes.post("/admin/stream-imports/publish", ...admin, async c => {
 streamImportsRoutes.get("/admin/stream-imports", ...admin, async c => {
   const ready = await importsReady();
   const sources = ready ? (await db.execute({ sql: "SELECT id, next_check_at, last_error FROM stream_import_sources WHERE environment = ?", args: [await getPlatformEnvironment()] })).rows : [];
-  return c.json({ migrationApplied: ready, socialPlatformsReady: ready && await socialPlatformsReady(), runnerConfigured: !!process.env.STREAM_IMPORT_RUNNER_TOKEN, bots: await botRows(), jobs: await jobRows(), sources });
+  return c.json({ migrationApplied: ready, socialPlatformsReady: ready && await socialPlatformsReady(), searchConfigured: !!process.env.STREAM_IMPORT_APIFY_TOKEN, runnerConfigured: !!process.env.STREAM_IMPORT_RUNNER_TOKEN, bots: await botRows(), jobs: await jobRows(), sources });
 });
 streamImportsRoutes.post("/admin/stream-imports/bots", ...admin, async c => {
   try {
@@ -80,6 +83,11 @@ streamImportsRoutes.use("/internal/stream-imports/*", async (c, next) => {
 });
 streamImportsRoutes.post("/internal/stream-imports/next", async c => {
   try { return c.json(await nextWork()); } catch (e) { return fail(c, e); }
+});
+streamImportsRoutes.post("/internal/stream-imports/search-preview", async c => {
+  const body = z.object({ query: z.string().trim().min(1).max(200), platform: importPlatformSchema }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: "invalid_search" }, 400);
+  try { return c.json({ videos: await interactiveSearch(body.data.query, body.data.platform, await getStreamImportsConfig()) }); } catch (error) { return fail(c, error); }
 });
 const lease = z.object({ leaseToken: z.string().uuid() });
 streamImportsRoutes.post("/internal/stream-imports/sources/:id/result", async c => {

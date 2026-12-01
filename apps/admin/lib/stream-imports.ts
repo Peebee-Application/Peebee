@@ -10,19 +10,21 @@ export type ImportSource = { id: string; botId: string; url: string; query: stri
 export type ImportSettings = {
   enabled: boolean; reviewRequired: boolean; includeSourceCredit: boolean;
   maxVideosPerBotPerDay: number; maxDurationSeconds: number; maxVideoMb: number; maxHeight: number;
+  searchMode: "interactive" | "runner"; searchTimeoutSeconds: number;
   discoveryLimit: number; searchResultLimit: number; jobsPerRun: number; checkIntervalMinutes: number; retryMinutes: number;
   maxAttempts: number; leaseMinutes: number; downloadTimeoutSeconds: number; uploadTimeoutSeconds: number;
   sources: ImportSource[];
 };
 export type ImportBot = { user_id: string; name: string; gender: string; category: string; active: number; handle: string };
 export type ImportJob = { id: string; title: string; bot_id: string; status: string; attempts: number; error: string | null; original_url: string; post_id: string | null };
-export type ImportOverview = { migrationApplied: boolean; socialPlatformsReady?: boolean; runnerConfigured: boolean; bots: ImportBot[]; jobs: ImportJob[]; sources: { id: string; next_check_at: string; last_error: string | null }[] };
+export type ImportOverview = { migrationApplied: boolean; socialPlatformsReady?: boolean; searchConfigured?: boolean; runnerConfigured: boolean; bots: ImportBot[]; jobs: ImportJob[]; sources: { id: string; next_check_at: string; last_error: string | null }[] };
 
-export async function importRequest<T>(path: string, body?: unknown, method?: string): Promise<T> {
+export async function importRequest<T>(path: string, body?: unknown, method?: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1${path}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: { Authorization: `Bearer ${getStoredToken() ?? ""}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   });
   if (response.status === 401) { onUnauthorized(); throw new Error("Please sign in again."); }
   const result = await response.json();

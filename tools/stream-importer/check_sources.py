@@ -6,7 +6,7 @@ import sys
 import tempfile
 import urllib.error
 
-from run import ApifyError, download, search_videos
+from run import ApifyError, api, download, search_videos
 
 
 def main():
@@ -24,7 +24,7 @@ def main():
     print(json.dumps({"token_present": bool(token), "token_format_expected": token.startswith("apify_api_") and not any(c.isspace() for c in token)}))
     for provider in platforms:
         try:
-            videos = search_videos(query, provider, config)
+            videos = api("search-preview", {"query": query, "platform": provider})["videos"] if os.environ.get("VERIFY_API") == "true" else search_videos(query, provider, config)
             measurable = sum(v["duration"] is not None and v["duration"] > 0 for v in videos)
             print(json.dumps({"provider": provider, "results": len(videos), "with_duration": measurable}))
             failed |= measurable == 0

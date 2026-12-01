@@ -45,7 +45,7 @@ function VideoDialog({ video, selected, index, total, onClose, onToggle, onPrevi
   </dialog>;
 }
 
-export function StreamImportSearch({ bots, onRule, onPublished }: { bots: ImportBot[]; onRule: (source: ImportSource) => void; onPublished: () => Promise<void> }) {
+export function StreamImportSearch({ bots, onRule, onPublished, searchTimeoutSeconds = 60 }: { bots: ImportBot[]; onRule: (source: ImportSource) => void; onPublished: () => Promise<void>; searchTimeoutSeconds?: number }) {
   const [query, setQuery] = useState("");
   const [platform, setPlatform] = useState<ImportPlatform>("youtube");
   const [searchId, setSearchId] = useState<string | null>(null);
@@ -65,6 +65,7 @@ export function StreamImportSearch({ bots, onRule, onPublished }: { bots: Import
   const [showSchedule, setShowSchedule] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const lastSelected = useRef<string | null>(null);
+  const searchStartedAt = useRef(0);
   const activeBots = bots.filter(b => b.active);
 
   useEffect(() => {
@@ -72,7 +73,11 @@ export function StreamImportSearch({ bots, onRule, onPublished }: { bots: Import
     let stopped = false;
     async function poll() {
       try {
-        const response = await importRequest<{ status: string; results: ImportVideo[]; error: string | null }>(`/admin/stream-imports/search/${searchId}`);
+        if (Date.now() - searchStartedAt.current > (searchTimeoutSeconds + 10) * 1000) {
+          if (!stopped) { setStatus("failed"); setMessage(""); setError("The background search is taking too long. Try again, or use direct search in Settings."); }
+          return;
+        }
+        const response = await importRequest<{ status: string; results: ImportVideo[]; error: string | null }>(`/admin/stream-imports/search/${searchId}`, undefined, undefined, AbortSignal.timeout(Math.max(1, (searchTimeoutSeconds + 10) * 1000 - (Date.now() - searchStartedAt.current))));
         if (stopped) return;
         setStatus(response.status); setResults(response.results); setSearchTime(Date.now() / 1000);
         if (response.error) setError(response.error);
@@ -82,7 +87,7 @@ export function StreamImportSearch({ bots, onRule, onPublished }: { bots: Import
     void poll();
     const timer = window.setInterval(() => void poll(), 5000);
     return () => { stopped = true; window.clearInterval(timer); };
-  }, [searchId, status]);
+  }, [searchId, status, searchTimeoutSeconds]);
 
   const excluded = filters.excludeKeywords.toLowerCase().split(",").map(s => s.trim()).filter(Boolean);
   const visible = results.filter(v => v.duration !== null && v.duration > 0 && v.duration <= filters.maxDurationSeconds && (!filters.minViews || (v.views !== null && v.views >= filters.minViews)) && (!filters.maxAgeDays || (v.timestamp !== null && v.timestamp >= searchTime - filters.maxAgeDays * 86400)) && (!filters.verticalOnly || (v.width !== null && v.height !== null && v.height > v.width)) && !excluded.some(w => `${v.title} ${v.creator}`.toLowerCase().includes(w)));
@@ -111,12 +116,14 @@ export function StreamImportSearch({ bots, onRule, onPublished }: { bots: Import
 
   async function search(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError(null); setMessage("");
+    searchStartedAt.current = Date.now();
+    setSearchId(null); setStatus("running"); setResults([]); setSelected([]); setPreviewUrl(null);
     try {
-      const response = await importRequest<{ searchId: string; dispatched: boolean; query?: string; platform?: ImportPlatform }>("/admin/stream-imports/search", { query, platform });
+      const response = await importRequest<{ searchId: string; dispatched: boolean; query?: string; platform?: ImportPlatform; status?: string; results?: ImportVideo[] }>("/admin/stream-imports/search", { query, platform }, undefined, AbortSignal.timeout((searchTimeoutSeconds + 10) * 1000));
       if (response.platform) setPlatform(response.platform);
-      setSearchId(response.searchId); setSearchQuery(response.query ?? query); setStatus("queued"); setResults([]); setSelected([]); setPreviewUrl(null);
-      setMessage(response.dispatched ? "Finding videos for you…" : "Your search is queued. Results will appear here automatically.");
-    } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+      setSearchId(response.searchId); setSearchQuery(response.query ?? query); setStatus(response.status ?? "queued"); setResults(response.results ?? []); setSearchTime(Date.now() / 1000);
+      setMessage(response.status === "complete" ? "" : response.dispatched ? "Finding videos for you…" : "Waiting for the background runner. You can switch to direct search in Settings.");
+    } catch (err) { setStatus("failed"); setMessage(""); setError(err instanceof DOMException && ["TimeoutError", "AbortError"].includes(err.name) ? "Search timed out. Please try a narrower search or another source." : errorMessage(err)); } finally { setBusy(false); }
   }
 
   async function publish() {
