@@ -63,8 +63,9 @@ const VIDEO_PROVIDERS = [
  * @param {boolean} [options.dev] Relax the policy for `next dev`.
  * @param {boolean} [options.adPixels] Allow the Meta and TikTok pixel scripts. Only the public web storefront turns
  *   this on, because a merchant may connect their own pixel there; the signed-in apps never need it.
+ * @param {boolean} [options.videoPreview] Allow the Admin studio's YouTube and TikTok player frames.
  */
-export function buildSecurityHeaders({ apiUrl = "", dev = false, adPixels = false } = {}) {
+export function buildSecurityHeaders({ apiUrl = "", dev = false, adPixels = false, videoPreview = false } = {}) {
   const api = apiUrl.trim().replace(/\/$/, "");
   const connect = ["'self'", api, OSM_GEOCODER, OSRM_ROUTER, GOOGLE_SIGNIN, ...MAPBOX, ...GOOGLE_MAPS_DATA, ...VIDEO_PROVIDERS].filter(Boolean);
   // `next dev` talks to its hot-reload server over a websocket.
@@ -95,7 +96,7 @@ export function buildSecurityHeaders({ apiUrl = "", dev = false, adPixels = fals
     "font-src 'self' data: https://fonts.gstatic.com",
     `media-src 'self' blob: https: ${api}`.trim(),
     `connect-src ${connect.join(" ")}${pixelConnect}`,
-    `frame-src ${GOOGLE_SIGNIN}`,
+    `frame-src ${GOOGLE_SIGNIN}${videoPreview ? " https://www.youtube-nocookie.com https://www.tiktok.com" : ""}`,
     // Service worker (the PWA) and any blob-backed worker.
     "worker-src 'self' blob:",
     "manifest-src 'self'",

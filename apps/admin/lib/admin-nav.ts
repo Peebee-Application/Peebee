@@ -117,7 +117,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/settings/learn", label: "Peebee Learn", icon: GraduationCap, hint: "Schools and courses" },
       { href: "/settings/channels", label: "Channels", icon: Clapperboard, hint: "Creators, Spotlight, memberships, causes, rewards", keywords: "creator spotlight membership cause donation reward kyc verification", visible: (r) => hasPermission(r, "channels.view") || hasPermission(r, "settings.manage"), children: [{ href: "/settings/channels/review", label: "Channels review queues" }] },
       { href: "/settings/video-ads", label: "Video & ads", icon: Video, hint: "Creator video providers and ads", keywords: "channels creators cloudinary mux bunny cloudflare advertising campaigns", visible: can("settings.manage") },
-      { href: "/settings/stream-imports", label: "Stream imports", icon: Video, hint: "Bot accounts, YouTube, TikTok and Cloudinary", keywords: "cron automated curator download shorts", visible: can("settings.manage") },
+      { href: "/settings/stream-imports", label: "Stream Studio", icon: Video, hint: "Discover, preview and publish video batches", keywords: "cron automated curator download shorts youtube tiktok cloudinary", visible: can("settings.manage") },
       { href: "/settings/guest", label: "Guest access", icon: UserRound, hint: "Browsing, shared links and alerts" },
       { href: "/settings/shopping-units", label: "Shopping units", icon: Ruler, hint: "Measures and matching", visible: can("settings.manage") },
       { href: "/settings/shopping-features", label: "Shopping features", icon: Sparkles, hint: "Photo search, membership, in-store code and featured slides", visible: can("settings.manage") },

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Clock3, Compass, Film, Settings2, Users } from "lucide-react";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
 import { Switch } from "../../../components/ui/Switch";
 import { errorMessage } from "../../../lib/api";
@@ -20,6 +21,7 @@ const numbers = [
 ] as const;
 
 export default function StreamImportsPage() {
+  const [tab, setTab] = useState<"discover" | "queue" | "automation" | "bots" | "settings">("discover");
   const [config, setConfig] = useState<ImportSettings | null>(null);
   const [overview, setOverview] = useState<ImportOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -36,16 +38,20 @@ export default function StreamImportsPage() {
     setBusy(true); setError(null);
     try { await importRequest(path, body, method); await refresh(); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
-  return <SettingsPageShell title="Stream imports" description="Download YouTube Shorts and TikTok videos to Cloudinary, then post through Peebee automated curators." loading={loading}>
+  return <SettingsPageShell title="Stream Studio" description="Discover, preview and publish videos to your Stream." loading={loading}>
     {error && <p role="alert" className="text-sm text-ink">{error}</p>}
     {config && overview && <>
-      <section className="space-y-3 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
+      <nav className="stream-workspace-tabs" aria-label="Stream Studio sections">
+        {([{ id: "discover", label: "Discover", icon: Compass }, { id: "queue", label: "Publishing queue", icon: Film }, { id: "automation", label: "Automations", icon: Clock3 }, { id: "bots", label: "Bot accounts", icon: Users }, { id: "settings", label: "Settings", icon: Settings2 }] as const).map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}><Icon size={16} />{label}{id === "automation" && config.sources.length > 0 && <span className="stream-count">{config.sources.length}</span>}</button>)}
+      </nav>
+      {(!overview.migrationApplied || !overview.runnerConfigured) && tab === "discover" && <div className="stream-notice"><span>Finish connecting your video importer to start searching.</span><button type="button" className="stream-text-button" onClick={() => setTab("settings")}>Open setup</button></div>}
+      <section hidden={tab !== "settings"} className="space-y-3 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
         <h2 className="font-bold">Setup</h2>
         <p className="text-sm text-ink-500">Database: {overview.migrationApplied ? "ready" : "migration required"}. Downloader token: {overview.runnerConfigured ? "configured" : "not configured"}.</p>
         <p className="text-sm text-ink-500">Enable Channels and platform video, configure <Link href="/settings/video-ads" className="underline">Cloudinary in Video & ads</Link>, and connect the cron downloader. Cloudinary hosts every imported video.</p>
         <Link href="/settings/channels/review" className="inline-block text-sm font-bold underline">Open content review queue</Link>
       </section>
-      <section className="space-y-3 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
+      <section hidden={tab !== "bots"} className="space-y-3 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold">Peebee bot accounts</h2><button type="button" disabled={busy || !overview.migrationApplied} className="admin-btn-gold px-4 py-2" onClick={() => void action("/admin/stream-imports/bots", {})}>Create missing bot accounts</button></div>
         <p className="text-sm text-ink-500">Eight Ugandan personas, four women and four men. Profiles identify them as automated curators. These accounts cannot sign in or earn creator rewards.</p>
         <div className="grid gap-3 md:grid-cols-2">{overview.bots.map(bot => <div key={bot.user_id} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-faint)] p-3">
@@ -53,19 +59,20 @@ export default function StreamImportsPage() {
           <label className="flex items-center gap-2 text-sm"><Switch aria-label={`Enable ${bot.name}`} checked={!!bot.active} disabled={busy} onChange={e => void action(`/admin/stream-imports/bots/${bot.user_id}`, { active: e.target.checked }, "PUT")} />Active</label>
         </div>)}</div>
       </section>
-      <StreamImportSearch bots={overview.bots} onRule={source => change({ ...config, sources: [...config.sources, source] })} onPublished={refresh} />
-      <form className="space-y-5" onSubmit={async e => {
+      <div hidden={tab !== "discover"}><StreamImportSearch bots={overview.bots} onRule={source => { change({ ...config, sources: [...config.sources, source] }); setTab("automation"); }} onPublished={refresh} /></div>
+      <form hidden={tab !== "automation" && tab !== "settings"} className="space-y-5" onSubmit={async e => {
         e.preventDefault(); setBusy(true); setError(null); setSaved(false);
         try { const result = await importRequest<{ config: ImportSettings }>("/admin/settings/stream-imports", config, "PUT"); setConfig(result.config); setSaved(true); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
       }}>
-        <fieldset disabled={busy} className="space-y-4 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
+        <fieldset hidden={tab !== "settings"} disabled={busy} className="space-y-4 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
           <legend className="font-bold">Publishing controls</legend>
           {([["enabled", "Enable scheduled imports"], ["reviewRequired", "Require staff review before publishing"], ["includeSourceCredit", "Include original creator and source link"]] as const).map(([key, label]) => <label key={key} className="flex items-center gap-3 text-sm"><Switch checked={config[key]} onChange={e => change({ ...config, [key]: e.target.checked })} />{label}</label>)}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{numbers.map(([key, label]) => <label key={key} className="space-y-1 text-sm"><span>{label}</span><input type="number" min={1} required value={config[key]} className={field} onChange={e => change({ ...config, [key]: Number(e.target.value) })} /></label>)}</div>
           <p className="text-xs text-ink-500">The task lease must exceed both transfer timeouts plus three minutes. Existing Channels moderation and video limits still apply.</p>
         </fieldset>
-        <fieldset disabled={busy} className="space-y-4 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
-          <legend className="font-bold">Sources and bot assignment</legend>
+        <fieldset hidden={tab !== "automation"} disabled={busy} className="space-y-4 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
+          <legend className="font-bold">Saved searches & sources</legend>
+          <label className="flex items-center gap-3 text-sm"><Switch checked={config.enabled} onChange={e => change({ ...config, enabled: e.target.checked })} />Run scheduled searches automatically</label>
           <p className="text-sm text-ink-500">Add a YouTube video, Shorts channel or playlist, or a TikTok video/profile. Pausing or removing a source stops its pending imports; published posts stay in Stream.</p>
           {config.sources.map((source, i) => <div key={source.id} className="space-y-3 rounded-xl border border-[var(--border-faint)] p-3">
             {source.query ? <div className="space-y-2"><p className="font-semibold">{source.platform}: {source.query}</p><p className="text-xs text-ink-500">Every {source.intervalMinutes} minutes · up to {source.selectCount} new matches · maximum {source.filters.maxDurationSeconds}s · minimum {source.filters.minViews} views · {source.filters.sort}</p><p className="text-xs text-ink-500">{source.filters.verticalOnly ? "Vertical videos only. " : ""}{source.filters.maxAgeDays ? `Posted within ${source.filters.maxAgeDays} days. ` : ""}{source.filters.excludeKeywords ? `Excluding: ${source.filters.excludeKeywords}` : ""}</p></div> : <label className="block space-y-1 text-sm"><span>Source URL</span><input type="url" required value={source.url} className={field} placeholder="https://www.youtube.com/@creator/shorts" onChange={e => change({ ...config, sources: config.sources.map((s, n) => n === i ? { ...s, url: e.target.value } : s) })} /></label>}
@@ -77,7 +84,7 @@ export default function StreamImportsPage() {
         </fieldset>
         <SettingsSaveBar busy={busy} error={null} saved={saved} />
       </form>
-      <section className="space-y-3 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
+      <section hidden={tab !== "queue"} className="space-y-3 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
         <div className="flex justify-between"><h2 className="font-bold">Recent imports</h2><button type="button" disabled={busy} className="text-sm underline" onClick={() => void refresh().catch(e => setError(errorMessage(e)))}>Refresh</button></div>
         {!overview.jobs.length && <p className="text-sm text-ink-500">No imports yet. Save a source and run the downloader.</p>}
         {overview.jobs.map(job => <div key={job.id} className="space-y-1 border-t border-[var(--border-faint)] pt-3 text-sm">
