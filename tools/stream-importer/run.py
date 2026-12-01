@@ -18,7 +18,7 @@ def api(path, body):
     request = urllib.request.Request(
         base + "/v1/internal/stream-imports/" + path,
         data=json.dumps(body).encode(), method="POST",
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["STREAM_IMPORT_RUNNER_TOKEN"].strip()},
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["STREAM_IMPORT_RUNNER_TOKEN"].strip(), "User-Agent": "Peebee-Stream-Importer/1.0"},
     )
     # Never forward the machine credential through a redirect.
     class NoRedirect(urllib.request.HTTPRedirectHandler):
