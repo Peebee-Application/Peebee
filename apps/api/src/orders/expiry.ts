@@ -1,4 +1,5 @@
 import { db } from "../db/client.js";
+import { isD1Overloaded } from "../lib/d1-load.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { getJobExpirySettings, jobExpiryMinutes } from "../lib/settings.js";
 import { notifyUser } from "../lib/webpush.js";
@@ -62,6 +63,7 @@ export async function sweepExpiredOrders(): Promise<{ expired: number; skipped: 
         }).catch(() => {});
       }
     } catch (err) {
+      if (isD1Overloaded(err)) throw err;
       skipped += 1;
       console.error("Order expiry failed for", order.id, err);
     }

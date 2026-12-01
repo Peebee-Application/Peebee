@@ -153,6 +153,7 @@ export default function OverviewPage() {
   const load = useCallback(() => {
     Promise.all([api.adminStats(), api.adminIntegrations()])
       .then(([s, i]) => {
+        setError(null);
         setStats(s.stats);
         setIntegrations(i.integrations);
         setFailedPayments(i.recentFailedPayments);
@@ -162,7 +163,8 @@ export default function OverviewPage() {
 
   useEffect(() => {
     load();
-    const interval = setInterval(load, 15000);
+    // Once a minute. Both calls read whole tables, and a 15-second poll was enough to trip D1's 10-second row budget.
+    const interval = setInterval(load, 60_000);
     return () => clearInterval(interval);
   }, [load]);
 

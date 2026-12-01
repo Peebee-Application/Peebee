@@ -28,6 +28,7 @@ import { sweepDiscountWallets } from "./offers/discount-wallet.js";
 import { sweepIncentives } from "./offers/incentives.js";
 import { sweepStageEscalations, sweepStageFines, sweepElectionSessions } from "./stages/escalation.js";
 import { sweepActivationMessages } from "./onboarding/service.js";
+import { d1BackoffActive, isD1Overloaded, noteD1Overload, runOrBackoff, runSweepChain, selectSweepLane, type SweepLane } from "./lib/d1-load.js";
 import { sweepServicePayments } from "./services-platform/payments.js";
 import { sweepFoodHours } from "./restaurants/hours.js";
 import { sweepSandboxCar } from "./car/sandbox-demo.js";
@@ -66,6 +67,81 @@ function bindEnv(env: WorkerEnv): void {
   setAiBinding(env.AI);
 }
 
+type SweepJob = { name: string; lane: SweepLane; run: () => Promise<void> };
+
+/** Payment sweeps every two minutes. Everything else rotates through four
+ * cohorts, so each still runs within eight minutes, one at a time. */
+function heartbeatJobs(worldOn: boolean, sandboxOn: boolean): SweepJob[] {
+  const jobs: SweepJob[] = [
+    { name: "Provider reconciliation sweep", lane: "every", run: () => runOrBackoff("Provider reconciliation sweep failed:", () => sweepProviderOperations(), (result) => console.log("Provider reconciliation sweep:", JSON.stringify(result))) },
+    { name: "Wallet top-up sweep", lane: "every", run: () => runOrBackoff("Wallet top-up sweep failed:", () => sweepPendingTopups(), (result) => { const row = result as { checked: number }; if (row.checked > 0) console.log("Wallet top-up sweep:", JSON.stringify(result)); }) },
+    { name: "Stuck funding release sweep", lane: "every", run: () => runOrBackoff("Stuck funding release sweep failed:", () => sweepStuckFunding(), (result) => console.log("Stuck funding release sweep:", JSON.stringify(result))) },
+    { name: "Unpaid assignment release sweep", lane: "every", run: () => runOrBackoff("Unpaid assignment release sweep failed:", () => sweepUnpaidAssignments(), (result) => console.log("Unpaid assignment release sweep:", JSON.stringify(result))) },
+    { name: "Learning job recovery", lane: "rotating", run: () => runOrBackoff("Learning job recovery failed", () => sweepLearningJobs()) },
+    { name: "Food hours sweep", lane: "rotating", run: () => runOrBackoff("Food hours sweep failed:", () => sweepFoodHours()) },
+    { name: "Service payment sweep", lane: "rotating", run: () => runOrBackoff("Service payment sweep failed:", () => sweepServicePayments()) },
+    { name: "Activation message retry", lane: "rotating", run: () => runOrBackoff("Activation message retry failed", () => sweepActivationMessages()) },
+    { name: "Plan checkout sweep", lane: "rotating", run: () => runOrBackoff("Plan checkout sweep failed:", () => sweepPlanCheckouts(), (result) => { const row = result as { checked: number }; if (row.checked > 0) console.log("Plan checkout sweep:", JSON.stringify(result)); }) },
+    { name: "Stage savings escalation sweep", lane: "rotating", run: () => runOrBackoff("Stage savings escalation sweep failed:", () => sweepStageEscalations(), (result) => console.log("Stage savings escalation sweep:", JSON.stringify(result))) },
+    { name: "Stage savings fines sweep", lane: "rotating", run: () => runOrBackoff("Stage savings fines sweep failed:", () => sweepStageFines(), (result) => console.log("Stage savings fines sweep:", JSON.stringify(result))) },
+    { name: "Job expiry sweep", lane: "rotating", run: () => runOrBackoff("Job expiry sweep failed:", () => sweepExpiredOrders(), (result) => console.log("Job expiry sweep:", JSON.stringify(result))) },
+    { name: "Scheduled car ride sweep", lane: "rotating", run: () => runOrBackoff("Scheduled car ride sweep failed:", () => sweepScheduledRides(), (result) => console.log("Scheduled car ride sweep:", JSON.stringify(result))) },
+    { name: "Carpool seat release sweep", lane: "rotating", run: () => runOrBackoff("Carpool seat release sweep failed:", () => releaseStaleSeats(), (seats) => console.log("Carpool seat release sweep:", seats)) },
+    { name: "Taxipress seat release sweep", lane: "rotating", run: () => runOrBackoff("Taxipress seat release sweep failed:", () => releaseStaleBookings(), (seats) => console.log("Taxipress seat release sweep:", seats)) },
+    { name: "Taxipress scheduled departure sweep", lane: "rotating", run: () => runOrBackoff("Taxipress scheduled departure sweep failed:", () => sweepScheduledDepartures(), (result) => { const row = result as { cancelled?: number; missed?: number }; if (row.cancelled || row.missed) console.log("Taxipress scheduled departure sweep:", JSON.stringify(result)); }) },
+    { name: "Peebee Work sweep", lane: "rotating", run: () => runOrBackoff("Peebee Work sweep failed:", () => sweepWork(), (result) => console.log("Peebee Work sweep:", JSON.stringify(result))) },
+    { name: "Peebee Hire sweep", lane: "rotating", run: () => runOrBackoff("Peebee Hire sweep failed:", () => sweepTalent(), (result) => console.log("Peebee Hire sweep:", JSON.stringify(result))) },
+    { name: "Channels sweep", lane: "rotating", run: () => runOrBackoff("Channels sweep failed:", () => sweepChannels(), (result) => console.log("Channels sweep:", JSON.stringify(result))) },
+    { name: "Support chat sweep", lane: "rotating", run: () => runOrBackoff("Support chat sweep failed:", () => sweepSupportChats(), (result) => { const row = result as { reminded: number }; if (row.reminded > 0) console.log("Support chat reminders:", row.reminded); }) },
+    { name: "Fuel voucher expiry sweep", lane: "rotating", run: () => runOrBackoff("Fuel voucher expiry sweep failed:", () => expireStaleVouchers(), (n) => console.log("Fuel voucher expiry sweep:", n)) },
+    { name: "Travel voucher expiry sweep", lane: "rotating", run: () => runOrBackoff("Travel voucher expiry sweep failed:", () => closeExpiredTravelVouchers()) },
+    { name: "Self-drive request sweep", lane: "rotating", run: () => runOrBackoff("Self-drive request sweep failed:", () => sweepRentalRequests(), (n) => console.log("Self-drive request sweep:", n)) },
+    { name: "Stage election sweep", lane: "rotating", run: () => runOrBackoff("Stage election sweep failed:", () => sweepElectionSessions(), (result) => console.log("Stage election sweep:", JSON.stringify(result))) },
+    // Offers: release reservations that never got paid, expire old credit, clear rider discount wallets, pay period incentives.
+    { name: "Offers sweep", lane: "rotating", run: () => runOrBackoff("Offers sweep failed:", () => Promise.all([sweepStaleReservations(), expireCredit(), sweepDiscountWallets(), sweepIncentives()]), (result) => console.log("Offers sweep:", JSON.stringify(result))) },
+  ];
+  // Practice on each person's device (the default) and a live platform need none of the demo-world work, which is most
+  // of what this job reads. It runs only while Admin switched on the shared practice world, or the platform is in sandbox.
+  if (worldOn) jobs.push({ name: "Practice top-up", lane: "rotating", run: () => runOrBackoff("Practice top-up failed:", () => runInPractice(() => topUpDemoOrders(4))) });
+  if (sandboxOn) {
+    jobs.push({ name: "Sandbox relay demo sweep", lane: "rotating", run: () => runOrBackoff("Sandbox relay demo sweep failed:", () => sweepSandboxRelay(), (steps) => console.log("Sandbox relay demo sweep:", steps)) });
+    jobs.push({ name: "Sandbox car demo sweep", lane: "rotating", run: () => runOrBackoff("Sandbox car demo sweep failed:", () => sweepSandboxCar(), (steps) => console.log("Sandbox car demo sweep:", steps)) });
+  }
+  // The practice world's demo drivers and relay riders play their steps too, as they do in a sandbox platform.
+  if (worldOn) jobs.push({ name: "Practice demo sweep", lane: "rotating", run: () => runOrBackoff("Practice demo sweep failed:", () => runInPractice(async () => { await sweepSandboxRelay(); await sweepSandboxCar(); })) });
+  return jobs;
+}
+
+let heartbeatRunning = false;
+
+async function runDailyRenewals(): Promise<void> {
+  await runSweepChain([
+    { name: "Subscription renewal sweep", run: () => runOrBackoff("Subscription renewal sweep failed:", () => renewSubscriptions(), (result) => console.log("Subscription renewal sweep:", JSON.stringify(result))) },
+    { name: "Pro subscription renewal sweep", run: () => runOrBackoff("Pro subscription renewal sweep failed:", () => renewProSubscriptions(), (result) => console.log("Pro subscription renewal sweep:", JSON.stringify(result))) },
+  ]);
+}
+
+async function runHeartbeat(): Promise<void> {
+  try {
+    await applyRounding();
+  } catch (error) {
+    if (isD1Overloaded(error)) {
+      noteD1Overload();
+      return;
+    }
+  }
+  const worldOn = await practiceWorldRunning().catch((error) => {
+    if (isD1Overloaded(error)) throw error;
+    return false;
+  });
+  const sandboxOn = await getPlatformEnvironment().then((environment) => environment === "sandbox").catch((error) => {
+    if (isD1Overloaded(error)) throw error;
+    return false;
+  });
+  const tick = Math.floor(Date.now() / 120_000);
+  await runSweepChain(selectSweepLane(heartbeatJobs(worldOn, sandboxOn), tick));
+}
+
 /** Cloudflare Worker entry. `env` carries Worker vars/secrets/bindings —
  * nodejs_compat gives us a `process` global, so mirror the string vars onto
  * process.env once per request and every existing `process.env.X` read in
@@ -82,142 +158,29 @@ export default {
   },
   /** Cloudflare Cron Trigger. The two-minute heartbeat reconciles provider
    * operations whose callbacks were delayed or dropped. The daily trigger
-   * additionally renews recurring rider subscriptions. */
+   * additionally renews recurring rider subscriptions. Sweeps run one after
+   * another, and the ones that are not watching a payment take turns, so they
+   * do not all read D1 in the same 10-second window. An overloaded error
+   * backs the rest of this tick off, and the next ticks, for a minute. */
   async scheduled(event: { cron?: string }, env: WorkerEnv, ctx: CfExecutionContext): Promise<void> {
     bindEnv(env);
-    await applyRounding().catch(() => undefined);
-    ctx.waitUntil(sweepLearningJobs().catch(() => console.error("Learning job recovery failed")));
-    // Practice on each person's device (the default) and a live platform need none of the demo-world work below, which is
-    // most of what this job reads from the database. It runs only while Admin switched on the shared practice world, or the
-    // whole platform is in sandbox.
-    const worldOn = await practiceWorldRunning().catch(() => false);
-    const sandboxOn = await getPlatformEnvironment().then((e) => e === "sandbox").catch(() => false);
-    // The shared practice world keeps itself busy: demo customers place orders for practising riders, merchants and restaurants.
-    if (worldOn) ctx.waitUntil(runInPractice(() => topUpDemoOrders(4)).catch((err) => console.error("Practice top-up failed:", err)));
-    ctx.waitUntil(sweepFoodHours().catch((err) => console.error("Food hours sweep failed:", err)));
-    ctx.waitUntil(sweepServicePayments().catch((err) => console.error("Service payment sweep failed:", err)));
-    ctx.waitUntil(sweepActivationMessages().catch(() => console.error('Activation message retry failed')));
-    ctx.waitUntil(
-      sweepProviderOperations()
-        .then((result) => console.log("Provider reconciliation sweep:", JSON.stringify(result)))
-        .catch((err) => console.error("Provider reconciliation sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      sweepPlanCheckouts()
-        .then((result) => { if (result.checked > 0) console.log("Plan checkout sweep:", JSON.stringify(result)); })
-        .catch((err) => console.error("Plan checkout sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      sweepPendingTopups()
-        .then((result) => { if (result.checked > 0) console.log("Wallet top-up sweep:", JSON.stringify(result)); })
-        .catch((err) => console.error("Wallet top-up sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      sweepStageEscalations()
-        .then((result) => console.log("Stage savings escalation sweep:", JSON.stringify(result)))
-        .catch((err) => console.error("Stage savings escalation sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      sweepStageFines()
-        .then((result) => console.log("Stage savings fines sweep:", JSON.stringify(result)))
-        .catch((err) => console.error("Stage savings fines sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      sweepExpiredOrders()
-        .then((result) => console.log("Job expiry sweep:", JSON.stringify(result)))
-        .catch((err) => console.error("Job expiry sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      sweepStuckFunding()
-        .then((result) => console.log("Stuck funding release sweep:", JSON.stringify(result)))
-        .catch((err) => console.error("Stuck funding release sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      sweepUnpaidAssignments()
-        .then((result) => console.log("Unpaid assignment release sweep:", JSON.stringify(result)))
-        .catch((err) => console.error("Unpaid assignment release sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      sweepScheduledRides()
-        .then((result) => console.log("Scheduled car ride sweep:", JSON.stringify(result)))
-        .catch((err) => console.error("Scheduled car ride sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      releaseStaleSeats()
-        .then((seats) => console.log("Carpool seat release sweep:", seats))
-        .catch((err) => console.error("Carpool seat release sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      releaseStaleBookings()
-        .then((seats) => console.log("Taxipress seat release sweep:", seats))
-        .catch((err) => console.error("Taxipress seat release sweep failed:", err)),
-    );
-    ctx.waitUntil(sweepScheduledDepartures().then(r=>{if(r.cancelled||r.missed)console.log("Taxipress scheduled departure sweep:",JSON.stringify(r));}).catch(err=>console.error("Taxipress scheduled departure sweep failed:",err)));
-    ctx.waitUntil(
-      sweepWork()
-        .then((r) => console.log("Peebee Work sweep:", JSON.stringify(r)))
-        .catch((err) => console.error("Peebee Work sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      sweepTalent()
-        .then((r) => console.log("Peebee Hire sweep:", JSON.stringify(r)))
-        .catch((err) => console.error("Peebee Hire sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      sweepChannels()
-        .then((r) => console.log("Channels sweep:", JSON.stringify(r)))
-        .catch((err) => console.error("Channels sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      sweepSupportChats()
-        .then((r) => { if (r.reminded > 0) console.log("Support chat reminders:", r.reminded); })
-        .catch((err) => console.error("Support chat sweep failed:", err)),
-    );
-    ctx.waitUntil(
-      expireStaleVouchers()
-        .then((n) => console.log("Fuel voucher expiry sweep:", n))
-        .catch((err) => console.error("Fuel voucher expiry sweep failed:", err)),
-    );
-    ctx.waitUntil(closeExpiredTravelVouchers().catch(err=>console.error('Travel voucher expiry sweep failed:',err)));
-    ctx.waitUntil(
-      sweepRentalRequests()
-        .then((n) => console.log("Self-drive request sweep:", n))
-        .catch((err) => console.error("Self-drive request sweep failed:", err)),
-    );
-    if (sandboxOn) ctx.waitUntil(
-      sweepSandboxRelay()
-        .then((steps) => console.log("Sandbox relay demo sweep:", steps))
-        .catch((err) => console.error("Sandbox relay demo sweep failed:", err)),
-    );
-    if (sandboxOn) ctx.waitUntil(
-      sweepSandboxCar()
-        .then((steps) => console.log("Sandbox car demo sweep:", steps))
-        .catch((err) => console.error("Sandbox car demo sweep failed:", err)),
-    );
-    // The practice world's demo drivers and relay riders play their steps too, as they do in a sandbox platform.
-    if (worldOn) ctx.waitUntil(runInPractice(async () => { await sweepSandboxRelay(); await sweepSandboxCar(); }).catch((err) => console.error("Practice demo sweep failed:", err)));
-    ctx.waitUntil(
-      sweepElectionSessions()
-        .then((result) => console.log("Stage election sweep:", JSON.stringify(result)))
-        .catch((err) => console.error("Stage election sweep failed:", err)),
-    );
-    // Offers: release reservations that never got paid, expire old credit, clear rider discount wallets, pay period incentives.
-    ctx.waitUntil(
-      Promise.all([sweepStaleReservations(), expireCredit(), sweepDiscountWallets(), sweepIncentives()])
-        .then((r) => console.log("Offers sweep:", JSON.stringify(r)))
-        .catch((err) => console.error("Offers sweep failed:", err)),
-    );
-    if (event.cron === "0 3 * * *") {
-      ctx.waitUntil(
-        renewSubscriptions()
-          .then((result) => console.log("Subscription renewal sweep:", JSON.stringify(result)))
-          .catch((err) => console.error("Subscription renewal sweep failed:", err)),
-      );
-      ctx.waitUntil(
-        renewProSubscriptions()
-          .then((result) => console.log("Pro subscription renewal sweep:", JSON.stringify(result)))
-          .catch((err) => console.error("Pro subscription renewal sweep failed:", err)),
-      );
+    if (event.cron === "0 3 * * *") ctx.waitUntil(runDailyRenewals());
+    if (d1BackoffActive()) {
+      console.warn("Skipping scheduled sweeps; D1 is backing off");
+      return;
     }
+    if (heartbeatRunning) {
+      console.warn("Skipping overlapping scheduled sweep");
+      return;
+    }
+    heartbeatRunning = true;
+    ctx.waitUntil(
+      runHeartbeat()
+        .catch((error) => {
+          if (isD1Overloaded(error)) noteD1Overload();
+          else console.error("Scheduled sweep failed:", error);
+        })
+        .finally(() => { heartbeatRunning = false; }),
+    );
   },
 };
