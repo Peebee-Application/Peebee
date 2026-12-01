@@ -18,17 +18,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tools/stream-importer/requirements.txt
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install media tools
+      - name: Install downloader
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg curl
           pip install -r tools/stream-importer/requirements.txt
       - name: Run queued searches and video imports
         env:
           PEEBEE_API_URL: https://api.peebee.online
           STREAM_IMPORT_RUNNER_TOKEN: ${{ secrets.STREAM_IMPORT_RUNNER_TOKEN }}
           APIFY_TOKEN: ${{ secrets.STREAM_IMPORT_APIFY_TOKEN }}
+          STREAM_IMPORT_INSTALL_MEDIA_TOOLS: 'true'
         run: python tools/stream-importer/run.py

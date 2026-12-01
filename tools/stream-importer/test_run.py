@@ -12,6 +12,16 @@ CONFIG = {"maxVideoMb": 40, "maxDurationSeconds": 180, "maxHeight": 720, "downlo
 
 
 class ImporterTests(unittest.TestCase):
+    def test_media_setup_is_lazy_and_does_not_reinstall_present_tools(self):
+        with patch.object(runner.shutil, "which", return_value="/usr/bin/tool"), patch.object(runner.subprocess, "run") as install:
+            runner.ensure_media_tools()
+            install.assert_not_called()
+
+    def test_media_setup_does_not_modify_an_unconfigured_host(self):
+        with patch.object(runner.shutil, "which", return_value=None), patch.dict(runner.os.environ, {"STREAM_IMPORT_INSTALL_MEDIA_TOOLS": "false"}), patch.object(runner.subprocess, "run") as install:
+            with self.assertRaises(RuntimeError):
+                runner.ensure_media_tools()
+            install.assert_not_called()
     def test_youtube_search_preserves_metadata_for_filtering(self):
         info = {"entries": [{"webpage_url": "https://www.youtube.com/watch?v=abcdefghijk", "title": "Food", "duration": 30, "width": 405, "height": 720, "view_count": 800}]}
         with patch.object(runner, "ytdlp", return_value=json.dumps(info)) as search:
@@ -39,11 +49,11 @@ class ImporterTests(unittest.TestCase):
             file = Path(directory) / "video.mp4"
             file.write_bytes(b"test")
             probe = subprocess.CompletedProcess([], 0, json.dumps({"format": {"duration": "25"}, "streams": [{"codec_type": "video", "height": 720}]}))
-            with patch.object(runner, "ytdlp", return_value=str(file)), patch.object(runner.subprocess, "run", return_value=probe):
+            with patch.object(runner, "ensure_media_tools"), patch.object(runner, "ytdlp", return_value=str(file)), patch.object(runner.subprocess, "run", return_value=probe):
                 self.assertEqual(runner.download({"config": CONFIG, "url": "https://www.youtube.com/watch?v=abcdefghijk"}, directory), file.resolve())
                 with self.assertRaisesRegex(ValueError, "duration"):
                     runner.download({"config": {**CONFIG, "maxDurationSeconds": 10}, "url": "https://www.youtube.com/watch?v=abcdefghijk"}, directory)
-            with patch.object(runner, "ytdlp", return_value=str(Path(directory).parent / "outside.mp4")):
+            with patch.object(runner, "ensure_media_tools"), patch.object(runner, "ytdlp", return_value=str(Path(directory).parent / "outside.mp4")):
                 with self.assertRaisesRegex(ValueError, "output file"):
                     runner.download({"config": CONFIG, "url": "https://www.youtube.com/watch?v=abcdefghijk"}, directory)
 
