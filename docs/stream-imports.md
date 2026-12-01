@@ -1,0 +1,88 @@
+# Automated Stream imports
+
+Search -> filter -> preview/select multiple -> assign bot -> publish queue -> yt-dlp download -> signed Cloudinary upload -> Peebee video asset -> assigned bot's channel post -> Stream. Save the search, filters, bot, result count and interval as a scheduled rule for automatic selection and publication.
+
+## Search app
+
+Admin -> Settings -> Stream Studio opens the discovery workspace. Search YouTube/Shorts or TikTok by keywords. Results appear as a thumbnail grid with separate play and selection controls. Click a thumbnail to play the video inside the preview dialog, select it while watching, or move to the next/previous video. Closing the dialog removes the iframe and stops playback. YouTube previews use the privacy-enhanced player; TikTok previews use its official iframe player. These are previews only: published video playback remains Cloudinary. A source that disables embedded playback may require opening the original.
+
+Filter results by maximum duration, minimum views, posting age, vertical orientation and excluded words; order by relevance, views or newest. Metadata required by an active filter must be present. Check several cards, Shift-click a range, or select all results. Selection survives filter changes and the toolbar explicitly counts selected videos outside the current filters. The sticky bulk-action bar assigns the entire selection to an active bot and queues publication. Duplicate videos are reported and skipped. Automations, bot accounts, the publishing queue and setup/settings have separate workspace tabs.
+
+"Automate search" opens the scheduling controls. "Add scheduled search rule" copies the current search terms, platform, filters, selected bot, maximum number of new matches and interval into the Automations settings draft. Save settings and enable scheduled searches to activate it. Each rule skips known platform video IDs before taking its next results. Rules follow existing moderation unless Admin turns off both the import review requirement and applicable Channels moderation. Manual searches and selected publications still work with scheduled imports disabled.
+
+YouTube search runs through yt-dlp. TikTok keyword search uses the `clockworks/tiktok-scraper` Apify adapter because yt-dlp does not provide TikTok keyword search. Configure `STREAM_IMPORT_APIFY_TOKEN` in GitHub Actions secrets for TikTok search; individual TikTok URLs/profiles can still use the URL-source downloader without that search token. TikTok search is an additional metered provider dependency. Vertical/duration filters find short-form candidates rather than asserting an exact YouTube Shorts classification.
+
+## Hosted runner: GitHub Actions
+
+The included `.github/workflows/stream-importer.yml` is the default hosted runner. It supports on-demand wakeups and a five-minute polling schedule, with one workflow run at a time. It only operates after repository variable `STREAM_IMPORT_RUNNER_ENABLED=true` is set. Configure:
+
+- Repository secret `STREAM_IMPORT_RUNNER_TOKEN`: the same random machine credential as the API Worker.
+- API Worker secret `STREAM_IMPORT_GITHUB_TOKEN`: a repository-scoped fine-grained GitHub token with Actions write permission, to wake the workflow when a user searches or publishes. Optional `STREAM_IMPORT_GITHUB_REPOSITORY` defaults to `Peebee-Application/Peebee`.
+- Repository secret `STREAM_IMPORT_APIFY_TOKEN`: Apify token, required for TikTok keyword search only.
+
+Without the dispatch token, queued searches wait for the scheduled run. This is asynchronous hosted execution: the app polls status and shows waiting/running/results. GitHub scheduling is best effort and may be delayed; it is not an exact-minute guarantee. Hosted minutes and provider extraction availability need monitoring. The feature's import switch, per-rule intervals, result limits and batch budget control work after the runner starts; the repository variable is the infrastructure kill switch. No secrets are committed.
+
+Cloudinary is the canonical playback source. The original social URL is provenance, never the player URL. The downloader runs on a separate Linux/Windows machine with Python, yt-dlp, a JavaScript runtime (Node 22 in the container), FFmpeg, ffprobe and curl. No video bytes, subprocesses or long downloads run inside the Cloudflare API Worker. There is no embedded YouTube/TikTok player in this feature.
+
+## Database and rollout
+
+**Apply `apps/api/src/db/migrations/0180_stream_imports.sql` by hand to D1.** Existing migrations 0135 (video) and 0136 (Channels) must also be present. Until all import tables exist, Admin reports setup incomplete and the import endpoints fail closed; existing Stream and video endpoints continue unchanged. Import settings default off.
+
+Follow `COLLABORATION.md`: checks, feature commit/push, PR merge, then deploy API and Admin from clean main matching origin/main using the existing preflight deploy scripts. Do not deploy the feature branch.
+
+1. Configure platform Cloudinary credentials and enable video in Admin -> Settings -> Video & ads. Enable Channels and channel video publishing in Channels settings.
+2. Generate a random machine credential (for example `openssl rand -hex 32`). Set it as API Worker secret `STREAM_IMPORT_RUNNER_TOKEN`, and on the downloader host. Never store the value in Git or a browser setting. Cloudinary secrets remain in the API's existing encrypted credential storage/environment; the downloader receives expiring upload signatures only.
+3. In Admin -> Settings -> Stream imports, create the eight bot accounts. This action is repeatable. Four women and four men have Ugandan names, category-specific channels and an explicit automated-curator disclosure. They have no phone/email login identifiers or usable passwords. Account creation does not enable imports.
+4. Add source URLs and select the bot for each. Supported URLs: individual YouTube videos/Shorts, YouTube channels (discovered from their Shorts tab), YouTube playlists, TikTok videos and TikTok profiles. Shortened TikTok redirect URLs are deliberately not accepted. Expand them before adding.
+5. Save the limits, enable imports, and start the downloader. Review imported posts through the existing Channels review queue. Turning off the import-specific review requirement still respects existing Channels moderation.
+
+## Downloader host
+
+Build from the repository root:
+
+```sh
+docker build -t peebee-stream-importer tools/stream-importer
+```
+
+Create `/etc/peebee-stream-importer.env` with owner-only access:
+
+```dotenv
+PEEBEE_API_URL=https://api.peebee.online
+STREAM_IMPORT_RUNNER_TOKEN=<same random secret as the API Worker>
+```
+
+Run one bounded batch:
+
+```sh
+docker run --rm --init --env-file /etc/peebee-stream-importer.env --memory=1g --cpus=1 peebee-stream-importer
+```
+
+For Linux scheduling, install the included `.service` and `.timer` files in `/etc/systemd/system/`, reload systemd and enable `peebee-stream-importer.timer`. The timer polls two minutes after the previous run finishes; per-source intervals and work limits come from Admin. Multiple hosts are coordinated by database leases. On Windows, install the requirements and runtime tools, and use Task Scheduler to run `python tools/stream-importer/run.py` with these two environment variables. Configure it to avoid overlapping instances.
+
+The downloader dependency is pinned to yt-dlp 2026.11.23. Update the pin and rebuild periodically to pick up extractor fixes, and run the tests after upgrades. Social sites can change extraction requirements, rate-limit requests, remove videos, or reject downloads; such failures are retried and eventually shown in Admin. The runner has no cookie/session bypass configuration. Exact live availability must be tested on the selected host and selected source links.
+
+## Behaviour and recovery
+
+- All product switches, timeouts, resolution/duration/file-size limits, per-bot daily limit, discovery batch size, per-run budget, source assignments, retry policy and review requirements are saved under `settings.stream_imports_config`, validated in `settings/routes.ts`, exposed on the Admin page and activity logged.
+- A source has an exclusive, expiring discovery lease. Jobs are unique by platform video ID and environment, across all sources and bots: the first discovery owns the assignment. Reassigning a source affects new discoveries; old pending jobs stop until their original assignment is restored. Already-published posts are unaffected.
+- A job has an exclusive transfer lease. A deterministic Cloudinary public ID plus signed `overwrite=false` prevents duplicate uploaded assets. Retries check Cloudinary for a completed previous upload before downloading again. A stable post ID prevents duplicate publication after a lost callback.
+- Cloudinary itself is queried to verify completion and media duration; a runner's claimed success or submitted playback URL is never sufficient. The runner also probes actual file duration/resolution and checks final size before upload.
+- Jobs retain their bot-owned `video_assets` and `posts` associations. Creator/source credit is included by default. New posts are free and follow the existing Channels permissions and moderation pipeline. Automated accounts cannot earn view rewards, even when imports are switched off.
+- Pause scheduled imports globally, pause an individual bot or disable/remove a source in Admin. Manual selections are independent of the scheduled-import switch. A scheduled transfer already in progress may finish uploading, but its completion cannot publish while its rule or bot is paused. Completed hosted media can be recovered after re-enabling.
+- Failed transfers use the Admin retry policy. Exhausted jobs have a manual Retry action. Temporary downloader files are removed on success or exception; container removal clears leftovers after a crash. Provider uploads without a completed post remain reserved for retry; they are not automatically deleted.
+- Review, removing a Stream post and deleting Cloudinary media remain distinct actions. This release does not add automatic Cloudinary retention/deletion or a storage/bandwidth budget enforcement service. Use existing Cloudinary usage monitoring and explicit asset cleanup.
+- Live and sandbox bot accounts/jobs are separate. Settings are shared, so select bots for the currently active environment. A sandbox import still transfers real media to Cloudinary when enabled; keep imports disabled for tests unless intending that transfer.
+
+## Validation
+
+```sh
+pnpm --filter api lint
+pnpm --filter api exec tsx --test src/stream-imports/imports.integration.test.ts src/channels/channels.integration.test.ts src/video/video.test.ts
+pnpm --filter admin exec tsc --noEmit
+pnpm --filter admin exec eslint app/settings/stream-imports/page.tsx lib/stream-imports.ts lib/admin-nav.ts
+python -m unittest discover -s tools/stream-importer -p 'test_*.py'
+# With local Admin running on port 3122 (all API calls intercepted):
+node tools/stream-importer/ui-smoke.cjs
+```
+
+Tests exercise URL boundaries, settings permissions/defaults, schema fallback, idempotent bot creation, discovery leases, search recovery, filter enforcement, multi-selection, scheduled selection of unseen results, retry recovery, Cloudinary verification, bot ownership, review, deduplication, reward exclusion, transfer commands and temporary-file cleanup. They mock social downloads and Cloudinary; they do not prove that a particular social video is currently downloadable. A live local YouTube keyword-search smoke check also returned actual results with duration metadata. Before enabling unattended publishing, import one selected video on the actual runner host and verify playback, attribution and bot ownership in Stream.

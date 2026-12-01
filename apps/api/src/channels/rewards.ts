@@ -61,6 +61,11 @@ export async function recordView(post: PostRow, viewer: { key: string; userId: s
 
   const rewardable = cfg.rewards.enabled && post.publisher_type === "channel" && (viewer.userId || cfg.rewards.countAnonymousViews);
   if (!rewardable || watched < cfg.rewards.qualifiedViewSeconds) return { counted: !!created.rowsAffected, qualified: false };
+  // Automated curators cannot accrue creator money, including when the import switch is paused.
+  if (await hasTable("stream_bots")) {
+    const bot = (await db.execute({ sql: "SELECT user_id FROM stream_bots WHERE user_id = ?", args: [post.author_id] })).rows[0];
+    if (bot) return { counted: !!created.rowsAffected, qualified: false };
+  }
 
   // A fraud guard: only so many counted views per viewer per hour.
   const recent = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM post_views WHERE viewer_key = ? AND qualified = 1 AND created_at > datetime('now', '-1 hour')", args: [viewer.key] })).rows[0] as Row).n);

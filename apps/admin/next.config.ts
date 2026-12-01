@@ -13,6 +13,7 @@ const nextConfig: NextConfig = {
     const rules = securityHeaderRules({
       apiUrl: process.env.NEXT_PUBLIC_API_URL,
       dev: process.env.NODE_ENV === "development",
+      videoPreview: true,
     });
     return rules.map(rule => ({ ...rule, source: "/:path((?!financial-session$).*)" }));
   },

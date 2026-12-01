@@ -100,8 +100,19 @@ import { getProductVariationSettings, productVariationsSchema, setProductVariati
 import { getHomeTemplatesSettings, homeTemplatesSchema } from "./home-templates.js";
 import { getRideTrackingSettings, rideTrackingSchema } from "./ride-tracking.js";
 import { verificationAvailable } from "../account/number-verification.js";
+import { getStreamImportsConfig, streamImportsSchema } from "../stream-imports/settings.js";
 
 export const settingsRoutes = new Hono();
+
+settingsRoutes.get("/admin/settings/stream-imports", requireAuth, requireRole("admin"), requirePermission("settings.manage"), async c => c.json({ config: await getStreamImportsConfig() }));
+settingsRoutes.put("/admin/settings/stream-imports", requireAuth, requireRole("admin"), requirePermission("settings.manage"), async c => {
+  const parsed = streamImportsSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid_setting", message: parsed.error.issues[0]?.message ?? "Check import settings." }, 400);
+  const before = await getStreamImportsConfig();
+  await setRawSetting("stream_imports_config", JSON.stringify(parsed.data));
+  await logActivity({ actor: c.get("user"), action: "stream_imports.config.update", entityType: "settings", entityId: "stream_imports_config", summary: "Updated automated Stream imports", before, after: parsed.data });
+  return c.json({ config: parsed.data });
+});
 
 settingsRoutes.put("/admin/staff/:id/financial-access", requireAuth, requireRole("admin"), requireSuperAdmin(), async c => {
   const parsed = z.object({ enabled: z.boolean() }).strict().safeParse(await c.req.json().catch(() => null));

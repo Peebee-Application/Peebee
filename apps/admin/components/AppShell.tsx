@@ -16,7 +16,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isAuthPage = pathname === "/login" || pathname === "/set-password";
   // The dashboard and the Users page use the whole desktop width; settings and forms stay in a readable column.
-  const wide = pathname === "/" || pathname.startsWith("/people") || pathname.startsWith("/income");
+  const wide = pathname === "/" || pathname.startsWith("/people") || pathname.startsWith("/income") || pathname.startsWith("/settings/stream-imports");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 

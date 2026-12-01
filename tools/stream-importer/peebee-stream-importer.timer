@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Peebee video import queue
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+
+[Install]
+WantedBy=timers.target

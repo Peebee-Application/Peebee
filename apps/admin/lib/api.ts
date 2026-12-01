@@ -12,7 +12,7 @@ export function getStoredToken(): string | null {
  * elsewhere). Drop the cached copy and start again at the login screen —
  * otherwise the app keeps showing a signed-in shell where nothing loads.
  * A full page load rather than a router push, so no stale state survives. */
-function onUnauthorized() {
+export function onUnauthorized() {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(TOKEN_KEY);
   window.localStorage.removeItem(USER_KEY);
