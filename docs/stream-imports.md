@@ -24,7 +24,7 @@ Cloudinary is the canonical playback source. The original social URL is provenan
 
 ## Database and rollout
 
-**Apply `apps/api/src/db/migrations/0179_stream_imports.sql` by hand to D1.** Existing migrations 0135 (video) and 0136 (Channels) must also be present. Until all import tables exist, Admin reports setup incomplete and the import endpoints fail closed; existing Stream and video endpoints continue unchanged. Import settings default off.
+**Apply `apps/api/src/db/migrations/0180_stream_imports.sql` by hand to D1.** Existing migrations 0135 (video) and 0136 (Channels) must also be present. Until all import tables exist, Admin reports setup incomplete and the import endpoints fail closed; existing Stream and video endpoints continue unchanged. Import settings default off.
 
 Follow `COLLABORATION.md`: checks, feature commit/push, PR merge, then deploy API and Admin from clean main matching origin/main using the existing preflight deploy scripts. Do not deploy the feature branch.
 
