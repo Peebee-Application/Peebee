@@ -13,6 +13,7 @@ import { describeTxWhen } from "../../lib/wallet-when";
 import { CardFields, CardHostedNote, CardPaymentSteps, cardFromForm, emptyCard, type CardForm } from "../CardPayment";
 import { ConfirmationFooter } from "../ConfirmationFooter";
 import { api, errorMessage } from "../../lib/api";
+import { serverStaleSnapshot, staleSnapshot, subscribeStale } from "../../lib/stale-cache";
 import { useTranslate, type TranslationKey } from "../../lib/i18n";
 import { useNetworkStatus } from "../../lib/use-network-status";
 import { backspace, commitExpr, emptyExpr, evalWhole, exprAmount, pressDigit, pressOp, type Expr, type Op } from "../../lib/wallet-calc";
@@ -187,6 +188,7 @@ export function WalletScreen() {
   const router = useRouter();
   const search = useSearchParams();
   const online = useNetworkStatus();
+  const savedCopy = useSyncExternalStore(subscribeStale, staleSnapshot, serverStaleSnapshot);
   const tab = useSyncExternalStore(subscribeWalletTab, getWalletTab, () => "central" as Tab);
   const [wallet, setWallet] = useState<CustomerWallet | null>(null);
   const [wallets, setWallets] = useState<CustomerWalletSummary[]>([]);
@@ -416,7 +418,7 @@ export function WalletScreen() {
   }, [contacts, recent, shares, filter, query]);
 
   async function submitSend() {
-    if (!person || amount == null || busy || frozenFrom || over) return;
+    if (!person || amount == null || busy || frozenFrom || over || savedCopy.personal) return;
     setBusy(true);
     setResult({ kind: "processing", title: t("wallet_processing"), amount });
     setSheet(null);
@@ -457,9 +459,9 @@ export function WalletScreen() {
     result?.kind === "success"
       ? { label: t("wallet_done"), onClick: () => { setResult(null); setReview(false); openTab("central"); } }
       : sending && review && amount != null
-        ? { label: t("wallet_swipe_send", { amount: whole(amount) }), confirmation: true, busy, disabled: busy, detail: `UGX ${whole(amount)}`, onClick: submitSend }
+        ? { label: t("wallet_swipe_send", { amount: whole(amount) }), confirmation: true, busy, disabled: busy || savedCopy.personal, detail: `UGX ${whole(amount)}`, onClick: submitSend }
         : sending && !review
-          ? { label: t("wallet_continue"), detail: amount ? `UGX ${whole(amount)}` : undefined, disabled: !sendReady, onClick: () => { setIdemKey(newKey()); setReview(true); } }
+          ? { label: t("wallet_continue"), detail: amount ? `UGX ${whole(amount)}` : undefined, disabled: !sendReady || savedCopy.personal, onClick: () => { setIdemKey(newKey()); setReview(true); } }
           : null,
   );
   useRegisterNavBack(!!result || (sending && review), () => {

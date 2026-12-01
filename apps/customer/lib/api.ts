@@ -1,6 +1,7 @@
 import { customerDocumentUrl } from "./practice/mode";
 import { configurePracticeSession, createApiClient, friendlyErrorMessage } from "@peebee/shared";
 import { createCustomerFetch, leavePracticeForLiveSession } from "./live-session";
+import { createStaleFetch } from "./stale-fetch";
 
 export const TOKEN_KEY = "peebee_customer_token";
 export const USER_KEY = "peebee_customer_user";
@@ -26,7 +27,7 @@ function onUnauthorized() {
 
 export const api = createApiClient({
   baseUrl: process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000",
-  fetchImpl: createCustomerFetch(getStoredToken),
+  fetchImpl: createCustomerFetch(getStoredToken, createStaleFetch(fetch)),
   getToken: getStoredToken,
   onUnauthorized,
 });

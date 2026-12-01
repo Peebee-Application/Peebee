@@ -12,9 +12,13 @@ const PAGE_WAIT_MS = 4000;
 // v13 of the runtime cache drops API reads from that same visit. Activate
 // deletes every name that is not in KEEP_CACHES.
 // Release marker: publishing this file ships peebee-pages-v20.
+// peebee-public-v1 keeps shared catalogue reads (home designs, Buy, causes).
+// Signing out clears the runtime cache only, so the next person still gets a
+// home screen when the API is down. It is not a place for orders or wallets.
 const PAGE_CACHE = "peebee-pages-v20";
 const RUNTIME_CACHE = "peebee-runtime-v19";
-const KEEP_CACHES = [ASSET_CACHE, PAGE_CACHE, RUNTIME_CACHE];
+const PUBLIC_API_CACHE = "peebee-public-v1";
+const KEEP_CACHES = [ASSET_CACHE, PAGE_CACHE, RUNTIME_CACHE, PUBLIC_API_CACHE];
 // Wallet CSS from before a8cece2 defined an unscoped `.w-full` (z-index 60).
 // That file is content-hashed, so ASSET_CACHE would keep serving it to a
 // stale page. The asset cache name stays v1 so every other hashed chunk an
@@ -220,16 +224,45 @@ function isRscRequest(request, url) {
   return request.headers.has("RSC") || url.searchParams.has("_rsc");
 }
 
+function markStale(response) {
+  const headers = new Headers(response.headers);
+  headers.set("X-Peebee-Stale", "1");
+  return new Response(response.body, { status: response.status, headers });
+}
+
+// Shared public reads come from the network whenever it answers. A 500 or a
+// dropped connection uses the last good copy instead. Keep this list in step
+// with PUBLIC_SHARED_EXACT in packages/shared/src/public-stale.ts, except
+// /v1/car/config, which stays uncached here.
+function isPublicSharedGet(url) {
+  const p = url.pathname;
+  if (p === "/v1/restaurants/me" || p.startsWith("/v1/restaurants/me/")) return false;
+  if (p === "/v1/settings" || p === "/v1/auth/config" || p === "/v1/guest/config" || p === "/v1/channels/config" || p === "/v1/maps/public" || p === "/v1/marketplace/spotlight" || p === "/v1/marketplace/stores" || p === "/v1/marketplace/live" || p === "/v1/public/causes" || p === "/v1/public/channels-sitemap" || p === "/v1/restaurants" || p === "/v1/food/nearby-items" || p === "/v1/education/streams" || p === "/v1/education/institutions" || p === "/v1/education/catalog/home-config" || p === "/v1/education/catalog/courses" || p === "/v1/work/laundry/catalog" || p === "/v1/pharmacy/pharmacies") return true;
+  if (/^\/v1\/marketplace\/stores\/[^/]+$/.test(p) || /^\/v1\/marketplace\/stores\/[^/]+\/products$/.test(p) || /^\/v1\/marketplace\/products\/[^/]+$/.test(p)) return true;
+  if (/^\/v1\/restaurants\/[^/]+$/.test(p) || /^\/v1\/restaurants\/[^/]+\/menu$/.test(p)) return true;
+  if (/^\/v1\/education\/institutions\/[^/]+$/.test(p) || /^\/v1\/education\/catalog\/courses\/[^/]+$/.test(p)) return true;
+  return false;
+}
+
 // The platform's settings (Admin → Services switches among them) always come fresh when online, so a change shows the
-// next time the app asks. Offline, the last copy is used.
+// next time the app asks. A server error or a dropped connection uses the last copy.
 async function networkFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
   try {
     const response = await fetch(request, { cache: "no-store" });
-    if (response.ok) await cache.put(request, response.clone());
+    if (response.ok) {
+      await cache.put(request, response.clone());
+      if (response.headers.get("X-Peebee-Stale") === "1") return markStale(response);
+      return response;
+    }
+    if (response.status >= 500) {
+      const cached = await cache.match(request);
+      if (cached) return markStale(cached);
+    }
     return response;
   } catch {
-    return (await cache.match(request)) || Response.error();
+    const cached = await cache.match(request);
+    return cached ? markStale(cached) : Response.error();
   }
 }
 
@@ -273,8 +306,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname === "/v1/settings") {
-    event.respondWith(networkFirst(request, RUNTIME_CACHE));
+  if (isPublicSharedGet(url)) {
+    event.respondWith(networkFirst(request, PUBLIC_API_CACHE));
     return;
   }
 

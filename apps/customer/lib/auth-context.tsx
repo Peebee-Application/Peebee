@@ -5,6 +5,7 @@ import { resetNotificationSnapshots } from "@peebee/shared";
 import type { AuthUser } from "@peebee/shared";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { api, TOKEN_KEY, USER_KEY } from "./api";
+import { clearPersonalStale } from "./stale-cache";
 import { leavePracticeForLiveSession, revokeToken } from "./live-session";
 import { unsubscribeFromPush } from "./push";
 import { AUTH_CHANGE_EVENT } from "./cart";
@@ -97,6 +98,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // in, so it has to be cleared explicitly rather than just left to age
     // out on its own.
     navigator.serviceWorker?.controller?.postMessage("clear-runtime-cache");
+    // Reads the account id from storage before the lines below remove it.
+    void clearPersonalStale(null);
     window.localStorage.removeItem(TOKEN_KEY);
     window.localStorage.removeItem(USER_KEY);
     setUser(null);

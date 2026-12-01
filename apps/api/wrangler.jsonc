@@ -26,6 +26,7 @@
     {
       "binding": "RIDER_DOCS",
       "bucket_name": "peebee"
+      // Last-good public customer JSON is stored under public-stale/v1/ in this same bucket.
     }
   ],
   "ai": {
