@@ -11,6 +11,10 @@ on:
         description: Search phrase for the provider check
         type: string
         default: Uganda food
+      verify_download:
+        description: Also download and probe one short video per checked provider (no upload or publish)
+        type: boolean
+        default: false
   schedule:
     - cron: '*/5 * * * *'
 permissions:
@@ -44,6 +48,7 @@ jobs:
           STREAM_IMPORT_INSTALL_MEDIA_TOOLS: 'true'
           VERIFY_PLATFORM: ${{ inputs.verify_platform }}
           VERIFY_QUERY: ${{ inputs.verify_query }}
+          VERIFY_DOWNLOAD: ${{ inputs.verify_download }}
         run: |
           if [ -n "$VERIFY_PLATFORM" ] && [ "$VERIFY_PLATFORM" != "none" ]; then
             python tools/stream-importer/check_sources.py
