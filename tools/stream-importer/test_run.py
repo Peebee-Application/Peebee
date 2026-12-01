@@ -1,4 +1,5 @@
 import json
+import io
 from pathlib import Path
 import subprocess
 import tempfile
@@ -12,6 +13,14 @@ CONFIG = {"maxVideoMb": 40, "maxDurationSeconds": 180, "maxHeight": 720, "downlo
 
 
 class ImporterTests(unittest.TestCase):
+    def test_api_identifies_service_and_normalizes_machine_credential(self):
+        with patch.dict(runner.os.environ, {"PEEBEE_API_URL": "https://api.peebee.online", "STREAM_IMPORT_RUNNER_TOKEN": " test-only-token\n"}), patch.object(runner.urllib.request, "build_opener") as opener:
+            opener.return_value.open.return_value = io.BytesIO(b'{"kind":"idle"}')
+            self.assertEqual(runner.api("next", {}), {"kind": "idle"})
+            request = opener.return_value.open.call_args.args[0]
+            self.assertEqual(request.get_header("Authorization"), "Bearer test-only-token")
+            self.assertEqual(request.get_header("User-agent"), "Peebee-Stream-Importer/1.0")
+
     def test_media_setup_is_lazy_and_does_not_reinstall_present_tools(self):
         with patch.object(runner.shutil, "which", return_value="/usr/bin/tool"), patch.object(runner.subprocess, "run") as install:
             runner.ensure_media_tools()
