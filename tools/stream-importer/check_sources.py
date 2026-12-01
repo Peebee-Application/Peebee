@@ -1,4 +1,4 @@
-"""Explicit hosted provider smoke check. No Peebee writes, downloads or publication."""
+"""Explicit hosted provider smoke check. No Peebee writes, uploads or publication."""
 import json
 import os
 import subprocess
@@ -11,8 +11,8 @@ from run import ApifyError, download, search_videos
 
 def main():
     platform = os.environ.get("VERIFY_PLATFORM", "")
-    platforms = ["tiktok", "x", "instagram", "facebook"] if platform == "all" else [platform]
-    if any(p not in ("tiktok", "x", "instagram", "facebook") for p in platforms):
+    platforms = ["youtube", "tiktok", "x", "instagram", "facebook"] if platform == "all" else [platform]
+    if any(p not in ("youtube", "tiktok", "x", "instagram", "facebook") for p in platforms):
         raise ValueError("Choose a supported provider check")
     query = os.environ.get("VERIFY_QUERY", "Uganda food").strip()
     if not query or len(query) > 200:

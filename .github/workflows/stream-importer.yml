@@ -6,7 +6,7 @@ on:
         description: Search provider check only (does not import or publish)
         type: choice
         default: none
-        options: [none, tiktok, x, instagram, facebook, all]
+        options: [none, youtube, tiktok, x, instagram, facebook, all]
       verify_query:
         description: Search phrase for the provider check
         type: string
