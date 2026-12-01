@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import { PUBLIC_SHARED_EXACT, SW_UNCACHED_PUBLIC } from "@peebee/shared";
 
 const source = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
 
-function worker() {
+function worker(options?: { fetch?: (input: Request | string) => Promise<Response>; publicEntries?: [string, Response][] }) {
   const handlers = new Map<string, (event: Record<string, unknown>) => void>();
   const stores = new Map<string, Map<string, Response>>();
   const deletedCaches: string[] = [];
@@ -26,6 +27,7 @@ function worker() {
       keys: async () => [...map!.keys()].map((url) => new Request(url)),
     };
   }
+  if (options?.publicEntries) stores.set("peebee-public-v1", new Map(options.publicEntries));
   stores.set("peebee-assets-v1", new Map([
     [badUrl, new Response(leakedCss, { headers: { "content-type": "text/css" } })],
     [leakedUrl, new Response(leakedCss, { headers: { "content-type": "text/css" } })],
@@ -33,7 +35,7 @@ function worker() {
     ["https://app.peebee.online/_next/static/css/fresh.css", new Response(fixedCss, { headers: { "content-type": "text/css" } })],
   ]));
   vm.runInNewContext(source, {
-    URL, Request, Response, setTimeout, console,
+    URL, Request, Response, Headers, setTimeout, console,
     self: {
       location: new URL("https://app.peebee.online/sw.js"),
       addEventListener: (name: string, handler: (event: Record<string, unknown>) => void) => handlers.set(name, handler),
@@ -47,12 +49,13 @@ function worker() {
         for (const map of stores.values()) if (map.has(url)) return map.get(url)!.clone();
         return undefined;
       },
-      keys: async () => ["peebee-assets-v1", "peebee-pages-v13", "peebee-runtime-v12", "peebee-pages-v14", "peebee-runtime-v13", "peebee-pages-v15", "peebee-runtime-v14", "peebee-pages-v16", "peebee-runtime-v15", "peebee-pages-v17", "peebee-runtime-v16", "peebee-pages-v18", "peebee-runtime-v17", "peebee-pages-v19", "peebee-runtime-v18", "peebee-pages-v20", "peebee-runtime-v19"],
+      keys: async () => ["peebee-assets-v1", "peebee-public-v1", "peebee-pages-v13", "peebee-runtime-v12", "peebee-pages-v14", "peebee-runtime-v13", "peebee-pages-v15", "peebee-runtime-v14", "peebee-pages-v16", "peebee-runtime-v15", "peebee-pages-v17", "peebee-runtime-v16", "peebee-pages-v18", "peebee-runtime-v17", "peebee-pages-v19", "peebee-runtime-v18", "peebee-pages-v20", "peebee-runtime-v19"],
       delete: async (name: string) => { deletedCaches.push(name); stores.delete(name); return true; },
     },
     fetch: async (input: Request | string) => {
       const url = typeof input === "string" ? input : input.url;
       fetched.push(url);
+      if (options?.fetch) return options.fetch(input);
       return new Response("from-network", { status: 200, headers: { "content-type": "text/css" } });
     },
   });
@@ -63,6 +66,11 @@ test("customer worker drops stale pages and the leaked wallet CSS, and keeps oth
   const w = worker();
   assert.match(source, /peebee-pages-v20/);
   assert.match(source, /peebee-runtime-v19/);
+  assert.match(source, /peebee-public-v1/);
+  for (const path of PUBLIC_SHARED_EXACT) {
+    if ((SW_UNCACHED_PUBLIC as readonly string[]).includes(path)) assert.doesNotMatch(source, new RegExp(`p === "${path.replace(/\//g, "\\/")}"`));
+    else assert.match(source, new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  }
   assert.match(source, /skipWaiting\(\)/);
   let done: Promise<unknown> | undefined;
   w.handlers.get("activate")!({ waitUntil: (promise: Promise<unknown>) => { done = promise; } });
@@ -74,6 +82,7 @@ test("customer worker drops stale pages and the leaked wallet CSS, and keeps oth
   assert.equal(assets.has(w.leakedUrl), false);
   assert.equal(assets.has(w.goodUrl), true);
   assert.equal(assets.has("https://app.peebee.online/_next/static/css/fresh.css"), true);
+  assert.equal(w.deletedCaches.includes("peebee-public-v1"), false);
 
   let response: Promise<Response> | undefined;
   w.handlers.get("fetch")!({
@@ -84,4 +93,28 @@ test("customer worker drops stale pages and the leaked wallet CSS, and keeps oth
   const served = await response!;
   assert.equal(await served.text(), "from-network");
   assert.equal(assets.has(w.badUrl), false);
+});
+
+test("settings and the catalogue survive a 500, and signing out keeps that public cache", async () => {
+  const url = "https://api.peebee.online/v1/settings";
+  const w = worker({
+    publicEntries: [[url, new Response(JSON.stringify({ settings: { homeTemplates: { enabled: true } } }), { status: 200, headers: { "content-type": "application/json" } })]],
+    fetch: async () => new Response(JSON.stringify({ error: "internal_error" }), { status: 500, headers: { "content-type": "application/json" } }),
+  });
+  let response: Promise<Response> | undefined;
+  w.handlers.get("fetch")!({
+    request: new Request(url),
+    respondWith: (result: Promise<Response>) => { response = result; },
+    waitUntil: () => undefined,
+  });
+  const served = await response!;
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get("X-Peebee-Stale"), "1");
+  assert.equal((await served.json() as { settings: { homeTemplates: { enabled: boolean } } }).settings.homeTemplates.enabled, true);
+
+  let cleared: Promise<unknown> | undefined;
+  w.handlers.get("message")!({ data: "clear-runtime-cache", waitUntil: (promise: Promise<unknown>) => { cleared = promise; } });
+  await cleared;
+  assert.equal(w.deletedCaches.includes("peebee-public-v1"), false);
+  assert.equal(w.deletedCaches.includes("peebee-runtime-v19"), true);
 });

@@ -3,7 +3,8 @@
 import type { ListSummary, OrderRow } from "@peebee/shared";
 import { ChevronRight, Plus, ShoppingBag } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { staleSnapshot, subscribeStale } from "../../lib/stale-cache";
 import { ShoppingListModal } from "../../components/home/ShoppingListModal";
 import { api } from "../../lib/api";
 import { useTranslate } from "../../lib/i18n";
@@ -15,6 +16,7 @@ export default function OrdersPage() {
   const [activeOrder, setActiveOrder] = useState<OrderRow | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [showNewList, setShowNewList] = useState(false);
+  const savedOrders = useSyncExternalStore(subscribeStale, () => staleSnapshot().personal, () => false);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,7 +41,8 @@ export default function OrdersPage() {
         <button
           type="button"
           onClick={() => setShowNewList(true)}
-          className="inline-flex items-center gap-1.5 rounded-full bg-gold px-3.5 py-2 text-sm font-bold text-ink-gold"
+          disabled={savedOrders}
+          className="inline-flex items-center gap-1.5 rounded-full bg-gold px-3.5 py-2 text-sm font-bold text-ink-gold disabled:opacity-50"
         >
           <Plus className="h-4 w-4" strokeWidth={2.5} aria-hidden />
           {t("orders_new")}
