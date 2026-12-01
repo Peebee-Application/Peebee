@@ -47,7 +47,7 @@ export default function StreamImportsPage() {
       {(!overview.migrationApplied || !overview.runnerConfigured) && tab === "discover" && <div className="stream-notice"><span>Finish connecting your video importer to start searching.</span><button type="button" className="stream-text-button" onClick={() => setTab("settings")}>Open setup</button></div>}
       <section hidden={tab !== "settings"} className="space-y-3 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
         <h2 className="font-bold">Setup</h2>
-        <p className="text-sm text-ink-500">Database: {overview.migrationApplied ? "ready" : "migration required"}. Downloader token: {overview.runnerConfigured ? "configured" : "not configured"}.</p>
+        <p className="text-sm text-ink-500">Database: {overview.migrationApplied ? "ready" : "migration required"}. Social sources: {overview.socialPlatformsReady ? "ready" : "migration 0181 required"}. Downloader token: {overview.runnerConfigured ? "configured" : "not configured"}.</p>
         <p className="text-sm text-ink-500">Enable Channels and platform video, configure <Link href="/settings/video-ads" className="underline">Cloudinary in Video & ads</Link>, and connect the cron downloader. Cloudinary hosts every imported video.</p>
         <Link href="/settings/channels/review" className="inline-block text-sm font-bold underline">Open content review queue</Link>
       </section>

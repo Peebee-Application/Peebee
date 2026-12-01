@@ -17,6 +17,14 @@ export async function importsReady() {
 export async function requireImports() {
   if (!(await importsReady())) throw new ChannelsError("imports_unavailable", "Apply the Stream imports migration first.", 503);
 }
+/** SQLite cannot widen a CHECK in place; keep new providers off until the manual migration lands. */
+export async function socialPlatformsReady() {
+  const row = (await db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'stream_import_jobs'")).rows[0];
+  return ["'x'", "'instagram'", "'facebook'"].every(p => String(row?.sql ?? "").includes(p));
+}
+export async function requireImportPlatform(platform: string) {
+  if (!["youtube", "tiktok"].includes(platform) && !(await socialPlatformsReady())) throw new ChannelsError("social_migration_required", "Apply migration 0181_stream_social_platforms.sql before importing this source.", 503);
+}
 async function runningConfig(scheduled = true) {
   await requireImports();
   const cfg = await getStreamImportsConfig();
@@ -140,6 +148,7 @@ export async function discoveryResult(sourceId: string, token: string, videos: D
   if ((source.query || reference) && reference !== sourceReference(source)) throw new ChannelsError("source_changed", "Search rule changed while discovery was running.", 409);
   const state = (await db.execute({ sql: "SELECT id FROM stream_import_sources WHERE id = ? AND environment = ? AND lease_token = ? AND lease_until >= datetime('now')", args: [sourceId, env, token] })).rows[0];
   if (!state) throw new ChannelsError("lease_expired", "Discovery lease expired.", 409);
+  await requireImportPlatform(source.query ? source.platform : socialUrl(source.url)!.platform);
   // Check and consume the lease in the same transaction as inserting discovered videos.
   const statements = [
     { sql: "UPDATE stream_import_sources SET next_check_at = datetime('now', ?), lease_token = NULL, lease_until = NULL, last_error = ? WHERE id = ? AND environment = ? AND lease_token = ? AND lease_until >= datetime('now')", args: [`+${failed ? cfg.retryMinutes : source.query ? source.intervalMinutes : cfg.checkIntervalMinutes} minutes`, failed ? "Discovery failed; check downloader logs." : null, sourceId, env, token] },

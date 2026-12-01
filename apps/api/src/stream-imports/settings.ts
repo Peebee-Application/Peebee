@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { getRawSetting } from "../lib/settings.js";
 
-export function socialUrl(value: string, videoOnly = false): { platform: "youtube" | "tiktok"; id: string; url: string } | null {
+export const importPlatformSchema = z.enum(["youtube", "tiktok", "x", "instagram", "facebook"]);
+export type ImportPlatform = z.infer<typeof importPlatformSchema>;
+export function socialUrl(value: string, videoOnly = false): { platform: ImportPlatform; id: string; url: string } | null {
   try {
     const u = new URL(value);
     if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
@@ -15,6 +17,18 @@ export function socialUrl(value: string, videoOnly = false): { platform: "youtub
       const match = u.pathname.match(/^\/@([\w.-]+)\/video\/(\d+)\/?$/);
       if (match) return { platform: "tiktok", id: match[2]!, url: `https://www.tiktok.com/@${match[1]}/video/${match[2]}` };
       if (!videoOnly && /^\/@[\w.-]+\/?$/.test(u.pathname)) return { platform: "tiktok", id: "", url: u.href };
+    }
+    if (["x.com", "twitter.com", "mobile.twitter.com"].includes(host)) {
+      const match = u.pathname.match(/^\/(?:[\w]{1,15}|i\/web)\/status\/(\d+)(?:\/video\/\d+)?\/?$/);
+      if (match) return { platform: "x", id: match[1]!, url: `https://x.com/i/web/status/${match[1]}` };
+    }
+    if (host === "instagram.com") {
+      const match = u.pathname.match(/^\/(?:reel|reels|p)\/([\w-]+)\/?$/);
+      if (match) return { platform: "instagram", id: match[1]!, url: `https://www.instagram.com/reel/${match[1]}/` };
+    }
+    if (["facebook.com", "m.facebook.com", "web.facebook.com"].includes(host)) {
+      const id = u.pathname.match(/^\/reel\/(\d+)\/?$/)?.[1] ?? u.pathname.match(/^\/[\w.-]+\/videos\/(\d+)\/?$/)?.[1] ?? (u.pathname === "/watch/" || u.pathname === "/watch" ? u.searchParams.get("v") : null);
+      if (id && /^\d+$/.test(id)) return { platform: "facebook", id, url: `https://www.facebook.com/reel/${id}/` };
     }
   } catch { /* invalid URL */ }
   return null;
@@ -66,7 +80,7 @@ export const streamImportsSchema = z.object({
     botId: z.string().min(1).max(100),
     url: z.string().max(500).default(""),
     query: z.string().trim().max(200).default(""),
-    platform: z.enum(["youtube", "tiktok"]).default("youtube"),
+    platform: importPlatformSchema.default("youtube"),
     filters: searchFiltersSchema.default(() => searchFiltersSchema.parse({})),
     selectCount: integer(1, 50, 2),
     intervalMinutes: integer(5, 10080, 60),

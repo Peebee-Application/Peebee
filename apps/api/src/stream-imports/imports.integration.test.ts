@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { splitSqlStatements } from "../db/split-sql.js";
 import { randomUUID } from "node:crypto";
 import { setup } from "../channels/test-harness.js";
 import { setSetting } from "../lib/settings.js";
@@ -156,4 +158,52 @@ test("imports: retry reuses Cloudinary ID, expired lease is rejected, paused sou
   await w.client.execute("UPDATE stream_import_sources SET next_check_at = datetime('now', '-1 minute')");
   await w.discover();
   assert.equal(Number((await w.client.execute("SELECT COUNT(*) AS n FROM stream_import_jobs")).rows[0]!.n), 1);
+});
+
+
+test("imports: social providers canonicalize URLs, queue owned jobs and skip duplicates", async () => {
+  const w = await world();
+  await w.save({ enabled: false });
+  const sources = [
+    { platform: "x", url: "https://twitter.com/chef/status/12345/video/1", canonical: "https://x.com/i/web/status/12345" },
+    { platform: "instagram", url: "https://www.instagram.com/p/Ab_cd-1/?igsh=track", canonical: "https://www.instagram.com/reel/Ab_cd-1/" },
+    { platform: "facebook", url: "https://m.facebook.com/watch/?v=12345", canonical: "https://www.facebook.com/reel/12345/" },
+  ];
+  for (const source of sources) {
+    assert.equal(socialUrl(source.url, true)?.url, source.canonical);
+    const search = await w.call("/admin/stream-imports/search", { token: w.admin, body: { query: "Uganda", platform: source.platform } });
+    assert.equal(search.status, 200, search.text);
+    const work = await w.runner("next");
+    assert.equal(work.json.search.platform, source.platform);
+    assert.equal((await w.runner(`searches/${search.json.searchId}/result`, { leaseToken: work.json.leaseToken, videos: [{ url: source.url, title: "Food", creator: "Chef", duration: 21 }] })).status, 200);
+    const body = { searchId: search.json.searchId, urls: [source.canonical], botId: w.bot.user_id, filters: w.config.sources[0]!.filters };
+    const publish = await w.call("/admin/stream-imports/publish", { token: w.admin, body });
+    assert.equal(publish.json.queued, 1, publish.text);
+    const duplicate = await w.call("/admin/stream-imports/publish", { token: w.admin, body });
+    assert.equal(duplicate.json.duplicates, 1, duplicate.text);
+  }
+  const jobs = (await w.client.execute("SELECT platform, bot_id, status FROM stream_import_jobs")).rows;
+  assert.equal(jobs.length, 3);
+  assert.ok(jobs.every(j => j.bot_id === w.bot.user_id && j.status === "queued"));
+  for (const url of ["https://x.com.evil.test/chef/status/12345", "https://facebook.com/share/r/code/", "https://instagram.com/chef/", "https://x.com/chef", "https://instagram.com:444/reel/abc/"]) assert.equal(socialUrl(url, true), null);
+});
+
+test("imports: social migration preserves old jobs and guards providers until applied", async () => {
+  const w = await world();
+  await w.discover();
+  const before = (await w.client.execute("SELECT * FROM stream_import_jobs")).rows;
+  const schema = String((await w.client.execute("SELECT sql FROM sqlite_master WHERE name = 'stream_import_jobs'")).rows[0]!.sql);
+  await w.client.execute(schema.replace('"stream_import_jobs"', 'legacy_import_jobs').replace('stream_import_jobs (', 'legacy_import_jobs (').replace("'youtube', 'tiktok', 'x', 'instagram', 'facebook'", "'youtube', 'tiktok'"));
+  await w.client.execute("INSERT INTO legacy_import_jobs SELECT * FROM stream_import_jobs");
+  await w.client.execute("DROP TABLE stream_import_jobs");
+  await w.client.execute("ALTER TABLE legacy_import_jobs RENAME TO stream_import_jobs");
+  assert.equal((await w.call("/admin/stream-imports", { token: w.admin })).json.socialPlatformsReady, false);
+  const search = await w.call("/admin/stream-imports/search", { token: w.admin, body: { query: "Food", platform: "instagram" } });
+  assert.equal(search.status, 503, search.text);
+  assert.equal(search.json.error, "social_migration_required");
+  for (const sql of splitSqlStatements(readFileSync("src/db/migrations/0181_stream_social_platforms.sql", "utf8"))) await w.client.execute(sql);
+  assert.deepEqual((await w.client.execute("SELECT * FROM stream_import_jobs")).rows, before);
+  assert.equal((await w.call("/admin/stream-imports", { token: w.admin })).json.socialPlatformsReady, true);
+  const after = await w.call("/admin/stream-imports/search", { token: w.admin, body: { query: "Food", platform: "instagram" } });
+  assert.equal(after.status, 200, after.text);
 });

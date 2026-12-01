@@ -13,6 +13,39 @@ CONFIG = {"maxVideoMb": 40, "maxDurationSeconds": 180, "maxHeight": 720, "downlo
 
 
 class ImporterTests(unittest.TestCase):
+    def test_social_search_uses_bounded_video_search_and_normalizes_reels(self):
+        instagram = {"type": "Video", "url": "https://www.instagram.com/p/ABC/", "caption": "Food", "ownerUsername": "chef", "videoDuration": 25.5, "dimensionsWidth": 1080, "dimensionsHeight": 1920, "videoPlayCount": 123, "timestamp": "2026-11-30T12:00:00Z", "displayUrl": "https://example.com/cover.jpg"}
+        facebook = {"url": "https://www.facebook.com/reel/123/", "caption": "Food", "authorName": "Chef", "durationMs": 21000, "thumbnailUrl": "https://example.com/cover.jpg"}
+        tweet = {"url": "https://x.com/chef/status/123", "text": "Food", "viewCount": 9, "author": {"userName": "chef"}, "createdAt": "Mon Nov 30 12:00:00 +0000 2026", "extendedEntities": {"media": [{"type": "video", "video_info": {"duration_millis": 25000}, "original_info": {"width": 720, "height": 1280}}]}}
+        cases = [("instagram", instagram, "apify~instagram-search-scraper", "searchLimit", 25.5), ("facebook", facebook, "apify~facebook-search-scraper", "resultsLimit", 21), ("x", tweet, "apidojo~twitter-scraper-lite", "maxItems", 25)]
+        for provider, item, actor, key, expected in cases:
+            with self.subTest(provider=provider), patch.object(runner, "apify_items", return_value=[item, item]) as adapter:
+                videos = runner.search_videos("Uganda food", provider, CONFIG)
+                self.assertEqual(len(videos), 1)
+                self.assertEqual(videos[0]["duration"], expected)
+                self.assertEqual(adapter.call_args.args[0], actor)
+                self.assertEqual(adapter.call_args.args[1][key], CONFIG["searchResultLimit"])
+                if provider == "facebook":
+                    self.assertIsNone(videos[0]["views"])
+                    self.assertIsNone(videos[0]["height"])
+                if provider == "x":
+                    self.assertIn("filter:videos", adapter.call_args.args[1]["searchTerms"][0])
+
+    def test_provider_errors_are_not_presented_as_empty_success_and_token_is_trimmed(self):
+        with patch.dict(runner.os.environ, {"APIFY_TOKEN": " test-token\n"}), patch.object(runner.urllib.request, "build_opener") as opener:
+            opener.return_value.open.return_value = io.BytesIO(b'[{"error":"access_denied"}]')
+            with self.assertRaises(ValueError):
+                runner.search_videos("food", "facebook", CONFIG)
+            request = opener.return_value.open.call_args.args[0]
+            self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+            self.assertNotIn("test-token", request.full_url)
+            opener.return_value.open.return_value = io.BytesIO(b'[{"error":"no_items"}]')
+            self.assertEqual(runner.search_videos("food", "instagram", CONFIG), [])
+
+    def test_x_search_does_not_return_image_only_posts(self):
+        with patch.object(runner, "apify_items", return_value=[{"url": "https://x.com/chef/status/123", "extendedEntities": {"media": [{"type":"photo"}]}}]):
+            self.assertEqual(runner.search_videos("food", "x", CONFIG), [])
+
     def test_search_can_use_public_listing_when_full_player_metadata_fails(self):
         listing = {"entries": [{"url": "https://www.youtube.com/watch?v=abcdefghijk", "title": "Food", "duration": 30, "view_count": 800}]}
         failure = subprocess.CalledProcessError(1, ["yt-dlp"], stderr="Sign in to confirm you're not a bot")
