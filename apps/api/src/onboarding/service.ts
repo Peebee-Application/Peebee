@@ -254,13 +254,20 @@ export async function activate(token:string,password:string) {
 }
 
 /** Retry unsent invitations after a provider is configured. Sent/uncertain sends
- * are excluded so the heartbeat cannot repeatedly message the same recipient. */
+ * are excluded so the heartbeat cannot repeatedly message the same recipient.
+ *
+ * Start from onboarding_accounts, not from users. user_id is unique, so there
+ * are at most as many accounts as users, but a join that starts at users makes
+ * SQLite read every user. The partial index on unactivated accounts
+ * (idx_onboarding_accounts_unactivated) then seeks that slice in created_at order.
+ * The predicates are unchanged. */
 export async function sweepActivationMessages():Promise<number> {
   if(!(await hasTable('onboarding_accounts')))return 0;
   const settings=await onboardingSettings();
   if(!settings.enabled||!settings.channels.some(ch=>settings.providers[ch]))return 0;
-  const result=await db.execute({sql:`SELECT a.id FROM onboarding_accounts a JOIN users u ON u.id=a.user_id
-    WHERE a.activated_at IS NULL AND u.status='active'
+  const result=await db.execute({sql:`SELECT a.id FROM onboarding_accounts a
+    WHERE a.activated_at IS NULL
+      AND EXISTS (SELECT 1 FROM users u WHERE u.id=a.user_id AND u.status='active')
       AND (a.last_invited_at IS NULL OR a.last_invited_at<=datetime('now',?))
       AND NOT EXISTS (SELECT 1 FROM onboarding_deliveries d WHERE d.account_id=a.id AND d.status IN ('sent','sending'))
       AND (SELECT COUNT(*) FROM onboarding_deliveries d WHERE d.account_id=a.id AND d.status='failed')<?

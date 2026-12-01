@@ -10,7 +10,7 @@ import { getTaxipressSettings, offeredLanguages } from "./settings.js";
 import { joinLine, TaxipressError } from "./queue.js";
 import { taxipressReady } from "./service.js";
 import { seatingReady } from "./seats.js";
-import { hasColumn } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
 import { priceBooking, saveDetails, type BookingDetailsInput } from "./details.js";
 
 type Row = Record<string, unknown>;
@@ -20,8 +20,7 @@ const isoDateTime = (value: string) => {
 };
 
 export async function scheduledDeparturesReady() {
-  const row = await db.execute({sql:"SELECT 1 FROM sqlite_master WHERE type='table' AND name='taxipress_departures'",args:[]});
-  return row.rows.length > 0;
+  return hasTable("taxipress_departures");
 }
 
 async function expireUnpaidFutureTickets() {

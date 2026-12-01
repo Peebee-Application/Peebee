@@ -533,6 +533,7 @@ test("work: until migration 0098 is applied everything answers 'upgrade pending'
   assert.equal((await call("/catalog", { token: customer })).status, 200);
   await client.execute("DROP TABLE work_events");
   resetWorkSchemaCache();
+  resetSchemaCache();
   const gated = await call("/catalog", { token: customer });
   assert.equal(gated.status, 503);
   assert.equal(gated.json.error, "work_upgrade_pending");
