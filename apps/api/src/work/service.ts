@@ -1,5 +1,5 @@
 import { db, executeBatch, type DbStatement } from "../db/client.js";
-import { tablesExist } from "../lib/schema.js";
+import { hasColumn, tablesExist } from "../lib/schema.js";
 import { newId } from "../lib/ids.js";
 import { haversineKm } from "../lib/geo.js";
 import type { PlatformEnvironment } from "../lib/settings.js";
@@ -45,7 +45,7 @@ export async function workExtrasReady(): Promise<boolean> {
   let ok = false;
   try {
     const tables = (await tablesExist(["work_job_photos", "work_messages"])) ? 2 : 0;
-    const col = (await db.execute({ sql: "SELECT 1 FROM pragma_table_info('work_jobs') WHERE name = 'rematch_count'", args: [] })).rows.length > 0;
+    const col = await hasColumn("work_jobs", "rematch_count");
     ok = tables === 2 && col;
   } catch {
     ok = false;
