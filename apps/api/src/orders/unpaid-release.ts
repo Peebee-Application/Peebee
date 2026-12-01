@@ -1,4 +1,5 @@
 import { db } from "../db/client.js";
+import { isD1Overloaded } from "../lib/d1-load.js";
 import { newId } from "../lib/ids.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { reconcilePayment } from "../payments/reconciliation.js";
@@ -78,6 +79,7 @@ export async function sweepUnpaidAssignments(): Promise<{ released: number; skip
         }).catch(() => {});
       }
     } catch (err) {
+      if (isD1Overloaded(err)) throw err;
       skipped += 1;
       console.error("Unpaid-assignment release failed for", order.id, err);
     }
@@ -171,6 +173,7 @@ export async function sweepStuckFunding(): Promise<{ released: number; skipped: 
         }).catch(() => {});
       }
     } catch (err) {
+      if (isD1Overloaded(err)) throw err;
       skipped += 1;
       console.error("Stuck-funding release failed for", order.id, err);
     }

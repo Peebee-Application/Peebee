@@ -6,9 +6,13 @@ import type { InArgs } from "@libsql/client";
 import { db } from "../db/client.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { peebeeRolePredicate } from "../auth/roles.js";
+import { hasTable } from "../lib/schema.js";
+import { roleCountSelect } from "./role-count.js";
 import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
+import { d1BackoffActive, isD1Overloaded, noteD1Overload } from "../lib/d1-load.js";
 import { paymentsIntegrationStatus } from "../payments/service.js";
 import { getR2Bucket } from "../storage/r2.js";
+import { lateFlagsByPayment } from "./recent-failed-payments.js";
 import { logActivity, revertActivity } from "./activity.js";
 import {
   ADMIN_ROLES,
@@ -123,15 +127,41 @@ function resolveViewEnvironment(c: { req: { query(name: string): string | undefi
   return requested === "live" || requested === "sandbox" ? requested : active;
 }
 
+/** The overview polls these two reads. Remembering the answer for a short
+ * while keeps a second tab, and a client that still polls quickly, off D1.
+ * Tests read straight through so a fixture change shows up at once. */
+const OVERVIEW_CACHE_MS = process.env.NODE_TEST_CONTEXT ? 0 : 45_000;
+const overviewCache = new Map<string, { at: number; body: unknown }>();
+
+function readOverviewCache(key: string): unknown | undefined {
+  if (OVERVIEW_CACHE_MS <= 0) return undefined;
+  const hit = overviewCache.get(key);
+  if (!hit || Date.now() - hit.at >= OVERVIEW_CACHE_MS) return undefined;
+  return hit.body;
+}
+
+function writeOverviewCache(key: string, body: unknown): void {
+  if (OVERVIEW_CACHE_MS <= 0) return;
+  overviewCache.set(key, { at: Date.now(), body });
+}
+
+function databaseBusy(c: { json: (body: unknown, status?: number) => Response }): Response {
+  return c.json({ error: "overloaded", message: "The database is busy. Try again in a minute." }, 503);
+}
+
 adminRoutes.get("/admin/stats", requirePermission("stats.view"), async (c) => {
+  if (d1BackoffActive()) return databaseBusy(c);
+  try {
   const environment = resolveViewEnvironment(c, await getPlatformEnvironment());
-  const customerRole = await peebeeRolePredicate("u", "customer");
-  const riderRole = await peebeeRolePredicate("u", "rider");
+  const cached = readOverviewCache(`stats:${environment}`);
+  if (cached) return c.json(cached);
+  const demo = demoPeopleFilter(environment, "u.id");
+  const rolesReady = await hasTable("user_roles");
   const [users, riders, restaurants, ordersByStage, paymentsByStatus, settled] = await Promise.all([
     db.execute(
-      `SELECT 'customer' AS role, COUNT(*) AS n FROM users u WHERE ${customerRole} AND ${demoPeopleFilter(environment, "u.id")}
+      `${roleCountSelect("customer", demo, rolesReady)}
        UNION ALL
-       SELECT 'rider' AS role, COUNT(*) AS n FROM users u WHERE ${riderRole} AND ${demoPeopleFilter(environment, "u.id")}`,
+       ${roleCountSelect("rider", demo, rolesReady)}`,
     ),
     db.execute(
       `SELECT
@@ -165,7 +195,7 @@ adminRoutes.get("/admin/stats", requirePermission("stats.view"), async (c) => {
     paymentCounts[row.status as string] = row.n as number;
   }
 
-  return c.json({
+  const body = {
     stats: {
       totalCustomers: usersByRole.customer ?? 0,
       totalRiders: usersByRole.rider ?? 0,
@@ -176,7 +206,14 @@ adminRoutes.get("/admin/stats", requirePermission("stats.view"), async (c) => {
       paymentsByStatus: paymentCounts,
       settledGmv: Number((settled.rows[0] as Row)?.total ?? 0),
     },
-  });
+  };
+  writeOverviewCache(`stats:${environment}`, body);
+  return c.json(body);
+  } catch (error) {
+    if (!isD1Overloaded(error)) throw error;
+    noteD1Overload();
+    return databaseBusy(c);
+  }
 });
 
 type OverviewRange = "today" | "week" | "month" | "all";
@@ -248,33 +285,58 @@ adminRoutes.get("/admin/stats/orders", requirePermission("stats.view"), async (c
 });
 
 adminRoutes.get("/admin/integrations", requirePermission("integrations.view"), async (c) => {
-  let storageConfigured = true;
+  if (d1BackoffActive()) return databaseBusy(c);
   try {
-    getR2Bucket();
-  } catch {
-    storageConfigured = false;
+    const environment = await getPlatformEnvironment();
+    const cached = readOverviewCache(`integrations:${environment}`);
+    if (cached) return c.json(cached);
+
+    let storageConfigured = true;
+    try {
+      getR2Bucket();
+    } catch {
+      storageConfigured = false;
+    }
+
+    // Ten newest failed payments in this environment. The late-watch flag is a
+    // second query for those ids only, so provider_operations is read once
+    // instead of once per payment. That table has no index on
+    // (business_type, business_id).
+    const failed = await db.execute({
+      sql: `SELECT p.id, p.order_id, p.type, p.amount, p.currency, p.msisdn, p.created_at
+            FROM payments p
+            WHERE p.status = 'failed'
+              AND EXISTS (SELECT 1 FROM orders o WHERE o.id = p.order_id AND o.environment = ?)
+            ORDER BY p.created_at DESC
+            LIMIT 10`,
+      args: [environment],
+    });
+    const ids = failed.rows.map((row) => String((row as Row).id));
+    const flags = new Map<string, "watching" | "credited" | null>();
+    if (ids.length > 0) {
+      const ops = await db.execute({
+        sql: `SELECT business_id, failure_code, status, created_at
+              FROM provider_operations
+              WHERE business_type = 'payment' AND business_id IN (${ids.map(() => "?").join(",")})`,
+        args: ids,
+      });
+      for (const [id, flag] of lateFlagsByPayment(ops.rows as Row[])) flags.set(id, flag);
+    }
+
+    const body = {
+      integrations: {
+        mobileMoney: await paymentsIntegrationStatus(),
+        storage: { configured: storageConfigured },
+      },
+      recentFailedPayments: failed.rows.map((row) => ({ ...(row as Row), late: flags.get(String((row as Row).id)) ?? null })),
+    };
+    writeOverviewCache(`integrations:${environment}`, body);
+    return c.json(body);
+  } catch (error) {
+    if (!isD1Overloaded(error)) throw error;
+    noteD1Overload();
+    return databaseBusy(c);
   }
-
-  const failed = await db.execute({
-    sql: `SELECT p.id, p.order_id, p.type, p.amount, p.currency, p.msisdn, p.created_at,
-                 (SELECT CASE WHEN po.failure_code = 'late_credited' THEN 'credited'
-                              WHEN po.failure_code = 'timed_out' AND po.status NOT IN ('successful', 'failed') THEN 'watching' END
-                    FROM provider_operations po
-                   WHERE po.business_type = 'payment' AND po.business_id = p.id
-                   ORDER BY po.created_at DESC LIMIT 1) AS late
-          FROM payments p JOIN orders o ON o.id = p.order_id
-          WHERE p.status = 'failed' AND o.environment = ?
-          ORDER BY p.created_at DESC LIMIT 10`,
-    args: [await getPlatformEnvironment()],
-  });
-
-  return c.json({
-    integrations: {
-      mobileMoney: await paymentsIntegrationStatus(),
-      storage: { configured: storageConfigured },
-    },
-    recentFailedPayments: failed.rows,
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -289,21 +351,24 @@ adminRoutes.get("/admin/customers", requirePermission("customers.view"), async (
   // their most recent order's pickup point, the closest thing to "where
   // this customer actually is" that already exists in the schema.
   const citySubquery = `(SELECT o.pickup_area FROM orders o WHERE o.customer_id = u.id AND o.environment = ? ORDER BY o.created_at DESC LIMIT 1) as city`;
+  // Pick the 100 accounts first. The order count and city lookup then run
+  // only for those rows, not once per user before the limit.
+  const accountSql = `SELECT id, name, phone, email, status, created_at, profile_photo_key, phone_verified_at, email_verified_at
+    FROM users u WHERE ${customerRole} AND ${demoPeopleFilter(environment, "u.id")}`;
   const res = await db.execute(
     q
       ? {
           sql: `SELECT u.id, u.name, u.phone, u.email, u.status, u.created_at, u.profile_photo_key, u.phone_verified_at, u.email_verified_at,
                   (SELECT COUNT(*) FROM orders WHERE customer_id = u.id AND environment = ?) as order_count,
                   ${citySubquery}
-                FROM users u WHERE ${customerRole} AND ${demoPeopleFilter(environment, "u.id")} AND (u.name LIKE ? OR u.phone LIKE ?)
-                ORDER BY u.created_at DESC LIMIT 100`,
+                FROM (${accountSql} AND (u.name LIKE ? OR u.phone LIKE ?) ORDER BY u.created_at DESC LIMIT 100) u`,
           args: [environment, environment, `%${q}%`, `%${q}%`],
         }
       : {
           sql: `SELECT u.id, u.name, u.phone, u.email, u.status, u.created_at, u.profile_photo_key, u.phone_verified_at, u.email_verified_at,
              (SELECT COUNT(*) FROM orders WHERE customer_id = u.id AND environment = ?) as order_count,
              ${citySubquery}
-           FROM users u WHERE ${customerRole} AND ${demoPeopleFilter(environment, "u.id")} ORDER BY u.created_at DESC LIMIT 100`,
+           FROM (${accountSql} ORDER BY u.created_at DESC LIMIT 100) u`,
           args: [environment, environment],
         },
   );
