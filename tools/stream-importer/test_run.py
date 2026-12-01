@@ -112,6 +112,7 @@ class ImporterTests(unittest.TestCase):
             with patch.object(runner, "ensure_media_tools"), patch.object(runner, "ytdlp", return_value=str(original)) as extractor, patch.object(runner.subprocess, "run", side_effect=process):
                 self.assertEqual(runner.download({"config": CONFIG, "url": "https://www.facebook.com/reel/123/"}, directory), normalized.resolve())
                 self.assertTrue(extractor.call_args.args[0][extractor.call_args.args[0].index("--format") + 1].endswith("/best"))
+                self.assertEqual(extractor.call_args.args[0][extractor.call_args.args[0].index("--match-filter") + 1], "duration <=? 180")
                 self.assertEqual([args[0] for args in calls], ["ffprobe", "ffmpeg", "ffprobe"])
                 self.assertIn("scale=-2:trunc(min(ih\\,720)/2)*2", calls[1])
             normalized.write_bytes(b"stale")

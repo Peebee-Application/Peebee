@@ -211,7 +211,9 @@ def download(work, directory):
         return seconds
     output = ytdlp([
         "--no-playlist", "--no-simulate", "--no-progress", "--max-filesize", str(cfg["maxVideoMb"]) + "M",
-        "--match-filter", "duration <= " + str(cfg["maxDurationSeconds"]),
+        # Instagram can omit duration from extractor metadata. ffprobe below is
+        # authoritative, so allow unknown metadata here and enforce the actual limit.
+        "--match-filter", "duration <=? " + str(cfg["maxDurationSeconds"]),
         "--format", f"bv[height<={cfg['maxHeight']}]+ba/b[height<={cfg['maxHeight']}]/best",
         "--merge-output-format", "mp4", "--print", "after_move:filepath",
         "--output", str(Path(directory) / "video.%(ext)s"), "--", work["url"],
