@@ -77,7 +77,7 @@ export function StreamImportSearch({ bots, onRule, onPublished, searchTimeoutSec
           if (!stopped) { setStatus("failed"); setMessage(""); setError("The background search is taking too long. Try again, or use direct search in Settings."); }
           return;
         }
-        const response = await importRequest<{ status: string; results: ImportVideo[]; error: string | null }>(`/admin/stream-imports/search/${searchId}`);
+        const response = await importRequest<{ status: string; results: ImportVideo[]; error: string | null }>(`/admin/stream-imports/search/${searchId}`, undefined, undefined, AbortSignal.timeout(Math.max(1, (searchTimeoutSeconds + 10) * 1000 - (Date.now() - searchStartedAt.current))));
         if (stopped) return;
         setStatus(response.status); setResults(response.results); setSearchTime(Date.now() / 1000);
         if (response.error) setError(response.error);
