@@ -11,6 +11,7 @@ import { useModules } from "../lib/modules";
 import { BrandHeader } from "./BrandHeader";
 import { HeaderWordmark } from "./HeaderWordmark";
 import { OfflineBanner } from "./OfflineBanner";
+import { StaleDataNotice } from "./StaleDataNotice";
 
 const brandDescriptionId = "customer-current-location";
 const taglines = ["Go with Peebee", "Food, rides and more", "Find your next stop", "Shop closer to home"];
@@ -108,6 +109,7 @@ export function CustomerChrome({ children, navigation, hasNav }: { children: Rea
         <main ref={pane} className={`customer-content-pane ${hasNav ? "customer-nav-content-clearance" : ""}`}
           onScroll={event => scrollPositions.current.set(pathname, event.currentTarget.scrollTop)}>
           <OfflineBanner />
+          <StaleDataNotice />
           <div ref={content} className="customer-chrome-content">{children}</div>
         </main>
         {navigation}

@@ -61,6 +61,7 @@ import { appUpdatesAdminRoutes, appUpdatesRoutes } from "./app-updates/routes.js
 import { practiceRoutes } from "./practice/routes.js";
 import { primeDemoAccounts } from "./practice/people.js";
 import { practiceScope } from "./practice/scope.js";
+import { publicStaleMiddleware } from "./lib/stale-public.js";
 import { speechRoutes } from "./speech/routes.js";
 import { stageAdminRoutes, stageRoutes } from "./stages/routes.js";
 import { userRoutes } from "./users/routes.js";
@@ -168,6 +169,7 @@ app.use("*", (c, next) => {
     },
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization", "X-Chat-Secret", "X-Merchant-Id", "X-File-Name", "X-Phone-Proof", "X-Upload-Length", "X-Security-Grant"],
+    exposeHeaders: ["X-Peebee-Stale", "X-Peebee-Stale-At"],
   })(c, next);
 });
 
@@ -295,6 +297,9 @@ app.get("/v1", (c) =>
   }),
 );
 
+// Last-good public JSON when D1 or a handler fails. Registered outside the database
+// middleware so a down database still has a copy to serve. See lib/stale-public.ts.
+app.use("/v1/*", publicStaleMiddleware());
 // Requests made with a practice session token are answered from the practice database; see practice/scope.ts.
 app.use("/v1/*", practiceScope);
 // Money alerts run after the response. waitUntil keeps them alive on a Worker.

@@ -15,6 +15,7 @@ import { HeaderDrawerProvider } from "../lib/header-drawer";
 import { ChatDrawerShell } from "../lib/chat-drawer";
 import { FoodBusinessTheme } from "./FoodBusinessTheme";
 import { OfflineBanner } from "./OfflineBanner";
+import { StaleDataNotice } from "./StaleDataNotice";
 import { GuestAccessProvider } from "../lib/guest-access";
 import { PracticeModeBanner, PracticeModeGuard, PracticeModePrompt } from "./PracticeMode";
 import { isNavigationOverlayOpen, subscribeToNavigationOverlay } from "../lib/location-flow-state";
@@ -67,6 +68,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <CustomerChrome navigation={navigation} hasNav={showNav}>{page}</CustomerChrome>
       ) : <>
         <OfflineBanner />
+        <StaleDataNotice />
         <main className={`mx-auto min-h-dvh max-w-lg ${showNav && !isSpotlight ? "customer-nav-content-clearance" : ""}`}>{page}</main>
         {navigation}
       </>}
