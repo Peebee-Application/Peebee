@@ -20,7 +20,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: peebee-stream-importer
+  # Read-only diagnostics must not hold up the live publishing queue.
+  group: ${{ inputs.verify_platform && inputs.verify_platform != 'none' && format('peebee-source-check-{0}', github.run_id) || 'peebee-stream-importer' }}
   cancel-in-progress: false
 jobs:
   import:
