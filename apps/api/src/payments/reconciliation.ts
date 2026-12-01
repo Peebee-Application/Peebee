@@ -1,6 +1,7 @@
 import { db, executeBatch, type DbStatement } from "../db/client.js";
 import { notifyGuest } from "../guest/notify.js";
 import { postLedgerTransaction } from "../ledger/service.js";
+import { isD1Overloaded } from "../lib/d1-load.js";
 import { newId } from "../lib/ids.js";
 import { getPaymentsLateWatchHours, getPaymentsPendingTimeoutMinutes, invalidateSettingsCache, type PlatformEnvironment } from "../lib/settings.js";
 import { notifyUser } from "../lib/webpush.js";
@@ -134,6 +135,7 @@ async function watchLatePayment(payment: Row, op: Row): Promise<DbPaymentStatus>
       expectedCurrency: String(payment.currency),
     });
   } catch (err) {
+    if (isD1Overloaded(err)) throw err;
     console.error("Late-payment check failed", paymentId, err);
     await markOperationProgress(op, "unknown");
     return "failed";
@@ -416,6 +418,7 @@ export async function sweepProviderOperations(limit = 50): Promise<{ checked: nu
       else if (operation.business_type === "merchant_settlement") await reconcileMerchantSettlement(String(operation.business_id));
       else throw new Error(`Unsupported provider operation ${String(operation.business_type)}`);
     } catch (error) {
+      if (isD1Overloaded(error)) throw error;
       failed += 1;
       console.error("Provider reconciliation failed", operation.id, error);
       await db.execute({

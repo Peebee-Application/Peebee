@@ -10,6 +10,7 @@
  */
 
 import { db } from "../db/client.js";
+import { isD1Overloaded } from "../lib/d1-load.js";
 import { hasColumn } from "../lib/schema.js";
 import { grantCredit } from "../offers/credit.js";
 import { applyDepositBonus } from "../offers/deposit-bonus.js";
@@ -124,7 +125,11 @@ export async function sweepPendingTopups(limit = 50): Promise<{ checked: number;
                  OR (created_at > datetime('now', '-3 days') AND updated_at <= datetime('now', '-60 minutes')))
           ORDER BY created_at LIMIT ?`,
     args: [limit],
-  }).catch(() => ({ rows: [] as Row[] })); // the rider table or column may not exist on an older database
+  }).catch((err) => {
+    // A missing rider table on an older database is empty. An overloaded database must stop the sweep.
+    if (isD1Overloaded(err)) throw err;
+    return { rows: [] as Row[] };
+  });
 
   for (const [table, settle] of [["wallet_topups", settleCustomerTopup], ["rider_wallet_topups", settleRiderTopup]] as const) {
     for (const raw of (await due(table)).rows as Row[]) {
@@ -134,6 +139,7 @@ export async function sweepPendingTopups(limit = 50): Promise<{ checked: number;
         if (result === "successful") out.credited += 1;
         else if (result === "failed") out.failed += 1;
       } catch (err) {
+        if (isD1Overloaded(err)) throw err;
         out.errors += 1;
         console.error("Top-up sweep failed for", raw.id, err);
       }
