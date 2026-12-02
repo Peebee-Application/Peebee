@@ -360,6 +360,8 @@ export type {
   WorkDemoStatus, WorkAdminFlag, WorkFlagDetail, WorkFlagKind, WorkFlagOutcome, WorkFlagStatus,
 } from "./work-admin-client.js";
 export { WORK_SETTINGS_EXTRA_DEFAULTS } from "./work-admin-client.js";
+export { DEFAULT_FIX_TRADES, FIX_MAX_QUOTES_DEFAULT, FIX_QUOTE_WINDOW_DEFAULT, isFixQuoteJob, parseFixBrief, parseFixTrades, slugId } from "./fix-trades.js";
+export type { FixBrief, FixChip, FixQuestion, FixTrade } from "./fix-trades.js";
 export * from "./talent-client.js";
 export { TALENT_DEMO } from "./practice-talent.js";
 export * from "./talent-admin-client.js";

@@ -1,3 +1,4 @@
+import { parseFixBrief } from "@peebee/shared";
 import { db } from "../db/client.js";
 import type { PlatformEnvironment } from "../lib/settings.js";
 import type { WorkSettings } from "./settings.js";
@@ -338,6 +339,15 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
     ? ((await db.execute({ sql: "SELECT MIN(created_at) AS at FROM work_events WHERE job_id = ? AND action = 'arrived' AND created_at >= COALESCE(?, '')", args: [job.id, job.assigned_at ?? null] })).rows[0] as Row | undefined)
     : undefined;
   const arrivedAt = (arrived?.at as string | null | undefined) ?? null;
+  let providerPhone: string | null = null;
+  if (viewer === "customer" && provider && job.service_type === "fix" && ["booked", "in_progress", "completed"].includes(String(job.status))) {
+    const person = (await db.execute({ sql: "SELECT phone FROM users WHERE id = ?", args: [provider.user_id] })).rows[0] as Row | undefined;
+    providerPhone = person?.phone ? String(person.phone) : null;
+  }
+  let fix = null;
+  if (job.fix_brief) {
+    try { fix = parseFixBrief(JSON.parse(String(job.fix_brief))); } catch { fix = null; }
+  }
   return {
     id: job.id,
     status: job.status,
@@ -421,6 +431,10 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
       viewer !== "provider" && !isLaundryJob(job) && job.provider_lat != null && job.provider_lng != null && ["booked", "in_progress"].includes(String(job.status))
         ? { lat: Number(job.provider_lat), lng: Number(job.provider_lng), updatedAt: job.provider_located_at ?? null }
         : null,
+    finishCode: job.finish_code ? String(job.finish_code) : null,
+    providerPhone,
+    hasVoiceNote: Boolean(job.voice_note_key),
+    fix,
   };
 }
 

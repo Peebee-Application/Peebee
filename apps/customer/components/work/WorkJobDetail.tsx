@@ -11,6 +11,7 @@ import { CHAT_STATUSES, WorkChat } from "./WorkChat";
 import { WorkPhotos } from "./WorkPhotos";
 import { isTrackable, WorkTracking } from "./WorkTracking";
 import { WorkTopUp } from "./WorkTopUp";
+import { FixJob } from "../fix/FixJob";
 import { LaundryTracking } from "../laundry/LaundryTracking";
 import { formatUgx, formatWorkDate, hoursLabel, isActiveStatus, workFailure, type WorkFailure } from "./work-utils";
 
@@ -87,6 +88,10 @@ export function WorkJobDetail({ id }: { id: string }) {
     15_000,
     [refresh],
   );
+
+  if (detail?.job.service.type === "fix") {
+    return <FixJob detail={detail} settings={settings} onChanged={refresh} />;
+  }
 
   return (
     <WorkPage eyebrow="Peebee Work" title="Job" backHref="/services/work" backLabel="Back to my jobs">

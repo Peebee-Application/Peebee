@@ -34,6 +34,7 @@ export default function HomePage() {
   }, [canWork, isOwner]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- refresh the open-job feed after mount
     load();
     const t = setInterval(load, 20000);
     return () => clearInterval(t);
@@ -63,7 +64,7 @@ export default function HomePage() {
     }
   }
 
-  async function accept(job: WorkJob) {
+  async function accept(job: WorkJob, priceUgx?: number) {
     setBusyId(job.id);
     setError(null);
     setNotice(null);
@@ -72,8 +73,8 @@ export default function HomePage() {
         await api.workAcceptJob(job.id);
         setNotice("Accepted. It is yours.");
       } else {
-        await api.workOfferOnJob(job.id, {});
-        setNotice("Offer sent.");
+        await api.workOfferOnJob(job.id, priceUgx ? { priceUgx } : {});
+        setNotice(priceUgx ? "Quote sent." : "Offer sent.");
       }
       await load();
     } catch (err) {
@@ -138,9 +139,7 @@ export default function HomePage() {
             {j.myOffer ? (
               <p className="text-lg font-bold text-gold">Offer sent{j.myOffer.price_ugx ? ` · ${ugx(j.myOffer.price_ugx)}` : ""}. Waiting.</p>
             ) : (
-              <button type="button" onClick={() => accept(j)} disabled={busyId === j.id} className="min-h-16 w-full rounded-2xl bg-gold text-xl font-extrabold text-ink-gold transition active:scale-[0.98] disabled:opacity-50">
-                {busyId === j.id ? "Please wait…" : j.matchingMode === "broadcast" ? "Accept" : "Send offer"}
-              </button>
+              <OpenJobAction job={j} busy={busyId === j.id} onAccept={(price) => accept(j, price)} />
             )}
           </div>
         ),
@@ -162,8 +161,35 @@ function JobSummary({ job }: { job: WorkJob }) {
       <p className="flex items-center gap-2 text-lg text-ink-500"><MapPin className="h-5 w-5 shrink-0 text-gold" aria-hidden />{job.area || job.address}</p>
       <p className="flex items-center gap-2 text-lg text-ink-500"><Clock className="h-5 w-5 shrink-0 text-gold" aria-hidden />{whenLabel(job.scheduledFor)}</p>
       <p className="text-xl font-black text-ink">
-        {job.pricingMode === "quote" && job.priceUgx === 0 ? `Quote needed · call-out ${ugx(job.calloutFeeUgx)}` : `About ${ugx(estimatedEarnings(job))}`}
+        {job.service.type === "fix" && job.pricingMode === "quote" && job.priceUgx === 0 ? "Send your price for this Fix job" : job.pricingMode === "quote" && job.priceUgx === 0 ? `Quote needed · call-out ${ugx(job.calloutFeeUgx)}` : `About ${ugx(estimatedEarnings(job))}`}
       </p>
+    </div>
+  );
+}
+
+function needsFixQuote(job: WorkJob): boolean {
+  return job.service.type === "fix" && job.pricingMode === "quote" && job.matchingMode === "customer_picks" && job.priceUgx === 0;
+}
+
+function OpenJobAction({ job, busy, onAccept }: { job: WorkJob; busy: boolean; onAccept: (price?: number) => void }) {
+  const [price, setPrice] = useState("");
+  const amount = Number(price);
+  if (!needsFixQuote(job)) {
+    return (
+      <button type="button" onClick={() => onAccept()} disabled={busy} className="min-h-16 w-full rounded-2xl bg-gold text-xl font-extrabold text-ink-gold transition active:scale-[0.98] disabled:opacity-50">
+        {busy ? "Please wait…" : job.matchingMode === "broadcast" ? "Accept" : "Send offer"}
+      </button>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <label className="field-box block rounded-2xl px-4 py-3">
+        <span className="text-sm font-bold text-ink-500">Your quote (UGX)</span>
+        <input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))} className="w-full border-0 p-0 text-lg font-bold text-ink outline-none" aria-label="Your quote in UGX" />
+      </label>
+      <button type="button" onClick={() => onAccept(amount)} disabled={busy || amount < 1} className="min-h-16 w-full rounded-2xl bg-gold text-xl font-extrabold text-ink-gold transition active:scale-[0.98] disabled:opacity-50">
+        {busy ? "Please wait…" : "Send quote"}
+      </button>
     </div>
   );
 }

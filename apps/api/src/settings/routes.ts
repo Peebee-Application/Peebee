@@ -574,6 +574,21 @@ const updateSchema = z.object({
       scheduleQuickMinutes: z.array(z.number().int().min(5).max(4320)).max(4),
       scheduleTomorrowEnabled: z.boolean(),
       scheduleTomorrowTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      fixQuoteWindowMinutes: z.number().int().min(5).max(180),
+      fixMaxQuotes: z.number().int().min(1).max(20),
+      fixTrades: z.array(z.object({
+        id: z.string().regex(/^[a-z0-9-]{2,32}$/),
+        name: z.string().min(2).max(40),
+        serviceId: z.string().min(3).max(80),
+        popular: z.boolean(),
+        photoPrompt: z.string().min(1).max(160),
+        voicePrompt: z.string().min(1).max(160),
+        questions: z.array(z.object({
+          id: z.string().min(1).max(40),
+          prompt: z.string().min(2).max(120),
+          chips: z.array(z.object({ id: z.string().min(1).max(40), label: z.string().min(1).max(40) })).min(2).max(8),
+        })).min(2).max(3),
+      })).min(1).max(20),
     }))
     .optional(),
   marketplace: patchSchema(z

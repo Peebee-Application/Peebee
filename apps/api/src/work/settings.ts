@@ -1,3 +1,4 @@
+import { FIX_MAX_QUOTES_DEFAULT, FIX_QUOTE_WINDOW_DEFAULT, parseFixTrades, type FixTrade } from "@peebee/shared";
 import { getSetting, setSetting } from "../lib/settings.js";
 
 /**
@@ -85,6 +86,12 @@ export type WorkSettings = {
   /** A "Tomorrow" choice at scheduleTomorrowTime (HH:MM, the customer's local time). */
   scheduleTomorrowEnabled: boolean;
   scheduleTomorrowTime: string;
+  /** How long a posted Fix job stays open for quotes. Nothing is held until the customer picks one. */
+  fixQuoteWindowMinutes: number;
+  /** Most quotes collected on one Fix job. */
+  fixMaxQuotes: number;
+  /** Trades, chip questions, and the photo and voice prompts on the Fix flow. */
+  fixTrades: FixTrade[];
 };
 
 function list<T extends string>(raw: string | undefined, allowed: readonly T[]): T[] {
@@ -115,6 +122,7 @@ export async function getWorkSettings(): Promise<WorkSettings> {
     "work_onsite_check_enabled", "work_onsite_radius_m", "work_onsite_min_minutes", "work_onsite_action", "work_onsite_flag_no_location", "work_onsite_require_location",
     "work_onsite_suspend_after_flags", "work_onsite_window_days", "work_location_retention_days",
     "work_schedule_quick_minutes", "work_schedule_tomorrow_enabled", "work_schedule_tomorrow_time",
+    "work_fix_quote_window_minutes", "work_fix_max_quotes", "work_fix_trades",
   ] as const;
   const v = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await getSetting(k)]))) as Record<(typeof keys)[number], string>;
   const matchingModes = list(v.work_matching_modes, WORK_MATCHING_MODES);
@@ -160,7 +168,15 @@ export async function getWorkSettings(): Promise<WorkSettings> {
     scheduleQuickMinutes: quickMinutes(v.work_schedule_quick_minutes),
     scheduleTomorrowEnabled: v.work_schedule_tomorrow_enabled !== "0",
     scheduleTomorrowTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(v.work_schedule_tomorrow_time ?? "") ? v.work_schedule_tomorrow_time : "09:00",
+    fixQuoteWindowMinutes: int(v.work_fix_quote_window_minutes, FIX_QUOTE_WINDOW_DEFAULT, 5, 180),
+    fixMaxQuotes: int(v.work_fix_max_quotes, FIX_MAX_QUOTES_DEFAULT, 1, 20),
+    fixTrades: parseFixTrades(safeJson(v.work_fix_trades)),
   };
+}
+
+function safeJson(raw: string | undefined): unknown {
+  if (!raw) return undefined;
+  try { return JSON.parse(raw); } catch { return undefined; }
 }
 
 export async function setWorkSettings(next: Partial<WorkSettings>): Promise<void> {
@@ -205,5 +221,8 @@ export async function setWorkSettings(next: Partial<WorkSettings>): Promise<void
   if (next.scheduleQuickMinutes) put("work_schedule_quick_minutes", next.scheduleQuickMinutes.join(","));
   if (next.scheduleTomorrowEnabled != null) put("work_schedule_tomorrow_enabled", next.scheduleTomorrowEnabled ? "1" : "0");
   if (next.scheduleTomorrowTime) put("work_schedule_tomorrow_time", next.scheduleTomorrowTime);
+  if (next.fixQuoteWindowMinutes != null) put("work_fix_quote_window_minutes", String(next.fixQuoteWindowMinutes));
+  if (next.fixMaxQuotes != null) put("work_fix_max_quotes", String(next.fixMaxQuotes));
+  if (next.fixTrades) put("work_fix_trades", JSON.stringify(parseFixTrades(next.fixTrades)));
   await Promise.all(writes);
 }

@@ -1,3 +1,4 @@
+import { isFixQuoteJob } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { settleJob } from "./jobs.js";
 import { applyPendingMoney, transition, workReady, type Row } from "./service.js";
@@ -20,9 +21,15 @@ export async function sweepWork(): Promise<{ expired: number; lapsedQuotes: numb
 
   const open = (await db.execute({ sql: "SELECT * FROM work_jobs WHERE status = 'open' AND expires_at IS NOT NULL AND expires_at <= datetime('now') LIMIT 100", args: [] })).rows as Row[];
   for (const job of open) {
+    // A Fix job that already has quotes stays open so the customer can still choose. New quotes are refused once the window has passed.
+    if (isFixQuoteJob(job)) {
+      const pending = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM work_offers WHERE job_id = ? AND status = 'pending'", args: [job.id] })).rows[0] as Row).n);
+      if (pending > 0) continue;
+    }
     const held = Number(job.held_ugx);
+    const reason = isFixQuoteJob(job) ? "The quote window ended with no quotes" : "No provider accepted in time";
     const ok = await transition({
-      jobId: String(job.id), from: ["open"], to: "expired", set: { cancelled_at: new Date().toISOString().slice(0, 19).replace("T", " "), cancelled_by: "system", cancel_reason: "No provider accepted in time" },
+      jobId: String(job.id), from: ["open"], to: "expired", set: { cancelled_at: new Date().toISOString().slice(0, 19).replace("T", " "), cancelled_by: "system", cancel_reason: reason },
       money: [{ kind: "refund", userId: String(job.customer_id), amount: held, note: `Peebee Work refund — ${job.service_name}` }],
       environment: job.environment === "sandbox" ? "sandbox" : "live", actor: { id: null, kind: "system" }, action: "expired",
     });

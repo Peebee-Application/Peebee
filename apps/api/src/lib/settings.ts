@@ -726,6 +726,10 @@ const DEFAULTS = {
   work_schedule_quick_minutes: "60,180",
   work_schedule_tomorrow_enabled: "1",
   work_schedule_tomorrow_time: "09:00",
+  // Fix quotes: customers post a job, nearby pros quote inside this window, and the wallet is held only when one is chosen.
+  work_fix_quote_window_minutes: "20",
+  work_fix_max_quotes: "5",
+  work_fix_trades: "",
   // Laundry marketplace: how each laundry service is priced (fixed = admin prices apply; estimate = customer may make an offer).
   laundry_pricing_wash_fold: "fixed",
   laundry_pricing_dry_clean: "fixed",
