@@ -378,9 +378,12 @@ riderRoutes.get("/riders/jobs/available", requireAuth, requireRole("rider"), asy
   const supportsStoreId = (await hasColumn("orders", "store_id")) && (await hasTable("stores"));
   const storeJoin = supportsStoreId ? "LEFT JOIN stores st ON st.id = o.store_id" : "";
   const storeFields = supportsStoreId ? "st.name as store_name, st.category as store_category," : "";
+  const laundryBagsSql = (await hasColumn("orders", "laundry_job_id"))
+    ? ", (SELECT COALESCE(SUM(count), 0) FROM laundry_order_lines WHERE job_id = o.laundry_job_id AND kind = 'package') AS laundry_bag_count"
+    : "";
   const [res, appliedRes] = await Promise.all([
     db.execute({
-      sql: `SELECT o.*, u.name as customer_name, r.name as restaurant_name, ${storeFields} ${bundleCount} FROM orders o
+      sql: `SELECT o.*, u.name as customer_name, r.name as restaurant_name, ${storeFields} ${bundleCount}${laundryBagsSql} FROM orders o
             LEFT JOIN users u ON u.id = o.customer_id
             LEFT JOIN restaurants r ON r.id = o.restaurant_id
             ${storeJoin}

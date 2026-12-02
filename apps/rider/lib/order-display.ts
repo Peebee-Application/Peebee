@@ -40,9 +40,17 @@ export function formatUgx(amount: number | null | undefined): string {
 type TitleableOrder = Pick<OrderRow, "id" | "type" | "customer_name" | "destination_area" | "is_ride"> & {
   store_name?: string | null;
   restaurant_name?: string | null;
+  laundry_leg?: "pickup" | "delivery" | null;
+  laundry?: { leg: "pickup" | "delivery"; bags: number; pickupLabel: string; dropLabel: string } | null;
 };
 
 export function jobTitle(order: TitleableOrder): string {
+  const laundry = order.laundry ?? (order.laundry_leg ? { leg: order.laundry_leg, bags: 0, pickupLabel: "", dropLabel: "" } : null);
+  if (laundry) {
+    const bags = laundry.bags > 0 ? `${laundry.bags} bag${laundry.bags === 1 ? "" : "s"}` : null;
+    const kind = laundry.leg === "pickup" ? "Laundry pickup" : "Laundry return";
+    return bags ? `${kind} · ${bags}` : kind;
+  }
   if (order.type !== "parcel") {
     if (order.store_name) return `${order.store_name} Order`;
     if (order.restaurant_name) return `${order.restaurant_name} Order`;

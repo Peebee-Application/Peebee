@@ -2,7 +2,7 @@ import { db } from "../db/client.js";
 import type { PlatformEnvironment } from "../lib/settings.js";
 import type { WorkSettings } from "./settings.js";
 import { checkCancellation } from "./onsite.js";
-import { createLaundryRiderLeg, isLaundryJob, laundryOrderFor, planLaundryCancel, planLaundrySettlement } from "./laundry-orders.js";
+import { cancelOpenLaundryLegs, createLaundryRiderLeg, isLaundryJob, laundryCustomerPoints, laundryOrderFor, planLaundryCancel, planLaundrySettlement } from "./laundry-orders.js";
 import {
   applyMoney, applyPendingMoney, chargeCustomer, dropUnpaidHold, fromDb, inMinutes, logEvent, notifyCustomer, notifyProviders, percentOf, publicProvider,
   splitHeld, toDb, transition, workExtrasReady, type ActorKind, type MoneyPlan, type Row,
@@ -35,6 +35,35 @@ async function refundOnce(job: Row, userId: string, amount: number, tag: string,
   await applyMoney(id);
 }
 
+
+async function dispatchLaundryPickup(job: Row, provider: Row, actor: Actor): Promise<void> {
+  if (!isLaundryJob(job)) return;
+  const ord = await laundryOrderFor(String(job.id));
+  if (!ord || Number(ord.pickup_ride_ugx) <= 0) return;
+  const points = laundryCustomerPoints(job, ord);
+  try {
+    await createLaundryRiderLeg({
+      jobId: String(job.id),
+      leg: "pickup",
+      customerId: String(job.customer_id),
+      provider: { id: String(provider.id), name: String(provider.display_name), address: provider.address, lat: provider.lat, lng: provider.lng },
+      customerAddress: points.pickup.address,
+      customerArea: points.pickup.area,
+      customerLat: points.pickup.lat,
+      customerLng: points.pickup.lng,
+      returnAddress: points.return.address,
+      returnArea: points.return.area,
+      returnLat: points.return.lat,
+      returnLng: points.return.lng,
+      rideFeeUgx: Number(ord.pickup_ride_ugx),
+    });
+  } catch (err) {
+    console.error("[laundry] pickup leg failed after assignment:", err);
+    await logEvent(String(job.id), actor.id, actor.kind, "laundry_pickup_dispatch_failed", { message: err instanceof Error ? err.message : String(err) });
+    notifyCustomer(job, "We're still sending a pickup rider", "The laundry is booked. We'll try the rider dispatch again shortly.");
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Assigning a provider. Used by: a provider accepting (broadcast), the customer
 // picking an offer, and staff assigning by hand. One conditional update decides
@@ -57,21 +86,7 @@ export async function assignProvider(
       jobId: String(job.id), from: ["open"], to: "booked", set: { ...base, booked_at: now, expires_at: null },
       environment: env(job), actor: opts.actor, action: "assigned", detail: { providerId: provider.id },
     });
-        if (isLaundryJob(job)) {
-      const ord = await laundryOrderFor(String(job.id));
-      if (ord && Number(ord.pickup_ride_ugx) > 0) {
-        await createLaundryRiderLeg({
-          jobId: String(job.id),
-          leg: "pickup",
-          customerId: String(job.customer_id),
-          provider: { id: provider.id, name: provider.display_name, address: provider.address, lat: provider.lat, lng: provider.lng },
-          customerAddress: job.address,
-          customerLat: job.lat,
-          customerLng: job.lng,
-          rideFeeUgx: Number(ord.pickup_ride_ugx),
-        });
-      }
-    }
+    if (isLaundryJob(job)) await dispatchLaundryPickup(job, provider, opts.actor);
     return ok ? { ok: true } : fail(409, "not_open", "That job has already been taken or closed.");
   }
 
@@ -105,21 +120,7 @@ export async function assignProvider(
       jobId: String(job.id), from: ["open"], to: "booked", set: { ...base, booked_at: now, price_ugx: price, expires_at: null },
       environment: env(job), actor: opts.actor, action: "assigned", detail: { providerId: provider.id, priceUgx: price },
     });
-        if (isLaundryJob(job)) {
-      const ord = await laundryOrderFor(String(job.id));
-      if (ord && Number(ord.pickup_ride_ugx) > 0) {
-        await createLaundryRiderLeg({
-          jobId: String(job.id),
-          leg: "pickup",
-          customerId: String(job.customer_id),
-          provider: { id: provider.id, name: provider.display_name, address: provider.address, lat: provider.lat, lng: provider.lng },
-          customerAddress: job.address,
-          customerLat: job.lat,
-          customerLng: job.lng,
-          rideFeeUgx: Number(ord.pickup_ride_ugx),
-        });
-      }
-    }
+    if (isLaundryJob(job)) await dispatchLaundryPickup(job, provider, opts.actor);
     return ok ? { ok: true } : fail(409, "not_open", "That job has already been taken or closed.");
   }
 
@@ -128,21 +129,7 @@ export async function assignProvider(
     jobId: String(job.id), from: ["open"], to: "assigned", set: { ...base, expires_at: null },
     environment: env(job), actor: opts.actor, action: "assigned", detail: { providerId: provider.id },
   });
-      if (isLaundryJob(job)) {
-      const ord = await laundryOrderFor(String(job.id));
-      if (ord && Number(ord.pickup_ride_ugx) > 0) {
-        await createLaundryRiderLeg({
-          jobId: String(job.id),
-          leg: "pickup",
-          customerId: String(job.customer_id),
-          provider: { id: provider.id, name: provider.display_name, address: provider.address, lat: provider.lat, lng: provider.lng },
-          customerAddress: job.address,
-          customerLat: job.lat,
-          customerLng: job.lng,
-          rideFeeUgx: Number(ord.pickup_ride_ugx),
-        });
-      }
-    }
+    if (isLaundryJob(job)) await dispatchLaundryPickup(job, provider, opts.actor);
     return ok ? { ok: true } : fail(409, "not_open", "That job has already been taken or closed.");
 }
 
@@ -190,6 +177,7 @@ export async function cancelJob(job: Row, by: ActorKind, actorId: string | null,
     money, environment: env(job), actor: { id: actorId, kind: by }, action: "cancelled", detail: { reason },
   });
   if (!ok) return fail(409, "cannot_cancel", "This job just changed. Refresh and try again.");
+  if (laundry) await cancelOpenLaundryLegs(String(job.id), actorId);
   notifyCustomer(job, "Your booking was cancelled", String(job.service_name));
   if (by === "customer" || by === "provider") await checkCancellation(job, by, settings);
   return { ok: true };
@@ -229,6 +217,7 @@ export async function providerCancel(job: Row, actorId: string | null, settings:
     environment: env(job), actor: { id: actorId, kind: "provider" }, action: "provider_cancelled", detail: { providerId, reason: reason.slice(0, 300) },
   });
   if (!ok) return fail(409, "cannot_cancel", "This job just changed. Refresh and try again.");
+  if (isLaundryJob(job)) await cancelOpenLaundryLegs(String(job.id), actorId);
 
   // Others' offers come back to the customer; this provider's does not.
   await db.execute({ sql: "UPDATE work_offers SET status = 'withdrawn' WHERE job_id = ? AND provider_id = ?", args: [job.id, providerId] });
@@ -377,6 +366,11 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
     arrivedAt,
     rematchCount: Number(job.rematch_count ?? 0),
     laundry: laundryDetail ? {
+      returnAddress: laundryDetail.return_address != null && String(laundryDetail.return_address).trim() ? String(laundryDetail.return_address) : null,
+      returnArea: laundryDetail.return_area ?? null,
+      pickupRiderPaidUgx: Number(laundryDetail.pickup_rider_paid_ugx ?? 0),
+      deliveryRiderPaidUgx: Number(laundryDetail.delivery_rider_paid_ugx ?? 0),
+      riderFeeUgx: Number(laundryDetail.rider_fee_ugx ?? 0),
       mode: laundryDetail.mode,
       pricingMode: laundryDetail.pricing_mode,
       frequency: laundryDetail.frequency,

@@ -200,6 +200,19 @@ export default function WorkJobDetailPage() {
         {job.rating != null && <Row k="Rating" v={`${job.rating}/5${job.review ? ` — ${job.review}` : ""}`} />}
       </section>
 
+      {job.laundry ? (
+        <section className="home-card space-y-2">
+          <h3 className="text-sm font-bold text-ink">Laundry</h3>
+          <Row k="Stage" v={label(job.laundry.stage)} />
+          <Row k="Approved Peebee bags" v={job.laundry.hasApprovedBag == null ? "Not asked" : job.laundry.hasApprovedBag ? "Yes" : "No"} />
+          <Row k="Policy" v={`${label(job.laundry.policy?.status ?? "none")}${job.laundry.policy?.kind ? ` · ${label(job.laundry.policy.kind)}` : ""}`} />
+          {(job.laundry.policy?.extraUgx ?? 0) !== 0 && <Row k="Policy amount" v={ugx(job.laundry.policy.extraUgx)} />}
+          {job.laundry.returnAddress ? <Row k="Return address" v={`${job.laundry.returnAddress}${job.laundry.returnArea ? ` · ${job.laundry.returnArea}` : ""}`} /> : <Row k="Return address" v="Same as pickup" />}
+          <Row k="Pickup rider" v={job.laundry.legs?.pickup ? `${job.laundry.legs.pickup.riderName ?? "Unassigned"} · ${label(job.laundry.legs.pickup.stage)}${job.laundry.pickupRiderPaidUgx ? ` · paid ${ugx(job.laundry.pickupRiderPaidUgx)}` : ""}` : "Not created"} />
+          <Row k="Return rider" v={job.laundry.legs?.delivery ? `${job.laundry.legs.delivery.riderName ?? "Unassigned"} · ${label(job.laundry.legs.delivery.stage)}${job.laundry.deliveryRiderPaidUgx ? ` · paid ${ugx(job.laundry.deliveryRiderPaidUgx)}` : ""}` : "Not created"} />
+        </section>
+      ) : null}
+
       {notice && <p className="rounded-xl bg-green/15 px-3 py-2 text-sm font-medium text-green">{notice}</p>}
 
       {canManage ? (

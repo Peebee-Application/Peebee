@@ -189,7 +189,7 @@ export function MarketProductCard({ product, fallbackCategory, onAdd }: { produc
       </PushLink>
       <div className="mt-2.5 flex items-center justify-between gap-2 px-1">
         <PushLink href={`/product/${product.id}`} className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-semibold text-ink">{product.title}</h3>
+          <h3 className="line-clamp-2 text-sm font-semibold leading-5 text-ink">{product.title}</h3>
           <p className="mt-0.5 flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
             {pricing.from && <span className="shrink-0 text-[11px] font-medium text-ink-500">from</span>}
             <span className="shrink-0 text-[13px] font-bold tabular-nums text-ink">{ugx(pricing.price)}</span>

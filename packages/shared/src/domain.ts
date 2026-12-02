@@ -101,6 +101,9 @@ export type OrderRow = {
   store_name?: string | null;
   store_category?: "groceries" | "stores" | string | null;
   store_address?: string | null;
+  /** Set on a laundry bag trip (customer -> laundry, or laundry -> customer). */
+  laundry_job_id?: string | null;
+  laundry_leg?: "pickup" | "delivery" | null;
   /** Available to the assigned rider for a food order so the correct outlet is unambiguous. */
   restaurant_outlet_code?: string | null;
   restaurant_outlet_name?: string | null;
@@ -264,6 +267,8 @@ export type AvailableJob = Pick<
     expired: boolean;
     myCounter: { id: string; amount: number; expiresAt: string | null } | null;
   } | null;
+  /** Laundry bag trip on the open-jobs feed: bag count and pickup/drop labels, no customer details. */
+  laundry?: { leg: "pickup" | "delivery"; bags: number; pickupLabel: string; dropLabel: string } | null;
 };
 
 /**

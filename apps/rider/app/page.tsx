@@ -434,6 +434,9 @@ export default function JobsHomePage() {
                       <CategoryIcon category={jobCategory(job)} />
                       <span className="min-w-0 flex-1">
                         <span className="line-clamp-2 block break-words text-lg font-bold leading-snug text-ink">{jobTitle(job)}</span>
+                        {job.laundry ? (
+                          <span className="mt-0.5 block text-base font-semibold text-ink-500">{job.laundry.pickupLabel} → {job.laundry.dropLabel}</span>
+                        ) : null}
                         <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-base text-ink-500">
                           <span className="inline-flex items-center gap-1"><MapPin className="h-4 w-4" aria-hidden />{job.distanceKm != null ? `${job.distanceKm} km` : "—"}</span>
                           {(job.stop_count ?? 0) > 0 && <span className="rounded-full bg-gold/15 px-2 text-sm font-bold text-ink">+{job.stop_count}</span>}

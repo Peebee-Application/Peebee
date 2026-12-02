@@ -123,6 +123,12 @@ export type WorkLaundryDetail = {
   stageTimes: Record<string, string>;
   /** Rider legs (parcel orders): pickup = customer to laundry, delivery = laundry to customer. */
   legs?: Record<"pickup" | "delivery", { orderId: string; stage: string; riderName: string | null } | null>;
+  /** Set when clean bags should go to a different address than pickup. */
+  returnAddress?: string | null;
+  returnArea?: string | null;
+  pickupRiderPaidUgx?: number;
+  deliveryRiderPaidUgx?: number;
+  riderFeeUgx?: number;
   /** Wash & fold: whether the customer said they're using approved Peebee bags (null when not asked). */
   hasApprovedBag?: boolean | null;
   /**
@@ -226,6 +232,8 @@ export function workMethods(request: Request) {
           /** The Peebee store selling laundry supplies, listed through the normal marketplace. */
           storeId?: string | null;
         };
+        /** Settled laundry-store purchases (bags and covers) for this customer, used to default the bag prompt. */
+        ownedBags?: number;
       }>("/v1/work/laundry/catalog");
     },
     laundryQuote(input: {
@@ -264,6 +272,10 @@ export function workMethods(request: Request) {
       detergent?: "standard" | "fragrance_free";
       contactless?: boolean;
       hasApprovedBag?: boolean;
+      returnAddress?: string;
+      returnArea?: string;
+      returnLat?: number;
+      returnLng?: number;
       notes?: string;
       expectedTotalUgx?: number;
     }) {
@@ -426,6 +438,11 @@ export function workMethods(request: Request) {
     workAdminUpdateLaundrySupply(id: string, input: Partial<Omit<WorkLaundrySupply, "id">>) {
       return request<{ ok: true }>(`/v1/work/admin/laundry/store/products/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(input) });
     },
+    workAdminUploadLaundrySupplyPhoto(file: Blob) {
+      const form = new FormData();
+      form.append("file", file, "photo.jpg");
+      return request<{ url: string; path: string }>(`/v1/work/admin/laundry/store/media`, { method: "POST", body: form });
+    },
     workAdminCreateLaundryPackage(input: Record<string, any>) {
       return request<{ id: string }>("/v1/work/admin/laundry/packages", { method: "POST", body: JSON.stringify(input) });
     },
@@ -486,8 +503,8 @@ export function workMethods(request: Request) {
       return post<{ ok: true; repeated?: boolean }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/arrived`);
     },
     /** Laundry: the provider moves the order to its next stage. */
-    workLaundryStage(jobId: string, stage: "received" | "washing" | "ready" | "delivery_requested" | "out_for_delivery" | "delivered") {
-      return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/laundry/stage`, { stage });
+    workLaundryStage(jobId: string, stage: "received" | "washing" | "ready" | "delivery_requested" | "out_for_delivery" | "delivered", pin?: string) {
+      return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/laundry/stage`, { stage, pin });
     },
     /** Laundry: send a new total for an order sent without approved Peebee bags (reason required, photo optional). */
     workLaundryCounter(jobId: string, input: { totalUgx: number; reason: string; photoId?: string }) {

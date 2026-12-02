@@ -130,11 +130,24 @@ laundryRoutes.get("/laundry/catalog", async (c) => {
     db.execute("SELECT * FROM laundry_packages WHERE active = 1 AND price_ugx > 0 ORDER BY sort_order, name"),
     getLaundrySettings(),
   ]);
+  let ownedBags = 0;
+  const storeId = settings.storeId;
+  if (storeId && (await hasColumn("orders", "store_id"))) {
+    const userId = c.get("user").sub;
+    const row = (await db.execute({
+      sql: `SELECT COALESCE(SUM(li.quantity), 0) AS n
+            FROM orders o JOIN list_items li ON li.list_id = o.list_id
+            WHERE o.customer_id = ? AND o.store_id = ? AND o.stage = 'Settle'`,
+      args: [userId, storeId],
+    })).rows[0] as Row | undefined;
+    ownedBags = Number(row?.n ?? 0);
+  }
   return c.json({
     // An item with no price for any treatment can't be ordered, so it isn't shown.
     items: (items.rows as Row[]).map(rowToItem).filter((i) => [i.washUgx, i.dryCleanUgx, i.ironUgx].some((p) => p != null && p > 0)),
     packages: (packages.rows as Row[]).length > 0 ? await withBagPrices((packages.rows as Row[]).map(rowToPackage), true) : DEFAULT_LAUNDRY_PACKAGES,
     settings: publicSettings(settings),
+    ownedBags,
   });
 });
 
@@ -249,6 +262,11 @@ const orderSchema = quoteSchema.extend({
   notes: z.string().max(1000).default(""),
   /** Wash & fold: whether the customer is sending approved Peebee bags. Without them the laundry may counter the price. */
   hasApprovedBag: z.boolean().optional(),
+  /** When set and different from the pickup address, clean bags are returned here. Otherwise they go back to the pickup address. */
+  returnAddress: z.string().min(3).max(200).optional(),
+  returnArea: z.string().max(80).optional(),
+  returnLat: z.number().min(-90).max(90).optional(),
+  returnLng: z.number().min(-180).max(180).optional(),
   /** What the customer saw on screen. If the price moved since, nothing is charged and they see the new one. */
   expectedTotalUgx: z.number().int().min(0).optional(),
 });
@@ -331,6 +349,13 @@ laundryRoutes.post("/laundry/orders", async (c) => {
   ];
   if (d.hasApprovedBag != null && quote.packageLines.length && (await hasColumn("laundry_orders", "has_approved_bag"))) {
     statements.push({ sql: "UPDATE laundry_orders SET has_approved_bag = ? WHERE job_id = ?", args: [d.hasApprovedBag ? 1 : 0, id] });
+  }
+  const returnAddress = d.returnAddress?.trim();
+  if (returnAddress && returnAddress !== d.address.trim() && (await hasColumn("laundry_orders", "return_address"))) {
+    statements.push({
+      sql: "UPDATE laundry_orders SET return_address = ?, return_area = ?, return_lat = ?, return_lng = ? WHERE job_id = ?",
+      args: [returnAddress, d.returnArea ?? null, d.returnLat ?? null, d.returnLng ?? null, id],
+    });
   }
   try {
     await executeBatch(statements);

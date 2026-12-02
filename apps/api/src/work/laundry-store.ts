@@ -1,10 +1,13 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { logActivity } from "../admin/activity.js";
 import { requirePermission } from "../admin/permissions.js";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasColumn } from "../lib/schema.js";
+import { detectMedia, STORE_MEDIA_PREFIX } from "../marketplace/store-items.js";
+import { getR2Bucket } from "../storage/r2.js";
 import { getLaundrySettings } from "./laundry-settings.js";
 import type { Row } from "./service.js";
 
@@ -98,3 +101,25 @@ laundryStoreRoutes.patch("/admin/laundry/store/products/:id", requirePermission(
   await logActivity({ actor: c.get("user"), action: "laundry.supply.update", summary: `Changed laundry supply "${before.title}"`, entityType: "store_product", entityId: id, before, after: d, ip: ip(c) });
   return c.json({ ok: true });
 });
+
+laundryStoreRoutes.post(
+  "/admin/laundry/store/media",
+  requirePermission("work.manage"),
+  bodyLimit({ maxSize: 12 * 1024 * 1024, onError: (c) => c.json({ error: "file_too_large", message: "That file is too large." }, 413) }),
+  async (c) => {
+    const store = await laundryStore();
+    if (!store) return c.json(NO_STORE, 409);
+    const form = await c.req.formData().catch(() => null);
+    const file = form?.get("file");
+    if (!(file instanceof File) || !file.size) return c.json({ error: "missing_file", message: "Choose a photo." }, 400);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const detected = detectMedia(bytes);
+    if (!detected || detected.kind !== "image") return c.json({ error: "unsupported_file_type", message: "Use a JPG, PNG or WebP photo." }, 400);
+    if (bytes.byteLength > 8 * 1024 * 1024) return c.json({ error: "file_too_large", message: "Up to 8 MB." }, 413);
+    const key = `${STORE_MEDIA_PREFIX}${String(store.id)}/${newId("img")}.${detected.ext}`;
+    await getR2Bucket().put(key, bytes, { httpMetadata: { contentType: detected.type } });
+    const path = `/v1/public/media/${key}`;
+    const origin = new URL(c.req.url).origin.replace(/^http:\/\/(?!localhost|127\.)/, "https://");
+    return c.json({ key, path, url: `${origin}${path}` }, 201);
+  },
+);

@@ -3,8 +3,10 @@
 import type { WorkCustomerAction, WorkJob, WorkPublicSettings } from "@peebee/shared";
 import { Check, Star, User } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
+import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { useLivePolling } from "../../lib/use-live-polling";
 import { cardClass, Notice, primaryBtn, secondaryBtn, Spinner, StatusBadge, UnavailablePanel, WorkPage } from "./WorkUI";
 import { CHAT_STATUSES, WorkChat } from "./WorkChat";
@@ -161,6 +163,25 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
   const quotePrice = job.priceUgx;
   const quoteExtra = Math.max(0, quotePrice - job.heldUgx);
   const problemOk = reason.trim().length >= 5;
+  const router = useRouter();
+  const laundryDone = !!job.laundry && (job.status === "completed" || job.status === "settled" || job.laundry.stage === "delivered");
+  const refundCancel = has("cancel") && job.heldUgx > 0;
+  useRegisterNavPrimaryAction(
+    laundryDone
+      ? { tone: "gold", label: "Book again", onClick: () => router.push("/services/laundry/book") }
+      : has("cancel")
+        ? {
+            tone: refundCancel ? "gold" : "step",
+            confirmation: refundCancel,
+            confirmationLabel: refundCancel ? "Slide to cancel and refund" : undefined,
+            label: busy === "cancel" ? "Cancelling…" : "Cancel booking",
+            sublabel: refundCancel ? "Your held money comes back, except any rider trip already paid." : undefined,
+            busy: busy === "cancel",
+            disabled: !!busy,
+            onClick: () => run("cancel", () => api.workCancel(job.id, reason.trim() || undefined), "Job cancelled."),
+          }
+        : null,
+  );
 
   return (
     <>
@@ -198,6 +219,32 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
           onReturn={() => run("policy-return", () => api.workLaundryPolicyDecision(job.id, "return"),
             job.laundry!.policy?.kind === "counter" ? "Done. Your laundry comes back unwashed and the wash is refunded." : "Done. Those items come back as they are.")} />
       ) : null}
+
+      {job.laundry && has("rate") ? (
+        <section className="lp-card space-y-4 p-5" aria-labelledby="rate-heading">
+          <h2 id="rate-heading" className="text-xl font-bold text-ink">How was your laundry?</h2>
+          <div className="flex justify-between" role="radiogroup" aria-label="Rating out of 5">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                type="button"
+                role="radio"
+                aria-checked={rating === n}
+                aria-label={`${n} star${n > 1 ? "s" : ""}`}
+                onClick={() => setRating(n)}
+                className="flex h-14 w-14 items-center justify-center rounded-full"
+              >
+                <Star className={`h-10 w-10 ${n <= rating ? "fill-gold text-gold" : "text-ink-500"}`} aria-hidden />
+              </button>
+            ))}
+          </div>
+          <textarea id="rate-review-laundry" value={review} onChange={(e) => setReview(e.target.value)} maxLength={500} rows={3} className={fieldClass} placeholder="How was it? (optional)" />
+          <button type="button" disabled={!!busy || rating < 1} onClick={() => run("rate", () => api.workRate(job.id, rating, review.trim() || undefined), "Thanks for your rating.")} className={primaryBtn}>
+            {busy === "rate" ? "Sending..." : "Submit rating"}
+          </button>
+        </section>
+      ) : null}
+
 
       {isTrackable(job, settings?.trackingEnabled) ? <WorkTracking job={job} /> : null}
 
@@ -320,7 +367,7 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
         </section>
       ) : null}
 
-      {has("rate") ? (
+      {has("rate") && !job.laundry ? (
         <section className={`${cardClass} space-y-3`} aria-labelledby="rate-heading">
           <h2 id="rate-heading" className="text-xs font-bold uppercase tracking-wider">
             Rate {job.provider?.name ?? "the provider"}
@@ -428,7 +475,7 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
         <WorkPhotos jobId={job.id} settings={settings} canAdd={!["settled", "cancelled", "expired", "refunded"].includes(job.status)} />
       ) : null}
 
-      {has("cancel") ? (
+      {has("cancel") && !job.laundry ? (
         <section className={`${cardClass} space-y-3`} aria-label="Cancel">
           {panel === "cancel" ? (
             <div className="space-y-2">
@@ -503,6 +550,7 @@ function heldLabel(status: string): string {
 }
 
 function cancelPolicy(job: WorkJob, settings: WorkPublicSettings | null): string {
+  if (job.laundry) return "Cancelling returns the money Peebee is holding, except any rider trip that's already been paid.";
   if (!job.provider || !settings) return "Cancelling returns what Peebee is holding for this job, unless a provider is already on it.";
   return `Cancelling within ${settings.freeCancelMinutes} minutes of a provider taking the job is free. After that, ${settings.lateCancelFeePercent}% of the held amount goes to the provider.`;
 }

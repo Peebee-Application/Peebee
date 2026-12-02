@@ -2,8 +2,9 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { db, executeBatch } from "../db/client.js";
 import { hasColumn } from "../lib/schema.js";
-import { customerActions, getJob, jobView, settleJob } from "./jobs.js";
-import { createLaundryRiderLeg, isLaundryJob, laundryOrderFor } from "./laundry-orders.js";
+import { notifyUser } from "../lib/webpush.js";
+import { customerActions, getJob, getProvider, jobView, settleJob } from "./jobs.js";
+import { confirmLaundryPickupHandover, createLaundryRiderLeg, isLaundryJob, laundryCustomerPoints, laundryOrderFor, payLaundryRiderForLeg } from "./laundry-orders.js";
 import {
   applyMoney, canWork, chargeCustomer, dropUnpaidHold, logEvent, notifyCustomer, providerFor, toDb, transition, type Row,
 } from "./service.js";
@@ -26,6 +27,15 @@ const pending = { error: "laundry_upgrade_pending", message: "Laundry tracking i
 const NOT_PROVIDER = { error: "not_a_provider", message: "Register as a provider first." } as const;
 const env = (job: Row) => (job.environment === "sandbox" ? "sandbox" : "live") as "sandbox" | "live";
 const ugx = (n: number) => `UGX ${n.toLocaleString("en-UG")}`;
+
+function notifyLaundryProvider(job: Row, title: string, body: string) {
+  void getProvider(job.provider_id).then((provider) => {
+    if (provider?.user_id) {
+      return notifyUser(String(provider.user_id), { title, body, url: `/jobs/${job.id}`, tag: `laundry-${job.id}` });
+    }
+  }).catch((err) => console.error("[laundry] provider notify failed:", err));
+}
+
 
 export const laundryStagesReady = () => hasColumn("laundry_orders", "policy_status");
 
@@ -86,6 +96,7 @@ export async function onLaundryLegHandover(orderId: string): Promise<void> {
   const moved = await db.execute({ sql: "UPDATE laundry_orders SET stage = 'delivered', stage_at = ? WHERE job_id = ? AND stage IN ('delivery_requested', 'out_for_delivery')", args: [now, job.id] });
   if ((moved.rowsAffected ?? 0) !== 1) return;
   await logEvent(String(job.id), String(job.customer_id), "customer", "laundry_delivered", { orderId });
+  await payLaundryRiderForLeg(String(job.id), "delivery", env(job));
   await completeDelivered(job, { id: String(job.customer_id), kind: "customer" });
 }
 
@@ -96,7 +107,7 @@ export async function onLaundryLegHandover(orderId: string): Promise<void> {
 laundryJobRoutes.post("/provider/jobs/:id/laundry/stage", async (c) => {
   const w = await providerJob(c);
   if ("error" in w) return c.json(w.error, w.status);
-  const parsed = z.object({ stage: z.enum(["received", "washing", "ready", "delivery_requested", "out_for_delivery", "delivered"]) }).safeParse(await c.req.json().catch(() => ({})));
+  const parsed = z.object({ stage: z.enum(["received", "washing", "ready", "delivery_requested", "out_for_delivery", "delivered"]), pin: z.string().length(4).optional() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", message: "Choose a stage." }, 400);
   const { job, order } = w;
   const stage = parsed.data.stage;
@@ -117,6 +128,30 @@ laundryJobRoutes.post("/provider/jobs/:id/laundry/stage", async (c) => {
     return c.json({ error: "rider_delivers", message: "The rider's handover with the customer marks this delivered." }, 409);
   }
 
+  // Bags received: the laundry enters the rider's 4-digit code (or confirms a completed pickup).
+  if (stage === "received" && order.pickup_order_id) {
+    if (!parsed.data.pin) return c.json({ error: "pin_required", message: "Enter the 4-digit code from the rider to confirm the bags arrived." }, 400);
+    const received = await confirmLaundryPickupHandover(String(job.id), parsed.data.pin, env(job));
+    if (!received.ok) return c.json({ error: received.error, message: received.message }, received.status);
+  }
+
+  // Request delivery: create the return rider job first so a failure stays on "ready" and can be retried.
+  if (stage === "delivery_requested" && Number(order.delivery_ride_ugx) > 0 && !order.delivery_order_id) {
+    const points = laundryCustomerPoints(job, order);
+    const p = w.ctx.provider;
+    try {
+      await createLaundryRiderLeg({
+        jobId: String(job.id), leg: "delivery", customerId: String(job.customer_id),
+        provider: { id: String(p.id), name: String(p.display_name), address: p.address ?? undefined, lat: p.lat ?? undefined, lng: p.lng ?? undefined },
+        customerAddress: points.pickup.address, customerArea: points.pickup.area, customerLat: points.pickup.lat, customerLng: points.pickup.lng,
+        returnAddress: points.return.address, returnArea: points.return.area, returnLat: points.return.lat, returnLng: points.return.lng,
+        rideFeeUgx: Number(order.delivery_ride_ugx),
+      });
+    } catch (err) {
+      return c.json({ error: "rider_dispatch_failed", message: err instanceof Error ? err.message : "We couldn't send a return rider. Try again." }, 409);
+    }
+  }
+
   const status = String(job.status);
   const now = toDb();
   if (stage === "received") {
@@ -134,15 +169,6 @@ laundryJobRoutes.post("/provider/jobs/:id/laundry/stage", async (c) => {
   if ((moved.rowsAffected ?? 0) !== 1) return c.json({ error: "wrong_stage", message: "This order just changed. Refresh and try again." }, 409);
   await logEvent(String(job.id), w.userId, w.actor.kind, `laundry_${stage}`);
 
-  // Request delivery: a rider is dispatched from the laundry to the customer (rider leg 2), as for a food order.
-  if (stage === "delivery_requested" && Number(order.delivery_ride_ugx) > 0 && !order.delivery_order_id) {
-    const p = w.ctx.provider;
-    await createLaundryRiderLeg({
-      jobId: String(job.id), leg: "delivery", customerId: String(job.customer_id),
-      provider: { id: String(p.id), name: String(p.display_name), address: p.address ?? undefined, lat: p.lat ?? undefined, lng: p.lng ?? undefined },
-      customerAddress: String(job.address), customerLat: job.lat ?? undefined, customerLng: job.lng ?? undefined, rideFeeUgx: Number(order.delivery_ride_ugx),
-    });
-  }
   if (stage === "delivered" && !(await completeDelivered(job, w.actor))) return c.json({ error: "wrong_state", message: "This job isn't in progress." }, 409);
   const titles: Record<ManualStage, string> = {
     received: "Your bags reached the laundry", washing: "Your laundry is washing", ready: "Your laundry is clean and packed back in your bag",
@@ -319,6 +345,12 @@ laundryJobRoutes.post("/jobs/:id/laundry/policy", async (c) => {
       return c.json({ error: "price_changed", message: "This just changed. Have another look." }, 409);
     }
     await logEvent(String(job.id), user.sub, "customer", counter ? "laundry_counter_approved" : "laundry_policy_approved", { extraUgx: extra });
+  }
+  const decision = parsed.data.decision;
+  if (decision === "approve") {
+    notifyLaundryProvider(job, "The customer approved", counter ? "They accepted the new price. You can continue." : "They approved the extra items. You can start washing.");
+  } else {
+    notifyLaundryProvider(job, "The customer declined", counter ? "They want the bags back unwashed. Mark them ready and request delivery." : "They want the flagged items returned as they are.");
   }
   const fresh = (await getJob(String(job.id))) as Row;
   return c.json({ job: await jobView(fresh, "customer"), actions: customerActions(fresh, work) });

@@ -171,6 +171,7 @@ const STAGE_STEPS: { from: string; to: ManualStage; label: string; hint: string 
 
 /** Laundry, like a food order: riders carry the customer's bags both ways. One button for each stage the customer follows. */
 function LaundryStages({ job, busy, btn, run }: { job: WorkJob; busy: boolean; btn: string; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+  const [pin, setPin] = useState("");
   const l = job.laundry!;
   if (!["booked", "in_progress"].includes(job.status)) return null;
   const check = `/jobs/${encodeURIComponent(job.id)}/bag-check`;
@@ -202,11 +203,38 @@ function LaundryStages({ job, busy, btn, run }: { job: WorkJob; busy: boolean; b
   }
   const next = STAGE_STEPS.find((s) => s.from === l.stage);
   if (!next) return null;
+  const pickup = l.legs?.pickup;
+  const pickupDone = pickup && ["Handover", "Settle"].includes(pickup.stage);
+  const needsCode = next.to === "received" && !!pickup && !pickupDone;
+  const riderOnTheWay = needsCode && !["Deliver", "Arrived", "PickedUp"].includes(pickup.stage);
   return (
     <section className="space-y-3">
       {["booked", "received"].includes(l.stage) ? bagBadge : null}
-      <p className="text-base font-medium text-ink-500">{next.hint}{l.policy?.status === "return_as_is" && l.stage === "received" ? " The flagged items go back as they are." : ""}</p>
-      <button type="button" disabled={busy} onClick={() => run(() => api.workLaundryStage(job.id, next.to))} className={btn}>{next.label}</button>
+      <p className="text-base font-medium text-ink-500">{
+        needsCode
+          ? (riderOnTheWay
+            ? "A rider is bringing the bags. When they arrive, ask for the 4-digit code and confirm."
+            : "Ask the rider for the 4-digit code, then confirm the bags arrived.")
+          : next.hint
+      }{l.policy?.status === "return_as_is" && l.stage === "received" ? " The flagged items go back as they are." : ""}</p>
+      {needsCode ? (
+        <>
+          <label htmlFor="laundry-receive-pin" className="block text-base font-bold text-ink">Receive code</label>
+          <input
+            id="laundry-receive-pin"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={4}
+            value={pin}
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+            placeholder="1234"
+            className="min-h-14 w-full rounded-2xl border border-[var(--border-faint)] px-4 text-center text-2xl font-bold tracking-[0.4em] outline-none focus:border-gold"
+          />
+          <button type="button" disabled={busy || pin.length !== 4 || riderOnTheWay} onClick={() => run(() => api.workLaundryStage(job.id, "received", pin))} className={btn}>Bags received</button>
+        </>
+      ) : (
+        <button type="button" disabled={busy} onClick={() => run(() => api.workLaundryStage(job.id, next.to))} className={btn}>{next.label}</button>
+      )}
       {l.stage === "received" && l.policy?.status === "none" ? (
         noBag
           ? <Link href={`/jobs/${encodeURIComponent(job.id)}/counter`} className="flex min-h-14 w-full items-center justify-center rounded-2xl border border-[var(--border-faint)] text-lg font-black text-ink">Send a new price</Link>
