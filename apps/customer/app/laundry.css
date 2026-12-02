@@ -150,3 +150,6 @@
 .lp-store-qty { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; border-radius: 999px; background: rgb(var(--surface-muted)); padding: 4px; font-size: 12px; font-weight: 700; }
 .lp-store-qty button { display: flex; height: 32px; width: 32px; align-items: center; justify-content: center; border-radius: 999px; background: rgb(var(--surface-card)); }
 .lp-store-cart { margin-top: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 999px; border: 1px solid var(--border-faint); padding: 12px; font-size: 14px; font-weight: 700; }
+/* "No Peebee bag" notice in Wash & fold. */
+.lp-bag-warn { margin-top: 12px; display: flex; align-items: flex-start; gap: 10px; border-radius: 16px; background: rgb(var(--surface-muted)); padding: 12px 14px; font-size: 15px; font-weight: 600; color: rgb(var(--color-ink)); }
+.lp-bag-warn svg { flex: none; margin-top: 2px; color: rgb(var(--color-gold)); }

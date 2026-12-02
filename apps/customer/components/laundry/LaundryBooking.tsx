@@ -11,6 +11,7 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState, type 
 import { api } from "../../lib/api";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
 import { MobileNumberPicker } from "../MobileNumberPicker";
+import { LaundryStore } from "./LaundryStore";
 import { Notice, Spinner, UnavailablePanel } from "../work/WorkUI";
 import { WorkTopUp } from "../work/WorkTopUp";
 import { newIdempotencyKey, workFailure, type WorkFailure } from "../work/work-utils";
@@ -50,6 +51,9 @@ export function LaundryBooking() {
   const [sheet, setSheet] = useState<{ id: string; count: number } | null>(null);
   const [pkgCounts, setPkgCounts] = useState<Record<string, number>>({});
   const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
+  /** Wash & fold: is the customer sending approved Peebee bags? Without them the laundry may counter the price. */
+  const [hasBag, setHasBag] = useState<boolean | null>(null);
+  const [showStore, setShowStore] = useState(false);
   const [tab, setTab] = useState<Treatment>("dry_clean");
   const [chip, setChip] = useState("all");
   const [detergent, setDetergent] = useState<"standard" | "fragrance_free">("standard");
@@ -98,6 +102,8 @@ export function LaundryBooking() {
   const packages = data?.packages ?? [];
   const items = data?.items ?? [];
   const packagesUgx = packages.reduce((s, p) => s + p.priceUgx * (pkgCounts[p.id] ?? 0), 0);
+  const bagCount = packages.filter(isBag).reduce((s, p) => s + (pkgCounts[p.id] ?? 0), 0);
+  const bagAnswerNeeded = bagCount > 0 && hasBag == null;
   const itemLines = useMemo(() => Object.entries(itemCounts).filter(([, n]) => n > 0).map(([k, count]) => {
     const [itemId, treatment] = k.split(":") as [string, Treatment];
     return { itemId, treatment, count };
@@ -165,12 +171,13 @@ export function LaundryBooking() {
       address: address.trim(), area: area.trim() || undefined, lat: coords.lat, lng: coords.lng,
       scheduledFor: whenMode === "slot" && chosenSlot ? chosenSlot.startsAt.toISOString() : undefined,
       frequency, detergent, notes: notes.trim() || undefined, expectedTotalUgx: totalUgx ?? undefined,
+      hasApprovedBag: bagCount > 0 && hasBag != null ? hasBag : undefined,
     };
     const sig = JSON.stringify(payload);
     if (!keyRef.current || keyRef.current.sig !== sig) keyRef.current = { sig, key: newIdempotencyKey() };
     const res = await api.laundryOrder({ ...payload, idempotencyKey: keyRef.current.key });
     router.push(`/services/work/${encodeURIComponent(res.job.id)}`);
-  }, [quoteInput, address, area, coords, whenMode, chosenSlot, frequency, detergent, notes, totalUgx, router]);
+  }, [quoteInput, address, area, coords, whenMode, chosenSlot, frequency, detergent, notes, totalUgx, bagCount, hasBag, router]);
 
   /** Mobile money tops the wallet up by the order total, waits for the network to confirm, then books from the wallet. */
   const payWithMobileMoney = useCallback(async (amount: number) => {
@@ -226,7 +233,7 @@ export function LaundryBooking() {
       const amount = step === "pickup" ? (totalUgx ?? basketUgx) : basketUgx;
       action = {
         tone: "step", label: NEXT_LABEL[step], detail: ugx(amount),
-        disabled: (step !== "packages" && basketEmpty) || (step === "pickup" && (!pickupReady || totalUgx == null)),
+        disabled: (step !== "packages" && basketEmpty) || (step === "packages" && bagAnswerNeeded) || (step === "pickup" && (!pickupReady || totalUgx == null)),
         onClick: () => {
           if (step === "items" && basketEmpty) { setLocalError("Choose a bag or at least one item."); return; }
           go(STEPS[STEPS.indexOf(step) + 1]);
@@ -262,6 +269,26 @@ export function LaundryBooking() {
             ))}
           </div>
           <Estimate label="Estimate" amount={packagesUgx} note={<><ShoppingBag size={20} aria-hidden /><span>One price per bag. Pack your bags; they come back clean in the same bags.</span></>} />
+          {bagCount > 0 && (
+            <section aria-labelledby="lp-own-bag">
+              <div className="ph-section-heading"><h2 id="lp-own-bag">Using Peebee bags?</h2></div>
+              <div className="lp-tiles">
+                <Choice icon={<ShoppingBag size={24} aria-hidden />} label="Yes" on={hasBag === true} onClick={() => { setHasBag(true); setShowStore(false); }} />
+                <Choice icon={<Ban size={24} aria-hidden />} label="No" on={hasBag === false} onClick={() => setHasBag(false)} />
+              </div>
+              {hasBag === false && (
+                <>
+                  <p className="lp-note lp-bag-warn"><Info size={18} aria-hidden /><span>Without a Peebee bag, the laundry may change the price. You approve it first.</span></p>
+                  {settings.storeId && (
+                    <button type="button" className="lp-store-cart w-full" aria-expanded={showStore} onClick={() => setShowStore((v) => !v)}>
+                      <ShoppingBag size={18} aria-hidden />Order a bag
+                    </button>
+                  )}
+                  {showStore && settings.storeId && <LaundryStore storeId={settings.storeId} />}
+                </>
+              )}
+            </section>
+          )}
           {tail}
         </>
       )}

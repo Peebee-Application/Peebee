@@ -393,9 +393,13 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
       stage: laundryDetail.stage ?? "booked",
       stageTimes: laundryStageTimes,
       legs: laundryLegs,
+      // Wash & fold: "Using approved Peebee bags?" (null when not asked). Without them the laundry may counter the price.
+      hasApprovedBag: laundryDetail.has_approved_bag == null ? null : Number(laundryDetail.has_approved_bag) === 1,
       // Bag policy breach: items the laundry flagged, charged per item once the customer approves, or returned as they are.
       policy: {
         status: laundryDetail.policy_status ?? "none",
+        // "policy": per-item charges for items outside the bag policy; "counter": a new total for an order without approved bags.
+        kind: laundryDetail.policy_kind === "counter" ? "counter" : "policy",
         extraUgx: Number(laundryDetail.policy_extra_ugx ?? 0),
         items: parseJsonList(laundryDetail.policy_items),
         note: laundryDetail.policy_note ?? null,

@@ -174,8 +174,25 @@ function LaundryStages({ job, busy, btn, run }: { job: WorkJob; busy: boolean; b
   const l = job.laundry!;
   if (!["booked", "in_progress"].includes(job.status)) return null;
   const check = `/jobs/${encodeURIComponent(job.id)}/bag-check`;
+  const noBag = l.hasApprovedBag === false;
+  const unwashed = l.policy?.kind === "counter" && l.policy.status === "return_as_is";
+  const bagBadge = l.hasApprovedBag == null ? null : (
+    <p className={`home-card p-4 text-base font-bold ${noBag ? "text-ink" : "text-ink-500"}`}>
+      {noBag ? "No Peebee bag. You can send a new price after you check the laundry." : "Sent in approved Peebee bags."}
+    </p>
+  );
   if (l.stage === "received" && l.policy?.status === "awaiting_approval") {
-    return <p role="status" className="home-card p-4 text-base font-bold text-ink">Waiting for the customer to approve {ugx(l.policy.extraUgx)} for items outside the bag policy, or to have them returned as they are.</p>;
+    return l.policy.kind === "counter"
+      ? <p role="status" className="home-card p-4 text-base font-bold text-ink">Waiting for the customer to approve the new price of {ugx(l.goodsUgx + l.policy.extraUgx)}, or to have the laundry returned unwashed.</p>
+      : <p role="status" className="home-card p-4 text-base font-bold text-ink">Waiting for the customer to approve {ugx(l.policy.extraUgx)} for items outside the bag policy, or to have them returned as they are.</p>;
+  }
+  if (l.stage === "received" && unwashed) {
+    return (
+      <section className="space-y-3">
+        <p className="text-base font-medium text-ink-500">The customer asked for the laundry back unwashed. Pack it back in the bags.</p>
+        <button type="button" disabled={busy} onClick={() => run(() => api.workLaundryStage(job.id, "ready"))} className={btn}>Packed back in the bags</button>
+      </section>
+    );
   }
   if (l.stage === "out_for_delivery") {
     // With a rider leg, the customer's handover PIN marks it delivered and pays you; without one, you mark it.
@@ -187,10 +204,13 @@ function LaundryStages({ job, busy, btn, run }: { job: WorkJob; busy: boolean; b
   if (!next) return null;
   return (
     <section className="space-y-3">
+      {["booked", "received"].includes(l.stage) ? bagBadge : null}
       <p className="text-base font-medium text-ink-500">{next.hint}{l.policy?.status === "return_as_is" && l.stage === "received" ? " The flagged items go back as they are." : ""}</p>
       <button type="button" disabled={busy} onClick={() => run(() => api.workLaundryStage(job.id, next.to))} className={btn}>{next.label}</button>
       {l.stage === "received" && l.policy?.status === "none" ? (
-        <Link href={check} className="flex min-h-14 w-full items-center justify-center rounded-2xl border border-[var(--border-faint)] text-lg font-black text-ink">Doesn&apos;t fit bag policy</Link>
+        noBag
+          ? <Link href={`/jobs/${encodeURIComponent(job.id)}/counter`} className="flex min-h-14 w-full items-center justify-center rounded-2xl border border-[var(--border-faint)] text-lg font-black text-ink">Send a new price</Link>
+          : <Link href={check} className="flex min-h-14 w-full items-center justify-center rounded-2xl border border-[var(--border-faint)] text-lg font-black text-ink">Doesn&apos;t fit bag policy</Link>
       ) : null}
     </section>
   );

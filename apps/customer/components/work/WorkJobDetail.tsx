@@ -192,8 +192,11 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
 
       {job.laundry ? (
         <LaundryTracking job={job} laundry={job.laundry} busy={busy}
-          onApprove={() => run("policy-approve", () => api.workLaundryPolicyDecision(job.id, "approve"), "Approved. The extra is held safely until your bags are back.", job.laundry!.policy?.extraUgx || undefined)}
-          onReturn={() => run("policy-return", () => api.workLaundryPolicyDecision(job.id, "return"), "Done. Those items come back as they are.")} />
+          onApprove={() => run("policy-approve", () => api.workLaundryPolicyDecision(job.id, "approve"),
+            (job.laundry!.policy?.extraUgx ?? 0) < 0 ? "Approved. The difference is back in your wallet." : "Approved. The extra is held safely until your laundry is back.",
+            Math.max(0, job.laundry!.policy?.extraUgx ?? 0) || undefined)}
+          onReturn={() => run("policy-return", () => api.workLaundryPolicyDecision(job.id, "return"),
+            job.laundry!.policy?.kind === "counter" ? "Done. Your laundry comes back unwashed and the wash is refunded." : "Done. Those items come back as they are.")} />
       ) : null}
 
       {isTrackable(job, settings?.trackingEnabled) ? <WorkTracking job={job} /> : null}

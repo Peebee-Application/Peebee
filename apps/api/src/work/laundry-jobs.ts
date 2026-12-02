@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { db } from "../db/client.js";
+import { db, executeBatch } from "../db/client.js";
 import { hasColumn } from "../lib/schema.js";
 import { customerActions, getJob, jobView, settleJob } from "./jobs.js";
 import { createLaundryRiderLeg, isLaundryJob, laundryOrderFor } from "./laundry-orders.js";
@@ -34,7 +34,8 @@ type ManualStage = "received" | "washing" | "ready" | "delivery_requested" | "ou
 const NEXT_FROM: Record<ManualStage, LaundryStage[]> = {
   received: ["booked"],
   washing: ["received"],
-  ready: ["washing"],
+  // "received" only when the customer chose to have an unapproved bag returned unwashed (see the counter price).
+  ready: ["washing", "received"],
   delivery_requested: ["ready"],
   // "Handed to rider" once the leg 2 rider collects the bags.
   out_for_delivery: ["delivery_requested"],
@@ -104,7 +105,13 @@ laundryJobRoutes.post("/provider/jobs/:id/laundry/stage", async (c) => {
   if (!NEXT_FROM[stage].includes(current)) return c.json({ error: "wrong_stage", message: "Do the earlier steps first." }, 409);
   // A bag-policy question waits for the customer before washing starts.
   if (stage === "washing" && order.policy_status === "awaiting_approval") {
-    return c.json({ error: "awaiting_approval", message: "Wait for the customer to answer the bag policy check." }, 409);
+    return c.json({ error: "awaiting_approval", message: "Wait for the customer to answer first." }, 409);
+  }
+  if (stage === "washing" && order.policy_kind === "counter" && order.policy_status === "return_as_is") {
+    return c.json({ error: "return_as_is", message: "The customer asked for these bags back unwashed. Mark them ready and request delivery." }, 409);
+  }
+  if (stage === "ready" && current === "received" && !(order.policy_kind === "counter" && order.policy_status === "return_as_is")) {
+    return c.json({ error: "wrong_stage", message: "Start washing first." }, 409);
   }
   if (stage === "delivered" && order.delivery_order_id) {
     return c.json({ error: "rider_delivers", message: "The rider's handover with the customer marks this delivered." }, 409);
@@ -192,6 +199,47 @@ laundryJobRoutes.post("/provider/jobs/:id/laundry/policy-flag", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
+// Provider: counter the price of an order sent without approved Peebee bags
+// ---------------------------------------------------------------------------
+
+const counterSchema = z.object({
+  totalUgx: z.number().int().min(0).max(100_000_000),
+  reason: z.string().trim().min(3).max(300),
+  photoId: z.string().min(1).max(64).optional(),
+});
+
+laundryJobRoutes.post("/provider/jobs/:id/laundry/counter", async (c) => {
+  const w = await providerJob(c);
+  if ("error" in w) return c.json(w.error, w.status);
+  const parsed = counterSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", message: "Enter the new price and a short reason." }, 400);
+  const { job, order } = w;
+  if (Number(order.has_approved_bag) !== 0 || order.has_approved_bag == null) {
+    return c.json({ error: "approved_bag", message: "This order came in approved Peebee bags, so its price is fixed." }, 409);
+  }
+  if (String(job.status) !== "in_progress" || String(order.stage) !== "received") {
+    return c.json({ error: "wrong_stage", message: "Send a counter price after you receive the laundry and before washing." }, 409);
+  }
+  if (order.policy_status !== "none") return c.json({ error: "already_flagged", message: "This order was already checked." }, 409);
+  if (parsed.data.photoId) {
+    const photo = (await db.execute({ sql: "SELECT id FROM work_job_photos WHERE id = ? AND job_id = ?", args: [parsed.data.photoId, job.id] }).catch(() => ({ rows: [] }))).rows[0];
+    if (!photo) return c.json({ error: "photo_missing", message: "That photo wasn't found. Add it again." }, 400);
+  }
+  const diff = parsed.data.totalUgx - Number(order.goods_ugx);
+  if (diff === 0) return c.json({ error: "same_price", message: "That's the current price. Nothing to send." }, 400);
+  const now = toDb();
+  const res = await db.execute({
+    sql: `UPDATE laundry_orders SET policy_status = 'awaiting_approval', policy_kind = 'counter', policy_extra_ugx = ?, policy_items = '[]', policy_note = ?, policy_photo_id = ?, policy_flagged_at = ?
+          WHERE job_id = ? AND policy_status = 'none' AND stage = 'received' AND goods_ugx = ?`,
+    args: [diff, parsed.data.reason, parsed.data.photoId ?? null, now, job.id, Number(order.goods_ugx)],
+  });
+  if ((res.rowsAffected ?? 0) !== 1) return c.json({ error: "wrong_stage", message: "This order just changed. Refresh and try again." }, 409);
+  await logEvent(String(job.id), w.userId, w.actor.kind, "laundry_counter_sent", { totalUgx: parsed.data.totalUgx, diffUgx: diff });
+  notifyCustomer(job, "The laundry sent a new price", `New total ${ugx(parsed.data.totalUgx)}. Approve it, or have your laundry returned as it is.`);
+  return c.json({ job: await jobView((await getJob(String(job.id))) as Row, "provider") });
+});
+
+// ---------------------------------------------------------------------------
 // Customer: answer a bag policy flag. Approve holds the per-item charge from the wallet; return-as-is costs nothing.
 // ---------------------------------------------------------------------------
 
@@ -209,7 +257,36 @@ laundryJobRoutes.post("/jobs/:id/laundry/policy", async (c) => {
   const now = toDb();
   const work = await getWorkSettings();
 
-  if (parsed.data.decision === "return" || extra <= 0) {
+  const counter = order.policy_kind === "counter";
+  const stamp = String(order.policy_flagged_at ?? "").replace(/\D/g, "");
+  /** Gives part of the escrow back: the order, the job and the refund move together or not at all. */
+  const refundPart = async (amount: number, status: "approved" | "return_as_is", note: string) => {
+    const refundId = `refund:${job.id}:policy:${stamp}`;
+    await executeBatch([
+      {
+        sql: `UPDATE laundry_orders SET policy_status = ?, policy_resolved_at = ?, goods_ugx = goods_ugx - ? WHERE job_id = ? AND policy_status = 'awaiting_approval' AND goods_ugx >= ?`,
+        args: [status, now, amount, job.id, amount],
+      },
+      { sql: "UPDATE work_jobs SET held_ugx = held_ugx - ?, price_ugx = price_ugx - ?, unit_price_ugx = unit_price_ugx - ?, updated_at = datetime('now') WHERE id = ? AND changes() > 0", args: [amount, amount, amount, job.id] },
+      {
+        sql: `INSERT OR IGNORE INTO work_money (id, job_id, user_id, kind, amount_ugx, status, note, environment) SELECT ?, ?, ?, 'refund', ?, 'pending', ?, ? WHERE changes() > 0`,
+        args: [refundId, job.id, user.sub, amount, note, env(job)],
+      },
+    ]);
+    await applyMoney(refundId);
+  };
+
+  if (parsed.data.decision === "return" && counter) {
+    // Returned unwashed: the laundry's service is refunded; the rider legs are still paid.
+    const goods = Number(order.goods_ugx);
+    if (goods > 0) await refundPart(goods, "return_as_is", `Peebee Work refund — ${job.service_name} (returned unwashed)`);
+    else await db.execute({ sql: "UPDATE laundry_orders SET policy_status = 'return_as_is', policy_resolved_at = ? WHERE job_id = ? AND policy_status = 'awaiting_approval'", args: [now, job.id] });
+    await logEvent(String(job.id), user.sub, "customer", "laundry_counter_returned", { refundUgx: goods });
+  } else if (parsed.data.decision === "approve" && extra < 0) {
+    // A lower counter price: the difference comes back from the escrow.
+    await refundPart(-extra, "approved", `Peebee Work refund — ${job.service_name} (new price)`);
+    await logEvent(String(job.id), user.sub, "customer", "laundry_counter_approved", { diffUgx: extra });
+  } else if (parsed.data.decision === "return" || extra === 0) {
     const res = await db.execute({
       sql: "UPDATE laundry_orders SET policy_status = 'return_as_is', policy_resolved_at = ? WHERE job_id = ? AND policy_status = 'awaiting_approval'",
       args: [now, job.id],
@@ -220,7 +297,7 @@ laundryJobRoutes.post("/jobs/:id/laundry/policy", async (c) => {
     // One charge per flag: a repeat of the same slide finds it already paid and changes nothing.
     const key = `policy:${String(order.policy_flagged_at ?? "").replace(/\D/g, "")}`;
     const result = await chargeCustomer({
-      jobId: String(job.id), key, customerId: user.sub, amount: extra, environment: env(job), note: `Peebee Work — ${job.service_name} (items outside the bag policy)`,
+      jobId: String(job.id), key, customerId: user.sub, amount: extra, environment: env(job), note: `Peebee Work — ${job.service_name} (${counter ? "new price" : "items outside the bag policy"})`,
       then: {
         sql: `UPDATE laundry_orders SET policy_status = 'approved', policy_resolved_at = ?, goods_ugx = goods_ugx + ? WHERE job_id = ? AND policy_status = 'awaiting_approval' AND policy_extra_ugx = ?`,
         args: [now, extra, job.id, extra],
@@ -241,7 +318,7 @@ laundryJobRoutes.post("/jobs/:id/laundry/policy", async (c) => {
       await applyMoney(backId);
       return c.json({ error: "price_changed", message: "This just changed. Have another look." }, 409);
     }
-    await logEvent(String(job.id), user.sub, "customer", "laundry_policy_approved", { extraUgx: extra });
+    await logEvent(String(job.id), user.sub, "customer", counter ? "laundry_counter_approved" : "laundry_policy_approved", { extraUgx: extra });
   }
   const fresh = (await getJob(String(job.id))) as Row;
   return c.json({ job: await jobView(fresh, "customer"), actions: customerActions(fresh, work) });

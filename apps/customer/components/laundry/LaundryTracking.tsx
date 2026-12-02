@@ -56,8 +56,11 @@ export function LaundryTracking({ job, laundry, busy, onApprove, onReturn }: {
   const live = !["cancelled", "refunded", "expired"].includes(job.status);
   const policy = laundry.policy;
   const awaiting = live && policy?.status === "awaiting_approval" && job.status === "in_progress";
+  // A counter price (order sent without approved bags) is a new total; a bag policy check is an extra charge.
+  const counter = policy?.kind === "counter";
+  const newTotal = laundry.goodsUgx + (policy?.extraUgx ?? 0);
   useRegisterNavPrimaryAction(awaiting ? {
-    tone: "gold", confirmation: true, label: `Approve ${ugx(policy.extraUgx)}`, busy: busy === "policy-approve", onClick: onApprove,
+    tone: "gold", confirmation: true, label: `Approve ${ugx(counter ? newTotal : policy.extraUgx)}`, busy: busy === "policy-approve", onClick: onApprove,
   } : null);
 
   // "Needs your approval" shows only when the laundry raised a bag policy check.
@@ -73,7 +76,7 @@ export function LaundryTracking({ job, laundry, busy, onApprove, onReturn }: {
   // The rider for the leg under way, if any.
   const activeLeg = laundry.stage === "booked" ? { leg: pickupLeg, label: "Pickup rider", note: "Bringing your bags to the laundry" }
     : ["delivery_requested", "out_for_delivery"].includes(laundry.stage) ? { leg: deliveryLeg, label: "Delivery rider", note: "Bringing your clean laundry home in your bags" } : null;
-  const decided = policy?.status === "approved" ? "Approved" : policy?.status === "return_as_is" ? "Returned as they are" : null;
+  const decided = policy?.status === "approved" ? "Approved" : policy?.status === "return_as_is" ? (policy.kind === "counter" ? "Returned unwashed" : "Returned as they are") : null;
 
   return (
     <>
@@ -92,19 +95,33 @@ export function LaundryTracking({ job, laundry, busy, onApprove, onReturn }: {
 
       {policy && policy.status !== "none" ? (
         <section className="lp-card lp-sum" aria-labelledby="lp-policy">
-          <div className="ph-section-heading !mb-0"><h2 id="lp-policy">Bag policy check</h2><span className="lp-tag">{awaiting ? "Waiting for you" : decided}</span></div>
-          <p className="text-[15px] text-ink-500">The laundry found items that don&apos;t fit the bag policy. They&apos;re charged per item.</p>
-          {policy.items.map((i) => (
-            <div key={i.itemId} className="lp-line"><span>{i.name}{i.count > 1 ? ` × ${i.count}` : ""}</span><span>{plain(i.unitUgx * i.count)}</span></div>
-          ))}
-          <div className="lp-line is-total"><span>Extra</span><span>{ugx(policy.extraUgx)}</span></div>
+          <div className="ph-section-heading !mb-0"><h2 id="lp-policy">{counter ? "New price" : "Bag policy check"}</h2><span className="lp-tag">{awaiting ? "Waiting for you" : decided}</span></div>
+          {counter ? (
+            <>
+              <p className="text-[15px] text-ink-500">Your laundry came without a Peebee bag, so the laundry set a new price.</p>
+              {awaiting ? <div className="lp-line"><span>Booked price</span><span>{plain(laundry.goodsUgx)}</span></div> : null}
+              <div className="lp-line is-total"><span>{awaiting ? "New price" : "Price"}</span><span>{ugx(awaiting ? newTotal : laundry.goodsUgx)}</span></div>
+            </>
+          ) : (
+            <>
+              <p className="text-[15px] text-ink-500">The laundry found items that don&apos;t fit the bag policy. They&apos;re charged per item.</p>
+              {policy.items.map((i) => (
+                <div key={i.itemId} className="lp-line"><span>{i.name}{i.count > 1 ? ` × ${i.count}` : ""}</span><span>{plain(i.unitUgx * i.count)}</span></div>
+              ))}
+              <div className="lp-line is-total"><span>Extra</span><span>{ugx(policy.extraUgx)}</span></div>
+            </>
+          )}
           {policy.note ? <p className="text-[15px] text-ink-500">“{policy.note}”</p> : null}
           {policy.photoId ? <p className="lp-foot !text-[14px]"><Info size={16} aria-hidden />The laundry&apos;s photo is in Photos below.</p> : null}
           {awaiting ? (
             <>
-              <p className="lp-foot !text-[15px]"><Info size={18} aria-hidden />Slide to approve. {ugx(policy.extraUgx)} more is held from your wallet until your bags are back.</p>
+              <p className="lp-foot !text-[15px]"><Info size={18} aria-hidden />
+                {policy.extraUgx >= 0
+                  ? `Slide to approve. ${ugx(policy.extraUgx)} more is held from your wallet until your laundry is back.`
+                  : `Slide to approve. ${ugx(-policy.extraUgx)} goes back to your wallet.`}
+              </p>
               <button type="button" className="self-start text-[16px] font-bold underline underline-offset-4" disabled={!!busy} onClick={() => void onReturn()}>
-                {busy === "policy-return" ? "Please wait…" : "Return these items as they are"}
+                {busy === "policy-return" ? "Please wait…" : counter ? "Return my laundry unwashed" : "Return these items as they are"}
               </button>
             </>
           ) : null}
@@ -134,7 +151,7 @@ export function LaundryTracking({ job, laundry, busy, onApprove, onReturn }: {
           if (s === "delivered") note = time(laundry.stageTimes.delivered) || "Returned in your bag";
           if (s === "rider_pickup" && current) note = pickupLeg?.riderName ? `${pickupLeg.riderName} is on the way` : "Finding a rider";
           if (s === "picked_up" && current) note = "On the way to the laundry";
-          if (s === "approval") note = awaiting ? `${ugx(policy.extraUgx)} for items outside the bag policy` : decided ?? "";
+          if (s === "approval") note = awaiting ? (counter ? `New price ${ugx(newTotal)}` : `${ugx(policy.extraUgx)} for items outside the bag policy`) : decided ?? "";
           if (s === "rider_assigned") note = deliveryLeg?.riderName ? `${deliveryLeg.riderName} is collecting your bags` : "Finding a rider";
           if (s === "out_for_delivery" && current) note = "On the way to you";
           return (

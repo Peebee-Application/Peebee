@@ -247,6 +247,8 @@ const orderSchema = quoteSchema.extend({
   detergent: z.enum(["standard", "fragrance_free"]).default("standard"),
   contactless: z.boolean().default(false),
   notes: z.string().max(1000).default(""),
+  /** Wash & fold: whether the customer is sending approved Peebee bags. Without them the laundry may counter the price. */
+  hasApprovedBag: z.boolean().optional(),
   /** What the customer saw on screen. If the price moved since, nothing is charged and they see the new one. */
   expectedTotalUgx: z.number().int().min(0).optional(),
 });
@@ -327,6 +329,9 @@ laundryRoutes.post("/laundry/orders", async (c) => {
       args: [newId("lol"), id, l.packageId, l.name, l.count, l.unitUgx, l.lineUgx],
     })),
   ];
+  if (d.hasApprovedBag != null && quote.packageLines.length && (await hasColumn("laundry_orders", "has_approved_bag"))) {
+    statements.push({ sql: "UPDATE laundry_orders SET has_approved_bag = ? WHERE job_id = ?", args: [d.hasApprovedBag ? 1 : 0, id] });
+  }
   try {
     await executeBatch(statements);
   } catch (err) {

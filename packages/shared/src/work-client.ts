@@ -123,9 +123,15 @@ export type WorkLaundryDetail = {
   stageTimes: Record<string, string>;
   /** Rider legs (parcel orders): pickup = customer to laundry, delivery = laundry to customer. */
   legs?: Record<"pickup" | "delivery", { orderId: string; stage: string; riderName: string | null } | null>;
-  /** Bag policy breach: items the laundry flagged (with a photo), charged per item once approved, or returned as they are. */
+  /** Wash & fold: whether the customer said they're using approved Peebee bags (null when not asked). */
+  hasApprovedBag?: boolean | null;
+  /**
+   * Something for the customer to approve. "policy": items outside the bag policy, charged per item. "counter": a new
+   * total for an order sent without approved bags (extraUgx can be negative). Approve, or return as is.
+   */
   policy: {
     status: "none" | "awaiting_approval" | "approved" | "return_as_is";
+    kind?: "policy" | "counter";
     extraUgx: number;
     items: { itemId: string; name: string; count: number; unitUgx: number }[];
     note: string | null;
@@ -257,6 +263,7 @@ export function workMethods(request: Request) {
       frequency?: "one_time" | "weekly" | "biweekly";
       detergent?: "standard" | "fragrance_free";
       contactless?: boolean;
+      hasApprovedBag?: boolean;
       notes?: string;
       expectedTotalUgx?: number;
     }) {
@@ -481,6 +488,10 @@ export function workMethods(request: Request) {
     /** Laundry: the provider moves the order to its next stage. */
     workLaundryStage(jobId: string, stage: "received" | "washing" | "ready" | "delivery_requested" | "out_for_delivery" | "delivered") {
       return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/laundry/stage`, { stage });
+    },
+    /** Laundry: send a new total for an order sent without approved Peebee bags (reason required, photo optional). */
+    workLaundryCounter(jobId: string, input: { totalUgx: number; reason: string; photoId?: string }) {
+      return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/laundry/counter`, input);
     },
     /** Laundry: flag items that don't fit the bag policy, with a photo already added to the job. */
     workLaundryPolicyFlag(jobId: string, input: { items: { itemId: string; count: number }[]; note?: string; photoId: string }) {

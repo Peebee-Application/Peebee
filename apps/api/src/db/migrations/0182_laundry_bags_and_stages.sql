@@ -16,12 +16,17 @@ ALTER TABLE laundry_orders ADD COLUMN stage_at TEXT;
 -- from the item price list once the customer approves, or come back as they are.
 ALTER TABLE laundry_orders ADD COLUMN policy_status TEXT NOT NULL DEFAULT 'none'
   CHECK (policy_status IN ('none', 'awaiting_approval', 'approved', 'return_as_is'));
-ALTER TABLE laundry_orders ADD COLUMN policy_extra_ugx INTEGER NOT NULL DEFAULT 0 CHECK (policy_extra_ugx >= 0);
+-- policy_kind: 'policy' (per-item charges for items outside the bag policy) or 'counter' (a new total for an order
+-- sent without approved Peebee bags). policy_extra_ugx is the change to the order total; a counter can lower it.
+ALTER TABLE laundry_orders ADD COLUMN policy_kind TEXT NOT NULL DEFAULT 'policy' CHECK (policy_kind IN ('policy', 'counter'));
+ALTER TABLE laundry_orders ADD COLUMN policy_extra_ugx INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE laundry_orders ADD COLUMN policy_items TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE laundry_orders ADD COLUMN policy_note TEXT;
 ALTER TABLE laundry_orders ADD COLUMN policy_photo_id TEXT;
 ALTER TABLE laundry_orders ADD COLUMN policy_flagged_at TEXT;
 ALTER TABLE laundry_orders ADD COLUMN policy_resolved_at TEXT;
+-- Wash & fold: the customer's answer to "Using approved Peebee bags?" (NULL when not asked). Shown to the laundry.
+ALTER TABLE laundry_orders ADD COLUMN has_approved_bag INTEGER CHECK (has_approved_bag IN (0, 1));
 
 -- Bag policy per package, set in Admin: size text, what is allowed and not allowed, the Popular flag,
 -- and the store product that sells the bag itself.
