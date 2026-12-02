@@ -15,6 +15,7 @@ import {
 } from "../../lib/laundry-booking-draft";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
 import { MobileNumberPicker } from "../MobileNumberPicker";
+import { BottomDrawer } from "../BottomDrawer";
 import { defaultLaundryPlace, LaundryLocations, type PickedPlace } from "./LaundryLocations";
 import { Notice, Spinner, UnavailablePanel } from "../work/WorkUI";
 import { WorkTopUp } from "../work/WorkTopUp";
@@ -26,7 +27,7 @@ import {
 
 type Step = "packages" | "items" | "addons" | "pickup" | "pay";
 const STEPS: Step[] = ["packages", "items", "addons", "pickup", "pay"];
-const NEXT_LABEL: Record<Exclude<Step, "pay">, string> = { packages: "Next: dry clean", items: "Next: add-ons", addons: "Next: pickup time", pickup: "Next: payment" };
+const NEXT_LABEL: Record<Exclude<Step, "pay">, string> = { packages: "Next", items: "Next", addons: "Next", pickup: "Payment" };
 type Method = "mobile_money" | "wallet";
 const METHODS = [
   { id: "mobile_money", label: "Mobile Money", icon: Smartphone },
@@ -70,6 +71,7 @@ export function LaundryBooking() {
   const [coords, setCoords] = useState<{ lat?: number; lng?: number }>({});
   const [pickupLocationId, setPickupLocationId] = useState<string | null>(null);
   const [returnSame, setReturnSame] = useState(true);
+  const [returnSheet, setReturnSheet] = useState(false);
   const [returnPlace, setReturnPlace] = useState<PickedPlace>({ locationId: null, address: "", area: "" });
   const [draftReady, setDraftReady] = useState(false);
   const [method, setMethod] = useState<Method>("mobile_money");
@@ -309,7 +311,7 @@ export function LaundryBooking() {
       action = busy
         ? { tone: "gold", label: "Please wait…", detail: totalUgx == null ? undefined : ugx(totalUgx), busy: true, onClick: () => {} }
         : {
-          tone: "gold", confirmation: true, label: `Pay ${totalUgx == null ? "" : ugx(totalUgx)}`.trim(),
+          tone: "gold", confirmation: true, label: "Pay", detail: totalUgx == null ? undefined : ugx(totalUgx),
           sublabel: method === "mobile_money" && network ? `with ${mobileMoneyNetworkLabel(network)}` : method === "wallet" ? "from wallet" : undefined,
           disabled: totalUgx == null || quoteBusy || (method === "mobile_money" && !network), onClick: pay,
         };
@@ -344,7 +346,7 @@ export function LaundryBooking() {
     <main className="lp-body mx-auto max-w-lg">
       {step === "packages" && (
         <>
-          <Head back="Work" title="Wash & fold" sub="How many bags are you sending?" onBack={prev} />
+          <Head back="Work" title="Wash & fold" onBack={prev} />
           <div className="lp-stack">
             {packages.map((p) => (
               <PackageRow key={p.id} pkg={p} count={pkgCounts[p.id] ?? 0}
@@ -352,7 +354,7 @@ export function LaundryBooking() {
                 onCount={(n) => setPkgCounts((c) => ({ ...c, [p.id]: n }))} />
             ))}
           </div>
-          <Estimate label="Estimate" amount={packagesUgx} note={<><ShoppingBag size={20} aria-hidden /><span>One price per bag. Pack your bags; they come back clean in the same bags.</span></>} />
+          <Estimate label="Estimate" amount={packagesUgx} note={<><ShoppingBag size={20} aria-hidden /><span>One price per bag.</span></>} />
           {bagCount > 0 && (
             <section aria-labelledby="lp-own-bag">
               <div className="ph-section-heading"><h2 id="lp-own-bag">Using Peebee bags?</h2></div>
@@ -362,7 +364,7 @@ export function LaundryBooking() {
               </div>
               {hasBag === false && (
                 <>
-                  <p className="lp-note lp-bag-warn"><Info size={18} aria-hidden /><span>Without a Peebee bag, the laundry may change the price. You approve it first.</span></p>
+                  <p className="lp-note lp-bag-warn"><Info size={18} aria-hidden /><span>The laundry may set a new price, which you approve first.</span></p>
                   {settings.storeId && (
                     <button type="button" className="lp-store-cart w-full" onClick={() => {
                       saveLaundryBookingDraft(draft);
@@ -382,7 +384,7 @@ export function LaundryBooking() {
 
       {step === "items" && (
         <>
-          <Head back="Wash & fold" title={tab === "dry_clean" ? "Dry clean" : "Ironing"} sub="Price per item, UGX" onBack={prev} />
+          <Head back="Wash & fold" title={tab === "dry_clean" ? "Dry clean" : "Ironing"} onBack={prev} />
           <div className="lp-seg" role="group" aria-label="Service">
             <button type="button" aria-pressed={tab === "dry_clean"} onClick={() => { setTab("dry_clean"); setChip("all"); }}><Shirt size={20} aria-hidden />Dry clean</button>
             <button type="button" aria-pressed={tab === "iron"} onClick={() => { setTab("iron"); setChip("all"); }}><Flame size={20} aria-hidden />Ironing</button>
@@ -398,7 +400,7 @@ export function LaundryBooking() {
 
       {step === "addons" && (
         <>
-          <Head back="Items" title="Add-ons" sub="Make it yours" onBack={prev} />
+          <Head back="Items" title="Add-ons" onBack={prev} />
           <section aria-labelledby="lp-detergent">
             <div className="ph-section-heading"><h2 id="lp-detergent">Detergent</h2></div>
             <div className="lp-tiles">
@@ -426,7 +428,7 @@ export function LaundryBooking() {
 
       {step === "pickup" && (
         <>
-          <Head back="Add-ons" title="Pickup" sub="When should the rider collect your bags?" onBack={prev} />
+          <Head back="Add-ons" title="Pickup" onBack={prev} />
           <div className="lp-seg" role="group" aria-label="When">
             <button type="button" aria-pressed={whenMode === "now"} onClick={() => setWhenMode("now")}><Zap size={20} aria-hidden />Now</button>
             <button type="button" aria-pressed={whenMode === "slot"} onClick={() => setWhenMode("slot")}><Calendar size={20} aria-hidden />Pick a time</button>
@@ -458,27 +460,42 @@ export function LaundryBooking() {
             </>
           )}
           <LaundryLocations
-            heading="Pickup address"
+            heading="Pickup"
             value={{ locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng }}
             onChange={applyPlace}
           />
           <section aria-labelledby="lp-return">
-            <div className="ph-section-heading"><h2 id="lp-return">Return address</h2></div>
-            <p className="lp-note">Clean bags come back to the same place, unless you pick another.</p>
-            <div className="lp-tiles">
-              <Choice icon={<MapPin size={24} aria-hidden />} label="Same as pickup" on={returnSame} onClick={() => setReturnSame(true)} stack />
-              <Choice icon={<Bike size={24} aria-hidden />} label="A different place" on={!returnSame} stack onClick={() => {
-                setReturnSame(false);
-                if (!returnPlace.address) setReturnPlace({ locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng });
-              }} />
-            </div>
-            {returnSame ? (
-              <p className="lp-note">{address ? `Returned to ${address}.` : "Pick a pickup address first."}</p>
-            ) : (
-              <LaundryLocations heading="Where should we bring them back?" value={returnPlace} onChange={setReturnPlace} />
-            )}
+            <ul className="ph-list-rows">
+              <li>
+                <button type="button" id="lp-return" onClick={() => setReturnSheet(true)} className="flex w-full items-center gap-3 p-3 text-left" style={{ minHeight: 80 }}>
+                  <span className="ph-icon-chip"><MapPin size={22} strokeWidth={1.75} aria-hidden /></span>
+                  <span className="min-w-0 flex-1">
+                    <strong>Return to</strong>
+                    <small>{returnSame ? "Same as pickup" : (returnPlace.area || returnPlace.address || "A different place")}</small>
+                  </span>
+                  <ChevronRight size={20} className="shrink-0 text-ink-500" aria-hidden />
+                </button>
+              </li>
+            </ul>
+            <BottomDrawer isOpen={returnSheet} onClose={() => setReturnSheet(false)} title="Return to">
+              <LaundryLocations
+                value={returnSame ? { locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng } : returnPlace}
+                onChange={(place) => {
+                  const same = place.locationId != null && place.locationId === pickupLocationId;
+                  setReturnSame(same);
+                  setReturnPlace(place);
+                  setReturnSheet(false);
+                }}
+              />
+              <button
+                type="button"
+                className="ph-secondary"
+                onClick={() => { setReturnSame(true); setReturnSheet(false); }}
+              >
+                Same as pickup
+              </button>
+            </BottomDrawer>
           </section>
-          <div className="lp-card flex items-center gap-3 p-4 text-[17px] text-ink-500"><Bike size={24} aria-hidden /><span>A Peebee rider collects your packed bags and brings them back clean, in the same bags.</span></div>
           {tail}
         </>
       )}
@@ -487,8 +504,7 @@ export function LaundryBooking() {
         <>
           <div>
             <button type="button" className="lp-back" onClick={prev}>Back to order</button>
-            <h1 className="text-2xl font-bold text-ink">Payment</h1>
-            <p className="text-sm text-ink-500">How would you like to pay?</p>
+            <h1 className="lp-title">Payment</h1>
           </div>
           <fieldset disabled={busy} className="grid grid-cols-2 gap-2">
             <legend className="sr-only">Payment method</legend>
@@ -504,7 +520,6 @@ export function LaundryBooking() {
             <section className="home-card space-y-4">
               <fieldset disabled={busy} className="min-w-0">
                 <MobileNumberPicker purpose="payment" value={phone} onChange={setPhone} prominent autoSave />
-                <p className="mt-3 text-sm text-ink-500">Enter your MTN MoMo or Airtel Money number. We detect the network automatically.</p>
               </fieldset>
             </section>
           )}
@@ -514,7 +529,7 @@ export function LaundryBooking() {
               {waiting.redirectUrl ? <> <a href={waiting.redirectUrl} target="_blank" rel="noopener noreferrer" className="font-bold underline">Open the payment page</a></> : null}
             </p>
           )}
-          <div className="lp-hold"><ShieldCheck size={22} aria-hidden /><span>Your money is held safely in the app. The laundry is paid only after your bags are back with you.</span></div>
+          <div className="lp-hold"><ShieldCheck size={22} aria-hidden /><span>Held until your bags are back.</span></div>
           <section className="lp-card lp-sum" aria-labelledby="lp-your-order">
             <div className="ph-section-heading !mb-0"><h2 id="lp-your-order">Your order</h2><button type="button" className="text-[17px] font-semibold text-ink-500" onClick={() => go("packages")}>Edit</button></div>
             {quote ? (
@@ -536,7 +551,7 @@ export function LaundryBooking() {
             </div>
             <div className="lp-row"><span className="ph-icon-chip"><MapPin size={24} aria-hidden /></span><span className="lp-row-text"><strong>{address || "No address yet"}</strong><small>Pickup &amp; return delivery</small></span></div>
           </div>
-          <p className="lp-foot"><Info size={18} aria-hidden />Items outside the bag policy are charged per item, only if you approve.</p>
+          
           {tail}
         </>
       )}
@@ -551,12 +566,12 @@ export function LaundryBooking() {
 
 // -------------------------------------------------------------------- pieces
 
-function Head({ back, title, sub, onBack }: { back: string; title: string; sub: string; onBack: () => void }) {
+function Head({ back, title, sub, onBack }: { back: string; title: string; sub?: string; onBack: () => void }) {
   return (
     <div>
       <button type="button" className="lp-back" onClick={onBack}><ChevronLeft size={20} aria-hidden />{back}</button>
       <h1 className="lp-title">{title}</h1>
-      <p className="lp-sub">{sub}</p>
+      {sub ? <p className="lp-sub">{sub}</p> : null}
     </div>
   );
 }
@@ -621,7 +636,7 @@ function PackageSheet({ pkg, count, turnaroundDays, onCount, onClose }: { pkg: L
           <div>
             <h3 className="lp-policy-h">Not in the bag</h3>
             <div className="lp-included lp-policy-no">{pkg.notAllowed.map((l) => <div key={l}><Ban size={20} strokeWidth={2.4} aria-hidden />{l}</div>)}</div>
-            <p className="lp-foot !mt-2 !text-[14px]"><Info size={16} aria-hidden />These are charged per item. If the laundry finds any, you approve the charge first, or they come back as they are.</p>
+            
           </div>
         ) : null}
         <div className="lp-card lp-sum !gap-2 !shadow-none">

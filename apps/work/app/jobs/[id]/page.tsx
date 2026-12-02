@@ -162,7 +162,7 @@ export default function JobPage() {
 
 type ManualStage = "received" | "washing" | "ready" | "delivery_requested" | "out_for_delivery" | "delivered";
 const STAGE_STEPS: { from: string; to: ManualStage; label: string; hint: string }[] = [
-  { from: "booked", to: "received", label: "Bags received", hint: "A Peebee rider brings the customer's own bags. Confirm when they arrive." },
+  { from: "booked", to: "received", label: "Bags received", hint: "Confirm when the bags arrive." },
   { from: "received", to: "washing", label: "Start washing", hint: "Check the bags first. Anything outside the bag policy can be flagged." },
   { from: "washing", to: "ready", label: "Packed back in the bags", hint: "Pack the clean clothes back into the same bags they came in." },
   { from: "ready", to: "delivery_requested", label: "Request delivery", hint: "A Peebee rider is sent to collect the bags and take them home." },

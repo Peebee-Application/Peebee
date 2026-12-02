@@ -1,5 +1,5 @@
 /* Laundry: packages, steps and tracking. Built on the home card language (ph-*): white cards, cream chips, one charcoal panel. */
-.lp-body { padding: 24px 20px 32px; display: flex; flex-direction: column; gap: 32px; color: rgb(var(--color-ink)); }
+.lp-body { padding: 24px 20px var(--customer-nav-content-gap, calc(87px + env(safe-area-inset-bottom))); display: flex; flex-direction: column; gap: 32px; color: rgb(var(--color-ink)); }
 .lp-body > * { flex: none; }
 .lp-back { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-size: 17px; font-weight: 650; color: rgb(var(--color-ink-500)); }
 .lp-title { margin-top: 4px; font-size: 30px; line-height: 1.15; font-weight: 750; letter-spacing: -.025em; }

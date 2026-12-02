@@ -13,7 +13,7 @@ export const secondaryBtn =
 
 export function WorkPage({ eyebrow, title, backHref, backLabel, children }: { eyebrow: string; title: string; backHref: string; backLabel: string; children: ReactNode }) {
   return (
-    <main className="mx-auto min-h-screen max-w-lg space-y-5 px-4 pb-28 pt-4 text-ink">
+    <main className="mx-auto min-h-screen max-w-lg space-y-5 px-5 pb-[var(--customer-nav-content-gap,calc(87px+env(safe-area-inset-bottom)))] pt-4 text-ink">
       <header className="flex items-center justify-between">
         <Link
           href={backHref}

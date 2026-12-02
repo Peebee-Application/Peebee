@@ -25,7 +25,6 @@ export function LaundryStore({ storeId }: { storeId: string }) {
         <h2 id="lp-store">Laundry store</h2>
         <button type="button" className="text-ink-500" onClick={() => router.push(`/store/${encodeURIComponent(storeId)}`)}>See all</button>
       </div>
-      <p className="lp-store-sub">Buy a bag once and reuse it for every wash.</p>
       <div className="grid grid-cols-2 gap-x-4 gap-y-6">
         {products.map((p) => (
           <div key={p.id} className="min-w-0">

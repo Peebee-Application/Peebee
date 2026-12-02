@@ -1,9 +1,9 @@
 "use client";
 
 import type { SavedLocation } from "@peebee/shared";
-import { Briefcase, Home, LocateFixed, MapPin, Plus } from "lucide-react";
+import { Briefcase, Check, Home, LocateFixed, MapPin, Plus } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { readLastSavedLocationId, writeLastSavedLocationId } from "../../lib/laundry-booking-draft";
 import { Modal } from "../Modal";
@@ -25,7 +25,7 @@ function savedIcon(label: string) {
   return MapPin;
 }
 
-function placeFromSaved(loc: SavedLocation): PickedPlace {
+export function placeFromSaved(loc: SavedLocation): PickedPlace {
   return {
     locationId: loc.id,
     address: loc.address || loc.area || loc.label,
@@ -35,16 +35,46 @@ function placeFromSaved(loc: SavedLocation): PickedPlace {
   };
 }
 
+function PlaceRow({
+  icon,
+  label,
+  detail,
+  selected,
+  onClick,
+  trailing,
+}: {
+  icon: ReactNode;
+  label: string;
+  detail?: string;
+  selected?: boolean;
+  onClick: () => void;
+  trailing?: ReactNode;
+}) {
+  return (
+    <li>
+      <button type="button" role="option" aria-selected={!!selected} onClick={onClick} className="flex w-full items-center gap-3 p-3 text-left" style={{ minHeight: 80 }}>
+        <span className="ph-icon-chip">{icon}</span>
+        <span className="min-w-0 flex-1">
+          <strong>{label}</strong>
+          {detail ? <small>{detail}</small> : null}
+        </span>
+        {selected ? <Check size={22} strokeWidth={2.4} className="shrink-0 text-gold" aria-hidden /> : trailing}
+      </button>
+    </li>
+  );
+}
+
 /**
- * Same source and big tile style as other delivery-location screens (Home, Work, …).
- * Saved places come first, one-tap, with current location and add new beside them.
+ * Home-style list of saved places in one white card: icon chip, bold name,
+ * short address, check on the selected row. Current location and Add a place
+ * are rows in the same card.
  */
 export function LaundryLocations({
   heading,
   value,
   onChange,
 }: {
-  heading: string;
+  heading?: string;
   value: PickedPlace;
   onChange: (place: PickedPlace) => void;
 }) {
@@ -108,11 +138,10 @@ export function LaundryLocations({
         lat: point.lat,
         lng: point.lng,
       });
-      const loc = res.location;
       setAdding(false);
       setMapOpen(false);
       load();
-      pickSaved(loc);
+      pickSaved(res.location);
     } catch (err) {
       setAddError(errorMessage(err));
     } finally {
@@ -120,77 +149,45 @@ export function LaundryLocations({
     }
   }
 
-  const many = saved.length > 1;
+  const currentOn = !value.locationId && value.lat != null;
 
   return (
-    <section className="space-y-3" aria-labelledby="lp-places-heading">
-      <div className="ph-section-heading"><h2 id="lp-places-heading">{heading}</h2></div>
-      {saved.length > 0 && (
-        <div className="edge-carousel edge-carousel-flush flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1" role="listbox" aria-label="Saved places">
-          {saved.map((loc) => {
-            const Icon = savedIcon(loc.label);
-            const on = value.locationId === loc.id;
-            const sub = [loc.area, loc.address].filter(Boolean).join(" · ");
-            return (
-              <button
-                key={loc.id}
-                type="button"
-                role="option"
-                aria-selected={on}
-                onClick={() => pickSaved(loc)}
-                className={`flex shrink-0 snap-start items-center gap-3 rounded-2xl border px-3.5 py-3 text-left ${
-                  many ? "w-[70%]" : "w-full"
-                } ${on ? "border-gold bg-gold/10" : "border-[var(--border-faint)] glass-panel"}`}
-              >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[rgb(var(--surface-muted))] text-ink">
-                  <Icon className="h-5 w-5" strokeWidth={1.75} aria-hidden />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-bold text-ink">{loc.label}</span>
-                  {sub ? <span className="block truncate text-xs text-ink-500">{sub}</span> : null}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
+    <section className="space-y-3" aria-labelledby={heading ? "lp-places-heading" : undefined}>
+      {heading ? (
+        <div className="ph-section-heading"><h2 id="lp-places-heading">{heading}</h2></div>
+      ) : null}
+      <ul className="ph-list-rows" role="listbox" aria-label={heading ?? "Places"}>
+        {saved.map((loc) => {
+          const Icon = savedIcon(loc.label);
+          const detail = [loc.area, loc.address].filter(Boolean).join(" · ");
+          return (
+            <PlaceRow
+              key={loc.id}
+              icon={<Icon className="h-5 w-5" strokeWidth={1.75} aria-hidden />}
+              label={loc.label}
+              detail={detail || undefined}
+              selected={value.locationId === loc.id}
+              onClick={() => pickSaved(loc)}
+            />
+          );
+        })}
+        <PlaceRow
+          icon={<LocateFixed className="h-5 w-5" strokeWidth={1.75} aria-hidden />}
+          label={locating ? "Finding you…" : "Current location"}
+          selected={currentOn}
           onClick={useCurrent}
-          disabled={locating}
-          className={`flex min-h-14 items-center gap-2 rounded-2xl border px-3 py-3 text-left text-sm font-bold disabled:opacity-60 ${
-            !value.locationId && value.lat != null ? "border-gold bg-gold/10" : "border-[var(--border-faint)]"
-          }`}
-        >
-          <LocateFixed className="h-5 w-5 shrink-0 text-gold" aria-hidden />
-          {locating ? "Finding you…" : "Current location"}
-        </button>
-        <button
-          type="button"
+        />
+        <PlaceRow
+          icon={<Plus className="h-5 w-5" strokeWidth={1.75} aria-hidden />}
+          label="Add a place"
           onClick={() => { setAdding(true); setAddError(null); setAddLabel("Home"); }}
-          className="flex min-h-14 items-center gap-2 rounded-2xl border border-[var(--border-faint)] px-3 py-3 text-left text-sm font-bold"
-        >
-          <Plus className="h-5 w-5 shrink-0 text-gold" aria-hidden />
-          Add a place
-        </button>
-      </div>
-
-      {value.address ? (
-        <p className="flex items-start gap-2 text-sm text-ink-500">
-          <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden />
-          <span className="min-w-0">{[value.area, value.address].filter(Boolean).join(" · ")}</span>
-        </p>
-      ) : (
-        <p className="text-sm text-ink-500">Pick a saved place, use your current location, or add a new one.</p>
-      )}
-      {locError ? <p role="status" className="text-sm text-ink-500">{locError}</p> : null}
+        />
+      </ul>
+      {locError ? <p role="status" className="text-[15px] text-ink-500">{locError}</p> : null}
 
       {adding && !mapOpen && (
         <Modal title="Name your saved place" onClose={() => { if (!addBusy) setAdding(false); }}>
           <div className="space-y-4">
-            <p className="text-sm text-ink-500">Choose a name, then drop a pin on the map.</p>
             <div className="flex flex-wrap gap-2">
               {["Home", "Work", "Office"].map((name) => (
                 <button
@@ -213,8 +210,8 @@ export function LaundryLocations({
               className="min-h-12 w-full rounded-xl border border-[var(--border-faint)] px-4 text-base outline-none focus:border-gold"
             />
             {addError ? <p role="alert" className="text-sm text-red-700">{addError}</p> : null}
-            <button type="button" className="lp-store-cart w-full" onClick={() => setMapOpen(true)}>
-              Next: pick on the map
+            <button type="button" className="ph-primary" onClick={() => setMapOpen(true)}>
+              Next
             </button>
           </div>
         </Modal>
