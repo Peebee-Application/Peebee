@@ -517,13 +517,13 @@ function PackageSheet({ pkg, count, turnaroundDays, onCount, onClose }: { pkg: L
             <div><RotateCcw size={22} aria-hidden /><span>Back in {turnaroundDays} day{turnaroundDays === 1 ? "" : "s"}, in the same bag</span></div>
           </div>
         ) : null}
-        {pkg.included.length ? (
+        {pkg.included?.length ? (
           <div>
             <h3 className="lp-policy-h">{bag ? "Fits in the bag" : "Included"}</h3>
             <div className="lp-included">{pkg.included.map((l) => <div key={l}><Check size={20} strokeWidth={2.6} aria-hidden />{l}</div>)}</div>
           </div>
         ) : null}
-        {pkg.notAllowed.length ? (
+        {pkg.notAllowed?.length ? (
           <div>
             <h3 className="lp-policy-h">Not in the bag</h3>
             <div className="lp-included lp-policy-no">{pkg.notAllowed.map((l) => <div key={l}><Ban size={20} strokeWidth={2.4} aria-hidden />{l}</div>)}</div>

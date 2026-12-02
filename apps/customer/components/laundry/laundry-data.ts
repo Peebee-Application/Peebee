@@ -18,7 +18,7 @@ export function sizeLabel(p: Pick<LaundryPackage, "capacity" | "description">): 
 }
 
 /** A package with a bag policy is a Peebee bag; one without (a duvet) is priced per piece. */
-export const isBag = (p: Pick<LaundryPackage, "notAllowed" | "bagProductId">) => p.notAllowed.length > 0 || !!p.bagProductId;
+export const isBag = (p: Pick<LaundryPackage, "notAllowed" | "bagProductId">) => (p.notAllowed?.length ?? 0) > 0 || !!p.bagProductId;
 
 export function packageIcon(p: Pick<LaundryPackage, "notAllowed" | "bagProductId" | "sortOrder">): LucideIcon {
   if (!isBag(p)) return BedDouble;

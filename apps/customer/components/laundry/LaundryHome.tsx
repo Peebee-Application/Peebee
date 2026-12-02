@@ -89,8 +89,8 @@ function Carousel({ bags, onChoose }: { bags: LaundryPackage[]; onChoose: (p: La
     <div ref={ref} className="lp-carousel" role="list">
       {bags.map((p) => {
         const Icon = packageIcon(p);
-        const lines = p.included.slice(0, 2);
-        const no = p.notAllowed.slice(0, 2);
+        const lines = (p.included ?? []).slice(0, 2);
+        const no = (p.notAllowed ?? []).slice(0, 2);
         return (
           <article key={p.id} role="listitem" data-popular={p.popular} className={`lp-card lp-pk ${p.popular ? "lp-hl" : ""}`}>
             {p.popular ? <span className="lp-badge"><Star size={14} strokeWidth={2.6} aria-hidden />Popular</span> : null}
