@@ -459,11 +459,6 @@ export function LaundryBooking() {
               </section>
             </>
           )}
-          <LaundryLocations
-            heading="Pickup"
-            value={{ locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng }}
-            onChange={applyPlace}
-          />
           <section aria-labelledby="lp-return">
             <ul className="ph-list-rows">
               <li>
@@ -496,6 +491,11 @@ export function LaundryBooking() {
               </button>
             </BottomDrawer>
           </section>
+          <LaundryLocations
+            heading="Pickup"
+            value={{ locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng }}
+            onChange={applyPlace}
+          />
           {tail}
         </>
       )}

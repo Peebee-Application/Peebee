@@ -211,7 +211,7 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
         </section>
       ) : null}
 
-      {!(job.laundry && laundryDone) ? (
+      {!job.laundry ? (
       <section className={`${cardClass} space-y-3`} aria-label="Status">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
