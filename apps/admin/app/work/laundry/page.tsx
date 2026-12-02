@@ -63,6 +63,7 @@ type LaundrySettings = {
 };
 
 const NEW_ITEM_ID = "__new__";
+const NEW_PKG_ID = "__new_package__";
 /** Item categories; the customer app groups items into filter chips by these. */
 const ITEM_CATEGORIES = [
   { id: "clothing", label: "Everyday clothing" },
@@ -192,14 +193,48 @@ export default function AdminLaundryPage() {
     setSaving(true);
     setError(null);
     try {
-      await api.workAdminUpdateLaundryPackage(editingPkg.id, {
-        name: pkgForm.name,
-        description: pkgForm.description,
-        priceUgx: Number(pkgForm.priceUgx) || 0,
-        active: pkgForm.active,
+      const base = { name: pkgForm.name.trim(), description: pkgForm.description, priceUgx: Number(pkgForm.priceUgx) || 0, active: pkgForm.active };
+      if (editingPkg.id === NEW_PKG_ID) {
+        await api.workAdminCreateLaundryPackage({ ...base, ...kgChanges(editingPkg, pkgForm) });
+      } else {
         // Sizes in kg, Popular and the included list (migration 0182): sent only when changed.
-        ...kgChanges(editingPkg, pkgForm),
-      });
+        await api.workAdminUpdateLaundryPackage(editingPkg.id, { ...base, ...kgChanges(editingPkg, pkgForm) });
+      }
+      setEditingPkg(null);
+      await loadData();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Swap a package with its neighbour; renumbers in steps of 10 so the order stays stable. */
+  const movePackage = async (index: number, dir: -1 | 1) => {
+    const order = [...packages];
+    const j = index + dir;
+    if (j < 0 || j >= order.length) return;
+    [order[index], order[j]] = [order[j], order[index]];
+    setSaving(true);
+    setError(null);
+    try {
+      const changed = order.map((p, i) => ({ p, sortOrder: (i + 1) * 10 })).filter(({ p, sortOrder }) => p.sortOrder !== sortOrder);
+      for (const { p, sortOrder } of changed) await api.workAdminUpdateLaundryPackage(p.id, { sortOrder });
+      await loadData();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeletePackage = async () => {
+    if (!editingPkg || editingPkg.id === NEW_PKG_ID) return;
+    if (!window.confirm(`Remove "${editingPkg.name}"? Customers will no longer see it.`)) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.workAdminDeleteLaundryPackage(editingPkg.id);
       setEditingPkg(null);
       await loadData();
     } catch (err) {
@@ -267,7 +302,7 @@ export default function AdminLaundryPage() {
                   </div>
                   <select
                     value={settings.pricing[svc]}
-                    onChange={(val) => void saveSettings({ pricing: { ...settings.pricing, [svc]: val as any } })}
+                    onChange={(e) => void saveSettings({ pricing: { ...settings.pricing, [svc]: e.target.value as any } })}
                     disabled={!canManage || saving}
                     className="w-32 text-xs"
                   >
@@ -336,7 +371,7 @@ export default function AdminLaundryPage() {
                   </div>
                   <select
                     value={settings.commissionTiming}
-                    onChange={(val) => void saveSettings({ commissionTiming: val as any })}
+                    onChange={(e) => void saveSettings({ commissionTiming: e.target.value as any })}
                     disabled={!canManage || saving}
                     className="w-36 text-xs"
                   >
@@ -356,7 +391,7 @@ export default function AdminLaundryPage() {
                   </div>
                   <select
                     value={settings.cancelCommission}
-                    onChange={(val) => void saveSettings({ cancelCommission: val as any })}
+                    onChange={(e) => void saveSettings({ cancelCommission: e.target.value as any })}
                     disabled={!canManage || saving}
                     className="w-32 text-xs"
                   >
@@ -387,7 +422,7 @@ export default function AdminLaundryPage() {
               <Field label="Pickup Ride Payer">
                 <select
                   value={settings.ridePayerPickup}
-                  onChange={(val) => void saveSettings({ ridePayerPickup: val as any })}
+                  onChange={(e) => void saveSettings({ ridePayerPickup: e.target.value as any })}
                   disabled={!canManage || saving}
                   className="w-full text-xs"
                 >
@@ -399,7 +434,7 @@ export default function AdminLaundryPage() {
               <Field label="Delivery Ride Payer">
                 <select
                   value={settings.ridePayerDelivery}
-                  onChange={(val) => void saveSettings({ ridePayerDelivery: val as any })}
+                  onChange={(e) => void saveSettings({ ridePayerDelivery: e.target.value as any })}
                   disabled={!canManage || saving}
                   className="w-full text-xs"
                 >
@@ -473,8 +508,23 @@ export default function AdminLaundryPage() {
       {/* Packages Tab */}
       {tab === "packages" && (
         <div className="space-y-4">
+          {canManage && (
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-ink-500">Customers see these names, prices and this order. Past orders keep the name they were booked with.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingPkg({ id: NEW_PKG_ID, name: "", description: "", minLb: null, maxLb: null, minKg: null, maxKg: null, popular: false, included: [], priceUgx: 0, maxCount: 10, sortOrder: 0, active: true });
+                  setPkgForm({ name: "", description: "", minKg: "", maxKg: "", popular: false, included: "", priceUgx: "", active: true });
+                }}
+                className="shrink-0 rounded-xl bg-gold px-4 py-2 text-xs font-bold text-ink"
+              >
+                Add package
+              </button>
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
-            {packages.map((pkg) => (
+            {packages.map((pkg, index) => (
               <div key={pkg.id} className="flex flex-col justify-between rounded-2xl border border-[var(--border-faint)] bg-[var(--surface-raised)] p-4">
                 <div>
                   <div className="flex items-center justify-between">
@@ -493,7 +543,13 @@ export default function AdminLaundryPage() {
                     <span className="font-bold text-ink">{ugx(pkg.priceUgx)}</span>
                   </div>
                 </div>
-                <div className="mt-4 pt-3 border-t border-[var(--border-faint)] flex justify-end">
+                <div className="mt-4 pt-3 border-t border-[var(--border-faint)] flex items-center justify-between gap-2">
+                  <div className="flex gap-1">
+                    <button type="button" aria-label={`Move ${pkg.name} up`} disabled={!canManage || saving || index === 0} onClick={() => void movePackage(index, -1)}
+                      className="rounded-lg bg-[var(--surface-sunken)] px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-gold/20 disabled:opacity-40">↑</button>
+                    <button type="button" aria-label={`Move ${pkg.name} down`} disabled={!canManage || saving || index === packages.length - 1} onClick={() => void movePackage(index, 1)}
+                      className="rounded-lg bg-[var(--surface-sunken)] px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-gold/20 disabled:opacity-40">↓</button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
@@ -675,7 +731,7 @@ export default function AdminLaundryPage() {
       {editingPkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 space-y-4 shadow-xl">
-            <h3 className="text-sm font-bold text-ink">Edit Package: {editingPkg.name}</h3>
+            <h3 className="text-sm font-bold text-ink">{editingPkg.id === NEW_PKG_ID ? "Add Package" : `Edit Package: ${editingPkg.name}`}</h3>
             <div className="space-y-3">
               <Field label="Name">
                 <input
@@ -739,6 +795,16 @@ export default function AdminLaundryPage() {
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-faint)]">
+              {editingPkg.id !== NEW_PKG_ID && canManage ? (
+                <button
+                  type="button"
+                  onClick={() => void handleDeletePackage()}
+                  disabled={saving}
+                  className="mr-auto rounded-xl px-4 py-2 text-xs font-semibold text-red-600 hover:bg-red-500/10"
+                >
+                  Remove
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => setEditingPkg(null)}

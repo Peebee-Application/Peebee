@@ -456,3 +456,43 @@ laundryRoutes.patch("/admin/laundry/packages/:id", requirePermission("work.manag
   await logActivity({ actor: c.get("user"), action: "laundry.package.update", summary: `Changed laundry package "${before.name}"`, entityType: "laundry_package", entityId: id, before, after: d, ip: ip(c) });
   return c.json({ ok: true });
 });
+
+laundryRoutes.post("/admin/laundry/packages", requirePermission("work.manage"), async (c) => {
+  if (!(await laundryReady())) return c.json(pending, 503);
+  if (!(await hasColumn("laundry_packages", "popular"))) return c.json(pending, 503);
+  const parsed = z.object({
+    ...packageFields, description: packageFields.description.default(""), minLb: packageFields.minLb.default(null), maxLb: packageFields.maxLb.default(null),
+    maxCount: packageFields.maxCount.default(10), sortOrder: packageFields.sortOrder.optional(), active: packageFields.active.default(false),
+    minKg: packageFields.minKg.default(null), maxKg: packageFields.maxKg.default(null), popular: packageFields.popular.default(false), included: packageFields.included.default([]),
+  }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const d = parsed.data;
+  if (d.active && !(d.priceUgx > 0)) return c.json({ error: "invalid_package", message: "Set a price before switching a package on." }, 400);
+  const last = (await db.execute("SELECT COALESCE(MAX(sort_order), 0) AS m FROM laundry_packages")).rows[0] as Row | undefined;
+  const sortOrder = d.sortOrder ?? Number(last?.m ?? 0) + 10;
+  const id = `lp_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  const batch: DbStatement[] = [{
+    sql: `INSERT INTO laundry_packages (id, name, description, min_lb, max_lb, price_ugx, max_count, sort_order, active, min_kg, max_kg, popular, included)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [id, d.name, d.description, d.minLb, d.maxLb, d.priceUgx, d.maxCount, sortOrder, d.active ? 1 : 0, d.minKg, d.maxKg, d.popular ? 1 : 0, JSON.stringify(d.included)],
+  }];
+  if (d.popular) batch.unshift({ sql: "UPDATE laundry_packages SET popular = 0", args: [] });
+  await executeBatch(batch);
+  await logActivity({ actor: c.get("user"), action: "laundry.package.create", summary: `Added laundry package "${d.name}"`, entityType: "laundry_package", entityId: id, after: d, ip: ip(c) });
+  return c.json({ id }, 201);
+});
+
+// A package that was ever ordered stays (past orders and weighing look it up); switch it off instead.
+laundryRoutes.delete("/admin/laundry/packages/:id", requirePermission("work.manage"), async (c) => {
+  if (!(await laundryReady())) return c.json(pending, 503);
+  const id = c.req.param("id") as string;
+  const before = (await db.execute({ sql: "SELECT * FROM laundry_packages WHERE id = ?", args: [id] })).rows[0] as Row | undefined;
+  if (!before) return c.json({ error: "not_found", message: "Package not found." }, 404);
+  const res = await db.execute({
+    sql: "DELETE FROM laundry_packages WHERE id = ? AND NOT EXISTS (SELECT 1 FROM laundry_order_lines WHERE kind = 'package' AND ref_id = ?)",
+    args: [id, id],
+  });
+  if ((res.rowsAffected ?? 0) !== 1) return c.json({ error: "package_in_use", message: "Customers have ordered this package. Switch it off instead." }, 409);
+  await logActivity({ actor: c.get("user"), action: "laundry.package.delete", summary: `Removed laundry package "${before.name}"`, entityType: "laundry_package", entityId: id, before, ip: ip(c) });
+  return c.json({ ok: true });
+});

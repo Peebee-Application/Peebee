@@ -391,6 +391,12 @@ export function workMethods(request: Request) {
         body: JSON.stringify(input),
       });
     },
+    workAdminCreateLaundryPackage(input: Record<string, any>) {
+      return request<{ id: string }>("/v1/work/admin/laundry/packages", { method: "POST", body: JSON.stringify(input) });
+    },
+    workAdminDeleteLaundryPackage(id: string) {
+      return request<{ ok: true }>(`/v1/work/admin/laundry/packages/${encodeURIComponent(id)}`, { method: "DELETE" });
+    },
     workAdminUpdateLaundryPackage(id: string, input: Record<string, any>) {
       return request<{ ok: true }>(`/v1/work/admin/laundry/packages/${encodeURIComponent(id)}`, {
         method: "PATCH",

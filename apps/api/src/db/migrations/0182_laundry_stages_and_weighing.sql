@@ -27,14 +27,14 @@ ALTER TABLE laundry_packages ADD COLUMN max_kg REAL;
 ALTER TABLE laundry_packages ADD COLUMN popular INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE laundry_packages ADD COLUMN included TEXT NOT NULL DEFAULT '[]';
 
--- The starting packages move to kg bags. Names change only where admin hasn't renamed them; prices stay as they are.
+-- The starting packages move to kg bags. Names and prices stay as they are (admin renames them under Work > Laundry).
 UPDATE laundry_packages SET min_kg = 1, max_kg = 5, included = '["Wash, dry and fold","Weighed at pickup","Boda pickup and delivery"]' WHERE id = 'lp_single';
 UPDATE laundry_packages SET min_kg = 5, max_kg = 12, popular = 1, included = '["Wash, dry and fold","Weighed at pickup","Boda pickup and delivery"]' WHERE id = 'lp_couple';
 UPDATE laundry_packages SET min_kg = 12, max_kg = 20, included = '["Wash, dry and fold","Weighed at pickup","Boda pickup and delivery"]' WHERE id = 'lp_family';
 UPDATE laundry_packages SET included = '["Washed and dried flat","Boda pickup and delivery"]' WHERE id = 'lp_duvet';
-UPDATE laundry_packages SET name = 'Small bag', description = '1 – 5 kg' WHERE id = 'lp_single' AND name = 'Single load';
-UPDATE laundry_packages SET name = 'Medium bag', description = '5 – 12 kg' WHERE id = 'lp_couple' AND name = 'Couple load';
-UPDATE laundry_packages SET name = 'Large bag', description = '12 – 20 kg' WHERE id = 'lp_family' AND name = 'Family load';
+UPDATE laundry_packages SET description = '1 – 5 kg' WHERE id = 'lp_single';
+UPDATE laundry_packages SET description = '5 – 12 kg' WHERE id = 'lp_couple';
+UPDATE laundry_packages SET description = '12 – 20 kg' WHERE id = 'lp_family';
 UPDATE laundry_packages SET description = '1 item' WHERE id = 'lp_duvet' AND description = 'Large comforter, blanket or duvet';
 
 -- New items (UGX placeholders until confirmed; admin edits them under Work > Laundry). Categories drive the chips:
