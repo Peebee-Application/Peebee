@@ -4,6 +4,8 @@ import { adminRoutes } from "./admin.js";
 import { customerRoutes } from "./customer.js";
 import { extrasRoutes } from "./extras.js";
 import { laundryRoutes } from "./laundry.js";
+import { laundryJobRoutes } from "./laundry-jobs.js";
+import { laundryStoreRoutes } from "./laundry-store.js";
 import { providerRoutes } from "./provider.js";
 import { workReady } from "./service.js";
 import { getWorkSettings } from "./settings.js";
@@ -32,6 +34,8 @@ workRoutes.use("/admin/*", requireRole("admin"));
 
 workRoutes.route("/", extrasRoutes);
 workRoutes.route("/", laundryRoutes);
+workRoutes.route("/", laundryJobRoutes);
+workRoutes.route("/", laundryStoreRoutes);
 workRoutes.route("/", customerRoutes);
 workRoutes.route("/", providerRoutes);
 workRoutes.route("/", adminRoutes);

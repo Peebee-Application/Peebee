@@ -11,6 +11,7 @@ import { CHAT_STATUSES, WorkChat } from "./WorkChat";
 import { WorkPhotos } from "./WorkPhotos";
 import { isTrackable, WorkTracking } from "./WorkTracking";
 import { WorkTopUp } from "./WorkTopUp";
+import { LaundryTracking } from "../laundry/LaundryTracking";
 import { formatUgx, formatWorkDate, hoursLabel, isActiveStatus, workFailure, type WorkFailure } from "./work-utils";
 
 type Detail = Awaited<ReturnType<typeof api.workJob>>;
@@ -189,6 +190,15 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
         <WorkPhotos jobId={job.id} settings={settings} canAdd prompt />
       ) : null}
 
+      {job.laundry ? (
+        <LaundryTracking job={job} laundry={job.laundry} busy={busy}
+          onApprove={() => run("policy-approve", () => api.workLaundryPolicyDecision(job.id, "approve"),
+            (job.laundry!.policy?.extraUgx ?? 0) < 0 ? "Approved. The difference is back in your wallet." : "Approved. The extra is held safely until your laundry is back.",
+            Math.max(0, job.laundry!.policy?.extraUgx ?? 0) || undefined)}
+          onReturn={() => run("policy-return", () => api.workLaundryPolicyDecision(job.id, "return"),
+            job.laundry!.policy?.kind === "counter" ? "Done. Your laundry comes back unwashed and the wash is refunded." : "Done. Those items come back as they are.")} />
+      ) : null}
+
       {isTrackable(job, settings?.trackingEnabled) ? <WorkTracking job={job} /> : null}
 
       {has("choose_provider") ? (
@@ -353,14 +363,14 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
                 {job.details ? <p className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3 text-sm text-ink-500">{job.details}</p> : null}
 
         {/* Laundry Bag Verification Sheet */}
-        {(job as any).laundry && (job as any).laundry.lines && (job as any).laundry.lines.length > 0 && (
+        {job.laundry && job.laundry.lines.length > 0 && (
           <div className="space-y-2 rounded-2xl border border-[var(--border-faint)] bg-[var(--surface-raised)] p-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-ink">Laundry Bag Contents</span>
-              <span className="text-[10px] text-ink-500">Check at pickup</span>
+              <span className="text-[10px] text-ink-500">Counted at the laundry</span>
             </div>
             <div className="divide-y divide-[var(--border-faint)]">
-              {(job as any).laundry.lines.map((l: any) => (
+              {job.laundry.lines.map((l) => (
                 <div key={l.id} className="flex items-center justify-between py-2 text-xs">
                   <div>
                     <span className="font-semibold text-ink">{l.name}</span>
@@ -373,18 +383,13 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
                 </div>
               ))}
             </div>
-            {(job as any).laundry.contactless && (
-              <p className="border-t border-[var(--border-faint)] pt-2 text-[11px] text-ink-500">
-                • Contactless pickup and delivery requested
-              </p>
-            )}
           </div>
         )}
       </section>
 
       {job.provider ? (
         <section className={`${cardClass} space-y-2`} aria-label="Provider">
-          <h2 className="text-xs font-bold uppercase tracking-wider">Your provider</h2>
+          <h2 className="text-xs font-bold uppercase tracking-wider">{job.laundry ? "Your laundry" : "Your provider"}</h2>
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gold/10 text-gold">
               <User className="h-5 w-5" aria-hidden />
@@ -503,6 +508,12 @@ function cancelPolicy(job: WorkJob, settings: WorkPublicSettings | null): string
 }
 
 function statusMessage(job: WorkJob, settings: WorkPublicSettings | null): string {
+  // Laundry works like food: riders carry the bag both ways, and you never meet the laundry.
+  if (job.laundry) {
+    if (job.status === "booked") return `${job.provider?.name ?? "Your laundry"} has your order. A Peebee rider picks up your bag${job.scheduledFor ? ` at ${formatWorkDate(job.scheduledFor)}` : ""}.`;
+    if (job.status === "in_progress") return "Your laundry is being looked after. Follow each step below.";
+    if (job.status === "completed" || job.status === "settled") return "Delivered. Thanks for using Peebee laundry.";
+  }
   switch (job.status) {
     case "open":
       if (job.matchingMode === "customer_picks") return `Providers are sending offers. Choose one below.${job.expiresAt ? ` Open until ${formatWorkDate(job.expiresAt)}; if nobody is chosen you are refunded.` : ""}`;

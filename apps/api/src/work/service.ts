@@ -186,6 +186,8 @@ export async function chargeCustomer(input: {
   environment: PlatformEnvironment;
   note: string;
   then: DbStatement;
+  /** Runs right after `then`, in the same batch, only when `then` changed a row. */
+  after?: DbStatement;
 }): Promise<{ charged: boolean; debited: boolean; applied: boolean }> {
   const moneyId = `hold:${input.jobId}:${input.key}`;
   const col = balanceColumn(input.environment);
@@ -206,6 +208,7 @@ export async function chargeCustomer(input: {
       sql: `${input.then.sql.replace(/;?\s*$/, "")} AND EXISTS (SELECT 1 FROM work_money WHERE id = ? AND status = 'done')`,
       args: [...(input.then.args ?? []), moneyId],
     },
+    ...(input.after ? [{ sql: `${input.after.sql.replace(/;?\s*$/, "")} AND changes() > 0`, args: input.after.args ?? [] }] : []),
   ]);
   const paid = (await db.execute({ sql: "SELECT status FROM work_money WHERE id = ?", args: [moneyId] })).rows[0] as Row | undefined;
   return { charged: paid?.status === "done", debited: changes[0] === 1, applied: changes[3] === 1 };

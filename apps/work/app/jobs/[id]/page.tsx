@@ -10,6 +10,7 @@ import { JobChat } from "../../../components/JobChat";
 import { JobPhotos } from "../../../components/JobPhotos";
 import { ShareLocation } from "../../../components/ShareLocation";
 import { estimatedEarnings, ugx, whenLabel } from "../../../lib/format";
+import Link from "next/link";
 
 export default function JobPage() {
   const { id } = useParams<{ id: string }>();
@@ -56,6 +57,7 @@ export default function JobPage() {
   const owner = role === "owner";
   const btn = "w-full min-h-16 rounded-2xl bg-gold text-xl font-black text-ink-gold shadow transition active:scale-[0.98] disabled:opacity-50";
   const quoteNum = Number(quote);
+  const laundry = job.laundry ?? null;
 
   return (
     <div className="space-y-4">
@@ -105,13 +107,15 @@ export default function JobPage() {
         </section>
       )}
 
-      {job.status === "booked" && flags?.trackingEnabled && !job.arrivedAt && (
+      {job.status === "booked" && flags?.trackingEnabled && !job.arrivedAt && !laundry && (
         <button type="button" disabled={busy} onClick={() => run(() => api.workArrived(job.id))} className="w-full min-h-14 rounded-2xl border border-[var(--border-faint)] text-lg font-black text-ink transition active:scale-[0.98] disabled:opacity-50">I&apos;ve arrived</button>
       )}
       {job.status === "booked" && job.arrivedAt && <p className="text-base font-black text-green">Arrived. The customer knows.</p>}
-      {job.status === "booked" && <button type="button" disabled={busy} onClick={() => run(() => api.workStartJob(job.id))} className={btn}>Start job</button>}
+      {job.status === "booked" && !laundry && <button type="button" disabled={busy} onClick={() => run(() => api.workStartJob(job.id))} className={btn}>Start job</button>}
 
-      {job.status === "in_progress" && (
+      {laundry && <LaundryStages job={job} busy={busy} btn={btn} run={run} />}
+
+      {job.status === "in_progress" && !laundry && (
         <section className="home-card space-y-3 p-4">
           <label className="block space-y-1">
             <span className="text-base font-bold text-ink-500">Note for the customer (optional)</span>
@@ -124,8 +128,9 @@ export default function JobPage() {
       {job.status === "completed" && <p className="text-base font-medium text-ink-500">Finished. Paid when the customer confirms{job.confirmBy ? `, or automatically ${whenLabel(job.confirmBy)}` : ""}.</p>}
       {job.status === "settled" && <p className="text-base font-black text-green">Paid out to your wallet.</p>}
 
-      {flags?.trackingEnabled && <ShareLocation jobId={job.id} active={["booked", "in_progress"].includes(job.status)} />}
+      {flags?.trackingEnabled && !laundry && <ShareLocation jobId={job.id} active={["booked", "in_progress"].includes(job.status)} />}
       {flags?.photosEnabled && <JobPhotos jobId={job.id} canAdd={["booked", "in_progress", "completed"].includes(job.status)} maxPhotos={flags.maxPhotosPerJob} />}
+      {flags?.chatEnabled && job.status !== "open" && <div id="chat" />}
       {flags?.chatEnabled && job.status !== "open" && <JobChat jobId={job.id} canSend={["assigned", "quoted", "booked", "in_progress", "completed", "disputed"].includes(job.status)} />}
 
       {owner && ["assigned", "quoted", "booked"].includes(job.status) && (
@@ -152,5 +157,61 @@ export default function JobPage() {
         </button>
       )}
     </div>
+  );
+}
+
+type ManualStage = "received" | "washing" | "ready" | "delivery_requested" | "out_for_delivery" | "delivered";
+const STAGE_STEPS: { from: string; to: ManualStage; label: string; hint: string }[] = [
+  { from: "booked", to: "received", label: "Bags received", hint: "A Peebee rider brings the customer's own bags. Confirm when they arrive." },
+  { from: "received", to: "washing", label: "Start washing", hint: "Check the bags first. Anything outside the bag policy can be flagged." },
+  { from: "washing", to: "ready", label: "Packed back in the bags", hint: "Pack the clean clothes back into the same bags they came in." },
+  { from: "ready", to: "delivery_requested", label: "Request delivery", hint: "A Peebee rider is sent to collect the bags and take them home." },
+  { from: "delivery_requested", to: "out_for_delivery", label: "Handed to rider", hint: "Tap when the rider has the bags." },
+];
+
+/** Laundry, like a food order: riders carry the customer's bags both ways. One button for each stage the customer follows. */
+function LaundryStages({ job, busy, btn, run }: { job: WorkJob; busy: boolean; btn: string; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+  const l = job.laundry!;
+  if (!["booked", "in_progress"].includes(job.status)) return null;
+  const check = `/jobs/${encodeURIComponent(job.id)}/bag-check`;
+  const noBag = l.hasApprovedBag === false;
+  const unwashed = l.policy?.kind === "counter" && l.policy.status === "return_as_is";
+  const bagBadge = l.hasApprovedBag == null ? null : (
+    <p className={`home-card p-4 text-base font-bold ${noBag ? "text-ink" : "text-ink-500"}`}>
+      {noBag ? "No Peebee bag. You can send a new price after you check the laundry." : "Sent in approved Peebee bags."}
+    </p>
+  );
+  if (l.stage === "received" && l.policy?.status === "awaiting_approval") {
+    return l.policy.kind === "counter"
+      ? <p role="status" className="home-card p-4 text-base font-bold text-ink">Waiting for the customer to approve the new price of {ugx(l.goodsUgx + l.policy.extraUgx)}, or to have the laundry returned unwashed.</p>
+      : <p role="status" className="home-card p-4 text-base font-bold text-ink">Waiting for the customer to approve {ugx(l.policy.extraUgx)} for items outside the bag policy, or to have them returned as they are.</p>;
+  }
+  if (l.stage === "received" && unwashed) {
+    return (
+      <section className="space-y-3">
+        <p className="text-base font-medium text-ink-500">The customer asked for the laundry back unwashed. Pack it back in the bags.</p>
+        <button type="button" disabled={busy} onClick={() => run(() => api.workLaundryStage(job.id, "ready"))} className={btn}>Packed back in the bags</button>
+      </section>
+    );
+  }
+  if (l.stage === "out_for_delivery") {
+    // With a rider leg, the customer's handover PIN marks it delivered and pays you; without one, you mark it.
+    return l.legs?.delivery
+      ? <p className="home-card p-4 text-base font-medium text-ink-500">On its way. You&apos;re paid when the customer receives the bags.</p>
+      : <button type="button" disabled={busy} onClick={() => run(() => api.workLaundryStage(job.id, "delivered"))} className={btn}>Delivered</button>;
+  }
+  const next = STAGE_STEPS.find((s) => s.from === l.stage);
+  if (!next) return null;
+  return (
+    <section className="space-y-3">
+      {["booked", "received"].includes(l.stage) ? bagBadge : null}
+      <p className="text-base font-medium text-ink-500">{next.hint}{l.policy?.status === "return_as_is" && l.stage === "received" ? " The flagged items go back as they are." : ""}</p>
+      <button type="button" disabled={busy} onClick={() => run(() => api.workLaundryStage(job.id, next.to))} className={btn}>{next.label}</button>
+      {l.stage === "received" && l.policy?.status === "none" ? (
+        noBag
+          ? <Link href={`/jobs/${encodeURIComponent(job.id)}/counter`} className="flex min-h-14 w-full items-center justify-center rounded-2xl border border-[var(--border-faint)] text-lg font-black text-ink">Send a new price</Link>
+          : <Link href={check} className="flex min-h-14 w-full items-center justify-center rounded-2xl border border-[var(--border-faint)] text-lg font-black text-ink">Doesn&apos;t fit bag policy</Link>
+      ) : null}
+    </section>
   );
 }

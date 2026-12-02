@@ -109,3 +109,4 @@ test("cancelling: refund returns everything, keep lets Peebee retain what it too
   assert.deepEqual(cancelLaundry({ heldUgx: 48000, commissionTakenAtCheckoutUgx: 6000, feeUgx: 2000, rule: "keep" }), { customerRefundUgx: 40000, platformUgx: 8000 });
   assert.deepEqual(cancelLaundry({ heldUgx: 42000, commissionTakenAtCheckoutUgx: 0, feeUgx: 0, rule: "keep" }), { customerRefundUgx: 42000, platformUgx: 0 });
 });
+

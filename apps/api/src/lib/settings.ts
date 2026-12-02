@@ -737,12 +737,22 @@ const DEFAULTS = {
   laundry_offer_step_ugx: "500",
   // Who pays each rider leg: customer, provider or split. A split gives the customer this percent of the leg.
   laundry_ride_payer_pickup: "customer",
-  laundry_ride_payer_delivery: "provider",
+  // The customer pays both boda legs by default (pickup and return), as shown at checkout.
+  laundry_ride_payer_delivery: "customer",
   laundry_ride_split_customer_percent: "50",
   // Flat fee per rider leg until rides are priced by the rider fare system. 0 = no ride charge.
-  laundry_ride_fee_ugx: "0",
+  // Placeholder: 4,000 a leg, so a boda pickup and return is 8,000.
+  laundry_ride_fee_ugx: "4000",
   // Extra weight over a package limit, UGX per lb (0 = not charged).
   laundry_overage_ugx_per_lb: "0",
+  // Pickup slots offered to the customer: first and last start hour (24h, Kampala) and the slot length in minutes.
+  laundry_pickup_start_hour: "8",
+  laundry_pickup_end_hour: "17",
+  laundry_pickup_slot_minutes: "60",
+  // How many days a wash takes, shown to the customer.
+  laundry_turnaround_days: "2",
+  // The Peebee store that sells laundry supplies (bags, zipper covers); empty hides the Laundry store section.
+  laundry_store_id: "",
   // Tips: a free tip is paid on delivery; a conditional tip is held and paid only for an on-time, undisputed delivery.
   laundry_tip_free_enabled: "1",
   laundry_tip_conditional_enabled: "1",
