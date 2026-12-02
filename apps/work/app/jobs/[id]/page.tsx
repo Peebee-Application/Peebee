@@ -35,7 +35,7 @@ export default function JobPage() {
     }
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect -- load this job after mount
   useEffect(() => { api.workCatalog().then((r) => setFlags(r.settings)).catch(() => {}); }, []);
 
   async function run(fn: () => Promise<unknown>) {
@@ -94,6 +94,16 @@ export default function JobPage() {
               {staff.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
             </select>
           </label>
+        </section>
+      )}
+
+      {owner && job.status === "open" && job.matchingMode === "customer_picks" && job.pricingMode === "quote" && (
+        <section className="space-y-3">
+          <label className="field-box block rounded-2xl px-4 py-3">
+            <span className="text-base font-bold text-ink-500">Your quote for this job (UGX)</span>
+            <input inputMode="numeric" value={quote} onChange={(e) => setQuote(e.target.value.replace(/\D/g, ""))} className="w-full border-0 p-0 text-lg font-medium text-ink outline-none" />
+          </label>
+          <button type="button" disabled={busy || !quoteNum} onClick={() => run(() => api.workOfferOnJob(job.id, { priceUgx: quoteNum }))} className={btn}>Send quote</button>
         </section>
       )}
 

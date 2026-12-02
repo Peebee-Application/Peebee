@@ -3,6 +3,7 @@ import { requireAuth, requireRole } from "../auth/middleware.js";
 import { adminRoutes } from "./admin.js";
 import { customerRoutes } from "./customer.js";
 import { extrasRoutes } from "./extras.js";
+import { fixRoutes } from "./fix.js";
 import { laundryRoutes } from "./laundry.js";
 import { laundryJobRoutes } from "./laundry-jobs.js";
 import { laundryStoreRoutes } from "./laundry-store.js";
@@ -33,6 +34,7 @@ workRoutes.use("*", async (c, next) => {
 workRoutes.use("/admin/*", requireRole("admin"));
 
 workRoutes.route("/", extrasRoutes);
+workRoutes.route("/", fixRoutes);
 workRoutes.route("/", laundryRoutes);
 workRoutes.route("/", laundryJobRoutes);
 workRoutes.route("/", laundryStoreRoutes);

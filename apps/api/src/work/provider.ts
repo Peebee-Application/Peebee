@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { isFixQuoteJob } from "@peebee/shared";
 import { z } from "zod";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
@@ -9,7 +10,7 @@ import { hasTable } from "../lib/schema.js";
 import { notifyUser } from "../lib/webpush.js";
 import { assignProvider, getJob, jobView, providerCancel } from "./jobs.js";
 import { hasFreshLocation } from "./onsite.js";
-import { canWork, inHours, logEvent, notifyCustomer, openJobsFor, providerFor, toDb, transition, workOnsiteReady, type Row } from "./service.js";
+import { canWork, fromDb, inHours, logEvent, notifyCustomer, openJobsFor, providerFor, toDb, transition, workOnsiteReady, type Row } from "./service.js";
 import { getWorkSettings } from "./settings.js";
 
 export const providerRoutes = new Hono();
@@ -287,6 +288,17 @@ providerRoutes.post("/provider/jobs/:id/offer", async (c) => {
   if (!job || job.status !== "open") return c.json({ error: "not_open", message: "That job has already been taken or closed." }, 409);
   if (job.matching_mode !== "customer_picks") return c.json({ error: "wrong_mode", message: job.matching_mode === "broadcast" ? "Accept this job directly." : "Peebee assigns this job." }, 409);
   if (!(await openJobsFor(w.ctx.provider, w.settings)).some((j) => j.id === job.id)) return c.json({ error: "not_eligible", message: "This job isn't one you can take (service or distance)." }, 403);
+
+  if (isFixQuoteJob(job)) {
+    if (job.expires_at && fromDb(String(job.expires_at)).getTime() <= Date.now()) {
+      return c.json({ error: "window_closed", message: "The quote window for this job has closed." }, 409);
+    }
+    const mine = (await db.execute({ sql: "SELECT status FROM work_offers WHERE job_id = ? AND provider_id = ?", args: [job.id, w.ctx.provider.id] })).rows[0] as Row | undefined;
+    if (!mine || mine.status !== "pending") {
+      const pending = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM work_offers WHERE job_id = ? AND status = 'pending'", args: [job.id] })).rows[0] as Row).n);
+      if (pending >= w.settings.fixMaxQuotes) return c.json({ error: "quotes_full", message: "This job already has enough quotes." }, 409);
+    }
+  }
 
   // A fixed-price job has one price; a quote job needs the provider's own.
   let price = Number(job.price_ugx);

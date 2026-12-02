@@ -1,0 +1,213 @@
+import { Hono } from "hono";
+import { parseFixBrief, type FixBrief, type FixTrade } from "@peebee/shared";
+import { z } from "zod";
+import { db } from "../db/client.js";
+import { newId } from "../lib/ids.js";
+import { baseMimeType, extensionForMime } from "../lib/mime.js";
+import { consume } from "../lib/ratelimit.js";
+import { hasColumn } from "../lib/schema.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
+import { getR2Bucket, r2IsReady, uploadResponseHeaders } from "../storage/r2.js";
+import { customerActions, getJob, jobView } from "./jobs.js";
+import { canWork, commissionFor, logEvent, notifyProviders, openJobsFor, providerFor, toDb, workExtrasReady, type Row } from "./service.js";
+import { getWorkSettings } from "./settings.js";
+
+/**
+ * Fix quotes. The customer describes a job and posts it with nothing held.
+ * Nearby providers send a price inside the admin window. The wallet is held
+ * only when the customer picks one (the existing offer-select path).
+ * Clean and Laundry keep booking the way they do today.
+ */
+
+export const fixRoutes = new Hono();
+
+const MAX_VOICE_BYTES = 8 * 1024 * 1024;
+const VOICE_TYPES = new Set(["audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-m4a"]);
+
+fixRoutes.get("/fix/config", async (c) => {
+  const settings = await getWorkSettings();
+  const [brief, voice, extras] = await Promise.all([hasColumn("work_jobs", "fix_brief"), hasColumn("work_jobs", "voice_note_key"), workExtrasReady()]);
+  return c.json({
+    quoteWindowMinutes: settings.fixQuoteWindowMinutes,
+    maxQuotes: settings.fixMaxQuotes,
+    trades: settings.fixTrades,
+    photosEnabled: extras && settings.photosEnabled,
+    voiceEnabled: voice && r2IsReady(),
+    briefEnabled: brief,
+  });
+});
+
+const postSchema = z.object({
+  tradeId: z.string().min(2).max(32),
+  answers: z.record(z.string(), z.string().min(1).max(40)),
+  note: z.string().max(500).optional(),
+  address: z.string().min(3).max(200),
+  area: z.string().max(80).optional(),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  placeLabel: z.string().max(40).optional(),
+  timeBand: z.enum(["asap", "morning", "afternoon", "evening"]),
+  scheduledFor: z.string().max(40).optional(),
+  scheduledLabel: z.string().max(80).optional(),
+  idempotencyKey: z.string().min(8).max(64).optional(),
+});
+
+fixRoutes.post("/fix/jobs", async (c) => {
+  const user = c.get("user");
+  if (user.role === "admin") return c.json({ error: "forbidden", message: "Staff accounts can't book jobs." }, 403);
+  const parsed = postSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", message: "Check the job details and try again.", issues: parsed.error.issues }, 400);
+  const d = parsed.data;
+  const settings = await getWorkSettings();
+  if (!settings.serviceTypes.includes("fix")) return c.json({ error: "service_closed", message: "Fix isn't open right now." }, 403);
+  if (!settings.pricingModes.includes("quote")) return c.json({ error: "pricing_unavailable", message: "Quotes are switched off for Fix right now." }, 409);
+
+  if (d.idempotencyKey) {
+    const existing = (await db.execute({ sql: "SELECT * FROM work_jobs WHERE customer_id = ? AND idempotency_key = ?", args: [user.sub, d.idempotencyKey] })).rows[0] as Row | undefined;
+    if (existing) return c.json({ job: await jobView(existing, "customer"), actions: customerActions(existing, settings), repeated: true });
+  }
+
+  const trade = settings.fixTrades.find((t) => t.id === d.tradeId);
+  if (!trade) return c.json({ error: "unknown_trade", message: "Choose a trade from the list." }, 400);
+  const brief = briefFor(trade, d);
+  if (!brief) return c.json({ error: "invalid_answers", message: "Answer each question to post this job." }, 400);
+
+  let scheduledFor: string | null = null;
+  if (d.timeBand !== "asap") {
+    if (!d.scheduledFor) return c.json({ error: "invalid_schedule", message: "Choose a day and a time of day." }, 400);
+    const when = new Date(d.scheduledFor);
+    if (Number.isNaN(when.getTime())) return c.json({ error: "invalid_schedule", message: "That date and time isn't valid." }, 400);
+    const minutesAhead = (when.getTime() - Date.now()) / 60_000;
+    if (minutesAhead < -30) return c.json({ error: "too_soon", message: "That time has already passed. Pick a later one." }, 400);
+    if (minutesAhead > settings.maxAdvanceDays * 1440) return c.json({ error: "too_far", message: `You can book up to ${settings.maxAdvanceDays} days ahead.` }, 400);
+    scheduledFor = toDb(when);
+  }
+
+  const limit = await consume(`work-book:${user.sub}`, settings.jobsPerHour, 3600);
+  if (!limit.allowed) return c.json({ error: "too_many_requests", message: "You've posted several jobs already. Try again later.", retryAfterSeconds: limit.retryAfterSeconds }, 429);
+
+  const service = await ensureTradeService(trade);
+  const environment = await getPlatformEnvironment();
+  const id = newId("wjob");
+  const details = detailText(brief);
+  const expires = toDb(new Date(Date.now() + settings.fixQuoteWindowMinutes * 60_000));
+  const briefColumn = await hasColumn("work_jobs", "fix_brief");
+  try {
+    if (briefColumn) {
+      await db.execute({
+        sql: `INSERT INTO work_jobs (id, customer_id, service_id, service_type, service_name, pricing_mode, matching_mode, status, quantity, details,
+                address, area, lat, lng, scheduled_for, unit_price_ugx, callout_fee_ugx, price_ugx, held_ugx, commission_percent, idempotency_key, environment, expires_at, fix_brief)
+              VALUES (?, ?, ?, 'fix', ?, 'quote', 'customer_picks', 'open', 1, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?, ?, ?)`,
+        args: [id, user.sub, service.id, trade.name, details, d.address, d.area ?? null, d.lat, d.lng, scheduledFor, commissionFor(service, settings), d.idempotencyKey ?? null, environment, expires, JSON.stringify(brief)],
+      });
+    } else {
+      await db.execute({
+        sql: `INSERT INTO work_jobs (id, customer_id, service_id, service_type, service_name, pricing_mode, matching_mode, status, quantity, details,
+                address, area, lat, lng, scheduled_for, unit_price_ugx, callout_fee_ugx, price_ugx, held_ugx, commission_percent, idempotency_key, environment, expires_at)
+              VALUES (?, ?, ?, 'fix', ?, 'quote', 'customer_picks', 'open', 1, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?, ?)`,
+        args: [id, user.sub, service.id, trade.name, details, d.address, d.area ?? null, d.lat, d.lng, scheduledFor, commissionFor(service, settings), d.idempotencyKey ?? null, environment, expires],
+      });
+    }
+  } catch (err) {
+    const again = d.idempotencyKey && (await db.execute({ sql: "SELECT * FROM work_jobs WHERE customer_id = ? AND idempotency_key = ?", args: [user.sub, d.idempotencyKey] })).rows[0];
+    if (again) return c.json({ job: await jobView(again as Row, "customer"), actions: customerActions(again as Row, settings), repeated: true });
+    throw err;
+  }
+
+  await logEvent(id, user.sub, "customer", "created", { tradeId: trade.id, pricingMode: "quote", matchingMode: "customer_picks", fixQuotes: true });
+  const job = (await getJob(id)) as Row;
+  await notifyProviders(job, settings);
+  return c.json({ job: await jobView(job, "customer"), actions: customerActions(job, settings) }, 201);
+});
+
+fixRoutes.post("/fix/jobs/:id/voice-note", async (c) => {
+  if (!(await hasColumn("work_jobs", "voice_note_key"))) {
+    return c.json({ error: "work_upgrade_pending", message: "Voice notes are being set up. Your job is posted without one." }, 503);
+  }
+  if (!r2IsReady()) return c.json({ error: "voice_unavailable", message: "Voice notes can't be saved right now. Your job is posted without one." }, 503);
+  const user = c.get("user");
+  const job = await getJob(c.req.param("id") as string);
+  if (!job || job.customer_id !== user.sub || String(job.service_type) !== "fix") {
+    return c.json({ error: "not_found", message: "Job not found." }, 404);
+  }
+  if (!["open", "booked", "assigned"].includes(String(job.status))) return c.json({ error: "job_closed", message: "This job isn't taking a voice note now." }, 409);
+  const form = await c.req.formData().catch(() => null);
+  const file = form?.get("audio");
+  if (!(file instanceof File)) return c.json({ error: "missing_audio", message: "Record a voice note first." }, 400);
+  if (!VOICE_TYPES.has(baseMimeType(file.type))) return c.json({ error: "unsupported_file_type", message: "That recording format isn't supported." }, 400);
+  if (file.size <= 0 || file.size > MAX_VOICE_BYTES) return c.json({ error: "file_too_large", message: "That voice note is too long." }, 400);
+  const key = `work/${job.id}/voice-note.${extensionForMime(file.type, "webm")}`;
+  await getR2Bucket().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: baseMimeType(file.type) || "audio/webm" } });
+  await db.execute({ sql: "UPDATE work_jobs SET voice_note_key = ?, updated_at = datetime('now') WHERE id = ? AND customer_id = ?", args: [key, job.id, user.sub] });
+  await logEvent(String(job.id), user.sub, "customer", "voice_note", {});
+  return c.json({ ok: true });
+});
+
+fixRoutes.get("/fix/jobs/:id/voice-note", async (c) => {
+  if (!(await hasColumn("work_jobs", "voice_note_key"))) return c.json({ error: "not_found", message: "No voice note." }, 404);
+  const user = c.get("user");
+  const job = await getJob(c.req.param("id") as string);
+  if (!job || !job.voice_note_key) return c.json({ error: "not_found", message: "No voice note." }, 404);
+  const provider = await providerFor(user.sub);
+  let allowed = job.customer_id === user.sub || user.role === "admin" || provider?.provider.id === job.provider_id;
+  if (!allowed && provider && provider.role === "owner" && job.status === "open" && canWork(provider.provider, await getWorkSettings())) {
+    allowed = (await openJobsFor(provider.provider, await getWorkSettings())).some((j) => j.id === job.id);
+  }
+  if (!allowed) return c.json({ error: "forbidden", message: "You can't play this voice note." }, 403);
+  if (!r2IsReady()) return c.json({ error: "voice_unavailable", message: "Voice notes can't be played right now." }, 503);
+  const object = await getR2Bucket().get(String(job.voice_note_key));
+  if (!object) return c.json({ error: "not_found", message: "No voice note." }, 404);
+  return new Response(object.body, { headers: uploadResponseHeaders(object.httpMetadata?.contentType, "audio/webm") });
+});
+
+/** Four digits, written once, when the customer holds the quote. Safe before the column exists. */
+export async function stampFinishCode(jobId: string): Promise<void> {
+  if (!(await hasColumn("work_jobs", "finish_code"))) return;
+  const code = String(1000 + Math.floor(Math.random() * 9000));
+  await db.execute({
+    sql: "UPDATE work_jobs SET finish_code = ? WHERE id = ? AND (finish_code IS NULL OR finish_code = '')",
+    args: [code, jobId],
+  });
+}
+
+function briefFor(trade: FixTrade, d: z.infer<typeof postSchema>): FixBrief | null {
+  const answers: FixBrief["answers"] = [];
+  for (const question of trade.questions) {
+    const chipId = d.answers[question.id];
+    const chip = question.chips.find((c) => c.id === chipId);
+    if (!chip) return null;
+    answers.push({ question: question.prompt, answer: chip.label });
+  }
+  return {
+    tradeId: trade.id,
+    tradeName: trade.name,
+    answers,
+    note: (d.note ?? "").trim(),
+    timeBand: d.timeBand,
+    placeLabel: (d.placeLabel ?? "").trim(),
+    scheduledLabel: (d.scheduledLabel ?? "").trim(),
+  };
+}
+
+function detailText(brief: FixBrief): string {
+  const bits = brief.answers.map((a) => a.answer);
+  const when = brief.timeBand === "asap" ? "As soon as possible" : brief.scheduledLabel || brief.timeBand;
+  const lines = [`${brief.tradeName}: ${bits.join(", ")}.`, brief.note, `When: ${when}.`, brief.placeLabel ? `Place: ${brief.placeLabel}.` : ""];
+  return lines.filter(Boolean).join("\n").slice(0, 1000);
+}
+
+async function ensureTradeService(trade: FixTrade): Promise<Row> {
+  const existing = (await db.execute({ sql: "SELECT * FROM work_services WHERE id = ?", args: [trade.serviceId] })).rows[0] as Row | undefined;
+  if (existing) return existing;
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO work_services (id, type, category, name, description, pricing_mode, unit_label, unit_price_ugx, callout_fee_ugx, min_quantity, max_quantity, sort_order, active)
+          VALUES (?, 'fix', ?, ?, ?, 'quote', 'job', 0, 0, 1, 1, 200, 1)`,
+    args: [trade.serviceId, trade.id, trade.name, `${trade.name}. Compare quotes from pros near you.`],
+  });
+  return (await db.execute({ sql: "SELECT * FROM work_services WHERE id = ?", args: [trade.serviceId] })).rows[0] as Row;
+}
+
+export function readFixBrief(job: Row): FixBrief | null {
+  if (!job.fix_brief) return null;
+  try { return parseFixBrief(JSON.parse(String(job.fix_brief))); } catch { return null; }
+}

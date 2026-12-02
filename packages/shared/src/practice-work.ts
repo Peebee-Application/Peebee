@@ -5,6 +5,7 @@
  * Nothing here books a real provider, holds real money or contacts anyone.
  */
 
+import { DEFAULT_FIX_TRADES } from "./fix-trades.js";
 import { practiceModuleOn } from "./modules.js";
 
 type Json = Record<string, any>;
@@ -117,13 +118,45 @@ export function practiceWorkRequest(path: string, method: string, body: Json, qu
     return ok({ job, actions: actionsFor(job) }, 201);
   }
 
+  if (method === "GET" && path === "/v1/work/fix/config") {
+    return ok({ quoteWindowMinutes: 20, maxQuotes: 5, trades: DEFAULT_FIX_TRADES, photosEnabled: true, voiceEnabled: false });
+  }
+  if (method === "POST" && path === "/v1/work/fix/jobs") {
+    const trade = DEFAULT_FIX_TRADES.find((t) => t.id === body.tradeId) ?? DEFAULT_FIX_TRADES[0];
+    const offers = [
+      { id: "practice-offer-1", priceUgx: 45_000, etaMinutes: 20, distanceKm: 2, message: "", provider: { id: "p-musa", kind: "individual", name: "Musa K.", bio: "", rating: 4.8, ratingCount: 32, jobsCompleted: 32 } },
+      { id: "practice-offer-2", priceUgx: 40_000, etaMinutes: 35, distanceKm: 4, message: "", provider: { id: "p-aisha", kind: "individual", name: "Aisha N.", bio: "", rating: 4.9, ratingCount: 18, jobsCompleted: 18 } },
+      { id: "practice-offer-3", priceUgx: 52_000, etaMinutes: 25, distanceKm: 3, message: "", provider: { id: "p-peter", kind: "individual", name: "Peter O.", bio: "", rating: 4.6, ratingCount: 11, jobsCompleted: 11 } },
+    ];
+    const job = {
+      id: `practice-fix-${Date.now().toString(36)}`, status: "open", customer: null, service: { id: trade?.serviceId ?? "wsv_fix_plumbing", type: "fix", name: trade?.name ?? "Plumbing" },
+      pricingMode: "quote", matchingMode: "customer_picks", quantity: 1, details: String(body.note ?? ""),
+      address: String(body.address ?? "Kisaasi, Kampala"), area: body.area ?? "Kisaasi", lat: body.lat ?? null, lng: body.lng ?? null,
+      scheduledFor: body.scheduledFor ?? null, unitPriceUgx: 0, calloutFeeUgx: 0, priceUgx: 0, heldUgx: 0,
+      commissionPercent: 15, commissionUgx: 0, expiresAt: iso(20 * 60_000), quoteExpiresAt: null, confirmBy: null, provider: null, workerName: null,
+      rating: null, review: null, cancelReason: null, cancelledBy: null, disputeReason: null, resolutionNote: null,
+      createdAt: iso(), assignedAt: null, startedAt: null, completedAt: null, settledAt: null,
+      finishCode: null, offerCount: offers.length, offers, fix: { tradeId: trade?.id ?? "plumbing", tradeName: trade?.name ?? "Plumbing", answers: [], note: String(body.note ?? ""), timeBand: body.timeBand ?? "asap", placeLabel: String(body.placeLabel ?? ""), scheduledLabel: String(body.scheduledLabel ?? "") },
+      practice: true,
+    };
+    state.jobs.push(job);
+    save(state);
+    return ok({ job, actions: ["cancel", "choose_provider"] }, 201);
+  }
+
   const m = /^\/v1\/work\/jobs\/([^/]+)(?:\/(.+))?$/.exec(path);
   if (m) {
     const job = state.jobs.find((j) => j.id === decodeURIComponent(m[1]!));
     if (!job) return err(404, "not_found", "Job not found");
     const sub = m[2] ?? "";
     const update = (patch: Json) => { Object.assign(job, patch); save(state); return ok({ ok: true, job }); };
-    if (method === "GET" && sub === "") return ok({ job, actions: actionsFor(job), offers: [], timeline: [{ action: "booked", actor_kind: "customer", created_at: job.createdAt }] });
+    if (method === "GET" && sub === "") return ok({ job, actions: actionsFor(job), offers: job.offers ?? [], timeline: [{ action: "created", actor_kind: "customer", created_at: job.createdAt }] });
+    const picked = /^offers\/([^/]+)\/select$/.exec(sub);
+    if (method === "POST" && picked) {
+      const offer = (job.offers ?? []).find((o: Json) => o.id === decodeURIComponent(picked[1] ?? ""));
+      if (!offer) return err(404, "offer_not_found", "That offer is no longer available.");
+      return update({ status: "booked", heldUgx: offer.priceUgx, priceUgx: offer.priceUgx, provider: offer.provider, finishCode: "4821", assignedAt: iso(), bookedAt: iso() });
+    }
     if (method === "GET" && (sub === "photos")) return ok({ photos: [] });
     if (method === "GET" && sub.startsWith("messages")) return ok({ messages: [] });
     if (method === "POST" && sub === "cancel") return update({ status: "cancelled", cancelledBy: "customer", cancelReason: body.reason ?? null });

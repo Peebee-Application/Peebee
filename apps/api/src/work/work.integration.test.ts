@@ -974,6 +974,57 @@ test("work: starting a job needs no location while on-site checks are off", asyn
   assert.equal((await call(`/provider/jobs/${jobId}/start`, { token: pro.token, body: {} })).status, 200);
 });
 
+test("work: fix quotes hold nothing until the customer chooses, then pay the pro less commission", async () => {
+  const { call, mkUser, mkProvider, wallet, earnings } = await setup();
+  await setWorkSettings({
+    enabled: true, serviceTypes: ["clean", "fix"], pricingModes: ["fixed", "quote"], matchingModes: ["broadcast", "customer_picks"], defaultMatching: "broadcast",
+    fixQuoteWindowMinutes: 20, fixMaxQuotes: 2, jobsPerHour: 100,
+  });
+  const customer = await mkUser("fix_cust", { wallet: 200_000 });
+  const proA = await mkProvider("fix_a", ["wsv_fix_plumbing"]);
+  const proB = await mkProvider("fix_b", ["wsv_fix_plumbing"]);
+  const config = await call("/fix/config", { token: customer });
+  const plumbing = (config.json.trades as Json[]).find((t) => t.id === "plumbing");
+  assert.ok(plumbing, "plumbing is one of the default trades");
+  const answers = Object.fromEntries((plumbing.questions as Json[]).map((q) => [q.id, (q.chips as Json[])[0].id]));
+  const body = { tradeId: "plumbing", answers, note: "The tap drips", address: "Kisaasi, Kampala", area: "Kisaasi", ...KAMPALA, timeBand: "asap", idempotencyKey: "fix-key-12345678" };
+  const posted = await call("/fix/jobs", { token: customer, body });
+  assert.equal(posted.status, 201, JSON.stringify(posted.json));
+  assert.equal(posted.json.job.heldUgx, 0);
+  assert.equal(posted.json.job.priceUgx, 0);
+  assert.equal(posted.json.job.calloutFeeUgx, 0);
+  assert.equal(posted.json.job.matchingMode, "customer_picks");
+  assert.equal(posted.json.job.service.type, "fix");
+  assert.equal(await wallet("fix_cust"), 200_000, "posting a Fix job does not take money");
+  const repeat = await call("/fix/jobs", { token: customer, body });
+  assert.equal(repeat.json.repeated, true);
+  assert.equal(repeat.json.job.id, posted.json.job.id);
+
+  const jobId = posted.json.job.id as string;
+  assert.equal((await call(`/provider/jobs/${jobId}/offer`, { token: proA.token, body: { priceUgx: 45_000, etaMinutes: 20 } })).status, 200);
+  assert.equal((await call(`/provider/jobs/${jobId}/offer`, { token: proB.token, body: { priceUgx: 40_000, etaMinutes: 35 } })).status, 200);
+  const proC = await mkProvider("fix_c", ["wsv_fix_plumbing"]);
+  assert.equal((await call(`/provider/jobs/${jobId}/offer`, { token: proC.token, body: { priceUgx: 30_000 } })).status, 409, "the quote cap is admin-controlled");
+
+  const detail = await call(`/jobs/${jobId}`, { token: customer });
+  assert.equal(detail.json.offers.length, 2);
+  const picked = (detail.json.offers as Json[]).find((o) => o.priceUgx === 45_000);
+  assert.ok(picked, "the 45,000 quote is listed");
+  const chosen = await call(`/jobs/${jobId}/offers/${picked.id}/select`, { token: customer, body: {} });
+  assert.equal(chosen.status, 200, JSON.stringify(chosen.json));
+  assert.equal(chosen.json.job.status, "booked");
+  assert.equal(chosen.json.job.heldUgx, 45_000);
+  assert.equal(chosen.json.job.priceUgx, 45_000);
+  assert.match(String(chosen.json.job.finishCode), /^\d{4}$/);
+  assert.equal(await wallet("fix_cust"), 155_000, "the quote is held, with no customer fee on top");
+
+  assert.equal((await call(`/provider/jobs/${jobId}/start`, { token: proA.token, body: {} })).status, 200);
+  assert.equal((await call(`/provider/jobs/${jobId}/complete`, { token: proA.token, body: {} })).status, 200);
+  assert.equal((await call(`/jobs/${jobId}/confirm`, { token: customer, body: {} })).status, 200);
+  assert.equal(await earnings("fix_a"), 38_250, "45,000 less the 15% provider-side commission");
+  assert.equal(await wallet("fix_cust"), 155_000);
+});
+
 test("work: gaps in the trail while on site are counted for the reviewer", () => {
   const home = { lat: 0.3136, lng: 32.5811 };
   const p = (min: number) => ({ lat: home.lat, lng: home.lng, accuracyM: 10, at: `2026-01-01 10:${String(min).padStart(2, "0")}:00` });

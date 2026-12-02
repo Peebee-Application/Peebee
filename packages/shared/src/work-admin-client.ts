@@ -182,6 +182,12 @@ export type WorkAdminSettings = {
   scheduleQuickMinutes?: number[];
   scheduleTomorrowEnabled?: boolean;
   scheduleTomorrowTime?: string;
+  /** Minutes a Fix job stays open for quotes. Default 20. */
+  fixQuoteWindowMinutes?: number;
+  /** Most quotes one Fix job collects. Default 5. */
+  fixMaxQuotes?: number;
+  /** Per-trade questions and photo/voice prompts. Absent until the API sends them. */
+  fixTrades?: import("./fix-trades.js").FixTrade[];
 };
 
 export const WORK_SETTINGS_EXTRA_DEFAULTS = {
@@ -204,6 +210,8 @@ export const WORK_SETTINGS_EXTRA_DEFAULTS = {
   scheduleQuickMinutes: [60, 180] as number[],
   scheduleTomorrowEnabled: true,
   scheduleTomorrowTime: "09:00",
+  fixQuoteWindowMinutes: 20,
+  fixMaxQuotes: 5,
 } as const;
 
 export type WorkFlagKind = "cancel_after_onsite" | "cancel_no_location";

@@ -1,7 +1,12 @@
-import { WorkBooking } from "../../../components/work/WorkBooking";
+import { Suspense } from "react";
+import { FixScreen } from "../../../components/fix/FixFlow";
 
-export const metadata = { title: "Fix & Repairs | Peebee" };
+export const metadata = { title: "Fix | Peebee" };
 
 export default function FixPage() {
-  return <WorkBooking type="fix" />;
+  return (
+    <Suspense fallback={null}>
+      <FixScreen />
+    </Suspense>
+  );
 }

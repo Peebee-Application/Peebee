@@ -5,7 +5,10 @@ import { ModuleState } from "../../../components/ModuleState";
 import { Select } from "../../../components/ui/Select";
 import { Switch } from "../../../components/ui/Switch";
 import {
+  DEFAULT_FIX_TRADES,
+  slugId,
   WORK_SETTINGS_EXTRA_DEFAULTS,
+  type FixTrade,
   type WorkAdminSettings,
   type WorkMatchingMode,
   type WorkPricingMode,
@@ -19,7 +22,8 @@ import { api, errorMessage } from "../../../lib/api";
 type NumKey =
   | "commissionPercent" | "offerWindowMinutes" | "radiusKm" | "maxNotified" | "minLeadMinutes" | "maxAdvanceDays" | "quoteValidHours"
   | "maxQuoteUgx" | "freeCancelMinutes" | "lateCancelFeePercent" | "autoConfirmHours" | "disputeWindowHours" | "jobsPerHour"
-  | "maxRematches" | "maxPhotosPerJob" | "maxPhotoKb" | "onsiteRadiusM" | "onsiteMinMinutes" | "onsiteSuspendAfterFlags" | "onsiteWindowDays" | "locationRetentionDays";
+  | "maxRematches" | "maxPhotosPerJob" | "maxPhotoKb" | "onsiteRadiusM" | "onsiteMinMinutes" | "onsiteSuspendAfterFlags" | "onsiteWindowDays" | "locationRetentionDays"
+  | "fixQuoteWindowMinutes" | "fixMaxQuotes";
 type BoolKey = "scheduleTomorrowEnabled" | "enabled" | "requireApproval" | "rematchOnProviderCancel" | "photosEnabled" | "chatEnabled" | "trackingEnabled" | "onsiteCheckEnabled" | "onsiteFlagNoLocation" | "onsiteRequireLocation";
 
 /** Ranges are exactly those in apps/api/src/settings/routes.ts (`work`). */
@@ -45,11 +49,14 @@ const NUM: Record<NumKey, { label: string; min: number; max: number; hint?: stri
   onsiteSuspendAfterFlags: { label: "Suspend after this many flags", min: 0, max: 50, hint: "0 turns automatic suspension off" },
   onsiteWindowDays: { label: "…within this many days", min: 1, max: 365 },
   locationRetentionDays: { label: "Keep location trails (days)", min: 1, max: 365, hint: "Trails behind an unreviewed flag are kept until it is reviewed" },
+  fixQuoteWindowMinutes: { label: "Fix quote window (minutes)", min: 5, max: 180, hint: "How long a posted Fix job collects quotes. The wallet is held only when the customer chooses one." },
+  fixMaxQuotes: { label: "Most quotes on a Fix job", min: 1, max: 20, hint: "Usually 3 to 5. Extra quotes are turned away." },
 };
 
 const SECTIONS: { title: string; keys: NumKey[] }[] = [
   { title: "Pricing", keys: ["commissionPercent", "maxQuoteUgx", "quoteValidHours"] },
   { title: "Matching and scheduling", keys: ["offerWindowMinutes", "radiusKm", "maxNotified", "minLeadMinutes", "maxAdvanceDays"] },
+  { title: "Fix quotes", keys: ["fixQuoteWindowMinutes", "fixMaxQuotes"] },
   { title: "Cancellation, payout and problems", keys: ["freeCancelMinutes", "lateCancelFeePercent", "autoConfirmHours", "disputeWindowHours", "jobsPerHour"] },
 ];
 
@@ -63,6 +70,7 @@ const DEFAULTS: WorkAdminSettings = {
   providerKinds: ["individual", "company"], commissionPercent: 15, requireApproval: true, offerWindowMinutes: 60, radiusKm: 15, maxNotified: 20,
   minLeadMinutes: 30, maxAdvanceDays: 30, quoteValidHours: 24, maxQuoteUgx: 5_000_000, freeCancelMinutes: 10, lateCancelFeePercent: 20,
   autoConfirmHours: 24, disputeWindowHours: 48, jobsPerHour: 6, ...WORK_SETTINGS_EXTRA_DEFAULTS,
+  fixTrades: DEFAULT_FIX_TRADES,
 };
 
 type Form = Required<WorkAdminSettings>;
@@ -152,6 +160,12 @@ export default function WorkSettingsPage() {
     if (form.matchingModes.length === 0) return "Turn on at least one matching mode.";
     if (form.providerKinds.length === 0) return "Allow at least one provider kind.";
     if (!form.matchingModes.includes(form.defaultMatching)) return "The default matching must be one that is switched on.";
+    if (!form.fixTrades.length) return "Add at least one Fix trade.";
+    for (const trade of form.fixTrades) {
+      if (!/^[a-z0-9-]{2,32}$/.test(trade.id)) return "Each Fix trade needs a short id made of letters, numbers and dashes.";
+      if (trade.questions.length < 2 || trade.questions.length > 3) return `${trade.name || "A trade"} needs 2 or 3 questions.`;
+      if (trade.questions.some((q) => q.prompt.trim().length < 2 || q.chips.length < 2)) return `${trade.name || "A trade"} needs a question and at least two choices.`;
+    }
     return null;
   }
 
@@ -253,6 +267,11 @@ export default function WorkSettingsPage() {
         <Toggle managed label="Live tracking" hint="Customer sees the provider's location while the job is on." checked={form.trackingEnabled} disabled={ro} onChange={(v) => setBool("trackingEnabled", v)} />
       </Fold>
 
+      <Fold title="Fix trades">
+        <p className="text-xs text-ink-500">Questions and prompts for every Fix trade. A new trade is another row here, not a new screen. Pros only see a trade once it is on their services.</p>
+        <FixTradesEditor trades={form.fixTrades} disabled={ro} onChange={(fixTrades) => { setSaved(false); setForm({ ...form, fixTrades }); }} />
+      </Fold>
+
       <Fold title="Quick times when scheduling">
         <p className="text-xs text-ink-500">Choices a customer can tap when they book for later, on the Hive home and the booking page. Only times inside the minimum lead time and days ahead above are shown.</p>
         <Field label="Minutes from now" hint="Up to four durations in minutes, from 5 to 4320 (3 days), separated by commas. 60 shows as “In 1 hour”, 180 as “In 3 hours”. Leave empty for none.">
@@ -297,5 +316,68 @@ export default function WorkSettingsPage() {
         </button>
       )}
     </form>
+  );
+}
+
+function FixTradesEditor({ trades, disabled, onChange }: { trades: FixTrade[]; disabled: boolean; onChange: (trades: FixTrade[]) => void }) {
+  function update(index: number, next: FixTrade) {
+    onChange(trades.map((trade, i) => (i === index ? next : trade)));
+  }
+  return (
+    <div className="space-y-4">
+      {trades.map((trade, index) => (
+        <div key={trade.id} className="space-y-3 rounded-2xl border border-[var(--border-faint)] p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-bold text-ink">{trade.name || "New trade"}</p>
+            <button type="button" disabled={disabled || trades.length < 2} onClick={() => onChange(trades.filter((_, i) => i !== index))} className="text-xs font-bold text-ink-500 disabled:opacity-40">Remove</button>
+          </div>
+          <Field label="Name">
+            <input disabled={disabled} value={trade.name} onChange={(e) => update(index, { ...trade, name: e.target.value })} className={inputCls} />
+          </Field>
+          <Toggle label="Popular" checked={trade.popular} disabled={disabled} onChange={(popular) => update(index, { ...trade, popular })} />
+          <Field label="Photo prompt">
+            <input disabled={disabled} value={trade.photoPrompt} maxLength={160} onChange={(e) => update(index, { ...trade, photoPrompt: e.target.value })} className={inputCls} />
+          </Field>
+          <Field label="Voice prompt">
+            <input disabled={disabled} value={trade.voicePrompt} maxLength={160} onChange={(e) => update(index, { ...trade, voicePrompt: e.target.value })} className={inputCls} />
+          </Field>
+          {trade.questions.map((question, qi) => (
+            <div key={question.id} className="space-y-2">
+              <Field label={`Question ${qi + 1}`}>
+                <input disabled={disabled} value={question.prompt} onChange={(e) => {
+                  const questions = trade.questions.map((q, i) => i === qi ? { ...q, prompt: e.target.value } : q);
+                  update(index, { ...trade, questions });
+                }} className={inputCls} />
+              </Field>
+              <Field label="Choices" hint="Separate choices with commas. Two to eight.">
+                <input disabled={disabled} value={question.chips.map((c) => c.label).join(", ")} onChange={(e) => {
+                  const chips = e.target.value.split(",").map((label) => label.trim()).filter(Boolean).slice(0, 8).map((label) => ({ id: slugId(label), label }));
+                  const questions = trade.questions.map((q, i) => i === qi ? { ...q, chips } : q);
+                  update(index, { ...trade, questions });
+                }} className={inputCls} />
+              </Field>
+            </div>
+          ))}
+          {trade.questions.length < 3 ? (
+            <button type="button" disabled={disabled} onClick={() => update(index, { ...trade, questions: [...trade.questions, { id: `q${trade.questions.length + 1}`, prompt: "", chips: [] }] })} className="text-xs font-bold text-gold">Add a question</button>
+          ) : null}
+          <p className="text-xs text-ink-500">Service id {trade.serviceId}. Pros offer this service to see its jobs.</p>
+        </div>
+      ))}
+      <button
+        type="button"
+        disabled={disabled || trades.length >= 20}
+        onClick={() => {
+          const id = `trade-${trades.length + 1}`;
+          onChange([...trades, { id, name: "New trade", serviceId: `wsv_fix_${id}`, popular: false, photoPrompt: "Add a photo of the problem", voicePrompt: "Or explain it in a voice note", questions: [
+            { id: "q1", prompt: "What is the problem?", chips: [{ id: "one", label: "One" }, { id: "two", label: "Two" }] },
+            { id: "q2", prompt: "Where is it?", chips: [{ id: "inside", label: "Inside" }, { id: "outside", label: "Outside" }] },
+          ] }]);
+        }}
+        className="text-sm font-bold text-gold disabled:opacity-40"
+      >
+        Add a trade
+      </button>
+    </div>
   );
 }

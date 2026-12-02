@@ -97,6 +97,16 @@ export type WorkJob = {
   providerLocation?: { lat: number; lng: number; updatedAt: string | null } | null;
   /** On the provider's open-jobs feed: their own offer, if any. */
   myOffer?: { price_ugx: number; eta_minutes: number | null; status: string } | null;
+  /** Pending quotes on an open Fix job, when the list endpoint counted them. */
+  offerCount?: number;
+  /** Set once the customer holds payment on a Fix job. Share it only when the work is done. */
+  finishCode?: string | null;
+  /** Phone of the chosen pro, only while the job is booked, underway or just finished. */
+  providerPhone?: string | null;
+  /** True when a voice note was saved on a Fix job. */
+  hasVoiceNote?: boolean;
+  /** The chips and time the customer sent with a Fix job. */
+  fix?: import("./fix-trades.js").FixBrief | null;
   /** Laundry orders only. */
   laundry?: WorkLaundryDetail | null;
 };
@@ -295,7 +305,33 @@ export function workMethods(request: Request) {
       return request<{ jobs: (WorkJob & { actions: WorkCustomerAction[] })[] }>("/v1/work/jobs");
     },
     workJob(id: string) {
-      return request<{ job: WorkJob; actions: WorkCustomerAction[]; offers: { id: string; priceUgx: number; etaMinutes: number | null; message: string; provider: WorkJobProvider }[]; timeline: { action: string; actor_kind: string; created_at: string }[] }>(`/v1/work/jobs/${encodeURIComponent(id)}`);
+      return request<{ job: WorkJob; actions: WorkCustomerAction[]; offers: { id: string; priceUgx: number; etaMinutes: number | null; distanceKm: number | null; message: string; provider: WorkJobProvider }[]; timeline: { action: string; actor_kind: string; created_at: string }[] }>(`/v1/work/jobs/${encodeURIComponent(id)}`);
+    },
+    /** Trades, questions and the quote window for the Fix flow. */
+    workFixConfig() {
+      return request<{ quoteWindowMinutes: number; maxQuotes: number; trades: import("./fix-trades.js").FixTrade[]; photosEnabled: boolean; voiceEnabled: boolean }>("/v1/work/fix/config");
+    },
+    /** Post a Fix job. Nothing is taken from the wallet until the customer chooses a quote. */
+    workPostFixJob(input: {
+      tradeId: string;
+      answers: Record<string, string>;
+      note?: string;
+      address: string;
+      area?: string;
+      lat: number;
+      lng: number;
+      placeLabel?: string;
+      timeBand: "asap" | "morning" | "afternoon" | "evening";
+      scheduledFor?: string;
+      scheduledLabel?: string;
+      idempotencyKey?: string;
+    }) {
+      return post<{ job: WorkJob; actions: WorkCustomerAction[]; repeated?: boolean }>("/v1/work/fix/jobs", input);
+    },
+    workUploadFixVoice(jobId: string, file: Blob) {
+      const form = new FormData();
+      form.append("audio", file, "voice-note.webm");
+      return request<{ ok: true }>(`/v1/work/fix/jobs/${encodeURIComponent(jobId)}/voice-note`, { method: "POST", body: form });
     },
     workSelectOffer(jobId: string, offerId: string) {
       return post<{ job: WorkJob }>(`/v1/work/jobs/${encodeURIComponent(jobId)}/offers/${encodeURIComponent(offerId)}/select`);

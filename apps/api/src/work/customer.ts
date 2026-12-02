@@ -1,3 +1,5 @@
+import { haversineKm } from "../lib/geo.js";
+import { stampFinishCode } from "./fix.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { db } from "../db/client.js";
@@ -208,7 +210,17 @@ customerRoutes.get("/jobs", async (c) => {
   const user = c.get("user");
   const settings = await getWorkSettings();
   const rows = (await db.execute({ sql: "SELECT * FROM work_jobs WHERE customer_id = ? AND status != 'pending_payment' ORDER BY created_at DESC LIMIT 50", args: [user.sub] })).rows as Row[];
-  return c.json({ jobs: await Promise.all(rows.map(async (r) => ({ ...(await jobView(r, "customer")), actions: customerActions(r, settings) }))) });
+  const jobs = await Promise.all(rows.map(async (r) => ({ ...(await jobView(r, "customer")), actions: customerActions(r, settings) })));
+  const openIds = rows.filter((r) => r.status === "open" && r.matching_mode === "customer_picks").map((r) => String(r.id));
+  if (openIds.length > 0) {
+    const counts = (await db.execute({
+      sql: `SELECT job_id, COUNT(*) AS n FROM work_offers WHERE status = 'pending' AND job_id IN (${openIds.map(() => "?").join(", ")}) GROUP BY job_id`,
+      args: openIds,
+    })).rows as Row[];
+    const byJob = new Map(counts.map((r) => [String(r.job_id), Number(r.n)]));
+    for (const job of jobs) if (job.status === "open") (job as { offerCount?: number }).offerCount = byJob.get(String(job.id)) ?? 0;
+  }
+  return c.json({ jobs });
 });
 
 async function ownJob(c: { get: (k: "user") => { sub: string }; req: { param: (k: string) => string | undefined } }): Promise<Row | null> {
@@ -229,10 +241,16 @@ customerRoutes.get("/jobs/:id", async (c) => {
         args: [job.id],
       })
     ).rows as Row[];
-    offers = rows.map((o) => ({
-      id: o.offer_id, priceUgx: job.pricing_mode === "fixed" ? Number(job.price_ugx) : Number(o.offer_price), etaMinutes: o.eta_minutes ?? null,
-      message: o.message ?? "", provider: publicProvider(o),
-    }));
+    offers = rows.map((o) => {
+      const distanceKm = job.lat != null && job.lng != null && o.lat != null && o.lng != null
+        ? Math.round(haversineKm(Number(job.lat), Number(job.lng), Number(o.lat), Number(o.lng)) * 10) / 10
+        : null;
+      const eta = o.eta_minutes != null ? Number(o.eta_minutes) : distanceKm != null ? Math.max(10, Math.round(distanceKm * 4)) : null;
+      return {
+        id: o.offer_id, priceUgx: job.pricing_mode === "fixed" ? Number(job.price_ugx) : Number(o.offer_price), etaMinutes: eta, distanceKm,
+        message: o.message ?? "", provider: publicProvider(o),
+      };
+    });
   }
   const events = (await db.execute({ sql: "SELECT action, actor_kind, created_at FROM work_events WHERE job_id = ? ORDER BY created_at, rowid", args: [job.id] })).rows;
   return c.json({ job: await jobView(job, "customer"), actions: customerActions(job, settings), offers, timeline: events });
@@ -254,6 +272,7 @@ customerRoutes.post("/jobs/:id/offers/:offerId/select", async (c) => {
 
   const result = await assignProvider(job, provider, { actor: { id: user.sub, kind: "customer" }, offerPriceUgx: job.pricing_mode === "quote" ? Number(offer.price_ugx) : undefined });
   if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status);
+  if (job.service_type === "fix") await stampFinishCode(String(job.id));
   await db.execute({ sql: "UPDATE work_offers SET status = CASE WHEN id = ? THEN 'selected' ELSE 'declined' END WHERE job_id = ? AND status = 'pending'", args: [offer.id, job.id] });
   const fresh = (await getJob(String(job.id))) as Row;
   return c.json({ job: await jobView(fresh, "customer"), actions: customerActions(fresh, await getWorkSettings()) });
