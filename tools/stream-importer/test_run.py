@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 import run as runner
@@ -172,9 +173,26 @@ class ImporterTests(unittest.TestCase):
 
     def test_failed_download_returns_job_for_retry(self):
         work = {"kind": "video", "jobId": "job1", "leaseToken": "lease", "upload": {}, "config": CONFIG}
-        with patch.object(runner, "api", side_effect=[work, {"ok": True}]) as api, patch.object(runner, "download", side_effect=ValueError("failed")):
+        with patch.object(runner, "api", side_effect=[work, {"ok": True}]) as api, patch.object(runner, "download", side_effect=ValueError("Downloaded video exceeds duration limit")):
             runner.run()
             self.assertEqual(api.call_args.args[0], "jobs/job1/failed")
+            self.assertEqual(api.call_args.args[1]["reason"], "duration_limit")
+
+    def test_youtube_bot_check_is_a_safe_reason_code(self):
+        error = subprocess.CalledProcessError(1, ["python", "-m", "yt_dlp"])
+        error.stderr = "Sign in to confirm you're not a bot"
+        self.assertEqual(runner.failure_reason(error), "source_verification_required")
+
+    def test_old_api_still_accepts_a_failure_without_a_reason(self):
+        work = {"kind": "video", "jobId": "job1", "leaseToken": "lease", "upload": {}, "config": CONFIG}
+        def api(path, body):
+            if path == "next":
+                return work
+            if "reason" in body:
+                raise urllib.error.HTTPError(path, 400, "bad", hdrs=None, fp=None)
+            return {"ok": True}
+        with patch.object(runner, "api", side_effect=api), patch.object(runner, "download", side_effect=ValueError("failed")):
+            self.assertEqual(runner.run(), 1)
 
 
 if __name__ == "__main__":

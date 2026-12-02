@@ -250,6 +250,59 @@ def download(work, directory):
     return path
 
 
+def failure_reason(error):
+    """Stable codes only. The API maps these to Admin text and drops anything else."""
+    if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+        return "timeout"
+    command = getattr(error, "cmd", None) or []
+    tool = command[0] if command else ""
+    if tool == "curl":
+        return "upload_rejected"
+    if tool == "ffmpeg":
+        return "resolution_limit"
+    if tool == "ffprobe":
+        return "invalid_media"
+    if tool == "sudo" or (isinstance(error, RuntimeError) and "ffmpeg" in str(error).lower()):
+        return "media_tools"
+    if isinstance(error, ValueError):
+        known = {
+            "Downloaded video exceeds duration limit": "duration_limit",
+            "Downloaded video exceeds size limit": "size_limit",
+            "Downloaded video exceeds resolution limit": "resolution_limit",
+            "Downloader skipped video": "skipped",
+            "Downloaded file has no valid video stream": "invalid_media",
+            "Downloader returned an invalid output file": "invalid_media",
+            "Video transfer exceeded its time budget": "timeout",
+            "Unexpected upload destination": "upload_rejected",
+            "Cloudinary returned an unexpected asset": "upload_rejected",
+        }
+        if str(error) in known:
+            return known[str(error)]
+    diagnostic = str(getattr(error, "stderr", "") or "").lower()
+    if "confirm" in diagnostic and "bot" in diagnostic:
+        return "source_verification_required"
+    if "login" in diagnostic or "log in" in diagnostic or "sign in" in diagnostic:
+        return "source_login_required"
+    if "certificate" in diagnostic:
+        return "source_certificate_error"
+    if "requested format" in diagnostic:
+        return "format_unavailable"
+    if isinstance(error, subprocess.CalledProcessError):
+        return "source_unavailable"
+    return "transfer_failed"
+
+
+def report_failure(path, token, error):
+    reason = failure_reason(error)
+    try:
+        api(path + "/failed", {**token, "reason": reason})
+    except urllib.error.HTTPError as report_error:
+        # An API that has not picked up this field yet still needs the lease released.
+        if report_error.code != 400:
+            raise
+        api(path + "/failed", token)
+
+
 def upload(work, path):
     target = work["upload"]
     parsed = urlparse(target["url"])
@@ -306,8 +359,8 @@ def run():
                 result = api(path + "/complete", token)
                 print(f"Imported job={work['jobId']} post={result['postId']}")
             except Exception as error:
-                print(f"Import failed job={work['jobId']} error={type(error).__name__}", file=sys.stderr)
-                api(path + "/failed", token)
+                print(f"Import failed job={work['jobId']} error={type(error).__name__} reason={failure_reason(error)}", file=sys.stderr)
+                report_failure(path, token, error)
     return processed
 
 

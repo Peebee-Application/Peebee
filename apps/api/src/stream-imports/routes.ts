@@ -10,7 +10,7 @@ import { getPlatformEnvironment } from "../lib/settings.js";
 import { botRows, discoveryResult, failJob, finishJob, importsReady, jobRows, nextWork, requireImports, seedBots, socialPlatformsReady } from "./service.js";
 import { getStreamImportsConfig, importPlatformSchema, searchFiltersSchema, searchVideoSchema } from "./settings.js";
 import { interactiveSearch } from "./interactive.js";
-import { enqueueSelection, queueSearch, searchResult } from "./search.js";
+import { enqueueSelection, queueSearch, searchResult, wakeRunner } from "./search.js";
 
 export const streamImportsRoutes = new Hono();
 const admin = [requireAuth, requireRole("admin"), requirePermission("settings.manage")] as const;
@@ -41,7 +41,7 @@ streamImportsRoutes.post("/admin/stream-imports/publish", ...admin, async c => {
 streamImportsRoutes.get("/admin/stream-imports", ...admin, async c => {
   const ready = await importsReady();
   const sources = ready ? (await db.execute({ sql: "SELECT id, next_check_at, last_error FROM stream_import_sources WHERE environment = ?", args: [await getPlatformEnvironment()] })).rows : [];
-  return c.json({ migrationApplied: ready, socialPlatformsReady: ready && await socialPlatformsReady(), searchConfigured: !!process.env.STREAM_IMPORT_APIFY_TOKEN, runnerConfigured: !!process.env.STREAM_IMPORT_RUNNER_TOKEN, bots: await botRows(), jobs: await jobRows(), sources });
+  return c.json({ migrationApplied: ready, socialPlatformsReady: ready && await socialPlatformsReady(), searchConfigured: !!process.env.STREAM_IMPORT_APIFY_TOKEN, runnerConfigured: !!process.env.STREAM_IMPORT_RUNNER_TOKEN, runnerWakeConfigured: !!process.env.STREAM_IMPORT_GITHUB_TOKEN, bots: await botRows(), jobs: await jobRows(), sources });
 });
 streamImportsRoutes.post("/admin/stream-imports/bots", ...admin, async c => {
   try {
@@ -65,10 +65,11 @@ streamImportsRoutes.put("/admin/stream-imports/bots/:id", ...admin, async c => {
 streamImportsRoutes.post("/admin/stream-imports/jobs/:id/retry", ...admin, async c => {
   try {
     await requireImports();
-    const changed = await db.execute({ sql: "UPDATE stream_import_jobs SET status = 'queued', attempts = 0, error = NULL, next_attempt_at = datetime('now') WHERE id = ? AND environment = ? AND status = 'failed'", args: [c.req.param("id") ?? "", await getPlatformEnvironment()] });
+    const changed = await db.execute({ sql: "UPDATE stream_import_jobs SET status = 'queued', attempts = 0, error = NULL, next_attempt_at = datetime('now'), lease_token = NULL, lease_until = NULL WHERE id = ? AND environment = ? AND (status = 'failed' OR (status = 'queued' AND error IS NOT NULL AND attempts > 0))", args: [c.req.param("id") ?? "", await getPlatformEnvironment()] });
     if (!changed.rowsAffected) return c.json({ error: "not_retryable" }, 409);
-    await logActivity({ actor: c.get("user"), action: "stream_imports.job.retry", entityType: "stream_import", entityId: c.req.param("id"), summary: "Retried a failed video import" });
-    return c.json({ ok: true });
+    const dispatched = await wakeRunner();
+    await logActivity({ actor: c.get("user"), action: "stream_imports.job.retry", entityType: "stream_import", entityId: c.req.param("id"), summary: "Retried a failed video import", after: { dispatched } });
+    return c.json({ ok: true, dispatched });
   } catch (e) { return fail(c, e); }
 });
 
@@ -108,13 +109,13 @@ streamImportsRoutes.post("/internal/stream-imports/searches/:id/result", async c
   } catch (e) { return fail(c, e); }
 });
 streamImportsRoutes.post("/internal/stream-imports/jobs/:id/:action", async c => {
-  const body = lease.strict().safeParse(await c.req.json().catch(() => null));
+  const body = lease.extend({ reason: z.string().trim().max(80).optional() }).strict().safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.json({ error: "invalid_body" }, 400);
   try {
     await requireImports();
     if (c.req.param("action") === "complete") return c.json(await finishJob(c.req.param("id"), body.data.leaseToken));
     if (c.req.param("action") !== "failed") return c.json({ error: "not_found" }, 404);
-    await failJob(c.req.param("id"), body.data.leaseToken);
+    await failJob(c.req.param("id"), body.data.leaseToken, body.data.reason);
     return c.json({ ok: true });
   } catch (e) { return fail(c, e); }
 });

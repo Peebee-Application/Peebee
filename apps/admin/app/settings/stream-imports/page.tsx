@@ -47,8 +47,9 @@ export default function StreamImportsPage() {
       {(!overview.migrationApplied || !overview.runnerConfigured) && tab === "discover" && <div className="stream-notice"><span>Finish connecting your video importer to start searching.</span><button type="button" className="stream-text-button" onClick={() => setTab("settings")}>Open setup</button></div>}
       <section hidden={tab !== "settings"} className="space-y-3 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
         <h2 className="font-bold">Setup</h2>
-        <p className="text-sm text-ink-500">Database: {overview.migrationApplied ? "ready" : "migration required"}. Direct search: {overview.searchConfigured ? "connected" : "not connected"}. Social sources: {overview.socialPlatformsReady ? "ready" : "migration 0181 required"}. Downloader token: {overview.runnerConfigured ? "configured" : "not configured"}.</p>
+        <p className="text-sm text-ink-500">Database: {overview.migrationApplied ? "ready" : "migration required"}. Direct search: {overview.searchConfigured ? "connected" : "not connected"}. Social sources: {overview.socialPlatformsReady ? "ready" : "migration 0181 required"}. Downloader token: {overview.runnerConfigured ? "configured" : "not configured"}. Runner wake: {overview.runnerWakeConfigured ? "connected" : "not connected"}.</p>
         <p className="text-sm text-ink-500">Enable Channels and platform video, configure <Link href="/settings/video-ads" className="underline">Cloudinary in Video & ads</Link>, and connect the cron downloader. Cloudinary hosts every imported video.</p>
+        {!overview.runnerWakeConfigured && <p className="text-sm text-ink-500">Publishing cannot wake the downloader until the API Worker has STREAM_IMPORT_GITHUB_TOKEN. Imports then wait for the scheduled runner and are marked failed after their retry limit.</p>}
         <Link href="/settings/channels/review" className="inline-block text-sm font-bold underline">Open content review queue</Link>
       </section>
       <section hidden={tab !== "bots"} className="space-y-3 rounded-2xl bg-[rgb(var(--surface-card))] p-4">
@@ -92,7 +93,7 @@ export default function StreamImportsPage() {
           <a href={job.original_url} target="_blank" rel="noreferrer" className="font-semibold underline">{job.title}</a>
           <p className="text-ink-500">{overview.bots.find(b => b.user_id === job.bot_id)?.name ?? "Bot"} · {job.status} · {job.attempts} attempts</p>
           {job.error && <p>{job.error}</p>}
-          {job.status === "failed" && <button type="button" disabled={busy} className="underline" onClick={() => void action(`/admin/stream-imports/jobs/${job.id}/retry`, {})}>Retry import</button>}
+          {(job.status === "failed" || (job.status === "queued" && !!job.error && job.attempts > 0)) && <button type="button" disabled={busy} className="underline" onClick={() => void action(`/admin/stream-imports/jobs/${job.id}/retry`, {})}>Retry import</button>}
         </div>)}
       </section>
     </>}

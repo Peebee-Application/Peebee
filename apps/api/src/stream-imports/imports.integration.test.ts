@@ -6,6 +6,8 @@ import { randomUUID } from "node:crypto";
 import { setup } from "../channels/test-harness.js";
 import { setSetting } from "../lib/settings.js";
 import { socialUrl, streamImportsSchema } from "./settings.js";
+import { describeTransferFailure, sweepImportQueue } from "./service.js";
+import { nudgeImporter } from "./search.js";
 import { recordView } from "../channels/rewards.js";
 import { getPost } from "../channels/posts.js";
 import { resetSchemaCache } from "../lib/schema.js";
@@ -265,4 +267,69 @@ test("imports: interactive provider failures finish the search and expired jobs 
     const expired = await w.call("/admin/stream-imports/search/expired_search", { token: w.admin });
     assert.equal(expired.json.status, "failed", expired.text);
   } finally { globalThis.fetch = originalFetch; delete process.env.STREAM_IMPORT_APIFY_TOKEN; }
+});
+
+test("imports: a blocked download is explained, retries wake the runner, and an unclaimed job fails after its retry window", async () => {
+  assert.equal(describeTransferFailure("source_login_required"), "The video site requires a sign-in, so the download was blocked.");
+  assert.equal(describeTransferFailure("https://evil.example/secret"), "Transfer failed. The downloader could not save this video.");
+  const w = await world();
+  await w.discover();
+  const claimed = await w.runner("next");
+  assert.equal(claimed.json.kind, "video", claimed.text);
+  const reported = await w.runner(`jobs/${claimed.json.jobId}/failed`, { leaseToken: claimed.json.leaseToken, reason: "source_login_required" });
+  assert.equal(reported.status, 200, reported.text);
+  const waiting = (await w.client.execute("SELECT status, attempts, error FROM stream_import_jobs")).rows[0]!;
+  assert.equal(waiting.status, "queued");
+  assert.equal(Number(waiting.attempts), 1);
+  assert.match(String(waiting.error), /sign-in/);
+  await w.save({ maxAttempts: 1 });
+  await w.client.execute("UPDATE stream_import_jobs SET status = 'queued', attempts = 0, error = NULL, next_attempt_at = datetime('now'), lease_until = NULL, lease_token = NULL");
+  const again = await w.runner("next");
+  assert.equal((await w.runner(`jobs/${again.json.jobId}/failed`, { leaseToken: again.json.leaseToken, reason: "format_unavailable" })).status, 200);
+  const exhausted = (await w.client.execute("SELECT status, error FROM stream_import_jobs")).rows[0]!;
+  assert.equal(exhausted.status, "failed");
+  assert.match(String(exhausted.error), /format/);
+  const retry = await w.call(`/admin/stream-imports/jobs/${again.json.jobId}/retry`, { token: w.admin, body: {} });
+  assert.equal(retry.status, 200, retry.text);
+  assert.equal(retry.json.dispatched, false);
+  const retried = (await w.client.execute("SELECT status, attempts, error FROM stream_import_jobs")).rows[0]!;
+  assert.equal(retried.status, "queued");
+  assert.equal(Number(retried.attempts), 0);
+  assert.equal(retried.error, null);
+
+  await w.client.execute("UPDATE stream_import_jobs SET next_attempt_at = datetime('now', '-1 minute')");
+  assert.equal((await sweepImportQueue()).failed, 0);
+  await w.client.execute("UPDATE stream_import_jobs SET attempts = 0, error = NULL, next_attempt_at = datetime('now', '-4 hours')");
+  assert.equal((await sweepImportQueue()).failed, 1);
+  const missed = (await w.client.execute("SELECT status, error FROM stream_import_jobs")).rows[0]!;
+  assert.equal(missed.status, "failed");
+  assert.match(String(missed.error), /did not pick this import up/);
+
+  await w.save({ maxVideosPerBotPerDay: 1 });
+  await w.client.execute({ sql: "INSERT INTO stream_import_jobs (id, source_id, source_url, platform, external_id, original_url, title, creator, bot_id, environment, status, attempts, next_attempt_at) VALUES ('imp_daily_cap', 'manual', 'manual', 'youtube', 'zzzzzzzzzzz', 'https://www.youtube.com/watch?v=zzzzzzzzzzz', 'Later', 'Chef', ?, 'sandbox', 'queued', 0, datetime('now', '-4 hours'))", args: [w.bot.user_id] });
+  await w.client.execute("UPDATE stream_import_jobs SET status = 'complete', updated_at = datetime('now') WHERE id != 'imp_daily_cap'");
+  assert.equal((await sweepImportQueue()).failed, 0);
+  const held = (await w.client.execute("SELECT status, error FROM stream_import_jobs WHERE id = 'imp_daily_cap'")).rows[0]!;
+  assert.equal(held.status, "queued");
+  assert.match(String(held.error), /daily import limit/);
+
+  delete process.env.STREAM_IMPORT_GITHUB_TOKEN;
+  assert.equal(await nudgeImporter(), false);
+  process.env.STREAM_IMPORT_GITHUB_TOKEN = "github-test-token";
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async (input) => {
+    calls += 1;
+    assert.match(String(input), /stream-importer\.yml\/dispatches$/);
+    return new Response(null, { status: 204 });
+  };
+  try {
+    assert.equal(await nudgeImporter(), true);
+    assert.equal(calls, 1);
+    assert.equal(await nudgeImporter(), false);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    delete process.env.STREAM_IMPORT_GITHUB_TOKEN;
+  }
 });

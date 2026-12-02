@@ -1,20 +1,34 @@
 import { randomUUID } from "node:crypto";
 import { db, executeBatch } from "../db/client.js";
 import { ChannelsError } from "../channels/common.js";
-import { getPlatformEnvironment } from "../lib/settings.js";
+import { getPlatformEnvironment, getRawSetting, setRawSetting } from "../lib/settings.js";
 import { filterVideos, getStreamImportsConfig, socialUrl, type ImportPlatform, type SearchFilters, type SearchVideo } from "./settings.js";
 import { requireImports, requireImportPlatform } from "./service.js";
 import { interactiveSearch } from "./interactive.js";
 
+const RUNNER_WAKE_KEY = "stream_imports_runner_wake_at";
+const RUNNER_WAKE_COOLDOWN_MS = 4 * 60 * 1000;
+
 /** Wake the hosted worker. Without a dispatch token, the scheduled runner picks up queued work. */
 export async function wakeRunner() {
-  const token = process.env.STREAM_IMPORT_GITHUB_TOKEN;
+  const token = process.env.STREAM_IMPORT_GITHUB_TOKEN?.trim();
   const repo = process.env.STREAM_IMPORT_GITHUB_REPOSITORY ?? "Peebee-Application/Peebee";
   if (!token || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return false;
   try {
     const response = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/stream-importer.yml/dispatches`, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000), headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "Peebee-Stream-Importer", "Content-Type": "application/json" }, body: JSON.stringify({ ref: "main" }) });
     return response.ok;
   } catch { return false; }
+}
+
+/** Cron nudge. Explicit publish and retry call wakeRunner directly so a click is never cooled down. */
+export async function nudgeImporter() {
+  if (!process.env.STREAM_IMPORT_GITHUB_TOKEN?.trim()) return false;
+  const last = await getRawSetting(RUNNER_WAKE_KEY);
+  const lastMs = last ? Date.parse(last) : Number.NaN;
+  if (Number.isFinite(lastMs) && Date.now() - lastMs < RUNNER_WAKE_COOLDOWN_MS) return false;
+  const dispatched = await wakeRunner();
+  if (dispatched) await setRawSetting(RUNNER_WAKE_KEY, new Date().toISOString());
+  return dispatched;
 }
 export async function queueSearch(query: string, platform: ImportPlatform, actorId: string) {
   await requireImports();
