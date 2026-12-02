@@ -476,6 +476,11 @@ function PackageRow({ pkg, count, onOpen, onCount }: { pkg: LaundryPackage; coun
 
 function PackageSheet({ pkg, count, extraKgUgx, turnaroundDays, onCount, onClose }: { pkg: LaundryPackage; count: number; extraKgUgx: number; turnaroundDays: number; onCount: (n: number) => void; onClose: () => void }) {
   const lines = [...pkg.included.filter((l) => !/boda/i.test(l)), `Back in ${turnaroundDays} day${turnaroundDays === 1 ? "" : "s"}`, "Boda pickup and delivery"];
+  // Keep the nav (which owns "Add to order") above the sheet, as the cart drawer does.
+  useEffect(() => {
+    document.documentElement.classList.add("peebee-laundry-sheet-open");
+    return () => document.documentElement.classList.remove("peebee-laundry-sheet-open");
+  }, []);
   return (
     <>
       <div className="lp-dim" onClick={onClose} aria-hidden />

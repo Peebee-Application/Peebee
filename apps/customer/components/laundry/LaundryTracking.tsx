@@ -69,7 +69,9 @@ export function LaundryTracking({ job, laundry, approving, onApprove }: { job: W
             <div key={b.id} className="lp-line"><span>{b.name}{b.minKg != null && b.maxKg != null ? ` (${plain(b.minKg)} – ${plain(b.maxKg)} kg)` : ""}{b.count > 1 ? ` × ${b.count}` : ""}</span><span>{plain(b.lineTotalUgx)}</span></div>
           ))}
           {itemsUgx > 0 ? <div className="lp-line"><span>Items</span><span>{plain(itemsUgx)}</span></div> : null}
-          <div className="lp-line"><span>Extra kg</span><span>{plain(laundry.extraKgUgx)}</span></div>
+          {laundry.extraKgUgx > 0 ? (
+            <div className="lp-line"><span>Extra kg{laundry.weighedKg != null && laundry.includedKg != null ? ` (${plain(Math.ceil(laundry.weighedKg - laundry.includedKg))} kg)` : ""}</span><span>{plain(laundry.extraKgUgx)}</span></div>
+          ) : null}
           {laundry.weightDiffUgx < 0 ? <div className="lp-line"><span>Smaller bag, back to you</span><span>−{plain(-laundry.weightDiffUgx)}</span></div> : null}
           {laundry.customerRideUgx > 0 ? <div className="lp-line"><span>Boda pickup &amp; return</span><span>{plain(laundry.customerRideUgx)}</span></div> : null}
           <div className="lp-line is-total"><span>Final</span><span>{ugx(finalUgx)}</span></div>

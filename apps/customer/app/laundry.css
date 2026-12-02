@@ -138,3 +138,4 @@
 .lp-stage-text b { display: block; font-size: 17px; font-weight: 700; }
 .lp-stage-text span { display: block; margin-top: 2px; font-size: 15px; color: rgb(var(--color-ink-500)); }
 .lp-stage:not(.is-done):not(.is-current) .lp-stage-text b { color: rgb(var(--color-ink-500)); font-weight: 600; }
+:root.peebee-laundry-sheet-open .customer-nav { z-index: 70; }
