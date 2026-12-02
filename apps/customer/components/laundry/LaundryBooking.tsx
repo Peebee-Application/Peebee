@@ -3,7 +3,7 @@
 import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel } from "@peebee/shared";
 import {
   Ban, Bike, Calculator, Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, CircleCheck, Droplets, Flame, Info, Leaf, MapPin, Minus, Plus,
-  Repeat, RotateCcw, ShieldCheck, Shirt, ShoppingBag, Smartphone, Star, Wallet, X,
+  Repeat, RotateCcw, ShieldCheck, Shirt, ShoppingBag, Smartphone, Star, Sun, Sunrise, Sunset, Wallet, X, Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -19,7 +19,6 @@ import { BottomDrawer } from "../BottomDrawer";
 import { PlaceFlow } from "../PlaceFlow";
 import { RideWhereField } from "../places/RideWhereField";
 import { loadPlaces, type Place } from "../../lib/places";
-import { toLocalInput, whenLabel } from "../../lib/ride-home";
 import { defaultLaundryPlace, LaundryLocations, pickedFromSearch, type PickedPlace } from "./LaundryLocations";
 import { Notice, Spinner, UnavailablePanel } from "../work/WorkUI";
 import { WorkTopUp } from "../work/WorkTopUp";
@@ -47,6 +46,25 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const itemKey = (id: string, t: Treatment) => `${id}:${t}`;
 
+type TimeCluster = "morning" | "afternoon" | "evening";
+const TIME_CLUSTERS: { id: TimeCluster; label: string; icon: typeof Sunrise }[] = [
+  { id: "morning", label: "Morning", icon: Sunrise },
+  { id: "afternoon", label: "Afternoon", icon: Sun },
+  { id: "evening", label: "Evening", icon: Sunset },
+];
+/** Morning is before 12:00, afternoon is 12:00–16:00, evening is 16:00 onwards. */
+function clusterOf(startsAt: Date): TimeCluster {
+  const h = startsAt.getHours() + startsAt.getMinutes() / 60;
+  if (h < 12) return "morning";
+  if (h < 16) return "afternoon";
+  return "evening";
+}
+function slotWhenLabel(startsAt: Date, now = new Date()): string {
+  const hm = `${startsAt.getHours()}:${pad(startsAt.getMinutes())}`;
+  if (startsAt.toDateString() === now.toDateString()) return `Today · ${hm}`;
+  return `${startsAt.toLocaleDateString("en-UG", { weekday: "short" })} ${startsAt.getDate()} · ${hm}`;
+}
+
 /**
  * Laundry booking, one step at a time: bags, dry clean and ironing items, add-ons, pickup, payment.
  * The bottom nav owns every action: "Next: …" with the running total on each step, Back to the step
@@ -71,6 +89,7 @@ export function LaundryBooking() {
   const [day, setDay] = useState(() => dayKey(new Date()));
   const [slot, setSlot] = useState<string | null>(null);
   const [whenOpen, setWhenOpen] = useState(false);
+  const [whenCluster, setWhenCluster] = useState<TimeCluster | null>(null);
   const [placeFlow, setPlaceFlow] = useState<"pickup" | "return" | null>(null);
   const [address, setAddress] = useState("");
   const [area, setArea] = useState("");
@@ -245,25 +264,10 @@ export function LaundryBooking() {
   const pickupWhenLabel = whenMode === "now" && nowOpen
     ? "Now"
     : chosenSlot
-      ? whenLabel(toLocalInput(chosenSlot.startsAt))
+      ? slotWhenLabel(chosenSlot.startsAt)
       : "Pick a time";
-  const whenChips = useMemo(() => {
-    const out: { id: string; label: string; at: string | null; day?: string; slotId?: string }[] = [];
-    if (nowOpen) out.push({ id: "now", label: "Now", at: null });
-    const { startHour, endHour, slotMinutes } = settings.pickup;
-    for (const d of days) {
-      const k = dayKey(d);
-      for (let m = startHour * 60; m + slotMinutes <= endHour * 60; m += slotMinutes) {
-        const id = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
-        const startsAt = new Date(`${k}T${id}:00`);
-        if (startsAt.getTime() - Date.now() < LEAD_MINUTES * 60_000) continue;
-        const at = toLocalInput(startsAt);
-        out.push({ id: `${k}-${id}`, label: whenLabel(at), at, day: k, slotId: id });
-        break;
-      }
-    }
-    return out;
-  }, [nowOpen, days, settings.pickup.startHour, settings.pickup.endHour, settings.pickup.slotMinutes]);
+  const clusterSlots = (id: TimeCluster) => slots.filter((s) => clusterOf(s.startsAt) === id);
+  const clusterOpen = (id: TimeCluster) => clusterSlots(id).some(slotOpen);
 
   useEffect(() => {
     if (whenMode !== "slot" || chosenSlot) return;
@@ -488,58 +492,8 @@ export function LaundryBooking() {
             onSearch={() => setPlaceFlow("pickup")}
             whenLabel={pickupWhenLabel}
             whenOpen={whenOpen}
-            onToggleWhen={() => setWhenOpen((o) => !o)}
+            onToggleWhen={() => setWhenOpen((o) => { const next = !o; if (!next) setWhenCluster(null); return next; })}
           />
-          {whenOpen && (
-            <div id="ride-when" className="space-y-3">
-              <div role="radiogroup" aria-label="When" className="edge-carousel flex gap-2 overflow-x-auto" style={{ ["--carousel-gutter" as string]: "20px" }}>
-                {whenChips.map((c) => {
-                  const on = c.at == null ? whenMode === "now" : whenMode === "slot" && day === c.day && slot === c.slotId;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      onClick={() => {
-                        if (c.at == null) { setWhenMode("now"); setWhenOpen(false); }
-                        else { setWhenMode("slot"); setDay(c.day!); setSlot(c.slotId!); }
-                      }}
-                      className={`ride-chip shrink-0 ${on ? "is-on" : ""}`}
-                    >
-                      {c.label}
-                    </button>
-                  );
-                })}
-              </div>
-              {whenMode === "slot" && (
-                <>
-                  <section aria-labelledby="lp-day">
-                    <div className="ph-section-heading"><h2 id="lp-day">Day</h2><span className="text-[17px] font-semibold text-ink-500">{days[0].toLocaleDateString("en-UG", { month: "long" })}</span></div>
-                    <div className="lp-days">
-                      {days.map((d) => {
-                        const k = dayKey(d);
-                        return (
-                          <button key={k} type="button" className="lp-day" aria-pressed={day === k} onClick={() => setDay(k)}
-                            aria-label={d.toLocaleDateString("en-UG", { weekday: "long", day: "numeric", month: "long" })}>
-                            <span>{d.toLocaleDateString("en-UG", { weekday: "short" })}</span><b>{d.getDate()}</b>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
-                  <section aria-labelledby="lp-time">
-                    <div className="ph-section-heading"><h2 id="lp-time">Time</h2></div>
-                    <div className="lp-tiles">
-                      {slots.map((s) => (
-                        <button key={s.id} type="button" className="lp-slot" aria-pressed={chosenSlot?.id === s.id} disabled={!slotOpen(s)} onClick={() => setSlot(s.id)}>{s.label}</button>
-                      ))}
-                    </div>
-                  </section>
-                </>
-              )}
-            </div>
-          )}
           <LaundryLocations
             value={{ locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng }}
             onChange={applyPlace}
@@ -578,6 +532,83 @@ export function LaundryBooking() {
               </button>
             </BottomDrawer>
           </section>
+          <BottomDrawer
+            isOpen={whenOpen}
+            onClose={() => { setWhenOpen(false); setWhenCluster(null); }}
+            title="When"
+          >
+            <div id="ride-when" className="space-y-5">
+              <button
+                type="button"
+                className="flex w-full items-center gap-3 rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3 text-left shadow-[var(--shadow-card)] disabled:opacity-40"
+                style={{ minHeight: 80 }}
+                disabled={!nowOpen}
+                aria-pressed={whenMode === "now"}
+                onClick={() => { setWhenMode("now"); setWhenOpen(false); setWhenCluster(null); }}
+              >
+                <span className="ph-icon-chip"><Zap size={22} strokeWidth={1.75} aria-hidden /></span>
+                <span className="min-w-0 flex-1">
+                  <strong className="block text-[17px] font-bold text-ink">Now</strong>
+                  <small className="text-ink-500">As soon as a rider can collect</small>
+                </span>
+              </button>
+              <section aria-labelledby="lp-day">
+                <div className="ph-section-heading"><h2 id="lp-day">Day</h2><span className="text-[17px] font-semibold text-ink-500">{days[0].toLocaleDateString("en-UG", { month: "long" })}</span></div>
+                <div className="lp-days">
+                  {days.map((d) => {
+                    const k = dayKey(d);
+                    return (
+                      <button key={k} type="button" className="lp-day" aria-pressed={day === k} onClick={() => setDay(k)}
+                        aria-label={d.toLocaleDateString("en-UG", { weekday: "long", day: "numeric", month: "long" })}>
+                        <span>{d.toLocaleDateString("en-UG", { weekday: "short" })}</span><b>{d.getDate()}</b>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+              <section aria-labelledby="lp-time">
+                <div className="ph-section-heading"><h2 id="lp-time">Time</h2></div>
+                <div className="lp-tiles">
+                  {TIME_CLUSTERS.map((c, i) => {
+                    const last = i === TIME_CLUSTERS.length - 1 && TIME_CLUSTERS.length % 2 === 1;
+                    const on = whenMode === "slot" && !!chosenSlot && clusterOf(chosenSlot.startsAt) === c.id;
+                    return (
+                      <div key={c.id} className={last ? "lp-full" : undefined}>
+                        <Choice
+                          icon={createElement(c.icon, { size: 22, strokeWidth: 1.75, "aria-hidden": true })}
+                          label={c.label}
+                          on={on}
+                          disabled={!clusterOpen(c.id)}
+                          onClick={() => setWhenCluster(c.id)}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+          </BottomDrawer>
+          <BottomDrawer
+            isOpen={whenOpen && !!whenCluster}
+            onClose={() => setWhenCluster(null)}
+            title={TIME_CLUSTERS.find((c) => c.id === whenCluster)?.label ?? "Time"}
+            overlayClassName="z-[60]"
+          >
+            <div className="lp-tiles">
+              {(whenCluster ? clusterSlots(whenCluster) : []).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="lp-slot"
+                  aria-pressed={chosenSlot?.id === s.id}
+                  disabled={!slotOpen(s)}
+                  onClick={() => { setWhenMode("slot"); setSlot(s.id); setWhenCluster(null); setWhenOpen(false); }}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </BottomDrawer>
           {placeFlow && (
             <PlaceFlow
               concept="shopping"
@@ -804,9 +835,9 @@ function Estimate({ label, amount, note }: { label: string; amount: number; note
   );
 }
 
-function Choice({ icon, label, on, onClick, stack }: { icon: ReactNode; label: string; on: boolean; onClick: () => void; stack?: boolean }) {
+function Choice({ icon, label, on, onClick, stack, disabled }: { icon: ReactNode; label: string; on: boolean; onClick: () => void; stack?: boolean; disabled?: boolean }) {
   return (
-    <button type="button" className={`lp-tile w-full ${on ? "is-on" : ""}${stack ? " is-stack" : ""}`} aria-pressed={on} onClick={onClick}>
+    <button type="button" className={`lp-tile w-full ${on ? "is-on" : ""}${stack ? " is-stack" : ""}`} aria-pressed={on} disabled={disabled} onClick={onClick}>
       <span className="ph-icon-chip">{icon}</span><span className="lp-grow">{label}</span>{on ? <CircleCheck className="lp-tile-check" size={22} strokeWidth={2.4} aria-hidden /> : null}
     </button>
   );

@@ -12,6 +12,7 @@
 .lp-tiles > .lp-full { grid-column: 1 / -1; }
 .lp-tile { position: relative; min-width: 0; min-height: 80px; border-radius: 24px; padding: 12px; display: flex; align-items: center; gap: 12px; text-align: left; background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); box-shadow: var(--shadow-card); font-size: 18px; font-weight: 700; line-height: 1.25; overflow-wrap: break-word; word-break: normal; hyphens: none; color: rgb(var(--color-ink)); transition: transform 150ms; }
 .lp-tile:active { transform: scale(.98); }
+.lp-tile:disabled { opacity: .4; transform: none; }
 .lp-tile.is-on { border-color: rgb(var(--color-gold)); background: rgb(var(--color-gold) / .1); padding-right: 36px; }
 .lp-tile > .lp-grow { flex: 1; min-width: 0; }
 .lp-tile > .lp-tile-check { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); flex: none; }
