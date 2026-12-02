@@ -97,6 +97,37 @@ export type WorkJob = {
   providerLocation?: { lat: number; lng: number; updatedAt: string | null } | null;
   /** On the provider's open-jobs feed: their own offer, if any. */
   myOffer?: { price_ugx: number; eta_minutes: number | null; status: string } | null;
+  /** Laundry orders only. */
+  laundry?: WorkLaundryDetail | null;
+};
+
+export const LAUNDRY_STAGES = ["booked", "picked_up", "weighed", "washing", "ready", "out_for_delivery", "delivered"] as const;
+export type LaundryStage = (typeof LAUNDRY_STAGES)[number];
+
+export type WorkLaundryDetail = {
+  mode: "package" | "custom";
+  pricingMode: "fixed" | "estimate";
+  frequency: string;
+  detergent: string;
+  contactless: boolean;
+  notes: string;
+  goodsUgx: number;
+  tipKind: string;
+  tipUgx: number;
+  customerRideUgx: number;
+  providerRideUgx: number;
+  feeUgx: number;
+  stage: LaundryStage;
+  /** When each stage was reached, keyed by stage (and "weight_approved"). */
+  stageTimes: Record<string, string>;
+  weighedKg: number | null;
+  includedKg: number | null;
+  extraKgUgx: number;
+  /** Signed: more is held from the customer when positive, refunded when negative. */
+  weightDiffUgx: number;
+  weightStatus: "none" | "awaiting_approval" | "approved";
+  bookedGoodsUgx: number;
+  lines: { id: string; kind: "item" | "package"; name: string; minKg: number | null; maxKg: number | null; treatment: string | null; count: number; unitPriceUgx: number; lineTotalUgx: number }[];
 };
 
 export type WorkNearby = {
@@ -156,6 +187,10 @@ export function workMethods(request: Request) {
           description: string;
           minLb: number | null;
           maxLb: number | null;
+          minKg: number | null;
+          maxKg: number | null;
+          popular: boolean;
+          included: string[];
           priceUgx: number;
           maxCount: number;
           sortOrder: number;
@@ -167,6 +202,10 @@ export function workMethods(request: Request) {
           tips: { freeEnabled: boolean; conditionalEnabled: boolean; maxUgx: number; stepUgx: number; ontimeHours: number };
           rides: { pickupPayer: string; deliveryPayer: string; splitCustomerPercent: number };
           overageUgxPerLb: number;
+          extraKgUgx?: number;
+          rideFeeUgx?: number;
+          pickup?: { startHour: number; endHour: number; slotMinutes: number };
+          turnaroundDays?: number;
         };
       }>("/v1/work/laundry/catalog");
     },
@@ -289,6 +328,11 @@ export function workMethods(request: Request) {
           rideSplitCustomerPercent: number;
           rideFeeUgx: number;
           overageUgxPerLb: number;
+          extraKgUgx: number;
+          pickupStartHour: number;
+          pickupEndHour: number;
+          pickupSlotMinutes: number;
+          turnaroundDays: number;
           tipFreeEnabled: boolean;
           tipConditionalEnabled: boolean;
           tipMaxUgx: number;
@@ -399,6 +443,18 @@ export function workMethods(request: Request) {
     /** Accepted only when the provider\'s latest location is at the job address; the API explains if not. */
     workArrived(jobId: string) {
       return post<{ ok: true; repeated?: boolean }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/arrived`);
+    },
+    /** Laundry: the provider moves the order to its next stage. */
+    workLaundryStage(jobId: string, stage: "picked_up" | "washing" | "ready" | "out_for_delivery" | "delivered") {
+      return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/laundry/stage`, { stage });
+    },
+    /** Laundry: the weight at pickup. A price change waits for the customer's approval. */
+    workLaundryWeigh(jobId: string, kg: number) {
+      return post<{ job: WorkJob; weigh: { kg: number; includedKg: number; extraKg: number; extraUgx: number; diffUgx: number } }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/laundry/weigh`, { kg });
+    },
+    /** Laundry: the customer approves the weighed price (extra is held from the wallet, less is refunded). */
+    workLaundryApproveWeight(jobId: string) {
+      return post<{ job: WorkJob; actions: WorkCustomerAction[] }>(`/v1/work/jobs/${encodeURIComponent(jobId)}/laundry/approve`);
     },
     workStartJob(jobId: string) {
       return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/start`);

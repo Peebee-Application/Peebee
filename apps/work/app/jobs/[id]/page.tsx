@@ -10,6 +10,7 @@ import { JobChat } from "../../../components/JobChat";
 import { JobPhotos } from "../../../components/JobPhotos";
 import { ShareLocation } from "../../../components/ShareLocation";
 import { estimatedEarnings, ugx, whenLabel } from "../../../lib/format";
+import Link from "next/link";
 
 export default function JobPage() {
   const { id } = useParams<{ id: string }>();
@@ -56,6 +57,7 @@ export default function JobPage() {
   const owner = role === "owner";
   const btn = "w-full min-h-16 rounded-2xl bg-gold text-xl font-black text-ink-gold shadow transition active:scale-[0.98] disabled:opacity-50";
   const quoteNum = Number(quote);
+  const laundry = job.laundry ?? null;
 
   return (
     <div className="space-y-4">
@@ -109,9 +111,11 @@ export default function JobPage() {
         <button type="button" disabled={busy} onClick={() => run(() => api.workArrived(job.id))} className="w-full min-h-14 rounded-2xl border border-[var(--border-faint)] text-lg font-black text-ink transition active:scale-[0.98] disabled:opacity-50">I&apos;ve arrived</button>
       )}
       {job.status === "booked" && job.arrivedAt && <p className="text-base font-black text-green">Arrived. The customer knows.</p>}
-      {job.status === "booked" && <button type="button" disabled={busy} onClick={() => run(() => api.workStartJob(job.id))} className={btn}>Start job</button>}
+      {job.status === "booked" && !laundry && <button type="button" disabled={busy} onClick={() => run(() => api.workStartJob(job.id))} className={btn}>Start job</button>}
 
-      {job.status === "in_progress" && (
+      {laundry && <LaundryStages job={job} busy={busy} btn={btn} run={run} />}
+
+      {job.status === "in_progress" && !laundry && (
         <section className="home-card space-y-3 p-4">
           <label className="block space-y-1">
             <span className="text-base font-bold text-ink-500">Note for the customer (optional)</span>
@@ -126,6 +130,7 @@ export default function JobPage() {
 
       {flags?.trackingEnabled && <ShareLocation jobId={job.id} active={["booked", "in_progress"].includes(job.status)} />}
       {flags?.photosEnabled && <JobPhotos jobId={job.id} canAdd={["booked", "in_progress", "completed"].includes(job.status)} maxPhotos={flags.maxPhotosPerJob} />}
+      {flags?.chatEnabled && job.status !== "open" && <div id="chat" />}
       {flags?.chatEnabled && job.status !== "open" && <JobChat jobId={job.id} canSend={["assigned", "quoted", "booked", "in_progress", "completed", "disputed"].includes(job.status)} />}
 
       {owner && ["assigned", "quoted", "booked"].includes(job.status) && (
@@ -153,4 +158,36 @@ export default function JobPage() {
       )}
     </div>
   );
+}
+
+const STAGE_STEPS: { from: string; to: "picked_up" | "washing" | "ready" | "out_for_delivery" | "delivered"; label: string }[] = [
+  { from: "booked", to: "picked_up", label: "Picked up" },
+  { from: "weighed", to: "washing", label: "Start washing" },
+  { from: "washing", to: "ready", label: "Ready" },
+  { from: "ready", to: "out_for_delivery", label: "Out for delivery" },
+  { from: "out_for_delivery", to: "delivered", label: "Delivered" },
+];
+
+/** Laundry: weigh at pickup, then one button for each stage the customer follows on their timeline. */
+function LaundryStages({ job, busy, btn, run }: { job: WorkJob; busy: boolean; btn: string; run: (fn: () => Promise<unknown>) => Promise<void> }) {
+  const l = job.laundry!;
+  if (!["booked", "in_progress"].includes(job.status)) return null;
+  const hasBags = l.lines.some((x) => x.kind === "package");
+  const weigh = `/jobs/${encodeURIComponent(job.id)}/weigh`;
+  if (l.stage === "picked_up") {
+    return hasBags
+      ? <Link href={weigh} className={`${btn} flex items-center justify-center`}>Weigh bag</Link>
+      : <button type="button" disabled={busy} onClick={() => run(() => api.workLaundryStage(job.id, "washing"))} className={btn}>Start washing</button>;
+  }
+  if (l.stage === "weighed" && l.weightStatus === "awaiting_approval") {
+    return (
+      <section className="home-card space-y-2 p-4">
+        <p className="text-base font-bold text-ink">Weighed {l.weighedKg} kg. Waiting for the customer to approve {ugx(job.heldUgx + l.weightDiffUgx)}.</p>
+        <Link href={weigh} className="inline-flex min-h-11 items-center text-base font-black text-gold">Weigh again</Link>
+      </section>
+    );
+  }
+  const next = STAGE_STEPS.find((s) => s.from === l.stage);
+  if (!next) return null;
+  return <button type="button" disabled={busy} onClick={() => run(() => api.workLaundryStage(job.id, next.to))} className={btn}>{next.label}</button>;
 }

@@ -196,7 +196,7 @@ function itemForPath(pathname: string): string | null {
     else if (pathname === "/stores" || pathname.startsWith("/store/")) return "stores";
     else if (pathname === "/pharmacy" || pathname.startsWith("/pharmacy/")) return "pharmacy";
     else if (pathname === "/spotlight") return null;
-    else if (pathname === "/services/laundry") return "laundry";
+    else if (pathname === "/services/laundry" || pathname.startsWith("/services/laundry/")) return "laundry";
     else if (pathname === "/services/clean") return "clean";
     else if (pathname === "/services/fix") return "fix";
     else if (pathname === "/services/hire/workers" || pathname.startsWith("/services/hire/workers/")) return "workers";

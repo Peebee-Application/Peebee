@@ -10,6 +10,7 @@ import "./food-cards.css";
 import "./food-subhome.css";
 import "./eat-home.css";
 import "./personalized-home.css";
+import "./laundry.css";
 import "./customer-chrome.css";
 import "./practice-theme.css";
 import { AppShell } from "../components/AppShell";

@@ -11,6 +11,7 @@ import { CHAT_STATUSES, WorkChat } from "./WorkChat";
 import { WorkPhotos } from "./WorkPhotos";
 import { isTrackable, WorkTracking } from "./WorkTracking";
 import { WorkTopUp } from "./WorkTopUp";
+import { LaundryTracking } from "../laundry/LaundryTracking";
 import { formatUgx, formatWorkDate, hoursLabel, isActiveStatus, workFailure, type WorkFailure } from "./work-utils";
 
 type Detail = Awaited<ReturnType<typeof api.workJob>>;
@@ -189,6 +190,12 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
         <WorkPhotos jobId={job.id} settings={settings} canAdd prompt />
       ) : null}
 
+      {job.laundry ? (
+        <LaundryTracking job={job} laundry={job.laundry} approving={busy === "approve"}
+          onApprove={() => run("approve", () => api.workLaundryApproveWeight(job.id), job.laundry!.weightDiffUgx > 0 ? "Approved. The extra is held safely until delivery." : "Approved. The difference is back in your wallet.",
+            job.laundry!.weightDiffUgx > 0 ? job.laundry!.weightDiffUgx : undefined)} />
+      ) : null}
+
       {isTrackable(job, settings?.trackingEnabled) ? <WorkTracking job={job} /> : null}
 
       {has("choose_provider") ? (
@@ -353,14 +360,14 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
                 {job.details ? <p className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3 text-sm text-ink-500">{job.details}</p> : null}
 
         {/* Laundry Bag Verification Sheet */}
-        {(job as any).laundry && (job as any).laundry.lines && (job as any).laundry.lines.length > 0 && (
+        {job.laundry && job.laundry.lines.length > 0 && (
           <div className="space-y-2 rounded-2xl border border-[var(--border-faint)] bg-[var(--surface-raised)] p-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-ink">Laundry Bag Contents</span>
               <span className="text-[10px] text-ink-500">Check at pickup</span>
             </div>
             <div className="divide-y divide-[var(--border-faint)]">
-              {(job as any).laundry.lines.map((l: any) => (
+              {job.laundry.lines.map((l) => (
                 <div key={l.id} className="flex items-center justify-between py-2 text-xs">
                   <div>
                     <span className="font-semibold text-ink">{l.name}</span>
@@ -373,7 +380,7 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
                 </div>
               ))}
             </div>
-            {(job as any).laundry.contactless && (
+            {job.laundry.contactless && (
               <p className="border-t border-[var(--border-faint)] pt-2 text-[11px] text-ink-500">
                 • Contactless pickup and delivery requested
               </p>

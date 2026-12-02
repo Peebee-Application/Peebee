@@ -24,6 +24,10 @@ type LaundryPackage = {
   description: string;
   minLb: number | null;
   maxLb: number | null;
+  minKg?: number | null;
+  maxKg?: number | null;
+  popular?: boolean;
+  included?: string[];
   priceUgx: number;
   maxCount: number;
   sortOrder: number;
@@ -40,6 +44,11 @@ type LaundrySettings = {
   rideSplitCustomerPercent: number;
   rideFeeUgx: number;
   overageUgxPerLb: number;
+  extraKgUgx: number;
+  pickupStartHour: number;
+  pickupEndHour: number;
+  pickupSlotMinutes: number;
+  turnaroundDays: number;
   tipFreeEnabled: boolean;
   tipConditionalEnabled: boolean;
   tipMaxUgx: number;
@@ -53,7 +62,32 @@ type LaundrySettings = {
   customerFeeMaxSharePercent: number;
 };
 
+const NEW_ITEM_ID = "__new__";
+/** Item categories; the customer app groups items into filter chips by these. */
+const ITEM_CATEGORIES = [
+  { id: "clothing", label: "Everyday clothing" },
+  { id: "traditional", label: "Traditional (gomesi, kanzu)" },
+  { id: "suits", label: "Suits" },
+  { id: "jackets", label: "Jackets" },
+  { id: "home", label: "Home (sheets, curtains)" },
+  { id: "bedding", label: "Bedding (duvets)" },
+  { id: "school", label: "School" },
+  { id: "shoes", label: "Shoes" },
+];
+
 const digits = (v: string) => v.replace(/[^\d]/g, "");
+
+/** Only the kg sizes, Popular flag and included lines that actually changed, so a save works before migration 0182 too. */
+function kgChanges(pkg: LaundryPackage, form: { minKg: string; maxKg: string; popular: boolean; included: string }) {
+  const out: Record<string, unknown> = {};
+  const kg = (v: string) => (v.trim() === "" ? null : Number(v));
+  if (kg(form.minKg) !== (pkg.minKg ?? null)) out.minKg = kg(form.minKg);
+  if (kg(form.maxKg) !== (pkg.maxKg ?? null)) out.maxKg = kg(form.maxKg);
+  if (form.popular !== !!pkg.popular) out.popular = form.popular;
+  const included = form.included.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 8);
+  if (included.join("\n") !== (pkg.included ?? []).join("\n")) out.included = included;
+  return out;
+}
 
 export default function AdminLaundryPage() {
   const { canManage } = useWorkPermissions();
@@ -85,11 +119,13 @@ export default function AdminLaundryPage() {
   const [pkgForm, setPkgForm] = useState<{
     name: string;
     description: string;
-    minLb: string;
-    maxLb: string;
+    minKg: string;
+    maxKg: string;
+    popular: boolean;
+    included: string;
     priceUgx: string;
     active: boolean;
-  }>({ name: "", description: "", minLb: "", maxLb: "", priceUgx: "", active: true });
+  }>({ name: "", description: "", minKg: "", maxKg: "", popular: false, included: "", priceUgx: "", active: true });
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -131,15 +167,17 @@ export default function AdminLaundryPage() {
     setSaving(true);
     setError(null);
     try {
-      await api.workAdminUpdateLaundryItem(editingItem.id, {
-        name: itemForm.name,
+      const body = {
+        name: itemForm.name.trim(),
         category: itemForm.category,
         washUgx: itemForm.washUgx ? Number(itemForm.washUgx) : null,
         dryCleanUgx: itemForm.dryCleanUgx ? Number(itemForm.dryCleanUgx) : null,
         ironUgx: itemForm.ironUgx ? Number(itemForm.ironUgx) : null,
         maxCount: Number(itemForm.maxCount) || 50,
         active: itemForm.active,
-      });
+      };
+      if (editingItem.id === NEW_ITEM_ID) await api.workAdminCreateLaundryItem(body);
+      else await api.workAdminUpdateLaundryItem(editingItem.id, body);
       setEditingItem(null);
       await loadData();
     } catch (err) {
@@ -157,10 +195,10 @@ export default function AdminLaundryPage() {
       await api.workAdminUpdateLaundryPackage(editingPkg.id, {
         name: pkgForm.name,
         description: pkgForm.description,
-        minLb: pkgForm.minLb ? Number(pkgForm.minLb) : null,
-        maxLb: pkgForm.maxLb ? Number(pkgForm.maxLb) : null,
         priceUgx: Number(pkgForm.priceUgx) || 0,
         active: pkgForm.active,
+        // Sizes in kg, Popular and the included list (migration 0182): sent only when changed.
+        ...kgChanges(editingPkg, pkgForm),
       });
       setEditingPkg(null);
       await loadData();
@@ -379,6 +417,54 @@ export default function AdminLaundryPage() {
                   className={inputCls}
                 />
               </Field>
+              <Field label="Extra kg over a bag (UGX per kg)">
+                <input
+                  type="text"
+                  value={settings.extraKgUgx}
+                  onChange={(e) => void saveSettings({ extraKgUgx: Number(digits(e.target.value)) })}
+                  disabled={!canManage || saving}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="First pickup slot (hour, 0–23)">
+                <input
+                  type="text"
+                  value={settings.pickupStartHour}
+                  onChange={(e) => void saveSettings({ pickupStartHour: Math.min(23, Number(digits(e.target.value))) })}
+                  disabled={!canManage || saving}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Pickups end at (hour, 0–23)">
+                <input
+                  type="text"
+                  value={settings.pickupEndHour}
+                  onChange={(e) => void saveSettings({ pickupEndHour: Math.min(23, Number(digits(e.target.value))) })}
+                  disabled={!canManage || saving}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Pickup slot length (minutes)">
+                <select
+                  value={settings.pickupSlotMinutes}
+                  onChange={(e) => void saveSettings({ pickupSlotMinutes: Number(e.target.value) })}
+                  disabled={!canManage || saving}
+                  className="w-full text-xs"
+                >
+                  <option value={30}>30 minutes</option>
+                  <option value={60}>1 hour</option>
+                  <option value={120}>2 hours</option>
+                </select>
+              </Field>
+              <Field label="Turnaround (days)">
+                <input
+                  type="text"
+                  value={settings.turnaroundDays}
+                  onChange={(e) => void saveSettings({ turnaroundDays: Math.max(1, Number(digits(e.target.value))) })}
+                  disabled={!canManage || saving}
+                  className={inputCls}
+                />
+              </Field>
             </div>
           </div>
         </div>
@@ -400,7 +486,7 @@ export default function AdminLaundryPage() {
                   <p className="mt-1 text-xs text-ink-500">{pkg.description || "No description"}</p>
                   <div className="mt-3 flex items-center justify-between text-xs">
                     <span className="text-ink-500">Weight Capacity:</span>
-                    <span className="font-medium text-ink">{pkg.minLb && pkg.maxLb ? `${pkg.minLb}–${pkg.maxLb} lbs` : "Flexible"}</span>
+                    <span className="font-medium text-ink">{pkg.minKg != null && pkg.maxKg != null ? `${pkg.minKg}–${pkg.maxKg} kg` : "Flexible"}{pkg.popular ? " · Popular" : ""}</span>
                   </div>
                   <div className="mt-1 flex items-center justify-between text-xs">
                     <span className="text-ink-500">Base Price:</span>
@@ -415,8 +501,10 @@ export default function AdminLaundryPage() {
                       setPkgForm({
                         name: pkg.name,
                         description: pkg.description,
-                        minLb: pkg.minLb ? String(pkg.minLb) : "",
-                        maxLb: pkg.maxLb ? String(pkg.maxLb) : "",
+                        minKg: pkg.minKg != null ? String(pkg.minKg) : "",
+                        maxKg: pkg.maxKg != null ? String(pkg.maxKg) : "",
+                        popular: !!pkg.popular,
+                        included: (pkg.included ?? []).join("\n"),
                         priceUgx: String(pkg.priceUgx),
                         active: pkg.active,
                       });
@@ -435,6 +523,20 @@ export default function AdminLaundryPage() {
       {/* Clothes Catalogue Tab */}
       {tab === "items" && (
         <div className="space-y-4">
+          {canManage && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingItem({ id: NEW_ITEM_ID, name: "", category: "clothing", washUgx: null, dryCleanUgx: null, ironUgx: null, maxCount: 50, sortOrder: 0, active: true });
+                  setItemForm({ name: "", category: "clothing", washUgx: "", dryCleanUgx: "", ironUgx: "", maxCount: "50", active: true });
+                }}
+                className="rounded-xl bg-gold px-4 py-2 text-xs font-bold text-ink"
+              >
+                Add item
+              </button>
+            </div>
+          )}
           <div className="overflow-x-auto rounded-2xl border border-[var(--border-faint)] bg-[var(--surface-raised)]">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-[var(--border-faint)] bg-[var(--surface-sunken)] text-ink-500">
@@ -491,7 +593,7 @@ export default function AdminLaundryPage() {
       {editingItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[var(--border-faint)] bg-[var(--surface-raised)] p-5 space-y-4">
-            <h3 className="text-sm font-bold text-ink">Edit Item: {editingItem.name}</h3>
+            <h3 className="text-sm font-bold text-ink">{editingItem.id === NEW_ITEM_ID ? "Add Item" : `Edit Item: ${editingItem.name}`}</h3>
             <div className="space-y-3">
               <Field label="Name">
                 <input
@@ -500,6 +602,19 @@ export default function AdminLaundryPage() {
                   onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })}
                   className={inputCls}
                 />
+              </Field>
+              <Field label="Category (customer filter chip)">
+                <select
+                  value={itemForm.category}
+                  onChange={(e) => setItemForm({ ...itemForm, category: e.target.value })}
+                  className={inputCls}
+                >
+                  {[...ITEM_CATEGORIES, ...(ITEM_CATEGORIES.some((c) => c.id === itemForm.category) ? [] : [{ id: itemForm.category, label: itemForm.category }])].map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
               </Field>
               <div className="grid grid-cols-3 gap-2">
                 <Field label="Wash (UGX)">
@@ -579,19 +694,21 @@ export default function AdminLaundryPage() {
                 />
               </Field>
               <div className="grid grid-cols-3 gap-2">
-                <Field label="Min Lb">
+                <Field label="Min kg">
                   <input
                     type="text"
-                    value={pkgForm.minLb}
-                    onChange={(e) => setPkgForm({ ...pkgForm, minLb: digits(e.target.value) })}
+                    inputMode="decimal"
+                    value={pkgForm.minKg}
+                    onChange={(e) => setPkgForm({ ...pkgForm, minKg: e.target.value.replace(/[^\d.]/g, "") })}
                     className={inputCls}
                   />
                 </Field>
-                <Field label="Max Lb">
+                <Field label="Max kg">
                   <input
                     type="text"
-                    value={pkgForm.maxLb}
-                    onChange={(e) => setPkgForm({ ...pkgForm, maxLb: digits(e.target.value) })}
+                    inputMode="decimal"
+                    value={pkgForm.maxKg}
+                    onChange={(e) => setPkgForm({ ...pkgForm, maxKg: e.target.value.replace(/[^\d.]/g, "") })}
                     className={inputCls}
                   />
                 </Field>
@@ -603,6 +720,18 @@ export default function AdminLaundryPage() {
                     className={inputCls}
                   />
                 </Field>
+              </div>
+              <Field label="Included (one per line)">
+                <textarea
+                  rows={3}
+                  value={pkgForm.included}
+                  onChange={(e) => setPkgForm({ ...pkgForm, included: e.target.value })}
+                  className={inputCls}
+                />
+              </Field>
+              <div className="flex items-center justify-between pt-2">
+                <span className="text-xs font-semibold text-ink">Popular (highlighted for customers)</span>
+                <Switch checked={pkgForm.popular} onChange={(e) => setPkgForm({ ...pkgForm, popular: e.target.checked })} />
               </div>
               <div className="flex items-center justify-between pt-2">
                 <span className="text-xs font-semibold text-ink">Active</span>

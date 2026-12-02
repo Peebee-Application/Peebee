@@ -1,0 +1,559 @@
+"use client";
+
+import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel } from "@peebee/shared";
+import {
+  Bike, Calculator, Calendar, CalendarDays, Check, ChevronLeft, CircleCheck, DoorOpen, Droplets, Flame, Info, Leaf, LocateFixed, MapPin, Minus, Plus,
+  Repeat, Scale, ShieldCheck, Shirt, Smartphone, Star, Wallet, X, Zap,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { createElement, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api } from "../../lib/api";
+import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
+import { MobileNumberPicker } from "../MobileNumberPicker";
+import { Notice, Spinner, UnavailablePanel } from "../work/WorkUI";
+import { WorkTopUp } from "../work/WorkTopUp";
+import { newIdempotencyKey, workFailure, type WorkFailure } from "../work/work-utils";
+import {
+  ITEM_CHIPS, LAUNDRY_DEFAULTS, itemIcon, packageIcon, plain, priceFor, sizeLabel, ugx,
+  type LaundryCatalog, type LaundryItem, type LaundryPackage, type Treatment,
+} from "./laundry-data";
+
+type Step = "packages" | "items" | "addons" | "pickup" | "pay";
+const STEPS: Step[] = ["packages", "items", "addons", "pickup", "pay"];
+const NEXT_LABEL: Record<Exclude<Step, "pay">, string> = { packages: "Next: dry clean", items: "Next: add-ons", addons: "Next: pickup time", pickup: "Next: payment" };
+type Method = "mobile_money" | "wallet";
+const METHODS = [
+  { id: "mobile_money", label: "Mobile Money", icon: Smartphone },
+  { id: "wallet", label: "Wallet", icon: Wallet },
+] as const;
+type Quote = Awaited<ReturnType<typeof api.laundryQuote>>;
+const TOPUP_POLL_MS = 3000;
+const TOPUP_GIVE_UP_MS = 3 * 60_000;
+/** Slots that start sooner than this are hidden for today; the API enforces its own lead time too. */
+const LEAD_MINUTES = 60;
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const itemKey = (id: string, t: Treatment) => `${id}:${t}`;
+
+/**
+ * Laundry booking, one step at a time: bags, dry clean and ironing items, add-ons, pickup, payment.
+ * The bottom nav owns every action: "Next: …" with the running total on each step, Back to the step
+ * before, and Slide to pay on payment. Nothing here has its own primary button.
+ */
+export function LaundryBooking() {
+  const router = useRouter();
+  const [data, setData] = useState<LaundryCatalog | null>(null);
+  const [loadFailure, setLoadFailure] = useState<WorkFailure | null>(null);
+  const [step, setStep] = useState<Step>("packages");
+  const [sheet, setSheet] = useState<{ id: string; count: number } | null>(null);
+  const [pkgCounts, setPkgCounts] = useState<Record<string, number>>({});
+  const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
+  const [tab, setTab] = useState<Treatment>("dry_clean");
+  const [chip, setChip] = useState("all");
+  const [detergent, setDetergent] = useState<"standard" | "fragrance_free">("standard");
+  const [contactless, setContactless] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [frequency, setFrequency] = useState<"one_time" | "weekly" | "biweekly">("one_time");
+  const [whenMode, setWhenMode] = useState<"now" | "slot">("slot");
+  const [day, setDay] = useState(() => dayKey(new Date()));
+  const [slot, setSlot] = useState<string | null>(null);
+  const [address, setAddress] = useState("");
+  const [area, setArea] = useState("");
+  const [coords, setCoords] = useState<{ lat?: number; lng?: number }>({});
+  const [locating, setLocating] = useState(false);
+  const [method, setMethod] = useState<Method>("mobile_money");
+  const [phone, setPhone] = useState("");
+  const [quoted, setQuoted] = useState<{ key: string; quote: Quote } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState<{ redirectUrl: string | null } | null>(null);
+  const [failure, setFailure] = useState<WorkFailure | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [topUp, setTopUp] = useState<{ needed: number; nonce: number } | null>(null);
+  const nonce = useRef(0);
+  const keyRef = useRef<{ sig: string; key: string } | null>(null);
+  const cancelled = useRef(false);
+  useEffect(() => () => { cancelled.current = true; }, []);
+
+  // Catalogue, and where to start: a bag chosen on the laundry page, or straight to dry clean or ironing.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    api.laundryCatalog().then((res) => {
+      setData(res);
+      const pkg = params.get("package");
+      if (pkg && res.packages.some((p) => p.id === pkg)) setSheet({ id: pkg, count: 1 });
+      if (params.get("step") === "items") setStep("items");
+      if (params.get("tab") === "iron") setTab("iron");
+      // The saved location fills the pickup address.
+      try {
+        const loc = JSON.parse(localStorage.getItem("peebee_current_location") ?? "null");
+        if (loc?.address) setAddress(loc.address);
+        if (loc?.name) setArea(loc.name);
+        if (loc?.lat && loc?.lng) setCoords({ lat: loc.lat, lng: loc.lng });
+      } catch {}
+    }).catch((err) => setLoadFailure(workFailure(err)));
+  }, []);
+
+  const settings = { ...LAUNDRY_DEFAULTS, ...(data?.settings ?? {}) };
+  const packages = data?.packages ?? [];
+  const items = data?.items ?? [];
+  const packagesUgx = packages.reduce((s, p) => s + p.priceUgx * (pkgCounts[p.id] ?? 0), 0);
+  const itemLines = useMemo(() => Object.entries(itemCounts).filter(([, n]) => n > 0).map(([k, count]) => {
+    const [itemId, treatment] = k.split(":") as [string, Treatment];
+    return { itemId, treatment, count };
+  }), [itemCounts]);
+  const itemsUgx = itemLines.reduce((s, l) => {
+    const it = items.find((i) => i.id === l.itemId);
+    return s + (it ? (priceFor(it, l.treatment) ?? 0) * l.count : 0);
+  }, 0);
+  const basketUgx = packagesUgx + itemsUgx;
+  const basketEmpty = basketUgx === 0;
+
+  // Live quote: the server's price for the whole basket, including the boda and any fee.
+  const quoteInput = useMemo(() => ({
+    packages: Object.entries(pkgCounts).filter(([, n]) => n > 0).map(([packageId, count]) => ({ packageId, count })),
+    items: itemLines,
+  }), [pkgCounts, itemLines]);
+  const quoteKey = JSON.stringify(quoteInput);
+  const hasBasket = quoteInput.packages.length > 0 || quoteInput.items.length > 0;
+  useEffect(() => {
+    if (!hasBasket) return;
+    let live = true;
+    const t = setTimeout(() => {
+      api.laundryQuote(quoteInput).then((q) => { if (live) setQuoted({ key: quoteKey, quote: q }); }).catch(() => {});
+    }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [quoteInput, quoteKey, hasBasket]);
+  // A quote counts only for the basket it was made for.
+  const quote = hasBasket && quoted?.key === quoteKey ? quoted.quote : null;
+  const quoteBusy = hasBasket && !quote;
+  const totalUgx = quote?.customerTotalUgx ?? null;
+
+  // Pickup days and slots from admin's settings.
+  const days = useMemo(() => Array.from({ length: 6 }, (_, i) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + i); return d; }), []);
+  const slots = useMemo(() => {
+    const out: { id: string; label: string; startsAt: Date }[] = [];
+    const { startHour, endHour, slotMinutes } = settings.pickup;
+    for (let m = startHour * 60; m + slotMinutes <= endHour * 60; m += slotMinutes) {
+      const id = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+      const end = m + slotMinutes;
+      out.push({ id, label: `${Math.floor(m / 60)}:${pad(m % 60)} – ${Math.floor(end / 60)}:${pad(end % 60)}`, startsAt: new Date(`${day}T${id}:00`) });
+    }
+    return out;
+  }, [day, settings.pickup.startHour, settings.pickup.endHour, settings.pickup.slotMinutes]);
+  const slotOpen = (s: { startsAt: Date }) => s.startsAt.getTime() - Date.now() >= LEAD_MINUTES * 60_000;
+  // A slot that has passed (or a day change) quietly unpicks itself.
+  const chosenSlot = slots.find((s) => s.id === slot && slotOpen(s)) ?? null;
+  const pickupReady = address.trim().length >= 3 && (whenMode === "now" || !!chosenSlot);
+
+  const network = detectMobileMoneyNetwork(phone);
+
+  // ---------------------------------------------------------------- moving between steps
+  const go = (s: Step) => { setFailure(null); setLocalError(null); setTopUp(null); setStep(s); window.scrollTo({ top: 0 }); };
+  const prev = () => {
+    if (sheet) { setSheet(null); return; }
+    const i = STEPS.indexOf(step);
+    if (i <= 0) router.push("/services/laundry");
+    else go(STEPS[i - 1]);
+  };
+  useRegisterNavBack(true, prev);
+
+  // ---------------------------------------------------------------- placing the order
+  const placeOrder = useCallback(async () => {
+    const payload = {
+      ...quoteInput,
+      address: address.trim(), area: area.trim() || undefined, lat: coords.lat, lng: coords.lng,
+      scheduledFor: whenMode === "slot" && chosenSlot ? chosenSlot.startsAt.toISOString() : undefined,
+      frequency, detergent, contactless, notes: notes.trim() || undefined, expectedTotalUgx: totalUgx ?? undefined,
+    };
+    const sig = JSON.stringify(payload);
+    if (!keyRef.current || keyRef.current.sig !== sig) keyRef.current = { sig, key: newIdempotencyKey() };
+    const res = await api.laundryOrder({ ...payload, idempotencyKey: keyRef.current.key });
+    router.push(`/services/work/${encodeURIComponent(res.job.id)}`);
+  }, [quoteInput, address, area, coords, whenMode, chosenSlot, frequency, detergent, contactless, notes, totalUgx, router]);
+
+  /** Mobile money tops the wallet up by the order total, waits for the network to confirm, then books from the wallet. */
+  const payWithMobileMoney = useCallback(async (amount: number) => {
+    const start = await api.topUpWallet({ amount, msisdn: phone.trim() });
+    setWaiting({ redirectUrl: start.redirectUrl ?? null });
+    const began = Date.now();
+    for (;;) {
+      await new Promise((r) => setTimeout(r, TOPUP_POLL_MS));
+      if (cancelled.current) return false;
+      const res = await api.refreshTopup(start.topupId).catch(() => null);
+      if (res?.topup.status === "successful") return true;
+      if (res?.topup.status === "failed") throw new Error("The mobile money payment didn't go through and you haven't been charged. Try again.");
+      if (Date.now() - began > TOPUP_GIVE_UP_MS) throw new Error("We haven't seen the payment yet. If you approved it, the money will show in your wallet; then pay from Wallet.");
+    }
+  }, [phone]);
+
+  const pay = useCallback(async () => {
+    setFailure(null);
+    setLocalError(null);
+    if (totalUgx == null) return;
+    setBusy(true);
+    try {
+      if (method === "mobile_money") {
+        const paid = await payWithMobileMoney(totalUgx);
+        if (!paid) return;
+      }
+      setWaiting(null);
+      await placeOrder();
+    } catch (err) {
+      const f = workFailure(err);
+      setFailure(f);
+      if (f.topUp) { nonce.current += 1; setTopUp({ needed: totalUgx, nonce: nonce.current }); }
+      setWaiting(null);
+      setBusy(false);
+    }
+  }, [method, totalUgx, payWithMobileMoney, placeOrder]);
+
+  // ---------------------------------------------------------------- the nav action
+  const sheetPkg = sheet ? packages.find((p) => p.id === sheet.id) ?? null : null;
+  let action: NavPrimaryAction | null = null;
+  if (data) {
+    if (sheetPkg && sheet) {
+      action = { tone: "step", label: "Add to order", detail: ugx(sheetPkg.priceUgx * sheet.count), onClick: () => { setPkgCounts((c) => ({ ...c, [sheetPkg.id]: sheet.count })); setSheet(null); } };
+    } else if (step === "pay") {
+      action = busy
+        ? { tone: "gold", label: "Please wait…", detail: totalUgx == null ? undefined : ugx(totalUgx), busy: true, onClick: () => {} }
+        : {
+          tone: "gold", confirmation: true, label: `Pay ${totalUgx == null ? "" : ugx(totalUgx)}`.trim(),
+          sublabel: method === "mobile_money" && network ? `with ${mobileMoneyNetworkLabel(network)}` : method === "wallet" ? "from wallet" : undefined,
+          disabled: totalUgx == null || quoteBusy || (method === "mobile_money" && !network), onClick: pay,
+        };
+    } else {
+      const amount = step === "pickup" ? (totalUgx ?? basketUgx) : basketUgx;
+      action = {
+        tone: "step", label: NEXT_LABEL[step], detail: ugx(amount),
+        disabled: (step !== "packages" && basketEmpty) || (step === "pickup" && (!pickupReady || totalUgx == null)),
+        onClick: () => {
+          if (step === "items" && basketEmpty) { setLocalError("Choose a bag or at least one item."); return; }
+          go(STEPS[STEPS.indexOf(step) + 1]);
+        },
+      };
+    }
+  }
+  useRegisterNavPrimaryAction(action);
+
+  if (loadFailure) {
+    return <main className="lp-body mx-auto max-w-lg"><UnavailablePanel title="Laundry unavailable" message={loadFailure.message} backHref="/services/laundry" /></main>;
+  }
+  if (!data) return <main className="lp-body mx-auto max-w-lg"><Spinner label="Loading laundry" /></main>;
+
+  const extraKgNote = settings.extraKgUgx > 0 ? `Weighed at pickup. Extra kg UGX ${plain(settings.extraKgUgx)}` : "Weighed at pickup.";
+  const tail = (
+    <>
+      <Notice text={localError ?? undefined} />
+      <Notice failure={failure} inlineTopUp={!!topUp} />
+      {topUp ? <WorkTopUp key={topUp.nonce} neededUgx={topUp.needed} onCredited={() => { setTopUp(null); void pay(); }} /> : null}
+    </>
+  );
+
+  return (
+    <main className="lp-body mx-auto max-w-lg">
+      {step === "packages" && (
+        <>
+          <Head back="Work" title="Wash & fold" sub="Pick a bag size" onBack={prev} />
+          <div className="lp-stack">
+            {packages.map((p) => (
+              <PackageRow key={p.id} pkg={p} count={pkgCounts[p.id] ?? 0}
+                onOpen={() => setSheet({ id: p.id, count: Math.max(1, pkgCounts[p.id] ?? 0) })}
+                onCount={(n) => setPkgCounts((c) => ({ ...c, [p.id]: n }))} />
+            ))}
+          </div>
+          <Estimate label="Estimate" amount={packagesUgx} note={<><Scale size={20} aria-hidden /><span>{extraKgNote}</span></>} />
+          {tail}
+        </>
+      )}
+
+      {step === "items" && (
+        <>
+          <Head back="Wash & fold" title={tab === "dry_clean" ? "Dry clean" : "Ironing"} sub="Price per item, UGX" onBack={prev} />
+          <div className="lp-seg" role="group" aria-label="Service">
+            <button type="button" aria-pressed={tab === "dry_clean"} onClick={() => { setTab("dry_clean"); setChip("all"); }}><Shirt size={20} aria-hidden />Dry clean</button>
+            <button type="button" aria-pressed={tab === "iron"} onClick={() => { setTab("iron"); setChip("all"); }}><Flame size={20} aria-hidden />Ironing</button>
+          </div>
+          <ItemList items={items} tab={tab} chip={chip} onChip={setChip} counts={itemCounts}
+            onCount={(id, n) => setItemCounts((c) => ({ ...c, [itemKey(id, tab)]: n }))} />
+          <Estimate
+            label={`Estimate · ${itemLines.reduce((s, l) => s + l.count, 0)} items`}
+            amount={itemsUgx} />
+          {tail}
+        </>
+      )}
+
+      {step === "addons" && (
+        <>
+          <Head back="Items" title="Add-ons" sub="Make it yours" onBack={prev} />
+          <section aria-labelledby="lp-detergent">
+            <div className="ph-section-heading"><h2 id="lp-detergent">Detergent</h2></div>
+            <div className="lp-tiles">
+              <Choice icon={<Droplets size={24} aria-hidden />} label="Standard" on={detergent === "standard"} onClick={() => setDetergent("standard")} />
+              <Choice icon={<Leaf size={24} aria-hidden />} label="Fragrance-free" on={detergent === "fragrance_free"} onClick={() => setDetergent("fragrance_free")} />
+            </div>
+          </section>
+          <div className="lp-rows">
+            <div className="lp-row">
+              <span className="ph-icon-chip"><DoorOpen size={24} aria-hidden /></span>
+              <span className="lp-row-text"><strong>Contactless pickup</strong><small>Leave at the door</small></span>
+              <button type="button" role="switch" aria-checked={contactless} aria-label="Contactless pickup" className="lp-switch" onClick={() => setContactless((v) => !v)} />
+            </div>
+          </div>
+          <div>
+            <label className="lp-label" htmlFor="lp-notes">Care notes</label>
+            <div className="lp-field" style={{ alignItems: "flex-start" }}>
+              <textarea id="lp-notes" rows={3} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Stains, delicate items…" />
+            </div>
+          </div>
+          <section aria-labelledby="lp-often">
+            <div className="ph-section-heading"><h2 id="lp-often">How often?</h2></div>
+            <div className="lp-tiles">
+              <Choice icon={<Calendar size={24} aria-hidden />} label="Just once" on={frequency === "one_time"} onClick={() => setFrequency("one_time")} />
+              <Choice icon={<Repeat size={24} aria-hidden />} label="Every week" on={frequency === "weekly"} onClick={() => setFrequency("weekly")} />
+              <div className="lp-full"><Choice icon={<CalendarDays size={24} aria-hidden />} label="Every 2 weeks" on={frequency === "biweekly"} onClick={() => setFrequency("biweekly")} /></div>
+            </div>
+          </section>
+          {tail}
+        </>
+      )}
+
+      {step === "pickup" && (
+        <>
+          <Head back="Add-ons" title="Pickup" sub="When should the boda come?" onBack={prev} />
+          <div className="lp-seg" role="group" aria-label="When">
+            <button type="button" aria-pressed={whenMode === "now"} onClick={() => setWhenMode("now")}><Zap size={20} aria-hidden />Now</button>
+            <button type="button" aria-pressed={whenMode === "slot"} onClick={() => setWhenMode("slot")}><Calendar size={20} aria-hidden />Pick a time</button>
+          </div>
+          {whenMode === "slot" && (
+            <>
+              <section aria-labelledby="lp-day">
+                <div className="ph-section-heading"><h2 id="lp-day">Day</h2><span className="text-[17px] font-semibold text-ink-500">{days[0].toLocaleDateString("en-UG", { month: "long" })}</span></div>
+                <div className="lp-days">
+                  {days.map((d) => {
+                    const k = dayKey(d);
+                    return (
+                      <button key={k} type="button" className="lp-day" aria-pressed={day === k} onClick={() => setDay(k)}
+                        aria-label={d.toLocaleDateString("en-UG", { weekday: "long", day: "numeric", month: "long" })}>
+                        <span>{d.toLocaleDateString("en-UG", { weekday: "short" })}</span><b>{d.getDate()}</b>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+              <section aria-labelledby="lp-time">
+                <div className="ph-section-heading"><h2 id="lp-time">Time</h2></div>
+                <div className="lp-tiles">
+                  {slots.map((s) => (
+                    <button key={s.id} type="button" className="lp-slot" aria-pressed={chosenSlot?.id === s.id} disabled={!slotOpen(s)} onClick={() => setSlot(s.id)}>{s.label}</button>
+                  ))}
+                </div>
+              </section>
+            </>
+          )}
+          <div>
+            <label className="lp-label" htmlFor="lp-address">Pickup address</label>
+            <div className="lp-field">
+              <MapPin size={22} aria-hidden />
+              <input id="lp-address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, building or area" autoComplete="street-address" />
+              <button type="button" aria-label="Use my location" disabled={locating} onClick={() => {
+                if (!navigator.geolocation) return;
+                setLocating(true);
+                navigator.geolocation.getCurrentPosition(
+                  (pos) => { setLocating(false); setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }); if (!address) setAddress("Current location"); },
+                  () => setLocating(false), { enableHighAccuracy: true, timeout: 10_000 });
+              }}><LocateFixed size={22} className={locating ? "animate-pulse" : ""} aria-hidden /></button>
+            </div>
+          </div>
+          <div className="lp-card flex items-center gap-3 p-4 text-[17px] text-ink-500"><Bike size={24} aria-hidden /><span>A boda rider collects your bag and brings it back.</span></div>
+          {tail}
+        </>
+      )}
+
+      {step === "pay" && (
+        <>
+          <div>
+            <button type="button" className="lp-back" onClick={prev}>Back to order</button>
+            <h1 className="text-2xl font-bold text-ink">Payment</h1>
+            <p className="text-sm text-ink-500">How would you like to pay?</p>
+          </div>
+          <fieldset disabled={busy} className="grid grid-cols-2 gap-2">
+            <legend className="sr-only">Payment method</legend>
+            {METHODS.map(({ id, label, icon: Icon }) => (
+              <label key={id} className={`select-card relative min-h-24 cursor-pointer items-center !px-1.5 justify-center gap-2 text-center ${method === id ? "is-on" : ""}`}>
+                <input type="radio" name="laundry-payment-method" value={id} checked={method === id} onChange={() => setMethod(id)} className="sr-only peer" />
+                <Icon className="select-card__icon h-6 w-6" aria-hidden />
+                <span className="select-card__title text-sm text-ink">{label}</span>
+              </label>
+            ))}
+          </fieldset>
+          {method === "mobile_money" && (
+            <section className="home-card space-y-4">
+              <fieldset disabled={busy} className="min-w-0">
+                <MobileNumberPicker purpose="payment" value={phone} onChange={setPhone} prominent autoSave />
+                <p className="mt-3 text-sm text-ink-500">Enter your MTN MoMo or Airtel Money number. We detect the network automatically.</p>
+              </fieldset>
+            </section>
+          )}
+          {waiting && (
+            <p role="status" className="rounded-xl bg-gold/10 p-4 text-sm">
+              Approve the payment request on your phone. We&apos;re waiting for confirmation. You will not be charged again.
+              {waiting.redirectUrl ? <> <a href={waiting.redirectUrl} target="_blank" rel="noopener noreferrer" className="font-bold underline">Open the payment page</a></> : null}
+            </p>
+          )}
+          <div className="lp-hold"><ShieldCheck size={22} aria-hidden /><span>Your money is held safely in the app. Final price is confirmed at pickup. The provider receives it only after delivery.</span></div>
+          <section className="lp-card lp-sum" aria-labelledby="lp-your-order">
+            <div className="ph-section-heading !mb-0"><h2 id="lp-your-order">Your order</h2><button type="button" className="text-[17px] font-semibold text-ink-500" onClick={() => go("packages")}>Edit</button></div>
+            {quote ? (
+              <>
+                {quote.packageLines.map((l) => <Line key={l.packageId} label={`${l.name} × ${l.count}`} value={plain(l.lineUgx)} />)}
+                {quote.lines.map((l) => <Line key={`${l.itemId}:${l.treatment}`} label={`${l.name ?? l.itemId}${l.treatment === "iron" ? " (iron)" : ""} × ${l.count}`} value={plain(l.lineUgx)} />)}
+                {quote.rides.customerUgx > 0 ? <Line label="Boda pickup & return" value={plain(quote.rides.customerUgx)} /> : null}
+                {quote.customerFeeUgx > 0 ? <Line label="Peebee fee" value={plain(quote.customerFeeUgx)} /> : null}
+                <div className="lp-line is-total"><span>Total</span><span>{ugx(quote.customerTotalUgx)}</span></div>
+              </>
+            ) : <Spinner label="Pricing your order" />}
+          </section>
+          <div className="lp-rows">
+            <div className="lp-row"><span className="ph-icon-chip"><Calendar size={24} aria-hidden /></span>
+              <span className="lp-row-text">
+                <strong>{whenMode === "now" || !chosenSlot ? "As soon as possible" : chosenSlot.startsAt.toLocaleDateString("en-UG", { weekday: "short", day: "numeric", month: "short" })}</strong>
+                {whenMode === "slot" && chosenSlot ? <small>{chosenSlot.label}</small> : null}
+              </span>
+            </div>
+            <div className="lp-row"><span className="ph-icon-chip"><MapPin size={24} aria-hidden /></span><span className="lp-row-text"><strong>{address || "No address yet"}</strong><small>Boda pickup and delivery</small></span></div>
+          </div>
+          <p className="lp-foot"><Info size={18} aria-hidden />Bags are weighed at pickup. You approve any change before it&apos;s charged.</p>
+          {tail}
+        </>
+      )}
+
+      {sheetPkg && sheet ? (
+        <PackageSheet pkg={sheetPkg} count={sheet.count} extraKgUgx={settings.extraKgUgx} turnaroundDays={settings.turnaroundDays}
+          onCount={(n) => setSheet({ id: sheetPkg.id, count: n })} onClose={() => setSheet(null)} />
+      ) : null}
+    </main>
+  );
+}
+
+// -------------------------------------------------------------------- pieces
+
+function Head({ back, title, sub, onBack }: { back: string; title: string; sub: string; onBack: () => void }) {
+  return (
+    <div>
+      <button type="button" className="lp-back" onClick={onBack}><ChevronLeft size={20} aria-hidden />{back}</button>
+      <h1 className="lp-title">{title}</h1>
+      <p className="lp-sub">{sub}</p>
+    </div>
+  );
+}
+
+function Stepper({ value, onChange, min = 0, max, small, unit }: { value: number; onChange: (n: number) => void; min?: number; max: number; small?: boolean; unit?: string }) {
+  return (
+    <div className={`lp-step ${small ? "is-small" : ""}`}>
+      <button type="button" aria-label="Fewer" disabled={value <= min} onClick={() => onChange(Math.max(min, value - 1))}><Minus size={small ? 22 : 24} strokeWidth={3} aria-hidden /></button>
+      <span aria-live="polite">{value}{unit ? ` ${unit}${value === 1 ? "" : "s"}` : ""}</span>
+      <button type="button" aria-label="More" disabled={value >= max} onClick={() => onChange(Math.min(max, value + 1))}><Plus size={small ? 22 : 24} strokeWidth={3} aria-hidden /></button>
+    </div>
+  );
+}
+
+function PackageRow({ pkg, count, onOpen, onCount }: { pkg: LaundryPackage; count: number; onOpen: () => void; onCount: (n: number) => void }) {
+  const on = count > 0;
+  return (
+    <div className={`lp-card ${on ? "lp-selected" : "overflow-hidden"}`}>
+      {pkg.popular && on ? <span className="lp-badge"><Star size={14} strokeWidth={2.6} aria-hidden />Popular</span> : null}
+      <button type="button" className="lp-row" onClick={onOpen} aria-label={`${pkg.name}, ${sizeLabel(pkg)}, UGX ${plain(pkg.priceUgx)}. See details`}>
+        <span className="ph-icon-chip">{createElement(packageIcon(pkg), { size: 28, strokeWidth: 2, "aria-hidden": true })}</span>
+        <span className="lp-row-text"><strong>{pkg.name}</strong><small>{sizeLabel(pkg)}</small></span>
+        <span className="lp-amt">{plain(pkg.priceUgx)}</span>
+      </button>
+      {on ? <div className="px-3 pb-3"><Stepper value={count} max={pkg.maxCount} onChange={onCount} /></div> : null}
+    </div>
+  );
+}
+
+function PackageSheet({ pkg, count, extraKgUgx, turnaroundDays, onCount, onClose }: { pkg: LaundryPackage; count: number; extraKgUgx: number; turnaroundDays: number; onCount: (n: number) => void; onClose: () => void }) {
+  const lines = [...pkg.included.filter((l) => !/boda/i.test(l)), `Back in ${turnaroundDays} day${turnaroundDays === 1 ? "" : "s"}`, "Boda pickup and delivery"];
+  return (
+    <>
+      <div className="lp-dim" onClick={onClose} aria-hidden />
+      <div className="lp-sheet" role="dialog" aria-modal="true" aria-labelledby="lp-sheet-title">
+        <div className="lp-sheet-handle" aria-hidden />
+        <div className="lp-sheet-head">
+          <span className="ph-icon-chip">{createElement(packageIcon(pkg), { size: 28, strokeWidth: 2, "aria-hidden": true })}</span>
+          <div className="min-w-0"><h2 id="lp-sheet-title">{pkg.name}</h2><p className="lp-sub !mt-0.5">{sizeLabel(pkg)}</p></div>
+          <button type="button" className="lp-sheet-x" aria-label="Close" onClick={onClose}><X size={22} strokeWidth={2.4} aria-hidden /></button>
+        </div>
+        <div className="lp-hero" style={{ minHeight: 120, padding: 0 }}><img src="/home-hero/cleaning-laundry.webp" alt="" /><div className="lp-hero-shade" /></div>
+        <div className="lp-included">{lines.map((l) => <div key={l}><Check size={20} strokeWidth={2.6} aria-hidden />{l}</div>)}</div>
+        <div className="lp-card lp-sum !gap-2 !shadow-none">
+          <div className="lp-line"><span>Bag price</span><span>{ugx(pkg.priceUgx)}</span></div>
+          {pkg.maxKg != null && extraKgUgx > 0 ? <div className="lp-line"><span>Each extra kg</span><span>{ugx(extraKgUgx)}</span></div> : null}
+        </div>
+        <Stepper value={count} min={1} max={pkg.maxCount} onChange={onCount} unit="bag" />
+      </div>
+    </>
+  );
+}
+
+function ItemList({ items, tab, chip, onChip, counts, onCount }: {
+  items: LaundryItem[]; tab: Treatment; chip: string; onChip: (c: string) => void; counts: Record<string, number>; onCount: (id: string, n: number) => void;
+}) {
+  const priced = items.filter((i) => (priceFor(i, tab) ?? 0) > 0);
+  const chips = ITEM_CHIPS.filter((c) => priced.some((i) => c.categories.includes(i.category)));
+  const shown = chip === "all" ? priced : priced.filter((i) => ITEM_CHIPS.find((c) => c.id === chip)?.categories.includes(i.category));
+  return (
+    <>
+      {chips.length > 0 ? (
+        <div className="lp-chips" role="group" aria-label="Category">
+          <button type="button" className="lp-chip" aria-pressed={chip === "all"} onClick={() => onChip("all")}>All</button>
+          {chips.map((c) => <button key={c.id} type="button" className="lp-chip" aria-pressed={chip === c.id} onClick={() => onChip(c.id)}>{c.label}</button>)}
+        </div>
+      ) : null}
+      {shown.length === 0 ? <p className="ph-empty">Nothing here yet.</p> : (
+        <div className="lp-rows">
+          {shown.map((it) => {
+            const n = counts[itemKey(it.id, tab)] ?? 0;
+            const Icon = itemIcon(it);
+            return (
+              <div key={it.id}>
+                <div className="lp-row">
+                  <span className="ph-icon-chip"><Icon size={24} strokeWidth={2} aria-hidden /></span>
+                  <span className="lp-row-text"><strong>{it.name}</strong></span>
+                  <span className="lp-amt">{plain(priceFor(it, tab) ?? 0)}</span>
+                  {n === 0 ? <button type="button" className="lp-plus" aria-label={`Add ${it.name}`} onClick={() => onCount(it.id, 1)}><Plus size={22} strokeWidth={2.6} aria-hidden /></button> : null}
+                </div>
+                {n > 0 ? <div className="px-3 pb-3"><Stepper small value={n} max={it.maxCount} onChange={(v) => onCount(it.id, v)} /></div> : null}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Estimate({ label, amount, note }: { label: string; amount: number; note?: ReactNode }) {
+  return (
+    <section className="lp-card lp-hl lp-est" aria-label={label}>
+      <div className="lp-est-label"><Calculator size={18} aria-hidden />{label}</div>
+      <div className="lp-est-big"><small>UGX</small>{plain(amount)}</div>
+      {note ? <div className="lp-note">{note}</div> : null}
+    </section>
+  );
+}
+
+function Choice({ icon, label, on, onClick }: { icon: ReactNode; label: string; on: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className={`lp-tile w-full ${on ? "is-on" : ""}`} aria-pressed={on} onClick={onClick}>
+      <span className="ph-icon-chip">{icon}</span><span className="lp-grow">{label}</span>{on ? <CircleCheck size={22} strokeWidth={2.4} aria-hidden /> : null}
+    </button>
+  );
+}
+
+function Line({ label, value }: { label: string; value: string }) {
+  return <div className="lp-line"><span>{label}</span><span>{value}</span></div>;
+}
+

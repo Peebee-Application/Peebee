@@ -2,7 +2,7 @@ import { db } from "../db/client.js";
 import type { PlatformEnvironment } from "../lib/settings.js";
 import type { WorkSettings } from "./settings.js";
 import { checkCancellation } from "./onsite.js";
-import { createLaundryRiderLeg, isLaundryJob, laundryOrderFor, planLaundryCancel, planLaundrySettlement } from "./laundry-orders.js";
+import { createLaundryRiderLeg, isLaundryJob, PACKAGE_KG_FALLBACK, laundryOrderFor, planLaundryCancel, planLaundrySettlement } from "./laundry-orders.js";
 import {
   applyMoney, applyPendingMoney, chargeCustomer, dropUnpaidHold, fromDb, inMinutes, logEvent, notifyCustomer, notifyProviders, percentOf, publicProvider,
   splitHeld, toDb, transition, workExtrasReady, type ActorKind, type MoneyPlan, type Row,
@@ -294,13 +294,26 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
   // When the provider marked themselves as arrived (only meaningful while they are on the job).
   let laundryDetail: Row | null = null;
   let laundryLines: Row[] = [];
+  let laundrySizes = new Map<string, { minKg: number | null; maxKg: number | null }>();
+  let laundryStageTimes: Record<string, string> = {};
   if (isLaundryJob(job)) {
-    const [ord, lns] = await Promise.all([
+    const [ord, lns, evs] = await Promise.all([
       db.execute({ sql: "SELECT * FROM laundry_orders WHERE job_id = ?", args: [job.id] }),
       db.execute({ sql: "SELECT * FROM laundry_order_lines WHERE job_id = ? ORDER BY id", args: [job.id] }),
+      db.execute({ sql: "SELECT action, MAX(created_at) AS at FROM work_events WHERE job_id = ? AND action LIKE 'laundry_%' GROUP BY action", args: [job.id] }),
     ]);
     laundryDetail = (ord.rows[0] as Row | undefined) ?? null;
     laundryLines = lns.rows as Row[];
+    laundryStageTimes = Object.fromEntries((evs.rows as Row[]).map((e) => [String(e.action).replace(/^laundry_/, ""), String(e.at)]));
+    const refs = [...new Set(laundryLines.filter((l) => l.kind === "package").map((l) => String(l.ref_id)))];
+    if (refs.length) {
+      const rows = (await db.execute({ sql: `SELECT * FROM laundry_packages WHERE id IN (${refs.map(() => "?").join(",")})`, args: refs })).rows as Row[];
+      laundrySizes = new Map(refs.map((id) => {
+        const r = rows.find((x) => x.id === id);
+        const kg = (v: unknown) => (v == null ? null : Number(v));
+        return [id, r && "max_kg" in r ? { minKg: kg(r.min_kg), maxKg: kg(r.max_kg) } : (PACKAGE_KG_FALLBACK[id] ?? { minKg: null, maxKg: null })];
+      }));
+    }
   }
   const arrived = ["booked", "in_progress"].includes(String(job.status))
     ? ((await db.execute({ sql: "SELECT MIN(created_at) AS at FROM work_events WHERE job_id = ? AND action = 'arrived' AND created_at >= COALESCE(?, '')", args: [job.id, job.assigned_at ?? null] })).rows[0] as Row | undefined)
@@ -357,10 +370,21 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
       customerRideUgx: Number(laundryDetail.customer_ride_ugx),
       providerRideUgx: Number(laundryDetail.provider_ride_ugx),
       feeUgx: Number(laundryDetail.fee_ugx),
+      // Stages and weighing (migration 0182). Before it lands every order reads as booked and unweighed.
+      stage: laundryDetail.stage ?? "booked",
+      stageTimes: laundryStageTimes,
+      weighedKg: laundryDetail.weighed_kg == null ? null : Number(laundryDetail.weighed_kg),
+      includedKg: laundryDetail.included_kg == null ? null : Number(laundryDetail.included_kg),
+      extraKgUgx: Number(laundryDetail.extra_kg_ugx ?? 0),
+      weightDiffUgx: Number(laundryDetail.weight_diff_ugx ?? 0),
+      weightStatus: laundryDetail.weight_status ?? "none",
+      bookedGoodsUgx: laundryDetail.booked_goods_ugx == null ? Number(laundryDetail.goods_ugx) : Number(laundryDetail.booked_goods_ugx),
       lines: laundryLines.map((l) => ({
         id: l.id,
         kind: l.kind,
         name: l.name,
+        minKg: l.kind === "package" ? (laundrySizes.get(String(l.ref_id))?.minKg ?? null) : null,
+        maxKg: l.kind === "package" ? (laundrySizes.get(String(l.ref_id))?.maxKg ?? null) : null,
         treatment: l.treatment ?? null,
         count: Number(l.count),
         unitPriceUgx: Number(l.unit_price_ugx),

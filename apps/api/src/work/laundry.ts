@@ -6,7 +6,7 @@ import { requirePermission } from "../admin/permissions.js";
 import { db, executeBatch, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { consume } from "../lib/ratelimit.js";
-import { tablesExist } from "../lib/schema.js";
+import { hasColumn, tablesExist } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { checkoutTotal, commissionPlan, customerFee, goodsPrice, LAUNDRY_TREATMENTS, normaliseTip, offerBand, priceLines, RIDE_PAYERS, splitRides, type ItemPrices } from "./laundry-pricing.js";
 import { getLaundrySettings, LAUNDRY_SERVICES, setLaundrySettings, type LaundrySettings } from "./laundry-settings.js";
@@ -43,17 +43,40 @@ const rowToItem = (r: Row) => ({
   ironUgx: r.iron_price_ugx == null ? null : Number(r.iron_price_ugx),
   sortOrder: Number(r.sort_order), active: Number(r.active) === 1,
 });
+const BAG_INCLUDED = ["Wash, dry and fold", "Weighed at pickup", "Boda pickup and delivery"];
 export const DEFAULT_LAUNDRY_PACKAGES = [
-  { id: "lp_single", name: "Single load", description: "1/2 Full Laundry Bag · 1–10 lbs", minLb: 1, maxLb: 10, priceUgx: 20000, maxCount: 10, sortOrder: 10, active: true },
-  { id: "lp_couple", name: "Couple load", description: "1 Full Laundry Bag · 10–25 lbs", minLb: 10, maxLb: 25, priceUgx: 35000, maxCount: 10, sortOrder: 20, active: true },
-  { id: "lp_family", name: "Family load", description: "2 Full Laundry Bags · 25–40 lbs", minLb: 25, maxLb: 40, priceUgx: 55000, maxCount: 10, sortOrder: 30, active: true },
-  { id: "lp_duvet", name: "Duvet or blanket", description: "Large comforter, blanket or duvet", minLb: 1, maxLb: 15, priceUgx: 25000, maxCount: 10, sortOrder: 40, active: true },
+  { id: "lp_single", name: "Small bag", description: "1 – 5 kg", minLb: 1, maxLb: 10, minKg: 1, maxKg: 5, popular: false, included: BAG_INCLUDED, priceUgx: 20000, maxCount: 10, sortOrder: 10, active: true },
+  { id: "lp_couple", name: "Medium bag", description: "5 – 12 kg", minLb: 10, maxLb: 25, minKg: 5, maxKg: 12, popular: true, included: BAG_INCLUDED, priceUgx: 35000, maxCount: 10, sortOrder: 20, active: true },
+  { id: "lp_family", name: "Large bag", description: "12 – 20 kg", minLb: 25, maxLb: 40, minKg: 12, maxKg: 20, popular: false, included: BAG_INCLUDED, priceUgx: 55000, maxCount: 10, sortOrder: 30, active: true },
+  { id: "lp_duvet", name: "Duvet or blanket", description: "1 item", minLb: 1, maxLb: 15, minKg: null, maxKg: null, popular: false, included: ["Washed and dried flat", "Boda pickup and delivery"], priceUgx: 25000, maxCount: 10, sortOrder: 40, active: true },
 ];
+const DEFAULT_BY_ID = new Map(DEFAULT_LAUNDRY_PACKAGES.map((p) => [p.id, p]));
 
-const rowToPackage = (r: Row) => ({
-  id: String(r.id), name: String(r.name), description: String(r.description), minLb: r.min_lb == null ? null : Number(r.min_lb), maxLb: r.max_lb == null ? null : Number(r.max_lb),
-  priceUgx: Number(r.price_ugx), maxCount: Number(r.max_count), sortOrder: Number(r.sort_order), active: Number(r.active) === 1,
-});
+function parseIncluded(raw: unknown): string[] | null {
+  if (typeof raw !== "string") return null;
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 8) : null;
+  } catch {
+    return null;
+  }
+}
+const numOrNull = (v: unknown) => (v == null ? null : Number(v));
+
+/** Before migration 0182 a row has no kg, Popular or included columns: the built-in values for the starting packages fill in. */
+export const rowToPackage = (r: Row) => {
+  const fallback = DEFAULT_BY_ID.get(String(r.id));
+  const hasKg = "max_kg" in r;
+  const included = parseIncluded(r.included);
+  return {
+    id: String(r.id), name: String(r.name), description: String(r.description), minLb: numOrNull(r.min_lb), maxLb: numOrNull(r.max_lb),
+    minKg: hasKg ? numOrNull(r.min_kg) : (fallback?.minKg ?? null),
+    maxKg: hasKg ? numOrNull(r.max_kg) : (fallback?.maxKg ?? null),
+    popular: "popular" in r ? Number(r.popular) === 1 : (fallback?.popular ?? false),
+    included: included && included.length ? included : (fallback?.included ?? []),
+    priceUgx: Number(r.price_ugx), maxCount: Number(r.max_count), sortOrder: Number(r.sort_order), active: Number(r.active) === 1,
+  };
+};
 
 function publicSettings(s: LaundrySettings) {
   return {
@@ -62,6 +85,10 @@ function publicSettings(s: LaundrySettings) {
     tips: { freeEnabled: s.tipFreeEnabled, conditionalEnabled: s.tipConditionalEnabled, maxUgx: s.tipMaxUgx, stepUgx: s.offerStepUgx, ontimeHours: s.tipOntimeHours },
     rides: { pickupPayer: s.ridePayerPickup, deliveryPayer: s.ridePayerDelivery, splitCustomerPercent: s.rideSplitCustomerPercent },
     overageUgxPerLb: s.overageUgxPerLb,
+    extraKgUgx: s.extraKgUgx,
+    rideFeeUgx: s.rideFeeUgx,
+    pickup: { startHour: s.pickupStartHour, endHour: s.pickupEndHour, slotMinutes: s.pickupSlotMinutes },
+    turnaroundDays: s.turnaroundDays,
   };
 }
 
@@ -315,6 +342,11 @@ const settingsSchema = z.object({
   rideSplitCustomerPercent: z.number().int().min(0).max(100).optional(),
   rideFeeUgx: z.number().int().min(0).max(1_000_000).optional(),
   overageUgxPerLb: z.number().int().min(0).max(1_000_000).optional(),
+  extraKgUgx: z.number().int().min(0).max(1_000_000).optional(),
+  pickupStartHour: z.number().int().min(0).max(23).optional(),
+  pickupEndHour: z.number().int().min(0).max(23).optional(),
+  pickupSlotMinutes: z.number().int().min(30).max(240).optional(),
+  turnaroundDays: z.number().int().min(1).max(30).optional(),
   tipFreeEnabled: z.boolean().optional(),
   tipConditionalEnabled: z.boolean().optional(),
   tipMaxUgx: z.number().int().min(0).max(10_000_000).optional(),
@@ -387,6 +419,8 @@ laundryRoutes.patch("/admin/laundry/items/:id", requirePermission("work.manage")
 const packageFields = {
   name: z.string().min(2).max(80), description: z.string().max(200), minLb: z.number().int().min(0).max(1000).nullable(), maxLb: z.number().int().min(1).max(1000).nullable(),
   priceUgx: stepOf500, maxCount: z.number().int().min(1).max(100), sortOrder: z.number().int().min(0).max(100000), active: z.boolean(),
+  minKg: z.number().min(0).max(500).nullable(), maxKg: z.number().min(0.5).max(500).nullable(), popular: z.boolean(),
+  included: z.array(z.string().trim().min(1).max(60)).max(8),
 };
 
 laundryRoutes.patch("/admin/laundry/packages/:id", requirePermission("work.manage"), async (c) => {
@@ -399,6 +433,9 @@ laundryRoutes.patch("/admin/laundry/packages/:id", requirePermission("work.manag
   const d = parsed.data;
   if (d.active === true && !((d.priceUgx ?? Number(before.price_ugx)) > 0)) return c.json({ error: "invalid_package", message: "Set a price before switching a package on." }, 400);
   const has = (k: keyof typeof d) => (k in d ? 1 : 0);
+  // Sizes in kg, Popular and the included list arrive with migration 0182.
+  const extras = ["minKg", "maxKg", "popular", "included"].some((k) => k in d);
+  if (extras && !(await hasColumn("laundry_packages", "popular"))) return c.json(pending, 503);
   await db.execute({
     sql: `UPDATE laundry_packages SET name = COALESCE(?, name), description = COALESCE(?, description), min_lb = CASE WHEN ? = 1 THEN ? ELSE min_lb END,
             max_lb = CASE WHEN ? = 1 THEN ? ELSE max_lb END, price_ugx = COALESCE(?, price_ugx), max_count = COALESCE(?, max_count),
@@ -406,6 +443,16 @@ laundryRoutes.patch("/admin/laundry/packages/:id", requirePermission("work.manag
     args: [d.name ?? null, d.description ?? null, has("minLb"), d.minLb ?? null, has("maxLb"), d.maxLb ?? null, d.priceUgx ?? null, d.maxCount ?? null, d.sortOrder ?? null,
       d.active == null ? null : d.active ? 1 : 0, id],
   });
+  if (extras) {
+    const batch: DbStatement[] = [{
+      sql: `UPDATE laundry_packages SET min_kg = CASE WHEN ? = 1 THEN ? ELSE min_kg END, max_kg = CASE WHEN ? = 1 THEN ? ELSE max_kg END,
+              popular = COALESCE(?, popular), included = COALESCE(?, included), updated_at = datetime('now') WHERE id = ?`,
+      args: [has("minKg"), d.minKg ?? null, has("maxKg"), d.maxKg ?? null, d.popular == null ? null : d.popular ? 1 : 0, d.included ? JSON.stringify(d.included) : null, id],
+    }];
+    // One Popular package at a time, so the carousel highlights a single bag.
+    if (d.popular === true) batch.unshift({ sql: "UPDATE laundry_packages SET popular = 0 WHERE id != ?", args: [id] });
+    await executeBatch(batch);
+  }
   await logActivity({ actor: c.get("user"), action: "laundry.package.update", summary: `Changed laundry package "${before.name}"`, entityType: "laundry_package", entityId: id, before, after: d, ip: ip(c) });
   return c.json({ ok: true });
 });

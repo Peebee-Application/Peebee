@@ -1,7 +1,7 @@
-import { LaundryBooking } from "../../../components/work/LaundryBooking";
+import { LaundryHome } from "../../../components/laundry/LaundryHome";
 
 export const metadata = { title: "Laundry & Dry Cleaning | Peebee" };
 
 export default function LaundryPage() {
-  return <LaundryBooking />;
+  return <LaundryHome />;
 }
