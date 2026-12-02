@@ -152,10 +152,14 @@ jobs:
         if: ${{ env.TARGET == 'live' && matrix.app == 'api' }}
         env:
           STREAM_IMPORT_APIFY_TOKEN: ${{ secrets.STREAM_IMPORT_APIFY_TOKEN }}
+          STREAM_IMPORT_GITHUB_TOKEN: ${{ secrets.STREAM_IMPORT_GITHUB_TOKEN }}
         run: |
           node scripts/preflight-deploy.mjs
           if [ -n "$STREAM_IMPORT_APIFY_TOKEN" ]; then
             printf '%s' "$STREAM_IMPORT_APIFY_TOKEN" | pnpm --filter api exec wrangler secret put STREAM_IMPORT_APIFY_TOKEN
+          fi
+          if [ -n "$STREAM_IMPORT_GITHUB_TOKEN" ]; then
+            printf '%s' "$STREAM_IMPORT_GITHUB_TOKEN" | pnpm --filter api exec wrangler secret put STREAM_IMPORT_GITHUB_TOKEN
           fi
 
       - name: API previews require isolated security and database bindings

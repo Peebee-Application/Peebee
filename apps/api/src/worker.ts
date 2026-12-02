@@ -17,6 +17,8 @@ import { sweepRentalRequests } from "./car/selfdrive.js";
 import { sweepWork } from "./work/scheduled.js";
 import { sweepTalent } from "./talent/scheduled.js";
 import { sweepChannels } from "./channels/scheduled.js";
+import { nudgeImporter } from "./stream-imports/search.js";
+import { sweepImportQueue } from "./stream-imports/service.js";
 import { sweepSupportChats } from "./support-chat/alerts.js";
 import { sweepLearningJobs } from "./education/creator-ai.js";
 import { expireStaleVouchers } from "./gas/vouchers.js";
@@ -99,6 +101,13 @@ function heartbeatJobs(worldOn: boolean, sandboxOn: boolean): SweepJob[] {
     { name: "Stage election sweep", lane: "rotating", run: () => runOrBackoff("Stage election sweep failed:", () => sweepElectionSessions(), (result) => console.log("Stage election sweep:", JSON.stringify(result))) },
     // Offers: release reservations that never got paid, expire old credit, clear rider discount wallets, pay period incentives.
     { name: "Offers sweep", lane: "rotating", run: () => runOrBackoff("Offers sweep failed:", () => Promise.all([sweepStaleReservations(), expireCredit(), sweepDiscountWallets(), sweepIncentives()]), (result) => console.log("Offers sweep:", JSON.stringify(result))) },
+    // Downloads stay on the free GitHub-hosted runner. This only asks that runner to start, then fails imports it never claims.
+    { name: "Stream import queue", lane: "rotating", run: () => runOrBackoff("Stream import queue failed:", async () => {
+      const result = await sweepImportQueue();
+      const dispatched = result.due > 0 ? await nudgeImporter() : false;
+      if (result.due > 0 || result.failed > 0) console.log("Stream import queue:", JSON.stringify({ ...result, dispatched }));
+      return { ...result, dispatched };
+    }) },
   ];
   // Practice on each person's device (the default) and a live platform need none of the demo-world work, which is most
   // of what this job reads. It runs only while Admin switched on the shared practice world, or the platform is in sandbox.

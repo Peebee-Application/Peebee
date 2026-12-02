@@ -165,6 +165,90 @@ export async function discoveryResult(sourceId: string, token: string, videos: D
   await executeBatch(statements);
 }
 
+const TRANSFER_ERRORS: Record<string, string> = {
+  source_verification_required: "The video site asked for a browser check, so the download was blocked.",
+  source_login_required: "The video site requires a sign-in, so the download was blocked.",
+  source_certificate_error: "The download failed its certificate check.",
+  format_unavailable: "No video format fit the size and resolution limits.",
+  source_unavailable: "The video could not be downloaded from its source.",
+  duration_limit: "The video is longer than the configured limit.",
+  size_limit: "The video is larger than the configured limit.",
+  resolution_limit: "The video is taller than the configured resolution limit.",
+  invalid_media: "The downloaded file was not a valid video.",
+  skipped: "The downloader skipped this video.",
+  timeout: "The download or upload timed out.",
+  upload_rejected: "Cloudinary rejected the upload.",
+  media_tools: "The downloader could not find ffmpeg or curl.",
+};
+const MISSED_RUNNER_ERROR = "The downloader did not pick this import up before its retry limit. Use Retry import once the hosted runner is connected.";
+const UNFINISHED_RETRY_ERROR = "The download failed, and the downloader did not finish its remaining retries.";
+const PAUSED_BOT_ERROR = "This bot account is paused, so the import is waiting.";
+const PAUSED_SOURCE_ERROR = "This import is waiting because its source assignment changed.";
+const DAILY_LIMIT_ERROR = "Waiting for this bot's daily import limit to reset.";
+const WAITING_ERRORS = new Set([PAUSED_BOT_ERROR, PAUSED_SOURCE_ERROR, DAILY_LIMIT_ERROR]);
+
+/** Runner reason codes only. Unknown text stays a generic message so logs cannot land in Admin. */
+export function describeTransferFailure(reason?: string) {
+  const code = reason?.trim() ?? "";
+  return TRANSFER_ERRORS[code] ?? "Transfer failed. The downloader could not save this video.";
+}
+
+function pastRetryBudget(nextAttemptAt: unknown, attempts: number, cfg: { maxAttempts: number; retryMinutes: number }) {
+  const due = Date.parse(`${String(nextAttemptAt).replace(" ", "T")}Z`);
+  if (!Number.isFinite(due)) return false;
+  return Date.now() >= due + Math.max(0, cfg.maxAttempts - attempts) * cfg.retryMinutes * 60_000;
+}
+
+/**
+ * The hosted runner is the only process that downloads and uploads. When it
+ * never calls back, due jobs would stay queued at 0 attempts. This sweep marks
+ * the ones that have used up their Admin retry window as failed, and explains
+ * jobs the runner is correctly leaving alone.
+ */
+export async function sweepImportQueue() {
+  if (!(await importsReady())) return { due: 0, failed: 0 };
+  const cfg = await getStreamImportsConfig();
+  const env = await getPlatformEnvironment();
+  const sources = JSON.stringify(cfg.sources.filter(s => cfg.enabled && s.enabled).map(s => ({ id: s.id, reference: sourceReference(s), botId: s.botId })));
+  const rows = (await db.execute({
+    sql: `SELECT j.id, j.attempts, j.error, j.next_attempt_at,
+      EXISTS (SELECT 1 FROM stream_bots b JOIN users u ON u.id = b.user_id JOIN channels c ON c.id = b.channel_id WHERE b.user_id = j.bot_id AND b.environment = j.environment AND b.active = 1 AND u.status = 'active' AND c.status = 'active') AS bot_active,
+      (j.source_id = 'manual' OR EXISTS (SELECT 1 FROM json_each(?) s WHERE json_extract(s.value, '$.id') = j.source_id AND json_extract(s.value, '$.reference') = j.source_url AND json_extract(s.value, '$.botId') = j.bot_id)) AS source_active,
+      (SELECT COUNT(*) FROM stream_import_jobs d WHERE d.bot_id = j.bot_id AND d.environment = j.environment AND d.id != j.id AND ((d.status = 'complete' AND d.updated_at >= datetime('now', '-1 day')) OR (d.status = 'running' AND d.lease_until >= datetime('now')))) AS busy
+      FROM stream_import_jobs j
+      WHERE j.environment = ? AND ((j.status = 'queued' AND j.next_attempt_at <= datetime('now')) OR (j.status = 'running' AND (j.lease_until IS NULL OR j.lease_until < datetime('now'))))
+      ORDER BY j.created_at LIMIT 100`,
+    args: [sources, env],
+  })).rows;
+  let due = 0;
+  let failed = 0;
+  for (const row of rows) {
+    const attempts = Number(row.attempts);
+    const botActive = Number(row.bot_active) === 1;
+    const sourceActive = Number(row.source_active) === 1;
+    const overCap = Number(row.busy) >= cfg.maxVideosPerBotPerDay;
+    if (botActive && sourceActive && !overCap) {
+      if (!pastRetryBudget(row.next_attempt_at, attempts, cfg)) {
+        due += 1;
+        continue;
+      }
+      const error = attempts > 0 && row.error && !WAITING_ERRORS.has(String(row.error)) && String(row.error) !== "Transfer failed; check downloader logs."
+        ? String(row.error)
+        : attempts > 0 ? UNFINISHED_RETRY_ERROR : MISSED_RUNNER_ERROR;
+      const changed = await db.execute({
+        sql: "UPDATE stream_import_jobs SET status = 'failed', error = ?, lease_until = NULL, updated_at = datetime('now') WHERE id = ? AND environment = ? AND ((status = 'queued' AND next_attempt_at <= datetime('now')) OR (status = 'running' AND (lease_until IS NULL OR lease_until < datetime('now'))))",
+        args: [error, row.id, env],
+      });
+      failed += changed.rowsAffected ?? 0;
+      continue;
+    }
+    const waiting = !botActive ? PAUSED_BOT_ERROR : !sourceActive ? PAUSED_SOURCE_ERROR : DAILY_LIMIT_ERROR;
+    if (row.error === waiting || (row.error && !WAITING_ERRORS.has(String(row.error)))) continue;
+    await db.execute({ sql: "UPDATE stream_import_jobs SET error = ?, updated_at = datetime('now') WHERE id = ? AND environment = ? AND status IN ('queued', 'running')", args: [waiting, row.id, env] });
+  }
+  return { due, failed };
+}
+
 export async function finishJob(jobId: string, token: string) {
   const cfg = await runningConfig(false);
   const env = await getPlatformEnvironment();
@@ -187,7 +271,7 @@ export async function finishJob(jobId: string, token: string) {
   await db.execute({ sql: "UPDATE stream_import_jobs SET status = 'complete', post_id = ?, error = NULL, lease_until = NULL, updated_at = datetime('now') WHERE id = ? AND lease_token = ? AND status = 'running'", args: [post.id, jobId, token] });
   return { postId: post.id, status: post.status };
 }
-export async function failJob(jobId: string, token: string) {
+export async function failJob(jobId: string, token: string, reason?: string) {
   const cfg = await getStreamImportsConfig();
-  await db.execute({ sql: "UPDATE stream_import_jobs SET status = CASE WHEN attempts >= ? THEN 'failed' ELSE 'queued' END, next_attempt_at = datetime('now', ?), error = 'Transfer failed; check downloader logs.', lease_until = NULL, updated_at = datetime('now') WHERE id = ? AND environment = ? AND lease_token = ? AND status = 'running'", args: [cfg.maxAttempts, `+${cfg.retryMinutes} minutes`, jobId, await getPlatformEnvironment(), token] });
+  await db.execute({ sql: "UPDATE stream_import_jobs SET status = CASE WHEN attempts >= ? THEN 'failed' ELSE 'queued' END, next_attempt_at = datetime('now', ?), error = ?, lease_until = NULL, updated_at = datetime('now') WHERE id = ? AND environment = ? AND lease_token = ? AND status = 'running'", args: [cfg.maxAttempts, `+${cfg.retryMinutes} minutes`, describeTransferFailure(reason), jobId, await getPlatformEnvironment(), token] });
 }

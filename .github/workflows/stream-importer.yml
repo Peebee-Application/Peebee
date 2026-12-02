@@ -20,7 +20,8 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '*/5 * * * *'
+    # Offset from the hour so GitHub is less likely to drop the run. The API cron also dispatches this workflow when imports are due.
+    - cron: '3-58/5 * * * *'
 permissions:
   contents: read
 concurrency:

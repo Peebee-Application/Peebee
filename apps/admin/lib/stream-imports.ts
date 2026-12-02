@@ -17,7 +17,7 @@ export type ImportSettings = {
 };
 export type ImportBot = { user_id: string; name: string; gender: string; category: string; active: number; handle: string };
 export type ImportJob = { id: string; title: string; bot_id: string; status: string; attempts: number; error: string | null; original_url: string; post_id: string | null };
-export type ImportOverview = { migrationApplied: boolean; socialPlatformsReady?: boolean; searchConfigured?: boolean; runnerConfigured: boolean; bots: ImportBot[]; jobs: ImportJob[]; sources: { id: string; next_check_at: string; last_error: string | null }[] };
+export type ImportOverview = { migrationApplied: boolean; socialPlatformsReady?: boolean; searchConfigured?: boolean; runnerConfigured: boolean; runnerWakeConfigured?: boolean; bots: ImportBot[]; jobs: ImportJob[]; sources: { id: string; next_check_at: string; last_error: string | null }[] };
 
 export async function importRequest<T>(path: string, body?: unknown, method?: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1${path}`, {
