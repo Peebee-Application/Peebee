@@ -3,7 +3,7 @@
 import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel } from "@peebee/shared";
 import {
   Ban, Bike, Calculator, Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, CircleCheck, Droplets, Flame, Info, Leaf, MapPin, Minus, Plus,
-  Repeat, RotateCcw, ShieldCheck, Shirt, ShoppingBag, Smartphone, Star, Wallet, X, Zap,
+  Repeat, RotateCcw, ShieldCheck, Shirt, ShoppingBag, Smartphone, Star, Wallet, X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -16,7 +16,11 @@ import {
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
 import { MobileNumberPicker } from "../MobileNumberPicker";
 import { BottomDrawer } from "../BottomDrawer";
-import { defaultLaundryPlace, LaundryLocations, type PickedPlace } from "./LaundryLocations";
+import { PlaceFlow } from "../PlaceFlow";
+import { RideWhereField } from "../places/RideWhereField";
+import { loadPlaces, type Place } from "../../lib/places";
+import { toLocalInput, whenLabel } from "../../lib/ride-home";
+import { defaultLaundryPlace, LaundryLocations, pickedFromSearch, type PickedPlace } from "./LaundryLocations";
 import { Notice, Spinner, UnavailablePanel } from "../work/WorkUI";
 import { WorkTopUp } from "../work/WorkTopUp";
 import { newIdempotencyKey, workFailure, type WorkFailure } from "../work/work-utils";
@@ -66,6 +70,8 @@ export function LaundryBooking() {
   const [whenMode, setWhenMode] = useState<"now" | "slot">("slot");
   const [day, setDay] = useState(() => dayKey(new Date()));
   const [slot, setSlot] = useState<string | null>(null);
+  const [whenOpen, setWhenOpen] = useState(false);
+  const [placeFlow, setPlaceFlow] = useState<"pickup" | "return" | null>(null);
   const [address, setAddress] = useState("");
   const [area, setArea] = useState("");
   const [coords, setCoords] = useState<{ lat?: number; lng?: number }>({});
@@ -230,6 +236,53 @@ export function LaundryBooking() {
   // A slot that has passed (or a day change) quietly unpicks itself.
   const chosenSlot = slots.find((s) => s.id === slot && slotOpen(s)) ?? null;
   const pickupReady = address.trim().length >= 3 && (whenMode === "now" || !!chosenSlot) && (returnSame || returnPlace.address.trim().length >= 3);
+
+  const nowOpen = (() => {
+    const { startHour, endHour } = settings.pickup;
+    const mins = new Date().getHours() * 60 + new Date().getMinutes();
+    return mins >= startHour * 60 && mins < endHour * 60;
+  })();
+  const pickupWhenLabel = whenMode === "now" && nowOpen
+    ? "Now"
+    : chosenSlot
+      ? whenLabel(toLocalInput(chosenSlot.startsAt))
+      : "Pick a time";
+  const whenChips = useMemo(() => {
+    const out: { id: string; label: string; at: string | null; day?: string; slotId?: string }[] = [];
+    if (nowOpen) out.push({ id: "now", label: "Now", at: null });
+    const { startHour, endHour, slotMinutes } = settings.pickup;
+    for (const d of days) {
+      const k = dayKey(d);
+      for (let m = startHour * 60; m + slotMinutes <= endHour * 60; m += slotMinutes) {
+        const id = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+        const startsAt = new Date(`${k}T${id}:00`);
+        if (startsAt.getTime() - Date.now() < LEAD_MINUTES * 60_000) continue;
+        const at = toLocalInput(startsAt);
+        out.push({ id: `${k}-${id}`, label: whenLabel(at), at, day: k, slotId: id });
+        break;
+      }
+    }
+    return out;
+  }, [nowOpen, days, settings.pickup.startHour, settings.pickup.endHour, settings.pickup.slotMinutes]);
+
+  useEffect(() => {
+    if (whenMode !== "slot" || chosenSlot) return;
+    const first = slots.find(slotOpen);
+    if (first) setSlot(first.id);
+  }, [whenMode, slots, chosenSlot]);
+
+  async function applyFromFlow(dest: Place, which: "pickup" | "return") {
+    const { saved } = await loadPlaces(true).catch(() => ({ saved: [] as Awaited<ReturnType<typeof loadPlaces>>["saved"] }));
+    const place = pickedFromSearch(dest, saved);
+    if (which === "pickup") applyPlace(place);
+    else {
+      const same = place.locationId != null && place.locationId === pickupLocationId;
+      setReturnSame(same);
+      setReturnPlace(place);
+      setReturnSheet(false);
+    }
+    setPlaceFlow(null);
+  }
 
   const network = detectMobileMoneyNetwork(phone);
 
@@ -429,36 +482,69 @@ export function LaundryBooking() {
       {step === "pickup" && (
         <>
           <Head back="Add-ons" title="Pickup" onBack={prev} />
-          <div className="lp-seg" role="group" aria-label="When">
-            <button type="button" aria-pressed={whenMode === "now"} onClick={() => setWhenMode("now")}><Zap size={20} aria-hidden />Now</button>
-            <button type="button" aria-pressed={whenMode === "slot"} onClick={() => setWhenMode("slot")}><Calendar size={20} aria-hidden />Pick a time</button>
-          </div>
-          {whenMode === "slot" && (
-            <>
-              <section aria-labelledby="lp-day">
-                <div className="ph-section-heading"><h2 id="lp-day">Day</h2><span className="text-[17px] font-semibold text-ink-500">{days[0].toLocaleDateString("en-UG", { month: "long" })}</span></div>
-                <div className="lp-days">
-                  {days.map((d) => {
-                    const k = dayKey(d);
-                    return (
-                      <button key={k} type="button" className="lp-day" aria-pressed={day === k} onClick={() => setDay(k)}
-                        aria-label={d.toLocaleDateString("en-UG", { weekday: "long", day: "numeric", month: "long" })}>
-                        <span>{d.toLocaleDateString("en-UG", { weekday: "short" })}</span><b>{d.getDate()}</b>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-              <section aria-labelledby="lp-time">
-                <div className="ph-section-heading"><h2 id="lp-time">Time</h2></div>
-                <div className="lp-tiles">
-                  {slots.map((s) => (
-                    <button key={s.id} type="button" className="lp-slot" aria-pressed={chosenSlot?.id === s.id} disabled={!slotOpen(s)} onClick={() => setSlot(s.id)}>{s.label}</button>
-                  ))}
-                </div>
-              </section>
-            </>
+          <div className="space-y-3">
+          <RideWhereField
+            label="Pickup from?"
+            onSearch={() => setPlaceFlow("pickup")}
+            whenLabel={pickupWhenLabel}
+            whenOpen={whenOpen}
+            onToggleWhen={() => setWhenOpen((o) => !o)}
+          />
+          {whenOpen && (
+            <div id="ride-when" className="space-y-3">
+              <div role="radiogroup" aria-label="When" className="edge-carousel flex gap-2 overflow-x-auto" style={{ ["--carousel-gutter" as string]: "20px" }}>
+                {whenChips.map((c) => {
+                  const on = c.at == null ? whenMode === "now" : whenMode === "slot" && day === c.day && slot === c.slotId;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => {
+                        if (c.at == null) { setWhenMode("now"); setWhenOpen(false); }
+                        else { setWhenMode("slot"); setDay(c.day!); setSlot(c.slotId!); }
+                      }}
+                      className={`ride-chip shrink-0 ${on ? "is-on" : ""}`}
+                    >
+                      {c.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {whenMode === "slot" && (
+                <>
+                  <section aria-labelledby="lp-day">
+                    <div className="ph-section-heading"><h2 id="lp-day">Day</h2><span className="text-[17px] font-semibold text-ink-500">{days[0].toLocaleDateString("en-UG", { month: "long" })}</span></div>
+                    <div className="lp-days">
+                      {days.map((d) => {
+                        const k = dayKey(d);
+                        return (
+                          <button key={k} type="button" className="lp-day" aria-pressed={day === k} onClick={() => setDay(k)}
+                            aria-label={d.toLocaleDateString("en-UG", { weekday: "long", day: "numeric", month: "long" })}>
+                            <span>{d.toLocaleDateString("en-UG", { weekday: "short" })}</span><b>{d.getDate()}</b>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                  <section aria-labelledby="lp-time">
+                    <div className="ph-section-heading"><h2 id="lp-time">Time</h2></div>
+                    <div className="lp-tiles">
+                      {slots.map((s) => (
+                        <button key={s.id} type="button" className="lp-slot" aria-pressed={chosenSlot?.id === s.id} disabled={!slotOpen(s)} onClick={() => setSlot(s.id)}>{s.label}</button>
+                      ))}
+                    </div>
+                  </section>
+                </>
+              )}
+            </div>
           )}
+          <LaundryLocations
+            value={{ locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng }}
+            onChange={applyPlace}
+          />
+          </div>
           <section aria-labelledby="lp-return">
             <ul className="ph-list-rows">
               <li>
@@ -473,6 +559,7 @@ export function LaundryBooking() {
               </li>
             </ul>
             <BottomDrawer isOpen={returnSheet} onClose={() => setReturnSheet(false)} title="Return to">
+              <RideWhereField label="Return to?" onSearch={() => setPlaceFlow("return")} />
               <LaundryLocations
                 value={returnSame ? { locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng } : returnPlace}
                 onChange={(place) => {
@@ -491,11 +578,26 @@ export function LaundryBooking() {
               </button>
             </BottomDrawer>
           </section>
-          <LaundryLocations
-            heading="Pickup"
-            value={{ locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng }}
-            onChange={applyPlace}
-          />
+          {placeFlow && (
+            <PlaceFlow
+              concept="shopping"
+              initial={placeFlow === "pickup"
+                ? (address.trim()
+                    ? { destination: { label: area || address, area: area || null, address: address || null, lat: coords.lat ?? null, lng: coords.lng ?? null } }
+                    : undefined)
+                : (returnPlace.address.trim()
+                    ? { destination: { label: returnPlace.area || returnPlace.address, area: returnPlace.area || null, address: returnPlace.address || null, lat: returnPlace.lat ?? null, lng: returnPlace.lng ?? null } }
+                    : undefined)
+              }
+              labels={{
+                destination: placeFlow === "pickup" ? "Pickup from?" : "Return to?",
+                confirm: "Use this place",
+                search: placeFlow === "pickup" ? "Pickup from?" : "Return to?",
+              }}
+              onDone={(r) => { void applyFromFlow(r.destination, placeFlow); }}
+              onClose={() => setPlaceFlow(null)}
+            />
+          )}
           {tail}
         </>
       )}

@@ -1831,6 +1831,7 @@ html[data-theme="dark"] .customer-drawer {
   border: 1px solid var(--border-faint); background: rgb(var(--surface-card));
 }
 .ride-place__icon { display: flex; height: 32px; width: 32px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 10px; background: rgb(var(--surface-muted)); color: rgb(var(--color-ink)); }
+.ride-place.is-on { border-color: rgb(var(--color-gold)); }
 .ride-place.is-hot { border-color: rgb(var(--color-gold) / .55); background: linear-gradient(135deg, #fff6d8, #f7e3a3); }
 .ride-place.is-hot .ride-place__icon, .ride-place.is-upcoming .ride-place__icon { background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); }
 .ride-mode {

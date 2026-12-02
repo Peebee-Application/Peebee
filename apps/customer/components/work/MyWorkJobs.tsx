@@ -103,7 +103,7 @@ export function MyWorkJobs() {
                       <strong className="truncate text-sm">{job.service.name}</strong>
                       <StatusBadge status={job.status} />
                     </span>
-                    <span className="block truncate text-xs text-ink-500">
+                    <span className="block text-xs text-ink-500">
                       {laundryStage ? `${laundryStage} · ` : ""}{job.scheduledFor ? `For ${formatWorkDate(job.scheduledFor)}` : `Booked ${formatWorkDate(job.createdAt)}`} · {job.address}
                     </span>
                     <span className="flex items-center justify-between text-xs">

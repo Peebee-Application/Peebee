@@ -91,7 +91,12 @@ export function WorkJobDetail({ id }: { id: string }) {
   );
 
   return (
-    <WorkPage eyebrow="Peebee Work" title="Job" backHref="/services/work" backLabel="Back to my jobs">
+    <WorkPage
+      eyebrow={detail?.job.laundry ? undefined : "Peebee Work"}
+      title={detail?.job.laundry ? (detail.job.service.name || "Laundry") : "Job"}
+      backHref="/services/work"
+      backLabel="Back to my jobs"
+    >
       {missing ? (
         <UnavailablePanel title="Job not found" message="We couldn't find that job. It may belong to another account." backHref="/services/work" />
       ) : loadFailure ? (

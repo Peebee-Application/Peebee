@@ -1,11 +1,12 @@
 "use client";
 
 import type { SavedLocation } from "@peebee/shared";
-import { Briefcase, Check, Home, LocateFixed, MapPin, Plus } from "lucide-react";
+import { Briefcase, History, Home, LocateFixed, MapPin, Plus, type LucideIcon } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { readLastSavedLocationId, writeLastSavedLocationId } from "../../lib/laundry-booking-draft";
+import { loadPlaces, placeFromSaved as ridePlaceFromSaved, type Place } from "../../lib/places";
 import { Modal } from "../Modal";
 
 const LocationMapPicker = dynamic(() => import("../LocationMapPicker").then((m) => m.LocationMapPicker), { ssr: false });
@@ -18,10 +19,9 @@ export type PickedPlace = {
   lng?: number;
 };
 
-function savedIcon(label: string) {
-  const l = label.toLowerCase();
-  if (l.includes("work") || l.includes("office")) return Briefcase;
-  if (l.includes("home")) return Home;
+function savedIcon(label: string): LucideIcon {
+  if (/\b(work|office)\b/i.test(label)) return Briefcase;
+  if (/\bhome\b/i.test(label)) return Home;
   return MapPin;
 }
 
@@ -35,39 +35,61 @@ export function placeFromSaved(loc: SavedLocation): PickedPlace {
   };
 }
 
-function PlaceRow({
-  icon,
+function fromRidePlace(place: Place, locationId: string | null = null): PickedPlace {
+  return {
+    locationId,
+    address: place.address || place.area || place.label,
+    area: place.area ?? "",
+    lat: place.lat ?? undefined,
+    lng: place.lng ?? undefined,
+  };
+}
+
+const sameSpot = (a: { address?: string | null; lat?: number | null; lng?: number | null }, b: { address?: string | null; lat?: number | null; lng?: number | null }) =>
+  !!(a.address && b.address && a.address === b.address) ||
+  (a.lat != null && b.lat != null && Math.abs(a.lat - b.lat) < 0.0005 && Math.abs((a.lng ?? 0) - (b.lng ?? 0)) < 0.0005);
+
+/** Map a PlaceFlow result back to a laundry pick, matching a saved place when it is the same spot. */
+export function pickedFromSearch(place: Place, saved: SavedLocation[] = []): PickedPlace {
+  const hit = saved.find((s) => sameSpot(ridePlaceFromSaved(s), place));
+  return fromRidePlace(place, hit?.id ?? null);
+}
+
+function PlaceCard({
+  icon: Icon,
   label,
-  detail,
+  tag,
   selected,
   onClick,
-  trailing,
 }: {
-  icon: ReactNode;
+  icon: LucideIcon;
   label: string;
-  detail?: string;
+  tag?: string;
   selected?: boolean;
   onClick: () => void;
-  trailing?: ReactNode;
 }) {
   return (
-    <li>
-      <button type="button" role="option" aria-selected={!!selected} onClick={onClick} className="flex w-full items-center gap-3 p-3 text-left" style={{ minHeight: 80 }}>
-        <span className="ph-icon-chip">{icon}</span>
-        <span className="min-w-0 flex-1">
-          <strong>{label}</strong>
-          {detail ? <small>{detail}</small> : null}
-        </span>
-        {selected ? <Check size={22} strokeWidth={2.4} className="shrink-0 text-gold" aria-hidden /> : trailing}
-      </button>
-    </li>
+    <button
+      type="button"
+      role="option"
+      aria-selected={!!selected}
+      onClick={onClick}
+      className={`ride-place shrink-0 snap-start ${selected ? "is-on" : ""}`}
+      aria-label={tag ? `${label}, ${tag}` : label}
+    >
+      <span className="ride-place__icon"><Icon className="h-4 w-4" aria-hidden /></span>
+      <span className="min-w-0 text-left">
+        <span className="block max-w-[150px] truncate text-[13px] font-bold text-ink">{label}</span>
+        {tag ? <span className="block max-w-[150px] truncate text-[11px] font-semibold text-ink-500">{tag}</span> : null}
+      </span>
+    </button>
   );
 }
 
 /**
- * Home-style list of saved places in one white card: icon chip, bold name,
- * short address, check on the selected row. Current location and Add a place
- * are rows in the same card.
+ * Rides-style horizontally sliding place cards: compact white chip, grey
+ * icon, bold name, "Saved · area" / "Recent · area" subline. Current location
+ * and Add a place sit in the same row. The next card peeks at the right edge.
  */
 export function LaundryLocations({
   heading,
@@ -79,6 +101,7 @@ export function LaundryLocations({
   onChange: (place: PickedPlace) => void;
 }) {
   const [saved, setSaved] = useState<SavedLocation[]>([]);
+  const [recent, setRecent] = useState<Place[]>([]);
   const [locating, setLocating] = useState(false);
   const [locError, setLocError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -88,7 +111,10 @@ export function LaundryLocations({
   const [mapOpen, setMapOpen] = useState(false);
 
   const load = useCallback(() => {
-    api.getLocations().then((r) => setSaved(r.locations)).catch(() => {});
+    loadPlaces(true).then((r) => {
+      setSaved(r.saved);
+      setRecent(r.recent);
+    }).catch(() => {});
   }, []);
   useEffect(load, [load]);
 
@@ -150,39 +176,58 @@ export function LaundryLocations({
   }
 
   const currentOn = !value.locationId && value.lat != null;
+  const recentCards = recent.filter((r) => r.lat != null && !saved.some((s) => sameSpot(ridePlaceFromSaved(s), r)));
 
   return (
     <section className="space-y-3" aria-labelledby={heading ? "lp-places-heading" : undefined}>
       {heading ? (
         <div className="ph-section-heading"><h2 id="lp-places-heading">{heading}</h2></div>
       ) : null}
-      <ul className="ph-list-rows" role="listbox" aria-label={heading ?? "Places"}>
+      <div
+        className="edge-carousel flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1"
+        style={{ ["--carousel-gutter" as string]: "20px" }}
+        role="listbox"
+        aria-label={heading ?? "Places"}
+      >
         {saved.map((loc) => {
-          const Icon = savedIcon(loc.label);
-          const detail = [loc.area, loc.address].filter(Boolean).join(" · ");
+          const tag = loc.area && loc.area !== loc.label ? `Saved · ${loc.area}` : "Saved";
           return (
-            <PlaceRow
+            <PlaceCard
               key={loc.id}
-              icon={<Icon className="h-5 w-5" strokeWidth={1.75} aria-hidden />}
+              icon={savedIcon(loc.label)}
               label={loc.label}
-              detail={detail || undefined}
+              tag={tag}
               selected={value.locationId === loc.id}
               onClick={() => pickSaved(loc)}
             />
           );
         })}
-        <PlaceRow
-          icon={<LocateFixed className="h-5 w-5" strokeWidth={1.75} aria-hidden />}
+        {recentCards.map((place, i) => {
+          const tag = place.area && place.area !== place.label ? `Recent · ${place.area}` : "Recent";
+          const selected = !value.locationId && sameSpot(value, place);
+          return (
+            <PlaceCard
+              key={`r-${place.address ?? i}`}
+              icon={History}
+              label={place.label}
+              tag={tag}
+              selected={selected}
+              onClick={() => onChange(fromRidePlace(place))}
+            />
+          );
+        })}
+        <PlaceCard
+          icon={LocateFixed}
           label={locating ? "Finding you…" : "Current location"}
           selected={currentOn}
           onClick={useCurrent}
         />
-        <PlaceRow
-          icon={<Plus className="h-5 w-5" strokeWidth={1.75} aria-hidden />}
+        <PlaceCard
+          icon={Plus}
           label="Add a place"
           onClick={() => { setAdding(true); setAddError(null); setAddLabel("Home"); }}
         />
-      </ul>
+      </div>
       {locError ? <p role="status" className="text-[15px] text-ink-500">{locError}</p> : null}
 
       {adding && !mapOpen && (
