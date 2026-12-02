@@ -466,8 +466,8 @@ export function LaundryBooking() {
             <div className="ph-section-heading"><h2 id="lp-return">Return address</h2></div>
             <p className="lp-note">Clean bags come back to the same place, unless you pick another.</p>
             <div className="lp-tiles">
-              <Choice icon={<MapPin size={24} aria-hidden />} label="Same as pickup" on={returnSame} onClick={() => setReturnSame(true)} />
-              <Choice icon={<Bike size={24} aria-hidden />} label="A different place" on={!returnSame} onClick={() => {
+              <Choice icon={<MapPin size={24} aria-hidden />} label="Same as pickup" on={returnSame} onClick={() => setReturnSame(true)} stack />
+              <Choice icon={<Bike size={24} aria-hidden />} label="A different place" on={!returnSame} stack onClick={() => {
                 setReturnSame(false);
                 if (!returnPlace.address) setReturnPlace({ locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng });
               }} />
@@ -687,9 +687,9 @@ function Estimate({ label, amount, note }: { label: string; amount: number; note
   );
 }
 
-function Choice({ icon, label, on, onClick }: { icon: ReactNode; label: string; on: boolean; onClick: () => void }) {
+function Choice({ icon, label, on, onClick, stack }: { icon: ReactNode; label: string; on: boolean; onClick: () => void; stack?: boolean }) {
   return (
-    <button type="button" className={`lp-tile w-full ${on ? "is-on" : ""}`} aria-pressed={on} onClick={onClick}>
+    <button type="button" className={`lp-tile w-full ${on ? "is-on" : ""}${stack ? " is-stack" : ""}`} aria-pressed={on} onClick={onClick}>
       <span className="ph-icon-chip">{icon}</span><span className="lp-grow">{label}</span>{on ? <CircleCheck className="lp-tile-check" size={22} strokeWidth={2.4} aria-hidden /> : null}
     </button>
   );

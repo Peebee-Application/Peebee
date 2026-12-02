@@ -15,6 +15,7 @@
 .lp-tile.is-on { border-color: rgb(var(--color-gold)); background: rgb(var(--color-gold) / .1); padding-right: 36px; }
 .lp-tile > .lp-grow { flex: 1; min-width: 0; }
 .lp-tile > .lp-tile-check { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); flex: none; }
+.lp-tile.is-stack { flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; }
 .lp-badge { position: absolute; top: -10px; right: 16px; z-index: 2; height: 28px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; background: rgb(var(--color-gold)); color: #0a0a0a; font-size: 13px; font-weight: 800; }
 /* Hero photo */
 .lp-hero { position: relative; isolation: isolate; min-height: 160px; border-radius: 28px; overflow: hidden; background: rgb(var(--color-black-700)); color: #fff; display: flex; flex-direction: column; justify-content: flex-end; padding: 20px; border: 1px solid rgb(var(--color-gold) / .15); }
