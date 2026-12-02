@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cancelLaundry, checkoutTotal, commissionPlan, clampOffer, conditionalTipReleased, customerFee, goodsPrice, normaliseTip, offerBand, overageUgx, priceLines, settleLaundry, splitRides, weighPrice, type ItemPrices } from "./laundry-pricing.js";
+import { cancelLaundry, checkoutTotal, commissionPlan, clampOffer, conditionalTipReleased, customerFee, goodsPrice, normaliseTip, offerBand, overageUgx, priceLines, settleLaundry, splitRides, type ItemPrices } from "./laundry-pricing.js";
 
 const items = new Map<string, ItemPrices>([
   ["shirt", { washUgx: 3000, dryCleanUgx: 6000, ironUgx: 1500 }],
@@ -110,27 +110,3 @@ test("cancelling: refund returns everything, keep lets Peebee retain what it too
   assert.deepEqual(cancelLaundry({ heldUgx: 42000, commissionTakenAtCheckoutUgx: 0, feeUgx: 0, rule: "keep" }), { customerRefundUgx: 42000, platformUgx: 0 });
 });
 
-test("weighing: within the bag costs nothing extra", () => {
-  const medium = { packageId: "lp_couple", count: 1, unitUgx: 35000, minKg: 5, maxKg: 12 };
-  const r = weighPrice({ weighedKg: 7.4, packages: [medium], options: [medium], extraKgUgx: 3000 });
-  assert.equal(r.diffUgx, 0);
-  assert.equal(r.includedKg, 12);
-});
-
-test("weighing: each started kg over the bag is charged", () => {
-  const medium = { packageId: "lp_couple", count: 1, unitUgx: 35000, minKg: 5, maxKg: 12 };
-  const r = weighPrice({ weighedKg: 13.2, packages: [medium], options: [medium], extraKgUgx: 3000 });
-  assert.equal(r.extraKg, 2);
-  assert.equal(r.diffUgx, 6000);
-  // Two bags share their combined size.
-  const two = weighPrice({ weighedKg: 23, packages: [{ ...medium, count: 2 }], options: [medium], extraKgUgx: 3000 });
-  assert.equal(two.diffUgx, 0);
-});
-
-test("weighing: a lighter load is repriced to the cheaper bag and refunded", () => {
-  const small = { packageId: "lp_single", count: 1, unitUgx: 20000, minKg: 1, maxKg: 5 };
-  const medium = { packageId: "lp_couple", count: 1, unitUgx: 35000, minKg: 5, maxKg: 12 };
-  const r = weighPrice({ weighedKg: 4.2, packages: [medium], options: [small, medium], extraKgUgx: 3000 });
-  assert.equal(r.diffUgx, -15000);
-  assert.equal(r.downgradeTo?.packageId, "lp_single");
-});

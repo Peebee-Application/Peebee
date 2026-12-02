@@ -3,7 +3,7 @@ import { RIDE_PAYERS, snap, type RidePayer } from "./laundry-pricing.js";
 
 /**
  * Laundry behaviour is controlled from Admin: how each service is priced, the offer
- * slider's band and step, who pays each rider leg, tips and extra-weight pricing.
+ * slider's band and step, who pays each rider leg, tips, pickup slots and turnaround.
  * Nothing here is a constant in code beyond structural safety rails.
  */
 
@@ -23,14 +23,14 @@ export type LaundrySettings = {
   rideSplitCustomerPercent: number;
   rideFeeUgx: number;
   overageUgxPerLb: number;
-  /** Each kg over a bag's top size, found when the bag is weighed at pickup. */
-  extraKgUgx: number;
   /** Pickup slots: first and last start hour (24h, Kampala time) and slot length in minutes. */
   pickupStartHour: number;
   pickupEndHour: number;
   pickupSlotMinutes: number;
   /** Days a wash takes, shown to the customer. */
   turnaroundDays: number;
+  /** The Peebee store that sells laundry supplies; empty when none is set. */
+  storeId: string;
   tipFreeEnabled: boolean;
   tipConditionalEnabled: boolean;
   tipMaxUgx: number;
@@ -61,7 +61,7 @@ export async function getLaundrySettings(): Promise<LaundrySettings> {
     "laundry_offer_min_percent", "laundry_offer_max_percent", "laundry_offer_step_ugx",
     "laundry_ride_payer_pickup", "laundry_ride_payer_delivery", "laundry_ride_split_customer_percent", "laundry_ride_fee_ugx",
     "laundry_overage_ugx_per_lb", "laundry_tip_free_enabled", "laundry_tip_conditional_enabled", "laundry_tip_max_ugx", "laundry_tip_ontime_hours",
-    "laundry_extra_kg_ugx", "laundry_pickup_start_hour", "laundry_pickup_end_hour", "laundry_pickup_slot_minutes", "laundry_turnaround_days",
+    "laundry_pickup_start_hour", "laundry_pickup_end_hour", "laundry_pickup_slot_minutes", "laundry_turnaround_days", "laundry_store_id",
     "laundry_commission_timing", "laundry_cancel_commission", "laundry_provider_commission_percent", "laundry_customer_fee_enabled", "laundry_customer_fee_type", "laundry_customer_fee_value", "laundry_customer_fee_max_share_percent",
   ] as const;
   const v = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await getSetting(k)]))) as Record<(typeof keys)[number], string>;
@@ -78,12 +78,12 @@ export async function getLaundrySettings(): Promise<LaundrySettings> {
     rideSplitCustomerPercent: int(v.laundry_ride_split_customer_percent, 50, 0, 100),
     rideFeeUgx: int(v.laundry_ride_fee_ugx, 4000, 0, 1_000_000),
     overageUgxPerLb: int(v.laundry_overage_ugx_per_lb, 0, 0, 1_000_000),
-    extraKgUgx: int(v.laundry_extra_kg_ugx, 3000, 0, 1_000_000),
     pickupStartHour: start,
     // The last slot never starts before the first.
     pickupEndHour: Math.max(start, int(v.laundry_pickup_end_hour, 17, 0, 23)),
     pickupSlotMinutes: int(v.laundry_pickup_slot_minutes, 60, 30, 240),
     turnaroundDays: int(v.laundry_turnaround_days, 2, 1, 30),
+    storeId: (v.laundry_store_id ?? "").trim(),
     tipFreeEnabled: v.laundry_tip_free_enabled !== "0",
     tipConditionalEnabled: v.laundry_tip_conditional_enabled !== "0",
     tipMaxUgx: int(v.laundry_tip_max_ugx, 50_000, 0, 10_000_000),
@@ -113,11 +113,11 @@ export async function setLaundrySettings(next: Partial<Omit<LaundrySettings, "pr
   if (next.rideSplitCustomerPercent != null) put("laundry_ride_split_customer_percent", String(next.rideSplitCustomerPercent));
   if (next.rideFeeUgx != null) put("laundry_ride_fee_ugx", String(next.rideFeeUgx));
   if (next.overageUgxPerLb != null) put("laundry_overage_ugx_per_lb", String(next.overageUgxPerLb));
-  if (next.extraKgUgx != null) put("laundry_extra_kg_ugx", String(next.extraKgUgx));
   if (next.pickupStartHour != null) put("laundry_pickup_start_hour", String(next.pickupStartHour));
   if (next.pickupEndHour != null) put("laundry_pickup_end_hour", String(next.pickupEndHour));
   if (next.pickupSlotMinutes != null) put("laundry_pickup_slot_minutes", String(next.pickupSlotMinutes));
   if (next.turnaroundDays != null) put("laundry_turnaround_days", String(next.turnaroundDays));
+  if (next.storeId != null) put("laundry_store_id", next.storeId);
   if (next.tipFreeEnabled != null) put("laundry_tip_free_enabled", next.tipFreeEnabled ? "1" : "0");
   if (next.tipConditionalEnabled != null) put("laundry_tip_conditional_enabled", next.tipConditionalEnabled ? "1" : "0");
   if (next.tipMaxUgx != null) put("laundry_tip_max_ugx", String(next.tipMaxUgx));

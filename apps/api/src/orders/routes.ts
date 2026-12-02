@@ -3301,7 +3301,11 @@ orderRoutes.post("/orders/:id/handover", async (c) => {
   if (parsed.data.pin !== order.pin_code) {
     return c.json({ error: "pin_mismatch" }, 400);
   }
-  if (["Handover","Settle"].includes(String(order.stage))) { await releaseListPurchases(id,user.sub); return c.json({order:await getOrder(id)}); }
+  if (["Handover","Settle"].includes(String(order.stage))) {
+    await releaseListPurchases(id,user.sub);
+    if (order.type === "parcel") await import("../work/laundry-jobs.js").then((m) => m.onLaundryLegHandover(String(id))).catch((err) => console.error("[laundry] delivery handover hook failed:", err));
+    return c.json({order:await getOrder(id)});
+  }
   if (await relayBlocksFinalSteps(id)) {
     return c.json({ error: "relay_leg_pending", message: "Your parcel hasn't reached the last rider yet." }, 409);
   }
@@ -3309,6 +3313,8 @@ orderRoutes.post("/orders/:id/handover", async (c) => {
   if (!await finishWaiting(order, "Handover", user.sub)) return c.json({ error: "invalid_stage" }, 409);
   await logEvent(id, "Handover", "PIN confirmed, handover complete", user.sub);
   await releaseListPurchases(id,user.sub);
+  // A laundry's return leg: the customer has their clean laundry, so the laundry job completes and its escrow is released.
+  if (order.type === "parcel") await import("../work/laundry-jobs.js").then((m) => m.onLaundryLegHandover(String(id))).catch((err) => console.error("[laundry] delivery handover hook failed:", err));
 
   return c.json({ order: await getOrder(id) });
 });

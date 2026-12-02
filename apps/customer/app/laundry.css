@@ -139,3 +139,14 @@
 .lp-stage-text span { display: block; margin-top: 2px; font-size: 15px; color: rgb(var(--color-ink-500)); }
 .lp-stage:not(.is-done):not(.is-current) .lp-stage-text b { color: rgb(var(--color-ink-500)); font-weight: 600; }
 :root.peebee-laundry-sheet-open .customer-nav { z-index: 70; }
+.lp-policy-h { font-size: 17px; font-weight: 700; margin-bottom: 8px; }
+.lp-policy-no svg { color: rgb(var(--color-ink-500)); }
+.lp-policy-steps { display: grid; gap: 10px; border-radius: 20px; padding: 14px; background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); }
+.lp-policy-steps > div { display: flex; align-items: center; gap: 12px; font-size: 16px; }
+.lp-policy-steps svg { color: rgb(var(--color-gold)); flex-shrink: 0; }
+
+/* Laundry store: quantity under a product card once it's in the cart. */
+.lp-store-sub { margin: -4px 0 12px; font-size: 13px; color: rgb(var(--color-ink-500)); }
+.lp-store-qty { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; border-radius: 999px; background: rgb(var(--surface-muted)); padding: 4px; font-size: 12px; font-weight: 700; }
+.lp-store-qty button { display: flex; height: 32px; width: 32px; align-items: center; justify-content: center; border-radius: 999px; background: rgb(var(--surface-card)); }
+.lp-store-cart { margin-top: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 999px; border: 1px solid var(--border-faint); padding: 12px; font-size: 14px; font-weight: 700; }

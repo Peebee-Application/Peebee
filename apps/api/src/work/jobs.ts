@@ -2,7 +2,7 @@ import { db } from "../db/client.js";
 import type { PlatformEnvironment } from "../lib/settings.js";
 import type { WorkSettings } from "./settings.js";
 import { checkCancellation } from "./onsite.js";
-import { createLaundryRiderLeg, isLaundryJob, PACKAGE_KG_FALLBACK, laundryOrderFor, planLaundryCancel, planLaundrySettlement } from "./laundry-orders.js";
+import { createLaundryRiderLeg, isLaundryJob, laundryOrderFor, planLaundryCancel, planLaundrySettlement } from "./laundry-orders.js";
 import {
   applyMoney, applyPendingMoney, chargeCustomer, dropUnpaidHold, fromDb, inMinutes, logEvent, notifyCustomer, notifyProviders, percentOf, publicProvider,
   splitHeld, toDb, transition, workExtrasReady, type ActorKind, type MoneyPlan, type Row,
@@ -281,6 +281,16 @@ export async function settleJob(
 // What the apps see
 // ---------------------------------------------------------------------------
 
+function parseJsonList(raw: unknown): { itemId: string; name: string; count: number; unitUgx: number }[] {
+  if (typeof raw !== "string") return [];
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function jobView(job: Row, viewer: "customer" | "provider" | "admin") {
   const provider = await getProvider(job.provider_id);
   const worker = job.worker_id
@@ -294,7 +304,6 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
   // When the provider marked themselves as arrived (only meaningful while they are on the job).
   let laundryDetail: Row | null = null;
   let laundryLines: Row[] = [];
-  let laundrySizes = new Map<string, { minKg: number | null; maxKg: number | null }>();
   let laundryStageTimes: Record<string, string> = {};
   if (isLaundryJob(job)) {
     const [ord, lns, evs] = await Promise.all([
@@ -305,16 +314,26 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
     laundryDetail = (ord.rows[0] as Row | undefined) ?? null;
     laundryLines = lns.rows as Row[];
     laundryStageTimes = Object.fromEntries((evs.rows as Row[]).map((e) => [String(e.action).replace(/^laundry_/, ""), String(e.at)]));
-    const refs = [...new Set(laundryLines.filter((l) => l.kind === "package").map((l) => String(l.ref_id)))];
-    if (refs.length) {
-      const rows = (await db.execute({ sql: `SELECT * FROM laundry_packages WHERE id IN (${refs.map(() => "?").join(",")})`, args: refs })).rows as Row[];
-      laundrySizes = new Map(refs.map((id) => {
+  }
+  // Rider legs (parcel orders, like food deliveries): leg 1 customer -> laundry, leg 2 laundry -> customer.
+  const laundryLegs: Record<"pickup" | "delivery", { orderId: string; stage: string; riderName: string | null } | null> = { pickup: null, delivery: null };
+  if (laundryDetail) {
+    const ids = [laundryDetail.pickup_order_id, laundryDetail.delivery_order_id].filter(Boolean).map(String);
+    if (ids.length) {
+      const rows = (await db.execute({
+        sql: `SELECT o.id, o.stage, u.name AS rider_name FROM orders o LEFT JOIN users u ON u.id = o.rider_id WHERE o.id IN (${ids.map(() => "?").join(",")})`,
+        args: ids,
+      })).rows as Row[];
+      const leg = (id: unknown) => {
         const r = rows.find((x) => x.id === id);
-        const kg = (v: unknown) => (v == null ? null : Number(v));
-        return [id, r && "max_kg" in r ? { minKg: kg(r.min_kg), maxKg: kg(r.max_kg) } : (PACKAGE_KG_FALLBACK[id] ?? { minKg: null, maxKg: null })];
-      }));
+        return r ? { orderId: String(r.id), stage: String(r.stage), riderName: r.rider_name == null ? null : String(r.rider_name).split(" ")[0] } : null;
+      };
+      laundryLegs.pickup = leg(laundryDetail.pickup_order_id);
+      laundryLegs.delivery = leg(laundryDetail.delivery_order_id);
     }
   }
+  // Like a food restaurant, a laundry never meets the customer: riders carry the bag both ways, so it sees no phone or address.
+  const laundryProviderView = viewer === "provider" && isLaundryJob(job);
   const arrived = ["booked", "in_progress"].includes(String(job.status))
     ? ((await db.execute({ sql: "SELECT MIN(created_at) AS at FROM work_events WHERE job_id = ? AND action = 'arrived' AND created_at >= COALESCE(?, '')", args: [job.id, job.assigned_at ?? null] })).rows[0] as Row | undefined)
     : undefined;
@@ -322,16 +341,16 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
   return {
     id: job.id,
     status: job.status,
-    customer: customer ? { name: customer.name, phone: customer.phone ?? null } : null,
+    customer: customer ? (laundryProviderView ? { name: String(customer.name ?? "").split(" ")[0], phone: null } : { name: customer.name, phone: customer.phone ?? null }) : null,
     service: { id: job.service_id, type: job.service_type, name: job.service_name },
     pricingMode: job.pricing_mode,
     matchingMode: job.matching_mode,
     quantity: Number(job.quantity),
     details: job.details,
-    address: job.address,
+    address: laundryProviderView ? "Picked up and delivered by a Peebee rider" : job.address,
     area: job.area ?? null,
-    lat: job.lat ?? null,
-    lng: job.lng ?? null,
+    lat: laundryProviderView ? null : job.lat ?? null,
+    lng: laundryProviderView ? null : job.lng ?? null,
     scheduledFor: job.scheduled_for ?? null,
     unitPriceUgx: Number(job.unit_price_ugx),
     calloutFeeUgx: Number(job.callout_fee_ugx),
@@ -370,21 +389,23 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
       customerRideUgx: Number(laundryDetail.customer_ride_ugx),
       providerRideUgx: Number(laundryDetail.provider_ride_ugx),
       feeUgx: Number(laundryDetail.fee_ugx),
-      // Stages and weighing (migration 0182). Before it lands every order reads as booked and unweighed.
+      // Stages and the bag policy (migration 0182). Before it lands every order reads as booked.
       stage: laundryDetail.stage ?? "booked",
       stageTimes: laundryStageTimes,
-      weighedKg: laundryDetail.weighed_kg == null ? null : Number(laundryDetail.weighed_kg),
-      includedKg: laundryDetail.included_kg == null ? null : Number(laundryDetail.included_kg),
-      extraKgUgx: Number(laundryDetail.extra_kg_ugx ?? 0),
-      weightDiffUgx: Number(laundryDetail.weight_diff_ugx ?? 0),
-      weightStatus: laundryDetail.weight_status ?? "none",
-      bookedGoodsUgx: laundryDetail.booked_goods_ugx == null ? Number(laundryDetail.goods_ugx) : Number(laundryDetail.booked_goods_ugx),
+      legs: laundryLegs,
+      // Bag policy breach: items the laundry flagged, charged per item once the customer approves, or returned as they are.
+      policy: {
+        status: laundryDetail.policy_status ?? "none",
+        extraUgx: Number(laundryDetail.policy_extra_ugx ?? 0),
+        items: parseJsonList(laundryDetail.policy_items),
+        note: laundryDetail.policy_note ?? null,
+        photoId: laundryDetail.policy_photo_id ?? null,
+        flaggedAt: laundryDetail.policy_flagged_at ?? null,
+      },
       lines: laundryLines.map((l) => ({
         id: l.id,
         kind: l.kind,
         name: l.name,
-        minKg: l.kind === "package" ? (laundrySizes.get(String(l.ref_id))?.minKg ?? null) : null,
-        maxKg: l.kind === "package" ? (laundrySizes.get(String(l.ref_id))?.maxKg ?? null) : null,
         treatment: l.treatment ?? null,
         count: Number(l.count),
         unitPriceUgx: Number(l.unit_price_ugx),
@@ -393,7 +414,7 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
     } : null,
     // Where the provider is while the job is on (customer and staff only; the provider already knows).
     providerLocation:
-      viewer !== "provider" && job.provider_lat != null && job.provider_lng != null && ["booked", "in_progress"].includes(String(job.status))
+      viewer !== "provider" && !isLaundryJob(job) && job.provider_lat != null && job.provider_lng != null && ["booked", "in_progress"].includes(String(job.status))
         ? { lat: Number(job.provider_lat), lng: Number(job.provider_lng), updatedAt: job.provider_located_at ?? null }
         : null,
   };

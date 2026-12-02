@@ -2,8 +2,8 @@
 
 import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel } from "@peebee/shared";
 import {
-  Bike, Calculator, Calendar, CalendarDays, Check, ChevronLeft, CircleCheck, DoorOpen, Droplets, Flame, Info, Leaf, LocateFixed, MapPin, Minus, Plus,
-  Repeat, Scale, ShieldCheck, Shirt, Smartphone, Star, Wallet, X, Zap,
+  Ban, Bike, Calculator, Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, CircleCheck, Droplets, Flame, Info, Leaf, LocateFixed, MapPin, Minus, Plus,
+  Repeat, RotateCcw, ShieldCheck, Shirt, ShoppingBag, Smartphone, Star, Wallet, X, Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -15,7 +15,7 @@ import { Notice, Spinner, UnavailablePanel } from "../work/WorkUI";
 import { WorkTopUp } from "../work/WorkTopUp";
 import { newIdempotencyKey, workFailure, type WorkFailure } from "../work/work-utils";
 import {
-  ITEM_CHIPS, LAUNDRY_DEFAULTS, itemIcon, packageIcon, plain, priceFor, sizeLabel, ugx,
+  ITEM_CHIPS, LAUNDRY_DEFAULTS, isBag, itemIcon, packageIcon, plain, priceFor, sizeLabel, ugx,
   type LaundryCatalog, type LaundryItem, type LaundryPackage, type Treatment,
 } from "./laundry-data";
 
@@ -53,7 +53,6 @@ export function LaundryBooking() {
   const [tab, setTab] = useState<Treatment>("dry_clean");
   const [chip, setChip] = useState("all");
   const [detergent, setDetergent] = useState<"standard" | "fragrance_free">("standard");
-  const [contactless, setContactless] = useState(false);
   const [notes, setNotes] = useState("");
   const [frequency, setFrequency] = useState<"one_time" | "weekly" | "biweekly">("one_time");
   const [whenMode, setWhenMode] = useState<"now" | "slot">("slot");
@@ -165,13 +164,13 @@ export function LaundryBooking() {
       ...quoteInput,
       address: address.trim(), area: area.trim() || undefined, lat: coords.lat, lng: coords.lng,
       scheduledFor: whenMode === "slot" && chosenSlot ? chosenSlot.startsAt.toISOString() : undefined,
-      frequency, detergent, contactless, notes: notes.trim() || undefined, expectedTotalUgx: totalUgx ?? undefined,
+      frequency, detergent, notes: notes.trim() || undefined, expectedTotalUgx: totalUgx ?? undefined,
     };
     const sig = JSON.stringify(payload);
     if (!keyRef.current || keyRef.current.sig !== sig) keyRef.current = { sig, key: newIdempotencyKey() };
     const res = await api.laundryOrder({ ...payload, idempotencyKey: keyRef.current.key });
     router.push(`/services/work/${encodeURIComponent(res.job.id)}`);
-  }, [quoteInput, address, area, coords, whenMode, chosenSlot, frequency, detergent, contactless, notes, totalUgx, router]);
+  }, [quoteInput, address, area, coords, whenMode, chosenSlot, frequency, detergent, notes, totalUgx, router]);
 
   /** Mobile money tops the wallet up by the order total, waits for the network to confirm, then books from the wallet. */
   const payWithMobileMoney = useCallback(async (amount: number) => {
@@ -242,7 +241,6 @@ export function LaundryBooking() {
   }
   if (!data) return <main className="lp-body mx-auto max-w-lg"><Spinner label="Loading laundry" /></main>;
 
-  const extraKgNote = settings.extraKgUgx > 0 ? `Weighed at pickup. Extra kg UGX ${plain(settings.extraKgUgx)}` : "Weighed at pickup.";
   const tail = (
     <>
       <Notice text={localError ?? undefined} />
@@ -255,7 +253,7 @@ export function LaundryBooking() {
     <main className="lp-body mx-auto max-w-lg">
       {step === "packages" && (
         <>
-          <Head back="Work" title="Wash & fold" sub="Pick a bag size" onBack={prev} />
+          <Head back="Work" title="Wash & fold" sub="How many bags are you sending?" onBack={prev} />
           <div className="lp-stack">
             {packages.map((p) => (
               <PackageRow key={p.id} pkg={p} count={pkgCounts[p.id] ?? 0}
@@ -263,7 +261,7 @@ export function LaundryBooking() {
                 onCount={(n) => setPkgCounts((c) => ({ ...c, [p.id]: n }))} />
             ))}
           </div>
-          <Estimate label="Estimate" amount={packagesUgx} note={<><Scale size={20} aria-hidden /><span>{extraKgNote}</span></>} />
+          <Estimate label="Estimate" amount={packagesUgx} note={<><ShoppingBag size={20} aria-hidden /><span>One price per bag. Pack your bags; they come back clean in the same bags.</span></>} />
           {tail}
         </>
       )}
@@ -294,13 +292,6 @@ export function LaundryBooking() {
               <Choice icon={<Leaf size={24} aria-hidden />} label="Fragrance-free" on={detergent === "fragrance_free"} onClick={() => setDetergent("fragrance_free")} />
             </div>
           </section>
-          <div className="lp-rows">
-            <div className="lp-row">
-              <span className="ph-icon-chip"><DoorOpen size={24} aria-hidden /></span>
-              <span className="lp-row-text"><strong>Contactless pickup</strong><small>Leave at the door</small></span>
-              <button type="button" role="switch" aria-checked={contactless} aria-label="Contactless pickup" className="lp-switch" onClick={() => setContactless((v) => !v)} />
-            </div>
-          </div>
           <div>
             <label className="lp-label" htmlFor="lp-notes">Care notes</label>
             <div className="lp-field" style={{ alignItems: "flex-start" }}>
@@ -321,7 +312,7 @@ export function LaundryBooking() {
 
       {step === "pickup" && (
         <>
-          <Head back="Add-ons" title="Pickup" sub="When should the boda come?" onBack={prev} />
+          <Head back="Add-ons" title="Pickup" sub="When should the rider collect your bags?" onBack={prev} />
           <div className="lp-seg" role="group" aria-label="When">
             <button type="button" aria-pressed={whenMode === "now"} onClick={() => setWhenMode("now")}><Zap size={20} aria-hidden />Now</button>
             <button type="button" aria-pressed={whenMode === "slot"} onClick={() => setWhenMode("slot")}><Calendar size={20} aria-hidden />Pick a time</button>
@@ -366,7 +357,7 @@ export function LaundryBooking() {
               }}><LocateFixed size={22} className={locating ? "animate-pulse" : ""} aria-hidden /></button>
             </div>
           </div>
-          <div className="lp-card flex items-center gap-3 p-4 text-[17px] text-ink-500"><Bike size={24} aria-hidden /><span>A boda rider collects your bag and brings it back.</span></div>
+          <div className="lp-card flex items-center gap-3 p-4 text-[17px] text-ink-500"><Bike size={24} aria-hidden /><span>A Peebee rider collects your packed bags and brings them back clean, in the same bags.</span></div>
           {tail}
         </>
       )}
@@ -402,14 +393,14 @@ export function LaundryBooking() {
               {waiting.redirectUrl ? <> <a href={waiting.redirectUrl} target="_blank" rel="noopener noreferrer" className="font-bold underline">Open the payment page</a></> : null}
             </p>
           )}
-          <div className="lp-hold"><ShieldCheck size={22} aria-hidden /><span>Your money is held safely in the app. Final price is confirmed at pickup. The provider receives it only after delivery.</span></div>
+          <div className="lp-hold"><ShieldCheck size={22} aria-hidden /><span>Your money is held safely in the app. The laundry is paid only after your bags are back with you.</span></div>
           <section className="lp-card lp-sum" aria-labelledby="lp-your-order">
             <div className="ph-section-heading !mb-0"><h2 id="lp-your-order">Your order</h2><button type="button" className="text-[17px] font-semibold text-ink-500" onClick={() => go("packages")}>Edit</button></div>
             {quote ? (
               <>
                 {quote.packageLines.map((l) => <Line key={l.packageId} label={`${l.name} × ${l.count}`} value={plain(l.lineUgx)} />)}
                 {quote.lines.map((l) => <Line key={`${l.itemId}:${l.treatment}`} label={`${l.name ?? l.itemId}${l.treatment === "iron" ? " (iron)" : ""} × ${l.count}`} value={plain(l.lineUgx)} />)}
-                {quote.rides.customerUgx > 0 ? <Line label="Boda pickup & return" value={plain(quote.rides.customerUgx)} /> : null}
+                {quote.rides.customerUgx > 0 ? <Line label="Pickup & return delivery" value={plain(quote.rides.customerUgx)} /> : null}
                 {quote.customerFeeUgx > 0 ? <Line label="Peebee fee" value={plain(quote.customerFeeUgx)} /> : null}
                 <div className="lp-line is-total"><span>Total</span><span>{ugx(quote.customerTotalUgx)}</span></div>
               </>
@@ -422,15 +413,15 @@ export function LaundryBooking() {
                 {whenMode === "slot" && chosenSlot ? <small>{chosenSlot.label}</small> : null}
               </span>
             </div>
-            <div className="lp-row"><span className="ph-icon-chip"><MapPin size={24} aria-hidden /></span><span className="lp-row-text"><strong>{address || "No address yet"}</strong><small>Boda pickup and delivery</small></span></div>
+            <div className="lp-row"><span className="ph-icon-chip"><MapPin size={24} aria-hidden /></span><span className="lp-row-text"><strong>{address || "No address yet"}</strong><small>Pickup &amp; return delivery</small></span></div>
           </div>
-          <p className="lp-foot"><Info size={18} aria-hidden />Bags are weighed at pickup. You approve any change before it&apos;s charged.</p>
+          <p className="lp-foot"><Info size={18} aria-hidden />Items outside the bag policy are charged per item, only if you approve.</p>
           {tail}
         </>
       )}
 
       {sheetPkg && sheet ? (
-        <PackageSheet pkg={sheetPkg} count={sheet.count} extraKgUgx={settings.extraKgUgx} turnaroundDays={settings.turnaroundDays}
+        <PackageSheet pkg={sheetPkg} count={sheet.count} turnaroundDays={settings.turnaroundDays}
           onCount={(n) => setSheet({ id: sheetPkg.id, count: n })} onClose={() => setSheet(null)} />
       ) : null}
     </main>
@@ -474,8 +465,9 @@ function PackageRow({ pkg, count, onOpen, onCount }: { pkg: LaundryPackage; coun
   );
 }
 
-function PackageSheet({ pkg, count, extraKgUgx, turnaroundDays, onCount, onClose }: { pkg: LaundryPackage; count: number; extraKgUgx: number; turnaroundDays: number; onCount: (n: number) => void; onClose: () => void }) {
-  const lines = [...pkg.included.filter((l) => !/boda/i.test(l)), `Back in ${turnaroundDays} day${turnaroundDays === 1 ? "" : "s"}`, "Boda pickup and delivery"];
+/** The bag and its policy, as a bottom sheet: what fits in the bag for one price, and what is charged separately. */
+function PackageSheet({ pkg, count, turnaroundDays, onCount, onClose }: { pkg: LaundryPackage; count: number; turnaroundDays: number; onCount: (n: number) => void; onClose: () => void }) {
+  const bag = isBag(pkg);
   // Keep the nav (which owns "Add to order") above the sheet, as the cart drawer does.
   useEffect(() => {
     document.documentElement.classList.add("peebee-laundry-sheet-open");
@@ -491,12 +483,36 @@ function PackageSheet({ pkg, count, extraKgUgx, turnaroundDays, onCount, onClose
           <div className="min-w-0"><h2 id="lp-sheet-title">{pkg.name}</h2><p className="lp-sub !mt-0.5">{sizeLabel(pkg)}</p></div>
           <button type="button" className="lp-sheet-x" aria-label="Close" onClick={onClose}><X size={22} strokeWidth={2.4} aria-hidden /></button>
         </div>
-        <div className="lp-hero" style={{ minHeight: 120, padding: 0 }}><img src="/home-hero/cleaning-laundry.webp" alt="" /><div className="lp-hero-shade" /></div>
-        <div className="lp-included">{lines.map((l) => <div key={l}><Check size={20} strokeWidth={2.6} aria-hidden />{l}</div>)}</div>
+        {bag ? (
+          <div className="lp-policy-steps">
+            <div><ShoppingBag size={22} aria-hidden /><span>Pack your Peebee bag</span></div>
+            <div><Bike size={22} aria-hidden /><span>A rider takes it to the laundry</span></div>
+            <div><RotateCcw size={22} aria-hidden /><span>Back in {turnaroundDays} day{turnaroundDays === 1 ? "" : "s"}, in the same bag</span></div>
+          </div>
+        ) : null}
+        {pkg.included.length ? (
+          <div>
+            <h3 className="lp-policy-h">{bag ? "Fits in the bag" : "Included"}</h3>
+            <div className="lp-included">{pkg.included.map((l) => <div key={l}><Check size={20} strokeWidth={2.6} aria-hidden />{l}</div>)}</div>
+          </div>
+        ) : null}
+        {pkg.notAllowed.length ? (
+          <div>
+            <h3 className="lp-policy-h">Not in the bag</h3>
+            <div className="lp-included lp-policy-no">{pkg.notAllowed.map((l) => <div key={l}><Ban size={20} strokeWidth={2.4} aria-hidden />{l}</div>)}</div>
+            <p className="lp-foot !mt-2 !text-[14px]"><Info size={16} aria-hidden />These are charged per item. If the laundry finds any, you approve the charge first, or they come back as they are.</p>
+          </div>
+        ) : null}
         <div className="lp-card lp-sum !gap-2 !shadow-none">
-          <div className="lp-line"><span>Bag price</span><span>{ugx(pkg.priceUgx)}</span></div>
-          {pkg.maxKg != null && extraKgUgx > 0 ? <div className="lp-line"><span>Each extra kg</span><span>{ugx(extraKgUgx)}</span></div> : null}
+          <div className="lp-line"><span>{bag ? "Per bag, whatever fits" : "Price"}</span><span>{ugx(pkg.priceUgx)}</span></div>
         </div>
+        {pkg.bagProductId ? (
+          <Link href={`/product/${encodeURIComponent(pkg.bagProductId)}`} className="lp-row lp-rows">
+            <span className="ph-icon-chip"><ShoppingBag size={22} aria-hidden /></span>
+            <span className="lp-row-text"><strong>Need a bag?</strong><small>Buy it once, reuse it every wash{pkg.bagPriceUgx ? ` · ${ugx(pkg.bagPriceUgx)}` : ""}</small></span>
+            <ChevronRight size={20} aria-hidden />
+          </Link>
+        ) : null}
         <Stepper value={count} min={1} max={pkg.maxCount} onChange={onCount} unit="bag" />
       </div>
     </>

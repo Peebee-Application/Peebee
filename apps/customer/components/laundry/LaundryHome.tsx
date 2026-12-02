@@ -1,6 +1,6 @@
 "use client";
 
-import { Bike, Building2, Check, ChevronLeft, Flame, Info, Shirt, Star, WashingMachine } from "lucide-react";
+import { Ban, Bike, Building2, Check, ChevronLeft, Flame, Info, Shirt, Star, WashingMachine } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -8,7 +8,8 @@ import { api } from "../../lib/api";
 import { useRegisterNavBack } from "../../lib/nav-primary-action";
 import { Notice, Spinner } from "../work/WorkUI";
 import { workFailure, type WorkFailure } from "../work/work-utils";
-import { LAUNDRY_DEFAULTS, packageIcon, plain, sizeLabel, type LaundryCatalog, type LaundryPackage } from "./laundry-data";
+import { LaundryStore } from "./LaundryStore";
+import { isBag, packageIcon, plain, sizeLabel, type LaundryCatalog, type LaundryPackage } from "./laundry-data";
 
 const BOOK = "/services/laundry/book";
 
@@ -31,8 +32,7 @@ export function LaundryHome() {
     api.laundryCatalog().then(setData).catch((err) => setFailure(workFailure(err)));
   }, []);
 
-  const bags = (data?.packages ?? []).filter((p) => p.maxKg != null);
-  const extraKg = data?.settings.extraKgUgx ?? LAUNDRY_DEFAULTS.extraKgUgx;
+  const bags = (data?.packages ?? []).filter(isBag);
 
   return (
     <main className="lp-body mx-auto max-w-lg">
@@ -41,10 +41,10 @@ export function LaundryHome() {
         <h1 className="lp-title">Laundry</h1>
       </div>
 
-      <section className="lp-hero" aria-label="Boda pickup and delivery">
+      <section className="lp-hero" aria-label="Pickup and return delivery">
         <img src="/home-hero/cleaning-laundry.webp" alt="" />
         <div className="lp-hero-shade" />
-        <span className="lp-hero-tag"><Bike size={14} strokeWidth={2.4} aria-hidden />Boda pickup &amp; delivery</span>
+        <span className="lp-hero-tag"><Bike size={14} strokeWidth={2.4} aria-hidden />Pickup &amp; return delivery</span>
         <h2>Fresh laundry, at your door</h2>
       </section>
 
@@ -60,22 +60,24 @@ export function LaundryHome() {
       </section>
 
       <section aria-labelledby="lp-sizes">
-        <div className="ph-section-heading"><h2 id="lp-sizes">Wash &amp; fold sizes</h2><Link href={BOOK} className="text-ink-500">See all</Link></div>
+        <div className="ph-section-heading"><h2 id="lp-sizes">Wash &amp; fold bags</h2><Link href={BOOK} className="text-ink-500">See all</Link></div>
         {failure ? (
           <Notice failure={failure}><button type="button" className="font-bold underline" onClick={() => void load()}>Try again</button></Notice>
         ) : !data ? (
           <Spinner label="Loading sizes" />
         ) : (
-          <Carousel bags={bags} extraKgUgx={extraKg} onChoose={(p) => router.push(`${BOOK}?package=${encodeURIComponent(p.id)}`)} />
+          <Carousel bags={bags} onChoose={(p) => router.push(`${BOOK}?package=${encodeURIComponent(p.id)}`)} />
         )}
       </section>
 
-      <p className="lp-foot"><Info size={18} aria-hidden />Final price is confirmed when your bag is weighed at pickup.</p>
+      {data?.settings?.storeId && <LaundryStore storeId={data.settings.storeId} />}
+
+      <p className="lp-foot"><Info size={18} aria-hidden />One price per Peebee bag. Pack it, and it comes back clean in the same bag.</p>
     </main>
   );
 }
 
-function Carousel({ bags, extraKgUgx, onChoose }: { bags: LaundryPackage[]; extraKgUgx: number; onChoose: (p: LaundryPackage) => void }) {
+function Carousel({ bags, onChoose }: { bags: LaundryPackage[]; onChoose: (p: LaundryPackage) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   // Open on the Popular bag, with the neighbours peeking in on both sides.
   useEffect(() => {
@@ -87,7 +89,8 @@ function Carousel({ bags, extraKgUgx, onChoose }: { bags: LaundryPackage[]; extr
     <div ref={ref} className="lp-carousel" role="list">
       {bags.map((p) => {
         const Icon = packageIcon(p);
-        const lines = [...p.included.filter((l) => !/boda/i.test(l)).slice(0, 2), ...(extraKgUgx > 0 ? [`Extra kg UGX ${plain(extraKgUgx)}`] : [])];
+        const lines = p.included.slice(0, 2);
+        const no = p.notAllowed.slice(0, 2);
         return (
           <article key={p.id} role="listitem" data-popular={p.popular} className={`lp-card lp-pk ${p.popular ? "lp-hl" : ""}`}>
             {p.popular ? <span className="lp-badge"><Star size={14} strokeWidth={2.6} aria-hidden />Popular</span> : null}
@@ -95,9 +98,12 @@ function Carousel({ bags, extraKgUgx, onChoose }: { bags: LaundryPackage[]; extr
               <span className="ph-icon-chip"><Icon size={28} strokeWidth={2} aria-hidden /></span>
               <div className="min-w-0"><div className="lp-pk-name">{p.name}</div><div className="lp-pk-range">{sizeLabel(p)}</div></div>
             </div>
-            <div className="lp-included">{lines.map((l) => <div key={l}><Check size={20} strokeWidth={2.6} aria-hidden />{l}</div>)}</div>
-            <div className="lp-price"><small>From</small><b>UGX {plain(p.priceUgx)}</b></div>
-            <button type="button" className="lp-btn is-primary" onClick={() => onChoose(p)} aria-label={`Choose ${p.name}`}>Choose</button>
+            <div className="lp-included">
+              {lines.map((l) => <div key={l}><Check size={20} strokeWidth={2.6} aria-hidden />{l}</div>)}
+              {no.length ? <div className="lp-policy-no"><Ban size={20} strokeWidth={2.4} aria-hidden />No {no.join(" or ").toLowerCase()}</div> : null}
+            </div>
+            <div className="lp-price"><small>Per bag</small><b>UGX {plain(p.priceUgx)}</b></div>
+            <button type="button" className="lp-btn is-primary" onClick={() => onChoose(p)} aria-label={`Choose ${p.name}, see the bag policy`}>Choose</button>
           </article>
         );
       })}

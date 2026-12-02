@@ -351,7 +351,7 @@ export * from "./colour-scenes.js";
 export * from "./food-feedback.js";
 export type {
   WorkCustomerAction, WorkJob, WorkJobProvider, WorkJobStatus, WorkNearby, WorkMatchingMode, WorkMessage, WorkPhoto, WorkPricingMode, WorkProviderProfile, WorkPublicSettings,
-  WorkService, WorkServiceType, WorkStaffMember, WorkLaundryDetail, LaundryStage,
+  WorkService, WorkServiceType, WorkStaffMember, WorkLaundryDetail, WorkLaundrySupply, LaundryStage,
 } from "./work-client.js";
 export { LAUNDRY_STAGES } from "./work-client.js";
 export type {

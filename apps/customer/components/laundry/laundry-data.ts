@@ -1,4 +1,4 @@
-import { Bed, BedDouble, Briefcase, Footprints, GraduationCap, Package, Ruler, Shirt, ShoppingBag, Sparkles, type LucideIcon } from "lucide-react";
+import { Bed, BedDouble, Briefcase, Footprints, GraduationCap, Ruler, Shirt, ShoppingBag, Sparkles, type LucideIcon } from "lucide-react";
 import { api } from "../../lib/api";
 
 export type LaundryCatalog = Awaited<ReturnType<typeof api.laundryCatalog>>;
@@ -7,21 +7,22 @@ export type LaundryItem = LaundryCatalog["items"][number];
 export type Treatment = "dry_clean" | "iron";
 
 /** Placeholder settings, used only until the API sends its own (it always does once 0182 code is deployed). */
-export const LAUNDRY_DEFAULTS = { extraKgUgx: 3000, rideFeeUgx: 4000, pickup: { startHour: 8, endHour: 17, slotMinutes: 60 }, turnaroundDays: 2 };
+export const LAUNDRY_DEFAULTS = { rideFeeUgx: 4000, pickup: { startHour: 8, endHour: 17, slotMinutes: 60 }, turnaroundDays: 2 };
 
 export const ugx = (n: number) => `UGX ${n.toLocaleString("en-UG")}`;
 export const plain = (n: number) => n.toLocaleString("en-UG");
 
-/** "5 – 12 kg" from the kg sizes; the package description for anything without a size (a duvet). */
-export function sizeLabel(p: Pick<LaundryPackage, "minKg" | "maxKg" | "description">): string {
-  if (p.minKg != null && p.maxKg != null) return `${plain(p.minKg)} – ${plain(p.maxKg)} kg`;
-  if (p.maxKg != null) return `Up to ${plain(p.maxKg)} kg`;
-  return p.description || "Per load";
+/** The bag's size as set in Admin ("Fits about 20 shirts"); the description when there is none. */
+export function sizeLabel(p: Pick<LaundryPackage, "capacity" | "description">): string {
+  return p.capacity || p.description || "Per bag";
 }
 
-export function packageIcon(p: Pick<LaundryPackage, "id" | "maxKg">): LucideIcon {
-  if (p.maxKg == null) return BedDouble;
-  return p.maxKg > 12 ? Package : ShoppingBag;
+/** A package with a bag policy is a Peebee bag; one without (a duvet) is priced per piece. */
+export const isBag = (p: Pick<LaundryPackage, "notAllowed" | "bagProductId">) => p.notAllowed.length > 0 || !!p.bagProductId;
+
+export function packageIcon(p: Pick<LaundryPackage, "notAllowed" | "bagProductId" | "sortOrder">): LucideIcon {
+  if (!isBag(p)) return BedDouble;
+  return ShoppingBag;
 }
 
 /** Filter chips for the item list. Each chip gathers the item categories it stands for. */
@@ -45,8 +46,3 @@ export function itemIcon(item: Pick<LaundryItem, "id" | "category" | "name">): L
 }
 
 export const priceFor = (item: LaundryItem, t: Treatment) => (t === "dry_clean" ? item.dryCleanUgx : item.ironUgx);
-
-/** The kg an order's bags cover, e.g. one Medium bag covers up to 12 kg. */
-export function includedKg(packages: LaundryPackage[], counts: Record<string, number>): number {
-  return packages.reduce((sum, p) => sum + (p.maxKg ?? 0) * (counts[p.id] ?? 0), 0);
-}

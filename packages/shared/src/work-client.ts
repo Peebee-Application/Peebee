@@ -101,7 +101,8 @@ export type WorkJob = {
   laundry?: WorkLaundryDetail | null;
 };
 
-export const LAUNDRY_STAGES = ["booked", "picked_up", "weighed", "washing", "ready", "out_for_delivery", "delivered"] as const;
+/** Like food, the customer and the laundry never meet: rider leg 1 brings the bag in, rider leg 2 takes it home. */
+export const LAUNDRY_STAGES = ["booked", "received", "washing", "ready", "delivery_requested", "out_for_delivery", "delivered"] as const;
 export type LaundryStage = (typeof LAUNDRY_STAGES)[number];
 
 export type WorkLaundryDetail = {
@@ -118,16 +119,20 @@ export type WorkLaundryDetail = {
   providerRideUgx: number;
   feeUgx: number;
   stage: LaundryStage;
-  /** When each stage was reached, keyed by stage (and "weight_approved"). */
+  /** When each stage was reached, keyed by stage (and policy_flagged / policy_approved / policy_returned). */
   stageTimes: Record<string, string>;
-  weighedKg: number | null;
-  includedKg: number | null;
-  extraKgUgx: number;
-  /** Signed: more is held from the customer when positive, refunded when negative. */
-  weightDiffUgx: number;
-  weightStatus: "none" | "awaiting_approval" | "approved";
-  bookedGoodsUgx: number;
-  lines: { id: string; kind: "item" | "package"; name: string; minKg: number | null; maxKg: number | null; treatment: string | null; count: number; unitPriceUgx: number; lineTotalUgx: number }[];
+  /** Rider legs (parcel orders): pickup = customer to laundry, delivery = laundry to customer. */
+  legs?: Record<"pickup" | "delivery", { orderId: string; stage: string; riderName: string | null } | null>;
+  /** Bag policy breach: items the laundry flagged (with a photo), charged per item once approved, or returned as they are. */
+  policy: {
+    status: "none" | "awaiting_approval" | "approved" | "return_as_is";
+    extraUgx: number;
+    items: { itemId: string; name: string; count: number; unitUgx: number }[];
+    note: string | null;
+    photoId: string | null;
+    flaggedAt: string | null;
+  };
+  lines: { id: string; kind: "item" | "package"; name: string; treatment: string | null; count: number; unitPriceUgx: number; lineTotalUgx: number }[];
 };
 
 export type WorkNearby = {
@@ -159,6 +164,8 @@ export type WorkProviderProfile = {
 
 export type WorkStaffMember = { user_id: string; role: "owner" | "staff"; status: "active" | "revoked"; name: string; phone: string | null };
 
+/** A laundry supply (bag, zipper cover…): a normal product in the laundry store. */
+export type WorkLaundrySupply = { id: string; title: string; description: string; price: number; kind: string; images: string[]; active: boolean; sortOrder: number };
 export type WorkPhoto = { id: string; phase: "request" | "before" | "after"; uploaderKind: "customer" | "provider"; note: string | null; sizeBytes: number; createdAt: string };
 export type WorkMessage = { id: string; from: "customer" | "provider"; senderName?: string; body: string; createdAt: string };
 
@@ -187,10 +194,15 @@ export function workMethods(request: Request) {
           description: string;
           minLb: number | null;
           maxLb: number | null;
-          minKg: number | null;
-          maxKg: number | null;
+          /** Bag size as text set in Admin, e.g. "Fits about 20 shirts". */
+          capacity: string;
           popular: boolean;
+          /** The bag policy: what may go in the bag, and what is charged separately. */
           included: string[];
+          notAllowed: string[];
+          /** The store product that sells this (reusable) bag, and its price. */
+          bagProductId: string | null;
+          bagPriceUgx: number | null;
           priceUgx: number;
           maxCount: number;
           sortOrder: number;
@@ -202,10 +214,11 @@ export function workMethods(request: Request) {
           tips: { freeEnabled: boolean; conditionalEnabled: boolean; maxUgx: number; stepUgx: number; ontimeHours: number };
           rides: { pickupPayer: string; deliveryPayer: string; splitCustomerPercent: number };
           overageUgxPerLb: number;
-          extraKgUgx?: number;
           rideFeeUgx?: number;
           pickup?: { startHour: number; endHour: number; slotMinutes: number };
           turnaroundDays?: number;
+          /** The Peebee store selling laundry supplies, listed through the normal marketplace. */
+          storeId?: string | null;
         };
       }>("/v1/work/laundry/catalog");
     },
@@ -328,11 +341,11 @@ export function workMethods(request: Request) {
           rideSplitCustomerPercent: number;
           rideFeeUgx: number;
           overageUgxPerLb: number;
-          extraKgUgx: number;
           pickupStartHour: number;
           pickupEndHour: number;
           pickupSlotMinutes: number;
           turnaroundDays: number;
+          storeId: string;
           tipFreeEnabled: boolean;
           tipConditionalEnabled: boolean;
           tipMaxUgx: number;
@@ -372,6 +385,12 @@ export function workMethods(request: Request) {
           description: string;
           minLb: number | null;
           maxLb: number | null;
+          capacity: string;
+          popular: boolean;
+          included: string[];
+          notAllowed: string[];
+          bagProductId: string | null;
+          bagPriceUgx: number | null;
           priceUgx: number;
           maxCount: number;
           sortOrder: number;
@@ -390,6 +409,15 @@ export function workMethods(request: Request) {
         method: "POST",
         body: JSON.stringify(input),
       });
+    },
+    workAdminLaundrySupplies() {
+      return request<{ store: { id: string; name: string } | null; products: WorkLaundrySupply[] }>("/v1/work/admin/laundry/store/products");
+    },
+    workAdminCreateLaundrySupply(input: Partial<Omit<WorkLaundrySupply, "id">>) {
+      return request<{ id: string }>("/v1/work/admin/laundry/store/products", { method: "POST", body: JSON.stringify(input) });
+    },
+    workAdminUpdateLaundrySupply(id: string, input: Partial<Omit<WorkLaundrySupply, "id">>) {
+      return request<{ ok: true }>(`/v1/work/admin/laundry/store/products/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(input) });
     },
     workAdminCreateLaundryPackage(input: Record<string, any>) {
       return request<{ id: string }>("/v1/work/admin/laundry/packages", { method: "POST", body: JSON.stringify(input) });
@@ -451,16 +479,16 @@ export function workMethods(request: Request) {
       return post<{ ok: true; repeated?: boolean }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/arrived`);
     },
     /** Laundry: the provider moves the order to its next stage. */
-    workLaundryStage(jobId: string, stage: "picked_up" | "washing" | "ready" | "out_for_delivery" | "delivered") {
+    workLaundryStage(jobId: string, stage: "received" | "washing" | "ready" | "delivery_requested" | "out_for_delivery" | "delivered") {
       return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/laundry/stage`, { stage });
     },
-    /** Laundry: the weight at pickup. A price change waits for the customer's approval. */
-    workLaundryWeigh(jobId: string, kg: number) {
-      return post<{ job: WorkJob; weigh: { kg: number; includedKg: number; extraKg: number; extraUgx: number; diffUgx: number } }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/laundry/weigh`, { kg });
+    /** Laundry: flag items that don't fit the bag policy, with a photo already added to the job. */
+    workLaundryPolicyFlag(jobId: string, input: { items: { itemId: string; count: number }[]; note?: string; photoId: string }) {
+      return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/laundry/policy-flag`, input);
     },
-    /** Laundry: the customer approves the weighed price (extra is held from the wallet, less is refunded). */
-    workLaundryApproveWeight(jobId: string) {
-      return post<{ job: WorkJob; actions: WorkCustomerAction[] }>(`/v1/work/jobs/${encodeURIComponent(jobId)}/laundry/approve`);
+    /** Laundry: the customer approves the per-item charge for flagged items, or has them returned as they are. */
+    workLaundryPolicyDecision(jobId: string, decision: "approve" | "return") {
+      return post<{ job: WorkJob; actions: WorkCustomerAction[] }>(`/v1/work/jobs/${encodeURIComponent(jobId)}/laundry/policy`, { decision });
     },
     workStartJob(jobId: string) {
       return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/start`);

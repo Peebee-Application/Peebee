@@ -5,6 +5,7 @@ import { Badge, ConfirmDialog, ErrorNote, Field, inputCls, label, ugx, useWorkPe
 import { api, errorMessage } from "../../../lib/api";
 
 import { Switch } from "../../../components/ui/Switch";
+import { LaundrySupplies } from "./LaundrySupplies";
 
 type LaundryItem = {
   id: string;
@@ -24,8 +25,10 @@ type LaundryPackage = {
   description: string;
   minLb: number | null;
   maxLb: number | null;
-  minKg?: number | null;
-  maxKg?: number | null;
+  capacity?: string;
+  notAllowed?: string[];
+  bagProductId?: string | null;
+  bagPriceUgx?: number | null;
   popular?: boolean;
   included?: string[];
   priceUgx: number;
@@ -44,11 +47,11 @@ type LaundrySettings = {
   rideSplitCustomerPercent: number;
   rideFeeUgx: number;
   overageUgxPerLb: number;
-  extraKgUgx: number;
   pickupStartHour: number;
   pickupEndHour: number;
   pickupSlotMinutes: number;
   turnaroundDays: number;
+  storeId: string;
   tipFreeEnabled: boolean;
   tipConditionalEnabled: boolean;
   tipMaxUgx: number;
@@ -78,21 +81,25 @@ const ITEM_CATEGORIES = [
 
 const digits = (v: string) => v.replace(/[^\d]/g, "");
 
-/** Only the kg sizes, Popular flag and included lines that actually changed, so a save works before migration 0182 too. */
-function kgChanges(pkg: LaundryPackage, form: { minKg: string; maxKg: string; popular: boolean; included: string }) {
+const lines = (v: string) => v.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 12);
+type PolicyForm = { capacity: string; popular: boolean; included: string; notAllowed: string; bagProductId: string; bagPriceUgx: string };
+/** Only the bag policy fields that actually changed, so a save works before migration 0182 too. */
+function policyChanges(pkg: LaundryPackage, form: PolicyForm) {
   const out: Record<string, unknown> = {};
-  const kg = (v: string) => (v.trim() === "" ? null : Number(v));
-  if (kg(form.minKg) !== (pkg.minKg ?? null)) out.minKg = kg(form.minKg);
-  if (kg(form.maxKg) !== (pkg.maxKg ?? null)) out.maxKg = kg(form.maxKg);
+  if (form.capacity.trim() !== (pkg.capacity ?? "")) out.capacity = form.capacity.trim();
   if (form.popular !== !!pkg.popular) out.popular = form.popular;
-  const included = form.included.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 8);
-  if (included.join("\n") !== (pkg.included ?? []).join("\n")) out.included = included;
+  if (lines(form.included).join("\n") !== (pkg.included ?? []).join("\n")) out.included = lines(form.included);
+  if (lines(form.notAllowed).join("\n") !== (pkg.notAllowed ?? []).join("\n")) out.notAllowed = lines(form.notAllowed);
+  const productId = form.bagProductId.trim() || null;
+  if (productId !== (pkg.bagProductId ?? null)) out.bagProductId = productId;
+  const bagPrice = form.bagPriceUgx ? Number(form.bagPriceUgx) : null;
+  if (productId && bagPrice != null && bagPrice !== (pkg.bagPriceUgx ?? null)) out.bagPriceUgx = bagPrice;
   return out;
 }
 
 export default function AdminLaundryPage() {
   const { canManage } = useWorkPermissions();
-  const [tab, setTab] = useState<"settings" | "packages" | "items">("settings");
+  const [tab, setTab] = useState<"settings" | "packages" | "items" | "store">("settings");
 
   const [settings, setSettings] = useState<LaundrySettings | null>(null);
   const [items, setItems] = useState<LaundryItem[]>([]);
@@ -120,13 +127,15 @@ export default function AdminLaundryPage() {
   const [pkgForm, setPkgForm] = useState<{
     name: string;
     description: string;
-    minKg: string;
-    maxKg: string;
+    capacity: string;
     popular: boolean;
     included: string;
+    notAllowed: string;
+    bagProductId: string;
+    bagPriceUgx: string;
     priceUgx: string;
     active: boolean;
-  }>({ name: "", description: "", minKg: "", maxKg: "", popular: false, included: "", priceUgx: "", active: true });
+  }>({ name: "", description: "", capacity: "", popular: false, included: "", notAllowed: "", bagProductId: "", bagPriceUgx: "", priceUgx: "", active: true });
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -195,10 +204,10 @@ export default function AdminLaundryPage() {
     try {
       const base = { name: pkgForm.name.trim(), description: pkgForm.description, priceUgx: Number(pkgForm.priceUgx) || 0, active: pkgForm.active };
       if (editingPkg.id === NEW_PKG_ID) {
-        await api.workAdminCreateLaundryPackage({ ...base, ...kgChanges(editingPkg, pkgForm) });
+        await api.workAdminCreateLaundryPackage({ ...base, ...policyChanges(editingPkg, pkgForm) });
       } else {
-        // Sizes in kg, Popular and the included list (migration 0182): sent only when changed.
-        await api.workAdminUpdateLaundryPackage(editingPkg.id, { ...base, ...kgChanges(editingPkg, pkgForm) });
+        // The bag policy (migration 0182): sent only when changed.
+        await api.workAdminUpdateLaundryPackage(editingPkg.id, { ...base, ...policyChanges(editingPkg, pkgForm) });
       }
       setEditingPkg(null);
       await loadData();
@@ -278,6 +287,15 @@ export default function AdminLaundryPage() {
           }`}
         >
           Clothes Catalogue ({items.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("store")}
+          className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+            tab === "store" ? "bg-gold text-ink" : "bg-[var(--surface-sunken)] text-ink-500 hover:text-ink"
+          }`}
+        >
+          Laundry store
         </button>
       </div>
 
@@ -452,15 +470,6 @@ export default function AdminLaundryPage() {
                   className={inputCls}
                 />
               </Field>
-              <Field label="Extra kg over a bag (UGX per kg)">
-                <input
-                  type="text"
-                  value={settings.extraKgUgx}
-                  onChange={(e) => void saveSettings({ extraKgUgx: Number(digits(e.target.value)) })}
-                  disabled={!canManage || saving}
-                  className={inputCls}
-                />
-              </Field>
               <Field label="First pickup slot (hour, 0–23)">
                 <input
                   type="text"
@@ -514,8 +523,8 @@ export default function AdminLaundryPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setEditingPkg({ id: NEW_PKG_ID, name: "", description: "", minLb: null, maxLb: null, minKg: null, maxKg: null, popular: false, included: [], priceUgx: 0, maxCount: 10, sortOrder: 0, active: true });
-                  setPkgForm({ name: "", description: "", minKg: "", maxKg: "", popular: false, included: "", priceUgx: "", active: true });
+                  setEditingPkg({ id: NEW_PKG_ID, name: "", description: "", minLb: null, maxLb: null, capacity: "", notAllowed: [], bagProductId: null, bagPriceUgx: null, popular: false, included: [], priceUgx: 0, maxCount: 10, sortOrder: 0, active: true });
+                  setPkgForm({ name: "", description: "", capacity: "", popular: false, included: "", notAllowed: "", bagProductId: "", bagPriceUgx: "", priceUgx: "", active: true });
                 }}
                 className="shrink-0 rounded-xl bg-gold px-4 py-2 text-xs font-bold text-ink"
               >
@@ -535,8 +544,12 @@ export default function AdminLaundryPage() {
                   </div>
                   <p className="mt-1 text-xs text-ink-500">{pkg.description || "No description"}</p>
                   <div className="mt-3 flex items-center justify-between text-xs">
-                    <span className="text-ink-500">Weight Capacity:</span>
-                    <span className="font-medium text-ink">{pkg.minKg != null && pkg.maxKg != null ? `${pkg.minKg}–${pkg.maxKg} kg` : "Flexible"}{pkg.popular ? " · Popular" : ""}</span>
+                    <span className="text-ink-500">Size:</span>
+                    <span className="font-medium text-ink">{pkg.capacity || "Not set"}{pkg.popular ? " · Popular" : ""}</span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-xs">
+                    <span className="text-ink-500">Bag product:</span>
+                    <span className="font-medium text-ink">{pkg.bagProductId ? (pkg.bagPriceUgx != null ? ugx(pkg.bagPriceUgx) : "Linked") : "Not linked"}</span>
                   </div>
                   <div className="mt-1 flex items-center justify-between text-xs">
                     <span className="text-ink-500">Base Price:</span>
@@ -557,8 +570,10 @@ export default function AdminLaundryPage() {
                       setPkgForm({
                         name: pkg.name,
                         description: pkg.description,
-                        minKg: pkg.minKg != null ? String(pkg.minKg) : "",
-                        maxKg: pkg.maxKg != null ? String(pkg.maxKg) : "",
+                        capacity: pkg.capacity ?? "",
+                        notAllowed: (pkg.notAllowed ?? []).join("\n"),
+                        bagProductId: pkg.bagProductId ?? "",
+                        bagPriceUgx: pkg.bagPriceUgx != null ? String(pkg.bagPriceUgx) : "",
                         popular: !!pkg.popular,
                         included: (pkg.included ?? []).join("\n"),
                         priceUgx: String(pkg.priceUgx),
@@ -643,6 +658,10 @@ export default function AdminLaundryPage() {
             </table>
           </div>
         </div>
+      )}
+
+      {tab === "store" && settings && (
+        <LaundrySupplies storeId={settings.storeId ?? ""} canManage={canManage} onSaveStoreId={(storeId) => saveSettings({ storeId })} />
       )}
 
       {/* Edit Item Modal */}
@@ -749,42 +768,29 @@ export default function AdminLaundryPage() {
                   className={inputCls}
                 />
               </Field>
-              <div className="grid grid-cols-3 gap-2">
-                <Field label="Min kg">
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={pkgForm.minKg}
-                    onChange={(e) => setPkgForm({ ...pkgForm, minKg: e.target.value.replace(/[^\d.]/g, "") })}
-                    className={inputCls}
-                  />
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Service price per bag (UGX)">
+                  <input type="text" value={pkgForm.priceUgx} onChange={(e) => setPkgForm({ ...pkgForm, priceUgx: digits(e.target.value) })} className={inputCls} />
                 </Field>
-                <Field label="Max kg">
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={pkgForm.maxKg}
-                    onChange={(e) => setPkgForm({ ...pkgForm, maxKg: e.target.value.replace(/[^\d.]/g, "") })}
-                    className={inputCls}
-                  />
-                </Field>
-                <Field label="Price (UGX)">
-                  <input
-                    type="text"
-                    value={pkgForm.priceUgx}
-                    onChange={(e) => setPkgForm({ ...pkgForm, priceUgx: digits(e.target.value) })}
-                    className={inputCls}
-                  />
+                <Field label="Size / capacity">
+                  <input type="text" maxLength={80} placeholder="Fits about 20 shirts" value={pkgForm.capacity} onChange={(e) => setPkgForm({ ...pkgForm, capacity: e.target.value })} className={inputCls} />
                 </Field>
               </div>
-              <Field label="Included (one per line)">
-                <textarea
-                  rows={3}
-                  value={pkgForm.included}
-                  onChange={(e) => setPkgForm({ ...pkgForm, included: e.target.value })}
-                  className={inputCls}
-                />
+              <Field label="Allowed in the bag (one per line)">
+                <textarea rows={3} value={pkgForm.included} onChange={(e) => setPkgForm({ ...pkgForm, included: e.target.value })} className={inputCls} />
               </Field>
+              <Field label="Not allowed: charged per item (one per line)">
+                <textarea rows={3} value={pkgForm.notAllowed} onChange={(e) => setPkgForm({ ...pkgForm, notAllowed: e.target.value })} className={inputCls} />
+              </Field>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Bag product ID (Peebee store)">
+                  <input type="text" placeholder="Store product ID" value={pkgForm.bagProductId} onChange={(e) => setPkgForm({ ...pkgForm, bagProductId: e.target.value })} className={inputCls} />
+                </Field>
+                <Field label="Bag product price (UGX)">
+                  <input type="text" disabled={!pkgForm.bagProductId.trim()} value={pkgForm.bagPriceUgx} onChange={(e) => setPkgForm({ ...pkgForm, bagPriceUgx: digits(e.target.value) })} className={inputCls} />
+                </Field>
+              </div>
+              <p className="text-[11px] text-ink-500">The bag is a normal store product, bought once and reused. Its price here updates the store product.</p>
               <div className="flex items-center justify-between pt-2">
                 <span className="text-xs font-semibold text-ink">Popular (highlighted for customers)</span>
                 <Switch checked={pkgForm.popular} onChange={(e) => setPkgForm({ ...pkgForm, popular: e.target.checked })} />

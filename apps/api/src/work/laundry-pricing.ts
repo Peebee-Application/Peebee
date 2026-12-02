@@ -183,30 +183,3 @@ export function cancelLaundry(p: { heldUgx: number; commissionTakenAtCheckoutUgx
   const platformUgx = p.rule === "keep" ? Math.min(p.heldUgx, p.commissionTakenAtCheckoutUgx + p.feeUgx) : 0;
   return { customerRefundUgx: p.heldUgx - platformUgx, platformUgx };
 }
-
-export type WeighPackage = { packageId: string; count: number; unitUgx: number; minKg: number | null; maxKg: number | null };
-
-/**
- * The price change found when a laundry order is weighed at pickup.
- * - Each bag covers up to its top size; every started kg over the combined size costs `extraKgUgx`.
- * - A single bag that turns out to fit a cheaper bag is repriced down to that bag (the customer is refunded the difference).
- * Items priced per piece never change with weight. `diffUgx` is signed: positive is held from the customer, negative refunded.
- */
-export function weighPrice(p: { weighedKg: number; packages: WeighPackage[]; options: WeighPackage[]; extraKgUgx: number }) {
-  const sized = p.packages.filter((x) => x.maxKg != null && x.maxKg > 0);
-  const includedKg = sized.reduce((sum, x) => sum + (x.maxKg as number) * x.count, 0);
-  if (sized.length === 0) return { includedKg: 0, extraKg: 0, extraUgx: 0, diffUgx: 0, downgradeTo: null as WeighPackage | null };
-  // Weights arrive with one decimal place; round away float noise before counting started kilograms.
-  const over = Math.round((p.weighedKg - includedKg) * 10) / 10;
-  const extraKg = over > 0 ? Math.ceil(over) : 0;
-  const extraUgx = extraKg * Math.max(0, p.extraKgUgx);
-  let downgradeTo: WeighPackage | null = null;
-  if (extraKg === 0 && sized.length === 1 && sized[0].count === 1 && p.packages.length === 1) {
-    const booked = sized[0];
-    downgradeTo = p.options
-      .filter((o) => o.packageId !== booked.packageId && o.maxKg != null && o.maxKg >= p.weighedKg && o.unitUgx > 0 && o.unitUgx < booked.unitUgx)
-      .sort((a, b) => a.unitUgx - b.unitUgx)[0] ?? null;
-  }
-  const diffUgx = downgradeTo ? downgradeTo.unitUgx - sized[0].unitUgx : extraUgx;
-  return { includedKg, extraKg, extraUgx, diffUgx, downgradeTo };
-}

@@ -6,10 +6,6 @@ import { getPlatformEnvironment } from "../lib/settings.js";
 
 /** Every laundry order is booked under this service, so the engine can tell them apart without a query. */
 export const LAUNDRY_SERVICE_ID = "wsv_laundry_order";
-/** Bag sizes of the starting packages, used until migration 0182 stores sizes in kg. */
-export const PACKAGE_KG_FALLBACK: Record<string, { minKg: number; maxKg: number }> = {
-  lp_single: { minKg: 1, maxKg: 5 }, lp_couple: { minKg: 5, maxKg: 12 }, lp_family: { minKg: 12, maxKg: 20 },
-};
 export const isLaundryJob = (job: Row) => job.service_id === LAUNDRY_SERVICE_ID;
 
 export async function laundryOrderFor(jobId: string): Promise<Row | null> {
