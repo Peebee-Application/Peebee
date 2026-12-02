@@ -3,7 +3,7 @@
 import type { SavedLocation } from "@peebee/shared";
 import { Briefcase, History, Home, LocateFixed, MapPin, Plus, type LucideIcon } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { readLastSavedLocationId, writeLastSavedLocationId } from "../../lib/laundry-booking-draft";
 import { loadPlaces, placeFromSaved as ridePlaceFromSaved, type Place } from "../../lib/places";
@@ -109,6 +109,7 @@ export function LaundryLocations({
   const [addError, setAddError] = useState<string | null>(null);
   const [addBusy, setAddBusy] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const railRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => {
     loadPlaces(true).then((r) => {
@@ -117,6 +118,16 @@ export function LaundryLocations({
     }).catch(() => {});
   }, []);
   useEffect(load, [load]);
+
+  // Saved/recent arrive after the Current and Add cards, and scroll anchoring
+  // would otherwise keep those later cards in view, hiding the saved row.
+  useEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const selected = rail.querySelector(".ride-place.is-on") as HTMLElement | null;
+    if (selected) selected.scrollIntoView({ inline: "start", block: "nearest", behavior: "auto" });
+    else rail.scrollLeft = 0;
+  }, [saved, recent, value.locationId]);
 
   function pickSaved(loc: SavedLocation) {
     writeLastSavedLocationId(loc.id);
@@ -184,8 +195,9 @@ export function LaundryLocations({
         <div className="ph-section-heading"><h2 id="lp-places-heading">{heading}</h2></div>
       ) : null}
       <div
+        ref={railRef}
         className="edge-carousel flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1"
-        style={{ ["--carousel-gutter" as string]: "20px" }}
+        style={{ ["--carousel-gutter" as string]: "20px", overflowAnchor: "none" }}
         role="listbox"
         aria-label={heading ?? "Places"}
       >

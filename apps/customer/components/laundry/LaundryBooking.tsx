@@ -575,9 +575,10 @@ export function LaundryBooking() {
                     return (
                       <div key={c.id} className={last ? "lp-full" : undefined}>
                         <Choice
-                          icon={createElement(c.icon, { size: 22, strokeWidth: 1.75, "aria-hidden": true })}
+                          icon={createElement(c.icon, { size: 24, strokeWidth: 1.75, "aria-hidden": true })}
                           label={c.label}
                           on={on}
+                          stack
                           disabled={!clusterOpen(c.id)}
                           onClick={() => setWhenCluster(c.id)}
                         />
