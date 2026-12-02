@@ -592,7 +592,7 @@ export default function AdminLaundryPage() {
       {/* Edit Item Modal */}
       {editingItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--border-faint)] bg-[var(--surface-raised)] p-5 space-y-4">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 space-y-4 shadow-xl">
             <h3 className="text-sm font-bold text-ink">{editingItem.id === NEW_ITEM_ID ? "Add Item" : `Edit Item: ${editingItem.name}`}</h3>
             <div className="space-y-3">
               <Field label="Name">
@@ -674,7 +674,7 @@ export default function AdminLaundryPage() {
       {/* Edit Package Modal */}
       {editingPkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--border-faint)] bg-[var(--surface-raised)] p-5 space-y-4">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 space-y-4 shadow-xl">
             <h3 className="text-sm font-bold text-ink">Edit Package: {editingPkg.name}</h3>
             <div className="space-y-3">
               <Field label="Name">
