@@ -10,10 +10,11 @@
 /* Service tiles: the home Explore grid, as buttons and links. */
 .lp-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .lp-tiles > .lp-full { grid-column: 1 / -1; }
-.lp-tile { position: relative; min-width: 0; min-height: 80px; border-radius: 24px; padding: 12px; display: flex; align-items: center; gap: 12px; text-align: left; background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); box-shadow: var(--shadow-card); font-size: 18px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; color: rgb(var(--color-ink)); transition: transform 150ms; }
+.lp-tile { position: relative; min-width: 0; min-height: 80px; border-radius: 24px; padding: 12px; display: flex; align-items: center; gap: 12px; text-align: left; background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); box-shadow: var(--shadow-card); font-size: 18px; font-weight: 700; line-height: 1.25; overflow-wrap: break-word; word-break: normal; hyphens: none; color: rgb(var(--color-ink)); transition: transform 150ms; }
 .lp-tile:active { transform: scale(.98); }
-.lp-tile.is-on { border-color: rgb(var(--color-gold)); background: rgb(var(--color-gold) / .1); }
+.lp-tile.is-on { border-color: rgb(var(--color-gold)); background: rgb(var(--color-gold) / .1); padding-right: 36px; }
 .lp-tile > .lp-grow { flex: 1; min-width: 0; }
+.lp-tile > .lp-tile-check { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); flex: none; }
 .lp-badge { position: absolute; top: -10px; right: 16px; z-index: 2; height: 28px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; background: rgb(var(--color-gold)); color: #0a0a0a; font-size: 13px; font-weight: 800; }
 /* Hero photo */
 .lp-hero { position: relative; isolation: isolate; min-height: 160px; border-radius: 28px; overflow: hidden; background: rgb(var(--color-black-700)); color: #fff; display: flex; flex-direction: column; justify-content: flex-end; padding: 20px; border: 1px solid rgb(var(--color-gold) / .15); }

@@ -690,7 +690,7 @@ function Estimate({ label, amount, note }: { label: string; amount: number; note
 function Choice({ icon, label, on, onClick }: { icon: ReactNode; label: string; on: boolean; onClick: () => void }) {
   return (
     <button type="button" className={`lp-tile w-full ${on ? "is-on" : ""}`} aria-pressed={on} onClick={onClick}>
-      <span className="ph-icon-chip">{icon}</span><span className="lp-grow">{label}</span>{on ? <CircleCheck size={22} strokeWidth={2.4} aria-hidden /> : null}
+      <span className="ph-icon-chip">{icon}</span><span className="lp-grow">{label}</span>{on ? <CircleCheck className="lp-tile-check" size={22} strokeWidth={2.4} aria-hidden /> : null}
     </button>
   );
 }

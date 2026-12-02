@@ -406,6 +406,19 @@ html.buy-pull-page { overscroll-behavior-y: none; }
 .buy-add.is-done { background: rgb(var(--color-green)); color: #fff; }
 .buy-add.is-small { position: absolute; right: 8px; bottom: 8px; }
 
+/* Two-line product names on store grids. Force -webkit-box so Chrome's
+   standard line-clamp (display: flow-root) cannot collapse the title to one
+   clipped line with an ellipsis. */
+.market-product-title {
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  word-break: normal;
+  white-space: normal;
+}
+
 .buy-near-list { display: flex; flex-direction: column; gap: 12px; }
 .buy-near { display: flex; align-items: center; gap: 12px; padding: 12px; min-height: 108px; }
 .buy-near__img { width: 84px; height: 84px; flex-shrink: 0; border-radius: 18px; overflow: hidden; display: grid; place-items: center; background: rgb(var(--surface-muted)); color: rgb(var(--color-ink-500)); }
