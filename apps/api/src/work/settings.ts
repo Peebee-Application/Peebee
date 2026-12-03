@@ -45,9 +45,10 @@ export type WorkSettings = {
   /** Customer may cancel free for this long after a provider is assigned; later cancellations pay the provider a fee. */
   freeCancelMinutes: number;
   lateCancelFeePercent: number;
-  /** A finished job pays out by itself after this long if the customer says nothing. */
+  /** A finished job pays out by itself after this long if the customer says nothing.
+   *  If the dispute window is longer, payout waits until that window ends too. The customer can confirm earlier. */
   autoConfirmHours: number;
-  /** How long after completion the customer can still raise a problem. */
+  /** How long after completion the customer can still raise a problem. Payment is not released automatically until this and the auto-confirm wait have both passed. */
   disputeWindowHours: number;
   /** Most jobs one customer can book per hour. */
   jobsPerHour: number;
@@ -92,7 +93,39 @@ export type WorkSettings = {
   fixMaxQuotes: number;
   /** Trades, chip questions, and the photo and voice prompts on the Fix flow. */
   fixTrades: FixTrade[];
+  /** The pro must enter the customer's finish code to mark a Fix job done. */
+  fixFinishCodeRequired: boolean;
+  /** Wrong finish codes allowed before the job locks. */
+  fixFinishCodeAttempts: number;
+  /** How long a locked finish code stays locked, in minutes. */
+  fixFinishCodeLockMinutes: number;
+  /** After the quote window, how long the customer still has to pick a quote. */
+  fixSelectionDeadlineMinutes: number;
+  /** Lowest quote a pro may send on a Fix job, in whole UGX. */
+  fixMinQuoteUgx: number;
+  /** Minutes after the stated ETA before a missing pro is a no-show. */
+  fixNoShowGraceMinutes: number;
+  /** Fallback ETA when a pro does not name one: minutes per kilometre, with a minimum. */
+  fixEtaMinutesPerKm: number;
+  fixEtaMinMinutes: number;
+  /** Largest voice note, and how long a recording may run. */
+  fixVoiceMaxKb: number;
+  fixVoiceMaxSeconds: number;
 };
+
+/**
+ * Payment stays held until the customer confirms, or until both waits have passed.
+ * Auto-confirm never closes the dispute window early: it releases at the later of the two.
+ * The customer can still confirm and release before that.
+ */
+export function payoutReleaseHours(settings: { autoConfirmHours: number; disputeWindowHours: number }): number {
+  return Math.max(settings.autoConfirmHours, settings.disputeWindowHours);
+}
+
+/** Distance fallback when a quote has no ETA of its own. */
+export function fallbackEtaMinutes(distanceKm: number, settings: { fixEtaMinutesPerKm: number; fixEtaMinMinutes: number }): number {
+  return Math.max(settings.fixEtaMinMinutes, Math.round(distanceKm * settings.fixEtaMinutesPerKm));
+}
 
 function list<T extends string>(raw: string | undefined, allowed: readonly T[]): T[] {
   const wanted = new Set((raw ?? "").split(",").map((v) => v.trim()));
@@ -123,6 +156,9 @@ export async function getWorkSettings(): Promise<WorkSettings> {
     "work_onsite_suspend_after_flags", "work_onsite_window_days", "work_location_retention_days",
     "work_schedule_quick_minutes", "work_schedule_tomorrow_enabled", "work_schedule_tomorrow_time",
     "work_fix_quote_window_minutes", "work_fix_max_quotes", "work_fix_trades",
+    "work_fix_finish_code_required", "work_fix_finish_code_attempts", "work_fix_finish_code_lock_minutes",
+    "work_fix_selection_deadline_minutes", "work_fix_min_quote_ugx", "work_fix_no_show_grace_minutes",
+    "work_fix_eta_minutes_per_km", "work_fix_eta_min_minutes", "work_fix_voice_max_kb", "work_fix_voice_max_seconds",
   ] as const;
   const v = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await getSetting(k)]))) as Record<(typeof keys)[number], string>;
   const matchingModes = list(v.work_matching_modes, WORK_MATCHING_MODES);
@@ -171,6 +207,16 @@ export async function getWorkSettings(): Promise<WorkSettings> {
     fixQuoteWindowMinutes: int(v.work_fix_quote_window_minutes, FIX_QUOTE_WINDOW_DEFAULT, 5, 180),
     fixMaxQuotes: int(v.work_fix_max_quotes, FIX_MAX_QUOTES_DEFAULT, 1, 20),
     fixTrades: parseFixTrades(safeJson(v.work_fix_trades)),
+    fixFinishCodeRequired: v.work_fix_finish_code_required !== "0",
+    fixFinishCodeAttempts: int(v.work_fix_finish_code_attempts, 5, 3, 20),
+    fixFinishCodeLockMinutes: int(v.work_fix_finish_code_lock_minutes, 15, 1, 1440),
+    fixSelectionDeadlineMinutes: int(v.work_fix_selection_deadline_minutes, 60, 5, 1440),
+    fixMinQuoteUgx: int(v.work_fix_min_quote_ugx, 5000, 1, 1_000_000_000),
+    fixNoShowGraceMinutes: int(v.work_fix_no_show_grace_minutes, 15, 0, 180),
+    fixEtaMinutesPerKm: int(v.work_fix_eta_minutes_per_km, 4, 1, 30),
+    fixEtaMinMinutes: int(v.work_fix_eta_min_minutes, 10, 1, 180),
+    fixVoiceMaxKb: int(v.work_fix_voice_max_kb, 8192, 100, 20480),
+    fixVoiceMaxSeconds: int(v.work_fix_voice_max_seconds, 60, 5, 300),
   };
 }
 
@@ -224,5 +270,15 @@ export async function setWorkSettings(next: Partial<WorkSettings>): Promise<void
   if (next.fixQuoteWindowMinutes != null) put("work_fix_quote_window_minutes", String(next.fixQuoteWindowMinutes));
   if (next.fixMaxQuotes != null) put("work_fix_max_quotes", String(next.fixMaxQuotes));
   if (next.fixTrades) put("work_fix_trades", JSON.stringify(parseFixTrades(next.fixTrades)));
+  if (next.fixFinishCodeRequired != null) put("work_fix_finish_code_required", next.fixFinishCodeRequired ? "1" : "0");
+  if (next.fixFinishCodeAttempts != null) put("work_fix_finish_code_attempts", String(next.fixFinishCodeAttempts));
+  if (next.fixFinishCodeLockMinutes != null) put("work_fix_finish_code_lock_minutes", String(next.fixFinishCodeLockMinutes));
+  if (next.fixSelectionDeadlineMinutes != null) put("work_fix_selection_deadline_minutes", String(next.fixSelectionDeadlineMinutes));
+  if (next.fixMinQuoteUgx != null) put("work_fix_min_quote_ugx", String(next.fixMinQuoteUgx));
+  if (next.fixNoShowGraceMinutes != null) put("work_fix_no_show_grace_minutes", String(next.fixNoShowGraceMinutes));
+  if (next.fixEtaMinutesPerKm != null) put("work_fix_eta_minutes_per_km", String(next.fixEtaMinutesPerKm));
+  if (next.fixEtaMinMinutes != null) put("work_fix_eta_min_minutes", String(next.fixEtaMinMinutes));
+  if (next.fixVoiceMaxKb != null) put("work_fix_voice_max_kb", String(next.fixVoiceMaxKb));
+  if (next.fixVoiceMaxSeconds != null) put("work_fix_voice_max_seconds", String(next.fixVoiceMaxSeconds));
   await Promise.all(writes);
 }

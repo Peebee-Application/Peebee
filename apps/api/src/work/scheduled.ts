@@ -1,9 +1,69 @@
 import { isFixQuoteJob } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { settleJob } from "./jobs.js";
-import { applyPendingMoney, transition, workReady, type Row } from "./service.js";
+import { applyPendingMoney, notifyCustomer, notifyProviderUser, transition, workReady, type Row } from "./service.js";
 import { purgeTrails } from "./onsite.js";
-import { getWorkSettings } from "./settings.js";
+import { getWorkSettings, payoutReleaseHours } from "./settings.js";
+
+const PAGE = 100;
+const MAX_PAGES = 20;
+
+/**
+ * Auto-confirm releases at max(auto-confirm hours, dispute window hours).
+ * The customer can confirm earlier. They can dispute for the full dispute window,
+ * because the sweep does not settle the job until confirm_by, which is never sooner
+ * than the dispute window.
+ */
+export { payoutReleaseHours };
+
+/** Pages oldest-first and moves the cursor past every row, including ones this run cannot action. */
+async function eachDue(sql: string, args: Array<string | number>, timeColumn: string, handle: (job: Row) => Promise<boolean>): Promise<number> {
+  let acted = 0;
+  let cursorTime = "";
+  let cursorId = "";
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const rows = (await db.execute({
+      sql: `${sql} AND (${timeColumn} > ? OR (${timeColumn} = ? AND id > ?)) ORDER BY ${timeColumn} ASC, id ASC LIMIT ${PAGE}`,
+      args: [...args, cursorTime, cursorTime, cursorId],
+    })).rows as Row[];
+    if (rows.length === 0) break;
+    for (const job of rows) {
+      cursorTime = String(job[timeColumn] ?? "");
+      cursorId = String(job.id);
+      if (await handle(job)) acted += 1;
+    }
+    if (rows.length < PAGE) break;
+  }
+  return acted;
+}
+
+async function expireOpen(job: Row): Promise<boolean> {
+  const fix = isFixQuoteJob(job);
+  const quotes = fix
+    ? (await db.execute({
+      sql: `SELECT o.provider_id, p.user_id FROM work_offers o JOIN work_providers p ON p.id = o.provider_id WHERE o.job_id = ? AND o.status = 'pending'`,
+      args: [job.id],
+    })).rows as Row[]
+    : [];
+  const reason = quotes.length > 0 ? "The time to choose a quote ended" : fix ? "The quote window ended with no quotes" : "No provider accepted in time";
+  const ok = await transition({
+    jobId: String(job.id), from: ["open"], to: "expired",
+    set: { cancelled_at: new Date().toISOString().slice(0, 19).replace("T", " "), cancelled_by: "system", cancel_reason: reason },
+    money: [{ kind: "refund", userId: String(job.customer_id), amount: Number(job.held_ugx), note: `Peebee Work refund — ${job.service_name}` }],
+    environment: job.environment === "sandbox" ? "sandbox" : "live", actor: { id: null, kind: "system" }, action: "expired",
+  });
+  if (!ok) return false;
+  if (quotes.length > 0) {
+    await db.execute({ sql: "UPDATE work_offers SET status = 'declined' WHERE job_id = ? AND status = 'pending'", args: [job.id] });
+    await notifyCustomer(job, "Quote time ended", "No pro was chosen, so this job is closed.");
+    for (const row of quotes) {
+      await notifyProviderUser(String(row.user_id), String(job.id), "quote_closed", "The customer didn't choose a quote", String(job.service_name));
+    }
+  } else if (fix) {
+    await notifyCustomer(job, "No quotes arrived", "The quote window ended. You can post the job again.");
+  }
+  return true;
+}
 
 /**
  * Runs from the Worker's cron heartbeat. Everything here is safe to repeat:
@@ -19,34 +79,30 @@ export async function sweepWork(): Promise<{ expired: number; lapsedQuotes: numb
   if (!(await workReady())) return result;
   const settings = await getWorkSettings();
 
-  const open = (await db.execute({ sql: "SELECT * FROM work_jobs WHERE status = 'open' AND expires_at IS NOT NULL AND expires_at <= datetime('now') LIMIT 100", args: [] })).rows as Row[];
-  for (const job of open) {
-    // A Fix job that already has quotes stays open so the customer can still choose. New quotes are refused once the window has passed.
-    if (isFixQuoteJob(job)) {
-      const pending = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM work_offers WHERE job_id = ? AND status = 'pending'", args: [job.id] })).rows[0] as Row).n);
-      if (pending > 0) continue;
-    }
-    const held = Number(job.held_ugx);
-    const reason = isFixQuoteJob(job) ? "The quote window ended with no quotes" : "No provider accepted in time";
-    const ok = await transition({
-      jobId: String(job.id), from: ["open"], to: "expired", set: { cancelled_at: new Date().toISOString().slice(0, 19).replace("T", " "), cancelled_by: "system", cancel_reason: reason },
-      money: [{ kind: "refund", userId: String(job.customer_id), amount: held, note: `Peebee Work refund — ${job.service_name}` }],
-      environment: job.environment === "sandbox" ? "sandbox" : "live", actor: { id: null, kind: "system" }, action: "expired",
-    });
-    if (ok) result.expired += 1;
-  }
+  // Fix jobs that already have quotes stay open until the selection deadline. They are excluded here
+  // so a pile of them cannot fill the page and block every other expiry.
+  const openSql = `SELECT * FROM work_jobs WHERE status = 'open' AND expires_at IS NOT NULL AND expires_at <= datetime('now')
+    AND NOT (
+      service_type = 'fix' AND matching_mode = 'customer_picks' AND pricing_mode = 'quote'
+      AND COALESCE(callout_fee_ugx, 0) = 0 AND COALESCE(held_ugx, 0) = 0
+      AND EXISTS (SELECT 1 FROM work_offers WHERE job_id = work_jobs.id AND status = 'pending')
+      AND datetime(expires_at, '+' || ? || ' minutes') > datetime('now')
+    )`;
+  result.expired = await eachDue(openSql, [settings.fixSelectionDeadlineMinutes], "expires_at", (job) => expireOpen(job));
 
-  const quotes = (await db.execute({ sql: "SELECT * FROM work_jobs WHERE status = 'quoted' AND quote_expires_at IS NOT NULL AND quote_expires_at <= datetime('now') LIMIT 100", args: [] })).rows as Row[];
-  for (const job of quotes) {
-    const done = await settleJob(job, { from: ["quoted"], to: "settled", refundUgx: 0, actor: { id: null, kind: "system" }, action: "quote_lapsed" });
-    if (done.ok) result.lapsedQuotes += 1;
-  }
+  result.lapsedQuotes = await eachDue(
+    "SELECT * FROM work_jobs WHERE status = 'quoted' AND quote_expires_at IS NOT NULL AND quote_expires_at <= datetime('now') AND provider_id IS NOT NULL",
+    [],
+    "quote_expires_at",
+    async (job) => (await settleJob(job, { from: ["quoted"], to: "settled", refundUgx: 0, actor: { id: null, kind: "system" }, action: "quote_lapsed" })).ok,
+  );
 
-  const finished = (await db.execute({ sql: "SELECT * FROM work_jobs WHERE status = 'completed' AND confirm_by IS NOT NULL AND confirm_by <= datetime('now') LIMIT 100", args: [] })).rows as Row[];
-  for (const job of finished) {
-    const done = await settleJob(job, { from: ["completed"], to: "settled", refundUgx: 0, actor: { id: null, kind: "system" }, action: "auto_confirmed" });
-    if (done.ok) result.autoConfirmed += 1;
-  }
+  result.autoConfirmed = await eachDue(
+    "SELECT * FROM work_jobs WHERE status = 'completed' AND confirm_by IS NOT NULL AND confirm_by <= datetime('now') AND provider_id IS NOT NULL",
+    [],
+    "confirm_by",
+    async (job) => (await settleJob(job, { from: ["completed"], to: "settled", refundUgx: 0, actor: { id: null, kind: "system" }, action: "auto_confirmed" })).ok,
+  );
 
   await db.execute({
     sql: `DELETE FROM work_money WHERE kind = 'hold' AND status = 'pending' AND job_id IN (SELECT id FROM work_jobs WHERE status = 'pending_payment' AND created_at <= datetime('now', '-15 minutes'))`,

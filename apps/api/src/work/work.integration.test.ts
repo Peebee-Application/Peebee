@@ -98,7 +98,7 @@ async function setup() {
 }
 
 test("work: split of held money always adds up", () => {
-  for (const [held, pct, refund] of [[70000, 15, 0], [70000, 15, 70000], [70000, 15, 35000], [33333, 12.5, 11111], [1, 60, 0], [10000, 0, 2500]] as const) {
+  for (const [held, pct, refund] of [[70000, 15, 0], [70000, 15, 70000], [70000, 15, 35000], [33333, 12.5, 11111], [1, 60, 0], [10000, 0, 2500], [85000, 15, 0], [33333, 15, 0], [99999, 15, 0], [85000, 15, 68000], [33333, 15, 26666], [99999, 15, 79999]] as const) {
     const s = splitHeld(held, pct, refund);
     assert.equal(s.refund + s.commission + s.payout, held, `${held}/${pct}/${refund}`);
     assert.ok(s.payout >= 0 && s.commission >= 0 && s.refund >= 0);
@@ -1010,7 +1010,7 @@ test("work: fix quotes hold nothing until the customer chooses, then pay the pro
   assert.equal(detail.json.offers.length, 2);
   const picked = (detail.json.offers as Json[]).find((o) => o.priceUgx === 45_000);
   assert.ok(picked, "the 45,000 quote is listed");
-  const chosen = await call(`/jobs/${jobId}/offers/${picked.id}/select`, { token: customer, body: {} });
+  const chosen = await call(`/jobs/${jobId}/offers/${picked.id}/select`, { token: customer, body: { priceUgx: 45_000, version: picked.version ?? 1 } });
   assert.equal(chosen.status, 200, JSON.stringify(chosen.json));
   assert.equal(chosen.json.job.status, "booked");
   assert.equal(chosen.json.job.heldUgx, 45_000);
@@ -1019,7 +1019,9 @@ test("work: fix quotes hold nothing until the customer chooses, then pay the pro
   assert.equal(await wallet("fix_cust"), 155_000, "the quote is held, with no customer fee on top");
 
   assert.equal((await call(`/provider/jobs/${jobId}/start`, { token: proA.token, body: {} })).status, 200);
-  assert.equal((await call(`/provider/jobs/${jobId}/complete`, { token: proA.token, body: {} })).status, 200);
+  const hidden = await call(`/provider/jobs/${jobId}`, { token: proA.token });
+  assert.equal(hidden.json.job.finishCode, null, "the pro is not sent the finish code");
+  assert.equal((await call(`/provider/jobs/${jobId}/complete`, { token: proA.token, body: { code: chosen.json.job.finishCode } })).status, 200);
   assert.equal((await call(`/jobs/${jobId}/confirm`, { token: customer, body: {} })).status, 200);
   assert.equal(await earnings("fix_a"), 38_250, "45,000 less the 15% provider-side commission");
   assert.equal(await wallet("fix_cust"), 155_000);

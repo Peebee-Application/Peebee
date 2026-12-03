@@ -4,11 +4,12 @@ import type { WorkJob } from "@peebee/shared";
 import { Briefcase, CheckCircle2, Clock, MapPin, Power } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { JobPhotos } from "../components/JobPhotos";
 import { StatusBadge } from "../components/StatusBadge";
 import { TabBar } from "../components/TabBar";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
-import { estimatedEarnings, ugx, whenLabel } from "../lib/format";
+import { estimatedEarnings, parseDbTime, ugx, whenLabel } from "../lib/format";
 
 export default function HomePage() {
   const { provider, canWork, isOwner, refreshProvider } = useAuth();
@@ -19,6 +20,7 @@ export default function HomePage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<"open" | "mine">("open");
   const [showAll, setShowAll] = useState(false);
+  const [notices, setNotices] = useState<{ id: string; jobId: string | null; title: string; body: string }[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -28,6 +30,10 @@ export default function HomePage() {
       ]);
       setActive(mine.jobs.filter((j) => ["assigned", "quoted", "booked", "in_progress", "completed", "disputed"].includes(j.status)));
       setOpen(feed.jobs);
+      if (isOwner) {
+        const inbox = await api.workNotices().catch(() => ({ notices: [] }));
+        setNotices(inbox.notices);
+      }
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -64,7 +70,7 @@ export default function HomePage() {
     }
   }
 
-  async function accept(job: WorkJob, priceUgx?: number) {
+  async function accept(job: WorkJob, priceUgx?: number, etaMinutes?: number) {
     setBusyId(job.id);
     setError(null);
     setNotice(null);
@@ -73,7 +79,7 @@ export default function HomePage() {
         await api.workAcceptJob(job.id);
         setNotice("Accepted. It is yours.");
       } else {
-        await api.workOfferOnJob(job.id, priceUgx ? { priceUgx } : {});
+        await api.workOfferOnJob(job.id, { ...(priceUgx ? { priceUgx } : {}), ...(etaMinutes ? { etaMinutes } : {}) });
         setNotice(priceUgx ? "Quote sent." : "Offer sent.");
       }
       await load();
@@ -111,6 +117,13 @@ export default function HomePage() {
         </button>
       )}
 
+      {notices.map((n) => (
+        <Link key={n.id} href={n.jobId ? `/jobs/${n.jobId}` : "/jobs"} onClick={() => void api.workReadNotice(n.id)} className="block rounded-3xl bg-gold p-4 text-ink-gold" role="status">
+          <p className="text-xl font-black">{n.title}</p>
+          <p className="text-base">{n.body}</p>
+        </Link>
+      ))}
+
       {error && <div className="rounded-2xl bg-red-500/10 p-3 text-lg font-bold text-red-600" role="alert">{error}</div>}
       {notice && <div className="rounded-2xl bg-green/10 p-3 text-lg font-bold text-green" role="status">{notice}</div>}
 
@@ -136,10 +149,13 @@ export default function HomePage() {
         ) : (
           <div key={j.id} className="home-card space-y-3 !p-4">
             <JobSummary job={j} />
+            {needsFixQuote(j) ? <QuoteCountdown job={j} /> : null}
+            {needsFixQuote(j) ? <JobPhotos jobId={j.id} canAdd={false} /> : null}
+            {j.quotesFull ? <p className="text-lg font-bold text-ink" role="status">Quotes are full on this job.</p> : null}
             {j.myOffer ? (
               <p className="text-lg font-bold text-gold">Offer sent{j.myOffer.price_ugx ? ` · ${ugx(j.myOffer.price_ugx)}` : ""}. Waiting.</p>
             ) : (
-              <OpenJobAction job={j} busy={busyId === j.id} onAccept={(price) => accept(j, price)} />
+              <OpenJobAction job={j} busy={busyId === j.id} onAccept={(price, eta) => accept(j, price, eta)} />
             )}
           </div>
         ),
@@ -171,9 +187,26 @@ function needsFixQuote(job: WorkJob): boolean {
   return job.service.type === "fix" && job.pricingMode === "quote" && job.matchingMode === "customer_picks" && job.priceUgx === 0;
 }
 
-function OpenJobAction({ job, busy, onAccept }: { job: WorkJob; busy: boolean; onAccept: (price?: number) => void }) {
+function QuoteCountdown({ job }: { job: WorkJob }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  if (!job.expiresAt) return null;
+  const left = parseDbTime(job.expiresAt).getTime() - now;
+  if (left <= 0) return <p className="text-lg font-bold text-ink" role="status">The quote window has closed.</p>;
+  const mins = Math.floor(left / 60_000);
+  const secs = Math.floor((left % 60_000) / 1000);
+  return <p className="text-lg font-bold text-ink" role="timer">{mins}:{String(secs).padStart(2, "0")} left to quote</p>;
+}
+
+function OpenJobAction({ job, busy, onAccept }: { job: WorkJob; busy: boolean; onAccept: (price?: number, eta?: number) => void }) {
   const [price, setPrice] = useState("");
+  const [eta, setEta] = useState("");
   const amount = Number(price);
+  const etaMinutes = Number(eta);
+  const floor = job.minQuoteUgx ?? 1;
   if (!needsFixQuote(job)) {
     return (
       <button type="button" onClick={() => onAccept()} disabled={busy} className="min-h-16 w-full rounded-2xl bg-gold text-xl font-extrabold text-ink-gold transition active:scale-[0.98] disabled:opacity-50">
@@ -184,11 +217,15 @@ function OpenJobAction({ job, busy, onAccept }: { job: WorkJob; busy: boolean; o
   return (
     <div className="space-y-2">
       <label className="field-box block rounded-2xl px-4 py-3">
-        <span className="text-sm font-bold text-ink-500">Your quote (UGX)</span>
-        <input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))} className="w-full border-0 p-0 text-lg font-bold text-ink outline-none" aria-label="Your quote in UGX" />
+        <span className="text-sm font-bold text-ink-500">Your quote (UGX) · at least {ugx(floor)}</span>
+        <input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))} className="w-full border-0 bg-transparent p-0 text-lg font-bold text-ink outline-none" aria-label="Your quote in UGX" />
       </label>
-      <button type="button" onClick={() => onAccept(amount)} disabled={busy || amount < 1} className="min-h-16 w-full rounded-2xl bg-gold text-xl font-extrabold text-ink-gold transition active:scale-[0.98] disabled:opacity-50">
-        {busy ? "Please wait…" : "Send quote"}
+      <label className="field-box block rounded-2xl px-4 py-3">
+        <span className="text-sm font-bold text-ink-500">Minutes until you arrive (optional)</span>
+        <input inputMode="numeric" value={eta} onChange={(e) => setEta(e.target.value.replace(/\D/g, ""))} className="w-full border-0 bg-transparent p-0 text-lg font-bold text-ink outline-none" aria-label="Minutes until you arrive" />
+      </label>
+      <button type="button" onClick={() => onAccept(amount, etaMinutes || undefined)} disabled={busy || amount < floor || !!job.quotesFull} className="min-h-16 w-full rounded-2xl bg-gold text-xl font-extrabold text-ink-gold transition active:scale-[0.98] disabled:opacity-50">
+        {busy ? "Please wait…" : job.quotesFull ? "Quotes are full" : "Send quote"}
       </button>
     </div>
   );

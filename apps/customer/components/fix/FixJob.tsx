@@ -5,6 +5,7 @@ import { Bell, Check, Clock, MessageCircle, Phone, Shield, Star, Wrench } from "
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ApiError } from "@peebee/shared";
 import { api } from "../../lib/api";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { WorkChat } from "../work/WorkChat";
@@ -31,6 +32,7 @@ export function FixJob({ detail, settings, onChanged }: { detail: Detail; settin
   const [reduce, setReduce] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [problem, setProblem] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState("");
   const [stars, setStars] = useState(job.rating ?? 0);
   const [tags, setTags] = useState<string[]>([]);
@@ -87,8 +89,22 @@ export function FixJob({ detail, settings, onChanged }: { detail: Detail; settin
 
   async function hold() {
     if (!chosen) return;
-    await run(() => api.workSelectOffer(job.id, chosen.id), `${chosen.provider.name.split(" ")[0]} is confirmed. UGX ${chosen.priceUgx.toLocaleString("en-UG")} is held.`);
-    setChosen(null);
+    const seen = chosen;
+    let ok = false;
+    await run(async () => {
+      try {
+        await api.workSelectOffer(job.id, seen.id, { priceUgx: seen.priceUgx, version: seen.version ?? 1 });
+        ok = true;
+      } catch (err) {
+        if (err instanceof ApiError && err.code === "quote_changed") {
+          const price = Number(err.details?.priceUgx);
+          const version = Number(err.details?.version);
+          if (price > 0) setChosen({ ...seen, priceUgx: price, version: Number.isFinite(version) ? version : seen.version });
+        }
+        throw err;
+      }
+    }, `${seen.provider.name.split(" ")[0]} is confirmed. UGX ${seen.priceUgx.toLocaleString("en-UG")} is held.`);
+    if (ok) setChosen(null);
   }
 
   const confirmNav = holding
@@ -98,7 +114,8 @@ export function FixJob({ detail, settings, onChanged }: { detail: Detail; settin
     : null;
   useRegisterNavPrimaryAction(confirmNav);
 
-  const screen = holding ? "confirm"
+  const screen = cancelling ? "cancel"
+    : holding ? "confirm"
     : job.status === "open" && offers.length > 0 ? "quotes"
     : job.status === "open" && !windowOver ? "waiting"
     : job.status === "open" || job.status === "expired" ? "empty"
@@ -116,25 +133,23 @@ export function FixJob({ detail, settings, onChanged }: { detail: Detail; settin
       <Notice failure={failure} inlineTopUp={!!topUp} />
       {topUp ? <WorkTopUp key={topUp.nonce} neededUgx={topUp.needed} onCredited={() => void hold()} /> : null}
 
-      {screen === "waiting" ? <Waiting job={job} leftMs={leftMs} windowMs={Math.max(60_000, expires - (parseWorkDate(job.createdAt)?.getTime() ?? now))} onCancel={() => void run(() => api.workCancel(job.id, "Changed my mind"), "Job cancelled.")} busy={busy} /> : null}
-      {screen === "quotes" ? <QuoteList offers={sorted} sort={setSort} active={sort} onChoose={setChosen} /> : null}
-      {screen === "empty" ? <NoQuotes job={job} busy={busy} onCancel={() => void run(() => api.workCancel(job.id, "No quotes"), "Job cancelled.")} /> : null}
+      {screen === "waiting" ? <Waiting job={job} leftMs={leftMs} windowMs={Math.max(60_000, expires - (parseWorkDate(job.createdAt)?.getTime() ?? now))} onCancel={() => setCancelling(true)} busy={busy} /> : null}
+      {screen === "quotes" ? <QuoteList offers={sorted} sort={setSort} active={sort} onChoose={setChosen} deadlineMinutes={settings?.fixSelectionDeadlineMinutes ?? 60} windowOver={windowOver} /> : null}
+      {screen === "empty" ? <NoQuotes job={job} busy={busy} onCancel={() => setCancelling(true)} /> : null}
       {screen === "confirm" && chosen ? (
-        <Confirm offer={chosen} job={job} balance={balance} busy={busy} reduce={reduce} onHold={() => void hold()} />
+        <Confirm offer={chosen} job={job} balance={balance} busy={busy} reduce={reduce} settings={settings} onHold={() => void hold()} />
       ) : null}
-      {screen === "status" ? <Status job={job} settings={settings} onCancel={has("cancel") ? () => void run(() => api.workCancel(job.id, "No longer needed"), "Job cancelled.") : null} busy={busy} /> : null}
+      {screen === "cancel" ? <CancelTerms settings={settings} etaMinutes={chosen?.etaMinutes ?? null} busy={busy} onKeep={() => setCancelling(false)} onCancel={() => void run(() => api.workCancel(job.id, "Cancelled by customer"), "Job cancelled.")} /> : null}
+      {screen === "status" ? <Status job={job} settings={settings} onCancel={has("cancel") ? () => setCancelling(true) : null} busy={busy} /> : null}
       {screen === "done" ? (
         <Done job={job} stars={stars} setStars={setStars} tags={tags} setTags={setTags} comment={comment} setComment={setComment} problem={problem} setProblem={setProblem} reason={reason} setReason={setReason} busy={busy}
-          canConfirm={has("confirm")} canReport={has("report_problem")} canRate={has("rate") || job.status === "completed"}
-          onConfirm={() => void run(() => api.workConfirm(job.id), "Confirmed. The pro has been paid.")}
+          canConfirm={has("confirm")} canReport={has("report_problem")} canRate={has("rate")}
+          onConfirm={() => void run(() => api.workConfirm(job.id), "Confirmed. The payment is released.")}
           onReport={() => { if (reason.trim().length < 5) return setFailure({ message: "Tell us what went wrong, in a few words.", topUp: false, upgradePending: false, disabled: false }); return run(() => api.workReportProblem(job.id, reason.trim()), "Reported. Peebee will look at it."); }}
           onRate={() => {
             if (stars < 1) return setFailure({ message: "Choose a star rating.", topUp: false, upgradePending: false, disabled: false });
             const review = [...tags, comment.trim()].filter(Boolean).join(". ");
-            return run(async () => {
-              if (job.status === "completed") await api.workConfirm(job.id);
-              await api.workRate(job.id, stars, review);
-            }, "Thanks. Your rating is in.");
+            return run(() => api.workRate(job.id, stars, review), "Thanks. Your rating is in.");
           }}
         />
       ) : null}
@@ -151,6 +166,7 @@ function titleFor(screen: string, count: number, job: WorkJob, chosen: Offer | n
   if (screen === "quotes") return `${count} quote${count === 1 ? "" : "s"}`;
   if (screen === "empty") return "No quotes yet";
   if (screen === "confirm") return `Confirm ${chosen?.provider.name ?? "this pro"}.`;
+  if (screen === "cancel") return "Cancel this job?";
   if (screen === "done") return "Job done?";
   if (job.status === "in_progress") return `${firstName(job.provider?.name)} is working`;
   if (job.status === "booked") return `${firstName(job.provider?.name)} is on the way`;
@@ -182,7 +198,7 @@ function Waiting({ job, leftMs, windowMs, onCancel, busy }: { job: WorkJob; left
   );
 }
 
-function QuoteList({ offers, sort, active, onChoose }: { offers: Offer[]; sort: (s: Sort) => void; active: Sort; onChoose: (o: Offer) => void }) {
+function QuoteList({ offers, sort, active, onChoose, deadlineMinutes, windowOver }: { offers: Offer[]; sort: (s: Sort) => void; active: Sort; onChoose: (o: Offer) => void; deadlineMinutes: number; windowOver: boolean }) {
   return (
     <div className="space-y-3">
       <div className="flex gap-2" role="group" aria-label="Sort quotes">
@@ -207,6 +223,7 @@ function QuoteList({ offers, sort, active, onChoose }: { offers: Offer[]; sort: 
           </li>
         ))}
       </ul>
+      {windowOver ? <p className="text-sm font-semibold text-ink" role="status">The quote window has closed. You have about {deadlineMinutes} minutes to choose one.</p> : null}
       <p className="flex gap-2 text-xs leading-relaxed text-ink-500"><Shield className="h-4 w-4 shrink-0 text-gold" aria-hidden /> Each price is the pro&apos;s quote for this job. You pay nothing until you accept one.</p>
     </div>
   );
@@ -228,7 +245,24 @@ function NoQuotes({ job, busy, onCancel }: { job: WorkJob; busy: boolean; onCanc
   );
 }
 
-function Confirm({ offer, job, balance, busy, reduce, onHold }: { offer: Offer; job: WorkJob; balance: number | null; busy: boolean; reduce: boolean; onHold: () => void }) {
+function CancelTerms({ settings, etaMinutes, busy, onKeep, onCancel }: { settings: WorkPublicSettings | null; etaMinutes: number | null; busy: boolean; onKeep: () => void; onCancel: () => void }) {
+  const free = settings?.freeCancelMinutes ?? 10;
+  const fee = settings?.lateCancelFeePercent ?? 20;
+  const grace = settings?.fixNoShowGraceMinutes ?? 15;
+  return (
+    <div className="space-y-3">
+      <div className="rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 text-sm leading-relaxed">
+        <p>Cancel is free for {free} minutes after the pro is confirmed.</p>
+        <p className="mt-2">After that, {fee}% of the amount held goes to the pro. You pay the quote itself, with no extra customer fee.</p>
+        <p className="mt-2">If the pro has not arrived by their ETA{etaMinutes != null ? ` (about ${etaMinutes} min)` : ""} plus {grace} minutes, you can cancel for free and the pro gets a strike.</p>
+      </div>
+      <button type="button" disabled={busy} onClick={onCancel} className="min-h-12 w-full rounded-full bg-[rgb(var(--color-danger))] font-bold text-white disabled:opacity-50">{busy ? "Cancelling…" : "Cancel job"}</button>
+      <button type="button" disabled={busy} onClick={onKeep} className={secondaryBtn}>Keep the job</button>
+    </div>
+  );
+}
+
+function Confirm({ offer, job, balance, busy, reduce, settings, onHold }: { offer: Offer; job: WorkJob; balance: number | null; busy: boolean; reduce: boolean; settings: WorkPublicSettings | null; onHold: () => void }) {
   const short = balance != null && balance < offer.priceUgx;
   return (
     <div className="space-y-3">
@@ -254,6 +288,7 @@ function Confirm({ offer, job, balance, busy, reduce, onHold }: { offer: Offer; 
         <p className="text-xs font-bold tracking-wide text-gold">TOTAL TO HOLD</p>
         <p className="text-3xl font-bold">{formatUgx(offer.priceUgx)}</p>
         <p className="mt-1 text-xs text-ink-500">Held until you confirm the job is done. Peebee&apos;s commission stays on the pro&apos;s side.</p>
+        <p className="mt-2 text-xs leading-relaxed text-ink-500">Cancel is free for {settings?.freeCancelMinutes ?? 10} minutes. After that, a {settings?.lateCancelFeePercent ?? 20}% fee applies. If they have not arrived by their ETA plus {settings?.fixNoShowGraceMinutes ?? 15} minutes, cancel is free.</p>
       </div>
       {short ? <p className="text-sm text-ink-500">Your wallet is short by {formatUgx(offer.priceUgx - (balance ?? 0))}. Top up, then confirm.</p> : null}
       {reduce ? null : <button type="button" disabled={busy} onClick={onHold} className="min-h-12 w-full rounded-full bg-[rgb(var(--surface-muted))] font-semibold disabled:opacity-50">Tap to confirm instead</button>}
@@ -320,7 +355,7 @@ function Done(props: {
             <p className="text-sm text-ink-500">{job.fix?.answers[0]?.answer ?? job.service.name} · {formatUgx(job.heldUgx || job.priceUgx)} held</p>
           </div>
         </div>
-        {canConfirm ? <button type="button" disabled={busy} onClick={onConfirm} className={primaryBtn}>{busy ? "Working…" : "Confirm completed"}</button> : null}
+        {canConfirm ? <button type="button" disabled={busy} onClick={onConfirm} className={primaryBtn}>{busy ? "Working…" : `Confirm & release ${formatUgx(job.heldUgx || job.priceUgx)}`}</button> : null}
         {canReport ? <button type="button" onClick={() => setProblem(!problem)} className={secondaryBtn}>Report a problem</button> : null}
         {problem ? (
           <div className="space-y-2">
@@ -330,7 +365,7 @@ function Done(props: {
           </div>
         ) : null}
       </div>
-      {canRate || canConfirm ? (
+      {canRate ? (
         <div className="space-y-3">
           <p className="font-bold">How was {firstName(job.provider?.name)}?</p>
           <div className="flex gap-2" role="radiogroup" aria-label="Star rating">

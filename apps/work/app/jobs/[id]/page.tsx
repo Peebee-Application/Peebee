@@ -9,7 +9,7 @@ import { api, errorMessage } from "../../../lib/api";
 import { JobChat } from "../../../components/JobChat";
 import { JobPhotos } from "../../../components/JobPhotos";
 import { ShareLocation } from "../../../components/ShareLocation";
-import { estimatedEarnings, ugx, whenLabel } from "../../../lib/format";
+import { estimatedEarnings, parseDbTime, ugx, whenLabel } from "../../../lib/format";
 import Link from "next/link";
 
 export default function JobPage() {
@@ -20,7 +20,10 @@ export default function JobPage() {
   const [staff, setStaff] = useState<WorkStaffMember[]>([]);
   const [flags, setFlags] = useState<WorkPublicSettings | null>(null);
   const [quote, setQuote] = useState("");
+  const [eta, setEta] = useState("");
+  const [code, setCode] = useState("");
   const [note, setNote] = useState("");
+  const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,6 +40,10 @@ export default function JobPage() {
 
   useEffect(() => { load(); }, [load]); // eslint-disable-line react-hooks/set-state-in-effect -- load this job after mount
   useEffect(() => { api.workCatalog().then((r) => setFlags(r.settings)).catch(() => {}); }, []);
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -97,13 +104,21 @@ export default function JobPage() {
         </section>
       )}
 
+      {job.hasVoiceNote ? <VoiceNote jobId={job.id} /> : null}
+
       {owner && job.status === "open" && job.matchingMode === "customer_picks" && job.pricingMode === "quote" && (
         <section className="space-y-3">
+          {job.expiresAt ? <QuoteClock expiresAt={job.expiresAt} now={now} /> : null}
+          {job.quotesFull ? <p className="text-lg font-bold text-ink" role="status">Quotes are full.</p> : null}
           <label className="field-box block rounded-2xl px-4 py-3">
-            <span className="text-base font-bold text-ink-500">Your quote for this job (UGX)</span>
-            <input inputMode="numeric" value={quote} onChange={(e) => setQuote(e.target.value.replace(/\D/g, ""))} className="w-full border-0 p-0 text-lg font-medium text-ink outline-none" />
+            <span className="text-base font-bold text-ink-500">Your quote (UGX){job.service.type === "fix" && flags?.fixMinQuoteUgx ? ` · at least ${ugx(flags.fixMinQuoteUgx)}` : ""}</span>
+            <input inputMode="numeric" value={quote} onChange={(e) => setQuote(e.target.value.replace(/\D/g, ""))} className="w-full border-0 bg-transparent p-0 text-lg font-medium text-ink outline-none" aria-label="Your quote in UGX" />
           </label>
-          <button type="button" disabled={busy || !quoteNum} onClick={() => run(() => api.workOfferOnJob(job.id, { priceUgx: quoteNum }))} className={btn}>Send quote</button>
+          <label className="field-box block rounded-2xl px-4 py-3">
+            <span className="text-base font-bold text-ink-500">Minutes until you arrive</span>
+            <input inputMode="numeric" value={eta} onChange={(e) => setEta(e.target.value.replace(/\D/g, ""))} className="w-full border-0 bg-transparent p-0 text-lg font-medium text-ink outline-none" aria-label="Minutes until you arrive" />
+          </label>
+          <button type="button" disabled={busy || !quoteNum || (job.service.type === "fix" && !!flags?.fixMinQuoteUgx && quoteNum < flags.fixMinQuoteUgx) || !!job.quotesFull} onClick={() => run(() => api.workOfferOnJob(job.id, { priceUgx: quoteNum, ...(eta ? { etaMinutes: Number(eta) } : {}) }))} className={btn}>{job.quotesFull ? "Quotes are full" : "Send quote"}</button>
         </section>
       )}
 
@@ -131,7 +146,13 @@ export default function JobPage() {
             <span className="text-base font-bold text-ink-500">Note for the customer (optional)</span>
             <textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className="w-full resize-none text-lg font-medium text-ink outline-none" />
           </label>
-          <button type="button" disabled={busy} onClick={() => run(() => api.workCompleteJob(job.id, note.trim() || undefined))} className={btn}>Mark as finished</button>
+          {job.service.type === "fix" && flags?.fixFinishCodeRequired !== false && (
+            <label className="field-box block rounded-2xl px-4 py-3">
+              <span className="text-base font-bold text-ink-500">Finish code from the customer</span>
+              <input inputMode="numeric" autoComplete="one-time-code" maxLength={4} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 4))} className="w-full border-0 bg-transparent p-0 text-3xl font-black tracking-widest text-ink outline-none" aria-label="Finish code" />
+            </label>
+          )}
+          <button type="button" disabled={busy || (job.service.type === "fix" && flags?.fixFinishCodeRequired !== false && code.length !== 4)} onClick={() => run(() => api.workCompleteJob(job.id, note.trim() || undefined, code || undefined))} className={btn}>Mark as finished</button>
         </section>
       )}
 
@@ -167,6 +188,36 @@ export default function JobPage() {
         </button>
       )}
     </div>
+  );
+}
+
+function QuoteClock({ expiresAt, now }: { expiresAt: string; now: number }) {
+  const left = parseDbTime(expiresAt).getTime() - now;
+  if (left <= 0) return <p className="text-lg font-bold text-ink" role="status">The quote window has closed.</p>;
+  const mins = Math.floor(left / 60_000);
+  const secs = Math.floor((left % 60_000) / 1000);
+  return <p className="text-lg font-bold text-ink" role="timer">{mins}:{String(secs).padStart(2, "0")} left to quote</p>;
+}
+
+function VoiceNote({ jobId }: { jobId: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let url: string | null = null;
+    let cancelled = false;
+    api.workVoiceBlob(jobId).then((blob) => {
+      if (cancelled) return;
+      url = URL.createObjectURL(blob);
+      setSrc(url);
+    }).catch(() => { if (!cancelled) setError("The voice note couldn't be played. Try again."); });
+    return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
+  }, [jobId]);
+  return (
+    <section className="home-card space-y-2 p-4">
+      <h2 className="text-base font-black uppercase tracking-wider text-ink-500">Voice note</h2>
+      {error ? <p className="text-base font-bold text-red-600" role="alert">{error}</p> : null}
+      {src ? <audio controls src={src} className="w-full" /> : !error ? <p className="text-base text-ink-500">Loading the voice note…</p> : null}
+    </section>
   );
 }
 

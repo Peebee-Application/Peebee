@@ -12,6 +12,8 @@ export type FixTrade = {
   /** Catalogue row providers opt into. Existing trades keep their seeded ids. */
   serviceId: string;
   popular: boolean;
+  /** Admin can turn a trade off. Missing means on, so older saved lists keep working. */
+  enabled: boolean;
   questions: FixQuestion[];
   photoPrompt: string;
   voicePrompt: string;
@@ -45,6 +47,7 @@ function trade(
     name,
     serviceId,
     popular,
+    enabled: true,
     photoPrompt: photo,
     voicePrompt: voice,
     questions: questions.map(([prompt, chips], i) => ({
@@ -126,7 +129,7 @@ function cleanTrade(value: unknown): FixTrade | null {
   if (questions.length < 2) return null;
   const photoPrompt = String(row.photoPrompt ?? photo).trim().slice(0, 160) || photo;
   const voicePrompt = String(row.voicePrompt ?? voice).trim().slice(0, 160) || voice;
-  return { id: idRaw, name, serviceId, popular: row.popular === true, questions, photoPrompt, voicePrompt };
+  return { id: idRaw, name, serviceId, popular: row.popular === true, enabled: row.enabled !== false, questions, photoPrompt, voicePrompt };
 }
 
 /** Admin JSON, or the seeded trades when the stored value is missing or unusable. */
