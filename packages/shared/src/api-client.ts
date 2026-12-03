@@ -251,13 +251,16 @@ export class ApiError extends Error {
   status: number;
   code?: string;
   issues?: ApiValidationIssue[];
+  /** Extra fields from the error body, such as a quote's new price. */
+  details?: Record<string, unknown>;
 
-  constructor(status: number, code: string | undefined, message: string, issues?: ApiValidationIssue[]) {
+  constructor(status: number, code: string | undefined, message: string, issues?: ApiValidationIssue[], details?: Record<string, unknown>) {
     super(`API ${status}: ${message}`);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.issues = issues;
+    this.details = details;
   }
 }
 
@@ -413,11 +416,15 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         endServerPractice();
         window.location.replace("/");
       } else if (!anonymous && res.status === 401 && getToken?.()) onUnauthorized?.();
-      const body = await res.json().catch(() => ({}));
-      const code = (body as { error?: string }).error;
-      const message = (body as { message?: string }).message ?? code ?? res.statusText;
-      const issues = (body as { issues?: ApiValidationIssue[] }).issues;
-      throw new ApiError(res.status, code, message, issues);
+      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      const code = typeof body.error === "string" ? body.error : undefined;
+      const message = (typeof body.message === "string" ? body.message : undefined) ?? code ?? res.statusText;
+      const issues = body.issues as ApiValidationIssue[] | undefined;
+      const details = { ...body };
+      delete details.error;
+      delete details.message;
+      delete details.issues;
+      throw new ApiError(res.status, code, message, issues, Object.keys(details).length ? details : undefined);
     }
     return (await res.json()) as T;
   }
@@ -4025,6 +4032,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     ...videoAdsMethods(request),
     ...channelsMethods(request),
     /** A job photo as a Blob (private: the request carries the sign-in header, so it can't be a plain image URL). */
+    async workVoiceBlob(jobId: string): Promise<Blob> {
+      const res = await f(`${root}/v1/work/fix/jobs/${encodeURIComponent(jobId)}/voice-note`, { headers: authHeaders() });
+      if (!res.ok) throw new Error("Couldn't play the voice note.");
+      return res.blob();
+    },
     async workPhotoBlob(photoId: string): Promise<Blob> {
       const res = await f(`${root}/v1/work/photos/${encodeURIComponent(photoId)}`, { headers: authHeaders() });
       if (!res.ok) throw new Error("Couldn't load the photo.");

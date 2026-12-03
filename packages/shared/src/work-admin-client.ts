@@ -64,6 +64,10 @@ export type WorkAdminProviderRow = {
   status_note: string | null;
   approved_at: string | null;
   created_at: string;
+  environment?: "live" | "sandbox" | string;
+  strikes?: number;
+  /** Comma-separated catalogue ids, for the services editor. */
+  service_ids?: string | null;
 };
 
 export type WorkAdminProvider = WorkAdminProviderRow & {
@@ -186,6 +190,16 @@ export type WorkAdminSettings = {
   fixQuoteWindowMinutes?: number;
   /** Most quotes one Fix job collects. Default 5. */
   fixMaxQuotes?: number;
+  fixFinishCodeRequired?: boolean;
+  fixFinishCodeAttempts?: number;
+  fixFinishCodeLockMinutes?: number;
+  fixSelectionDeadlineMinutes?: number;
+  fixMinQuoteUgx?: number;
+  fixNoShowGraceMinutes?: number;
+  fixEtaMinutesPerKm?: number;
+  fixEtaMinMinutes?: number;
+  fixVoiceMaxKb?: number;
+  fixVoiceMaxSeconds?: number;
   /** Per-trade questions and photo/voice prompts. Absent until the API sends them. */
   fixTrades?: import("./fix-trades.js").FixTrade[];
 };
@@ -212,6 +226,16 @@ export const WORK_SETTINGS_EXTRA_DEFAULTS = {
   scheduleTomorrowTime: "09:00",
   fixQuoteWindowMinutes: 20,
   fixMaxQuotes: 5,
+  fixFinishCodeRequired: true,
+  fixFinishCodeAttempts: 5,
+  fixFinishCodeLockMinutes: 15,
+  fixSelectionDeadlineMinutes: 60,
+  fixMinQuoteUgx: 5000,
+  fixNoShowGraceMinutes: 15,
+  fixEtaMinutesPerKm: 4,
+  fixEtaMinMinutes: 10,
+  fixVoiceMaxKb: 8192,
+  fixVoiceMaxSeconds: 60,
 } as const;
 
 export type WorkFlagKind = "cancel_after_onsite" | "cancel_no_location";
@@ -288,6 +312,18 @@ export function workAdminMethods(request: Request) {
     /** `note` is optional on the API (trimmed to 300 characters). */
     workAdminProviderAction(providerId: string, action: WorkProviderAction, note?: string) {
       return post<{ ok: true }>(`/v1/work/admin/providers/${enc(providerId)}/${action}`, { note });
+    },
+    workAdminProviderEnvironment(providerId: string, environment: "live" | "sandbox") {
+      return post<{ ok: true; environment: "live" | "sandbox" }>(`/v1/work/admin/providers/${enc(providerId)}/environment`, { environment });
+    },
+    workAdminProviderEnvironmentBulk(providerIds: string[], environment: "live" | "sandbox") {
+      return post<{ updated: string[]; skipped: { id: string; message: string }[]; environment: "live" | "sandbox" }>("/v1/work/admin/providers/bulk-environment", { providerIds, environment });
+    },
+    workAdminProviderServices(providerId: string, serviceIds: string[]) {
+      return request<{ ok: true; serviceIds: string[] }>(`/v1/work/admin/providers/${enc(providerId)}/services`, { method: "PUT", body: JSON.stringify({ serviceIds }) });
+    },
+    workAdminFixCoverage() {
+      return request<{ trades: { id: string; name: string; serviceId: string; enabled: boolean; liveProviders: number }[] }>("/v1/work/admin/fix-coverage");
     },
 
     // ---- Jobs ----

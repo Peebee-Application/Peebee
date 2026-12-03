@@ -6,12 +6,13 @@ import { newId } from "../lib/ids.js";
 import { getPlatformEnvironment, getWalletAccountSettings } from "../lib/settings.js";
 import { ensureProviderWorkWallet, providerWorkWalletBalance } from "../wallet/provider-work-wallet.js";
 import { personalWalletIsActive } from "../wallet/personal-wallet.js";
-import { hasTable } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
 import { notifyUser } from "../lib/webpush.js";
+import { checkFinishCode } from "./fix.js";
 import { assignProvider, getJob, jobView, providerCancel } from "./jobs.js";
 import { hasFreshLocation } from "./onsite.js";
 import { canWork, fromDb, inHours, logEvent, notifyCustomer, openJobsFor, providerFor, toDb, transition, workOnsiteReady, type Row } from "./service.js";
-import { getWorkSettings } from "./settings.js";
+import { getWorkSettings, payoutReleaseHours } from "./settings.js";
 
 export const providerRoutes = new Hono();
 
@@ -99,6 +100,59 @@ providerRoutes.post("/provider/register", async (c) => {
   }
   const created = (await providerFor(user.sub))!;
   return c.json({ provider: await profileView(created.provider, created.role) }, 201);
+});
+
+/** Active services the owner can add or remove, including Fix trades such as Mechanic. */
+providerRoutes.get("/provider/services", async (c) => {
+  const ctx = await providerFor(c.get("user").sub);
+  if (!ctx) return c.json(NOT_PROVIDER, 404);
+  if (ctx.role !== "owner") return c.json({ error: "forbidden", message: "Only the account owner can change services." }, 403);
+  const settings = await getWorkSettings();
+  if (settings.serviceTypes.includes("fix")) {
+    for (const trade of settings.fixTrades.filter((t) => t.enabled)) {
+      const existing = (await db.execute({ sql: "SELECT id FROM work_services WHERE id = ?", args: [trade.serviceId] })).rows[0];
+      if (!existing) {
+        await db.execute({
+          sql: `INSERT OR IGNORE INTO work_services (id, type, category, name, description, pricing_mode, unit_label, unit_price_ugx, callout_fee_ugx, min_quantity, max_quantity, sort_order, active)
+                VALUES (?, 'fix', ?, ?, ?, 'quote', 'job', 0, 0, 1, 1, 200, 1)`,
+          args: [trade.serviceId, trade.id, trade.name, `${trade.name}. Compare quotes from pros near you.`],
+        });
+      }
+    }
+  }
+  const types = settings.serviceTypes;
+  if (types.length === 0) return c.json({ services: [], minQuoteUgx: settings.fixMinQuoteUgx, finishCodeRequired: settings.fixFinishCodeRequired });
+  const rows = (await db.execute({
+    sql: `SELECT id, type, category, name FROM work_services WHERE active = 1 AND type IN (${types.map(() => "?").join(", ")}) ORDER BY sort_order, name`,
+    args: types,
+  })).rows;
+  return c.json({
+    services: rows,
+    minQuoteUgx: settings.fixMinQuoteUgx,
+    maxQuoteUgx: settings.maxQuoteUgx,
+    finishCodeRequired: settings.fixFinishCodeRequired,
+    quoteWindowMinutes: settings.fixQuoteWindowMinutes,
+  });
+});
+
+providerRoutes.get("/provider/notices", async (c) => {
+  if (!(await hasTable("work_notices"))) return c.json({ notices: [] });
+  const rows = (await db.execute({
+    sql: "SELECT id, job_id, kind, title, body, created_at FROM work_notices WHERE user_id = ? AND read_at IS NULL ORDER BY created_at DESC LIMIT 20",
+    args: [c.get("user").sub],
+  })).rows as Row[];
+  return c.json({
+    notices: rows.map((n) => ({ id: n.id, jobId: n.job_id ?? null, kind: n.kind, title: n.title, body: n.body, createdAt: n.created_at })),
+  });
+});
+
+providerRoutes.post("/provider/notices/:id/read", async (c) => {
+  if (!(await hasTable("work_notices"))) return c.json({ ok: true });
+  await db.execute({
+    sql: "UPDATE work_notices SET read_at = datetime('now') WHERE id = ? AND user_id = ? AND read_at IS NULL",
+    args: [c.req.param("id"), c.get("user").sub],
+  });
+  return c.json({ ok: true });
 });
 
 providerRoutes.get("/provider/me", async (c) => {
@@ -219,8 +273,29 @@ providerRoutes.get("/provider/jobs/open", async (c) => {
   const offers = new Map(
     ((await db.execute({ sql: "SELECT job_id, price_ugx, eta_minutes, status FROM work_offers WHERE provider_id = ?", args: [w.ctx.provider.id] })).rows as Row[]).map((o) => [String(o.job_id), o]),
   );
+  const ids = jobs.map((j) => String(j.id));
+  const counts = new Map<string, number>();
+  if (ids.length) {
+    const rows = (await db.execute({
+      sql: `SELECT job_id, COUNT(*) AS n FROM work_offers WHERE status = 'pending' AND job_id IN (${ids.map(() => "?").join(",")}) GROUP BY job_id`,
+      args: ids,
+    })).rows as Row[];
+    for (const row of rows) counts.set(String(row.job_id), Number(row.n));
+  }
   return c.json({
-    jobs: await Promise.all(jobs.map(async (j) => ({ ...(await jobView(j, "provider")), myOffer: offers.get(String(j.id)) ?? null }))),
+    jobs: await Promise.all(jobs.map(async (j) => {
+      const offerCount = counts.get(String(j.id)) ?? 0;
+      const fix = isFixQuoteJob(j);
+      return {
+        ...(await jobView(j, "provider")),
+        myOffer: offers.get(String(j.id)) ?? null,
+        offerCount,
+        quotesFull: fix && offerCount >= w.settings.fixMaxQuotes && !offers.has(String(j.id)),
+        minQuoteUgx: fix ? w.settings.fixMinQuoteUgx : null,
+      };
+    })),
+    quoteWindowMinutes: w.settings.fixQuoteWindowMinutes,
+    minQuoteUgx: w.settings.fixMinQuoteUgx,
   });
 });
 
@@ -276,6 +351,32 @@ providerRoutes.post("/provider/jobs/:id/accept", async (c) => {
   return c.json({ job: await jobView((await getJob(String(job.id))) as Row, "provider") });
 });
 
+/**
+ * Inserts or updates one offer. For a capped Fix job the count check is inside the INSERT,
+ * so two pros racing for the last slot cannot both succeed.
+ */
+async function placeOffer(job: Row, providerId: string, price: number, eta: number | null, message: string, maxQuotes: number | null): Promise<"ok" | "full"> {
+  const versioned = await hasColumn("work_offers", "version");
+  const cap = maxQuotes ?? 1_000_000;
+  const sql = versioned
+    ? `INSERT INTO work_offers (id, job_id, provider_id, price_ugx, eta_minutes, message, status, version)
+       SELECT ?, ?, ?, ?, ?, ?, 'pending', 1
+       WHERE (SELECT COUNT(*) FROM work_offers WHERE job_id = ? AND status = 'pending' AND provider_id != ?) < ?
+       ON CONFLICT(job_id, provider_id) DO UPDATE SET
+         price_ugx = excluded.price_ugx, eta_minutes = excluded.eta_minutes, message = excluded.message,
+         status = 'pending', version = work_offers.version + 1`
+    : `INSERT INTO work_offers (id, job_id, provider_id, price_ugx, eta_minutes, message, status)
+       SELECT ?, ?, ?, ?, ?, ?, 'pending'
+       WHERE (SELECT COUNT(*) FROM work_offers WHERE job_id = ? AND status = 'pending' AND provider_id != ?) < ?
+       ON CONFLICT(job_id, provider_id) DO UPDATE SET
+         price_ugx = excluded.price_ugx, eta_minutes = excluded.eta_minutes, message = excluded.message, status = 'pending'`;
+  const res = await db.execute({
+    sql,
+    args: [newId("wof"), job.id, providerId, price, eta, message, job.id, providerId, cap],
+  });
+  return (res.rowsAffected ?? 0) > 0 ? "ok" : "full";
+}
+
 const offerSchema = z.object({ priceUgx: z.number().int().min(1).max(1_000_000_000).optional(), etaMinutes: z.number().int().min(1).max(10080).optional(), message: z.string().max(300).default("") });
 
 providerRoutes.post("/provider/jobs/:id/offer", async (c) => {
@@ -293,26 +394,19 @@ providerRoutes.post("/provider/jobs/:id/offer", async (c) => {
     if (job.expires_at && fromDb(String(job.expires_at)).getTime() <= Date.now()) {
       return c.json({ error: "window_closed", message: "The quote window for this job has closed." }, 409);
     }
-    const mine = (await db.execute({ sql: "SELECT status FROM work_offers WHERE job_id = ? AND provider_id = ?", args: [job.id, w.ctx.provider.id] })).rows[0] as Row | undefined;
-    if (!mine || mine.status !== "pending") {
-      const pending = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM work_offers WHERE job_id = ? AND status = 'pending'", args: [job.id] })).rows[0] as Row).n);
-      if (pending >= w.settings.fixMaxQuotes) return c.json({ error: "quotes_full", message: "This job already has enough quotes." }, 409);
-    }
   }
 
   // A fixed-price job has one price; a quote job needs the provider's own.
   let price = Number(job.price_ugx);
   if (job.pricing_mode === "quote") {
     price = parsed.data.priceUgx ?? 0;
-    if (price < Number(job.callout_fee_ugx) || price < 1 || price > w.settings.maxQuoteUgx) {
-      return c.json({ error: "invalid_price", message: `Quote between ${Number(job.callout_fee_ugx).toLocaleString("en-UG")} and ${w.settings.maxQuoteUgx.toLocaleString("en-UG")} UGX.` }, 400);
+    const floor = isFixQuoteJob(job) ? Math.max(Number(job.callout_fee_ugx), w.settings.fixMinQuoteUgx) : Math.max(1, Number(job.callout_fee_ugx));
+    if (price < floor || price > w.settings.maxQuoteUgx) {
+      return c.json({ error: "invalid_price", message: `Quote between ${floor.toLocaleString("en-UG")} and ${w.settings.maxQuoteUgx.toLocaleString("en-UG")} UGX.` }, 400);
     }
   }
-  await db.execute({
-    sql: `INSERT INTO work_offers (id, job_id, provider_id, price_ugx, eta_minutes, message, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')
-          ON CONFLICT(job_id, provider_id) DO UPDATE SET price_ugx = excluded.price_ugx, eta_minutes = excluded.eta_minutes, message = excluded.message, status = 'pending'`,
-    args: [newId("wof"), job.id, w.ctx.provider.id, price, parsed.data.etaMinutes ?? null, parsed.data.message],
-  });
+  const placed = await placeOffer(job, String(w.ctx.provider.id), price, parsed.data.etaMinutes ?? null, parsed.data.message, isFixQuoteJob(job) ? w.settings.fixMaxQuotes : null);
+  if (placed === "full") return c.json({ error: "quotes_full", message: "This job already has enough quotes." }, 409);
   await logEvent(String(job.id), c.get("user").sub, "provider", "offered", { providerId: w.ctx.provider.id, priceUgx: price });
   notifyCustomer(job, "You have a new offer", String(job.service_name));
   return c.json({ ok: true, priceUgx: price });
@@ -379,10 +473,14 @@ async function progress(c: any, from: string, to: "in_progress" | "completed") {
     }
   }
   const now = toDb();
-  const body = (await c.req.json().catch(() => ({}))) as { note?: string };
+  const body = (await c.req.json().catch(() => ({}))) as { note?: string; code?: string };
+  if (to === "completed" && settings.fixFinishCodeRequired && job.finish_code) {
+    const verdict = await checkFinishCode(String(job.id), String(body.code ?? "").replace(/\D/g, ""), String(job.finish_code), settings.fixFinishCodeAttempts, settings.fixFinishCodeLockMinutes);
+    if (!verdict.ok) return c.json({ error: verdict.error, message: verdict.message, retryAfterSeconds: verdict.retryAfterSeconds }, verdict.status);
+  }
   const ok = await transition({
     jobId: String(job.id), from: [from], to,
-    set: to === "in_progress" ? { started_at: now } : { completed_at: now, confirm_by: inHours(settings.autoConfirmHours) },
+    set: to === "in_progress" ? { started_at: now } : { completed_at: now, confirm_by: inHours(payoutReleaseHours(settings)) },
     environment: job.environment === "sandbox" ? "sandbox" : "live",
     actor: { id: user.sub, kind: ctx.role === "owner" ? "provider" : "worker" }, action: to === "in_progress" ? "started" : "completed", detail: body.note ? { note: String(body.note).slice(0, 300) } : undefined,
   });

@@ -8,6 +8,8 @@ import { newId } from "../lib/ids.js";
 import { notifyUser } from "../lib/webpush.js";
 import { assignProvider, cancelJob, getJob, getProvider, jobView, settleJob } from "./jobs.js";
 import { dwellAt, suspendForReview, trailFor } from "./onsite.js";
+import { hasTable } from "../lib/schema.js";
+import { ensureProviderWorkWallet } from "../wallet/provider-work-wallet.js";
 import { notifyCustomer, notifyProviders, workExtrasReady, workOnsiteReady, type Row } from "./service.js";
 import { DEMO_WALLET_UGX, installWorkDemo, removeWorkDemo, workDemoStatus, WorkDemoError } from "./demo.js";
 import { getWorkSettings, WORK_PRICING_MODES, WORK_SERVICE_TYPES } from "./settings.js";
@@ -102,16 +104,112 @@ adminRoutes.patch("/admin/services/:id", requirePermission("work.manage"), async
 
 adminRoutes.get("/admin/providers", requirePermission("work.view"), async (c) => {
   const status = c.req.query("status");
+  const strikes = await hasTable("work_strikes");
   const rows = (
     await db.execute({
       sql: `SELECT p.*, u.name AS user_name, u.phone AS user_phone,
               (SELECT COUNT(*) FROM work_provider_members m WHERE m.provider_id = p.id AND m.status = 'active') AS team_size,
-              (SELECT group_concat(s.name, ', ') FROM work_provider_services ps JOIN work_services s ON s.id = ps.service_id WHERE ps.provider_id = p.id) AS services
+              (SELECT group_concat(s.name, ', ') FROM work_provider_services ps JOIN work_services s ON s.id = ps.service_id WHERE ps.provider_id = p.id) AS services,
+              (SELECT group_concat(ps.service_id, ',') FROM work_provider_services ps WHERE ps.provider_id = p.id) AS service_ids,
+              ${strikes ? "(SELECT COUNT(*) FROM work_strikes s WHERE s.provider_id = p.id)" : "0"} AS strikes
             FROM work_providers p JOIN users u ON u.id = p.user_id ${status ? "WHERE p.status = ?" : ""} ORDER BY p.created_at DESC LIMIT 200`,
       args: status ? [status] : [],
     })
   ).rows;
   return c.json({ providers: rows });
+});
+
+const environmentBody = z.object({ environment: z.enum(["live", "sandbox"]) });
+
+async function moveProviderEnvironment(actor: { sub: string; name: string; adminRole: string | null }, id: string, environment: "live" | "sandbox", ipAddress: string | null) {
+  const before = (await db.execute({ sql: "SELECT id, status, environment, display_name FROM work_providers WHERE id = ?", args: [id] })).rows[0] as Row | undefined;
+  if (!before) return { ok: false as const, status: 404 as const, error: "not_found", message: "Provider not found." };
+  if (before.status !== "approved") return { ok: false as const, status: 409 as const, error: "not_approved", message: "Only an approved provider can move between sandbox and live." };
+  if (before.environment === environment) return { ok: true as const, changed: false };
+  const res = await db.execute({
+    sql: "UPDATE work_providers SET environment = ?, updated_at = datetime('now') WHERE id = ? AND status = 'approved' AND environment != ?",
+    args: [environment, id, environment],
+  });
+  if ((res.rowsAffected ?? 0) !== 1) return { ok: false as const, status: 409 as const, error: "not_approved", message: "Only an approved provider can move between sandbox and live." };
+  await ensureProviderWorkWallet("work", id, environment);
+  await logActivity({
+    actor: actor as never,
+    action: "work.provider.environment",
+    summary: `Moved provider ${before.display_name || id} from ${before.environment} to ${environment}`,
+    entityType: "work_provider",
+    entityId: id,
+    before: { environment: before.environment },
+    after: { environment },
+    ip: ipAddress,
+  });
+  return { ok: true as const, changed: true };
+}
+
+adminRoutes.post("/admin/providers/bulk-environment", requirePermission("work.manage"), async (c) => {
+  const user = c.get("user");
+  const parsed = environmentBody.extend({ providerIds: z.array(z.string().min(1).max(80)).min(1).max(100) }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", message: "Choose approved providers and an environment." }, 400);
+  const updated: string[] = [];
+  const skipped: { id: string; message: string }[] = [];
+  for (const id of parsed.data.providerIds) {
+    const result = await moveProviderEnvironment(user, id, parsed.data.environment, ip(c));
+    if (result.ok && result.changed) updated.push(id);
+    else if (!result.ok) skipped.push({ id, message: result.message });
+  }
+  return c.json({ updated, skipped, environment: parsed.data.environment });
+});
+
+adminRoutes.post("/admin/providers/:id/environment", requirePermission("work.manage"), async (c) => {
+  const parsed = environmentBody.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", message: "Choose live or sandbox." }, 400);
+  const result = await moveProviderEnvironment(c.get("user"), c.req.param("id") as string, parsed.data.environment, ip(c));
+  if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status);
+  return c.json({ ok: true, environment: parsed.data.environment });
+});
+
+adminRoutes.put("/admin/providers/:id/services", requirePermission("work.manage"), async (c) => {
+  const user = c.get("user");
+  const id = c.req.param("id") as string;
+  const parsed = z.object({ serviceIds: z.array(z.string().min(1).max(80)).min(1).max(40) }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", message: "Choose at least one service." }, 400);
+  const provider = (await db.execute({ sql: "SELECT id, display_name FROM work_providers WHERE id = ?", args: [id] })).rows[0] as Row | undefined;
+  if (!provider) return c.json({ error: "not_found", message: "Provider not found." }, 404);
+  const unique = [...new Set(parsed.data.serviceIds)];
+  const found = (await db.execute({ sql: `SELECT id FROM work_services WHERE active = 1 AND id IN (${unique.map(() => "?").join(", ")})`, args: unique })).rows;
+  if (found.length !== unique.length) return c.json({ error: "invalid_services", message: "One of those services isn't available." }, 400);
+  const before = (await db.execute({ sql: "SELECT service_id FROM work_provider_services WHERE provider_id = ?", args: [id] })).rows.map((r) => String((r as Row).service_id));
+  await db.execute({ sql: "DELETE FROM work_provider_services WHERE provider_id = ?", args: [id] });
+  for (const serviceId of unique) {
+    await db.execute({ sql: "INSERT OR IGNORE INTO work_provider_services (provider_id, service_id) VALUES (?, ?)", args: [id, serviceId] });
+  }
+  await logActivity({
+    actor: user, action: "work.provider.services", summary: `Updated services for provider ${provider.display_name || id}`,
+    entityType: "work_provider", entityId: id, before: { serviceIds: before }, after: { serviceIds: unique }, ip: ip(c),
+  });
+  return c.json({ ok: true, serviceIds: unique });
+});
+
+/** Live approved providers offering each Fix trade. A trade with none will post jobs that nobody can quote. */
+adminRoutes.get("/admin/fix-coverage", requirePermission("work.view"), async (c) => {
+  const settings = await getWorkSettings();
+  const rows = (await db.execute({
+    sql: `SELECT ps.service_id AS service_id, COUNT(*) AS n
+          FROM work_provider_services ps
+          JOIN work_providers p ON p.id = ps.provider_id
+          WHERE p.environment = 'live' AND p.status = 'approved'
+          GROUP BY ps.service_id`,
+    args: [],
+  })).rows as Row[];
+  const counts = new Map(rows.map((r) => [String(r.service_id), Number(r.n)]));
+  return c.json({
+    trades: settings.fixTrades.map((trade) => ({
+      id: trade.id,
+      name: trade.name,
+      serviceId: trade.serviceId,
+      enabled: trade.enabled,
+      liveProviders: counts.get(trade.serviceId) ?? 0,
+    })),
+  });
 });
 
 const providerDecisions = {

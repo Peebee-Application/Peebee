@@ -45,6 +45,15 @@ export type WorkPublicSettings = {
   scheduleQuickMinutes?: number[];
   scheduleTomorrowEnabled?: boolean;
   scheduleTomorrowTime?: string;
+  fixFinishCodeRequired?: boolean;
+  fixMinQuoteUgx?: number;
+  fixNoShowGraceMinutes?: number;
+  fixSelectionDeadlineMinutes?: number;
+  fixQuoteWindowMinutes?: number;
+  fixMaxQuotes?: number;
+  fixEtaMinutesPerKm?: number;
+  fixEtaMinMinutes?: number;
+  fixVoiceMaxSeconds?: number;
 };
 
 export type WorkJobStatus =
@@ -99,6 +108,10 @@ export type WorkJob = {
   myOffer?: { price_ugx: number; eta_minutes: number | null; status: string } | null;
   /** Pending quotes on an open Fix job, when the list endpoint counted them. */
   offerCount?: number;
+  /** The open-job feed sets this when the admin quote cap is already full. */
+  quotesFull?: boolean;
+  /** Lowest Fix quote the admin allows, on the open-job feed. */
+  minQuoteUgx?: number | null;
   /** Set once the customer holds payment on a Fix job. Share it only when the work is done. */
   finishCode?: string | null;
   /** Phone of the chosen pro, only while the job is booked, underway or just finished. */
@@ -317,7 +330,7 @@ export function workMethods(request: Request) {
       return request<{ jobs: (WorkJob & { actions: WorkCustomerAction[] })[] }>("/v1/work/jobs");
     },
     workJob(id: string) {
-      return request<{ job: WorkJob; actions: WorkCustomerAction[]; offers: { id: string; priceUgx: number; etaMinutes: number | null; distanceKm: number | null; message: string; provider: WorkJobProvider }[]; timeline: { action: string; actor_kind: string; created_at: string }[] }>(`/v1/work/jobs/${encodeURIComponent(id)}`);
+      return request<{ job: WorkJob; actions: WorkCustomerAction[]; offers: { id: string; priceUgx: number; etaMinutes: number | null; distanceKm: number | null; version: number; message: string; provider: WorkJobProvider }[]; timeline: { action: string; actor_kind: string; created_at: string }[] }>(`/v1/work/jobs/${encodeURIComponent(id)}`);
     },
     /** Trades, questions and the quote window for the Fix flow. */
     workFixConfig() {
@@ -345,8 +358,8 @@ export function workMethods(request: Request) {
       form.append("audio", file, "voice-note.webm");
       return request<{ ok: true }>(`/v1/work/fix/jobs/${encodeURIComponent(jobId)}/voice-note`, { method: "POST", body: form });
     },
-    workSelectOffer(jobId: string, offerId: string) {
-      return post<{ job: WorkJob }>(`/v1/work/jobs/${encodeURIComponent(jobId)}/offers/${encodeURIComponent(offerId)}/select`);
+    workSelectOffer(jobId: string, offerId: string, seen?: { priceUgx: number; version: number }) {
+      return post<{ job: WorkJob }>(`/v1/work/jobs/${encodeURIComponent(jobId)}/offers/${encodeURIComponent(offerId)}/select`, seen ?? {});
     },
     workAcceptQuote(jobId: string) {
       return post<{ job: WorkJob }>(`/v1/work/jobs/${encodeURIComponent(jobId)}/quote/accept`);
@@ -557,8 +570,17 @@ export function workMethods(request: Request) {
     workStartJob(jobId: string) {
       return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/start`);
     },
-    workCompleteJob(jobId: string, note?: string) {
-      return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/complete`, { note });
+    workCompleteJob(jobId: string, note?: string, code?: string) {
+      return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/complete`, { note, code });
+    },
+    workProviderServices() {
+      return request<{ services: { id: string; type: string; category: string; name: string }[]; minQuoteUgx: number; maxQuoteUgx: number; finishCodeRequired: boolean; quoteWindowMinutes: number }>("/v1/work/provider/services");
+    },
+    workNotices() {
+      return request<{ notices: { id: string; jobId: string | null; kind: string; title: string; body: string; createdAt: string }[] }>("/v1/work/provider/notices");
+    },
+    workReadNotice(id: string) {
+      return post<{ ok: true }>(`/v1/work/provider/notices/${encodeURIComponent(id)}/read`);
     },
     workProviderCancel(jobId: string, reason?: string) {
       return post<{ ok: true; rematched?: boolean }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/cancel`, { reason });

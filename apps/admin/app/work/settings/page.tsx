@@ -23,8 +23,9 @@ type NumKey =
   | "commissionPercent" | "offerWindowMinutes" | "radiusKm" | "maxNotified" | "minLeadMinutes" | "maxAdvanceDays" | "quoteValidHours"
   | "maxQuoteUgx" | "freeCancelMinutes" | "lateCancelFeePercent" | "autoConfirmHours" | "disputeWindowHours" | "jobsPerHour"
   | "maxRematches" | "maxPhotosPerJob" | "maxPhotoKb" | "onsiteRadiusM" | "onsiteMinMinutes" | "onsiteSuspendAfterFlags" | "onsiteWindowDays" | "locationRetentionDays"
-  | "fixQuoteWindowMinutes" | "fixMaxQuotes";
-type BoolKey = "scheduleTomorrowEnabled" | "enabled" | "requireApproval" | "rematchOnProviderCancel" | "photosEnabled" | "chatEnabled" | "trackingEnabled" | "onsiteCheckEnabled" | "onsiteFlagNoLocation" | "onsiteRequireLocation";
+  | "fixQuoteWindowMinutes" | "fixMaxQuotes" | "fixFinishCodeAttempts" | "fixFinishCodeLockMinutes" | "fixSelectionDeadlineMinutes"
+  | "fixMinQuoteUgx" | "fixNoShowGraceMinutes" | "fixEtaMinutesPerKm" | "fixEtaMinMinutes" | "fixVoiceMaxKb" | "fixVoiceMaxSeconds";
+type BoolKey = "scheduleTomorrowEnabled" | "enabled" | "requireApproval" | "rematchOnProviderCancel" | "photosEnabled" | "chatEnabled" | "trackingEnabled" | "onsiteCheckEnabled" | "onsiteFlagNoLocation" | "onsiteRequireLocation" | "fixFinishCodeRequired";
 
 /** Ranges are exactly those in apps/api/src/settings/routes.ts (`work`). */
 const NUM: Record<NumKey, { label: string; min: number; max: number; hint?: string }> = {
@@ -38,8 +39,8 @@ const NUM: Record<NumKey, { label: string; min: number; max: number; hint?: stri
   maxQuoteUgx: { label: "Max quote (UGX)", min: 1000, max: 1_000_000_000 },
   freeCancelMinutes: { label: "Free cancel window (minutes)", min: 0, max: 1440, hint: "After a provider is on the job" },
   lateCancelFeePercent: { label: "Late cancel fee (%)", min: 0, max: 100 },
-  autoConfirmHours: { label: "Auto-confirm after (hours)", min: 1, max: 336 },
-  disputeWindowHours: { label: "Problem report window (hours)", min: 1, max: 720 },
+  autoConfirmHours: { label: "Auto-confirm after (hours)", min: 1, max: 336, hint: "Payment releases on its own after this long, but never before the dispute window ends. The customer can confirm and release earlier." },
+  disputeWindowHours: { label: "Problem report window (hours)", min: 1, max: 720, hint: "The customer can report a problem for this long after the job is marked done. Automatic payout waits until this window and the auto-confirm wait have both passed." },
   jobsPerHour: { label: "Bookings per customer per hour", min: 1, max: 100 },
   maxRematches: { label: "Max re-matches per job", min: 0, max: 10, hint: "Times a job can go back to other providers before refund" },
   maxPhotosPerJob: { label: "Max photos per job", min: 1, max: 30 },
@@ -51,12 +52,21 @@ const NUM: Record<NumKey, { label: string; min: number; max: number; hint?: stri
   locationRetentionDays: { label: "Keep location trails (days)", min: 1, max: 365, hint: "Trails behind an unreviewed flag are kept until it is reviewed" },
   fixQuoteWindowMinutes: { label: "Fix quote window (minutes)", min: 5, max: 180, hint: "How long a posted Fix job collects quotes. The wallet is held only when the customer chooses one." },
   fixMaxQuotes: { label: "Most quotes on a Fix job", min: 1, max: 20, hint: "Usually 3 to 5. Extra quotes are turned away." },
+  fixFinishCodeAttempts: { label: "Wrong finish codes before lock", min: 3, max: 20, hint: "After this many wrong codes the job locks." },
+  fixFinishCodeLockMinutes: { label: "Finish code lock (minutes)", min: 1, max: 1440 },
+  fixSelectionDeadlineMinutes: { label: "Quote selection deadline (minutes)", min: 5, max: 1440, hint: "Extra time after the quote window for the customer to pick one. Then the job closes and both sides are told." },
+  fixMinQuoteUgx: { label: "Minimum Fix quote (UGX)", min: 1, max: 1_000_000_000, hint: "A pro cannot quote below this." },
+  fixNoShowGraceMinutes: { label: "No-show grace (minutes)", min: 0, max: 180, hint: "After the pro's ETA plus this grace, the customer can cancel for free and the pro gets a strike." },
+  fixEtaMinutesPerKm: { label: "ETA minutes per km", min: 1, max: 30, hint: "Used only when the pro does not name an arrival time." },
+  fixEtaMinMinutes: { label: "Minimum ETA (minutes)", min: 1, max: 180, hint: "Floor for the distance estimate." },
+  fixVoiceMaxKb: { label: "Largest voice note (KB)", min: 100, max: 20480 },
+  fixVoiceMaxSeconds: { label: "Voice note length (seconds)", min: 5, max: 300 },
 };
 
 const SECTIONS: { title: string; keys: NumKey[] }[] = [
   { title: "Pricing", keys: ["commissionPercent", "maxQuoteUgx", "quoteValidHours"] },
   { title: "Matching and scheduling", keys: ["offerWindowMinutes", "radiusKm", "maxNotified", "minLeadMinutes", "maxAdvanceDays"] },
-  { title: "Fix quotes", keys: ["fixQuoteWindowMinutes", "fixMaxQuotes"] },
+  { title: "Fix quotes", keys: ["fixQuoteWindowMinutes", "fixMaxQuotes", "fixSelectionDeadlineMinutes", "fixMinQuoteUgx", "fixNoShowGraceMinutes", "fixEtaMinutesPerKm", "fixEtaMinMinutes", "fixFinishCodeAttempts", "fixFinishCodeLockMinutes", "fixVoiceMaxKb", "fixVoiceMaxSeconds"] },
   { title: "Cancellation, payout and problems", keys: ["freeCancelMinutes", "lateCancelFeePercent", "autoConfirmHours", "disputeWindowHours", "jobsPerHour"] },
 ];
 
@@ -112,6 +122,7 @@ function Chips<T extends string>({ options, value, disabled, onChange }: { optio
 
 export default function WorkSettingsPage() {
   const { canEditSettings, canManage } = useWorkPermissions();
+  const [coverage, setCoverage] = useState<Record<string, number>>({});
   const [form, setForm] = useState<Form | null>(null);
   const [nums, setNums] = useState<Record<string, string>>({});
   const [quick, setQuick] = useState("60, 180");
@@ -131,6 +142,7 @@ export default function WorkSettingsPage() {
       .workAdminGetSettings()
       .then((r) => apply(r.settings.work))
       .catch((err) => setError(errorMessage(err)));
+    api.workAdminFixCoverage().then((r) => setCoverage(Object.fromEntries(r.trades.map((t) => [t.id, t.liveProviders])))).catch(() => {});
   }, []);
 
   if (!form) return error ? <ErrorNote message={error} /> : <p className="text-sm text-ink-500">Loading…</p>;
@@ -268,8 +280,9 @@ export default function WorkSettingsPage() {
       </Fold>
 
       <Fold title="Fix trades">
-        <p className="text-xs text-ink-500">Questions and prompts for every Fix trade. A new trade is another row here, not a new screen. Pros only see a trade once it is on their services.</p>
-        <FixTradesEditor trades={form.fixTrades} disabled={ro} onChange={(fixTrades) => { setSaved(false); setForm({ ...form, fixTrades }); }} />
+        <Toggle label="Finish code required" hint="The pro enters the code the customer shows them before the job can be marked done. On by default." checked={form.fixFinishCodeRequired} disabled={ro} onChange={(v) => setBool("fixFinishCodeRequired", v)} />
+        <p className="text-xs text-ink-500">Photo count and size use the photo limits above. Voice length and size are the Fix voice fields. A trade that is off is hidden from customers. A new trade is saved as a Fix service, and a warning shows when no live pro offers it.</p>
+        <FixTradesEditor trades={form.fixTrades} disabled={ro} coverage={coverage} onChange={(fixTrades) => { setSaved(false); setForm({ ...form, fixTrades }); }} />
       </Fold>
 
       <Fold title="Quick times when scheduling">
@@ -319,7 +332,7 @@ export default function WorkSettingsPage() {
   );
 }
 
-function FixTradesEditor({ trades, disabled, onChange }: { trades: FixTrade[]; disabled: boolean; onChange: (trades: FixTrade[]) => void }) {
+function FixTradesEditor({ trades, disabled, coverage, onChange }: { trades: FixTrade[]; disabled: boolean; coverage: Record<string, number>; onChange: (trades: FixTrade[]) => void }) {
   function update(index: number, next: FixTrade) {
     onChange(trades.map((trade, i) => (i === index ? next : trade)));
   }
@@ -328,13 +341,15 @@ function FixTradesEditor({ trades, disabled, onChange }: { trades: FixTrade[]; d
       {trades.map((trade, index) => (
         <div key={trade.id} className="space-y-3 rounded-2xl border border-[var(--border-faint)] p-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-bold text-ink">{trade.name || "New trade"}</p>
+            <p className="text-sm font-bold text-ink">{trade.name || "New trade"}{trade.enabled === false ? " · off" : ""}</p>
             <button type="button" disabled={disabled || trades.length < 2} onClick={() => onChange(trades.filter((_, i) => i !== index))} className="text-xs font-bold text-ink-500 disabled:opacity-40">Remove</button>
           </div>
           <Field label="Name">
             <input disabled={disabled} value={trade.name} onChange={(e) => update(index, { ...trade, name: e.target.value })} className={inputCls} />
           </Field>
+          <Toggle label="Trade is on" hint="Off hides it from customers. Pros can still be assigned the service." checked={trade.enabled !== false} disabled={disabled} onChange={(enabled) => update(index, { ...trade, enabled })} />
           <Toggle label="Popular" checked={trade.popular} disabled={disabled} onChange={(popular) => update(index, { ...trade, popular })} />
+          {(coverage[trade.id] ?? 0) === 0 ? <p className="text-xs font-semibold text-ink">No live pro offers {trade.name || "this trade"} yet. Jobs for it will expire with no quotes until one does.</p> : <p className="text-xs text-ink-500">{coverage[trade.id]} live pro{coverage[trade.id] === 1 ? "" : "s"} offer this.</p>}
           <Field label="Photo prompt">
             <input disabled={disabled} value={trade.photoPrompt} maxLength={160} onChange={(e) => update(index, { ...trade, photoPrompt: e.target.value })} className={inputCls} />
           </Field>
@@ -369,7 +384,7 @@ function FixTradesEditor({ trades, disabled, onChange }: { trades: FixTrade[]; d
         disabled={disabled || trades.length >= 20}
         onClick={() => {
           const id = `trade-${trades.length + 1}`;
-          onChange([...trades, { id, name: "New trade", serviceId: `wsv_fix_${id}`, popular: false, photoPrompt: "Add a photo of the problem", voicePrompt: "Or explain it in a voice note", questions: [
+          onChange([...trades, { id, name: "New trade", serviceId: `wsv_fix_${id}`, popular: false, enabled: true, photoPrompt: "Add a photo of the problem", voicePrompt: "Or explain it in a voice note", questions: [
             { id: "q1", prompt: "What is the problem?", chips: [{ id: "one", label: "One" }, { id: "two", label: "Two" }] },
             { id: "q2", prompt: "Where is it?", chips: [{ id: "inside", label: "Inside" }, { id: "outside", label: "Outside" }] },
           ] }]);

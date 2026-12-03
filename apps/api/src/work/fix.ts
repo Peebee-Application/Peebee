@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { parseFixBrief, type FixBrief, type FixTrade } from "@peebee/shared";
+import { parseFixBrief, parseFixTrades, type FixBrief, type FixTrade } from "@peebee/shared";
 import { z } from "zod";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
@@ -21,7 +21,6 @@ import { getWorkSettings } from "./settings.js";
 
 export const fixRoutes = new Hono();
 
-const MAX_VOICE_BYTES = 8 * 1024 * 1024;
 const VOICE_TYPES = new Set(["audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-m4a"]);
 
 fixRoutes.get("/fix/config", async (c) => {
@@ -30,7 +29,13 @@ fixRoutes.get("/fix/config", async (c) => {
   return c.json({
     quoteWindowMinutes: settings.fixQuoteWindowMinutes,
     maxQuotes: settings.fixMaxQuotes,
-    trades: settings.fixTrades,
+    selectionDeadlineMinutes: settings.fixSelectionDeadlineMinutes,
+    minQuoteUgx: settings.fixMinQuoteUgx,
+    voiceMaxSeconds: settings.fixVoiceMaxSeconds,
+    voiceMaxKb: settings.fixVoiceMaxKb,
+    maxPhotos: settings.maxPhotosPerJob,
+    maxPhotoKb: settings.maxPhotoKb,
+    trades: settings.fixTrades.filter((t) => t.enabled),
     photosEnabled: extras && settings.photosEnabled,
     voiceEnabled: voice && r2IsReady(),
     briefEnabled: brief,
@@ -67,7 +72,7 @@ fixRoutes.post("/fix/jobs", async (c) => {
     if (existing) return c.json({ job: await jobView(existing, "customer"), actions: customerActions(existing, settings), repeated: true });
   }
 
-  const trade = settings.fixTrades.find((t) => t.id === d.tradeId);
+  const trade = settings.fixTrades.find((t) => t.id === d.tradeId && t.enabled);
   if (!trade) return c.json({ error: "unknown_trade", message: "Choose a trade from the list." }, 400);
   const brief = briefFor(trade, d);
   if (!brief) return c.json({ error: "invalid_answers", message: "Answer each question to post this job." }, 400);
@@ -135,7 +140,8 @@ fixRoutes.post("/fix/jobs/:id/voice-note", async (c) => {
   const file = form?.get("audio");
   if (!(file instanceof File)) return c.json({ error: "missing_audio", message: "Record a voice note first." }, 400);
   if (!VOICE_TYPES.has(baseMimeType(file.type))) return c.json({ error: "unsupported_file_type", message: "That recording format isn't supported." }, 400);
-  if (file.size <= 0 || file.size > MAX_VOICE_BYTES) return c.json({ error: "file_too_large", message: "That voice note is too long." }, 400);
+  const settings = await getWorkSettings();
+  if (file.size <= 0 || file.size > settings.fixVoiceMaxKb * 1024) return c.json({ error: "file_too_large", message: `Voice notes can be up to ${Math.round(settings.fixVoiceMaxKb / 1024 * 10) / 10} MB.` }, 400);
   const key = `work/${job.id}/voice-note.${extensionForMime(file.type, "webm")}`;
   await getR2Bucket().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: baseMimeType(file.type) || "audio/webm" } });
   await db.execute({ sql: "UPDATE work_jobs SET voice_note_key = ?, updated_at = datetime('now') WHERE id = ? AND customer_id = ?", args: [key, job.id, user.sub] });
@@ -160,14 +166,90 @@ fixRoutes.get("/fix/jobs/:id/voice-note", async (c) => {
   return new Response(object.body, { headers: uploadResponseHeaders(object.httpMetadata?.contentType, "audio/webm") });
 });
 
+/** Four digits from the platform CSPRNG, written once when the customer holds the quote. */
+export function newFinishCode(): string {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(1000 + (buf[0] % 9000));
+}
+
 /** Four digits, written once, when the customer holds the quote. Safe before the column exists. */
 export async function stampFinishCode(jobId: string): Promise<void> {
   if (!(await hasColumn("work_jobs", "finish_code"))) return;
-  const code = String(1000 + Math.floor(Math.random() * 9000));
   await db.execute({
     sql: "UPDATE work_jobs SET finish_code = ? WHERE id = ? AND (finish_code IS NULL OR finish_code = '')",
-    args: [code, jobId],
+    args: [newFinishCode(), jobId],
   });
+}
+
+const finishKey = (jobId: string) => `work-finish:${jobId}`;
+
+function sqliteMs(value: string): number {
+  return new Date(`${value.replace(" ", "T")}Z`).getTime();
+}
+
+/** Wrong finish codes lock the job after the admin's attempt limit. A right code during the lock is still refused. */
+export async function checkFinishCode(
+  jobId: string,
+  given: string,
+  expected: string,
+  maxAttempts: number,
+  lockMinutes: number,
+): Promise<{ ok: true } | { ok: false; status: 403 | 429; error: string; message: string; retryAfterSeconds?: number }> {
+  const key = finishKey(jobId);
+  const row = (await db.execute({ sql: "SELECT count, window_start, locked_until FROM rate_limits WHERE key = ?", args: [key] })).rows[0] as Row | undefined;
+  if (row?.locked_until) {
+    const left = Math.ceil((sqliteMs(String(row.locked_until)) - Date.now()) / 1000);
+    if (left > 0) {
+      return { ok: false, status: 429, error: "code_locked", message: `Too many wrong codes. Try again in ${Math.ceil(left / 60)} minute${left > 60 ? "s" : ""}.`, retryAfterSeconds: left };
+    }
+  }
+  if (given === expected) {
+    await db.execute({ sql: "DELETE FROM rate_limits WHERE key = ?", args: [key] });
+    return { ok: true };
+  }
+  const window = `-${lockMinutes} minutes`;
+  await db.execute({
+    sql: `INSERT INTO rate_limits (key, count, window_start)
+          VALUES (?, 1, datetime('now'))
+          ON CONFLICT(key) DO UPDATE SET
+            count = CASE WHEN rate_limits.window_start <= datetime('now', ?) THEN 1 ELSE rate_limits.count + 1 END,
+            window_start = CASE WHEN rate_limits.window_start <= datetime('now', ?) THEN datetime('now') ELSE rate_limits.window_start END`,
+    args: [key, window, window],
+  });
+  const after = (await db.execute({ sql: "SELECT count FROM rate_limits WHERE key = ?", args: [key] })).rows[0] as Row | undefined;
+  const count = Number(after?.count ?? 1);
+  if (count >= maxAttempts) {
+    await db.execute({ sql: "UPDATE rate_limits SET locked_until = datetime('now', ?) WHERE key = ?", args: [`+${lockMinutes} minutes`, key] });
+    return { ok: false, status: 429, error: "code_locked", message: `Too many wrong codes. Try again in ${lockMinutes} minutes.`, retryAfterSeconds: lockMinutes * 60 };
+  }
+  const left = maxAttempts - count;
+  return { ok: false, status: 403, error: "wrong_code", message: `That finish code isn't right. ${left} ${left === 1 ? "try" : "tries"} left before this job locks.` };
+}
+
+type TradeRow = { type?: unknown };
+
+/**
+ * An admin-added trade must point at a Fix service. A missing catalogue row is created here,
+ * so the first customer to post it is not the moment the service appears (and then expires unseen).
+ * Returns an error message, or null when the trades are safe to save.
+ */
+export async function syncFixTradeServices(trades: unknown): Promise<string | null> {
+  const list = parseFixTrades(trades);
+  for (const trade of list) {
+    const existing = (await db.execute({ sql: "SELECT type FROM work_services WHERE id = ?", args: [trade.serviceId] })).rows[0] as TradeRow | undefined;
+    if (existing && String(existing.type) !== "fix") {
+      return `${trade.name} must use a Fix service. ${trade.serviceId} is a ${String(existing.type)} service.`;
+    }
+    if (!existing) {
+      await db.execute({
+        sql: `INSERT OR IGNORE INTO work_services (id, type, category, name, description, pricing_mode, unit_label, unit_price_ugx, callout_fee_ugx, min_quantity, max_quantity, sort_order, active)
+              VALUES (?, 'fix', ?, ?, ?, 'quote', 'job', 0, 0, 1, 1, 200, 1)`,
+        args: [trade.serviceId, trade.id, trade.name, `${trade.name}. Compare quotes from pros near you.`],
+      });
+    }
+  }
+  return null;
 }
 
 function briefFor(trade: FixTrade, d: z.infer<typeof postSchema>): FixBrief | null {

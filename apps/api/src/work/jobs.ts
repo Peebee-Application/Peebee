@@ -1,12 +1,13 @@
 import { parseFixBrief } from "@peebee/shared";
 import { db } from "../db/client.js";
+import { haversineKm } from "../lib/geo.js";
 import type { PlatformEnvironment } from "../lib/settings.js";
-import type { WorkSettings } from "./settings.js";
+import { fallbackEtaMinutes, type WorkSettings } from "./settings.js";
 import { checkCancellation } from "./onsite.js";
 import { cancelOpenLaundryLegs, createLaundryRiderLeg, isLaundryJob, laundryCustomerPoints, laundryOrderFor, planLaundryCancel, planLaundrySettlement } from "./laundry-orders.js";
 import {
-  applyMoney, applyPendingMoney, chargeCustomer, dropUnpaidHold, fromDb, inMinutes, logEvent, notifyCustomer, notifyProviders, percentOf, publicProvider,
-  splitHeld, toDb, transition, workExtrasReady, type ActorKind, type MoneyPlan, type Row,
+  applyMoney, applyPendingMoney, chargeCustomer, dropUnpaidHold, fromDb, inMinutes, logEvent, notifyCustomer, notifyProviderUser, notifyProviders, percentOf, publicProvider,
+  recordStrike, splitHeld, toDb, transition, workExtrasReady, type ActorKind, type MoneyPlan, type Row,
 } from "./service.js";
 
 export type Actor = { id: string | null; kind: ActorKind };
@@ -15,6 +16,26 @@ export type Done = { ok: true };
 
 const fail = (status: Failure["status"], error: string, message: string): Failure => ({ ok: false, status, error, message });
 const env = (job: Row): PlatformEnvironment => (job.environment === "sandbox" ? "sandbox" : "live");
+
+/** A booked Fix job whose pro has not arrived by the ETA plus the admin grace. */
+async function customerNoShow(job: Row, settings: WorkSettings): Promise<boolean> {
+  if (String(job.service_type) !== "fix" || String(job.status) !== "booked" || !job.provider_id) return false;
+  const arrived = (await db.execute({ sql: "SELECT 1 FROM work_events WHERE job_id = ? AND action = 'arrived' LIMIT 1", args: [job.id] })).rows[0];
+  if (arrived) return false;
+  const offer = (await db.execute({
+    sql: "SELECT eta_minutes FROM work_offers WHERE job_id = ? AND provider_id = ? ORDER BY created_at DESC LIMIT 1",
+    args: [job.id, job.provider_id],
+  })).rows[0] as Row | undefined;
+  const provider = (await db.execute({ sql: "SELECT lat, lng FROM work_providers WHERE id = ?", args: [job.provider_id] })).rows[0] as Row | undefined;
+  let eta = offer?.eta_minutes != null ? Number(offer.eta_minutes) : null;
+  if ((eta == null || !Number.isFinite(eta)) && job.lat != null && job.lng != null && provider?.lat != null && provider?.lng != null) {
+    eta = fallbackEtaMinutes(haversineKm(Number(provider.lat), Number(provider.lng), Number(job.lat), Number(job.lng)), settings);
+  }
+  if (eta == null || !Number.isFinite(eta)) return false;
+  const start = job.booked_at ?? job.assigned_at;
+  if (!start) return false;
+  return Date.now() > fromDb(String(start)).getTime() + (eta + settings.fixNoShowGraceMinutes) * 60_000;
+}
 
 export async function getJob(id: string): Promise<Row | null> {
   return ((await db.execute({ sql: "SELECT * FROM work_jobs WHERE id = ?", args: [id] })).rows[0] as Row | undefined) ?? null;
@@ -155,10 +176,16 @@ export async function cancelJob(job: Row, by: ActorKind, actorId: string | null,
 
   // A laundry order follows its own money rules (rider share, tip, Peebee's fee), locked in when it was placed.
   const laundry = isLaundryJob(job) ? await laundryOrderFor(String(job.id)) : null;
+  let ledger: { kind: "late_cancel"; amount: number } | undefined;
+  let noShow = false;
   if (laundry) {
     const plan = planLaundryCancel(job, laundry);
     money.push(...plan.money);
     commission = plan.platformUgx;
+  } else if (by === "customer" && status !== "open" && held > 0 && providerUser && (await customerNoShow(job, settings))) {
+    // The pro missed the ETA plus the admin grace. The customer is not charged, and the pro is struck.
+    noShow = true;
+    money.push({ kind: "refund", userId: String(job.customer_id), amount: held, note: `Peebee Work refund — pro no-show — ${job.service_name}` });
   } else if (by === "customer" && status !== "open" && held > 0 && providerUser) {
     // After a provider is on the job, a late cancellation pays them a share.
     const sinceAssigned = job.assigned_at ? (Date.now() - fromDb(String(job.assigned_at)).getTime()) / 60_000 : Infinity;
@@ -166,6 +193,7 @@ export async function cancelJob(job: Row, by: ActorKind, actorId: string | null,
     const fee = free ? 0 : percentOf(held, settings.lateCancelFeePercent);
     const split = splitHeld(held, Number(job.commission_percent), held - fee);
     commission = split.commission;
+    if (!free) ledger = { kind: "late_cancel", amount: split.commission };
     money.push({ kind: "refund", userId: String(job.customer_id), amount: split.refund, note: `Peebee Work cancellation — ${job.service_name}` });
     money.push({ kind: "payout", userId: providerUser, amount: split.payout, note: `Peebee Work cancellation fee — ${job.service_name}` });
   } else {
@@ -175,9 +203,13 @@ export async function cancelJob(job: Row, by: ActorKind, actorId: string | null,
   const ok = await transition({
     jobId: String(job.id), from: cancellable.filter((s) => s === status), to: "cancelled",
     set: { cancelled_at: toDb(), cancelled_by: by, cancel_reason: reason.slice(0, 300), commission_ugx: commission },
-    money, environment: env(job), actor: { id: actorId, kind: by }, action: "cancelled", detail: { reason },
+    money, ledger, environment: env(job), actor: { id: actorId, kind: by }, action: "cancelled", detail: { reason, noShow },
   });
   if (!ok) return fail(409, "cannot_cancel", "This job just changed. Refresh and try again.");
+  if (noShow && job.provider_id) {
+    await recordStrike(String(job.provider_id), String(job.id), env(job), "Did not arrive by the ETA plus the no-show grace");
+    if (providerUser) await notifyProviderUser(providerUser, String(job.id), "no_show", "No-show strike", "You didn't arrive in time. The customer cancelled for free.");
+  }
   if (laundry) await cancelOpenLaundryLegs(String(job.id), actorId);
   notifyCustomer(job, "Your booking was cancelled", String(job.service_name));
   if (by === "customer" || by === "provider") await checkCancellation(job, by, settings);
@@ -245,17 +277,21 @@ export async function settleJob(
   const laundry = isLaundryJob(job) ? await laundryOrderFor(String(job.id)) : null;
   const plan = laundry ? planLaundrySettlement(job, laundry, { userId: String(provider.user_id) }, { refundUgx: opts.refundUgx, to: opts.to, disputed: String(job.status) === "disputed" }) : null;
   const held = Number(job.held_ugx);
-  const split = plan ? { commission: plan.platformUgx, payout: plan.money.find((m) => m.kind === "payout")?.amount ?? 0 } : splitHeld(held, Number(job.commission_percent), opts.refundUgx);
+  const split = plan ? { commission: plan.platformUgx, payout: plan.money.find((m) => m.kind === "payout")?.amount ?? 0, refund: plan.money.find((m) => m.kind === "refund")?.amount ?? 0 } : splitHeld(held, Number(job.commission_percent), opts.refundUgx);
   const money: MoneyPlan[] = plan ? plan.money : [
-    { kind: "refund", userId: String(job.customer_id), amount: (split as ReturnType<typeof splitHeld>).refund, note: `Peebee Work refund — ${job.service_name}` },
+    { kind: "refund", userId: String(job.customer_id), amount: split.refund, note: `Peebee Work refund — ${job.service_name}` },
     { kind: "payout", userId: String(provider.user_id), amount: split.payout, note: `Peebee Work earnings — ${job.service_name}` },
   ];
+  const refundUgx = split.refund;
+  const ledgerKind = refundUgx <= 0 ? "settle" as const : refundUgx < held ? "partial_refund" as const : null;
   const set: Record<string, unknown> = { settled_at: toDb(), commission_ugx: split.commission };
   if (opts.note) set.resolution_note = opts.note.slice(0, 500);
   if (opts.resolvedBy) set.resolved_by = opts.resolvedBy;
   const ok = await transition({
-    jobId: String(job.id), from: opts.from, to: opts.to, set, money, environment: env(job), actor: opts.actor, action: opts.action,
-    detail: { refundUgx: plan ? (plan.money.find((m) => m.kind === "refund")?.amount ?? 0) : (split as ReturnType<typeof splitHeld>).refund, payoutUgx: split.payout, commissionUgx: split.commission },
+    jobId: String(job.id), from: opts.from, to: opts.to, set, money,
+    ledger: ledgerKind ? { kind: ledgerKind, amount: split.commission } : undefined,
+    environment: env(job), actor: opts.actor, action: opts.action,
+    detail: { refundUgx, payoutUgx: split.payout, commissionUgx: split.commission },
   });
   if (!ok) return fail(409, "already_settled", "This job was already paid out or changed.");
   // The rider share of a laundry order is not the provider's: record it for the rider payout.
@@ -425,7 +461,8 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
       viewer !== "provider" && !isLaundryJob(job) && job.provider_lat != null && job.provider_lng != null && ["booked", "in_progress"].includes(String(job.status))
         ? { lat: Number(job.provider_lat), lng: Number(job.provider_lng), updatedAt: job.provider_located_at ?? null }
         : null,
-    finishCode: job.finish_code ? String(job.finish_code) : null,
+    // The provider must be told the code by the customer. Staff and the customer still see it.
+    finishCode: viewer === "provider" ? null : (job.finish_code ? String(job.finish_code) : null),
     providerPhone,
     hasVoiceNote: Boolean(job.voice_note_key),
     fix,
