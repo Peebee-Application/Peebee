@@ -11,11 +11,13 @@ const PAGE_WAIT_MS = 4000;
 // v14 drops HTML and RSC saved before the wallet header, nav and alerts update.
 // v13 of the runtime cache drops API reads from that same visit. Activate
 // deletes every name that is not in KEEP_CACHES.
-// Release marker: publishing this file ships peebee-pages-v20.
+// v21 drops HTML and RSC saved before choice-card checks were removed, so a
+// phone cannot keep running the old laundry/book JS against the new CSS.
+// Release marker: publishing this file ships peebee-pages-v21.
 // peebee-public-v1 keeps shared catalogue reads (home designs, Buy, causes).
 // Signing out clears the runtime cache only, so the next person still gets a
 // home screen when the API is down. It is not a place for orders or wallets.
-const PAGE_CACHE = "peebee-pages-v20";
+const PAGE_CACHE = "peebee-pages-v21";
 const RUNTIME_CACHE = "peebee-runtime-v19";
 const PUBLIC_API_CACHE = "peebee-public-v1";
 const KEEP_CACHES = [ASSET_CACHE, PAGE_CACHE, RUNTIME_CACHE, PUBLIC_API_CACHE];
