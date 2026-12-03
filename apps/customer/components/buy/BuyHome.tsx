@@ -400,9 +400,9 @@ export function BuyHome() {
       ? { tone: "step" as const, label: "Send to shopper", sublabel: sendLabel, onClick: () => setListOpen(true) }
       : cart.totalQuantity > 0
         ? {
-            tone: "gold" as const, label: "Checkout", detail: ugx(cart.total),
+            tone: "cart" as const, label: "View cart", detail: ugx(cart.total),
             sublabel: `${cart.selectedCount} item${cart.selectedCount === 1 ? "" : "s"}${shopCount > 1 ? ` · ${shopCount} shops · one rider` : ""}`,
-            onClick: () => router.push("/cart"),
+            onClick: () => setBagOpen(true),
           }
         : null;
   useRegisterNavPrimaryAction(navAction);

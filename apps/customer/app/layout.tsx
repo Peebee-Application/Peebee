@@ -13,6 +13,7 @@ import "./personalized-home.css";
 import "./laundry.css";
 import "./clean.css";
 import "./customer-chrome.css";
+import "./cart-reveal.css";
 import "./practice-theme.css";
 import { AppShell } from "../components/AppShell";
 import { CallOverlay } from "../components/CallOverlay";

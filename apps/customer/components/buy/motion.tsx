@@ -379,7 +379,7 @@ export function SwipeRow({ id, label, onRemove, className = "", children }: {
       }}
     >
       <div className="buy-swipe__clip">
-        <button type="button" className="buy-swipe__trash" aria-label={`Remove ${label}`} onClick={beginRemove}>
+        <button type="button" className="buy-swipe__trash" aria-label={`Remove ${label}`} aria-hidden={x === 0 || undefined} tabIndex={x < 0 ? 0 : -1} onClick={beginRemove}>
           <Trash2 className="h-5 w-5" aria-hidden />
         </button>
         <div

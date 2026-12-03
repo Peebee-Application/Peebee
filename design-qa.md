@@ -1,14 +1,45 @@
-# Design QA
+# Shopping cart design QA
 
-final result: blocked
+Source visual truth: `docs/reference/cart-reveal/approved.png` (the final user-approved mockup).
 
-Source: saved peebee-home-graphics/bodies/body-XX.png for 04,07,08,09,11,12,16,17,18,20.
-Implementation: local Admin at http://localhost:3002/settings/home-templates, captures in dynamic-home-implementation/image-backed/template-XX.jpg.
-Viewport: 390x1000; Admin dark theme with sample shortcuts. Source uses light customer screens with different module labels, so these captures verify rendering but are not a valid pixel-fidelity comparison.
+Implementation: `apps/customer/components/CartDrawer.tsx`, rendered at `/shopping?practice=ui` in the in-app browser. The Buy page's View cart action and its bag icon open the same cart.
 
-All ten templates render raster objects with live text. Typography remains the common sans-serif requested by the user, intentionally differing from the serif headings in original 11/12. Header/navigation source is untouched.
+## Evidence and normalization
 
-[P2] Exact layout comparison, transparent padding normalization, connector final end cap, 1-to-6 shortcut counts and large-text coverage remain pending. Asset optimization also remains pending. This is an implementation draft, not a completed fidelity sign-off.
+- Source: 852 × 1846 pixels. It was proportionally fitted into the 391 × 844 comparison cell; no source content was cropped.
+- Mobile implementation: `docs/reference/cart-reveal/cart-final.jpg`, 391 × 844 pixels, approximately 391 × 844 CSS pixels. The browser reported devicePixelRatio 0.75; its viewport override was compensated and the captured content region was checked against DOM bounds.
+- Full comparison: `docs/reference/cart-reveal/comparison-final.jpg`.
+- Focused footer comparison: `docs/reference/cart-reveal/footer-comparison.jpg`.
+- Small-screen evidence: `docs/reference/cart-reveal/cart-small.jpg`, 320 × 667 pixels. The cart/nav bounds fit the viewport and document horizontal overflow was false.
+- State: open shopping cart, three product lines, one store, existing practice fixtures. Products, prices, store names, and the page fragment differ from the illustrative grocery mock. These are live component data, not replacements for the cart layout.
+- Practice mode intentionally uses a navy navigation shell and has its own badge. Production retains the app's existing black navigation token. The cart itself uses the existing dark palette in both themes.
 
-## Ticket correction, 2026-11-05
-The ride CTA now reads Where to?; lower ticket rows use action copy. The pin/route raster is enlarged as one asset. Ticket artwork is split at its existing perforation so that its position follows the hero rather than stretching with list length; lower rows start below it. Additional inner gutters apply to text, icons and arrows across templates. Shared TypeScript passed. Browser verification of the latest ticket is pending: the browser connector returned browser.user unavailable. Do not treat this as final visual sign-off.
+## Comparison history
+
+1. `cart-first.jpg`: header/product type was heavier and long store metadata wrapped. Reduced the heading/product weights, kept metadata on one line, reduced the heading-to-items gap, and removed the intrusive scrolling gutter. Re-captured in `cart-final.jpg` and compared together with the approved source.
+2. Product-page flow check found a P1: the page-owned nav lived inside the main element that becomes inert and moves away. The cart now borrows only navigation outside main and renders its own existing-style back/continue bar otherwise. Re-tested opening from a product, returning via Back to shopping, reopening, and continuing to the Delivery heading. Both fallback controls were present and operable. Additional raster captures of this product state were unavailable in the browser session; this interaction check used the rendered accessibility tree and navigation outcome.
+3. Inactive cart instances no longer claim ownership of the shared navigation. Hidden swipe-delete controls are excluded from keyboard and accessibility navigation until exposed.
+
+## Required fidelity surfaces
+
+- Typography: existing app sans-serif retained; clear cart heading and product hierarchy. Currency prefixes are smaller, raised and muted; amounts are bright gold. Long real product names can wrap, while secondary metadata truncates.
+- Spacing/layout: cream page remnant above the revealed dark cart, rounded-square thumbnails, open rows, one-fill quantity steppers, fixed subtotal and the existing split navigation. Larger/longer bags scroll without hiding the primary action.
+- Colors/tokens: existing cream, ink, gold and surface values only; subtle gold wash at the top right. The cart adds no logo.
+- Images: production continues using each product's actual image through ProductImage. The practice capture uses existing fixture imagery. No mock groceries were hard-coded into the application.
+- Copy/content: quantities, store summary and item subtotal derive from the shared cart. Delivery remains the next step; no delivery amount, promotion or new business rule is invented. View full cart remains available for existing selection management.
+
+## Functional verification
+
+- Quantity increase/decrease updates item amounts and subtotal (105,000 → 130,000 → 105,000 in the three-line fixture).
+- Shared-nav Back returns to shopping and preserves the bag.
+- Removal, empty state and Escape-to-shopping verified.
+- Continue to delivery reaches the existing Step 2 of 3: Delivery. No payment/order was submitted. The practice delivery quote's Retry state is outside this cart change.
+- Product-owned cart fallback verified through back, reopen and delivery navigation.
+- Console error checks were empty for the verified production preview and corrected product-page flow.
+- Customer production build, TypeScript, changed-component ESLint and 20 cart/motion/navigation unit tests passed. Existing BuyHome image warnings remain unchanged.
+
+## Findings and follow-up
+
+No actionable P0/P1/P2 differences remain in the source-matched cart layout or tested primary interactions. P3: long fixture product names may require scrolling to the secondary Continue shopping link; the persistent Back control serves the same return action. The standalone product footer has an additional raster-capture gap as recorded above.
+
+final result: passed
