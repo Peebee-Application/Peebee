@@ -19,6 +19,7 @@ Implementation: `apps/customer/components/CartDrawer.tsx`, rendered at `/shoppin
 1. `cart-first.jpg`: header/product type was heavier and long store metadata wrapped. Reduced the heading/product weights, kept metadata on one line, reduced the heading-to-items gap, and removed the intrusive scrolling gutter. Re-captured in `cart-final.jpg` and compared together with the approved source.
 2. Product-page flow check found a P1: the page-owned nav lived inside the main element that becomes inert and moves away. The cart now borrows only navigation outside main and renders its own existing-style back/continue bar otherwise. Re-tested opening from a product, returning via Back to shopping, reopening, and continuing to the Delivery heading. Both fallback controls were present and operable. Additional raster captures of this product state were unavailable in the browser session; this interaction check used the rendered accessibility tree and navigation outcome.
 3. Inactive cart instances no longer claim ownership of the shared navigation. Hidden swipe-delete controls are excluded from keyboard and accessibility navigation until exposed.
+4. The deployed product-page capture (`cart-product-before.jpg`) exposed a second P1: the elevated application stage still painted cream over the cart. The open-cart standalone stage and its inner wrapper are now transparent; its displaced navigation is hidden. Local computed styles confirm this. A deployed raster re-capture is pending before release because the local browser capture is unavailable for this product tab.
 
 ## Required fidelity surfaces
 
@@ -40,6 +41,6 @@ Implementation: `apps/customer/components/CartDrawer.tsx`, rendered at `/shoppin
 
 ## Findings and follow-up
 
-No actionable P0/P1/P2 differences remain in the source-matched cart layout or tested primary interactions. P3: long fixture product names may require scrolling to the secondary Continue shopping link; the persistent Back control serves the same return action. The standalone product footer has an additional raster-capture gap as recorded above.
+The source-matched shopping cart comparison passed. Release remains blocked pending the deployed product-page re-capture for iteration 4. P3: long fixture product names may require scrolling to the secondary Continue shopping link; the persistent Back control serves the same return action.
 
-final result: passed
+final result: blocked

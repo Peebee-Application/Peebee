@@ -51,7 +51,9 @@
 :root.peebee-cart-drawer-open .customer-nav-scrim { display: none; }
 /* Product/store views omit CustomerChrome and keep their own cart navigation. */
 :root:not(:has(.customer-chrome)) .app-stage__inner > main { transition: transform 400ms cubic-bezier(.32, .72, 0, 1); }
-:root.peebee-cart-drawer-open:not(:has(.customer-chrome)) .app-stage { position: relative; z-index: 101; pointer-events: none; }
+:root.peebee-cart-drawer-open:not(:has(.customer-chrome)) .app-stage { position: relative; z-index: 101; pointer-events: none; background: transparent; }
+:root.peebee-cart-drawer-open:not(:has(.customer-chrome)) .app-stage__inner { background: transparent; }
+:root.peebee-cart-drawer-open:not(:has(.customer-chrome)) .app-stage .customer-nav { visibility: hidden; }
 :root.peebee-cart-drawer-open:not(:has(.customer-chrome)) .app-stage__inner > main {
   transform: translateY(calc(-100% + 72px));
   border-radius: 0 0 var(--radius-card) var(--radius-card);
