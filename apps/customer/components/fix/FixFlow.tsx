@@ -291,7 +291,7 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
                   const on = draft.answers[q.id] === chip.id;
                   return (
                     <button key={chip.id} type="button" aria-pressed={on} onClick={() => patch({ answers: { ...draft.answers, [q.id]: chip.id } })} className={chipClass(on)}>
-                      {on ? <Check className="h-4 w-4" aria-hidden /> : null}{chip.label}
+                      {chip.label}
                     </button>
                   );
                 })}

@@ -44,7 +44,7 @@ export function HomePreferences({ open, onClose, preferences, suggestion, onSave
       const { title, detail, Icon } = INTERESTS[interest];
       const selected = preferences.interests.includes(interest);
       return <button type="button" key={interest} className="ph-pref-interest" aria-pressed={selected} onClick={() => onSave({ ...preferences, interests: selected ? preferences.interests.filter(item => item !== interest) : [...preferences.interests, interest] })}>
-        <span className="ph-pref-interest-icon"><Icon size={25} strokeWidth={2} aria-hidden /></span><span className="ph-pref-interest-copy"><b>{title}</b><small>{detail}</small></span><span className="ph-pref-check" aria-hidden>{selected && <Check size={14} strokeWidth={3} />}</span>
+        <span className="ph-pref-interest-icon"><Icon size={25} strokeWidth={2} aria-hidden /></span><span className="ph-pref-interest-copy"><b>{title}</b><small>{detail}</small></span>
       </button>;
     })}</div>
     {(suggestion || preferences.hidden.length > 0) && <div className="ph-pref-controls">

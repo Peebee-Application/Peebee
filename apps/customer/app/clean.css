@@ -85,4 +85,3 @@
 .cl-cluster.is-on { border-color: rgb(var(--color-gold)); background: rgb(var(--color-gold) / .1); }
 .cl-cluster .ph-icon-chip { flex: none; width: 36px; min-width: 36px; height: 36px; }
 .cl-cluster-label { font-size: 15px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
-.cl-cluster-check { position: absolute; top: 6px; right: 6px; color: rgb(var(--color-ink)); }

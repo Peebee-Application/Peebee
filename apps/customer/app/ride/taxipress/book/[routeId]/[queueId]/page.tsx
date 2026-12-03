@@ -1,7 +1,7 @@
 "use client";
 
 import { TAXIPRESS_LUGGAGE_LABELS, taxipressTown, type TaxipressAssistance, type TaxipressLanguage, type TaxipressLuggageType, type TaxipressQueueView } from "@peebee/shared";
-import { Accessibility, ArrowRight, Armchair, Ban, Box, Briefcase, Bus, Check, Gem, Infinity, HandHelping, Luggage, Minus, Package, Plus, ShoppingBag, X } from "lucide-react";
+import { Accessibility, ArrowRight, Armchair, Ban, Box, Briefcase, Bus, Gem, Infinity, HandHelping, Luggage, Minus, Package, Plus, ShoppingBag, X } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -200,7 +200,6 @@ export default function OptionsPage() {
               <span className="block text-base font-bold text-ink">Make it an open ticket</span>
               <span className="block text-xs text-ink-500">Same fare. If you&apos;re late or miss this taxi, use it on any available taxi on this route when you board. Paid in the app.</span>
             </span>
-            <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${d.openTicket ? "border-transparent bg-gold text-ink-gold" : "border-[var(--border-faint)]"}`}>{d.openTicket && <Check className="h-4 w-4" aria-hidden />}</span>
           </button>
         </section>
       )}

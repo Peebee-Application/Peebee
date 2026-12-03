@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleCheck, Sun, Sunrise, Sunset, Zap } from "lucide-react";
+import { Sun, Sunrise, Sunset, Zap } from "lucide-react";
 import { createElement, useState } from "react";
 import { clusterOfHour, dayKey, hourlySlots, slotOpen, type CleanSlot, type TimeCluster } from "../lib/clean-home";
 import { BottomDrawer } from "./BottomDrawer";
@@ -44,7 +44,6 @@ export function WhenClusters<T extends string>({
           >
             <span className="ph-icon-chip">{createElement(c.icon, { size: 22, strokeWidth: 1.75, "aria-hidden": true })}</span>
             <span className="cl-cluster-label">{c.label}</span>
-            {on ? <CircleCheck className="cl-cluster-check" size={16} strokeWidth={2.4} aria-hidden /> : null}
           </button>
         );
       })}

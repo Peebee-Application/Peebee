@@ -378,7 +378,7 @@ function Done(props: {
           <div className="flex flex-wrap gap-2">
             {TAGS.map((tag) => {
               const on = tags.includes(tag);
-              return <button key={tag} type="button" aria-pressed={on} onClick={() => setTags(on ? tags.filter((t) => t !== tag) : [...tags, tag])} className={`min-h-11 rounded-full px-4 text-sm font-semibold ${on ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))]"}`}>{on ? "✓ " : ""}{tag}</button>;
+              return <button key={tag} type="button" aria-pressed={on} onClick={() => setTags(on ? tags.filter((t) => t !== tag) : [...tags, tag])} className={`min-h-11 rounded-full px-4 text-sm font-semibold ${on ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))]"}`}>{tag}</button>;
             })}
           </div>
           <textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={500} rows={2} placeholder="Add a comment (optional)" className="w-full rounded-3xl border border-[var(--border-faint)]" />
