@@ -1,36 +1,26 @@
 "use client";
 
+import { Eye, EyeOff, Lock, Mail, Phone, User } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CustomerGoogleButton } from "../../components/account/CustomerGoogleButton";
-import {
-  AuthBrand,
-  AuthButton,
-  AuthField,
-  AuthNoticeView,
-  AuthScreen,
-  AuthSub,
-  AuthTitle,
-  AuthTop,
-  CollapsedId,
-  PasswordField,
-} from "../../components/account/AuthUi";
-import { identifierInputMode, identifierIsValid, identifierKind, identifierLabel } from "../../lib/account-id";
+import { AuthNoticeView, useAuthKeyboard } from "../../components/account/AuthUi";
+import { identifierInputMode, identifierIsValid, identifierKind } from "../../lib/account-id";
 import { classifyAuthError, type AuthNotice } from "../../lib/auth-notice";
 import { useAuth } from "../../lib/auth-context";
 import { useGuestAccess } from "../../lib/guest-access";
 
-type Step = "welcome" | "identifier" | "password" | "signup";
-type Intent = "login" | "signup";
+type Mode = "login" | "signup";
 
 export default function LoginPage() {
+  useAuthKeyboard();
   const { login, register } = useAuth();
   const { browsingEnabled, configReady } = useGuestAccess();
-  const [step, setStep] = useState<Step>("welcome");
-  const [intent, setIntent] = useState<Intent>("login");
+  const [mode, setMode] = useState<Mode>("login");
   const [identifier, setIdentifier] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [slow, setSlow] = useState(false);
   const [notice, setNotice] = useState<AuthNotice | null>(null);
@@ -42,16 +32,27 @@ export default function LoginPage() {
   }, [busy]);
 
   const kind = identifierKind(identifier);
-  const idIcon = kind === "email" ? "mail" : "phone";
   const idValid = identifierIsValid(identifier);
-  const showSignupPassword = name.trim().length > 0;
+  const revealed = identifier.trim().length > 0;
+  const canSubmit =
+    mode === "login"
+      ? idValid && password.length > 0
+      : idValid && name.trim().length >= 2 && password.length >= 6;
 
-  async function submitLogin() {
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canSubmit || busy) return;
     setNotice(null);
     setSlow(false);
     setBusy(true);
     try {
-      await login(identifier.trim(), password);
+      if (mode === "login") {
+        await login(identifier.trim(), password);
+      } else if (kind === "email") {
+        await register({ email: identifier.trim(), name: name.trim(), password });
+      } else {
+        await register({ phone: identifier.trim(), name: name.trim(), password });
+      }
     } catch (err) {
       setNotice(classifyAuthError(err));
     } finally {
@@ -59,156 +60,224 @@ export default function LoginPage() {
     }
   }
 
-  async function submitSignup() {
+  function switchMode(next: Mode) {
+    if (busy || next === mode) return;
+    setMode(next);
     setNotice(null);
-    setSlow(false);
-    setBusy(true);
-    try {
-      if (kind === "email") await register({ email: identifier.trim(), name: name.trim(), password });
-      else await register({ phone: identifier.trim(), name: name.trim(), password });
-    } catch (err) {
-      setNotice(classifyAuthError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function continueFromIdentifier() {
-    if (!idValid || busy) return;
-    setNotice(null);
-    setStep(intent === "signup" ? "signup" : "password");
   }
 
   return (
-    <AuthScreen welcome={step === "welcome"}>
-      {step === "welcome" ? (
-        <>
-          <AuthBrand />
-          <AuthTitle center>Your day, delivered.</AuthTitle>
-          <AuthSub center>Food, shopping and parcels, brought to your door by a Peebee rider.</AuthSub>
-          <div className="account-stack" style={{ marginTop: 30 }}>
-            <CustomerGoogleButton onNotice={setNotice} />
-            <div className="account-or">or</div>
-            <AuthButton tone="sec" onClick={() => { setIntent("login"); setNotice(null); setStep("identifier"); }}>Continue with email or phone</AuthButton>
-            {configReady && browsingEnabled && (
-              <Link href="/" className="account-textlink">Browse as guest <Chevron /></Link>
-            )}
-          </div>
-          {notice && <div className="account-stack"><AuthNoticeView notice={notice} /></div>}
-          <p className="account-legal">
-            <a href="https://peebee.online/terms" target="_blank" rel="noreferrer">Terms</a>
-            {" · "}
-            <a href="https://peebee.online/privacy" target="_blank" rel="noreferrer">Privacy</a>
-            {" · "}
-            <Link href="/help">Help</Link>
-          </p>
-        </>
-      ) : (
-        <>
-          <AuthTop
-            busy={busy}
-            onBack={() => {
-              setNotice(null);
-              if (step === "identifier") setStep("welcome");
-              else setStep("identifier");
-            }}
-            step={step === "signup" || intent === "signup" ? (step === "identifier" ? "Step 1 of 3" : "Step 2 of 3") : step === "identifier" ? "Step 1 of 2" : "Step 2 of 2"}
-          />
-          {step === "identifier" && (
-            <form onSubmit={(e) => { e.preventDefault(); continueFromIdentifier(); }}>
-              <AuthTitle>Sign in or sign up</AuthTitle>
-              <AuthSub>Enter your phone number or email.</AuthSub>
-              <div className="account-stack">
-                <AuthField
-                  id="identifier"
-                  label="Phone or email"
-                  icon={kind === "email" ? "mail" : "phone"}
-                  value={identifier}
-                  onChange={(value) => { setIdentifier(value); setNotice(null); }}
-                  placeholder="+256 70"
-                  type={kind === "email" ? "email" : "text"}
-                  inputMode={identifierInputMode(identifier)}
-                  autoComplete="username"
-                  autoFocus
-                  invalid={!!notice}
-                />
-                <p className="account-hint">We&apos;ll show the right keyboard as you type.</p>
-                <AuthButton type="submit" disabled={!idValid}>Continue</AuthButton>
-              </div>
-            </form>
+    <main className="account-blend">
+      {/* Top half: full-bleed hero image seamlessly dissolving into the cream canvas */}
+      <div className="account-blend-hero">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/brand/auth-illustration.webp"
+          alt=""
+          width={1536}
+          height={1024}
+          draggable={false}
+          className="account-blend-img"
+        />
+        <div className="account-blend-fade" aria-hidden="true" />
+        <header className="account-blend-bar">
+          <span className="account-blend-wordmark">Peebee</span>
+          {configReady && browsingEnabled && (
+            <Link href="/" className="account-blend-browse">
+              Browse
+            </Link>
           )}
-          {step === "password" && (
-            <form onSubmit={(e) => { e.preventDefault(); if (!busy && password) void submitLogin(); }}>
-              <AuthTitle>Welcome back</AuthTitle>
-              <AuthSub>Enter your password to log in.</AuthSub>
-              <div className="account-stack">
-                <CollapsedId label={identifierLabel(identifier)} value={identifier.trim()} icon={idIcon} onChange={busy ? undefined : () => setStep("identifier")} disabled={busy} />
-                <PasswordField
-                  id="password"
-                  label="Password"
-                  value={password}
-                  onChange={(value) => { setPassword(value); setNotice(null); }}
-                  placeholder="Password"
-                  autoComplete="current-password"
-                  disabled={busy}
-                  invalid={notice?.tone === "error"}
-                  autoFocus
-                />
-                {notice && <AuthNoticeView notice={notice} onRetry={() => void submitLogin()} />}
-                <AuthButton type="submit" busy={busy} disabled={!password}>{busy ? "Signing you in…" : "Log in"}</AuthButton>
-                {slow && busy && <AuthNoticeView notice={{ tone: "info", message: "Still working…" }} />}
-                <p className="account-links"><Link href="/forgot-password">Forgot password?</Link></p>
-                <p className="account-links">
-                  New to Peebee?{" "}
-                  <button type="button" disabled={busy} onClick={() => { setIntent("signup"); setNotice(null); setStep("signup"); }}>Create account</button>
-                </p>
-              </div>
-            </form>
-          )}
-          {step === "signup" && (
-            <form onSubmit={(e) => { e.preventDefault(); if (!busy && name.trim().length >= 2 && password.length >= 6) void submitSignup(); }}>
-              <AuthTitle>Create your account</AuthTitle>
-              <div className="account-stack">
-                <CollapsedId label={identifierLabel(identifier)} value={identifier.trim()} icon={idIcon} onChange={busy ? undefined : () => { setIntent("signup"); setStep("identifier"); }} disabled={busy} />
-                <AuthField
-                  id="name"
-                  label="Full name"
-                  icon="user"
-                  value={name}
-                  onChange={(value) => { setName(value); setNotice(null); }}
-                  placeholder="Sharon Namuli"
-                  autoComplete="name"
-                  disabled={busy}
-                  autoFocus
-                />
-                {showSignupPassword && (
-                  <PasswordField
-                    id="new-password"
-                    label="Password · at least 6 characters"
-                    value={password}
-                    onChange={(value) => { setPassword(value); setNotice(null); }}
-                    placeholder="Password · at least 6 characters"
-                    autoComplete="new-password"
-                    disabled={busy}
-                    invalid={notice?.tone === "error"}
-                  />
-                )}
-                {notice && <AuthNoticeView notice={notice} onRetry={() => void submitSignup()} />}
-                <AuthButton type="submit" busy={busy} disabled={name.trim().length < 2 || password.length < 6}>{busy ? "Creating account…" : "Create account"}</AuthButton>
-                {slow && busy && <AuthNoticeView notice={{ tone: "info", message: "Still working…" }} />}
-                <p className="account-links">
-                  Already have an account?{" "}
-                  <button type="button" disabled={busy} onClick={() => { setIntent("login"); setNotice(null); setStep("password"); }}>Log in</button>
-                </p>
-              </div>
-            </form>
-          )}
-        </>
-      )}
-    </AuthScreen>
-  );
-}
+        </header>
+      </div>
 
-function Chevron() {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 5l7 7-7 7" /></svg>;
+      {/* Bottom half: seamless editorial header, Google at top, progressive-reveal form below */}
+      <div className="account-blend-body">
+        <div className="account-blend-head">
+          <h1 className="account-blend-title">Your day, delivered.</h1>
+          <p className="account-blend-sub">Rides, food, shopping and parcels in one app.</p>
+        </div>
+
+        <div className="account-blend-google">
+          <CustomerGoogleButton variant="pill" onNotice={setNotice} />
+        </div>
+
+        <div className="account-blend-or" aria-hidden="true">
+          or
+        </div>
+
+        <div className="account-blend-tabs-wrap">
+          <div className="account-blend-tabs" role="tablist" aria-label="Account mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "login"}
+              className={`account-blend-tab${mode === "login" ? " is-active" : ""}`}
+              disabled={busy}
+              onClick={() => switchMode("login")}
+            >
+              Log in
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "signup"}
+              className={`account-blend-tab${mode === "signup" ? " is-active" : ""}`}
+              disabled={busy}
+              onClick={() => switchMode("signup")}
+            >
+              Create account
+            </button>
+          </div>
+        </div>
+
+        <form className="account-blend-form" onSubmit={(e) => void handleSubmit(e)}>
+          <label
+            className={`account-blend-field field-box${busy ? " is-locked" : ""}${notice?.tone === "error" ? " is-invalid" : ""}`}
+            htmlFor="login-identifier"
+          >
+            <span className="account-icon" aria-hidden="true">
+              {kind === "email" ? (
+                <Mail className="h-[19px] w-[19px]" strokeWidth={1.9} />
+              ) : (
+                <Phone className="h-[19px] w-[19px]" strokeWidth={1.9} />
+              )}
+            </span>
+            <input
+              id="login-identifier"
+              aria-label="Phone number or email"
+              value={identifier}
+              onChange={(e) => {
+                setIdentifier(e.target.value);
+                setNotice(null);
+              }}
+              placeholder="Phone number or email"
+              type={kind === "email" ? "email" : "text"}
+              inputMode={identifierInputMode(identifier)}
+              autoComplete="username"
+              disabled={busy}
+              aria-invalid={notice?.tone === "error" || undefined}
+            />
+          </label>
+
+          <div
+            className={`account-blend-reveal${revealed ? " is-open" : ""}`}
+            aria-hidden={!revealed}
+          >
+            <div className="account-blend-reveal-inner">
+              {mode === "signup" && (
+                <label
+                  className={`account-blend-field field-box${busy ? " is-locked" : ""}`}
+                  htmlFor="signup-name"
+                >
+                  <span className="account-icon" aria-hidden="true">
+                    <User className="h-[19px] w-[19px]" strokeWidth={1.9} />
+                  </span>
+                  <input
+                    id="signup-name"
+                    aria-label="Full name"
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      setNotice(null);
+                    }}
+                    placeholder="Full name"
+                    type="text"
+                    autoComplete="name"
+                    disabled={busy}
+                    tabIndex={revealed ? undefined : -1}
+                  />
+                </label>
+              )}
+
+              <div
+                className={`account-blend-field field-box${busy ? " is-locked" : ""}${notice?.tone === "error" ? " is-invalid" : ""}`}
+              >
+                <span className="account-icon" aria-hidden="true">
+                  <Lock className="h-[19px] w-[19px]" strokeWidth={1.9} />
+                </span>
+                <input
+                  id="login-password"
+                  aria-label={mode === "signup" ? "Password (at least 6 characters)" : "Password"}
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setNotice(null);
+                  }}
+                  placeholder={mode === "signup" ? "Password · at least 6 characters" : "Password"}
+                  type={showPassword ? "text" : "password"}
+                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                  disabled={busy}
+                  aria-invalid={notice?.tone === "error" || undefined}
+                  tabIndex={revealed ? undefined : -1}
+                />
+                <button
+                  type="button"
+                  className="account-eye"
+                  onClick={() => setShowPassword((v) => !v)}
+                  disabled={busy}
+                  tabIndex={revealed ? undefined : -1}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-[19px] w-[19px]" strokeWidth={1.9} aria-hidden />
+                  ) : (
+                    <Eye className="h-[19px] w-[19px]" strokeWidth={1.9} aria-hidden />
+                  )}
+                </button>
+              </div>
+
+              {mode === "login" && (
+                <div className="account-blend-forgot">
+                  <Link href="/forgot-password" tabIndex={revealed ? undefined : -1}>
+                    Forgot password?
+                  </Link>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {notice && (
+            <AuthNoticeView
+              notice={notice}
+              onRetry={() => {
+                if (canSubmit && !busy) {
+                  void handleSubmit({ preventDefault() {} } as React.FormEvent);
+                }
+              }}
+            />
+          )}
+
+          <button
+            type="submit"
+            className={`account-btn account-btn-blend${busy ? " is-busy" : ""}`}
+            disabled={!canSubmit || busy}
+            aria-busy={busy || undefined}
+          >
+            {busy && <span className="account-spin" aria-hidden />}
+            {busy
+              ? mode === "login"
+                ? "Signing you in…"
+                : "Creating account…"
+              : mode === "login"
+                ? "Log in"
+                : "Create account"}
+          </button>
+
+          {slow && busy && <AuthNoticeView notice={{ tone: "info", message: "Still working…" }} />}
+        </form>
+
+        <p className="account-blend-legal">
+          <a href="https://peebee.online/terms" target="_blank" rel="noreferrer">
+            Terms
+          </a>
+          {" · "}
+          <a href="https://peebee.online/privacy" target="_blank" rel="noreferrer">
+            Privacy
+          </a>
+          {" · "}
+          <Link href="/help">Help</Link>
+        </p>
+      </div>
+    </main>
+  );
 }
