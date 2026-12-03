@@ -4,8 +4,8 @@ import { Eye, EyeOff, Wifi } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { AuthNotice } from "../../lib/auth-notice";
 
-/** Hide the top illustration while the keyboard is open so fields stay on screen. */
-function useAuthKeyboard() {
+/** Hide/shrink the top illustration while the keyboard is open so fields stay on screen. */
+export function useAuthKeyboard() {
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;

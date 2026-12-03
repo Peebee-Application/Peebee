@@ -505,6 +505,411 @@ html.account-keyboard .account-art { display: none; }
 html.account-keyboard .account-body { padding-top: 8px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .account-spin, .account-skel, .account-caret, .account-art img { animation: none; }
-  .account-gate, .account-sheet, .account-btn { transition: none; }
+  .account-spin, .account-skel, .account-caret, .account-art img, .account-blend-img { animation: none; }
+  .account-gate, .account-sheet, .account-btn, .account-blend-reveal, .account-blend-hero { transition: none; }
+}
+
+/* ── Modernized seamless blended login screen ─────────────────────────────────────────────
+   Full-bleed top-half hero image dissolving seamlessly into --color-cream, with Google
+   at the top of the bottom half and a progressive-reveal form directly below.             */
+
+.account-skel.is-pill { border-radius: 9999px; height: 52px; }
+
+.account-btn-google-pill {
+  min-height: 52px;
+  border-radius: 9999px;
+  background: rgb(var(--surface-card));
+  color: rgb(var(--color-ink));
+  border: 1px solid rgb(var(--color-ink) / 0.14);
+  font-size: 15px;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgb(var(--color-ink) / 0.04);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+.account-btn-google-pill:hover {
+  border-color: rgb(var(--color-ink) / 0.24);
+  box-shadow: 0 4px 12px rgb(var(--color-ink) / 0.08);
+}
+.account-btn-google-pill:active { transform: scale(0.99); }
+.account-btn-google-pill .account-google-hit { border-radius: 9999px; }
+:root[data-theme="dark"] .account-btn-google-pill { border-color: var(--border-faint); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .account-btn-google-pill { border-color: var(--border-faint); }
+}
+
+.account-blend {
+  position: relative;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: rgb(var(--color-cream));
+  color: rgb(var(--color-ink));
+  overflow-x: hidden;
+}
+
+.account-blend-hero {
+  position: relative;
+  width: 100%;
+  height: clamp(250px, 45dvh, 420px);
+  flex: none;
+  overflow: hidden;
+  background: rgb(var(--color-cream));
+  transition: height 0.24s ease;
+}
+
+.account-blend-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  user-select: none;
+}
+
+/* Soft multi-stop dissolve so the hero melts seamlessly into the cream canvas. */
+.account-blend-fade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      180deg,
+      rgb(var(--color-cream) / 0.18) 0%,
+      transparent 22%,
+      transparent 48%,
+      rgb(var(--color-cream) / 0.52) 72%,
+      rgb(var(--color-cream) / 0.90) 88%,
+      rgb(var(--color-cream)) 100%
+    );
+}
+:root[data-theme="dark"] .account-blend-fade {
+  background:
+    linear-gradient(
+      180deg,
+      rgb(var(--color-cream) / 0.55) 0%,
+      rgb(var(--color-cream) / 0.12) 26%,
+      rgb(var(--color-cream) / 0.18) 48%,
+      rgb(var(--color-cream) / 0.72) 74%,
+      rgb(var(--color-cream) / 0.95) 90%,
+      rgb(var(--color-cream)) 100%
+    );
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .account-blend-fade {
+    background:
+      linear-gradient(
+        180deg,
+        rgb(var(--color-cream) / 0.55) 0%,
+        rgb(var(--color-cream) / 0.12) 26%,
+        rgb(var(--color-cream) / 0.18) 48%,
+        rgb(var(--color-cream) / 0.72) 74%,
+        rgb(var(--color-cream) / 0.95) 90%,
+        rgb(var(--color-cream)) 100%
+      );
+  }
+}
+
+.account-blend-bar {
+  position: absolute;
+  z-index: 2;
+  top: max(16px, env(safe-area-inset-top));
+  left: 0;
+  right: 0;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 0 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.account-blend-wordmark {
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  color: rgb(var(--color-ink));
+}
+
+.account-blend-browse {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 700;
+  color: rgb(var(--color-ink));
+  background: rgb(var(--color-cream) / 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.account-blend-body {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 420px;
+  margin: -24px auto 0;
+  padding: 0 24px calc(24px + env(safe-area-inset-bottom));
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.account-blend-head {
+  text-align: center;
+}
+
+.account-blend-title {
+  margin: 0;
+  font-size: clamp(26px, 7vw, 31px);
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  font-weight: 800;
+  color: rgb(var(--color-ink));
+}
+
+.account-blend-sub {
+  margin: 7px 0 0;
+  font-size: 14.5px;
+  line-height: 1.4;
+  color: rgb(var(--color-ink-500));
+}
+
+.account-blend-google {
+  margin-top: 20px;
+}
+
+.account-blend-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+  color: rgb(var(--color-ink-500));
+  font-size: 13px;
+  font-weight: 600;
+}
+.account-blend-or::before,
+.account-blend-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgb(var(--color-ink) / 0.11);
+}
+
+.account-blend-tabs-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.account-blend-tabs {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 9999px;
+  background: rgb(var(--color-cream-100));
+  border: 1px solid var(--border-faint);
+  min-width: 248px;
+}
+
+.account-blend-tab {
+  min-height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: rgb(var(--color-ink-500));
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.account-blend-tab.is-active {
+  background: rgb(var(--surface-card));
+  color: rgb(var(--color-ink));
+  box-shadow: 0 1px 4px rgb(var(--color-ink) / 0.08);
+}
+
+.account-blend-form {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+/* Solid edge-to-edge pill field-box — wrapper owns the single fill, input stays transparent. */
+.account-blend-field {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 52px;
+  padding: 0 18px;
+  border-radius: 9999px;
+  background: rgb(var(--surface-input));
+  border: 1px solid rgb(var(--color-ink) / 0.14);
+  color: rgb(var(--color-ink));
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.account-blend-field:focus-within {
+  border-color: rgb(var(--color-gold));
+  box-shadow: 0 0 0 3.5px rgb(var(--color-gold) / 0.22);
+}
+
+.account-blend-field.is-invalid {
+  border-color: rgb(var(--color-danger));
+  box-shadow: 0 0 0 3.5px rgb(var(--color-danger) / 0.12);
+}
+
+.account-blend-field.is-locked {
+  opacity: 0.65;
+}
+
+.account-blend-field input {
+  flex: 1;
+  min-width: 0;
+  height: 50px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 15.5px;
+  font-weight: 500;
+  color: inherit;
+}
+
+.account-blend-field input::placeholder {
+  color: rgb(var(--color-ink-500));
+  opacity: 0.85;
+  font-weight: 400;
+}
+
+.account-blend-field .account-eye {
+  width: 40px;
+  height: 40px;
+  margin-right: -8px;
+}
+
+/* Smooth progressive reveal for secondary fields once the user starts typing. */
+.account-blend-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition: grid-template-rows 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease, transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.account-blend-reveal.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.account-blend-reveal-inner {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 2px;
+  margin: -2px;
+}
+
+.account-blend-forgot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -2px;
+}
+
+.account-blend-forgot a {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: rgb(var(--color-ink));
+  text-decoration: none;
+}
+.account-blend-forgot a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Primary pill CTA: deep ink with warm gold text in light mode, warm gold with ink text in dark mode. */
+.account-btn-blend {
+  min-height: 52px;
+  border-radius: 9999px;
+  background: rgb(var(--color-black));
+  color: rgb(var(--color-gold-400));
+  font-size: 15.5px;
+  font-weight: 700;
+  box-shadow: 0 8px 20px -6px rgb(10 10 10 / 0.38);
+  transition: transform 0.16s ease, opacity 0.16s ease;
+}
+.account-btn-blend:active:not(:disabled) { transform: scale(0.99); }
+.account-btn-blend .account-spin {
+  border-color: rgb(var(--color-gold-400) / 0.32);
+  border-top-color: rgb(var(--color-gold-400));
+}
+.account-btn-blend:disabled {
+  background: rgb(var(--color-black) / 0.82);
+  color: rgb(var(--color-gold-400) / 0.65);
+  box-shadow: none;
+}
+
+:root[data-theme="dark"] .account-btn-blend {
+  background: linear-gradient(180deg, rgb(var(--color-gold-400)), rgb(var(--color-gold)));
+  color: rgb(var(--color-ink-gold));
+  box-shadow: var(--shadow-glow-gold);
+}
+:root[data-theme="dark"] .account-btn-blend:disabled {
+  background: rgb(var(--surface-muted));
+  color: rgb(var(--color-ink-500));
+  box-shadow: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .account-btn-blend {
+    background: linear-gradient(180deg, rgb(var(--color-gold-400)), rgb(var(--color-gold)));
+    color: rgb(var(--color-ink-gold));
+    box-shadow: var(--shadow-glow-gold);
+  }
+  :root:not([data-theme="light"]) .account-btn-blend:disabled {
+    background: rgb(var(--surface-muted));
+    color: rgb(var(--color-ink-500));
+    box-shadow: none;
+  }
+}
+
+.account-blend-legal {
+  margin-top: auto;
+  padding-top: 20px;
+  text-align: center;
+  font-size: 12.5px;
+  color: rgb(var(--color-ink-500));
+}
+.account-blend-legal a {
+  color: inherit;
+  text-decoration: none;
+  padding: 6px 2px;
+}
+.account-blend-legal a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Collapse the hero smoothly when the mobile keyboard opens or the viewport is very short. */
+html.account-keyboard .account-blend-hero { height: 74px; }
+html.account-keyboard .account-blend-body { margin-top: 0; }
+@media (max-height: 540px) {
+  .account-blend-hero { height: 74px; }
+  .account-blend-body { margin-top: 0; }
+}
+
+@media (min-width: 768px) {
+  .account-blend-hero { height: clamp(280px, 44dvh, 400px); }
+  .account-blend-img {
+    max-width: 680px;
+    margin: 0 auto;
+    mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+  }
 }

@@ -29,7 +29,15 @@ const CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
  * is ignored on Android). With no client id configured, the face itself
  * explains that email or phone still works.
  */
-export function CustomerGoogleButton({ onSignedIn, onNotice }: { onSignedIn?: () => void; onNotice?: (notice: AuthNotice | null) => void }) {
+export function CustomerGoogleButton({
+  onSignedIn,
+  onNotice,
+  variant = "dark",
+}: {
+  onSignedIn?: () => void;
+  onNotice?: (notice: AuthNotice | null) => void;
+  variant?: "dark" | "pill";
+}) {
   const practice = isCustomerUiPractice();
   const { setSession } = useAuth();
   const buttonRef = useRef<HTMLDivElement>(null);
@@ -77,9 +85,9 @@ export function CustomerGoogleButton({ onSignedIn, onNotice }: { onSignedIn?: ()
       node.replaceChildren();
       window.google?.accounts.id.renderButton(node, {
         type: "standard",
-        theme: "filled_black",
+        theme: variant === "pill" ? "outline" : "filled_black",
         size: "large",
-        shape: "rectangular",
+        shape: variant === "pill" ? "pill" : "rectangular",
         width: sdkWidth,
         text: "continue_with",
         logo_alignment: "center",
@@ -89,13 +97,13 @@ export function CustomerGoogleButton({ onSignedIn, onNotice }: { onSignedIn?: ()
     const observer = new ResizeObserver(render);
     if (node.parentElement) observer.observe(node.parentElement);
     return () => observer.disconnect();
-  }, [practice, scriptReady, setSession, onSignedIn, show]);
+  }, [practice, scriptReady, setSession, onSignedIn, show, variant]);
 
   if (!practice && CLIENT_ID && !scriptReady) {
     return (
       <>
         <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" onReady={() => setScriptReady(true)} onError={() => show({ tone: "google", message: "Google sign-in didn't work. Use email or phone instead." })} />
-        <div className="account-skel" role="status" aria-label="Loading Google sign-in" />
+        <div className={`account-skel${variant === "pill" ? " is-pill" : ""}`} role="status" aria-label="Loading Google sign-in" />
         {notice && <div className="mt-3"><AuthNoticeView notice={notice} /></div>}
       </>
     );
@@ -104,7 +112,7 @@ export function CustomerGoogleButton({ onSignedIn, onNotice }: { onSignedIn?: ()
   return (
     <div className="space-y-3">
       {CLIENT_ID && !practice && <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" onReady={() => setScriptReady(true)} onError={() => show({ tone: "google", message: "Google sign-in didn't work. Use email or phone instead." })} />}
-      <div className={`account-google account-btn account-btn-dark${busy ? " is-busy" : ""}`} aria-busy={busy || undefined}>
+      <div className={`account-google account-btn ${variant === "pill" ? "account-btn-google-pill" : "account-btn-dark"}${busy ? " is-busy" : ""}`} aria-busy={busy || undefined}>
         {busy && <span className="account-spin" aria-hidden />}
         <GoogleMark />
         <span>{busy ? "Signing you in…" : "Continue with Google"}</span>
