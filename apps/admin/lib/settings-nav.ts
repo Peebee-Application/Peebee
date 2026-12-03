@@ -31,6 +31,7 @@ export type SettingsLink = {
 };
 
 export const SETTINGS_LINKS: SettingsLink[] = [
+  { href: "/settings/loading", label: "App loading", description: "Customer read timeout and slow-connection recovery.", icon: SettingsIcon, show: role => hasPermission(role, "settings.manage") },
   {href:"/settings/security",label:"Authenticator and payment security",description:"Authenticator enrollment, recovery, payment confirmation and security activity.",icon:KeyRound,show:role=>hasPermission(role,"settings.manage")},
   {href:"/settings/customer-tools",label:"Customer account and support tools",description:"Device sessions, contact verification, push preferences and lost-property case handling.",icon:KeyRound,show:role=>hasPermission(role,"settings.manage")||hasPermission(role,"chat.view_support")},
   {href:"/onboarding",label:"Sales onboarding",description:"Sales-agent access, activation messages and onboarding policy.",icon:Store,show:(role)=>role==="super_admin"},

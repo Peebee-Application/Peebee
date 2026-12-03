@@ -5,8 +5,8 @@ import { HOME_TEMPLATES, availableHomeShortcuts, isModuleOn, isPracticeMode, ran
 import { ArrowRight } from "lucide-react";
 import { HomeTemplateArtwork } from "@peebee/shared/home-artwork";
 import Link from "next/link";
-import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import { api, errorMessage } from "../../lib/api";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { api, errorMessage, getCustomerSettingsScope, getCustomerSettingsSnapshot, subscribeCustomerSettings } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useSpecialCarServices } from "../../lib/special-car";
 import { useTaxipress } from "../../lib/taxipress";
@@ -23,12 +23,13 @@ import { PersonalizedHome } from "./PersonalizedHome";
 /** Replaces home content only. BrandHeader and BottomNav remain owned by AppShell. */
 export function HomeExperience({ legacy, urgent, children }: { legacy: ReactNode; urgent?: ReactNode; children: ReactNode }) {
   const { user } = useAuth();
-  const [settings, setSettings] = useState<DeliverySettings | null>(null);
+  const settings = useSyncExternalStore(subscribeCustomerSettings, getCustomerSettingsSnapshot, () => null)?.settings ?? null;
+  const settingsScope = getCustomerSettingsScope();
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
-    try { const response = await api.getSettings(); setSettings(response.settings); setError(null); }
-    catch (e) { setError(errorMessage(e)); }
-  }, []);
+    try { await api.getSettings(); if (getCustomerSettingsScope() === settingsScope) setError(null); }
+    catch (e) { if (getCustomerSettingsScope() === settingsScope) setError(errorMessage(e)); }
+  }, [settingsScope]);
   useEffect(() => {
     let active = true;
     const refresh = () => { if (active && document.visibilityState === "visible") void load(); };

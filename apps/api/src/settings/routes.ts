@@ -205,6 +205,7 @@ export async function fullSettings() {
   const walletAccounts = await getWalletAccountSettings();
   const walletAlerts = await getWalletAlertSettings();
   return {
+    clientReadTimeoutSeconds: Number(await getSetting("client_read_timeout_seconds")),
     shoppingUnits: await getShoppingUnitSettings(),
     shoppingFeatures: await getShoppingFeatureSettings(),
     productVariations: await getProductVariationSettings(),
@@ -703,6 +704,7 @@ const updateSchema = z.object({
   walletAlertPushSent: z.boolean().optional(),
   walletAlertPushReceived: z.boolean().optional(),
   voiceNoteMaxSeconds: z.number().int().positive().max(600).optional(),
+  clientReadTimeoutSeconds: z.number().int().min(2).max(120).optional(),
   riderMinimumBalanceEnabled: z.boolean().optional(),
   riderMinimumBalanceAmount: z.number().int().nonnegative().max(1_000_000).optional(),
   // Monetization — see ../lib/monetization.ts for how these combine.
@@ -847,6 +849,8 @@ settingsRoutes.put(
     }
 
     const before = await fullSettings();
+
+    if (parsed.data.clientReadTimeoutSeconds != null) await setSetting("client_read_timeout_seconds", String(parsed.data.clientReadTimeoutSeconds));
 
     if (parsed.data.maxOrderValue != null) await setSetting("max_order_value", String(parsed.data.maxOrderValue));
     if (parsed.data.deliveryDefaultEtaMinutes != null) await setSetting("delivery_default_eta_minutes", String(parsed.data.deliveryDefaultEtaMinutes));

@@ -1,7 +1,9 @@
 import { customerDocumentUrl } from "./practice/mode";
-import { configurePracticeSession, createApiClient, friendlyErrorMessage } from "@peebee/shared";
+import { clientReadTimeoutSeconds, configurePracticeSession, createApiClient, friendlyErrorMessage, isPracticeMode } from "@peebee/shared";
 import { createCustomerFetch, leavePracticeForLiveSession } from "./live-session";
 import { createStaleFetch } from "./stale-fetch";
+import { createSettingsResource } from "./settings-resource";
+import { createReadTimeoutFetch } from "./read-timeout";
 
 export const TOKEN_KEY = "peebee_customer_token";
 export const USER_KEY = "peebee_customer_user";
@@ -27,10 +29,17 @@ function onUnauthorized() {
 
 export const api = createApiClient({
   baseUrl: process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000",
-  fetchImpl: createCustomerFetch(getStoredToken, createStaleFetch(fetch)),
+  fetchImpl: createCustomerFetch(getStoredToken, createStaleFetch(createReadTimeoutFetch(fetch,
+    () => clientReadTimeoutSeconds(customerSettings.getSnapshot()?.settings.clientReadTimeoutSeconds) * 1000))),
   getToken: getStoredToken,
   onUnauthorized,
 });
+
+export const getCustomerSettingsScope = () => `${getStoredToken() ?? "guest"}:${isPracticeMode() ? "practice" : "live"}`;
+const customerSettings = createSettingsResource(api.getSettings, getCustomerSettingsScope);
+api.getSettings = customerSettings.load;
+export const getCustomerSettingsSnapshot = customerSettings.getSnapshot;
+export const subscribeCustomerSettings = customerSettings.subscribe;
 
 /** Practice signs in as a demo persona on the shared practice world; the real session is put back on exit. */
 configurePracticeSession({ api, apply: (r) => ({ [TOKEN_KEY]: r.token, [USER_KEY]: JSON.stringify(r.user) }) });
@@ -38,5 +47,6 @@ configurePracticeSession({ api, apply: (r) => ({ [TOKEN_KEY]: r.token, [USER_KEY
 /** Extracts a human-readable message from an ApiClient error — never a
  * raw "API 400: xxx" string. */
 export function errorMessage(err: unknown): string {
+  if (err instanceof Error && err.name === "TimeoutError") return "This is taking too long. Please try again.";
   return friendlyErrorMessage(err);
 }

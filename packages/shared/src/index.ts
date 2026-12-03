@@ -387,3 +387,4 @@ export type { AiFeatureId, AiFeatureStatus, AiFeaturesOverview } from "./ai-feat
 export * from "./attention.js";
 export * from './travel-credit.js';
 export * from "./public-stale.js";
+export * from "./client-loading.js";
