@@ -8,6 +8,7 @@
     "start": "next start -p 3000",
     "lint": "eslint .",
     "test:practice": "node scripts/practice-smoke.mjs",
+    "test:loading": "node scripts/loading-smoke.mjs",
     "build:worker": "opennextjs-cloudflare build",
     "preview": "opennextjs-cloudflare build && wrangler dev",
     "deploy": "node ../../scripts/preflight-deploy.mjs && opennextjs-cloudflare build && wrangler deploy",

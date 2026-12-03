@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { homeWalletAccounts, type HomeWalletAccount } from "../../lib/home-wallet";
+import { loadHomeWallet, type WalletSection } from "../../lib/home-wallet-loading";
 import { useTranslate } from "../../lib/i18n";
 import { formatUgx } from "../../lib/order-display";
 import { homeFont } from "./home-font";
@@ -20,8 +21,11 @@ export function WalletCard({ personalized = false }: { personalized?: boolean })
 }
 
 function WalletDeck({ personalized }: { personalized: boolean }) {
-  const [data, setData] = useState<{ wallet: CustomerWallet; accounts: CustomerWalletSummary[]; shares: WalletShares | null } | null>(null);
-  const [error, setError] = useState(false);
+  const [wallet, setWallet] = useState<CustomerWallet | null>(null);
+  const [accounts, setAccounts] = useState<CustomerWalletSummary[]>([]);
+  const [shares, setShares] = useState<WalletShares | null>(null);
+  const [errors, setErrors] = useState<WalletSection[]>([]);
+  const [pending, setPending] = useState<WalletSection[]>([]);
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [reload, setReload] = useState(0);
 
@@ -34,12 +38,17 @@ function WalletDeck({ personalized }: { personalized: boolean }) {
     const load = async () => {
       if (document.visibilityState !== "visible") return;
       const current = ++request;
-      const [wallet, accounts, shares] = await Promise.allSettled([api.getWallet(), api.getWallets(), api.getWalletShares()]);
-      if (!live || current !== request) return;
-      if (wallet.status === "rejected") { setError(true); return; }
-      setData({ wallet: wallet.value, accounts: accounts.status === "fulfilled" ? accounts.value.wallets : [], shares: shares.status === "fulfilled" ? shares.value : null });
-      setError(accounts.status === "rejected");
       readHidden();
+      setErrors([]);
+      setPending(["balance", "accounts", "shares"]);
+      const active = () => live && current === request;
+      await loadHomeWallet(api, {
+        wallet: value => { if (active()) setWallet(value); },
+        accounts: value => { if (active()) setAccounts(value); },
+        shares: value => { if (active()) setShares(value); },
+        failed: section => { if (active()) setErrors(value => [...value, section]); },
+        settled: section => { if (active()) setPending(value => value.filter(item => item !== section)); },
+      });
     };
     const refresh = () => { void load(); };
     refresh();
@@ -49,13 +58,14 @@ function WalletDeck({ personalized }: { personalized: boolean }) {
     return () => { live = false; document.removeEventListener("visibilitychange", refresh); window.removeEventListener("peebee:data-updated", refresh); window.removeEventListener("storage", readHidden); };
   }, [reload]);
 
-  const cards = data ? homeWalletAccounts(data.wallet, data.accounts, data.shares) : [];
+  const cards = wallet ? homeWalletAccounts(wallet, accounts, shares) : [];
 
   return <section className={`home-wallet ${personalized ? "home-wallet--personalized" : "home-wallet--legacy"} ${homeFont.className}`} aria-label="My Wallet">
     <h2 className="home-wallet__heading">My Wallet</h2>
-    {!cards.length ? <div className="home-wallet__empty" role="status">{error ? <><p>Your wallet couldn’t load.</p><button type="button" onClick={() => setReload(value => value + 1)}>Try again</button></> : <p>Loading your wallet…</p>}</div> : <>
+    {!cards.length ? <div className="home-wallet__empty" role="status">{errors.includes("balance") ? <><p>Your wallet couldn’t load.</p><button type="button" onClick={() => setReload(value => value + 1)}>Try again</button></> : <p>Loading your wallet…</p>}</div> : <>
       <WalletStack accounts={cards} renderCard={account => <WalletFace active={account} hidden={hidden[account.id.replace(/^own:/, "")] === true} />} />
-      {error && <p className="home-wallet__notice">Some accounts couldn’t load. <button type="button" onClick={() => setReload(value => value + 1)}>Retry</button></p>}
+      {pending.some(section => section !== "balance") && <p className="home-wallet__notice" role="status">Loading other accounts…</p>}
+      {errors.length > 0 && <p className="home-wallet__notice" role="status">{errors.includes("balance") ? "Your balance couldn’t refresh. Showing the last loaded balance." : "Some accounts couldn’t refresh."} <button type="button" onClick={() => setReload(value => value + 1)}>Retry</button></p>}
     </>}
   </section>;
 }

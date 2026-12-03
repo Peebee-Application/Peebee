@@ -134,6 +134,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/settings/navigation", label: "Navigation & tracking", icon: Compass, hint: "Live routes", visible: (r) => hasPermission(r, "payments.manage") || hasPermission(r, "settings.manage") },
       { href: "/settings/calls", label: "Voice calls", icon: Phone, hint: "Call provider", visible: can("payments.manage") },
       { href: "/settings/voice", label: "Voice notes", icon: Mic, hint: "Max duration" },
+      { href: "/settings/loading", label: "App loading", icon: Activity, hint: "Customer read timeout", visible: can("settings.manage") },
       { href: "/settings/ai-features", label: "AI features", icon: Sparkles, hint: "Gemini: translation and support chat, shared or separate keys", keywords: "gemini ai luganda translation support chat keys separate toggle", visible: can("settings.manage") },
       { href: "/settings/ai-keys", label: "Google AI keys", icon: KeyRound, hint: "Auto-rotation", visible: can("settings.manage") },
       { href: "/settings/email-keys", label: "Email keys", icon: KeyRound, hint: "Resend", visible: can("settings.manage") },
