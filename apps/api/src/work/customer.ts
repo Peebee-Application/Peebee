@@ -8,8 +8,8 @@ import { consume } from "../lib/ratelimit.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { assignProvider, cancelJob, customerActions, getJob, getProvider, jobView, settleJob } from "./jobs.js";
 import { notifyUser } from "../lib/webpush.js";
-import { applyMoney, chargeCustomer, commissionFor, dropUnpaidHold, fromDb, inMinutes, logEvent, notifyProviders, publicProvider, toDb, transition, workExtrasReady, type Row } from "./service.js";
-import { getWorkSettings, type WorkMatchingMode } from "./settings.js";
+import { applyMoney, chargeCustomer, commissionFor, dropUnpaidHold, fromDb, inMinutes, logEvent, notifyProviderUser, notifyProviders, publicProvider, toDb, transition, workExtrasReady, type Row } from "./service.js";
+import { fallbackEtaMinutes, getWorkSettings, type WorkMatchingMode } from "./settings.js";
 import { emptyNearby, summariseNearby, type NearbyRow } from "./nearby.js";
 
 export const customerRoutes = new Hono();
@@ -89,6 +89,9 @@ function publicSettings(s: Awaited<ReturnType<typeof getWorkSettings>>, extras =
     quoteValidHours: s.quoteValidHours, freeCancelMinutes: s.freeCancelMinutes, lateCancelFeePercent: s.lateCancelFeePercent,
     autoConfirmHours: s.autoConfirmHours, disputeWindowHours: s.disputeWindowHours, minLeadMinutes: s.minLeadMinutes, maxAdvanceDays: s.maxAdvanceDays,
     scheduleQuickMinutes: s.scheduleQuickMinutes, scheduleTomorrowEnabled: s.scheduleTomorrowEnabled, scheduleTomorrowTime: s.scheduleTomorrowTime,
+    fixFinishCodeRequired: s.fixFinishCodeRequired, fixMinQuoteUgx: s.fixMinQuoteUgx, fixNoShowGraceMinutes: s.fixNoShowGraceMinutes,
+    fixSelectionDeadlineMinutes: s.fixSelectionDeadlineMinutes, fixQuoteWindowMinutes: s.fixQuoteWindowMinutes, fixMaxQuotes: s.fixMaxQuotes,
+    fixEtaMinutesPerKm: s.fixEtaMinutesPerKm, fixEtaMinMinutes: s.fixEtaMinMinutes, fixVoiceMaxSeconds: s.fixVoiceMaxSeconds,
   };
 }
 
@@ -245,9 +248,10 @@ customerRoutes.get("/jobs/:id", async (c) => {
       const distanceKm = job.lat != null && job.lng != null && o.lat != null && o.lng != null
         ? Math.round(haversineKm(Number(job.lat), Number(job.lng), Number(o.lat), Number(o.lng)) * 10) / 10
         : null;
-      const eta = o.eta_minutes != null ? Number(o.eta_minutes) : distanceKm != null ? Math.max(10, Math.round(distanceKm * 4)) : null;
+      const eta = o.eta_minutes != null ? Number(o.eta_minutes) : distanceKm != null ? fallbackEtaMinutes(distanceKm, settings) : null;
       return {
         id: o.offer_id, priceUgx: job.pricing_mode === "fixed" ? Number(job.price_ugx) : Number(o.offer_price), etaMinutes: eta, distanceKm,
+        version: Number(o.version ?? 1),
         message: o.message ?? "", provider: publicProvider(o),
       };
     });
@@ -270,11 +274,28 @@ customerRoutes.post("/jobs/:id/offers/:offerId/select", async (c) => {
   const provider = await getProvider(offer.provider_id);
   if (!provider || provider.status === "suspended" || provider.status === "rejected") return c.json({ error: "provider_unavailable", message: "That provider isn't available." }, 409);
 
+  if (String(job.service_type) === "fix" && job.pricing_mode === "quote") {
+    const seen = z.object({ priceUgx: z.number().int().positive(), version: z.number().int().positive() }).safeParse(await c.req.json().catch(() => ({})));
+    if (!seen.success) return c.json({ error: "price_required", message: "Send the price you saw before holding it." }, 400);
+    const version = Number(offer.version ?? 1);
+    const price = Number(offer.price_ugx);
+    const versionOk = offer.version == null || seen.data.version === version;
+    if (seen.data.priceUgx !== price || !versionOk) {
+      return c.json({
+        error: "quote_changed",
+        message: `This quote is now UGX ${price.toLocaleString("en-UG")}. Look again before you hold it.`,
+        priceUgx: price,
+        version,
+      }, 409);
+    }
+  }
+
   const result = await assignProvider(job, provider, { actor: { id: user.sub, kind: "customer" }, offerPriceUgx: job.pricing_mode === "quote" ? Number(offer.price_ugx) : undefined });
   if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status);
   if (job.service_type === "fix") await stampFinishCode(String(job.id));
   await db.execute({ sql: "UPDATE work_offers SET status = CASE WHEN id = ? THEN 'selected' ELSE 'declined' END WHERE job_id = ? AND status = 'pending'", args: [offer.id, job.id] });
   const fresh = (await getJob(String(job.id))) as Row;
+  await notifyProviderUser(String(provider.user_id), String(job.id), "quote_picked", "Your quote was picked", `${job.service_name} · UGX ${Number(fresh.price_ugx).toLocaleString("en-UG")}`);
   return c.json({ job: await jobView(fresh, "customer"), actions: customerActions(fresh, await getWorkSettings()) });
 });
 

@@ -730,6 +730,19 @@ const DEFAULTS = {
   work_fix_quote_window_minutes: "20",
   work_fix_max_quotes: "5",
   work_fix_trades: "",
+  // Finish code is required unless admin turns it off. Wrong attempts lock the job for a short window.
+  work_fix_finish_code_required: "1",
+  work_fix_finish_code_attempts: "5",
+  work_fix_finish_code_lock_minutes: "15",
+  // After the quote window, the customer still has this long to pick one. Then the job closes.
+  work_fix_selection_deadline_minutes: "60",
+  work_fix_min_quote_ugx: "5000",
+  // If the pro has not arrived by their ETA plus this grace, the customer cancels free and the pro is struck.
+  work_fix_no_show_grace_minutes: "15",
+  work_fix_eta_minutes_per_km: "4",
+  work_fix_eta_min_minutes: "10",
+  work_fix_voice_max_kb: "8192",
+  work_fix_voice_max_seconds: "60",
   // Laundry marketplace: how each laundry service is priced (fixed = admin prices apply; estimate = customer may make an offer).
   laundry_pricing_wash_fold: "fixed",
   laundry_pricing_dry_clean: "fixed",

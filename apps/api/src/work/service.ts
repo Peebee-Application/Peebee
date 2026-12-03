@@ -1,5 +1,5 @@
 import { db, executeBatch, type DbStatement } from "../db/client.js";
-import { hasColumn, tablesExist } from "../lib/schema.js";
+import { hasColumn, hasTable, tablesExist } from "../lib/schema.js";
 import { newId } from "../lib/ids.js";
 import { haversineKm } from "../lib/geo.js";
 import type { PlatformEnvironment } from "../lib/settings.js";
@@ -236,6 +236,8 @@ export async function transition(input: {
   /** Extra conditions on the row, e.g. `provider_id = ?`. */
   where?: { sql: string; args: unknown[] };
   money?: MoneyPlan[];
+  /** Peebee's commission for this outcome. Written in the same batch, once per job and kind. */
+  ledger?: { kind: "settle" | "partial_refund" | "late_cancel"; amount: number };
   environment: PlatformEnvironment;
   actor: { id: string | null; kind: ActorKind };
   action: string;
@@ -253,6 +255,13 @@ export async function transition(input: {
       args: [newId("wev"), input.jobId, input.actor.id, input.actor.kind, input.action, input.detail === undefined ? null : JSON.stringify(input.detail)],
     },
   ];
+  if (input.ledger && input.ledger.amount >= 0 && (await hasTable("work_commission_ledger"))) {
+    statements.push({
+      sql: `INSERT OR IGNORE INTO work_commission_ledger (id, job_id, kind, amount_ugx, environment)
+            SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM work_jobs WHERE id = ? AND status = ?)`,
+      args: [`commission:${input.jobId}:${input.ledger.kind}`, input.jobId, input.ledger.kind, input.ledger.amount, input.environment, input.jobId, input.to],
+    });
+  }
   for (const m of input.money ?? []) {
     if (m.amount <= 0) continue;
     statements.push({
@@ -343,6 +352,31 @@ export async function notifyProviders(job: Row, settings: WorkSettings): Promise
 
 export async function notifyCustomer(job: Row, title: string, body: string) {
   notifyUser(String(job.customer_id), { title, body, url: `/services/work/${job.id}`, tag: `work-${job.id}` }).catch(() => {});
+  await postNotice(String(job.customer_id), String(job.id), "job", title, body);
+}
+
+/** Push plus an in-app notice. The notice table is optional until migration 0185. */
+export async function notifyProviderUser(userId: string, jobId: string, kind: string, title: string, body: string) {
+  notifyUser(userId, { title, body, url: `/jobs/${jobId}`, tag: `work-${jobId}` }).catch(() => {});
+  await postNotice(userId, jobId, kind, title, body);
+}
+
+export async function postNotice(userId: string, jobId: string | null, kind: string, title: string, body: string) {
+  if (!(await hasTable("work_notices"))) return;
+  await db.execute({
+    sql: "INSERT INTO work_notices (id, user_id, job_id, kind, title, body) VALUES (?, ?, ?, ?, ?, ?)",
+    args: [newId("wnt"), userId, jobId, kind, title.slice(0, 120), body.slice(0, 300)],
+  });
+}
+
+/** One strike per job, provider and kind. Safe before migration 0185. */
+export async function recordStrike(providerId: string, jobId: string, environment: PlatformEnvironment, note: string) {
+  await logEvent(jobId, null, "system", "no_show_strike", { providerId, note });
+  if (!(await hasTable("work_strikes"))) return;
+  await db.execute({
+    sql: "INSERT OR IGNORE INTO work_strikes (id, provider_id, job_id, kind, note, environment) VALUES (?, ?, ?, 'no_show', ?, ?)",
+    args: [`strike:${jobId}:${providerId}:no_show`, providerId, jobId, note.slice(0, 300), environment],
+  });
 }
 
 /** What a customer sees about their provider. */

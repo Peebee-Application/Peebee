@@ -10,6 +10,7 @@ import { z } from "zod";
 import { describeOptions, setOptions } from "../lib/option-settings.js";
 import { logActivity } from "../admin/activity.js";
 import { getWalletAlertSettings } from "../wallet/alerts.js";
+import { syncFixTradeServices } from "../work/fix.js";
 import { getWorkSettings, setWorkSettings, WORK_MATCHING_MODES, WORK_PRICING_MODES, WORK_PROVIDER_KINDS, WORK_SERVICE_TYPES } from "../work/settings.js";
 import { hasPermission, requirePermission, requireSuperAdmin } from "../admin/permissions.js";
 import { financialAccessKey } from "../admin/financial-access.js";
@@ -576,11 +577,22 @@ const updateSchema = z.object({
       scheduleTomorrowTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
       fixQuoteWindowMinutes: z.number().int().min(5).max(180),
       fixMaxQuotes: z.number().int().min(1).max(20),
+      fixFinishCodeRequired: z.boolean(),
+      fixFinishCodeAttempts: z.number().int().min(3).max(20),
+      fixFinishCodeLockMinutes: z.number().int().min(1).max(1440),
+      fixSelectionDeadlineMinutes: z.number().int().min(5).max(1440),
+      fixMinQuoteUgx: z.number().int().min(1).max(1_000_000_000),
+      fixNoShowGraceMinutes: z.number().int().min(0).max(180),
+      fixEtaMinutesPerKm: z.number().int().min(1).max(30),
+      fixEtaMinMinutes: z.number().int().min(1).max(180),
+      fixVoiceMaxKb: z.number().int().min(100).max(20480),
+      fixVoiceMaxSeconds: z.number().int().min(5).max(300),
       fixTrades: z.array(z.object({
         id: z.string().regex(/^[a-z0-9-]{2,32}$/),
         name: z.string().min(2).max(40),
         serviceId: z.string().min(3).max(80),
         popular: z.boolean(),
+        enabled: z.boolean().default(true),
         photoPrompt: z.string().min(1).max(160),
         voicePrompt: z.string().min(1).max(160),
         questions: z.array(z.object({
@@ -851,6 +863,10 @@ settingsRoutes.put(
     if (parsed.data.bidding) await setBiddingSettings(parsed.data.bidding);
     if (parsed.data.car) await setCarSettings(parsed.data.car);
     if (parsed.data.gas) await setGasSettings(parsed.data.gas);
+    if (parsed.data.work?.fixTrades) {
+      const tradeProblem = await syncFixTradeServices(parsed.data.work.fixTrades);
+      if (tradeProblem) return c.json({ error: "invalid_trade", message: tradeProblem }, 400);
+    }
     if (parsed.data.work) await setWorkSettings(parsed.data.work);
     if (parsed.data.pharmacy) await setPharmacySettings(parsed.data.pharmacy);
     if (parsed.data.marketplace) await setMarketplaceSettings(parsed.data.marketplace);

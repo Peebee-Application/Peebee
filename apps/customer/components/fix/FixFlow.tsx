@@ -22,7 +22,7 @@ const ICONS: Record<string, typeof Wrench> = {
   plumbing: Droplets, electrical: Zap, mechanic: Car, carpentry: Hammer, painting: Paintbrush, appliances: Refrigerator,
 };
 
-type Config = { quoteWindowMinutes: number; maxQuotes: number; trades: FixTrade[]; photosEnabled: boolean; voiceEnabled: boolean };
+type Config = { quoteWindowMinutes: number; maxQuotes: number; trades: FixTrade[]; photosEnabled: boolean; voiceEnabled: boolean; voiceMaxSeconds?: number; maxPhotoKb?: number };
 type JobRow = WorkJob & { actions?: string[]; offerCount?: number };
 
 export function FixScreen() {
@@ -158,7 +158,10 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
   const [mapOpen, setMapOpen] = useState(false);
   const [reduce, setReduce] = useState(false);
   const posting = useRef(false);
-  const maxVoice = useVoiceNoteMaxSeconds();
+  const [postedId, setPostedId] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const globalVoice = useVoiceNoteMaxSeconds();
+  const maxVoice = config.voiceMaxSeconds ?? globalVoice;
 
   useEffect(() => {
     // The draft is in localStorage, readable only after mount.
@@ -207,30 +210,45 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
     setBusy(true);
     setFailure(null);
     setLocalError(null);
+    setUploadError(null);
     const later = draft.when === "later" && draft.band;
     try {
-      const res = await api.workPostFixJob({
-        tradeId: trade.id,
-        answers: draft.answers,
-        note: draft.note.trim(),
-        address: draft.address.trim(),
-        area: draft.area || undefined,
-        lat: draft.lat,
-        lng: draft.lng,
-        placeLabel: draft.placeLabel || undefined,
-        timeBand: later ? draft.band as FixBand : "asap",
-        scheduledFor: later ? scheduledInstant(draft.day, draft.band as FixBand).toISOString() : undefined,
-        scheduledLabel: later ? scheduledLabel(draft.day, draft.band as FixBand) : undefined,
-        idempotencyKey: draft.idempotencyKey,
-      });
+      let jobId = postedId;
+      if (!jobId) {
+        const res = await api.workPostFixJob({
+          tradeId: trade.id,
+          answers: draft.answers,
+          note: draft.note.trim(),
+          address: draft.address.trim(),
+          area: draft.area || undefined,
+          lat: draft.lat,
+          lng: draft.lng,
+          placeLabel: draft.placeLabel || undefined,
+          timeBand: later ? draft.band as FixBand : "asap",
+          scheduledFor: later ? scheduledInstant(draft.day, draft.band as FixBand).toISOString() : undefined,
+          scheduledLabel: later ? scheduledLabel(draft.day, draft.band as FixBand) : undefined,
+          idempotencyKey: draft.idempotencyKey,
+        });
+        jobId = res.job.id;
+        setPostedId(jobId);
+      }
+      const failed: string[] = [];
       if (config.photosEnabled && draft.photoDataUrl) {
-        await api.workUploadJobPhoto(res.job.id, dataUrlToBlob(draft.photoDataUrl)).catch(() => {});
+        try { await api.workUploadJobPhoto(jobId, dataUrlToBlob(draft.photoDataUrl)); }
+        catch { failed.push("photo"); }
       }
       if (config.voiceEnabled && draft.voiceDataUrl) {
-        await api.workUploadFixVoice(res.job.id, dataUrlToBlob(draft.voiceDataUrl)).catch(() => {});
+        try { await api.workUploadFixVoice(jobId, dataUrlToBlob(draft.voiceDataUrl)); }
+        catch { failed.push("voice note"); }
+      }
+      if (failed.length) {
+        setUploadError(`Your job is posted. The ${failed.join(" and ")} didn't upload.`);
+        posting.current = false;
+        setBusy(false);
+        return;
       }
       clearDraft();
-      router.push(`/services/work/${encodeURIComponent(res.job.id)}`);
+      router.push(`/services/work/${encodeURIComponent(jobId)}`);
     } catch (err) {
       setFailure(workFailure(err));
       posting.current = false;
@@ -248,8 +266,8 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
 
   const nav = draft.step < 3
     ? { tone: "gold" as const, label: draft.step === 1 ? "Continue" : "Review job", sublabel: draft.step === 1 ? "Where and when" : "Step 2 of 3", disabled: busy || !stepOk, busy, onClick: next }
-    : reduce
-      ? { tone: "gold" as const, label: busy ? "Posting…" : "Post job", sublabel: "No payment yet", disabled: busy || !stepOk, busy, onClick: post }
+      : reduce
+      ? { tone: "gold" as const, label: busy ? "Posting…" : uploadError ? "Retry upload" : "Post job", sublabel: uploadError ? "Job is posted" : "No payment yet", disabled: busy || !stepOk, busy, onClick: post }
       : { tone: "gold" as const, confirmation: true, label: "Post job", confirmationLabel: "Swipe to post job", detail: "No payment yet", disabled: busy || !stepOk, busy, onClick: post };
   useRegisterNavPrimaryAction(nav);
 
@@ -353,8 +371,14 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
             <Check className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden />
             No payment yet. You pay only when you accept a quote, and Peebee holds it until you confirm the job is done.
           </p>
+          {uploadError ? (
+            <div className="space-y-2 rounded-3xl border border-[rgb(var(--color-danger))] p-4" role="alert">
+              <p className="text-sm font-semibold">{uploadError}</p>
+              <button type="button" disabled={busy} onClick={() => void post()} className="min-h-12 w-full rounded-full bg-gold font-bold text-ink-gold disabled:opacity-50">Retry upload</button>
+            </div>
+          ) : null}
           {reduce ? null : (
-            <button type="button" disabled={busy || !stepOk} onClick={() => void post()} className="min-h-12 w-full rounded-full bg-[rgb(var(--surface-muted))] font-semibold disabled:opacity-50">Tap to post instead</button>
+            <button type="button" disabled={busy || !stepOk} onClick={() => void post()} className="min-h-12 w-full rounded-full bg-[rgb(var(--surface-muted))] font-semibold disabled:opacity-50">{uploadError ? "Tap to retry" : "Tap to post instead"}</button>
           )}
         </div>
       ) : null}
@@ -435,7 +459,7 @@ function PhotoSlot({ draft, prompt, onChange }: { draft: FixDraft; prompt: strin
       <input type="file" accept="image/*" capture="environment" className="sr-only" aria-label={prompt} onChange={(e) => {
         const file = e.target.files?.[0];
         if (!file) return;
-        void compressImage(file).then((small) => readDataUrl(small)).then(onChange).catch(() => {});
+        void compressImage(file).then((small) => readDataUrl(small)).then(onChange).catch(() => onChange(null));
       }} />
     </label>
   );
