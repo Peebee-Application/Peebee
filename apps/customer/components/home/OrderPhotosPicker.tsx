@@ -389,7 +389,6 @@ export function OrderPhotosPicker({
                         aria-pressed={on}
                         className={`flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] ${on ? "bg-gold font-extrabold text-ink-gold" : "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] font-semibold text-ink"}`}
                       >
-                        {on && <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />}
                         {name}
                       </button>
                     );

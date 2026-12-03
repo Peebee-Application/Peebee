@@ -2,7 +2,7 @@
 
 import type { MobileNumberPurpose, SavedMobileNumber } from "@peebee/shared";
 import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel } from "@peebee/shared";
-import { BadgeCheck, Check, Plus, Star, Trash2 } from "lucide-react";
+import { BadgeCheck, Plus, Star, Trash2 } from "lucide-react";
 import { VerifyNumber } from "@peebee/shared/verify-number";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
@@ -132,13 +132,6 @@ export function MobileNumberPicker({
             >
             <div className="flex items-center gap-2">
               <button type="button" onClick={() => choose(n)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-                <span
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
-                    selectedId === n.id ? "bg-gold text-ink-gold" : "border border-[var(--border-faint)]"
-                  }`}
-                >
-                  {selectedId === n.id && <Check className="h-3 w-3" strokeWidth={3} aria-hidden />}
-                </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[15px] font-semibold text-ink">
                     {n.phone}
@@ -196,13 +189,6 @@ export function MobileNumberPicker({
         className={`select-card gap-1.5 ${selectedId === "custom" ? "is-on" : ""}`}
       >
         <button type="button" onClick={chooseCustom} className="flex w-full items-center gap-2 text-left">
-          <span
-            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
-              selectedId === "custom" ? "bg-gold text-ink-gold" : "border border-[var(--border-faint)]"
-            }`}
-          >
-            {selectedId === "custom" && <Check className="h-3 w-3" strokeWidth={3} aria-hidden />}
-          </span>
           <span className="text-[15px] font-semibold text-ink">
             {numbers && numbers.length > 0 ? "Use a different number" : "Mobile money number"}
           </span>

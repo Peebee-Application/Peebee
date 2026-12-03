@@ -2,7 +2,7 @@
 
 import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel } from "@peebee/shared";
 import {
-  Ban, Bike, Calculator, Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, CircleCheck, Droplets, Flame, Info, Leaf, MapPin, Minus, Plus,
+  Ban, Bike, Calculator, Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, Droplets, Flame, Info, Leaf, MapPin, Minus, Plus,
   Repeat, RotateCcw, ShieldCheck, Shirt, ShoppingBag, Smartphone, Star, Sun, Sunrise, Sunset, Wallet, X, Zap,
 } from "lucide-react";
 import Link from "next/link";
@@ -828,7 +828,7 @@ function Estimate({ label, amount, note }: { label: string; amount: number; note
 function Choice({ icon, label, on, onClick, stack, disabled }: { icon: ReactNode; label: string; on: boolean; onClick: () => void; stack?: boolean; disabled?: boolean }) {
   return (
     <button type="button" className={`lp-tile w-full ${on ? "is-on" : ""}${stack ? " is-stack" : ""}`} aria-pressed={on} disabled={disabled} onClick={onClick}>
-      <span className="ph-icon-chip">{icon}</span><span className="lp-grow">{label}</span>{on ? <CircleCheck className="lp-tile-check" size={22} strokeWidth={2.4} aria-hidden /> : null}
+      <span className="ph-icon-chip">{icon}</span><span className="lp-grow">{label}</span>
     </button>
   );
 }
