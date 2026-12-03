@@ -1,7 +1,7 @@
-import { WorkBooking } from "../../../components/work/WorkBooking";
+import { CleanHome } from "../../../components/clean/CleanHome";
 
 export const metadata = { title: "Clean | Peebee" };
 
 export default function CleanPage() {
-  return <WorkBooking type="clean" />;
+  return <CleanHome />;
 }

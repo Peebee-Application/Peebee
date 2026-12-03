@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
+import { readBookPrefill } from "../../lib/clean-home";
 import { schedulePresets } from "../../lib/hive-home";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { cardClass, Notice, primaryBtn, Spinner, UnavailablePanel, WorkPage } from "./WorkUI";
@@ -43,7 +44,8 @@ export function WorkBooking({ type }: { type: WorkServiceType }) {
   const meta = WORK_TYPES[type];
   const router = useRouter();
   // Inside a Hive flow the nav's Home button becomes Back to the Hive map.
-  useRegisterNavBack(true, () => router.push("/services"));
+  const backHref = type === "clean" ? "/services/clean" : "/services";
+  useRegisterNavBack(true, () => router.push(backHref));
   const [state, setState] = useState<LoadState>({ kind: "loading" });
 
   const load = useCallback(() => {
@@ -79,7 +81,7 @@ export function WorkBooking({ type }: { type: WorkServiceType }) {
   }
 
   return (
-    <WorkPage eyebrow={meta.eyebrow} title={meta.title} backHref="/services" backLabel="Back to Services">
+    <WorkPage eyebrow={meta.eyebrow} title={meta.title} backHref={backHref} backLabel={type === "clean" ? "Back to Clean" : "Back to Services"}>
       {body}
       <Link href="/services/work" className="flex min-h-[44px] items-center justify-center text-sm font-semibold text-gold underline">
         My jobs
@@ -99,9 +101,12 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
   const [serviceId, setServiceId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [details, setDetails] = useState("");
-  const [address, setAddress] = useState("");
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [area, setArea] = useState<string | undefined>(undefined);
+  // Place and category chosen on the Clean home arrive in the URL; the rest of the form is unchanged.
+  const homePick = useMemo(() => (typeof window === "undefined" ? {} : readBookPrefill(window.location.search)), []);
+  const [address, setAddress] = useState(homePick.address ?? "");
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(homePick.coords ?? null);
+  const [area, setArea] = useState<string | undefined>(homePick.area);
+  const [onlyCategory, setOnlyCategory] = useState<string | null>(homePick.category && categories.some(([c]) => c === homePick.category) ? homePick.category : null);
   const [locStatus, setLocStatus] = useState<"idle" | "locating" | "denied">("idle");
   const [saved, setSaved] = useState<SavedLocation[]>([]);
   const prefill = useMemo(hivePrefill, []);
@@ -235,7 +240,7 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
         <h2 id="svc-heading" className="text-xs font-bold uppercase tracking-wider">
           1. What do you need?
         </h2>
-        {categories.map(([category, list]) => (
+        {categories.filter(([category]) => !onlyCategory || category === onlyCategory).map(([category, list]) => (
           <div key={category} className={`${cardClass} space-y-2`}>
             <h3 className="text-sm font-bold">{category}</h3>
             <div className="space-y-2" role="group" aria-label={category}>
@@ -272,6 +277,11 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
             </div>
           </div>
         ))}
+        {onlyCategory ? (
+          <button type="button" onClick={() => setOnlyCategory(null)} className="flex min-h-[44px] w-full items-center justify-center text-sm font-semibold text-gold underline">
+            See all services
+          </button>
+        ) : null}
       </section>
 
       {service ? (
