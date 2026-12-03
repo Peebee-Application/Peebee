@@ -5,11 +5,52 @@ import { createElement, useState } from "react";
 import { clusterOfHour, dayKey, hourlySlots, slotOpen, type CleanSlot, type TimeCluster } from "../lib/clean-home";
 import { BottomDrawer } from "./BottomDrawer";
 
-const CLUSTERS: { id: TimeCluster; label: string; icon: typeof Sunrise }[] = [
+const CLUSTERS: WhenClusterOption[] = [
   { id: "morning", label: "Morning", icon: Sunrise },
   { id: "afternoon", label: "Afternoon", icon: Sun },
   { id: "evening", label: "Evening", icon: Sunset },
 ];
+
+export type WhenClusterOption<T extends string = TimeCluster> = {
+  id: T;
+  label: string;
+  icon: typeof Sunrise;
+};
+
+/** One row of three equal Morning / Afternoon / Evening tiles. Shared by Clean and laundry. */
+export function WhenClusters<T extends string>({
+  clusters,
+  selectedId,
+  isOpen,
+  onPick,
+}: {
+  clusters: WhenClusterOption<T>[];
+  selectedId: T | null;
+  isOpen: (id: T) => boolean;
+  onPick: (id: T) => void;
+}) {
+  return (
+    <div className="cl-clusters">
+      {clusters.map((c) => {
+        const on = selectedId === c.id;
+        return (
+          <button
+            key={c.id}
+            type="button"
+            className={`cl-cluster${on ? " is-on" : ""}`}
+            aria-pressed={on}
+            disabled={!isOpen(c.id)}
+            onClick={() => onPick(c.id)}
+          >
+            <span className="ph-icon-chip">{createElement(c.icon, { size: 22, strokeWidth: 1.75, "aria-hidden": true })}</span>
+            <span className="cl-cluster-label">{c.label}</span>
+            {on ? <CircleCheck className="cl-cluster-check" size={16} strokeWidth={2.4} aria-hidden /> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 /**
  * The When sheet from laundry pickup: Now, a day row, then Morning / Afternoon / Evening tiles.
@@ -85,25 +126,12 @@ export function WhenSheet({
           </section>
           <section aria-labelledby="cl-time">
             <div className="ph-section-heading"><h2 id="cl-time">Time</h2></div>
-            <div className="cl-clusters">
-              {CLUSTERS.map((c) => {
-                const on = !!chosen && chosen.id.slice(0, 10) === day && clusterOfHour(chosen.hour) === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className={`cl-cluster${on ? " is-on" : ""}`}
-                    aria-pressed={on}
-                    disabled={!clusterHasRoom(c.id)}
-                    onClick={() => setCluster(c.id)}
-                  >
-                    <span className="ph-icon-chip">{createElement(c.icon, { size: 22, strokeWidth: 1.75, "aria-hidden": true })}</span>
-                    <span className="cl-cluster-label">{c.label}</span>
-                    {on ? <CircleCheck className="cl-cluster-check" size={16} strokeWidth={2.4} aria-hidden /> : null}
-                  </button>
-                );
-              })}
-            </div>
+            <WhenClusters
+              clusters={CLUSTERS}
+              selectedId={chosen && chosen.id.slice(0, 10) === day ? clusterOfHour(chosen.hour) : null}
+              isOpen={clusterHasRoom}
+              onPick={setCluster}
+            />
           </section>
         </div>
       </BottomDrawer>
