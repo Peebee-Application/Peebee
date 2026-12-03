@@ -13,6 +13,16 @@ type Row = WorkJob & { actions: WorkCustomerAction[] };
 
 const TYPE_ICON = { clean: Sparkles, fix: Hammer, laundry: Droplets } as const;
 
+const LAUNDRY_STAGE_LABEL: Record<string, string> = {
+  booked: "Pickup",
+  received: "At the laundry",
+  washing: "Washing",
+  ready: "Ready",
+  delivery_requested: "Finding a return rider",
+  out_for_delivery: "On the way back",
+  delivered: "Delivered",
+};
+
 const ACTION_HINT: Partial<Record<WorkCustomerAction, string>> = {
   choose_provider: "Offers to review",
   accept_quote: "Quote to review",
@@ -80,10 +90,12 @@ export function MyWorkJobs() {
           {jobs.map((job) => {
             const Icon = TYPE_ICON[job.service.type] ?? Sparkles;
             const hint = job.actions.map((a) => ACTION_HINT[a]).find(Boolean);
+            const laundryStage = job.laundry?.stage ? LAUNDRY_STAGE_LABEL[job.laundry.stage] ?? job.laundry.stage : null;
+            const canBookAgain = job.laundry && (job.laundry.stage === "delivered" || job.status === "settled" || job.status === "completed" || job.status === "cancelled");
             return (
-              <li key={job.id}>
+              <li key={job.id} className="space-y-2">
                 <Link href={`/services/work/${encodeURIComponent(job.id)}`} className={`${cardClass} flex min-h-[72px] items-center gap-3 transition-transform active:scale-[0.99]`}>
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold/10 text-gold">
+                  <span className="ph-icon-chip">
                     <Icon className="h-5 w-5" aria-hidden />
                   </span>
                   <span className="min-w-0 flex-1 space-y-1">
@@ -91,8 +103,8 @@ export function MyWorkJobs() {
                       <strong className="truncate text-sm">{job.service.name}</strong>
                       <StatusBadge status={job.status} />
                     </span>
-                    <span className="block truncate text-xs text-ink-500">
-                      {job.scheduledFor ? `For ${formatWorkDate(job.scheduledFor)}` : `Booked ${formatWorkDate(job.createdAt)}`} · {job.address}
+                    <span className="block text-xs text-ink-500">
+                      {laundryStage ? `${laundryStage} · ` : ""}{job.scheduledFor ? `For ${formatWorkDate(job.scheduledFor)}` : `Booked ${formatWorkDate(job.createdAt)}`} · {job.address}
                     </span>
                     <span className="flex items-center justify-between text-xs">
                       <span className="font-bold text-gold">{job.pricingMode === "quote" && job.priceUgx <= 0 ? `Call-out ${formatUgx(job.calloutFeeUgx)}` : formatUgx(job.priceUgx)}</span>
@@ -101,6 +113,11 @@ export function MyWorkJobs() {
                   </span>
                   <ChevronRight className="h-5 w-5 shrink-0 text-ink-500" aria-hidden />
                 </Link>
+                {canBookAgain ? (
+                  <Link href="/services/laundry/book" className="flex min-h-12 items-center justify-center rounded-2xl border border-[var(--border-faint)] text-sm font-bold text-ink">
+                    Book again
+                  </Link>
+                ) : null}
               </li>
             );
           })}

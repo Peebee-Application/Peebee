@@ -154,8 +154,8 @@ export type MarketProduct = {
 
 /**
  * Rounded image card: tap the image/name for detail, round button adds to cart.
- * Shows only the essentials: image, one-line name, one-line price (strike
- * price small and optional) and at most one small badge.
+ * The name wraps to two lines across the card width so longer titles stay readable;
+ * price and the add button share the row underneath.
  */
 export function MarketProductCard({ product, fallbackCategory, onAdd }: { product: MarketProduct; fallbackCategory?: string; onAdd: () => void }) {
   const [added, setAdded] = useState(false);
@@ -187,10 +187,12 @@ export function MarketProductCard({ product, fallbackCategory, onAdd }: { produc
           )}
         </div>
       </PushLink>
-      <div className="mt-2.5 flex items-center justify-between gap-2 px-1">
-        <PushLink href={`/product/${product.id}`} className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-semibold text-ink">{product.title}</h3>
-          <p className="mt-0.5 flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
+      <div className="mt-2.5 px-1">
+        <PushLink href={`/product/${product.id}`} className="block min-w-0">
+          <h3 className="market-product-title text-sm font-semibold leading-5 text-ink">{product.title}</h3>
+        </PushLink>
+        <div className="mt-1 flex items-center justify-between gap-2">
+          <p className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
             {pricing.from && <span className="shrink-0 text-[11px] font-medium text-ink-500">from</span>}
             <span className="shrink-0 text-[13px] font-bold tabular-nums text-ink">{ugx(pricing.price)}</span>
             {pricing.compareAt != null && (
@@ -199,17 +201,17 @@ export function MarketProductCard({ product, fallbackCategory, onAdd }: { produc
               </span>
             )}
           </p>
-        </PushLink>
-        <button
-          type="button"
-          onClick={handleAdd}
-          aria-label={added ? `${product.title} added to cart` : `Add ${product.title} to cart`}
-          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition active:scale-90 ${
-            added ? "bg-ink text-cream" : "bg-gold text-ink-gold shadow-[var(--shadow-glow-gold)]"
-          }`}
-        >
-          {added ? <Check className="h-4 w-4" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
-        </button>
+          <button
+            type="button"
+            onClick={handleAdd}
+            aria-label={added ? `${product.title} added to cart` : `Add ${product.title} to cart`}
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition active:scale-90 ${
+              added ? "bg-ink text-cream" : "bg-gold text-ink-gold shadow-[var(--shadow-glow-gold)]"
+            }`}
+          >
+            {added ? <Check className="h-4 w-4" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
+          </button>
+        </div>
       </div>
     </article>
   );

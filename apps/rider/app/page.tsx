@@ -262,20 +262,20 @@ export default function JobsHomePage() {
   const bigButton = "flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl px-4 text-lg font-bold disabled:opacity-60";
 
   return (
-    <div className="space-y-4 px-4 pb-6 pt-4">
-      <header className="flex flex-col gap-4">
+    <div className="space-y-3 px-5 pb-6 pt-4">
+      <header className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
         <h1 className="min-w-0 break-words text-2xl font-extrabold leading-tight tracking-tight text-ink">
           {t("home_hi")}
           {user?.name ? `, ${user.name.trim().split(/\s+/)[0]}` : ""}
         </h1>
-        <button type="button" onClick={() => void refreshJobs()} disabled={refreshing || !online} aria-label={t("home_refresh_jobs")} aria-busy={refreshing} className="flex min-h-14 shrink-0 items-center justify-center gap-2 rounded-2xl bg-[rgb(var(--surface-muted))] px-4 text-base font-bold text-ink disabled:opacity-50">
+        <button type="button" onClick={() => void refreshJobs()} disabled={refreshing || !online} aria-label={t("home_refresh_jobs")} aria-busy={refreshing} className="flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-2xl bg-[rgb(var(--surface-muted))] px-4 text-base font-bold text-ink disabled:opacity-50">
           <RefreshCw className={`h-6 w-6 ${refreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden />
           {t(refreshing ? "home_refreshing" : "home_refresh")}
         </button>
         </div>
         <div className="flex items-center gap-4">
-        <Link href="/fuel" aria-label="Peebee Gas" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gold/15 text-gold">
+        <Link href="/fuel" aria-label="Peebee Gas" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gold/15 text-gold">
           <Fuel className="h-6 w-6" aria-hidden />
         </Link>
         <button
@@ -285,7 +285,7 @@ export default function JobsHomePage() {
           aria-label={t("home_availability")}
           disabled={busy || !online}
           onClick={toggleOnline}
-          className={`flex h-14 min-w-0 flex-1 items-center justify-between gap-2 rounded-full pl-5 pr-2 text-lg font-bold disabled:opacity-50 ${
+          className={`flex h-12 min-w-0 flex-1 items-center justify-between gap-2 rounded-full pl-5 pr-2 text-lg font-bold disabled:opacity-50 ${
             riderOnline ? "bg-green/15 text-green-600" : "bg-[rgb(var(--surface-muted))] text-ink"
           }`}
         >
@@ -311,7 +311,7 @@ export default function JobsHomePage() {
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`flex min-h-16 min-w-0 items-center justify-center gap-2 rounded-xl px-2.5 text-[17px] font-bold ${tab === id ? "bg-gold text-ink-gold shadow-sm" : "text-ink-500"}`}
+            className={`flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-xl px-2.5 text-[17px] font-bold ${tab === id ? "bg-gold text-ink-gold shadow-sm" : "text-ink-500"}`}
           >
             <Icon className="h-6 w-6 shrink-0" aria-hidden />
             <span className="min-w-0 leading-tight">{label}</span>
@@ -321,7 +321,7 @@ export default function JobsHomePage() {
       </div>
 
       {tab === "jobs" && (
-        <section className="space-y-4" role="tabpanel" aria-label={t("home_available_jobs")}>
+        <section className="space-y-3" role="tabpanel" aria-label={t("home_available_jobs")}>
           {!riderOnline ? (
             <div className="home-card flex flex-col items-center gap-3 py-8 text-center">
               <Power className="h-12 w-12 text-ink-500" aria-hidden />
@@ -333,12 +333,12 @@ export default function JobsHomePage() {
           ) : (
             <>
               {availableJobs.length > 0 && (
-                <div className="space-y-4">
+                <div className="space-y-3">
                   <div className="flex items-center justify-between gap-4">
                     <p className="text-base font-bold text-ink-500">
                       {t(shownCount === 1 ? "home_job_count_one" : "home_job_count", { count: String(shownCount) })}
                     </p>
-                    <button type="button" onClick={nextSort} aria-label={`${t("home_sort")}: ${SORT_LABELS[sortOrder]}`} className="flex h-14 shrink-0 items-center gap-2 rounded-2xl bg-[rgb(var(--surface-muted))] px-4 text-base font-bold text-ink">
+                    <button type="button" onClick={nextSort} aria-label={`${t("home_sort")}: ${SORT_LABELS[sortOrder]}`} className="flex h-11 shrink-0 items-center gap-2 rounded-2xl bg-[rgb(var(--surface-muted))] px-4 text-base font-bold text-ink">
                       <ArrowUpDown className="h-6 w-6" aria-hidden /> {SORT_LABELS[sortOrder]}
                     </button>
                   </div>
@@ -348,7 +348,7 @@ export default function JobsHomePage() {
                   <div
                     role="group"
                     aria-label={t("home_categories")}
-                    className={`grid gap-4 overflow-visible pr-3 pt-3 ${
+                    className={`grid gap-2 overflow-visible pr-3 pt-2 ${
                       filterTypes.length === 4
                         ? "grid-cols-6 min-[400px]:grid-cols-5"
                         : filterTypes.length === 3
@@ -371,7 +371,7 @@ export default function JobsHomePage() {
                           aria-pressed={activeFilter === cat}
                           aria-label={`${label} (${count})`}
                           onClick={() => { setCategoryFilter(cat); setPage(0); }}
-                          className={`relative flex min-h-[76px] min-w-0 flex-col items-center justify-center gap-1 overflow-visible rounded-2xl px-1.5 pb-3 pt-4 ${
+                          className={`relative flex min-h-[64px] min-w-0 flex-col items-center justify-center gap-1 overflow-visible rounded-2xl px-1.5 pb-2 pt-3 ${
                             five ? `col-span-2 min-[400px]:col-span-1 min-[400px]:col-start-auto min-[400px]:px-1 ${narrowPlacement}` : ""
                           } ${
                             activeFilter === cat ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink-500"
@@ -395,7 +395,7 @@ export default function JobsHomePage() {
               )}
 
               {pageNow === 0 && relayLegs.map((leg) => (
-                <article key={leg.id} className="home-card space-y-4 !rounded-2xl !p-4">
+                <article key={leg.id} className="home-card space-y-3 !rounded-[24px] !p-4">
                   <div className="flex items-center gap-3">
                     <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gold/10 text-ink"><Bus className="h-6 w-6" aria-hidden /></span>
                     <span className="min-w-0 flex-1">
@@ -429,11 +429,14 @@ export default function JobsHomePage() {
                 const biddable = !!job.bidding && job.matching_mode !== "first_to_claim" && !job.applied && !job.fareOffer;
                 const claim = job.matching_mode === "first_to_claim";
                 return (
-                  <article key={job.id} className="home-card space-y-4 !rounded-2xl !p-4">
+                  <article key={job.id} className="home-card space-y-3 !rounded-[24px] !p-4">
                     <button type="button" onClick={() => setPreviewJobItem(job)} className="flex w-full items-center gap-3 text-left" aria-label={`${jobTitle(job)} — ${t("home_preview")}`}>
                       <CategoryIcon category={jobCategory(job)} />
                       <span className="min-w-0 flex-1">
                         <span className="line-clamp-2 block break-words text-lg font-bold leading-snug text-ink">{jobTitle(job)}</span>
+                        {job.laundry ? (
+                          <span className="mt-0.5 block text-base font-semibold text-ink-500">{job.laundry.pickupLabel} → {job.laundry.dropLabel}</span>
+                        ) : null}
                         <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-base text-ink-500">
                           <span className="inline-flex items-center gap-1"><MapPin className="h-4 w-4" aria-hidden />{job.distanceKm != null ? `${job.distanceKm} km` : "—"}</span>
                           {(job.stop_count ?? 0) > 0 && <span className="rounded-full bg-gold/15 px-2 text-sm font-bold text-ink">+{job.stop_count}</span>}

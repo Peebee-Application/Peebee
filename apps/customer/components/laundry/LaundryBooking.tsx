@@ -2,16 +2,24 @@
 
 import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel } from "@peebee/shared";
 import {
-  Ban, Bike, Calculator, Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, CircleCheck, Droplets, Flame, Info, Leaf, LocateFixed, MapPin, Minus, Plus,
-  Repeat, RotateCcw, ShieldCheck, Shirt, ShoppingBag, Smartphone, Star, Wallet, X, Zap,
+  Ban, Bike, Calculator, Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, CircleCheck, Droplets, Flame, Info, Leaf, MapPin, Minus, Plus,
+  Repeat, RotateCcw, ShieldCheck, Shirt, ShoppingBag, Smartphone, Star, Sun, Sunrise, Sunset, Wallet, X, Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
+import {
+  clearLaundryBookingDraft, markLaundryBuyReturn, readLaundryBookingDraft, saveLaundryBookingDraft, takeLaundryBagJustBought,
+  type LaundryBookingDraft,
+} from "../../lib/laundry-booking-draft";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
 import { MobileNumberPicker } from "../MobileNumberPicker";
-import { LaundryStore } from "./LaundryStore";
+import { BottomDrawer } from "../BottomDrawer";
+import { PlaceFlow } from "../PlaceFlow";
+import { RideWhereField } from "../places/RideWhereField";
+import { loadPlaces, type Place } from "../../lib/places";
+import { defaultLaundryPlace, LaundryLocations, pickedFromSearch, type PickedPlace } from "./LaundryLocations";
 import { Notice, Spinner, UnavailablePanel } from "../work/WorkUI";
 import { WorkTopUp } from "../work/WorkTopUp";
 import { newIdempotencyKey, workFailure, type WorkFailure } from "../work/work-utils";
@@ -22,7 +30,7 @@ import {
 
 type Step = "packages" | "items" | "addons" | "pickup" | "pay";
 const STEPS: Step[] = ["packages", "items", "addons", "pickup", "pay"];
-const NEXT_LABEL: Record<Exclude<Step, "pay">, string> = { packages: "Next: dry clean", items: "Next: add-ons", addons: "Next: pickup time", pickup: "Next: payment" };
+const NEXT_LABEL: Record<Exclude<Step, "pay">, string> = { packages: "Next", items: "Next", addons: "Next", pickup: "Payment" };
 type Method = "mobile_money" | "wallet";
 const METHODS = [
   { id: "mobile_money", label: "Mobile Money", icon: Smartphone },
@@ -37,6 +45,25 @@ const LEAD_MINUTES = 60;
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const itemKey = (id: string, t: Treatment) => `${id}:${t}`;
+
+type TimeCluster = "morning" | "afternoon" | "evening";
+const TIME_CLUSTERS: { id: TimeCluster; label: string; icon: typeof Sunrise }[] = [
+  { id: "morning", label: "Morning", icon: Sunrise },
+  { id: "afternoon", label: "Afternoon", icon: Sun },
+  { id: "evening", label: "Evening", icon: Sunset },
+];
+/** Morning is before 12:00, afternoon is 12:00–16:00, evening is 16:00 onwards. */
+function clusterOf(startsAt: Date): TimeCluster {
+  const h = startsAt.getHours() + startsAt.getMinutes() / 60;
+  if (h < 12) return "morning";
+  if (h < 16) return "afternoon";
+  return "evening";
+}
+function slotWhenLabel(startsAt: Date, now = new Date()): string {
+  const hm = `${startsAt.getHours()}:${pad(startsAt.getMinutes())}`;
+  if (startsAt.toDateString() === now.toDateString()) return `Today · ${hm}`;
+  return `${startsAt.toLocaleDateString("en-UG", { weekday: "short" })} ${startsAt.getDate()} · ${hm}`;
+}
 
 /**
  * Laundry booking, one step at a time: bags, dry clean and ironing items, add-ons, pickup, payment.
@@ -53,7 +80,6 @@ export function LaundryBooking() {
   const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
   /** Wash & fold: is the customer sending approved Peebee bags? Without them the laundry may counter the price. */
   const [hasBag, setHasBag] = useState<boolean | null>(null);
-  const [showStore, setShowStore] = useState(false);
   const [tab, setTab] = useState<Treatment>("dry_clean");
   const [chip, setChip] = useState("all");
   const [detergent, setDetergent] = useState<"standard" | "fragrance_free">("standard");
@@ -62,10 +88,17 @@ export function LaundryBooking() {
   const [whenMode, setWhenMode] = useState<"now" | "slot">("slot");
   const [day, setDay] = useState(() => dayKey(new Date()));
   const [slot, setSlot] = useState<string | null>(null);
+  const [whenOpen, setWhenOpen] = useState(false);
+  const [whenCluster, setWhenCluster] = useState<TimeCluster | null>(null);
+  const [placeFlow, setPlaceFlow] = useState<"pickup" | "return" | null>(null);
   const [address, setAddress] = useState("");
   const [area, setArea] = useState("");
   const [coords, setCoords] = useState<{ lat?: number; lng?: number }>({});
-  const [locating, setLocating] = useState(false);
+  const [pickupLocationId, setPickupLocationId] = useState<string | null>(null);
+  const [returnSame, setReturnSame] = useState(true);
+  const [returnSheet, setReturnSheet] = useState(false);
+  const [returnPlace, setReturnPlace] = useState<PickedPlace>({ locationId: null, address: "", area: "" });
+  const [draftReady, setDraftReady] = useState(false);
   const [method, setMethod] = useState<Method>("mobile_money");
   const [phone, setPhone] = useState("");
   const [quoted, setQuoted] = useState<{ key: string; quote: Quote } | null>(null);
@@ -79,24 +112,95 @@ export function LaundryBooking() {
   const cancelled = useRef(false);
   useEffect(() => () => { cancelled.current = true; }, []);
 
-  // Catalogue, and where to start: a bag chosen on the laundry page, or straight to dry clean or ironing.
+  function applyPlace(place: PickedPlace) {
+    setAddress(place.address);
+    setArea(place.area);
+    setCoords({ lat: place.lat, lng: place.lng });
+    setPickupLocationId(place.locationId);
+  }
+
+  // Catalogue, a restored draft (after buying a bag), or a bag chosen on the laundry page.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    api.laundryCatalog().then((res) => {
+    const draft = readLaundryBookingDraft();
+    api.laundryCatalog().then(async (res) => {
       setData(res);
+      if (draft) {
+        setStep(draft.step);
+        setPkgCounts(draft.pkgCounts ?? {});
+        setItemCounts(draft.itemCounts ?? {});
+        setHasBag(takeLaundryBagJustBought() ? true : draft.hasBag);
+        if (draft.tab) setTab(draft.tab as Treatment);
+        if (draft.chip) setChip(draft.chip);
+        setDetergent(draft.detergent ?? "standard");
+        setNotes(draft.notes ?? "");
+        setFrequency(draft.frequency ?? "one_time");
+        setWhenMode(draft.whenMode ?? "now");
+        if (draft.day) setDay(draft.day);
+        setSlot(draft.slot);
+        setAddress(draft.address ?? "");
+        setArea(draft.area ?? "");
+        setCoords(draft.coords ?? {});
+        setPickupLocationId(draft.pickupLocationId ?? null);
+        setReturnSame(draft.returnSame !== false);
+        setReturnPlace({
+          locationId: draft.returnLocationId ?? null,
+          address: draft.returnAddress ?? "",
+          area: draft.returnArea ?? "",
+          lat: draft.returnCoords?.lat,
+          lng: draft.returnCoords?.lng,
+        });
+        setDraftReady(true);
+        return;
+      }
+      if ((res.ownedBags ?? 0) > 0) setHasBag(true);
       const pkg = params.get("package");
       if (pkg && res.packages.some((p) => p.id === pkg)) setSheet({ id: pkg, count: 1 });
       if (params.get("step") === "items") setStep("items");
       if (params.get("tab") === "iron") setTab("iron");
-      // The saved location fills the pickup address.
+      const { startHour, endHour } = { ...LAUNDRY_DEFAULTS, ...(res.settings ?? {}) }.pickup;
+      const now = new Date();
+      const mins = now.getHours() * 60 + now.getMinutes();
+      const open = mins >= startHour * 60 && mins < endHour * 60;
+      if (open) setWhenMode("now");
+      else {
+        setWhenMode("slot");
+        if (mins >= endHour * 60) {
+          const next = new Date();
+          next.setDate(next.getDate() + 1);
+          setDay(dayKey(next));
+        }
+      }
       try {
-        const loc = JSON.parse(localStorage.getItem("peebee_current_location") ?? "null");
-        if (loc?.address) setAddress(loc.address);
-        if (loc?.name) setArea(loc.name);
-        if (loc?.lat && loc?.lng) setCoords({ lat: loc.lat, lng: loc.lng });
-      } catch {}
+        const locs = await api.getLocations();
+        const place = defaultLaundryPlace(locs.locations);
+        if (place) applyPlace(place);
+        else {
+          const loc = JSON.parse(localStorage.getItem("peebee_current_location") ?? "null");
+          if (loc?.address) setAddress(loc.address);
+          if (loc?.name) setArea(loc.name);
+          if (loc?.lat && loc?.lng) setCoords({ lat: loc.lat, lng: loc.lng });
+        }
+      } catch {
+        try {
+          const loc = JSON.parse(localStorage.getItem("peebee_current_location") ?? "null");
+          if (loc?.address) setAddress(loc.address);
+        } catch {}
+      }
+      setDraftReady(true);
     }).catch((err) => setLoadFailure(workFailure(err)));
   }, []);
+
+  const draft: LaundryBookingDraft = {
+    step, pkgCounts, itemCounts, hasBag, tab, chip, detergent, notes, frequency, whenMode, day, slot,
+    address, area, coords, pickupLocationId, returnSame,
+    returnAddress: returnPlace.address, returnArea: returnPlace.area, returnCoords: { lat: returnPlace.lat, lng: returnPlace.lng },
+    returnLocationId: returnPlace.locationId,
+  };
+  useEffect(() => {
+    if (!draftReady) return;
+    saveLaundryBookingDraft(draft);
+  });
 
   const settings = { ...LAUNDRY_DEFAULTS, ...(data?.settings ?? {}) };
   const packages = data?.packages ?? [];
@@ -150,7 +254,39 @@ export function LaundryBooking() {
   const slotOpen = (s: { startsAt: Date }) => s.startsAt.getTime() - Date.now() >= LEAD_MINUTES * 60_000;
   // A slot that has passed (or a day change) quietly unpicks itself.
   const chosenSlot = slots.find((s) => s.id === slot && slotOpen(s)) ?? null;
-  const pickupReady = address.trim().length >= 3 && (whenMode === "now" || !!chosenSlot);
+  const pickupReady = address.trim().length >= 3 && (whenMode === "now" || !!chosenSlot) && (returnSame || returnPlace.address.trim().length >= 3);
+
+  const nowOpen = (() => {
+    const { startHour, endHour } = settings.pickup;
+    const mins = new Date().getHours() * 60 + new Date().getMinutes();
+    return mins >= startHour * 60 && mins < endHour * 60;
+  })();
+  const pickupWhenLabel = whenMode === "now" && nowOpen
+    ? "Now"
+    : chosenSlot
+      ? slotWhenLabel(chosenSlot.startsAt)
+      : "Pick a time";
+  const clusterSlots = (id: TimeCluster) => slots.filter((s) => clusterOf(s.startsAt) === id);
+  const clusterOpen = (id: TimeCluster) => clusterSlots(id).some(slotOpen);
+
+  useEffect(() => {
+    if (whenMode !== "slot" || chosenSlot) return;
+    const first = slots.find(slotOpen);
+    if (first) setSlot(first.id);
+  }, [whenMode, slots, chosenSlot]);
+
+  async function applyFromFlow(dest: Place, which: "pickup" | "return") {
+    const { saved } = await loadPlaces(true).catch(() => ({ saved: [] as Awaited<ReturnType<typeof loadPlaces>>["saved"] }));
+    const place = pickedFromSearch(dest, saved);
+    if (which === "pickup") applyPlace(place);
+    else {
+      const same = place.locationId != null && place.locationId === pickupLocationId;
+      setReturnSame(same);
+      setReturnPlace(place);
+      setReturnSheet(false);
+    }
+    setPlaceFlow(null);
+  }
 
   const network = detectMobileMoneyNetwork(phone);
 
@@ -172,12 +308,19 @@ export function LaundryBooking() {
       scheduledFor: whenMode === "slot" && chosenSlot ? chosenSlot.startsAt.toISOString() : undefined,
       frequency, detergent, notes: notes.trim() || undefined, expectedTotalUgx: totalUgx ?? undefined,
       hasApprovedBag: bagCount > 0 && hasBag != null ? hasBag : undefined,
+      ...(!returnSame && returnPlace.address.trim().length >= 3 ? {
+        returnAddress: returnPlace.address.trim(),
+        returnArea: returnPlace.area.trim() || undefined,
+        returnLat: returnPlace.lat,
+        returnLng: returnPlace.lng,
+      } : {}),
     };
     const sig = JSON.stringify(payload);
     if (!keyRef.current || keyRef.current.sig !== sig) keyRef.current = { sig, key: newIdempotencyKey() };
     const res = await api.laundryOrder({ ...payload, idempotencyKey: keyRef.current.key });
+    clearLaundryBookingDraft();
     router.push(`/services/work/${encodeURIComponent(res.job.id)}`);
-  }, [quoteInput, address, area, coords, whenMode, chosenSlot, frequency, detergent, notes, totalUgx, bagCount, hasBag, router]);
+  }, [quoteInput, address, area, coords, whenMode, chosenSlot, frequency, detergent, notes, totalUgx, bagCount, hasBag, returnSame, returnPlace, router]);
 
   /** Mobile money tops the wallet up by the order total, waits for the network to confirm, then books from the wallet. */
   const payWithMobileMoney = useCallback(async (amount: number) => {
@@ -225,7 +368,7 @@ export function LaundryBooking() {
       action = busy
         ? { tone: "gold", label: "Please wait…", detail: totalUgx == null ? undefined : ugx(totalUgx), busy: true, onClick: () => {} }
         : {
-          tone: "gold", confirmation: true, label: `Pay ${totalUgx == null ? "" : ugx(totalUgx)}`.trim(),
+          tone: "gold", confirmation: true, label: "Pay", detail: totalUgx == null ? undefined : ugx(totalUgx),
           sublabel: method === "mobile_money" && network ? `with ${mobileMoneyNetworkLabel(network)}` : method === "wallet" ? "from wallet" : undefined,
           disabled: totalUgx == null || quoteBusy || (method === "mobile_money" && !network), onClick: pay,
         };
@@ -260,7 +403,7 @@ export function LaundryBooking() {
     <main className="lp-body mx-auto max-w-lg">
       {step === "packages" && (
         <>
-          <Head back="Work" title="Wash & fold" sub="How many bags are you sending?" onBack={prev} />
+          <Head back="Work" title="Wash & fold" onBack={prev} />
           <div className="lp-stack">
             {packages.map((p) => (
               <PackageRow key={p.id} pkg={p} count={pkgCounts[p.id] ?? 0}
@@ -268,23 +411,26 @@ export function LaundryBooking() {
                 onCount={(n) => setPkgCounts((c) => ({ ...c, [p.id]: n }))} />
             ))}
           </div>
-          <Estimate label="Estimate" amount={packagesUgx} note={<><ShoppingBag size={20} aria-hidden /><span>One price per bag. Pack your bags; they come back clean in the same bags.</span></>} />
+          <Estimate label="Estimate" amount={packagesUgx} note={<><ShoppingBag size={20} aria-hidden /><span>One price per bag.</span></>} />
           {bagCount > 0 && (
             <section aria-labelledby="lp-own-bag">
               <div className="ph-section-heading"><h2 id="lp-own-bag">Using Peebee bags?</h2></div>
               <div className="lp-tiles">
-                <Choice icon={<ShoppingBag size={24} aria-hidden />} label="Yes" on={hasBag === true} onClick={() => { setHasBag(true); setShowStore(false); }} />
+                <Choice icon={<ShoppingBag size={24} aria-hidden />} label="Yes" on={hasBag === true} onClick={() => setHasBag(true)} />
                 <Choice icon={<Ban size={24} aria-hidden />} label="No" on={hasBag === false} onClick={() => setHasBag(false)} />
               </div>
               {hasBag === false && (
                 <>
-                  <p className="lp-note lp-bag-warn"><Info size={18} aria-hidden /><span>Without a Peebee bag, the laundry may change the price. You approve it first.</span></p>
+                  <p className="lp-note lp-bag-warn"><Info size={18} aria-hidden /><span>The laundry may set a new price, which you approve first.</span></p>
                   {settings.storeId && (
-                    <button type="button" className="lp-store-cart w-full" aria-expanded={showStore} onClick={() => setShowStore((v) => !v)}>
+                    <button type="button" className="lp-store-cart w-full" onClick={() => {
+                      saveLaundryBookingDraft(draft);
+                      markLaundryBuyReturn();
+                      router.push(`/store/${encodeURIComponent(settings.storeId as string)}`);
+                    }}>
                       <ShoppingBag size={18} aria-hidden />Order a bag
                     </button>
                   )}
-                  {showStore && settings.storeId && <LaundryStore storeId={settings.storeId} />}
                 </>
               )}
             </section>
@@ -295,7 +441,7 @@ export function LaundryBooking() {
 
       {step === "items" && (
         <>
-          <Head back="Wash & fold" title={tab === "dry_clean" ? "Dry clean" : "Ironing"} sub="Price per item, UGX" onBack={prev} />
+          <Head back="Wash & fold" title={tab === "dry_clean" ? "Dry clean" : "Ironing"} onBack={prev} />
           <div className="lp-seg" role="group" aria-label="Service">
             <button type="button" aria-pressed={tab === "dry_clean"} onClick={() => { setTab("dry_clean"); setChip("all"); }}><Shirt size={20} aria-hidden />Dry clean</button>
             <button type="button" aria-pressed={tab === "iron"} onClick={() => { setTab("iron"); setChip("all"); }}><Flame size={20} aria-hidden />Ironing</button>
@@ -311,7 +457,7 @@ export function LaundryBooking() {
 
       {step === "addons" && (
         <>
-          <Head back="Items" title="Add-ons" sub="Make it yours" onBack={prev} />
+          <Head back="Items" title="Add-ons" onBack={prev} />
           <section aria-labelledby="lp-detergent">
             <div className="ph-section-heading"><h2 id="lp-detergent">Detergent</h2></div>
             <div className="lp-tiles">
@@ -339,13 +485,73 @@ export function LaundryBooking() {
 
       {step === "pickup" && (
         <>
-          <Head back="Add-ons" title="Pickup" sub="When should the rider collect your bags?" onBack={prev} />
-          <div className="lp-seg" role="group" aria-label="When">
-            <button type="button" aria-pressed={whenMode === "now"} onClick={() => setWhenMode("now")}><Zap size={20} aria-hidden />Now</button>
-            <button type="button" aria-pressed={whenMode === "slot"} onClick={() => setWhenMode("slot")}><Calendar size={20} aria-hidden />Pick a time</button>
+          <Head back="Add-ons" title="Pickup" onBack={prev} />
+          <div className="space-y-3">
+          <RideWhereField
+            label="Pickup from?"
+            onSearch={() => setPlaceFlow("pickup")}
+            whenLabel={pickupWhenLabel}
+            whenOpen={whenOpen}
+            onToggleWhen={() => setWhenOpen((o) => { const next = !o; if (!next) setWhenCluster(null); return next; })}
+          />
+          <LaundryLocations
+            value={{ locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng }}
+            onChange={applyPlace}
+          />
           </div>
-          {whenMode === "slot" && (
-            <>
+          <section aria-labelledby="lp-return">
+            <ul className="ph-list-rows">
+              <li>
+                <button type="button" id="lp-return" onClick={() => setReturnSheet(true)} className="flex w-full items-center gap-3 p-3 text-left" style={{ minHeight: 80 }}>
+                  <span className="ph-icon-chip"><MapPin size={22} strokeWidth={1.75} aria-hidden /></span>
+                  <span className="min-w-0 flex-1">
+                    <strong>Return to</strong>
+                    <small>{returnSame ? "Same as pickup" : (returnPlace.area || returnPlace.address || "A different place")}</small>
+                  </span>
+                  <ChevronRight size={20} className="shrink-0 text-ink-500" aria-hidden />
+                </button>
+              </li>
+            </ul>
+            <BottomDrawer isOpen={returnSheet} onClose={() => setReturnSheet(false)} title="Return to">
+              <RideWhereField label="Return to?" onSearch={() => setPlaceFlow("return")} />
+              <LaundryLocations
+                value={returnSame ? { locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng } : returnPlace}
+                onChange={(place) => {
+                  const same = place.locationId != null && place.locationId === pickupLocationId;
+                  setReturnSame(same);
+                  setReturnPlace(place);
+                  setReturnSheet(false);
+                }}
+              />
+              <button
+                type="button"
+                className="ph-secondary"
+                onClick={() => { setReturnSame(true); setReturnSheet(false); }}
+              >
+                Same as pickup
+              </button>
+            </BottomDrawer>
+          </section>
+          <BottomDrawer
+            isOpen={whenOpen}
+            onClose={() => { setWhenOpen(false); setWhenCluster(null); }}
+            title="When"
+          >
+            <div id="ride-when" className="space-y-5">
+              <button
+                type="button"
+                className="flex w-full items-center gap-3 rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3 text-left shadow-[var(--shadow-card)] disabled:opacity-40"
+                style={{ minHeight: 80 }}
+                disabled={!nowOpen}
+                aria-pressed={whenMode === "now"}
+                onClick={() => { setWhenMode("now"); setWhenOpen(false); setWhenCluster(null); }}
+              >
+                <span className="ph-icon-chip"><Zap size={22} strokeWidth={1.75} aria-hidden /></span>
+                <span className="min-w-0 flex-1">
+                  <strong className="block text-[17px] font-bold text-ink">Now</strong>
+                  <small className="text-ink-500">As soon as a rider can collect</small>
+                </span>
+              </button>
               <section aria-labelledby="lp-day">
                 <div className="ph-section-heading"><h2 id="lp-day">Day</h2><span className="text-[17px] font-semibold text-ink-500">{days[0].toLocaleDateString("en-UG", { month: "long" })}</span></div>
                 <div className="lp-days">
@@ -363,28 +569,67 @@ export function LaundryBooking() {
               <section aria-labelledby="lp-time">
                 <div className="ph-section-heading"><h2 id="lp-time">Time</h2></div>
                 <div className="lp-tiles">
-                  {slots.map((s) => (
-                    <button key={s.id} type="button" className="lp-slot" aria-pressed={chosenSlot?.id === s.id} disabled={!slotOpen(s)} onClick={() => setSlot(s.id)}>{s.label}</button>
-                  ))}
+                  {TIME_CLUSTERS.map((c, i) => {
+                    const last = i === TIME_CLUSTERS.length - 1 && TIME_CLUSTERS.length % 2 === 1;
+                    const on = whenMode === "slot" && !!chosenSlot && clusterOf(chosenSlot.startsAt) === c.id;
+                    return (
+                      <div key={c.id} className={last ? "lp-full" : undefined}>
+                        <Choice
+                          icon={createElement(c.icon, { size: 24, strokeWidth: 1.75, "aria-hidden": true })}
+                          label={c.label}
+                          on={on}
+                          stack
+                          disabled={!clusterOpen(c.id)}
+                          onClick={() => setWhenCluster(c.id)}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
-            </>
-          )}
-          <div>
-            <label className="lp-label" htmlFor="lp-address">Pickup address</label>
-            <div className="lp-field">
-              <MapPin size={22} aria-hidden />
-              <input id="lp-address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, building or area" autoComplete="street-address" />
-              <button type="button" aria-label="Use my location" disabled={locating} onClick={() => {
-                if (!navigator.geolocation) return;
-                setLocating(true);
-                navigator.geolocation.getCurrentPosition(
-                  (pos) => { setLocating(false); setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }); if (!address) setAddress("Current location"); },
-                  () => setLocating(false), { enableHighAccuracy: true, timeout: 10_000 });
-              }}><LocateFixed size={22} className={locating ? "animate-pulse" : ""} aria-hidden /></button>
             </div>
-          </div>
-          <div className="lp-card flex items-center gap-3 p-4 text-[17px] text-ink-500"><Bike size={24} aria-hidden /><span>A Peebee rider collects your packed bags and brings them back clean, in the same bags.</span></div>
+          </BottomDrawer>
+          <BottomDrawer
+            isOpen={whenOpen && !!whenCluster}
+            onClose={() => setWhenCluster(null)}
+            title={TIME_CLUSTERS.find((c) => c.id === whenCluster)?.label ?? "Time"}
+            overlayClassName="z-[60]"
+          >
+            <div className="lp-tiles">
+              {(whenCluster ? clusterSlots(whenCluster) : []).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="lp-slot"
+                  aria-pressed={chosenSlot?.id === s.id}
+                  disabled={!slotOpen(s)}
+                  onClick={() => { setWhenMode("slot"); setSlot(s.id); setWhenCluster(null); setWhenOpen(false); }}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </BottomDrawer>
+          {placeFlow && (
+            <PlaceFlow
+              concept="shopping"
+              initial={placeFlow === "pickup"
+                ? (address.trim()
+                    ? { destination: { label: area || address, area: area || null, address: address || null, lat: coords.lat ?? null, lng: coords.lng ?? null } }
+                    : undefined)
+                : (returnPlace.address.trim()
+                    ? { destination: { label: returnPlace.area || returnPlace.address, area: returnPlace.area || null, address: returnPlace.address || null, lat: returnPlace.lat ?? null, lng: returnPlace.lng ?? null } }
+                    : undefined)
+              }
+              labels={{
+                destination: placeFlow === "pickup" ? "Pickup from?" : "Return to?",
+                confirm: "Use this place",
+                search: placeFlow === "pickup" ? "Pickup from?" : "Return to?",
+              }}
+              onDone={(r) => { void applyFromFlow(r.destination, placeFlow); }}
+              onClose={() => setPlaceFlow(null)}
+            />
+          )}
           {tail}
         </>
       )}
@@ -393,8 +638,7 @@ export function LaundryBooking() {
         <>
           <div>
             <button type="button" className="lp-back" onClick={prev}>Back to order</button>
-            <h1 className="text-2xl font-bold text-ink">Payment</h1>
-            <p className="text-sm text-ink-500">How would you like to pay?</p>
+            <h1 className="lp-title">Payment</h1>
           </div>
           <fieldset disabled={busy} className="grid grid-cols-2 gap-2">
             <legend className="sr-only">Payment method</legend>
@@ -410,7 +654,6 @@ export function LaundryBooking() {
             <section className="home-card space-y-4">
               <fieldset disabled={busy} className="min-w-0">
                 <MobileNumberPicker purpose="payment" value={phone} onChange={setPhone} prominent autoSave />
-                <p className="mt-3 text-sm text-ink-500">Enter your MTN MoMo or Airtel Money number. We detect the network automatically.</p>
               </fieldset>
             </section>
           )}
@@ -420,7 +663,7 @@ export function LaundryBooking() {
               {waiting.redirectUrl ? <> <a href={waiting.redirectUrl} target="_blank" rel="noopener noreferrer" className="font-bold underline">Open the payment page</a></> : null}
             </p>
           )}
-          <div className="lp-hold"><ShieldCheck size={22} aria-hidden /><span>Your money is held safely in the app. The laundry is paid only after your bags are back with you.</span></div>
+          <div className="lp-hold"><ShieldCheck size={22} aria-hidden /><span>Held until your bags are back.</span></div>
           <section className="lp-card lp-sum" aria-labelledby="lp-your-order">
             <div className="ph-section-heading !mb-0"><h2 id="lp-your-order">Your order</h2><button type="button" className="text-[17px] font-semibold text-ink-500" onClick={() => go("packages")}>Edit</button></div>
             {quote ? (
@@ -442,7 +685,7 @@ export function LaundryBooking() {
             </div>
             <div className="lp-row"><span className="ph-icon-chip"><MapPin size={24} aria-hidden /></span><span className="lp-row-text"><strong>{address || "No address yet"}</strong><small>Pickup &amp; return delivery</small></span></div>
           </div>
-          <p className="lp-foot"><Info size={18} aria-hidden />Items outside the bag policy are charged per item, only if you approve.</p>
+          
           {tail}
         </>
       )}
@@ -457,12 +700,12 @@ export function LaundryBooking() {
 
 // -------------------------------------------------------------------- pieces
 
-function Head({ back, title, sub, onBack }: { back: string; title: string; sub: string; onBack: () => void }) {
+function Head({ back, title, sub, onBack }: { back: string; title: string; sub?: string; onBack: () => void }) {
   return (
     <div>
       <button type="button" className="lp-back" onClick={onBack}><ChevronLeft size={20} aria-hidden />{back}</button>
       <h1 className="lp-title">{title}</h1>
-      <p className="lp-sub">{sub}</p>
+      {sub ? <p className="lp-sub">{sub}</p> : null}
     </div>
   );
 }
@@ -527,7 +770,7 @@ function PackageSheet({ pkg, count, turnaroundDays, onCount, onClose }: { pkg: L
           <div>
             <h3 className="lp-policy-h">Not in the bag</h3>
             <div className="lp-included lp-policy-no">{pkg.notAllowed.map((l) => <div key={l}><Ban size={20} strokeWidth={2.4} aria-hidden />{l}</div>)}</div>
-            <p className="lp-foot !mt-2 !text-[14px]"><Info size={16} aria-hidden />These are charged per item. If the laundry finds any, you approve the charge first, or they come back as they are.</p>
+            
           </div>
         ) : null}
         <div className="lp-card lp-sum !gap-2 !shadow-none">
@@ -593,10 +836,10 @@ function Estimate({ label, amount, note }: { label: string; amount: number; note
   );
 }
 
-function Choice({ icon, label, on, onClick }: { icon: ReactNode; label: string; on: boolean; onClick: () => void }) {
+function Choice({ icon, label, on, onClick, stack, disabled }: { icon: ReactNode; label: string; on: boolean; onClick: () => void; stack?: boolean; disabled?: boolean }) {
   return (
-    <button type="button" className={`lp-tile w-full ${on ? "is-on" : ""}`} aria-pressed={on} onClick={onClick}>
-      <span className="ph-icon-chip">{icon}</span><span className="lp-grow">{label}</span>{on ? <CircleCheck size={22} strokeWidth={2.4} aria-hidden /> : null}
+    <button type="button" className={`lp-tile w-full ${on ? "is-on" : ""}${stack ? " is-stack" : ""}`} aria-pressed={on} disabled={disabled} onClick={onClick}>
+      <span className="ph-icon-chip">{icon}</span><span className="lp-grow">{label}</span>{on ? <CircleCheck className="lp-tile-check" size={22} strokeWidth={2.4} aria-hidden /> : null}
     </button>
   );
 }

@@ -72,7 +72,7 @@ export function LaundryHome() {
 
       {data?.settings?.storeId && <LaundryStore storeId={data.settings.storeId} />}
 
-      <p className="lp-foot"><Info size={18} aria-hidden />One price per Peebee bag. Pack it, and it comes back clean in the same bag.</p>
+      <p className="lp-foot"><Info size={18} aria-hidden />One price per Peebee bag.</p>
     </main>
   );
 }

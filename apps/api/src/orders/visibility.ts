@@ -24,6 +24,11 @@ export function redactOrder(order: Row | undefined, viewer: OrderViewer): Row | 
   if (!order) return order;
   if (viewer.role === "admin") return order;
   if (viewer.role === "rider") {
+    // On a laundry pickup the laundry enters the code, so the assigned rider must be able to read it out.
+    if (order.laundry_leg === "pickup" && order.rider_id === viewer.sub) {
+      const { share_token: _share, ...rest } = order;
+      return rest;
+    }
     const { pin_code: _pin, share_token: _share, ...rest } = order;
     return rest;
   }
@@ -95,7 +100,7 @@ export function toOpenJob(
     updated_at: order.updated_at,
     // First name only — enough to label the card ("Sharon's List"), not
     // enough to identify someone from a feed anyone can sign up to watch.
-    customer_name: fullName ? fullName.split(/\s+/)[0] : null,
+    customer_name: (order.laundry_leg === "pickup" || order.laundry_leg === "delivery") ? null : (fullName ? fullName.split(/\s+/)[0] : null),
     // A food order is `type: 'shopping'` with restaurant_id set (see
     // 0034_order_restaurant.sql) — surfaced here so the rider app can
     // categorize it as "Food" rather than plain "Shopping".
@@ -107,10 +112,16 @@ export function toOpenJob(
     store_category: order.store_category ?? null,
     bundle_order_count: Number(order.bundle_order_count ?? 1),
     bundle_pickups: (order.bundle_pickups as string | null | undefined) ?? null,
-    // A passenger ride is `type: 'parcel'` with this flag set (see
-    // 0039_ride_orders.sql) — surfaced here so the rider app can
-    // categorize it as "Ride" rather than plain "Parcel".
     is_ride: order.is_ride ?? 0,
+    // A laundry bag trip (customer -> laundry, or laundry -> customer). Areas stay; no street address or phone on the open card.
+    laundry: order.laundry_leg === "pickup" || order.laundry_leg === "delivery"
+      ? {
+          leg: order.laundry_leg,
+          bags: Number(order.laundry_bag_count ?? 0),
+          pickupLabel: order.laundry_leg === "pickup" ? "Customer pickup" : "Laundry pickup",
+          dropLabel: order.laundry_leg === "pickup" ? "Drop at laundry" : "Return to customer",
+        }
+      : null,
     // Multi-stop rides (0104): how many stops between pickup and destination.
     stop_count: Number(order.stop_count ?? 0),
     ...extras,

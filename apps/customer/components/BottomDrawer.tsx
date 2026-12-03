@@ -9,6 +9,8 @@ interface BottomDrawerProps {
   title?: string;
   children: React.ReactNode;
   className?: string;
+  /** Applied to the full-screen overlay so a second sheet can sit above another. */
+  overlayClassName?: string;
 }
 
 export function BottomDrawer({
@@ -17,6 +19,7 @@ export function BottomDrawer({
   title,
   children,
   className = "",
+  overlayClassName,
 }: BottomDrawerProps) {
   const drawerRef = useRef<HTMLDivElement>(null);
 
@@ -32,7 +35,7 @@ export function BottomDrawer({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center">
+    <div className={`fixed inset-0 flex items-end justify-center ${overlayClassName || "z-50"}`}>
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"

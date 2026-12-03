@@ -198,6 +198,7 @@ export function PlaceFlow({
   onDone,
   onClose,
   onBack,
+  labels,
 }: {
   concept: PlaceConcept;
   initial?: { pickup?: Place | null; destination?: Place | null; passenger?: RidePassenger | null };
@@ -205,6 +206,8 @@ export function PlaceFlow({
   onClose: () => void;
   /** Nav Back out of the picker; defaults to onClose. */
   onBack?: () => void;
+  /** Optional copy overrides — laundry uses "Pickup from?" / "Return to?" / "Use this place". */
+  labels?: { destination?: string; confirm?: string; search?: string };
 }) {
   const t = useTranslate();
   const route = concept === "ride" || concept === "parcel";
@@ -286,7 +289,15 @@ export function PlaceFlow({
   const setField = (f: Field, p: Place | null) => (f === "pickup" ? setPickup(p) : setDestination(p));
   const placeOf = (f: Field) => (f === "pickup" ? pickup : destination);
   const titleFor = (f: Field) =>
-    f === "pickup" ? t("place_pickup") : concept === "ride" ? t("place_destination") : concept === "stop" ? t("place_stop") : t("place_delivery");
+    f === "pickup"
+      ? t("place_pickup")
+      : labels?.destination
+        ? labels.destination
+        : concept === "ride"
+          ? t("place_destination")
+          : concept === "stop"
+            ? t("place_stop")
+            : t("place_delivery");
   const ready = route ? !!pickup && !!destination : !!destination;
 
   function openSearch(f: Field) {
@@ -376,7 +387,7 @@ export function PlaceFlow({
   // The confirm step lives in the bottom nav's right capsule (white in light,
   // grey in dark) instead of an in-sheet button; it stays disabled until a
   // place is chosen.
-  useRegisterNavPrimaryAction({ tone: "step", label: t(CONFIRM_KEY[concept]), disabled: !ready, onClick: confirm }, 1);
+  useRegisterNavPrimaryAction({ tone: "step", label: labels?.confirm ?? t(CONFIRM_KEY[concept]), disabled: !ready, onClick: confirm }, 1);
   // Nav Back = one step back out of the picker (the caller decides where).
   useRegisterNavBack(true, () => (view === "search" ? setView(returnTo) : (onBack ?? onClose)()), 1);
 
@@ -469,7 +480,7 @@ export function PlaceFlow({
               className="flex min-h-14 w-full items-center gap-3 rounded-2xl bg-[rgb(var(--surface-muted))] px-4 text-left active:scale-[0.99]"
             >
               <Search className="h-5 w-5 shrink-0 text-ink" strokeWidth={2.25} aria-hidden />
-              <span className="text-lg font-bold text-ink">{t("place_search")}</span>
+              <span className="text-lg font-bold text-ink">{labels?.search ?? t("place_search")}</span>
             </button>
           </div>
           <SavedSlider saved={data.saved} onPick={(p) => choose(p, false, true)} heading={t("place_saved")} />

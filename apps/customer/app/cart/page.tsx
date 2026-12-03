@@ -32,6 +32,7 @@ import {
   saveBagDeliveryChoice,
   type BagCheckoutStep,
 } from "../../lib/bag-checkout";
+import { bindLaundryPayReturn } from "../../lib/laundry-booking-draft";
 
 let pendingNoticeDismiss: ReturnType<typeof setTimeout> | undefined;
 
@@ -231,6 +232,7 @@ function CartCheckout() {
 
       // This bag's own order: its pay page replaces the Review step (Back from there goes to the order).
       if (firstOrder?.id) {
+        bindLaundryPayReturn(firstOrder.id);
         router.replace(`/orders/${firstOrder.id}/pay`);
       } else {
         router.replace("/orders");

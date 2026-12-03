@@ -128,6 +128,24 @@ export function LaundrySupplies({ storeId, canManage, onSaveStoreId }: { storeId
                 <Field label="Display order"><input type="text" inputMode="numeric" value={form.sortOrder} onChange={(e) => setForm({ ...form, sortOrder: digits(e.target.value) })} className={inputCls} /></Field>
               </div>
               <Field label="Size / type"><input type="text" value={form.kind} placeholder="Bag · Medium, Zipper cover…" onChange={(e) => setForm({ ...form, kind: e.target.value })} className={inputCls} /></Field>
+              <Field label="Photos">
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="block w-full text-sm"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    setBusy(true);
+                    api.workAdminUploadLaundrySupplyPhoto(file)
+                      .then((r) => setForm((f) => ({ ...f, images: [f.images, r.url].filter(Boolean).join("\n") })))
+                      .catch((err) => setError?.(String(err)))
+                      .finally(() => setBusy(false));
+                  }}
+                />
+                <p className="mt-1 text-xs text-ink-500">Upload a photo, or paste https URLs below (first is the cover).</p>
+              </Field>
               <Field label="Photo URLs (one per line, first is the cover)"><textarea rows={3} value={form.images} onChange={(e) => setForm({ ...form, images: e.target.value })} className={inputCls} /></Field>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-ink">Active (shown in the app)</span>

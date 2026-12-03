@@ -3295,6 +3295,10 @@ orderRoutes.post("/orders/:id/handover", async (c) => {
     return c.json({ error: "invalid_stage", message: `Cannot hand over from stage ${order.stage}` }, 409);
   }
 
+  if (order.type === "parcel" && await import("../work/laundry-orders.js").then((m) => m.isLaundryPickupOrder(String(id)))) {
+    return c.json({ error: "laundry_provider_confirms", message: "The laundry confirms this drop-off in their Work app." }, 409);
+  }
+
   const parsed = handoverSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
 

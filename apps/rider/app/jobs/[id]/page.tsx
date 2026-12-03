@@ -548,6 +548,13 @@ export default function JobDetailPage() {
     <div className="job-screen">
       {scanningOutlet && <QrScanner title="Scan the merchant's QR" onScan={(raw) => { setScanningOutlet(false); setOutletCode(codeFromScan(raw)); }} onClose={() => setScanningOutlet(false)} />}
       <GoodsOverview detail={detail} />
+      {detail.order.laundry_leg === "pickup" && detail.order.pin_code ? (
+        <section className="home-card space-y-2 !p-4" aria-label="Laundry receive code">
+          <h2 className="text-lg font-bold text-ink">Give this code to the laundry</h2>
+          <p className="text-4xl font-black tracking-[0.3em] text-ink">{detail.order.pin_code}</p>
+          <p className="text-base text-ink-500">They enter it in the Work app to confirm the bags arrived.</p>
+        </section>
+      ) : null}
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-base text-red-700">{error}</p>}
 

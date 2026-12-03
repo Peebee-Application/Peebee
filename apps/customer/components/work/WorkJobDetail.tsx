@@ -3,8 +3,10 @@
 import type { WorkCustomerAction, WorkJob, WorkPublicSettings } from "@peebee/shared";
 import { Check, Star, User } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
+import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { useLivePolling } from "../../lib/use-live-polling";
 import { cardClass, Notice, primaryBtn, secondaryBtn, Spinner, StatusBadge, UnavailablePanel, WorkPage } from "./WorkUI";
 import { CHAT_STATUSES, WorkChat } from "./WorkChat";
@@ -94,7 +96,12 @@ export function WorkJobDetail({ id }: { id: string }) {
   }
 
   return (
-    <WorkPage eyebrow="Peebee Work" title="Job" backHref="/services/work" backLabel="Back to my jobs">
+    <WorkPage
+      eyebrow={detail?.job.laundry ? undefined : "Peebee Work"}
+      title={detail?.job.laundry ? (detail.job.service.name || "Laundry") : "Job"}
+      backHref="/services/work"
+      backLabel="Back to my jobs"
+    >
       {missing ? (
         <UnavailablePanel title="Job not found" message="We couldn't find that job. It may belong to another account." backHref="/services/work" />
       ) : loadFailure ? (
@@ -166,9 +173,55 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
   const quotePrice = job.priceUgx;
   const quoteExtra = Math.max(0, quotePrice - job.heldUgx);
   const problemOk = reason.trim().length >= 5;
+  const router = useRouter();
+  const laundryDone = !!job.laundry && (job.status === "completed" || job.status === "settled" || job.laundry.stage === "delivered");
+  const refundCancel = has("cancel") && job.heldUgx > 0;
+  const submitRating = () => run("rate", () => api.workRate(job.id, rating, review.trim() || undefined), "Thanks for your rating.");
+  useRegisterNavPrimaryAction(
+    laundryDone
+      ? has("rate") && rating >= 1
+        ? { tone: "gold", label: busy === "rate" ? "Sending…" : "Submit", onClick: submitRating, busy: busy === "rate", disabled: !!busy }
+        : { tone: "gold", label: "Book again", onClick: () => router.push("/services/laundry/book") }
+      : has("cancel")
+        ? {
+            tone: refundCancel ? "gold" : "step",
+            confirmation: refundCancel,
+            confirmationLabel: refundCancel ? "Slide to cancel and refund" : undefined,
+            label: busy === "cancel" ? "Cancelling…" : "Cancel booking",
+            sublabel: refundCancel ? "Your held money comes back, except any rider trip already paid." : undefined,
+            busy: busy === "cancel",
+            disabled: !!busy,
+            onClick: () => run("cancel", () => api.workCancel(job.id, reason.trim() || undefined), "Job cancelled."),
+          }
+        : null,
+  );
 
+  const laundryRate = !!job.laundry && has("rate");
   return (
     <>
+      {laundryRate ? (
+        <section className="lp-card space-y-4 p-5" aria-labelledby="rate-heading">
+          <div className="ph-section-heading !mb-0"><h2 id="rate-heading">How was your laundry?</h2></div>
+          <div className="flex justify-between" role="radiogroup" aria-label="Rating out of 5">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                type="button"
+                role="radio"
+                aria-checked={rating === n}
+                aria-label={`${n} star${n > 1 ? "s" : ""}`}
+                onClick={() => setRating(n)}
+                className="flex h-14 w-14 items-center justify-center rounded-full"
+              >
+                <Star className={`h-10 w-10 ${n <= rating ? "fill-gold text-gold" : "text-ink-500"}`} aria-hidden />
+              </button>
+            ))}
+          </div>
+          <textarea id="rate-review-laundry" value={review} onChange={(e) => setReview(e.target.value)} maxLength={500} rows={3} className={fieldClass} placeholder="How was it? (optional)" />
+        </section>
+      ) : null}
+
+      {!job.laundry ? (
       <section className={`${cardClass} space-y-3`} aria-label="Status">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -180,8 +233,8 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
         <p className="text-sm leading-relaxed" aria-live="polite">
           {statusMessage(job, settings)}
         </p>
-        {isActiveStatus(job.status) ? <p className="text-[11px] text-ink-500">This page updates by itself.</p> : null}
       </section>
+      ) : null}
 
       <Notice text={done ?? undefined} tone="info" />
       <Notice failure={failure} inlineTopUp={!!topUp} />
@@ -203,6 +256,7 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
           onReturn={() => run("policy-return", () => api.workLaundryPolicyDecision(job.id, "return"),
             job.laundry!.policy?.kind === "counter" ? "Done. Your laundry comes back unwashed and the wash is refunded." : "Done. Those items come back as they are.")} />
       ) : null}
+
 
       {isTrackable(job, settings?.trackingEnabled) ? <WorkTracking job={job} /> : null}
 
@@ -325,7 +379,7 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
         </section>
       ) : null}
 
-      {has("rate") ? (
+      {has("rate") && !job.laundry ? (
         <section className={`${cardClass} space-y-3`} aria-labelledby="rate-heading">
           <h2 id="rate-heading" className="text-xs font-bold uppercase tracking-wider">
             Rate {job.provider?.name ?? "the provider"}
@@ -357,44 +411,38 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
         </section>
       ) : null}
 
-      <section className={`${cardClass} space-y-2`} aria-label="Job details">
-        <h2 className="text-xs font-bold uppercase tracking-wider">Details</h2>
-        <dl className="space-y-1 text-sm">
+      {job.laundry ? <div className="ph-section-heading"><h2>Details</h2></div> : null}
+      <section className={`${cardClass} space-y-3`} aria-label="Job details">
+        {job.laundry ? null : <h2 className="text-xs font-bold uppercase tracking-wider">Details</h2>}
+        <dl className="space-y-2 text-[15px]">
           <Line label="Service" value={job.service.name} />
           {!isQuote && job.quantity > 1 ? <Line label="Quantity" value={String(job.quantity)} /> : null}
           <Line label="When" value={job.scheduledFor ? formatWorkDate(job.scheduledFor) : "As soon as possible"} />
           <Line label="Where" value={job.address} />
         </dl>
-                {job.details ? <p className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3 text-sm text-ink-500">{job.details}</p> : null}
-
-        {/* Laundry Bag Verification Sheet */}
-        {job.laundry && job.laundry.lines.length > 0 && (
-          <div className="space-y-2 rounded-2xl border border-[var(--border-faint)] bg-[var(--surface-raised)] p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-ink">Laundry Bag Contents</span>
-              <span className="text-[10px] text-ink-500">Counted at the laundry</span>
-            </div>
-            <div className="divide-y divide-[var(--border-faint)]">
-              {job.laundry.lines.map((l) => (
-                <div key={l.id} className="flex items-center justify-between py-2 text-xs">
-                  <div>
-                    <span className="font-semibold text-ink">{l.name}</span>
-                    {l.treatment && <span className="ml-1.5 rounded bg-[var(--surface-sunken)] px-1.5 py-0.5 text-[10px] text-ink-500 capitalize">{l.treatment.replace('_', ' ')}</span>}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-ink">× {l.count}</span>
-                    <span className="text-ink-500">{formatUgx(l.lineTotalUgx)}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {job.details ? <p className="text-[15px] text-ink-500">{job.details}</p> : null}
       </section>
+
+      {job.laundry && job.laundry.lines.length > 0 ? (
+        <>
+          <div className="ph-section-heading"><h2>In the bag</h2></div>
+          <section className={`${cardClass} space-y-2`} aria-label="In the bag">
+            <dl className="space-y-2 text-[15px]">
+              {job.laundry.lines.map((l) => (
+                <Line
+                  key={l.id}
+                  label={`${l.name}${l.count > 1 ? ` × ${l.count}` : ""}${l.treatment ? ` · ${l.treatment.replace("_", " ")}` : ""}`}
+                  value={formatUgx(l.lineTotalUgx)}
+                />
+              ))}
+            </dl>
+          </section>
+        </>
+      ) : null}
 
       {job.provider ? (
         <section className={`${cardClass} space-y-2`} aria-label="Provider">
-          <h2 className="text-xs font-bold uppercase tracking-wider">{job.laundry ? "Your laundry" : "Your provider"}</h2>
+          {job.laundry ? <div className="ph-section-heading !mb-0"><h2>Your laundry</h2></div> : <h2 className="text-xs font-bold uppercase tracking-wider">Your provider</h2>}
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gold/10 text-gold">
               <User className="h-5 w-5" aria-hidden />
@@ -409,9 +457,10 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
         </section>
       ) : null}
 
+      {job.laundry ? <div className="ph-section-heading"><h2>Price</h2></div> : null}
       <section className={`${cardClass} space-y-2`} aria-label="Price and payment">
-        <h2 className="text-xs font-bold uppercase tracking-wider">Price</h2>
-        <dl className="space-y-1 text-sm">
+        {job.laundry ? null : <h2 className="text-xs font-bold uppercase tracking-wider">Price</h2>}
+        <dl className="space-y-2 text-[15px]">
           {isQuote ? (
             <>
               <Line label="Call-out fee" value={formatUgx(job.calloutFeeUgx)} />
@@ -433,7 +482,7 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
         <WorkPhotos jobId={job.id} settings={settings} canAdd={!["settled", "cancelled", "expired", "refunded"].includes(job.status)} />
       ) : null}
 
-      {has("cancel") ? (
+      {has("cancel") && !job.laundry ? (
         <section className={`${cardClass} space-y-3`} aria-label="Cancel">
           {panel === "cancel" ? (
             <div className="space-y-2">
@@ -508,6 +557,7 @@ function heldLabel(status: string): string {
 }
 
 function cancelPolicy(job: WorkJob, settings: WorkPublicSettings | null): string {
+  if (job.laundry) return "Cancelling returns the money Peebee is holding, except any rider trip that's already been paid.";
   if (!job.provider || !settings) return "Cancelling returns what Peebee is holding for this job, unless a provider is already on it.";
   return `Cancelling within ${settings.freeCancelMinutes} minutes of a provider taking the job is free. After that, ${settings.lateCancelFeePercent}% of the held amount goes to the provider.`;
 }
