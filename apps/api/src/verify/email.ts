@@ -14,7 +14,9 @@ import { emailProviderConfigured, sendResendEmail } from "./email-keys.js";
  * plain HTTP(S), not from the local bundle, so this has to be a real URL.
  * PNG, not SVG: Gmail and Outlook don't render SVG images in email. */
 function logoUrl(): string {
-  return process.env.CUSTOMER_APP_URL_LOGO ?? "https://app.peebee.online/brand/peebee-logo-light.png";
+  // Keep the asset version in sync with the app so email image proxies do not
+  // keep serving an older logo cached at the unversioned URL.
+  return process.env.CUSTOMER_APP_URL_LOGO ?? "https://app.peebee.online/brand/peebee-logo-light.png?v=logo-6";
 }
 
 export const isResendConfigured = emailProviderConfigured;
@@ -49,7 +51,7 @@ function emailShell(opts: { preheader: string; title: string; intro: string; bod
           <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;width:100%;">
             <tr>
               <td align="center" style="padding-bottom:20px;">
-                <img src="${logoUrl()}" alt="Peebee" width="56" height="56" style="display:block;width:56px;height:56px;border:0;" />
+                <img src="${escapeHtml(logoUrl())}" alt="Peebee" width="56" height="56" style="display:block;width:56px;height:56px;border:0;" />
               </td>
             </tr>
             <tr>
@@ -86,11 +88,10 @@ function ctaButton(href: string, label: string): string {
 /** The six digits sit in ONE soft panel, so the code reads as a single block
  * and survives long-press select-all/copy. */
 function codePanel(code: string): string {
-  const spaced = code.split("").map(escapeHtml).join("&nbsp;");
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                   <tr>
                     <td align="center" style="background:${C.soft};border-radius:16px;padding:18px 12px;">
-                      <span style="font-size:32px;line-height:1;font-weight:700;letter-spacing:10px;color:${C.ink};font-family:'SF Mono',Menlo,Consolas,monospace;">${spaced}</span>
+                      <span style="font-size:32px;line-height:1;font-weight:700;letter-spacing:0;white-space:nowrap;color:${C.ink};font-family:'SF Mono',Menlo,Consolas,monospace;">${escapeHtml(code)}</span>
                     </td>
                   </tr>
                 </table>`;
