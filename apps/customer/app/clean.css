@@ -77,6 +77,7 @@
 .cl-home a:focus-visible, .cl-home button:focus-visible { outline: 3px solid rgb(var(--color-gold)); outline-offset: 3px; }
 
 /* When sheet: Morning / Afternoon / Evening on one row (Clean only; laundry keeps its own 2+1 tiles). */
+/* Shared with the laundry pickup When sheet via WhenClusters. */
 .cl-clusters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .cl-cluster { position: relative; box-sizing: border-box; min-width: 0; min-height: 80px; padding: 12px 6px; border-radius: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); box-shadow: var(--shadow-card); color: rgb(var(--color-ink)); transition: transform 150ms; }
 .cl-cluster:active { transform: scale(.98); }

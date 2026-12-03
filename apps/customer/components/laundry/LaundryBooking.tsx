@@ -16,6 +16,7 @@ import {
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
 import { MobileNumberPicker } from "../MobileNumberPicker";
 import { BottomDrawer } from "../BottomDrawer";
+import { WhenClusters } from "../WhenSheet";
 import { PlaceFlow } from "../PlaceFlow";
 import { RideWhereField } from "../places/RideWhereField";
 import { loadPlaces, type Place } from "../../lib/places";
@@ -568,24 +569,12 @@ export function LaundryBooking() {
               </section>
               <section aria-labelledby="lp-time">
                 <div className="ph-section-heading"><h2 id="lp-time">Time</h2></div>
-                <div className="lp-tiles">
-                  {TIME_CLUSTERS.map((c, i) => {
-                    const last = i === TIME_CLUSTERS.length - 1 && TIME_CLUSTERS.length % 2 === 1;
-                    const on = whenMode === "slot" && !!chosenSlot && clusterOf(chosenSlot.startsAt) === c.id;
-                    return (
-                      <div key={c.id} className={last ? "lp-full" : undefined}>
-                        <Choice
-                          icon={createElement(c.icon, { size: 24, strokeWidth: 1.75, "aria-hidden": true })}
-                          label={c.label}
-                          on={on}
-                          stack
-                          disabled={!clusterOpen(c.id)}
-                          onClick={() => setWhenCluster(c.id)}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
+                <WhenClusters
+                  clusters={TIME_CLUSTERS}
+                  selectedId={whenMode === "slot" && chosenSlot ? clusterOf(chosenSlot.startsAt) : null}
+                  isOpen={clusterOpen}
+                  onPick={setWhenCluster}
+                />
               </section>
             </div>
           </BottomDrawer>
