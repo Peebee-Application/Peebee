@@ -85,24 +85,22 @@ export function WhenSheet({
           </section>
           <section aria-labelledby="cl-time">
             <div className="ph-section-heading"><h2 id="cl-time">Time</h2></div>
-            <div className="lp-tiles">
-              {CLUSTERS.map((c, i) => {
-                const last = i === CLUSTERS.length - 1 && CLUSTERS.length % 2 === 1;
+            <div className="cl-clusters">
+              {CLUSTERS.map((c) => {
                 const on = !!chosen && chosen.id.slice(0, 10) === day && clusterOfHour(chosen.hour) === c.id;
                 return (
-                  <div key={c.id} className={last ? "lp-full" : undefined}>
-                    <button
-                      type="button"
-                      className={`lp-tile is-stack w-full ${on ? "is-on" : ""}`}
-                      aria-pressed={on}
-                      disabled={!clusterHasRoom(c.id)}
-                      onClick={() => setCluster(c.id)}
-                    >
-                      <span className="ph-icon-chip">{createElement(c.icon, { size: 24, strokeWidth: 1.75, "aria-hidden": true })}</span>
-                      <span className="lp-grow">{c.label}</span>
-                      {on ? <CircleCheck className="lp-tile-check" size={22} strokeWidth={2.4} aria-hidden /> : null}
-                    </button>
-                  </div>
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={`cl-cluster${on ? " is-on" : ""}`}
+                    aria-pressed={on}
+                    disabled={!clusterHasRoom(c.id)}
+                    onClick={() => setCluster(c.id)}
+                  >
+                    <span className="ph-icon-chip">{createElement(c.icon, { size: 22, strokeWidth: 1.75, "aria-hidden": true })}</span>
+                    <span className="cl-cluster-label">{c.label}</span>
+                    {on ? <CircleCheck className="cl-cluster-check" size={16} strokeWidth={2.4} aria-hidden /> : null}
+                  </button>
                 );
               })}
             </div>
