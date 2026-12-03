@@ -1,17 +1,25 @@
 "use client";
 
+import { isUserVerified } from "@peebee/shared";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "./auth-context";
-import { api } from "./api";
+import { api, AUTH_REQUIRED_EVENT } from "./api";
+import { restorePageDraft } from "./auth-draft";
 import { rememberReturnTo } from "./return-to";
 import { goBackOr } from "./nav-primary-action";
 import { CustomerGoogleButton } from "../components/account/CustomerGoogleButton";
 import { AuthButton, AuthSub, LockIcon } from "../components/account/AuthUi";
 
-const PROTECTED_PREFIXES = ["/cart", "/checkout", "/wallet", "/payments", "/payment", "/orders", "/account", "/settings", "/notifications"];
+// Personal account areas that require a signed-in user to view.
+// Browsing, cart, shopping lists (/orders/new), rides, food, services, and learning
+// remain open without logging in; sign-in is prompted when paying or subscribing.
+const PROTECTED_PREFIXES = ["/checkout", "/wallet", "/payments", "/payment", "/account", "/settings", "/notifications"];
 
 export function isAccountArea(pathname: string): boolean {
+  if (pathname === "/orders" || (pathname.startsWith("/orders/") && pathname !== "/orders/new")) {
+    return true;
+  }
   return PROTECTED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
@@ -39,11 +47,14 @@ export function GuestAccessProvider({ children }: { children: React.ReactNode })
   const pathname = usePathname();
   const router = useRouter();
   const [configReady, setConfigReady] = useState(false);
-  const [browsingEnabled, setBrowsingEnabled] = useState(false);
+  // Open by default so customers can browse immediately without logging in.
+  // Admin can still turn guest_browsing_enabled off in Admin -> Settings -> Guest.
+  const [browsingEnabled, setBrowsingEnabled] = useState(true);
   const [checkoutEnabled, setCheckoutEnabled] = useState(false);
   const [buyAsGuestHref, setBuyAsGuestHref] = useState<string | null>(null);
   const [action, setAction] = useState<{ returnTo: string; href: string | null } | null>(null);
   const [dismissedPath, setDismissedPath] = useState<string | null>(null);
+  const verified = !!user && isUserVerified(user);
   const routeWantsGate = ready && configReady && !user && browsingEnabled && isAccountArea(pathname);
   const routeGate = routeWantsGate && dismissedPath !== pathname;
   if (user && action) setAction(null);
@@ -54,12 +65,12 @@ export function GuestAccessProvider({ children }: { children: React.ReactNode })
     api.getGuestConfig()
       .then((cfg) => {
         if (!live) return;
-        setBrowsingEnabled(cfg.browsingEnabled === true);
+        setBrowsingEnabled(cfg.browsingEnabled !== false);
         setCheckoutEnabled(cfg.enabled === true);
       })
       .catch(() => {
         if (!live) return;
-        setBrowsingEnabled(false);
+        setBrowsingEnabled(true);
         setCheckoutEnabled(false);
       })
       .finally(() => { if (live) setConfigReady(true); });
@@ -71,17 +82,34 @@ export function GuestAccessProvider({ children }: { children: React.ReactNode })
     rememberReturnTo(`${pathname}${window.location.search}`);
   }, [routeGate, pathname]);
 
+  // Restore any saved form fields and scroll position when the customer returns after login/registration.
+  useEffect(() => {
+    if (!ready || !verified || isAuthPath(pathname)) return;
+    const currentPath = `${pathname}${window.location.search}`;
+    return restorePageDraft(currentPath);
+  }, [ready, verified, pathname]);
+
   const openGate = useCallback((options?: { returnTo?: string; buyAsGuestHref?: string }) => {
     if (user) return true;
     const returnTo = options?.returnTo ?? `${pathname}${typeof window !== "undefined" ? window.location.search : ""}`;
     rememberReturnTo(returnTo);
-    if (!browsingEnabled) {
+    if (configReady && !browsingEnabled) {
       router.push("/login");
       return false;
     }
     setAction({ returnTo, href: options?.buyAsGuestHref ?? null });
     return false;
-  }, [user, pathname, browsingEnabled, router]);
+  }, [user, pathname, configReady, browsingEnabled, router]);
+
+  // Open the sign-in prompt automatically when any payment, subscription, or protected write hits 401.
+  useEffect(() => {
+    const onAuthRequired = () => {
+      if (user || isAuthPath(pathname)) return;
+      openGate();
+    };
+    window.addEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
+    return () => window.removeEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
+  }, [user, pathname, openGate]);
 
   const setBuyAsGuestTarget = useCallback((href: string | null) => setBuyAsGuestHref(href), []);
 
@@ -115,7 +143,7 @@ export function GuestAccessProvider({ children }: { children: React.ReactNode })
             <div className="account-grab" aria-hidden />
             <div className="account-lock"><LockIcon /></div>
             <h2 id="guest-gate-title">Sign in to continue</h2>
-            <AuthSub>{pathname.startsWith("/cart") ? "Your cart is saved. Sign in or create an account to check out." : "Sign in or create an account to continue."}</AuthSub>
+            <AuthSub>{pathname.startsWith("/cart") ? "Your cart is saved. Sign in or create an account to check out." : "Sign in or create an account to complete this step. Your progress is saved."}</AuthSub>
             <div className="account-stack">
               <CustomerGoogleButton />
               <AuthButton tone="sec" onClick={continueWithEmail}>Continue with email or phone</AuthButton>
@@ -124,7 +152,7 @@ export function GuestAccessProvider({ children }: { children: React.ReactNode })
                 <AuthButton tone="ghost" onClick={notNow}>Not now</AuthButton>
               </div>
             </div>
-            <p className="account-fine">You&apos;ll come straight back here after signing in.</p>
+            <p className="account-fine">You&apos;ll come straight back here with everything you entered intact.</p>
           </div>
         </div>
       )}

@@ -51,7 +51,7 @@ test("a guest buys from a shared product link, pays first, and is told about it"
   const config = await (await json("/guest/config")).json() as { enabled: boolean; cardAvailable: boolean; browsingEnabled: boolean };
   assert.equal(config.enabled, true);
   assert.equal(config.cardAvailable, false);
-  assert.equal(config.browsingEnabled, false, "guest browsing stays off until an admin turns it on");
+  assert.equal(config.browsingEnabled, true, "guest browsing is on by default so customers can browse before paying");
 
   const demo = Object.values(DEMO_MARKETPLACE_PRODUCTS).flat().find((p) => !p.has_variants && Number(p.price) >= 5000);
   assert.ok(demo, "a demo product to buy");

@@ -5,6 +5,7 @@ import type { PostView } from "@peebee/shared";
 import { useCallback, useState } from "react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
+import { rememberReturnTo } from "../../lib/return-to";
 
 /** A post's local state: likes and counts update at once, and a post can be refreshed after it is unlocked. */
 export function usePost(initial: PostView) {
@@ -16,7 +17,11 @@ export function usePost(initial: PostView) {
   const [sheet, setSheet] = useState<null | "comments" | "tip" | "report">(null);
 
   const toggleLike = useCallback(async () => {
-    if (!user) { window.location.href = customerDocumentUrl("/login"); return; }
+    if (!user) {
+      rememberReturnTo(`${window.location.pathname}${window.location.search}`);
+      window.location.href = customerDocumentUrl("/login");
+      return;
+    }
     const was = liked;
     setLiked(!was);
     setLikes((n) => Math.max(0, n + (was ? -1 : 1)));

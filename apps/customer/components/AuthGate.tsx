@@ -56,7 +56,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   if (!ready) return null;
   if (!user && isPublic) return <>{children}</>;
   if (!user) {
-    if (!configReady || practiceEntry || pathname === "/verify" || !browsingEnabled) return null;
+    if (practiceEntry || pathname === "/verify") return null;
+    if (configReady && !browsingEnabled) return null;
     return <>{children}</>;
   }
   if (!verified && pathname !== "/verify") return null;

@@ -51,7 +51,12 @@ export function AiringCountdown({ post, event, fullscreen, onStarted }: { post: 
   }, [left > 0]);
 
   async function toggle() {
-    if (!user) { window.location.href = customerDocumentUrl("/login"); return; }
+    if (!user) {
+      const { rememberReturnTo } = await import("../../lib/return-to");
+      rememberReturnTo(`${window.location.pathname}${window.location.search}`);
+      window.location.href = customerDocumentUrl("/login");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {

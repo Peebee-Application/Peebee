@@ -1,9 +1,14 @@
-/** Where to go after signing in, when a shared link brought someone to the login screen. */
+import { capturePageDraft, isDraftablePath } from "./auth-draft";
+
+/** Where to go after signing in, when a shared link or payment/subscription prompt brought someone to login. */
 const KEY = "peebee_return_to";
 
 export function rememberReturnTo(path: string) {
   try {
-    if (path.startsWith("/") && !path.startsWith("//")) sessionStorage.setItem(KEY, path);
+    if (isDraftablePath(path)) {
+      sessionStorage.setItem(KEY, path);
+      capturePageDraft(path);
+    }
   } catch {}
 }
 
@@ -12,7 +17,7 @@ export function takeReturnTo(): string | null {
   try {
     const path = sessionStorage.getItem(KEY);
     sessionStorage.removeItem(KEY);
-    return path && path.startsWith("/") && !path.startsWith("//") ? path : null;
+    return path && isDraftablePath(path) ? path : null;
   } catch {
     return null;
   }

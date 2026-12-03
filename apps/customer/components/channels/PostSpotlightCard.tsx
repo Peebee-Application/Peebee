@@ -49,7 +49,12 @@ export function PostSpotlightCard({ post: initial, muted, topInset, bottomPad = 
 
   async function toggleFollow() {
     if (!channelId) return;
-    if (!user) { window.location.href = customerDocumentUrl("/login"); return; }
+    if (!user) {
+      const { rememberReturnTo } = await import("../../lib/return-to");
+      rememberReturnTo(`${window.location.pathname}${window.location.search}`);
+      window.location.href = customerDocumentUrl("/login");
+      return;
+    }
     onFollowChange(channelId, !following);
     try {
       if (following) await api.unfollowChannel(channelId); else await api.followChannel(channelId);
