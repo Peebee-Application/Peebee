@@ -42,6 +42,14 @@ function emailShell(opts: { preheader: string; title: string; intro: string; bod
     <meta name="color-scheme" content="light" />
     <meta name="supported-color-schemes" content="light" />
     <title>${escapeHtml(opts.title)}</title>
+    <style>
+      @media screen and (max-width:1023px) {
+        .email-footer { width:80% !important; }
+      }
+      @media screen and (max-width:599px) {
+        .email-footer { width:90% !important; }
+      }
+    </style>
   </head>
   <body style="margin:0;padding:0;background:${C.page};font-family:${FONT};">
     <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${escapeHtml(opts.preheader)}</div>
@@ -62,9 +70,15 @@ function emailShell(opts: { preheader: string; title: string; intro: string; bod
               </td>
             </tr>
             <tr>
-              <td style="padding-top:24px;font-size:12px;line-height:1.6;color:${C.muted};text-align:center;">
-                ${opts.footer}
-                <br />© Peebee
+              <td align="center" style="padding-top:24px;">
+                <table class="email-footer" role="presentation" align="center" width="70%" cellpadding="0" cellspacing="0" style="width:70%;margin:0 auto;">
+                  <tr>
+                    <td style="font-size:12px;line-height:1.6;color:${C.muted};text-align:center;">
+                      ${opts.footer}
+                      <br />© Peebee
+                    </td>
+                  </tr>
+                </table>
               </td>
             </tr>
           </table>
