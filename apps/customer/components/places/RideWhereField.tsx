@@ -12,12 +12,15 @@ export function RideWhereField({
   whenLabel,
   whenOpen,
   onToggleWhen,
+  showClock = true,
 }: {
   label: string;
   onSearch: () => void;
   whenLabel?: string;
   whenOpen?: boolean;
   onToggleWhen?: () => void;
+  /** Show the clock beside the time. Off for a plain "Now". */
+  showClock?: boolean;
 }) {
   return (
     <div className="ride-where flex items-center gap-2 rounded-[18px] p-1.5 pl-4">
@@ -31,9 +34,9 @@ export function RideWhereField({
           onClick={onToggleWhen}
           aria-expanded={!!whenOpen}
           aria-controls="ride-when"
-          className="ride-when-btn flex h-11 shrink-0 items-center gap-1.5 rounded-[13px] px-3 text-[13px] font-bold text-ink"
+          className={`ride-when-btn${showClock ? " is-set" : ""} flex h-11 shrink-0 items-center gap-1.5 rounded-[13px] px-3 text-[13px] font-bold text-ink`}
         >
-          <Clock className="h-4 w-4" aria-hidden /> {whenLabel}
+          {showClock ? <Clock className="h-4 w-4" aria-hidden /> : null} {whenLabel}
           <ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${whenOpen ? "rotate-180" : ""}`} aria-hidden />
         </button>
       ) : null}
