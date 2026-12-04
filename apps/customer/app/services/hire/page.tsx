@@ -1,7 +1,7 @@
-import { JobsHub } from "../../../components/jobs/JobsHub";
+import { HireHome } from "../../../components/hire/HireHome";
 
 export const metadata = { title: "Hire | Peebee" };
 
-export default function JobsPage() {
-  return <JobsHub />;
+export default function HirePage() {
+  return <HireHome />;
 }

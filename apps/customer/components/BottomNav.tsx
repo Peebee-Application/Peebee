@@ -96,7 +96,7 @@ const HIVE_ITEM: Record<HiveShortcutId, { icon: LucideIcon; href: string }> = {
   clean: { icon: Sparkles, href: "/services/clean" },
   laundry: { icon: WashingMachine, href: "/services/laundry" },
   fix: { icon: Wrench, href: "/services/fix" },
-  // Quick odd jobs: the worker search, opened on everyday trades.
+  // Optional extra shortcut (off by default): the people search, opened on everyday trades.
   workers: { icon: HardHat, href: "/services/hire/workers?segment=informal" },
   hire: { icon: Briefcase, href: "/services/hire" },
 };
@@ -275,7 +275,9 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
     : menuGroup === "wallet" ? []
     : staticSubmenuItems[menuGroup], moduleOn);
   // Ride can grow to eight; past five the row scrolls sideways instead of squeezing the names.
-  const selectedKey = menuGroup === "spotlight" ? `sp-${spotlightFilter}` : selectedItem;
+  // Hire's people search lives under /services/hire/workers; with the separate Work shortcut off, it belongs to Hire.
+  const workersShown = homeMenu.hive.shortcuts.some((s) => s.id === "workers" && s.enabled) && hireAvailability.workers;
+  const selectedKey = menuGroup === "spotlight" ? `sp-${spotlightFilter}` : selectedItem === "workers" && !workersShown ? "hire" : selectedItem;
   const itemSignature = menuItems.map((item) => item.id).join(",");
   useEffect(() => {
     const menu = menuRef.current;

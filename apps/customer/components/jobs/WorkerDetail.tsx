@@ -1,18 +1,23 @@
 "use client";
 
 import type { TalentWorker } from "@peebee/shared";
-import { BadgeCheck, Flag, MapPin, Phone } from "lucide-react";
+import { BadgeCheck, CalendarDays, Flag, Handshake, MapPin, Phone } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
-import { cardClass, EmptyState, FailureNote, JobsPage, primaryBtn, Rating, secondaryBtn, Spinner, BusyButton } from "./JobsUI";
+import { HIRE_HOME, parsePlan, planEndLabel, planQuery, planStartLabel } from "../../lib/hire-home";
+import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { cardClass, EmptyState, FailureNote, JobsPage, Rating, secondaryBtn, Spinner, BusyButton } from "./JobsUI";
 import { formatUgx, jobsFailure, RATE_TYPE, type JobsFailure } from "./jobs-utils";
 
 type Detail = { worker: TalentWorker; phoneLocked: boolean; reviews: { rating: number; comment: string; createdAt: string; from: string }[] };
 
 export function WorkerDetail({ id }: { id: string }) {
-  const forJob = useSearchParams().get("forJob");
+  const router = useRouter();
+  const search = useSearchParams();
+  const forJob = search.get("forJob");
+  const plan = parsePlan(search.toString());
   const [invited, setInvited] = useState(false);
   const [data, setData] = useState<Detail | null>(null);
   const [failure, setFailure] = useState<JobsFailure | null>(null);
@@ -48,10 +53,31 @@ export function WorkerDetail({ id }: { id: string }) {
   }
 
   const w = data?.worker;
+
+  // The main action lives in the bottom nav. Until a direct offer exists, Hire starts the closest existing flow:
+  // invite this person to a job you already posted, or post a short job and invite them.
+  async function hire() {
+    if (!w) return;
+    if (!forJob) {
+      router.push(`/services/hire/post?invite=${encodeURIComponent(w.id)}${plan ? `&${planQuery(plan)}` : ""}`);
+      return;
+    }
+    setBusy(true);
+    setFailure(null);
+    try {
+      await api.talentInvite(forJob, w.id);
+      setInvited(true);
+    } catch (err) {
+      setFailure(jobsFailure(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  useRegisterNavPrimaryAction(w ? { label: invited ? "Invited" : "Hire", sublabel: w.name.split(" ")[0], tone: "gold", icon: Handshake, disabled: invited, busy, onClick: hire } : null);
   return (
-    <JobsPage eyebrow="Peebee Hire" title="Worker" backHref="/services/hire/workers" backLabel="Back to search">
+    <JobsPage eyebrow="Peebee Hire" title="Profile" backHref={HIRE_HOME} backLabel="Back to Hire">
       {!data && !failure ? <Spinner label="Loading profile" /> : null}
-      {!data && failure ? <EmptyState title="Not available" text={failure.message} action={<Link href="/services/hire/workers" className={secondaryBtn}>Back to search</Link>} /> : null}
+      {!data && failure ? <EmptyState title="Not available" text={failure.message} action={<Link href={HIRE_HOME} className={secondaryBtn}>Back to Hire</Link>} /> : null}
       {w ? (
         <>
           <section className={`${cardClass} space-y-3`}>
@@ -81,12 +107,10 @@ export function WorkerDetail({ id }: { id: string }) {
           ) : null}
 
           <section className={`${cardClass} space-y-3`}>
-            <h3 className="text-sm font-bold">Hire {w.name.split(" ")[0]}</h3>
-            {forJob ? (
-              <BusyButton busy={busy} disabled={invited} className={primaryBtn} onClick={async () => { setBusy(true); setFailure(null); try { await api.talentInvite(forJob, id); setInvited(true); } catch (err) { setFailure(jobsFailure(err)); } finally { setBusy(false); } }}>{invited ? "Invited" : "Invite to my job"}</BusyButton>
-            ) : (
-              <Link href={`/services/hire/post?invite=${encodeURIComponent(w.id)}`} className={primaryBtn}>Post a job and invite them</Link>
-            )}
+            <h3 className="text-sm font-bold">{plan ? "Your dates" : `Contact ${w.name.split(" ")[0]}`}</h3>
+            {plan ? (
+              <p className="flex items-center gap-2 text-sm font-semibold"><CalendarDays className="h-4 w-4 text-gold" aria-hidden />{planStartLabel(plan)} to {planEndLabel(plan)}</p>
+            ) : null}
             {data.phoneLocked ? (
               <BusyButton busy={busy} onClick={unlock} className={secondaryBtn}><Phone className="h-4 w-4" aria-hidden />Show phone number</BusyButton>
             ) : w.phone ? (
