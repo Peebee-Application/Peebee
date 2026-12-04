@@ -47,7 +47,7 @@ export default function MoneyPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-extrabold text-ink">Money</h1>
+      <h1 className="page-title">Money</h1>
       {msg && <Notice tone={msg.ok ? "ok" : "error"}>{msg.text}</Notice>}
       <Card>
         <p className="text-xs text-ink-500">Available to use</p>

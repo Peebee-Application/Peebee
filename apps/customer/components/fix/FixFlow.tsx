@@ -87,8 +87,7 @@ function FixHome({ config }: { config: Config }) {
 
   return (
     <Shell>
-      <BackLink href="/services" label="Work" />
-      <h1 className="text-4xl font-bold tracking-tight">Fix</h1>
+      <h1 className="page-title">Fix</h1>
       <section className="relative overflow-hidden rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4">
         <div className="pointer-events-none absolute -right-6 -top-8 h-40 w-40 rounded-full bg-gold/20 blur-2xl" aria-hidden />
         <p className="relative inline-flex items-center gap-1.5 rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 py-1 text-xs font-semibold">
@@ -276,9 +275,7 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
 
   return (
     <Shell>
-      <BackLink onClick={goBack} label="Fix" />
-      <h1 className="text-4xl font-bold tracking-tight">{draft.step === 1 ? trade.name : draft.step === 2 ? "Where and when?" : "Review your job"}</h1>
-      {draft.step === 1 ? <p className="text-lg text-ink-500">Tell us what is wrong</p> : draft.step === 2 ? <p className="text-lg text-ink-500">Pros see your area, not your door</p> : null}
+      <h1 className="page-title">{draft.step === 1 ? trade.name : draft.step === 2 ? "Where and when?" : "Review your job"}</h1>
       <Progress step={draft.step} />
 
       {draft.step === 1 ? (

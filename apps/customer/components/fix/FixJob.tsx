@@ -123,11 +123,8 @@ export function FixJob({ detail, settings, onChanged }: { detail: Detail; settin
     : "status";
 
   return (
-    <div className="mx-auto max-w-lg space-y-4 px-4 py-4 text-ink">
-      <Link href="/services/fix" className="inline-flex min-h-11 items-center text-sm font-semibold text-ink-500">‹ Fix</Link>
-      <h1 className="text-4xl font-bold tracking-tight">{titleFor(screen, offers.length, job, chosen)}</h1>
-      {screen === "quotes" ? <p className="text-ink-500">{job.fix?.answers.map((a) => a.answer).join(" · ") || job.service.name}{leftMs > 0 ? ` · ${minutesLeft(leftMs)} min left` : ""}</p> : null}
-      {screen === "status" && job.status === "booked" && !job.arrivedAt ? <p className="text-lg text-ink-500">On the way to you</p> : null}
+    <div className="mx-auto max-w-lg space-y-4 px-5 py-6 text-ink">
+      <h1 className="page-title">{titleFor(screen, offers.length, job, chosen)}</h1>
 
       <Notice text={done ?? undefined} tone="info" />
       <Notice failure={failure} inlineTopUp={!!topUp} />

@@ -109,12 +109,9 @@ export default function MyLearningPage() {
   }, [load]);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-4 pb-10">
-      <div className="space-y-1">
-        <Link href="/learn" className="inline-flex items-center gap-1 text-xs font-semibold text-gold">
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Learn
-        </Link>
-        <h1 className="text-xl font-bold text-ink">My learning</h1>
+    <div className="mx-auto max-w-3xl space-y-6 px-5 py-6 pb-10">
+      <div className="space-y-3">
+        <h1 className="page-title">My learning</h1>
         <Link href="/learn/live" className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-gold px-3.5 py-2 text-xs font-semibold text-ink-gold">
           Join a live class
         </Link>

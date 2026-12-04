@@ -293,19 +293,10 @@ function CartCheckout() {
 
   return (
     <div className="min-h-screen pb-6 text-ink">
-      <div className="mx-auto max-w-md px-4 pt-3 space-y-5">
-        <header className="space-y-3 py-2">
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={stepBack}
-              aria-label="Back"
-              className="w-11 h-11 rounded-full bg-[rgb(var(--surface-card))] border border-[var(--border-faint)] shadow-[var(--shadow-card)] flex items-center justify-center text-ink active:scale-95 transition"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-
-            <h1 className="text-lg font-bold text-ink tracking-tight">{step === "bag" ? "Cart" : BAG_CHECKOUT_STEP_LABEL[step]}</h1>
+      <div className="mx-auto max-w-md px-5 pt-6 space-y-5">
+        <header className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="page-title">{step === "bag" ? "Cart" : BAG_CHECKOUT_STEP_LABEL[step]}</h1>
 
             <div className="flex w-11 items-center justify-end">
               {step === "bag" && items.length > 0 && (

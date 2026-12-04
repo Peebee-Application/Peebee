@@ -13,6 +13,24 @@
   }
 }
 
+/* Canonical customer app page title: title-only, uniform font, size, weight, and left alignment. */
+.page-title {
+  font-family: var(--font-page-title), sans-serif;
+  font-size: 30px;
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  text-align: left;
+  color: rgb(var(--color-ink));
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 374px) {
+  .page-title {
+    font-size: 28px;
+  }
+}
+
 :root {
   color-scheme: light;
   /* Palette — stored as "R G B" triples (no commas, no rgb() wrapper) so

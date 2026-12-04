@@ -93,11 +93,8 @@ function Discuss() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5 p-4 pb-28">
-      <Link href={`/learn/course/${id}`} className="inline-flex items-center gap-1 text-xs font-semibold text-gold">
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Back to the class
-      </Link>
-      <h1 className="flex items-center gap-2 text-xl font-bold text-ink"><MessageCircle className="h-5 w-5 text-gold" aria-hidden /> {lessonId ? "Questions about this lesson" : "Questions and announcements"}</h1>
+    <div className="mx-auto max-w-2xl space-y-5 px-5 py-6 pb-28">
+      <h1 className="page-title">{lessonId ? "Questions about this lesson" : "Questions and announcements"}</h1>
       {error && <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-3 text-sm text-ink">{error}</p>}
 
       {!lessonId && announcements.length > 0 && (

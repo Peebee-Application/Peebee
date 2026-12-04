@@ -28,6 +28,7 @@ import { LanguageProvider } from "../lib/i18n";
 import { SITE_URL } from "../lib/public-share";
 import { DataRefresh } from "@peebee/shared/data-refresh";
 import { PRACTICE_BOOTSTRAP } from "../lib/practice/bootstrap";
+import { homeFont } from "../components/home/home-font";
 
 // Runs before paint so there's no flash of the wrong theme — reads the
 // user's saved choice, falling back to their OS preference.
@@ -88,7 +89,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={homeFont.variable} suppressHydrationWarning>
       <body className="min-h-dvh bg-cream text-ink">
         <Script id="theme-init" strategy="beforeInteractive">
           {PRACTICE_BOOTSTRAP + THEME_INIT_SCRIPT}

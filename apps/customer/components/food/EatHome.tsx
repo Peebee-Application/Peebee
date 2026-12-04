@@ -166,8 +166,7 @@ export function EatHome() {
         </button>
         {located && <span className="eh-rad"><Navigation aria-hidden="true" />{within}</span>}
       </div>
-      <h1 className="eh-h1">Delicious <em>food</em><br />near you</h1>
-      <p className="eh-lede">{located ? `Fresh from kitchens within ${radiusKm} km.` : "Fresh from open kitchens across Peebee."}</p>
+      <h1 className="page-title mt-3">Eat</h1>
 
       <div className="eh-search">
         <Search aria-hidden="true" />

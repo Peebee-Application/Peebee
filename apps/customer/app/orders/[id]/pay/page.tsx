@@ -236,12 +236,8 @@ export default function PaymentPage() {
   });
 
   return (
-    <div className="mx-auto max-w-lg space-y-5 px-4 pt-5">
-      <div className="space-y-1">
-        <Link href={`/orders/${id}`} className="text-sm font-semibold text-ink-500">{isRide ? "Back" : "Back to order"}</Link>
-        <h1 className="text-2xl font-bold text-ink">Payment</h1>
-        <p className="text-sm text-ink-500">How would you like to pay?</p>
-      </div>
+    <div className="mx-auto max-w-lg space-y-5 px-5 pt-6">
+      <h1 className="page-title">Payment</h1>
       {detail && !detail.order.rider_id && payFirst && (
         <p className="rounded-xl bg-gold/10 p-3 text-sm leading-6 text-ink">{detail.order.is_ride ? "Pay now. Your money is held safely, and the first rider to take your ride heads to you. If nobody does, you are refunded." : "Pay now. We\u2019ll assign your riders and matatu for same-day delivery."}</p>
       )}

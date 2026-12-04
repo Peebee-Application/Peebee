@@ -51,19 +51,12 @@ export default function TaxipressPage() {
   }, []);
 
   return (
-    <main className="space-y-4 px-4 pb-8 pt-4">
-      <div className="flex items-center justify-between">
-        <Link href="/ride" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-ink-500">
-          <ChevronLeft className="h-4 w-4" aria-hidden /> Ride
-        </Link>
-        <Link href="/ride/taxipress/tickets" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-gold">
+    <main className="space-y-4 px-5 pb-8 pt-6">
+      <header className="flex items-center justify-between gap-3">
+        <h1 className="page-title">Select a route</h1>
+        <Link href="/ride/taxipress/tickets" className="inline-flex min-h-11 shrink-0 items-center gap-1.5 text-sm font-bold text-gold">
           <Ticket className="h-4 w-4" aria-hidden /> My tickets{active > 0 ? ` (${active})` : ""}
         </Link>
-      </div>
-      <header>
-        <p className="text-xs font-bold uppercase tracking-[0.14em] text-gold">TaxiPress · Step 1 of 3</p>
-        <h1 className="mt-1 text-3xl font-black tracking-tight text-ink">Select a route</h1>
-        <p className="mt-1 text-sm text-ink-500">Swap to travel the other way. Tap a route to see its stops.</p>
       </header>
 
       {!taxipress.enabled ? (

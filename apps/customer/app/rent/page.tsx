@@ -268,13 +268,8 @@ export default function RentPage() {
   );
 
   return (
-    <div className="space-y-4 px-4 pt-4">
-      <div className="flex items-center gap-2">
-        <button type="button" onClick={() => router.back()} aria-label="Back" className="-ml-1.5 flex h-8 w-8 items-center justify-center rounded-full text-ink-500">
-          <ChevronLeft className="h-5 w-5" strokeWidth={1.75} />
-        </button>
-        <h1 className="text-xl font-bold text-ink">Selfdrive</h1>
-      </div>
+    <div className="space-y-4 px-5 pt-6">
+      <h1 className="page-title">Selfdrive</h1>
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {notice && <p className="text-sm font-medium text-green">{notice}</p>}
       {renterProfile?.isSimulated && <p className="rounded-lg bg-gold/10 px-3 py-2 text-xs text-ink-500">Verification is simulated in this mode. Do not upload real identity documents here.</p>}

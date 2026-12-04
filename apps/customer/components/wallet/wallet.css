@@ -75,7 +75,7 @@
 }
 .wallet-root .w-mast { padding: 8px 20px 20px; }
 .wallet-root .w-kicker { font-size: 13px; font-weight: 600; opacity: .72; }
-.wallet-root .w-title { font-size: 28px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
+.wallet-root .w-title { font-family: var(--font-page-title), sans-serif; font-size: 30px; font-weight: 750; letter-spacing: -0.025em; line-height: 1.15; text-align: left; color: inherit; }
 .wallet-root .w-caption { margin-top: 6px; font-size: 13px; font-weight: 500; opacity: .72; }
 .wallet-root .w-highlight {
   margin: 0;

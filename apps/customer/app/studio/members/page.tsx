@@ -43,8 +43,7 @@ export default function MembersPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-extrabold text-ink">Memberships</h1>
-      <p className="text-sm text-ink-500">Fans pay monthly from their Peebee wallet. Members can watch your members-only posts, and (by default) skip ads on your videos.</p>
+      <h1 className="page-title">Memberships</h1>
       {error && <Notice tone="error">{error}</Notice>}
       {(tiers ?? []).map((t) => (
         <Card key={t.id}>

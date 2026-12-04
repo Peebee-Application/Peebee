@@ -625,11 +625,11 @@ export default function OrderDetailPage() {
   }
 
   return (
-    <div className="space-y-6 px-4 pt-4">
+    <div className="space-y-6 px-5 pt-6">
       <OrderFollowUp key={order.id} order={order} itemCount={items.length} enabled={!order.is_ride && !navAwaitingPayment} />
       <header className="space-y-1">
         <div className="flex items-start justify-between gap-3">
-          <h1 className="text-3xl font-extrabold tracking-tight text-ink">{order.is_ride ? orderTitle(order) : "Your delivery"}</h1>
+          <h1 className="page-title">{order.is_ride ? orderTitle(order) : "Your delivery"}</h1>
           {canCancel && (
             <div className="flex shrink-0 gap-2">
               <button

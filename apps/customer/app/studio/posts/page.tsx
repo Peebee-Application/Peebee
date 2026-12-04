@@ -37,7 +37,7 @@ export default function MyPostsPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-extrabold text-ink">Your posts</h1>
+      <h1 className="page-title">Your posts</h1>
       <div className="flex gap-2 overflow-x-auto pb-1">{FILTERS.map((f) => <Chip key={f.id} active={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}</Chip>)}</div>
       {error && <Notice tone="error">{error}</Notice>}
       {posts?.length === 0 && <p className="rounded-2xl bg-[rgb(var(--surface-muted))] p-6 text-center text-sm text-ink-500">Nothing here yet. <Link href="/studio/new" className="font-bold text-gold">Create a post</Link></p>}
