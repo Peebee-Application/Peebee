@@ -13,6 +13,7 @@ import "./personalized-home.css";
 import "./laundry.css";
 import "./clean.css";
 import "./hire.css";
+import "./hire-profile.css";
 import "./customer-chrome.css";
 import "./practice-theme.css";
 import { AppShell } from "../components/AppShell";

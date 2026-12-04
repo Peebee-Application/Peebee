@@ -39,6 +39,43 @@ export type TalentConfig = {
   fees: TalentFee[];
 };
 
+export type TalentRateType = "hour" | "day" | "week" | "month" | "job" | "negotiable";
+export type TalentPortfolioItem = {
+  id: string; kind: "photo" | "video" | "link"; mediaUrl: string | null; posterUrl?: string | null; beforeUrl?: string | null;
+  url?: string | null; title: string; caption?: string; durationSeconds?: number | null;
+};
+export type TalentEducation = { id: string; school: string; qualification: string; field: string; startYear: number | null; endYear: number | null; ongoing: boolean };
+export type TalentExperience = { id: string; title: string; organization: string; location: string; startDate: string | null; endDate: string | null; current: boolean; description: string };
+export type TalentCertification = { id: string; name: string; issuer: string; year: number | null };
+
+/** Hire catalogue: 21 categories, each with its roles. */
+export type HireCatalogueCategory = { id: string; name: string; icon: string | null; roles: { id: string; name: string }[] };
+
+/** Private verification documents. Only ever returned to the worker and to staff. */
+export type HireDocumentKind = "lc1_letter" | "national_id" | "referee" | "residence";
+export type HireResidenceType = "utility_bill" | "rental" | "host_letter";
+export type HireDocument = {
+  kind: HireDocumentKind; status: "missing" | "pending" | "approved" | "rejected"; id?: string;
+  residenceType?: HireResidenceType | null; fileUrl?: string | null; backUrl?: string | null; nin?: string | null;
+  refereeName?: string | null; refereePhone?: string | null; refereeRelationship?: string | null; issuedOn?: string | null;
+  reusedFrom?: string | null; rejectReason?: string | null; reviewedAt?: string | null; submittedAt?: string; reviewedBy?: string | null;
+};
+export type HireReusable = { source: "rider" | "car_partner" | "selfdrive"; kind: HireDocumentKind; residenceType: HireResidenceType | null; hasNin: boolean };
+export type HireRole = { id: string; name: string; categoryId: string | null };
+export type HireMyCv = {
+  profile: { status: string; submittedAt: string | null; ratePeriod: TalentRateType; rateUgx: number; headline: string; bio: string; area: string | null } | null;
+  roles: HireRole[]; photoUrl: string | null; coverUrl: string | null;
+  education: TalentEducation[]; experience: TalentExperience[]; portfolio: TalentPortfolioItem[]; certifications: TalentCertification[];
+  documents: HireDocument[];
+};
+export type HireCvSection = "education" | "experience" | "certifications" | "portfolio";
+export type HireAdminReview = {
+  worker: { userId: string; name: string; phone: string; status: string; submittedAt: string | null; headline: string; area: string | null; override: { by: string; reason: string; at: string } | null };
+  roles: HireRole[]; photoUrl: string | null;
+  education: TalentEducation[]; experience: TalentExperience[]; portfolio: TalentPortfolioItem[]; certifications: TalentCertification[];
+  documents: HireDocument[]; readyToApprove: boolean; missing: HireDocumentKind[]; canOverride: boolean;
+};
+
 export type TalentWorker = {
   id: string;
   name: string;
@@ -50,10 +87,18 @@ export type TalentWorker = {
   area: string | null;
   remote: boolean;
   radiusKm: number;
-  rateType: "hour" | "day" | "job" | "negotiable";
+  rateType: TalentRateType;
   rateUgx: number;
   experienceYears: number;
-  portfolio: string[];
+  /** Work photos, videos and links. Search results carry up to 3 photos; the profile carries all. */
+  portfolio: TalentPortfolioItem[];
+  /** Profile photo and optional cover (public). */
+  photoUrl?: string | null;
+  coverUrl?: string | null;
+  /** Only on the single-worker profile. */
+  education?: TalentEducation[];
+  experience?: TalentExperience[];
+  certifications?: TalentCertification[];
   availability: "available" | "busy" | "offline";
   verified: boolean;
   featured: boolean;
@@ -65,8 +110,10 @@ export type TalentWorker = {
   isRider: boolean;
 };
 
-export type TalentMyProfile = Omit<TalentWorker, "categories"> & {
+export type TalentMyProfile = Omit<TalentWorker, "categories" | "portfolio"> & {
   categories: string[];
+  /** Legacy list of links typed on the old form. The Hire CV keeps media in `HireMyCv.portfolio`. */
+  portfolio: string[];
   status: "pending" | "approved" | "suspended" | "rejected";
   statusNote: string | null;
   visible: boolean;
@@ -99,7 +146,7 @@ export type TalentProfileInput = {
   lng?: number;
   radiusKm?: number;
   remote?: boolean;
-  rateType?: "hour" | "day" | "job" | "negotiable";
+  rateType?: TalentRateType;
   rateUgx?: number;
   experienceYears?: number;
   portfolio?: string[];
@@ -268,6 +315,61 @@ export function talentMethods(request: Request) {
     },
     talentSaveEmployer(input: { businessName?: string; about?: string }) {
       return request<{ ok: true }>("/v1/talent/employer", { method: "PUT", body: JSON.stringify(input) });
+    },
+
+    // ---- Hire CV (worker side) ----
+    hireCatalogue() {
+      return request<{ categories: HireCatalogueCategory[] }>("/v1/talent/hire/catalogue");
+    },
+    hireMyCv() {
+      return request<HireMyCv>("/v1/talent/profile/cv");
+    },
+    hireSetRoles(roleIds: string[]) {
+      return request<{ ok: true; roles: string[] }>("/v1/talent/profile/roles", { method: "PUT", body: JSON.stringify({ roleIds }) });
+    },
+    hireAddCvItem<T = unknown>(section: HireCvSection, item: Record<string, unknown>) {
+      return post<{ item: T }>(`/v1/talent/profile/${section}`, item);
+    },
+    hireUpdateCvItem<T = unknown>(section: HireCvSection, id: string, item: Record<string, unknown>) {
+      return request<{ item: T }>(`/v1/talent/profile/${section}/${enc(id)}`, { method: "PATCH", body: JSON.stringify(item) });
+    },
+    hireDeleteCvItem(section: HireCvSection, id: string) {
+      return request<{ ok: true }>(`/v1/talent/profile/${section}/${enc(id)}`, { method: "DELETE" });
+    },
+    hireUploadMedia(file: File | Blob) {
+      const form = new FormData();
+      form.set("file", file);
+      return request<{ key: string; kind: "photo" | "video"; url: string }>("/v1/talent/profile/media", { method: "POST", body: form });
+    },
+    hireSetPhoto(input: { photoKey?: string | null; coverKey?: string | null }) {
+      return request<{ ok: true; photoUrl: string | null; coverUrl: string | null }>("/v1/talent/profile/photo", { method: "PUT", body: JSON.stringify(input) });
+    },
+    hireDocuments() {
+      return request<{ documents: HireDocument[]; reusable: HireReusable[]; billMaxAgeDays: number }>("/v1/talent/profile/documents");
+    },
+    hireUploadDocument(kind: HireDocumentKind, fields: Record<string, string>, files: { file?: File | Blob | null; back?: File | Blob | null } = {}) {
+      const form = new FormData();
+      for (const [k, v] of Object.entries(fields)) if (v) form.set(k, v);
+      if (files.file) form.set("file", files.file);
+      if (files.back) form.set("back", files.back);
+      return request<{ ok: true; document: HireDocument }>(`/v1/talent/profile/documents/${kind}`, { method: "POST", body: form });
+    },
+    hireReuseDocument(kind: HireDocumentKind, input: { source: HireReusable["source"]; nin?: string; residenceType?: HireResidenceType; issuedOn?: string }) {
+      return post<{ ok: true; document: HireDocument }>(`/v1/talent/profile/documents/${kind}/reuse`, input);
+    },
+    hireSubmit() {
+      return post<{ ok: true; status: string }>("/v1/talent/profile/submit");
+    },
+
+    // ---- Hire review (staff) ----
+    hireAdminReview(workerId: string) {
+      return request<HireAdminReview>(`/v1/talent/admin/workers/${enc(workerId)}/review`);
+    },
+    hireAdminDocument(workerId: string, docId: string, action: "approve" | "reject", reason?: string) {
+      return post<{ ok: true; document: HireDocument; readyToApprove: boolean; missing: HireDocumentKind[] }>(`/v1/talent/admin/workers/${enc(workerId)}/documents/${enc(docId)}/${action}`, reason ? { reason } : {});
+    },
+    hireAdminApprove(workerId: string, input: { note?: string; override?: true; reason?: string } = {}) {
+      return post<{ ok: true }>(`/v1/talent/admin/workers/${enc(workerId)}/approve`, input);
     },
 
     // ---- Find workers ----

@@ -90,3 +90,4 @@
 .hr-chip svg { display: block; margin: 0; }
 .hr-sheet-foot { display: flex; flex-direction: column; gap: 8px; }
 .hr-link { min-height: 44px; font-size: 16px; font-weight: 700; color: rgb(var(--color-ink-500)); }
+.hr-avatar-photo { object-fit: cover; padding: 0; background: rgb(var(--surface-muted)); }

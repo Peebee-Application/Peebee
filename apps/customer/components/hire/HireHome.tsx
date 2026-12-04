@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api";
 import {
-  activeFilterCount, applyFilters, dayKey, defaultPlan, distanceLabel, hireProgress, initialOf, isRunning, NO_FILTERS, parsePlan, planPill, planQuery,
+  activeFilterCount, applyFilters, dayKey, defaultPlan, distanceLabel, hireProgress, initialOf, mediaSrc, isRunning, NO_FILTERS, parsePlan, planPill, planQuery,
   rateParts, workerHref, type HireFilters, type HirePlan, type HireProgress,
 } from "../../lib/hire-home";
 import { getStoredCustomerCoordinates } from "../../lib/location";
@@ -20,7 +20,7 @@ import { hireIcon } from "./hire-icons";
 import { HireFilterSheet, HireMenuSheet, HireWhenSheet } from "./HireSheets";
 
 /** Where a worker goes to list themselves. The workers app has no Hire route yet, so this is its sign-up page. */
-export const LIST_YOURSELF_URL = "https://work.peebee.online/onboard";
+export const LIST_YOURSELF_URL = "https://work.peebee.online/hire";
 const PLAN_KEY = "peebee-hire-plan";
 
 type MyHire = { contract: TalentContractSummary; progress: HireProgress };
@@ -221,7 +221,7 @@ function PersonRow({ w, plan }: { w: TalentWorker; plan: HirePlan }) {
   const dist = distanceLabel(w.distanceKm);
   return (
     <Link href={workerHref(w.id, plan)} className="hr-prow">
-      <span className="hr-avatar" aria-hidden>{initialOf(w.name)}</span>
+      {w.photoUrl ? <img className="hr-avatar hr-avatar-photo" src={mediaSrc(w.photoUrl) ?? ""} alt="" loading="lazy" /> : <span className="hr-avatar" aria-hidden>{initialOf(w.name)}</span>}
       <span className="hr-txt">
         <span className="hr-name"><span>{w.name}</span>{w.verified ? <BadgeCheck size={18} strokeWidth={2.2} aria-label="ID verified" /> : null}</span>
         <span className="hr-sub">{w.headline}</span>

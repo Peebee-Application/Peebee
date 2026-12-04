@@ -76,3 +76,13 @@ export function hireCategoryKeywords(categoryId: string): string[] {
   const c = HIRE_CATEGORIES.find((x) => x.id === categoryId);
   return c ? [...new Set(c.roles.flatMap(hireRoleKeywords))] : [];
 }
+
+/** Stable database ids for the Hire catalogue (talent_categories): a category is `thc_<id>`, a role is `thr_<category>__<slug>`. */
+export const hireCategoryDbId = (categoryId: string) => `thc_${categoryId}`;
+export const hireRoleSlug = (role: string) => norm(role).replace(/ /g, "-").slice(0, 60);
+export const hireRoleDbId = (categoryId: string, role: string) => `thr_${categoryId}__${hireRoleSlug(role)}`;
+
+/** Every role with its database id, in catalogue order. */
+export function hireRoleIndex(): { id: string; role: string; categoryId: string; categoryDbId: string }[] {
+  return HIRE_CATEGORIES.flatMap((c) => c.roles.map((role) => ({ id: hireRoleDbId(c.id, role), role, categoryId: c.id, categoryDbId: hireCategoryDbId(c.id) })));
+}
