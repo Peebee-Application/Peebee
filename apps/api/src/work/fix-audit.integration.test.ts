@@ -348,3 +348,136 @@ test("fix audit: an admin trade must be a Fix service, and coverage reports zero
   assert.ok(mechanic);
   assert.equal(mechanic.liveProviders, 0);
 });
+
+test("fix schedule: config exposes minLeadMinutes/maxAdvanceDays and POST /fix/jobs enforces minLeadMinutes", async () => {
+  const { call, mkUser } = await setup();
+  await setWorkSettings({ minLeadMinutes: 45, maxAdvanceDays: 7 });
+  const customer = await mkUser("sched_cust");
+
+  const cfg = await call("/fix/config", { token: customer });
+  assert.equal(cfg.status, 200);
+  assert.equal(cfg.json.minLeadMinutes, 45);
+  assert.equal(cfg.json.maxAdvanceDays, 7);
+
+  const plumbing = (cfg.json.trades as Json[]).find((t) => t.id === "plumbing")!;
+  const answers = Object.fromEntries((plumbing.questions as Json[]).map((q) => [q.id, (q.chips as Json[])[0].id]));
+  const base = { tradeId: "plumbing", answers, note: "Pipe leak", address: "Plot 5 Ntinda", area: "Ntinda", ...KAMPALA, timeBand: "afternoon" };
+
+  // 20 minutes ahead violates minLeadMinutes=45
+  const tooSoon = await call("/fix/jobs", {
+    token: customer,
+    body: { ...base, scheduledFor: new Date(Date.now() + 20 * 60_000).toISOString(), scheduledLabel: "Today, soon", idempotencyKey: "sched-soon-1" },
+  });
+  assert.equal(tooSoon.status, 400, JSON.stringify(tooSoon.json));
+  assert.equal(tooSoon.json.error, "too_soon");
+
+  // 10 days ahead violates maxAdvanceDays=7
+  const tooFar = await call("/fix/jobs", {
+    token: customer,
+    body: { ...base, scheduledFor: new Date(Date.now() + 10 * 86_400_000).toISOString(), scheduledLabel: "Next week", idempotencyKey: "sched-far-1" },
+  });
+  assert.equal(tooFar.status, 400, JSON.stringify(tooFar.json));
+  assert.equal(tooFar.json.error, "too_far");
+
+  // 90 minutes ahead is valid
+  const ok = await call("/fix/jobs", {
+    token: customer,
+    body: { ...base, scheduledFor: new Date(Date.now() + 90 * 60_000).toISOString(), scheduledLabel: "Today, 14:00", idempotencyKey: "sched-ok-1" },
+  });
+  assert.equal(ok.status, 201, JSON.stringify(ok.json));
+});
+
+test("fix privacy: unpicked pros see area only, picked pro sees full address and pin, other pros never do", async () => {
+  const { call, mkUser, mkProvider } = await setup();
+  const customer = await mkUser("priv_cust", { wallet: 200_000 });
+  const proA = await mkProvider("priv_pro_a", ["wsv_fix_plumbing"]);
+  const proB = await mkProvider("priv_pro_b", ["wsv_fix_plumbing"]);
+
+  // Move Pro A slightly away so distanceKm > 0 and fallback ETA is exercised
+  await call("/provider/me", { method: "PUT", token: proA.token, body: { online: true, lat: 0.3400, lng: 32.6000 } });
+
+  const cfg = await call("/fix/config", { token: customer });
+  const plumbing = (cfg.json.trades as Json[]).find((t) => t.id === "plumbing")!;
+  const answers = Object.fromEntries((plumbing.questions as Json[]).map((q) => [q.id, (q.chips as Json[])[0].id]));
+
+  const posted = await call("/fix/jobs", {
+    token: customer,
+    body: {
+      tradeId: "plumbing",
+      answers,
+      note: "Kitchen tap",
+      address: "Plot 42 Secret Lane, Gate B",
+      area: "Ntinda",
+      placeLabel: "My Villa",
+      lat: 0.3512,
+      lng: 32.6154,
+      timeBand: "asap",
+      idempotencyKey: "fix-privacy-key-1",
+    },
+  });
+  assert.equal(posted.status, 201, JSON.stringify(posted.json));
+  const jobId = posted.json.job.id as string;
+
+  // Before anyone is picked: open feed & detail redact address, exact pin, and placeLabel
+  for (const pro of [proA, proB]) {
+    const open = await call("/provider/jobs/open", { token: pro.token });
+    assert.equal(open.status, 200);
+    const row = (open.json.jobs as Json[]).find((j) => j.id === jobId);
+    assert.ok(row, "job visible in open feed");
+    assert.equal(row.area, "Ntinda");
+    assert.equal(row.address, "");
+    assert.equal(row.lat, null);
+    assert.equal(row.lng, null);
+    assert.equal(row.fix?.placeLabel, "");
+    assert.ok(!String(row.details).includes("My Villa"), "details must not leak placeLabel");
+    assert.ok(!String(row.details).includes("Secret Lane"), "details must not leak address");
+    assert.equal(typeof row.distanceKm, "number");
+
+    const detail = await call(`/provider/jobs/${jobId}`, { token: pro.token });
+    assert.equal(detail.status, 200);
+    assert.equal(detail.json.job.area, "Ntinda");
+    assert.equal(detail.json.job.address, "");
+    assert.equal(detail.json.job.lat, null);
+    assert.equal(detail.json.job.lng, null);
+    assert.equal(detail.json.job.fix?.placeLabel, "");
+    assert.equal(detail.json.job.customer, null);
+  }
+
+  // Both pros send quotes (Pro A omits etaMinutes so server fallback ETA from distanceKm is verified)
+  assert.equal((await call(`/provider/jobs/${jobId}/offer`, { token: proA.token, body: { priceUgx: 35_000 } })).status, 200);
+  assert.equal((await call(`/provider/jobs/${jobId}/offer`, { token: proB.token, body: { priceUgx: 40_000, etaMinutes: 25 } })).status, 200);
+
+  const custView = await call(`/jobs/${jobId}`, { token: customer });
+  assert.equal(custView.status, 200);
+  assert.equal(custView.json.job.address, "Plot 42 Secret Lane, Gate B");
+  assert.equal(custView.json.job.lat, 0.3512);
+  assert.equal(custView.json.job.lng, 32.6154);
+  const offerA = (custView.json.offers as Json[]).find((o) => o.provider.name === "Provider priv_pro_a");
+  assert.ok(offerA, "Pro A offer present");
+  assert.equal(offerA.priceUgx, 35_000);
+  assert.equal(typeof offerA.distanceKm, "number");
+  assert.ok(offerA.etaMinutes >= 10, "fallback ETA computed from distance");
+
+  // Customer picks Pro A
+  const picked = await call(`/jobs/${jobId}/offers/${offerA.id}/select`, {
+    token: customer,
+    body: { priceUgx: offerA.priceUgx, version: offerA.version },
+  });
+  assert.equal(picked.status, 200, JSON.stringify(picked.json));
+
+  // Picked Pro A now sees full address, exact pin, placeLabel, and customer info
+  const proADetail = await call(`/provider/jobs/${jobId}`, { token: proA.token });
+  assert.equal(proADetail.status, 200);
+  assert.equal(proADetail.json.job.address, "Plot 42 Secret Lane, Gate B");
+  assert.equal(proADetail.json.job.lat, 0.3512);
+  assert.equal(proADetail.json.job.lng, 32.6154);
+  assert.equal(proADetail.json.job.fix?.placeLabel, "My Villa");
+  assert.ok(proADetail.json.job.customer?.name);
+
+  // Unpicked Pro B can no longer view the job at all (404) and does not see it in their list
+  const proBDetail = await call(`/provider/jobs/${jobId}`, { token: proB.token });
+  assert.equal(proBDetail.status, 404);
+  const proBList = await call("/provider/jobs", { token: proB.token });
+  assert.equal((proBList.json.jobs as Json[]).some((j) => j.id === jobId), false);
+});
+

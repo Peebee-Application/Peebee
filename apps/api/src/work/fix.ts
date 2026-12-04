@@ -31,6 +31,8 @@ fixRoutes.get("/fix/config", async (c) => {
     maxQuotes: settings.fixMaxQuotes,
     selectionDeadlineMinutes: settings.fixSelectionDeadlineMinutes,
     minQuoteUgx: settings.fixMinQuoteUgx,
+    minLeadMinutes: settings.minLeadMinutes,
+    maxAdvanceDays: settings.maxAdvanceDays,
     voiceMaxSeconds: settings.fixVoiceMaxSeconds,
     voiceMaxKb: settings.fixVoiceMaxKb,
     maxPhotos: settings.maxPhotosPerJob,
@@ -83,7 +85,14 @@ fixRoutes.post("/fix/jobs", async (c) => {
     const when = new Date(d.scheduledFor);
     if (Number.isNaN(when.getTime())) return c.json({ error: "invalid_schedule", message: "That date and time isn't valid." }, 400);
     const minutesAhead = (when.getTime() - Date.now()) / 60_000;
-    if (minutesAhead < -30) return c.json({ error: "too_soon", message: "That time has already passed. Pick a later one." }, 400);
+    if (minutesAhead < settings.minLeadMinutes) {
+      return c.json({
+        error: "too_soon",
+        message: settings.minLeadMinutes > 0
+          ? `Book at least ${settings.minLeadMinutes} minutes ahead.`
+          : "That time has already passed. Pick a later one.",
+      }, 400);
+    }
     if (minutesAhead > settings.maxAdvanceDays * 1440) return c.json({ error: "too_far", message: `You can book up to ${settings.maxAdvanceDays} days ahead.` }, 400);
     scheduledFor = toDb(when);
   }

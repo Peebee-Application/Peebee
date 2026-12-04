@@ -120,6 +120,8 @@ export type WorkJob = {
   hasVoiceNote?: boolean;
   /** The chips and time the customer sent with a Fix job. */
   fix?: import("./fix-trades.js").FixBrief | null;
+  /** Approximate distance from the provider to the job, computed server-side without exposing exact coordinates. */
+  distanceKm?: number | null;
   /** Laundry orders only. */
   laundry?: WorkLaundryDetail | null;
 };
@@ -334,7 +336,17 @@ export function workMethods(request: Request) {
     },
     /** Trades, questions and the quote window for the Fix flow. */
     workFixConfig() {
-      return request<{ quoteWindowMinutes: number; maxQuotes: number; trades: import("./fix-trades.js").FixTrade[]; photosEnabled: boolean; voiceEnabled: boolean }>("/v1/work/fix/config");
+      return request<{
+        quoteWindowMinutes: number;
+        maxQuotes: number;
+        minLeadMinutes?: number;
+        maxAdvanceDays?: number;
+        voiceMaxSeconds?: number;
+        maxPhotoKb?: number;
+        trades: import("./fix-trades.js").FixTrade[];
+        photosEnabled: boolean;
+        voiceEnabled: boolean;
+      }>("/v1/work/fix/config");
     },
     /** Post a Fix job. Nothing is taken from the wallet until the customer chooses a quote. */
     workPostFixJob(input: {

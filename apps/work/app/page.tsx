@@ -174,7 +174,7 @@ function JobSummary({ job }: { job: WorkJob }) {
         <p className="text-xl font-black text-ink">{job.service.name}{job.quantity > 1 ? ` × ${job.quantity}` : ""}</p>
         <StatusBadge status={job.status} />
       </div>
-      <p className="flex items-center gap-2 text-lg text-ink-500"><MapPin className="h-5 w-5 shrink-0 text-gold" aria-hidden />{job.area || job.address}</p>
+      <p className="flex items-center gap-2 text-lg text-ink-500"><MapPin className="h-5 w-5 shrink-0 text-gold" aria-hidden />{job.area || job.address || "Nearby area"}{job.distanceKm != null ? ` · ~${job.distanceKm} km` : ""}</p>
       <p className="flex items-center gap-2 text-lg text-ink-500"><Clock className="h-5 w-5 shrink-0 text-gold" aria-hidden />{whenLabel(job.scheduledFor)}</p>
       <p className="text-xl font-black text-ink">
         {job.service.type === "fix" && job.pricingMode === "quote" && job.priceUgx === 0 ? "Send your price for this Fix job" : job.pricingMode === "quote" && job.priceUgx === 0 ? `Quote needed · call-out ${ugx(job.calloutFeeUgx)}` : `About ${ugx(estimatedEarnings(job))}`}

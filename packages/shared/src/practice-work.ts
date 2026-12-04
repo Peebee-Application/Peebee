@@ -119,7 +119,7 @@ export function practiceWorkRequest(path: string, method: string, body: Json, qu
   }
 
   if (method === "GET" && path === "/v1/work/fix/config") {
-    return ok({ quoteWindowMinutes: 20, maxQuotes: 5, trades: DEFAULT_FIX_TRADES, photosEnabled: true, voiceEnabled: false });
+    return ok({ quoteWindowMinutes: 20, maxQuotes: 5, minLeadMinutes: 30, maxAdvanceDays: 30, trades: DEFAULT_FIX_TRADES, photosEnabled: true, voiceEnabled: false });
   }
   if (method === "POST" && path === "/v1/work/fix/jobs") {
     const trade = DEFAULT_FIX_TRADES.find((t) => t.id === body.tradeId) ?? DEFAULT_FIX_TRADES[0];

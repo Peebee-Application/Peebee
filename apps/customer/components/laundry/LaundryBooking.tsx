@@ -3,7 +3,7 @@
 import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel } from "@peebee/shared";
 import {
   Ban, Bike, Calculator, Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, Droplets, Flame, Info, Leaf, MapPin, Minus, Plus,
-  Repeat, RotateCcw, ShieldCheck, Shirt, ShoppingBag, Smartphone, Star, Sun, Sunrise, Sunset, Wallet, X, Zap,
+  Repeat, RotateCcw, ShieldCheck, Shirt, ShoppingBag, Smartphone, Star, Wallet, X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,9 +14,10 @@ import {
   type LaundryBookingDraft,
 } from "../../lib/laundry-booking-draft";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
+import { buildDaySlots, dayKey, slotOpen as isWhenSlotOpen, slotWhenLabel, whenDays } from "../../lib/when-slots";
 import { MobileNumberPicker } from "../MobileNumberPicker";
 import { BottomDrawer } from "../BottomDrawer";
-import { WhenClusters } from "../WhenSheet";
+import { WhenSheet } from "../WhenSheet";
 import { PlaceFlow } from "../PlaceFlow";
 import { RideWhereField } from "../places/RideWhereField";
 import { loadPlaces, type Place } from "../../lib/places";
@@ -43,28 +44,7 @@ const TOPUP_GIVE_UP_MS = 3 * 60_000;
 /** Slots that start sooner than this are hidden for today; the API enforces its own lead time too. */
 const LEAD_MINUTES = 60;
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const itemKey = (id: string, t: Treatment) => `${id}:${t}`;
-
-type TimeCluster = "morning" | "afternoon" | "evening";
-const TIME_CLUSTERS: { id: TimeCluster; label: string; icon: typeof Sunrise }[] = [
-  { id: "morning", label: "Morning", icon: Sunrise },
-  { id: "afternoon", label: "Afternoon", icon: Sun },
-  { id: "evening", label: "Evening", icon: Sunset },
-];
-/** Morning is before 12:00, afternoon is 12:00–16:00, evening is 16:00 onwards. */
-function clusterOf(startsAt: Date): TimeCluster {
-  const h = startsAt.getHours() + startsAt.getMinutes() / 60;
-  if (h < 12) return "morning";
-  if (h < 16) return "afternoon";
-  return "evening";
-}
-function slotWhenLabel(startsAt: Date, now = new Date()): string {
-  const hm = `${startsAt.getHours()}:${pad(startsAt.getMinutes())}`;
-  if (startsAt.toDateString() === now.toDateString()) return `Today · ${hm}`;
-  return `${startsAt.toLocaleDateString("en-UG", { weekday: "short" })} ${startsAt.getDate()} · ${hm}`;
-}
 
 /**
  * Laundry booking, one step at a time: bags, dry clean and ironing items, add-ons, pickup, payment.
@@ -90,7 +70,6 @@ export function LaundryBooking() {
   const [day, setDay] = useState(() => dayKey(new Date()));
   const [slot, setSlot] = useState<string | null>(null);
   const [whenOpen, setWhenOpen] = useState(false);
-  const [whenCluster, setWhenCluster] = useState<TimeCluster | null>(null);
   const [placeFlow, setPlaceFlow] = useState<"pickup" | "return" | null>(null);
   const [address, setAddress] = useState("");
   const [area, setArea] = useState("");
@@ -241,20 +220,14 @@ export function LaundryBooking() {
   const totalUgx = quote?.customerTotalUgx ?? null;
 
   // Pickup days and slots from admin's settings.
-  const days = useMemo(() => Array.from({ length: 6 }, (_, i) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + i); return d; }), []);
-  const slots = useMemo(() => {
-    const out: { id: string; label: string; startsAt: Date }[] = [];
-    const { startHour, endHour, slotMinutes } = settings.pickup;
-    for (let m = startHour * 60; m + slotMinutes <= endHour * 60; m += slotMinutes) {
-      const id = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
-      const end = m + slotMinutes;
-      out.push({ id, label: `${Math.floor(m / 60)}:${pad(m % 60)} – ${Math.floor(end / 60)}:${pad(end % 60)}`, startsAt: new Date(`${day}T${id}:00`) });
-    }
-    return out;
-  }, [day, settings.pickup.startHour, settings.pickup.endHour, settings.pickup.slotMinutes]);
-  const slotOpen = (s: { startsAt: Date }) => s.startsAt.getTime() - Date.now() >= LEAD_MINUTES * 60_000;
-  // A slot that has passed (or a day change) quietly unpicks itself.
-  const chosenSlot = slots.find((s) => s.id === slot && slotOpen(s)) ?? null;
+  const days = useMemo(() => whenDays(new Date(), 5, 6), []);
+  const slots = useMemo(
+    () => buildDaySlots(day, settings.pickup),
+    [day, settings.pickup.startHour, settings.pickup.endHour, settings.pickup.slotMinutes],
+  );
+  const slotOpen = (s: { startsAt: Date }) => isWhenSlotOpen(s, new Date(), LEAD_MINUTES);
+  // A slot that has passed (or a day change) quietly unpicks itself. Also matches legacy "HH:mm" draft values.
+  const chosenSlot = slots.find((s) => (s.id === slot || s.id === `${day}T${slot}`) && slotOpen(s)) ?? null;
   const pickupReady = address.trim().length >= 3 && (whenMode === "now" || !!chosenSlot) && (returnSame || returnPlace.address.trim().length >= 3);
 
   const nowOpen = (() => {
@@ -267,8 +240,6 @@ export function LaundryBooking() {
     : chosenSlot
       ? slotWhenLabel(chosenSlot.startsAt)
       : "Pick a time";
-  const clusterSlots = (id: TimeCluster) => slots.filter((s) => clusterOf(s.startsAt) === id);
-  const clusterOpen = (id: TimeCluster) => clusterSlots(id).some(slotOpen);
 
   useEffect(() => {
     if (whenMode !== "slot" || chosenSlot) return;
@@ -493,7 +464,7 @@ export function LaundryBooking() {
             onSearch={() => setPlaceFlow("pickup")}
             whenLabel={pickupWhenLabel}
             whenOpen={whenOpen}
-            onToggleWhen={() => setWhenOpen((o) => { const next = !o; if (!next) setWhenCluster(null); return next; })}
+            onToggleWhen={() => setWhenOpen((o) => !o)}
           />
           <LaundryLocations
             value={{ locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng }}
@@ -533,72 +504,22 @@ export function LaundryBooking() {
               </button>
             </BottomDrawer>
           </section>
-          <BottomDrawer
-            isOpen={whenOpen}
-            onClose={() => { setWhenOpen(false); setWhenCluster(null); }}
-            title="When"
-          >
-            <div id="ride-when" className="space-y-5">
-              <button
-                type="button"
-                className="flex w-full items-center gap-3 rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3 text-left shadow-[var(--shadow-card)] disabled:opacity-40"
-                style={{ minHeight: 80 }}
-                disabled={!nowOpen}
-                aria-pressed={whenMode === "now"}
-                onClick={() => { setWhenMode("now"); setWhenOpen(false); setWhenCluster(null); }}
-              >
-                <span className="ph-icon-chip"><Zap size={22} strokeWidth={1.75} aria-hidden /></span>
-                <span className="min-w-0 flex-1">
-                  <strong className="block text-[17px] font-bold text-ink">Now</strong>
-                  <small className="text-ink-500">As soon as a rider can collect</small>
-                </span>
-              </button>
-              <section aria-labelledby="lp-day">
-                <div className="ph-section-heading"><h2 id="lp-day">Day</h2><span className="text-[17px] font-semibold text-ink-500">{days[0].toLocaleDateString("en-UG", { month: "long" })}</span></div>
-                <div className="lp-days">
-                  {days.map((d) => {
-                    const k = dayKey(d);
-                    return (
-                      <button key={k} type="button" className="lp-day" aria-pressed={day === k} onClick={() => setDay(k)}
-                        aria-label={d.toLocaleDateString("en-UG", { weekday: "long", day: "numeric", month: "long" })}>
-                        <span>{d.toLocaleDateString("en-UG", { weekday: "short" })}</span><b>{d.getDate()}</b>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-              <section aria-labelledby="lp-time">
-                <div className="ph-section-heading"><h2 id="lp-time">Time</h2></div>
-                <WhenClusters
-                  clusters={TIME_CLUSTERS}
-                  selectedId={whenMode === "slot" && chosenSlot ? clusterOf(chosenSlot.startsAt) : null}
-                  isOpen={clusterOpen}
-                  onPick={setWhenCluster}
-                />
-              </section>
-            </div>
-          </BottomDrawer>
-          <BottomDrawer
-            isOpen={whenOpen && !!whenCluster}
-            onClose={() => setWhenCluster(null)}
-            title={TIME_CLUSTERS.find((c) => c.id === whenCluster)?.label ?? "Time"}
-            overlayClassName="z-[60]"
-          >
-            <div className="lp-tiles">
-              {(whenCluster ? clusterSlots(whenCluster) : []).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  className="lp-slot"
-                  aria-pressed={chosenSlot?.id === s.id}
-                  disabled={!slotOpen(s)}
-                  onClick={() => { setWhenMode("slot"); setSlot(s.id); setWhenCluster(null); setWhenOpen(false); }}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          </BottomDrawer>
+          <WhenSheet
+            open={whenOpen}
+            onClose={() => setWhenOpen(false)}
+            days={days}
+            minLeadMinutes={LEAD_MINUTES}
+            nowSub="As soon as a rider can collect"
+            nowOpen={nowOpen}
+            slotConfig={settings.pickup}
+            chosen={whenMode === "slot" ? chosenSlot : null}
+            onNow={() => setWhenMode("now")}
+            onPick={(s) => {
+              setWhenMode("slot");
+              setDay(dayKey(s.startsAt));
+              setSlot(s.id);
+            }}
+          />
           {placeFlow && (
             <PlaceFlow
               concept="shopping"
