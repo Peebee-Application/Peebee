@@ -1950,20 +1950,6 @@ html[data-theme="dark"] .customer-drawer {
 }
 
 /* ------------------------------------------------------------------ */
-/* Hive home ("Hive Map"): reuses the Ride canvas (.ride-home/.ride-sheet). */
-/* ------------------------------------------------------------------ */
-.hive-tile { background: rgb(var(--surface-card)); }
-.hive-tile.is-on { background: rgb(var(--color-gold) / .1); box-shadow: 0 0 0 1px rgb(var(--color-gold)); }
-/* Trade icons: gold with black glyph, flipping to black with gold glyph when the tile is selected. */
-.hive-pin-dot { background: #C9A227; color: #0A0A0A; transition: background-color .2s ease, color .2s ease; }
-.hive-tile.is-on .hive-pin-dot { background: #0A0A0A; color: #E8C55A; }
-.hive-live-job { background: rgb(var(--surface-muted)); border: 1px solid rgb(var(--color-gold) / .45); }
-:root[data-theme="dark"] .hive-tile.is-on .hive-pin-dot { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .hive-tile.is-on .hive-pin-dot { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18); }
-}
-
-/* ------------------------------------------------------------------ */
 /* Chat drawer: the app (.app-stage) slides left leaving a slice at the left edge; chat eases up from under it. */
 /* ------------------------------------------------------------------ */
 /* How much of the app stays showing while chat is open; chat content takes the rest. The chat background itself runs full width, behind the app slice, so its rounded edge never shows another colour. */
