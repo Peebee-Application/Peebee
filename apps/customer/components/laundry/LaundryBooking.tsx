@@ -370,7 +370,7 @@ export function LaundryBooking() {
         ? { tone: "gold", label: "Please wait…", detail: totalUgx == null ? undefined : ugx(totalUgx), busy: true, onClick: () => {} }
         : {
           tone: "gold", confirmation: true, label: "Pay", detail: totalUgx == null ? undefined : ugx(totalUgx),
-          sublabel: method === "mobile_money" && network ? `with ${mobileMoneyNetworkLabel(network)}` : method === "wallet" ? "from wallet" : undefined,
+          sublabel: method === "mobile_money" && network ? mobileMoneyNetworkLabel(network) : method === "wallet" ? "Wallet" : undefined,
           disabled: totalUgx == null || quoteBusy || (method === "mobile_money" && !network), onClick: pay,
         };
     } else {

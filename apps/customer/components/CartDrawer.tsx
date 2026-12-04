@@ -101,7 +101,7 @@ export function CartDrawer({
     isOpen && navPresent && items.length > 0
       ? {
           tone: "step",
-          label: "Continue to delivery",
+          label: "Delivery",
           detail: `UGX ${subtotal.toLocaleString()}`,
           disabled: selectedCount === 0,
           onClick: proceedToCheckout,

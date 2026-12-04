@@ -448,7 +448,7 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
                 </ul>
               </div>
             )
-              : rightMode === "cart" ? <NavAction action={{ tone: "cart", label: "View cart", sublabel: `${cartCount} item${cartCount === 1 ? "" : "s"}`, detail: `UGX ${cartTotal.toLocaleString()}`, count: cartCount, onClick: () => setCartOpen(true) }} />
+              : rightMode === "cart" ? <NavAction action={{ tone: "cart", label: "Cart", sublabel: `${cartCount} item${cartCount === 1 ? "" : "s"}`, detail: `UGX ${cartTotal.toLocaleString()}`, count: cartCount, onClick: () => setCartOpen(true) }} />
               : <div key="nav-links" className="customer-nav-menu-track customer-nav-swap" style={{ "--nav-count": Math.max(1, menuItems.length) } as CSSProperties}>
                 <ul ref={menuRef} key={menuGroup} className="customer-nav-items" aria-label={menuGroup === "original" ? "Main menu" : `${menuGroup === "spotlight" ? "Stream" : menuGroup === "hive" ? "Work" : menuGroup} menu`}>
                   {menuItems.map((item) => {

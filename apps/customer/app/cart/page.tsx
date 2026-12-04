@@ -254,22 +254,22 @@ function CartCheckout() {
       : step === "bag"
         ? {
             tone: "step",
-            label: "Continue to delivery",
+            label: "Delivery",
             detail: ugx(subtotal),
             disabled: selectedCount === 0,
             onClick: () => goToStep("delivery"),
           }
         : step === "delivery"
           ? bagQuote.needsDestination
-            ? { tone: "step", label: "Choose location", onClick: () => setChoosingPlace(true) }
+            ? { tone: "step", label: "Set location", onClick: () => setChoosingPlace(true) }
             : {
                 tone: "step",
-                label: "Continue to review",
+                label: "Review",
                 disabled: !bagQuote.quote,
                 onClick: () => goToStep("review"),
               }
           : bagQuote.needsDestination
-            ? { tone: "step", label: "Choose location", onClick: () => setChoosingPlace(true) }
+            ? { tone: "step", label: "Set location", onClick: () => setChoosingPlace(true) }
             : {
                 tone: "gold",
                 label: isSubmitting ? "Placing order…" : total == null ? "Please wait…" : "Place order",

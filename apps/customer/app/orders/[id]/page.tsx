@@ -493,7 +493,7 @@ export default function OrderDetailPage() {
   const navPendingPayment = !!detail?.payments.find((p) => p.status === "pending");
   useRegisterNavPrimaryAction(navAwaitingPayment ? {
     tone: "step",
-    label: navPendingPayment ? "Check payment" : "Continue to payment",
+    label: navPendingPayment ? "Check payment" : "Pay now",
     onClick: () => router.push(`/orders/${orderId}/pay`),
   } : null);
 
