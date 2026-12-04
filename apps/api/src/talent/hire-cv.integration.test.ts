@@ -58,7 +58,7 @@ function memoryBucket() {
     },
     async get(key) {
       const f = files.get(key);
-      return f ? { body: new Response(f.bytes).body as ReadableStream, httpMetadata: { contentType: f.type }, size: f.bytes.byteLength } : null;
+      return f ? { body: new Response(f.bytes as unknown as BodyInit).body as ReadableStream, httpMetadata: { contentType: f.type }, size: f.bytes.byteLength } : null;
     },
     async delete(key) {
       files.delete(key);
@@ -105,7 +105,7 @@ async function setup(opts: { approval?: "review" | "auto" } = {}) {
   const form = (fields: Record<string, string>, files: Record<string, Uint8Array> = {}) => {
     const f = new FormData();
     for (const [k, v] of Object.entries(fields)) f.set(k, v);
-    for (const [k, v] of Object.entries(files)) f.set(k, new File([v], `${k}.bin`, { type: "application/octet-stream" }));
+    for (const [k, v] of Object.entries(files)) f.set(k, new File([v as unknown as BlobPart], `${k}.bin`, { type: "application/octet-stream" }));
     return f;
   };
   const superAdmin = await mkUser("super_t", { role: "admin", adminRole: "super_admin", name: "Sharon Super" });

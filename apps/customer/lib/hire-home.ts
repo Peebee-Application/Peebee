@@ -123,7 +123,7 @@ export function applyFilters(workers: TalentWorker[], f: HireFilters, text = "")
 
 export const distanceLabel = (km: number | null): string => (km == null ? "" : km < 1 ? "Under 1 km" : `${km.toFixed(1).replace(/\.0$/, "")} km`);
 
-const UNIT: Record<TalentWorker["rateType"], string> = { hour: "per hour", day: "per day", job: "per job", negotiable: "" };
+const UNIT: Record<TalentWorker["rateType"], string> = { hour: "per hour", day: "per day", week: "per week", month: "per month", job: "per job", negotiable: "" };
 /** The price as two short lines: "70k" over "per day"; negotiable shows "Ask" over "rate". */
 export function rateParts(w: TalentWorker): { value: string; unit: string } {
   if (w.rateType === "negotiable" || w.rateUgx <= 0) return { value: "Ask", unit: "for rate" };
@@ -152,3 +152,33 @@ export function hireProgress(c: Pick<TalentContractSummary, "priceUgx" | "paidTo
 }
 
 export const isRunning = (c: Pick<TalentContractSummary, "status">): boolean => c.status === "active" || c.status === "disputed";
+
+// ---- media and rates on the person profile ------------------------------------
+
+const MEDIA_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000").replace(/\/$/, "");
+/** API media paths ("/v1/public/media/…") as full addresses; full URLs pass through. */
+export function mediaSrc(path: string | null | undefined): string | null {
+  if (!path) return null;
+  return /^(https?:|data:|blob:)/.test(path) ? path : `${MEDIA_BASE}${path.startsWith("/") ? "" : "/"}${path}`;
+}
+
+/** "UGX 90,000 per day" for the Hire button; negotiable reads "Rate on request". */
+export function rateDetail(w: Pick<TalentWorker, "rateType" | "rateUgx">): string {
+  if (w.rateType === "negotiable" || w.rateUgx <= 0) return "Rate on request";
+  return `UGX ${Math.round(w.rateUgx).toLocaleString("en-US")} ${UNIT[w.rateType]}`.trim();
+}
+
+/** Seconds as "0:24". */
+export const durationLabel = (s: number | null | undefined): string => (s && s > 0 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
+
+/** Month-year range for experience: "Jan 2022 – now". */
+export function periodLabel(start: string | null, end: string | null, current: boolean): string {
+  const fmt = (v: string | null) => {
+    if (!v) return "";
+    const d = new Date(v.length === 7 ? `${v}-01T00:00:00Z` : v);
+    return Number.isNaN(d.getTime()) ? v : d.toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+  };
+  const a = fmt(start);
+  const b = current ? "now" : fmt(end);
+  return a && b ? `${a} – ${b}` : a || b;
+}

@@ -27,6 +27,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isPublic = PUBLIC_PAGES.includes(pathname);
   const isUngated = UNGATED_PAGES.includes(pathname);
   const verified = isUserVerified(user);
+  const isHire = pathname === "/hire" || pathname.startsWith("/hire/");
 
   // Signed out → sign in. Signed in but phone/email not confirmed yet →
   // verify it (same identity check as the other Peebee apps). Verified but
@@ -39,9 +40,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       if (pathname !== "/verify") router.replace("/verify");
     } else if (pathname === "/verify") router.replace(provider ? "/" : "/onboard");
     else if (isPublic) router.replace(provider ? "/" : "/onboard");
-    else if (!provider && pathname !== "/onboard" && pathname !== "/account") router.replace("/onboard");
+    // Hire sign-up (/hire) is its own application: it doesn't need a Clean / Fix provider account first.
+    else if (!provider && pathname !== "/onboard" && pathname !== "/account" && !isHire) router.replace("/onboard");
     else if (provider && pathname === "/onboard") router.replace("/");
-  }, [ready, user, verified, provider, pathname, isPublic, isUngated, router]);
+  }, [ready, user, verified, provider, pathname, isPublic, isUngated, isHire, router]);
 
   if (isUngated) return <>{children}</>;
   if (!ready) return null;
@@ -49,7 +51,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (!user) return null;
   if (!verified) return pathname === "/verify" ? <>{children}</> : null;
   if (AUTH_SCENE_PAGES.includes(pathname)) return null;
-  const showNav = !!provider;
+  // The Hire flow draws its own bottom bar (back + the main action), so the tab bar steps aside there.
+  const showNav = !!provider && !isHire;
 
   return (
     <div className="min-h-dvh bg-cream text-ink">
@@ -68,7 +71,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
         </div>
       </header>
-      <main className={`mx-auto max-w-lg px-4 py-4 ${showNav ? "customer-nav-content-clearance" : ""}`}><ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate></main>
+      <main className={isHire ? "" : `mx-auto max-w-lg px-4 py-4 ${showNav ? "customer-nav-content-clearance" : ""}`}><ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate></main>
       {showNav && <BottomNav />}
     </div>
   );

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HIRE_CATEGORIES, hireCategoryKeywords, searchHireRoles, type TalentWorker } from "@peebee/shared";
-import { applyFilters, defaultPlan, matchesText, hireProgress, matchesKind, NO_FILTERS, parsePlan, planEnd, planPill, planQuery, planSentence, rateParts, startDays, workerHref } from "./hire-home";
+import { applyFilters, defaultPlan, durationLabel, mediaSrc, periodLabel, rateDetail, matchesText, hireProgress, matchesKind, NO_FILTERS, parsePlan, planEnd, planPill, planQuery, planSentence, rateParts, startDays, workerHref } from "./hire-home";
 
 const worker = (over: Partial<TalentWorker> = {}): TalentWorker => ({
   id: "w1", name: "Grace N.", headline: "Housekeeper and cook", bio: "", skills: ["cleaning"], languages: [], categories: ["Home help"], area: null, remote: false, radiusKm: 10,
@@ -74,4 +74,18 @@ test("progress runs to the end date, else shows how much is paid", () => {
   assert.deepEqual(hireProgress(c, null, new Date()), { pct: 25, label: "25% paid", ends: null });
   const short = hireProgress(c, { startsAt: new Date("2026-12-01T00:00:00Z"), deadline: new Date("2026-12-15T00:00:00Z") }, new Date("2026-12-04T06:00:00Z"));
   assert.equal(short.label, "Day 4 of 14");
+});
+
+test("profile helpers: the rate on the Hire button, media addresses and dates", () => {
+  assert.equal(rateDetail(worker({ rateType: "day", rateUgx: 90000 })), "UGX 90,000 per day");
+  assert.equal(rateDetail(worker({ rateType: "week", rateUgx: 200000 })), "UGX 200,000 per week");
+  assert.equal(rateDetail(worker({ rateType: "month", rateUgx: 600000 })), "UGX 600,000 per month");
+  assert.equal(rateDetail(worker({ rateType: "negotiable", rateUgx: 0 })), "Rate on request");
+  assert.equal(rateParts(worker({ rateType: "week", rateUgx: 200000 })).unit, "per week");
+  assert.equal(mediaSrc(null), null);
+  assert.equal(mediaSrc("https://cdn.example.com/a.jpg"), "https://cdn.example.com/a.jpg");
+  assert.match(mediaSrc("/v1/public/media/talent-media/u/a.jpg") ?? "", /\/v1\/public\/media\/talent-media\/u\/a\.jpg$/);
+  assert.equal(durationLabel(24), "0:24");
+  assert.equal(durationLabel(null), "");
+  assert.equal(periodLabel("2022-01", null, true), "Jan 2022 – now");
 });
