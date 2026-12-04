@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, Info, Loader2 } from "lucide-react";
+import { AlertTriangle, Info, Loader2 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { STATUS_LABEL, type WorkFailure } from "./work-utils";
@@ -11,22 +11,11 @@ export const primaryBtn =
 export const secondaryBtn =
   "flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-4 font-semibold text-ink transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50";
 
-export function WorkPage({ eyebrow, title, backHref, backLabel, children }: { eyebrow?: string; title: string; backHref: string; backLabel: string; children: ReactNode }) {
+export function WorkPage({ title, children }: { eyebrow?: string; title: string; backHref?: string; backLabel?: string; children: ReactNode }) {
   return (
-    <main className="mx-auto min-h-screen max-w-lg space-y-5 px-5 pb-[var(--customer-nav-content-gap,calc(87px+env(safe-area-inset-bottom)))] pt-4 text-ink">
-      <header className="flex items-center justify-between">
-        <Link
-          href={backHref}
-          aria-label={backLabel}
-          className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink transition-transform active:scale-95"
-        >
-          <ArrowLeft className="h-5 w-5" aria-hidden />
-        </Link>
-        <div className="text-center">
-          {eyebrow ? <span className="text-[11px] font-bold uppercase tracking-wider text-gold">{eyebrow}</span> : null}
-          <h1 className="text-lg font-bold">{title}</h1>
-        </div>
-        <div className="h-11 w-11" aria-hidden />
+    <main className="mx-auto min-h-screen max-w-lg space-y-5 px-5 pb-[var(--customer-nav-content-gap,calc(87px+env(safe-area-inset-bottom)))] pt-6 text-ink">
+      <header>
+        <h1 className="page-title">{title}</h1>
       </header>
       {children}
     </main>

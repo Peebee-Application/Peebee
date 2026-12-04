@@ -546,10 +546,7 @@ export function LaundryBooking() {
 
       {step === "pay" && (
         <>
-          <div>
-            <button type="button" className="lp-back" onClick={prev}>Back to order</button>
-            <h1 className="lp-title">Payment</h1>
-          </div>
+          <h1 className="page-title">Payment</h1>
           <fieldset disabled={busy} className="grid grid-cols-2 gap-2">
             <legend className="sr-only">Payment method</legend>
             {METHODS.map(({ id, label, icon: Icon }) => (
@@ -610,14 +607,8 @@ export function LaundryBooking() {
 
 // -------------------------------------------------------------------- pieces
 
-function Head({ back, title, sub, onBack }: { back: string; title: string; sub?: string; onBack: () => void }) {
-  return (
-    <div>
-      <button type="button" className="lp-back" onClick={onBack}><ChevronLeft size={20} aria-hidden />{back}</button>
-      <h1 className="lp-title">{title}</h1>
-      {sub ? <p className="lp-sub">{sub}</p> : null}
-    </div>
-  );
+function Head({ title }: { back?: string; title: string; sub?: string; onBack?: () => void }) {
+  return <h1 className="page-title">{title}</h1>;
 }
 
 function Stepper({ value, onChange, min = 0, max, small, unit }: { value: number; onChange: (n: number) => void; min?: number; max: number; small?: boolean; unit?: string }) {

@@ -13,7 +13,7 @@ const CLUSTER_NOTE: Record<HomeClusterId, string> = {
   shopping: "List, Groceries, Stores, Pharma, Spotlight",
   food: "Restaurants, Kitchens, Street, Bakeries, Juices",
   learn: "Discover, Classroom, Studies, Review, Connect",
-  hive: "Clean, Laundry, Fix, Work, Talent",
+  hive: "Clean, Laundry, Fix, Hire",
 };
 const SHORTCUT_NOTE = { clean: "Cleaning for homes, offices and cars", laundry: "Laundry pickup and care", fix: "Repairs and servicing", workers: "Quick odd jobs: find a worker nearby (shows only while Peebee Hire and worker search are on)", hire: "A project or longer contract (shows only while Peebee Hire is switched on)" } as const;
 

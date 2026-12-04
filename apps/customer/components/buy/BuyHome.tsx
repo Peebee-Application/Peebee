@@ -400,9 +400,9 @@ export function BuyHome() {
       ? { tone: "step" as const, label: "Send to shopper", sublabel: sendLabel, onClick: () => setListOpen(true) }
       : cart.totalQuantity > 0
         ? {
-            tone: "gold" as const, label: "Checkout", detail: ugx(cart.total),
+            tone: "cart" as const, label: "View cart", detail: ugx(cart.total),
             sublabel: `${cart.selectedCount} item${cart.selectedCount === 1 ? "" : "s"}${shopCount > 1 ? ` · ${shopCount} shops` : ""}`,
-            onClick: () => router.push("/cart"),
+            onClick: () => setBagOpen(true),
           }
         : null;
   useRegisterNavPrimaryAction(navAction);
@@ -517,8 +517,7 @@ export function BuyHome() {
         )}
       </section>
 
-      <h1 className="buy-hello">Hi{firstName ? `, ${firstName}` : ""}!</h1>
-      <p className="buy-hello__sub">{greet}. What do you need today?</p>
+      <h1 className="page-title mt-5">Buy</h1>
       <ShoppingExtras />
 
       {!loaded && <div className="buy-skel" aria-hidden="true"><i /><i /></div>}

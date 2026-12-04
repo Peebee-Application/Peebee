@@ -20,13 +20,8 @@ export default function CertificatesPage() {
   }, []);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 p-4 pb-28">
-      <div className="space-y-1">
-        <Link href="/learn/my" className="inline-flex items-center gap-1 text-xs font-semibold text-gold">
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> My learning
-        </Link>
-        <h1 className="text-xl font-bold text-ink">Certificates and badges</h1>
-      </div>
+    <div className="mx-auto max-w-2xl space-y-6 px-5 py-6 pb-28">
+      <h1 className="page-title">Certificates and badges</h1>
       {error && <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-3 text-sm text-ink">{error}</p>}
 
       <section aria-labelledby="certs-h" className="space-y-3">

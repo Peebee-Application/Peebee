@@ -17,10 +17,8 @@ export default function CertificatePage() {
   }, [id]);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5 p-4 pb-28">
-      <Link href="/learn/certificates" className="inline-flex items-center gap-1 text-xs font-semibold text-gold print:hidden">
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Certificates
-      </Link>
+    <div className="mx-auto max-w-2xl space-y-5 px-5 py-6 pb-28">
+      <h1 className="page-title print:hidden">Certificate</h1>
       {error && <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-3 text-sm text-ink">{error}</p>}
       {cert && (
         <>

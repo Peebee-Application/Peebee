@@ -13,8 +13,8 @@ import { PracticeModeCard } from "../../components/PracticeMode";
 
 export default function SettingsPage() {
   return (
-    <div className="space-y-5 px-4 pb-6 pt-4">
-      <h1 className="text-xl font-bold text-ink">Settings</h1>
+    <div className="space-y-5 px-5 pb-6 pt-6">
+      <h1 className="page-title">Settings</h1>
       <AppearanceSettings />
       <NotificationSettings />
       <LanguageSettings />

@@ -368,17 +368,8 @@ export default function LiveClassPage() {
 
   if (!joined) {
     return (
-      <div className="mx-auto max-w-md space-y-6 p-4 pb-10">
-        <Link href="/learn" className="inline-flex items-center gap-1 text-xs font-semibold text-gold">
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Learn
-        </Link>
-        <div className="space-y-2">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gold/15 text-gold">
-            <Radio className="h-6 w-6" aria-hidden />
-          </span>
-          <h1 className="text-2xl font-bold text-ink">Join a live class</h1>
-          <p className="text-sm text-ink-500">Enter the 6-digit code shown on the classroom screen, or scan its picture with your camera.</p>
-        </div>
+      <div className="mx-auto max-w-md space-y-6 px-5 py-6 pb-10">
+        <h1 className="page-title">Join a live class</h1>
         <form
           onSubmit={(e) => {
             e.preventDefault();

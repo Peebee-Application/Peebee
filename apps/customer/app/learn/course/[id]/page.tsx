@@ -192,11 +192,7 @@ export default function LearnCoursePage() {
   if (!loaded) return <div className="mx-auto max-w-3xl p-4"><div className="h-64 animate-pulse rounded-2xl bg-[rgb(var(--surface-muted))]" /></div>;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5 p-4 pb-28">
-      <Link href="/learn/my" className="inline-flex items-center gap-1 text-xs font-semibold text-gold">
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> My learning
-      </Link>
-
+    <div className="mx-auto max-w-2xl space-y-5 px-5 py-6 pb-28">
       {error && (
         <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-3 text-sm text-ink">
           {error}
@@ -207,9 +203,8 @@ export default function LearnCoursePage() {
         <section className={`${card} space-y-4 overflow-hidden`}>
           <LearnThumb src={api.learnArtUrl("course", id)} className="max-w-xl" />
           <div className="space-y-4 px-5 pb-5">
-            <div className="space-y-1">
-              <p className="text-xs font-bold uppercase tracking-wider text-gold">{preview.schoolName}</p>
-              <h1 className="text-xl font-bold text-ink">{preview.title}</h1>
+            <div className="space-y-2">
+              <h1 className="page-title">{preview.title}</h1>
               {preview.summary && <p className="text-sm text-ink-500">{preview.summary}</p>}
               <MessageSchool schoolId={preview.schoolId} />
             </div>

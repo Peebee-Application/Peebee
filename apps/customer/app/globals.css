@@ -13,6 +13,24 @@
   }
 }
 
+/* Canonical customer app page title: title-only, uniform font, size, weight, and left alignment. */
+.page-title {
+  font-family: var(--font-page-title), sans-serif;
+  font-size: 30px;
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  text-align: left;
+  color: rgb(var(--color-ink));
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 374px) {
+  .page-title {
+    font-size: 28px;
+  }
+}
+
 :root {
   color-scheme: light;
   /* Palette — stored as "R G B" triples (no commas, no rgb() wrapper) so
@@ -1947,20 +1965,6 @@ html[data-theme="dark"] .customer-drawer {
   .ride-sheet, .ride-mode, .ride-board__row, .ride-gold-fill, .ride-switch, .ride-switch__knob { transition: none; }
   .ride-skeleton, .ride-live-dot { animation: none; }
   .ride-hold.is-holding .ride-hold__bar { transition: none; transform: scaleX(1); opacity: .45; }
-}
-
-/* ------------------------------------------------------------------ */
-/* Hive home ("Hive Map"): reuses the Ride canvas (.ride-home/.ride-sheet). */
-/* ------------------------------------------------------------------ */
-.hive-tile { background: rgb(var(--surface-card)); }
-.hive-tile.is-on { background: rgb(var(--color-gold) / .1); box-shadow: 0 0 0 1px rgb(var(--color-gold)); }
-/* Trade icons: gold with black glyph, flipping to black with gold glyph when the tile is selected. */
-.hive-pin-dot { background: #C9A227; color: #0A0A0A; transition: background-color .2s ease, color .2s ease; }
-.hive-tile.is-on .hive-pin-dot { background: #0A0A0A; color: #E8C55A; }
-.hive-live-job { background: rgb(var(--surface-muted)); border: 1px solid rgb(var(--color-gold) / .45); }
-:root[data-theme="dark"] .hive-tile.is-on .hive-pin-dot { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .hive-tile.is-on .hive-pin-dot { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18); }
 }
 
 /* ------------------------------------------------------------------ */

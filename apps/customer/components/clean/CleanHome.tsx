@@ -149,8 +149,7 @@ export function CleanHome() {
   return (
     <main className="cl-home">
       <div className="cl-head">
-        <Link href="/services" className="cl-back"><ChevronLeft size={20} aria-hidden />Work</Link>
-        <h1 className="cl-title">Clean</h1>
+        <h1 className="page-title">Clean</h1>
       </div>
 
       {catalog.kind === "closed" ? (

@@ -42,10 +42,12 @@ html[data-theme="dark"] .customer-drawer {
 
 .d-title {
   margin: 2px 0 2px;
-  font-size: 28px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
+  font-family: var(--font-page-title), sans-serif;
+  font-size: 30px;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  text-align: left;
   color: var(--d-ink);
 }
 

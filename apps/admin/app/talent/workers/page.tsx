@@ -2,6 +2,7 @@
 
 import { Select } from "../../../components/ui/Select";
 import type { TalentAdminWorker, TalentWorkerAction } from "@peebee/shared";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { Badge, ConfirmDialog, ErrorNote, Field, inputCls, label, useTalentPermissions, when } from "../../../components/talent/ui";
@@ -63,6 +64,7 @@ function Workers() {
                 {(ACTIONS[w.status] ?? []).map((a) => (
                   <button key={a} type="button" onClick={() => { setNote(""); setDialogError(null); setPending({ w, action: a }); }} className={`min-h-9 rounded-full px-3.5 text-xs font-bold ${a === "approve" || a === "reinstate" ? "bg-gold text-ink-gold" : "border border-[var(--border-faint)] text-ink"}`}>{label(a)}</button>
                 ))}
+                <Link href={`/talent/workers/review?id=${encodeURIComponent(w.userId)}`} className="inline-flex min-h-9 items-center rounded-full border border-gold/60 px-3.5 text-xs font-bold text-ink">Documents</Link>
                 <button type="button" onClick={async () => { try { await api.talentAdminVerifyId(w.userId, !w.idVerified); load(); } catch (err) { setError(errorMessage(err)); } }} className="min-h-9 rounded-full border border-[var(--border-faint)] px-3.5 text-xs font-bold text-ink">{w.idVerified ? "Remove ID badge" : "Mark ID verified"}</button>
               </div>
             )}

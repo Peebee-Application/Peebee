@@ -388,3 +388,4 @@ export * from "./attention.js";
 export * from './travel-credit.js';
 export * from "./public-stale.js";
 export * from "./client-loading.js";
+export * from "./hire-roles.js";

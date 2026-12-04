@@ -262,8 +262,7 @@ export default function GroceriesPage() {
 
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 id="groceries-title" tabIndex={-1} className="shop-title text-ink outline-none">Groceries & Supermarkets</h1>
-          <p className="mt-0.5 text-sm text-ink-500">Fresh produce and pantry staples, delivered fast.</p>
+          <h1 id="groceries-title" tabIndex={-1} className="page-title outline-none">Groceries &amp; Supermarkets</h1>
         </div>
         <Link
           href="/shoplist"

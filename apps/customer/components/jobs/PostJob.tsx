@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
+import { parsePlan, planSentence } from "../../lib/hire-home";
 import { BusyButton, Chip, cardClass, FailureNote, Field, JobsPage, primaryBtn, secondaryBtn, Spinner, Unavailable } from "./JobsUI";
 import { EMPLOYMENT, fieldClass, formatUgx, JOB_TYPE, jobsFailure, newKey, type JobsFailure } from "./jobs-utils";
 import { useJobsConfig } from "./useJobsConfig";
@@ -25,7 +26,7 @@ export function PostJob() {
   const [step, setStep] = useState(0);
   const [type, setType] = useState<TalentJobType>("gig");
   const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [description, setDescription] = useState(() => { const plan = parsePlan(params.toString()); return plan ? `${planSentence(plan)} ` : ""; });
   const [categoryId, setCategoryId] = useState("");
   const [area, setArea] = useState("");
   const [remote, setRemote] = useState(false);

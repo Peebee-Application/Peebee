@@ -146,19 +146,10 @@ export default function PharmacyPage() {
   useEffect(() => { document.getElementById("pharmacy-title")?.focus(); }, []);
 
   return (
-    <div className="rx-page mx-auto max-w-lg space-y-7 px-4 pb-8 pt-5">
+    <div className="rx-page mx-auto max-w-lg space-y-7 px-5 pb-8 pt-6">
       {/* Title */}
       <header className="space-y-4">
-        <div>
-          <p className="rx-eyebrow flex items-center gap-1.5 text-[11px] font-bold uppercase">
-            <ShieldCheck className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden /> NDA-verified pharmacies
-          </p>
-          <h1 id="pharmacy-title" tabIndex={-1} className="mt-1.5 text-[30px] font-extrabold leading-[1.1] tracking-tight text-ink outline-none">Pharmacy &amp; Health</h1>
-          <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[13px] text-ink-500">
-            <MapPin className="h-3.5 w-3.5 shrink-0 text-gold" aria-hidden />
-            <span className="truncate">Delivering to {locationLabel || "Kampala"}</span>
-          </p>
-        </div>
+        <h1 id="pharmacy-title" tabIndex={-1} className="page-title outline-none">Pharmacy &amp; Health</h1>
         <label className="rx-search field-box flex min-h-[52px] items-center gap-2.5 rounded-full px-4">
           <Search className="h-[18px] w-[18px] shrink-0 text-ink-500" aria-hidden />
           <input

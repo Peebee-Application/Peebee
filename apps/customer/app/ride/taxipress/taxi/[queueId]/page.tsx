@@ -52,8 +52,8 @@ function TaxiProfile() {
   const place = profile.status === "boarding" ? "Boarding now" : profile.position ? `${ordinal(profile.position)} in line` : null;
 
   return (
-    <main className="space-y-4 px-4 pb-8 pt-4">
-      <p className="text-xs font-bold uppercase tracking-[0.14em] text-gold">Taxi profile · optional</p>
+    <main className="space-y-4 px-5 pb-8 pt-6">
+      <h1 className="page-title">{profile.driverName ?? profile.plate}</h1>
       <section className="home-card flex flex-col items-center gap-2 border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 text-center">
         {profile.photoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -61,7 +61,6 @@ function TaxiProfile() {
         ) : (
           <span className="flex h-20 w-20 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))] text-ink-500"><User className="h-9 w-9" aria-hidden /></span>
         )}
-        <h1 className="text-2xl font-black text-ink">{profile.driverName ?? profile.plate}</h1>
         <p className="text-sm text-ink-500">TaxiPress driver · {taxipressTown(profile.route.fromName)} → {taxipressTown(profile.route.toName)}</p>
         {profile.rating != null && profile.ratingCount != null && (
           <p className="flex items-center gap-1 text-sm font-bold text-ink"><Star className="h-4 w-4 fill-gold text-gold" aria-hidden /> {profile.rating.toFixed(1)} <span className="font-normal text-ink-500">({profile.ratingCount} review{profile.ratingCount === 1 ? "" : "s"})</span></p>

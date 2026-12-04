@@ -10,9 +10,13 @@ import "./food-cards.css";
 import "./food-subhome.css";
 import "./eat-home.css";
 import "./personalized-home.css";
+import "./work-home.css";
 import "./laundry.css";
 import "./clean.css";
+import "./hire.css";
+import "./hire-profile.css";
 import "./customer-chrome.css";
+import "./cart-reveal.css";
 import "./practice-theme.css";
 import { AppShell } from "../components/AppShell";
 import { CallOverlay } from "../components/CallOverlay";
@@ -25,6 +29,7 @@ import { LanguageProvider } from "../lib/i18n";
 import { SITE_URL } from "../lib/public-share";
 import { DataRefresh } from "@peebee/shared/data-refresh";
 import { PRACTICE_BOOTSTRAP } from "../lib/practice/bootstrap";
+import { homeFont } from "../components/home/home-font";
 
 // Runs before paint so there's no flash of the wrong theme — reads the
 // user's saved choice, falling back to their OS preference.
@@ -85,7 +90,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={homeFont.variable} suppressHydrationWarning>
       <body className="min-h-dvh bg-cream text-ink">
         <Script id="theme-init" strategy="beforeInteractive">
           {PRACTICE_BOOTSTRAP + THEME_INIT_SCRIPT}

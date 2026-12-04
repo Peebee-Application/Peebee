@@ -55,8 +55,8 @@ export default function NotificationsPage() {
   }, []);
 
   return (
-    <div className="space-y-5 px-4 pb-6 pt-4">
-      <h1 className="text-xl font-bold text-ink">Notifications</h1>
+    <div className="space-y-5 px-5 pb-6 pt-6">
+      <h1 className="page-title">Notifications</h1>
 
       <section className="space-y-2.5" aria-label="Activity">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-500">Activity</h2>

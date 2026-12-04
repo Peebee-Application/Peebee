@@ -36,7 +36,7 @@ test("Work has a fixed default name while older alternate-label settings remain 
 test("a name can be changed and the Hive shortcuts can be reordered or switched off", () => {
   const menu = clone();
   menu.clusters.hive.label = "Express";
-  menu.hive.shortcuts = [menu.hive.shortcuts[4]!, { ...menu.hive.shortcuts[0]!, enabled: false }, menu.hive.shortcuts[1]!, menu.hive.shortcuts[2]!, menu.hive.shortcuts[3]!];
+  menu.hive.shortcuts = [menu.hive.shortcuts[3]!, { ...menu.hive.shortcuts[0]!, enabled: false }, menu.hive.shortcuts[1]!, menu.hive.shortcuts[2]!, menu.hive.shortcuts[4]!];
   assert.equal(homeMenuSchema.safeParse(menu).success, true);
   const resolved = resolveHomeMenu(menu);
   assert.equal(resolved.clusters.hive.label, "Express");
@@ -73,13 +73,13 @@ test("a partial or older stored value is filled from the defaults", () => {
   const resolved = resolveHomeMenu({ clusters: { hive: { label: "Sawa" } } } as Partial<HomeMenuSettings>);
   assert.equal(resolved.clusters.hive.label, "Sawa");
   assert.equal(resolved.clusters.ride.label, "Ride");
-  assert.deepEqual(resolved.hive.shortcuts.map((s) => s.id), ["clean", "laundry", "fix", "workers", "hire"]);
+  assert.deepEqual(resolved.hive.shortcuts.map((s) => s.id), ["clean", "laundry", "fix", "hire", "workers"]);
   assert.equal(resolveHomeMenu(null).clusters.learn.label, "Learn");
   assert.equal(resolved.navigation.streamLabel, "Stream");
   assert.equal(resolved.navigation.spacesEnabled, true);
   // A shortcut id we do not know is dropped, not shown.
   const odd = resolveHomeMenu({ hive: { shortcuts: [{ id: "bogus", label: "x", enabled: true }] } } as unknown as Partial<HomeMenuSettings>);
-  assert.deepEqual(odd.hive.shortcuts.map((s) => s.id), ["clean", "laundry", "fix", "workers", "hire"]);
+  assert.deepEqual(odd.hive.shortcuts.map((s) => s.id), ["clean", "laundry", "fix", "hire", "workers"]);
 });
 
 function bindDatabase(client: Client) {
@@ -130,7 +130,7 @@ test("home menu: only admins change it, bad values are refused, customers see th
     assert.equal(data.settings.homeMenu.navigation.streamLabel, "Watch");
     assert.equal(data.settings.homeMenu.navigation.spacesEnabled, false);
     assert.equal(data.settings.homeMenu.navigation.confirmPercent, 90);
-    assert.deepEqual(data.settings.homeMenu.hive.shortcuts.map((s) => [s.id, s.enabled]), [["laundry", true], ["clean", true], ["fix", false], ["workers", true], ["hire", true]]);
+    assert.deepEqual(data.settings.homeMenu.hive.shortcuts.map((s) => [s.id, s.enabled]), [["laundry", true], ["clean", true], ["fix", false], ["hire", true], ["workers", false]]);
     assert.ok((await client.execute("SELECT * FROM admin_activity_log")).rows.length > 0, "the change is in the activity log");
 
     await setSetting("home_menu_config", "bad-json");
