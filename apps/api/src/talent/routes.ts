@@ -4,6 +4,7 @@ import { adminRoutes } from "./admin.js";
 import { contractRoutes } from "./contracts.js";
 import { jobRoutes } from "./jobs.js";
 import { membershipRoutes } from "./membership.js";
+import { cvRoutes } from "./cv.js";
 import { profileRoutes } from "./profiles.js";
 import { recurrenceRoutes } from "./recurrence.js";
 import { talentReady } from "./service.js";
@@ -30,6 +31,7 @@ talentRoutes.use("*", async (c, next) => {
 
 talentRoutes.use("/admin/*", requireRole("admin"));
 
+talentRoutes.route("/", cvRoutes);
 talentRoutes.route("/", profileRoutes);
 talentRoutes.route("/", jobRoutes);
 talentRoutes.route("/", contractRoutes);

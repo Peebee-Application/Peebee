@@ -8,6 +8,7 @@ import { blockedMessage, queueForReview, screenText } from "./moderation.js";
 import { charge, hasFeature, myMembership, proRequired, publicFeeSchedule, startTrial, usersWithProPerk } from "./monetization.js";
 import { logEvent, parseList, ratingOf, tell, toDb, ugx, type Row } from "./service.js";
 import { getTalentSettings } from "./settings.js";
+import { cvReady, missingApprovedDocuments, publicCvs, ratePeriodOf, toCustomerWorker, verifiedFlags } from "./customer-view.js";
 
 export const profileRoutes = new Hono();
 
@@ -63,7 +64,7 @@ export function workerView(p: Row, opts: { distanceKm?: number | null; phone?: s
     area: p.area ? String(p.area) : null,
     remote: Number(p.remote) === 1,
     radiusKm: Number(p.radius_km ?? 0),
-    rateType: String(p.rate_type),
+    rateType: ratePeriodOf(p),
     rateUgx: Number(p.rate_ugx ?? 0),
     experienceYears: Number(p.experience_years ?? 0),
     portfolio: parseList(p.portfolio),
@@ -137,7 +138,7 @@ const profileSchema = z.object({
   lng: z.number().min(-180).max(180).optional(),
   radiusKm: z.number().int().min(1).max(500).default(10),
   remote: z.boolean().default(false),
-  rateType: z.enum(["hour", "day", "job", "negotiable"]).default("negotiable"),
+  rateType: z.enum(["hour", "day", "week", "month", "job", "negotiable"]).default("negotiable"),
   rateUgx: z.number().int().min(0).max(1_000_000_000).default(0),
   experienceYears: z.number().int().min(0).max(70).default(0),
   portfolio: z.array(z.string().trim().min(1).max(300)).max(20).default([]),
@@ -178,9 +179,11 @@ profileRoutes.put("/profile", async (c) => {
             status = ?, updated_at = datetime('now')`,
     args: [
       user.sub, d.headline, d.bio, JSON.stringify(d.skills), JSON.stringify(d.languages), d.area ?? null, d.lat ?? null, d.lng ?? null, d.radiusKm, d.remote ? 1 : 0,
-      d.rateType, d.rateUgx, d.experienceYears, JSON.stringify(d.portfolio), d.availability, status, env, status,
+      d.rateType === "week" || d.rateType === "month" ? "job" : d.rateType, d.rateUgx, d.experienceYears, JSON.stringify(d.portfolio), d.availability, status, env, status,
     ],
   });
+  // The exact period (week and month included) once migration 0186 adds rate_period.
+  if (await cvReady()) await db.execute({ sql: "UPDATE talent_profiles SET rate_period = ? WHERE user_id = ?", args: [d.rateType, user.sub] });
   await db.execute({ sql: "DELETE FROM talent_profile_categories WHERE user_id = ?", args: [user.sub] });
   for (const id of new Set(d.categoryIds)) await db.execute({ sql: "INSERT INTO talent_profile_categories (user_id, category_id) VALUES (?, ?)", args: [user.sub, id] });
   if (needsReview) await queueForReview("profile", user.sub, screen);
@@ -205,7 +208,9 @@ async function activateProfile(userId: string, env: "live" | "sandbox"): Promise
   const s = await getTalentSettings();
   const paid = await charge({ userId, audience: "worker", kind: "worker_onboarding", idempotencyKey: `onboard:worker:${userId}`, environment: env, settings: s });
   if (!paid.ok) return { ok: false, needed: paid.needed };
-  const approved = s.workerApproval === "auto";
+  // Auto-approval never lists a Hire worker whose verification documents aren't all approved by staff.
+  const docsOk = !(await cvReady()) || ((await missingApprovedDocuments([userId])).get(userId)?.length ?? 1) === 0;
+  const approved = s.workerApproval === "auto" && docsOk;
   await db.execute({
     sql: `UPDATE talent_profiles SET activated_at = COALESCE(activated_at, datetime('now')),
             status = CASE WHEN status = 'pending' AND ? = 1 AND NOT EXISTS (SELECT 1 FROM talent_reports r WHERE r.target_type = 'profile' AND r.target_id = ? AND r.status = 'open') THEN 'approved' ELSE status END,
@@ -347,7 +352,13 @@ profileRoutes.get("/workers", async (c) => {
   const cats = await categoryNames(page.map(({ p }) => String(p.user_id)));
   return c.json({
     total,
-    workers: page.map(({ p, km }) => workerView(p, { distanceKm: km == null ? null : Math.round(km * 10) / 10, categories: cats.get(String(p.user_id)) ?? [] })),
+    workers: await (async () => {
+      const ids = page.map(({ p }) => String(p.user_id));
+      const [cvs, verified] = await Promise.all([publicCvs(ids), verifiedFlags(page.map(({ p }) => p))]);
+      return page.map(({ p, km }) =>
+        toCustomerWorker(workerView(p, { distanceKm: km == null ? null : Math.round(km * 10) / 10, categories: cats.get(String(p.user_id)) ?? [] }), cvs.get(String(p.user_id)), verified.get(String(p.user_id)) ?? false),
+      );
+    })(),
   });
 });
 
@@ -389,7 +400,12 @@ profileRoutes.get("/workers/:id", async (c) => {
   ).rows as Row[];
   const cats = await categoryNames([id]);
   return c.json({
-    worker: workerView(p, { categories: cats.get(id) ?? [], phone: showPhone ? String(p.phone) : null }),
+    worker: toCustomerWorker(
+      workerView(p, { categories: cats.get(id) ?? [], phone: showPhone ? String(p.phone) : null }),
+      (await publicCvs([id], { full: true })).get(id),
+      (await verifiedFlags([p])).get(id) ?? false,
+      { withCv: true },
+    ),
     phoneLocked: !showPhone,
     reviews: reviews.map((r) => ({ rating: Number(r.rating), comment: String(r.comment), createdAt: String(r.created_at), from: String(r.from_name).split(" ")[0] })),
   });
