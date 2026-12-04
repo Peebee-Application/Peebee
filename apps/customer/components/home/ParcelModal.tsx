@@ -92,7 +92,7 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
   const navFare = quoteLoading ? null : fare ?? (estimatedTotal ? Number(estimatedTotal) : null);
   useRegisterNavPrimaryAction(!choosing && route ? {
     tone: "step",
-    label: busy || quoteLoading ? "Please wait…" : "Next: payment",
+    label: busy || quoteLoading ? "Please wait…" : "Payment",
     detail: navFare != null && Number.isFinite(navFare) && navFare > 0 ? `UGX ${navFare.toLocaleString("en-UG")}` : undefined,
     disabled: busy || quoteLoading,
     busy,

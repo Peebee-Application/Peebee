@@ -227,8 +227,9 @@ export default function PaymentPage() {
   useRegisterNavPrimaryAction({
     tone: "gold",
     confirmation: !waitingForRider,
-    label: waitingForRider ? "Finding your rider…" : method === "cash" ? "Continue with cash" : `Pay${amount == null ? "" : ` ${formatUgx(amount)}`}`,
-    sublabel: waitingForRider ? "Confirm payment once a rider accepts" : !busy && !pending && method === "mobile_money" && network ? `with ${mobileMoneyNetworkLabel(network)}` : method === "wallet" && !busy && !pending ? "from wallet" : undefined,
+    label: waitingForRider ? "Finding rider…" : method === "cash" ? "Confirm cash" : "Pay",
+    detail: !waitingForRider && amount != null ? formatUgx(amount) : undefined,
+    sublabel: waitingForRider ? "Pay once matched" : !busy && !pending && method === "mobile_money" && network ? mobileMoneyNetworkLabel(network) : method === "wallet" && !busy && !pending ? "Wallet" : undefined,
     disabled,
     busy: busy || pending,
     onClick: pay,

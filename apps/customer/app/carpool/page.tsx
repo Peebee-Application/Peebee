@@ -101,7 +101,7 @@ export default function CarpoolPage() {
   // not an in-form button. Booking a specific trip stays on its own card.
   useRegisterNavPrimaryAction({
     tone: "step",
-    label: busy === "search" ? "Finding trips…" : trips ? "Search again" : "Show nearby trips",
+    label: busy === "search" ? "Finding trips…" : trips ? "Search again" : "Find trips",
     disabled: !origin || originNeedsSelection || busy === "search",
     busy: busy === "search",
     onClick: () => void search(),
