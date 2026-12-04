@@ -186,9 +186,9 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
         ? {
             tone: refundCancel ? "gold" : "step",
             confirmation: refundCancel,
-            confirmationLabel: refundCancel ? "Slide to cancel and refund" : undefined,
+            confirmationLabel: refundCancel ? "Slide to cancel" : undefined,
             label: busy === "cancel" ? "Cancelling…" : "Cancel booking",
-            sublabel: refundCancel ? "Your held money comes back, except any rider trip already paid." : undefined,
+            sublabel: refundCancel ? "Refunds held amount" : undefined,
             busy: busy === "cancel",
             disabled: !!busy,
             onClick: () => run("cancel", () => api.workCancel(job.id, reason.trim() || undefined), "Job cancelled."),

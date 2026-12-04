@@ -265,10 +265,10 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
   }
 
   const nav = draft.step < 3
-    ? { tone: "gold" as const, label: draft.step === 1 ? "Continue" : "Review job", sublabel: draft.step === 1 ? "Where and when" : "Step 2 of 3", disabled: busy || !stepOk, busy, onClick: next }
+    ? { tone: "gold" as const, label: draft.step === 1 ? "Continue" : "Review", sublabel: draft.step === 1 ? "Location & time" : "Step 2 of 3", disabled: busy || !stepOk, busy, onClick: next }
       : reduce
       ? { tone: "gold" as const, label: busy ? "Posting…" : uploadError ? "Retry upload" : "Post job", sublabel: uploadError ? "Job is posted" : "No payment yet", disabled: busy || !stepOk, busy, onClick: post }
-      : { tone: "gold" as const, confirmation: true, label: "Post job", confirmationLabel: "Swipe to post job", detail: "No payment yet", disabled: busy || !stepOk, busy, onClick: post };
+      : { tone: "gold" as const, confirmation: true, label: "Post job", confirmationLabel: "Slide to post", detail: "No payment yet", disabled: busy || !stepOk, busy, onClick: post };
   useRegisterNavPrimaryAction(nav);
 
   const days = useMemo(() => dayChoices(), []);

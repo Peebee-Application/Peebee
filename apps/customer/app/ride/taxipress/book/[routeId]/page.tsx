@@ -133,8 +133,9 @@ function BookLine() {
   useRegisterNavPrimaryAction({
     tone: "gold",
     icon: Ticket,
-    label: justMe ? "Continue" : `Continue · ${seats} seat${seats === 1 ? "" : "s"}`,
-    detail: selected ? `${ugx(total)} · ${selected.plate}` : "Choose a taxi",
+    label: "Continue",
+    sublabel: justMe ? undefined : `${seats} seat${seats === 1 ? "" : "s"}`,
+    detail: selected ? ugx(total) : "Choose a taxi",
     disabled: !ready,
     onClick: () => { if (ready) router.push(`/ride/taxipress/book/${routeId}/${selected!.id}`); },
   });

@@ -1,27 +1,48 @@
 "use client";
 
-import { ChevronsRight, Loader2, ShoppingBag } from "lucide-react";
+import { ArrowRight, ChevronsRight, Loader2, ShoppingBag } from "lucide-react";
 import { useRef, useState } from "react";
 import { useHomeMenu } from "../lib/home-menu";
 import type { NavPrimaryAction } from "../lib/nav-primary-action";
 
+function formatMeta(parts: Array<string | undefined | null>): string | null {
+  const unique: string[] = [];
+  for (const part of parts) {
+    const trimmed = part?.trim();
+    if (!trimmed) continue;
+    if (!unique.some((existing) => existing.toLowerCase() === trimmed.toLowerCase())) {
+      unique.push(trimmed);
+    }
+  }
+  return unique.length > 0 ? unique.join(" · ") : null;
+}
+
 /** One action surface for every page; the page retains validation, payment and retry ownership. */
 export function NavAction({ action }: { action: NavPrimaryAction }) {
   const Icon = action.icon;
+  const meta = formatMeta([action.sublabel, action.detail]);
   return action.confirmation ? <NavConfirmation action={action} /> : <button
     type="button" className="customer-nav-action customer-nav-swap" onClick={action.onClick}
     disabled={action.disabled || action.busy} aria-busy={action.busy || undefined}
     aria-label={[action.label, action.sublabel, action.detail].filter(Boolean).join(", ")}>
-    {action.busy ? <Loader2 className="animate-spin" aria-hidden /> : Icon ? <Icon aria-hidden /> : action.tone === "cart" ? <ShoppingBag aria-hidden /> : null}
-    <span className="customer-nav-action-label"><strong>{action.label}</strong>{action.sublabel && <small>{action.sublabel}</small>}</span>
-    {action.detail && <span className="customer-nav-action-detail">{action.detail}</span>}
+    <span className="customer-nav-action-main">
+      {Icon ? <Icon aria-hidden /> : action.tone === "cart" ? <ShoppingBag aria-hidden /> : null}
+      <span className="customer-nav-action-label">
+        <strong>{action.label}</strong>
+        {meta && <span className="customer-nav-action-meta">{meta}</span>}
+      </span>
+    </span>
+    <span className="customer-nav-action-arrow" aria-hidden>
+      {action.busy ? <Loader2 className="animate-spin" /> : <ArrowRight />}
+    </span>
   </button>;
 }
 
 function NavConfirmation({ action }: { action: NavPrimaryAction }) {
   const threshold = useHomeMenu().navigation.confirmPercent / 100;
   const label = action.confirmationLabel ?? (/^(slide|swipe)\b/i.test(action.label) ? action.label : /^pay\b/i.test(action.label) ? "Slide to pay" : "Slide to confirm");
-  const detail = action.detail ?? (label !== action.label ? action.label : action.sublabel);
+  const fallbackLabel = label !== action.label && !/^pay$/i.test(action.label.trim()) ? action.label : undefined;
+  const detail = formatMeta([action.detail, action.sublabel]) ?? fallbackLabel ?? null;
   const gesture = useRef<{ id: number; start: number; distance: number; max: number } | null>(null);
   const lock = useRef(false);
   const [distance, setDistance] = useState(0);
@@ -65,7 +86,7 @@ function NavConfirmation({ action }: { action: NavPrimaryAction }) {
     }}
     onPointerCancel={reset} onLostPointerCapture={reset}>
     <span className="customer-nav-confirm-label" aria-hidden style={{ clipPath: processing ? "inset(0 0 0 100%)" : `inset(0 0 0 ${distance + 58}px)` }}><strong>{label}</strong>{detail && <small>{detail}</small>}</span>
-    <span className="customer-nav-confirm-progress" aria-hidden style={{ clipPath: processing ? undefined : `inset(0 calc(100% - ${distance + 4}px) 0 0)` }}><strong>Processing...</strong></span>
+    <span className="customer-nav-confirm-progress" aria-hidden style={{ clipPath: processing ? undefined : `inset(0 calc(100% - ${distance + 4}px) 0 0)` }}><strong>Processing…</strong></span>
     <span className="customer-nav-confirm-thumb" aria-hidden style={processing ? { left: "calc(100% - 58px)" } : { transform: `translateX(${distance}px)` }}>
       <ChevronsRight />{processing && <Loader2 className="customer-nav-confirm-spinner animate-spin" />}
     </span>

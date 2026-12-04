@@ -109,8 +109,8 @@ export function FixJob({ detail, settings, onChanged }: { detail: Detail; settin
 
   const confirmNav = holding
     ? reduce
-      ? { tone: "gold" as const, label: busy ? "Holding…" : "Confirm and hold", detail: formatUgx(chosen.priceUgx), disabled: busy, busy, onClick: () => void hold() }
-      : { tone: "gold" as const, confirmation: true, label: "Confirm and hold", confirmationLabel: "Swipe to confirm & hold", detail: formatUgx(chosen.priceUgx), disabled: busy, busy, onClick: () => void hold() }
+      ? { tone: "gold" as const, label: busy ? "Holding…" : "Confirm & hold", detail: formatUgx(chosen.priceUgx), disabled: busy, busy, onClick: () => void hold() }
+      : { tone: "gold" as const, confirmation: true, label: "Confirm & hold", confirmationLabel: "Slide to confirm", detail: formatUgx(chosen.priceUgx), disabled: busy, busy, onClick: () => void hold() }
     : null;
   useRegisterNavPrimaryAction(confirmNav);
 
