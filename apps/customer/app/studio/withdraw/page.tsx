@@ -114,7 +114,7 @@ export default function WithdrawPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-extrabold text-ink">Withdraw</h1>
+      <h1 className="page-title">Withdraw</h1>
       <Card>
         <p className="text-xs text-ink-500">Available</p>
         <p className="text-3xl font-extrabold text-ink">{ugx(o.availableUgx)}</p>

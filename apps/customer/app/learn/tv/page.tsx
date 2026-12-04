@@ -68,13 +68,9 @@ function LinkTv() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-4 pb-28">
-      <header className="space-y-1">
-        <Link href="/learn" className="inline-flex items-center gap-1 text-xs font-semibold text-gold">
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Learn
-        </Link>
-        <h1 className="font-display text-2xl font-semibold text-ink">Watch on your TV</h1>
-        <p className="text-sm text-ink-500">Study your courses on the big screen: watch lessons, take quizzes and pick up where you left off. Your progress stays in sync with your phone.</p>
+    <div className="mx-auto max-w-3xl space-y-6 px-5 py-6 pb-28">
+      <header>
+        <h1 className="page-title">Watch on your TV</h1>
       </header>
 
       <section aria-labelledby="link-h" className={`${card} space-y-4 p-4`}>

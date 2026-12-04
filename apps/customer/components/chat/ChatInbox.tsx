@@ -167,20 +167,22 @@ export function ChatInbox({ embedded = false }: { embedded?: boolean }) {
 
   if (threads.length === 0) {
     return (
-      <div className={`flex ${embedded ? "min-h-[50dvh]" : "min-h-[70dvh]"} flex-col items-center justify-center space-y-3 p-4 text-center`}>
-        {!embedded && <h1 className="text-xl font-bold text-ink">{tr("chat_title")}</h1>}
-        <p className="text-sm text-ink-500">{tr("chat_no_conversations")}</p>
-        <button type="button" onClick={() => setShowNewList(true)} className="text-sm font-semibold text-gold">
-          {tr("chat_send_list")}
-        </button>
-        {showNewList && <ShoppingListModal onClose={() => setShowNewList(false)} />}
+      <div className={`space-y-4 px-5 pb-6 ${embedded ? "pt-2" : "pt-6"}`}>
+        {!embedded && <h1 className="page-title">{tr("chat_title")}</h1>}
+        <div className={`flex ${embedded ? "min-h-[45dvh]" : "min-h-[55dvh]"} flex-col items-center justify-center space-y-3 text-center`}>
+          <p className="text-sm text-ink-500">{tr("chat_no_conversations")}</p>
+          <button type="button" onClick={() => setShowNewList(true)} className="text-sm font-semibold text-gold">
+            {tr("chat_send_list")}
+          </button>
+          {showNewList && <ShoppingListModal onClose={() => setShowNewList(false)} />}
+        </div>
       </div>
     );
   }
 
   return (
-    <div className={`space-y-3 px-4 pb-6 ${embedded ? "pt-2" : "pt-4"}`}>
-      {!embedded && <h1 className="text-xl font-bold text-ink">{tr("chat_title")}</h1>}
+    <div className={`space-y-3 px-5 pb-6 ${embedded ? "pt-2" : "pt-6"}`}>
+      {!embedded && <h1 className="page-title">{tr("chat_title")}</h1>}
 
       {showFilters && (
         <div className="flex gap-2">

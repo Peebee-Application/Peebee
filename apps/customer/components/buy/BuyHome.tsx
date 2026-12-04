@@ -517,8 +517,7 @@ export function BuyHome() {
         )}
       </section>
 
-      <h1 className="buy-hello">Hi{firstName ? `, ${firstName}` : ""}!</h1>
-      <p className="buy-hello__sub">{greet}. What do you need today?</p>
+      <h1 className="page-title mt-5">Buy</h1>
       <ShoppingExtras />
 
       {!loaded && <div className="buy-skel" aria-hidden="true"><i /><i /></div>}

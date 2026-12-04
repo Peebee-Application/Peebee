@@ -92,8 +92,7 @@ export default function CausesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3"><h1 className="text-xl font-extrabold text-ink">Causes</h1><Button onClick={() => setEditing("new")} className="!min-h-10 !text-xs">Start a cause</Button></div>
-      <p className="text-sm text-ink-500">Raise money for a project. Anyone can give through your link, with or without a Peebee account.</p>
+      <div className="flex items-center justify-between gap-3"><h1 className="page-title">Causes</h1><Button onClick={() => setEditing("new")} className="!min-h-10 !text-xs">Start a cause</Button></div>
       {msg && <Notice tone={msg.ok ? "ok" : "error"}>{msg.text}</Notice>}
       {causes?.length === 0 && <p className="rounded-2xl bg-[rgb(var(--surface-muted))] p-6 text-center text-sm text-ink-500">No causes yet.</p>}
       {causes?.map((c) => (

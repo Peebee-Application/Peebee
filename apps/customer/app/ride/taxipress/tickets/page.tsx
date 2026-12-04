@@ -30,10 +30,9 @@ export default function MyTicketsPage() {
   const list = (bookings ?? []).filter((b) => (tab === "active" ? isActive(b) : !isActive(b)));
 
   return (
-    <main className="space-y-4 px-4 pb-8 pt-4">
+    <main className="space-y-4 px-5 pb-8 pt-6">
       <header>
-        <p className="text-xs font-bold uppercase tracking-[0.14em] text-gold">TaxiPress</p>
-        <h1 className="mt-1 text-3xl font-black tracking-tight text-ink">My tickets</h1>
+        <h1 className="page-title">My tickets</h1>
       </header>
       <div role="tablist" className="grid grid-cols-2 gap-1 rounded-2xl bg-[rgb(var(--surface-muted))] p-1">
         {(["active", "past"] as const).map((t) => (

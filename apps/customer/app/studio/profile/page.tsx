@@ -108,7 +108,7 @@ export default function ProfilePage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-extrabold text-ink">Profile</h1>
+      <h1 className="page-title">Profile</h1>
       <form onSubmit={save}>
         <Card>
           <div className="flex items-center gap-4">

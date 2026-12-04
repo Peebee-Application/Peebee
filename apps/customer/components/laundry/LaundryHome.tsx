@@ -36,10 +36,7 @@ export function LaundryHome() {
 
   return (
     <main className="lp-body mx-auto max-w-lg">
-      <div>
-        <Link href="/services" className="lp-back"><ChevronLeft size={20} aria-hidden />Work</Link>
-        <h1 className="lp-title">Laundry</h1>
-      </div>
+      <h1 className="page-title">Laundry</h1>
 
       <section className="lp-hero" aria-label="Pickup and return delivery">
         <img src="/home-hero/cleaning-laundry.webp" alt="" />

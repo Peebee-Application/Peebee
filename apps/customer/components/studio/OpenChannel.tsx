@@ -61,10 +61,7 @@ export function OpenChannel({ config, onOpened }: { config: ChannelsPublicConfig
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <div className="space-y-1">
-        <h1 className="text-xl font-extrabold text-ink">Start your channel</h1>
-        <p className="text-sm text-ink-500">Post videos, pictures and more, grow followers, and earn. It is free, and no ID is needed to start.</p>
-      </div>
+      <h1 className="page-title">Start your channel</h1>
       <Card>
         <div className="flex items-center gap-4">
           <Avatar name={displayName || "?"} url={avatar?.url ?? null} size={64} />

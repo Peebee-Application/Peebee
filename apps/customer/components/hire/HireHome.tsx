@@ -99,10 +99,7 @@ export function HireHome() {
 
   const header = (
     <div className="hr-head">
-      <div>
-        <Link href="/services" className="hr-back"><ChevronLeft size={20} strokeWidth={2.2} aria-hidden />Work</Link>
-        <h1 className="hr-title">Hire</h1>
-      </div>
+      <h1 className="page-title">Hire</h1>
       <div className="hr-head-actions">
         <a href={LIST_YOURSELF_URL} className="hr-listpill"><UserPlus size={18} strokeWidth={2.2} aria-hidden />List yourself<ArrowUpRight size={16} strokeWidth={2.4} aria-hidden /></a>
         <button type="button" className="hr-round" aria-label="More" onClick={() => setMenuOpen(true)}><Ellipsis size={22} aria-hidden /></button>

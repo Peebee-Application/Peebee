@@ -107,8 +107,7 @@ export default function BroadcastPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-extrabold text-ink">Broadcast</h1>
-      <p className="text-sm text-ink-500">Air videos you have already uploaded, one after another, like a TV channel. Everyone who tunes in watches the same moment and can chat. Premiering a single video? Choose “Premiere this video” when you create a post.</p>
+      <h1 className="page-title">Broadcast</h1>
 
       {live.broadcastsEnabled && (
         <>

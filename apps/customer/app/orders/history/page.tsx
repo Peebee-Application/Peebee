@@ -22,12 +22,9 @@ export default function OrderHistoryPage() {
   }, []);
 
   return (
-    <div className="space-y-5 px-4 pb-6 pt-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-ink">Orders</h1>
-          <p className="mt-0.5 text-sm text-ink-500">Everything you&apos;ve ordered before</p>
-        </div>
+    <div className="space-y-5 px-5 pb-6 pt-6">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="page-title">Orders</h1>
         <Link href="/orders" className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--border-faint)] px-3 py-2 text-xs font-bold text-ink">
           <ListChecks className="h-4 w-4 text-gold" strokeWidth={2} aria-hidden />
           Lists

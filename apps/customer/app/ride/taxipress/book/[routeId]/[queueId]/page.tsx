@@ -109,8 +109,8 @@ export default function OptionsPage() {
 
   if (queue && (!van || !route)) {
     return (
-      <main className="space-y-3 px-4 pb-8 pt-4">
-        <h1 className="text-xl font-bold text-ink">That taxi isn&apos;t available</h1>
+      <main className="space-y-3 px-5 pb-8 pt-6">
+        <h1 className="page-title">That taxi isn&apos;t available</h1>
         <p className="text-sm text-ink-500">It may have started boarding, left or been booked full. Choose another taxi.</p>
         <Link href={`/ride/taxipress/book/${routeId}`} className="inline-flex min-h-11 items-center font-bold text-gold">See the line</Link>
       </main>
@@ -118,12 +118,9 @@ export default function OptionsPage() {
   }
 
   return (
-    <main className="space-y-5 px-4 pb-32 pt-4">
+    <main className="space-y-5 px-5 pb-32 pt-6">
       <header className="space-y-3">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.14em] text-gold">Step 3 of 3 · Optional</p>
-          <h1 className="mt-1 text-3xl font-black tracking-tight text-ink">Make it yours</h1>
-        </div>
+        <h1 className="page-title">Make it yours</h1>
         {route && van && (
           <div className="flex items-center gap-2 rounded-full bg-[rgb(var(--color-black-700))] px-4 py-3 text-white" aria-label="Your booking so far">
             <Bus className="h-4 w-4 shrink-0 text-gold" aria-hidden />

@@ -285,9 +285,7 @@ export default function ConnectPage() {
     <div className={`${display.variable} ${bodyFont.variable} ${monoFont.variable} min-h-dvh font-[family-name:var(--font-lh-body)]`}>
       <div className="mx-auto max-w-3xl space-y-[18px] px-3.5 pb-44 pt-4">
         <header>
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gold">Peebee Learn</p>
-          <h1 className={`${DISPLAY} mt-[3px] text-[22px] font-bold leading-[1.1] tracking-[-0.02em] text-ink`}>Connect</h1>
-          <p className="mt-1 text-xs text-ink-500">Ask questions and talk with the people in your courses. Tutors are marked with a badge.</p>
+          <h1 className="page-title">Connect</h1>
         </header>
 
         {error && (

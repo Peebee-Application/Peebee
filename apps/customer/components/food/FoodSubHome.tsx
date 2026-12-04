@@ -270,10 +270,8 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   }
 
   return (
-    <div className="fsh px-4 pb-8 pt-4" data-food-type={type}>
-      <Link href="/food" className="fsh-back"><ChevronLeft size={18} aria-hidden="true" />Eat</Link>
-      <p className="fsh-eyebrow">{copy.eyebrow}</p>
-      <h1 className="fsh-title">{copy.title}</h1>
+    <div className="fsh px-5 pb-8 pt-6" data-food-type={type}>
+      <h1 className="page-title">{copy.title}</h1>
       {paused && <p role="status" className="home-card mt-4 text-sm">Food ordering is currently paused by the platform.</p>}
       {error && <div role="alert" className="home-card mt-4 text-sm"><p className="font-semibold">Couldn&apos;t load {info?.label.toLowerCase() ?? "food places"}.</p><p className="mt-1 text-ink-500">{error}</p><button type="button" className="fsh-goldbtn mt-3" onClick={() => { setError(null); setAll(null); setAttempt((n) => n + 1); }}>Try again</button></div>}
       {loading && <p role="status" className="py-8 text-center text-sm text-ink-500">Loading {info?.label.toLowerCase() ?? "food places"}…</p>}
