@@ -6,8 +6,9 @@ export const HOME_CLUSTER_IDS = ["ride", "shopping", "food", "learn", "hive"] as
 export type HomeClusterId = (typeof HOME_CLUSTER_IDS)[number];
 
 /** The shortcuts inside Hive. Clean, Laundry and Fix are things Peebee delivers at a standard price.
- * "workers" is for quick odd jobs and "hire" for a project or longer contract; both find a person through Peebee Hire. */
-export const HIVE_SHORTCUT_IDS = ["clean", "laundry", "fix", "workers", "hire"] as const;
+ * "hire" is the fourth sibling: book a person for a fixed term through Peebee Hire. "workers" (quick odd jobs) is kept so
+ * a stored menu that mentions it still resolves, but it is off by default; Hire covers finding people. */
+export const HIVE_SHORTCUT_IDS = ["clean", "laundry", "fix", "hire", "workers"] as const;
 export type HiveShortcutId = (typeof HIVE_SHORTCUT_IDS)[number];
 
 export type HomeMenuSettings = {
@@ -48,8 +49,8 @@ export const DEFAULT_HOME_MENU: HomeMenuSettings = {
       { id: "clean", label: "Clean", enabled: true },
       { id: "laundry", label: "Laundry", enabled: true },
       { id: "fix", label: "Fix", enabled: true },
-      { id: "workers", label: "Work", enabled: true },
-      { id: "hire", label: "Talent", enabled: true },
+      { id: "hire", label: "Hire", enabled: true },
+      { id: "workers", label: "Work", enabled: false },
     ],
     hireBanner: {
       enabled: true,
