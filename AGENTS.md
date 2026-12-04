@@ -14,6 +14,7 @@ Read `COLLABORATION.md` before changing or deploying this repository.
 
 - **Fields are one solid colour, edge to edge** — except tabs. An input and its box must be the same shade — never nest an input of one tone inside a box of another, and never put a tinted chip or button inside a field. Tabs (selectable tabs/cards/rows such as saved places, recent places, segmented switches) are not fields and may use their own tinted or selected-state colours. Single-element inputs already get the app's field fill. For a field made of several parts (icon + input + button), put `field-box` on the wrapper: it owns the single fill and makes the inputs inside transparent. (A bare `bg-transparent` on an input does not work — the global input rule outranks Tailwind utilities.)
 - Keep to the existing colour tokens (cream, ink, gold, `surface-*`); don't introduce new colours.
+- **Customer app page headers are title-only.** Every page and screen header in `apps/customer` must show only the page title (`<h1 className="page-title">`) — no subtitles, no eyebrows, no breadcrumbs, and no in-page back arrows. All page titles must use the same font style, size (`30px`, `28px` under `375px`, weight `750`, Roboto via `.page-title`), and left alignment.
 
 ## Database migrations
 

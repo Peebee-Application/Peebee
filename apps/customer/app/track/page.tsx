@@ -69,11 +69,8 @@ export default function TrackPage() {
   }, []);
 
   return (
-    <div className="space-y-5 px-4 pb-6 pt-4">
-      <div>
-        <h1 className="text-xl font-bold text-ink">Track</h1>
-        <p className="mt-0.5 text-sm text-ink-500">Parcels, marketplace buys and deliveries on the way</p>
-      </div>
+    <div className="space-y-5 px-5 pb-6 pt-6">
+      <h1 className="page-title">Track</h1>
 
       <TrackByCode />
 

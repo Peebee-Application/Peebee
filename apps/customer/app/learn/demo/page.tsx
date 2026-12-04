@@ -411,19 +411,8 @@ export default function CustomerLearnPage() {
       <header className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-[11px] uppercase tracking-[0.2em] text-gold font-semibold">
-              Peebee Learn · Demo
-            </p>
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-ink mt-0.5">
-              Schools, Tutors & Courses
-            </h1>
-            <p className="text-xs text-ink-500 mt-1">
-              Sample data for trying the features. <Link href="/learn" className="font-semibold text-gold underline">Back to Learn</Link>
-            </p>
-            <p className="text-sm text-ink-500 mt-1">
-              Enroll in partner schools, vocational guilds, and tutor-led courses across every age group.
-            </p>
-            <Link href="/learn/my" className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-gold px-3.5 py-2 text-xs font-semibold text-ink-gold">
+            <h1 className="page-title">Schools, Tutors &amp; Courses</h1>
+            <Link href="/learn/my" className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-gold px-3.5 py-2 text-xs font-semibold text-ink-gold">
               My courses &amp; school fees
             </Link>
           </div>

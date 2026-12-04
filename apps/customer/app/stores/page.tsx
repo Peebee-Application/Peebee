@@ -262,8 +262,7 @@ export default function StoresPage() {
 
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 id="stores-title" tabIndex={-1} className="shop-title text-ink outline-none">Boutiques & Stores</h1>
-          <p className="mt-0.5 text-sm text-ink-500">Fashion, gadgets and more from verified local stores.</p>
+          <h1 id="stores-title" tabIndex={-1} className="page-title outline-none">Boutiques &amp; Stores</h1>
         </div>
         <Link
           href="/shoplist"

@@ -143,7 +143,7 @@ export default function NewPostPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-extrabold text-ink">Create a post</h1>
+      <h1 className="page-title">Create a post</h1>
 
       {config.live?.enabled && (
         <Link href="/live" className="flex items-center gap-4 rounded-[28px] bg-red-600 p-5 text-white shadow-sm transition active:scale-[0.99]">

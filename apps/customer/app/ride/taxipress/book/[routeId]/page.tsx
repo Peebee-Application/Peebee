@@ -141,11 +141,9 @@ function BookLine() {
   });
 
   return (
-    <main className="space-y-4 px-4 pb-8 pt-4">
+    <main className="space-y-4 px-5 pb-8 pt-6">
       <header>
-        <p className="text-xs font-bold uppercase tracking-[0.14em] text-gold">Step 2 of 3{route ? ` · ${taxipressTown(route.fromName)} → ${taxipressTown(route.toName)}` : ""}</p>
-        <h1 className="mt-1 text-3xl font-black tracking-tight text-ink">Book a seat</h1>
-        <p className="mt-1 text-sm text-ink-500">Now {clock(new Date().toISOString())}. You get the next free seat. Tap a taxi for its profile.</p>
+        <h1 className="page-title">Book a seat</h1>
       </header>
       {error && <p role="alert" className="text-sm font-semibold text-[rgb(var(--color-red,200_40_40))]">{error}</p>}
       {queue && queue.line.length === 0 && <p className="text-sm text-ink-500" role="status">No taxi is in the line yet. Check again in a moment.</p>}

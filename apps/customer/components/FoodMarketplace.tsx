@@ -72,13 +72,10 @@ export function FoodMarketplace(props: FoodMarketplaceProps) {
   ) ?? [];
 
   return (
-    <div className="space-y-5 px-4 pb-8 pt-4">
+    <div className="space-y-5 px-5 pb-8 pt-6">
       {isHome ? (
         <>
-          <div>
-            <p className="text-xs font-semibold text-gold">Made nearby. Delivered to you.</p>
-            <h1 className="mt-1 text-2xl font-bold">Peebee Food</h1>
-          </div>
+          <h1 className="page-title">Peebee Food</h1>
           <section className="food-hero">
             <Image src="/brand/food-hero.webp" alt="Ugandan dishes, a fresh Rolex and golden pastries" width={1536} height={1024} priority />
             <div className="food-hero-copy">
@@ -104,14 +101,7 @@ export function FoodMarketplace(props: FoodMarketplaceProps) {
         </>
       ) : (
         <>
-          <Link href="/food" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-ink-500">
-            <ArrowLeft size={18} aria-hidden /> Food home
-          </Link>
-          <div>
-            <p className="text-xs font-semibold text-gold">Explore Peebee Food</p>
-            <h1 className="mt-1 text-2xl font-bold">{categoryInfo?.label ?? "Food"}</h1>
-            <p className="mt-1 text-sm text-ink-500">{categoryInfo?.description}</p>
-          </div>
+          <h1 className="page-title">{categoryInfo?.label ?? "Food"}</h1>
           {selectedCategory === "juices" && (
             <div className="rounded-2xl border border-gold/30 bg-gold/10 p-3.5 text-xs text-ink">
               <div className="flex items-center gap-2 font-bold text-gold">

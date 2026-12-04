@@ -75,12 +75,8 @@ function Shell({ title, id, query, onQuery, placeholder, filters, active, onSele
   useFadeImages(pageRef);
   useEffect(() => { document.getElementById(id)?.focus({ preventScroll: true }); }, [id]);
   return (
-    <div ref={pageRef} className="buy-collection shop-page mx-auto max-w-lg px-4 pt-2">
-      <div className="buy-collection__pin">
-        <button type="button" className="buy-collection__back" aria-label="Back to Buy" onClick={back}><ChevronLeft className="h-5 w-5" aria-hidden /></button>
-        <span className="buy-collection__compact">{title}</span>
-      </div>
-      <h1 id={id} tabIndex={-1} className="shop-title buy-collection__hero-title text-ink outline-none">{title}</h1>
+    <div ref={pageRef} className="buy-collection shop-page mx-auto max-w-lg px-5 pt-6">
+      <h1 id={id} tabIndex={-1} className="page-title outline-none">{title}</h1>
       <label className="field-box shop-search relative mt-4">
         <span className="sr-only">Search</span>
         <Search className="h-4 w-4 shrink-0 text-ink-500" aria-hidden />

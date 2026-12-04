@@ -94,8 +94,7 @@ export function HiveHome() {
   return (
     <div className={`ph-home ${homeFont.className}`}>
       <header className="ph-greeting">
-        <p className="wh-eyebrow">{hive.eyebrow}</p>
-        <h1>{menu.clusters.hive.label}</h1>
+        <h1 className="page-title">{menu.clusters.hive.label}</h1>
       </header>
 
       {job && (

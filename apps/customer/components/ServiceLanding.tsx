@@ -62,12 +62,10 @@ export function ServiceLanding({ group }: { group: LandingGroup }) {
   const wideItems = content.items.filter((item) => item.wide);
 
   return (
-    <main className="space-y-6 px-4 pb-8 pt-5">
-      <section className="home-card overflow-hidden border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 sm:p-6">
-        <p className="text-xs font-bold uppercase tracking-[0.16em] text-gold">{content.eyebrow}</p>
-        <h1 className="mt-2 text-2xl font-bold sm:text-3xl">{content.title}</h1>
-        <p className="mt-2 max-w-md text-sm leading-relaxed text-ink-500">{content.description}</p>
-      </section>
+    <main className="space-y-6 px-5 pb-8 pt-6">
+      <header>
+        <h1 className="page-title">{content.title}</h1>
+      </header>
 
       <section aria-label={`${content.title} services`} className="grid grid-cols-2 gap-3">
         {[...gridItems, ...wideItems].map((item, index) => {
@@ -125,12 +123,10 @@ export function HiveLanding() {
   const showPeople = hive.hireBanner.enabled && people.length > 0;
 
   return (
-    <main className="space-y-6 px-4 pb-8 pt-5">
-      <section className="home-card overflow-hidden border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 sm:p-6">
-        <p className="text-xs font-bold uppercase tracking-[0.16em] text-gold">{hive.eyebrow}</p>
-        <h1 className="mt-2 text-2xl font-bold sm:text-3xl">{menu.clusters.hive.label}</h1>
-        <p className="mt-2 max-w-md text-sm leading-relaxed text-ink-500">{hive.description}</p>
-      </section>
+    <main className="space-y-6 px-5 pb-8 pt-6">
+      <header>
+        <h1 className="page-title">{menu.clusters.hive.label}</h1>
+      </header>
 
       {cards.length > 0 && (
         <section aria-label={`${menu.clusters.hive.label} services`} className="grid grid-cols-2 gap-3">

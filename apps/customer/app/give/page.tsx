@@ -9,9 +9,8 @@ export default async function GivePage({ searchParams }: { searchParams: Promise
   const data = await fetchPublicCauses((await searchParams).practice === "ui");
   const causes = data?.causes ?? [];
   return (
-    <div className="px-5 pb-8 pt-4">
-      <h1 className="text-2xl font-extrabold text-ink">Give</h1>
-      <p className="mt-1 text-sm text-ink-500">Support a cause on Peebee.</p>
+    <div className="px-5 pb-8 pt-6">
+      <h1 className="page-title">Give</h1>
       {causes.length === 0 ? (
         <p className="mt-8 text-sm text-ink-500">No causes to give to just now.</p>
       ) : (

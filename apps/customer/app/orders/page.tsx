@@ -35,9 +35,9 @@ export default function OrdersPage() {
   }, []);
 
   return (
-    <div className="space-y-5 px-4 pb-6 pt-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold text-ink">{t("orders_title")}</h1>
+    <div className="space-y-5 px-5 pb-6 pt-6">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="page-title">{t("orders_title")}</h1>
         <button
           type="button"
           onClick={() => setShowNewList(true)}

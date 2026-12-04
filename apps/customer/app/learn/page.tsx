@@ -576,8 +576,7 @@ function LearnHome() {
       {!signedOut && <LearningCreatorLink api={api} href="/learn/create" />}
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gold">Peebee Learn</p>
-          <h1 className="mt-[3px] font-[family-name:var(--font-lh-display)] text-[22px] font-bold leading-[1.1] tracking-[-0.02em] text-ink">{newLearner || signedOut ? "What do you want to learn?" : hello}</h1>
+          <h1 className="page-title">{newLearner || signedOut ? "Learn" : hello}</h1>
         </div>
         <button
           type="button"

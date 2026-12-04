@@ -557,10 +557,9 @@ export function WalletScreen() {
         <div className="w-pop">
           <section className="w-mast">
             <div className="w-hero-row">
-              <h1 className="w-title">{t("wallet_accounts")}</h1>
+              <h1 className="page-title w-title">{t("wallet_accounts")}</h1>
               {wallets.length < maxWallets && <button type="button" className="w-new" onClick={() => { setNewName(""); setFormError(null); setSheet("new"); }}><Plus size={16} />{t("wallet_new_account")}</button>}
             </div>
-            <p className="w-caption">{t("wallet_accounts_count", { count: wallets.length, total: whole(total) })}</p>
           </section>
           <div className="space-y-3 px-4 pt-1">
             {wallets.map((w, i) => (
@@ -588,10 +587,9 @@ export function WalletScreen() {
         <div className="w-pop">
           <section className="w-mast">
             <div className="w-hero-row">
-              <h1 className="w-title">{t("wallet_recipients")}</h1>
+              <h1 className="page-title w-title">{t("wallet_recipients")}</h1>
               <button type="button" className="w-new" onClick={() => { setContactQ(""); setNickname(""); setLooked(null); setPickedContact(null); setManualContact(true); setFormError(null); setSheet("contact"); }}><Plus size={16} />{t("wallet_add_contact")}</button>
             </div>
-            <p className="w-caption">{people.length} saved</p>
           </section>
           <label className="w-search"><Search size={16} style={{ opacity: .55 }} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("wallet_search_contacts")} aria-label={t("wallet_search_contacts")} /></label>
           <section className="w-card w-lift mx-4 w-[calc(100%-2rem)] px-2 py-1">
@@ -617,7 +615,7 @@ export function WalletScreen() {
       {tab === "transactions" && (
         <div className="w-pop">
           <section className="w-mast">
-            <h1 className="w-title">{t("wallet_transactions")}</h1>
+            <h1 className="page-title w-title">{t("wallet_transactions")}</h1>
           </section>
           <div className="w-chiprow">
             {(["all", "in", "out"] as const).map((k) => (
@@ -636,7 +634,7 @@ export function WalletScreen() {
 
       {(sheet === "send" || tab === "send") && <div className="w-pop">
         <section className="w-mast">
-          <h1 className="w-title">{person && review ? t("wallet_review_title") : t("send")}</h1>
+          <h1 className="page-title w-title">{person && review ? t("wallet_review_title") : t("send")}</h1>
         </section>
         <SendSteps stage={person && review ? "review" : "pay"} />
         <div className="px-4">

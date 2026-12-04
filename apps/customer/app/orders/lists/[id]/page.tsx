@@ -59,12 +59,9 @@ export default function ListDetailPage() {
   const total = items.reduce((sum, it) => sum + (it.unit_price ?? 0) * it.quantity, 0);
 
   return (
-    <div className="space-y-5 px-4 pb-6 pt-4">
-      <header className="space-y-1">
-        <h1 className="text-xl font-bold text-ink">{list.title}</h1>
-        <p className={`text-sm font-semibold capitalize ${detail.resendOrderId ? "text-gold" : "text-green"}`}>
-          {detail.resendOrderId ? t("list_expired") : list.status}
-        </p>
+    <div className="space-y-5 px-5 pb-6 pt-6">
+      <header>
+        <h1 className="page-title">{list.title}</h1>
       </header>
 
       {detail.resendOrderId && (

@@ -114,17 +114,13 @@ export default function TaxipressTicketPage() {
   }
 
   return (
-    <main className="space-y-5 px-4 pb-8 pt-4">
-      <Link href="/ride/taxipress/tickets" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-ink-500">
-        <ChevronLeft className="h-4 w-4" aria-hidden /> My tickets
-      </Link>
+    <main className="space-y-5 px-5 pb-8 pt-6">
       {!loaded ? null : !booking || !taxi ? (
         <p className="text-sm text-ink-500" role="alert">{error || "That ticket wasn't found."}</p>
       ) : (
         <>
+          <h1 className="page-title">{taxipressTown(booking.route.fromName)} → {taxipressTown(booking.route.toName)}</h1>
           <section className="home-card space-y-4 border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 text-center">
-            <p className="text-xs font-bold uppercase tracking-wide text-ink-500">{booking.route.directionLabel}</p>
-            <h1 className="text-xl font-bold">{taxipressTown(booking.route.fromName)} → {taxipressTown(booking.route.toName)}</h1>
             {cancelled ? (
               <p className="text-sm font-semibold text-ink-500" role="status">{outcomeText(booking)}</p>
             ) : booking.status === "boarded" || booking.status === "completed" ? (
