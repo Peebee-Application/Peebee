@@ -335,10 +335,13 @@ export async function notifyProviders(job: Row, settings: WorkSettings): Promise
       .filter((c) => c.km <= settings.radiusKm)
       .sort((a, b) => a.km - b.km)
       .slice(0, settings.maxNotified);
+    const body = String(job.service_type) === "fix" || String(job.service_type) === "laundry"
+      ? (job.area && String(job.area).trim() ? String(job.area).trim() : "Nearby job")
+      : String(job.area || job.address || "Nearby job");
     for (const { p } of near) {
       notifyUser(String(p.user_id), {
         title: `New ${job.service_type} job: ${job.service_name}`,
-        body: `${job.area ?? job.address}`,
+        body,
         url: "/jobs",
         tag: `work-${job.id}`,
       }).catch(() => {});

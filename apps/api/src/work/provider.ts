@@ -265,6 +265,11 @@ async function working(c: { get: (k: "user") => { sub: string } }) {
   return { ctx, settings };
 }
 
+function providerViewOpts(provider: Row) {
+  const providerCoords = provider.lat != null && provider.lng != null ? { lat: Number(provider.lat), lng: Number(provider.lng) } : null;
+  return { providerId: String(provider.id), providerCoords };
+}
+
 providerRoutes.get("/provider/jobs/open", async (c) => {
   const w = await working(c);
   if ("error" in w) return c.json(w.error, w.status);
@@ -282,12 +287,13 @@ providerRoutes.get("/provider/jobs/open", async (c) => {
     })).rows as Row[];
     for (const row of rows) counts.set(String(row.job_id), Number(row.n));
   }
+  const viewOpts = providerViewOpts(w.ctx.provider);
   return c.json({
     jobs: await Promise.all(jobs.map(async (j) => {
       const offerCount = counts.get(String(j.id)) ?? 0;
       const fix = isFixQuoteJob(j);
       return {
-        ...(await jobView(j, "provider")),
+        ...(await jobView(j, "provider", viewOpts)),
         myOffer: offers.get(String(j.id)) ?? null,
         offerCount,
         quotesFull: fix && offerCount >= w.settings.fixMaxQuotes && !offers.has(String(j.id)),
@@ -310,7 +316,8 @@ providerRoutes.get("/provider/jobs", async (c) => {
       args: [...(owner ? [ctx.provider.id] : [c.get("user").sub, ctx.provider.id]), ...(status ? [status] : [])],
     })
   ).rows as Row[];
-  return c.json({ jobs: await Promise.all(rows.map((r) => jobView(r, "provider"))) });
+  const viewOpts = providerViewOpts(ctx.provider);
+  return c.json({ jobs: await Promise.all(rows.map((r) => jobView(r, "provider", viewOpts))) });
 });
 
 /** A job that belongs to this provider; staff only see what is assigned to them. */
@@ -333,7 +340,7 @@ providerRoutes.get("/provider/jobs/:id", async (c) => {
   }
   if (!job) return c.json({ error: "not_found", message: "Job not found." }, 404);
   const myOffer = (await db.execute({ sql: "SELECT price_ugx, eta_minutes, message, status FROM work_offers WHERE job_id = ? AND provider_id = ?", args: [job.id, ctx.provider.id] })).rows[0] ?? null;
-  return c.json({ job: { ...(await jobView(job, "provider")), myOffer }, role: ctx.role });
+  return c.json({ job: { ...(await jobView(job, "provider", providerViewOpts(ctx.provider))), myOffer }, role: ctx.role });
 });
 
 providerRoutes.post("/provider/jobs/:id/accept", async (c) => {
@@ -348,7 +355,7 @@ providerRoutes.post("/provider/jobs/:id/accept", async (c) => {
   const result = await assignProvider(job, w.ctx.provider, { actor: { id: c.get("user").sub, kind: "provider" } });
   if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status);
   notifyCustomer(job, "A provider accepted your job", String(job.service_name));
-  return c.json({ job: await jobView((await getJob(String(job.id))) as Row, "provider") });
+  return c.json({ job: await jobView((await getJob(String(job.id))) as Row, "provider", providerViewOpts(w.ctx.provider)) });
 });
 
 /**
@@ -438,7 +445,7 @@ providerRoutes.post("/provider/jobs/:id/quote", async (c) => {
   });
   if (!ok) return c.json({ error: "cannot_quote", message: "This job just changed. Refresh and try again." }, 409);
   notifyCustomer(job, "Your quote is ready", `${job.service_name}: UGX ${price.toLocaleString("en-UG")}`);
-  return c.json({ job: await jobView((await getJob(String(job.id))) as Row, "provider") });
+  return c.json({ job: await jobView((await getJob(String(job.id))) as Row, "provider", providerViewOpts(w.ctx.provider)) });
 });
 
 providerRoutes.post("/provider/jobs/:id/assign-worker", async (c) => {
@@ -455,7 +462,7 @@ providerRoutes.post("/provider/jobs/:id/assign-worker", async (c) => {
   await db.execute({ sql: "UPDATE work_jobs SET worker_id = ?, updated_at = datetime('now') WHERE id = ? AND provider_id = ? AND status IN ('assigned', 'quoted', 'booked')", args: [parsed.data.workerId, job.id, w.ctx.provider.id] });
   await logEvent(String(job.id), c.get("user").sub, "provider", "worker_assigned", { workerId: parsed.data.workerId });
   notifyUser(parsed.data.workerId, { title: "You've been given a job", body: String(job.service_name), url: "/jobs", tag: `work-${job.id}` }).catch(() => {});
-  return c.json({ job: await jobView((await getJob(String(job.id))) as Row, "provider") });
+  return c.json({ job: await jobView((await getJob(String(job.id))) as Row, "provider", providerViewOpts(w.ctx.provider)) });
 });
 
 /** Start and finish: the provider owner, or the staff member the job is assigned to. */
@@ -486,7 +493,7 @@ async function progress(c: any, from: string, to: "in_progress" | "completed") {
   });
   if (!ok) return c.json({ error: "wrong_state", message: to === "in_progress" ? "This job isn't ready to start (it may still need a quote or payment)." : "This job isn't in progress." }, 409);
   notifyCustomer(job, to === "in_progress" ? "Your job has started" : "Your job is done — please confirm", String(job.service_name));
-  return c.json({ job: await jobView((await getJob(String(job.id))) as Row, "provider") });
+  return c.json({ job: await jobView((await getJob(String(job.id))) as Row, "provider", providerViewOpts(ctx.provider)) });
 }
 providerRoutes.post("/provider/jobs/:id/start", (c) => progress(c, "booked", "in_progress"));
 providerRoutes.post("/provider/jobs/:id/complete", (c) => progress(c, "in_progress", "completed"));

@@ -2,7 +2,15 @@
 
 import { Sun, Sunrise, Sunset, Zap } from "lucide-react";
 import { createElement, useState } from "react";
-import { clusterOfHour, dayKey, hourlySlots, slotOpen, type CleanSlot, type TimeCluster } from "../lib/clean-home";
+import {
+  buildDaySlots,
+  clusterOfDate,
+  dayKey,
+  slotOpen,
+  type TimeCluster,
+  type WhenSlot,
+  type WhenSlotConfig,
+} from "../lib/when-slots";
 import { BottomDrawer } from "./BottomDrawer";
 
 const CLUSTERS: WhenClusterOption[] = [
@@ -17,7 +25,7 @@ export type WhenClusterOption<T extends string = TimeCluster> = {
   icon: typeof Sunrise;
 };
 
-/** One row of three equal Morning / Afternoon / Evening tiles. Shared by Clean and laundry. */
+/** One row of three equal Morning / Afternoon / Evening tiles. Shared by Fix, Clean and Laundry. */
 export function WhenClusters<T extends string>({
   clusters,
   selectedId,
@@ -52,8 +60,8 @@ export function WhenClusters<T extends string>({
 }
 
 /**
- * The When sheet from laundry pickup: Now, a day row, then Morning / Afternoon / Evening tiles.
- * A cluster opens a second sheet of hourly slots. Same classes and drawers as the laundry sheet.
+ * Universal When drawer: Now, a day row, then Morning / Afternoon / Evening tiles.
+ * Picking a cluster opens a second sheet of slots built from slotConfig (or buildSlots).
  */
 export function WhenSheet({
   open,
@@ -62,6 +70,8 @@ export function WhenSheet({
   minLeadMinutes,
   nowSub,
   nowOpen = true,
+  slotConfig,
+  buildSlots,
   chosen,
   onNow,
   onPick,
@@ -72,16 +82,23 @@ export function WhenSheet({
   minLeadMinutes: number;
   nowSub: string;
   nowOpen?: boolean;
+  /** Open hours and slot length in minutes (defaults to 8:00–20:00 hourly). */
+  slotConfig?: WhenSlotConfig;
+  /** Optional custom slot builder for a local day ("YYYY-MM-DD"). Overrides slotConfig. */
+  buildSlots?: (day: string) => WhenSlot[];
   /** The slot that is currently chosen, or null for Now. */
-  chosen: CleanSlot | null;
+  chosen: WhenSlot | null;
   onNow: () => void;
-  onPick: (slot: CleanSlot) => void;
+  onPick: (slot: WhenSlot) => void;
 }) {
-  const [day, setDay] = useState(() => (chosen ? chosen.id.slice(0, 10) : dayKey(days[0])));
+  const firstDayKey = days[0] ? dayKey(days[0]) : dayKey(new Date());
+  const [selectedDay, setSelectedDay] = useState(() => (chosen ? dayKey(chosen.startsAt) : firstDayKey));
   const [cluster, setCluster] = useState<TimeCluster | null>(null);
+  const day = days.some((d) => dayKey(d) === selectedDay) ? selectedDay : firstDayKey;
+  const activeDate = days.find((d) => dayKey(d) === day) ?? days[0] ?? new Date();
   const now = new Date();
-  const slots = hourlySlots(day);
-  const inCluster = (id: TimeCluster) => slots.filter((s) => clusterOfHour(s.hour) === id);
+  const slots = buildSlots ? buildSlots(day) : buildDaySlots(day, slotConfig);
+  const inCluster = (id: TimeCluster) => slots.filter((s) => clusterOfDate(s.startsAt) === id);
   const clusterHasRoom = (id: TimeCluster) => inCluster(id).some((s) => slotOpen(s, now, minLeadMinutes));
   const close = () => { setCluster(null); onClose(); };
 
@@ -104,7 +121,7 @@ export function WhenSheet({
             </span>
           </button>
           <section aria-labelledby="cl-day">
-            <div className="ph-section-heading"><h2 id="cl-day">Day</h2><span className="text-[17px] font-semibold text-ink-500">{days[0].toLocaleDateString("en-UG", { month: "long" })}</span></div>
+            <div className="ph-section-heading"><h2 id="cl-day">Day</h2><span className="text-[17px] font-semibold text-ink-500">{activeDate.toLocaleDateString("en-UG", { month: "long" })}</span></div>
             <div className="lp-days">
               {days.map((d) => {
                 const k = dayKey(d);
@@ -115,7 +132,7 @@ export function WhenSheet({
                     className="lp-day"
                     aria-pressed={day === k}
                     aria-label={d.toLocaleDateString("en-UG", { weekday: "long", day: "numeric", month: "long" })}
-                    onClick={() => setDay(k)}
+                    onClick={() => setSelectedDay(k)}
                   >
                     <span>{d.toLocaleDateString("en-UG", { weekday: "short" })}</span><b>{d.getDate()}</b>
                   </button>
@@ -127,7 +144,7 @@ export function WhenSheet({
             <div className="ph-section-heading"><h2 id="cl-time">Time</h2></div>
             <WhenClusters
               clusters={CLUSTERS}
-              selectedId={chosen && chosen.id.slice(0, 10) === day ? clusterOfHour(chosen.hour) : null}
+              selectedId={chosen && dayKey(chosen.startsAt) === day ? clusterOfDate(chosen.startsAt) : null}
               isOpen={clusterHasRoom}
               onPick={setCluster}
             />

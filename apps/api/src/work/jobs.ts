@@ -317,14 +317,28 @@ function parseJsonList(raw: unknown): { itemId: string; name: string; count: num
   }
 }
 
-export async function jobView(job: Row, viewer: "customer" | "provider" | "admin") {
+function redactFixDetails(details: unknown): string {
+  return String(details ?? "")
+    .split("\n")
+    .filter((line) => !/^Place:\s/i.test(line.trim()))
+    .join("\n");
+}
+
+export type JobViewOptions = {
+  /** The viewing provider's id, so Fix address/pin are revealed only to the picked provider. */
+  providerId?: string;
+  /** The viewing provider's coordinates, used to compute approximate distanceKm without exposing the customer's exact pin. */
+  providerCoords?: { lat: number; lng: number } | null;
+};
+
+export async function jobView(job: Row, viewer: "customer" | "provider" | "admin", opts?: JobViewOptions) {
   const provider = await getProvider(job.provider_id);
   const worker = job.worker_id
     ? ((await db.execute({ sql: "SELECT name FROM users WHERE id = ?", args: [job.worker_id] })).rows[0] as Row | undefined)
     : undefined;
   // A provider learns who the customer is only once the job is theirs.
   const customer =
-    viewer === "provider" && job.provider_id && job.status !== "open"
+    viewer === "provider" && job.provider_id && job.status !== "open" && (!opts?.providerId || String(job.provider_id) === opts.providerId)
       ? ((await db.execute({ sql: "SELECT name, phone FROM users WHERE id = ?", args: [job.customer_id] })).rows[0] as Row | undefined)
       : undefined;
   // When the provider marked themselves as arrived (only meaningful while they are on the job).
@@ -360,6 +374,11 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
   }
   // Like a food restaurant, a laundry never meets the customer: riders carry the bag both ways, so it sees no phone or address.
   const laundryProviderView = viewer === "provider" && isLaundryJob(job);
+  // Fix pros see only the area (and approximate distance) until the customer picks them; never the street address, placeLabel, or exact pin.
+  const unpickedFixProvider =
+    viewer === "provider" &&
+    String(job.service_type) === "fix" &&
+    (!job.provider_id || (opts?.providerId != null && String(job.provider_id) !== opts.providerId));
   const arrived = ["booked", "in_progress"].includes(String(job.status))
     ? ((await db.execute({ sql: "SELECT MIN(created_at) AS at FROM work_events WHERE job_id = ? AND action = 'arrived' AND created_at >= COALESCE(?, '')", args: [job.id, job.assigned_at ?? null] })).rows[0] as Row | undefined)
     : undefined;
@@ -373,6 +392,13 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
   if (job.fix_brief) {
     try { fix = parseFixBrief(JSON.parse(String(job.fix_brief))); } catch { fix = null; }
   }
+  if (unpickedFixProvider && fix) {
+    fix = { ...fix, placeLabel: "" };
+  }
+  const distanceKm =
+    viewer === "provider" && opts?.providerCoords && job.lat != null && job.lng != null
+      ? Math.round(haversineKm(opts.providerCoords.lat, opts.providerCoords.lng, Number(job.lat), Number(job.lng)) * 10) / 10
+      : null;
   return {
     id: job.id,
     status: job.status,
@@ -381,11 +407,12 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
     pricingMode: job.pricing_mode,
     matchingMode: job.matching_mode,
     quantity: Number(job.quantity),
-    details: job.details,
-    address: laundryProviderView ? "Picked up and delivered by a Peebee rider" : job.address,
+    details: unpickedFixProvider ? redactFixDetails(job.details) : job.details,
+    address: laundryProviderView ? "Picked up and delivered by a Peebee rider" : unpickedFixProvider ? "" : job.address,
     area: job.area ?? null,
-    lat: laundryProviderView ? null : job.lat ?? null,
-    lng: laundryProviderView ? null : job.lng ?? null,
+    lat: laundryProviderView || unpickedFixProvider ? null : job.lat ?? null,
+    lng: laundryProviderView || unpickedFixProvider ? null : job.lng ?? null,
+    distanceKm,
     scheduledFor: job.scheduled_for ?? null,
     unitPriceUgx: Number(job.unit_price_ugx),
     calloutFeeUgx: Number(job.callout_fee_ugx),

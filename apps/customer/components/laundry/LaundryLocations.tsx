@@ -13,6 +13,7 @@ const LocationMapPicker = dynamic(() => import("../LocationMapPicker").then((m) 
 
 export type PickedPlace = {
   locationId: string | null;
+  label?: string;
   address: string;
   area: string;
   lat?: number;
@@ -28,6 +29,7 @@ function savedIcon(label: string): LucideIcon {
 export function placeFromSaved(loc: SavedLocation): PickedPlace {
   return {
     locationId: loc.id,
+    label: loc.label,
     address: loc.address || loc.area || loc.label,
     area: loc.area ?? "",
     lat: loc.lat ?? undefined,
@@ -35,9 +37,10 @@ export function placeFromSaved(loc: SavedLocation): PickedPlace {
   };
 }
 
-function fromRidePlace(place: Place, locationId: string | null = null): PickedPlace {
+function fromRidePlace(place: Place, locationId: string | null = null, label?: string): PickedPlace {
   return {
     locationId,
+    label,
     address: place.address || place.area || place.label,
     area: place.area ?? "",
     lat: place.lat ?? undefined,
@@ -52,7 +55,7 @@ const sameSpot = (a: { address?: string | null; lat?: number | null; lng?: numbe
 /** Map a PlaceFlow result back to a laundry pick, matching a saved place when it is the same spot. */
 export function pickedFromSearch(place: Place, saved: SavedLocation[] = []): PickedPlace {
   const hit = saved.find((s) => sameSpot(ridePlaceFromSaved(s), place));
-  return fromRidePlace(place, hit?.id ?? null);
+  return fromRidePlace(place, hit?.id ?? null, hit?.label);
 }
 
 function PlaceCard({

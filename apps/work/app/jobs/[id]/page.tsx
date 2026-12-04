@@ -76,7 +76,16 @@ export default function JobPage() {
       {error && <div className="rounded-2xl bg-red-500/10 p-3 text-base font-bold text-red-600" role="alert">{error}</div>}
 
       <section className="home-card space-y-2 p-4 text-base font-medium text-ink-500">
-        <p><span className="font-black text-ink">Where: </span>{job.address}{job.area ? ` (${job.area})` : ""}</p>
+        {job.address ? (
+          <p><span className="font-black text-ink">Where: </span>{job.address}{job.area && job.area !== job.address ? ` (${job.area})` : ""}</p>
+        ) : (
+          <p>
+            <span className="font-black text-ink">Area: </span>
+            {job.area || "Nearby area"}
+            {job.distanceKm != null ? ` · about ${job.distanceKm} km away` : ""}
+            <span className="block text-sm text-ink-500">Exact address is shared once the customer picks your quote.</span>
+          </p>
+        )}
         <p><span className="font-black text-ink">When: </span>{whenLabel(job.scheduledFor)}</p>
         {job.details && <p><span className="font-black text-ink">Details: </span>{job.details}</p>}
         {job.pricingMode === "quote" && job.priceUgx === 0

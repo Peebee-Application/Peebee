@@ -3,26 +3,51 @@
 import type { FixTrade, SavedLocation, WorkJob } from "@peebee/shared";
 import { DEFAULT_FIX_TRADES } from "@peebee/shared";
 import { Camera, Car, Check, ChevronLeft, ChevronRight, Droplets, Hammer, MapPin, Mic, Paintbrush, Play, Refrigerator, Square, Trash2, Wrench, Zap } from "lucide-react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
-import { answersReady, clearDraft, dayChoices, emptyDraft, loadDraft, placeReady, saveDraft, scheduledInstant, scheduledLabel, whenReady, type FixBand, type FixDraft } from "../../lib/fix-flow";
+import {
+  answersReady,
+  clearDraft,
+  emptyDraft,
+  fixDays,
+  fixScheduledLabel,
+  fixSlotById,
+  fixTimeBand,
+  loadDraft,
+  placeReady,
+  saveDraft,
+  whenReady,
+  type FixDraft,
+} from "../../lib/fix-flow";
 import { compressImage } from "../../lib/image-compress";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { loadPlaces, type Place } from "../../lib/places";
 import { useVoiceNoteMaxSeconds } from "../../lib/useVoiceNoteMaxSeconds";
-import type { PickedLocation } from "../maps/map-types";
+import { slotWhenLabel } from "../../lib/when-slots";
+import { LaundryLocations, pickedFromSearch, type PickedPlace } from "../laundry/LaundryLocations";
+import { PlaceFlow } from "../PlaceFlow";
+import { RideWhereField } from "../places/RideWhereField";
+import { WhenSheet } from "../WhenSheet";
 import { Notice, Spinner } from "../work/WorkUI";
 import { formatWorkDate, workFailure, type WorkFailure } from "../work/work-utils";
-
-const LocationMapPicker = dynamic(() => import("../LocationMapPicker").then((m) => m.LocationMapPicker), { ssr: false });
 
 const ICONS: Record<string, typeof Wrench> = {
   plumbing: Droplets, electrical: Zap, mechanic: Car, carpentry: Hammer, painting: Paintbrush, appliances: Refrigerator,
 };
 
-type Config = { quoteWindowMinutes: number; maxQuotes: number; trades: FixTrade[]; photosEnabled: boolean; voiceEnabled: boolean; voiceMaxSeconds?: number; maxPhotoKb?: number };
+type Config = {
+  quoteWindowMinutes: number;
+  maxQuotes: number;
+  minLeadMinutes?: number;
+  maxAdvanceDays?: number;
+  trades: FixTrade[];
+  photosEnabled: boolean;
+  voiceEnabled: boolean;
+  voiceMaxSeconds?: number;
+  maxPhotoKb?: number;
+};
 type JobRow = WorkJob & { actions?: string[]; offerCount?: number };
 
 export function FixScreen() {
@@ -154,21 +179,22 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
   const [failure, setFailure] = useState<WorkFailure | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState<SavedLocation[]>([]);
-  const [mapOpen, setMapOpen] = useState(false);
+  const [placeFlowOpen, setPlaceFlowOpen] = useState(false);
+  const [whenOpen, setWhenOpen] = useState(false);
   const [reduce, setReduce] = useState(false);
   const posting = useRef(false);
   const [postedId, setPostedId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const globalVoice = useVoiceNoteMaxSeconds();
   const maxVoice = config.voiceMaxSeconds ?? globalVoice;
+  const minLeadMinutes = config.minLeadMinutes ?? 30;
+  const maxAdvanceDays = config.maxAdvanceDays ?? 30;
 
   useEffect(() => {
     // The draft is in localStorage, readable only after mount.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDraft(loadDraft(trade.id));
     setReady(true);
-    api.getLocations().then((r) => setSaved(r.locations)).catch(() => {});
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     const apply = () => setReduce(mq.matches);
     apply();
@@ -188,11 +214,32 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
     setDraft((cur) => ({ ...cur, ...next }));
   }
 
+  function applyPickedPlace(place: PickedPlace) {
+    patch({
+      placeId: place.locationId,
+      placeLabel: place.label ?? "",
+      address: place.address,
+      area: place.area,
+      lat: place.lat ?? null,
+      lng: place.lng ?? null,
+    });
+  }
+
+  async function applyFromFlow(dest: Place) {
+    const { saved } = await loadPlaces(true).catch(() => ({ saved: [] as SavedLocation[] }));
+    applyPickedPlace(pickedFromSearch(dest, saved));
+    setPlaceFlowOpen(false);
+  }
+
+  const days = useMemo(() => fixDays(new Date(), maxAdvanceDays), [maxAdvanceDays]);
+  const chosenSlot = useMemo(() => (draft.when === "later" ? fixSlotById(draft.slotId) : null), [draft.when, draft.slotId]);
+  const validWhen = whenReady(draft, new Date(), minLeadMinutes, maxAdvanceDays);
+
   const stepOk = draft.step === 1
     ? answersReady(trade.questions.map((q) => q.id), draft.answers)
     : draft.step === 2
-      ? placeReady(draft) && whenReady(draft)
-      : placeReady(draft) && whenReady(draft) && answersReady(trade.questions.map((q) => q.id), draft.answers);
+      ? placeReady(draft) && validWhen
+      : placeReady(draft) && validWhen && answersReady(trade.questions.map((q) => q.id), draft.answers);
 
   function goBack() {
     if (draft.step > 1) patch({ step: (draft.step - 1) as 1 | 2 });
@@ -211,7 +258,7 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
     setFailure(null);
     setLocalError(null);
     setUploadError(null);
-    const later = draft.when === "later" && draft.band;
+    const slot = draft.when === "later" ? chosenSlot : null;
     try {
       let jobId = postedId;
       if (!jobId) {
@@ -224,9 +271,9 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
           lat: draft.lat,
           lng: draft.lng,
           placeLabel: draft.placeLabel || undefined,
-          timeBand: later ? draft.band as FixBand : "asap",
-          scheduledFor: later ? scheduledInstant(draft.day, draft.band as FixBand).toISOString() : undefined,
-          scheduledLabel: later ? scheduledLabel(draft.day, draft.band as FixBand) : undefined,
+          timeBand: fixTimeBand(slot),
+          scheduledFor: slot ? slot.startsAt.toISOString() : undefined,
+          scheduledLabel: slot ? fixScheduledLabel(slot.startsAt) : undefined,
           idempotencyKey: draft.idempotencyKey,
         });
         jobId = res.job.id;
@@ -271,8 +318,11 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
       : { tone: "gold" as const, confirmation: true, label: "Post job", confirmationLabel: "Slide to post", detail: "No payment yet", disabled: busy || !stepOk, busy, onClick: post };
   useRegisterNavPrimaryAction(nav);
 
-  const days = useMemo(() => dayChoices(), []);
   const summary = trade.questions.map((q) => q.chips.find((c) => c.id === draft.answers[q.id])?.label).filter(Boolean).join(" · ");
+  const whereDisplay = draft.address.trim()
+    ? (draft.placeLabel && draft.placeLabel !== draft.address ? `${draft.placeLabel} · ${draft.area || draft.address}` : draft.address)
+    : "Where should the pro come?";
+  const needsPin = draft.address.trim().length >= 3 && (draft.lat == null || draft.lng == null);
 
   return (
     <Shell>
@@ -317,47 +367,37 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
 
       {draft.step === 2 ? (
         <div className="space-y-4">
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Saved places">
-            {saved.map((place) => {
-              const on = draft.placeId === place.id;
-              return <button key={place.id} type="button" aria-pressed={on} onClick={() => pickSaved(place, patch)} className={chipClass(on)}>{place.label}</button>;
-            })}
-            <button type="button" onClick={() => setMapOpen(true)} className={chipClass(false)}>+ Add</button>
-          </div>
-          <div className="overflow-hidden rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))]">
-            <div className="relative h-36 bg-[rgb(var(--surface-muted))]" aria-hidden>
-              <div className="absolute inset-0 opacity-40" style={{ backgroundImage: "linear-gradient(rgb(var(--color-ink-500)) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--color-ink-500)) 1px, transparent 1px)", backgroundSize: "28px 28px" }} />
-              <MapPin className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-full text-gold" />
-            </div>
-            <div className="flex items-center justify-between gap-3 p-4">
-              <p className="min-w-0 font-semibold">{draft.address || "Pin the place on the map"}</p>
-              <button type="button" onClick={() => setMapOpen(true)} className="shrink-0 font-bold text-gold">Change</button>
-            </div>
-          </div>
-          <fieldset className="space-y-2">
-            <legend className="text-base font-bold">When?</legend>
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" aria-pressed={draft.when === "asap"} onClick={() => patch({ when: "asap" })} className={wideClass(draft.when === "asap")}>ASAP</button>
-              <button type="button" aria-pressed={draft.when === "later"} onClick={() => patch({ when: "later" })} className={wideClass(draft.when === "later")}>Pick a time</button>
-            </div>
-            {draft.when === "later" ? (
-              <>
-                <div className="grid grid-cols-4 gap-2" role="group" aria-label="Day">
-                  {days.map((day) => (
-                    <button key={day.id} type="button" aria-pressed={draft.day === day.id} onClick={() => patch({ day: day.id })} className={`min-h-16 rounded-2xl border text-center ${draft.day === day.id ? "border-gold bg-gold text-ink-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-card))]"}`}>
-                      <span className="block text-xs">{day.name}</span>
-                      <span className="text-lg font-bold">{day.num}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Time of day">
-                  {(["morning", "afternoon", "evening"] as const).map((band) => (
-                    <button key={band} type="button" aria-pressed={draft.band === band} onClick={() => patch({ band })} className={chipClass(draft.band === band)}>{band[0].toUpperCase() + band.slice(1)}</button>
-                  ))}
-                </div>
-              </>
-            ) : null}
-          </fieldset>
+          <RideWhereField
+            label={whereDisplay}
+            onSearch={() => setPlaceFlowOpen(true)}
+            whenLabel={draft.when === "later" && chosenSlot ? slotWhenLabel(chosenSlot.startsAt) : "Now"}
+            showClock={draft.when === "later" && !!chosenSlot}
+            whenOpen={whenOpen}
+            onToggleWhen={() => setWhenOpen((o) => !o)}
+          />
+          <LaundryLocations
+            value={{
+              locationId: draft.placeId,
+              label: draft.placeLabel || undefined,
+              address: draft.address,
+              area: draft.area,
+              lat: draft.lat ?? undefined,
+              lng: draft.lng ?? undefined,
+            }}
+            onChange={applyPickedPlace}
+          />
+          {needsPin ? (
+            <p role="status" className="text-sm text-ink-500">
+              This saved place needs a map pin.{" "}
+              <button type="button" onClick={() => setPlaceFlowOpen(true)} className="font-bold text-gold">Pin it on the map</button>
+            </p>
+          ) : null}
+          {draft.when === "later" && !validWhen ? (
+            <p role="status" className="text-sm text-ink-500">
+              That time slot is no longer available.{" "}
+              <button type="button" onClick={() => setWhenOpen(true)} className="font-bold text-gold">Pick another time</button>
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -366,7 +406,7 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
           <ReviewRow icon={<Droplets className="h-4 w-4" />} kicker="Job" title={`${trade.name}: ${summary || "the problem you described"}`} onEdit={() => patch({ step: 1 })} />
           <ReviewRow icon={<Camera className="h-4 w-4" />} kicker="Photo and voice" title={`${draft.photoDataUrl ? "1 photo" : "No photo"}${draft.voiceDataUrl ? ", voice note" : ""}`} onEdit={() => patch({ step: 1 })} />
           <ReviewRow icon={<MapPin className="h-4 w-4" />} kicker="Where" title={[draft.placeLabel, draft.area || draft.address].filter(Boolean).join(", ") || draft.address} onEdit={() => patch({ step: 2 })} />
-          <ReviewRow icon={<Check className="h-4 w-4" />} kicker="When" title={draft.when === "later" && draft.band ? scheduledLabel(draft.day, draft.band) : "As soon as possible"} onEdit={() => patch({ step: 2 })} />
+          <ReviewRow icon={<Check className="h-4 w-4" />} kicker="When" title={draft.when === "later" && chosenSlot ? fixScheduledLabel(chosenSlot.startsAt) : "As soon as possible"} onEdit={() => patch({ step: 2 })} />
           <p className="flex gap-2 rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 text-sm leading-relaxed">
             <Check className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden />
             No payment yet. You pay only when you accept a quote, and Peebee holds it until you confirm the job is done.
@@ -386,28 +426,27 @@ function FixWizard({ trade, config }: { trade: FixTrade; config: Config }) {
       <Notice text={localError ?? undefined} />
       <Notice failure={failure} />
       {busy ? <p role="status" className="text-sm font-semibold text-gold">Posting your job…</p> : null}
-      {mapOpen ? (
-        <LocationMapPicker
-          initial={draft.lat != null && draft.lng != null ? { lat: draft.lat, lng: draft.lng } : undefined}
-          onCancel={() => setMapOpen(false)}
-          onConfirm={(loc) => { applyPin(loc, patch); setMapOpen(false); }}
+      <WhenSheet
+        open={whenOpen}
+        onClose={() => setWhenOpen(false)}
+        days={days}
+        minLeadMinutes={minLeadMinutes}
+        nowSub="As soon as a pro can come"
+        chosen={chosenSlot}
+        onNow={() => patch({ when: "asap", slotId: null })}
+        onPick={(s) => patch({ when: "later", slotId: s.id })}
+      />
+      {placeFlowOpen ? (
+        <PlaceFlow
+          concept="shopping"
+          initial={draft.address.trim() ? { destination: { label: draft.placeLabel || draft.area || draft.address, area: draft.area || null, address: draft.address || null, lat: draft.lat, lng: draft.lng } } : undefined}
+          labels={{ destination: "Where should the pro come?", confirm: "Use this place", search: "Where should the pro come?" }}
+          onDone={(r) => { void applyFromFlow(r.destination); }}
+          onClose={() => setPlaceFlowOpen(false)}
         />
       ) : null}
     </Shell>
   );
-}
-
-function pickSaved(place: SavedLocation, patch: (next: Partial<FixDraft>) => void) {
-  if (place.lat == null || place.lng == null) {
-    patch({ placeId: place.id, placeLabel: place.label, address: place.address || place.area || place.label, area: place.area ?? "", lat: null, lng: null });
-    return;
-  }
-  patch({ placeId: place.id, placeLabel: place.label, address: place.address || place.area || place.label, area: place.area ?? "", lat: place.lat, lng: place.lng });
-}
-
-function applyPin(loc: PickedLocation, patch: (next: Partial<FixDraft>) => void) {
-  const address = loc.address || loc.area || "Pinned location";
-  patch({ placeId: null, placeLabel: "", address, area: loc.area ?? "", lat: loc.lat, lng: loc.lng });
 }
 
 function Progress({ step }: { step: 1 | 2 | 3 }) {
@@ -444,9 +483,6 @@ function ReviewRow({ icon, kicker, title, onEdit }: { icon: React.ReactNode; kic
 
 function chipClass(on: boolean) {
   return `inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-sm font-semibold ${on ? "bg-gold text-ink-gold" : "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink"}`;
-}
-function wideClass(on: boolean) {
-  return `min-h-12 rounded-full px-3 text-sm font-semibold ${on ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`;
 }
 
 function PhotoSlot({ draft, prompt, onChange }: { draft: FixDraft; prompt: string; onChange: (value: string | null) => void }) {
