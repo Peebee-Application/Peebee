@@ -130,7 +130,8 @@ export function HireHome() {
       <div className="hr-where">
         <Search size={20} strokeWidth={2.2} aria-hidden />
         <input
-          type="search"
+          type="text"
+          inputMode="search"
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder="Who do you need?"

@@ -13,7 +13,7 @@
 
 .hr-where { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 6px 0 16px; border-radius: 999px; background: rgb(var(--surface-muted)); }
 .hr-where > svg { flex: none; display: block; color: rgb(var(--color-ink-500)); }
-.hr-where input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font-size: 17px; font-weight: 600; color: rgb(var(--color-ink)); }
+.hr-where input { appearance: none; -webkit-appearance: none; padding: 0; flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font-size: 17px; font-weight: 600; color: rgb(var(--color-ink)); }
 .hr-where input::placeholder { color: rgb(var(--color-ink-500)); opacity: 1; }
 .hr-when { flex: none; height: 44px; padding: 0 12px; border-radius: 999px; border: 0; background: rgb(var(--surface-card)); box-shadow: 0 1px 2px rgb(10 10 10 / .08); font-size: 15px; font-weight: 700; color: rgb(var(--color-ink)); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .hr-when svg { display: block; flex: none; }
