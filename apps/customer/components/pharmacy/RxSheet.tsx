@@ -124,9 +124,9 @@ export function RxSheet({
     !open
       ? null
       : step === "photo"
-        ? { tone: "step", label: "Next: details", sublabel: file ? "Photo added" : "Add a photo first", disabled: !file, onClick: () => setStep("details") }
+        ? { tone: "step", label: "Details", sublabel: file ? "Photo ready" : "Add photo first", disabled: !file, onClick: () => setStep("details") }
         : step === "details"
-          ? { tone: "gold", label: busy ? "Sending…" : "Send to pharmacist", disabled: busy || !pharmacyId || unavailable, busy, onClick: () => void send() }
+          ? { tone: "gold", label: busy ? "Sending…" : "Send prescription", disabled: busy || !pharmacyId || unavailable, busy, onClick: () => void send() }
           : { tone: "step", label: "Done", onClick: onClose },
     3,
   );

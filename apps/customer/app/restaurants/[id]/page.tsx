@@ -586,7 +586,7 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
         )}
         <div className="customer-nav-shell flex w-full items-stretch">
           <div className="customer-nav-anchor"><button type="button" aria-label={t("restaurant_back_to_menu")} onClick={onBack} className="customer-nav-anchor-button"><ChevronLeft aria-hidden /></button></div>
-          <NavAction action={{ label: unavailableMessage ?? (missingRequired.length > 0 ? `${t("restaurant_choose")} ${missingRequired[0].name}` : addedAnim ? "Added to cart" : "Add to cart"), detail: formatUgx(configuredTotal), disabled: !!unavailableMessage || missingRequired.length > 0, onClick: handleAdd }} />
+          <NavAction action={{ label: unavailableMessage ?? (missingRequired.length > 0 ? `${t("restaurant_choose")} ${missingRequired[0].name}` : addedAnim ? "Added" : "Add to cart"), detail: formatUgx(configuredTotal), disabled: !!unavailableMessage || missingRequired.length > 0, onClick: handleAdd }} />
         </div>
       </div>
     </>
@@ -1289,7 +1289,7 @@ export default function RestaurantPage() {
           }
         : {
             tone: "cart",
-            label: "View cart",
+            label: "Cart",
             sublabel: `${cartCount} item${cartCount === 1 ? "" : "s"}`,
             count: cartCount,
             detail: formatUgx(itemsTotal),

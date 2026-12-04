@@ -55,7 +55,7 @@ export function OrderFollowUp({ order, itemCount, enabled = true }: { order: Ord
   useEffect(() => {
     if (arrival && arrivalDialog.current && !arrivalDialog.current.open) arrivalDialog.current.showModal();
   }, [arrival]);
-  useRegisterNavPrimaryAction(enabled && active && !arrival ? { label: "FOLLOW UP", icon: BellRing, onClick: () => { setError(""); setOpen(true); } } : null, 1);
+  useRegisterNavPrimaryAction(enabled && active && !arrival ? { label: "Follow up", icon: BellRing, onClick: () => { setError(""); setOpen(true); } } : null, 1);
   useRegisterNavBack(open, () => setOpen(false), 2);
   async function call() {
     if (!selected || lock.current) return;

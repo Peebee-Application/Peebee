@@ -95,11 +95,11 @@ export function HiveHome() {
     : selected
       ? {
           tone: "step",
-          label: `Next: choose ${TRADE[selected.id].noun}`,
+          label: `Book ${TRADE[selected.id].noun}`,
           sublabel: [when === "later" ? (preset?.label ?? "Pick a time") : "Now", effectiveMatching ? MATCHING_LABEL[effectiveMatching] : null].filter(Boolean).join(" · "),
           onClick: () => router.push(bookingHref(TRADE[selected.id].href, { matching: effectiveMatching, when, at: preset?.at })),
         }
-      : { tone: "step", label: "Next: pick a service", sublabel: "Tap Clean, Laundry or Fix", disabled: true, onClick: () => {} };
+      : { tone: "step", label: "Choose service", sublabel: "Clean, Laundry or Fix", disabled: true, onClick: () => {} };
   useRegisterNavPrimaryAction(navAction);
 
   return (
