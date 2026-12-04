@@ -582,7 +582,7 @@ const STRINGS: Record<string, { en: string; lg: string }> = {
   list_add_at_least_one: { en: "Add at least one item.", lg: "Ongeza ekintu okumu okumala." },
   list_record_voice: { en: "Record a voice note describing what you need.", lg: "Wandiika obubaka bw'eddoboozi obunnyonnyola ky'oyagala." },
   list_enter_total: { en: "Enter the total amount.", lg: "Teekamu omuwendo gwonna." },
-  list_next_delivery: { en: "Next: delivery location", lg: "Ekiddako: ekifo eky'okutuusaayo" },
+  list_next_delivery: { en: "Delivery", lg: "Okutuusaayo" },
   list_slide_to_send: { en: "Slide to send shopping list", lg: "Seeza osindike olukalala" },
   list_order_sent: { en: "Order Sent!", lg: "Ekiragiddwa Kisindiddwa!" },
   list_back_to_items: { en: "← Back to items", lg: "← Ddayo ku bintu" },

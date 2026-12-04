@@ -17,7 +17,7 @@ export const JOB_TYPE: Record<TalentJobType, { label: string; blurb: string; sho
 };
 
 export const EMPLOYMENT: Record<string, string> = { full_time: "Full time", part_time: "Part time", contract: "Contract", casual: "Casual", internship: "Internship" };
-export const RATE_TYPE: Record<string, string> = { hour: "per hour", day: "per day", job: "per job", negotiable: "negotiable" };
+export const RATE_TYPE: Record<string, string> = { hour: "per hour", day: "per day", week: "per week", month: "per month", job: "per job", negotiable: "negotiable" };
 
 export const STATUS: Record<string, { label: string; tone: "gold" | "neutral" | "good" | "bad" }> = {
   pending_review: { label: "Waiting for review", tone: "gold" },

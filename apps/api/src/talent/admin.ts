@@ -12,6 +12,13 @@ import { resolveDispute } from "./contracts.js";
 import { inDays, parseList, tell, ratingOf, type Row } from "./service.js";
 import { clearSandboxDemo, seedSandboxDemo } from "./seed.js";
 import { getTalentSettings, setTalentSettings, talentSettingsSchema } from "./settings.js";
+import { cvReady, missingApprovedDocuments } from "./customer-view.js";
+
+/** Required documents not yet approved for a worker. Empty until migration 0186 adds documents (old behaviour). */
+async function approvalGate(userId: string): Promise<{ missing: string[] }> {
+  if (!(await cvReady())) return { missing: [] };
+  return { missing: (await missingApprovedDocuments([userId])).get(userId) ?? [] };
+}
 
 export const adminRoutes = new Hono();
 
@@ -336,10 +343,32 @@ const workerActions = {
 for (const [action, spec] of Object.entries(workerActions)) {
   adminRoutes.post(`/admin/workers/:id/${action}`, requirePermission("talent.manage"), async (c) => {
     const user = c.get("user");
-    const note = z.object({ note: z.string().trim().max(300).optional() }).safeParse(await c.req.json().catch(() => ({})));
+    const body = await c.req.json().catch(() => ({}));
+    const note = z.object({ note: z.string().trim().max(300).optional() }).safeParse(body);
     const id = (c.req.param("id") as string);
+    let overridden: { reason: string; missing: string[] } | null = null;
+    if (spec.status === "approved") {
+      // Listing a Hire worker needs every required document approved. Only a Super Admin may approve without them,
+      // and only by asking for it with a reason. This is checked here, not just hidden in the admin UI.
+      const gate = await approvalGate(id);
+      if (gate.missing.length) {
+        if (user.adminRole !== "super_admin") {
+          return c.json({ error: "documents_incomplete", missing: gate.missing, message: "Approve every required document first. Only a Super Admin can override." }, 403);
+        }
+        const o = z.object({ override: z.literal(true), reason: z.string().trim().min(5).max(500) }).safeParse(body);
+        if (!o.success) return c.json({ error: "documents_incomplete", missing: gate.missing, message: "Documents are not all approved. To approve anyway, turn on override and give a reason." }, 409);
+        overridden = { reason: o.data.reason, missing: gate.missing };
+      }
+    }
     const res = await db.execute({ sql: "UPDATE talent_profiles SET status = ?, status_note = ?, updated_at = datetime('now') WHERE user_id = ?", args: [spec.status, note.success ? note.data.note ?? null : null, id] });
     if (!res.rowsAffected) return c.json({ error: "not_found" }, 404);
+    if (overridden) {
+      await db.execute({ sql: "UPDATE talent_profiles SET approved_override = 1, override_by = ?, override_reason = ?, override_at = datetime('now') WHERE user_id = ?", args: [user.sub, overridden.reason, id] });
+      await logActivity({
+        actor: user, action: `talent.worker.${action}_override`, summary: `Worker profile ${spec.verb} by Super Admin override (missing: ${overridden.missing.join(", ")})`,
+        entityType: "talent_profile", entityId: id, after: { status: spec.status, override: true, reason: overridden.reason, missing: overridden.missing }, ip: ip(c),
+      });
+    }
     await db.execute({ sql: "UPDATE talent_reports SET status = 'actioned', resolved_by = ?, resolved_at = datetime('now') WHERE target_type = 'profile' AND target_id = ? AND source = 'screening' AND status = 'open'", args: [user.sub, id] });
     await logActivity({ actor: user, action: `talent.worker.${action}`, summary: `Worker profile ${spec.verb}`, entityType: "talent_profile", entityId: id, after: { status: spec.status }, ip: ip(c) });
     tell(id, `Your Jobs profile was ${spec.verb}`, note.success && note.data.note ? note.data.note : spec.status === "approved" ? "You can now apply for work and appear in search." : "Open Jobs for details.", "/services/hire");

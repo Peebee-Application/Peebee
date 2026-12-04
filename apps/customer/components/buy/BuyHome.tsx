@@ -393,7 +393,7 @@ export function BuyHome() {
   const shopCount = new Set(cart.items.filter((i) => i.selected).map((i) => i.storeId)).size;
 
   // ---- nav ------------------------------------------------------------------
-  const sendLabel = `${parsed.length} item${parsed.length === 1 ? "" : "s"}${pricedCount ? ` · ≈ ${ugx(estimate)}` : ""} + delivery`;
+  const sendLabel = `${parsed.length} item${parsed.length === 1 ? "" : "s"}${pricedCount ? ` · ≈ ${ugx(estimate)}` : ""}`;
   const navAction = listOpen
     ? null
     : parsed.length > 0
@@ -401,7 +401,7 @@ export function BuyHome() {
       : cart.totalQuantity > 0
         ? {
             tone: "cart" as const, label: "View cart", detail: ugx(cart.total),
-            sublabel: `${cart.selectedCount} item${cart.selectedCount === 1 ? "" : "s"}${shopCount > 1 ? ` · ${shopCount} shops · one rider` : ""}`,
+            sublabel: `${cart.selectedCount} item${cart.selectedCount === 1 ? "" : "s"}${shopCount > 1 ? ` · ${shopCount} shops` : ""}`,
             onClick: () => setBagOpen(true),
           }
         : null;

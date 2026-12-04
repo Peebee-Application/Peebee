@@ -77,6 +77,12 @@ async function setup(opts: { freeAccess?: boolean } = {}) {
   const admin = await mkUser("admin_t", { role: "admin" });
 
   /** A worker with an approved, activated profile. */
+  // Listing a worker needs their verification documents approved (migration 0186); seed them as already reviewed.
+  const seedApprovedDocs = async (id: string) => {
+    for (const kind of ["lc1_letter", "national_id", "referee", "residence"]) {
+      await client.execute({ sql: "INSERT OR IGNORE INTO talent_documents (id, user_id, kind, status) VALUES (?, ?, ?, 'approved')", args: [`doc_${id}_${kind}`, id, kind] });
+    }
+  };
   const mkWorker = async (id: string, o: { role?: "customer" | "rider"; wallet?: number; categories?: string[]; approve?: boolean; name?: string } = {}) => {
     const token = await mkUser(id, { role: o.role, wallet: o.wallet, name: o.name });
     const res = await call("/profile", {
@@ -84,6 +90,7 @@ async function setup(opts: { freeAccess?: boolean } = {}) {
       body: { headline: `Reliable helper ${id}`, bio: "Ten years of experience in the field.", categoryIds: o.categories ?? [CLEANING], skills: ["cleaning", "laundry"], area: "Kololo", ...KAMPALA, radiusKm: 20, rateType: "day", rateUgx: 30000 },
     });
     assert.equal(res.status, 200, JSON.stringify(res.json));
+    await seedApprovedDocs(id);
     if (o.approve !== false) {
       const ok = await call(`/admin/workers/${id}/approve`, { token: admin, body: {} });
       assert.equal(ok.status, 200, JSON.stringify(ok.json));

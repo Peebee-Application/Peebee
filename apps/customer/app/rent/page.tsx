@@ -247,8 +247,8 @@ export default function RentPage() {
     selectedVehicle && bookingStep === "details"
       ? {
           tone: "step",
-          label: busy === "availability" ? "Checking availability…" : "Continue",
-          sublabel: "Verification and payment",
+          label: busy === "availability" ? "Checking…" : "Continue",
+          sublabel: "Verify & pay",
           disabled: busy === "availability" || periodOff,
           busy: busy === "availability",
           onClick: () => (document.getElementById("rent-details-form") as HTMLFormElement | null)?.requestSubmit(),
@@ -257,8 +257,9 @@ export default function RentPage() {
         ? {
             tone: "gold",
             confirmation: true,
-            label: busy === selectedVehicle.id ? "Processing payment…" : `Pay ${ugx(rentalTotal)}`,
-            sublabel: "From wallet",
+            label: busy === selectedVehicle.id ? "Paying…" : "Pay",
+            detail: ugx(rentalTotal),
+            sublabel: "Wallet",
             disabled: busy === selectedVehicle.id,
             busy: busy === selectedVehicle.id,
             onClick: () => placeRental(selectedVehicle),

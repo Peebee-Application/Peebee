@@ -56,7 +56,8 @@ mediaRoutes.post("/channels/media", requireAuth, bodyLimit({ maxSize: 101 * 1024
 mediaRoutes.get("/public/media/*", async (c) => {
   const key = decodeURIComponent(new URL(c.req.url).pathname.replace(/^\/v1\/public\/media\//, ""));
   // Product photos and videos from the add-item wizard are public too (marketplace/store-items.ts).
-  if (!(key.startsWith(PUBLIC_MEDIA_PREFIX) || key.startsWith("store-media/")) || key.includes("..")) return c.json({ error: "not_found" }, 404);
+  // Hire showcase photos and videos are public too (talent/hire-files.ts). Hire documents (talent-docs/) never are.
+  if (!(key.startsWith(PUBLIC_MEDIA_PREFIX) || key.startsWith("store-media/") || key.startsWith("talent-media/")) || key.includes("..")) return c.json({ error: "not_found" }, 404);
   const object = await getR2Bucket().get(key);
   if (!object) return c.json({ error: "not_found" }, 404);
   return new Response(object.body, { headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream"), "Cache-Control": "public, max-age=31536000, immutable" } });

@@ -170,12 +170,13 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
   const minWhen = toLocalInput(new Date(Date.now() + (minLead + 1) * 60_000));
   const maxWhen = toLocalInput(new Date(Date.now() + settings.maxAdvanceDays * 86_400_000));
 
-  const payLabel = !service ? "" : isQuote ? `Book and hold ${formatUgx(service.calloutFeeUgx)}` : `Book and pay ${formatUgx(service.unitPriceUgx * effectiveQuantity)}`;
+  const payAmount = !service ? undefined : formatUgx(isQuote ? service.calloutFeeUgx : service.unitPriceUgx * effectiveQuantity);
+  const payLabel = !payAmount ? "" : isQuote ? `Book and hold ${payAmount}` : `Book and pay ${payAmount}`;
   // Steps are driven from the nav: a step button until a service is chosen, then solid gold to pay.
   useRegisterNavPrimaryAction(
     service
-      ? { tone: "gold", confirmation: true, label: busy ? "Booking..." : payLabel, sublabel: "Held by Peebee until you confirm", icon: Wallet, busy, disabled: busy, onClick: attempt }
-      : { tone: "step", label: "Next: choose a service", sublabel: "Pick one above", disabled: true, onClick: () => {} },
+      ? { tone: "gold", confirmation: true, label: busy ? "Booking…" : "Pay", confirmationLabel: isQuote ? "Slide to hold" : "Slide to pay", detail: payAmount, sublabel: "Held until done", icon: Wallet, busy, disabled: busy, onClick: attempt }
+      : { tone: "step", label: "Choose service", sublabel: "Pick one above", disabled: true, onClick: () => {} },
   );
 
   function submit(e: React.FormEvent) {

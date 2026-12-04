@@ -1,6 +1,7 @@
 import "@peebee/shared/auth.css";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import "./hire/hire.css";
 import { AppShell } from "../components/AppShell";
 import { AuthProvider } from "../lib/auth-context";
 import { ServiceWorkerRegister } from "../components/ServiceWorkerRegister";

@@ -172,7 +172,7 @@ export function ShoppingListModal({ onClose, initialItems }: { onClose: () => vo
     step === "items"
       ? { tone: "step", label: t("list_next_delivery"), detail: total > 0 ? currency(total) : undefined, onClick: goToLocation }
       : !choosing && delivery
-        ? { tone: "step", label: busy ? "Please wait…" : "Next: payment", detail: total > 0 ? currency(total) : undefined, disabled: busy, busy, onClick: () => void submit().catch(() => {}) }
+        ? { tone: "step", label: busy ? "Please wait…" : "Payment", detail: total > 0 ? currency(total) : undefined, disabled: busy, busy, onClick: () => void submit().catch(() => {}) }
         : null,
   );
 

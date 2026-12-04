@@ -386,7 +386,7 @@ export function RideHome() {
         ? {
             tone: "gold" as const,
             label: offering ? "Sending offer…" : `Offer ${formatUgx(nyfValue)}`,
-            sublabel: ["Boda", stops.length ? `${stops.length} stop${stops.length === 1 ? "" : "s"}` : null, "riders accept or counter"].filter(Boolean).join(" · "),
+            sublabel: ["Boda", stops.length ? `${stops.length} stop${stops.length === 1 ? "" : "s"}` : null, "Accept or counter"].filter(Boolean).join(" · "),
             icon: HandCoins,
             disabled: offering,
             onClick: () => void sendOffer(),
@@ -394,7 +394,7 @@ export function RideHome() {
         : chosen
         ? {
             tone: chosen.direct ? ("gold" as const) : ("step" as const),
-            label: chosen.direct ? `Book ${chosen.prefer === "car" ? "Car" : chosen.title}` : `Next: ${chosen.title} details`,
+            label: chosen.direct ? `Book ${chosen.prefer === "car" ? "Car" : chosen.title}` : `${chosen.title} details`,
             sublabel: [chosen.navSub ?? null, whenLabel(whenAt), passenger ? `for ${passenger.name}` : null].filter(Boolean).join(" · "),
             detail: chosen.fare != null ? formatUgx(chosen.fare) : undefined,
             icon: chosen.icon,
@@ -405,16 +405,16 @@ export function RideHome() {
           }
         : { tone: "step" as const, label: "Checking prices…", disabled: true, onClick: () => {} }
       : offerLive && bestCounter
-        ? { tone: "gold" as const, label: accepting ? "Accepting…" : `Accept ${bestCounter.rider_name ?? "rider"}`, sublabel: "Cheapest counter", detail: formatUgx(bestCounter.amount), icon: Check, disabled: accepting, onClick: () => void acceptCounter(bestCounter) }
+        ? { tone: "gold" as const, label: accepting ? "Accepting…" : `Accept ${bestCounter.rider_name ?? "rider"}`, sublabel: "Best offer", detail: formatUgx(bestCounter.amount), icon: Check, disabled: accepting, onClick: () => void acceptCounter(bestCounter) }
       : offerLive
         ? nextRaise
-          ? { tone: "step" as const, label: `Raise to ${formatUgx(nextRaise)}`, sublabel: "Waiting for riders to accept or counter", icon: HandCoins, onClick: () => void api.raiseFareOffer(active!.id, { amount: nextRaise }, `raise-${active!.id}-${nextRaise}`).then(refreshActive, refreshActive) }
-          : { tone: "step" as const, label: "Waiting for riders…", sublabel: extras.offer ? `Your offer ${formatUgx(extras.offer.amount)}` : undefined, disabled: true, onClick: () => {} }
+          ? { tone: "step" as const, label: `Raise to ${formatUgx(nextRaise)}`, sublabel: "Waiting for riders", icon: HandCoins, onClick: () => void api.raiseFareOffer(active!.id, { amount: nextRaise }, `raise-${active!.id}-${nextRaise}`).then(refreshActive, refreshActive) }
+          : { tone: "step" as const, label: "Waiting for riders…", sublabel: extras.offer ? `Offer ${formatUgx(extras.offer.amount)}` : undefined, disabled: true, onClick: () => {} }
       : active && active.rider_id && active.stage === "Match" && active.payment_rail === "escrow"
-        ? { tone: "gold" as const, label: "Pay to confirm ride", sublabel: firstName ? `${firstName} is matched` : "Your rider is matched", icon: Wallet, onClick: () => router.push(`/orders/${active.id}/pay`) }
+        ? { tone: "gold" as const, label: "Pay for ride", sublabel: firstName ? `${firstName} matched` : "Rider matched", icon: Wallet, onClick: () => router.push(`/orders/${active.id}/pay`) }
       : active
-        ? { tone: "step" as const, label: firstName ? `Track ${firstName}` : "Track your ride", sublabel: "Live map, chat and PIN", onClick: () => router.push(`/orders/${active.id}`) }
-        : { tone: "step" as const, label: "Next: choose destination", sublabel: `${PREFER_LABEL[prefer]} · ${whenLabel(whenAt)}`, onClick: openPicker };
+        ? { tone: "step" as const, label: firstName ? `Track ${firstName}` : "Track ride", sublabel: "Live map & PIN", onClick: () => router.push(`/orders/${active.id}`) }
+        : { tone: "step" as const, label: "Set destination", sublabel: `${PREFER_LABEL[prefer]} · ${whenLabel(whenAt)}`, onClick: openPicker };
   useRegisterNavPrimaryAction(navAction);
   useRegisterNavBack(!!route && !handoff && !placeFlow && !stopPicker, () => { setRoute(null); setStops([]); setNyfOn(false); setFull(false); });
 

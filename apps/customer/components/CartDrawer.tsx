@@ -140,7 +140,6 @@ export function CartDrawer({
       ? {
           tone: "step",
           label: items.length > 0 ? "Continue to delivery" : "Continue shopping",
-          icon: ArrowRight,
           disabled: items.length > 0 && selectedCount === 0,
           onClick: items.length > 0 ? proceedToCheckout : onClose,
         }
@@ -297,7 +296,7 @@ export function CartDrawer({
             {!navPresent && (
               <div className="customer-nav-shell cart-reveal-nav">
                 <div className="customer-nav-anchor"><button type="button" className="customer-nav-anchor-button" aria-label="Back to shopping" onClick={onClose}><ChevronLeft aria-hidden /></button></div>
-                <NavAction action={{ label: "Continue to delivery", icon: ArrowRight, disabled: selectedCount === 0, onClick: proceedToCheckout }} />
+                <NavAction action={{ label: "Continue to delivery", disabled: selectedCount === 0, onClick: proceedToCheckout }} />
               </div>
             )}
           </footer>

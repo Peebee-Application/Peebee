@@ -93,6 +93,7 @@ import { phoneProofRoutes } from "./public/phone-proof-routes.js";
 import { merchantPortalRoutes } from "./merchant-portal/routes.js";
 import { workRoutes } from "./work/routes.js";
 import { talentRoutes } from "./talent/routes.js";
+import { talentFileRoutes } from "./talent/hire-files.js";
 import { pharmacyRoutes } from "./pharmacy/routes.js";
 import { educationAdminRoutes } from "./education/admin.js";
 import { tvRoutes } from "./education/classroom.js";
@@ -364,6 +365,8 @@ app.route("/v1", phoneProofRoutes);
 app.route("/v1", merchantPortalRoutes);
 app.route("/v1/work", workRoutes);
 app.route("/v1/talent", talentRoutes);
+// Signed, expiring addresses for private Hire documents (owner and staff only); no session needed.
+app.route("/v1", talentFileRoutes);
 app.route("/v1/pharmacy", pharmacyRoutes);
 app.route("/v1/education", educationRoutes);
 app.route("/v1", educationAdminRoutes);
