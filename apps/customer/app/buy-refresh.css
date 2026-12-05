@@ -79,10 +79,15 @@
   .buy-home .buy-search__btn { width: 36px; }
 }
 /* Keep the Buy variant picker attached to the photo card. */
-.buy-home .buy-product--photo { min-width: 0; padding: 0; border: 4px solid white; border-radius: 20px; }
+.buy-home .buy-product--photo {
+  min-width: 0;
+  padding: 0;
+  border: var(--product-card-border) solid white;
+  border-radius: var(--product-card-radius);
+}
 .buy-home .buy-product--photo .buy-thumb {
   position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto;
-  overflow: hidden; border-radius: inherit; background: rgb(var(--surface-muted));
+  overflow: hidden; border-radius: 0; background: rgb(var(--surface-muted));
 }
 .buy-home .buy-product--photo .buy-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .buy-home .buy-product--photo .buy-product__row { position: absolute; inset: 0; display: block; padding: 0; pointer-events: none; }
