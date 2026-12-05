@@ -1303,10 +1303,11 @@ export default function Sales() {
             </div>
 
             {/* Filter Pills */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-[var(--border-faint)]">
+            <div className="filter-bar flex items-center gap-2 overflow-x-auto pb-2 border-b border-[var(--border-faint)]">
               <button
                 type="button"
                 onClick={() => setRecordFilter("all")}
+                aria-pressed={recordFilter === "all"}
                 className={`sales-tab ${
                   recordFilter === "all" ? "sales-tab-active" : ""
                 }`}
@@ -1321,6 +1322,7 @@ export default function Sales() {
                     key={t}
                     type="button"
                     onClick={() => setRecordFilter(t)}
+                    aria-pressed={recordFilter === t}
                     className={`sales-tab ${
                       recordFilter === t ? "sales-tab-active" : ""
                     }`}

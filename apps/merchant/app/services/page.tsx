@@ -608,7 +608,7 @@ export default function ServicesPlatformPage() {
           {activeTab === "bookings" && (
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2 overflow-x-auto">
+                <div className="filter-bar flex items-center gap-2 overflow-x-auto">
                   {["all", "pending", "confirmed", "in_progress", "completed", "cancelled"].map((st) => (
                     <button
                       key={st}
@@ -616,7 +616,7 @@ export default function ServicesPlatformPage() {
                       className={`rounded-xl px-3 py-1.5 text-xs font-bold capitalize transition-colors ${
                         bookingFilter === st ? "bg-ink text-cream" : "bg-surface-primary border border-ink/10 text-ink-600"
                       }`}
-                    >
+                     data-active={bookingFilter === st}>
                       {st.replace("_", " ")}
                     </button>
                   ))}

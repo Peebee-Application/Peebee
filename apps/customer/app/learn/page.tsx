@@ -657,7 +657,7 @@ function LearnHome() {
           </div>
 
           {schools.length > 1 && (
-            <div className="-mx-3.5 flex gap-2 overflow-x-auto px-3.5 pb-1" aria-label="Schools">
+            <div className="filter-bar -mx-3.5 flex gap-2 overflow-x-auto px-3.5 pb-1" aria-label="Schools">
               {schools.map((s) => (
                 <button
                   key={s.slug}

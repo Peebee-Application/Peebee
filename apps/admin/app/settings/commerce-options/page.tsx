@@ -28,7 +28,7 @@ export default function CommerceOptionsPage() {
         title="Store, digital & services options"
         description="Every way the web store, digital products, courses and services can work. The recommended choice is the default; the others are here to switch on. Choices that are not built yet are locked."
       />
-      <div role="tablist" aria-label="Module" className="flex flex-wrap gap-2">
+      <div role="tablist" aria-label="Module" className="filter-bar flex flex-wrap gap-2">
         {TABS.map((t) => (
           <button
             key={t.id}

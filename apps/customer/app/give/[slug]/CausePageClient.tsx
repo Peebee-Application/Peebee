@@ -182,7 +182,7 @@ export function CausePageClient({ slug }: { slug: string }) {
             <label className="block text-xs font-bold text-ink-500">A message (optional)
               <span className="field-box border border-[var(--border-faint)] mt-1 flex items-center rounded-2xl px-4"><input value={message} maxLength={300} onChange={(e) => setMessage(e.target.value)} className="h-12 w-full text-base text-ink outline-none" /></span>
             </label>
-            <div role="tablist" aria-label="How to pay" className="flex gap-2">
+            <div role="tablist" aria-label="How to pay" className="filter-bar flex gap-2">
               {canMomo && <button type="button" role="tab" aria-selected={method === "momo"} onClick={() => setMethod("momo")} className={`flex-1 rounded-full px-4 py-3 text-sm font-bold ${method === "momo" ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>Mobile money</button>}
               {canWallet && <button type="button" role="tab" aria-selected={method === "wallet"} onClick={() => setMethod("wallet")} className={`flex-1 rounded-full px-4 py-3 text-sm font-bold ${method === "wallet" ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>Peebee wallet</button>}
             </div>

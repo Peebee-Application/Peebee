@@ -112,7 +112,7 @@ export default function SalesPage() {
       {notice && <Notice tone="success" onClose={() => setNotice(null)}>{notice}</Notice>}
       {sales && !sales.ready && <Notice tone="info">These tools need a platform update that hasn&apos;t finished yet. Try again shortly.</Notice>}
 
-      <div role="tablist" className="flex gap-2">
+      <div role="tablist" className="filter-bar flex gap-2">
         {(["coupons", "bundles", "plans"] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded-full border px-4 py-2 text-lg font-semibold ${tab === t ? "border-gold bg-gold/15 text-ink" : "border-[var(--border-faint)] text-ink-500"}`}>
             {t === "coupons" ? "Coupons" : t === "bundles" ? "Bundles" : "School passes"}

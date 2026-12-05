@@ -1,0 +1,58 @@
+/* Standard for category, status, period and content-tab bars in every app.
+   Opt in on the row with .filter-bar. Keep the control's existing state and
+   handlers; mark selection with aria-selected/pressed/checked or data-active.
+   Carousels, bottom navigation, form fields and standalone actions stay separate. */
+.filter-bar.filter-bar {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  margin-inline: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 18px;
+  background: rgb(var(--color-cream-100, 241 238 228));
+  box-shadow: none;
+  scroll-padding-inline: 4px;
+  scrollbar-width: none;
+}
+.filter-bar::-webkit-scrollbar { display: none; }
+.filter-bar.filter-bar > :is(button, a, [role="tab"]) {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  height: auto;
+  margin: 0;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: rgb(var(--color-ink-500, 92 102 112));
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+.filter-bar.filter-bar > :is(button, a, [role="tab"]):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [aria-current="page"], [data-active="true"], .is-active, .is-on) {
+  background: rgb(var(--surface-card, 255 255 255));
+  color: rgb(var(--color-ink, 10 10 10));
+  box-shadow: var(--shadow-card, 0 1px 4px rgb(10 10 10 / .08));
+}
+.filter-bar.filter-bar > :is(button, a, [role="tab"]):focus-visible { outline: 2px solid rgb(var(--color-gold, 201 162 39)); outline-offset: -2px; }
+.filter-bar.filter-bar > button:disabled { opacity: .5; cursor: not-allowed; }
+.filter-bar.filter-bar > [data-pill-ind] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .filter-bar.filter-bar > :is(button, a, [role="tab"]) { transition: none; }
+}

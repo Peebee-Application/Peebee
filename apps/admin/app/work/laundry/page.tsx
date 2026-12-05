@@ -260,14 +260,14 @@ export default function AdminLaundryPage() {
   return (
     <div className="space-y-6">
       {/* Subnav */}
-      <div className="flex gap-2 border-b border-[var(--border-faint)] pb-3">
+      <div className="filter-bar flex gap-2 border-b border-[var(--border-faint)] pb-3">
         <button
           type="button"
           onClick={() => setTab("settings")}
           className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
             tab === "settings" ? "bg-gold text-ink" : "bg-[var(--surface-sunken)] text-ink-500 hover:text-ink"
           }`}
-        >
+         data-active={tab === "settings"}>
           Pricing & Rules
         </button>
         <button
@@ -276,7 +276,7 @@ export default function AdminLaundryPage() {
           className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
             tab === "packages" ? "bg-gold text-ink" : "bg-[var(--surface-sunken)] text-ink-500 hover:text-ink"
           }`}
-        >
+         data-active={tab === "packages"}>
           Packages ({packages.length})
         </button>
         <button
@@ -285,7 +285,7 @@ export default function AdminLaundryPage() {
           className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
             tab === "items" ? "bg-gold text-ink" : "bg-[var(--surface-sunken)] text-ink-500 hover:text-ink"
           }`}
-        >
+         data-active={tab === "items"}>
           Clothes Catalogue ({items.length})
         </button>
         <button
@@ -294,7 +294,7 @@ export default function AdminLaundryPage() {
           className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
             tab === "store" ? "bg-gold text-ink" : "bg-[var(--surface-sunken)] text-ink-500 hover:text-ink"
           }`}
-        >
+         data-active={tab === "store"}>
           Laundry store
         </button>
       </div>

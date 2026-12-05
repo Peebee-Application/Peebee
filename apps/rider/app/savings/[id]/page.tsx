@@ -90,7 +90,7 @@ export default function StageDetailPage() {
       </div>
 
       {detail.isGroupAdmin && (
-        <div className="flex gap-1 rounded-full bg-[rgb(var(--surface-muted))] p-1">
+        <div className="filter-bar flex gap-1 rounded-full bg-[rgb(var(--surface-muted))] p-1">
           {(["member", "admin"] as const).map((v) => (
             <button
               key={v}
@@ -99,7 +99,7 @@ export default function StageDetailPage() {
               className={`flex-1 rounded-full py-1.5 text-xs font-bold capitalize ${
                 view === v ? "bg-gold text-ink-gold" : "text-ink-500"
               }`}
-            >
+             data-active={view === v}>
               {v === "member" ? "Member" : "Administrator"}
             </button>
           ))}

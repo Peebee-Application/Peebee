@@ -102,7 +102,7 @@ export default function HomePage() {
         <h2 id="streams-heading" className="text-xl font-bold text-ink">
           What do you teach?
         </h2>
-        <div role="tablist" aria-label="Learning streams" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+        <div role="tablist" aria-label="Learning streams" className="filter-bar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
           {EDUCATION_STREAMS.map((stream) => {
             const ui = STREAM_UI[stream.id];
             const Icon = ui.icon;

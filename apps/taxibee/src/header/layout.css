@@ -1,3 +1,4 @@
+@import "../../../../packages/shared/filter-bar.css";
 @font-face {
   font-family: "Taxibee Roboto";
   src: url("/brand/header-roboto.ttf") format("truetype");

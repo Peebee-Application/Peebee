@@ -237,7 +237,7 @@ export default function AiKeysPage() {
       {data && (
         <div className="space-y-5">
           {roles.length > 1 && (
-            <div role="tablist" aria-label="Keys by role" className="flex flex-wrap gap-2">
+            <div role="tablist" aria-label="Keys by role" className="filter-bar flex flex-wrap gap-2">
               {(data.pools ?? []).map((t) => (
                 <button key={t.id} type="button" role="tab" aria-selected={pool === t.id} disabled={busy} onClick={() => void load(t.id)} className={`min-h-9 rounded-full border px-3 text-xs font-bold ${pool === t.id ? "border-gold bg-gold/15 text-ink" : "border-ink/10 text-ink-600"}`}>
                   {t.label} ({t.keys})
@@ -268,7 +268,7 @@ export default function AiKeysPage() {
               <h2 className="text-sm font-bold text-ink">Mode</h2>
               <p className="mt-1 text-xs text-ink-500">Used by Luganda list reading (translation and voice).</p>
             </div>
-            <div role="tablist" className="grid grid-cols-2 gap-2">
+            <div role="tablist" className="filter-bar grid grid-cols-2 gap-2">
               {(["test", "paid"] as const).map((m) => (
                 <button
                   key={m}

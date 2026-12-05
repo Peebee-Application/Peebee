@@ -23,7 +23,7 @@ export function RentalCarDetails({ vehicle, roundTripKm, routeLabel, fuelPrice, 
   const litres = tripDistanceKm != null && fuelUsePer100Km != null && fuelUsePer100Km > 0 ? tripDistanceKm * fuelUsePer100Km / 100 : null;
 
   return <div className="rounded-2xl border border-[var(--border-faint)] p-3">
-    <div role="tablist" aria-label={`${vehicle.name} details`} className="flex gap-2">
+    <div role="tablist" aria-label={`${vehicle.name} details`} className="filter-bar flex gap-2">
       {(["fuel", "specs"] as const).map((value) => <button key={value} ref={value === "fuel" ? fuelButton : specsButton} id={`${id}-${value}-tab`} type="button" role="tab" aria-selected={tab === value} aria-controls={`${id}-${value}-panel`} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)} onKeyDown={(event) => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         event.preventDefault();

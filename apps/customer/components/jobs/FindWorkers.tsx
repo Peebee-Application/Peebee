@@ -119,12 +119,12 @@ export function FindWorkers() {
         className="space-y-3"
       >
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="What do you need? e.g. plumber, tutor, designer" aria-label="Search workers" className={fieldClass} />
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div className="filter-bar flex gap-2 overflow-x-auto pb-1">
           <Chip on={segment === ""} onClick={() => setSegment("")}>All work</Chip>
           <Chip on={segment === "informal"} onClick={() => setSegment("informal")}>Trades & everyday</Chip>
           <Chip on={segment === "professional"} onClick={() => setSegment("professional")}>Professionals</Chip>
         </div>
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div className="filter-bar flex gap-2 overflow-x-auto pb-1">
           <Chip on={category === ""} onClick={() => setCategory("")}>Any</Chip>
           {cats.map((c) => (
             <Chip key={c.id} on={category === c.id} onClick={() => setCategory(category === c.id ? "" : c.id)}>{c.name}</Chip>

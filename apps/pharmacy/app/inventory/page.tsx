@@ -245,7 +245,7 @@ export default function PharmacyInventoryPage() {
       </div>
 
       {/* Categories Bar */}
-      <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+      <div className="filter-bar no-scrollbar flex gap-2 overflow-x-auto pb-1">
         {CATEGORIES.map((c) => {
           const active = selectedCategory === c;
           return (
@@ -258,7 +258,7 @@ export default function PharmacyInventoryPage() {
                   ? "bg-gold text-ink-gold font-black shadow-sm"
                   : "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500"
               }`}
-            >
+             data-active={active}>
               {c}
             </button>
           );

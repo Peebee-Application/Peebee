@@ -48,7 +48,7 @@ export function Seg<T extends string>({ value, onChange, options, wide = false, 
 }) {
   return (
     <div role="radiogroup" aria-label={label} data-testid={testId}
-      className={`grid shrink-0 gap-1 rounded-[20px] bg-black p-1 dark:border dark:border-white/10 dark:bg-[#000] ${wide ? "w-full" : ""}`}
+      className={`filter-bar grid shrink-0 gap-1 rounded-[20px] bg-black p-1 dark:border dark:border-white/10 dark:bg-[#000] ${wide ? "w-full" : ""}`}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
       {options.map((o) => (
         <button key={o.v} type="button" role="radio" aria-checked={value === o.v} aria-label={o.label} onClick={() => onChange(o.v)} data-testid={o.testId}

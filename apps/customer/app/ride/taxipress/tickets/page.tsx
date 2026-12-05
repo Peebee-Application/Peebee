@@ -34,7 +34,7 @@ export default function MyTicketsPage() {
       <header>
         <h1 className="page-title">My tickets</h1>
       </header>
-      <div role="tablist" className="grid grid-cols-2 gap-1 rounded-2xl bg-[rgb(var(--surface-muted))] p-1">
+      <div role="tablist" className="filter-bar grid grid-cols-2 gap-1 rounded-2xl bg-[rgb(var(--surface-muted))] p-1">
         {(["active", "past"] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`min-h-11 rounded-xl text-sm font-bold ${tab === t ? "bg-[rgb(var(--surface-card))] text-ink shadow-sm" : "text-ink-500"}`}>
             {t === "active" ? "Active" : "Past"}

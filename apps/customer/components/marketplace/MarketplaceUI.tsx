@@ -14,7 +14,7 @@ import { useLocationLabel } from "../../lib/use-location-label";
 import { ProductImage } from "../ProductImage";
 import "../../app/shopping-collection.css";
 import { defaultVariant, productPricing, type MarketVariant } from "../../lib/product-pricing";
-import { PushLink, usePillIndicator } from "../buy/motion";
+import { PushLink } from "../buy/motion";
 
 export { defaultVariant, productPricing, type MarketVariant };
 
@@ -119,15 +119,12 @@ export function PromoBanner({ eyebrow, title, body, icon }: { eyebrow: string; t
   );
 }
 
-/** Horizontal pill chips; the active one uses the brand accent. */
-export function CategoryChips({ items, active, onSelect, animatedIndicator = false }: {
+/** Shared inset-tab filter bar, used by every marketplace collection. */
+export function CategoryChips({ items, active, onSelect }: {
   items: string[]; active: string; onSelect: (item: string) => void; animatedIndicator?: boolean;
 }) {
-  const index = Math.max(0, items.indexOf(active));
-  const ref = usePillIndicator(animatedIndicator ? index : -1);
   return (
-    <div ref={animatedIndicator ? ref : undefined} role="tablist" aria-label="Categories" className={`shop-cats${animatedIndicator ? " is-animated" : ""}`}>
-      {animatedIndicator && <span data-pill-ind="" className="buy-ind" aria-hidden />}
+    <div role="tablist" aria-label="Categories" className="filter-bar shop-cats">
       {items.map((cat) => {
         const isActive = active === cat;
         return (
@@ -171,7 +168,7 @@ export function MarketProductCard({ product, fallbackCategory, onAdd }: { produc
   }
 
   return (
-    <article data-product-source={product.id} className="buy-press flex min-w-0 flex-col">
+    <article data-product-source={product.id} className="market-product-card buy-press flex min-w-0 flex-col">
       <PushLink href={`/product/${product.id}`} className="group block">
         <div className="relative aspect-[4/5] w-full overflow-hidden rounded-[22px] bg-[rgb(var(--surface-muted))] shadow-[var(--shadow-card)]">
           <ProductImage
@@ -194,7 +191,7 @@ export function MarketProductCard({ product, fallbackCategory, onAdd }: { produc
         <div className="mt-1 flex items-center justify-between gap-2">
           <p className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
             {pricing.from && <span className="shrink-0 text-[11px] font-medium text-ink-500">from</span>}
-            <span className="shrink-0 text-[13px] font-bold tabular-nums text-ink">{ugx(pricing.price)}</span>
+            <span className="market-product-price shrink-0 font-bold tabular-nums text-ink"><sup>UGX</sup> {pricing.price.toLocaleString()}</span>
             {pricing.compareAt != null && (
               <span className="truncate text-[10px] font-medium tabular-nums text-ink-500 line-through">
                 {pricing.compareAt.toLocaleString()}

@@ -121,7 +121,7 @@ export function WorkerDetail({ id }: { id: string }) {
         <div><b>{worker.ratingCount}</b><span>Reviews</span></div>
       </section>
 
-      <div className="hp-tabs" role="tablist" aria-label="Profile">
+      <div className="filter-bar hp-tabs" role="tablist" aria-label="Profile">
         {tabs.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={active === t.key} onClick={() => setTab(t.key)}>
             {t.label}{t.count ? <i>{t.count}</i> : null}

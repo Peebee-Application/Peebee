@@ -57,7 +57,7 @@ function PostsTab({ canModerate }: { canModerate: boolean }) {
   useEffect(load, [load]);
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
+      <div className="filter-bar flex flex-wrap gap-2">
         {["review", "published", "removed", "scheduled"].map((s) => (
           <button key={s} type="button" aria-pressed={status === s} onClick={() => setStatus(s)} className={`rounded-full px-4 py-2 text-xs font-bold capitalize ${status === s ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>{s === "review" ? "Waiting for review" : s}</button>
         ))}
@@ -141,7 +141,7 @@ function KycTab({ canReview }: { canReview: boolean }) {
   }, [open]);
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
+      <div className="filter-bar flex flex-wrap gap-2">
         {["pending", "approved", "rejected"].map((s) => (
           <button key={s} type="button" aria-pressed={status === s} onClick={() => { setOpen(null); setStatus(s); }} className={`rounded-full px-4 py-2 text-xs font-bold capitalize ${status === s ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>{s}</button>
         ))}
@@ -191,7 +191,7 @@ function CausesTab({ canReview }: { canReview: boolean }) {
   useEffect(load, [load]);
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
+      <div className="filter-bar flex flex-wrap gap-2">
         {["submitted", "live", "frozen", "ended", "rejected"].map((s) => (
           <button key={s} type="button" aria-pressed={status === s} onClick={() => setStatus(s)} className={`rounded-full px-4 py-2 text-xs font-bold capitalize ${status === s ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>{s === "submitted" ? "Waiting for approval" : s}</button>
         ))}
@@ -328,7 +328,7 @@ function Review() {
   const [tab, setTab] = useState<Tab>(initial);
   return (
     <SettingsPageShell title="Channels review" description="Posts, reports, identity checks, causes, payouts and the reward rate." loading={false}>
-      <div role="tablist" aria-label="Review queues" className="flex flex-wrap gap-2">
+      <div role="tablist" aria-label="Review queues" className="filter-bar flex flex-wrap gap-2">
         {TABS.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`rounded-full px-4 py-2 text-sm font-bold ${tab === t.id ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>{t.label}</button>
         ))}

@@ -424,7 +424,7 @@ export default function MerchantDetailPage() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-4 gap-1 rounded-full bg-[rgb(var(--surface-muted))] p-1">
+            <div className="filter-bar grid grid-cols-4 gap-1 rounded-full bg-[rgb(var(--surface-muted))] p-1">
               {(Object.keys(RANGE_LABEL) as AdminMerchantRange[]).map((option) => (
                 <button
                   key={option}

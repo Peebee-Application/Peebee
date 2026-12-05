@@ -71,7 +71,7 @@ export default function StreamsPage() {
       <h1 className="text-2xl font-black text-ink">Preview</h1>
 
       {/* Stream Tabs Bar */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+      <div className="filter-bar flex gap-1.5 overflow-x-auto pb-1">
         {EDUCATION_STREAMS.map((st) => {
           const isSelected = activeStream === st.id;
           return (
@@ -83,7 +83,7 @@ export default function StreamsPage() {
                   ? "bg-gold text-black shadow-sm font-black"
                   : "border border-[var(--border-faint)] bg-cream/70 text-ink-500 hover:text-ink dark:bg-black/40"
               }`}
-            >
+             data-active={isSelected}>
               <span className="text-lg">{st.icon}</span>
               <span>{st.title}</span>
               <span className="text-sm opacity-75">({st.ageBracket})</span>

@@ -350,7 +350,7 @@ export function RideModal({
   const effectiveCargo = cargoList.length > 0 ? cargoList : FALLBACK_CARGO_CATEGORIES;
   const luxurySchedule = schedule ? (
     <div className="space-y-2">
-      <div role="tablist" className="flex gap-2">
+      <div role="tablist" className="filter-bar flex gap-2">
         {(["now", "later"] as const).filter((w) => w === "later" || nowOk).map((w) => (
           <button key={w} type="button" role="tab" aria-selected={when === w} onClick={() => setWhen(w)}
             className={`min-h-9 flex-1 rounded-full px-3 text-xs font-bold ${when === w ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}>
@@ -484,7 +484,7 @@ export function RideModal({
           <div className="space-y-3">
             {schedule && (
               <div className="space-y-2">
-                <div role="tablist" className="flex gap-2">
+                <div role="tablist" className="filter-bar flex gap-2">
                   {(["now", "later"] as const).filter((w) => w === "later" || nowOk).map((w) => (
                     <button key={w} type="button" role="tab" aria-selected={when === w} onClick={() => setWhen(w)}
                       className={`min-h-9 flex-1 rounded-full px-3 text-xs font-bold ${when === w ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}>
@@ -546,7 +546,7 @@ export function RideModal({
           <div className="space-y-2">
             {schedule && (
               <div className="space-y-2">
-                <div role="tablist" className="flex gap-2">
+                <div role="tablist" className="filter-bar flex gap-2">
                   {(["now", "later"] as const).filter((w) => w === "later" || nowOk).map((w) => (
                     <button key={w} type="button" role="tab" aria-selected={when === w} onClick={() => setWhen(w)}
                       className={`min-h-9 flex-1 rounded-full px-3 text-xs font-bold ${when === w ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}>

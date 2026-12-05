@@ -60,7 +60,7 @@ export default function EmailKeysPage() {
         <section className="home-card space-y-3">
           <h2 className="font-bold text-ink">Live or testing</h2>
           <p className="text-xs text-ink-500">Email API mode is separate from the platform&apos;s live/sandbox setting. Both modes send real emails; charges and quotas follow the Resend account.</p>
-          <div role="tablist" aria-label="Email API mode" className="grid grid-cols-2 gap-2">
+          <div role="tablist" aria-label="Email API mode" className="filter-bar grid grid-cols-2 gap-2">
             {(["live", "test"] as const).map((mode) => <button key={mode} type="button" role="tab" aria-selected={settings.mode === mode} disabled={busy || !ready}
               onClick={() => setSettings({ ...settings, mode })}
               className={`min-h-11 rounded-full text-sm font-bold ${settings.mode === mode ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}>

@@ -63,7 +63,7 @@ function OrdersByModule() {
     <section className="home-card space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div><h2 className="text-lg font-extrabold text-ink">Orders</h2><p className="text-xs text-ink-500">Rides, parcels, shopping, food. Other income is under Money.</p></div>
-        <div className="flex rounded-full bg-[rgb(var(--surface-muted))] p-0.5">
+        <div className="filter-bar flex rounded-full bg-[rgb(var(--surface-muted))] p-0.5">
           {(["revenue", "profit"] as const).map((v) => (
             <button
               key={v}
@@ -72,14 +72,14 @@ function OrdersByModule() {
               className={`rounded-full px-3.5 py-2 text-sm font-bold ${
                 view === v ? "bg-[rgb(var(--surface-card))] text-ink shadow-sm" : "text-ink-500"
               }`}
-            >
+             data-active={view === v}>
               {v === "revenue" ? "Revenue" : "Income"}
             </button>
           ))}
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="filter-bar grid grid-cols-2 gap-2">
         {(Object.keys(RANGE_LABEL) as OrderOverviewRange[]).map((r) => (
           <button
             key={r}
@@ -88,7 +88,7 @@ function OrdersByModule() {
             className={`min-h-12 rounded-full px-4 py-2.5 text-base font-bold ${
               range === r ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink-500"
             }`}
-          >
+           data-active={range === r}>
             {RANGE_LABEL[r]}
           </button>
         ))}

@@ -386,7 +386,7 @@ export function VariationEditor({
       )}
       {mode === "sheet" && (
         <div className="sticky top-0 z-10 -mx-4 bg-[rgb(var(--surface-card))] px-4 pb-3.5">
-          <div className="grid grid-cols-2 gap-1.5 rounded-[20px] bg-black p-1.5 ring-1 ring-white/10" role="tablist">
+          <div className="filter-bar grid grid-cols-2 gap-1.5 rounded-[20px] bg-black p-1.5 ring-1 ring-white/10" role="tablist">
             {(["options", "variants"] as const).map((t) => {
               const on = tab === t;
               const Icon = t === "options" ? SlidersHorizontal : Layers;
