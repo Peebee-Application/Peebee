@@ -206,7 +206,13 @@ export default function LessonPage() {
 
       {lesson && (
         <>
-          {lesson.contentType === "assignment" && lesson.assignment && <AssignmentView lesson={lesson} onChanged={() => void refresh()} />}
+          {lesson.contentType === "assignment" && lesson.assignment && (
+            <AssignmentView
+              lesson={lesson}
+              onChanged={() => void refresh()}
+              onClose={() => router.push(`/learn/course/${id}`)}
+            />
+          )}
 
           {(lesson.contentType === "video" || lesson.contentType === "audio") && (
             <>
