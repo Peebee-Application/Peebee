@@ -3380,11 +3380,12 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
       commission = Number(fees?.delivery_commission ?? 0);
       payout = Math.max(0, used - funding.surcharge - Number(fees?.processing_fee_rider ?? 0) - commission - extra);
     } else {
-      const fees = computeCheckoutFees(await getMonetizationSettings(), { baseAmount: total - funding.discount, deliveryFee: Number(order.delivery_fee ?? 0), orderType: "shopping", payingWithWallet: false });
+      // Cash rail uses no external payment gateway, so external gateway processing fees must not be charged.
+      const fees = computeCheckoutFees(await getMonetizationSettings(), { baseAmount: total - funding.discount, deliveryFee: Number(order.delivery_fee ?? 0), orderType: "shopping", payingWithWallet: true });
       commission = fees.deliveryCommission;
       serviceFee = fees.serviceFee;
-      processingFeeCustomer = fees.processingFeeCustomer;
-      payout = -(fees.totalSurcharge + fees.deliveryCommission + fees.processingFeeRider + extra);
+      processingFeeCustomer = 0;
+      payout = -(fees.serviceFee + fees.deliveryCommission + extra);
     }
     try {
       const won = await settleLegacyShopping(order, { actorId: user.sub, payout, collected: funding.collected, refund, note: `Order settled once: rider wallet ${formatAmount(payout)}; unused budget returned ${formatAmount(refund)}` });
@@ -3550,20 +3551,21 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
       .execute({ sql: "SELECT COALESCE(SUM(discount), 0) AS d FROM offer_redemptions WHERE order_id = ? AND status IN ('pending', 'applied')", args: [id] })
       .then((r) => Number((r.rows[0] as Row).d))
       .catch(() => 0);
+    // Cash rail uses no external payment gateway, so external gateway processing fees must not be charged.
     const fees = computeCheckoutFees(monetizationSettings, {
-      baseAmount: total - cashDiscount,
+      baseAmount: Math.max(0, total - cashDiscount),
       deliveryFee: (order.delivery_fee as number | null) ?? 0,
       orderType: order.type as "parcel" | "shopping",
-      payingWithWallet: false,
+      payingWithWallet: true,
     });
-    cashOwed = fees.totalSurcharge + fees.deliveryCommission + fees.processingFeeRider;
-    const cashExtra = await extraCommissionFor(order, total - cashDiscount);
+    cashOwed = fees.serviceFee + fees.deliveryCommission;
+    const cashExtra = await extraCommissionFor(order, Math.max(0, total - cashDiscount));
     cashOwed += cashExtra;
     const cashOutcome = await settleOffersForOrder(order, cashOwed);
     cashOwed = Math.max(0, cashOwed - cashOutcome.commissionRelief);
     splitFacts = {
-      collected: total - cashDiscount, legacyCommission: fees.deliveryCommission, extraCommission: cashExtra, commissionRelief: cashOutcome.commissionRelief,
-      serviceFee: fees.serviceFee, processingFeeCustomer: fees.processingFeeCustomer, discount: cashDiscount,
+      collected: Math.max(0, total - cashDiscount), legacyCommission: fees.deliveryCommission, extraCommission: cashExtra, commissionRelief: cashOutcome.commissionRelief,
+      serviceFee: fees.serviceFee, processingFeeCustomer: 0, discount: await platformDiscountOf(id),
     };
     if (cashOutcome.notes.length > 0) await logEvent(id, "Settle", `Offers: ${cashOutcome.notes.join("; ")}`, user.sub);
 

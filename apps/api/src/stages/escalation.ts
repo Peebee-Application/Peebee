@@ -1,4 +1,4 @@
-import { db } from "../db/client.js";
+import { db, executeBatch } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { getVslaSettings } from "../lib/settings.js";
 import { notifyUser } from "../lib/webpush.js";
@@ -48,12 +48,15 @@ export async function sweepStageEscalations(): Promise<{ escalated: number }> {
   ]);
   const overdue = [...contributions, ...repayments];
 
+  let escalated = 0;
   for (const item of overdue) {
     const table = item.kind === "contribution" ? "stage_contributions" : "stage_repayments";
-    await db.execute({
-      sql: `UPDATE ${table} SET escalated_at = datetime('now') WHERE id = ?`,
+    const claim = await db.execute({
+      sql: `UPDATE ${table} SET escalated_at = datetime('now') WHERE id = ? AND escalated_at IS NULL`,
       args: [item.id],
     });
+    if (!claim.rowsAffected) continue;
+    escalated += 1;
     await db.execute({
       sql: `INSERT INTO stage_messages (id, stage_id, sender_id, body, type, system_event_type, related_id)
             VALUES (?, ?, 'system', ?, 'system', 'intent_overdue', ?)`,
@@ -72,7 +75,7 @@ export async function sweepStageEscalations(): Promise<{ escalated: number }> {
     }).catch(() => {});
   }
 
-  return { escalated: overdue.length };
+  return { escalated };
 }
 
 type OverdueLoan = { id: string; stage_id: string; cycle_id: string; member_id: string; member_name: string; days_overdue: number };
@@ -88,7 +91,8 @@ export async function sweepStageFines(): Promise<{ applied: number }> {
     sql: `SELECT l.id, l.stage_id, l.cycle_id, l.member_id, u.name AS member_name,
                  CAST(julianday('now') - julianday(l.due_date) AS INTEGER) AS days_overdue
           FROM stage_loans l JOIN users u ON u.id = l.member_id
-          WHERE l.status = 'disbursed' AND l.due_date < date('now')`,
+          WHERE l.status = 'disbursed' AND l.due_date < date('now')
+          LIMIT 100`,
     args: [],
   });
   const overdueLoans = overdueRes.rows as unknown as OverdueLoan[];
@@ -121,17 +125,17 @@ export async function sweepStageFines(): Promise<{ applied: number }> {
         args: [loan.id, narrative],
       });
       const existingCount = Number((existingRes.rows[0] as unknown as { n: number } | undefined)?.n) || 0;
-      const toApply = expectedCount - existingCount;
+      const toApply = Math.min(365, expectedCount - existingCount);
       if (toApply <= 0) continue;
 
-      for (let i = 0; i < toApply; i++) {
-        await db.execute({
+      await executeBatch(
+        Array.from({ length: toApply }, () => ({
           sql: `INSERT INTO stage_transactions (id, stage_id, cycle_id, member_id, type, amount, narrative, related_id)
                 VALUES (?, ?, ?, ?, 'fine', ?, ?, ?)`,
           args: [newId("stxn"), loan.stage_id, loan.cycle_id, loan.member_id, fine.amount, narrative, loan.id],
-        });
-        applied++;
-      }
+        })),
+      );
+      applied += toApply;
       await db.execute({
         sql: `INSERT INTO stage_messages (id, stage_id, sender_id, body, type, system_event_type, related_id)
               VALUES (?, ?, 'system', ?, 'system', 'fine_applied', ?)`,
@@ -185,11 +189,18 @@ export async function sweepElectionSessions(): Promise<{ closed: number }> {
         args: [winner, election.id],
       });
       if (winner) {
-        await db.execute({
-          sql: `INSERT INTO stage_members (id, stage_id, rider_id, role) VALUES (?, ?, ?, ?)
-                ON CONFLICT(stage_id, rider_id) DO UPDATE SET role = excluded.role`,
-          args: [newId("smem"), session.stage_id, winner, election.role],
-        });
+        // Demote the outgoing holder of this officer role before promoting the winner.
+        await executeBatch([
+          {
+            sql: "UPDATE stage_members SET role = 'member' WHERE stage_id = ? AND role = ? AND rider_id != ?",
+            args: [session.stage_id, election.role, winner],
+          },
+          {
+            sql: `INSERT INTO stage_members (id, stage_id, rider_id, role) VALUES (?, ?, ?, ?)
+                  ON CONFLICT(stage_id, rider_id) DO UPDATE SET role = excluded.role`,
+            args: [newId("smem"), session.stage_id, winner, election.role],
+          },
+        ]);
       }
     }
     await db.execute({ sql: "UPDATE stage_election_sessions SET status = 'closed' WHERE id = ?", args: [session.id] });

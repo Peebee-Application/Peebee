@@ -266,7 +266,17 @@ export async function renewSubscriptions(): Promise<{ renewed: number; expired: 
       await refundWallet(String(s.user_id), price, "Membership renewal refunded", env);
       continue;
     }
-    await creditCreator({ creatorId: channel.owner_id, kind: "membership", grossUgx: price, feePercent: feePercentFor(cfg, "membership"), payerId: String(s.user_id), channelId: channel.id, sourceId: `sub:${id}:${renewals}`, note: "Membership renewal", environment: env });
+    try {
+      await creditCreator({ creatorId: channel.owner_id, kind: "membership", grossUgx: price, feePercent: feePercentFor(cfg, "membership"), payerId: String(s.user_id), channelId: channel.id, sourceId: `sub:${id}:${renewals}`, note: "Membership renewal", environment: env });
+    } catch (err) {
+      await db.execute({
+        sql: "UPDATE channel_subscriptions SET current_period_end = ?, renewals = ?, updated_at = datetime('now') WHERE id = ? AND renewals = ?",
+        args: [String(s.current_period_end), Number(s.renewals), id, renewals],
+      }).catch(() => {});
+      await refundWallet(String(s.user_id), price, "Membership renewal refunded", env).catch(() => {});
+      console.error(`Channel renewal credit failed for ${id}:`, err);
+      continue;
+    }
     scheduleMoneyAlert({ transferId: `sub:${id}:${renewals}`, amount: price, fromUserId: String(s.user_id), toUserId: channel.owner_id, context: `Membership renewal: ${channel.display_name}` });
     out.renewed += 1;
   }

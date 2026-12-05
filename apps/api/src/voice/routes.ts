@@ -6,7 +6,7 @@ import { consume, tooManyRequests } from "../lib/ratelimit.js";
 export const voiceRoutes = new Hono();
 voiceRoutes.use("*", requireAuth);
 
-const MAX_AUDIO_BYTES = 15 * 1024 * 1024; // ~15MB, comfortably covers a couple minutes of speech
+const MAX_AUDIO_BYTES = 5 * 1024 * 1024; // 5MB — safe within Cloudflare Workers' 128MB isolate heap
 
 /** Every call here runs Whisper and usually Llama too, on up to 15MB of
  * audio — this is the most expensive thing an ordinary signed-in account can
@@ -64,7 +64,7 @@ voiceRoutes.post("/voice/transcribe", async (c) => {
 
   let transcript: string;
   try {
-    const audioBytes = [...new Uint8Array(await file.arrayBuffer())];
+    const audioBytes = Array.from(new Uint8Array(await file.arrayBuffer()));
     const whisperResult = (await ai.run("@cf/openai/whisper", { audio: audioBytes })) as WhisperResponse;
     transcript = (whisperResult.text ?? "").trim();
   } catch (err) {
@@ -94,7 +94,7 @@ voiceRoutes.post("/voice/transcribe", async (c) => {
   return c.json({ transcript, items });
 });
 
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
 function cleanVisionQuery(raw: string): string {
   const firstLine = raw.split(/\r?\n/)[0] ?? "";
@@ -124,7 +124,7 @@ voiceRoutes.post("/voice/describe-image", async (c) => {
   if (file.size === 0) return c.json({ error: "empty_image" }, 400);
 
   const ai = getAiBinding();
-  const imageBytes = [...new Uint8Array(await file.arrayBuffer())];
+  const imageBytes = Array.from(new Uint8Array(await file.arrayBuffer()));
   const prompt =
     "Identify the main retail product or grocery item shown in this image. Reply with ONLY 1 to 4 concise shopping search keywords (for example: running sneakers, wireless earphones, fresh tomatoes, denim jacket). No full sentences.";
 

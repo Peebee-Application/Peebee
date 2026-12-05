@@ -139,10 +139,13 @@ callRoutes.post("/calls/:id/accept", async (c) => {
   if (call.callee_id !== user.sub) return c.json({ error: "forbidden" }, 403);
   if (call.status !== "ringing") return c.json({ error: "not_ringing", message: "This call is no longer ringing" }, 409);
 
-  await db.execute({
-    sql: "UPDATE calls SET status = 'accepted', answered_at = datetime('now') WHERE id = ?",
+  const accepted = await db.execute({
+    sql: "UPDATE calls SET status = 'accepted', answered_at = datetime('now') WHERE id = ? AND status = 'ringing'",
     args: [id],
   });
+  if (!accepted.rowsAffected) {
+    return c.json({ error: "not_ringing", message: "This call is no longer ringing" }, 409);
+  }
   const res = await db.execute({ sql: "SELECT * FROM calls WHERE id = ?", args: [id] });
   return c.json({ call: res.rows[0] });
 });
@@ -170,15 +173,17 @@ callRoutes.post("/calls/:id/end", async (c) => {
     status === "ended"
       ? ", duration_seconds = CAST((julianday('now') - julianday(answered_at)) * 86400 AS INTEGER)"
       : "";
-  await db.execute({
-    sql: `UPDATE calls SET status = ?, ended_at = datetime('now')${durationExpr} WHERE id = ?`,
+  const ended = await db.execute({
+    sql: `UPDATE calls SET status = ?, ended_at = datetime('now')${durationExpr} WHERE id = ? AND status IN ('ringing', 'accepted')`,
     args: [status, id],
   });
   const res = await db.execute({ sql: "SELECT * FROM calls WHERE id = ?", args: [id] });
   const updated = res.rows[0] as Row;
-  await logCallToChat(updated, status, updated.duration_seconds as number | null).catch((err) =>
-    console.error("Failed to log call to chat:", err),
-  );
+  if (ended.rowsAffected === 1) {
+    await logCallToChat(updated, status, updated.duration_seconds as number | null).catch((err) =>
+      console.error("Failed to log call to chat:", err),
+    );
+  }
   return c.json({ call: updated });
 });
 
