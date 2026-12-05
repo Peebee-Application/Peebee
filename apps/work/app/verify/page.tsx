@@ -11,7 +11,8 @@ type Channel = "sms" | "email";
 export default function VerifyPage() {
   const { user, updateUser, logout } = useAuth();
   const router = useRouter();
-  const [channel, setChannel] = useState<Channel>("email");
+  const [selectedChannel, setSelectedChannel] = useState<Channel | null>(null);
+  const channel: Channel = selectedChannel ?? (user?.email ? "email" : "sms");
   const [code, setCode] = useState("");
   const [sentTarget, setSentTarget] = useState<string | null>(null);
   const [devCode, setDevCode] = useState<string | null>(null);
@@ -35,8 +36,21 @@ export default function VerifyPage() {
   useEffect(() => {
     if (!user || isUserVerified(user)) return;
     const defaultChannel: Channel = user.email ? "email" : "sms";
-    setChannel(defaultChannel);
-    void sendCode(defaultChannel, { silent: true });
+    let cancelled = false;
+    api
+      .requestVerification(defaultChannel)
+      .then((res) => {
+        if (cancelled) return;
+        setSentTarget(res.target);
+        if (res.devCode) setDevCode(res.devCode);
+        setCooldown(30);
+      })
+      .catch(() => {
+        if (!cancelled) setCooldown(30);
+      });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
@@ -73,7 +87,7 @@ export default function VerifyPage() {
   }
 
   function switchChannel(c: Channel) {
-    setChannel(c);
+    setSelectedChannel(c);
     setCode("");
     setError(null);
     setSentTarget(null);
