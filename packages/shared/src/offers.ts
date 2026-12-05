@@ -855,15 +855,16 @@ export function depositBonus(cfg: CreditConfig, input: { amount: number; now: Da
 
 /** Where a payment is split between credit and cash. */
 export function splitWalletPayment(input: { amount: number; cash: number; credit: number; creditAllowedAmount: number; order: "credit_first" | "cash_first" }): { credit: number; cash: number; shortfall: number } {
-  const creditCap = Math.min(input.credit, Math.max(0, input.creditAllowedAmount), input.amount);
+  const availableCash = Math.max(0, input.cash);
+  const creditCap = Math.min(Math.max(0, input.credit), Math.max(0, input.creditAllowedAmount), input.amount);
   let credit: number;
   let cash: number;
   if (input.order === "credit_first") {
     credit = creditCap;
     cash = input.amount - credit;
-    if (cash > input.cash) return { credit, cash: input.cash, shortfall: cash - input.cash };
+    if (cash > availableCash) return { credit, cash: availableCash, shortfall: cash - availableCash };
   } else {
-    cash = Math.min(input.cash, input.amount);
+    cash = Math.min(availableCash, input.amount);
     credit = Math.min(creditCap, input.amount - cash);
     const rest = input.amount - cash - credit;
     if (rest > 0) return { credit, cash, shortfall: rest };

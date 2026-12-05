@@ -102,7 +102,7 @@
       ? line.marketingBudget + campaignElapsed * line.marketingStep
       : line.marketingBudget * (1 + line.marketingGrowth / 100) ** campaignElapsed;
     const marketingSpend = Math.min(line.marketingCap ?? Infinity, uncappedBudget);
-    const paidSignups = useAcquisition ? marketingSpend / line.signupCost : 0;
+    const paidSignups = useAcquisition && line.signupCost > 0 ? marketingSpend / line.signupCost : 0;
     const organicVisits = useAcquisition ? line.organicTraffic * scale : 0;
     const organicSignups = useAcquisition ? organicVisits * line.organicConversion / 100 : 0;
     const customerStarts = useAcquisition ? (organicSignups + paidSignups) * line.customerActivation / 100 : 0;
@@ -252,10 +252,12 @@
     const rate = line.rate / 1200;
     const fixedPayment = line.repayment === "payment";
     const interest = (opening + (fixedPayment ? 0 : draw)) * rate;
-    const installment = fixedPayment && rate > 0
-      ? line.amount * rate / -Math.expm1(-line.term * Math.log1p(rate)) - interest
-      : line.amount / line.term;
-    const principal = elapsed > 0 ? (elapsed >= line.term ? opening : Math.min(opening, Math.max(0, installment))) : 0;
+    const installment = line.term <= 0
+      ? opening
+      : fixedPayment && rate > 0
+        ? line.amount * rate / -Math.expm1(-line.term * Math.log1p(rate)) - interest
+        : line.amount / line.term;
+    const principal = elapsed > 0 ? (line.term <= 0 || elapsed >= line.term ? opening : Math.min(opening, Math.max(0, installment))) : 0;
     return { opening, draw, principal, debt: opening + draw - principal, interest };
   }
 

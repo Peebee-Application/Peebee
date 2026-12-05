@@ -1,4 +1,4 @@
-import { db } from "../db/client.js";
+import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
@@ -122,14 +122,35 @@ export async function confirmBoarding(driverId: string, rawCode: string): Promis
     driverAmount = fare - takenFromDriver;
   }
 
-  // Claim the booking first so a retry can never pay twice.
-  const claimed = await db.execute({ sql: "UPDATE taxipress_bookings SET status = 'boarded', updated_at = datetime('now') WHERE id = ? AND status = 'booked'", args: [String(booking.id)] });
-  if (claimed.rowsAffected === 0) throw new TaxipressError(409, "already_boarded", "This passenger has already boarded.");
-  await db.execute({
-    sql: `INSERT INTO taxipress_settlements (id, booking_id, order_id, queue_id, driver_id, passenger_id, payment_method, seats, fare, commission, commission_rule, platform_fees, driver_amount, taken_from_driver, environment)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [newId("tps"), String(booking.id), orderId, entry.id, driverId, String(booking.passenger_id), method, seats, fare, commissionTaken, commission.rule, platformFees, driverAmount, takenFromDriver, environment],
-  });
+  // Atomically claim the booking, record the settlement, and close out the order
+  // in one batch so a mid-flight failure never strands the driver unpaid.
+  try {
+    await executeBatch([
+      { sql: "UPDATE taxipress_bookings SET status = 'boarded', updated_at = datetime('now') WHERE id = ? AND status = 'booked'", args: [String(booking.id)] },
+      requireChangedRow,
+      {
+        sql: `INSERT INTO taxipress_settlements (id, booking_id, order_id, queue_id, driver_id, passenger_id, payment_method, seats, fare, commission, commission_rule, platform_fees, driver_amount, taken_from_driver, environment)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [newId("tps"), String(booking.id), orderId, entry.id, driverId, String(booking.passenger_id), method, seats, fare, commissionTaken, commission.rule, platformFees, driverAmount, takenFromDriver, environment],
+      },
+      { sql: "UPDATE orders SET stage = 'Settle', final_total = ?, updated_at = datetime('now') WHERE id = ? AND stage != 'Cancelled'", args: [fare, orderId] },
+      { sql: "UPDATE lists SET status = 'delivered', updated_at = datetime('now') WHERE id = ?", args: [String(order.list_id)] },
+      {
+        sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Settle', ?, ?)",
+        args: [
+          newId("evt"), orderId,
+          method === "app"
+            ? `Boarded — ${ugx(driverAmount)} released to the driver, ${ugx(commissionTaken)} Taxipress commission`
+            : `Boarded — ${ugx(fare)} paid in cash, ${ugx(takenFromDriver)} commission taken from the driver's wallet`,
+          driverId,
+        ],
+      },
+    ]);
+  } catch (err) {
+    const fresh = (await db.execute({ sql: "SELECT status FROM taxipress_bookings WHERE id = ?", args: [String(booking.id)] })).rows[0] as Row | undefined;
+    if (fresh?.status === "boarded") throw new TaxipressError(409, "already_boarded", "This passenger has already boarded.");
+    throw err;
+  }
 
   let driverBalance: number | null = null;
   if (method === "app") {
@@ -137,20 +158,6 @@ export async function confirmBoarding(driverId: string, rawCode: string): Promis
   } else if (takenFromDriver > 0) {
     driverBalance = await debitRiderWorkWalletAllowNegative(driverId, takenFromDriver, environment);
   }
-
-  // The seat is done: close the order out the way a settled ride is.
-  await db.execute({ sql: "UPDATE orders SET stage = 'Settle', final_total = ?, updated_at = datetime('now') WHERE id = ? AND stage != 'Cancelled'", args: [fare, orderId] });
-  await db.execute({ sql: "UPDATE lists SET status = 'delivered', updated_at = datetime('now') WHERE id = ?", args: [String(order.list_id)] });
-  await db.execute({
-    sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Settle', ?, ?)",
-    args: [
-      newId("evt"), orderId,
-      method === "app"
-        ? `Boarded — ${ugx(driverAmount)} released to the driver, ${ugx(commissionTaken)} Taxipress commission`
-        : `Boarded — ${ugx(fare)} paid in cash, ${ugx(takenFromDriver)} commission taken from the driver's wallet`,
-      driverId,
-    ],
-  });
 
   await notifyUser(String(booking.passenger_id), { title: "Welcome aboard", body: "Your seat is confirmed. Have a good trip.", url: `/ride/taxipress/ticket/${String(booking.id)}`, tag: `taxipress-board-${String(booking.id)}` }).catch(() => {});
   if (method === "cash" && takenFromDriver > 0) {
