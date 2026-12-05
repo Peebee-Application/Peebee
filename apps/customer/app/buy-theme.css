@@ -114,31 +114,31 @@ html.buy-pull-page { overscroll-behavior-y: none; }
 .buy-composer { margin-top: 12px; }
 .buy-search {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px;
-  min-height: 52px;
-  padding: 4px 6px 4px 16px;
-  border-radius: 999px;
+  min-height: 64px;
+  padding: 10px 6px 10px 16px;
+  border-radius: 32px;
   border: 1px solid var(--buy-line);
   box-shadow: var(--shadow-card);
 }
-.buy-search.is-open { border-radius: 26px; align-items: flex-start; padding-top: 8px; }
-.buy-search__icon { flex-shrink: 0; color: rgb(var(--color-ink-500)); margin-top: 0; }
-.buy-search.is-open .buy-search__icon { margin-top: 12px; }
+.buy-search__icon { flex-shrink: 0; color: rgb(var(--color-ink-500)); margin-top: 11px; }
 .buy-search textarea {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: 44px;
+  min-height: 44px;
+  max-height: 120px;
   margin: 0;
-  padding: 0;
+  padding: 10px 0;
   border: 0;
   resize: none;
-  line-height: 28px;
+  overflow-y: hidden;
+  line-height: 24px;
   font-size: 15px;
   color: rgb(var(--color-ink));
   outline: none;
 }
-.buy-search.is-open textarea { height: auto; min-height: 48px; line-height: 1.35; padding: 10px 0; }
 .buy-search__btn {
   width: 44px;
   height: 44px;
@@ -151,16 +151,21 @@ html.buy-pull-page { overscroll-behavior-y: none; }
   color: rgb(var(--color-ink-500));
 }
 .buy-search__btn[aria-pressed="true"] { color: rgb(var(--color-ink)); }
-.buy-text::placeholder { color: rgb(var(--color-ink-500)); }
+.buy-text::placeholder {
+  color: rgb(var(--color-ink-500));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .buy-tools { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .buy-tools__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.buy-modes { display: flex; gap: 4px; min-width: 0; padding: 4px; border-radius: 999px; background: rgb(var(--surface-muted)); }
+.buy-modes { display: flex; gap: 2px; min-width: 0; padding: 4px; border-radius: 999px; background: rgb(var(--surface-muted)); }
 .buy-modes button {
   display: flex;
   align-items: center;
   gap: 5px;
   min-height: 44px;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 700;
@@ -462,13 +467,13 @@ html.buy-pull-page { overscroll-behavior-y: none; }
 .buy-skel--row { grid-template-columns: 1fr 1fr; }
 .buy-skel--row i { height: 180px; }
 
-.buy-home a:focus-visible, .buy-home button:focus-visible, .buy-home textarea:focus-visible, .buy-home input:focus-visible, .buy-hero__track:focus-visible {
+.buy-home a:focus-visible, .buy-home button:focus-visible, .buy-hero__track:focus-visible {
   outline: 2px solid rgb(var(--color-gold));
   outline-offset: 2px;
 }
 .buy-home img { color: transparent; }
 @keyframes buy-pulse { 50% { opacity: .35; } }
-.buy-composer.is-sticky { position: sticky; top: 4rem; z-index: 6; border-radius: 28px; }
+.buy-composer.is-sticky { position: sticky; top: 4rem; z-index: 6; border-radius: 18px; }
 .buy-stick-sentinel { height: 1px; margin-bottom: -1px; pointer-events: none; }
 .buy-collection__pin {
   position: sticky;

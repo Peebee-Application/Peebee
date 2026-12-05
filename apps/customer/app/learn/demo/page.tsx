@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "../../../lib/api";
+import { FilterSearchBar } from "../../../components/FilterSearchBar";
 import {
   EDUCATION_STREAMS,
   DEMO_CREATORS,
@@ -453,67 +454,24 @@ export default function CustomerLearnPage() {
           </div>
         </div>
 
-        {/* Search Input (Single solid colour edge-to-edge via field-box per AGENTS.md) */}
+        {/* Unified Filter + Expanding Search Bar */}
         {(activeTab === "explore" || activeTab === "live") && !selectedCourse && !activeLiveMeeting && (
-          <div className="field-box flex items-center gap-2.5 rounded-xl px-3.5 py-2.5">
-            <Search className="h-4 w-4 text-ink-500 shrink-0" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search schools, courses, subjects or tutors..."
-              className="w-full text-sm text-ink placeholder:text-ink-500 focus:outline-none"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="text-xs text-ink-500 hover:text-ink"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Education Stream Pills (Only shown when browsing Explore or Live rooms) */}
-        {(activeTab === "explore" || activeTab === "live") && !selectedCourse && !activeLiveMeeting && (
-          <div className="filter-bar flex gap-2 overflow-x-auto no-scrollbar pb-1">
-            <button
-              type="button"
-              onClick={() => {
-                setStreamFilter("all");
-                setSelectedCreatorId(null);
-              }}
-              className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                streamFilter === "all"
-                  ? "bg-gold text-ink-gold"
-                  : "bg-[rgb(var(--surface-muted))] text-ink-500 hover:text-ink"
-              }`}
-             data-active={streamFilter === "all"}>
-              All Streams ({courses.length})
-            </button>
-            {EDUCATION_STREAMS.map((s) => {
-              const active = streamFilter === s.id;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => {
-                    setStreamFilter(s.id);
-                    setSelectedCreatorId(null);
-                  }}
-                  className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                    active
-                      ? "bg-gold text-ink-gold"
-                      : "bg-[rgb(var(--surface-muted))] text-ink-500 hover:text-ink"
-                  }`}
-                 data-active={active}>
-                  {s.title} · {s.ageBracket}
-                </button>
-              );
-            })}
-          </div>
+          <FilterSearchBar
+            tabs={[
+              { id: "all", label: `All Streams (${courses.length})` },
+              ...EDUCATION_STREAMS.map((s) => ({ id: s.id, label: `${s.title} · ${s.ageBracket}` })),
+            ]}
+            activeId={streamFilter}
+            onSelect={(id) => {
+              setStreamFilter(id as "all" | EducationStreamId);
+              setSelectedCreatorId(null);
+            }}
+            query={searchQuery}
+            onQueryChange={setSearchQuery}
+            placeholder="Search schools, courses or tutors"
+            ariaLabel="Education streams"
+            searchAriaLabel="Search courses"
+          />
         )}
       </header>
 

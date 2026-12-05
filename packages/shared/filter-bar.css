@@ -59,6 +59,151 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .filter-bar { --filter-selected-surface: var(--surface-muted, 39 39 39); }
 }
+
+/* Unified Filter Bar with Right-End Expanding Search (Learn module standard).
+   Single rectangular pill track holding scrollable filter tabs on the left
+   and a search icon button on the right that expands leftward into a
+   single-fill search field. */
+.filter-search {
+  --filter-selected-surface: var(--surface-card, 255 255 255);
+  position: relative;
+  height: 52px;
+  border-radius: 18px;
+  background: rgb(var(--color-cream-100, 241 238 228));
+  border: 1px solid var(--border-faint, rgba(10, 10, 10, 0.08));
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  padding: 5px;
+}
+.filter-search-tabs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 54px;
+  transition: opacity 200ms ease;
+}
+.filter-search-tabs::-webkit-scrollbar { display: none; }
+.filter-search.is-open .filter-search-tabs {
+  opacity: 0;
+  pointer-events: none;
+}
+.filter-search .filter-search-tab {
+  flex: none;
+  min-height: 40px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.25;
+  white-space: nowrap;
+  color: rgb(var(--color-ink-500, 92 102 112));
+  transition: background-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+}
+.filter-search .filter-search-tab svg { width: 16px; height: 16px; flex: none; }
+.filter-search .filter-search-tab:is([aria-selected="true"], [aria-checked="true"], [aria-pressed="true"], [data-active="true"], .is-on) {
+  background: rgb(var(--filter-selected-surface));
+  color: rgb(var(--color-ink, 10 10 10));
+  font-weight: 750;
+  box-shadow: 0 2px 8px rgba(10, 10, 10, 0.08), 0 1px 2px rgba(10, 10, 10, 0.04);
+}
+.filter-search .filter-search-tab:focus-visible { outline: 2px solid rgb(var(--color-gold, 201 162 39)); outline-offset: -2px; }
+.filter-search-drawer {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  bottom: 4px;
+  width: 44px;
+  border-radius: 14px;
+  background: rgb(var(--surface-input, 255 255 255));
+  box-shadow: 0 2px 8px rgba(10, 10, 10, 0.09), 0 1px 2px rgba(10, 10, 10, 0.04);
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  transition: width 240ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)), inset 240ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)), border-radius 240ms ease;
+}
+.filter-search.is-open .filter-search-drawer {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  border-radius: 17px;
+  box-shadow: none;
+}
+.filter-search .filter-search-trigger {
+  width: 44px;
+  height: 100%;
+  flex: none;
+  border: 0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  color: rgb(var(--color-ink, 10 10 10));
+}
+.filter-search.is-open .filter-search-trigger {
+  color: rgb(var(--color-ink-500, 92 102 112));
+}
+.filter-search .filter-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  padding: 0 12px 0 0 !important;
+  font-size: 15px;
+  color: rgb(var(--color-ink, 10 10 10));
+  background: transparent;
+  outline: none;
+  box-shadow: none;
+}
+.filter-search-input::-webkit-search-cancel-button { display: none; }
+.filter-search-input::placeholder {
+  color: rgb(var(--color-ink-500, 92 102 112));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.filter-search-input:is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: none;
+  border-color: transparent;
+}
+.filter-search-clear,
+.filter-search-action {
+  width: 40px;
+  height: 100%;
+  flex: none;
+  border: 0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  color: rgb(var(--color-ink-500, 92 102 112));
+}
+.filter-search-action[aria-pressed="true"] {
+  color: rgb(var(--color-ink, 10 10 10));
+}
+:root[data-theme="dark"] .filter-search { --filter-selected-surface: var(--surface-muted, 39 39 39); }
+:root[data-theme="dark"] .filter-search-drawer { background: rgb(var(--surface-card, 30 30 30)); }
+:root[data-theme="dark"] .filter-search.is-open .filter-search-drawer { background: rgb(var(--surface-input, 36 36 36)); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .filter-search { --filter-selected-surface: var(--surface-muted, 39 39 39); }
+  :root:not([data-theme="light"]) .filter-search-drawer { background: rgb(var(--surface-card, 30 30 30)); }
+  :root:not([data-theme="light"]) .filter-search.is-open .filter-search-drawer { background: rgb(var(--surface-input, 36 36 36)); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .filter-bar.filter-bar > :is(button, a, [role="tab"]) { transition: none; }
+  .filter-bar.filter-bar > :is(button, a, [role="tab"]),
+  .filter-search-drawer,
+  .filter-search-tabs,
+  .filter-search-tab { transition: none; }
 }

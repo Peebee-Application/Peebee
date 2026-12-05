@@ -1,9 +1,10 @@
 "use client";
 
 import type { PharmacyPrescription } from "@peebee/shared";
-import { ChevronRight, FileText, HeartPulse, MapPin, Pill, Plus, Search, ShieldCheck, X } from "lucide-react";
+import { ChevronRight, FileText, HeartPulse, MapPin, Pill, Plus, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { FilterSearchBar } from "../../components/FilterSearchBar";
 import { ProductImage } from "../../components/ProductImage";
 import { RxSheet } from "../../components/pharmacy/RxSheet";
 import { api } from "../../lib/api";
@@ -150,22 +151,16 @@ export default function PharmacyPage() {
       {/* Title */}
       <header className="space-y-4">
         <h1 id="pharmacy-title" tabIndex={-1} className="page-title outline-none">Pharmacy &amp; Health</h1>
-        <label className="rx-search field-box flex min-h-[52px] items-center gap-2.5 rounded-full px-4">
-          <Search className="h-[18px] w-[18px] shrink-0 text-ink-500" aria-hidden />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search medicines or ingredients"
-            aria-label="Search medicines"
-            className="w-full min-w-0 bg-transparent text-[15px] text-ink placeholder:text-ink-500/70 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
-          />
-          {query && (
-            <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="rounded-full p-1 text-ink-500">
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </label>
+        <FilterSearchBar
+          tabs={categories.map((c) => ({ id: c, label: c }))}
+          activeId={category}
+          onSelect={setCategory}
+          query={query}
+          onQueryChange={setQuery}
+          placeholder="Search medicines…"
+          ariaLabel="Categories"
+          searchAriaLabel="Search medicines"
+        />
       </header>
 
       {/* Doctor's slip */}
@@ -222,15 +217,6 @@ export default function PharmacyPage() {
           <h2 id="rx-everyday" className="text-[20px] font-extrabold tracking-tight text-ink">Everyday health</h2>
           {!loading && <span className="text-xs text-ink-500">{visible.length} item{visible.length === 1 ? "" : "s"}</span>}
         </div>
-        {categories.length > 1 && (
-          <div className="filter-bar no-scrollbar -mx-4 flex gap-2 overflow-x-auto overscroll-x-contain scroll-pl-4 pl-4 pr-3 pb-0.5" role="tablist" aria-label="Categories">
-            {categories.map((c) => (
-              <button key={c} type="button" role="tab" aria-selected={category === c} onClick={() => setCategory(c)} className={`rx-chip shrink-0 rounded-full px-3.5 py-2 text-[13px] font-semibold ${category === c ? "is-active" : ""}`}>
-                {c}
-              </button>
-            ))}
-          </div>
-        )}
 
         {loading ? (
           <div className="grid grid-cols-2 gap-3">

@@ -20,13 +20,12 @@ import { CartDrawer, CartDrawerTrigger } from "../../components/CartDrawer";
 import { ShoppingExtras } from "../../components/shopping/ShoppingExtras";
 import { useCustomerLocation, formatDistanceKm, haversineKm } from "../../lib/location";
 import { useCart, addToCart as addMarketplaceCartItem } from "../../lib/cart";
+import { FilterSearchBar } from "../../components/FilterSearchBar";
 import {
-  CategoryChips,
   MarketGreetingHeader,
   MarketProductCard,
   type MarketVariant,
   defaultVariant,
-  MarketSearchBar,
   PromoBanner,
 } from "../../components/marketplace/MarketplaceUI";
 import { CollectionHero, LiveRail, useCollectionTitleFocus } from "../../components/shopping/collection";
@@ -87,7 +86,6 @@ export default function GroceriesPage() {
   const [featuredProducts, setFeaturedProducts] = useState<ProductItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
-  const [filtersOpen, setFiltersOpen] = useState(true);
   const [error, setError] = useState("");
 
   // Live Stream modal state
@@ -274,12 +272,15 @@ export default function GroceriesPage() {
       </div>
       <ShoppingExtras />
 
-      <MarketSearchBar
-        value={searchQuery}
-        onChange={setSearchQuery}
-        placeholder="Search fresh produce, milk, eggs…"
-        filtersOpen={filtersOpen}
-        onToggleFilters={() => setFiltersOpen((open) => !open)}
+      <FilterSearchBar
+        tabs={GROCERY_CATEGORIES.map((c) => ({ id: c, label: c }))}
+        activeId={selectedCategory}
+        onSelect={setSelectedCategory}
+        query={searchQuery}
+        onQueryChange={setSearchQuery}
+        placeholder="Search produce, milk, eggs…"
+        ariaLabel="Grocery categories"
+        searchAriaLabel="Search groceries"
       />
 
       <PromoBanner
@@ -291,10 +292,6 @@ export default function GroceriesPage() {
 
       <CollectionHero slides={heroSlides} label="Featured groceries" />
       <LiveRail shops={liveChannels} onOpen={handleOpenLive} />
-
-      {filtersOpen && (
-        <CategoryChips items={GROCERY_CATEGORIES} active={selectedCategory} onSelect={setSelectedCategory} />
-      )}
 
       {/* Notice Banner */}
       {cartNotice && (

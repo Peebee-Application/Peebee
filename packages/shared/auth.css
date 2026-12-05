@@ -24,7 +24,7 @@
 .auth-scene input:not([type=checkbox]):not([type=radio]),.auth-scene select,.auth-scene textarea{width:100%;min-height:54px;background:rgb(var(--surface-muted))!important;border:1.5px solid transparent!important;border-radius:17px!important;padding:15px 18px!important;margin-top:0!important;color:rgb(var(--auth-ink));font-size:15px!important;line-height:1.4!important;box-shadow:none!important;transition:border-color .2s,background .2s}
 .auth-scene input::placeholder,.auth-scene textarea::placeholder{color:rgb(var(--auth-muted));opacity:.85;font-weight:500;letter-spacing:normal}
 .auth-scene input:focus,.auth-scene select:focus,.auth-scene textarea:focus{outline:none!important;border-color:rgb(var(--auth-gold))!important}
-.auth-scene input:focus-visible,.auth-scene button:focus-visible,.auth-scene a:focus-visible{outline:2px solid rgb(var(--auth-gold))!important;outline-offset:3px}
+.auth-scene button:focus-visible,.auth-scene a:focus-visible{outline:2px solid rgb(var(--auth-gold))!important;outline-offset:3px}
 .auth-scene label[for]{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .auth-scene label:not([for]){font-size:0!important;line-height:0!important}.auth-scene label:not([for]) input{display:block}
 .auth-scene form button[type=submit],.auth-scene form button:not([type]){min-height:54px;border-radius:17px!important;background:rgb(var(--auth-gold));color:rgb(var(--auth-ink-gold));box-shadow:none!important;font-size:15px;font-weight:800;transition:transform .2s,opacity .2s}

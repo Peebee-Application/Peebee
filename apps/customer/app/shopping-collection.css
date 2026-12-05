@@ -124,7 +124,7 @@
 .shop-empty { padding: 22px 16px; border-radius: 26px; background: rgb(var(--surface-card)); color: rgb(var(--color-ink-500)); text-align: center; font-size: 14px; font-weight: 650; box-shadow: var(--shadow-card); }
 .shop-skel { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .shop-skel i { height: 180px; border-radius: 26px; }
-.shop-page a:focus-visible, .shop-page button:focus-visible, .shop-page input:focus-visible, .shop-hero__track:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
+.shop-page a:focus-visible, .shop-page button:focus-visible, .shop-hero__track:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
 @media (max-width: 380px) {
   .shop-hero__slide { grid-template-columns: 1fr; }
   .shop-hero__media { order: -1; height: 150px; }
