@@ -1,6 +1,7 @@
 /** Pure helpers for the Hire home: the dates pill, "My hires" progress, and filtering the nearby people list. */
 import { hireCategoryKeywords, hireRoleKeywords, type TalentContractSummary, type TalentWorker } from "@peebee/shared";
 import { shortUgx } from "./hive-home";
+import { practiceWorkerPortrait } from "./practice-people";
 
 export const HIRE_HOME = "/services/hire";
 
@@ -160,6 +161,11 @@ const MEDIA_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000")
 export function mediaSrc(path: string | null | undefined): string | null {
   if (!path) return null;
   return /^(https?:|data:|blob:)/.test(path) ? path : `${MEDIA_BASE}${path.startsWith("/") ? "" : "/"}${path}`;
+}
+
+/** Uploaded portraits take priority; only the known fictional samples receive generated portraits. */
+export function workerPhotoSrc(w: Pick<TalentWorker, "id" | "photoUrl">): string | null {
+  return mediaSrc(w.photoUrl) ?? practiceWorkerPortrait(w.id);
 }
 
 /** "UGX 90,000 per day" for the Hire button; negotiable reads "Rate on request". */

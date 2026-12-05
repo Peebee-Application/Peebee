@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api";
 import {
-  activeFilterCount, applyFilters, dayKey, defaultPlan, distanceLabel, hireProgress, initialOf, mediaSrc, isRunning, NO_FILTERS, parsePlan, planPill, planQuery,
+  activeFilterCount, applyFilters, dayKey, defaultPlan, distanceLabel, hireProgress, initialOf, workerPhotoSrc, isRunning, NO_FILTERS, parsePlan, planPill, planQuery,
   rateParts, workerHref, type HireFilters, type HirePlan, type HireProgress,
 } from "../../lib/hire-home";
 import { getStoredCustomerCoordinates } from "../../lib/location";
@@ -216,9 +216,10 @@ export function HireHome() {
 function PersonRow({ w, plan }: { w: TalentWorker; plan: HirePlan }) {
   const rate = rateParts(w);
   const dist = distanceLabel(w.distanceKm);
+  const photo = workerPhotoSrc(w);
   return (
     <Link href={workerHref(w.id, plan)} className="hr-prow">
-      {w.photoUrl ? <img className="hr-avatar hr-avatar-photo" src={mediaSrc(w.photoUrl) ?? ""} alt="" loading="lazy" /> : <span className="hr-avatar" aria-hidden>{initialOf(w.name)}</span>}
+      {photo ? <img className="hr-avatar hr-avatar-photo" src={photo} alt="" width={48} height={48} loading="lazy" /> : <span className="hr-avatar" aria-hidden>{initialOf(w.name)}</span>}
       <span className="hr-txt">
         <span className="hr-name"><span>{w.name}</span>{w.verified ? <BadgeCheck size={18} strokeWidth={2.2} aria-label="ID verified" /> : null}</span>
         <span className="hr-sub">{w.headline}</span>
