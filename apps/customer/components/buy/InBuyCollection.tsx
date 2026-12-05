@@ -78,7 +78,7 @@ function Shell({ title, id, query, onQuery, placeholder, filters, active, onSele
   return (
     <div ref={pageRef} className="buy-collection shop-page mx-auto max-w-lg px-5 pt-6">
       <h1 id={id} tabIndex={-1} className="page-title outline-none">{title}</h1>
-      <div className="buy-collection__bar">
+      <div className="buy-collection__bar" data-sticky-top-bar="">
         <FilterSearchBar
           tabs={filters.map((f) => ({ id: f, label: f }))}
           activeId={active}

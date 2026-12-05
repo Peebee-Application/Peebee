@@ -86,8 +86,10 @@ function ViewportScrollEdges({ hasNav }: { hasNav: boolean }) {
   useEffect(() => {
     const sync = () => {
       const y = window.scrollY;
-      if (topRef.current) topRef.current.dataset.active = y > 4 ? "true" : "false";
-      if (bottomRef.current) bottomRef.current.dataset.active = document.documentElement.scrollHeight - window.innerHeight - y > 4 ? "true" : "false";
+      const stickyBar = document.querySelector<HTMLElement>("[data-sticky-top-bar]");
+      const top = Boolean(stickyBar && y > 4 && stickyBar.getBoundingClientRect().top <= 16);
+      if (topRef.current) topRef.current.dataset.active = top ? "true" : "false";
+      if (bottomRef.current) bottomRef.current.dataset.active = hasNav && document.documentElement.scrollHeight - window.innerHeight - y > 4 ? "true" : "false";
     };
     sync();
     window.addEventListener("scroll", sync, { passive: true });
@@ -99,11 +101,11 @@ function ViewportScrollEdges({ hasNav }: { hasNav: boolean }) {
       window.removeEventListener("resize", sync);
       ro?.disconnect();
     };
-  }, []);
+  }, [hasNav]);
   return (
     <>
       <div ref={topRef} className="customer-pane-edge customer-pane-edge--fixed customer-pane-edge--top" data-active="false" aria-hidden="true" />
-      <div ref={bottomRef} className="customer-pane-edge customer-pane-edge--fixed customer-pane-edge--bottom" data-active="false" data-has-nav={hasNav ? "true" : "false"} aria-hidden="true" />
+      {hasNav && <div ref={bottomRef} className="customer-pane-edge customer-pane-edge--fixed customer-pane-edge--bottom" data-active="false" data-has-nav="true" aria-hidden="true" />}
     </>
   );
 }
