@@ -1,29 +1,32 @@
 "use client";
 import { customerScrollTop } from "../../lib/customer-scroll";
 
-import { DEFAULT_PRODUCT_VARIATIONS, DEFAULT_SHOPPING_UNIT_SETTINGS, resolveProductVariations, type OrderRow, type ProductOption, type ProductVariationSettings, type ShoppingUnitSettings } from "@peebee/shared";
+import { DEFAULT_PRODUCT_VARIATIONS, resolveProductVariations, type OrderRow, type ProductOption, type ProductVariationSettings } from "@peebee/shared";
 import {
-  ArrowLeftRight, Camera, ChevronRight, Flame, Loader2, Mic, Play, Plus, ShieldCheck, Square, Store, X,
+  ArrowLeftRight, Camera, ChevronRight, Flame, Loader2, Mic, Play, Plus, ShieldCheck, Store,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { api } from "../../lib/api";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { api, getStoredToken } from "../../lib/api";
+import { useAuth } from "../../lib/auth-context";
 import {
-  BUY_DEALS_HREF, BUY_NEARBY_HREF, BUY_SPOTLIGHT_PULL_MAX, buyCategoryNames, buyFeaturedSpots, buyHeroSlidesFromCatalog, matchPrice, parseListText, shoppingStageLabel, spotlightPullDecision, unitLabel,
+  BUY_DEALS_HREF, BUY_NEARBY_HREF, BUY_SPOTLIGHT_PULL_MAX, buyCategoryNames, buyFeaturedSpots,
+  buyHeroSlidesFromCatalog, cleanVoiceSearchQuery, extractImageFilenameQuery, filterAndSortBuyProducts,
+  shoppingStageLabel, spotlightPullDecision,
 } from "../../lib/buy-home";
 import { addToCart, useCart, useEarlierCarts, type CartItem } from "../../lib/cart";
 import { CartDrawer } from "../CartDrawer";
 import { FilterSearchBar } from "../FilterSearchBar";
+import { VoiceSearchWave } from "../VoiceSearchWave";
 import { Crossfade, PushLink, SnapDots, useBuyHomeChrome, useFadeImages, useHeroAutoplay, useSnapTrack } from "./motion";
 import { formatDistanceKm, haversineKm, useCustomerLocation } from "../../lib/location";
-import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { productPricing, type MarketVariant } from "../../lib/product-pricing";
 import { addSpotlightItemToCart } from "../../lib/spotlight-cart";
-import { ShoppingListModal } from "../home/ShoppingListModal";
+import { useVoiceNoteMaxSeconds } from "../../lib/useVoiceNoteMaxSeconds";
 import { ShoppingExtras } from "../shopping/ShoppingExtras";
 import { ProductQuickAdd } from "./ProductQuickAdd";
-import type { Item } from "../home/ListItemLine";
 
 type MStore = {
   id: string; name: string; slug?: string; category?: string; logo_url?: string | null; banner_url?: string | null;
@@ -47,11 +50,63 @@ const truthy = (v: unknown) => v === true || v === 1 || v === "1";
 /** Only same-origin images: the demo feed's remote images may not load (offline, practice, data saver). */
 const localImg = (...urls: Array<string | null | undefined>) => urls.find((u) => !!u && u.startsWith("/")) ?? urls.find((u) => !!u) ?? null;
 
-type SpeechCtor = new () => {
-  lang: string; interimResults: boolean; continuous: boolean;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onend: (() => void) | null; onerror: (() => void) | null; start(): void; stop(): void;
+type SpeechRecognitionResultItem = {
+  isFinal?: boolean;
+  length: number;
+  [index: number]: { transcript: string } | undefined;
 };
+type SpeechRecognitionInstance = {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((e: { results: ArrayLike<SpeechRecognitionResultItem> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
+  start(): void;
+  stop(): void;
+  abort?: () => void;
+};
+type SpeechCtor = new () => SpeechRecognitionInstance;
+
+const PREFERRED_AUDIO_MIMES = [
+  "audio/webm;codecs=opus",
+  "audio/webm",
+  "audio/mp4",
+  "audio/ogg;codecs=opus",
+];
+
+function pickSupportedAudioMime(): string | undefined {
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+    return undefined;
+  }
+  return PREFERRED_AUDIO_MIMES.find((mime) => {
+    try { return MediaRecorder.isTypeSupported(mime); } catch { return false; }
+  });
+}
+
+async function compressSearchImage(file: File): Promise<Blob> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    try {
+      const maxDim = 512;
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return file;
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.78));
+      return blob ?? file;
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return file;
+  }
+}
 
 /** Pull down from the top of Buy home to open Spotlight. Released early, it springs back.
  * The Spotlight button on this page is the non-gesture path. */
@@ -154,8 +209,9 @@ function useSpotlightPull(blocked: boolean) {
 }
 
 export function BuyHome() {
-  const router = useRouter();
   const { lat, lng } = useCustomerLocation();
+  const { user } = useAuth();
+  const maxVoiceSeconds = useVoiceNoteMaxSeconds();
   const cart = useCart();
   const { carts: earlier } = useEarlierCarts();
 
@@ -166,7 +222,6 @@ export function BuyHome() {
   const [active, setActive] = useState<OrderRow | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [productLoadKey, setProductLoadKey] = useState("");
-  const [unitSettings, setUnitSettings] = useState<ShoppingUnitSettings>(DEFAULT_SHOPPING_UNIT_SETTINGS);
   const [variationSettings, setVariationSettings] = useState<ProductVariationSettings>(DEFAULT_PRODUCT_VARIATIONS);
   const [category, setCategory] = useState("All");
 
@@ -197,13 +252,12 @@ export function BuyHome() {
       setStores(all);
       setSpots(Array.isArray(spot.spotlight) ? spot.spotlight : []);
       if (act?.activeOrder && act.activeOrder.type === "shopping" && !act.activeOrder.restaurant_id) setActive(act.activeOrder);
-      if (settings?.settings?.shoppingUnits) setUnitSettings(settings.settings.shoppingUnits);
       if (settings?.settings?.productVariations) setVariationSettings(resolveProductVariations(settings.settings.productVariations));
       setLoaded(true);
-      // Products for deals and price hints: the two nearest shops.
+      // Load nearby shop catalogs so typing, voice, image search, and category tabs return rich product cards.
       try {
         const lists = await Promise.all(
-          all.slice(0, 3).map((st) =>
+          all.slice(0, 12).map((st) =>
             api.getMarketplaceStoreProducts(st.id)
               .then((r) => (r.products ?? []).map((p: MProduct) => ({ ...p, store_id: st.id, store_name: st.name, store_slug: st.slug, store_category: st.category, price: Number(p.price) || 0 })))
               .catch(() => [] as MProduct[]),
@@ -217,25 +271,30 @@ export function BuyHome() {
     return () => { cancelled = true; };
   }, [lat, lng]);
 
-  // ---- list composer ------------------------------------------------------
-  const [text, setText] = useState("");
-  const [composerMode, setComposerMode] = useState<"type" | "speak" | "snap">("type");
-  const [listening, setListening] = useState(false);
-  const [hint, setHint] = useState<string | null>(null);
-  const [cap, setCap] = useState<number | null>(null);
-  const [capEditing, setCapEditing] = useState(false);
-  const [showAllChips, setShowAllChips] = useState(false);
-  const [listOpen, setListOpen] = useState(false);
-  const [composerOpen, setComposerOpen] = useState(false);
-  const recRef = useRef<{ stop(): void } | null>(null);
+  // ---- multimodal product search (text, voice wave + auto-transcode, image) ----
+  const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [voiceState, setVoiceState] = useState<"idle" | "listening" | "processing">("idle");
+  const [voiceSeconds, setVoiceSeconds] = useState(0);
+  const [voiceAnalyser, setVoiceAnalyser] = useState<AnalyserNode | null>(null);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
+  const [interimText, setInterimText] = useState("");
+  const [searchHint, setSearchHint] = useState<string | null>(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+
+  const voiceCancelledRef = useRef(false);
+  const voiceStopRef = useRef<(() => void) | null>(null);
+  const voiceCleanupRef = useRef<(() => void) | null>(null);
+  const imagePreviewRef = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const composerRef = useRef<HTMLElement>(null);
+  const searchBarRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const [bagOpen, setBagOpen] = useState(false);
   const [searchStuck, setSearchStuck] = useState(false);
-  const { rootRef, statusRef } = useSpotlightPull(listOpen);
+  const { rootRef, statusRef } = useSpotlightPull(bagOpen);
   useBuyHomeChrome();
   useFadeImages(rootRef);
+
   useEffect(() => {
     const node = sentinelRef.current;
     if (!node) return;
@@ -245,98 +304,373 @@ export function BuyHome() {
     return () => watch.disconnect();
   }, []);
 
-  useEffect(() => {
-    const v = Number(window.localStorage.getItem("peebee_buy_cap"));
-    if (v > 0) {
-      // Read after mount: localStorage is not available during server render.
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- stored preference
-      setCap(v);
+  const clearImagePreview = useCallback(() => {
+    if (imagePreviewRef.current) {
+      URL.revokeObjectURL(imagePreviewRef.current);
+      imagePreviewRef.current = null;
     }
+    setImagePreviewUrl(null);
   }, []);
-  function saveCap(v: number | null) {
-    setCap(v);
-    if (v) window.localStorage.setItem("peebee_buy_cap", String(v)); else window.localStorage.removeItem("peebee_buy_cap");
-  }
 
-  const parsed = useMemo(() => parseListText(text, unitSettings), [text, unitSettings]);
-  const priced = parsed.map((it) => {
-    // A shop price is only a fair hint for "one of" an item; "5 basmati" or "2 kg tomatoes" may not match how the shop sells it.
-    const single = it.quantity === "1" && it.unit !== "other";
-    const p = single ? matchPrice(it.name, products) : null;
-    return { it, unitPrice: p, est: p };
-  });
-  const estimate = priced.reduce((s, x) => s + (x.est ?? 0), 0);
-  const pricedCount = priced.filter((x) => x.est).length;
-  const composerActive = composerOpen || text.trim().length > 0 || listening || !!hint || capEditing;
+  const teardownVoiceResources = useCallback(() => {
+    const cleanup = voiceCleanupRef.current;
+    voiceCleanupRef.current = null;
+    cleanup?.();
+    voiceStopRef.current = null;
+    setVoiceAnalyser(null);
+  }, []);
 
-  function appendText(t: string) {
-    const clean = t.trim();
-    if (!clean) return;
-    setText((prev) => (prev.trim() ? `${prev.trim().replace(/,$/, "")}, ${clean}` : clean));
-  }
+  useEffect(() => {
+    return () => {
+      voiceCancelledRef.current = true;
+      voiceStopRef.current?.();
+      teardownVoiceResources();
+      if (imagePreviewRef.current) {
+        URL.revokeObjectURL(imagePreviewRef.current);
+        imagePreviewRef.current = null;
+      }
+    };
+  }, [teardownVoiceResources]);
 
-  async function startSpeak() {
-    setComposerMode("speak");
-    setComposerOpen(true);
-    setHint(null);
-    if (listening) { recRef.current?.stop(); return; }
-    const w = window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor };
-    const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-    if (Ctor) {
-      const rec = new Ctor();
-      rec.lang = "en-UG"; rec.interimResults = false; rec.continuous = false;
-      rec.onresult = (e) => { const r = e.results[e.results.length - 1]; if (r?.[0]) appendText(r[0].transcript); };
-      rec.onend = () => { setListening(false); setComposerMode("type"); };
-      rec.onerror = () => { setListening(false); setHint("Couldn't hear that. Try again or type your list."); };
-      recRef.current = rec; setListening(true); rec.start();
+  const stopVoiceSearch = useCallback(() => {
+    voiceCancelledRef.current = false;
+    voiceStopRef.current?.();
+  }, []);
+
+  const cancelVoiceSearch = useCallback(() => {
+    voiceCancelledRef.current = true;
+    voiceStopRef.current?.();
+    teardownVoiceResources();
+    setVoiceState("idle");
+    setVoiceStatus(null);
+    setInterimText("");
+    setVoiceSeconds(0);
+  }, [teardownVoiceResources]);
+
+  async function startVoiceSearch() {
+    if (voiceState === "listening") {
+      stopVoiceSearch();
       return;
     }
-    // No speech recognition in this browser: record a short clip and let the server transcribe it.
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setHint("Voice isn't available in this browser. Type your list instead.");
-      setComposerMode("type");
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream);
-      const chunks: Blob[] = [];
-      mr.ondataavailable = (e) => chunks.push(e.data);
-      mr.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        setListening(false);
-        setHint("Writing down your list…");
+    if (voiceState === "processing") return;
+
+    setSearchOpen(true);
+    setSearchHint(null);
+    setVoiceStatus(null);
+    setInterimText("");
+    clearImagePreview();
+    voiceCancelledRef.current = false;
+
+    const hasAuth = Boolean(user) || Boolean(getStoredToken());
+    const canRecord = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== "undefined";
+    const w = window as unknown as {
+      SpeechRecognition?: SpeechCtor;
+      webkitSpeechRecognition?: SpeechCtor;
+      AudioContext?: typeof AudioContext;
+      webkitAudioContext?: typeof AudioContext;
+    };
+    const SpeechCtorImpl = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+
+    // Signed-in users (or browsers without SpeechRecognition) record with Web Audio AnalyserNode + Whisper transcription.
+    if (canRecord && (hasAuth || !SpeechCtorImpl)) {
+      const AudioCtx = w.AudioContext ?? w.webkitAudioContext;
+      let audioCtx: AudioContext | null = null;
+      if (AudioCtx) {
         try {
-          const res = await api.transcribeVoiceNote(new Blob(chunks, { type: mr.mimeType || "audio/webm" }));
-          if (res.items?.length) appendText(res.items.map((i) => `${i.quantity > 1 ? `${i.quantity} ` : ""}${i.name}`).join(", "));
-          else appendText(res.transcript);
-          setHint(null);
-        } catch { setHint("Couldn't write that down. Try again or type your list."); }
-        setComposerMode("type");
-      };
-      recRef.current = { stop: () => mr.state !== "inactive" && mr.stop() };
-      setListening(true);
-      mr.start();
-      window.setTimeout(() => recRef.current?.stop(), 15000);
+          audioCtx = new AudioCtx();
+          void audioCtx.resume().catch(() => {});
+        } catch {
+          audioCtx = null;
+        }
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (voiceCancelledRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          void audioCtx?.close().catch(() => {});
+          return;
+        }
+
+        let analyser: AnalyserNode | null = null;
+        if (audioCtx) {
+          try {
+            const source = audioCtx.createMediaStreamSource(stream);
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 256;
+            analyser.smoothingTimeConstant = 0.65;
+            source.connect(analyser);
+          } catch {
+            analyser = null;
+          }
+        }
+
+        const mimeType = pickSupportedAudioMime();
+        const mr = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        const chunks: Blob[] = [];
+        mr.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) chunks.push(e.data);
+        };
+
+        let elapsed = 0;
+        setVoiceSeconds(0);
+        setVoiceAnalyser(analyser);
+        setVoiceState("listening");
+
+        const clockId = window.setInterval(() => {
+          elapsed += 1;
+          setVoiceSeconds(elapsed);
+          if (elapsed >= maxVoiceSeconds) {
+            voiceStopRef.current?.();
+          }
+        }, 1000);
+
+        // Auto-stop shortly after the user finishes speaking so recording flows straight into search.
+        let speechTicks = 0;
+        let quietTicks = 0;
+        const timeBuf = analyser ? new Uint8Array(analyser.fftSize) : null;
+        const silenceId = analyser && timeBuf
+          ? window.setInterval(() => {
+              analyser.getByteTimeDomainData(timeBuf);
+              let sum = 0;
+              for (let i = 0; i < timeBuf.length; i++) {
+                const v = (timeBuf[i]! - 128) / 128;
+                sum += v * v;
+              }
+              const rms = Math.sqrt(sum / timeBuf.length);
+              if (rms > 0.045) {
+                speechTicks += 1;
+                quietTicks = 0;
+              } else if (speechTicks >= 2 && rms < 0.022) {
+                quietTicks += 1;
+                if (quietTicks >= 14) {
+                  voiceStopRef.current?.();
+                }
+              }
+            }, 120)
+          : null;
+
+        voiceCleanupRef.current = () => {
+          window.clearInterval(clockId);
+          if (silenceId !== null) window.clearInterval(silenceId);
+          stream.getTracks().forEach((t) => t.stop());
+          void audioCtx?.close().catch(() => {});
+        };
+
+        mr.onstop = async () => {
+          teardownVoiceResources();
+          if (voiceCancelledRef.current) {
+            setVoiceState("idle");
+            return;
+          }
+          if (!hasAuth) {
+            setVoiceState("idle");
+            setSearchHint("Sign in to transcribe voice search in this browser, or type to search.");
+            return;
+          }
+          const blob = new Blob(chunks, { type: mr.mimeType || mimeType || "audio/webm" });
+          if (blob.size === 0) {
+            setVoiceState("idle");
+            setSearchHint("Didn't catch that. Tap the mic to try again.");
+            return;
+          }
+          setVoiceState("processing");
+          setVoiceStatus("Transcribing…");
+          try {
+            const res = await api.transcribeVoiceNote(blob, { extractItems: false });
+            if (voiceCancelledRef.current) return;
+            const cleaned = cleanVoiceSearchQuery(res.transcript ?? "");
+            if (cleaned) {
+              setQuery(cleaned);
+              setSearchOpen(true);
+              setSearchHint(null);
+            } else {
+              setSearchHint("Didn't catch that. Tap the mic to try again.");
+            }
+          } catch {
+            if (!voiceCancelledRef.current) {
+              setSearchHint("Couldn't transcribe that recording. Try again or type to search.");
+            }
+          } finally {
+            setVoiceState("idle");
+            setVoiceStatus(null);
+            setVoiceSeconds(0);
+          }
+        };
+
+        voiceStopRef.current = () => {
+          if (mr.state !== "inactive") {
+            try { mr.stop(); } catch { /* already stopped */ }
+          }
+        };
+        mr.start(250);
+        return;
+      } catch {
+        void audioCtx?.close().catch(() => {});
+        teardownVoiceResources();
+        // If getUserMedia was denied or unavailable, fall through to SpeechRecognition if present, else inform user.
+        if (!SpeechCtorImpl) {
+          setVoiceState("idle");
+          setSearchHint("Allow microphone access to search by voice, or type to search.");
+          return;
+        }
+      }
+    }
+
+    // Guest path (or fallback when MediaRecorder isn't available): browser SpeechRecognition with live wave bars.
+    if (SpeechCtorImpl) {
+      try {
+        const rec = new SpeechCtorImpl();
+        rec.lang = navigator.language || "en-US";
+        rec.interimResults = true;
+        rec.continuous = false;
+
+        let captured = "";
+        let elapsed = 0;
+        let errored = false;
+        setVoiceSeconds(0);
+        setVoiceAnalyser(null);
+        setVoiceState("listening");
+
+        const clockId = window.setInterval(() => {
+          elapsed += 1;
+          setVoiceSeconds(elapsed);
+          if (elapsed >= maxVoiceSeconds) {
+            voiceStopRef.current?.();
+          }
+        }, 1000);
+
+        voiceCleanupRef.current = () => {
+          window.clearInterval(clockId);
+        };
+
+        rec.onresult = (e) => {
+          const parts: string[] = [];
+          for (let i = 0; i < e.results.length; i++) {
+            const alt = e.results[i]?.[0]?.transcript;
+            if (alt) parts.push(alt);
+          }
+          captured = parts.join(" ").trim();
+          setInterimText(captured);
+        };
+
+        rec.onerror = (e) => {
+          errored = true;
+          teardownVoiceResources();
+          setVoiceState("idle");
+          setInterimText("");
+          setVoiceSeconds(0);
+          if (voiceCancelledRef.current || e?.error === "aborted") return;
+          if (e?.error === "not-allowed" || e?.error === "service-not-allowed") {
+            setSearchHint("Allow microphone access to search by voice.");
+          } else {
+            setSearchHint("Couldn't hear that. Tap the mic to try again or type to search.");
+          }
+        };
+
+        rec.onend = () => {
+          teardownVoiceResources();
+          setVoiceState("idle");
+          setInterimText("");
+          setVoiceSeconds(0);
+          if (voiceCancelledRef.current || errored) return;
+          const cleaned = cleanVoiceSearchQuery(captured);
+          if (cleaned) {
+            setQuery(cleaned);
+            setSearchOpen(true);
+            setSearchHint(null);
+          } else {
+            setSearchHint("Didn't catch that. Tap the mic to try again.");
+          }
+        };
+
+        voiceStopRef.current = () => {
+          try {
+            if (voiceCancelledRef.current && rec.abort) rec.abort();
+            else rec.stop();
+          } catch {
+            /* ignore stop race */
+          }
+        };
+
+        rec.start();
+        return;
+      } catch {
+        teardownVoiceResources();
+        setVoiceState("idle");
+      }
+    }
+
+    setSearchHint("Voice search isn't available in this browser. Type to search.");
+  }
+
+  async function handleImageSearch(file: File | undefined) {
+    if (!file) return;
+    if (voiceState === "listening") cancelVoiceSearch();
+
+    setSearchOpen(true);
+    setSearchHint(null);
+    clearImagePreview();
+
+    const preview = URL.createObjectURL(file);
+    imagePreviewRef.current = preview;
+    setImagePreviewUrl(preview);
+
+    const hasAuth = Boolean(user) || Boolean(getStoredToken());
+    const fallbackNameQuery = extractImageFilenameQuery(file.name);
+
+    if (!hasAuth) {
+      if (fallbackNameQuery) {
+        setQuery(fallbackNameQuery);
+        setSearchHint(null);
+      } else {
+        setSearchHint("Sign in to search by photo, or type a product name.");
+      }
+      return;
+    }
+
+    voiceCancelledRef.current = false;
+    setVoiceState("processing");
+    setVoiceStatus("Identifying image…");
+    try {
+      const compressed = await compressSearchImage(file);
+      const res = await api.describeSearchImage(compressed);
+      if (voiceCancelledRef.current) return;
+      const next = cleanVoiceSearchQuery(res.query ?? "");
+      if (next) {
+        setQuery(next);
+        setSearchHint(null);
+      } else if (fallbackNameQuery) {
+        setQuery(fallbackNameQuery);
+        setSearchHint(null);
+      } else {
+        setSearchHint("Couldn't identify a product in that photo. Type a keyword to search.");
+      }
     } catch {
-      setHint("Allow the microphone to speak your list, or type it.");
-      setComposerMode("type");
+      if (voiceCancelledRef.current) return;
+      if (fallbackNameQuery) {
+        setQuery(fallbackNameQuery);
+        setSearchHint(null);
+      } else {
+        setSearchHint("Couldn't identify that photo. Type a product name to search.");
+      }
+    } finally {
+      setVoiceState("idle");
+      setVoiceStatus(null);
     }
   }
 
-  function onSnap(file: File | undefined) {
-    setComposerMode("type");
-    setComposerOpen(true);
-    if (!file) return;
-    // Reading handwriting needs a server step that doesn't exist yet, so be honest about it.
-    setHint("Reading photo lists is coming soon. Type or speak your list for now.");
+  function handleQueryChange(next: string) {
+    setQuery(next);
+    if (searchHint) setSearchHint(null);
+    if (next === "" && imagePreviewUrl) clearImagePreview();
   }
 
-  function toModalItems(): Item[] {
-    return priced.map(({ it, unitPrice }) => ({
-      name: it.name, quantity: it.quantity, unit: it.unit, customUnit: it.customUnit,
-      unitCost: unitPrice && it.unit !== "other" ? String(unitPrice) : "", stage: 3, unitSource: "manual" as const,
-    }));
+  function clearSearch() {
+    setQuery("");
+    setSearchHint(null);
+    clearImagePreview();
+    setSearchOpen(false);
   }
 
   // ---- derived sections ----------------------------------------------------
@@ -366,19 +700,26 @@ export function BuyHome() {
     }
     return list.sort((a, b) => Number(b.live) - Number(a.live)).slice(0, 10);
   }, [stores, spots]);
+
   const categories = useMemo(() => buyCategoryNames(products), [products]);
   const activeCategory = category !== "All" && categories.includes(category) ? category : "All";
   const catNames = ["All", ...categories];
-  const scopedProducts = useMemo(
-    () => (activeCategory === "All" ? products : products.filter((p) => p.category_name?.trim() === activeCategory)),
-    [products, activeCategory],
+
+  const trimmedQuery = query.trim();
+  const isSearching = trimmedQuery.length > 0;
+  const isCategoryFiltered = activeCategory !== "All";
+  const discountOf = useCallback((p: MProduct) => productPricing(p).discount, []);
+
+  const filteredProducts = useMemo(
+    () => filterAndSortBuyProducts(products, activeCategory, trimmedQuery, discountOf).map((p) => ({ p, pr: productPricing(p) })),
+    [products, activeCategory, trimmedQuery, discountOf],
   );
-  const deals = useMemo(() => {
-    const rows = scopedProducts.map((p) => ({ p, pr: productPricing(p) }));
-    const disc = rows.filter((r) => r.pr.discount > 0).sort((a, b) => b.pr.discount - a.pr.discount);
-    const rest = rows.filter((r) => r.pr.discount === 0);
-    return [...disc, ...rest].slice(0, 4);
-  }, [scopedProducts]);
+  const allCategoryMatches = useMemo(
+    () => (isSearching && isCategoryFiltered ? filterAndSortBuyProducts(products, "All", trimmedQuery, discountOf) : []),
+    [isSearching, isCategoryFiltered, products, trimmedQuery, discountOf],
+  );
+  const deals = useMemo(() => filteredProducts.slice(0, 4), [filteredProducts]);
+
   const buyAgain = useMemo(() => {
     const seen = new Set<string>();
     const out: CartItem[] = [];
@@ -391,26 +732,18 @@ export function BuyHome() {
   const shopCount = new Set(cart.items.filter((i) => i.selected).map((i) => i.storeId)).size;
 
   // ---- nav ------------------------------------------------------------------
-  const sendLabel = `${parsed.length} item${parsed.length === 1 ? "" : "s"}${pricedCount ? ` · ≈ ${ugx(estimate)}` : ""}`;
-  const navAction = listOpen
-    ? null
-    : parsed.length > 0
-      ? { tone: "step" as const, label: "Send to shopper", sublabel: sendLabel, onClick: () => setListOpen(true) }
-      : cart.totalQuantity > 0
-        ? {
-            tone: "cart" as const, label: "View cart", detail: ugx(cart.total),
-            sublabel: `${cart.selectedCount} item${cart.selectedCount === 1 ? "" : "s"}${shopCount > 1 ? ` · ${shopCount} shops` : ""}`,
-            onClick: () => setBagOpen(true),
-          }
-        : null;
+  const navAction = cart.totalQuantity > 0
+    ? {
+        tone: "cart" as const, label: "View cart", detail: ugx(cart.total),
+        sublabel: `${cart.selectedCount} item${cart.selectedCount === 1 ? "" : "s"}${shopCount > 1 ? ` · ${shopCount} shops` : ""}`,
+        onClick: () => setBagOpen(true),
+      }
+    : null;
   useRegisterNavPrimaryAction(navAction);
-  // Inside the list flow the nav's Home becomes Back to the Buy home.
-  useRegisterNavBack(listOpen, () => setListOpen(false));
 
-  const chips = showAllChips ? priced : priced.slice(0, 4);
   const productsLoaded = productLoadKey === `${lat ?? ""}:${lng ?? ""}`;
   const nothingLoaded = loaded && productsLoaded && !stores.length && !spots.length;
-  const dealTitle = activeCategory !== "All" ? activeCategory : deals.some((d) => d.pr.discount > 0) ? "Deals today" : "Popular deals";
+  const dealTitle = deals.some((d) => d.pr.discount > 0) ? "Deals today" : "Popular deals";
   const previewSpots = spots.slice(0, 3);
 
   return (
@@ -445,191 +778,259 @@ export function BuyHome() {
 
       <div ref={sentinelRef} className="buy-stick-sentinel" aria-hidden />
       <section
-        ref={composerRef}
+        ref={searchBarRef}
         className="buy-composer is-sticky"
         data-sticky-top-bar=""
         data-stuck={searchStuck ? "" : undefined}
-        aria-label="Categories and shopping list"
+        aria-label="Categories and product search"
       >
         <FilterSearchBar
           tabs={catNames.map((name) => ({ id: name, label: name }))}
           activeId={activeCategory}
           onSelect={setCategory}
-          query={text}
-          onQueryChange={setText}
-          inputId="buy-list"
-          placeholder="e.g. 2kg tomatoes"
+          query={query}
+          onQueryChange={handleQueryChange}
+          inputId="buy-search"
+          placeholder="Search products or shops…"
           ariaLabel="Categories"
-          searchAriaLabel="Search or type a list"
-          open={composerOpen}
-          onOpenChange={setComposerOpen}
-          keepOpenWhen={listening || !!hint || capEditing}
-          containerRef={composerRef}
+          searchAriaLabel="Search products"
+          open={searchOpen}
+          onOpenChange={setSearchOpen}
+          keepOpenWhen={voiceState !== "idle" || !!imagePreviewUrl || !!searchHint}
+          containerRef={searchBarRef}
+          onImagePaste={(file) => void handleImageSearch(file)}
+          leadingPreview={
+            imagePreviewUrl ? (
+              <span className="filter-search-thumb">
+                <img src={imagePreviewUrl} alt="Searched product" />
+              </span>
+            ) : undefined
+          }
+          activeOverlay={
+            voiceState !== "idle" ? (
+              <VoiceSearchWave
+                mode={voiceState}
+                analyser={voiceAnalyser}
+                seconds={voiceSeconds}
+                interimText={interimText}
+                statusText={voiceStatus ?? undefined}
+                onStop={stopVoiceSearch}
+                onCancel={cancelVoiceSearch}
+              />
+            ) : undefined
+          }
           trailingActions={
             <>
-              <button type="button" className="filter-search-action" aria-pressed={composerMode === "snap"} aria-label="Snap a photo of your list" onClick={() => { setComposerMode("snap"); setComposerOpen(true); fileRef.current?.click(); }}>
+              <button
+                type="button"
+                className="filter-search-action"
+                aria-label="Search by image"
+                onClick={() => { setSearchOpen(true); fileRef.current?.click(); }}
+              >
                 <Camera className="h-[19px] w-[19px]" aria-hidden />
               </button>
-              <button type="button" className="filter-search-action" aria-pressed={listening || composerMode === "speak"} aria-label={listening ? "Stop listening" : "Speak your list"} onClick={() => void startSpeak()}>
-                {listening ? <Square className="h-4 w-4 fill-current" aria-hidden /> : <Mic className="h-[19px] w-[19px]" aria-hidden />}
+              <button
+                type="button"
+                className="filter-search-action"
+                aria-label="Search by voice"
+                onClick={() => void startVoiceSearch()}
+              >
+                <Mic className="h-[19px] w-[19px]" aria-hidden />
               </button>
             </>
           }
         />
-        <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { onSnap(e.target.files?.[0]); e.target.value = ""; }} />
-        {composerActive && (
-          <div className="buy-tools">
-            {listening && <p className="buy-listening" role="status"><span aria-hidden />Listening… say your items</p>}
-            {hint && <p className="text-[13px] font-semibold text-ink-500" role="status">{hint}</p>}
-            {parsed.length > 0 && (
-              <div className="buy-chips" aria-label="Items found">
-                {chips.map(({ it }, i) => (
-                  <span key={`${it.name}-${i}`} className="buy-item">
-                    {it.name} <b className={it.unitGuessed ? "is-guess" : ""}>{unitLabel(it)}{it.unitGuessed ? "?" : ""}</b>
-                    <button type="button" aria-label={`Remove ${it.name}`} onClick={() => setText(removePhrase(text, i, unitSettings))}><X className="h-3.5 w-3.5" aria-hidden /></button>
-                  </span>
-                ))}
-                {!showAllChips && parsed.length > 4 && <button type="button" className="buy-more" onClick={() => setShowAllChips(true)}>+{parsed.length - 4} more</button>}
-              </div>
-            )}
-            <div className="buy-est">
-              {capEditing ? (
-                <form className="buy-capform" onSubmit={(e) => { e.preventDefault(); const v = Number(new FormData(e.currentTarget).get("cap")); saveCap(v > 0 ? v : null); setCapEditing(false); }}>
-                  <span className="field-box buy-capfield"><span>UGX</span><input name="cap" inputMode="numeric" autoFocus defaultValue={cap ?? ""} aria-label="Budget cap in UGX" /></span>
-                  <button type="submit">Save</button>
-                </form>
-              ) : (
-                <button type="button" className="buy-budget" onClick={() => setCapEditing(true)}>{cap ? `Budget cap ${ugx(cap)}` : "+ Set a budget cap"}</button>
-              )}
-              {pricedCount > 0 ? <span className="text-[13px] font-semibold text-ink-500">≈ <b>{ugx(estimate)}</b></span> : parsed.length > 0 ? <span className="text-[13px] font-semibold text-ink-500">Shopper confirms prices</span> : null}
-            </div>
-            {cap && pricedCount > 0 && (
-              <div className="buy-cap" role="meter" aria-valuemin={0} aria-valuemax={cap} aria-valuenow={estimate} aria-label="Estimate against budget cap">
-                <i style={{ width: `${Math.min(100, (estimate / cap) * 100)}%` }} className={estimate > cap ? "is-over" : ""} />
-              </div>
-            )}
-          </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            void handleImageSearch(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+        {searchHint && (
+          <p className="buy-search-hint" role="status">{searchHint}</p>
         )}
       </section>
 
-      <Link href="/spotlight" className="buy-quick"><Flame className="h-[22px] w-[22px]" aria-hidden />Stream</Link>
-      <ShoppingExtras />
-
-      {active && (
-        <Link href={`/orders/${active.id}`} className="buy-card buy-order" aria-label="Your shopping order">
-          <span className="buy-avatar">{(active.rider_name ?? "P").charAt(0)}</span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14px] font-bold">{active.rider_name ? `${active.rider_name.split(" ")[0]} · ${shoppingStageLabel(active.stage)}` : shoppingStageLabel(active.stage)}</span>
-            <span className="block truncate text-[12.5px] font-semibold text-ink-500">{active.store_name ?? active.destination_area ?? "Your list"}{active.eta_minutes ? ` · about ${active.eta_minutes} min` : ""}</span>
-          </span>
-          <span className="buy-swap"><ArrowLeftRight className="h-3.5 w-3.5" aria-hidden />Track</span>
-        </Link>
-      )}
-
-      {rings.length > 0 && (
-        <>
-          <SectionHead title="Live now" />
-          <div className="buy-scroll" role="list">
-            {rings.map((r) => (
-              <PushLink key={r.id} href={r.href} role="listitem" className="buy-ring" aria-label={`${r.name}${r.live ? ", live now" : ""}`}>
-                <span className={`buy-ring__o ${r.live ? "is-live" : ""}`}>
-                  {r.logo ? <img src={r.logo} alt="" /> : <Store className="h-6 w-6" aria-hidden />}
-                  {r.live && <span className="buy-live buy-ring__tag">LIVE{r.viewers ? ` ${r.viewers}` : ""}</span>}
-                </span>
-                <span className="buy-ring__name">{r.name.split(" ")[0]}</span>
-              </PushLink>
-            ))}
+      {isSearching ? (
+        <section aria-label="Search results">
+          <div className="buy-section">
+            <h2>
+              {!productsLoaded
+                ? "Searching…"
+                : `${filteredProducts.length} result${filteredProducts.length === 1 ? "" : "s"}`}
+            </h2>
+            <button type="button" className="buy-section__action" onClick={clearSearch}>Clear</button>
           </div>
-        </>
-      )}
-
-      {(deals.length > 0 || (activeCategory !== "All" && productsLoaded)) && (
-        <>
-          <SectionHead title={dealTitle} href={BUY_DEALS_HREF} />
-          {deals.length === 0 ? (
-            <p className="buy-note">Nothing in {activeCategory} from nearby shops right now.</p>
-          ) : (
-            <Crossfade id={activeCategory}>
-            <div className="buy-deals">
-              {deals.map(({ p, pr }) => <DealCard key={p.id} p={p} pr={pr} settings={variationSettings} />)}
+          {!productsLoaded && stores.length > 0 ? (
+            <div className="buy-skel buy-skel--row" aria-hidden="true"><i /><i /></div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="buy-note">
+              <p>No products matching &ldquo;{trimmedQuery}&rdquo;{isCategoryFiltered ? ` in ${activeCategory}` : ""}.</p>
+              {allCategoryMatches.length > 0 && (
+                <button
+                  type="button"
+                  className="buy-note__btn"
+                  onClick={() => setCategory("All")}
+                >
+                  Search all categories ({allCategoryMatches.length})
+                </button>
+              )}
             </div>
+          ) : (
+            <Crossfade id={`${activeCategory}:${trimmedQuery.toLowerCase()}`}>
+              <div className="buy-deals">
+                {filteredProducts.map(({ p, pr }) => (
+                  <DealCard key={p.id} p={p} pr={pr} settings={variationSettings} />
+                ))}
+              </div>
             </Crossfade>
           )}
-        </>
-      )}
-      {loaded && !productsLoaded && stores.length > 0 && <div className="buy-skel buy-skel--row" aria-hidden="true"><i /><i /></div>}
-
-      {stores.length > 0 && (
-        <>
-          <SectionHead title="Open near you" href={BUY_NEARBY_HREF} />
-          <div className="buy-near-list">
-            {stores.slice(0, 3).map((s) => {
-              const banner = s.banner_url?.startsWith("/") ? s.banner_url : products.find((p) => p.store_id === s.id && p.image_url?.startsWith("/"))?.image_url ?? s.banner_url;
-              const open = truthy(s.is_open ?? 1);
-              const service = [truthy(s.delivery_enabled ?? 1) ? "Delivery" : null, truthy(s.pickup_enabled) ? "Pickup" : null, "Escrow"].filter(Boolean).join(" · ");
-              return (
-                <PushLink key={s.id} href={`/store/${s.id}`} className="buy-card buy-near">
-                  <span className="buy-near__img">{banner ? <img src={banner} alt="" loading="lazy" /> : <Store className="h-6 w-6" aria-hidden />}</span>
-                  <span className="buy-near__body">
-                    <b>{s.name}</b>
-                    <span className="buy-near__meta">
-                      <span className={open ? "is-open" : "is-closed"}>{open ? "Open" : "Closed"}</span>
-                      {s.distance_km != null && <span> · {formatDistanceKm(s.distance_km)}</span>}
-                      {s.min_order_amount ? <span className="buy-near__min"> · Min {ugx(s.min_order_amount)}</span> : null}
-                    </span>
-                    <span className="buy-near__sub">{service}</span>
-                  </span>
-                </PushLink>
-              );
-            })}
-          </div>
-        </>
-      )}
-
-      {buyAgain.length > 0 && (
-        <>
-          <SectionHead title="Buy again" href="/cart" />
-          <div className="buy-scroll" role="list">
-            {buyAgain.map((it) => (
-              <div key={it.id} role="listitem" className="buy-again">
-                <div className="buy-thumb buy-again__img">
-                  {it.imageUrl && <img src={it.imageUrl} alt="" loading="lazy" />}
-                  <AddButton small label={`Add ${it.title} again`} onAdd={() => addToCart({ ...it, quantity: 1 })} />
-                </div>
-                <p className="buy-again__name">{it.title}</p>
-                <p className="buy-again__price">{ugx(it.price)}</p>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {reels.length > 0 && (
-        <>
-          <SectionHead title="Reels, replays & picks" />
-          <div className="buy-scroll" role="list">
-            {reels.map((r) => (
-              <PushLink key={r.id} href={r.product?.id ? `/product/${r.product.id}` : `/store/${r.store_id}`} reelFor={r.product?.id} chrome={r.product?.id ? "reel" : "none"} role="listitem" className="buy-reel" aria-label={`${r.title} from ${r.store_name}`}>
-                {spotImg(r) && <img src={spotImg(r)!} alt="" loading="lazy" />}
-                {r.type === "video" ? <span className="buy-reel__play"><Play className="h-3 w-3 fill-current" aria-hidden /></span> : r.product != null && <span className="buy-reel__price">{ugx(r.product.price)}</span>}
-                <span className="buy-reel__t"><b>{r.product?.title || r.title}</b><small>{r.store_name}</small></span>
-              </PushLink>
-            ))}
-          </div>
-        </>
-      )}
-
-      {nothingLoaded && (
-        <section className="buy-card buy-empty">
-          <Store className="mx-auto h-6 w-6 buy-gold" aria-hidden />
-          <p className="mt-2 text-[15px] font-bold">Shops will show here soon</p>
-          <p className="mt-1 text-[13px] font-semibold text-ink-500">You can still send a shopper with your list above.</p>
         </section>
+      ) : (
+        <>
+          {isCategoryFiltered && (
+            <section aria-label={`${activeCategory} products`}>
+              <div className="buy-section">
+                <h2>{activeCategory}</h2>
+                <button type="button" className="buy-section__action" onClick={() => setCategory("All")}>
+                  All items
+                </button>
+              </div>
+              {!productsLoaded && stores.length > 0 ? (
+                <div className="buy-skel buy-skel--row" aria-hidden="true"><i /><i /></div>
+              ) : filteredProducts.length === 0 ? (
+                <p className="buy-note">Nothing in {activeCategory} from nearby shops right now.</p>
+              ) : (
+                <Crossfade id={activeCategory}>
+                  <div className="buy-deals">
+                    {filteredProducts.map(({ p, pr }) => (
+                      <DealCard key={p.id} p={p} pr={pr} settings={variationSettings} />
+                    ))}
+                  </div>
+                </Crossfade>
+              )}
+            </section>
+          )}
+
+          <Link href="/spotlight" className="buy-quick"><Flame className="h-[22px] w-[22px]" aria-hidden />Stream</Link>
+          <ShoppingExtras />
+
+          {active && (
+            <Link href={`/orders/${active.id}`} className="buy-card buy-order" aria-label="Your shopping order">
+              <span className="buy-avatar">{(active.rider_name ?? "P").charAt(0)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14px] font-bold">{active.rider_name ? `${active.rider_name.split(" ")[0]} · ${shoppingStageLabel(active.stage)}` : shoppingStageLabel(active.stage)}</span>
+                <span className="block truncate text-[12.5px] font-semibold text-ink-500">{active.store_name ?? active.destination_area ?? "Your list"}{active.eta_minutes ? ` · about ${active.eta_minutes} min` : ""}</span>
+              </span>
+              <span className="buy-swap"><ArrowLeftRight className="h-3.5 w-3.5" aria-hidden />Track</span>
+            </Link>
+          )}
+
+          {rings.length > 0 && (
+            <>
+              <SectionHead title="Live now" />
+              <div className="buy-scroll" role="list">
+                {rings.map((r) => (
+                  <PushLink key={r.id} href={r.href} role="listitem" className="buy-ring" aria-label={`${r.name}${r.live ? ", live now" : ""}`}>
+                    <span className={`buy-ring__o ${r.live ? "is-live" : ""}`}>
+                      {r.logo ? <img src={r.logo} alt="" /> : <Store className="h-6 w-6" aria-hidden />}
+                      {r.live && <span className="buy-live buy-ring__tag">LIVE{r.viewers ? ` ${r.viewers}` : ""}</span>}
+                    </span>
+                    <span className="buy-ring__name">{r.name.split(" ")[0]}</span>
+                  </PushLink>
+                ))}
+              </div>
+            </>
+          )}
+
+          {!isCategoryFiltered && deals.length > 0 && (
+            <>
+              <SectionHead title={dealTitle} href={BUY_DEALS_HREF} />
+              <Crossfade id={activeCategory}>
+                <div className="buy-deals">
+                  {deals.map(({ p, pr }) => <DealCard key={p.id} p={p} pr={pr} settings={variationSettings} />)}
+                </div>
+              </Crossfade>
+            </>
+          )}
+          {!isCategoryFiltered && loaded && !productsLoaded && stores.length > 0 && <div className="buy-skel buy-skel--row" aria-hidden="true"><i /><i /></div>}
+
+          {stores.length > 0 && (
+            <>
+              <SectionHead title="Open near you" href={BUY_NEARBY_HREF} />
+              <div className="buy-near-list">
+                {stores.slice(0, 3).map((s) => {
+                  const banner = s.banner_url?.startsWith("/") ? s.banner_url : products.find((p) => p.store_id === s.id && p.image_url?.startsWith("/"))?.image_url ?? s.banner_url;
+                  const open = truthy(s.is_open ?? 1);
+                  const service = [truthy(s.delivery_enabled ?? 1) ? "Delivery" : null, truthy(s.pickup_enabled) ? "Pickup" : null, "Escrow"].filter(Boolean).join(" · ");
+                  return (
+                    <PushLink key={s.id} href={`/store/${s.id}`} className="buy-card buy-near">
+                      <span className="buy-near__img">{banner ? <img src={banner} alt="" loading="lazy" /> : <Store className="h-6 w-6" aria-hidden />}</span>
+                      <span className="buy-near__body">
+                        <b>{s.name}</b>
+                        <span className="buy-near__meta">
+                          <span className={open ? "is-open" : "is-closed"}>{open ? "Open" : "Closed"}</span>
+                          {s.distance_km != null && <span> · {formatDistanceKm(s.distance_km)}</span>}
+                          {s.min_order_amount ? <span className="buy-near__min"> · Min {ugx(s.min_order_amount)}</span> : null}
+                        </span>
+                        <span className="buy-near__sub">{service}</span>
+                      </span>
+                    </PushLink>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {buyAgain.length > 0 && (
+            <>
+              <SectionHead title="Buy again" href="/cart" />
+              <div className="buy-scroll" role="list">
+                {buyAgain.map((it) => (
+                  <div key={it.id} role="listitem" className="buy-again">
+                    <div className="buy-thumb buy-again__img">
+                      {it.imageUrl && <img src={it.imageUrl} alt="" loading="lazy" />}
+                      <AddButton small label={`Add ${it.title} again`} onAdd={() => addToCart({ ...it, quantity: 1 })} />
+                    </div>
+                    <p className="buy-again__name">{it.title}</p>
+                    <p className="buy-again__price">{ugx(it.price)}</p>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {reels.length > 0 && (
+            <>
+              <SectionHead title="Reels, replays & picks" />
+              <div className="buy-scroll" role="list">
+                {reels.map((r) => (
+                  <PushLink key={r.id} href={r.product?.id ? `/product/${r.product.id}` : `/store/${r.store_id}`} reelFor={r.product?.id} chrome={r.product?.id ? "reel" : "none"} role="listitem" className="buy-reel" aria-label={`${r.title} from ${r.store_name}`}>
+                    {spotImg(r) && <img src={spotImg(r)!} alt="" loading="lazy" />}
+                    {r.type === "video" ? <span className="buy-reel__play"><Play className="h-3 w-3 fill-current" aria-hidden /></span> : r.product != null && <span className="buy-reel__price">{ugx(r.product.price)}</span>}
+                    <span className="buy-reel__t"><b>{r.product?.title || r.title}</b><small>{r.store_name}</small></span>
+                  </PushLink>
+                ))}
+              </div>
+            </>
+          )}
+
+          {nothingLoaded && (
+            <section className="buy-card buy-empty">
+              <Store className="mx-auto h-6 w-6 buy-gold" aria-hidden />
+              <p className="mt-2 text-[15px] font-bold">Shops will show here soon</p>
+              <p className="mt-1 text-[13px] font-semibold text-ink-500">Check back in a moment for nearby products and shops.</p>
+            </section>
+          )}
+        </>
       )}
 
       <p className="buy-trustline"><ShieldCheck className="mr-1 inline h-3.5 w-3.5" aria-hidden />Shops are paid only after you receive your order</p>
 
-      {listOpen && <ShoppingListModal initialItems={toModalItems()} onClose={() => setListOpen(false)} />}
       <CartDrawer isOpen={bagOpen} onClose={() => setBagOpen(false)} />
       {!loaded && <p className="sr-only" role="status">Loading shops</p>}
     </div>
@@ -697,11 +1098,6 @@ function HeroCarousel({ slides, imageFor, onAdd }: { slides: Spot[]; imageFor: (
 
 function heroText(sp: Spot): { title: string; sub: string } {
   return { title: sp.product?.title || sp.title?.trim() || sp.store_name, sub: sp.store_name };
-}
-
-function removePhrase(text: string, index: number, settings: ShoppingUnitSettings): string {
-  const parts = text.split(/[,\n;]+|\s+and\s+|\s+na\s+/i).filter((p) => parseListText(p, settings).length > 0);
-  return parts.filter((_, i) => i !== index).map((p) => p.trim()).join(", ");
 }
 
 function SectionHead({ title, href }: { title: string; href?: string }) {

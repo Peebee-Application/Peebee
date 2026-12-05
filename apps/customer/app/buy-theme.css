@@ -432,7 +432,30 @@ html.buy-pull-page { overscroll-behavior-y: none; }
 .buy-reel__t b { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .buy-reel__t small { display: block; opacity: .85; font-size: 10.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+.buy-search-hint { margin-top: 8px; padding-inline: 6px; font-size: 13px; font-weight: 650; color: rgb(var(--color-ink-500)); }
+.buy-section__action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-size: 13.5px;
+  font-weight: 750;
+  color: rgb(var(--color-ink-500));
+}
 .buy-note { padding: 18px 16px; border-radius: 22px; background: rgb(var(--surface-card)); color: rgb(var(--color-ink-500)); font-size: 14px; font-weight: 650; text-align: center; }
+.buy-note__btn {
+  margin-top: 12px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(var(--color-gold));
+  color: rgb(var(--color-ink-gold));
+  font-size: 13px;
+  font-weight: 750;
+}
 .buy-empty { margin-top: 18px; padding: 22px 16px; text-align: center; }
 .buy-empty-links { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
 .buy-empty-links a { min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; border-radius: 999px; background: rgb(var(--surface-muted)); font-size: 14px; font-weight: 750; }

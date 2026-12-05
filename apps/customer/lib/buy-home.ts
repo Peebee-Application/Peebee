@@ -222,3 +222,163 @@ export function shoppingStageLabel(stage: string): string {
   };
   return map[stage] ?? stage.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
+
+const SEARCH_FILLER_WORDS = new Set([
+  "i", "me", "my", "need", "want", "buy", "get", "find", "search", "show",
+  "looking", "for", "some", "a", "an", "the", "of", "with", "please", "to", "and",
+]);
+
+function stemSearchToken(token: string): string {
+  if (token.length > 4 && token.endsWith("ies")) return `${token.slice(0, -3)}y`;
+  if (token.length > 4 && token.endsWith("es")) return token.slice(0, -2);
+  if (token.length > 3 && token.endsWith("s")) return token.slice(0, -1);
+  return token;
+}
+
+/** Cleans a raw spoken transcript into a concise search query. */
+export function cleanVoiceSearchQuery(raw: string): string {
+  return raw
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^(?:please\s+)?(?:search(?:\s+for)?|find(?:\s+me)?|show(?:\s+me)?|i\s+(?:want|need|would\s+like)(?:\s+to\s+buy)?|looking\s+for)\s+/i, "")
+    .replace(/[.!?,;:]+$/g, "")
+    .trim();
+}
+
+/** Extracts useful product keywords from an uploaded image filename when it isn't a generic camera/paste name. */
+export function extractImageFilenameQuery(filename: string | undefined): string {
+  if (!filename) return "";
+  const stem = filename.replace(/\.[^.]+$/, "").trim();
+  if (!stem) return "";
+  if (/^(image|photo|picture|img|pxl|dsc|dcim|screenshot|screen[_ -]?shot|whatsapp[_ -]?image|camera|capture|unnamed|blob|file|paste)[_\-\s0-9]*$/i.test(stem)) {
+    return "";
+  }
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(stem) || /^\d{6,}$/.test(stem)) {
+    return "";
+  }
+  const words = stem
+    .replace(/[_\-]+/g, " ")
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter((w) => /[a-zA-Z]{2,}/.test(w))
+    .slice(0, 4);
+  return words.join(" ");
+}
+
+export type SearchableBuyProduct = {
+  id: string;
+  title: string;
+  price: number;
+  compare_at_price?: number | null;
+  inventory_quantity?: number | null;
+  category_name?: string | null;
+  store_name?: string | null;
+  badge?: string | null;
+};
+
+/**
+ * Filters products by selected category and/or search prompt, then sorts:
+ * - With a search query: relevance score DESC -> discount % DESC -> in-stock -> title ASC.
+ * - Without a search query: discount % DESC -> badged -> in-stock -> title ASC.
+ */
+export function filterAndSortBuyProducts<T extends SearchableBuyProduct>(
+  products: T[],
+  activeCategory: string,
+  query: string,
+  discountOf: (product: T) => number,
+): T[] {
+  const catLower = activeCategory.trim().toLowerCase();
+  const scoped =
+    !catLower || catLower === "all"
+      ? products
+      : products.filter((p) => (p.category_name?.trim().toLowerCase() ?? "") === catLower);
+
+  const normalized = query
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const isInStock = (p: T) => p.inventory_quantity == null || p.inventory_quantity > 0;
+
+  if (!normalized) {
+    return [...scoped].sort((a, b) => {
+      const discDiff = discountOf(b) - discountOf(a);
+      if (discDiff !== 0) return discDiff;
+      const badgeDiff = Number(Boolean(b.badge?.trim())) - Number(Boolean(a.badge?.trim()));
+      if (badgeDiff !== 0) return badgeDiff;
+      const stockDiff = Number(isInStock(b)) - Number(isInStock(a));
+      if (stockDiff !== 0) return stockDiff;
+      return a.title.localeCompare(b.title);
+    });
+  }
+
+  const rawTokens = normalized.split(" ").filter(Boolean);
+  const meaningful = rawTokens.filter((t) => !SEARCH_FILLER_WORDS.has(t));
+  const tokens = (meaningful.length > 0 ? meaningful : rawTokens).map(stemSearchToken);
+
+  const scored: Array<{ product: T; score: number; discount: number; direct: number }> = [];
+  for (const product of scoped) {
+    const title = product.title.toLowerCase();
+    const cat = (product.category_name ?? "").toLowerCase();
+    const store = (product.store_name ?? "").toLowerCase();
+    const badge = (product.badge ?? "").toLowerCase();
+    const haystack = `${title} ${cat} ${store} ${badge}`;
+
+    let score = 0;
+    if (title.includes(normalized)) score += 120;
+    if (title.startsWith(normalized)) score += 40;
+
+    let matched = 0;
+    let direct = 0;
+    for (const tok of tokens) {
+      if (!tok) continue;
+      let hit = false;
+      if (title.includes(tok)) {
+        score += 28;
+        hit = true;
+        direct++;
+      } else if (cat.includes(tok)) {
+        direct++;
+      }
+      if (cat.includes(tok)) {
+        score += 14;
+        hit = true;
+      }
+      if (store.includes(tok)) {
+        score += 10;
+        hit = true;
+      }
+      if (badge.includes(tok)) {
+        score += 8;
+        hit = true;
+      }
+      if (!hit && haystack.includes(tok)) {
+        score += 6;
+        hit = true;
+      }
+      if (hit) matched++;
+    }
+
+    if (matched === 0 && score === 0) continue;
+    if (matched === tokens.length && tokens.length > 1) score += 60;
+    scored.push({ product, score, discount: discountOf(product), direct });
+  }
+
+  // When some products match the query on their own title or category, drop
+  // the ones that only matched incidentally (e.g. via a store name).
+  const pool = scored.some((s) => s.direct > 0) ? scored.filter((s) => s.direct > 0) : scored;
+
+  pool.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (b.discount !== a.discount) return b.discount - a.discount;
+    const stockDiff = Number(isInStock(b.product)) - Number(isInStock(a.product));
+    if (stockDiff !== 0) return stockDiff;
+    return a.product.title.localeCompare(b.product.title);
+  });
+
+  return pool.map((s) => s.product);
+}
+

@@ -193,6 +193,97 @@
 .filter-search-action[aria-pressed="true"] {
   color: rgb(var(--color-ink, 10 10 10));
 }
+.filter-search-thumb {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  margin-right: 8px;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid var(--border-faint, rgba(10, 10, 10, 0.08));
+  background: rgb(var(--surface-muted, 242 242 242));
+}
+.filter-search-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+/* Live voice search waveform inside the expanded single-fill search bar. */
+.filter-search-wave {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 6px 0 14px;
+}
+.filter-search-wave-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: rgb(var(--color-gold, 201 162 39));
+  animation: filter-wave-pulse 1.1s ease-in-out infinite;
+}
+.filter-search-wave-time {
+  flex: none;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--color-ink-500, 92 102 112));
+  min-width: 32px;
+}
+.filter-search-wave-bars {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  overflow: hidden;
+}
+.filter-search-wave-bar {
+  width: 3px;
+  height: 30px;
+  flex: none;
+  border-radius: 999px;
+  background: rgb(var(--color-ink, 10 10 10) / 0.72);
+  transform: scaleY(0.16);
+  transform-origin: center;
+  will-change: transform;
+  transition: background-color 120ms ease;
+}
+.filter-search-wave-bar.is-hot {
+  background: rgb(var(--color-gold, 201 162 39));
+}
+.filter-search-wave-status {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: rgb(var(--color-ink-500, 92 102 112));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.filter-search-wave-stop {
+  width: 44px;
+  height: 100%;
+  flex: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgb(var(--color-ink, 10 10 10));
+  display: grid;
+  place-items: center;
+}
+@keyframes filter-wave-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
 :root[data-theme="dark"] .filter-search { --filter-selected-surface: var(--surface-muted, 39 39 39); }
 :root[data-theme="dark"] .filter-search-drawer { background: rgb(var(--surface-card, 30 30 30)); }
 :root[data-theme="dark"] .filter-search.is-open .filter-search-drawer { background: rgb(var(--surface-input, 36 36 36)); }
@@ -206,4 +297,5 @@
   .filter-search-drawer,
   .filter-search-tabs,
   .filter-search-tab { transition: none; }
+  .filter-search-wave-dot { animation: none; }
 }
