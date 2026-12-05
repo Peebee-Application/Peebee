@@ -188,14 +188,15 @@ export function MarketProductCard({ product, fallbackCategory, onAdd, photoStyle
           </div>
           {badge && <span className="market-product-card__badge">{badge}</span>}
           <div className="market-product-card__copy">
-            <span className="market-product-card__category">{product.category_name || fallbackCategory || "Featured"}</span>
             <h3 className="market-product-card__photo-title">{product.title}</h3>
             {size === "featured" && product.description && (
               <p className="market-product-card__description">{product.description}</p>
             )}
             <p className="market-product-card__photo-price">
-              {pricing.from && <span className="market-product-card__from">From </span>}
-              <span><sup>UGX</sup> {pricing.price.toLocaleString("en-UG")}</span>
+              <span className="market-product-card__amount">
+                <span className="market-product-card__currency">{pricing.from ? "From UGX" : "UGX"}</span>
+                {pricing.price.toLocaleString("en-UG")}
+              </span>
               {pricing.compareAt != null && <s>{pricing.compareAt.toLocaleString("en-UG")}</s>}
             </p>
           </div>

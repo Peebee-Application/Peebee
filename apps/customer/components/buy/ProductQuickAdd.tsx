@@ -51,9 +51,9 @@ export function ProductQuickAdd({
 
   if (onCard.length === 0) {
     return (
-      <button type="button" aria-label={state === "done" ? `${label.replace(/^Add /, "")} added to cart` : label} disabled={state === "busy"} className={`buy-add ${featured ? "buy-add--featured" : ""} ${state === "done" ? "is-done" : ""}`}
+      <button type="button" aria-label={state === "done" ? `${label.replace(/^Add /, "")} added to cart` : label} disabled={state === "busy"} className={`buy-add ${state === "done" ? "is-done" : ""}`}
         onClick={(e) => { e.preventDefault(); e.stopPropagation(); void commit(variants[0]); }}>
-        {state === "busy" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <><Plus className="h-5 w-5" strokeWidth={2.6} aria-hidden />{featured && <span>Add</span>}</>}
+        {state === "busy" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : state === "done" ? <Check className="h-5 w-5" aria-hidden /> : <><Plus className="h-5 w-5" strokeWidth={2.6} aria-hidden />{featured && <span>Add</span>}</>}
       </button>
     );
   }
@@ -70,7 +70,7 @@ export function ProductQuickAdd({
   return (
     <>
       <button type="button" aria-label={open ? `Close options for ${label.replace(/^Add /, "")}` : label} aria-expanded={open} aria-controls={panelId}
-        className={`buy-add ${featured ? "buy-add--featured" : ""} ${open ? "is-open" : ""}`} onClick={toggle}>
+        className={`buy-add ${open ? "is-open" : ""}`} onClick={toggle}>
         {open ? <X className="h-5 w-5" strokeWidth={2.6} aria-hidden /> : <><Plus className="h-5 w-5" strokeWidth={2.6} aria-hidden />{featured && <span>Add</span>}</>}
       </button>
       <div id={panelId} className={`buy-expand${open ? " is-open" : ""}`} aria-hidden={!open} {...(!open ? { inert: true } : {})}>

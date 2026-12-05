@@ -7,19 +7,19 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api, getStoredToken } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import {
-  BUY_NEARBY_HREF, BUY_SPOTLIGHT_PULL_MAX, buyCategoryNames,
-  cleanVoiceSearchQuery, extractImageFilenameQuery, filterAndSortBuyProducts,
+  BUY_DEALS_HREF, BUY_NEARBY_HREF, BUY_SPOTLIGHT_PULL_MAX, buyCategoryNames, buyFeaturedSpots,
+  buyHeroSlidesFromCatalog, cleanVoiceSearchQuery, extractImageFilenameQuery, filterAndSortBuyProducts,
   shoppingStageLabel, spotlightPullDecision,
 } from "../../lib/buy-home";
 import { addToCart, useCart, useEarlierCarts, type CartItem } from "../../lib/cart";
 import { CartDrawer } from "../CartDrawer";
 import { FilterSearchBar } from "../FilterSearchBar";
 import { VoiceSearchWave } from "../VoiceSearchWave";
-import { Crossfade, PushLink, useBuyHomeChrome, useFadeImages } from "./motion";
+import { Crossfade, PushLink, SnapDots, useBuyHomeChrome, useFadeImages, useHeroAutoplay, useSnapTrack } from "./motion";
 import { formatDistanceKm, haversineKm, useCustomerLocation } from "../../lib/location";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { productPricing, type MarketVariant } from "../../lib/product-pricing";
@@ -28,7 +28,6 @@ import { useVoiceNoteMaxSeconds } from "../../lib/useVoiceNoteMaxSeconds";
 import { ShoppingExtras } from "../shopping/ShoppingExtras";
 import { ProductQuickAdd } from "./ProductQuickAdd";
 import { FeaturedProductSlider } from "../marketplace/FeaturedProductSlider";
-import { groupProductsForFeature, removeFeaturedProducts } from "../../lib/product-shelves";
 
 type MStore = {
   id: string; name: string; slug?: string; category?: string; logo_url?: string | null; banner_url?: string | null;
@@ -36,7 +35,8 @@ type MStore = {
   live_channel_title?: string | null; live_viewer_count?: number; min_order_amount?: number | null; delivery_enabled?: number | boolean; pickup_enabled?: number | boolean;
 };
 type MProduct = {
-  id: string; store_id: string; store_name?: string; store_slug?: string; store_category?: string; title: string; description?: string | null; price: number;
+  description?: string | null;
+  id: string; store_id: string; store_name?: string; store_slug?: string; store_category?: string; title: string; price: number;
   compare_at_price?: number | null; image_url?: string | null; inventory_quantity?: number | null; variants?: MarketVariant[] | null;
   options?: ProductOption[] | null;
   category_name?: string | null; badge?: string | null;
@@ -686,6 +686,10 @@ export function BuyHome() {
     const store = stores.find((x) => x.id === sp.store_id);
     return own || product?.image_url || localImg(byTitle, sp.poster_url, sameStore, store?.banner_url, store?.logo_url, sp.store_logo);
   };
+  const slides = useMemo(() => {
+    const featured = buyFeaturedSpots(spots);
+    return featured.length > 0 ? featured : buyHeroSlidesFromCatalog(stores, products);
+  }, [spots, stores, products]);
   const reels = useMemo(() => {
     const lead = spots.find((s) => s.type === "live");
     return spots.filter((s) => s !== lead).slice(0, 8);
@@ -699,7 +703,7 @@ export function BuyHome() {
     return list.sort((a, b) => Number(b.live) - Number(a.live)).slice(0, 10);
   }, [stores, spots]);
 
-  const categories = useMemo(() => buyCategoryNames(products, Number.MAX_SAFE_INTEGER), [products]);
+  const categories = useMemo(() => buyCategoryNames(products), [products]);
   const activeCategory = category !== "All" && categories.includes(category) ? category : "All";
   const catNames = ["All", ...categories];
 
@@ -716,11 +720,7 @@ export function BuyHome() {
     () => (isSearching && isCategoryFiltered ? filterAndSortBuyProducts(products, "All", trimmedQuery, discountOf) : []),
     [isSearching, isCategoryFiltered, products, trimmedQuery, discountOf],
   );
-  const featuredGroups = useMemo(
-    () => groupProductsForFeature(filteredProducts, 4, ({ p }) => p.category_name || p.store_category),
-    [filteredProducts],
-  );
-  const listedProducts = useMemo(() => removeFeaturedProducts(filteredProducts, featuredGroups, ({ p }) => p.id), [filteredProducts, featuredGroups]);
+  const deals = useMemo(() => filteredProducts.slice(0, 4), [filteredProducts]);
 
   const buyAgain = useMemo(() => {
     const seen = new Set<string>();
@@ -745,12 +745,21 @@ export function BuyHome() {
 
   const productsLoaded = productLoadKey === `${lat ?? ""}:${lng ?? ""}`;
   const nothingLoaded = loaded && productsLoaded && !stores.length && !spots.length;
+  const dealTitle = deals.some((d) => d.pr.discount > 0) ? "Deals today" : "Popular deals";
   const previewSpots = spots.slice(0, 3);
+  const featuredInset = (
+    <FeaturedProductSlider
+      items={deals}
+      itemKey={({ p }) => p.id}
+      renderItem={({ p, pr }) => <DealCard p={p} pr={pr} settings={variationSettings} featured />}
+    />
+  );
+
 
   return (
     <div ref={rootRef} className="buy-home customer-nav-content-clearance mx-auto max-w-lg">
       <p ref={statusRef} className="sr-only" role="status" />
-      <h1 className="page-title">Buy</h1>
+      <h1 className="page-title sr-only">Buy</h1>
       <div className="buy-pull" aria-hidden="true">
         <div className="buy-pull__card">
           <p className="buy-pull__top"><Flame className="h-4 w-4" aria-hidden />Stream</p>
@@ -765,6 +774,17 @@ export function BuyHome() {
           )}
         </div>
       </div>
+
+      {!loaded && <div className="buy-skel" aria-hidden="true"><i /><i /></div>}
+      {slides.length > 0 ? (
+        <HeroCarousel key={slides.map((s) => s.id).join("|")} slides={slides} imageFor={spotImg} onAdd={(sp) => (sp.product ? addSpotlightItemToCart({ ...sp, product: sp.product }, (id) => api.getMarketplaceProduct(id)) : Promise.resolve())} />
+      ) : loaded ? (
+        <section className="buy-hero buy-hero--empty" aria-label="Featured from nearby shops">
+          <Store className="h-6 w-6 buy-gold" aria-hidden />
+          <p>Nothing featured right now</p>
+          <span>Nearby shops will show here when they have something on offer.</span>
+        </section>
+      ) : null}
 
       <div ref={sentinelRef} className="buy-stick-sentinel" aria-hidden />
       <section
@@ -845,53 +865,68 @@ export function BuyHome() {
         )}
       </section>
 
-      <section aria-label="Featured category">
-        <SectionHead title={isSearching ? "Featured matches" : "Featured category"} />
-        {!productsLoaded && stores.length > 0 ? (
-          <div className="buy-skel buy-skel--row" aria-hidden="true"><i /><i /></div>
-        ) : featuredGroups.length > 0 ? (
-          featuredGroups.map((group) => (
-            <FeaturedProductSlider
-              key={group.name}
-              title={group.name}
-              items={group.products}
-              itemKey={(row) => row.p.id}
-              renderItem={(row) => <DealCard p={row.p} pr={row.pr} settings={variationSettings} featured />}
-            />
-          ))
-        ) : productsLoaded ? (
-          <div className="buy-note">
-            <p>{isSearching ? `No products matching “${trimmedQuery}”${isCategoryFiltered ? ` in ${activeCategory}` : ""}.` : `Nothing in ${activeCategory} from nearby shops right now.`}</p>
-            {allCategoryMatches.length > 0 && (
-              <button type="button" className="buy-note__btn" onClick={() => setCategory("All")}>
-                Search all categories ({allCategoryMatches.length})
-              </button>
-            )}
-          </div>
-        ) : null}
-      </section>
-
-      <section aria-label="Listed products">
-        <div className="buy-section">
-          <h2>{isSearching ? "Search results" : "Listed products"}</h2>
-          {isSearching ? (
+      {isSearching ? (
+        <section aria-label="Search results">
+          <div className="buy-section">
+            <h2>
+              {!productsLoaded
+                ? "Searching…"
+                : `${filteredProducts.length} result${filteredProducts.length === 1 ? "" : "s"}`}
+            </h2>
             <button type="button" className="buy-section__action" onClick={clearSearch}>Clear</button>
-          ) : isCategoryFiltered ? (
-            <button type="button" className="buy-section__action" onClick={() => setCategory("All")}>All items</button>
-          ) : null}
-        </div>
-        {!productsLoaded && stores.length > 0 ? (
-          <div className="buy-skel buy-skel--row" aria-hidden="true"><i /><i /></div>
-        ) : listedProducts.length > 0 ? (
-          <Crossfade id={`${activeCategory}:${trimmedQuery.toLowerCase()}:listed`}>
-            <div className="buy-deals">
-              {listedProducts.map(({ p, pr }) => <DealCard key={p.id} p={p} pr={pr} settings={variationSettings} />)}
+          </div>
+          {!productsLoaded && stores.length > 0 ? (
+            <div className="buy-skel buy-skel--row" aria-hidden="true"><i /><i /></div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="buy-note">
+              <p>No products matching &ldquo;{trimmedQuery}&rdquo;{isCategoryFiltered ? ` in ${activeCategory}` : ""}.</p>
+              {allCategoryMatches.length > 0 && (
+                <button
+                  type="button"
+                  className="buy-note__btn"
+                  onClick={() => setCategory("All")}
+                >
+                  Search all categories ({allCategoryMatches.length})
+                </button>
+              )}
             </div>
-          </Crossfade>
-        ) : productsLoaded && filteredProducts.length > 0 ? (
-          <p className="buy-note">All matching products are featured above.</p>
-        ) : null}
-      </section>
+          ) : (
+            <Crossfade id={`${activeCategory}:${trimmedQuery.toLowerCase()}`}>
+              {featuredInset}
+              <div className="buy-deals">
+                {filteredProducts.map(({ p, pr }) => (
+                  <DealCard key={p.id} p={p} pr={pr} settings={variationSettings} />
+                ))}
+              </div>
+            </Crossfade>
+          )}
+        </section>
+      ) : (
+        <>
+          {isCategoryFiltered && (
+            <section aria-label={`${activeCategory} products`}>
+              <div className="buy-section">
+                <h2>{activeCategory}</h2>
+                <button type="button" className="buy-section__action" onClick={() => setCategory("All")}>
+                  All items
+                </button>
+              </div>
+              {!productsLoaded && stores.length > 0 ? (
+                <div className="buy-skel buy-skel--row" aria-hidden="true"><i /><i /></div>
+              ) : filteredProducts.length === 0 ? (
+                <p className="buy-note">Nothing in {activeCategory} from nearby shops right now.</p>
+              ) : (
+                <Crossfade id={activeCategory}>
+                  {featuredInset}
+                  <div className="buy-deals">
+                    {filteredProducts.map(({ p, pr }) => (
+                      <DealCard key={p.id} p={p} pr={pr} settings={variationSettings} />
+                    ))}
+                  </div>
+                </Crossfade>
+              )}
+            </section>
+          )}
 
           <Link href="/spotlight" className="buy-quick"><Flame className="h-[22px] w-[22px]" aria-hidden />Stream</Link>
           <ShoppingExtras />
@@ -924,6 +959,17 @@ export function BuyHome() {
             </>
           )}
 
+          {!isCategoryFiltered && deals.length > 0 && (
+            <>
+              <SectionHead title={dealTitle} href={BUY_DEALS_HREF} />
+              <Crossfade id={activeCategory}>
+                {featuredInset}
+                <div className="buy-deals">
+                  {deals.map(({ p, pr }) => <DealCard key={p.id} p={p} pr={pr} settings={variationSettings} />)}
+                </div>
+              </Crossfade>
+            </>
+          )}
           {!isCategoryFiltered && loaded && !productsLoaded && stores.length > 0 && <div className="buy-skel buy-skel--row" aria-hidden="true"><i /><i /></div>}
 
           {stores.length > 0 && (
@@ -993,12 +1039,78 @@ export function BuyHome() {
               <p className="mt-1 text-[13px] font-semibold text-ink-500">Check back in a moment for nearby products and shops.</p>
             </section>
           )}
+        </>
+      )}
+
       <p className="buy-trustline"><ShieldCheck className="mr-1 inline h-3.5 w-3.5" aria-hidden />Shops are paid only after you receive your order</p>
 
       <CartDrawer isOpen={bagOpen} onClose={() => setBagOpen(false)} />
       {!loaded && <p className="sr-only" role="status">Loading shops</p>}
     </div>
   );
+}
+
+function HeroCarousel({ slides, imageFor, onAdd }: { slides: Spot[]; imageFor: (sp: Spot) => string | null; onAdd: (sp: Spot) => Promise<unknown> }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const loop = slides.length > 1;
+  const { index, moving, go } = useSnapTrack(ref, slides.length, { loop });
+  const [paused, setPaused] = useState(false);
+  const progress = useHeroAutoplay(loop, index % slides.length, moving, paused, go, slides.length);
+  function onKey(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const shown = index % slides.length;
+    go(e.key === "ArrowRight" ? shown + 1 : shown - 1);
+  }
+  function slide(sp: Spot, i: number, clone = false) {
+    const copy = heroText(sp);
+    const img = imageFor(sp);
+    const product = sp.product;
+    const shopHref = product?.id ? `/product/${product.id}` : `/store/${sp.store_id}`;
+    return (
+      <article key={clone ? `${sp.id}-loop` : sp.id} data-product-source={clone ? undefined : sp.product?.id || undefined} className="buy-hero__slide" aria-hidden={clone || undefined} aria-label={copy.title}>
+        <div className="buy-hero__copy">
+          <p className="buy-hero__title">{copy.title}</p>
+          {copy.sub && <p className="buy-hero__sub">{copy.sub}</p>}
+          {product && product.price > 0 && <p className="buy-hero__price"><sup>UGX</sup> {product.price.toLocaleString("en-UG")}</p>}
+          <div className="buy-hero__actions">
+            <PushLink href={shopHref} className="buy-shop" tabIndex={clone ? -1 : undefined}>Shop now</PushLink>
+            {product?.id && <AddButton label={`Add ${product.title}`} tabIndex={clone ? -1 : undefined} onAdd={() => onAdd(sp)} />}
+          </div>
+        </div>
+        <div className="buy-hero__media">
+          <PushLink href={shopHref} className="buy-hero__photo" tabIndex={-1} aria-label={`View ${sp.product?.title || sp.store_name}`}>
+            {img && <img src={img} alt="" loading={i === 0 && !clone ? "eager" : "lazy"} />}
+          </PushLink>
+        </div>
+      </article>
+    );
+  }
+
+  return (
+    <section
+      className="buy-hero"
+      aria-roledescription="carousel"
+      aria-label="Featured from nearby shops"
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false); }}
+      onPointerEnter={() => setPaused(true)}
+      onPointerLeave={(event) => setPaused(event.currentTarget.contains(document.activeElement))}
+      onPointerDown={() => setPaused(true)}
+      onPointerUp={(event) => setPaused(event.currentTarget.contains(document.activeElement))}
+      onPointerCancel={(event) => setPaused(event.currentTarget.contains(document.activeElement))}
+    >
+      <div ref={ref} className="buy-hero__track" onKeyDown={onKey} tabIndex={0}>
+        {slides.map((sp, i) => slide(sp, i))}
+        {loop && slide(slides[0]!, 0, true)}
+      </div>
+      <SnapDots count={slides.length} index={index} moving={moving} progress={progress} labels={slides.map((sp) => `Show ${sp.store_name}`)} onPick={go} />
+    </section>
+  );
+}
+
+function heroText(sp: Spot): { title: string; sub: string } {
+  return { title: sp.product?.title || sp.title?.trim() || sp.store_name, sub: sp.store_name };
 }
 
 function SectionHead({ title, href }: { title: string; href?: string }) {
@@ -1017,21 +1129,23 @@ function DealCard({ p, pr, settings, featured = false }: { p: MProduct; pr: Retu
   const price = picked ? picked.price : pr.price;
   const compareAt = picked ? (picked.compareAt != null && picked.compareAt > picked.price ? picked.compareAt : null) : pr.compareAt;
   return (
-    <article data-product-source={p.id} className={`buy-card buy-product buy-product--photo${featured ? " is-featured" : ""}`}>
+    <article data-product-source={p.id} className={`buy-card buy-product buy-product--photo market-product-card--photo${featured ? " is-featured" : ""}`}>
       <PushLink href={`/product/${p.id}`} className="buy-thumb" aria-label={`View ${p.title}`}>
         {p.image_url && <img src={p.image_url} alt="" loading="lazy" />}
         {tag && <span className="buy-deal">{tag}</span>}
       </PushLink>
       <div className="buy-product__row">
-        <PushLink href={`/product/${p.id}`} className="buy-product__copy min-w-0 flex-1">
-          <span className="buy-product__category">{p.category_name || p.store_category || p.store_name}</span>
-          <p className="buy-product__title">{p.title}</p>
-          {featured && p.description && <p className="buy-product__description">{p.description}</p>}
-          <p className="buy-product__price">
-            <span className="buy-product__amt">{!picked && pr.from && <span className="buy-product__from">from </span>}<sup>UGX</sup> {price.toLocaleString("en-UG")}</span>
+        <PushLink href={`/product/${p.id}`} className="market-product-card__copy">
+          <p className="market-product-card__photo-title">{p.title}</p>
+          {featured && p.description && <p className="market-product-card__description">{p.description}</p>}
+          <p className="market-product-card__photo-price">
+            <span className="market-product-card__amount">
+              <span className="market-product-card__currency">{!picked && pr.from ? "From UGX" : "UGX"}</span>
+              {price.toLocaleString("en-UG")}
+            </span>
             {compareAt != null && <s>{compareAt.toLocaleString("en-UG")}</s>}
           </p>
-          {p.inventory_quantity != null && p.inventory_quantity > 0 && p.inventory_quantity <= 10 && <p className="buy-product__low">Only {p.inventory_quantity} left</p>}
+          {p.inventory_quantity != null && p.inventory_quantity > 0 && p.inventory_quantity <= 10 && <p className="sr-only">Only {p.inventory_quantity} left</p>}
         </PushLink>
         <ProductQuickAdd
           product={{ id: p.id, price: p.price, variants: p.variants as never, options: p.options, inventory_quantity: p.inventory_quantity }}
