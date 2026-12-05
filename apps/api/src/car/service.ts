@@ -273,24 +273,29 @@ export async function endAssignment(vehicleId: string, driverId: string, actorId
   await db.execute({ sql: "UPDATE car_driver_state SET online = 0, vehicle_id = NULL, updated_at = datetime('now') WHERE driver_id = ? AND vehicle_id = ?", args: [driverId, vehicleId] });
   const deal = withTerms ? dealOf(a) : null;
   if (deal && deal.feeType === "rent" && a.owner_id !== driverId) {
-    const owed = rentDue(deal, new Date(`${String(a.assigned_at).replace(" ", "T")}Z`), Number(a.rent_paid_total ?? 0));
+    const prevPaid = Number(a.rent_paid_total ?? 0);
+    const owed = rentDue(deal, new Date(`${String(a.assigned_at).replace(" ", "T")}Z`), prevPaid);
     if (owed > 0) {
       const environment = (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live";
       const column = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
       const workBalance = await providerWorkWalletBalance("car", driverId, environment);
       const balance = workBalance ?? Number(((await db.execute({ sql: `SELECT ${column} AS b FROM users WHERE id = ?`, args: [driverId] })).rows[0] as Row)?.b ?? 0);
       const pay = Math.min(owed, Math.max(0, balance));
+      const keyBase = `car-assignment-rent:${a.id}:end:paid-${prevPaid}`;
       if (pay > 0 && (await debitProviderWorkWallet({
         providerType: "car", providerId: driverId, amount: pay, environment, kind: "transfer_out",
-        referenceType: "car_assignment_rent", referenceId: String(a.id), idempotencyKey: `car-assignment-rent:${a.id}:driver`,
+        referenceType: "car_assignment_rent", referenceId: String(a.id), idempotencyKey: `${keyBase}:driver`,
         legacyUserId: driverId, actorId, note: "Car rent owed at the end of the agreement",
       })) !== null) {
         await creditProviderWorkWallet({
           providerType: "car", providerId: String(a.owner_id), amount: pay, environment,
-          referenceType: "car_assignment_rent", referenceId: String(a.id), idempotencyKey: `car-assignment-rent:${a.id}:owner`,
+          referenceType: "car_assignment_rent", referenceId: String(a.id), idempotencyKey: `${keyBase}:owner`,
           legacyUserId: String(a.owner_id), actorId, note: "Car rent received",
         });
-        await db.execute({ sql: "UPDATE vehicle_assignments SET rent_paid_total = rent_paid_total + ? WHERE id = ?", args: [pay, String(a.id)] });
+        await db.execute({
+          sql: "UPDATE vehicle_assignments SET rent_paid_total = COALESCE(rent_paid_total, 0) + ? WHERE id = ? AND COALESCE(rent_paid_total, 0) = ?",
+          args: [pay, String(a.id), prevPaid],
+        });
       }
       if (owed - pay > 0) await db.execute({ sql: "UPDATE vehicle_assignments SET rent_unpaid_at_end = ? WHERE id = ?", args: [owed - pay, String(a.id)] });
     }

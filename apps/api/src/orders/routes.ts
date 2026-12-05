@@ -3407,6 +3407,19 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
 
   const total = (order.final_total as number | null) ?? (order.estimated_total as number | null) ?? 0;
 
+  // Atomically claim the Handover -> Settle transition before moving any money
+  // so concurrent settle requests cannot double-credit rider payouts or
+  // double-debit cash fees.
+  const claim = await db.execute({
+    sql: "UPDATE orders SET stage = 'Settle', final_total = ?, updated_at = datetime('now') WHERE id = ? AND stage = 'Handover'",
+    args: [total, id],
+  });
+  if (claim.rowsAffected === 0) {
+    const fresh = await getOrder(id);
+    if (fresh?.stage === "Settle") return c.json({ order: fresh });
+    return c.json({ error: "invalid_stage", message: `Cannot settle from stage ${fresh?.stage ?? order.stage}` }, 409);
+  }
+
   let released = 0;
   let payout = 0;
   // Where the money went, recorded once the order is settled (Admin → Money flow).
@@ -3569,7 +3582,7 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
     }
   }
 
-  await touchOrder(id, { stage: "Settle", final_total: total });
+  // Stage was already atomically flipped from Handover -> Settle above before moving funds.
   // Rider incentives this ride earns, and the reward for whoever invited this customer (ride counts now include this ride).
   await afterRideSettled(order);
   if (splitFacts) await recordOrderSplit(order, splitFacts);
