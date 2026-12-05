@@ -1,12 +1,21 @@
 "use client";
 
 import type { LearnerBadge, LearnerCertificate } from "@peebee/shared";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { Award, BookOpen, ChevronRight, Flame, GraduationCap, Sparkles, Star, Trophy } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { homeFont } from "../../../components/home/home-font";
 import { api, errorMessage } from "../../../lib/api";
 
-const card = "rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))]";
+function BadgeIcon({ badgeKey }: { badgeKey: string }) {
+  const k = badgeKey.toLowerCase();
+  if (k.includes("streak") || k.includes("flame") || k.includes("day")) return <Flame size={21} aria-hidden />;
+  if (k.includes("quiz") || k.includes("score") || k.includes("ace")) return <Star size={21} aria-hidden />;
+  if (k.includes("first") || k.includes("start") || k.includes("lesson")) return <Sparkles size={21} aria-hidden />;
+  if (k.includes("course") || k.includes("grad") || k.includes("cert")) return <GraduationCap size={21} aria-hidden />;
+  if (k.includes("book") || k.includes("read")) return <BookOpen size={21} aria-hidden />;
+  return <Trophy size={21} aria-hidden />;
+}
 
 export default function CertificatesPage() {
   const [certs, setCerts] = useState<LearnerCertificate[] | null>(null);
@@ -16,31 +25,67 @@ export default function CertificatesPage() {
 
   useEffect(() => {
     api.learnCertificates().then((r) => setCerts(r.certificates)).catch((err) => setError(errorMessage(err)));
-    api.learnBadges().then((r) => { setBadges(r.badges); setBadgesOn(r.enabled); }).catch(() => undefined);
+    api
+      .learnBadges()
+      .then((r) => {
+        setBadges(r.badges);
+        setBadgesOn(r.enabled);
+      })
+      .catch(() => undefined);
   }, []);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 px-5 py-6 pb-28">
-      <h1 className="page-title">Certificates and badges</h1>
-      {error && <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-3 text-sm text-ink">{error}</p>}
+    <div className={`ln-page ${homeFont.className}`}>
+      <header>
+        <h1 className="page-title">Certificates &amp; badges</h1>
+      </header>
 
-      <section aria-labelledby="certs-h" className="space-y-3">
-        <h2 id="certs-h" className="text-sm font-semibold text-ink">Certificates</h2>
+      {error && (
+        <p role="alert" className="ln-alert-row !border-red-500/40 text-sm text-ink">
+          {error}
+        </p>
+      )}
+
+      <section aria-labelledby="certs-h" className="flex flex-col gap-3">
+        <div className="ln-sec-head">
+          <h2 id="certs-h">Certificates</h2>
+          {certs && certs.length > 0 && <span className="ln-pill-soft">{certs.length} earned</span>}
+        </div>
         {certs === null ? (
-          <div className="h-20 animate-pulse rounded-2xl bg-[rgb(var(--surface-muted))]" />
+          <div className="h-24 animate-pulse rounded-[24px] bg-[rgb(var(--surface-muted))]" />
         ) : certs.length === 0 ? (
-          <p className="text-sm text-ink-500">Finish every item of a class and your certificate appears here.</p>
+          <div className="ln-card items-center py-7 text-center">
+            <span className="ph-icon-chip is-gold" aria-hidden>
+              <Award size={22} />
+            </span>
+            <strong className="text-base font-bold text-ink">No certificates yet</strong>
+            <p className="max-w-xs text-sm text-ink-500">
+              Finish every lesson in a course and your verified certificate will appear here.
+            </p>
+            <Link href="/learn" className="ph-secondary mt-1 !min-h-[48px] !text-base">
+              Browse courses
+            </Link>
+          </div>
         ) : (
-          <ul className="space-y-2">
+          <ul className="ph-list-rows">
             {certs.map((c) => (
               <li key={c.id}>
-                <Link href={`/learn/certificates/${c.id}`} className={`${card} flex items-center gap-3 p-4`}>
-                  <span className="text-2xl" aria-hidden>🎓</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-bold text-ink">{c.courseTitle}</span>
-                    <span className="block truncate text-xs text-ink-500">{c.schoolName} · {new Date(c.issuedAt.replace(" ", "T") + "Z").toLocaleDateString("en-UG", { day: "numeric", month: "short", year: "numeric" })}</span>
+                <Link href={`/learn/certificates/${c.id}`}>
+                  <span className="ph-icon-chip is-gold" aria-hidden>
+                    <Award size={21} />
                   </span>
-                  <ChevronRight className="h-4 w-4 text-ink-500" aria-hidden />
+                  <span className="ph-list-copy">
+                    <strong>{c.courseTitle}</strong>
+                    <small>
+                      {c.schoolName} ·{" "}
+                      {new Date(c.issuedAt.replace(" ", "T") + "Z").toLocaleDateString("en-UG", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      })}
+                    </small>
+                  </span>
+                  <ChevronRight className="ph-list-chev" size={18} aria-hidden />
                 </Link>
               </li>
             ))}
@@ -49,17 +94,30 @@ export default function CertificatesPage() {
       </section>
 
       {badgesOn && (
-        <section aria-labelledby="badges-h" className="space-y-3">
-          <h2 id="badges-h" className="text-sm font-semibold text-ink">Badges</h2>
-          <ul className="grid grid-cols-2 gap-3">
-            {badges.map((b) => (
-              <li key={b.key} className={`${card} space-y-1 p-4 text-center ${b.awardedAt ? "" : "opacity-50"}`}>
-                <span className={`block text-3xl ${b.awardedAt ? "" : "grayscale"}`} aria-hidden>{b.icon}</span>
-                <span className="block text-sm font-bold text-ink">{b.title}</span>
-                <span className="block text-xs text-ink-500">{b.awardedAt ? "Earned" : b.description}</span>
-              </li>
-            ))}
-          </ul>
+        <section aria-labelledby="badges-h" className="flex flex-col gap-3">
+          <div className="ln-sec-head">
+            <h2 id="badges-h">Badges</h2>
+            {badges.length > 0 && (
+              <span className="ln-pill-soft">
+                {badges.filter((b) => b.awardedAt).length} / {badges.length}
+              </span>
+            )}
+          </div>
+          {badges.length === 0 ? (
+            <p className="text-sm text-ink-500">Complete lessons and quizzes to unlock learning badges.</p>
+          ) : (
+            <ul className="grid grid-cols-2 gap-3">
+              {badges.map((b) => (
+                <li key={b.key} className={`ln-badge-tile ${b.awardedAt ? "" : "is-locked"}`}>
+                  <span className={`ph-icon-chip ${b.awardedAt ? "is-gold" : ""}`} aria-hidden>
+                    <BadgeIcon badgeKey={b.key} />
+                  </span>
+                  <strong>{b.title}</strong>
+                  <small>{b.awardedAt ? "Earned" : b.description}</small>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
     </div>

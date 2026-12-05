@@ -3,7 +3,7 @@
 import { Fold } from "../../../components/Fold";
 import { ModuleState } from "../../../components/ModuleState";
 import { EDUCATION_STREAMS, hasPermission, type EducationStream, type LearnSettings, type SchoolStatus, type StudioSchool } from "@peebee/shared";
-import { AlertCircle, CheckCircle2, GraduationCap, Layers, ShieldAlert, Wallet } from "lucide-react";
+import { AlertCircle, CheckCircle2, GraduationCap, Layers, ShieldAlert, Video, Wallet } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { DemoContentCard } from "../../../components/learn/DemoContentCard";
 import { ProEducatorsCard } from "../../../components/learn/ProEducatorsCard";
@@ -14,7 +14,7 @@ import { useAuth } from "../../../lib/auth-context";
 type AdminSchool = StudioSchool & { ownerName: string; ownerId: string };
 
 type NumberKey = {
-  [K in keyof LearnSettings]: LearnSettings[K] extends number ? K : never;
+  [K in keyof LearnSettings]-?: LearnSettings[K] extends number ? K : never;
 }[keyof LearnSettings];
 
 const LIMITS: { key: NumberKey; label: string; hint: string; min: number; max: number; step?: number }[] = [
@@ -98,6 +98,8 @@ export default function LearnSettingsPage() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settings, setSettings] = useState<LearnSettings | null>(null);
+  const [jitsiPrivateKeyDraft, setJitsiPrivateKeyDraft] = useState<string>("");
+  const [clearJitsiPrivateKey, setClearJitsiPrivateKey] = useState(false);
   const [schools, setSchools] = useState<AdminSchool[]>([]);
   const [busySchool, setBusySchool] = useState<string | null>(null);
 
@@ -144,8 +146,14 @@ export default function LearnSettingsPage() {
     setError(null);
     setSaved(false);
     try {
-      const res = await api.adminUpdateLearnSettings(settings);
+      const payload: Partial<LearnSettings> & { jitsiPrivateKey?: string | null } = {
+        ...settings,
+        ...(clearJitsiPrivateKey ? { jitsiPrivateKey: null } : jitsiPrivateKeyDraft.trim() ? { jitsiPrivateKey: jitsiPrivateKeyDraft.trim() } : {}),
+      };
+      const res = await api.adminUpdateLearnSettings(payload);
       setSettings(res.learn);
+      setJitsiPrivateKeyDraft("");
+      setClearJitsiPrivateKey(false);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
@@ -235,6 +243,151 @@ export default function LearnSettingsPage() {
             <SwitchRow title="Show quiz answers" hint="After a quiz, learners see which answers were right and why" on={settings.revealQuizAnswers} disabled={!canManage} onChange={(v) => patch("revealQuizAnswers", v)} />
             <SwitchRow title="Show exam answers" hint="After an exam, learners see which answers were right. Off keeps the paper reusable." on={settings.revealExamAnswers} disabled={!canManage} onChange={(v) => patch("revealExamAnswers", v)} />
             <SwitchRow title="Publish automatically" hint="A course goes live as soon as it has its first lesson. When off, the educator publishes it themselves." on={settings.publishByDefault} disabled={!canManage} onChange={(v) => patch("publishByDefault", v)} />
+          </Fold>
+
+          <Fold head={<div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gold/15 text-gold">
+                <Video className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-ink">Live video meetings (Jitsi Meet API)</h2>
+                <p className="text-xs text-ink-500">Peebee-branded live classroom video powered by Jitsi Meet</p>
+              </div>
+            </div>}>
+            <SwitchRow
+              title="Enable Jitsi Meet in live classrooms"
+              hint="Embeds a Peebee-branded live meeting room inside /learn/live alongside live polls, exams, and attendance."
+              on={settings.jitsiEnabled}
+              disabled={!canManage}
+              onChange={(v) => patch("jitsiEnabled", v)}
+            />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="field-box flex flex-col rounded-2xl bg-[rgb(var(--surface-muted))] p-3">
+                <label htmlFor="jitsiDomain" className="mb-1 text-xs font-bold text-ink-500">Jitsi server domain</label>
+                <input
+                  id="jitsiDomain"
+                  value={settings.jitsiDomain}
+                  disabled={!canManage}
+                  placeholder="meet.jit.si"
+                  onChange={(e) => patch("jitsiDomain", e.target.value)}
+                  className="w-full text-sm font-semibold text-ink outline-none"
+                />
+                <span className="mt-1 text-[10px] text-ink-500">Host only (e.g. meet.jit.si, 8x8.vc, or meet.peebee.online).</span>
+              </div>
+              <div className="field-box flex flex-col rounded-2xl bg-[rgb(var(--surface-muted))] p-3">
+                <label htmlFor="jitsiRoomPrefix" className="mb-1 text-xs font-bold text-ink-500">Room name prefix</label>
+                <input
+                  id="jitsiRoomPrefix"
+                  value={settings.jitsiRoomPrefix}
+                  disabled={!canManage}
+                  placeholder="peebee-learn"
+                  onChange={(e) => patch("jitsiRoomPrefix", e.target.value)}
+                  className="w-full text-sm font-semibold text-ink outline-none"
+                />
+                <span className="mt-1 text-[10px] text-ink-500">Namespaces Peebee classroom rooms on shared Jitsi servers.</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="field-box flex flex-col rounded-2xl bg-[rgb(var(--surface-muted))] p-3">
+                <label htmlFor="jitsiAppId" className="mb-1 text-xs font-bold text-ink-500">Jitsi App ID / JaaS tenant</label>
+                <input
+                  id="jitsiAppId"
+                  value={settings.jitsiAppId}
+                  disabled={!canManage}
+                  placeholder="vpaas-magic-cookie-..."
+                  onChange={(e) => patch("jitsiAppId", e.target.value)}
+                  className="w-full font-mono text-sm text-ink outline-none"
+                />
+                <span className="mt-1 text-[10px] text-ink-500">8x8 JaaS App ID (leave blank for meet.jit.si or self-hosted Jitsi).</span>
+              </div>
+              <div className="field-box flex flex-col rounded-2xl bg-[rgb(var(--surface-muted))] p-3">
+                <label htmlFor="jitsiKeyId" className="mb-1 text-xs font-bold text-ink-500">JaaS API Key ID (kid)</label>
+                <input
+                  id="jitsiKeyId"
+                  value={settings.jitsiKeyId}
+                  disabled={!canManage}
+                  placeholder="vpaas-magic-cookie-.../xxxxxx"
+                  onChange={(e) => patch("jitsiKeyId", e.target.value)}
+                  className="w-full font-mono text-sm text-ink outline-none"
+                />
+                <span className="mt-1 text-[10px] text-ink-500">Copied from 8x8 JaaS Console → API Keys next to your public key.</span>
+              </div>
+            </div>
+            <div className="space-y-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label htmlFor="jitsiPrivateKey" className="block text-xs font-bold text-ink">JaaS Private Key (.pk / PEM)</label>
+                  <span className="text-[10px] text-ink-500">Stored AES-256-GCM encrypted at rest and never shown again.</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {settings.jitsiPrivateKeySet && !clearJitsiPrivateKey && (
+                    <span className="rounded-full bg-green/15 px-2.5 py-0.5 text-[11px] font-bold text-green">Key saved</span>
+                  )}
+                  <label className="cursor-pointer rounded-full bg-gold px-3 py-1 text-[11px] font-bold text-ink-gold">
+                    Upload .pk file
+                    <input
+                      type="file"
+                      accept=".pk,.pem,.key,text/plain"
+                      disabled={!canManage}
+                      className="sr-only"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const text = await file.text();
+                        setJitsiPrivateKeyDraft(text.trim());
+                        setClearJitsiPrivateKey(false);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {settings.jitsiPrivateKeySet && (
+                    <button
+                      type="button"
+                      disabled={!canManage}
+                      onClick={() => {
+                        setClearJitsiPrivateKey((v) => !v);
+                        setJitsiPrivateKeyDraft("");
+                      }}
+                      className="rounded-full border border-[var(--border-faint)] px-2.5 py-1 text-[11px] font-semibold text-ink-500"
+                    >
+                      {clearJitsiPrivateKey ? "Undo remove" : "Remove key"}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <textarea
+                id="jitsiPrivateKey"
+                rows={3}
+                disabled={!canManage || clearJitsiPrivateKey}
+                value={jitsiPrivateKeyDraft}
+                onChange={(e) => {
+                  setJitsiPrivateKeyDraft(e.target.value);
+                  setClearJitsiPrivateKey(false);
+                }}
+                placeholder={
+                  clearJitsiPrivateKey
+                    ? "Private key will be removed when you save."
+                    : settings.jitsiPrivateKeySet
+                      ? "Private key is stored. Upload a new .pk file or paste PEM to replace it."
+                      : "-----BEGIN PRIVATE KEY-----\n..."
+                }
+                className="w-full rounded-xl border border-[var(--border-faint)] p-2.5 font-mono text-xs text-ink outline-none"
+              />
+            </div>
+            <SwitchRow
+              title="Start learners muted"
+              hint="Learners join live video classrooms with their microphone off until they unmute."
+              on={settings.jitsiStartMuted}
+              disabled={!canManage}
+              onChange={(v) => patch("jitsiStartMuted", v)}
+            />
+            <SwitchRow
+              title="Start learners with camera off"
+              hint="Saves mobile data on entry; learners can turn their camera on anytime."
+              on={settings.jitsiStartVideoOff}
+              disabled={!canManage}
+              onChange={(v) => patch("jitsiStartVideoOff", v)}
+            />
           </Fold>
 
           <Fold head={<div className="flex items-center gap-3">

@@ -58,22 +58,30 @@ const VIDEO_PROVIDERS = [
 ];
 
 /**
+ * Jitsi Meet External API hosts for embedded Peebee-branded live classrooms.
+ * Only enabled on apps that opt in via `liveMeetings: true`.
+ */
+const JITSI_HOSTS = ["https://meet.jit.si", "https://8x8.vc", "https://*.8x8.vc", "https://*.peebee.online"];
+
+/**
  * @param {object} [options]
  * @param {string} [options.apiUrl] Origin of the Peebee API (NEXT_PUBLIC_API_URL).
  * @param {boolean} [options.dev] Relax the policy for `next dev`.
  * @param {boolean} [options.adPixels] Allow the Meta and TikTok pixel scripts. Only the public web storefront turns
  *   this on, because a merchant may connect their own pixel there; the signed-in apps never need it.
  * @param {boolean} [options.videoPreview] Allow the Admin studio's social video player frames.
+ * @param {boolean} [options.liveMeetings] Allow Jitsi Meet External API scripts and frames for Learn live classrooms.
  */
-export function buildSecurityHeaders({ apiUrl = "", dev = false, adPixels = false, videoPreview = false } = {}) {
+export function buildSecurityHeaders({ apiUrl = "", dev = false, adPixels = false, videoPreview = false, liveMeetings = false } = {}) {
   const api = apiUrl.trim().replace(/\/$/, "");
-  const connect = ["'self'", api, OSM_GEOCODER, OSRM_ROUTER, GOOGLE_SIGNIN, ...MAPBOX, ...GOOGLE_MAPS_DATA, ...VIDEO_PROVIDERS].filter(Boolean);
+  const connect = ["'self'", api, OSM_GEOCODER, OSRM_ROUTER, GOOGLE_SIGNIN, ...MAPBOX, ...GOOGLE_MAPS_DATA, ...VIDEO_PROVIDERS, ...(liveMeetings ? JITSI_HOSTS : [])].filter(Boolean);
   // `next dev` talks to its hot-reload server over a websocket.
   if (dev) connect.push("ws://localhost:*", "ws://127.0.0.1:*");
 
   const pixelScripts = adPixels ? " https://connect.facebook.net https://analytics.tiktok.com" : "";
   const pixelConnect = adPixels ? " https://www.facebook.com https://analytics.tiktok.com https://*.tiktok.com" : "";
   const pixelImg = adPixels ? " https://www.facebook.com https://analytics.tiktok.com https://*.tiktok.com" : "";
+  const jitsiSpace = liveMeetings ? ` ${JITSI_HOSTS.join(" ")}` : "";
 
   const csp = [
     "default-src 'self'",
@@ -86,7 +94,7 @@ export function buildSecurityHeaders({ apiUrl = "", dev = false, adPixels = fals
     // someone into clicking "Settle" or "Suspend".
     "frame-ancestors 'none'",
     "form-action 'self'",
-    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""} ${GOOGLE_SIGNIN} ${MAPBOX[0]} ${GOOGLE_MAPS_SCRIPTS.join(" ")}${pixelScripts}`,
+    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""} ${GOOGLE_SIGNIN} ${MAPBOX[0]} ${GOOGLE_MAPS_SCRIPTS.join(" ")}${pixelScripts}${jitsiSpace}`,
     // Sign in with Google pulls its button stylesheet from accounts.google.com
     // — leave it out and the button renders unstyled.
     // Mapbox GL and Google Maps load their own stylesheets/web fonts too.
@@ -96,12 +104,14 @@ export function buildSecurityHeaders({ apiUrl = "", dev = false, adPixels = fals
     "font-src 'self' data: https://fonts.gstatic.com",
     `media-src 'self' blob: https: ${api}`.trim(),
     `connect-src ${connect.join(" ")}${pixelConnect}`,
-    `frame-src ${GOOGLE_SIGNIN}${videoPreview ? " https://www.youtube-nocookie.com https://www.tiktok.com https://platform.twitter.com https://www.instagram.com https://www.facebook.com" : ""}`,
+    `frame-src ${GOOGLE_SIGNIN}${videoPreview ? " https://www.youtube-nocookie.com https://www.tiktok.com https://platform.twitter.com https://www.instagram.com https://www.facebook.com" : ""}${jitsiSpace}`,
     // Service worker (the PWA) and any blob-backed worker.
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "upgrade-insecure-requests",
   ].join("; ");
+
+  const avOrigins = liveMeetings ? 'self "https://meet.jit.si" "https://8x8.vc"' : "self";
 
   return [
     { key: "Content-Security-Policy", value: csp },
@@ -118,7 +128,7 @@ export function buildSecurityHeaders({ apiUrl = "", dev = false, adPixels = fals
     // is switched off so an injected frame can't reach for them.
     {
       key: "Permissions-Policy",
-      value: "geolocation=(self), microphone=(self), camera=(self), payment=(), usb=(), interest-cohort=()",
+      value: `geolocation=(self), microphone=(${avOrigins}), camera=(${avOrigins}), payment=(), usb=(), interest-cohort=()`,
     },
     // Two years, subdomains included: after the first visit the browser
     // refuses to speak plain HTTP to this host at all.

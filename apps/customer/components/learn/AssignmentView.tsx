@@ -1,26 +1,123 @@
 "use client";
 
 import type { LearnerLessonDetail } from "@peebee/shared";
-import { CheckCircle2, Clock } from "lucide-react";
-import { useState } from "react";
+import { CheckCircle2, Clock, FileCheck2, Link2, Paperclip, Pause, Play, Upload, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
+import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 
-const when = (iso: string) => new Date(iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`).toLocaleString("en-UG", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const when = (iso: string) =>
+  new Date(iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`).toLocaleString("en-UG", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
-/** An assignment: the instructions, a place to write or link the work, and the mark and feedback once it has been graded. */
+const SPEEDS = [1, 1.25, 1.5, 2];
+
+/** Optional compact tutor voice brief when an assignment lesson has audio media attached. */
+function OptionalVoiceBrief({ lessonId }: { lessonId: string }) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .learnLessonMediaUrl(lessonId)
+      .then((res) => !cancelled && setUrl(res.url))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [lessonId]);
+
+  if (!url) return null;
+
+  function toggle() {
+    const a = audioRef.current;
+    if (!a) return;
+    if (a.paused) void a.play();
+    else a.pause();
+  }
+
+  function nextSpeed() {
+    const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+    setSpeed(next);
+    if (audioRef.current) audioRef.current.playbackRate = next;
+  }
+
+  return (
+    <div className="flex items-center gap-3 rounded-2xl bg-[rgb(var(--color-cream-100))] px-3 py-2.5">
+      <audio
+        ref={audioRef}
+        src={url}
+        preload="metadata"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+      />
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={playing ? "Pause voice brief" : "Play voice brief"}
+        className="ph-icon-chip is-gold !h-10 !w-10 !min-w-[40px] !basis-10"
+      >
+        {playing ? <Pause size={17} aria-hidden /> : <Play size={17} className="translate-x-0.5" aria-hidden />}
+      </button>
+      <div className="min-w-0 flex-1">
+        <strong className="block truncate text-sm font-bold text-ink">
+          Voice brief <span className="font-normal text-ink-500">(optional)</span>
+        </strong>
+        <small className="block text-xs text-ink-500">Tutor audio instructions</small>
+      </div>
+      <button type="button" onClick={nextSpeed} className="ln-pill-soft">
+        {speed}×
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Assignment screen: instructions (with optional tutor voice brief),
+ * submission via written response or file attachment/link, and main BottomNav primary CTA.
+ */
 export function AssignmentView({ lesson, onChanged }: { lesson: LearnerLessonDetail; onChanged: () => void }) {
   const a = lesson.assignment!;
   const sub = a.submission;
+  const [mode, setMode] = useState<"response" | "attachment">(() => (sub?.link && !sub.body ? "attachment" : "response"));
   const [body, setBody] = useState(sub?.body ?? "");
   const [link, setLink] = useState(sub?.link ?? "");
+  const [attachedFileName, setAttachedFileName] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(!sub);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const graded = sub?.status === "graded";
   const percent = graded && sub!.score !== null ? Math.round((sub!.score / a.maxPoints) * 100) : null;
   const passed = percent !== null && percent >= a.passPercent;
 
-  async function submit() {
+  async function onPickFile(file: File | undefined) {
+    if (!file) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const res = await api.learnUploadSubmissionAttachment(lesson.id, file);
+      setLink(res.url);
+      setAttachedFileName(res.fileName);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  const submit = useCallback(async () => {
     setBusy(true);
     setError(null);
     try {
@@ -32,60 +129,208 @@ export function AssignmentView({ lesson, onChanged }: { lesson: LearnerLessonDet
     } finally {
       setBusy(false);
     }
-  }
+  }, [lesson.id, body, link, onChanged]);
+
+  const navAction = useMemo(() => {
+    if (editing) {
+      return {
+        tone: "gold" as const,
+        label: busy ? "Sending…" : sub ? "Hand in again" : "Hand in work",
+        sublabel: `${a.maxPoints} pts${a.dueAt ? ` · Due ${when(a.dueAt)}` : ""}`,
+        disabled: busy || uploading || (!body.trim() && !link.trim()),
+        busy: busy || uploading,
+        onClick: (): void => {
+          void submit();
+        },
+      };
+    }
+    if (sub && a.open) {
+      return {
+        tone: "gold" as const,
+        label: "Change and hand in again",
+        sublabel: `${a.maxPoints} pts`,
+        onClick: (): void => setEditing(true),
+      };
+    }
+    return null;
+  }, [editing, busy, uploading, sub, a.maxPoints, a.dueAt, a.open, body, link, submit]);
+
+  useRegisterNavPrimaryAction(navAction, 20);
 
   return (
-    <div className="space-y-5">
-      <div className="space-y-1.5">
-        <h1 className="text-2xl font-bold leading-tight text-ink">{lesson.title}</h1>
-        <p className="text-xs text-ink-500">
-          {a.maxPoints} points · pass at {a.passPercent}%{a.dueAt ? ` · due ${when(a.dueAt)}` : ""}
-        </p>
+    <div className="flex flex-col gap-5">
+      <div className="ln-card">
+        <div className="flex items-center justify-between gap-2">
+          <strong className="text-base font-bold text-ink">Instructions</strong>
+          <span className="ln-pill-soft">
+            {a.maxPoints} pts · pass {a.passPercent}%
+          </span>
+        </div>
+        {a.dueAt && <p className="text-xs font-semibold text-ink-500">Due {when(a.dueAt)}</p>}
+        {lesson.body && <article className="whitespace-pre-line text-sm leading-relaxed text-ink">{lesson.body}</article>}
+        {lesson.hasMedia && <OptionalVoiceBrief lessonId={lesson.id} />}
       </div>
-      {lesson.body && <article className="whitespace-pre-line text-base leading-relaxed text-ink">{lesson.body}</article>}
 
       {graded && (
-        <section className={`space-y-2 rounded-2xl border p-4 ${passed ? "border-green/40 bg-green/10" : "border-gold/40 bg-gold/10"}`} aria-label="Your mark">
-          <p className="flex items-center gap-2 text-sm font-bold text-ink">
-            {passed && <CheckCircle2 className="h-4 w-4 text-green" aria-hidden />}
-            {sub!.score}/{a.maxPoints} · {percent}% {passed ? "· passed" : "· not yet at the pass mark"}
-          </p>
-          {sub!.feedback && <p className="whitespace-pre-line text-sm text-ink">{sub!.feedback}</p>}
+        <section
+          className={`ln-alert-row ${passed ? "!border-[rgb(var(--color-green)/0.45)]" : ""}`}
+          aria-label="Your mark"
+        >
+          <span className={`ph-icon-chip ${passed ? "is-green" : ""}`}>
+            <CheckCircle2 size={20} aria-hidden />
+          </span>
+          <div className="ln-alert-copy">
+            <strong>
+              {sub!.score}/{a.maxPoints} · {percent}% {passed ? "· Passed" : "· Not yet at pass mark"}
+            </strong>
+            {sub!.feedback && <small className="whitespace-pre-line">{sub!.feedback}</small>}
+          </div>
         </section>
       )}
+
       {sub && !graded && (
-        <p className="flex items-center gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 text-sm text-ink">
-          <Clock className="h-4 w-4 text-gold" aria-hidden /> Handed in {when(sub.submittedAt)}. Your tutor will mark it.
-        </p>
+        <div className="ln-alert-row is-quiet">
+          <span className="ph-icon-chip">
+            <Clock size={20} aria-hidden />
+          </span>
+          <div className="ln-alert-copy">
+            <strong>Handed in {when(sub.submittedAt)}</strong>
+            <small>Your tutor will mark it and share feedback here.</small>
+          </div>
+        </div>
       )}
 
       {editing ? (
-        <div className="space-y-3">
-          <label htmlFor="work" className="block text-xs font-semibold text-ink-500">Your answer</label>
-          <textarea id="work" rows={8} value={body} onChange={(e) => setBody(e.target.value)} className="w-full rounded-2xl px-4 py-3 text-base" placeholder="Write your answer here" />
-          <label htmlFor="work-link" className="block text-xs font-semibold text-ink-500">Link to your work (optional)</label>
-          <input id="work-link" type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} className="w-full rounded-2xl px-4 py-3 text-base" placeholder="https://…" />
+        <div className="ln-card">
+          <strong className="text-base font-bold text-ink">Your submission</strong>
+
+          <div role="tablist" aria-label="Submission type" className="ln-seg-track is-equal">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "response"}
+              onClick={() => setMode("response")}
+              className={`ln-seg-tab ${mode === "response" ? "is-on" : ""}`}
+            >
+              Written response
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "attachment"}
+              onClick={() => setMode("attachment")}
+              className={`ln-seg-tab ${mode === "attachment" ? "is-on" : ""}`}
+            >
+              <Paperclip size={15} aria-hidden /> Attachment
+            </button>
+          </div>
+
+          {mode === "response" ? (
+            <>
+              <div className="field-box ln-field !items-start">
+                <textarea
+                  id="work"
+                  rows={7}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  aria-label="Your written answer"
+                  placeholder="Write your answer here…"
+                />
+              </div>
+              {link && (
+                <div className="flex items-center justify-between gap-2 rounded-2xl bg-[rgb(var(--color-cream-100))] px-3.5 py-2.5 text-xs font-semibold text-ink">
+                  <span className="flex min-w-0 items-center gap-2 truncate">
+                    <FileCheck2 size={15} className="shrink-0 text-gold" aria-hidden />
+                    <span className="truncate">{attachedFileName || link}</span>
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Remove attachment"
+                    onClick={() => {
+                      setLink("");
+                      setAttachedFileName(null);
+                    }}
+                    className="shrink-0 text-ink-500"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
+                className="sr-only"
+                onChange={(e) => {
+                  void onPickFile(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}
+                className="ln-upload-zone w-full text-left disabled:opacity-60"
+              >
+                <span className="ph-icon-chip">
+                  <Upload size={20} aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <strong className="block text-sm font-bold text-ink">
+                    {uploading ? "Uploading attachment…" : attachedFileName ? attachedFileName : "Attach PDF, photo, or sheet"}
+                  </strong>
+                  <small className="block text-xs text-ink-500">
+                    {attachedFileName ? "Tap to replace file (up to 15 MB)" : "Tap to choose file from device (up to 15 MB)"}
+                  </small>
+                </span>
+              </button>
+
+              <div className="field-box ln-field !min-h-[48px]">
+                <Link2 size={17} className="shrink-0 text-ink-500" aria-hidden />
+                <input
+                  id="work-link"
+                  type="url"
+                  inputMode="url"
+                  value={link}
+                  onChange={(e) => {
+                    setLink(e.target.value);
+                    setAttachedFileName(null);
+                  }}
+                  aria-label="Link to your work"
+                  placeholder="Or paste an https:// link to your work…"
+                />
+              </div>
+
+              <div className="field-box ln-field !items-start">
+                <textarea
+                  rows={3}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  aria-label="Optional written notes"
+                  placeholder="Add optional written notes…"
+                />
+              </div>
+            </>
+          )}
+
           {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-          <button type="button" onClick={submit} disabled={busy} className="w-full rounded-2xl bg-gold px-4 py-4 text-base font-bold text-ink-gold disabled:opacity-50">
-            {busy ? "Sending…" : sub ? "Hand in again" : "Hand in"}
-          </button>
         </div>
       ) : sub ? (
-        <>
-          <section className="space-y-1 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-ink-500">What you handed in</p>
-            {sub.body && <p className="whitespace-pre-line text-sm text-ink">{sub.body}</p>}
-            {sub.link && <a href={sub.link} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-gold underline">{sub.link}</a>}
-          </section>
-          {a.open && (
-            <button type="button" onClick={() => setEditing(true)} className="w-full rounded-2xl border border-[var(--border-faint)] px-4 py-3.5 text-sm font-bold text-ink">
-              Change and hand in again
-            </button>
+        <section className="ln-card">
+          <strong className="text-sm font-bold text-ink-500">What you handed in</strong>
+          {sub.body && <p className="whitespace-pre-line text-sm leading-relaxed text-ink">{sub.body}</p>}
+          {sub.link && (
+            <a href={sub.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-sm font-bold text-gold underline">
+              <Paperclip size={15} aria-hidden /> Open submitted attachment
+            </a>
           )}
           {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-        </>
+        </section>
       ) : (
-        <p className="text-sm text-ink-500">The deadline for this has passed.</p>
+        <p className="ph-empty text-sm text-ink-500">The deadline for this assignment has passed.</p>
       )}
     </div>
   );

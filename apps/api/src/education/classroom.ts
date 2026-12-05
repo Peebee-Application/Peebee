@@ -7,6 +7,7 @@ import { randomInt } from "../lib/random.js";
 import { clientIp, consume, tooManyRequests } from "../lib/ratelimit.js";
 import { hasColumn, tablesExist } from "../lib/schema.js";
 import { getLearnSettings } from "./settings.js";
+import { buildClassroomMeeting } from "./jitsi.js";
 import { syncAutopilot } from "./autopilot.js";
 import { tvProRequired } from "./pro.js";
 import { learnRoutes, signMediaToken } from "./learning.js";
@@ -1026,7 +1027,8 @@ classroomRoutes.post("/join", async (c) => {
     await db.execute({ sql: "INSERT OR IGNORE INTO edu_live_members (session_id, user_id) VALUES (?, ?)", args: [session.id as string, user.sub] });
   }
   const host = await one("SELECT name FROM users WHERE id = ?", [session.host_id]);
-  return c.json({ ok: true, session: { id: String(session.id), title: String(session.title), hostName: host ? String(host.name) : "", pollSeconds: settings.livePollSeconds } });
+  const meeting = await buildClassroomMeeting(settings, String(session.id), user, false);
+  return c.json({ ok: true, session: { id: String(session.id), title: String(session.title), hostName: host ? String(host.name) : "", pollSeconds: settings.livePollSeconds, meeting } });
 });
 
 async function memberSession(c: Context): Promise<{ session: Row } | Response> {
@@ -1047,8 +1049,17 @@ classroomRoutes.get("/sessions/:id/state", async (c) => {
   // The common case, thousands of times a minute: nothing changed.
   if (Number.isFinite(since) && since === version) return c.json({ ok: true, version, changed: false });
   const user = c.get("user");
-  const me = await one("SELECT present_at, hand_raised_at FROM edu_live_members WHERE session_id = ? AND user_id = ?", [session.id, user.sub]);
-  const host = await one("SELECT name FROM users WHERE id = ?", [session.host_id]);
+  const [me, host, settings, memberRows] = await Promise.all([
+    one("SELECT present_at, hand_raised_at FROM edu_live_members WHERE session_id = ? AND user_id = ?", [session.id, user.sub]),
+    one("SELECT name FROM users WHERE id = ?", [session.host_id]),
+    getLearnSettings(),
+    db.execute({
+      sql: "SELECT m.present_at, m.hand_raised_at, u.name FROM edu_live_members m JOIN users u ON u.id = m.user_id WHERE m.session_id = ? ORDER BY m.joined_at ASC LIMIT 40",
+      args: [session.id as string],
+    }).then((r) => r.rows as Row[]).catch(() => [] as Row[]),
+  ]);
+  const memberCount = await count("SELECT COUNT(*) AS n FROM edu_live_members WHERE session_id = ?", [session.id]).catch(() => memberRows.length);
+  const meeting = session.status === "live" ? await buildClassroomMeeting(settings, String(session.id), user, false) : null;
   return c.json({
     ok: true,
     changed: true,
@@ -1059,6 +1070,13 @@ classroomRoutes.get("/sessions/:id/state", async (c) => {
     present: Boolean(me?.present_at),
     handRaised: Boolean(me?.hand_raised_at),
     cue: session.status === "live" ? await phoneCue(session, user.sub) : null,
+    meeting,
+    memberCount,
+    members: memberRows.map((m) => ({
+      name: shortName(String(m.name ?? "Student")),
+      present: Boolean(m.present_at),
+      handRaised: Boolean(m.hand_raised_at),
+    })),
   });
 });
 

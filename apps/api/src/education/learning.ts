@@ -165,6 +165,54 @@ mediaRoutes.get("/media/:token", async (c) => {
   return new Response(object.body, { status: 200, headers });
 });
 
+const SUBMISSION_FILE_AUDIENCE = "peebee-learn-submission-file";
+
+function sniffAttachment(head: Uint8Array, declaredType: string): { ext: string; type: string } | null {
+  const is = (...sig: number[]) => sig.every((b, i) => head[i] === b);
+  const text = (from: number, to: number) => String.fromCharCode(...head.slice(from, to));
+  if (text(0, 5) === "%PDF-") return { ext: "pdf", type: "application/pdf" };
+  if (is(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return { ext: "png", type: "image/png" };
+  if (is(0xff, 0xd8, 0xff)) return { ext: "jpg", type: "image/jpeg" };
+  if (head.length >= 12 && text(0, 4) === "RIFF" && text(8, 12) === "WEBP") return { ext: "webp", type: "image/webp" };
+  // DOCX / XLSX / PPTX / ODT are ZIP archives
+  if (is(0x50, 0x4b, 0x03, 0x04)) {
+    if (declaredType.includes("wordprocessingml")) return { ext: "docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
+    if (declaredType.includes("spreadsheetml")) return { ext: "xlsx", type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
+    if (declaredType.includes("presentationml")) return { ext: "pptx", type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" };
+    return { ext: "zip", type: "application/zip" };
+  }
+  if (declaredType === "text/plain" || declaredType === "text/csv") {
+    return { ext: declaredType === "text/csv" ? "csv" : "txt", type: declaredType };
+  }
+  return null;
+}
+
+mediaRoutes.get("/submission-file/:token", async (c) => {
+  let r2Key: string;
+  let contentType: string;
+  let fileName: string;
+  try {
+    const { payload } = await jwtVerify(c.req.param("token"), key(), { issuer: "peebee-api", audience: SUBMISSION_FILE_AUDIENCE });
+    r2Key = String(payload.k ?? "");
+    contentType = String(payload.ct ?? "application/octet-stream");
+    fileName = String(payload.fn ?? "attachment");
+  } catch {
+    return c.json({ error: "link_expired", message: "This attachment link is invalid or expired." }, 401);
+  }
+  if (!r2Key.startsWith("learn-submissions/")) return c.json({ error: "not_found", message: "Attachment not found." }, 404);
+  const object = await getR2Bucket().get(r2Key);
+  if (!object) return c.json({ error: "not_found", message: "This attachment is no longer available." }, 404);
+  const safeName = fileName.replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 100) || "attachment";
+  return new Response(object.body, {
+    status: 200,
+    headers: {
+      ...uploadResponseHeaders(contentType, "application/octet-stream"),
+      "Content-Disposition": `attachment; filename="${safeName}"`,
+      "Cache-Control": "private, max-age=300",
+    },
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Educator side: uploads, students, fees
 // ---------------------------------------------------------------------------
@@ -923,6 +971,51 @@ learnRoutes.post("/lessons/:id/complete", async (c) => {
 
 // ---- Assignments ------------------------------------------------------------
 
+learnRoutes.put("/lessons/:id/submission/attachment", async (c) => {
+  const user = c.get("user");
+  const settings = await getLearnSettings();
+  if (!settings.assignmentsEnabled) return fail(c, { status: 503, error: "assignments_off", message: "Assignments are switched off right now." });
+  const quota = await consume(`learn-submit-file:${user.sub}`, 20, 60 * 60);
+  if (!quota.allowed) return tooManyRequests(c, quota, "Too many uploads right now. Try again shortly.");
+  const found = await lessonAccess(c, c.req.param("id"), "Enrol in this course to attach assignment files.");
+  if (isResponse(found)) return found;
+  const { lesson } = found;
+  const a = await assignmentOf(String(lesson.id));
+  if (!a) return fail(c, { status: 400, error: "not_an_assignment", message: "This lesson doesn't take assignment files." });
+  if (pastDue(a)) return fail(c, { status: 409, error: "past_due", message: "The deadline for this has passed." });
+
+  const MAX_BYTES = 15 * 1024 * 1024;
+  const length = Number(c.req.header("content-length") ?? 0);
+  if (!Number.isFinite(length) || length <= 0 || length > MAX_BYTES) {
+    return c.json({ error: "file_too_large", message: "Attach a file up to 15 MB." }, 413);
+  }
+  const stream = c.req.raw.body;
+  if (!stream) return fail(c, { status: 400, error: "empty", message: "Choose a file to attach." });
+  const [probe, upload] = stream.tee();
+  const declared = (c.req.header("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  const detected = sniffAttachment(await readHead(probe), declared);
+  if (!detected) {
+    void upload.cancel().catch(() => undefined);
+    return fail(c, { status: 400, error: "unsupported_file_type", message: "Use a PDF, image (PNG/JPEG/WebP), Office document, CSV or text file." });
+  }
+  const rawName = (() => {
+    try { return decodeURIComponent(c.req.header("x-file-name") ?? ""); } catch { return ""; }
+  })();
+  const fileName = (rawName.replace(/[^a-zA-Z0-9._ -]/g, "_").trim().slice(0, 100) || `assignment.${detected.ext}`);
+  const r2Key = `learn-submissions/${lesson.id}/${user.sub}/${crypto.randomUUID()}.${detected.ext}`;
+  await getR2Bucket().put(r2Key, withKnownLength(upload, length), { httpMetadata: { contentType: detected.type } });
+  const token = await new SignJWT({ k: r2Key, ct: detected.type, fn: fileName })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(user.sub)
+    .setIssuer("peebee-api")
+    .setAudience(SUBMISSION_FILE_AUDIENCE)
+    .setIssuedAt()
+    .setExpirationTime("365d")
+    .sign(key());
+  const origin = new URL(c.req.url).origin;
+  return c.json({ ok: true, url: `${origin}/v1/education/submission-file/${token}`, fileName, contentType: detected.type, sizeBytes: length }, 201);
+});
+
 learnRoutes.post("/lessons/:id/submission", async (c) => {
   const user = c.get("user");
   const settings = await getLearnSettings();
@@ -936,12 +1029,13 @@ learnRoutes.post("/lessons/:id/submission", async (c) => {
   if (!a) return fail(c, { status: 404, error: "not_assignment", message: "This isn't an assignment." });
   if (access.owner) return fail(c, { status: 400, error: "own_course", message: "This is your own course, so there's nothing to hand in." });
 
-  const parsed = await readBody(c, z.object({ body: z.string().max(settings.maxSubmissionChars).default(""), link: z.string().max(500).default("") }));
+  const parsed = await readBody(c, z.object({ body: z.string().max(settings.maxSubmissionChars).default(""), link: z.string().max(1000).default("") }));
   if (!parsed.ok) return parsed.res;
   const text = (parsed.data.body as string).trim();
   const link = (parsed.data.link as string).trim();
   if (!text && !link) return fail(c, { status: 400, error: "empty", message: "Write your answer or add a link to your work." });
-  if (link && !/^https:\/\//i.test(link)) return fail(c, { status: 400, error: "bad_link", message: "Links must start with https://" });
+  const sameOriginAttachment = link.startsWith(`${new URL(c.req.url).origin}/v1/education/submission-file/`);
+  if (link && !/^https:\/\//i.test(link) && !sameOriginAttachment) return fail(c, { status: 400, error: "bad_link", message: "Links must start with https://" });
   if (pastDue(a)) return fail(c, { status: 409, error: "past_due", message: "The deadline for this has passed." });
 
   const existing = ((await db.execute({ sql: "SELECT * FROM edu_submissions WHERE lesson_id = ? AND user_id = ?", args: [lesson.id as string, user.sub] })).rows[0] as Row | undefined) ?? null;

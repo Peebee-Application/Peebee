@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { learningCreatorMethods } from "./learn-creator.js";
+
 export function LearningCreatorLink({
   api,
   href,
@@ -24,17 +25,17 @@ export function LearningCreatorLink({
     };
   }, [api]);
   return enabled ? (
-    <span className="flex flex-wrap items-center gap-3">
+    <span className="flex flex-wrap items-center gap-2.5">
       <a
         href={href}
-        className="inline-flex min-h-11 items-center rounded-xl border border-[var(--border-faint)] bg-gold px-4 py-2 text-sm font-semibold text-ink-gold"
+        className="inline-flex min-h-12 items-center rounded-full bg-gold px-5 py-2.5 text-sm font-bold text-ink-gold shadow-sm"
       >
         {label}
       </a>
       {href === "/learn/create" && (
         <a
           href="/learn/messages"
-          className="inline-flex min-h-11 items-center text-sm font-semibold text-gold underline"
+          className="inline-flex min-h-12 items-center rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-5 py-2.5 text-sm font-bold text-ink"
         >
           Learn messages
         </a>

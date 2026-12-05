@@ -501,6 +501,22 @@ export interface LearnSettings {
   homeFreeRailEnabled: boolean;
   /** Most courses in each row on the Learn home. */
   homeRailSize: number;
+  /** Embed Peebee-branded Jitsi Meet live video meetings inside live classrooms. */
+  jitsiEnabled: boolean;
+  /** Jitsi Meet server domain (e.g. meet.jit.si, 8x8.vc, or self-hosted meet.peebee.online). */
+  jitsiDomain: string;
+  /** Optional Jitsi-as-a-Service (8x8.vc) App ID / tenant prefix. */
+  jitsiAppId: string;
+  /** Optional 8x8 JaaS API Key ID (kid) paired with the uploaded private key. */
+  jitsiKeyId: string;
+  /** Read-only indicator: true when a JaaS RS256 private key is stored (never exposes the key). */
+  jitsiPrivateKeySet?: boolean;
+  /** Prefix added to generated Jitsi room names so Peebee Learn rooms stay namespaced. */
+  jitsiRoomPrefix: string;
+  /** Learners join Jitsi live classrooms with microphone muted by default. */
+  jitsiStartMuted: boolean;
+  /** Learners join Jitsi live classrooms with camera off by default. */
+  jitsiStartVideoOff: boolean;
 }
 
 /** An educator's access to the TV classroom, and what Learn Pro costs. */
@@ -636,6 +652,14 @@ export const DEFAULT_LEARN_SETTINGS: LearnSettings = {
   homeToolsEnabled: true,
   homeFreeRailEnabled: true,
   homeRailSize: 8,
+  jitsiEnabled: true,
+  jitsiDomain: "8x8.vc",
+  jitsiAppId: "vpaas-magic-cookie-e7c5b882c5f24682aeedb7f9f4ccc39a",
+  jitsiKeyId: "",
+  jitsiPrivateKeySet: false,
+  jitsiRoomPrefix: "peebee-learn",
+  jitsiStartMuted: true,
+  jitsiStartVideoOff: false,
 };
 
 // ---------------------------------------------------------------------------
@@ -1005,9 +1029,37 @@ export interface PhoneCue {
   review?: { correctIndex: number | null; explanation: string }[];
 }
 
+export interface LiveMeetingConfig {
+  provider: "jitsi";
+  domain: string;
+  roomName: string;
+  startWithAudioMuted: boolean;
+  startWithVideoMuted: boolean;
+  jwt?: string;
+}
+
+export interface LivePhoneMember {
+  name: string;
+  present: boolean;
+  handRaised: boolean;
+}
+
 export type PhoneState =
   | { ok: true; changed: false; version: number }
-  | { ok: true; changed: true; version: number; serverNow: string; status: "live" | "ended"; session: { title: string; hostName: string }; present: boolean; handRaised: boolean; cue: PhoneCue | null };
+  | {
+      ok: true;
+      changed: true;
+      version: number;
+      serverNow: string;
+      status: "live" | "ended";
+      session: { title: string; hostName: string };
+      present: boolean;
+      handRaised: boolean;
+      cue: PhoneCue | null;
+      meeting?: LiveMeetingConfig | null;
+      memberCount?: number;
+      members?: LivePhoneMember[];
+    };
 
 /** What the TV is shown. */
 export interface ScreenCue {

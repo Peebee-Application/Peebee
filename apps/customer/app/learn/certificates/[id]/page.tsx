@@ -1,10 +1,10 @@
 "use client";
 
 import type { LearnerCertificate } from "@peebee/shared";
-import { ArrowLeft, Printer } from "lucide-react";
-import Link from "next/link";
+import { Award, Printer } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { homeFont } from "../../../../components/home/home-font";
 import { api, errorMessage } from "../../../../lib/api";
 
 export default function CertificatePage() {
@@ -17,25 +17,53 @@ export default function CertificatePage() {
   }, [id]);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5 px-5 py-6 pb-28">
-      <h1 className="page-title print:hidden">Certificate</h1>
-      {error && <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-3 text-sm text-ink">{error}</p>}
+    <div className={`ln-page ${homeFont.className}`}>
+      <header className="print:hidden">
+        <h1 className="page-title">Certificate</h1>
+      </header>
+
+      {error && (
+        <p role="alert" className="ln-alert-row !border-red-500/40 text-sm text-ink">
+          {error}
+        </p>
+      )}
+
+      {!cert && !error && <div className="h-80 animate-pulse rounded-[28px] bg-[rgb(var(--surface-muted))]" />}
+
       {cert && (
         <>
-          <article className="space-y-5 rounded-3xl border-4 border-double border-gold bg-[rgb(var(--surface-card))] p-8 text-center shadow-sm" aria-label="Certificate">
-            <p className="text-xs font-bold uppercase tracking-[0.3em] text-gold">Certificate of completion</p>
-            <p className="text-sm text-ink-500">This certifies that</p>
-            <h1 className="text-3xl font-bold text-ink">{cert.learnerName}</h1>
-            <p className="text-sm text-ink-500">has completed</p>
-            <h2 className="text-2xl font-bold text-ink">{cert.courseTitle}</h2>
-            <p className="text-sm text-ink-500">{cert.schoolName}</p>
-            {cert.scorePercent !== null && <p className="text-sm font-semibold text-ink">Average score {cert.scorePercent}%</p>}
-            <p className="text-xs text-ink-500">
-              Issued {new Date(cert.issuedAt.replace(" ", "T") + "Z").toLocaleDateString("en-UG", { day: "numeric", month: "long", year: "numeric" })} · Code <span className="font-mono font-bold tracking-wider text-ink">{cert.code}</span>
+          <article className="ln-cert-plaque" aria-label="Certificate">
+            <span className="ph-icon-chip is-gold" aria-hidden>
+              <Award size={22} />
+            </span>
+            <p className="text-[11px] font-extrabold uppercase tracking-[0.26em] text-gold">
+              Certificate of completion
             </p>
+            <p className="text-xs text-white/70 print:text-neutral-600">This certifies that</p>
+            <h2 className="text-3xl font-extrabold tracking-tight text-white print:text-neutral-950">
+              {cert.learnerName}
+            </h2>
+            <p className="text-xs text-white/70 print:text-neutral-600">has successfully completed</p>
+            <h3 className="text-xl font-bold leading-snug text-white print:text-neutral-950">{cert.courseTitle}</h3>
+            <p className="text-sm font-medium text-white/75 print:text-neutral-700">{cert.schoolName}</p>
+            {cert.scorePercent !== null && (
+              <span className="ln-pill-gold mt-1">Average score {cert.scorePercent}%</span>
+            )}
+            <div className="mt-2 flex flex-col items-center gap-2 border-t border-white/15 pt-4 print:border-neutral-300">
+              <p className="text-xs text-white/70 print:text-neutral-600">
+                Issued{" "}
+                {new Date(cert.issuedAt.replace(" ", "T") + "Z").toLocaleDateString("en-UG", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                })}
+              </p>
+              <span className="ln-cert-code">{cert.code}</span>
+            </div>
           </article>
-          <button type="button" onClick={() => window.print()} className="flex w-full items-center justify-center gap-2 rounded-full bg-gold px-5 py-3.5 text-base font-bold text-ink-gold print:hidden">
-            <Printer className="h-4 w-4" aria-hidden /> Print or save as PDF
+
+          <button type="button" onClick={() => window.print()} className="ph-primary print:hidden">
+            <Printer size={18} aria-hidden /> Print or save as PDF
           </button>
         </>
       )}

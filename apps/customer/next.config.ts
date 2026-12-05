@@ -31,6 +31,7 @@ const nextConfig: NextConfig = {
       ...securityHeaderRules({
         apiUrl: process.env.NEXT_PUBLIC_API_URL,
         dev: process.env.NODE_ENV === "development",
+        liveMeetings: true,
       }),
       { source: "/:path*", has: [{ type: "query", key: "practice", value: "ui" }], headers: [
         ...buildSecurityHeaders({ dev: process.env.NODE_ENV === "development" }).filter((header) => header.key === "Content-Security-Policy").map((header) => ({ ...header, value: header.value.replace(/connect-src [^;]+/, `connect-src 'self'${process.env.NODE_ENV === "development" ? " ws://localhost:* ws://127.0.0.1:*" : ""}`).replace(/script-src [^;]+/, `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`).replace(/img-src [^;]+/, "img-src 'self' data: blob:").replace(/media-src [^;]+/, "media-src 'self' data: blob:").replace(/frame-src [^;]+/, "frame-src 'none'") })),

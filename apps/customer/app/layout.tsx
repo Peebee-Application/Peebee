@@ -11,6 +11,7 @@ import "./food-subhome.css";
 import "./eat-home.css";
 import "./personalized-home.css";
 import "./work-home.css";
+import "./learn.css";
 import "./laundry.css";
 import "./clean.css";
 import "./hire.css";

@@ -1,15 +1,14 @@
 "use client";
 
 import type { FeeInvoice, LearnEnrollment } from "@peebee/shared";
-import { ArrowLeft, BookOpen, Receipt } from "lucide-react";
+import { LearnThumb } from "@peebee/shared/learn-thumb";
+import { Award, BookOpen, Radio } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { LearnThumb } from "@peebee/shared/learn-thumb";
+import { homeFont } from "../../../components/home/home-font";
 import { api, errorMessage } from "../../../lib/api";
 
-const card = "rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))]";
 const ugx = (n: number) => (n > 0 ? `UGX ${n.toLocaleString("en-UG")}` : "Free");
-
 const STATUS_LABEL: Record<FeeInvoice["status"], string> = { unpaid: "Unpaid", partial: "Part paid", paid: "Paid", cancelled: "Cancelled" };
 
 function InvoiceRow({ invoice, onPaid }: { invoice: FeeInvoice; onPaid: () => void }) {
@@ -17,6 +16,8 @@ function InvoiceRow({ invoice, onPaid }: { invoice: FeeInvoice; onPaid: () => vo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [needsFunds, setNeedsFunds] = useState(false);
+
+  const paidPercent = invoice.amountUgx > 0 ? Math.min(100, Math.round((invoice.paidUgx / invoice.amountUgx) * 100)) : 100;
 
   async function pay() {
     const value = Number(amount);
@@ -36,26 +37,26 @@ function InvoiceRow({ invoice, onPaid }: { invoice: FeeInvoice; onPaid: () => vo
   }
 
   return (
-    <li className={`${card} space-y-3 p-4`}>
+    <li className="ln-card">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-ink">{invoice.title}</p>
-          <p className="truncate text-xs text-ink-500">
+          <strong className="block truncate text-base font-bold text-ink">{invoice.title}</strong>
+          <small className="block truncate text-xs text-ink-500">
             {invoice.schoolName}
             {invoice.dueDate ? ` · due ${invoice.dueDate}` : ""}
-          </p>
+          </small>
         </div>
-        <span className="shrink-0 rounded-full bg-gold/15 px-2.5 py-0.5 text-[11px] font-semibold text-gold">{STATUS_LABEL[invoice.status]}</span>
+        <span className={invoice.status === "paid" ? "ln-pill-green" : "ln-pill-soft"}>{STATUS_LABEL[invoice.status]}</span>
       </div>
-      <p className="text-xs text-ink-500">
+      <p className="text-sm text-ink-500">
         {ugx(invoice.paidUgx)} paid of {ugx(invoice.amountUgx)}
       </p>
-      {invoice.status !== "paid" && (
-        <div className="space-y-2">
-          <label htmlFor={`pay-${invoice.id}`} className="block text-xs font-semibold text-ink-500">
-            Amount to pay now (UGX)
-          </label>
-          <div className="flex gap-2">
+      <div className="ln-progress" role="progressbar" aria-valuenow={paidPercent} aria-valuemin={0} aria-valuemax={100} aria-label={`${invoice.title} paid progress`}>
+        <span style={{ width: `${paidPercent}%` }} />
+      </div>
+      {invoice.status !== "paid" && invoice.status !== "cancelled" && (
+        <div className="space-y-3 pt-1">
+          <div className="field-box ln-field !min-h-[50px]">
             <input
               id={`pay-${invoice.id}`}
               type="number"
@@ -63,12 +64,10 @@ function InvoiceRow({ invoice, onPaid }: { invoice: FeeInvoice; onPaid: () => vo
               min={1}
               max={invoice.balanceUgx}
               value={amount}
+              aria-label="Amount to pay now in UGX"
               onChange={(e) => setAmount(e.target.value)}
-              className="w-full rounded-xl border border-[var(--border-faint)] text-sm text-ink outline-none focus:border-gold"
             />
-            <button type="button" onClick={pay} disabled={busy} className="shrink-0 rounded-xl bg-gold px-4 py-2 text-sm font-semibold text-ink-gold disabled:opacity-50">
-              {busy ? "Paying…" : "Pay from wallet"}
-            </button>
+            <span className="shrink-0 text-xs font-bold text-ink-500">UGX</span>
           </div>
           {error && (
             <p role="alert" className="text-xs text-red-600 dark:text-red-400">
@@ -80,6 +79,9 @@ function InvoiceRow({ invoice, onPaid }: { invoice: FeeInvoice; onPaid: () => vo
               )}
             </p>
           )}
+          <button type="button" onClick={pay} disabled={busy} className="ph-primary !min-h-[50px] !text-base disabled:opacity-50">
+            {busy ? "Paying…" : "Pay from wallet"}
+          </button>
         </div>
       )}
     </li>
@@ -109,54 +111,72 @@ export default function MyLearningPage() {
   }, [load]);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-5 py-6 pb-10">
-      <div className="space-y-3">
+    <div className={`ln-page ${homeFont.className}`}>
+      <header>
         <h1 className="page-title">My learning</h1>
-        <Link href="/learn/live" className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-gold px-3.5 py-2 text-xs font-semibold text-ink-gold">
-          Join a live class
+      </header>
+
+      <div className="ln-grid-2">
+        <Link href="/learn/live" className="ln-tile">
+          <span className="ph-icon-chip" aria-hidden>
+            <Radio size={21} />
+          </span>
+          <span className="ln-tile-copy">
+            <strong>Live class</strong>
+            <small>Join with code</small>
+          </span>
         </Link>
-        <Link href="/learn/certificates" className="mt-2 ml-2 inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-faint)] px-3.5 py-2 text-xs font-semibold text-ink">
-          🎓 Certificates and badges
+        <Link href="/learn/certificates" className="ln-tile">
+          <span className="ph-icon-chip" aria-hidden>
+            <Award size={21} />
+          </span>
+          <span className="ln-tile-copy">
+            <strong>Certificates</strong>
+            <small>Awards &amp; badges</small>
+          </span>
         </Link>
       </div>
 
       {error && (
-        <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-3 text-sm text-ink">
+        <p role="alert" className="rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-ink">
           {error}
         </p>
       )}
 
-      <section aria-labelledby="courses-h" className="space-y-3">
-        <h2 id="courses-h" className="flex items-center gap-2 text-sm font-semibold text-ink">
-          <BookOpen className="h-4 w-4 text-gold" aria-hidden /> My courses
+      <section aria-labelledby="courses-h" className="ln-section">
+        <h2 id="courses-h" className="ln-section-title">
+          My courses
         </h2>
         {enrollments === null ? (
-          <div className="h-24 animate-pulse rounded-2xl bg-[rgb(var(--surface-muted))]" />
+          <div className="ph-skeleton h-28" />
         ) : enrollments.length === 0 ? (
-          <div className={`${card} p-5 text-sm text-ink-500`}>
-            You haven&apos;t joined a course yet.{" "}
-            <Link href="/learn" className="font-semibold text-gold underline">
+          <div className="ph-empty">
+            <span className="ph-icon-chip" aria-hidden>
+              <BookOpen size={22} />
+            </span>
+            <p className="text-sm text-ink-500">You haven&apos;t joined a course yet.</p>
+            <Link href="/learn" className="ph-primary !min-h-[48px] !text-base">
               Browse courses
             </Link>
           </div>
         ) : (
-          <ul className="space-y-3">
+          <ul className="ph-list-rows">
             {enrollments.map((e) => (
               <li key={e.id}>
-                <Link href={`/learn/course/${e.courseId}`} className={`${card} block space-y-2 p-3 transition hover:border-gold/50`}>
-                  <div className="flex gap-3">
-                    <LearnThumb src={api.learnArtUrl("course", e.courseId)} className="w-24 shrink-0 self-start rounded-xl" />
-                    <div className="min-w-0 flex-1 pt-0.5">
-                      <p className="text-sm font-semibold text-ink">{e.title}</p>
-                      <p className="text-xs text-ink-500">{e.schoolName}</p>
+                <Link href={`/learn/course/${e.courseId}`} className="!flex-col !items-stretch !gap-3 !px-4 !py-4">
+                  <div className="flex items-center gap-3">
+                    <LearnThumb src={api.learnArtUrl("course", e.courseId)} className="w-16 shrink-0 rounded-xl" />
+                    <div className="min-w-0 flex-1">
+                      <strong className="block truncate text-base font-bold text-ink">{e.title}</strong>
+                      <small className="block truncate text-xs text-ink-500">
+                        {e.schoolName} · {e.completedLessons}/{e.lessonCount} lessons
+                      </small>
                     </div>
+                    <span className="ln-pill-soft">{e.progressPercent}%</span>
                   </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]" role="progressbar" aria-valuenow={e.progressPercent} aria-valuemin={0} aria-valuemax={100} aria-label={`${e.title} progress`}>
-                    <div className="h-full rounded-full bg-gold" style={{ width: `${e.progressPercent}%` }} />
+                  <div className="ln-progress" role="progressbar" aria-valuenow={e.progressPercent} aria-valuemin={0} aria-valuemax={100} aria-label={`${e.title} progress`}>
+                    <span style={{ width: `${e.progressPercent}%` }} />
                   </div>
-                  <p className="text-xs text-ink-500">
-                    {e.completedLessons} of {e.lessonCount} lessons · {e.progressPercent}%
-                  </p>
                 </Link>
               </li>
             ))}
@@ -164,16 +184,18 @@ export default function MyLearningPage() {
         )}
       </section>
 
-      <section aria-labelledby="fees-h" className="space-y-3">
-        <h2 id="fees-h" className="flex items-center gap-2 text-sm font-semibold text-ink">
-          <Receipt className="h-4 w-4 text-gold" aria-hidden /> School fees
+      <section aria-labelledby="fees-h" className="ln-section">
+        <h2 id="fees-h" className="ln-section-title">
+          School fees
         </h2>
         {invoices === null ? (
-          <div className="h-24 animate-pulse rounded-2xl bg-[rgb(var(--surface-muted))]" />
+          <div className="ph-skeleton h-28" />
         ) : invoices.length === 0 ? (
-          <div className={`${card} p-5 text-sm text-ink-500`}>No fees to pay. When a school sends you an invoice, it appears here and you pay it from your Peebee wallet.</div>
+          <div className="ln-card text-sm text-ink-500">
+            No fees to pay. When a school sends you an invoice, it appears here and you pay it from your Peebee wallet.
+          </div>
         ) : (
-          <ul className="space-y-3">
+          <ul className="flex flex-col gap-3">
             {invoices.map((inv) => (
               <InvoiceRow key={inv.id} invoice={inv} onPaid={() => void load()} />
             ))}
