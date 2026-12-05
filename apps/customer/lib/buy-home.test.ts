@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_SHOPPING_UNIT_SETTINGS as S } from "@peebee/shared";
-import { BUY_DEALS_HREF, BUY_NEARBY_HREF, buyCategoryNames, buyFeaturedSpots, buyHeroSlidesFromCatalog, matchPrice, parseListPhrase, parseListText, spotlightPullDecision, unitLabel } from "./buy-home";
+import {
+  BUY_DEALS_HREF, BUY_NEARBY_HREF, buyCategoryNames, buyFeaturedSpots, buyHeroSlidesFromCatalog,
+  cleanVoiceSearchQuery, extractImageFilenameQuery, filterAndSortBuyProducts, matchPrice,
+  parseListPhrase, parseListText, spotlightPullDecision, unitLabel,
+} from "./buy-home";
 
 test("parses leading quantity with unit", () => {
   const it = parseListPhrase("2kg tomatoes", S)!;
@@ -93,3 +97,54 @@ test("an empty spotlight still builds hero slides from loaded shops", () => {
     5,
   ).length, 5);
 });
+
+test("cleans spoken transcripts into concise search prompts", () => {
+  assert.equal(cleanVoiceSearchQuery("  Search for fresh tomatoes. "), "fresh tomatoes");
+  assert.equal(cleanVoiceSearchQuery("I want to buy wireless earphones!"), "wireless earphones");
+  assert.equal(cleanVoiceSearchQuery("Show me red sneakers?"), "red sneakers");
+  assert.equal(cleanVoiceSearchQuery("avocados"), "avocados");
+});
+
+test("extracts product keywords from descriptive image filenames and ignores generic camera names", () => {
+  assert.equal(extractImageFilenameQuery("running-sneakers.jpg"), "running sneakers");
+  assert.equal(extractImageFilenameQuery("fresh_avocados_2.png"), "fresh avocados");
+  assert.equal(extractImageFilenameQuery("image.png"), "");
+  assert.equal(extractImageFilenameQuery("IMG_20261205_1234.jpg"), "");
+  assert.equal(extractImageFilenameQuery("Screenshot 2026-12-05.png"), "");
+});
+
+test("filters and sorts products by category tab and search relevance", () => {
+  const catalog = [
+    { id: "1", title: "Zebra Socks", price: 10000, category_name: "Fashion", store_name: "City Wear" },
+    { id: "2", title: "Cotton Shirt", price: 20000, compare_at_price: 30000, category_name: "Fashion", store_name: "City Wear" },
+    { id: "3", title: "Ankle Boots", price: 65000, category_name: "Fashion", store_name: "City Wear", badge: "New" },
+    { id: "4", title: "Fresh Tomatoes", price: 6000, category_name: "Produce", store_name: "Green Market" },
+    { id: "5", title: "Cherry Tomatoes Pack", price: 9000, compare_at_price: 12000, category_name: "Produce", store_name: "Green Market" },
+  ];
+  const discountOf = (p: (typeof catalog)[number]) =>
+    p.compare_at_price && p.compare_at_price > p.price ? Math.round(((p.compare_at_price - p.price) / p.compare_at_price) * 100) : 0;
+
+  // Clicking a category tab filters to that category and sorts: deals -> badged -> alphabetical.
+  const fashion = filterAndSortBuyProducts(catalog, "Fashion", "", discountOf);
+  assert.deepEqual(fashion.map((p) => p.id), ["2", "3", "1"]);
+
+  // Searching filters and ranks by relevance then discount.
+  const tomatoes = filterAndSortBuyProducts(catalog, "All", "I need tomatoes", discountOf);
+  assert.deepEqual(tomatoes.map((p) => p.id), ["5", "4"]);
+
+  // Category + query combined.
+  assert.deepEqual(filterAndSortBuyProducts(catalog, "Fashion", "tomatoes", discountOf), []);
+});
+
+test("store-name matches do not outrank products that match the query themselves", () => {
+  const catalog = [
+    { id: "m", title: "Whole Milk 1L", price: 3500, category_name: "Dairy", store_name: "Nakasero Fresh Market" },
+    { id: "e", title: "Tray of Eggs", price: 12000, category_name: "Dairy", store_name: "Nakasero Fresh Market" },
+    { id: "t", title: "Roma Tomatoes", price: 5000, category_name: "Produce", store_name: "Green Market" },
+  ];
+  const result = filterAndSortBuyProducts(catalog, "All", "fresh tomatoes", () => 0);
+  assert.deepEqual(result.map((p) => p.id), ["t"]);
+  // With no direct hit, store-name matches still surface.
+  assert.deepEqual(filterAndSortBuyProducts(catalog, "All", "nakasero", () => 0).map((p) => p.id).sort(), ["e", "m"]);
+});
+

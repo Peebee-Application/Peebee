@@ -93,3 +93,58 @@ voiceRoutes.post("/voice/transcribe", async (c) => {
 
   return c.json({ transcript, items });
 });
+
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+function cleanVisionQuery(raw: string): string {
+  const firstLine = raw.split(/\r?\n/)[0] ?? "";
+  return firstLine
+    .replace(/^["'`\s]+|["'`.\s]+$/g, "")
+    .replace(/^(a |an |the )?(photo|picture|image|closeup|close-up) of (a |an |the )?/i, "")
+    .replace(/^(this is |it shows |i see )(a |an |the )?/i, "")
+    .replace(/[^a-zA-Z0-9\s-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .slice(0, 5)
+    .join(" ");
+}
+
+voiceRoutes.post("/voice/describe-image", async (c) => {
+  const user = c.get("user");
+  const quota = await consume(`voice-img:${user.sub}`, TRANSCRIBE_PER_HOUR, 60 * 60);
+  if (!quota.allowed) {
+    return tooManyRequests(c, quota, "You've hit the image search limit for now. Please try again later.");
+  }
+
+  const form = await c.req.formData().catch(() => null);
+  const file = form?.get("image");
+  if (!(file instanceof File)) return c.json({ error: "missing_image" }, 400);
+  if (file.size > MAX_IMAGE_BYTES) return c.json({ error: "file_too_large" }, 400);
+  if (file.size === 0) return c.json({ error: "empty_image" }, 400);
+
+  const ai = getAiBinding();
+  const imageBytes = [...new Uint8Array(await file.arrayBuffer())];
+  const prompt =
+    "Identify the main retail product or grocery item shown in this image. Reply with ONLY 1 to 4 concise shopping search keywords (for example: running sneakers, wireless earphones, fresh tomatoes, denim jacket). No full sentences.";
+
+  let raw = "";
+  for (const model of ["@cf/llava-hf/llava-1.5-7b-hf", "@cf/unum/uform-gen2-qwen-500m"]) {
+    try {
+      const res = (await ai.run(model, { image: imageBytes, prompt, max_tokens: 24 })) as {
+        description?: string;
+        response?: string;
+      };
+      raw = (res.description ?? res.response ?? "").trim();
+      if (raw) break;
+    } catch (err) {
+      console.error(`Vision model ${model} failed:`, err);
+    }
+  }
+
+  const query = cleanVisionQuery(raw);
+  if (!query) {
+    return c.json({ error: "vision_failed", message: "Couldn't recognize a product in that image. Try another photo or type to search." }, 502);
+  }
+  return c.json({ query });
+});

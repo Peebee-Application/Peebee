@@ -665,6 +665,18 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       return json<{ transcript: string; items: Array<{ name: string; quantity: number }> }>(res);
     },
 
+    // Image search — identifies a product photo into concise search keywords
+    async describeSearchImage(image: Blob) {
+      const form = new FormData();
+      form.append("image", image, "search.jpg");
+      const res = await f(`${root}/v1/voice/describe-image`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: form,
+      });
+      return json<{ query: string }>(res);
+    },
+
     // Orders
     async createOrder(input: {
       listId: string;

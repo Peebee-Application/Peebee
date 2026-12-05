@@ -295,6 +295,7 @@ app.get("/v1", (c) =>
       "GET /v1/settings",
       "PUT /v1/admin/settings",
       "POST /v1/voice/transcribe",
+      "POST /v1/voice/describe-image",
     ],
   }),
 );
