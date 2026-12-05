@@ -11,6 +11,7 @@ import { homeFont } from "../../../../components/home/home-font";
 import { KIND_ICON, KIND_LABEL, metaLine } from "../../../../components/learn/kinds";
 import { api, errorMessage } from "../../../../lib/api";
 import { useChatDrawer } from "../../../../lib/chat-drawer";
+import { useRegisterNavPrimaryAction } from "../../../../lib/nav-primary-action";
 
 const ugx = (n: number) => (n > 0 ? `UGX ${n.toLocaleString("en-UG")}` : "Free");
 
@@ -232,6 +233,27 @@ export default function LearnCoursePage() {
     router.push(`/learn/checkout?${query.toString()}`);
   }
 
+  const payable = preview ? (quote?.valid ? quote.finalUgx : preview.priceUgx) : 0;
+
+  useRegisterNavPrimaryAction(
+    preview
+      ? {
+          tone: "step",
+          label: busy
+            ? "Enrolling…"
+            : activePass
+              ? "Enrol with your pass"
+              : payable > 0
+                ? "Continue to payment"
+                : "Enrol for free",
+          sublabel: activePass ? activePass.title : payable > 0 ? ugx(payable) : preview.schoolName,
+          busy,
+          disabled: busy || Boolean(prerequisite),
+          onClick: () => void enrol(),
+        }
+      : null,
+  );
+
   const items = useMemo(() => course?.modules.flatMap((m) => m.lessons) ?? [], [course]);
   const resume = items.find((l) => !l.completed && !l.locked) ?? items.find((l) => !l.locked) ?? null;
   const completedCount = items.filter((l) => l.completed).length;
@@ -381,19 +403,9 @@ export default function LearnCoursePage() {
                 </p>
               )}
 
-              <button type="button" onClick={enrol} disabled={busy} className="ph-primary disabled:opacity-50">
-                {busy
-                  ? "Enrolling…"
-                  : activePass
-                    ? "Enrol with your pass"
-                    : preview.priceUgx > 0
-                      ? `Continue to payment · ${ugx(quote?.valid ? quote.finalUgx : preview.priceUgx)}`
-                      : "Enrol for free"}
-              </button>
-
               {preview.schoolId && (
                 <button type="button" onClick={() => openThread({ type: "school", id: preview.schoolId! })} className="ph-secondary !min-h-[48px] !text-base">
-                  <GraduationCap size={18} aria-hidden /> Message {preview.schoolName}
+                  <MessageCircle size={18} aria-hidden /> Message school
                 </button>
               )}
             </div>
