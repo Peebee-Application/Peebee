@@ -4,7 +4,7 @@ import { ModuleRouteGate } from "@peebee/shared/module-gate";
 import { MODULE_ROUTES } from "../lib/module-routes";
 import { useModules } from "../lib/modules";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { noteInAppNavigation } from "../lib/nav-primary-action";
 import { usePathname } from "next/navigation";
 import { useAuth } from "../lib/auth-context";
@@ -70,11 +70,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <OfflineBanner />
         <StaleDataNotice />
         <main className={`mx-auto min-h-dvh max-w-lg ${showNav && !isSpotlight ? "customer-nav-content-clearance" : ""}`}>{page}</main>
+        {!isSpotlight && !isGoLive && !isChatThread && !isAuthPage && <ViewportScrollEdges hasNav={showNav} />}
         {navigation}
       </>}
       </HeaderDrawerProvider>
       </ChatDrawerShell>
     </AuthGate>
     </GuestAccessProvider>
+  );
+}
+
+function ViewportScrollEdges({ hasNav }: { hasNav: boolean }) {
+  const topRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const sync = () => {
+      const y = window.scrollY;
+      if (topRef.current) topRef.current.dataset.active = y > 4 ? "true" : "false";
+      if (bottomRef.current) bottomRef.current.dataset.active = document.documentElement.scrollHeight - window.innerHeight - y > 4 ? "true" : "false";
+    };
+    sync();
+    window.addEventListener("scroll", sync, { passive: true });
+    window.addEventListener("resize", sync);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(sync) : null;
+    ro?.observe(document.documentElement);
+    return () => {
+      window.removeEventListener("scroll", sync);
+      window.removeEventListener("resize", sync);
+      ro?.disconnect();
+    };
+  }, []);
+  return (
+    <>
+      <div ref={topRef} className="customer-pane-edge customer-pane-edge--fixed customer-pane-edge--top" data-active="false" aria-hidden="true" />
+      <div ref={bottomRef} className="customer-pane-edge customer-pane-edge--fixed customer-pane-edge--bottom" data-active="false" data-has-nav={hasNav ? "true" : "false"} aria-hidden="true" />
+    </>
   );
 }
