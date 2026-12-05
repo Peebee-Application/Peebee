@@ -259,17 +259,20 @@ export async function donate(input: DonateInput) {
     if (!cfg.causes.allowWalletPayment) throw new ChannelsError("method_off", "Paying from the wallet is not available.", 400);
     if (!input.donorId) throw new ChannelsError("sign_in_required", "Sign in to pay from your wallet.", 401);
     if (await walletIsFrozen(input.donorId)) throw new ChannelsError("account_frozen", "Your Main account is frozen. Unfreeze it to give from your wallet.", 409);
-    await db.execute({ sql: "INSERT INTO donations (id, cause_id, code, donor_id, donor_name, anonymous, message, amount_ugx, tip_ugx, method, status, environment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'wallet', 'pending', ?)", args: [...common, env] });
     const balance = await debitWallet(input.donorId, total, { type: "transfer_out", environment: env, note: `Donation: ${cause.title}` });
     if (balance === null) {
-      await db.execute({ sql: "UPDATE donations SET status = 'failed', updated_at = datetime('now') WHERE id = ?", args: [id] });
       throw new ChannelsError("insufficient_wallet", "Your wallet balance is too low. Top up and try again.", 402);
     }
+    let inserted = false;
     try {
+      await db.execute({ sql: "INSERT INTO donations (id, cause_id, code, donor_id, donor_name, anonymous, message, amount_ugx, tip_ugx, method, status, environment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'wallet', 'pending', ?)", args: [...common, env] });
+      inserted = true;
       await finalizeDonation(id);
     } catch (err) {
-      await creditWallet(input.donorId, total, { type: "refund", environment: env, note: "Donation could not be completed" }).catch(() => {});
-      await db.execute({ sql: "UPDATE donations SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [id] });
+      const shouldRefund = !inserted || (await db.execute({ sql: "UPDATE donations SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [id] }).then((r) => r.rowsAffected > 0).catch(() => false));
+      if (shouldRefund) {
+        await creditWallet(input.donorId, total, { type: "refund", environment: env, note: "Donation could not be completed" }).catch(() => {});
+      }
       throw err;
     }
     if (input.donorId !== cause.owner_id) {

@@ -159,9 +159,47 @@ export async function cancelCustomerOrder(
   const owner = String(source.rows[0]?.user_id ?? order.customer_id);
   const walletId = source.rows[0]?.wallet_id as string | null | undefined;
   const refundId = newId("refund");
-  const refundColumn = order.environment === "sandbox" ? "balance_sandbox" : "balance";
-  const refundAmount = "(SELECT amount FROM payments WHERE id = ?)";
+  const env = order.environment === "sandbox" ? "sandbox" : "live";
+  const refundColumn = env === "sandbox" ? "balance_sandbox" : "balance";
+  const creditBalanceColumn = env === "sandbox" ? "credit_balance_sandbox" : "credit_balance";
   const sponsored=await hasTable('travel_charges') && (await db.execute({sql:'SELECT 1 FROM travel_charges WHERE order_id=?',args:[id]})).rows.length>0;
+  // Return any promotional credit spent on this order back to credit_lots
+  // (preserving partner lock and expiry) so cancelling an order can never
+  // convert non-withdrawable credit into withdrawable cash.
+  const creditSources = !sponsored && (await hasTable("credit_ledger")) && (await hasTable("credit_lots"))
+    ? ((await db.execute({
+        sql: `SELECT l.id, l.user_id, l.partner_id, l.campaign, l.expires_at, SUM(-c.amount) AS spent
+              FROM credit_ledger c JOIN credit_lots l ON l.id = c.lot_id
+              WHERE c.order_id = ? AND c.type = 'spend' AND c.environment = ?
+              GROUP BY l.id`,
+        args: [id, env],
+      })).rows as Row[])
+    : [];
+  const creditRefundTotal = creditSources.reduce((sum, s) => sum + Math.max(0, Number(s.spent ?? 0)), 0);
+  const creditRefundStatements = creditSources.flatMap((s) => {
+    const spent = Math.max(0, Number(s.spent ?? 0));
+    if (spent <= 0) return [];
+    const lotId = newId("clot");
+    const creditOwner = String(s.user_id);
+    return [
+      {
+        sql: `INSERT INTO credit_lots (id, user_id, amount, remaining, source, partner_id, campaign, environment, expires_at)
+              SELECT ?, ?, ?, ?, 'refund', ?, ?, ?, ? FROM payments WHERE id = ?`,
+        args: [lotId, creditOwner, spent, spent, s.partner_id ?? null, s.campaign ?? null, env, s.expires_at ?? null, refundId],
+      },
+      {
+        sql: `UPDATE users SET ${creditBalanceColumn} = ${creditBalanceColumn} + ? WHERE id = ? AND EXISTS (SELECT 1 FROM payments WHERE id = ?)`,
+        args: [spent, creditOwner, refundId],
+      },
+      {
+        sql: `INSERT INTO credit_ledger (id, user_id, type, amount, balance_after, lot_id, order_id, note, environment)
+              SELECT ?, u.id, 'refund', ?, u.${creditBalanceColumn}, ?, ?, 'Cancelled order: credit returned to your wallet', ?
+              FROM users u WHERE u.id = ? AND EXISTS (SELECT 1 FROM payments WHERE id = ?)`,
+        args: [newId("cl"), spent, lotId, id, env, creditOwner, refundId],
+      },
+    ];
+  });
+  const cashRefundAmount = "MAX(0, (SELECT amount FROM payments WHERE id = ?) - ?)";
   const changes = await executeBatch([
     {
       sql: `UPDATE orders SET stage = 'Cancelled', waiting_closed_at = COALESCE(waiting_closed_at, ?), time_action_token = ?, updated_at = datetime('now')
@@ -176,19 +214,21 @@ export async function cancelCustomerOrder(
             WHERE o.id = ? AND o.time_action_token = ? GROUP BY o.id HAVING SUM(p.amount) > 0`,
       args: [refundId, id, token],
     },
-    ...(!sponsored ? [walletId ? {
-      sql: `UPDATE wallets SET ${refundColumn} = ${refundColumn} + ${refundAmount} WHERE id = ? AND owner_id = ? AND EXISTS (SELECT 1 FROM payments WHERE id = ?)`,
-      args: [refundId, walletId, owner, refundId],
-    } : {
-      sql: `UPDATE users SET ${column} = ${column} + ${refundAmount} WHERE id = ? AND EXISTS (SELECT 1 FROM payments WHERE id = ?)`,
-      args: [refundId, owner, refundId],
-    },
-    {
-      sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, order_id, note, actor_id, environment, wallet_id)
-            SELECT ?, ?, 'refund', amount, ${walletId ? `(SELECT ${refundColumn} FROM wallets WHERE id = ?)` : `(SELECT ${column} FROM users WHERE id = ?)`},
-              ?, 'Cancelled order: payment returned to your Peebee wallet', ?, ?, ? FROM payments WHERE id = ?`,
-      args: [newId("wl"), owner, walletId ?? owner, id, actorId, String(order.environment), walletId ?? null, refundId],
-    },
+    ...(!sponsored ? [
+      ...creditRefundStatements,
+      walletId ? {
+        sql: `UPDATE wallets SET ${refundColumn} = ${refundColumn} + ${cashRefundAmount} WHERE id = ? AND owner_id = ? AND EXISTS (SELECT 1 FROM payments WHERE id = ? AND amount > ?)`,
+        args: [refundId, creditRefundTotal, walletId, owner, refundId, creditRefundTotal],
+      } : {
+        sql: `UPDATE users SET ${column} = ${column} + ${cashRefundAmount} WHERE id = ? AND EXISTS (SELECT 1 FROM payments WHERE id = ? AND amount > ?)`,
+        args: [refundId, creditRefundTotal, owner, refundId, creditRefundTotal],
+      },
+      {
+        sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, order_id, note, actor_id, environment, wallet_id)
+              SELECT ?, ?, 'refund', amount - ?, ${walletId ? `(SELECT ${refundColumn} FROM wallets WHERE id = ?)` : `(SELECT ${column} FROM users WHERE id = ?)`},
+                ?, 'Cancelled order: payment returned to your Peebee wallet', ?, ?, ? FROM payments WHERE id = ? AND amount > ?`,
+        args: [newId("wl"), owner, creditRefundTotal, walletId ?? owner, id, actorId, String(order.environment), walletId ?? null, refundId, creditRefundTotal],
+      },
     ] : []),
     ...chargeStatements(order, token, "cancellation", quote.cancellationDue, actorId),
     {

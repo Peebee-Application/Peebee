@@ -129,7 +129,10 @@ const defaultOrigins = [
   "https://partner.peebee.online",
   "https://sales.peebee.online",
   "https://gas.peebee.online",
+  "https://pharmacy.peebee.online",
   "https://work.peebee.online",
+  "https://learn.peebee.online",
+  "https://tv.peebee.online",
 ];
 
 /** Origins of the bundled mobile apps (Capacitor serves the UI from inside the
@@ -372,11 +375,15 @@ app.route("/v1/pharmacy", pharmacyRoutes);
 app.route("/v1/education", educationRoutes);
 app.route("/v1", educationAdminRoutes);
 app.route("/v1/tv", tvRoutes);
+// Payment webhooks (Yo!, Flutterwave) authenticate via provider secrets, and
+// POST /v1/practice/session works signed-out; all other routes in both routers
+// apply requireAuth/adminGuard explicitly. Mount before orderRoutes' catch-all.
+app.route("/v1", paymentRoutes);
+app.route("/v1", practiceRoutes);
 app.route("/v1", orderRoutes);
 app.route("/v1", relayRoutes);
 app.route("/v1", taxipressRoutes);
 app.route('/v1',travelCreditRoutes);
-app.route("/v1", paymentRoutes);
 app.route("/v1", pushRoutes);
 app.route("/v1", riderRoutes);
 app.route("/v1", restaurantRoutes);
@@ -400,7 +407,6 @@ app.route("/v1", callRoutes);
 app.route("/v1", attentionRoutes);
 app.route("/v1", settingsRoutes);
 app.route("/v1", homeRoutes);
-app.route("/v1", practiceRoutes);
 app.route("/v1", speechRoutes);
 app.route("/v1", walletRoutes);
 app.route("/v1", providerTransferRoutes);

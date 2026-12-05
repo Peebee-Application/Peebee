@@ -795,22 +795,26 @@ riderRoutes.get("/riders/me/wallet/withdrawals/:id/refresh", requireAuth, requir
     });
     if (status === "successful") {
       await db.execute({
-        sql: "UPDATE wallet_withdrawals SET status = 'successful', updated_at = datetime('now') WHERE id = ?",
+        sql: "UPDATE wallet_withdrawals SET status = 'successful', updated_at = datetime('now') WHERE id = ? AND status = 'pending'",
         args: [id],
       });
     } else if (status === "failed") {
-      await db.execute({
-        sql: "UPDATE wallet_withdrawals SET status = 'failed', updated_at = datetime('now') WHERE id = ?",
-        args: [id],
-      });
       // Refund into whichever balance this specific withdrawal was debited
       // from (its own stored environment), not whatever's currently
       // active — the toggle could have flipped since it was requested.
+      // Atomically claim pending -> failed so concurrent refreshes never
+      // credit the rider wallet more than once.
       const balanceColumn = withdrawal.environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
-      await db.execute({
-        sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} + ?, updated_at = datetime('now') WHERE user_id = ?`,
-        args: [withdrawal.amount as number, user.sub],
+      const flipped = await db.execute({
+        sql: "UPDATE wallet_withdrawals SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'",
+        args: [id],
       });
+      if (flipped.rowsAffected === 1) {
+        await db.execute({
+          sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} + ?, updated_at = datetime('now') WHERE user_id = ?`,
+          args: [withdrawal.amount as number, user.sub],
+        });
+      }
     }
     const updated = await db.execute({ sql: "SELECT * FROM wallet_withdrawals WHERE id = ?", args: [id] });
     return c.json({ withdrawal: updated.rows[0] });

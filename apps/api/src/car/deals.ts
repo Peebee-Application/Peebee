@@ -294,20 +294,25 @@ dealRoutes.post("/car/deals/rent/pay", async (c) => {
   })).rows[0] as Row | undefined;
   if (!a) return c.json({ error: "not_found" }, 404);
   const deal = dealOf(a);
-  const owed = deal ? rentDue(deal, fromDb(String(a.assigned_at)), Number(a.rent_paid_total ?? 0)) : 0;
+  const prevPaid = Number(a.rent_paid_total ?? 0);
+  const owed = deal ? rentDue(deal, fromDb(String(a.assigned_at)), prevPaid) : 0;
   if (owed <= 0) return c.json({ error: "nothing_owed", message: "No rent is owed right now." }, 409);
   const environment = (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live";
+  const keyBase = `car-assignment-rent:${a.id}:paid-${prevPaid}`;
   const balance = await debitProviderWorkWallet({
     providerType: "car", providerId: user.sub, amount: owed, environment, kind: "transfer_out",
-    referenceType: "car_assignment_rent", referenceId: String(a.id), idempotencyKey: `car-assignment-rent:${a.id}:driver`,
+    referenceType: "car_assignment_rent", referenceId: String(a.id), idempotencyKey: `${keyBase}:driver`,
     legacyUserId: user.sub, actorId: user.sub, note: "Car rent paid",
   });
   if (balance === null) return c.json({ error: "insufficient_wallet", message: `You need UGX ${owed.toLocaleString("en-UG")} in your wallet. It is also taken from your next ride earnings.` }, 402);
   await creditProviderWorkWallet({
     providerType: "car", providerId: String(a.owner_id), amount: owed, environment,
-    referenceType: "car_assignment_rent", referenceId: String(a.id), idempotencyKey: `car-assignment-rent:${a.id}:owner`,
+    referenceType: "car_assignment_rent", referenceId: String(a.id), idempotencyKey: `${keyBase}:owner`,
     legacyUserId: String(a.owner_id), actorId: user.sub, note: "Car rent received",
   });
-  await db.execute({ sql: "UPDATE vehicle_assignments SET rent_paid_total = rent_paid_total + ? WHERE id = ?", args: [owed, String(a.id)] });
+  await db.execute({
+    sql: "UPDATE vehicle_assignments SET rent_paid_total = COALESCE(rent_paid_total, 0) + ? WHERE id = ? AND status = 'active' AND COALESCE(rent_paid_total, 0) = ?",
+    args: [owed, String(a.id), prevPaid],
+  });
   return c.json({ ok: true, paid: owed });
 });
