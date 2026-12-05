@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
 import { buyCategoryNames } from "../../lib/buy-home";
+import { groupProductsForFeature, removeFeaturedProducts } from "../../lib/product-shelves";
 import { addToCart } from "../../lib/cart";
 import { navigateWithPush } from "../../lib/buy-motion";
 import { formatDistanceKm, haversineKm, useCustomerLocation } from "../../lib/location";
@@ -12,6 +13,7 @@ import { useRegisterNavBack } from "../../lib/nav-primary-action";
 import { defaultVariant, productPricing, type MarketVariant } from "../../lib/product-pricing";
 import { FilterSearchBar } from "../FilterSearchBar";
 import { MarketProductCard } from "../marketplace/MarketplaceUI";
+import { FeaturedProductSlider } from "../marketplace/FeaturedProductSlider";
 import { CollectionHero, type CollectionSlide } from "../shopping/collection";
 import { Crossfade, PushLink, useFadeImages, useScrollLink } from "./motion";
 
@@ -118,7 +120,7 @@ export function DealsCollection() {
   const { products, loaded } = useBuyShops();
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
-  const names = useMemo(() => buyCategoryNames(products), [products]);
+  const names = useMemo(() => buyCategoryNames(products, Number.MAX_SAFE_INTEGER), [products]);
   const active = filter !== "All" && names.includes(filter) ? filter : "All";
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -131,23 +133,19 @@ export function DealsCollection() {
     ranked.sort((a, b) => b.discount - a.discount);
     return ranked.map((row) => row.p);
   }, [products, active, query]);
-  const slides: CollectionSlide[] = rows.filter((p) => p.image_url).slice(0, 4).map((p) => ({
-    id: p.id,
-    title: p.title,
-    subtitle: p.store_name,
-    imageUrl: p.image_url,
-    href: `/product/${p.id}`,
-    cta: "Shop now",
-  }));
+  const groups = useMemo(() => groupProductsForFeature(rows), [rows]);
+  const listed = useMemo(() => removeFeaturedProducts(rows, groups), [rows, groups]);
   return (
     <Shell title="Deals" id="buy-deals-title" query={query} onQuery={setQuery} placeholder="Search deals" filters={names.length ? ["All", ...names] : []} active={active} onSelect={setFilter}>
-      {loaded && slides.length > 0 && <CollectionHero slides={slides} label="Deals" />}
+      <h2 className="text-base font-bold text-ink">Featured category</h2>
+      {loaded && groups.map((group) => <FeaturedProductSlider key={group.name} title={group.name} items={group.products} itemKey={(p) => p.id} renderItem={(p) => <MarketProductCard product={p} photoStyle size="featured" onAdd={() => addProduct(p)} />} />)}
       {!loaded && <p className="sr-only" role="status">Loading deals</p>}
       {!loaded && <div className="shop-skel" aria-hidden="true"><i /><i /><i /><i /></div>}
       {loaded && rows.length === 0 && <p className="shop-empty">Nothing in this filter yet.</p>}
-      {rows.length > 0 && (
+      <h2 className="text-base font-bold text-ink">Listed products</h2>
+      {listed.length > 0 && (
         <div className="grid grid-cols-2 gap-x-4 gap-y-6">
-          {rows.map((p) => <MarketProductCard key={p.id} product={p} onAdd={() => addProduct(p)} />)}
+          {listed.map((p) => <MarketProductCard key={p.id} product={p} photoStyle onAdd={() => addProduct(p)} />)}
         </div>
       )}
     </Shell>

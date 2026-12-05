@@ -11,9 +11,8 @@ import {
   Users,
   Zap,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { LiveStreamChannel, LiveStreamViewer, PinnedProduct } from "../../components/LiveStreamViewer";
 import { CartDrawer, CartDrawerTrigger } from "../../components/CartDrawer";
@@ -22,13 +21,14 @@ import { useCustomerLocation, formatDistanceKm, haversineKm } from "../../lib/lo
 import { useCart, addToCart as addMarketplaceCartItem } from "../../lib/cart";
 import { FilterSearchBar } from "../../components/FilterSearchBar";
 import {
-  MarketGreetingHeader,
   MarketProductCard,
   type MarketVariant,
   defaultVariant,
   PromoBanner,
 } from "../../components/marketplace/MarketplaceUI";
-import { CollectionHero, LiveRail, useCollectionTitleFocus } from "../../components/shopping/collection";
+import { LiveRail, useCollectionTitleFocus } from "../../components/shopping/collection";
+import { FeaturedProductSlider } from "../../components/marketplace/FeaturedProductSlider";
+import { groupProductsForFeature, removeFeaturedProducts } from "../../lib/product-shelves";
 
 interface MarketplaceStore {
   id: string;
@@ -99,11 +99,7 @@ export default function GroceriesPage() {
   const { totalQuantity } = useCart();
   const { lat: userLat, lng: userLng } = useCustomerLocation();
 
-  useEffect(() => {
-    loadData();
-  }, [userLat, userLng]);
-
-  async function loadData() {
+  const loadData = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
@@ -173,7 +169,12 @@ export default function GroceriesPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [userLat, userLng]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadData(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadData]);
 
   function handleOpenLive(channel: LiveStreamChannel) {
     setActiveLiveChannel(channel);
@@ -231,33 +232,15 @@ export default function GroceriesPage() {
     const matchesQuery = `${p.title} ${p.description || ""}`.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesCat && matchesQuery;
   });
+  const categoryTabs = [...new Set([...GROCERY_CATEGORIES.slice(1), ...featuredProducts.map((p) => p.category_name?.trim()).filter((x): x is string => !!x)])];
+  const featureGroups = groupProductsForFeature(filteredProducts);
+  const listedProducts = removeFeaturedProducts(filteredProducts, featureGroups);
 
   const cartItemCount = totalQuantity;
   useCollectionTitleFocus("groceries-title");
-  const heroSlides = [
-    ...liveChannels.slice(0, 2).map((c) => ({
-      id: `live-${c.id}`,
-      title: c.live_channel_title || `Live from ${c.name}`,
-      subtitle: c.name,
-      imageUrl: c.banner_url || c.logo_url,
-      cta: "Watch",
-      onCta: () => handleOpenLive(c),
-    })),
-    ...featuredProducts.filter((p) => p.image_url).slice(0, 4).map((p) => ({
-      id: p.id,
-      title: p.title,
-      subtitle: p.store_name,
-      imageUrl: p.image_url,
-      href: `/product/${p.id}`,
-    })),
-  ];
 
   return (
     <div className="shop-page mx-auto max-w-xl space-y-5 px-4 pb-28 pt-4">
-      <MarketGreetingHeader
-        trailing={<CartDrawerTrigger onClick={() => setCartDrawerOpen(true)} className="h-11 w-11" />}
-      />
-
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 id="groceries-title" tabIndex={-1} className="page-title outline-none">Groceries &amp; Supermarkets</h1>
@@ -269,11 +252,11 @@ export default function GroceriesPage() {
           <span>Quick List</span>
           <Sparkles className="h-3.5 w-3.5 text-gold" />
         </Link>
+        <CartDrawerTrigger onClick={() => setCartDrawerOpen(true)} className="h-11 w-11" />
       </div>
-      <ShoppingExtras />
 
       <FilterSearchBar
-        tabs={GROCERY_CATEGORIES.map((c) => ({ id: c, label: c }))}
+        tabs={["All", ...categoryTabs].map((c) => ({ id: c, label: c }))}
         activeId={selectedCategory}
         onSelect={setSelectedCategory}
         query={searchQuery}
@@ -283,52 +266,32 @@ export default function GroceriesPage() {
         searchAriaLabel="Search groceries"
       />
 
-      <PromoBanner
-        eyebrow="Fast delivery"
-        title="Free delivery over UGX 50,000"
-        body="Stock up on fresh produce and pantry staples from nearby markets."
-        icon={<ShoppingBag className="h-8 w-8" aria-hidden />}
-      />
+      <section className="space-y-3">
+        <h2 className="text-base font-bold tracking-tight text-ink">Featured category</h2>
+        {loading ? <div className="shop-skel" aria-hidden="true"><i /><i /></div> : featureGroups.map((group) => (
+          <FeaturedProductSlider key={group.name} title={group.name} items={group.products} itemKey={(p) => p.id} renderItem={(p) => <MarketProductCard product={p} fallbackCategory="Groceries" photoStyle size="featured" onAdd={() => handleAddToCart(p)} />} />
+        ))}
+      </section>
 
-      <CollectionHero slides={heroSlides} label="Featured groceries" />
+      <section className="space-y-3">
+        <div className="flex items-center justify-between"><h2 className="text-base font-bold tracking-tight text-ink">Listed products</h2><span className="text-xs font-medium text-ink-500">{filteredProducts.length} items</span></div>
+        {loading ? (
+          <div className="grid grid-cols-2 gap-x-4 gap-y-6">{[1, 2, 3, 4].map((n) => <div key={n} className="aspect-[4/5] animate-pulse rounded-[22px] bg-[rgb(var(--surface-muted))]" />)}</div>
+        ) : listedProducts.length === 0 ? <div className="shop-empty">{filteredProducts.length ? "All matching products are featured above." : "Nothing matches this filter."}</div> : (
+          <div className="grid grid-cols-2 gap-x-4 gap-y-6">{listedProducts.map((p) => <MarketProductCard key={p.id} product={p} fallbackCategory="Groceries" photoStyle onAdd={() => handleAddToCart(p)} />)}</div>
+        )}
+      </section>
+
+      <ShoppingExtras />
+      <PromoBanner eyebrow="Fast delivery" title="Free delivery over UGX 50,000" body="Stock up on fresh produce and pantry staples from nearby markets." icon={<ShoppingBag className="h-8 w-8" aria-hidden />} />
       <LiveRail shops={liveChannels} onOpen={handleOpenLive} />
 
-      {/* Notice Banner */}
       {cartNotice && (
         <div className="flex items-center justify-between rounded-[20px] bg-gold/15 px-4 py-3 text-xs font-semibold text-ink animate-fade-in">
           <span>{cartNotice}</span>
           <span className="text-gold font-mono">{cartItemCount} items</span>
         </div>
       )}
-
-      {/* Featured Groceries Catalog Grid */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold tracking-tight text-ink">
-            {selectedCategory === "All" ? "Fresh & Trending Today" : selectedCategory}
-          </h2>
-          <span className="text-xs font-medium text-ink-500">{filteredProducts.length} items</span>
-        </div>
-
-        {loading ? (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-6">
-            {[1, 2, 3, 4].map((n) => (
-              <div
-                key={n}
-                className="aspect-[4/5] animate-pulse rounded-[22px] bg-[rgb(var(--surface-muted))]"
-              />
-            ))}
-          </div>
-        ) : filteredProducts.length === 0 ? (
-          <div className="shop-empty">Nothing matches this filter.</div>
-        ) : (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-6">
-            {filteredProducts.map((p) => (
-              <MarketProductCard key={p.id} product={p} fallbackCategory={"Groceries"} onAdd={() => handleAddToCart(p)} />
-            ))}
-          </div>
-        )}
-      </section>
 
       {/* Supermarkets / Grocery Stores List */}
       <section className="space-y-3 pt-2">

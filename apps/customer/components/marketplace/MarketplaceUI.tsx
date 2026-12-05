@@ -154,7 +154,14 @@ export type MarketProduct = {
  * The name wraps to two lines across the card width so longer titles stay readable;
  * price and the add button share the row underneath.
  */
-export function MarketProductCard({ product, fallbackCategory, onAdd }: { product: MarketProduct; fallbackCategory?: string; onAdd: () => void }) {
+export function MarketProductCard({ product, fallbackCategory, onAdd, photoStyle = false, size = "compact" }: {
+  product: MarketProduct;
+  fallbackCategory?: string;
+  onAdd: () => void;
+  /** Photo-led card treatment used by Buy featured sliders and their compact listings. */
+  photoStyle?: boolean;
+  size?: "compact" | "featured";
+}) {
   const [added, setAdded] = useState(false);
   const pricing = productPricing(product);
   const discount = pricing.discount;
@@ -165,6 +172,44 @@ export function MarketProductCard({ product, fallbackCategory, onAdd }: { produc
     onAdd();
     setAdded(true);
     window.setTimeout(() => setAdded(false), 1200);
+  }
+
+  if (photoStyle) {
+    return (
+      <article data-product-source={product.id} data-card-size={size} className={`market-product-card market-product-card--photo ${size === "featured" ? "is-featured" : "is-compact"} buy-press`}>
+        <PushLink href={`/product/${product.id}`} className="market-product-card__photo-link group">
+          <div className="market-product-card__photo">
+            <ProductImage
+              src={product.image_url}
+              alt={product.title}
+              category={product.category_name || fallbackCategory}
+              className="buy-zoom h-full w-full object-cover"
+            />
+          </div>
+          {badge && <span className="market-product-card__badge">{badge}</span>}
+          <div className="market-product-card__copy">
+            <span className="market-product-card__category">{product.category_name || fallbackCategory || "Featured"}</span>
+            <h3 className="market-product-card__photo-title">{product.title}</h3>
+            {size === "featured" && product.description && (
+              <p className="market-product-card__description">{product.description}</p>
+            )}
+            <p className="market-product-card__photo-price">
+              {pricing.from && <span className="market-product-card__from">From </span>}
+              <span><sup>UGX</sup> {pricing.price.toLocaleString("en-UG")}</span>
+              {pricing.compareAt != null && <s>{pricing.compareAt.toLocaleString("en-UG")}</s>}
+            </p>
+          </div>
+        </PushLink>
+        <button
+          type="button"
+          onClick={handleAdd}
+          aria-label={added ? `${product.title} added to cart` : `Add ${product.title} to cart`}
+          className={`market-product-card__photo-add${size === "featured" ? " is-featured" : ""}${added ? " is-added" : ""}`}
+        >
+          {added ? <Check className="h-4 w-4" aria-hidden /> : <><Plus className="h-4 w-4" aria-hidden />{size === "featured" && <span>Add</span>}</>}
+        </button>
+      </article>
+    );
   }
 
   return (
