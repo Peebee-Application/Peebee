@@ -11,53 +11,51 @@ import { DEMO_FOOD_RESTAURANTS } from "./demo-food.js";
 import type { Restaurant } from "./domain.js";
 import { DEFAULT_PRODUCT_VARIATIONS, deriveProductOptions } from "./product-variations.js";
 
-const svg = (width: number, height: number, bg: string, emoji: string) =>
-  `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${height}'><rect width='100%' height='100%' fill='${bg}'/><text x='50%' y='54%' font-size='${Math.round(Math.min(width, height) * 0.5)}' text-anchor='middle' dominant-baseline='middle'>${emoji}</text></svg>`)}`;
-const tile = (bg: string, emoji: string) => svg(400, 400, bg, emoji);
-const banner = (bg: string, emoji: string) => svg(1200, 400, bg, emoji);
+const productPhoto = (id: string) => `/practice-buy/products/${id}.webp`;
+const shopPhoto = (id: string) => `/practice-buy/shops/${id}.webp`;
 
 /** The centre of Entebbe town. Practice starts here. */
 export const PRACTICE_ENTEBBE = { lat: 0.0612, lng: 32.4637 };
 
 type StoreInput = {
   id: string; name: string; slug: string; category: DemoStore["category"]; sub: string; description: string; announcement?: string;
-  phone: string; address: string; lat: number; lng: number; bg: string; emoji: string; min?: number; open?: boolean; live?: boolean;
+  phone: string; address: string; lat: number; lng: number; min?: number; open?: boolean; live?: boolean;
   pharmacy?: { licence: string; pharmacist: string };
 };
 const store = (s: StoreInput): DemoStore => ({
   id: s.id, name: s.name, slug: s.slug, category: s.category, sub_category: s.sub, description: s.description, announcement: s.announcement,
-  logo_url: tile(s.bg, s.emoji), banner_url: banner(s.bg, s.emoji), phone: s.phone, whatsapp_number: s.phone, address: s.address, lat: s.lat, lng: s.lng,
+  logo_url: shopPhoto(s.id), banner_url: shopPhoto(s.id), phone: s.phone, whatsapp_number: s.phone, address: s.address, lat: s.lat, lng: s.lng,
   is_open: s.open === false ? 0 : 1, delivery_enabled: 1, pickup_enabled: 1, min_order_amount: s.min ?? 5_000, pro_tier: s.live ? "pro_live" : "free",
   is_live: s.live ? 1 : 0, live_channel_title: s.live ? `${s.name}: fresh stock just in` : null, live_stream_url: s.live ? "/demo-video/market.mp4" : null,
   live_stream_poster_url: s.live ? "/demo-video/market.jpg" : null, live_viewer_count: s.live ? 64 : 0, status: "active",
   ...(s.pharmacy ? { nda_license_number: s.pharmacy.licence, supervising_pharmacist: s.pharmacy.pharmacist, is_nda_verified: true } : {}),
 });
 
-/** [title, UGX price, category, emoji, background] */
-type Item = [string, number, string, string, string];
+/** [title, UGX price, category] */
+type Item = [string, number, string];
 const products = (storeId: string, prefix: string, items: Item[], extra: Partial<DemoProduct> = {}): DemoProduct[] =>
-  items.map(([title, price, category, emoji, bg], i) => ({
+  items.map(([title, price, category], i) => ({
     id: `${prefix}_${i + 1}`, store_id: storeId, title, slug: `${prefix}-${i + 1}`, description: `${title}. Practice item from an Entebbe shop.`, price,
-    compare_at_price: null, inventory_quantity: 40, category_name: category, image_url: tile(bg, emoji), has_variants: 0, variants: [], ...extra,
+    compare_at_price: null, inventory_quantity: 40, category_name: category, image_url: productPhoto(`${prefix}_${i + 1}`), has_variants: 0, variants: [], ...extra,
   }));
 
 export const PRACTICE_ENTEBBE_STORES: DemoStore[] = [
-  store({ id: "pe_lakeside_mart", name: "Lakeside Fresh Mart", slug: "lakeside-fresh-mart", category: "groceries", sub: "supermarket", description: "Entebbe's neighbourhood supermarket: fresh produce, dairy, pantry staples and household basics.", announcement: "Free delivery inside Entebbe on orders over UGX 40,000.", phone: "+256 700 310 001", address: "Victoria Mall, Entebbe Road", lat: 0.0489, lng: 32.4803, bg: "#E8F5E9", emoji: "🛒", live: true }),
-  store({ id: "pe_central_market", name: "Entebbe Central Market Greens", slug: "entebbe-central-market-greens", category: "groceries", sub: "greengrocer", description: "Matooke, tomatoes, onions, fruit and greens, picked at the market this morning.", phone: "+256 700 310 002", address: "Entebbe Central Market, Kitoro Road", lat: 0.0576, lng: 32.4604, bg: "#F1F8E9", emoji: "🥬", min: 3_000 }),
-  store({ id: "pe_lake_fish", name: "Lake Victoria Fish & Butchery", slug: "lake-victoria-fish-butchery", category: "groceries", sub: "butchery", description: "Fresh tilapia and Nile perch from the landing site, plus beef, goat and chicken cut to order.", phone: "+256 700 310 003", address: "Nakiwogo Road, near the landing site", lat: 0.0468, lng: 32.4522, bg: "#E3F2FD", emoji: "🐟" }),
-  store({ id: "pe_sunrise_bakers", name: "Sunrise Bakers Entebbe", slug: "sunrise-bakers-entebbe", category: "groceries", sub: "bakery", description: "Bread, buns, cakes and mandazi baked fresh from 6 a.m.", announcement: "Warm bread out of the oven every morning at 7.", phone: "+256 700 310 004", address: "Airport Road, Bugonga", lat: 0.0503, lng: 32.4437, bg: "#FFF3E0", emoji: "🍞" }),
-  store({ id: "pe_phones_hub", name: "Entebbe Phones & Electronics", slug: "entebbe-phones-electronics", category: "stores", sub: "electronics", description: "Phones, chargers, earphones, power banks and small appliances with a one-month warranty.", phone: "+256 700 310 005", address: "Kampala Road, Entebbe Town", lat: 0.0619, lng: 32.4611, bg: "#E8EAF6", emoji: "📱" }),
-  store({ id: "pe_shoreline_fashion", name: "Shoreline Fashion & Fabrics", slug: "shoreline-fashion-fabrics", category: "stores", sub: "fashion", description: "Ready-made clothes, kitenge fabric and shoes for the whole family.", phone: "+256 700 310 006", address: "Victoria Mall, Level 1", lat: 0.0491, lng: 32.4806, bg: "#FCE4EC", emoji: "👗", min: 10_000 }),
-  store({ id: "pe_hardware", name: "Bugonga Hardware & Paints", slug: "bugonga-hardware-paints", category: "stores", sub: "hardware", description: "Cement, paint, plumbing and electrical fittings, tools and padlocks.", phone: "+256 700 310 007", address: "Bugonga Road, Entebbe", lat: 0.0526, lng: 32.4469, bg: "#FFF8E1", emoji: "🔧", min: 10_000 }),
-  store({ id: "pe_botanical_gifts", name: "Botanical Books & Gifts", slug: "botanical-books-gifts", category: "stores", sub: "gifts", description: "Notebooks, school supplies, souvenirs and gift baskets near the Botanical Gardens.", phone: "+256 700 310 008", address: "Botanical Gardens Road, Entebbe", lat: 0.0643, lng: 32.4687, bg: "#F3E5F5", emoji: "🎁" }),
-  store({ id: "pe_lakeview_pharmacy", name: "Lakeview Pharmacy Entebbe", slug: "lakeview-pharmacy-entebbe", category: "pharmacy", sub: "pharmacy", description: "Licensed pharmacy in Entebbe town: everyday medicines, first aid, vitamins and baby care.", phone: "+256 700 310 009", address: "Kampala Road, Entebbe Town", lat: 0.0608, lng: 32.4629, bg: "#E0F7FA", emoji: "💊", pharmacy: { licence: "NDA/PH/ENT/0412", pharmacist: "Dr. Grace Nakitto" } }),
-  store({ id: "pe_victoria_pharmacy", name: "Victoria Mall Pharmacy", slug: "victoria-mall-pharmacy", category: "pharmacy", sub: "pharmacy", description: "Open late at Victoria Mall: pain relief, cold and flu, digestion and wellness.", phone: "+256 700 310 010", address: "Victoria Mall, Entebbe Road", lat: 0.0487, lng: 32.4801, bg: "#E0F2F1", emoji: "🩺", pharmacy: { licence: "NDA/PH/ENT/0518", pharmacist: "Dr. Samuel Kigozi" } }),
+  store({ id: "pe_lakeside_mart", name: "Lakeside Fresh Mart", slug: "lakeside-fresh-mart", category: "groceries", sub: "supermarket", description: "Entebbe's neighbourhood supermarket: fresh produce, dairy, pantry staples and household basics.", announcement: "Free delivery inside Entebbe on orders over UGX 40,000.", phone: "+256 700 310 001", address: "Victoria Mall, Entebbe Road", lat: 0.0489, lng: 32.4803, live: true }),
+  store({ id: "pe_central_market", name: "Entebbe Central Market Greens", slug: "entebbe-central-market-greens", category: "groceries", sub: "greengrocer", description: "Matooke, tomatoes, onions, fruit and greens, picked at the market this morning.", phone: "+256 700 310 002", address: "Entebbe Central Market, Kitoro Road", lat: 0.0576, lng: 32.4604, min: 3_000 }),
+  store({ id: "pe_lake_fish", name: "Lake Victoria Fish & Butchery", slug: "lake-victoria-fish-butchery", category: "groceries", sub: "butchery", description: "Fresh tilapia and Nile perch from the landing site, plus beef, goat and chicken cut to order.", phone: "+256 700 310 003", address: "Nakiwogo Road, near the landing site", lat: 0.0468, lng: 32.4522 }),
+  store({ id: "pe_sunrise_bakers", name: "Sunrise Bakers Entebbe", slug: "sunrise-bakers-entebbe", category: "groceries", sub: "bakery", description: "Bread, buns, cakes and mandazi baked fresh from 6 a.m.", announcement: "Warm bread out of the oven every morning at 7.", phone: "+256 700 310 004", address: "Airport Road, Bugonga", lat: 0.0503, lng: 32.4437 }),
+  store({ id: "pe_phones_hub", name: "Entebbe Phones & Electronics", slug: "entebbe-phones-electronics", category: "stores", sub: "electronics", description: "Phones, chargers, earphones, power banks and small appliances with a one-month warranty.", phone: "+256 700 310 005", address: "Kampala Road, Entebbe Town", lat: 0.0619, lng: 32.4611 }),
+  store({ id: "pe_shoreline_fashion", name: "Shoreline Fashion & Fabrics", slug: "shoreline-fashion-fabrics", category: "stores", sub: "fashion", description: "Ready-made clothes, kitenge fabric and shoes for the whole family.", phone: "+256 700 310 006", address: "Victoria Mall, Level 1", lat: 0.0491, lng: 32.4806, min: 10_000 }),
+  store({ id: "pe_hardware", name: "Bugonga Hardware & Paints", slug: "bugonga-hardware-paints", category: "stores", sub: "hardware", description: "Cement, paint, plumbing and electrical fittings, tools and padlocks.", phone: "+256 700 310 007", address: "Bugonga Road, Entebbe", lat: 0.0526, lng: 32.4469, min: 10_000 }),
+  store({ id: "pe_botanical_gifts", name: "Botanical Books & Gifts", slug: "botanical-books-gifts", category: "stores", sub: "gifts", description: "Notebooks, school supplies, souvenirs and gift baskets near the Botanical Gardens.", phone: "+256 700 310 008", address: "Botanical Gardens Road, Entebbe", lat: 0.0643, lng: 32.4687 }),
+  store({ id: "pe_lakeview_pharmacy", name: "Lakeview Pharmacy Entebbe", slug: "lakeview-pharmacy-entebbe", category: "pharmacy", sub: "pharmacy", description: "Licensed pharmacy in Entebbe town: everyday medicines, first aid, vitamins and baby care.", phone: "+256 700 310 009", address: "Kampala Road, Entebbe Town", lat: 0.0608, lng: 32.4629, pharmacy: { licence: "NDA/PH/ENT/0412", pharmacist: "Dr. Grace Nakitto" } }),
+  store({ id: "pe_victoria_pharmacy", name: "Victoria Mall Pharmacy", slug: "victoria-mall-pharmacy", category: "pharmacy", sub: "pharmacy", description: "Open late at Victoria Mall: pain relief, cold and flu, digestion and wellness.", phone: "+256 700 310 010", address: "Victoria Mall, Entebbe Road", lat: 0.0487, lng: 32.4801, pharmacy: { licence: "NDA/PH/ENT/0518", pharmacist: "Dr. Samuel Kigozi" } }),
 ];
 
 const MEDS = (storeId: string, prefix: string, items: Array<[string, number, string, string, string, string]>) =>
   items.map(([title, price, category, form, strength, pack], i): DemoProduct => ({
     id: `${prefix}_${i + 1}`, store_id: storeId, title, slug: `${prefix}-${i + 1}`, description: `${title}. Over-the-counter, practice item.`, price,
-    compare_at_price: null, inventory_quantity: 60, category_name: category, image_url: tile("#E0F7FA", "💊"), has_variants: 0, variants: [],
+    compare_at_price: null, inventory_quantity: 60, category_name: category, image_url: productPhoto(`${prefix}_${i + 1}`), has_variants: 0, variants: [],
     rx_required: false, dosage_form: form, strength, pack_size: pack, active_ingredient: title.split(" ")[0],
   }));
 
@@ -81,39 +79,39 @@ function withOptions(product: DemoProduct, specs: OptionSpec[], soldOut: string[
 
 export const PRACTICE_ENTEBBE_PRODUCTS: Record<string, DemoProduct[]> = {
   pe_lakeside_mart: products("pe_lakeside_mart", "pe_lm", [
-    ["Fresh whole milk, 1 litre", 3_500, "Dairy & Eggs", "🥛", "#E3F2FD"], ["Eggs, tray of 30", 13_500, "Dairy & Eggs", "🥚", "#FFF8E1"],
-    ["Rice, 2 kg", 9_000, "Pantry Staples", "🍚", "#FAFAFA"], ["Cooking oil, 1 litre", 9_500, "Pantry Staples", "🫒", "#F9FBE7"],
-    ["Sugar, 1 kg", 5_000, "Pantry Staples", "🧂", "#FAFAFA"], ["Bottled water, 12 pack", 14_000, "Drinks", "💧", "#E1F5FE"],
+    ["Fresh whole milk, 1 litre", 3_500, "Dairy & Eggs"], ["Eggs, tray of 30", 13_500, "Dairy & Eggs"],
+    ["Rice, 2 kg", 9_000, "Pantry Staples"], ["Cooking oil, 1 litre", 9_500, "Pantry Staples"],
+    ["Sugar, 1 kg", 5_000, "Pantry Staples"], ["Bottled water, 12 pack", 14_000, "Drinks"],
   ]),
   pe_central_market: products("pe_central_market", "pe_cm", [
-    ["Matooke bunch", 18_000, "Fresh Produce", "🍌", "#FFFDE7"], ["Tomatoes, 1 kg", 4_000, "Fresh Produce", "🍅", "#FFEBEE"],
-    ["Onions, 1 kg", 3_500, "Fresh Produce", "🧅", "#FFF3E0"], ["Pineapple", 4_500, "Fruit", "🍍", "#FFFDE7"],
-    ["Avocados, 4", 5_000, "Fruit", "🥑", "#F1F8E9"], ["Sukuma wiki bundle", 1_500, "Greens", "🥬", "#E8F5E9"],
+    ["Matooke bunch", 18_000, "Fresh Produce"], ["Tomatoes, 1 kg", 4_000, "Fresh Produce"],
+    ["Onions, 1 kg", 3_500, "Fresh Produce"], ["Pineapple", 4_500, "Fruit"],
+    ["Avocados, 4", 5_000, "Fruit"], ["Sukuma wiki bundle", 1_500, "Greens"],
   ]),
   pe_lake_fish: products("pe_lake_fish", "pe_lf", [
-    ["Whole tilapia, about 1 kg", 20_000, "Fresh Fish", "🐟", "#E3F2FD"], ["Nile perch fillet, 1 kg", 28_000, "Fresh Fish", "🐠", "#E1F5FE"],
-    ["Beef, 1 kg", 18_000, "Meat", "🥩", "#FFEBEE"], ["Whole chicken", 24_000, "Meat", "🍗", "#FFF3E0"], ["Goat meat, 1 kg", 22_000, "Meat", "🍖", "#FBE9E7"],
+    ["Whole tilapia, about 1 kg", 20_000, "Fresh Fish"], ["Nile perch fillet, 1 kg", 28_000, "Fresh Fish"],
+    ["Beef, 1 kg", 18_000, "Meat"], ["Whole chicken", 24_000, "Meat"], ["Goat meat, 1 kg", 22_000, "Meat"],
   ]),
   pe_sunrise_bakers: products("pe_sunrise_bakers", "pe_sb", [
-    ["Sliced loaf", 5_500, "Bread", "🍞", "#FFF3E0"], ["Mandazi, 10", 5_000, "Pastries", "🍩", "#FFF8E1"], ["Cinnamon rolls, 4", 12_000, "Pastries", "🥐", "#FFE0B2"],
-    ["Birthday cake, 1 kg", 55_000, "Cakes", "🎂", "#FCE4EC"], ["Meat pies, 4", 14_000, "Savoury", "🥧", "#FFECB3"],
+    ["Sliced loaf", 5_500, "Bread"], ["Mandazi, 10", 5_000, "Pastries"], ["Cinnamon rolls, 4", 12_000, "Pastries"],
+    ["Birthday cake, 1 kg", 55_000, "Cakes"], ["Meat pies, 4", 14_000, "Savoury"],
   ]),
   pe_phones_hub: products("pe_phones_hub", "pe_ph", [
-    ["Fast phone charger", 25_000, "Accessories", "🔌", "#E8EAF6"], ["Wired earphones", 15_000, "Accessories", "🎧", "#EDE7F6"],
-    ["Power bank, 10,000 mAh", 65_000, "Accessories", "🔋", "#E8F5E9"], ["Smartphone, 64 GB", 420_000, "Phones", "📱", "#E3F2FD"],
-    ["Bluetooth speaker", 90_000, "Audio", "🔊", "#F3E5F5"],
+    ["Fast phone charger", 25_000, "Accessories"], ["Wired earphones", 15_000, "Accessories"],
+    ["Power bank, 10,000 mAh", 65_000, "Accessories"], ["Smartphone, 64 GB", 420_000, "Phones"],
+    ["Bluetooth speaker", 90_000, "Audio"],
   ]),
   pe_shoreline_fashion: products("pe_shoreline_fashion", "pe_sf", [
-    ["Kitenge dress", 75_000, "Women", "👗", "#FCE4EC"], ["Men's shirt", 45_000, "Men", "👔", "#E3F2FD"], ["School shoes", 55_000, "Shoes", "👞", "#EFEBE9"],
-    ["Kitenge fabric, 6 yards", 60_000, "Fabric", "🧵", "#FFF3E0"], ["Sandals", 30_000, "Shoes", "🩴", "#FFF8E1"],
+    ["Kitenge dress", 75_000, "Women"], ["Men's shirt", 45_000, "Men"], ["School shoes", 55_000, "Shoes"],
+    ["Kitenge fabric, 6 yards", 60_000, "Fabric"], ["Sandals", 30_000, "Shoes"],
   ]),
   pe_hardware: products("pe_hardware", "pe_hw", [
-    ["Cement, 50 kg bag", 36_000, "Building", "🧱", "#ECEFF1"], ["Wall paint, 4 litres", 85_000, "Paint", "🎨", "#FFF3E0"],
-    ["Claw hammer", 22_000, "Tools", "🔨", "#EFEBE9"], ["Padlock", 15_000, "Security", "🔒", "#E8EAF6"], ["Extension socket, 4-way", 28_000, "Electrical", "🔌", "#FFFDE7"],
+    ["Cement, 50 kg bag", 36_000, "Building"], ["Wall paint, 4 litres", 85_000, "Paint"],
+    ["Claw hammer", 22_000, "Tools"], ["Padlock", 15_000, "Security"], ["Extension socket, 4-way", 28_000, "Electrical"],
   ]),
   pe_botanical_gifts: products("pe_botanical_gifts", "pe_bg", [
-    ["Exercise books, 12", 18_000, "Stationery", "📒", "#F3E5F5"], ["Gift basket", 70_000, "Gifts", "🧺", "#FCE4EC"],
-    ["Wooden carving, small", 25_000, "Souvenirs", "🪵", "#EFEBE9"], ["Greeting card", 5_000, "Gifts", "💌", "#FFEBEE"], ["Scented candle", 20_000, "Gifts", "🕯️", "#FFF8E1"],
+    ["Exercise books, 12", 18_000, "Stationery"], ["Gift basket", 70_000, "Gifts"],
+    ["Wooden carving, small", 25_000, "Souvenirs"], ["Greeting card", 5_000, "Gifts"], ["Scented candle", 20_000, "Gifts"],
   ]),
   pe_lakeview_pharmacy: MEDS("pe_lakeview_pharmacy", "pe_lp", [
     ["Paracetamol 500 mg tablets", 3_000, "Pain & Fever", "Tablet", "500 mg", "Strip of 10"], ["Oral rehydration salts", 2_000, "Digestion & Stomach", "Powder", "20.5 g", "Sachet"],
