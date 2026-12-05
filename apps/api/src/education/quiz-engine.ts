@@ -304,7 +304,11 @@ export function mark(quiz: StoredQuiz, seed: number, answers: Record<string, Ans
 // ---------------------------------------------------------------------------
 
 const AUDIENCE = "peebee-learn-attempt";
-const key = () => new TextEncoder().encode(process.env.JWT_SECRET ?? "");
+const key = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error("JWT_SECRET is not configured");
+  return new TextEncoder().encode(secret);
+};
 
 export interface AttemptClaims {
   userId: string;
@@ -328,7 +332,7 @@ export async function signAttempt(userId: string, lessonId: string, seed: number
 
 export async function readAttempt(token: string): Promise<AttemptClaims | null> {
   try {
-    const { payload } = await jwtVerify(token, key(), { issuer: "peebee-api", audience: AUDIENCE });
+    const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"], issuer: "peebee-api", audience: AUDIENCE });
     if (typeof payload.sub !== "string" || typeof payload.lid !== "string" || typeof payload.seed !== "number") return null;
     return { userId: payload.sub, lessonId: payload.lid, seed: payload.seed, startedAt: (payload.iat ?? 0) * 1000 };
   } catch {

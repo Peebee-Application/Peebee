@@ -81,6 +81,7 @@ export async function spendCredit(input: { userId: string; amount: number; env: 
     args: [input.userId, input.env],
   });
   let spent = 0;
+  const taken: Array<{ lotId: string; amount: number }> = [];
   for (const row of lots.rows as Row[]) {
     if (need <= 0) break;
     if (input.onlySources && !input.onlySources.includes(String(row.source))) continue;
@@ -92,10 +93,14 @@ export async function spendCredit(input: { userId: string; amount: number; env: 
     if (!res.rowsAffected) continue;
     need -= take;
     spent += take;
+    taken.push({ lotId: String(row.id), amount: take });
   }
   if (spent > 0) {
     await db.execute({ sql: `UPDATE users SET ${column(input.env)} = MAX(0, ${column(input.env)} - ?), updated_at = datetime('now') WHERE id = ?`, args: [spent, input.userId] });
-    await ledger({ userId: input.userId, type: "spend", amount: -spent, balanceAfter: await getCreditBalance(input.userId, input.env), env: input.env, orderId: input.orderId, note: input.note ?? "Paid with credit" });
+    const balanceAfter = await getCreditBalance(input.userId, input.env);
+    for (const part of taken) {
+      await ledger({ userId: input.userId, type: "spend", amount: -part.amount, balanceAfter, env: input.env, lotId: part.lotId, orderId: input.orderId, note: input.note ?? "Paid with credit" });
+    }
   }
   return spent;
 }
@@ -126,12 +131,80 @@ export async function creditPaidForOrder(orderId: string): Promise<number> {
   return Math.max(0, Number((res.rows[0] as Row)?.paid ?? 0) - Number((refunded.rows[0] as Row)?.back ?? 0));
 }
 
+/**
+ * Restores credit spent on an order back to credit_lots while preserving each
+ * original lot's `partner_id`, `campaign`, and `expires_at` so failed payments
+ * and refunds can never launder partner-locked or expiring credit into fresh
+ * unrestricted credit.
+ */
+export async function restoreCreditForOrder(input: {
+  userId: string;
+  amount: number;
+  env: PlatformEnvironment;
+  orderId: string;
+  note?: string;
+}): Promise<number> {
+  const target = Math.floor(input.amount);
+  if (target <= 0 || !(await creditAvailable())) return 0;
+  const note = input.note ?? "Order refund (credit)";
+  const sources = (await db.execute({
+    sql: `SELECT l.id, l.partner_id, l.campaign, l.expires_at, SUM(-c.amount) AS spent
+          FROM credit_ledger c JOIN credit_lots l ON l.id = c.lot_id
+          WHERE c.order_id = ? AND c.user_id = ? AND c.type = 'spend' AND c.environment = ?
+          GROUP BY l.id`,
+    args: [input.orderId, input.userId, input.env],
+  })).rows as Row[];
+  let left = target;
+  let restored = 0;
+  for (const s of sources) {
+    if (left <= 0) break;
+    const part = Math.min(left, Math.max(0, Number(s.spent ?? 0)));
+    if (part <= 0) continue;
+    const lotId = newId("clot");
+    await db.execute({
+      sql: `INSERT INTO credit_lots (id, user_id, amount, remaining, source, partner_id, campaign, environment, expires_at)
+            VALUES (?, ?, ?, ?, 'refund', ?, ?, ?, ?)`,
+      args: [
+        lotId,
+        input.userId,
+        part,
+        part,
+        s.partner_id ? String(s.partner_id) : null,
+        s.campaign ? String(s.campaign) : null,
+        input.env,
+        s.expires_at ? String(s.expires_at) : null,
+      ],
+    });
+    await db.execute({
+      sql: `UPDATE users SET ${column(input.env)} = ${column(input.env)} + ?, updated_at = datetime('now') WHERE id = ?`,
+      args: [part, input.userId],
+    });
+    await ledger({
+      userId: input.userId,
+      type: "refund",
+      amount: part,
+      balanceAfter: await getCreditBalance(input.userId, input.env),
+      env: input.env,
+      lotId,
+      orderId: input.orderId,
+      note,
+    });
+    left -= part;
+    restored += part;
+  }
+  // Fallback for legacy spend rows recorded before lot_id was populated on spend entries.
+  if (left > 0) {
+    await grantCredit({ userId: input.userId, amount: left, kind: "refund", env: input.env, orderId: input.orderId, note });
+    restored += left;
+  }
+  return restored;
+}
+
 /** Credit that was spent on an order comes back as credit (never as withdrawable cash). */
 export async function refundCreditForOrder(orderId: string, userId: string, env: PlatformEnvironment): Promise<number> {
   const back = await creditPaidForOrder(orderId);
   if (back <= 0) return 0;
-  await grantCredit({ userId, amount: back, kind: "refund", env, orderId, note: "Order refund (credit)" });
-  return back;
+  return restoreCreditForOrder({ userId, amount: back, env, orderId, note: "Order refund (credit)" });
 }
 
 /** Credit past its expiry is removed. Run from the scheduled sweep. */
@@ -189,14 +262,14 @@ export async function payWithCreditAndCash(input: {
     if (credit < split.credit) {
       const remainder = input.amount - credit;
       if (remainder > input.cashBalance) {
-        if (credit > 0) await grantCredit({ userId: input.userId, amount: credit, kind: "refund", env: input.env, orderId: input.orderId, note: "Payment could not complete" });
+        if (credit > 0) await restoreCreditForOrder({ userId: input.userId, amount: credit, env: input.env, orderId: input.orderId, note: "Payment could not complete" });
         return null;
       }
     }
   }
   const cash = input.amount - credit;
   if (cash > 0 && !(await input.payCash(cash))) {
-    if (credit > 0) await grantCredit({ userId: input.userId, amount: credit, kind: "refund", env: input.env, orderId: input.orderId, note: "Payment could not complete" });
+    if (credit > 0) await restoreCreditForOrder({ userId: input.userId, amount: credit, env: input.env, orderId: input.orderId, note: "Payment could not complete" });
     return null;
   }
   return { credit, cash };

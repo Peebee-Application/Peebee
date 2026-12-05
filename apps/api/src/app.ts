@@ -7,7 +7,6 @@ import { publicReceiptRoutes } from "./public/receipts.js";
 import { publicShareRoutes } from "./public/share-routes.js";
 import { onboardingRoutes } from "./onboarding/routes.js";
 import { cors } from "hono/cors";
-import { verifyToken } from "./auth/jwt.js";
 import { mobileNumberRoutes } from "./account/mobile-numbers.js";
 import { adminRoutes } from "./admin/routes.js";
 import { financialGuestRoutes } from "./admin/financial-guests.js";
@@ -74,7 +73,7 @@ import { walletsRoutes } from "./wallet/wallets.js";
 
 import { gasRoutes } from "./gas/routes.js";
 import { marketplaceRoutes } from "./marketplace/routes.js";
-import { requireAuth } from "./auth/middleware.js";
+import { requireAuth, resolveOptionalAuth } from "./auth/middleware.js";
 import { merchantStorePlanGuard } from "./marketplace/plans.js";
 import { videoRoutes } from "./video/routes.js";
 import { videoAdminRoutes } from "./video/admin-routes.js";
@@ -444,8 +443,8 @@ app.onError(async (error, c) => {
   console.error(`[api error] ${c.req.method} ${new URL(c.req.url).pathname}`, error);
   let message = "Something went wrong on our end. Please try again in a moment.";
   try {
-    const token = (c.req.header("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-    if (token && (await verifyToken(token)).role === "admin") {
+    const user = await resolveOptionalAuth(c);
+    if (user?.role === "admin") {
       message = `Server error (admin only): ${String((error as Error)?.message ?? error).slice(0, 300)} — ${c.req.method} ${new URL(c.req.url).pathname}`;
     }
   } catch {

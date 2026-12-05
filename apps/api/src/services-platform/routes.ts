@@ -215,9 +215,9 @@ export const DEMO_SERVICE_BOOKINGS: ServiceBookingRecord[] = [
   },
 ];
 
-/** Structural rail: the public site is an allow-list. `owner_id`, `custom_domain` and review state stay private. */
+/** Structural rail: the public site is an allow-list. `owner_id`, `custom_domain`, phone numbers and review state stay private. */
 const PUBLIC_SERVICE_BUSINESS_FIELDS = [
-  "id", "name", "slug", "tagline", "description", "category", "phone", "whatsapp", "email", "address", "city",
+  "id", "name", "slug", "tagline", "description", "category", "email", "address", "city",
   "service_area", "logo_url", "banner_url", "cancellation_policy", "allowed_payment_rails", "is_open",
 ] as const;
 
