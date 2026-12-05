@@ -312,7 +312,7 @@ export default function StoresPage() {
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-6">
+          <div className="market-product-grid grid grid-cols-2">
             {[1, 2, 3, 4].map((n) => (
               <div
                 key={n}
@@ -327,7 +327,7 @@ export default function StoresPage() {
         ) : (
           <>
             <MarketFeaturedProducts products={filteredProducts} onAdd={handleAddToCart} />
-            <div className="grid grid-cols-2 gap-x-4 gap-y-6">
+            <div className="market-product-grid grid grid-cols-2">
               {filteredProducts.map((p) => (
                 <MarketProductCard photoStyle key={p.id} product={p} fallbackCategory={undefined} onAdd={() => handleAddToCart(p)} />
               ))}
