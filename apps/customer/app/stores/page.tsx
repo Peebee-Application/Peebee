@@ -21,13 +21,12 @@ import { CartDrawer, CartDrawerTrigger } from "../../components/CartDrawer";
 import { ShoppingExtras } from "../../components/shopping/ShoppingExtras";
 import { useCustomerLocation, formatDistanceKm, haversineKm } from "../../lib/location";
 import { useCart, addToCart as addMarketplaceCartItem } from "../../lib/cart";
+import { FilterSearchBar } from "../../components/FilterSearchBar";
 import {
-  CategoryChips,
   MarketGreetingHeader,
   MarketProductCard,
   type MarketVariant,
   defaultVariant,
-  MarketSearchBar,
   PromoBanner,
 } from "../../components/marketplace/MarketplaceUI";
 import { CollectionHero, LiveRail, useCollectionTitleFocus } from "../../components/shopping/collection";
@@ -88,7 +87,6 @@ export default function StoresPage() {
   const [featuredProducts, setFeaturedProducts] = useState<ProductItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
-  const [filtersOpen, setFiltersOpen] = useState(true);
   const [error, setError] = useState("");
 
   // Live Stream modal state
@@ -274,12 +272,15 @@ export default function StoresPage() {
       </div>
       <ShoppingExtras />
 
-      <MarketSearchBar
-        value={searchQuery}
-        onChange={setSearchQuery}
-        placeholder="Search fashion, sneakers, gadgets…"
-        filtersOpen={filtersOpen}
-        onToggleFilters={() => setFiltersOpen((open) => !open)}
+      <FilterSearchBar
+        tabs={STORE_CATEGORIES.map((c) => ({ id: c, label: c }))}
+        activeId={selectedCategory}
+        onSelect={setSelectedCategory}
+        query={searchQuery}
+        onQueryChange={setSearchQuery}
+        placeholder="Search fashion, gadgets…"
+        ariaLabel="Store categories"
+        searchAriaLabel="Search stores"
       />
 
       <PromoBanner
@@ -291,10 +292,6 @@ export default function StoresPage() {
 
       <CollectionHero slides={heroSlides} label="Featured from stores" />
       <LiveRail shops={liveChannels} onOpen={handleOpenLive} />
-
-      {filtersOpen && (
-        <CategoryChips items={STORE_CATEGORIES} active={selectedCategory} onSelect={setSelectedCategory} />
-      )}
 
       {/* Notice Banner */}
       {cartNotice && (

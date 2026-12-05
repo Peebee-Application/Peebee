@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Search, X } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
@@ -10,7 +10,8 @@ import { navigateWithPush } from "../../lib/buy-motion";
 import { formatDistanceKm, haversineKm, useCustomerLocation } from "../../lib/location";
 import { useRegisterNavBack } from "../../lib/nav-primary-action";
 import { defaultVariant, productPricing, type MarketVariant } from "../../lib/product-pricing";
-import { CategoryChips, MarketProductCard } from "../marketplace/MarketplaceUI";
+import { FilterSearchBar } from "../FilterSearchBar";
+import { MarketProductCard } from "../marketplace/MarketplaceUI";
 import { CollectionHero, type CollectionSlide } from "../shopping/collection";
 import { Crossfade, PushLink, useFadeImages, useScrollLink } from "./motion";
 
@@ -77,21 +78,18 @@ function Shell({ title, id, query, onQuery, placeholder, filters, active, onSele
   return (
     <div ref={pageRef} className="buy-collection shop-page mx-auto max-w-lg px-5 pt-6">
       <h1 id={id} tabIndex={-1} className="page-title outline-none">{title}</h1>
-      <label className="field-box shop-search relative mt-4">
-        <span className="sr-only">Search</span>
-        <Search className="h-[22px] w-[22px] shrink-0 text-ink-500" aria-hidden />
-        <input type="search" aria-label={placeholder} value={query} onChange={(e) => onQuery(e.target.value)} placeholder={placeholder} />
-        {query && (
-          <button type="button" onClick={() => onQuery("")} aria-label="Clear search" className="shop-iconbtn">
-            <X className="h-4 w-4" />
-          </button>
-        )}
-      </label>
-      {filters.length > 0 && (
-        <div className="buy-collection__bar">
-          <CategoryChips items={filters} active={active} onSelect={onSelect} animatedIndicator />
-        </div>
-      )}
+      <div className="buy-collection__bar">
+        <FilterSearchBar
+          tabs={filters.map((f) => ({ id: f, label: f }))}
+          activeId={active}
+          onSelect={onSelect}
+          query={query}
+          onQueryChange={onQuery}
+          placeholder={placeholder}
+          ariaLabel="Categories"
+          searchAriaLabel={placeholder}
+        />
+      </div>
       <div className="mt-3 space-y-4">
         <Crossfade id={active}>{children}</Crossfade>
       </div>

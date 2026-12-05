@@ -262,12 +262,17 @@ select {
 /* Focus stays on the field surface, never as a second square around the text
    control. The compound route picker already highlights its rounded wrapper;
    ordinary fields keep their quiet border while focused. */
-input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="submit"], [type="button"], [type="color"]):focus,
-textarea:focus,
-select:focus {
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="submit"], [type="button"], [type="color"]):is(:focus, :focus-visible),
+textarea:is(:focus, :focus-visible),
+select:is(:focus, :focus-visible) {
   outline: none;
   box-shadow: none;
   border-color: var(--border-faint);
+}
+.field-box :is(input, select, textarea):not([type="checkbox"], [type="radio"]):is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: none;
+  border-color: transparent;
 }
 
 /* Leaflet map picker, themed to match the app's cream/navy/gold palette in

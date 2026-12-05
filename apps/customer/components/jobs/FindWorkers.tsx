@@ -5,6 +5,7 @@ import { BadgeCheck, ChevronRight, LocateFixed, SlidersHorizontal } from "lucide
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { FilterSearchBar } from "../FilterSearchBar";
 import { api } from "../../lib/api";
 import { Chip, cardClass, EmptyState, FailureNote, Field, JobsPage, Rating, Spinner, Unavailable } from "./JobsUI";
 import { fieldClass, formatUgx, jobsFailure, RATE_TYPE, type JobsFailure } from "./jobs-utils";
@@ -118,12 +119,20 @@ export function FindWorkers() {
         }}
         className="space-y-3"
       >
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="What do you need? e.g. plumber, tutor, designer" aria-label="Search workers" className={fieldClass} />
-        <div className="filter-bar flex gap-2 overflow-x-auto pb-1">
-          <Chip on={segment === ""} onClick={() => setSegment("")}>All work</Chip>
-          <Chip on={segment === "informal"} onClick={() => setSegment("informal")}>Trades & everyday</Chip>
-          <Chip on={segment === "professional"} onClick={() => setSegment("professional")}>Professionals</Chip>
-        </div>
+        <FilterSearchBar
+          tabs={[
+            { id: "", label: "All work" },
+            { id: "informal", label: "Trades & everyday" },
+            { id: "professional", label: "Professionals" },
+          ]}
+          activeId={segment}
+          onSelect={(id) => setSegment(id as "" | "informal" | "professional")}
+          query={q}
+          onQueryChange={setQ}
+          placeholder="Search plumber, tutor, designer"
+          ariaLabel="Work type"
+          searchAriaLabel="Search workers"
+        />
         <div className="filter-bar flex gap-2 overflow-x-auto pb-1">
           <Chip on={category === ""} onClick={() => setCategory("")}>Any</Chip>
           {cats.map((c) => (

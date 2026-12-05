@@ -1,0 +1,175 @@
+"use client";
+
+import { Search, X } from "lucide-react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+
+export interface FilterTabOption {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+}
+
+export interface FilterSearchBarProps {
+  tabs: FilterTabOption[];
+  activeId: string;
+  onSelect: (id: string) => void;
+  query: string;
+  onQueryChange: (next: string) => void;
+  placeholder?: string;
+  ariaLabel?: string;
+  searchAriaLabel?: string;
+  inputId?: string;
+  maxLength?: number;
+  className?: string;
+  /** Controlled expanded state for the search drawer. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Keep the search drawer open (e.g. while listening to voice input or editing budget cap). */
+  keepOpenWhen?: boolean;
+  /** Optional container ref treated as "inside" for outside-click dismissal (e.g. Buy composer tools). */
+  containerRef?: RefObject<HTMLElement | null>;
+  /** Optional action buttons rendered at the right end of the expanded search field. */
+  trailingActions?: ReactNode;
+}
+
+/**
+ * Universal single-bar filter + right-end expanding search control (Learn module standard).
+ * Scrollable filter tabs live on the left inside the muted pill track; tapping the right-end
+ * search button expands a single-fill search field leftward across the bar, and tapping outside
+ * when empty retracts it cleanly.
+ */
+export function FilterSearchBar({
+  tabs,
+  activeId,
+  onSelect,
+  query,
+  onQueryChange,
+  placeholder = "Search…",
+  ariaLabel = "Filter",
+  searchAriaLabel = "Search",
+  inputId,
+  maxLength,
+  className,
+  open,
+  onOpenChange,
+  keepOpenWhen = false,
+  containerRef,
+  trailingActions,
+}: FilterSearchBarProps) {
+  const [localOpen, setLocalOpen] = useState(() => query.trim().length > 0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const isControlled = open !== undefined;
+  const isOpen = isControlled ? open : localOpen;
+  const setOpen = useCallback(
+    (next: boolean) => {
+      if (!isControlled) setLocalOpen(next);
+      onOpenChange?.(next);
+    },
+    [isControlled, onOpenChange],
+  );
+
+  const alwaysOpen = tabs.length === 0;
+  const expanded = alwaysOpen || isOpen || query.length > 0 || keepOpenWhen;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const id = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => cancelAnimationFrame(id);
+  }, [isOpen]);
+
+  // Retract back to the right-end icon when the user taps outside without typing.
+  useEffect(() => {
+    if (!isOpen || alwaysOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (rootRef.current?.contains(target)) return;
+      if (containerRef?.current?.contains(target)) return;
+      if (query.trim() === "" && !keepOpenWhen) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [isOpen, alwaysOpen, query, keepOpenWhen, containerRef, setOpen]);
+
+  return (
+    <div ref={rootRef} className={`filter-search ${expanded ? "is-open" : ""}${className ? ` ${className}` : ""}`}>
+      {tabs.length > 0 && (
+        <div role="tablist" aria-label={ariaLabel} className="filter-search-tabs">
+          {tabs.map((tab) => {
+            const active = tab.id === activeId;
+            return (
+              <button
+                key={tab.id || "__all"}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onSelect(tab.id)}
+                className={`filter-search-tab ${active ? "is-on" : ""}`}
+              >
+                {tab.icon}
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div className={`filter-search-drawer ${expanded ? "field-box" : ""}`}>
+        <button
+          type="button"
+          aria-label={expanded ? searchAriaLabel : `Open ${searchAriaLabel.toLowerCase()}`}
+          aria-expanded={expanded}
+          onClick={() => {
+            if (!expanded) setOpen(true);
+            else inputRef.current?.focus();
+          }}
+          className="filter-search-trigger"
+        >
+          <Search size={19} strokeWidth={2.2} aria-hidden />
+        </button>
+
+        {expanded && (
+          <>
+            <input
+              ref={inputRef}
+              id={inputId}
+              type="search"
+              value={query}
+              maxLength={maxLength}
+              onChange={(e) => onQueryChange(e.target.value)}
+              onFocus={() => {
+                if (!isOpen) setOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  onQueryChange("");
+                  if (!alwaysOpen) setOpen(false);
+                }
+              }}
+              aria-label={searchAriaLabel}
+              placeholder={placeholder}
+              className="filter-search-input"
+            />
+            {query.length > 0 && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  onQueryChange("");
+                  inputRef.current?.focus();
+                }}
+                className="filter-search-clear"
+              >
+                <X size={17} aria-hidden />
+              </button>
+            )}
+            {trailingActions}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

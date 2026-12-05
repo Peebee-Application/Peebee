@@ -40,9 +40,9 @@
 .buy-home .buy-dots,
 .buy-collection .buy-dots { margin-top: 8px; min-height: 22px; }
 .buy-categories { margin-top: 12px; }
-.buy-home .buy-search { min-height: 64px; padding: 8px 6px 8px 16px; gap: 6px; }
+.buy-home .buy-search { min-height: 64px; padding: 10px 6px 10px 16px; gap: 4px; }
 .buy-home .buy-search textarea { font-size: 16px; }
-.buy-home .buy-search__btn { width: 42px; height: 44px; }
+.buy-home .buy-search__btn { width: 40px; height: 44px; }
 .buy-home .buy-quick { min-height: 64px; margin-top: 10px; font-size: 18px; font-weight: 700; }
 .buy-home .buy-ring__o.is-live { background: rgb(var(--color-gold)); }
 .buy-home .buy-ring__tag { background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); }

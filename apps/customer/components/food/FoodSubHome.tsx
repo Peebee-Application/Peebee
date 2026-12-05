@@ -3,10 +3,11 @@
 
 import { FOOD_BUSINESS_TYPES, foodBusinessLabel, type FoodBusinessType, type MenuItem, type MenuItemBadge, type Restaurant, type RestaurantMenu } from "@peebee/shared";
 import { demoFoodPhotoPath, demoRestaurantPhotoPath } from "@peebee/shared/demo-food";
-import { BadgeCheck, ChefHat, ChevronLeft, ChevronRight, Clock, Flame, Leaf, Link2, Lock, RotateCcw, Search, ShieldCheck, ShoppingBag, Snowflake, Store, Tag, Timer, UtensilsCrossed, Sparkles } from "lucide-react";
+import { BadgeCheck, ChefHat, ChevronLeft, ChevronRight, Clock, Flame, Leaf, Link2, Lock, RotateCcw, ShieldCheck, ShoppingBag, Snowflake, Store, Tag, Timer, UtensilsCrossed, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { FilterSearchBar, type FilterTabOption } from "../FilterSearchBar";
 import { api, errorMessage } from "../../lib/api";
 import { cartOwnerId, formatCartDate } from "../../lib/cart";
 import { listFoodCarts, listFoodEarlierCarts } from "../../lib/food-carts";
@@ -212,20 +213,42 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
     <Section title={title} aside={`${shown.length} ${shown.length === 1 ? "place" : "places"}`}><div className="fsh-list">{shown.map((b) => <BusinessRow key={b.id} b={b} />)}</div></Section>
   );
 
-  const search = (
-    <div className="fsh-search">
-      <Search size={18} aria-hidden="true" />
-      <input aria-label={copy.search.replace("…", "")} placeholder={copy.search} value={query} onChange={(e) => setQuery(e.target.value)} />
-      <button type="button" className={`fsh-toggle ${openOnly ? "is-on" : ""}`} aria-pressed={openOnly} onClick={() => setOpenOnly(!openOnly)}>Open now</button>
+  const renderFilterSearch = (tabs: FilterTabOption[], activeId: string, onSelect: (id: string) => void, ariaLabel: string) => (
+    <div className="mt-4">
+      <FilterSearchBar
+        tabs={tabs}
+        activeId={activeId}
+        onSelect={onSelect}
+        query={query}
+        onQueryChange={setQuery}
+        placeholder={copy.search}
+        ariaLabel={ariaLabel}
+        searchAriaLabel={copy.search.replace("…", "")}
+      />
     </div>
   );
+
+  const openTabs: FilterTabOption[] = [
+    { id: "all", label: "All" },
+    { id: "open", label: "Open now" },
+  ];
+  const openFilterBar = renderFilterSearch(openTabs, openOnly ? "open" : "all", (id) => setOpenOnly(id === "open"), "Availability");
 
   let body: React.ReactNode = null;
   if (type === "restaurant") {
     const tags = cuisineTags(businesses);
+    const tabs: FilterTabOption[] = [
+      { id: "__all", label: "All" },
+      { id: "__open", label: "Open now" },
+      ...tags.map((t) => ({ id: t, label: t })),
+    ];
+    const activeId = tag ?? (openOnly ? "__open" : "__all");
     body = <>
-      {search}
-      {tags.length > 1 && <div className="filter-bar fsh-pills" role="group" aria-label="Cuisine"><button type="button" aria-pressed={!tag} className={!tag ? "is-on" : ""} onClick={() => setTag(null)}>All</button>{tags.map((t) => <button key={t} type="button" aria-pressed={tag === t} className={tag === t ? "is-on" : ""} onClick={() => setTag(tag === t ? null : t)}>{t}</button>)}</div>}
+      {renderFilterSearch(tabs, activeId, (id) => {
+        if (id === "__all") { setTag(null); setOpenOnly(false); }
+        else if (id === "__open") { setTag(null); setOpenOnly(true); }
+        else { setOpenOnly(false); setTag(tag === id ? null : id); }
+      }, "Cuisine")}
       {featured.length > 0 && <Section title="Tonight's table" aside="Chef-picked"><Rail dishes={featured.slice(0, 8)} label="Featured dishes" /></Section>}
       {earlier && <Link href={`/restaurants/${earlier.restaurantId}`} className="fsh-again"><span><small className="fsh-gold">Order again</small><b className="fsh-1">{earlier.restaurantName || "Your earlier order"}</b><small className="fsh-muted">Saved {formatCartDate(earlier.updatedAt)} · {earlier.count} item{earlier.count === 1 ? "" : "s"}</small></span><span className="fsh-goldbtn"><RotateCcw size={15} aria-hidden="true" />Reorder</span></Link>}
       {list("All restaurants")}
@@ -233,16 +256,25 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   } else if (type === "kitchen") {
     const moods = MOODS.filter((m) => dishesAll.some(m.test));
     const picked = mood ? dishes.filter(MOODS.find((m) => m.key === mood)!.test) : dishes;
+    const tabs: FilterTabOption[] = [
+      { id: "__all", label: "All dishes" },
+      { id: "__open", label: "Open now" },
+      ...moods.map((m) => ({ id: m.key, label: m.label, icon: <m.Icon size={14} aria-hidden="true" /> })),
+    ];
+    const activeId = mood ?? (openOnly ? "__open" : "__all");
     body = <>
-      {search}
-      {moods.length > 0 && <div className="filter-bar fsh-chips" role="group" aria-label="Filter dishes"><button type="button" aria-pressed={!mood} className={!mood ? "is-on" : ""} onClick={() => setMood(null)}>All dishes</button>{moods.map((m) => <button key={m.key} type="button" aria-pressed={mood === m.key} className={mood === m.key ? "is-on" : ""} onClick={() => setMood(mood === m.key ? null : m.key)}><m.Icon size={14} aria-hidden="true" />{m.label}</button>)}</div>}
+      {renderFilterSearch(tabs, activeId, (id) => {
+        if (id === "__all") { setMood(null); setOpenOnly(false); }
+        else if (id === "__open") { setMood(null); setOpenOnly(true); }
+        else { setOpenOnly(false); setMood(mood === id ? null : id); }
+      }, "Filter dishes")}
       {picked.length > 0 && <Section title="On the menu" aside={`${picked.length} dish${picked.length === 1 ? "" : "es"} · ${new Set(picked.map((d) => d.restaurant.id)).size} kitchens`}><Grid dishes={picked.slice(0, 8)} /></Section>}
       {list("All kitchens")}
     </>;
   } else if (type === "bakery") {
     const sections = menuSections(businesses.filter((b) => shownIds.has(b.id)), menus);
     body = <>
-      {search}
+      {openFilterBar}
       {sections.length > 0 && <Section title="Shop by bake"><div className={`fsh-bento n${sections.length}`}>{sections.map((s) => <SectionTile key={s.name} name={s.name} restaurantId={s.restaurantId} item={s.item} />)}</div></Section>}
       {openCart && <Link href={`/restaurants/${openCart.restaurantId}`} className="fsh-again"><span><small className="fsh-gold">Saved cart</small><b className="fsh-1">{openCart.restaurantName || "Bakery cart"}</b><small className="fsh-muted">{openCart.count} item{openCart.count === 1 ? "" : "s"} · not ordered yet</small></span><span className="fsh-goldbtn"><ShoppingBag size={15} aria-hidden="true" />Open</span></Link>}
       {featured.length > 0 && <Section title="Baker's picks"><Rail dishes={featured.slice(0, 8)} label="Featured bakes" /></Section>}
@@ -253,7 +285,7 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
     const cheap = dishesUnder(dishes, 10000);
     body = <>
       {openCount > 0 && <p className="fsh-ticker" role="status"><Flame size={16} aria-hidden="true" />{openCount} {openCount === 1 ? "stall is" : "stalls are"} open now</p>}
-      {search}
+      {openFilterBar}
       {shown.length > 0 && <Section title="Stalls" aside={`${shown.length} ${shown.length === 1 ? "stall" : "stalls"}`}><div className="fsh-list">{shown.map((b) => <Stall key={b.id} b={b} />)}</div></Section>}
       {quick.length > 0 && <Section title="Quick bites" aside="Ready in 15 min or less"><Grid dishes={quick.slice(0, 6)} /></Section>}
       <Link href="/juices" className="fsh-combo"><span className="fsh-combo__ic"><Link2 size={18} aria-hidden="true" /></span><span><b>Add a juice</b><small className="fsh-muted">Combine baskets from two places into one delivery</small></span><ChevronRight size={18} className="fsh-muted" aria-hidden="true" /></Link>
@@ -262,7 +294,7 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   } else {
     body = <>
       <div className="fsh-seal"><b><ShieldCheck size={18} aria-hidden="true" />Spill-Proof &amp; Freshness Guarantee</b><p>Drinks are freshly prepared and sealed in specialized spill-proof packaging to maintain optimal temperature and freshness during transit.</p><ul><li><Snowflake size={13} aria-hidden="true" />Kept cold</li><li><Lock size={13} aria-hidden="true" />Sealed</li><li><Leaf size={13} aria-hidden="true" />Fresh</li></ul></div>
-      {search}
+      {openFilterBar}
       {featured.length > 0 && <Section title="Featured drinks" aside={`${featured.length} drinks`}><Rail dishes={featured.slice(0, 8)} label="Featured drinks" /></Section>}
       <Link href="/bakeries" className="fsh-combo"><span className="fsh-combo__ic"><Link2 size={18} aria-hidden="true" /></span><span><b>Pair it with a bakery</b><small className="fsh-muted">Combine baskets from two places into one delivery</small></span><ChevronRight size={18} className="fsh-muted" aria-hidden="true" /></Link>
       {list("Juice bars")}

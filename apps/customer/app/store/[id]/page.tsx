@@ -6,7 +6,8 @@ import Link from "next/link";
 import { ChevronRight, LayoutGrid } from "lucide-react";
 import { api, errorMessage } from "../../../lib/api";
 import { LiveStreamChannel, LiveStreamViewer, PinnedProduct } from "../../../components/LiveStreamViewer";
-import { CategoryChips, MarketProductCard, MarketSearchBar, defaultVariant, productPricing, softCard, ugx } from "../../../components/marketplace/MarketplaceUI";
+import { FilterSearchBar } from "../../../components/FilterSearchBar";
+import { MarketProductCard, defaultVariant, productPricing, softCard, ugx } from "../../../components/marketplace/MarketplaceUI";
 import { ProductImage } from "../../../components/ProductImage";
 import { addToCart } from "../../../lib/cart";
 import { CartDrawer, CartDrawerTrigger } from "../../../components/CartDrawer";
@@ -77,7 +78,6 @@ export default function StoreDetailPage() {
   const [searchQuery, setSearchQuery] = useState("");
   // "All", "Deals" (badged or discounted items) or one of the store's categories.
   const [activeChip, setActiveChip] = useState<string>("All");
-  const [filtersOpen, setFiltersOpen] = useState(true);
   const [error, setError] = useState("");
   const [showLiveViewer, setShowLiveViewer] = useState(false);
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
@@ -287,14 +287,17 @@ export default function StoreDetailPage() {
         </div>
       </header>
 
-      {/* Search + filter toggle (shared marketplace search bar). */}
+      {/* Unified category filter + expanding search bar. */}
       <div className="mt-3">
-        <MarketSearchBar
-          value={searchQuery}
-          onChange={setSearchQuery}
+        <FilterSearchBar
+          tabs={chips.map((c) => ({ id: c, label: c }))}
+          activeId={activeChip}
+          onSelect={setActiveChip}
+          query={searchQuery}
+          onQueryChange={setSearchQuery}
           placeholder={`Search ${store.name}…`}
-          filtersOpen={filtersOpen}
-          onToggleFilters={() => setFiltersOpen((v) => !v)}
+          ariaLabel="Store categories"
+          searchAriaLabel={`Search ${store.name}`}
         />
       </div>
 
@@ -352,13 +355,6 @@ export default function StoreDetailPage() {
           <span className="shrink-0 rounded-full bg-gold px-3 py-1.5 text-[11px] font-bold text-ink-gold">Watch</span>
         </button>
       ) : null}
-
-      {/* One chip row: All, Deals and the store's own categories. */}
-      {filtersOpen && chips.length > 1 && (
-        <div className="mt-3">
-          <CategoryChips items={chips} active={activeChip} onSelect={setActiveChip} />
-        </div>
-      )}
 
       {/* =========================================================================
           2-COLUMN PRODUCT GRID

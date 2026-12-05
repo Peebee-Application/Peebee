@@ -3,7 +3,7 @@ import { customerScrollTop } from "../../lib/customer-scroll";
 
 import { DEFAULT_PRODUCT_VARIATIONS, DEFAULT_SHOPPING_UNIT_SETTINGS, resolveProductVariations, type OrderRow, type ProductOption, type ProductVariationSettings, type ShoppingUnitSettings } from "@peebee/shared";
 import {
-  ArrowLeftRight, Camera, ChevronRight, Flame, List, Loader2, Mic, Play, Plus, Search, ShieldCheck, Square, Store, X,
+  ArrowLeftRight, Camera, ChevronRight, Flame, List, Loader2, Mic, Play, Plus, ShieldCheck, Square, Store, X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,12 +14,12 @@ import {
 } from "../../lib/buy-home";
 import { addToCart, useCart, useEarlierCarts, type CartItem } from "../../lib/cart";
 import { CartDrawer } from "../CartDrawer";
+import { FilterSearchBar } from "../FilterSearchBar";
 import { Crossfade, PushLink, SnapDots, useBuyHomeChrome, useFadeImages, useHeroAutoplay, useSnapTrack } from "./motion";
 import { formatDistanceKm, haversineKm, useCustomerLocation } from "../../lib/location";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { productPricing, type MarketVariant } from "../../lib/product-pricing";
 import { addSpotlightItemToCart } from "../../lib/spotlight-cart";
-import { CategoryChips } from "../marketplace/MarketplaceUI";
 import { ShoppingListModal } from "../home/ShoppingListModal";
 import { ShoppingExtras } from "../shopping/ShoppingExtras";
 import { ProductQuickAdd } from "./ProductQuickAdd";
@@ -229,6 +229,7 @@ export function BuyHome() {
   const [composerOpen, setComposerOpen] = useState(false);
   const recRef = useRef<{ stop(): void } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const [bagOpen, setBagOpen] = useState(false);
   const [searchStuck, setSearchStuck] = useState(false);
@@ -441,32 +442,39 @@ export function BuyHome() {
         </section>
       ) : null}
 
-      {categories.length > 0 && <div className="buy-categories"><CategoryChips items={catNames} active={activeCategory} onSelect={setCategory} /></div>}
-
       <div ref={sentinelRef} className="buy-stick-sentinel" aria-hidden />
       <section
+        ref={composerRef}
         className={`buy-composer${!composerActive ? " is-sticky" : ""}`}
         data-stuck={!composerActive && searchStuck ? "" : undefined}
-        aria-label="Shopping list"
-        onFocus={() => setComposerOpen(true)}
-        onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setComposerOpen(false); }}
+        aria-label="Categories and shopping list"
       >
-        <div className={`field-box buy-search${composerActive ? " is-open" : ""}`}>
-          <Search className="buy-search__icon h-[22px] w-[22px]" aria-hidden />
-          <label className="sr-only" htmlFor="buy-list">Your shopping list</label>
-          <textarea
-            id="buy-list" rows={composerActive ? 2 : 1} value={text} onChange={(e) => setText(e.target.value)}
-            placeholder={composerActive ? "2kg tomatoes, tray of eggs, 1L milk…" : "Search or type a list…"}
-            className="buy-text"
-          />
-          <button type="button" className="buy-search__btn" aria-pressed={composerMode === "snap"} aria-label="Snap a photo of your list" onClick={() => { setComposerMode("snap"); setComposerOpen(true); fileRef.current?.click(); }}>
-            <Camera className="h-[22px] w-[22px]" aria-hidden />
-          </button>
-          <button type="button" className="buy-search__btn" aria-pressed={listening || composerMode === "speak"} aria-label={listening ? "Stop listening" : "Speak your list"} onClick={() => void startSpeak()}>
-            {listening ? <Square className="h-5 w-5 fill-current" aria-hidden /> : <Mic className="h-[22px] w-[22px]" aria-hidden />}
-          </button>
-          <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { onSnap(e.target.files?.[0]); e.target.value = ""; }} />
-        </div>
+        <FilterSearchBar
+          tabs={catNames.map((name) => ({ id: name, label: name }))}
+          activeId={activeCategory}
+          onSelect={setCategory}
+          query={text}
+          onQueryChange={setText}
+          inputId="buy-list"
+          placeholder="e.g. 2kg tomatoes"
+          ariaLabel="Categories"
+          searchAriaLabel="Search or type a list"
+          open={composerOpen}
+          onOpenChange={setComposerOpen}
+          keepOpenWhen={listening || !!hint || capEditing}
+          containerRef={composerRef}
+          trailingActions={
+            <>
+              <button type="button" className="filter-search-action" aria-pressed={composerMode === "snap"} aria-label="Snap a photo of your list" onClick={() => { setComposerMode("snap"); setComposerOpen(true); fileRef.current?.click(); }}>
+                <Camera className="h-[19px] w-[19px]" aria-hidden />
+              </button>
+              <button type="button" className="filter-search-action" aria-pressed={listening || composerMode === "speak"} aria-label={listening ? "Stop listening" : "Speak your list"} onClick={() => void startSpeak()}>
+                {listening ? <Square className="h-4 w-4 fill-current" aria-hidden /> : <Mic className="h-[19px] w-[19px]" aria-hidden />}
+              </button>
+            </>
+          }
+        />
+        <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { onSnap(e.target.files?.[0]); e.target.value = ""; }} />
         {composerActive && (
           <div className="buy-tools">
             <div className="buy-tools__top">

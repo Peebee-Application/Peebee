@@ -2,9 +2,10 @@
 
 import type { FoodNearbyItem } from "@peebee/shared";
 import { demoFoodPhotoPath } from "@peebee/shared/demo-food";
-import { ArrowRight, Beef, ChevronDown, Clock, CupSoda, Drumstick, EggFried, LayoutGrid, LocateFixed, MapPin, Navigation, Pizza, Plus, Search, SlidersHorizontal, Soup, UtensilsCrossed, Wheat, type LucideIcon } from "lucide-react";
+import { ArrowRight, Beef, ChevronDown, Clock, CupSoda, Drumstick, EggFried, LayoutGrid, LocateFixed, MapPin, Navigation, Pizza, Plus, SlidersHorizontal, Soup, UtensilsCrossed, Wheat, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FilterSearchBar } from "../FilterSearchBar";
 import { api, errorMessage } from "../../lib/api";
 import { EAT_CHIPS, type EatChipId, dishHref, eatSections, kmLabel, ugx } from "../../lib/eat-home";
 import { getStoredCustomerCoordinates, setCachedCustomerCoordinates } from "../../lib/location";
@@ -164,15 +165,28 @@ export function EatHome() {
         <button type="button" className="eh-loc" onClick={locate} aria-label={located ? `Location: ${label ?? "Your location"}. Tap to refresh` : "Set your location"}>
           <MapPin className="eh-pin" aria-hidden="true" /><span>{coords ? label ?? "Your location" : "Set location"}</span><ChevronDown className="eh-cv" aria-hidden="true" />
         </button>
-        {located && <span className="eh-rad"><Navigation aria-hidden="true" />{within}</span>}
+        <button type="button" className="eh-rad" aria-label="Distance filter" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
+          {located ? <Navigation aria-hidden="true" /> : <SlidersHorizontal aria-hidden="true" />}
+          {within}
+        </button>
       </div>
       <h1 className="page-title mt-3">Eat</h1>
 
-      <div className="eh-search">
-        <Search aria-hidden="true" />
-        <input aria-label="Search dishes or places" placeholder="Search dishes or places" value={query} maxLength={60}
-          onChange={(e) => { setQuery(e.target.value); if (e.target.value) setChip("all"); }} />
-        <button type="button" className="eh-filt" aria-label="Distance filter" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}><SlidersHorizontal aria-hidden="true" /></button>
+      <div className="mt-4">
+        <FilterSearchBar
+          tabs={EAT_CHIPS.map((c) => {
+            const Icon = CHIP_ICONS[c.id];
+            return { id: c.id, label: c.label, icon: <Icon aria-hidden="true" /> };
+          })}
+          activeId={term ? "" : chip}
+          onSelect={(id) => pickChip(id as EatChipId)}
+          query={query}
+          onQueryChange={(next) => { setQuery(next); if (next) setChip("all"); }}
+          maxLength={60}
+          placeholder="Search dishes or places"
+          ariaLabel="Food"
+          searchAriaLabel="Search dishes or places"
+        />
       </div>
       {showFilters && (
         <>
@@ -185,13 +199,6 @@ export function EatHome() {
         {!located && <p className="eh-note">Set your location to filter by distance.</p>}
         </>
       )}
-
-      <div className="filter-bar eh-chips" role="group" aria-label="Food">
-        {EAT_CHIPS.map((c) => {
-          const Icon = CHIP_ICONS[c.id];
-          return <button key={c.id} type="button" className={`eh-chip ${chip === c.id && !term ? "is-on" : ""}`} aria-pressed={chip === c.id && !term} onClick={() => pickChip(c.id)}><Icon aria-hidden="true" />{c.label}</button>;
-        })}
-      </div>
 
       {state !== "locating" && !located && result && !result.paused && (
         <div className="eh-prompt" role="status">

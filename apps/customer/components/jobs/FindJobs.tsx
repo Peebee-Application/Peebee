@@ -4,9 +4,10 @@ import type { TalentJob, TalentJobType } from "@peebee/shared";
 import { ChevronRight, LocateFixed, MapPin, Rocket } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { FilterSearchBar } from "../FilterSearchBar";
 import { api } from "../../lib/api";
 import { Badge, Chip, cardClass, EmptyState, FailureNote, JobsPage, Spinner, Unavailable } from "./JobsUI";
-import { budgetLabel, EMPLOYMENT, fieldClass, formatWorkDate, JOB_TYPE, jobsFailure, type JobsFailure } from "./jobs-utils";
+import { budgetLabel, EMPLOYMENT, formatWorkDate, JOB_TYPE, jobsFailure, type JobsFailure } from "./jobs-utils";
 import { useJobsConfig } from "./useJobsConfig";
 
 export function JobCard({ job, showStatus }: { job: TalentJob; showStatus?: boolean }) {
@@ -92,11 +93,19 @@ export function FindJobs() {
   return (
     <JobsPage eyebrow="Peebee Hire" title="Find work" backHref="/services/hire" backLabel="Back to Hire">
       <form onSubmit={(e) => { e.preventDefault(); void load(); }} className="space-y-3">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search jobs, e.g. cleaner, driver, accountant" aria-label="Search jobs" className={fieldClass} />
-        <div className="filter-bar flex gap-2 overflow-x-auto pb-1">
-          <Chip on={type === ""} onClick={() => setType("")}>All</Chip>
-          {(config?.jobTypes ?? []).map((t) => <Chip key={t} on={type === t} onClick={() => setType(type === t ? "" : t)}>{JOB_TYPE[t].label}</Chip>)}
-        </div>
+        <FilterSearchBar
+          tabs={[
+            { id: "", label: "All" },
+            ...(config?.jobTypes ?? []).map((t) => ({ id: t, label: JOB_TYPE[t].label })),
+          ]}
+          activeId={type}
+          onSelect={(id) => setType(id === "" ? "" : type === id ? "" : (id as TalentJobType))}
+          query={q}
+          onQueryChange={setQ}
+          placeholder="Search jobs, e.g. cleaner, driver"
+          ariaLabel="Job types"
+          searchAriaLabel="Search jobs"
+        />
         <div className="filter-bar flex gap-2 overflow-x-auto pb-1">
           <Chip on={segment === ""} onClick={() => setSegment("")}>All work</Chip>
           <Chip on={segment === "informal"} onClick={() => setSegment("informal")}>Trades & everyday</Chip>
