@@ -1,50 +1,52 @@
-# Shopping cart design QA
+# Buy refresh and shared filter-bar design QA
 
-Source visual truth: `docs/reference/cart-reveal/approved.png` (the final user-approved mockup).
+Source visual truth: `docs/reference/buy-refresh/approved-buy.png`, `approved-deals.png` and `approved-nearby.png`.
 
-Implementation: `apps/customer/components/CartDrawer.tsx`, rendered at `/shopping?practice=ui` in the in-app browser. The Buy page's View cart action and its bag icon open the same cart.
+Implementation: Buy home, Deals and Nearby collections, plus `packages/shared/filter-bar.css` and explicitly marked category/status/period/content-tab rows in Customer, Admin, Merchant, Rider, Partner, Restaurant, Work, Learn, Gas, Pharmacy, Sales and Taxibee. Carousel indicators and bottom navigation retain their dedicated design.
 
 ## Evidence and normalization
 
-- Source: 852 × 1846 pixels. It was proportionally fitted into the 391 × 844 comparison cell; no source content was cropped.
-- Mobile implementation: `docs/reference/cart-reveal/cart-final.jpg`, 391 × 844 pixels, approximately 391 × 844 CSS pixels. The browser reported devicePixelRatio 0.75; its viewport override was compensated and the captured content region was checked against DOM bounds.
-- Full comparison: `docs/reference/cart-reveal/comparison-final.jpg`.
-- Focused footer comparison: `docs/reference/cart-reveal/footer-comparison.jpg`.
-- Small-screen evidence: `docs/reference/cart-reveal/cart-small.jpg`, 320 × 667 pixels. The cart/nav bounds fit the viewport and document horizontal overflow was false.
-- Hosted product-page evidence: `docs/reference/cart-reveal/cart-product-final.jpg`, 390 × 844 pixels, confirms the corrected standalone layer/footer. After incorporating current main, `cart-product-latest-main.jpg` and `cart-shared-latest-main.jpg` confirm both navigation paths at 390 × 844 CSS pixels with devicePixelRatio 1.
-- State: open shopping cart, three product lines, one store, existing practice fixtures. Products, prices, store names, and the page fragment differ from the illustrative grocery mock. These are live component data, not replacements for the cart layout.
-- Practice mode intentionally uses a navy navigation shell and has its own badge. Production retains the app's existing black navigation token. The cart itself uses the existing dark palette in both themes.
+- Sources: Buy and Deals 852 × 1846 pixels; Nearby 853 × 1844 pixels. Each was fitted proportionally into a 391 × 844 comparison cell, with no content cropped.
+- Final local mobile captures: `buy-final.jpg`, `deals-final.jpg`, `nearby-final.jpg`, each 391 × 844 pixels. CSS viewport 391 × 844; the local browser reported devicePixelRatio 0.75, so its viewport override was compensated and DOM dimensions verified.
+- Hosted Buy evidence: `buy-hosted.jpg`, 390 × 844 pixels and CSS pixels, devicePixelRatio 1. This capture predates the last compact-spacing refinements.
+- Full source/implementation comparisons: `comparison-buy.jpg`, `comparison-deals.jpg`, `comparison-nearby.jpg`. The Buy comparison caught a moving carousel between slides, so it is not a settled-slide fidelity pass. The earlier hosted Buy capture shows the settled layout; final settled-slide recapture is unavailable.
+- Focused filter/search/Stream comparison: `comparison-controls.jpg`.
+- Narrow screens: `buy-small.jpg` (320 × 666) and `nearby-small-hosted.jpg` (320 × 667). DOM checks found no document horizontal overflow. The final shopping filter scrolled into view and remained selected at 320 CSS pixels.
+- Operational components: `operational-light-final.jpg` and `operational-dark-final.jpg`, 391 × 844 pixels. These render the actual Admin TabBar, Rider TabBar and Merchant Seg components in an isolated local harness using shared production styles. They do not represent authenticated operational pages.
+- Practice mode intentionally uses the existing navy shell and fixture images; production retains the existing black shell and actual catalogue assets. Product names, images, shop order, counts and prices remain data-driven, so these differ from the illustrative samples.
 
-## Comparison history
+## Comparison history and fixes
 
-1. `cart-first.jpg`: header/product type was heavier and long store metadata wrapped. Reduced the heading/product weights, kept metadata on one line, reduced the heading-to-items gap, and removed the intrusive scrolling gutter. Re-captured in `cart-final.jpg` and compared together with the approved source.
-2. Product-page flow check found a P1: the page-owned nav lived inside the main element that becomes inert and moves away. The cart now borrows only navigation outside main and renders its own existing-style back/continue bar otherwise. Re-tested opening from a product, returning via Back to shopping, reopening, and continuing to the Delivery heading. Both fallback controls were present and operable. Additional raster captures of this product state were unavailable in the browser session; this interaction check used the rendered accessibility tree and navigation outcome.
-3. Inactive cart instances no longer claim ownership of the shared navigation. Hidden swipe-delete controls are excluded from keyboard and accessibility navigation until exposed.
-4. The deployed product-page capture (`cart-product-before.jpg`) exposed a second P1: the elevated application stage still painted cream over the cart. The open-cart standalone stage and its inner wrapper are now transparent; its displaced navigation is hidden. Local computed styles confirm this. A deployed raster re-capture is pending before release because the local browser capture is unavailable for this product tab.
-5. The deployed re-capture confirmed iteration 4's layering fix. It also exposed a P1 in the standalone footer: the reusable shell relies on flex display normally supplied by BottomNav's utilities. The standalone shell now explicitly uses flex/stretch, and the displaced main owns its cream background. `cart-product-final.jpg` confirms the corrected split footer and cream cap.
-6. Incorporated current main's shared action component, retaining its single trailing arrow and scoping the approved cart alignment to the open cart. Both hosted captures on commit `43240afd` confirm the shared and standalone footers. Back, reopening, and the Delivery handoff passed again.
+1. Initial mobile render: catalogue-image priority could select a missing/stale promotional poster ahead of the product. The hero now prefers the product-owned catalogue image. Rechecked in hosted Buy.
+2. P1: the collection crossfade grid let the slider's intrinsic width expand its child and product cards beyond the mobile viewport. Applied minmax(0, 1fr) and min-width: 0. Rechecked both collections: content/container widths match, no horizontal document overflow.
+3. P2: a Rider tab label truncated at phone width. Shared controls now retain their content width and scroll within the track. Operational re-capture confirms complete labels.
+4. P2: dark selected tabs had weak separation from the track. Selected surface uses the existing elevated surface-muted token in dark mode. Operational light/dark re-captures confirm the distinction.
+5. Reduced Buy hero/section spacing and product image height to restore the approved density while retaining the requested 64px search and Stream bars. Latest code passed full CI. A fresh settled Buy capture remains outstanding because browser access became unavailable after the chat resumed.
 
 ## Required fidelity surfaces
 
-- Typography: existing app sans-serif retained; clear cart heading and product hierarchy. Currency prefixes are smaller, raised and muted; amounts are bright gold. Long real product names can wrap, while secondary metadata truncates.
-- Spacing/layout: cream page remnant above the revealed dark cart, rounded-square thumbnails, open rows, one-fill quantity steppers, fixed subtotal and the existing split navigation. Larger/longer bags scroll without hiding the primary action.
-- Colors/tokens: existing cream, ink, gold and surface values only; subtle gold wash at the top right. The cart adds no logo.
-- Images: production continues using each product's actual image through ProductImage. The practice capture uses existing fixture imagery. No mock groceries were hard-coded into the application.
-- Copy/content: quantities, store summary and item subtotal derive from the shared cart. Delivery remains the next step; no delivery amount, promotion or new business rule is invented. View full cart remains available for existing selection management.
+- Typography: existing app fonts and canonical title-only page headers retained. Clear hero/card hierarchy; secondary superscript currency. Longer real titles wrap. Final collection card typography was re-captured after reload.
+- Layout: slider first on Buy, shared category track below, larger search/list field, then Stream and existing sections. See all keeps title, search, filters, slider and cards. No title-row Back arrow; bottom Back remains. Filter tracks scroll without widening the page.
+- Colors/tokens: existing cream, ink, gold and surface tokens only. Selected light tabs are white; inactive labels muted. Existing dark surfaces supply dark selection contrast. One-fill input wrappers retain field-box.
+- Images: real catalogue/shop imagery is preserved rather than replaced by generated mock assets. Photography, aspect and rounding are owned by the new Home-style hero/card treatment; practice fixtures remain their existing illustrations. No new product images or business promises were hard-coded.
+- Copy/content: actual products, shop names, statuses, distances, minimums and actions remain wired to existing data. List entry, camera/microphone controls, pricing, cart and checkout behavior remain connected. No new business settings or database migrations.
 
-## Functional verification
+## Functional and build verification
 
-- Quantity increase/decrease updates item amounts and subtotal (105,000 → 130,000 → 105,000 in the three-line fixture).
-- Shared-nav Back returns to shopping and preserves the bag.
-- Removal, empty state and Escape-to-shopping verified.
-- Continue to delivery reaches the existing Step 2 of 3: Delivery. No payment/order was submitted. The practice delivery quote's Retry state is outside this cart change.
-- Product-owned cart fallback verified through back, reopen and delivery navigation.
-- Console error checks were empty for the verified production preview and corrected product-page flow.
-- The final current-main run logged one browser View Transition DOM-update timeout while opening a product route. The route loaded and cart/Back/Delivery interactions completed; no cart exception occurred.
-- Customer production build, TypeScript, changed-component ESLint and 22 cart/motion/navigation/service-worker unit tests passed. Existing BuyHome image warnings remain unchanged.
+- 31 existing Buy, cart, shopping-feature, motion and navigation tests passed.
+- TypeScript passed for all 13 frontend apps. Customer changed-component ESLint passed.
+- CI run 47460643769 on runtime commit fcfa22e4 passed verify, every frontend production build, customer practice-isolation checks and Taxibee checks.
+- Taxibee local typecheck and production asset build passed.
+- Buy Audio filter produced Bluetooth speaker; list entry exposed Send to shopper; adding a product opened View cart and the cart's Back returned correctly.
+- Deals search for charger reduced the grid to one item; Audio filtering worked; clearing restored results.
+- Nearby Open filter and Botanical search worked; collection content stayed within the mobile container.
+- Actual Admin/Rider/Merchant components changed selection correctly in light/dark mode. Console error checks were empty in the verified Buy, Deals, Nearby and isolated operational sessions.
+- The separate dependency security workflow reports existing customer-mobile/Capacitor transitive tar advisories. This change modifies no dependencies.
 
-## Findings and follow-up
+## Release and remaining limitation
 
-The source-matched shopping cart comparison and hosted product-page re-capture passed. No P1/P2 cart finding remains. P3: long fixture product names may require scrolling to the secondary Continue shopping link; the persistent Back control serves the same return action. The browser View Transition timeout above is a non-blocking navigation observation.
+On December 5, 2026, after the browser-verification blocker was disclosed, the user explicitly instructed publication to live. Publication proceeds under that instruction using the completed functional browser checks and passing CI. The visual gate is recorded honestly as blocked: a new settled-slide capture and fresh live browser recheck could not be completed because in-app browser access is unavailable, and Windows browser control stopped when it could not verify the URL. No browser automation bypass is used.
 
-final result: passed
+Follow-up: perform a settled-slide/live visual recheck when browser access returns. No failed build, failed functional interaction, migration or new business rule is being deferred.
+
+final result: blocked

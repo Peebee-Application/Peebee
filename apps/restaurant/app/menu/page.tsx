@@ -468,7 +468,7 @@ export default function MenuPage() {
             />
           </div>
           <div
-            className="flex gap-2 overflow-x-auto pb-1"
+            className="filter-bar flex gap-2 overflow-x-auto pb-1"
             aria-label="Filter menu sections"
           >
             {[

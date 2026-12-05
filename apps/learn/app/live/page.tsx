@@ -62,7 +62,7 @@ export default function LiveMeetingsDirectoryPage() {
           />
         </div>
 
-        <div className="flex gap-1.5 overflow-x-auto pb-1">
+        <div className="filter-bar flex gap-1.5 overflow-x-auto pb-1">
           <button
             onClick={() => setSelectedStream("all")}
             className={`shrink-0 rounded-xl px-3 py-1.5 text-base font-bold transition-all ${
@@ -70,7 +70,7 @@ export default function LiveMeetingsDirectoryPage() {
                 ? "bg-gold text-black font-black"
                 : "border border-[var(--border-faint)] bg-cream/70 text-ink-500 hover:text-ink dark:bg-black/40"
             }`}
-          >
+           data-active={selectedStream === "all"}>
             All Streams
           </button>
           {EDUCATION_STREAMS.map((st) => (
@@ -82,7 +82,7 @@ export default function LiveMeetingsDirectoryPage() {
                   ? "bg-gold text-black font-black"
                   : "border border-[var(--border-faint)] bg-cream/70 text-ink-500 hover:text-ink dark:bg-black/40"
               }`}
-            >
+             data-active={selectedStream === st.id}>
               <span>{st.icon}</span>
               <span>{st.title}</span>
             </button>

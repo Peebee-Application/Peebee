@@ -511,13 +511,13 @@ export default function LiveMeetingRoomPage() {
             {activeDrawer === "chat" && (
               <div className="flex flex-1 flex-col overflow-hidden">
                 {/* Chat Sub-filter */}
-                <div className="flex border-b border-white/10 p-2 gap-1 bg-zinc-900/50">
+                <div className="filter-bar flex border-b border-white/10 p-2 gap-1 bg-zinc-900/50">
                   <button
                     onClick={() => setChatFilter("all")}
                     className={`flex-1 rounded-lg py-1 text-sm font-bold transition ${
                       chatFilter === "all" ? "bg-white/20 text-white" : "text-white/50 hover:text-white"
                     }`}
-                  >
+                   data-active={chatFilter === "all"}>
                     All Messages
                   </button>
                   <button
@@ -525,7 +525,7 @@ export default function LiveMeetingRoomPage() {
                     className={`flex-1 rounded-lg py-1 text-sm font-bold transition ${
                       chatFilter === "questions" ? "bg-gold text-black font-black" : "text-white/50 hover:text-white"
                     }`}
-                  >
+                   data-active={chatFilter === "questions"}>
                     Questions & Q&A
                   </button>
                 </div>

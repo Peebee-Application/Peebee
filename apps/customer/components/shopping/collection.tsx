@@ -54,11 +54,13 @@ export function CollectionHero({ slides, label }: { slides: CollectionSlide[]; l
       className="shop-hero"
       aria-roledescription="carousel"
       aria-label={label}
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false); }}
       onPointerEnter={() => setPaused(true)}
-      onPointerLeave={() => setPaused(false)}
+      onPointerLeave={(event) => setPaused(event.currentTarget.contains(document.activeElement))}
       onPointerDown={() => setPaused(true)}
-      onPointerUp={() => setPaused(false)}
-      onPointerCancel={() => setPaused(false)}
+      onPointerUp={(event) => setPaused(event.currentTarget.contains(document.activeElement))}
+      onPointerCancel={(event) => setPaused(event.currentTarget.contains(document.activeElement))}
     >
       <div ref={ref} className="shop-hero__track" onKeyDown={onKey} tabIndex={0}>
         {slides.map((item, i) => card(item, i))}

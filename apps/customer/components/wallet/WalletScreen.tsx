@@ -617,9 +617,9 @@ export function WalletScreen() {
           <section className="w-mast">
             <h1 className="page-title w-title">{t("wallet_transactions")}</h1>
           </section>
-          <div className="w-chiprow">
+          <div className="filter-bar w-chiprow">
             {(["all", "in", "out"] as const).map((k) => (
-              <button key={k} type="button" onClick={() => setTxKind(k)} className={`w-filter ${txKind === k ? "on" : ""}`}>{t(k === "all" ? "wallet_all" : k === "in" ? "wallet_in" : "wallet_out")}</button>
+              <button key={k} type="button" onClick={() => setTxKind(k)} className={`w-filter ${txKind === k ? "on" : ""}`} data-active={txKind === k}>{t(k === "all" ? "wallet_all" : k === "in" ? "wallet_in" : "wallet_out")}</button>
             ))}
           </div>
           <GroupedTxList rows={ledger} t={t} />
@@ -778,7 +778,7 @@ export function WalletScreen() {
 
       {sheet === "rewards" && <SheetFrame title={t("wallet_rewards")} onClose={() => setSheet(null)}><CreditSection hideCashout /></SheetFrame>}
       {sheet === "tx" && <SheetFrame title={t("wallet_transactions")} onClose={() => setSheet(null)}>
-        <div className="mb-2 flex gap-2">{(["all", "out", "in"] as const).map((k) => <button key={k} type="button" className={`rounded-full px-3 py-1 text-sm font-bold ${txKind === k ? "bg-ink text-cream" : "bg-[rgb(var(--surface-muted))]"}`} onClick={() => setTxKind(k)}>{k === "all" ? t("wallet_all") : k === "out" ? t("wallet_out") : t("wallet_in")}</button>)}</div>
+        <div className="filter-bar mb-2 flex gap-2">{(["all", "out", "in"] as const).map((k) => <button key={k} type="button" className={`rounded-full px-3 py-1 text-sm font-bold ${txKind === k ? "bg-ink text-cream" : "bg-[rgb(var(--surface-muted))]"}`} onClick={() => setTxKind(k)} data-active={txKind === k}>{k === "all" ? t("wallet_all") : k === "out" ? t("wallet_out") : t("wallet_in")}</button>)}</div>
         <label className="field-box mb-2 flex items-center rounded-2xl px-3"><Search size={16} /><input value={txQuery} onChange={(e) => setTxQuery(e.target.value)} aria-label={t("wallet_search")} className="h-11 w-full bg-transparent outline-none" /></label>
         <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs">
           <div><p className="text-ink-500">{t("wallet_week")}</p></div>

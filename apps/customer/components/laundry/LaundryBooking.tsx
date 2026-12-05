@@ -414,7 +414,7 @@ export function LaundryBooking() {
       {step === "items" && (
         <>
           <Head back="Wash & fold" title={tab === "dry_clean" ? "Dry clean" : "Ironing"} onBack={prev} />
-          <div className="lp-seg" role="group" aria-label="Service">
+          <div className="filter-bar lp-seg" role="group" aria-label="Service">
             <button type="button" aria-pressed={tab === "dry_clean"} onClick={() => { setTab("dry_clean"); setChip("all"); }}><Shirt size={20} aria-hidden />Dry clean</button>
             <button type="button" aria-pressed={tab === "iron"} onClick={() => { setTab("iron"); setChip("all"); }}><Flame size={20} aria-hidden />Ironing</button>
           </div>
@@ -699,7 +699,7 @@ function ItemList({ items, tab, chip, onChip, counts, onCount }: {
   return (
     <>
       {chips.length > 0 ? (
-        <div className="lp-chips" role="group" aria-label="Category">
+        <div className="filter-bar lp-chips" role="group" aria-label="Category">
           <button type="button" className="lp-chip" aria-pressed={chip === "all"} onClick={() => onChip("all")}>All</button>
           {chips.map((c) => <button key={c.id} type="button" className="lp-chip" aria-pressed={chip === c.id} onClick={() => onChip(c.id)}>{c.label}</button>)}
         </div>

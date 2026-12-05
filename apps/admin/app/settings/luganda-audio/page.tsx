@@ -99,7 +99,7 @@ export default function LugandaAudioSettingsPage() {
             <h2 className="text-sm font-bold text-ink">How the list is translated</h2>
             <p className="mt-1 text-xs text-ink-500">Changes how the shopping list is turned into Luganda before it is read aloud.</p>
           </div>}>
-          <div role="tablist" aria-label="Translation mode" className="grid grid-cols-2 gap-2">
+          <div role="tablist" aria-label="Translation mode" className="filter-bar grid grid-cols-2 gap-2">
             {([
               ["per_item", "Item by item"],
               ["whole_list", "Whole list"],

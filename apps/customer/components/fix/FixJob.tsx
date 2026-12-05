@@ -198,7 +198,7 @@ function Waiting({ job, leftMs, windowMs, onCancel, busy }: { job: WorkJob; left
 function QuoteList({ offers, sort, active, onChoose, deadlineMinutes, windowOver }: { offers: Offer[]; sort: (s: Sort) => void; active: Sort; onChoose: (o: Offer) => void; deadlineMinutes: number; windowOver: boolean }) {
   return (
     <div className="space-y-3">
-      <div className="flex gap-2" role="group" aria-label="Sort quotes">
+      <div className="filter-bar flex gap-2" role="group" aria-label="Sort quotes">
         {([["best", "Best match"], ["cheap", "Cheapest"], ["fast", "Fastest"]] as const).map(([id, label]) => (
           <button key={id} type="button" aria-pressed={active === id} onClick={() => sort(id)} className={`min-h-11 rounded-full px-4 text-sm font-semibold ${active === id ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))]"}`}>{label}</button>
         ))}

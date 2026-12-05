@@ -10,7 +10,7 @@ export function TabBar<T extends string>({ tabs, active, onChange, label }: { ta
   const stacked = tabs.length > 2;
   const tight = tabs.length > 4;
   return (
-    <div role="tablist" aria-label={label} className="flex gap-1 rounded-2xl bg-[rgb(var(--surface-muted))] p-1">
+    <div role="tablist" aria-label={label} className="filter-bar flex gap-1 rounded-2xl bg-[rgb(var(--surface-muted))] p-1">
       {tabs.map(({ id, label: text, icon: Icon, count }) => (
         <button
           key={id}

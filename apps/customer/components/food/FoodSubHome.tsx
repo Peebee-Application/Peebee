@@ -225,7 +225,7 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
     const tags = cuisineTags(businesses);
     body = <>
       {search}
-      {tags.length > 1 && <div className="fsh-pills" role="group" aria-label="Cuisine"><button type="button" aria-pressed={!tag} className={!tag ? "is-on" : ""} onClick={() => setTag(null)}>All</button>{tags.map((t) => <button key={t} type="button" aria-pressed={tag === t} className={tag === t ? "is-on" : ""} onClick={() => setTag(tag === t ? null : t)}>{t}</button>)}</div>}
+      {tags.length > 1 && <div className="filter-bar fsh-pills" role="group" aria-label="Cuisine"><button type="button" aria-pressed={!tag} className={!tag ? "is-on" : ""} onClick={() => setTag(null)}>All</button>{tags.map((t) => <button key={t} type="button" aria-pressed={tag === t} className={tag === t ? "is-on" : ""} onClick={() => setTag(tag === t ? null : t)}>{t}</button>)}</div>}
       {featured.length > 0 && <Section title="Tonight's table" aside="Chef-picked"><Rail dishes={featured.slice(0, 8)} label="Featured dishes" /></Section>}
       {earlier && <Link href={`/restaurants/${earlier.restaurantId}`} className="fsh-again"><span><small className="fsh-gold">Order again</small><b className="fsh-1">{earlier.restaurantName || "Your earlier order"}</b><small className="fsh-muted">Saved {formatCartDate(earlier.updatedAt)} · {earlier.count} item{earlier.count === 1 ? "" : "s"}</small></span><span className="fsh-goldbtn"><RotateCcw size={15} aria-hidden="true" />Reorder</span></Link>}
       {list("All restaurants")}
@@ -235,7 +235,7 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
     const picked = mood ? dishes.filter(MOODS.find((m) => m.key === mood)!.test) : dishes;
     body = <>
       {search}
-      {moods.length > 0 && <div className="fsh-chips" role="group" aria-label="Filter dishes"><button type="button" aria-pressed={!mood} className={!mood ? "is-on" : ""} onClick={() => setMood(null)}>All dishes</button>{moods.map((m) => <button key={m.key} type="button" aria-pressed={mood === m.key} className={mood === m.key ? "is-on" : ""} onClick={() => setMood(mood === m.key ? null : m.key)}><m.Icon size={14} aria-hidden="true" />{m.label}</button>)}</div>}
+      {moods.length > 0 && <div className="filter-bar fsh-chips" role="group" aria-label="Filter dishes"><button type="button" aria-pressed={!mood} className={!mood ? "is-on" : ""} onClick={() => setMood(null)}>All dishes</button>{moods.map((m) => <button key={m.key} type="button" aria-pressed={mood === m.key} className={mood === m.key ? "is-on" : ""} onClick={() => setMood(mood === m.key ? null : m.key)}><m.Icon size={14} aria-hidden="true" />{m.label}</button>)}</div>}
       {picked.length > 0 && <Section title="On the menu" aside={`${picked.length} dish${picked.length === 1 ? "" : "es"} · ${new Set(picked.map((d) => d.restaurant.id)).size} kitchens`}><Grid dishes={picked.slice(0, 8)} /></Section>}
       {list("All kitchens")}
     </>;

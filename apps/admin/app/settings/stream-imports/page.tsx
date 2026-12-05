@@ -41,7 +41,7 @@ export default function StreamImportsPage() {
   return <SettingsPageShell title="Stream Studio" description="Discover, preview and publish videos to your Stream." loading={loading}>
     {error && <p role="alert" className="text-sm text-ink">{error}</p>}
     {config && overview && <>
-      <nav className="stream-workspace-tabs" aria-label="Stream Studio sections">
+      <nav className="filter-bar stream-workspace-tabs" aria-label="Stream Studio sections">
         {([{ id: "discover", label: "Discover", icon: Compass }, { id: "queue", label: "Publishing queue", icon: Film }, { id: "automation", label: "Automations", icon: Clock3 }, { id: "bots", label: "Bot accounts", icon: Users }, { id: "settings", label: "Settings", icon: Settings2 }] as const).map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}><Icon size={16} />{label}{id === "automation" && config.sources.length > 0 && <span className="stream-count">{config.sources.length}</span>}</button>)}
       </nav>
       {(!overview.migrationApplied || !overview.runnerConfigured) && tab === "discover" && <div className="stream-notice"><span>Finish connecting your video importer to start searching.</span><button type="button" className="stream-text-button" onClick={() => setTab("settings")}>Open setup</button></div>}

@@ -70,7 +70,7 @@ export default function WorkFlagsPage() {
         Cancellations that came after the provider had been at the customer&apos;s address for a while, or after they held a job without ever sharing a location. A flag is a reason to look into it, not proof.
         Turn the checks on under Settings.
       </p>
-      <div className="flex gap-1.5 overflow-x-auto">
+      <div className="filter-bar flex gap-1.5 overflow-x-auto">
         {(["", ...STATUSES] as const).map((s) => (
           <button
             key={s || "all"}

@@ -109,7 +109,7 @@ export default function MoneyFlowPage() {
         </Card>
 
         <Card title="Each service" hint="Pick a service to set its commission and who pays the gateway fee.">
-          <div className="flex flex-wrap gap-2">
+          <div className="filter-bar flex flex-wrap gap-2">
             {MONEY_MODULES.map((m) => (
               <button key={m} type="button" aria-pressed={module === m} onClick={() => setModule(m)} className={`rounded-full px-3 py-2 text-xs font-bold ${module === m ? "bg-gold text-ink" : "bg-surface-muted text-ink-500"}`}>{MONEY_MODULE_LABEL[m]}</button>
             ))}

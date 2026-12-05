@@ -439,7 +439,7 @@ export default function StationManagerPage() {
             <span>Add attendant</span>
           </button>
 
-          <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Filter attendants">
+          <div className="filter-bar grid grid-cols-4 gap-1.5" role="group" aria-label="Filter attendants">
             {(["all", "approved", "pending", "suspended"] as const).map((mode) => (
               <button
                 key={mode}
@@ -547,7 +547,7 @@ export default function StationManagerPage() {
 
       {activeTab === "sales" && (
         <div className="space-y-4">
-          <div role="group" aria-label="Period" className="grid grid-cols-4 gap-1 rounded-2xl bg-[var(--surface-muted)] p-1">
+          <div role="group" aria-label="Period" className="filter-bar grid grid-cols-4 gap-1 rounded-2xl bg-[var(--surface-muted)] p-1">
             {(["today", "week", "month", "all"] as const).map((p) => (
               <button
                 key={p}

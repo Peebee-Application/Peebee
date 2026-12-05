@@ -1798,7 +1798,7 @@ function renderLoginLogsScreen() {
             >
           </div>
 
-          <div class="log-filter-pills">
+          <div class="filter-bar log-filter-pills">
             <button type="button" class="log-pill ${filter === 'all' ? 'is-active' : ''}" data-action="filter-logs" data-value="all">
               All (${totalCount})
             </button>
@@ -3409,7 +3409,7 @@ function generateQr(text, size) {
 function renderTrips() {
   return `
     ${screenHead('My Travels', 'View upcoming, completed and cancelled passenger journeys.', '<button class="button button--primary" type="button" data-screen="book"><i data-lucide="plus"></i>Book a Travel</button>')}
-    <div class="tabs" role="tablist"><button class="tab ${state.tripTab === 'upcoming' ? 'is-active' : ''}" type="button" data-action="trip-tab" data-value="upcoming">Upcoming</button><button class="tab ${state.tripTab === 'completed' ? 'is-active' : ''}" type="button" data-action="trip-tab" data-value="completed">Completed</button><button class="tab ${state.tripTab === 'cancelled' ? 'is-active' : ''}" type="button" data-action="trip-tab" data-value="cancelled">Cancelled</button></div>
+    <div class="filter-bar tabs" role="tablist"><button class="tab ${state.tripTab === 'upcoming' ? 'is-active' : ''}" type="button" data-action="trip-tab" data-value="upcoming">Upcoming</button><button class="tab ${state.tripTab === 'completed' ? 'is-active' : ''}" type="button" data-action="trip-tab" data-value="completed">Completed</button><button class="tab ${state.tripTab === 'cancelled' ? 'is-active' : ''}" type="button" data-action="trip-tab" data-value="cancelled">Cancelled</button></div>
     <section class="trip-list" style="margin-top:16px">${renderTripTabContent()}</section>`;
 }
 
@@ -3563,7 +3563,7 @@ function renderTickets() {
     
     <div class="tickets-container" style="max-width: 800px; margin: 16px auto 0;">
       <!-- Category Filter Tabs (Modern Tracking Page Tabs) -->
-      <div class="tabs" role="tablist" style="margin-bottom: 20px;">
+      <div class="filter-bar tabs" role="tablist" style="margin-bottom: 20px;">
         <button class="tab ${filter === 'all' ? 'is-active' : ''}" type="button" data-action="filter-tickets" data-value="all">
           All Tickets (${tickets.length})
         </button>
@@ -3756,7 +3756,7 @@ function renderWallet() {
     </section>
 
     <section class="grid grid--sidebar" style="margin-top:18px">
-      <div class="card"><div class="card-head"><div><p class="section-kicker">Transaction history</p><h2>Recent activity</h2></div><button class="button button--ghost button--small" type="button" data-action="download-demo"><i data-lucide="download"></i>Statement</button></div><div class="tabs">${filters.map(([value,label]) => `<button class="tab ${state.walletFilter === value ? 'is-active' : ''}" type="button" data-action="wallet-filter" data-value="${value}">${label}</button>`).join('')}</div><div class="transaction-list" style="margin-top:10px">${transactions.length ? transactions.map(renderTransaction).join('') : emptyState('receipt-text','No transactions in this filter','Try another wallet category.')}</div></div>
+      <div class="card"><div class="card-head"><div><p class="section-kicker">Transaction history</p><h2>Recent activity</h2></div><button class="button button--ghost button--small" type="button" data-action="download-demo"><i data-lucide="download"></i>Statement</button></div><div class="filter-bar tabs">${filters.map(([value,label]) => `<button class="tab ${state.walletFilter === value ? 'is-active' : ''}" type="button" data-action="wallet-filter" data-value="${value}">${label}</button>`).join('')}</div><div class="transaction-list" style="margin-top:10px">${transactions.length ? transactions.map(renderTransaction).join('') : emptyState('receipt-text','No transactions in this filter','Try another wallet category.')}</div></div>
       <aside class="grid"><article class="card"><div class="card-head"><h3>Wallet preferences</h3><i data-lucide="settings-2"></i></div><div class="settings-list"><div class="settings-row"><span class="settings-row__icon"><i data-lucide="zap"></i></span><span class="settings-row__copy"><strong>Auto-Pay</strong><span>Automatically pay eligible trips</span></span><button class="switch" type="button" data-action="toggle-switch"><span></span></button></div><button class="settings-row" type="button" data-action="wallet-pin"><span class="settings-row__icon"><i data-lucide="key-round"></i></span><span class="settings-row__copy"><strong>Wallet PIN</strong><span>Change demonstration PIN</span></span><i data-lucide="chevron-right"></i></button><button class="settings-row" type="button" data-screen="luggage"><span class="settings-row__icon"><i data-lucide="luggage"></i></span><span class="settings-row__copy"><strong>Pay for luggage</strong><span>Register and pay for a luggage tag</span></span><i data-lucide="chevron-right"></i></button></div></article><div class="notice"><i data-lucide="info"></i><div><strong>Preview wallet</strong><div>Balances, deposits and transfers are visual demonstrations only and reset on refresh.</div></div></div></aside>
     </section>`;
 }
@@ -5334,7 +5334,7 @@ function renderNotifications() {
   const items = appData.notifications.filter(item => state.notificationFilter === 'all' || item.category === state.notificationFilter);
   return `
     ${screenHead('Notifications', 'Trip, wallet, parcel, luggage, promotion and service updates appear in one place.', '<button class="button button--ghost" type="button" data-action="mark-all-read"><i data-lucide="check-check"></i>Mark all as read</button><button class="button button--primary" type="button" data-action="notification-preferences"><i data-lucide="settings-2"></i>Preferences</button>')}
-    <div class="tabs">${categories.map(category => `<button class="tab ${state.notificationFilter === category ? 'is-active' : ''}" type="button" data-action="notification-filter" data-value="${category}">${category === 'all' ? 'All' : category}</button>`).join('')}</div>
+    <div class="filter-bar tabs">${categories.map(category => `<button class="tab ${state.notificationFilter === category ? 'is-active' : ''}" type="button" data-action="notification-filter" data-value="${category}">${category === 'all' ? 'All' : category}</button>`).join('')}</div>
     <section class="card" style="margin-top:16px;padding:8px 12px"><div class="notification-list">${items.length ? items.map(renderNotification).join('') : emptyState('bell-off','No notifications here','New updates will appear in this category.')}</div></section>`;
 }
 
@@ -5751,7 +5751,7 @@ function renderTracking() {
     ${screenHead('Live Tracking & Journey Hub', 'Track your active booked travels and parcel deliveries with map previews.')}
 
     <!-- Category Filter Tabs (Standard App Tabs) -->
-    <div class="tabs" role="tablist" style="margin-bottom: 20px;">
+    <div class="filter-bar tabs" role="tablist" style="margin-bottom: 20px;">
       <button class="tab ${currentTab === 'all' ? 'is-active' : ''}" type="button" data-action="set-tracking-tab" data-value="all">
         All Active (${travelItems.length + parcelItems.length})
       </button>

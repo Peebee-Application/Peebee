@@ -49,7 +49,7 @@ export function TermsEditor({ vehicle, limits, onSaved }: { vehicle: Vehicle; li
     <div className="space-y-3 rounded-xl border border-[var(--border-faint)] p-3">
       <p className="text-lg font-bold text-ink">Let drivers apply to drive this car</p>
       {types.length > 1 && (
-        <div role="tablist" className="flex gap-2">
+        <div role="tablist" className="filter-bar flex gap-2">
           {types.map((x) => (
             <button key={x} type="button" role="tab" aria-selected={feeType === x} onClick={() => setFeeType(x)} className={`min-h-14 flex-1 rounded-full px-3 text-base font-bold ${feeType === x ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}>
               {x === "share" ? "Share of each ride" : "Fixed rent"}

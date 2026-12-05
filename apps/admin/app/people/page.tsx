@@ -131,12 +131,13 @@ function FilterDropdown<T extends string>({
 
 function DateRangeTabs({ value, onChange }: { value: DateRange; onChange: (v: DateRange) => void }) {
   return (
-    <div className="flex gap-1.5 overflow-x-auto">
+    <div className="filter-bar flex gap-1.5 overflow-x-auto">
       {(Object.keys(DATE_RANGE_LABEL) as DateRange[]).map((r) => (
         <button
           key={r}
           type="button"
           onClick={() => onChange(r)}
+          aria-pressed={value === r}
           className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${
             value === r
               ? "bg-gold text-ink-gold shadow-sm"
@@ -474,7 +475,7 @@ export default function UsersPage() {
 
           {(tab === "riders" || tab === "customers") && <DateRangeTabs value={dateRange} onChange={setDateRange} />}
 
-          <div className="flex rounded-full bg-[rgb(var(--surface-muted))] p-1 lg:max-w-xl">
+          <div className="filter-bar flex rounded-full bg-[rgb(var(--surface-muted))] p-1 lg:max-w-xl">
             {(["riders", "customers", "restaurants", "merchants"] as const).map((t) => (
               <button
                 key={t}
@@ -483,7 +484,7 @@ export default function UsersPage() {
                 className={`min-w-0 flex-1 rounded-full px-1 py-2 text-xs font-semibold capitalize transition-colors sm:text-sm ${
                   tab === t ? "bg-gold text-ink-gold shadow-sm" : "text-ink-500"
                 }`}
-              >
+               data-active={tab === t}>
                 {t === "restaurants" ? "Food" : t}
               </button>
             ))}
