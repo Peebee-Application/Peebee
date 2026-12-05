@@ -91,13 +91,19 @@ function InvoiceRow({ invoice, onPaid }: { invoice: FeeInvoice; onPaid: () => vo
 export default function MyLearningPage() {
   const [enrollments, setEnrollments] = useState<LearnEnrollment[] | null>(null);
   const [invoices, setInvoices] = useState<FeeInvoice[] | null>(null);
+  const [subscriptions, setSubscriptions] = useState<{ id: string; title: string; schoolId: string; schoolName: string; expiresAt: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [e, i] = await Promise.all([api.learnEnrollments(), api.learnInvoices()]);
+      const [e, i, s] = await Promise.all([
+        api.learnEnrollments(),
+        api.learnInvoices(),
+        api.learnSubscriptions().catch(() => ({ subscriptions: [] })),
+      ]);
       setEnrollments(e.enrollments);
       setInvoices(i.invoices);
+      setSubscriptions(s.subscriptions);
       setError(null);
     } catch (err) {
       setEnrollments([]);
@@ -136,6 +142,32 @@ export default function MyLearningPage() {
           </span>
         </Link>
       </div>
+
+      {subscriptions.length > 0 && (
+        <section aria-labelledby="passes-h" className="ln-section">
+          <h2 id="passes-h" className="ln-section-title">
+            Active school passes
+          </h2>
+          <ul className="ph-list-rows">
+            {subscriptions.map((sub) => (
+              <li key={sub.id} className="flex items-center justify-between gap-3 px-4 py-3.5">
+                <div className="min-w-0">
+                  <strong className="block truncate text-sm font-bold text-ink">{sub.title}</strong>
+                  <small className="block truncate text-xs text-ink-500">
+                    {sub.schoolName} · valid until{" "}
+                    {new Date(sub.expiresAt.replace(" ", "T") + (sub.expiresAt.includes("Z") ? "" : "Z")).toLocaleDateString("en-UG", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })}
+                  </small>
+                </div>
+                <span className="ln-pill-green">Active</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {error && (
         <p role="alert" className="rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-ink">

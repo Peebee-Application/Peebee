@@ -453,6 +453,7 @@ export function createEducationSimulation() {
 
   // Pre-enroll in the first 2 courses with Lesson 1 completed so Learn Home, My Learning, Lessons & Connect feel alive immediately.
   const enrolled = new Set<string>([primaryCourseId, secondaryCourseId].filter(Boolean));
+  const practiceSubscriptions: Array<{ id: string; title: string; schoolId: string; schoolName: string; expiresAt: string }> = [];
   const firstLessonId = practiceLessons.find((l) => l.courseId === primaryCourseId)?.id;
   const completed = new Set<string>([firstLessonId, "les_practice_assignment_graded"].filter(Boolean) as string[]);
   const quizAttempts = new Map<string, number>();
@@ -818,9 +819,9 @@ export function createEducationSimulation() {
     const publicationPath = /^\/v1\/education\/(?:creator\/publications|creator-public)\/([^/]+)(?:\/(.*))?$/.exec(path);
     if (publicationPath) {
       const targetId = decodeURIComponent(publicationPath[1]);
-      // Keep native courses inside the native Lesson player without logging a 404 in Practice Mode.
+      // Native courses live under /learn/course/[id], not /learn/study/[id] — return 404 like the real API.
       if (native.courses.some((c) => c.id === targetId)) {
-        return json({ publication: { id: targetId, courseId: targetId, modules: [] } });
+        return json({ error: "not_found", message: "Not a creator publication." }, 404);
       }
       const workspace = workspaces.get(targetId) ?? sample;
       const action = publicationPath[2] ?? "";
@@ -1110,9 +1111,45 @@ export function createEducationSimulation() {
       return json({ ok: true });
     }
 
+    // ---- Bundles & School Subscription Passes ----
+    const bundleBuy = /^\/v1\/education\/learn\/bundles\/([^/]+)\/buy$/.exec(path);
+    if (bundleBuy && method === "POST") {
+      const bid = decodeURIComponent(bundleBuy[1]);
+      const schoolId = bid.replace(/^bundle_/, "");
+      const schoolCourses = native.courses.filter((c) => c.schoolId === schoolId);
+      const bundlePrice = 95_000;
+      if (!practiceWalletSpend(bundlePrice, "Practice Learn bundle")) {
+        return json({ error: "insufficient_wallet", message: `Add UGX ${bundlePrice.toLocaleString("en-UG")} to your wallet.` }, 402);
+      }
+      const targets = schoolCourses.length ? schoolCourses : native.courses.slice(0, 2);
+      targets.forEach((c) => enrolled.add(c.id));
+      return json({ ok: true, enrolledIn: targets.length, paidUgx: bundlePrice });
+    }
+
+    const planSub = /^\/v1\/education\/learn\/plans\/([^/]+)\/subscribe$/.exec(path);
+    if (planSub && method === "POST") {
+      const pid = decodeURIComponent(planSub[1]);
+      const isTerm = pid.startsWith("plan_term_");
+      const schoolId = pid.replace(/^plan_(monthly|term)_/, "");
+      const school = native.schools.find((s) => s.id === schoolId) ?? native.schools[0];
+      const days = isTerm ? 90 : 30;
+      const price = isTerm ? 150_000 : 65_000;
+      const title = isTerm ? "Term All-Access Pass (90 days)" : "Monthly All-Access Pass (30 days)";
+      if (!practiceWalletSpend(price, `School pass: ${title}`)) {
+        return json({ error: "insufficient_wallet", message: `Add UGX ${price.toLocaleString("en-UG")} to your wallet.` }, 402);
+      }
+      const expiresAt = aheadIso(days * 24);
+      const existingIdx = practiceSubscriptions.findIndex((s) => s.schoolId === (school?.id ?? schoolId));
+      const nextSub = { id: id("sub"), title, schoolId: school?.id ?? schoolId, schoolName: school?.name ?? "Practice school", expiresAt };
+      if (existingIdx >= 0) practiceSubscriptions[existingIdx] = nextSub;
+      else practiceSubscriptions.unshift(nextSub);
+      return json({ ok: true, expiresAt, paidUgx: price });
+    }
+
     // ---- Course detail, enrollment, Q&A, announcements ----
     const courseMatch = /^\/v1\/education\/(learn|catalog)\/courses\/([^/]+)(?:\/(.*))?$/.exec(path);
     if (courseMatch) {
+      const scope = courseMatch[1];
       const cid = decodeURIComponent(courseMatch[2]);
       const action = courseMatch[3] ?? "";
       const course = native.courses.find((entry) => entry.id === cid) ?? native.courses[0];
@@ -1121,6 +1158,9 @@ export function createEducationSimulation() {
       const prog = courseProgress(course.id);
 
       if (!action) {
+        if (scope === "learn" && !enrolled.has(course.id)) {
+          return json({ error: "not_enrolled", message: "Enrol in this course to open its lessons." }, 403);
+        }
         const courseModules = modules
           .filter((m) => m.courseId === course.id)
           .sort((a, b) => a.position - b.position)
@@ -1131,6 +1171,33 @@ export function createEducationSimulation() {
               .sort((a, b) => a.position - b.position)
               .map(buildLessonOut),
           }));
+        const schoolCourses = native.courses.filter((c) => c.schoolId === course.schoolId);
+        const bundles = [
+          {
+            id: `bundle_${course.schoolId}`,
+            title: `${school?.name ?? "School"} Complete Bundle`,
+            summary: "Unlock this course and companion lessons together for less.",
+            priceUgx: 95_000,
+            courseCount: Math.max(2, schoolCourses.length),
+            courseIds: schoolCourses.map((c) => c.id),
+          },
+        ];
+        const plans = [
+          {
+            id: `plan_monthly_${course.schoolId}`,
+            title: "Monthly All-Access Pass",
+            summary: `Every course from ${school?.name ?? "this school"} for 30 days`,
+            priceUgx: 65_000,
+            days: 30,
+          },
+          {
+            id: `plan_term_${course.schoolId}`,
+            title: "Term All-Access Pass",
+            summary: `Full 90-day access to ${school?.name ?? "this school"}`,
+            priceUgx: 150_000,
+            days: 90,
+          },
+        ];
         return json({
           ok: true,
           owner: false,
@@ -1143,20 +1210,40 @@ export function createEducationSimulation() {
             certificateId: prog.progressPercent === 100 ? certificate.id : null,
             rating: { average: 4.9, count: 14 },
             reviews: [
-              { id: "rev_1", reviewerName: "Grace M.", rating: 5, comment: "Clear practical examples and helpful tutor feedback.", createdAt: agoIso(4200), reply: "Thank you Grace!" },
+              { name: "Grace M.", rating: 5, body: "Clear practical examples and helpful tutor feedback.", createdAt: agoIso(4200), reply: "Thank you Grace!" },
             ],
             cohorts: [],
-            bundles: [],
-            plans: [],
+            bundles,
+            plans,
             modules: courseModules,
           },
         });
       }
-      if (action === "enroll") {
-        enrolled.add(course.id);
-        return json({ ok: true, enrolled: true, paidUgx: course.priceUgx });
+      if (action === "quote") {
+        const code = String(body.coupon ?? "").trim().toUpperCase();
+        const price = course.priceUgx;
+        if (code === "PEEBEE20") {
+          const disc = Math.round(price * 0.2);
+          return json({ ok: true, valid: true, priceUgx: price, discountUgx: disc, finalUgx: Math.max(0, price - disc) });
+        }
+        if (code === "WELCOME5000") {
+          const disc = Math.min(price, 5_000);
+          return json({ ok: true, valid: true, priceUgx: price, discountUgx: disc, finalUgx: Math.max(0, price - disc) });
+        }
+        return json({ ok: true, valid: false, message: "Try PEEBEE20 (20% off) or WELCOME5000 in Practice mode.", priceUgx: price, discountUgx: 0, finalUgx: price });
       }
-      if (action === "quote") return json({ ok: true, valid: true, priceUgx: course.priceUgx, discountUgx: 0, finalUgx: course.priceUgx });
+      if (action === "enroll") {
+        const hasPass = practiceSubscriptions.some((s) => s.schoolId === course.schoolId);
+        const code = String(body.coupon ?? "").trim().toUpperCase();
+        let price = hasPass ? 0 : course.priceUgx;
+        if (!hasPass && code === "PEEBEE20") price = Math.max(0, price - Math.round(price * 0.2));
+        if (!hasPass && code === "WELCOME5000") price = Math.max(0, price - 5_000);
+        if (price > 0 && !practiceWalletSpend(price, `Course enrolment: ${course.title}`)) {
+          return json({ error: "insufficient_wallet", message: `Add UGX ${price.toLocaleString("en-UG")} to your Peebee wallet.` }, 402);
+        }
+        enrolled.add(course.id);
+        return json({ ok: true, enrolled: true, paidUgx: price, ...(hasPass ? { viaPass: true } : {}) });
+      }
       if (action === "qa") {
         if (method === "POST") {
           const qid = id("qa");
@@ -1316,7 +1403,7 @@ export function createEducationSimulation() {
       return json({ ok: true });
     }
 
-    if (path === "/v1/education/learn/subscriptions") return json({ ok: true, subscriptions: [] });
+    if (path === "/v1/education/learn/subscriptions") return json({ ok: true, subscriptions: practiceSubscriptions });
     return null;
   };
 }

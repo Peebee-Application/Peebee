@@ -95,8 +95,10 @@ export default function LearnCoursePage() {
     let active = true;
     api
       .learningPublication(id)
-      .then(() => {
-        if (active) router.replace(`/learn/study/${encodeURIComponent(id)}`);
+      .then((res) => {
+        if (active && res.publication && Array.isArray(res.publication.modules) && res.publication.modules.length > 0) {
+          router.replace(`/learn/study/${encodeURIComponent(id)}`);
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -122,24 +124,31 @@ export default function LearnCoursePage() {
   const [reviewNote, setReviewNote] = useState<string | null>(null);
   const [coupon, setCoupon] = useState("");
   const [quote, setQuote] = useState<{ valid: boolean; message?: string; discountUgx: number; finalUgx: number } | null>(null);
+  const [activePass, setActivePass] = useState<{ id: string; title: string; expiresAt: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
       const res = await api.learnCourse(id);
       setCourse(res.course);
       setPreview(null);
+      setActivePass(null);
       setError(null);
     } catch (err) {
       setCourse(null);
       if (err instanceof ApiError && err.status === 403) {
         try {
-          const info = await api.getCatalogCourse(id);
+          const [info, subs] = await Promise.all([
+            api.getCatalogCourse(id),
+            api.learnSubscriptions().catch(() => ({ subscriptions: [] })),
+          ]);
           const c = info.course;
           setPrerequisite(c.prerequisite ?? null);
           setOffers({ bundles: c.bundles ?? [], plans: c.plans ?? [] });
           setRating(c.rating ?? { average: null, count: 0 });
           setReviews(c.reviews ?? []);
           setCohorts(c.cohorts ?? []);
+          const matchingPass = c.schoolId ? subs.subscriptions.find((s) => s.schoolId === c.schoolId) : undefined;
+          setActivePass(matchingPass ? { id: matchingPass.id, title: matchingPass.title, expiresAt: matchingPass.expiresAt } : null);
           setPreview({
             schoolId: c.schoolId,
             title: c.title,
@@ -166,6 +175,18 @@ export default function LearnCoursePage() {
   }, [load]);
 
   async function enrol() {
+    const payable = preview ? (quote?.valid ? quote.finalUgx : preview.priceUgx) : 0;
+    if (preview && payable > 0 && !activePass) {
+      const query = new URLSearchParams({
+        kind: "course",
+        id,
+        course: id,
+        ...(quote?.valid && coupon.trim() ? { coupon: coupon.trim().toUpperCase() } : {}),
+        ...(cohortId ? { cohort: cohortId } : {}),
+      });
+      router.push(`/learn/checkout?${query.toString()}`);
+      return;
+    }
     setBusy(true);
     setEnrolError(null);
     setNeedsFunds(false);
@@ -202,20 +223,13 @@ export default function LearnCoursePage() {
   }
 
   async function buy(kind: "bundle" | "plan", targetId: string) {
-    setBusy(true);
-    setEnrolError(null);
-    setNeedsFunds(false);
-    try {
-      if (kind === "bundle") await api.learnBuyBundle(targetId);
-      else await api.learnSubscribe(targetId);
-      setLoaded(false);
-      await load();
-    } catch (err) {
-      setEnrolError(errorMessage(err));
-      setNeedsFunds(err instanceof ApiError && err.status === 402);
-    } finally {
-      setBusy(false);
-    }
+    const query = new URLSearchParams({
+      kind,
+      id: targetId,
+      course: id,
+      ...(cohortId ? { cohort: cohortId } : {}),
+    });
+    router.push(`/learn/checkout?${query.toString()}`);
   }
 
   const items = useMemo(() => course?.modules.flatMap((m) => m.lessons) ?? [], [course]);
@@ -318,7 +332,19 @@ export default function LearnCoursePage() {
                 </fieldset>
               )}
 
-              {preview.priceUgx > 0 && (
+              {activePass && (
+                <div className="ln-alert-row !border-[rgb(var(--color-green)/0.45)]">
+                  <span className="ph-icon-chip is-green" aria-hidden>
+                    <CheckCircle2 size={20} />
+                  </span>
+                  <span className="ln-alert-copy">
+                    <strong>Included in {activePass.title}</strong>
+                    <small>Active pass — enrol in this course at no extra charge.</small>
+                  </span>
+                </div>
+              )}
+
+              {preview.priceUgx > 0 && !activePass && (
                 <div className="space-y-1.5">
                   <div className="field-box ln-field !min-h-[50px]">
                     <input
@@ -356,7 +382,13 @@ export default function LearnCoursePage() {
               )}
 
               <button type="button" onClick={enrol} disabled={busy} className="ph-primary disabled:opacity-50">
-                {busy ? "Enrolling…" : preview.priceUgx > 0 ? `Enrol for ${ugx(quote?.valid ? quote.finalUgx : preview.priceUgx)}` : "Enrol for free"}
+                {busy
+                  ? "Enrolling…"
+                  : activePass
+                    ? "Enrol with your pass"
+                    : preview.priceUgx > 0
+                      ? `Continue to payment · ${ugx(quote?.valid ? quote.finalUgx : preview.priceUgx)}`
+                      : "Enrol for free"}
               </button>
 
               {preview.schoolId && (
