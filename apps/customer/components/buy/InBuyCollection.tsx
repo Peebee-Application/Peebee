@@ -80,7 +80,7 @@ function Shell({ title, id, query, onQuery, placeholder, filters, active, onSele
       <label className="field-box shop-search relative mt-4">
         <span className="sr-only">Search</span>
         <Search className="h-[22px] w-[22px] shrink-0 text-ink-500" aria-hidden />
-        <input type="search" value={query} onChange={(e) => onQuery(e.target.value)} placeholder={placeholder} />
+        <input type="search" aria-label={placeholder} value={query} onChange={(e) => onQuery(e.target.value)} placeholder={placeholder} />
         {query && (
           <button type="button" onClick={() => onQuery("")} aria-label="Clear search" className="shop-iconbtn">
             <X className="h-4 w-4" />
@@ -197,7 +197,7 @@ export function NearbyCollection() {
             const service = [truthy(s.delivery_enabled ?? 1) ? "Delivery" : null, truthy(s.pickup_enabled) ? "Pickup" : null, "Escrow"].filter(Boolean).join(" · ");
             return (
               <PushLink key={s.id} href={`/store/${s.id}`} className="buy-press flex items-center gap-3.5 rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3.5 shadow-[var(--shadow-card)]">
-                <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-[18px] bg-[rgb(var(--surface-muted))] text-sm font-bold text-ink">
+                <span className="buy-nearby-image grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-[18px] bg-[rgb(var(--surface-muted))] text-sm font-bold text-ink">
                   {(s.banner_url || s.logo_url) ? <img src={(s.banner_url || s.logo_url)!} alt="" className="h-full w-full object-cover" /> : s.name.slice(0, 2).toUpperCase()}
                 </span>
                 <span className="min-w-0 flex-1">

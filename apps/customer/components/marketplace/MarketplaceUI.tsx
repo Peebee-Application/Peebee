@@ -76,7 +76,7 @@ export function MarketSearchBar({
       <label className="field-box shop-search relative min-w-0 flex-1">
         <span className="sr-only">Search</span>
         <Search className="h-4 w-4 shrink-0 text-ink-500" aria-hidden />
-        <input type="text" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+        <input type="text" aria-label={placeholder} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
         {value && (
           <button type="button" onClick={() => onChange("")} aria-label="Clear search" className="shop-iconbtn">
             <X className="h-4 w-4" />

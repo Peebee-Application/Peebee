@@ -52,7 +52,9 @@
 .buy-home .buy-product__row .buy-add { width: 38px; height: 38px; }
 .buy-home .buy-near__meta .is-open { color: rgb(var(--color-ink-500)); font-weight: 650; }
 .buy-home .buy-near__body b { white-space: normal; line-height: 1.25; }
-.buy-collection { --shop-gutter: 20px; padding-top: 24px; }
+.buy-collection.shop-page { --shop-gutter: 20px; padding-top: 24px; }
+.buy-collection .buy-cross { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.buy-collection .buy-cross__in, .buy-collection .buy-cross__out { min-width: 0; }
 .buy-collection .shop-search { min-height: 64px; gap: 12px; padding-inline: 20px 8px; }
 .buy-collection .shop-search input { min-height: 60px; font-size: 17px; }
 .buy-collection .buy-collection__bar { top: 4rem; margin-inline: 0; padding-block: 16px 0; }
@@ -60,7 +62,8 @@
 .buy-collection .market-product-card > a > div { aspect-ratio: 1.2; border-radius: 0; background: rgb(var(--surface-card)); box-shadow: none; }
 .buy-collection .market-product-card > div { padding-inline: 12px; }
 .buy-collection .market-product-price { font-size: 17px; }
-.buy-nearby-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
+.buy-nearby-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 16px; line-height: 1.3; }
+.buy-nearby-image { width: 80px; height: 80px; }
 @media (max-width: 359px) {
   .buy-home .buy-hero__title, .buy-collection .shop-hero__title { font-size: 23px; max-width: 80%; }
   .buy-home .buy-search { padding-left: 12px; gap: 3px; }
