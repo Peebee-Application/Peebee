@@ -94,10 +94,13 @@
 .buy-home .buy-product--photo .buy-product__row > * { pointer-events: auto; }
 .buy-home .buy-product--photo .buy-deal { z-index: 2; }
 .buy-home .buy-product--photo .buy-product__row > .buy-add {
-  position: absolute; right: 0; bottom: 0; z-index: 2; display: flex; width: 44px; height: 44px; align-items: center; justify-content: center;
-  gap: 5px; border-radius: 21px 0 0 0; background: white; color: rgb(var(--color-ink-gold)); box-shadow: none;
+  width: var(--product-add-width);
+  height: 44px;
+  border-radius: 21px 0 0 0;
+  background: white;
+  box-shadow: none;
+  transform: none;
 }
-.buy-home .buy-product--photo.is-featured .buy-product__row > .buy-add { width: 69px; font-size: 14px; }
 .buy-home .buy-product--photo .buy-expand {
   position: absolute; inset: auto 8px 48px; z-index: 3; width: auto; max-height: 66%; overflow: auto;
   border-radius: 18px; background: rgb(var(--surface-card)); box-shadow: var(--shadow-card-hover);

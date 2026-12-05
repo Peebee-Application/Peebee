@@ -383,7 +383,7 @@ export default function StoreDetailPage() {
         ) : (
           <>
             <MarketFeaturedProducts products={filteredProducts} fallbackCategory={store.category} onAdd={addProduct} />
-            <div className="grid grid-cols-2 gap-x-3 gap-y-5">
+            <div className="market-product-grid grid grid-cols-2">
               {filteredProducts.map((p) => (
                 <MarketProductCard
                   photoStyle

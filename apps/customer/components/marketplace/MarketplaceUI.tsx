@@ -205,9 +205,9 @@ export function MarketProductCard({ product, fallbackCategory, onAdd, photoStyle
           type="button"
           onClick={handleAdd}
           aria-label={added ? `${product.title} added to cart` : `Add ${product.title} to cart`}
-          className={`market-product-card__photo-add${size === "featured" ? " is-featured" : ""}${added ? " is-added" : ""}`}
+          className={`market-product-card__photo-add${added ? " is-added" : ""}`}
         >
-          {added ? <Check className="h-4 w-4" aria-hidden /> : <><Plus className="h-4 w-4" aria-hidden />{size === "featured" && <span>Add</span>}</>}
+          {added ? <Check className="h-4 w-4" aria-hidden /> : <><Plus className="h-4 w-4" aria-hidden />{size === "featured" && <span>add</span>}</>}
         </button>
       </article>
     );

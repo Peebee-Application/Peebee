@@ -364,7 +364,7 @@ html.buy-pull-page { overscroll-behavior-y: none; }
 .buy-live { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 7px; background: #e5372b; color: #fff; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; }
 .buy-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: buy-pulse 1.4s ease-in-out infinite; }
 
-.buy-deals { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.buy-deals { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
 .buy-product { min-width: 0; padding: 8px 8px 10px; border-radius: 26px; }
 .buy-thumb { position: relative; border-radius: 20px; overflow: hidden; background: rgb(var(--surface-muted)); }
 .buy-product .buy-thumb { display: block; height: 132px; }

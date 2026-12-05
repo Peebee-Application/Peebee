@@ -149,7 +149,7 @@ export function DealsCollection() {
       {rows.length > 0 && (
         <>
           <MarketFeaturedProducts products={rows} onAdd={addProduct} />
-          <div className="grid grid-cols-2 gap-x-4 gap-y-6">
+          <div className="market-product-grid grid grid-cols-2">
             {rows.map((p) => <MarketProductCard photoStyle key={p.id} product={p} onAdd={() => addProduct(p)} />)}
           </div>
         </>

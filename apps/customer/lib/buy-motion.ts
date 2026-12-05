@@ -34,7 +34,9 @@ export function heroTargetIndex(scrollLeft: number, stride: number, count: numbe
 }
 
 export function slideStride(el: HTMLElement): number {
-  const slide = el.querySelector<HTMLElement>(".buy-hero__slide, .shop-hero__slide, .buy-extra__slide");
+  const slide = el.querySelector<HTMLElement>(
+    ".buy-hero__slide, .shop-hero__slide, .buy-extra__slide, .market-product-featured__item",
+  );
   if (!slide) return Math.max(1, el.clientWidth);
   const style = getComputedStyle(el);
   const gap = Number.parseFloat(style.columnGap || style.gap || "0") || 0;
