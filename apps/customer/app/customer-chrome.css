@@ -101,9 +101,9 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
   transform: none;
 }
 
-/* Universal scroll-exit blur & fade at the top and bottom edges of every
-   customer screen. Sits above regular scrolling content (z-index: 4) and
-   below sticky bars (z-index: 5+), bottom nav (z-index: 40), and drawers. */
+/* Scroll-exit blur & fade behind sticky top filter bars and the floating bottom
+   navigation bar. Sits above regular scrolling content (z-index: 4) and below
+   sticky bars (z-index: 5+), bottom nav (z-index: 40), and drawers. */
 .customer-pane-edge {
   position: absolute;
   left: 0;
@@ -119,21 +119,22 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
 }
 .customer-pane-edge--top {
   top: 0;
-  height: 48px;
+  height: 78px;
   background: linear-gradient(
     to bottom,
     rgb(var(--color-cream) / 0.96) 0%,
-    rgb(var(--color-cream) / 0.65) 45%,
+    rgb(var(--color-cream) / 0.82) 32%,
+    rgb(var(--color-cream) / 0.42) 70%,
     rgb(var(--color-cream) / 0) 100%
   );
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 28%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 28%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
 }
 .customer-pane-edge--bottom {
   bottom: 0;
-  height: 52px;
+  height: calc(var(--customer-nav-content-gap, calc(87px + env(safe-area-inset-bottom))) + 14px);
   background: linear-gradient(
     to top,
     rgb(var(--color-cream) / 0.96) 0%,
@@ -145,16 +146,12 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
   mask-image: linear-gradient(to top, #000 0%, #000 34%, transparent 100%);
   -webkit-mask-image: linear-gradient(to top, #000 0%, #000 34%, transparent 100%);
 }
-.customer-chrome[data-nav="true"] .customer-pane-edge--bottom,
-.customer-pane-edge--bottom[data-has-nav="true"] {
-  height: calc(var(--customer-nav-content-gap, calc(87px + env(safe-area-inset-bottom))) + 14px);
-}
 .customer-content-shell[data-edge-top="true"] > .customer-pane-edge--top,
 .customer-pane-edge--top[data-active="true"] {
   opacity: 1;
 }
-.customer-content-shell[data-edge-bottom="true"] > .customer-pane-edge--bottom,
-.customer-pane-edge--bottom[data-active="true"] {
+.customer-chrome[data-nav="true"] .customer-content-shell[data-edge-bottom="true"] > .customer-pane-edge--bottom,
+.customer-pane-edge--bottom[data-has-nav="true"][data-active="true"] {
   opacity: 1;
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

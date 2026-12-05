@@ -36,8 +36,13 @@ export function CustomerChrome({ children, navigation, hasNav }: { children: Rea
   function syncEdges(element: HTMLElement | null) {
     const host = shell.current;
     if (!host || !element) return;
-    const top = element.scrollTop > 4;
-    const bottom = element.scrollHeight - element.clientHeight - element.scrollTop > 4;
+    const stickyBar = element.querySelector<HTMLElement>("[data-sticky-top-bar], .buy-composer.is-sticky, .buy-collection__bar");
+    const top = Boolean(
+      stickyBar &&
+      element.scrollTop > 4 &&
+      stickyBar.getBoundingClientRect().top - element.getBoundingClientRect().top <= 16,
+    );
+    const bottom = hasNav && element.scrollHeight - element.clientHeight - element.scrollTop > 4;
     host.dataset.edgeTop = top ? "true" : "false";
     host.dataset.edgeBottom = bottom ? "true" : "false";
   }
@@ -80,7 +85,7 @@ export function CustomerChrome({ children, navigation, hasNav }: { children: Rea
       ro?.disconnect();
       window.removeEventListener("resize", update);
     };
-  }, [pathname]);
+  }, [pathname, hasNav]);
 
   useLayoutEffect(() => {
     const element = pane.current;
@@ -144,7 +149,7 @@ export function CustomerChrome({ children, navigation, hasNav }: { children: Rea
             <div ref={content} className="customer-chrome-content">{children}</div>
           </main>
           <div className="customer-pane-edge customer-pane-edge--top" aria-hidden="true" />
-          <div className="customer-pane-edge customer-pane-edge--bottom" aria-hidden="true" />
+          {hasNav && <div className="customer-pane-edge customer-pane-edge--bottom" aria-hidden="true" />}
         </div>
         {navigation}
       </div>

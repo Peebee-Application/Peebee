@@ -447,6 +447,7 @@ export function BuyHome() {
       <section
         ref={composerRef}
         className="buy-composer is-sticky"
+        data-sticky-top-bar=""
         data-stuck={searchStuck ? "" : undefined}
         aria-label="Categories and shopping list"
       >
