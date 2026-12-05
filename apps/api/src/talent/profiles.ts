@@ -375,22 +375,13 @@ async function categoryNames(userIds: string[]): Promise<Map<string, string[]>> 
   return out;
 }
 
-async function unlockedPhone(employerId: string, workerId: string): Promise<boolean> {
-  if ((await db.execute({ sql: "SELECT 1 FROM talent_contact_unlocks WHERE employer_id = ? AND worker_id = ?", args: [employerId, workerId] })).rows.length) return true;
-  // Hired or on a contract together.
-  return (await db.execute({ sql: "SELECT 1 FROM talent_contracts WHERE employer_id = ? AND worker_id = ? LIMIT 1", args: [employerId, workerId] })).rows.length > 0 ||
-    (await db.execute({ sql: "SELECT 1 FROM talent_applications a JOIN talent_jobs j ON j.id = a.job_id WHERE j.employer_id = ? AND a.worker_id = ? AND a.status = 'hired' LIMIT 1", args: [employerId, workerId] })).rows.length > 0;
-}
-
 profileRoutes.get("/workers/:id", async (c) => {
   c.header("Cache-Control", "private, no-store");
   const user = c.get("user");
-  const s = await getTalentSettings();
   const id = c.req.param("id");
-  const p = (await db.execute({ sql: "SELECT p.*, u.name, u.role, u.phone FROM talent_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = ?", args: [id] })).rows[0] as Row | undefined;
+  const p = (await db.execute({ sql: "SELECT p.*, u.name, u.role FROM talent_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = ?", args: [id] })).rows[0] as Row | undefined;
   const mine = id === user.sub;
   if (!p || (!mine && (p.status !== "approved" || !p.activated_at || Number(p.visible) !== 1 || String(p.environment) !== (await getPlatformEnvironment())))) return c.json({ error: "not_found", message: "That worker isn't available." }, 404);
-  const showPhone = mine || !s.hideContacts || (await unlockedPhone(user.sub, id));
   const reviews = (
     await db.execute({
       sql: `SELECT r.rating, r.comment, r.created_at, u.name AS from_name FROM talent_reviews r JOIN users u ON u.id = r.from_user
@@ -401,29 +392,20 @@ profileRoutes.get("/workers/:id", async (c) => {
   const cats = await categoryNames([id]);
   return c.json({
     worker: toCustomerWorker(
-      workerView(p, { categories: cats.get(id) ?? [], phone: showPhone ? String(p.phone) : null }),
+      workerView(p, { categories: cats.get(id) ?? [] }),
       (await publicCvs([id], { full: true })).get(id),
       (await verifiedFlags([p])).get(id) ?? false,
       { withCv: true },
     ),
-    phoneLocked: !showPhone,
+    phoneLocked: true,
     reviews: reviews.map((r) => ({ rating: Number(r.rating), comment: String(r.comment), createdAt: String(r.created_at), from: String(r.from_name).split(" ")[0] })),
   });
 });
 
-/** Pay (or be a Pro member) to see a worker's phone number without hiring through Peebee. */
-profileRoutes.post("/workers/:id/unlock-contact", async (c) => {
-  const user = c.get("user");
-  const id = c.req.param("id");
-  const p = (await db.execute({ sql: "SELECT p.*, u.phone FROM talent_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = ? AND p.status = 'approved' AND p.activated_at IS NOT NULL", args: [id] })).rows[0] as Row | undefined;
-  if (!p || id === user.sub) return c.json({ error: "not_found" }, 404);
-  if (await unlockedPhone(user.sub, id)) return c.json({ ok: true, phone: String(p.phone), charged: 0 });
-  if (!(await hasFeature(user.sub, "contact_unlock"))) return c.json(proRequired("contact_unlock"), 402);
-  const s = await getTalentSettings();
-  const result = await charge({ userId: user.sub, audience: "employer", kind: "contact_unlock", idempotencyKey: `unlock:${user.sub}:${id}`, environment: await getPlatformEnvironment(), settings: s });
-  if (!result.ok) return c.json({ error: result.error, needed: result.needed, message: result.message }, 402);
-  await db.execute({ sql: "INSERT OR IGNORE INTO talent_contact_unlocks (employer_id, worker_id) VALUES (?, ?)", args: [user.sub, id] });
-  return c.json({ ok: true, phone: String(p.phone), charged: result.amount });
+/** Retired profile action: stale clients must not reveal a number or charge for an unlock. */
+profileRoutes.post("/workers/:id/unlock-contact", (c) => {
+  c.header("Cache-Control", "private, no-store");
+  return c.json({ error: "profile_contact_private", message: "Phone numbers are private. Arrange your hire through Peebee." }, 403);
 });
 
 profileRoutes.post("/report", async (c) => {

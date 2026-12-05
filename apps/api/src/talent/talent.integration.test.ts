@@ -207,8 +207,8 @@ test("talent: riders can work unless admin says no", async () => {
   assert.equal(res.json.error, "riders_not_allowed");
 });
 
-test("talent: worker search filters, ranks and never shows yourself; phone unlock", async () => {
-  const { call, mkWorker, mkUser, client } = await setup();
+test("talent: worker search filters, ranks and never shows yourself; profile numbers stay private", async () => {
+  const { call, mkWorker, mkUser, client, wallet, dbRow } = await setup();
   const a = await mkWorker("wa", { categories: [CLEANING] });
   await mkWorker("wb", { categories: [TECH] });
   await client.execute("UPDATE talent_profiles SET rating_sum = 50, rating_count = 10, jobs_completed = 9 WHERE user_id = 'wa'");
@@ -227,11 +227,38 @@ test("talent: worker search filters, ranks and never shows yourself; phone unloc
   assert.equal(detail.json.phoneLocked, true);
   assert.equal(detail.json.worker.phone, null);
   const unlock = await call("/workers/wa/unlock-contact", { token: emp, body: {} });
-  assert.equal(unlock.status, 200, "free while access is free");
-  assert.ok(unlock.json.phone);
-  assert.ok((await call("/workers/wa", { token: emp })).json.worker.phone);
+  assert.equal(unlock.status, 403);
+  assert.equal(unlock.json.error, "profile_contact_private");
+  assert.equal(unlock.json.phone, undefined);
+  assert.equal((await call("/workers/wa", { token: emp })).json.worker.phone, null);
+  assert.equal(await wallet("empS"), 10000, "retired unlock never charges");
+  assert.equal((await dbRow("SELECT COUNT(*) AS n FROM talent_contact_unlocks")).n, 0);
   await setTalentSettings({ workerSearchEnabled: false });
   assert.equal((await call("/workers", { token: emp })).status, 403);
+});
+
+test("talent: profiles stay private for owners, previous unlocks and public-contact settings", async () => {
+  const { call, mkWorker, mkUser, client, dbRow, wallet } = await setup();
+  const owner = await mkWorker("w_private");
+  const previous = await mkUser("emp_private", { wallet: 50000 });
+  const stranger = await mkUser("viewer_private", { wallet: 50000 });
+  await client.execute("INSERT INTO talent_contact_unlocks (employer_id, worker_id) VALUES ('emp_private', 'w_private')");
+  await setTalentSettings({ hideContacts: false, freeAccess: false });
+  const phone = String((await dbRow("SELECT phone FROM users WHERE id = 'w_private'")).phone);
+  for (const token of [owner, previous, stranger]) {
+    const detail = await call("/workers/w_private", { token });
+    assert.equal(detail.status, 200);
+    assert.equal(detail.json.worker.phone, null);
+    assert.equal(detail.json.phoneLocked, true);
+    assert.equal(JSON.stringify(detail.json).includes(phone), false);
+    const unlock = await call("/workers/w_private/unlock-contact", { token, body: {} });
+    assert.equal(unlock.status, 403);
+    assert.equal(JSON.stringify(unlock.json).includes(phone), false);
+  }
+  assert.equal(await wallet("emp_private"), 50000);
+  assert.equal(await wallet("viewer_private"), 50000);
+  assert.equal((await dbRow("SELECT COUNT(*) AS n FROM talent_contact_unlocks")).n, 1, "no new unlocks");
+  assert.equal((await dbRow("SELECT COUNT(*) AS n FROM talent_charges WHERE kind = 'contact_unlock'")).n, 0);
 });
 
 // ---------------------------------------------------------------------------
@@ -541,6 +568,9 @@ test("talent: hiring — apply, shortlist, hire; placement fee; contact opens on
   assert.equal((await call(`/jobs/${jobId}`, { token: emp })).json.job.status, "filled");
   const after = await call(`/jobs/${jobId}/applications`, { token: emp });
   assert.equal(after.json.applicants[0].phoneLocked, false);
+  const profileAfterHire = await call("/workers/w1", { token: emp });
+  assert.equal(profileAfterHire.json.worker.phone, null, "hiring does not publish contact details on the profile");
+  assert.equal(profileAfterHire.json.phoneLocked, true);
 });
 
 // ---------------------------------------------------------------------------
@@ -651,19 +681,19 @@ test("talent: platform-wide free trial of Pro features for new members, then it 
   const { call, mkWorker, mkUser, client } = await setup();
   await setTalentSettings({ freeAccess: false, trialDays: 14 });
   const { db } = await import("../db/client.js");
-  await db.execute({ sql: "UPDATE talent_features SET pro = 1 WHERE key = 'contact_unlock'", args: [] });
+  await db.execute({ sql: "UPDATE talent_features SET pro = 1 WHERE key = 'advanced_worker_search'", args: [] });
   await mkWorker("w1");
   const emp = await mkUser("emp1", { wallet: 0 });
-  assert.equal((await call("/workers/w1/unlock-contact", { token: emp, body: {} })).status, 402, "no trial before they have done anything as an employer");
+  assert.equal((await call("/workers?minRating=4", { token: emp })).status, 402, "no trial before they have done anything as an employer");
   await call("/jobs", { token: emp, body: { type: "gig", title: "Small gig", description: "Carry boxes up two floors please.", categoryId: CLEANING, area: "Kololo", budgetMaxUgx: 10000, acceptRules: true } });
   const me = await call("/me", { token: emp });
   assert.ok(me.json.membership.employer.trial, "posting a first job starts the trial");
-  assert.equal((await call("/workers/w1/unlock-contact", { token: emp, body: {} })).status, 200, "Pro feature available during the trial");
+  assert.equal((await call("/workers?minRating=4", { token: emp })).status, 200, "Pro feature available during the trial");
   await client.execute("UPDATE talent_subscriptions SET expires_at = datetime('now', '-1 day') WHERE user_id = 'emp1'");
   const emp2 = emp;
   await sweepTalent();
   assert.equal((await call("/me", { token: emp2 })).json.membership.employer.trial, null, "trial ended");
-  assert.equal((await call("/workers/w1/unlock-contact", { token: emp2, body: {} })).status, 200, "already unlocked stays unlocked");
+  assert.equal((await call("/workers?minRating=4", { token: emp2 })).status, 402, "Pro search ends with the trial");
 });
 
 test("talent: expired plan renews from the wallet or lapses", async () => {

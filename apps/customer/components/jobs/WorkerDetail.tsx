@@ -1,18 +1,18 @@
 "use client";
 
 import type { TalentPortfolioItem, TalentWorker } from "@peebee/shared";
-import { ArrowLeft, BadgeCheck, CalendarDays, Flag, Handshake, Languages, Link2, MapPin, Phone, Play, Share2, Star, Video, X, ExternalLink, GraduationCap } from "lucide-react";
+import { ArrowLeft, BadgeCheck, CalendarDays, Flag, Handshake, Languages, Link2, MapPin, Play, Share2, Star, Video, X, ExternalLink, GraduationCap } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { durationLabel, HIRE_HOME, mediaSrc, parsePlan, periodLabel, planEndLabel, planQuery, planStartLabel, rateDetail, workerPhotoSrc } from "../../lib/hire-home";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
-import { EmptyState, FailureNote, secondaryBtn, BusyButton } from "./JobsUI";
+import { EmptyState, FailureNote, secondaryBtn } from "./JobsUI";
 import { jobsFailure, type JobsFailure } from "./jobs-utils";
 
 type Review = { rating: number; comment: string; createdAt: string; from: string };
-type Detail = { worker: TalentWorker; phoneLocked: boolean; reviews: Review[] };
+type Detail = { worker: TalentWorker; reviews: Review[] };
 type Tab = "work" | "about" | "experience" | "reviews";
 
 /**
@@ -47,19 +47,6 @@ export function WorkerDetail({ id }: { id: string }) {
     ? [{ key: "work", label: "Work", count: photos.length + videos.length }, { key: "about", label: "About" }, { key: "reviews", label: "Reviews", count: w?.ratingCount || undefined }]
     : [{ key: "about", label: "About" }, { key: "experience", label: "Experience", count: w?.experience?.length || undefined }, { key: "reviews", label: "Reviews", count: w?.ratingCount || undefined }];
   const active: Tab = tab && tabs.some((t) => t.key === tab) ? tab : tabs[0].key;
-
-  async function unlock() {
-    setBusy(true);
-    setFailure(null);
-    try {
-      const r = await api.talentUnlockContact(id);
-      setData((d) => (d ? { ...d, phoneLocked: false, worker: { ...d.worker, phone: r.phone } } : d));
-    } catch (err) {
-      setFailure(jobsFailure(err));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function report() {
     const reason = window.prompt("What is wrong with this profile?");
@@ -109,7 +96,6 @@ export function WorkerDetail({ id }: { id: string }) {
   }
   const worker = data.worker;
   const role = worker.headline || worker.categories[0] || "";
-  const first = worker.name.split(" ")[0];
 
   return (
     <main className="hp">
@@ -136,16 +122,11 @@ export function WorkerDetail({ id }: { id: string }) {
         {active === "reviews" ? <ReviewsPanel reviews={data.reviews} /> : null}
       </div>
 
-      <section className="hp-card hp-contact">
-        <h3>{plan ? "Your dates" : `Contact ${first}`}</h3>
-        {plan ? <p><CalendarDays size={18} className="hp-star" aria-hidden />{planStartLabel(plan)} to {planEndLabel(plan)}</p> : null}
-        {data.phoneLocked ? (
-          <BusyButton busy={busy} onClick={unlock} className="hp-btn"><Phone size={18} aria-hidden />Show phone number</BusyButton>
-        ) : worker.phone ? (
-          <a href={`tel:${worker.phone}`} className="hp-btn"><Phone size={18} aria-hidden />Call {worker.phone}</a>
-        ) : null}
-        <FailureNote failure={failure} />
-      </section>
+      {plan ? <section className="hp-card hp-contact">
+        <h3>Your dates</h3>
+        <p><CalendarDays size={18} className="hp-star" aria-hidden />{planStartLabel(plan)} to {planEndLabel(plan)}</p>
+      </section> : null}
+      <FailureNote failure={failure} />
 
       <button type="button" onClick={report} disabled={reported} className="hp-report">
         <Flag size={14} aria-hidden />{reported ? "Reported. Thank you." : "Report this profile"}
