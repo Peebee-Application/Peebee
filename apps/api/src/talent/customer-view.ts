@@ -122,7 +122,7 @@ export async function verifiedFlags(rows: Row[]): Promise<Map<string, boolean>> 
 
 const CUSTOMER_WORKER_KEYS = [
   "id", "name", "headline", "bio", "skills", "languages", "categories", "area", "remote", "radiusKm", "rateType", "rateUgx", "experienceYears",
-  "availability", "verified", "featured", "rating", "ratingCount", "jobsCompleted", "distanceKm", "phone", "isRider", "photoUrl", "coverUrl",
+  "availability", "verified", "featured", "rating", "ratingCount", "jobsCompleted", "distanceKm", "isRider", "photoUrl", "coverUrl",
 ] as const;
 const CV_KEYS = ["education", "experience", "portfolio", "certifications"] as const;
 
@@ -135,6 +135,8 @@ const pick = <T extends AnyRecord>(o: AnyRecord, keys: readonly string[]) => Obj
  */
 export function toCustomerWorker(base: AnyRecord, cv: PublicCv | undefined, verified: boolean, opts: { withCv?: boolean } = {}) {
   const out: AnyRecord = pick(base, CUSTOMER_WORKER_KEYS);
+  // Public profiles never disclose contact numbers, including previously unlocked contacts.
+  out.phone = null;
   out.verified = verified;
   out.photoUrl = cv?.photoUrl ?? null;
   out.coverUrl = cv?.coverUrl ?? null;

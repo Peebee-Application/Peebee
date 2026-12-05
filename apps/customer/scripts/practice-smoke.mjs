@@ -79,6 +79,14 @@ try {
     assert.deepEqual(failed, [], `${route}: missing simulation`);
     console.log(`PASS ${route}`);
   }
+  await open("/services/hire/workers/pw_david");
+  await page.locator(".hp-hero").last().waitFor();
+  assert.equal(await page.locator('.hp a[href^="tel:"]').count(), 0, "Profiles must not expose telephone links");
+  assert.equal(await page.getByRole("button", { name: /show phone number/i }).count(), 0, "Profiles must not offer contact unlock");
+  const profile = await page.evaluate(async () => (await window.__peebeePracticeSession.respond(`${location.origin}/v1/talent/workers/pw_david`)).json());
+  assert.equal(profile.worker.phone, null, "A worker with an active practice hire still has a private profile");
+  assert.equal(profile.phoneLocked, true);
+  await assertIsolated("worker profile privacy");
   const state = await context.storageState();
   assert.equal(state.origins[0].localStorage.find((entry) => entry.name === "peebee_customer_token").value, "live-token-must-survive");
   assert.equal(state.origins[0].localStorage.find((entry) => entry.name === "unrelated-test-key").value, "untouched");

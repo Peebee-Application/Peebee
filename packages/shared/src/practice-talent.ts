@@ -409,14 +409,10 @@ export function practiceTalentRequest(path: string, method: string, body: Json, 
   if (method === "GET" && (r = m(/^\/workers\/([^/]+)$/))) {
     const w = workerById(r[1]);
     if (!w) return err(404, "not_found", "That worker isn't available.");
-    const open = s.unlocked.includes(w.id) || s.contracts.some((c) => c.workerId === w.id && c.employerId === ME);
-    return ok({ worker: workerView(w, { phone: open }), phoneLocked: !open, reviews: w.count ? [{ rating: 5, comment: "Professional and on time. Would hire again.", createdAt: dbTime(-9 * 86_400_000), from: "Kampala" }, { rating: 4, comment: "Good work, a little late but communicated well.", createdAt: dbTime(-30 * 86_400_000), from: "Entebbe" }] : [] });
+    return ok({ worker: workerView(w), phoneLocked: true, reviews: w.count ? [{ rating: 5, comment: "Professional and on time. Would hire again.", createdAt: dbTime(-9 * 86_400_000), from: "Kampala" }, { rating: 4, comment: "Good work, a little late but communicated well.", createdAt: dbTime(-30 * 86_400_000), from: "Entebbe" }] : [] });
   }
   if (method === "POST" && (r = m(/^\/workers\/([^/]+)\/unlock-contact$/))) {
-    const w = workerById(r[1]);
-    if (!w) return err(404, "not_found", "Not found");
-    if (!s.unlocked.includes(w.id)) { s.unlocked.push(w.id); save(s); }
-    return ok({ ok: true, phone: w.phone, charged: 0 });
+    return err(403, "profile_contact_private", "Phone numbers are private. Arrange your hire through Peebee.");
   }
 
   // ---- jobs ----

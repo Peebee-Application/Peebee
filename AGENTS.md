@@ -25,4 +25,5 @@ Read `COLLABORATION.md` before changing or deploying this repository.
 
 ## Product rules
 
+- Public profile pages must never display or reveal phone numbers. Do not add phone fields, telephone links or contact-unlock actions to profiles; profile API responses must keep phone numbers private in live, sandbox and practice mode.
 - **Behaviour is admin-controlled.** Anything that defines how the app works — switches, work modes, limits, thresholds, percentages, time windows, profit shares, penalties — is a setting in the Admin app (stored in `settings`, validated in `settings/routes.ts`, shown on an admin page, recorded in the activity log, safe default), not a constant in code. Code may keep only structural safety rails (e.g. "a fee is always under 100% of the fare"), and even those expose the value to admin where it makes sense.

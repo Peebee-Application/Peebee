@@ -379,9 +379,6 @@ export function talentMethods(request: Request) {
     talentWorker(id: string) {
       return request<{ worker: TalentWorker; phoneLocked: boolean; reviews: { rating: number; comment: string; createdAt: string; from: string }[] }>(`/v1/talent/workers/${enc(id)}`);
     },
-    talentUnlockContact(id: string) {
-      return post<{ ok: true; phone: string; charged: number }>(`/v1/talent/workers/${enc(id)}/unlock-contact`);
-    },
 
     // ---- Find work ----
     talentFeed(params: TalentJobSearch = {}) {
