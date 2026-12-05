@@ -20,7 +20,7 @@ import { getRelaySettings } from "../relay/settings.js";
 import { digitalLmsRoutes } from "./digital-lms.js";
 import { priceCheckoutItems } from "./pricing.js";
 import { VariationError, getProductVariationSettings, variationsSchema, withOptions, writeProductVariations } from "./variations.js";
-import { demoCatalogAllowed, findPublicStore, isStoreUnavailable, toPublicProduct, toPublicStore } from "./public.js";
+import { demoCatalogAllowed, findPublicStore, isStoreUnavailable, toPublicProduct, toPublicStore, withPracticeStorePhotos } from "./public.js";
 import { checkDomain, normalizeHostname, verifyRecordName, verifyRecordValue } from "../lib/domains.js";
 import { getOption } from "../lib/option-settings.js";
 import { merchantRoleGuard, publicRateLimit } from "../lib/guards.js";
@@ -3333,7 +3333,7 @@ marketplaceRoutes.get("/marketplace/stores", async (c) => {
     });
   }
 
-  return c.json({ stores });
+  return c.json({ stores: stores.map(withPracticeStorePhotos) });
 });
 
 marketplaceRoutes.get("/marketplace/stores/:id", async (c) => {
@@ -3682,6 +3682,7 @@ marketplaceRoutes.get("/marketplace/products/:id", async (c) => {
       args: [String(product.store_id)],
     });
     store = (storeRes.rows[0] as Row | undefined) || null;
+    if (store) store = withPracticeStorePhotos(store);
   } else if (await demoCatalogAllowed()) {
     // 2. Sandbox only: fall back to demo products
     for (const [storeId, prods] of Object.entries(DEMO_MARKETPLACE_PRODUCTS)) {

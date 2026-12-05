@@ -1,0 +1,432 @@
+{
+  "generator": "OpenAI ImageGen",
+  "note": "These images are AI-generated fictional practice-mode catalogue photos. Product prices are illustrative Entebbe samples in UGX and are not live merchant quotes. Pharmacy package labels are intentionally blank; the images do not imply medication directions.",
+  "products": [
+    {
+      "id": "pe_lm_1",
+      "title": "Fresh whole milk, 1 litre",
+      "priceUGX": 3500,
+      "path": "/practice-buy/products/pe_lm_1.webp",
+      "prompt": "Create one photorealistic square ecommerce catalogue product photograph of Fresh whole milk, 1 litre, as it would be sold in an independent shop in Entebbe, Uganda. Show the exact real physical product clearly, natural realistic material and scale, centered on a simple warm off-white shop counter, soft window daylight, gentle grounded shadow, shallow depth of field, clean neutral softly blurred background. No text, no price, no logo, no brand, no people, no watermark, no border, no collage. This must be a genuine-looking retail photograph, not an illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_lm_2",
+      "title": "Eggs, tray of 30",
+      "priceUGX": 13500,
+      "path": "/practice-buy/products/pe_lm_2.webp",
+      "prompt": "Create one photorealistic square ecommerce catalogue product photograph of Eggs, tray of 30, as it would be sold in an independent shop in Entebbe, Uganda. Show the exact real physical product clearly, natural realistic material and scale, centered on a simple warm off-white shop counter, soft window daylight, gentle grounded shadow, shallow depth of field, clean neutral softly blurred background. No text, no price, no logo, no brand, no people, no watermark, no border, no collage. This must be a genuine-looking retail photograph, not an illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_lm_3",
+      "title": "Rice, 2 kg",
+      "priceUGX": 9000,
+      "path": "/practice-buy/products/pe_lm_3.webp",
+      "prompt": "Create one photorealistic square ecommerce catalogue product photograph of Rice, 2 kg, as it would be sold in an independent shop in Entebbe, Uganda. Show the exact real physical product clearly, natural realistic material and scale, centered on a simple warm off-white shop counter, soft window daylight, gentle grounded shadow, shallow depth of field, clean neutral softly blurred background. No text, no price, no logo, no brand, no people, no watermark, no border, no collage. This must be a genuine-looking retail photograph, not an illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_lm_4",
+      "title": "Cooking oil, 1 litre",
+      "priceUGX": 9500,
+      "path": "/practice-buy/products/pe_lm_4.webp",
+      "prompt": "Create one photorealistic square ecommerce catalogue product photograph of Cooking oil, 1 litre, as it would be sold in an independent shop in Entebbe, Uganda. Show the exact real physical product clearly, natural realistic material and scale, centered on a simple warm off-white shop counter, soft window daylight, gentle grounded shadow, shallow depth of field, clean neutral softly blurred background. No text, no price, no logo, no brand, no people, no watermark, no border, no collage. This must be a genuine-looking retail photograph, not an illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_lm_5",
+      "title": "Sugar, 1 kg",
+      "priceUGX": 5000,
+      "path": "/practice-buy/products/pe_lm_5.webp",
+      "prompt": "Photorealistic square ecommerce product photo: Sugar, 1 kg. Photograph the actual physical product as a Ugandan independent retailer would stock it. Center it as the unmistakable subject, with natural proportions and real surface texture, on a simple warm off-white counter; soft daylight, clean blurred neutral shop background, gentle true-to-life shadow. No text, price, logo, visible brand, people, watermarks, frame or collage. It must look like a camera photograph, never an abstract image, illustration, vector art, icon, emoji or 3D render."
+    },
+    {
+      "id": "pe_lm_6",
+      "title": "Bottled water, 12 pack",
+      "priceUGX": 14000,
+      "path": "/practice-buy/products/pe_lm_6.webp",
+      "prompt": "Photorealistic square ecommerce product photo: Bottled water, 12 pack. Photograph the actual physical product as a Ugandan independent retailer would stock it. Center it as the unmistakable subject, with natural proportions and real surface texture, on a simple warm off-white counter; soft daylight, clean blurred neutral shop background, gentle true-to-life shadow. No text, price, logo, visible brand, people, watermarks, frame or collage. It must look like a camera photograph, never an abstract image, illustration, vector art, icon, emoji or 3D render."
+    },
+    {
+      "id": "pe_cm_1",
+      "title": "Matooke bunch",
+      "priceUGX": 18000,
+      "path": "/practice-buy/products/pe_cm_1.webp",
+      "prompt": "Photorealistic square ecommerce product photo: Matooke bunch. Photograph the actual physical product as a Ugandan independent retailer would stock it. Center it as the unmistakable subject, with natural proportions and real surface texture, on a simple warm off-white counter; soft daylight, clean blurred neutral shop background, gentle true-to-life shadow. No text, price, logo, visible brand, people, watermarks, frame or collage. It must look like a camera photograph, never an abstract image, illustration, vector art, icon, emoji or 3D render."
+    },
+    {
+      "id": "pe_cm_2",
+      "title": "Tomatoes, 1 kg",
+      "priceUGX": 4000,
+      "path": "/practice-buy/products/pe_cm_2.webp",
+      "prompt": "Photorealistic square ecommerce product photo: Tomatoes, 1 kg. Photograph the actual physical product as a Ugandan independent retailer would stock it. Center it as the unmistakable subject, with natural proportions and real surface texture, on a simple warm off-white counter; soft daylight, clean blurred neutral shop background, gentle true-to-life shadow. No text, price, logo, visible brand, people, watermarks, frame or collage. It must look like a camera photograph, never an abstract image, illustration, vector art, icon, emoji or 3D render."
+    },
+    {
+      "id": "pe_cm_3",
+      "title": "Onions, 1 kg",
+      "priceUGX": 3500,
+      "path": "/practice-buy/products/pe_cm_3.webp",
+      "prompt": "Photorealistic square ecommerce product photo: Onions, 1 kg. Photograph the actual physical product as a Ugandan independent retailer would stock it. Center it as the unmistakable subject, with natural proportions and real surface texture, on a simple warm off-white counter; soft daylight, clean blurred neutral shop background, gentle true-to-life shadow. No text, price, logo, visible brand, people, watermarks, frame or collage. It must look like a camera photograph, never an abstract image, illustration, vector art, icon, emoji or 3D render."
+    },
+    {
+      "id": "pe_cm_4",
+      "title": "Pineapple",
+      "priceUGX": 4500,
+      "path": "/practice-buy/products/pe_cm_4.webp",
+      "prompt": "Photorealistic square ecommerce product photo: Pineapple. Photograph the actual physical product as a Ugandan independent retailer would stock it. Center it as the unmistakable subject, with natural proportions and real surface texture, on a simple warm off-white counter; soft daylight, clean blurred neutral shop background, gentle true-to-life shadow. No text, price, logo, visible brand, people, watermarks, frame or collage. It must look like a camera photograph, never an abstract image, illustration, vector art, icon, emoji or 3D render."
+    },
+    {
+      "id": "pe_cm_5",
+      "title": "Avocados, 4",
+      "priceUGX": 5000,
+      "path": "/practice-buy/products/pe_cm_5.webp",
+      "prompt": "Photorealistic square ecommerce product photo: Avocados, 4. Photograph the actual physical product as a Ugandan independent retailer would stock it. Center it as the unmistakable subject, with natural proportions and real surface texture, on a simple warm off-white counter; soft daylight, clean blurred neutral shop background, gentle true-to-life shadow. No text, price, logo, visible brand, people, watermarks, frame or collage. It must look like a camera photograph, never an abstract image, illustration, vector art, icon, emoji or 3D render."
+    },
+    {
+      "id": "pe_cm_6",
+      "title": "Sukuma wiki bundle",
+      "priceUGX": 1500,
+      "path": "/practice-buy/products/pe_cm_6.webp",
+      "prompt": "Photorealistic square ecommerce product photo: Sukuma wiki bundle. Photograph the actual physical product as a Ugandan independent retailer would stock it. Center it as the unmistakable subject, with natural proportions and real surface texture, on a simple warm off-white counter; soft daylight, clean blurred neutral shop background, gentle true-to-life shadow. No text, price, logo, visible brand, people, watermarks, frame or collage. It must look like a camera photograph, never an abstract image, illustration, vector art, icon, emoji or 3D render."
+    },
+    {
+      "id": "pe_lf_1",
+      "title": "Whole tilapia, about 1 kg",
+      "priceUGX": 20000,
+      "path": "/practice-buy/products/pe_lf_1.webp",
+      "prompt": "Create a photorealistic square retail catalogue photograph of Whole tilapia, about 1 kg, real fresh food for sale in Entebbe, Uganda. Make the exact physical food the main subject and show its natural texture, believable scale and fresh appearance. Styled on a plain clean butcher or fishmonger surface with soft natural light, neutral blurred shop background, gentle shadow. Meat and fish should be raw and naturally presented hygienically, with no blood or gore. No labels, text, price, logo, people, watermark, frame, collage, illustration, vector, icon, emoji, abstract composition or 3D render."
+    },
+    {
+      "id": "pe_lf_2",
+      "title": "Nile perch fillet, 1 kg",
+      "priceUGX": 28000,
+      "path": "/practice-buy/products/pe_lf_2.webp",
+      "prompt": "Create a photorealistic square retail catalogue photograph of Nile perch fillet, 1 kg, real fresh food for sale in Entebbe, Uganda. Make the exact physical food the main subject and show its natural texture, believable scale and fresh appearance. Styled on a plain clean butcher or fishmonger surface with soft natural light, neutral blurred shop background, gentle shadow. Meat and fish should be raw and naturally presented hygienically, with no blood or gore. No labels, text, price, logo, people, watermark, frame, collage, illustration, vector, icon, emoji, abstract composition or 3D render."
+    },
+    {
+      "id": "pe_lf_3",
+      "title": "Beef, 1 kg",
+      "priceUGX": 18000,
+      "path": "/practice-buy/products/pe_lf_3.webp",
+      "prompt": "Create a photorealistic square retail catalogue photograph of Beef, 1 kg, real fresh food for sale in Entebbe, Uganda. Make the exact physical food the main subject and show its natural texture, believable scale and fresh appearance. Styled on a plain clean butcher or fishmonger surface with soft natural light, neutral blurred shop background, gentle shadow. Meat and fish should be raw and naturally presented hygienically, with no blood or gore. No labels, text, price, logo, people, watermark, frame, collage, illustration, vector, icon, emoji, abstract composition or 3D render."
+    },
+    {
+      "id": "pe_lf_4",
+      "title": "Whole chicken",
+      "priceUGX": 24000,
+      "path": "/practice-buy/products/pe_lf_4.webp",
+      "prompt": "Create a photorealistic square retail catalogue photograph of Whole chicken, real fresh food for sale in Entebbe, Uganda. Make the exact physical food the main subject and show its natural texture, believable scale and fresh appearance. Styled on a plain clean butcher or fishmonger surface with soft natural light, neutral blurred shop background, gentle shadow. Meat and fish should be raw and naturally presented hygienically, with no blood or gore. No labels, text, price, logo, people, watermark, frame, collage, illustration, vector, icon, emoji, abstract composition or 3D render."
+    },
+    {
+      "id": "pe_lf_5",
+      "title": "Goat meat, 1 kg",
+      "priceUGX": 22000,
+      "path": "/practice-buy/products/pe_lf_5.webp",
+      "prompt": "Create a photorealistic square retail catalogue photograph of Goat meat, 1 kg, real fresh food for sale in Entebbe, Uganda. Make the exact physical food the main subject and show its natural texture, believable scale and fresh appearance. Styled on a plain clean butcher or fishmonger surface with soft natural light, neutral blurred shop background, gentle shadow. Meat and fish should be raw and naturally presented hygienically, with no blood or gore. No labels, text, price, logo, people, watermark, frame, collage, illustration, vector, icon, emoji, abstract composition or 3D render."
+    },
+    {
+      "id": "pe_sb_1",
+      "title": "Sliced loaf",
+      "priceUGX": 5500,
+      "path": "/practice-buy/products/pe_sb_1.webp",
+      "prompt": "Create a photorealistic square retail catalogue photograph of Sliced loaf, real fresh food for sale in Entebbe, Uganda. Make the exact physical food the main subject and show its natural texture, believable scale and fresh appearance. Styled on a plain clean butcher or fishmonger surface with soft natural light, neutral blurred shop background, gentle shadow. Meat and fish should be raw and naturally presented hygienically, with no blood or gore. No labels, text, price, logo, people, watermark, frame, collage, illustration, vector, icon, emoji, abstract composition or 3D render."
+    },
+    {
+      "id": "pe_sb_2",
+      "title": "Mandazi, 10",
+      "priceUGX": 5000,
+      "path": "/practice-buy/products/pe_sb_2.webp",
+      "prompt": "Create a photorealistic square retail catalogue photograph of Mandazi, 10, real fresh food for sale in Entebbe, Uganda. Make the exact physical food the main subject and show its natural texture, believable scale and fresh appearance. Styled on a plain clean butcher or fishmonger surface with soft natural light, neutral blurred shop background, gentle shadow. Meat and fish should be raw and naturally presented hygienically, with no blood or gore. No labels, text, price, logo, people, watermark, frame, collage, illustration, vector, icon, emoji, abstract composition or 3D render."
+    },
+    {
+      "id": "pe_sb_3",
+      "title": "Cinnamon rolls, 4",
+      "priceUGX": 12000,
+      "path": "/practice-buy/products/pe_sb_3.webp",
+      "prompt": "Create a photorealistic square retail catalogue photograph of Cinnamon rolls, 4, real fresh food for sale in Entebbe, Uganda. Make the exact physical food the main subject and show its natural texture, believable scale and fresh appearance. Styled on a plain clean butcher or fishmonger surface with soft natural light, neutral blurred shop background, gentle shadow. Meat and fish should be raw and naturally presented hygienically, with no blood or gore. No labels, text, price, logo, people, watermark, frame, collage, illustration, vector, icon, emoji, abstract composition or 3D render."
+    },
+    {
+      "id": "pe_sb_4",
+      "title": "Birthday cake, 1 kg",
+      "priceUGX": 55000,
+      "path": "/practice-buy/products/pe_sb_4.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photo of Birthday cake, 1 kg, a real consumer electronics sold in Uganda. Show only the exact physical item with realistic materials and scale, centered on a clean warm neutral counter in soft daylight with a gently blurred authentic shop background. Electronics should be unbranded and locally plausible, with a Uganda Type G plug if applicable; phone screen off. Do not invent legible writing. No price, text, logo, brand, person, watermark, border or collage. Must look like genuine product photography, never vector, illustration, icon, emoji, abstract or 3D render."
+    },
+    {
+      "id": "pe_sb_5",
+      "title": "Meat pies, 4",
+      "priceUGX": 14000,
+      "path": "/practice-buy/products/pe_sb_5.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photo of Meat pies, 4, a real consumer electronics sold in Uganda. Show only the exact physical item with realistic materials and scale, centered on a clean warm neutral counter in soft daylight with a gently blurred authentic shop background. Electronics should be unbranded and locally plausible, with a Uganda Type G plug if applicable; phone screen off. Do not invent legible writing. No price, text, logo, brand, person, watermark, border or collage. Must look like genuine product photography, never vector, illustration, icon, emoji, abstract or 3D render."
+    },
+    {
+      "id": "pe_ph_1",
+      "title": "Fast phone charger",
+      "priceUGX": 25000,
+      "path": "/practice-buy/products/pe_ph_1.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photo of Fast phone charger, a real consumer electronics sold in Uganda. Show only the exact physical item with realistic materials and scale, centered on a clean warm neutral counter in soft daylight with a gently blurred authentic shop background. Electronics should be unbranded and locally plausible, with a Uganda Type G plug if applicable; phone screen off. Do not invent legible writing. No price, text, logo, brand, person, watermark, border or collage. Must look like genuine product photography, never vector, illustration, icon, emoji, abstract or 3D render."
+    },
+    {
+      "id": "pe_ph_2",
+      "title": "Wired earphones",
+      "priceUGX": 15000,
+      "path": "/practice-buy/products/pe_ph_2.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photo of Wired earphones, a real consumer electronics sold in Uganda. Show only the exact physical item with realistic materials and scale, centered on a clean warm neutral counter in soft daylight with a gently blurred authentic shop background. Electronics should be unbranded and locally plausible, with a Uganda Type G plug if applicable; phone screen off. Do not invent legible writing. No price, text, logo, brand, person, watermark, border or collage. Must look like genuine product photography, never vector, illustration, icon, emoji, abstract or 3D render."
+    },
+    {
+      "id": "pe_ph_3",
+      "title": "Power bank, 10,000 mAh",
+      "priceUGX": 65000,
+      "path": "/practice-buy/products/pe_ph_3.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photo of Power bank, 10,000 mAh, a real consumer electronics sold in Uganda. Show only the exact physical item with realistic materials and scale, centered on a clean warm neutral counter in soft daylight with a gently blurred authentic shop background. Electronics should be unbranded and locally plausible, with a Uganda Type G plug if applicable; phone screen off. Do not invent legible writing. No price, text, logo, brand, person, watermark, border or collage. Must look like genuine product photography, never vector, illustration, icon, emoji, abstract or 3D render."
+    },
+    {
+      "id": "pe_ph_4",
+      "title": "Smartphone, 64 GB",
+      "priceUGX": 420000,
+      "path": "/practice-buy/products/pe_ph_4.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photo of Smartphone, 64 GB, a real consumer electronics sold in Uganda. Show only the exact physical item with realistic materials and scale, centered on a clean warm neutral counter in soft daylight with a gently blurred authentic shop background. Electronics should be unbranded and locally plausible, with a Uganda Type G plug if applicable; phone screen off. Do not invent legible writing. No price, text, logo, brand, person, watermark, border or collage. Must look like genuine product photography, never vector, illustration, icon, emoji, abstract or 3D render."
+    },
+    {
+      "id": "pe_ph_5",
+      "title": "Bluetooth speaker",
+      "priceUGX": 90000,
+      "path": "/practice-buy/products/pe_ph_5.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photo of Bluetooth speaker, a real consumer electronics sold in Uganda. Show only the exact physical item with realistic materials and scale, centered on a clean warm neutral counter in soft daylight with a gently blurred authentic shop background. Electronics should be unbranded and locally plausible, with a Uganda Type G plug if applicable; phone screen off. Do not invent legible writing. No price, text, logo, brand, person, watermark, border or collage. Must look like genuine product photography, never vector, illustration, icon, emoji, abstract or 3D render."
+    },
+    {
+      "id": "pe_sf_1",
+      "title": "Kitenge dress",
+      "priceUGX": 75000,
+      "path": "/practice-buy/products/pe_sf_1.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photo of Kitenge dress, a real consumer electronics sold in Uganda. Show only the exact physical item with realistic materials and scale, centered on a clean warm neutral counter in soft daylight with a gently blurred authentic shop background. Electronics should be unbranded and locally plausible, with a Uganda Type G plug if applicable; phone screen off. Do not invent legible writing. No price, text, logo, brand, person, watermark, border or collage. Must look like genuine product photography, never vector, illustration, icon, emoji, abstract or 3D render."
+    },
+    {
+      "id": "pe_sf_2",
+      "title": "Men's shirt",
+      "priceUGX": 45000,
+      "path": "/practice-buy/products/pe_sf_2.webp",
+      "prompt": "Generate one photo-real square ecommerce product photograph of Men's shirt. It must be the exact real item, shown close enough to recognize the materials, shape and scale; the item is for sale from a small Ugandan shop. For textiles, display real colorful East African kitenge wax-print fabric and a naturally made garment; for footwear, show the pair of real shoes. For construction products, show the physical sack, tin or tool, with no readable branding. Center on a plain neutral counter or shop floor with soft daylight and a softly blurred authentic local shop background. No text, price, logos, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_sf_3",
+      "title": "School shoes",
+      "priceUGX": 55000,
+      "path": "/practice-buy/products/pe_sf_3.webp",
+      "prompt": "Generate one photo-real square ecommerce product photograph of School shoes. It must be the exact real item, shown close enough to recognize the materials, shape and scale; the item is for sale from a small Ugandan shop. For textiles, display real colorful East African kitenge wax-print fabric and a naturally made garment; for footwear, show the pair of real shoes. For construction products, show the physical sack, tin or tool, with no readable branding. Center on a plain neutral counter or shop floor with soft daylight and a softly blurred authentic local shop background. No text, price, logos, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_sf_4",
+      "title": "Kitenge fabric, 6 yards",
+      "priceUGX": 60000,
+      "path": "/practice-buy/products/pe_sf_4.webp",
+      "prompt": "Generate one photo-real square ecommerce product photograph of Kitenge fabric, 6 yards. It must be the exact real item, shown close enough to recognize the materials, shape and scale; the item is for sale from a small Ugandan shop. For textiles, display real colorful East African kitenge wax-print fabric and a naturally made garment; for footwear, show the pair of real shoes. For construction products, show the physical sack, tin or tool, with no readable branding. Center on a plain neutral counter or shop floor with soft daylight and a softly blurred authentic local shop background. No text, price, logos, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_sf_5",
+      "title": "Sandals",
+      "priceUGX": 30000,
+      "path": "/practice-buy/products/pe_sf_5.webp",
+      "prompt": "Generate one photo-real square ecommerce product photograph of Sandals. It must be the exact real item, shown close enough to recognize the materials, shape and scale; the item is for sale from a small Ugandan shop. For textiles, display real colorful East African kitenge wax-print fabric and a naturally made garment; for footwear, show the pair of real shoes. For construction products, show the physical sack, tin or tool, with no readable branding. Center on a plain neutral counter or shop floor with soft daylight and a softly blurred authentic local shop background. No text, price, logos, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_hw_1",
+      "title": "Cement, 50 kg bag",
+      "priceUGX": 36000,
+      "path": "/practice-buy/products/pe_hw_1.webp",
+      "prompt": "Generate one photo-real square ecommerce product photograph of Cement, 50 kg bag. It must be the exact real item, shown close enough to recognize the materials, shape and scale; the item is for sale from a small Ugandan shop. For textiles, display real colorful East African kitenge wax-print fabric and a naturally made garment; for footwear, show the pair of real shoes. For construction products, show the physical sack, tin or tool, with no readable branding. Center on a plain neutral counter or shop floor with soft daylight and a softly blurred authentic local shop background. No text, price, logos, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_hw_2",
+      "title": "Wall paint, 4 litres",
+      "priceUGX": 85000,
+      "path": "/practice-buy/products/pe_hw_2.webp",
+      "prompt": "Generate one photo-real square ecommerce product photograph of Wall paint, 4 litres. It must be the exact real item, shown close enough to recognize the materials, shape and scale; the item is for sale from a small Ugandan shop. For textiles, display real colorful East African kitenge wax-print fabric and a naturally made garment; for footwear, show the pair of real shoes. For construction products, show the physical sack, tin or tool, with no readable branding. Center on a plain neutral counter or shop floor with soft daylight and a softly blurred authentic local shop background. No text, price, logos, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_hw_3",
+      "title": "Claw hammer",
+      "priceUGX": 22000,
+      "path": "/practice-buy/products/pe_hw_3.webp",
+      "prompt": "Generate one photo-real square ecommerce product photograph of Claw hammer. It must be the exact real item, shown close enough to recognize the materials, shape and scale; the item is for sale from a small Ugandan shop. For textiles, display real colorful East African kitenge wax-print fabric and a naturally made garment; for footwear, show the pair of real shoes. For construction products, show the physical sack, tin or tool, with no readable branding. Center on a plain neutral counter or shop floor with soft daylight and a softly blurred authentic local shop background. No text, price, logos, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_hw_4",
+      "title": "Padlock",
+      "priceUGX": 15000,
+      "path": "/practice-buy/products/pe_hw_4.webp",
+      "prompt": "Generate one photo-real square ecommerce product photograph of Padlock. It must be the exact real item, shown close enough to recognize the materials, shape and scale; the item is for sale from a small Ugandan shop. For textiles, display real colorful East African kitenge wax-print fabric and a naturally made garment; for footwear, show the pair of real shoes. For construction products, show the physical sack, tin or tool, with no readable branding. Center on a plain neutral counter or shop floor with soft daylight and a softly blurred authentic local shop background. No text, price, logos, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_hw_5",
+      "title": "Extension socket, 4-way",
+      "priceUGX": 28000,
+      "path": "/practice-buy/products/pe_hw_5.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photograph of the exact physical gift or stationery item Extension socket, 4-way, suitable for an Entebbe Ugandan shop. Real recognizable objects with natural color and texture, neatly arranged on a warm off-white counter in soft window daylight, softly blurred local shop background. No text or lettering (including on card/books), no price, logo, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_bg_1",
+      "title": "Exercise books, 12",
+      "priceUGX": 18000,
+      "path": "/practice-buy/products/pe_bg_1.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photograph of the exact physical gift or stationery item Exercise books, 12, suitable for an Entebbe Ugandan shop. Real recognizable objects with natural color and texture, neatly arranged on a warm off-white counter in soft window daylight, softly blurred local shop background. No text or lettering (including on card/books), no price, logo, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_bg_2",
+      "title": "Gift basket",
+      "priceUGX": 70000,
+      "path": "/practice-buy/products/pe_bg_2.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photograph of the exact physical gift or stationery item Gift basket, suitable for an Entebbe Ugandan shop. Real recognizable objects with natural color and texture, neatly arranged on a warm off-white counter in soft window daylight, softly blurred local shop background. No text or lettering (including on card/books), no price, logo, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_bg_3",
+      "title": "Wooden carving, small",
+      "priceUGX": 25000,
+      "path": "/practice-buy/products/pe_bg_3.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photograph of the exact physical gift or stationery item Wooden carving, small, suitable for an Entebbe Ugandan shop. Real recognizable objects with natural color and texture, neatly arranged on a warm off-white counter in soft window daylight, softly blurred local shop background. No text or lettering (including on card/books), no price, logo, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_bg_4",
+      "title": "Greeting card",
+      "priceUGX": 5000,
+      "path": "/practice-buy/products/pe_bg_4.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photograph of the exact physical gift or stationery item Greeting card, suitable for an Entebbe Ugandan shop. Real recognizable objects with natural color and texture, neatly arranged on a warm off-white counter in soft window daylight, softly blurred local shop background. No text or lettering (including on card/books), no price, logo, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_bg_5",
+      "title": "Scented candle",
+      "priceUGX": 20000,
+      "path": "/practice-buy/products/pe_bg_5.webp",
+      "prompt": "Photorealistic square ecommerce catalogue photograph of the exact physical gift or stationery item Scented candle, suitable for an Entebbe Ugandan shop. Real recognizable objects with natural color and texture, neatly arranged on a warm off-white counter in soft window daylight, softly blurred local shop background. No text or lettering (including on card/books), no price, logo, people, watermark, frame or collage. No illustration, vector, icon, emoji, abstract art or 3D render."
+    },
+    {
+      "id": "pe_lp_1",
+      "title": "Paracetamol 500 mg tablets",
+      "priceUGX": 3000,
+      "path": "/practice-buy/products/pe_lp_1.webp",
+      "prompt": "Photorealistic square catalogue photograph of the exact generic pharmacy item Paracetamol 500 mg tablets as sold in Uganda. Show a physically real plain, unbranded package, bottle or blister pack with realistic scale and surfaces, neatly arranged on a clean pharmacy counter with soft daylight and blurred medicine shelves behind it. Keep all labels blank or turned away: absolutely no invented medicine names, directions, dosage advice, medical claims, readable text or logos. This is a visual sample only. No price, people, watermark, frame, collage, vector, illustration, icon, emoji, abstract art or CGI."
+    },
+    {
+      "id": "pe_lp_2",
+      "title": "Oral rehydration salts",
+      "priceUGX": 2000,
+      "path": "/practice-buy/products/pe_lp_2.webp",
+      "prompt": "Photorealistic square catalogue photograph of the exact generic pharmacy item Oral rehydration salts as sold in Uganda. Show a physically real plain, unbranded package, bottle or blister pack with realistic scale and surfaces, neatly arranged on a clean pharmacy counter with soft daylight and blurred medicine shelves behind it. Keep all labels blank or turned away: absolutely no invented medicine names, directions, dosage advice, medical claims, readable text or logos. This is a visual sample only. No price, people, watermark, frame, collage, vector, illustration, icon, emoji, abstract art or CGI."
+    },
+    {
+      "id": "pe_lp_3",
+      "title": "Vitamin C 1000 mg",
+      "priceUGX": 12000,
+      "path": "/practice-buy/products/pe_lp_3.webp",
+      "prompt": "Photorealistic square catalogue photo of Vitamin C 1000 mg, exactly as a generic real pharmacy item sold in Uganda. Show the actual physically real unbranded pack, bottle or blister with realistic proportions and texture on a clean pharmacy counter, soft daylight, softly out-of-focus shelves behind. Keep all packaging blank or turned away so there is no writing. No medicine directions, dosage claims, brand logo, text, price, people, watermark, border, collage, vector, icon, illustration, emoji, abstract design or 3D render. Pharmacy item is a visual sample only."
+    },
+    {
+      "id": "pe_lp_4",
+      "title": "Antiseptic wipes",
+      "priceUGX": 6000,
+      "path": "/practice-buy/products/pe_lp_4.webp",
+      "prompt": "Photorealistic square catalogue photo of Antiseptic wipes, exactly as a generic real pharmacy item sold in Uganda. Show the actual physically real unbranded pack, bottle or blister with realistic proportions and texture on a clean pharmacy counter, soft daylight, softly out-of-focus shelves behind. Keep all packaging blank or turned away so there is no writing. No medicine directions, dosage claims, brand logo, text, price, people, watermark, border, collage, vector, icon, illustration, emoji, abstract design or 3D render. Pharmacy item is a visual sample only."
+    },
+    {
+      "id": "pe_lp_5",
+      "title": "Cetirizine 10 mg",
+      "priceUGX": 5000,
+      "path": "/practice-buy/products/pe_lp_5.webp",
+      "prompt": "Photorealistic square catalogue photo of Cetirizine 10 mg, exactly as a generic real pharmacy item sold in Uganda. Show the actual physically real unbranded pack, bottle or blister with realistic proportions and texture on a clean pharmacy counter, soft daylight, softly out-of-focus shelves behind. Keep all packaging blank or turned away so there is no writing. No medicine directions, dosage claims, brand logo, text, price, people, watermark, border, collage, vector, icon, illustration, emoji, abstract design or 3D render. Pharmacy item is a visual sample only."
+    },
+    {
+      "id": "pe_vp_1",
+      "title": "Ibuprofen 400 mg tablets",
+      "priceUGX": 5000,
+      "path": "/practice-buy/products/pe_vp_1.webp",
+      "prompt": "Photorealistic square catalogue photo of Ibuprofen 400 mg tablets, exactly as a generic real pharmacy item sold in Uganda. Show the actual physically real unbranded pack, bottle or blister with realistic proportions and texture on a clean pharmacy counter, soft daylight, softly out-of-focus shelves behind. Keep all packaging blank or turned away so there is no writing. No medicine directions, dosage claims, brand logo, text, price, people, watermark, border, collage, vector, icon, illustration, emoji, abstract design or 3D render. Pharmacy item is a visual sample only."
+    },
+    {
+      "id": "pe_vp_2",
+      "title": "Cough syrup",
+      "priceUGX": 11000,
+      "path": "/practice-buy/products/pe_vp_2.webp",
+      "prompt": "Photorealistic square catalogue photo of Cough syrup, exactly as a generic real pharmacy item sold in Uganda. Show the actual physically real unbranded pack, bottle or blister with realistic proportions and texture on a clean pharmacy counter, soft daylight, softly out-of-focus shelves behind. Keep all packaging blank or turned away so there is no writing. No medicine directions, dosage claims, brand logo, text, price, people, watermark, border, collage, vector, icon, illustration, emoji, abstract design or 3D render. Pharmacy item is a visual sample only."
+    },
+    {
+      "id": "pe_vp_3",
+      "title": "Antacid chewable tablets",
+      "priceUGX": 4000,
+      "path": "/practice-buy/products/pe_vp_3.webp",
+      "prompt": "Photorealistic square catalogue photo of Antacid chewable tablets, exactly as a generic real pharmacy item sold in Uganda. Show the actual physically real unbranded pack, bottle or blister with realistic proportions and texture on a clean pharmacy counter, soft daylight, softly out-of-focus shelves behind. Keep all packaging blank or turned away so there is no writing. No medicine directions, dosage claims, brand logo, text, price, people, watermark, border, collage, vector, icon, illustration, emoji, abstract design or 3D render. Pharmacy item is a visual sample only."
+    },
+    {
+      "id": "pe_vp_4",
+      "title": "Baby diaper rash cream",
+      "priceUGX": 14000,
+      "path": "/practice-buy/products/pe_vp_4.webp",
+      "prompt": "Photorealistic square catalogue photo of Baby diaper rash cream, exactly as a generic real pharmacy item sold in Uganda. Show the actual physically real unbranded pack, bottle or blister with realistic proportions and texture on a clean pharmacy counter, soft daylight, softly out-of-focus shelves behind. Keep all packaging blank or turned away so there is no writing. No medicine directions, dosage claims, brand logo, text, price, people, watermark, border, collage, vector, icon, illustration, emoji, abstract design or 3D render. Pharmacy item is a visual sample only."
+    },
+    {
+      "id": "pe_vp_5",
+      "title": "Plasters, assorted",
+      "priceUGX": 3500,
+      "path": "/practice-buy/products/pe_vp_5.webp",
+      "prompt": "Photorealistic square catalogue photo of Plasters, assorted, exactly as a generic real pharmacy item sold in Uganda. Show the actual physically real unbranded pack, bottle or blister with realistic proportions and texture on a clean pharmacy counter, soft daylight, softly out-of-focus shelves behind. Keep all packaging blank or turned away so there is no writing. No medicine directions, dosage claims, brand logo, text, price, people, watermark, border, collage, vector, icon, illustration, emoji, abstract design or 3D render. Pharmacy item is a visual sample only."
+    }
+  ],
+  "shops": [
+    {
+      "id": "pe_lakeside_mart",
+      "name": "Lakeside Fresh Mart",
+      "path": "/practice-buy/shops/pe_lakeside_mart.webp",
+      "prompt": "Create a wide 3:2 documentary-quality interior photograph of a fictional supermarket in Entebbe, Uganda, representing Lakeside Fresh Mart. Show a believable real local shop with natural daylight, locally appropriate shelves, counters and everyday stock relevant to: Entebbe's neighbourhood supermarket: fresh produce, dairy, pantry staples and household basics.. The scene should feel welcoming, ordinary and authentic, with Ugandan retail details and no people in focus. Frame the storefront interior for a landscape banner while keeping the central shop scene legible in a square center crop. No readable signs, words, prices, currency, logos, phone numbers, watermarks or brand marks. Real camera photograph only: no vector, illustration, icon, emoji, abstract background, CGI or collage."
+    },
+    {
+      "id": "pe_central_market",
+      "name": "Entebbe Central Market Greens",
+      "path": "/practice-buy/shops/pe_central_market.webp",
+      "prompt": "Create a wide 3:2 documentary-quality interior photograph of a fictional greengrocer in Entebbe, Uganda, representing Entebbe Central Market Greens. Show a believable real local shop with natural daylight, locally appropriate shelves, counters and everyday stock relevant to: Matooke, tomatoes, onions, fruit and greens, picked at the market this morning.. The scene should feel welcoming, ordinary and authentic, with Ugandan retail details and no people in focus. Frame the storefront interior for a landscape banner while keeping the central shop scene legible in a square center crop. No readable signs, words, prices, currency, logos, phone numbers, watermarks or brand marks. Real camera photograph only: no vector, illustration, icon, emoji, abstract background, CGI or collage."
+    },
+    {
+      "id": "pe_lake_fish",
+      "name": "Lake Victoria Fish & Butchery",
+      "path": "/practice-buy/shops/pe_lake_fish.webp",
+      "prompt": "Create a wide 3:2 documentary-quality interior photograph of a fictional butchery in Entebbe, Uganda, representing Lake Victoria Fish & Butchery. Show a believable real local shop with natural daylight, locally appropriate shelves, counters and everyday stock relevant to: Fresh tilapia and Nile perch from the landing site, plus beef, goat and chicken cut to order.. The scene should feel welcoming, ordinary and authentic, with Ugandan retail details and no people in focus. Frame the storefront interior for a landscape banner while keeping the central shop scene legible in a square center crop. No readable signs, words, prices, currency, logos, phone numbers, watermarks or brand marks. Real camera photograph only: no vector, illustration, icon, emoji, abstract background, CGI or collage."
+    },
+    {
+      "id": "pe_sunrise_bakers",
+      "name": "Sunrise Bakers Entebbe",
+      "path": "/practice-buy/shops/pe_sunrise_bakers.webp",
+      "prompt": "Create a wide 3:2 documentary-quality interior photograph of a fictional bakery in Entebbe, Uganda, representing Sunrise Bakers Entebbe. Show a believable real local shop with natural daylight, locally appropriate shelves, counters and everyday stock relevant to: Bread, buns, cakes and mandazi baked fresh from 6 a.m.. The scene should feel welcoming, ordinary and authentic, with Ugandan retail details and no people in focus. Frame the storefront interior for a landscape banner while keeping the central shop scene legible in a square center crop. No readable signs, words, prices, currency, logos, phone numbers, watermarks or brand marks. Real camera photograph only: no vector, illustration, icon, emoji, abstract background, CGI or collage."
+    },
+    {
+      "id": "pe_phones_hub",
+      "name": "Entebbe Phones & Electronics",
+      "path": "/practice-buy/shops/pe_phones_hub.webp",
+      "prompt": "Create a wide 3:2 documentary-quality interior photograph of a fictional electronics in Entebbe, Uganda, representing Entebbe Phones & Electronics. Show a believable real local shop with natural daylight, locally appropriate shelves, counters and everyday stock relevant to: Phones, chargers, earphones, power banks and small appliances with a one-month warranty.. The scene should feel welcoming, ordinary and authentic, with Ugandan retail details and no people in focus. Frame the storefront interior for a landscape banner while keeping the central shop scene legible in a square center crop. No readable signs, words, prices, currency, logos, phone numbers, watermarks or brand marks. Real camera photograph only: no vector, illustration, icon, emoji, abstract background, CGI or collage."
+    },
+    {
+      "id": "pe_shoreline_fashion",
+      "name": "Shoreline Fashion & Fabrics",
+      "path": "/practice-buy/shops/pe_shoreline_fashion.webp",
+      "prompt": "Create a wide 3:2 documentary-quality interior photo of a fictional fashion shop in Entebbe, Uganda, representing Shoreline Fashion & Fabrics. Show a realistic, attractive but everyday local store with soft daylight, locally plausible details, and real merchandise relevant to Ready-made clothes, kitenge fabric and shoes for the whole family.. No customer or worker in focus. Compose for a landscape banner while keeping the central scene clear when center-cropped as a square shop tile. No legible signs, written words, price labels, currency, logos, phone numbers, watermarks or recognizable brands. Real photographic image only, no vector, illustration, icon, emoji, abstract graphic, CGI or collage."
+    },
+    {
+      "id": "pe_hardware",
+      "name": "Bugonga Hardware & Paints",
+      "path": "/practice-buy/shops/pe_hardware.webp",
+      "prompt": "Create a wide 3:2 documentary-quality interior photo of a fictional hardware shop in Entebbe, Uganda, representing Bugonga Hardware & Paints. Show a realistic, attractive but everyday local store with soft daylight, locally plausible details, and real merchandise relevant to Cement, paint, plumbing and electrical fittings, tools and padlocks.. No customer or worker in focus. Compose for a landscape banner while keeping the central scene clear when center-cropped as a square shop tile. No legible signs, written words, price labels, currency, logos, phone numbers, watermarks or recognizable brands. Real photographic image only, no vector, illustration, icon, emoji, abstract graphic, CGI or collage."
+    },
+    {
+      "id": "pe_botanical_gifts",
+      "name": "Botanical Books & Gifts",
+      "path": "/practice-buy/shops/pe_botanical_gifts.webp",
+      "prompt": "Create a wide 3:2 documentary-quality interior photo of a fictional gifts shop in Entebbe, Uganda, representing Botanical Books & Gifts. Show a realistic, attractive but everyday local store with soft daylight, locally plausible details, and real merchandise relevant to Notebooks, school supplies, souvenirs and gift baskets near the Botanical Gardens.. No customer or worker in focus. Compose for a landscape banner while keeping the central scene clear when center-cropped as a square shop tile. No legible signs, written words, price labels, currency, logos, phone numbers, watermarks or recognizable brands. Real photographic image only, no vector, illustration, icon, emoji, abstract graphic, CGI or collage."
+    },
+    {
+      "id": "pe_lakeview_pharmacy",
+      "name": "Lakeview Pharmacy Entebbe",
+      "path": "/practice-buy/shops/pe_lakeview_pharmacy.webp",
+      "prompt": "Create a wide 3:2 documentary-quality interior photo of a fictional pharmacy shop in Entebbe, Uganda, representing Lakeview Pharmacy Entebbe. Show a realistic, attractive but everyday local store with soft daylight, locally plausible details, and real merchandise relevant to Licensed pharmacy in Entebbe town: everyday medicines, first aid, vitamins and baby care.. No customer or worker in focus. Compose for a landscape banner while keeping the central scene clear when center-cropped as a square shop tile. No legible signs, written words, price labels, currency, logos, phone numbers, watermarks or recognizable brands. Real photographic image only, no vector, illustration, icon, emoji, abstract graphic, CGI or collage."
+    },
+    {
+      "id": "pe_victoria_pharmacy",
+      "name": "Victoria Mall Pharmacy",
+      "path": "/practice-buy/shops/pe_victoria_pharmacy.webp",
+      "prompt": "Create a wide 3:2 documentary-quality interior photo of a fictional pharmacy shop in Entebbe, Uganda, representing Victoria Mall Pharmacy. Show a realistic, attractive but everyday local store with soft daylight, locally plausible details, and real merchandise relevant to Open late at Victoria Mall: pain relief, cold and flu, digestion and wellness.. No customer or worker in focus. Compose for a landscape banner while keeping the central scene clear when center-cropped as a square shop tile. No legible signs, written words, price labels, currency, logos, phone numbers, watermarks or recognizable brands. Real photographic image only, no vector, illustration, icon, emoji, abstract graphic, CGI or collage."
+    }
+  ]
+}

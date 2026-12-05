@@ -3,8 +3,19 @@ import { getPlatformEnvironment } from "../lib/settings.js";
 import { storePlan } from "./plans.js";
 import { hasColumn } from "../lib/schema.js";
 import { getOptions } from "../lib/option-settings.js";
+import { inPractice } from "../db/practice-context.js";
+import { PRACTICE_ENTEBBE_PRODUCTS, PRACTICE_ENTEBBE_STORES } from "@peebee/shared/practice-entebbe";
 
 type Row = Record<string, unknown>;
+
+const practiceStorePhotos = new Map(PRACTICE_ENTEBBE_STORES.map((store) => [store.id, store.logo_url]));
+const practiceProductPhotos = new Map(Object.values(PRACTICE_ENTEBBE_PRODUCTS).flat().map((product) => [product.id, product.image_url]));
+
+export function withPracticeStorePhotos(row: Row): Row {
+  if (!inPractice()) return row;
+  const photo = practiceStorePhotos.get(String(row.id));
+  return photo ? { ...row, logo_url: photo, banner_url: photo } : row;
+}
 
 /**
  * Structural rail: anything an anonymous caller can read is an allow-list, never `SELECT *`.
@@ -23,7 +34,8 @@ const PUBLIC_STORE_FIELDS = [
 
 export function toPublicStore(row: Row): Row {
   const out: Row = {};
-  for (const key of PUBLIC_STORE_FIELDS) if (key in row) out[key] = row[key];
+  const source = withPracticeStorePhotos(row);
+  for (const key of PUBLIC_STORE_FIELDS) if (key in source) out[key] = source[key];
   return out;
 }
 
@@ -36,6 +48,10 @@ const PUBLIC_PRODUCT_FIELDS = [
 export function toPublicProduct(row: Row): Row {
   const out: Row = {};
   for (const key of PUBLIC_PRODUCT_FIELDS) if (key in row) out[key] = row[key];
+  if (inPractice()) {
+    const photo = practiceProductPhotos.get(String(row.id));
+    if (photo) out.image_url = photo;
+  }
   // Wizard extras (migration 0164): the photo gallery and how the item gets to the buyer.
   const images = parseJson<unknown[]>(row.images_json);
   if (Array.isArray(images)) out.images = images.filter((u): u is string => typeof u === "string" && /^https?:\/\//.test(u)).slice(0, 20);
