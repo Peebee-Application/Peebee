@@ -3,6 +3,7 @@
    handlers; mark selection with aria-selected/pressed/checked or data-active.
    Carousels, bottom navigation, form fields and standalone actions stay separate. */
 .filter-bar.filter-bar {
+  --filter-selected-surface: var(--surface-card, 255 255 255);
   display: flex;
   align-items: stretch;
   flex-wrap: nowrap;
@@ -24,6 +25,7 @@
 .filter-bar.filter-bar > :is(button, a, [role="tab"]) {
   position: relative;
   flex-shrink: 0;
+  min-width: max-content;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -46,13 +48,17 @@
   transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
 }
 .filter-bar.filter-bar > :is(button, a, [role="tab"]):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [aria-current="page"], [data-active="true"], .is-active, .is-on) {
-  background: rgb(var(--surface-card, 255 255 255));
+  background: rgb(var(--filter-selected-surface));
   color: rgb(var(--color-ink, 10 10 10));
   box-shadow: var(--shadow-card, 0 1px 4px rgb(10 10 10 / .08));
 }
 .filter-bar.filter-bar > :is(button, a, [role="tab"]):focus-visible { outline: 2px solid rgb(var(--color-gold, 201 162 39)); outline-offset: -2px; }
 .filter-bar.filter-bar > button:disabled { opacity: .5; cursor: not-allowed; }
 .filter-bar.filter-bar > [data-pill-ind] { display: none; }
+:root[data-theme="dark"] .filter-bar { --filter-selected-surface: var(--surface-muted, 39 39 39); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .filter-bar { --filter-selected-surface: var(--surface-muted, 39 39 39); }
+}
 @media (prefers-reduced-motion: reduce) {
   .filter-bar.filter-bar > :is(button, a, [role="tab"]) { transition: none; }
 }

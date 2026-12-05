@@ -1,5 +1,5 @@
 /* Approved Buy refresh: the Home page's photographic heroes and simple cards. */
-.buy-home { padding-top: 20px; }
+.buy-home { padding-top: 16px; }
 .buy-home > .buy-hero { margin-top: 0; }
 .buy-home .buy-hero:not(.buy-hero--empty) { margin-inline: 0; width: 100%; }
 .buy-home .buy-hero__track { padding-inline: 0; scroll-padding-inline: 0; }
@@ -8,7 +8,7 @@
   position: relative;
   isolation: isolate;
   display: flex;
-  min-height: 210px;
+  min-height: 196px;
   background: rgb(var(--color-black-900));
   color: white;
   border-radius: 28px;
@@ -20,14 +20,14 @@
 .buy-home .buy-hero__slide::after,
 .buy-collection .shop-hero__slide::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, rgb(var(--color-black-900) / .85), rgb(var(--color-black-900) / .5) 52%, transparent); }
 .buy-home .buy-hero__copy,
-.buy-collection .shop-hero__copy { width: 100%; min-width: 0; padding: 20px; gap: 0; }
+.buy-collection .shop-hero__copy { width: 100%; min-width: 0; padding: 16px; gap: 0; }
 .buy-home .buy-hero__title,
 .buy-collection .shop-hero__title { max-width: 68%; font-size: 26px; font-weight: 750; line-height: 1.1; letter-spacing: -.025em; }
 .buy-home .buy-hero__sub,
 .buy-collection .shop-hero__sub { max-width: 75%; margin-top: 7px; color: white; font-size: 13px; font-weight: 550; line-height: 1.35; }
-.buy-home .buy-hero__price { margin-top: 10px; color: rgb(var(--color-gold-400)); font-size: 26px; font-weight: 750; }
+.buy-home .buy-hero__price { margin-top: 8px; color: rgb(var(--color-gold-400)); font-size: 24px; font-weight: 750; line-height: 1.2; }
 .buy-home .buy-hero__price sup { color: rgb(var(--color-cream-100)); font-size: 12px; font-weight: 600; }
-.buy-hero__actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.buy-hero__actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .buy-home .buy-hero__actions .buy-shop { min-height: 44px; margin-top: 0; padding-inline: 24px; font-size: 15px; font-weight: 750; }
 .buy-collection .shop-hero__cta { margin-top: auto; min-height: 44px; padding-inline: 24px; font-size: 15px; }
 .buy-collection .shop-hero { margin-inline: 0; width: 100%; }
@@ -50,6 +50,7 @@
 .buy-product__amt sup,
 .market-product-price sup { color: rgb(var(--color-ink-500)); font-size: 10px; font-weight: 600; }
 .buy-home .buy-product__row .buy-add { width: 38px; height: 38px; }
+.buy-home .buy-section { margin-block: 20px 8px; }
 .buy-home .buy-near__meta .is-open { color: rgb(var(--color-ink-500)); font-weight: 650; }
 .buy-home .buy-near__body b { white-space: normal; line-height: 1.25; }
 .buy-collection.shop-page { --shop-gutter: 20px; padding-top: 24px; }
