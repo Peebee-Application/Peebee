@@ -3,17 +3,19 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { ChevronRight, LayoutGrid } from "lucide-react";
+import { LayoutGrid } from "lucide-react";
 import { api, errorMessage } from "../../../lib/api";
 import { LiveStreamChannel, LiveStreamViewer, PinnedProduct } from "../../../components/LiveStreamViewer";
 import { FilterSearchBar } from "../../../components/FilterSearchBar";
-import { MarketProductCard, defaultVariant, productPricing, softCard, ugx } from "../../../components/marketplace/MarketplaceUI";
+import { MarketProductCard, defaultVariant, softCard } from "../../../components/marketplace/MarketplaceUI";
 import { ProductImage } from "../../../components/ProductImage";
 import { addToCart } from "../../../lib/cart";
 import { CartDrawer, CartDrawerTrigger } from "../../../components/CartDrawer";
 import { DigitalShelf } from "../../../components/marketplace/DigitalShelf";
 import { ServiceShelf, type ServiceItem } from "../../../components/marketplace/ServiceShelf";
 import { useCustomerLocation, formatDistanceKm, haversineKm } from "../../../lib/location";
+import { FeaturedProductSlider } from "../../../components/marketplace/FeaturedProductSlider";
+import { groupProductsForFeature, removeFeaturedProducts } from "../../../lib/product-shelves";
 
 interface StoreDetail {
   id: string;
@@ -153,19 +155,18 @@ export default function StoreDetailPage() {
     return true;
   });
 
-  const categoryNames = Array.from(
-    new Set(products.map((p) => p.category_name).filter((c): c is string => !!c)),
-  );
+  const categoryNames = Array.from(new Set(products.map((p) => p.category_name?.trim()).filter((c): c is string => !!c)));
   const chips = [
     "All",
     ...(products.some(isDeal) ? ["Deals"] : []),
     ...(categoryNames.length > 1 ? categoryNames : []),
   ];
 
-  // Feature a product with a real discount on the price the card shows.
-  const promoProduct = products.find((p) => productPricing(p).discount > 0) || products[0];
-  const promoPricing = promoProduct ? productPricing(promoProduct) : null;
-  const promoDiscount = promoPricing?.discount ?? 0;
+  const featureGroups = groupProductsForFeature(filteredProducts);
+  const listedProducts = removeFeaturedProducts(filteredProducts, featureGroups);
+
+  // Keep a pinned product available to the live shopping viewer.
+  const promoProduct = products.find(isDeal) || products[0];
   const promoDefault = promoProduct ? defaultVariant(promoProduct) : undefined;
 
   // Same default as the product page: first variant when the product has variants.
@@ -301,39 +302,10 @@ export default function StoreDetailPage() {
         />
       </div>
 
-      {/* Featured deal: compact, one line of copy. */}
-      {promoProduct && (
-        <Link
-          href={`/product/${promoProduct.id}`}
-          className={`${softCard} mt-4 flex items-center gap-3 p-2.5 pr-4 transition active:scale-[0.99]`}
-        >
-          <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-[16px] bg-[rgb(var(--surface-muted))]">
-            <ProductImage
-              src={promoProduct.image_url}
-              alt={promoProduct.title}
-              category={promoProduct.category_name || undefined}
-              className="h-full w-full object-cover"
-              aspectRatio="square"
-            />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-gold">
-              {promoDiscount ? `Featured deal · -${promoDiscount}%` : "Featured"}
-            </p>
-            <h2 className="mt-0.5 truncate text-sm font-bold text-ink">{promoProduct.title}</h2>
-            <p className="mt-0.5 whitespace-nowrap text-xs font-semibold tabular-nums text-ink">
-              {promoPricing?.from && <span className="mr-1 text-[11px] font-medium text-ink-500">from</span>}
-              {ugx(promoPricing?.price ?? promoProduct.price)}
-              {promoPricing?.compareAt != null ? (
-                <span className="ml-1.5 text-[10px] font-medium text-ink-500 line-through">
-                  {promoPricing.compareAt.toLocaleString()}
-                </span>
-              ) : null}
-            </p>
-          </div>
-          <ChevronRight className="h-4 w-4 shrink-0 text-ink-500" aria-hidden />
-        </Link>
-      )}
+      <section className="mt-4 space-y-3" aria-label="Featured category">
+        <h2 className="text-base font-bold text-ink">Featured category</h2>
+        {featureGroups.map((group) => <FeaturedProductSlider key={group.name} title={group.name} items={group.products} itemKey={(p) => p.id} renderItem={(p) => <MarketProductCard product={p} fallbackCategory={store.category} photoStyle size="featured" onAdd={() => addProduct(p)} />} />)}
+      </section>
 
       {/* Live now: slim row instead of a full-width banner. */}
       {store.is_live ? (
@@ -357,7 +329,7 @@ export default function StoreDetailPage() {
       ) : null}
 
       {/* =========================================================================
-          2-COLUMN PRODUCT GRID
+          Listed products
       ========================================================================= */}
       <section className="mt-3">
         <p className="mb-3 px-0.5 text-[11px] font-medium text-ink-500">
@@ -381,11 +353,12 @@ export default function StoreDetailPage() {
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-x-3 gap-y-5">
-            {filteredProducts.map((p) => (
+            {listedProducts.map((p) => (
               <MarketProductCard
                 key={p.id}
                 product={p}
                 fallbackCategory={store.category}
+                photoStyle
                 onAdd={() => addProduct(p)}
               />
             ))}
