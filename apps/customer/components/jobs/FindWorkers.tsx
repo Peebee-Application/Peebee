@@ -7,16 +7,20 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { FilterSearchBar } from "../FilterSearchBar";
 import { api } from "../../lib/api";
+import { workerPhotoSrc } from "../../lib/hire-home";
 import { Chip, cardClass, EmptyState, FailureNote, Field, JobsPage, Rating, Spinner, Unavailable } from "./JobsUI";
 import { fieldClass, formatUgx, jobsFailure, RATE_TYPE, type JobsFailure } from "./jobs-utils";
 import { useJobsConfig } from "./useJobsConfig";
 
 export function WorkerCard({ w, forJob }: { w: TalentWorker; forJob?: string | null }) {
+  const photo = workerPhotoSrc(w);
   return (
     <Link href={`/services/hire/workers/${encodeURIComponent(w.id)}${forJob ? `?forJob=${encodeURIComponent(forJob)}` : ""}`} className={`${cardClass} flex items-center gap-3 transition-transform active:scale-[0.99]`}>
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gold/15 text-base font-bold text-gold" aria-hidden>
-        {w.name.slice(0, 1).toUpperCase()}
-      </span>
+      {photo ? <img src={photo} alt="" width={48} height={48} loading="lazy" className="h-12 w-12 shrink-0 rounded-full object-cover object-top" /> : (
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gold/15 text-base font-bold text-gold" aria-hidden>
+          {w.name.slice(0, 1).toUpperCase()}
+        </span>
+      )}
       <span className="min-w-0 flex-1 space-y-0.5">
         <span className="flex items-center gap-1.5">
           <strong className="truncate text-sm">{w.name}</strong>

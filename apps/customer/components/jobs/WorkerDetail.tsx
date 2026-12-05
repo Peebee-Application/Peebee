@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
-import { durationLabel, HIRE_HOME, mediaSrc, parsePlan, periodLabel, planEndLabel, planQuery, planStartLabel, rateDetail } from "../../lib/hire-home";
+import { durationLabel, HIRE_HOME, mediaSrc, parsePlan, periodLabel, planEndLabel, planQuery, planStartLabel, rateDetail, workerPhotoSrc } from "../../lib/hire-home";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { EmptyState, FailureNote, secondaryBtn, BusyButton } from "./JobsUI";
 import { jobsFailure, type JobsFailure } from "./jobs-utils";
@@ -162,7 +162,7 @@ export function WorkerDetail({ id }: { id: string }) {
 function Hero({ w, role, onShare }: { w: TalentWorker; role: string; onShare: () => void }) {
   const router = useRouter();
   const img = useRef<HTMLImageElement | null>(null);
-  const photo = mediaSrc(w.photoUrl) ?? mediaSrc(w.coverUrl);
+  const photo = workerPhotoSrc(w) ?? mediaSrc(w.coverUrl);
 
   useEffect(() => {
     const el = img.current;
