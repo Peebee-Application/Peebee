@@ -13,12 +13,12 @@
   overflow-x: auto;
   overscroll-behavior-x: contain;
   margin-inline: 0;
-  padding: 4px;
+  padding: 5px;
   border: 0;
-  border-radius: 18px;
+  border-radius: 20px;
   background: rgb(var(--color-cream-100, 241 238 228));
   box-shadow: none;
-  scroll-padding-inline: 4px;
+  scroll-padding-inline: 5px;
   scrollbar-width: none;
 }
 .filter-bar::-webkit-scrollbar { display: none; }
@@ -30,16 +30,16 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 44px;
+  min-height: 49px;
   height: auto;
   margin: 0;
   padding: 8px 16px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 15px;
   background: transparent;
   color: rgb(var(--color-ink-500, 92 102 112));
   box-shadow: none;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   line-height: 1.25;
   text-align: center;
@@ -67,8 +67,8 @@
 .filter-search {
   --filter-selected-surface: var(--surface-card, 255 255 255);
   position: relative;
-  height: 52px;
-  border-radius: 18px;
+  height: 59px;
+  border-radius: 20px;
   background: rgb(var(--color-cream-100, 241 238 228));
   border: 1px solid var(--border-faint, rgba(10, 10, 10, 0.08));
   overflow: hidden;
@@ -86,7 +86,7 @@
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  padding-right: 54px;
+  padding-right: 60px;
   transition: opacity 200ms ease;
 }
 .filter-search-tabs::-webkit-scrollbar { display: none; }
@@ -96,23 +96,23 @@
 }
 .filter-search .filter-search-tab {
   flex: none;
-  min-height: 40px;
-  padding: 0 15px;
+  min-height: 47px;
+  padding: 0 16px;
   border: 0;
-  border-radius: 13px;
+  border-radius: 15px;
   background: transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 650;
   line-height: 1.25;
   white-space: nowrap;
   color: rgb(var(--color-ink-500, 92 102 112));
   transition: background-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
 }
-.filter-search .filter-search-tab svg { width: 16px; height: 16px; flex: none; }
+.filter-search .filter-search-tab svg { width: 17px; height: 17px; flex: none; }
 .filter-search .filter-search-tab:is([aria-selected="true"], [aria-checked="true"], [aria-pressed="true"], [data-active="true"], .is-on) {
   background: rgb(var(--filter-selected-surface));
   color: rgb(var(--color-ink, 10 10 10));
@@ -125,8 +125,8 @@
   top: 4px;
   right: 4px;
   bottom: 4px;
-  width: 44px;
-  border-radius: 14px;
+  width: 51px;
+  border-radius: 16px;
   background: rgb(var(--surface-input, 255 255 255));
   box-shadow: 0 2px 8px rgba(10, 10, 10, 0.09), 0 1px 2px rgba(10, 10, 10, 0.04);
   display: flex;
@@ -139,11 +139,11 @@
   right: 0;
   bottom: 0;
   width: 100%;
-  border-radius: 17px;
+  border-radius: 19px;
   box-shadow: none;
 }
 .filter-search .filter-search-trigger {
-  width: 44px;
+  width: 51px;
   height: 100%;
   flex: none;
   border: 0;
@@ -161,7 +161,7 @@
   height: 100%;
   border: 0;
   padding: 0 12px 0 0 !important;
-  font-size: 15px;
+  font-size: 16px;
   color: rgb(var(--color-ink, 10 10 10));
   background: transparent;
   outline: none;
@@ -181,7 +181,7 @@
 }
 .filter-search-clear,
 .filter-search-action {
-  width: 40px;
+  width: 44px;
   height: 100%;
   flex: none;
   border: 0;

@@ -128,7 +128,7 @@ export function FilterSearchBar({
           }}
           className="filter-search-trigger"
         >
-          <Search size={19} strokeWidth={2.2} aria-hidden />
+          <Search size={21} strokeWidth={2.2} aria-hidden />
         </button>
 
         {expanded && (

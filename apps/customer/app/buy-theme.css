@@ -457,7 +457,7 @@ html.buy-pull-page { overscroll-behavior-y: none; }
 }
 .buy-home img { color: transparent; }
 @keyframes buy-pulse { 50% { opacity: .35; } }
-.buy-composer.is-sticky { position: sticky; top: 12px; z-index: 6; border-radius: 18px; }
+.buy-composer.is-sticky { position: sticky; top: 12px; z-index: 6; border-radius: 20px; }
 .buy-composer.is-sticky[data-stuck] .filter-search { box-shadow: var(--shadow-float-capsule); }
 .buy-stick-sentinel { height: 1px; margin-bottom: -1px; pointer-events: none; }
 .buy-collection__pin {
@@ -483,7 +483,7 @@ html.buy-pull-page { overscroll-behavior-y: none; }
   z-index: 6;
   margin-inline: calc(-1 * var(--shop-gutter, 1rem));
   padding: 0;
-  border-radius: 18px;
+  border-radius: 20px;
 }
 .buy-collection__bar .shop-cats { margin-inline: 0; }
 .is-animated { position: relative; }

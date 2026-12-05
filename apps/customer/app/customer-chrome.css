@@ -119,7 +119,7 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
 }
 .customer-pane-edge--top {
   top: 0;
-  height: 78px;
+  height: 85px;
   background: linear-gradient(
     to bottom,
     rgb(var(--color-cream) / 0.96) 0%,
