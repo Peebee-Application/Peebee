@@ -1,5 +1,6 @@
 import { EDUCATION_STREAM_IDS, type EducationStream, type LearnSettings } from "@peebee/shared";
 import { getSetting, setSetting } from "../lib/settings.js";
+import { hasJitsiPrivateKey } from "./jitsi.js";
 
 /**
  * Peebee Learn is controlled from Admin: whether educators can build at all,
@@ -24,6 +25,25 @@ function hosts(raw: string | undefined): string {
   return (list.length ? list : ["zoom.us", "meet.google.com", "meet.jit.si", "teams.microsoft.com", "whereby.com"]).join(",");
 }
 
+/** Single Jitsi host name (strips protocol/path if pasted), falling back to meet.jit.si. */
+function jitsiHost(raw: string | undefined): string {
+  const cleaned = (raw ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  return /^[a-z0-9.-]+\.[a-z]{2,}$/.test(cleaned) ? cleaned : "meet.jit.si";
+}
+
+function jitsiPrefix(raw: string | undefined): string {
+  const cleaned = (raw ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
+  return cleaned || "peebee-learn";
+}
+
+function jitsiAppIdClean(raw: string | undefined): string {
+  return (raw ?? "").trim().replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 120);
+}
+
+function jitsiKeyIdClean(raw: string | undefined): string {
+  return (raw ?? "").trim().replace(/[^a-zA-Z0-9._/-]/g, "").slice(0, 180);
+}
+
 /** The two trial codes: six digits each and never the same. Anything else falls back to the defaults. */
 function trialCodes(a: string | undefined, b: string | undefined): { trialCodeA: string; trialCodeB: string } {
   const ok = (v: string | undefined): v is string => typeof v === "string" && /^\d{6}$/.test(v);
@@ -46,8 +66,12 @@ export async function getLearnSettings(): Promise<LearnSettings> {
     "learn_coupons_enabled", "learn_max_coupon_percent", "learn_bundles_enabled", "learn_max_bundle_courses", "learn_subscriptions_enabled", "learn_max_plans_per_school", "learn_max_plan_days",
     "learn_reviews_enabled", "learn_review_min_progress", "learn_qa_enabled", "learn_max_qa_chars", "learn_qa_posts_per_hour", "learn_messaging_enabled", "learn_calls_enabled", "learn_max_message_chars", "learn_messages_per_hour", "learn_announcements_enabled", "learn_cohorts_enabled", "learn_instructors_enabled", "learn_max_instructors",
     "learn_home_progress", "learn_home_tools", "learn_home_free_rail", "learn_home_rail_size",
+    "learn_jitsi_enabled", "learn_jitsi_domain", "learn_jitsi_app_id", "learn_jitsi_key_id", "learn_jitsi_room_prefix", "learn_jitsi_start_muted", "learn_jitsi_start_video_off",
   ] as const;
-  const v = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await getSetting(k)]))) as Record<(typeof keys)[number], string>;
+  const [v, jitsiPrivateKeySet] = await Promise.all([
+    Promise.all(keys.map(async (k) => [k, await getSetting(k)] as const)).then(Object.fromEntries) as Promise<Record<(typeof keys)[number], string>>,
+    hasJitsiPrivateKey(),
+  ]);
   return {
     enabled: v.learn_enabled !== "0",
     streams: streams(v.learn_streams),
@@ -129,6 +153,14 @@ export async function getLearnSettings(): Promise<LearnSettings> {
     homeToolsEnabled: v.learn_home_tools !== "0",
     homeFreeRailEnabled: v.learn_home_free_rail !== "0",
     homeRailSize: int(v.learn_home_rail_size, 8, 3, 20),
+    jitsiEnabled: v.learn_jitsi_enabled !== "0",
+    jitsiDomain: jitsiHost(v.learn_jitsi_domain),
+    jitsiAppId: jitsiAppIdClean(v.learn_jitsi_app_id),
+    jitsiKeyId: jitsiKeyIdClean(v.learn_jitsi_key_id),
+    jitsiPrivateKeySet,
+    jitsiRoomPrefix: jitsiPrefix(v.learn_jitsi_room_prefix),
+    jitsiStartMuted: v.learn_jitsi_start_muted !== "0",
+    jitsiStartVideoOff: v.learn_jitsi_start_video_off === "1",
   };
 }
 
@@ -213,5 +245,12 @@ export async function setLearnSettings(next: Partial<LearnSettings>): Promise<vo
   if (next.homeToolsEnabled != null) put("learn_home_tools", next.homeToolsEnabled ? "1" : "0");
   if (next.homeFreeRailEnabled != null) put("learn_home_free_rail", next.homeFreeRailEnabled ? "1" : "0");
   if (next.homeRailSize != null) put("learn_home_rail_size", String(next.homeRailSize));
+  if (next.jitsiEnabled != null) put("learn_jitsi_enabled", next.jitsiEnabled ? "1" : "0");
+  if (next.jitsiDomain != null) put("learn_jitsi_domain", jitsiHost(next.jitsiDomain));
+  if (next.jitsiAppId != null) put("learn_jitsi_app_id", jitsiAppIdClean(next.jitsiAppId));
+  if (next.jitsiKeyId != null) put("learn_jitsi_key_id", jitsiKeyIdClean(next.jitsiKeyId));
+  if (next.jitsiRoomPrefix != null) put("learn_jitsi_room_prefix", jitsiPrefix(next.jitsiRoomPrefix));
+  if (next.jitsiStartMuted != null) put("learn_jitsi_start_muted", next.jitsiStartMuted ? "1" : "0");
+  if (next.jitsiStartVideoOff != null) put("learn_jitsi_start_video_off", next.jitsiStartVideoOff ? "1" : "0");
   await Promise.all(writes);
 }

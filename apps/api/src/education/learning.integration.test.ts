@@ -488,3 +488,52 @@ test("deleting: a school with an upload but no learners is removed completely, i
     assert.equal(Number((await client.execute(`SELECT COUNT(*) AS n FROM ${table}`)).rows[0].n), 0, table);
   }
 });
+
+test("assignments: learner can upload a PDF attachment and hand it in without writing a text response", async () => {
+  const { call, raw, r2, mkUser, makeCourse } = await setup();
+  const owner = await mkUser("own_att");
+  const learner = await mkUser("lrn_att");
+  const { course, mod } = await makeCourse(owner);
+
+  const created = await call(`/studio/modules/${mod.id}/lessons`, {
+    token: owner,
+    body: {
+      title: "Lab report",
+      contentType: "assignment",
+      body: "Upload your PDF report.",
+      assignment: { instructions: "Submit a PDF or written summary.", maxPoints: 20, passPoints: 10 },
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const lessonId = created.json.lesson.id as string;
+
+  await call(`/learn/courses/${course.id}/enroll`, { token: learner, body: {} });
+
+  const pdfBytes = new TextEncoder().encode("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF");
+  const up = await raw(`/education/learn/lessons/${lessonId}/submission/attachment`, {
+    method: "PUT",
+    token: learner,
+    body: pdfBytes,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Length": String(pdfBytes.length),
+      "X-File-Name": encodeURIComponent("Lab Report.pdf"),
+    },
+  });
+  assert.equal(up.status, 201);
+  const upJson = (await up.json()) as Json;
+  assert.equal(r2.store.size, 1);
+  assert.equal(upJson.contentType, "application/pdf");
+  assert.ok(String(upJson.url).includes("/v1/education/submission-file/"));
+
+  const filePath = new URL(String(upJson.url)).pathname.replace(/^\/v1/, "");
+  const dl = await raw(filePath, { method: "GET" });
+  assert.equal(dl.status, 200);
+
+  const handIn = await call(`/learn/lessons/${lessonId}/submission`, {
+    token: learner,
+    body: { body: "", link: upJson.url },
+  });
+  assert.equal(handIn.status, 200, JSON.stringify(handIn.json));
+});
+

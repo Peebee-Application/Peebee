@@ -14,6 +14,7 @@ import { setLearnSettings } from "./settings.js";
 import { resetStudioCache } from "./studio.js";
 
 process.env.JWT_SECRET = "classroom-test-only-secret";
+process.env.CREDENTIALS_ENCRYPTION_KEY = "classroom-test-encryption-key";
 process.env.PUBLIC_API_URL = "https://api.test";
 process.env.CUSTOMER_APP_URL = "https://customer.test";
 
@@ -466,3 +467,78 @@ test("deleting a course, class or school takes its live sessions with it instead
   assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM edu_live_sessions")).rows[0]!.n), 0);
   void school; void cls;
 });
+
+test("Jitsi Meet API: admin settings store encrypted JaaS key and classroom join returns a signed RS256 meeting JWT", async () => {
+  const { generateKeyPairSync } = await import("node:crypto");
+  const { importSPKI, jwtVerify } = await import("jose");
+  const { room, request, mkUser, makeCourse, client } = await setup();
+  const host = await mkUser("host_jitsi");
+  const learner = await mkUser("lrn_jitsi");
+  await client.execute({
+    sql: "INSERT INTO users (id, phone, name, role, password_hash, admin_role) VALUES ('adm_jitsi', '+256700999001', 'Admin', 'admin', 'x', 'super_admin')",
+    args: [],
+  });
+  const adminToken = await signToken({ sub: "adm_jitsi", role: "admin" });
+
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  });
+
+  const patch = await request("/admin/learn-settings", {
+    method: "PATCH",
+    token: adminToken,
+    body: {
+      jitsiEnabled: true,
+      jitsiDomain: "8x8.vc",
+      jitsiAppId: "vpaas-magic-cookie-test123",
+      jitsiKeyId: "vpaas-magic-cookie-test123/key1",
+      jitsiPrivateKey: privateKey,
+      jitsiRoomPrefix: "peebee-live",
+      jitsiStartMuted: true,
+      jitsiStartVideoOff: true,
+    },
+  });
+  assert.equal(patch.status, 200, JSON.stringify(patch.json));
+  assert.equal(patch.json.learn.jitsiPrivateKeySet, true);
+  assert.equal("jitsiPrivateKey" in patch.json.learn, false, "private key must never be echoed back");
+
+  const get = await request("/admin/learn-settings", { token: adminToken });
+  assert.equal(get.status, 200);
+  assert.equal(get.json.learn.jitsiDomain, "8x8.vc");
+  assert.equal(get.json.learn.jitsiAppId, "vpaas-magic-cookie-test123");
+  assert.equal(get.json.learn.jitsiKeyId, "vpaas-magic-cookie-test123/key1");
+  assert.equal(get.json.learn.jitsiPrivateKeySet, true);
+  assert.equal(JSON.stringify(get.json).includes("BEGIN PRIVATE KEY"), false);
+
+  const logs = await client.execute("SELECT * FROM admin_activity_log ORDER BY created_at DESC LIMIT 5");
+  assert.ok(logs.rows.length >= 1);
+  for (const row of logs.rows) {
+    assert.equal(JSON.stringify(row).includes("BEGIN PRIVATE KEY"), false, "activity log must not record private key");
+  }
+
+  const { school } = await makeCourse(host);
+  const session = (await room("/sessions", { token: host, body: { title: "Jitsi Live", schoolId: school.id } })).json.session;
+  const joined = await room("/join", { token: learner, body: { code: session.code } });
+  assert.equal(joined.status, 200, JSON.stringify(joined.json));
+  const meeting = joined.json.session.meeting;
+  assert.ok(meeting, "join response includes Jitsi meeting config");
+  assert.equal(meeting.domain, "8x8.vc");
+  assert.ok(meeting.roomName.startsWith("vpaas-magic-cookie-test123/peebee-live-"));
+  assert.equal(meeting.startWithAudioMuted, true);
+  assert.equal(meeting.startWithVideoMuted, true);
+  assert.ok(typeof meeting.jwt === "string" && meeting.jwt.length > 50, "RS256 JaaS JWT is returned");
+
+  const spki = await importSPKI(publicKey, "RS256");
+  const verified = await jwtVerify(meeting.jwt, spki, { issuer: "chat", audience: "jitsi" });
+  assert.equal(verified.payload.sub, "vpaas-magic-cookie-test123");
+  assert.equal(verified.protectedHeader.kid, "vpaas-magic-cookie-test123/key1");
+
+  const state = await room(`/sessions/${session.id}/state`, { token: learner });
+  assert.equal(state.status, 200);
+  assert.equal(state.json.memberCount, 1);
+  assert.equal(state.json.members.length, 1);
+  assert.equal(state.json.meeting.domain, "8x8.vc");
+});
+

@@ -29,6 +29,7 @@ import type {
   ConsoleView,
   CueKind,
   CueTarget,
+  LiveMeetingConfig,
   LiveSessionSummary,
   PhoneState,
   TvDevice,
@@ -676,6 +677,19 @@ export function educationMethods(request: RequestFn) {
     async learnSubmitWork(lessonId: string, work: { body: string; link: string }) {
       return request<{ ok: true }>(`/v1/education/learn/lessons/${encodeURIComponent(lessonId)}/submission`, { method: "POST", body: JSON.stringify(work) });
     },
+    async learnUploadSubmissionAttachment(lessonId: string, file: File) {
+      return request<{ ok: true; url: string; fileName: string; contentType: string; sizeBytes: number }>(
+        `/v1/education/learn/lessons/${encodeURIComponent(lessonId)}/submission/attachment`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": file.type || "application/octet-stream",
+            "X-File-Name": encodeURIComponent(file.name.slice(0, 120)),
+          },
+          body: file,
+        },
+      );
+    },
     async learnCertificates() {
       return request<{ ok: true; certificates: LearnerCertificate[] }>("/v1/education/learn/certificates");
     },
@@ -791,7 +805,7 @@ export function educationMethods(request: RequestFn) {
       return request<{ ok: true; classes: { code: string; title: string; hostName: string; stream: EducationStream | null }[] }>("/v1/education/classroom/trial");
     },
     async classroomJoin(code: string) {
-      return request<{ ok: true; session: { id: string; title: string; hostName: string; pollSeconds: number } }>("/v1/education/classroom/join", { method: "POST", body: JSON.stringify({ code }) });
+      return request<{ ok: true; session: { id: string; title: string; hostName: string; pollSeconds: number; meeting?: LiveMeetingConfig | null } }>("/v1/education/classroom/join", { method: "POST", body: JSON.stringify({ code }) });
     },
     async classroomState(id: string, since?: number) {
       return request<PhoneState>(`/v1/education/classroom/sessions/${encodeURIComponent(id)}/state${since ? `?since=${since}` : ""}`);
@@ -809,7 +823,7 @@ export function educationMethods(request: RequestFn) {
     async adminGetLearnSettings() {
       return request<{ learn: LearnSettings }>("/v1/admin/learn-settings");
     },
-    async adminUpdateLearnSettings(learn: Partial<LearnSettings>) {
+    async adminUpdateLearnSettings(learn: Partial<LearnSettings> & { jitsiPrivateKey?: string | null }) {
       return request<{ learn: LearnSettings }>("/v1/admin/learn-settings", { method: "PATCH", body: JSON.stringify(learn) });
     },
     async adminDemoStatus() {

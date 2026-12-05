@@ -11,6 +11,7 @@ import { grantPro, listPro, revokePro } from "./pro.js";
 import { resolveCustomerByIdentifier } from "../wallet/service.js";
 import { DEMO_STEPS, DemoError, demoMissing, demoStatus, installDemoStep, removeDemo } from "./demo.js";
 import { getLearnSettings, setLearnSettings } from "./settings.js";
+import { saveJitsiPrivateKey } from "./jitsi.js";
 import { studioReady } from "./studio.js";
 
 /** Staff controls for Peebee Learn: the settings, and suspending a school that breaks the rules. Mounted at /v1. */
@@ -106,6 +107,14 @@ const settingsPatch = patchSchema(z
     homeToolsEnabled: z.boolean(),
     homeFreeRailEnabled: z.boolean(),
     homeRailSize: z.number().int().min(3).max(20),
+    jitsiEnabled: z.boolean(),
+    jitsiDomain: z.string().max(120),
+    jitsiAppId: z.string().max(120),
+    jitsiKeyId: z.string().max(180),
+    jitsiPrivateKey: z.string().max(16000).nullable(),
+    jitsiRoomPrefix: z.string().max(40),
+    jitsiStartMuted: z.boolean(),
+    jitsiStartVideoOff: z.boolean(),
   }));
 
 educationAdminRoutes.get("/admin/learn-settings", requirePermission("settings.view"), async (c) => {
@@ -120,7 +129,15 @@ educationAdminRoutes.patch("/admin/learn-settings", requirePermission("settings.
   const codeA = parsed.data.trialCodeA ?? before.trialCodeA;
   const codeB = parsed.data.trialCodeB ?? before.trialCodeB;
   if (codeA === codeB) return c.json({ error: "invalid_body", message: "The two trial class codes must be different." }, 400);
-  await setLearnSettings(parsed.data as never);
+  const { jitsiPrivateKey, ...rest } = parsed.data;
+  if (jitsiPrivateKey !== undefined) {
+    try {
+      await saveJitsiPrivateKey(jitsiPrivateKey);
+    } catch (err) {
+      return c.json({ error: "invalid_jitsi_key", message: err instanceof Error ? err.message : "Could not save private key." }, 400);
+    }
+  }
+  await setLearnSettings(rest as never);
   const after = await getLearnSettings();
   await logActivity({
     actor: c.get("user"),

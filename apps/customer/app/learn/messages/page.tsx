@@ -1,9 +1,11 @@
 "use client";
 import { LearningMessages } from "@peebee/shared/learning-messages";
+import { homeFont } from "../../../components/home/home-font";
 import { api } from "../../../lib/api";
+
 export default function Page() {
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-32 pt-5">
+    <div className={`ln-page ${homeFont.className}`}>
       <LearningMessages api={api} />
     </div>
   );

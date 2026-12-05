@@ -1,6 +1,23 @@
-import { BookOpen } from "lucide-react";
+import { GraduationCap } from "lucide-react";
 import Link from "next/link";
+import { homeFont } from "../home/home-font";
 
 export function LearnComingSoon({ title }: { title: string }) {
-  return <section className="space-y-6 px-5 py-6"><h1 className="page-title">{title}</h1><div className="rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-8 text-center"><BookOpen className="mx-auto mb-4 h-12 w-12 text-gold" aria-hidden /><h2 className="text-2xl font-bold">Coming soon</h2><p className="mt-3 text-sm text-ink-500">A new part of your learning journey is on its way.</p></div><Link href="/learn" className="inline-flex min-h-12 items-center rounded-full bg-gold px-6 font-bold text-ink-gold">Discover Learn</Link></section>;
+  return (
+    <div className={`ln-page ${homeFont.className}`}>
+      <header>
+        <h1 className="page-title">{title}</h1>
+      </header>
+      <div className="ln-card items-center py-8 text-center">
+        <span className="ph-icon-chip !h-14 !w-14 !basis-14" aria-hidden>
+          <GraduationCap size={26} />
+        </span>
+        <h2 className="text-2xl font-bold text-ink">Coming soon</h2>
+        <p className="max-w-xs text-sm text-ink-500">A new part of your learning journey is on its way.</p>
+        <Link href="/learn" className="ph-primary mt-2">
+          Discover Learn
+        </Link>
+      </div>
+    </div>
+  );
 }
