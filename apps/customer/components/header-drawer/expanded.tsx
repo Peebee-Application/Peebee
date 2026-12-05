@@ -85,7 +85,7 @@ function Seg({
   return (
     <div className="d-block">
       <div className="d-label">{label}</div>
-      <div className={`d-seg${cols === 4 ? " is-4" : ""}`} role="group" aria-label={label}>
+      <div className={`filter-bar d-seg${cols === 4 ? " is-4" : ""}`} role="group" aria-label={label}>
         {options.map((opt) => (
           <button
             key={opt.id}
@@ -129,7 +129,7 @@ function MapStyleBlock() {
         <Map size={14} strokeWidth={2} aria-hidden />
         Map style
       </div>
-      <div className="d-seg is-4" role="group" aria-label="Map style">
+      <div className="filter-bar d-seg is-4" role="group" aria-label="Map style">
         {MAP_STYLE.map((opt) => (
           <button
             key={opt.id}
@@ -619,7 +619,7 @@ export function NotificationsExpanded() {
           </button>
         )}
       </div>
-      <div className="d-seg" role="group" aria-label="Notification filter">
+      <div className="filter-bar d-seg" role="group" aria-label="Notification filter">
         <button type="button" aria-pressed={filter === "all"} className={filter === "all" ? "is-on" : ""} onClick={() => setFilter("all")}>All</button>
         <button type="button" aria-pressed={filter === "unread"} className={filter === "unread" ? "is-on" : ""} onClick={() => setFilter("unread")}>Unread</button>
       </div>

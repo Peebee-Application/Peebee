@@ -107,7 +107,7 @@ export function VideoPicker({ protectedPlayback, asset, onAsset }: { protectedPl
 
   return (
     <div className="space-y-3">
-      <div className="flex gap-2" role="tablist" aria-label="Add a video">
+      <div className="filter-bar flex gap-2" role="tablist" aria-label="Add a video">
         <Chip active={mode === "upload"} onClick={() => setMode("upload")}><Upload className="mr-1.5 inline h-4 w-4" aria-hidden />Upload</Chip>
         {byoEnabled && <Chip active={mode === "bring"} onClick={() => setMode("bring")}><Link2 className="mr-1.5 inline h-4 w-4" aria-hidden />Bring a video</Chip>}
       </div>

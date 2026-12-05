@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, Search, X } from "lucide-react";
+import { ChevronRight, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
@@ -79,8 +79,8 @@ function Shell({ title, id, query, onQuery, placeholder, filters, active, onSele
       <h1 id={id} tabIndex={-1} className="page-title outline-none">{title}</h1>
       <label className="field-box shop-search relative mt-4">
         <span className="sr-only">Search</span>
-        <Search className="h-4 w-4 shrink-0 text-ink-500" aria-hidden />
-        <input type="search" value={query} onChange={(e) => onQuery(e.target.value)} placeholder={placeholder} />
+        <Search className="h-[22px] w-[22px] shrink-0 text-ink-500" aria-hidden />
+        <input type="search" aria-label={placeholder} value={query} onChange={(e) => onQuery(e.target.value)} placeholder={placeholder} />
         {query && (
           <button type="button" onClick={() => onQuery("")} aria-label="Clear search" className="shop-iconbtn">
             <X className="h-4 w-4" />
@@ -197,18 +197,19 @@ export function NearbyCollection() {
             const service = [truthy(s.delivery_enabled ?? 1) ? "Delivery" : null, truthy(s.pickup_enabled) ? "Pickup" : null, "Escrow"].filter(Boolean).join(" · ");
             return (
               <PushLink key={s.id} href={`/store/${s.id}`} className="buy-press flex items-center gap-3.5 rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3.5 shadow-[var(--shadow-card)]">
-                <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-[18px] bg-[rgb(var(--surface-muted))] text-sm font-bold text-ink">
+                <span className="buy-nearby-image grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-[18px] bg-[rgb(var(--surface-muted))] text-sm font-bold text-ink">
                   {(s.banner_url || s.logo_url) ? <img src={(s.banner_url || s.logo_url)!} alt="" className="h-full w-full object-cover" /> : s.name.slice(0, 2).toUpperCase()}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-bold text-ink">{s.name}</span>
+                  <span className="buy-nearby-name block text-sm font-bold text-ink">{s.name}</span>
                   <span className="mt-0.5 block text-xs font-semibold text-ink-500">
-                    <span className={open ? "text-[rgb(var(--color-green))]" : undefined}>{open ? "Open" : "Closed"}</span>
+                    <span>{open ? "Open" : "Closed"}</span>
                     {s.distance_km != null ? ` · ${formatDistanceKm(s.distance_km)}` : ""}
                     {s.min_order_amount ? ` · Min ${ugx(s.min_order_amount)}` : ""}
                   </span>
                   <span className="mt-1 block text-[11px] font-semibold text-ink-500">{service}</span>
                 </span>
+                <ChevronRight className="h-5 w-5 shrink-0 text-ink-500" aria-hidden />
               </PushLink>
             );
           })}

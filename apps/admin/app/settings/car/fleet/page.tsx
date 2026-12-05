@@ -65,14 +65,14 @@ export default function CarFleetPage() {
   return (
     <SettingsPageShell title="Car fleet" loading={loading}>
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className="filter-bar flex gap-2 overflow-x-auto pb-1">
         {TABS.map(([id, label]) => (
           <button
             key={id}
             type="button"
             onClick={() => setTab(id)}
             className={`${smallBtn} shrink-0 ${tab === id ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}
-          >
+           data-active={tab === id}>
             {label}
           </button>
         ))}

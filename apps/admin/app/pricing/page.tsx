@@ -102,7 +102,7 @@ export default function PricingPage() {
     <SettingsPageShell title="Pricing" description="How much a ride or delivery costs: the price per km and minimum for each service, how the rate falls on long trips, multipliers for fuel, rush hour and weather, and fees. Everything here applies to new bookings straight away; past orders keep their price." loading={false}>
       <form onSubmit={save} className="space-y-4">
         <Card title="Service" hint="Each service has its own price and rules.">
-          <div className="flex flex-wrap gap-2">
+          <div className="filter-bar flex flex-wrap gap-2">
             {FARE_SERVICES.map((s) => (
               <button key={s} type="button" aria-pressed={service === s} onClick={() => setService(s)} className={`rounded-full px-4 py-2 text-sm font-bold ${service === s ? "bg-gold text-ink" : "bg-surface-muted text-ink-500"}`}>{FARE_SERVICE_LABEL[s]}</button>
             ))}

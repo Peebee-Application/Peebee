@@ -300,7 +300,7 @@ export default function JobsHomePage() {
       {activeOrders.length > 0 && tab === "jobs" && <Link href={`/jobs/${activeOrders[0].id}`} className="home-card flex min-h-16 items-center justify-between gap-3 !p-4"><span><strong className="block text-lg">Continue your active job</strong><span className="text-base text-ink-500">{jobTitle(activeOrders[0])} · {stageLabel(activeOrders[0].stage, activeOrders[0].type, !!activeOrders[0].is_ride)}</span></span><ChevronRight className="h-6 w-6 shrink-0" aria-hidden /></Link>}
       {error && <p role="alert" className="rounded-xl bg-gold/10 px-4 py-3 text-base text-ink">{error}</p>}
 
-      <div role="tablist" aria-label="Jobs" className="grid grid-cols-2 gap-2 rounded-2xl bg-[rgb(var(--surface-muted))] p-1.5">
+      <div role="tablist" aria-label="Jobs" className="filter-bar grid grid-cols-2 gap-2 rounded-2xl bg-[rgb(var(--surface-muted))] p-1.5">
         {([
           { id: "jobs", label: t("nav_jobs"), icon: Briefcase, count: riderOnline ? availableJobs.length + relayLegs.length : 0 },
           { id: "mine", label: t("home_your_jobs"), icon: ClipboardList, count: activeOrders.length },
@@ -348,7 +348,7 @@ export default function JobsHomePage() {
                   <div
                     role="group"
                     aria-label={t("home_categories")}
-                    className={`grid gap-2 overflow-visible pr-3 pt-2 ${
+                    className={`filter-bar grid gap-2 overflow-visible pr-3 pt-2 ${
                       filterTypes.length === 4
                         ? "grid-cols-6 min-[400px]:grid-cols-5"
                         : filterTypes.length === 3

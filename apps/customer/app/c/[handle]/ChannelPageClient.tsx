@@ -120,7 +120,7 @@ export function ChannelPageClient({ handle }: { handle: string }) {
           {data.membership && <p className="rounded-2xl bg-gold/15 px-4 py-3 text-sm font-semibold text-gold">You are a member until {new Date(`${data.membership.currentPeriodEnd.replace(" ", "T")}Z`).toLocaleDateString()}{!data.membership.autoRenew ? " (not renewing)" : ""}</p>}
         </div>
 
-        <div role="tablist" className="mt-4 flex gap-2 overflow-x-auto px-4">
+        <div role="tablist" className="filter-bar mt-4 flex gap-2 overflow-x-auto px-4">
           {tabs.filter((t) => t.show).map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold ${tab === t.id ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>{t.label}</button>
           ))}

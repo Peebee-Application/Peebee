@@ -167,7 +167,7 @@ export default function StageReportsPage() {
         </div>
       </div>
 
-      <div className="flex gap-1 rounded-full bg-[rgb(var(--surface-muted))] p-1">
+      <div className="filter-bar flex gap-1 rounded-full bg-[rgb(var(--surface-muted))] p-1">
         {TABS.map((t) => (
           <button
             key={t}
@@ -176,7 +176,7 @@ export default function StageReportsPage() {
             className={`flex-1 rounded-full py-1.5 text-[11px] font-bold ${
               tab === t ? "bg-gold text-ink-gold" : "text-ink-500"
             }`}
-          >
+           data-active={tab === t}>
             {t}
           </button>
         ))}

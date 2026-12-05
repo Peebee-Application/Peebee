@@ -175,16 +175,18 @@ export function EatHome() {
         <button type="button" className="eh-filt" aria-label="Distance filter" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}><SlidersHorizontal aria-hidden="true" /></button>
       </div>
       {showFilters && (
-        <div className="eh-filters" role="group" aria-label="Distance">
+        <>
+        <div className="filter-bar eh-filters" role="group" aria-label="Distance">
           {RADII.map((r) => (
             <button key={r} type="button" className={`eh-chip ${radiusKm === r ? "is-on" : ""}`} aria-pressed={radiusKm === r} disabled={!located}
               onClick={() => { setRadiusKm(r); setShowFilters(false); }}>Within {r} km</button>
           ))}
-          {!located && <p className="eh-note">Set your location to filter by distance.</p>}
         </div>
+        {!located && <p className="eh-note">Set your location to filter by distance.</p>}
+        </>
       )}
 
-      <div className="eh-chips" role="group" aria-label="Food">
+      <div className="filter-bar eh-chips" role="group" aria-label="Food">
         {EAT_CHIPS.map((c) => {
           const Icon = CHIP_ICONS[c.id];
           return <button key={c.id} type="button" className={`eh-chip ${chip === c.id && !term ? "is-on" : ""}`} aria-pressed={chip === c.id && !term} onClick={() => pickChip(c.id)}><Icon aria-hidden="true" />{c.label}</button>;

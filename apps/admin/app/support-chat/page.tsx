@@ -30,7 +30,7 @@ export default function SupportChatPage() {
   return (
     <div className="admin-page space-y-5 px-4 pb-6 pt-4 lg:px-8 lg:pt-2">
       <PageHeader title="Support chat" backHref="/" description="Visitors on the website talk to the AI assistant first and can ask for a person. Chats waiting for a person appear here." />
-      <div role="tablist" aria-label="Support chat" className="flex gap-2">
+      <div role="tablist" aria-label="Support chat" className="filter-bar flex gap-2">
         {(["inbox", ...(canManage || hasPermission(role, "settings.view") ? ["settings"] : [])] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t as "inbox" | "settings")}
             className={`min-h-10 rounded-full border px-4 text-xs font-bold transition ${tab === t ? "border-gold bg-gold/15 text-ink" : "border-ink/10 text-ink-600"}`}>

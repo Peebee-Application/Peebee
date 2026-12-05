@@ -418,7 +418,7 @@ export default function CustomerLearnPage() {
           </div>
 
           {/* Primary Workspace Switcher (Scrollable on small screens, never squished) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-1 self-start sm:self-auto max-w-full">
+          <div className="filter-bar flex items-center gap-1.5 overflow-x-auto no-scrollbar rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-1 self-start sm:self-auto max-w-full">
             {(
               [
                 { id: "explore", label: "Explore", icon: BookOpen },
@@ -444,7 +444,7 @@ export default function CustomerLearnPage() {
                       ? "bg-gold text-ink-gold"
                       : "text-ink-500 hover:text-ink"
                   }`}
-                >
+                 data-active={isActive}>
                   <Icon className="h-3.5 w-3.5 shrink-0" />
                   <span>{tab.label}</span>
                 </button>
@@ -478,7 +478,7 @@ export default function CustomerLearnPage() {
 
         {/* Education Stream Pills (Only shown when browsing Explore or Live rooms) */}
         {(activeTab === "explore" || activeTab === "live") && !selectedCourse && !activeLiveMeeting && (
-          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+          <div className="filter-bar flex gap-2 overflow-x-auto no-scrollbar pb-1">
             <button
               type="button"
               onClick={() => {
@@ -490,7 +490,7 @@ export default function CustomerLearnPage() {
                   ? "bg-gold text-ink-gold"
                   : "bg-[rgb(var(--surface-muted))] text-ink-500 hover:text-ink"
               }`}
-            >
+             data-active={streamFilter === "all"}>
               All Streams ({courses.length})
             </button>
             {EDUCATION_STREAMS.map((s) => {
@@ -508,7 +508,7 @@ export default function CustomerLearnPage() {
                       ? "bg-gold text-ink-gold"
                       : "bg-[rgb(var(--surface-muted))] text-ink-500 hover:text-ink"
                   }`}
-                >
+                 data-active={active}>
                   {s.title} · {s.ageBracket}
                 </button>
               );

@@ -358,7 +358,7 @@ export default function RentPage() {
               <p className="text-sm text-ink-500">Choose a car first. You’ll confirm dates, licence and renter checks before payment.</p>
             </div>
             {vehicles && vehicles.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-1">
+              <div className="filter-bar flex flex-wrap gap-1.5 pt-1">
                 {[
                   { id: "all", label: `All (${vehicles.length})` },
                   { id: "vip", label: "👑 VIP Fleet (500k+)", isVip: true },
@@ -375,7 +375,7 @@ export default function RentPage() {
                         ? tab.isVip ? "bg-gold text-ink-gold shadow-sm" : "bg-ink text-white dark:bg-white dark:text-black"
                         : "bg-ink/5 text-ink-500 hover:bg-ink/10 dark:bg-white/10 dark:text-ink-400"
                     }`}
-                  >
+                   data-active={fleetFilter === tab.id}>
                     {tab.label}
                   </button>
                 ))}

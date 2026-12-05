@@ -111,7 +111,7 @@ export default function ServicesPage() {
             </div>
             <p className="text-xs text-ink-500">{MODULE_OFFLINE_DISPLAYS.find((d) => d.id === display)?.hint}</p>
           </div>
-          {!sync && <div role="tablist" aria-label="World" className="grid grid-cols-2 gap-1 rounded-full bg-[rgb(var(--surface-muted))] p-1 sm:inline-grid sm:min-w-[22rem]">
+          {!sync && <div role="tablist" aria-label="World" className="filter-bar grid grid-cols-2 gap-1 rounded-full bg-[rgb(var(--surface-muted))] p-1 sm:inline-grid sm:min-w-[22rem]">
             {WORLDS.map((w) => (
               <button key={w.id} type="button" role="tab" aria-selected={world === w.id} onClick={() => setWorld(w.id)}
                 className={`min-h-10 rounded-full px-4 text-sm font-bold transition ${world === w.id ? "bg-[rgb(var(--surface-card))] text-ink shadow-sm" : "text-ink-500"}`}>

@@ -299,7 +299,7 @@ export default function AccountPage() {
 
       <SubscriptionCard />
 
-      <div role="tablist" aria-label={t("account_title")} className="grid grid-cols-2 gap-1 rounded-2xl bg-[rgb(var(--surface-muted))] p-1">
+      <div role="tablist" aria-label={t("account_title")} className="filter-bar grid grid-cols-2 gap-1 rounded-2xl bg-[rgb(var(--surface-muted))] p-1">
         {([
           { id: "profile", label: "Profile", icon: User },
           { id: "settings", label: "Settings", icon: Settings },

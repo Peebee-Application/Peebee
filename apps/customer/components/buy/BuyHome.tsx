@@ -3,24 +3,23 @@ import { customerScrollTop } from "../../lib/customer-scroll";
 
 import { DEFAULT_PRODUCT_VARIATIONS, DEFAULT_SHOPPING_UNIT_SETTINGS, resolveProductVariations, type OrderRow, type ProductOption, type ProductVariationSettings, type ShoppingUnitSettings } from "@peebee/shared";
 import {
-  ArrowLeftRight, Camera, ChevronDown, ChevronRight, Flame, List, Loader2, MapPin, Mic, Play, Plus, Search, ShieldCheck, ShoppingBag, Square, Store, X,
+  ArrowLeftRight, Camera, ChevronRight, Flame, List, Loader2, Mic, Play, Plus, Search, ShieldCheck, Square, Store, X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../../lib/api";
-import { useAuth } from "../../lib/auth-context";
 import {
   BUY_DEALS_HREF, BUY_NEARBY_HREF, BUY_SPOTLIGHT_PULL_MAX, buyCategoryNames, buyFeaturedSpots, buyHeroSlidesFromCatalog, matchPrice, parseListText, shoppingStageLabel, spotlightPullDecision, unitLabel,
 } from "../../lib/buy-home";
 import { addToCart, useCart, useEarlierCarts, type CartItem } from "../../lib/cart";
 import { CartDrawer } from "../CartDrawer";
-import { Crossfade, PushLink, RollingCount, SnapDots, useBuyHomeChrome, useFadeImages, useHeroAutoplay, usePillIndicator, useSnapTrack } from "./motion";
+import { Crossfade, PushLink, SnapDots, useBuyHomeChrome, useFadeImages, useHeroAutoplay, useSnapTrack } from "./motion";
 import { formatDistanceKm, haversineKm, useCustomerLocation } from "../../lib/location";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { productPricing, type MarketVariant } from "../../lib/product-pricing";
 import { addSpotlightItemToCart } from "../../lib/spotlight-cart";
-import { useLocationLabel } from "../../lib/use-location-label";
+import { CategoryChips } from "../marketplace/MarketplaceUI";
 import { ShoppingListModal } from "../home/ShoppingListModal";
 import { ShoppingExtras } from "../shopping/ShoppingExtras";
 import { ProductQuickAdd } from "./ProductQuickAdd";
@@ -156,8 +155,6 @@ function useSpotlightPull(blocked: boolean) {
 
 export function BuyHome() {
   const router = useRouter();
-  const { user } = useAuth();
-  const { label: placeLabel } = useLocationLabel();
   const { lat, lng } = useCustomerLocation();
   const cart = useCart();
   const { carts: earlier } = useEarlierCarts();
@@ -349,7 +346,7 @@ export function BuyHome() {
     const byTitle = key ? products.find((p) => p.image_url?.startsWith("/") && p.title.toLowerCase().includes(key))?.image_url : null;
     const sameStore = products.find((p) => p.store_id === sp.store_id && p.image_url?.startsWith("/"))?.image_url;
     const store = stores.find((x) => x.id === sp.store_id);
-    return localImg(own, byTitle, product?.image_url, sp.poster_url, sameStore, store?.banner_url, store?.logo_url, sp.store_logo);
+    return own || product?.image_url || localImg(byTitle, sp.poster_url, sameStore, store?.banner_url, store?.logo_url, sp.store_logo);
   };
   const slides = useMemo(() => {
     const featured = buyFeaturedSpots(spots);
@@ -370,7 +367,6 @@ export function BuyHome() {
   const categories = useMemo(() => buyCategoryNames(products), [products]);
   const activeCategory = category !== "All" && categories.includes(category) ? category : "All";
   const catNames = ["All", ...categories];
-  const catRef = usePillIndicator(Math.max(0, catNames.indexOf(activeCategory)));
   const scopedProducts = useMemo(
     () => (activeCategory === "All" ? products : products.filter((p) => p.category_name?.trim() === activeCategory)),
     [products, activeCategory],
@@ -409,9 +405,6 @@ export function BuyHome() {
   // Inside the list flow the nav's Home becomes Back to the Buy home.
   useRegisterNavBack(listOpen, () => setListOpen(false));
 
-  const firstName = user?.name?.trim().split(/\s+/)[0];
-  const hour = new Date().getHours();
-  const greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const chips = showAllChips ? priced : priced.slice(0, 4);
   const productsLoaded = productLoadKey === `${lat ?? ""}:${lng ?? ""}`;
   const nothingLoaded = loaded && productsLoaded && !stores.length && !spots.length;
@@ -421,6 +414,7 @@ export function BuyHome() {
   return (
     <div ref={rootRef} className="buy-home customer-nav-content-clearance mx-auto max-w-lg">
       <p ref={statusRef} className="sr-only" role="status" />
+      <h1 className="page-title sr-only">Buy</h1>
       <div className="buy-pull" aria-hidden="true">
         <div className="buy-pull__card">
           <p className="buy-pull__top"><Flame className="h-4 w-4" aria-hidden />Stream</p>
@@ -435,18 +429,19 @@ export function BuyHome() {
           )}
         </div>
       </div>
-      <p className="buy-pull-hint">
-        <ChevronDown className="h-4 w-4" aria-hidden />
-        <span>Pull down for Stream</span>
-      </p>
 
-      <div className="buy-loc">
-        <p className="buy-pill"><MapPin className="h-4 w-4 shrink-0 buy-gold" aria-hidden /><span className="truncate">{placeLabel ?? "Your location"}</span></p>
-        <button type="button" className="buy-iconbtn" aria-label={`Bag, ${cart.totalQuantity} item${cart.totalQuantity === 1 ? "" : "s"}`} onClick={() => setBagOpen(true)}>
-          <ShoppingBag className="h-[19px] w-[19px]" aria-hidden />
-          {cart.totalQuantity > 0 && <span className="buy-badge"><RollingCount value={cart.totalQuantity} /></span>}
-        </button>
-      </div>
+      {!loaded && <div className="buy-skel" aria-hidden="true"><i /><i /></div>}
+      {slides.length > 0 ? (
+        <HeroCarousel key={slides.map((s) => s.id).join("|")} slides={slides} imageFor={spotImg} onAdd={(sp) => (sp.product ? addSpotlightItemToCart({ ...sp, product: sp.product }, (id) => api.getMarketplaceProduct(id)) : Promise.resolve())} />
+      ) : loaded ? (
+        <section className="buy-hero buy-hero--empty" aria-label="Featured from nearby shops">
+          <Store className="h-6 w-6 buy-gold" aria-hidden />
+          <p>Nothing featured right now</p>
+          <span>Nearby shops will show here when they have something on offer.</span>
+        </section>
+      ) : null}
+
+      {categories.length > 0 && <div className="buy-categories"><CategoryChips items={catNames} active={activeCategory} onSelect={setCategory} /></div>}
 
       <div ref={sentinelRef} className="buy-stick-sentinel" aria-hidden />
       <section
@@ -457,7 +452,7 @@ export function BuyHome() {
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setComposerOpen(false); }}
       >
         <div className={`field-box buy-search${composerActive ? " is-open" : ""}`}>
-          <Search className="buy-search__icon h-[18px] w-[18px]" aria-hidden />
+          <Search className="buy-search__icon h-[22px] w-[22px]" aria-hidden />
           <label className="sr-only" htmlFor="buy-list">Your shopping list</label>
           <textarea
             id="buy-list" rows={composerActive ? 2 : 1} value={text} onChange={(e) => setText(e.target.value)}
@@ -465,10 +460,10 @@ export function BuyHome() {
             className="buy-text"
           />
           <button type="button" className="buy-search__btn" aria-pressed={composerMode === "snap"} aria-label="Snap a photo of your list" onClick={() => { setComposerMode("snap"); setComposerOpen(true); fileRef.current?.click(); }}>
-            <Camera className="h-[18px] w-[18px]" aria-hidden />
+            <Camera className="h-[22px] w-[22px]" aria-hidden />
           </button>
           <button type="button" className="buy-search__btn" aria-pressed={listening || composerMode === "speak"} aria-label={listening ? "Stop listening" : "Speak your list"} onClick={() => void startSpeak()}>
-            {listening ? <Square className="h-4 w-4 fill-current" aria-hidden /> : <Mic className="h-[18px] w-[18px]" aria-hidden />}
+            {listening ? <Square className="h-5 w-5 fill-current" aria-hidden /> : <Mic className="h-[22px] w-[22px]" aria-hidden />}
           </button>
           <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { onSnap(e.target.files?.[0]); e.target.value = ""; }} />
         </div>
@@ -517,31 +512,8 @@ export function BuyHome() {
         )}
       </section>
 
-      <h1 className="page-title mt-5">Buy</h1>
+      <Link href="/spotlight" className="buy-quick"><Flame className="h-[22px] w-[22px]" aria-hidden />Stream</Link>
       <ShoppingExtras />
-
-      {!loaded && <div className="buy-skel" aria-hidden="true"><i /><i /></div>}
-
-      {categories.length > 0 && (
-        <div ref={catRef} className="buy-cats is-animated" role="tablist" aria-label="Categories">
-          <span data-pill-ind="" className="buy-ind" aria-hidden />
-          {catNames.map((name) => (
-            <button key={name} type="button" role="tab" className="buy-cat" aria-selected={activeCategory === name} onClick={() => setCategory(name)}>{name}</button>
-          ))}
-        </div>
-      )}
-
-      {slides.length > 0 ? (
-        <HeroCarousel key={slides.map((s) => s.id).join("|")} slides={slides} imageFor={spotImg} onAdd={(sp) => (sp.product ? addSpotlightItemToCart({ ...sp, product: sp.product }, (id) => api.getMarketplaceProduct(id)) : Promise.resolve())} />
-      ) : loaded ? (
-        <section className="buy-hero buy-hero--empty" aria-label="Featured from nearby shops">
-          <Store className="h-6 w-6 buy-gold" aria-hidden />
-          <p>Nothing featured right now</p>
-          <span>Nearby shops will show here when they have something on offer.</span>
-        </section>
-      ) : null}
-
-      <Link href="/spotlight" className="buy-quick"><Flame className="h-[18px] w-[18px]" aria-hidden />Stream</Link>
 
       {active && (
         <Link href={`/orders/${active.id}`} className="buy-card buy-order" aria-label="Your shopping order">
@@ -680,22 +652,22 @@ function HeroCarousel({ slides, imageFor, onAdd }: { slides: Spot[]; imageFor: (
     const copy = heroText(sp);
     const img = imageFor(sp);
     const product = sp.product;
-    const price = product && product.price > 0 ? ugx(product.price) : null;
-    const productLine = product?.title && product.title !== copy.title ? `${product.title}${price ? ` · ${price}` : ""}` : price;
     const shopHref = product?.id ? `/product/${product.id}` : `/store/${sp.store_id}`;
     return (
       <article key={clone ? `${sp.id}-loop` : sp.id} data-product-source={clone ? undefined : sp.product?.id || undefined} className="buy-hero__slide" aria-hidden={clone || undefined} aria-label={copy.title}>
         <div className="buy-hero__copy">
           <p className="buy-hero__title">{copy.title}</p>
           {copy.sub && <p className="buy-hero__sub">{copy.sub}</p>}
-          {productLine && <p className="buy-hero__price">{productLine}</p>}
-          <PushLink href={shopHref} className="buy-shop" tabIndex={clone ? -1 : undefined}>Shop now</PushLink>
+          {product && product.price > 0 && <p className="buy-hero__price"><sup>UGX</sup> {product.price.toLocaleString("en-UG")}</p>}
+          <div className="buy-hero__actions">
+            <PushLink href={shopHref} className="buy-shop" tabIndex={clone ? -1 : undefined}>Shop now</PushLink>
+            {product?.id && <AddButton label={`Add ${product.title}`} tabIndex={clone ? -1 : undefined} onAdd={() => onAdd(sp)} />}
+          </div>
         </div>
         <div className="buy-hero__media">
           <PushLink href={shopHref} className="buy-hero__photo" tabIndex={-1} aria-label={`View ${sp.product?.title || sp.store_name}`}>
             {img && <img src={img} alt="" loading={i === 0 && !clone ? "eager" : "lazy"} />}
           </PushLink>
-          {sp.product?.id && <AddButton label={`Add ${sp.product.title}`} className="buy-hero__add" onAdd={() => onAdd(sp)} />}
         </div>
       </article>
     );
@@ -706,11 +678,13 @@ function HeroCarousel({ slides, imageFor, onAdd }: { slides: Spot[]; imageFor: (
       className="buy-hero"
       aria-roledescription="carousel"
       aria-label="Featured from nearby shops"
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false); }}
       onPointerEnter={() => setPaused(true)}
-      onPointerLeave={() => setPaused(false)}
+      onPointerLeave={(event) => setPaused(event.currentTarget.contains(document.activeElement))}
       onPointerDown={() => setPaused(true)}
-      onPointerUp={() => setPaused(false)}
-      onPointerCancel={() => setPaused(false)}
+      onPointerUp={(event) => setPaused(event.currentTarget.contains(document.activeElement))}
+      onPointerCancel={(event) => setPaused(event.currentTarget.contains(document.activeElement))}
     >
       <div ref={ref} className="buy-hero__track" onKeyDown={onKey} tabIndex={0}>
         {slides.map((sp, i) => slide(sp, i))}
@@ -722,10 +696,7 @@ function HeroCarousel({ slides, imageFor, onAdd }: { slides: Spot[]; imageFor: (
 }
 
 function heroText(sp: Spot): { title: string; sub: string } {
-  const live = sp.type === "live";
-  const title = sp.title?.trim() || (live ? `Live from ${sp.store_name}` : sp.product?.title) || sp.store_name;
-  const bits = [live ? "Featured live" : null, sp.store_name, sp.viewer_count ? `${sp.viewer_count} watching` : null].filter(Boolean);
-  return { title, sub: bits.join(" · ") };
+  return { title: sp.product?.title || sp.title?.trim() || sp.store_name, sub: sp.store_name };
 }
 
 function removePhrase(text: string, index: number, settings: ShoppingUnitSettings): string {
@@ -758,7 +729,7 @@ function DealCard({ p, pr, settings }: { p: MProduct; pr: ReturnType<typeof prod
         <PushLink href={`/product/${p.id}`} className="min-w-0 flex-1">
           <p className="buy-product__title">{p.title}</p>
           <p className="buy-product__price">
-            <span className="buy-product__amt">{!picked && pr.from && <span className="buy-product__from">from </span>}{ugx(price)}</span>
+            <span className="buy-product__amt">{!picked && pr.from && <span className="buy-product__from">from </span>}<sup>UGX</sup> {price.toLocaleString("en-UG")}</span>
             {compareAt != null && <s>{compareAt.toLocaleString("en-UG")}</s>}
           </p>
           {p.inventory_quantity != null && p.inventory_quantity > 0 && p.inventory_quantity <= 10 && <p className="buy-product__low">Only {p.inventory_quantity} left</p>}
@@ -775,11 +746,11 @@ function DealCard({ p, pr, settings }: { p: MProduct; pr: ReturnType<typeof prod
   );
 }
 
-function AddButton({ label, onAdd, small, className = "" }: { label: string; onAdd: () => unknown; small?: boolean; className?: string }) {
+function AddButton({ label, onAdd, small, className = "", tabIndex }: { label: string; onAdd: () => unknown; small?: boolean; className?: string; tabIndex?: number }) {
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   return (
     <button
-      type="button" aria-label={label} disabled={state === "busy"}
+      type="button" aria-label={label} disabled={state === "busy"} tabIndex={tabIndex}
       onClick={async (e) => { e.preventDefault(); e.stopPropagation(); setState("busy"); try { await onAdd(); setState("done"); window.setTimeout(() => setState("idle"), 1200); } catch { setState("idle"); } }}
       className={`buy-add ${small ? "is-small" : ""} ${state === "done" ? "is-done" : ""} ${className}`}
     >

@@ -61,14 +61,14 @@ export default function RelayDeliveryPage() {
             route, and a second rider delivers it to the door. Station routes leave it at a petrol station near the customer instead.
           </p>
           {tabs.length > 1 && (
-            <div className="flex gap-2 overflow-x-auto pb-1">
+            <div className="filter-bar flex gap-2 overflow-x-auto pb-1">
               {tabs.map(([id, text]) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setTab(id)}
                   className={`${smallBtn} shrink-0 ${active === id ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}
-                >
+                 data-active={active === id}>
                   {text}
                 </button>
               ))}

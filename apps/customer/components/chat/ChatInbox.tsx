@@ -185,7 +185,7 @@ export function ChatInbox({ embedded = false }: { embedded?: boolean }) {
       {!embedded && <h1 className="page-title">{tr("chat_title")}</h1>}
 
       {showFilters && (
-        <div className="flex gap-2">
+        <div className="filter-bar flex gap-2">
           {(["all", "rider", "restaurant", "school"] as const).filter((f) => f === "all" || (f === "rider" ? hasRiders : f === "restaurant" ? hasRestaurants : hasSchools)).map((f) => (
             <button
               key={f}
@@ -194,7 +194,7 @@ export function ChatInbox({ embedded = false }: { embedded?: boolean }) {
               className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
                 filter === f ? "bg-gold text-[#0A0A0A]" : "bg-[rgb(var(--surface-muted))] text-ink-500"
               }`}
-            >
+             data-active={filter === f}>
               {f === "all" ? tr("chat_filter_all") : f === "rider" ? tr("chat_filter_riders") : f === "restaurant" ? tr("chat_filter_restaurants") : "Schools"}
             </button>
           ))}

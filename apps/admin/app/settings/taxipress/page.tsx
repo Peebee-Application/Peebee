@@ -44,9 +44,9 @@ export default function TaxipressPage() {
             (stage names, locations and stops), then run here in each direction with a fare per seat. Taxipress and its routes start switched off.
           </p>
           <Link href="/settings/travel-credit" className="text-sm font-bold text-gold underline">Corporate credit & funded travel vouchers</Link>
-          <div className="flex gap-2 overflow-x-auto pb-1">
+          <div className="filter-bar flex gap-2 overflow-x-auto pb-1">
             {([["settings", "Settings"], ["routes", "Routes"], ["taxis", "Taxis"], ["departures", "Departures"], ["line", "The line"], ["money", "Money"]] as [Tab, string][]).map(([id, text]) => (
-              <button key={id} type="button" onClick={() => setTab(id)} className={`${smallBtn} shrink-0 ${tab === id ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}>{text}</button>
+              <button key={id} type="button" onClick={() => setTab(id)} className={`${smallBtn} shrink-0 ${tab === id ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`} data-active={tab === id}>{text}</button>
             ))}
           </div>
           {tab === "settings" ? <SettingsTab /> : tab === "routes" ? <RoutesTab /> : tab === "taxis" ? <TaxisTab /> : tab === "departures" ? <DeparturesTab /> : tab === "line" ? <LineTab /> : <MoneyTab />}
