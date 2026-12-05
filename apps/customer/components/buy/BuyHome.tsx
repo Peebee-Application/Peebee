@@ -3,7 +3,7 @@ import { customerScrollTop } from "../../lib/customer-scroll";
 
 import { DEFAULT_PRODUCT_VARIATIONS, DEFAULT_SHOPPING_UNIT_SETTINGS, resolveProductVariations, type OrderRow, type ProductOption, type ProductVariationSettings, type ShoppingUnitSettings } from "@peebee/shared";
 import {
-  ArrowLeftRight, Camera, ChevronRight, Flame, List, Loader2, Mic, Play, Plus, ShieldCheck, Square, Store, X,
+  ArrowLeftRight, Camera, ChevronRight, Flame, Loader2, Mic, Play, Plus, ShieldCheck, Square, Store, X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -477,16 +477,6 @@ export function BuyHome() {
         <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { onSnap(e.target.files?.[0]); e.target.value = ""; }} />
         {composerActive && (
           <div className="buy-tools">
-            <div className="buy-tools__top">
-              <div className="buy-modes" role="group" aria-label="How to add your list">
-                <button type="button" aria-pressed={composerMode === "type"} onClick={() => setComposerMode("type")}><List className="h-3.5 w-3.5" aria-hidden />Type</button>
-                <button type="button" aria-pressed={composerMode === "speak"} onClick={() => void startSpeak()}>
-                  {listening ? <Square className="h-3.5 w-3.5 fill-current" aria-hidden /> : <Mic className="h-3.5 w-3.5" aria-hidden />}{listening ? "Stop" : "Speak"}
-                </button>
-                <button type="button" aria-pressed={composerMode === "snap"} onClick={() => { setComposerMode("snap"); fileRef.current?.click(); }}><Camera className="h-3.5 w-3.5" aria-hidden />Snap</button>
-              </div>
-              <span className="buy-trust"><ShieldCheck className="h-3.5 w-3.5" aria-hidden />Escrow</span>
-            </div>
             {listening && <p className="buy-listening" role="status"><span aria-hidden />Listening… say your items</p>}
             {hint && <p className="text-[13px] font-semibold text-ink-500" role="status">{hint}</p>}
             {parsed.length > 0 && (
