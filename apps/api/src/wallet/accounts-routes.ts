@@ -337,10 +337,8 @@ walletAccountRoutes.post("/wallet/requests/:id/pay", async (c) => {
   const environment = await getPlatformEnvironment();
   const toWalletId = request.into_wallet_id ? String(request.into_wallet_id) : undefined;
   const amount = Number(request.amount);
-  if (!toWalletId) {
-    const capBlock = await recipientCapBlock(String(request.requester_id), String(request.requester_name), amount, environment);
-    if (capBlock) return c.json(capBlock, 400);
-  }
+  const capBlock = await recipientCapBlock(String(request.requester_id), String(request.requester_name), amount, environment);
+  if (capBlock) return c.json(capBlock, 400);
   const intent = {
     toUserId: String(request.requester_id),
     amount,
@@ -349,29 +347,52 @@ walletAccountRoutes.post("/wallet/requests/:id/pay", async (c) => {
     toWalletId: toWalletId ?? null,
     fromWalletId: fromWalletId ?? null,
   };
+  const priorStatus = String(request.status);
   const result = await runIdempotentTransfer(user.sub, parsed.data.idempotencyKey, "request_pay", intent, async () => {
-    const moved = await transferWallet({
-      fromUserId: owned.ownerId,
-      toUserId: intent.toUserId,
-      amount,
-      environment,
-      note: intent.note,
-      fromWalletId,
-      toWalletId,
-      actorId: owned.ownerId === user.sub ? undefined : user.sub,
-      idempotencyKey: parsed.data.idempotencyKey,
+    // Claim the request before transferring so concurrent /pay or /cancel calls
+    // cannot double-pay or pay a cancelled request.
+    const claim = await db.execute({
+      sql: `UPDATE wallet_requests SET status = 'paid', paid_at = datetime('now'), updated_at = datetime('now'), idempotency_key = ?
+            WHERE id = ? AND status IN ('open', 'later')`,
+      args: [parsed.data.idempotencyKey ?? null, String(request.id)],
     });
+    if (claim.rowsAffected === 0) {
+      const fresh = await loadRequest(String(request.id));
+      if (fresh?.status === "paid") {
+        return { status: 200, body: { status: "paid", recipientName: String(request.requester_name), amount, replay: true } };
+      }
+      return { status: 409, body: { error: "request_closed", message: "This request is no longer open." } };
+    }
+    let moved: Awaited<ReturnType<typeof transferWallet>> = null;
+    try {
+      moved = await transferWallet({
+        fromUserId: owned.ownerId,
+        toUserId: intent.toUserId,
+        amount,
+        environment,
+        note: intent.note,
+        fromWalletId,
+        toWalletId,
+        actorId: owned.ownerId === user.sub ? undefined : user.sub,
+        idempotencyKey: parsed.data.idempotencyKey,
+      });
+    } catch (err) {
+      await db.execute({
+        sql: "UPDATE wallet_requests SET status = ?, paid_at = NULL, updated_at = datetime('now') WHERE id = ? AND status = 'paid'",
+        args: [priorStatus, String(request.id)],
+      }).catch(() => {});
+      throw err;
+    }
     if (!moved) {
+      await db.execute({
+        sql: "UPDATE wallet_requests SET status = ?, paid_at = NULL, updated_at = datetime('now') WHERE id = ? AND status = 'paid'",
+        args: [priorStatus, String(request.id)],
+      }).catch(() => {});
       const frozen = await walletIsFrozen(owned.ownerId, fromWalletId);
       return frozen
         ? { status: 409, body: frozenBody() }
         : { status: 409, body: { error: "insufficient_balance", message: "You don't have enough in that account." } };
     }
-    await db.execute({
-      sql: `UPDATE wallet_requests SET status = 'paid', paid_at = datetime('now'), updated_at = datetime('now'), idempotency_key = ?
-            WHERE id = ? AND status IN ('open', 'later')`,
-      args: [parsed.data.idempotencyKey ?? null, String(request.id)],
-    });
     return { status: 200, body: { status: "paid", balance: moved.fromBalance, recipientName: String(request.requester_name), amount } };
   });
   return c.json(result.body, result.status as 200);

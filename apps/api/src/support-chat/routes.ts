@@ -3,8 +3,7 @@ import { z } from "zod";
 import { isSupportApp, supportAppLabel } from "@peebee/shared";
 import { logActivity } from "../admin/activity.js";
 import { requirePermission } from "../admin/permissions.js";
-import { verifyToken } from "../auth/jwt.js";
-import { requireAuth, requireRole } from "../auth/middleware.js";
+import { requireAuth, requireRole, resolveOptionalAuth } from "../auth/middleware.js";
 import { db } from "../db/client.js";
 import { migrationPending, publicRateLimit } from "../lib/guards.js";
 import { newId } from "../lib/ids.js";
@@ -42,16 +41,9 @@ async function appEnabled(app: string | null): Promise<boolean> {
 
 /** Who is signed in, if the request carries a valid token. Never fails the request: a bad or missing token is just an anonymous visitor. */
 async function signedInPerson(c: Context): Promise<{ id: string; name: string; role: string } | null> {
-  const header = c.req.header("Authorization") ?? "";
-  if (!header.startsWith("Bearer ")) return null;
-  try {
-    const payload = await verifyToken(header.slice(7));
-    if (payload.practice || payload.guestOrderId) return null;
-    const row = (await db.execute({ sql: "SELECT name, role, admin_role FROM users WHERE id = ? AND status = 'active'", args: [payload.sub] })).rows[0] as Row | undefined;
-    return row ? { id: payload.sub, name: String(row.name ?? ""), role: row.admin_role ? "staff" : String(row.role) } : null;
-  } catch {
-    return null;
-  }
+  const user = await resolveOptionalAuth(c);
+  if (!user || user.practice) return null;
+  return { id: user.sub, name: user.name, role: user.adminRole ? "staff" : String(user.role) };
 }
 
 const tablesReady = async () => (await Promise.all(TABLES.map(hasTable))).every(Boolean);

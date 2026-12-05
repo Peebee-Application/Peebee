@@ -5,7 +5,7 @@ import { logActivity } from "../admin/activity.js";
 import { isAdminRole, requirePermission } from "../admin/permissions.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { personalWalletIsActive } from "../wallet/personal-wallet.js";
-import { db, executeBatch } from "../db/client.js";
+import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { ledgerBalance, postLedgerTransaction } from "../ledger/service.js";
 import { newId } from "../lib/ids.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
@@ -891,9 +891,10 @@ merchantRoutes.post("/merchants/:id/settlements", requireAuth, async (c) => {
       additionalStatements: [
         {
           sql: `UPDATE merchant_balances SET available = available - ?, settling = settling + ?, updated_at = datetime('now')
-                WHERE merchant_id = ? AND environment = ?`,
-          args: [quote.total_debit, quote.total_debit, merchantId, environment],
+                WHERE merchant_id = ? AND environment = ? AND available >= ?`,
+          args: [quote.total_debit, quote.total_debit, merchantId, environment, quote.total_debit],
         },
+        requireChangedRow,
         {
           sql: `INSERT INTO merchant_settlements
                 (id, merchant_id, settlement_account_id, amount, fee, total_debit, mode, status, idempotency_key, environment)
@@ -901,7 +902,8 @@ merchantRoutes.post("/merchants/:id/settlements", requireAuth, async (c) => {
           args: [settlementId, merchantId, quote.settlement_account_id, quote.amount, quote.fee,
             quote.total_debit, quote.mode, idempotencyKey, environment],
         },
-        { sql: "UPDATE merchant_settlement_quotes SET used_at = datetime('now') WHERE id = ?", args: [quote.id] },
+        { sql: "UPDATE merchant_settlement_quotes SET used_at = datetime('now') WHERE id = ? AND used_at IS NULL", args: [quote.id] },
+        requireChangedRow,
       ],
     });
   } catch {

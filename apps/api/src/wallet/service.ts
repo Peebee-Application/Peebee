@@ -9,7 +9,7 @@
 import { db,executeBatch,type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import type { CreditModule } from "@peebee/shared";
-import { creditPaidForOrder, grantCredit, payWithCreditAndCash } from "../offers/credit.js";
+import { creditPaidForOrder, payWithCreditAndCash, restoreCreditForOrder } from "../offers/credit.js";
 import { hasColumn,hasTable } from "../lib/schema.js";
 import { getWalletSettings, type PlatformEnvironment } from "../lib/settings.js";
 import { scheduleMoneyAlert } from "./alerts.js";
@@ -367,7 +367,7 @@ export async function refundToWallet(
   }
   const creditBack = Math.min(amount, await creditPaidForOrder(info.orderId).catch(() => 0));
   const cashBack = amount - creditBack;
-  if (creditBack > 0) await grantCredit({ userId, amount: creditBack, kind: "refund", env: info.environment, orderId: info.orderId, note: info.note ?? "Order refund (credit)" });
+  if (creditBack > 0) await restoreCreditForOrder({ userId, amount: creditBack, env: info.environment, orderId: info.orderId, note: info.note ?? "Order refund (credit)" });
   if (cashBack > 0) return creditWallet(userId, cashBack, { type: "refund", environment: info.environment, orderId: info.orderId, note: info.note ?? "Order refund", actorId: info.actorId });
   const res = await db.execute({ sql: `SELECT ${balanceColumn(info.environment)} AS balance FROM users WHERE id = ?`, args: [userId] });
   return Number((res.rows[0] as Row | undefined)?.balance ?? 0);
@@ -407,11 +407,16 @@ export async function refundOrderToWallet(input: {
   if (collected === 0) return { error: "nothing_to_refund" };
   if (refundable <= 0) return { error: "already_refunded" };
 
-  await db.execute({
+  // Atomically claim the refund row only if cumulative refunds stay within collected principal
+  // so concurrent refund requests cannot double-credit the customer's wallet.
+  const inserted = await db.execute({
     sql: `INSERT INTO payments (id, order_id, type, provider, provider_ref, amount, currency, status)
-          VALUES (?, ?, 'refund', 'wallet', NULL, ?, 'UGX', 'successful')`,
-    args: [newId("pay"), input.orderId, refundable],
+          SELECT ?, ?, 'refund', 'wallet', NULL, ?, 'UGX', 'successful'
+          WHERE (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE order_id = ? AND type = 'refund' AND status = 'successful') + ?
+             <= (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE order_id = ? AND type = 'collection' AND status = 'successful')`,
+    args: [newId("pay"), input.orderId, refundable, input.orderId, refundable, input.orderId],
   });
+  if (!inserted.rowsAffected) return { error: "already_refunded" };
   await refundToWallet(input.customerId, refundable, { orderId: input.orderId, environment: input.environment, note: input.note, actorId: input.actorId });
   return { refunded: refundable };
 }

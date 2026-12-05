@@ -23,7 +23,7 @@ export function withPracticeStorePhotos(row: Row): Row {
  */
 const PUBLIC_STORE_FIELDS = [
   "id", "name", "slug", "category", "sub_category", "description", "announcement", "logo_url", "banner_url",
-  "phone", "whatsapp_number", "address", "lat", "lng", "is_open", "delivery_enabled", "pickup_enabled",
+  "address", "lat", "lng", "is_open", "delivery_enabled", "pickup_enabled",
   "min_order_amount", "pro_tier", "is_live", "live_channel_title", "live_stream_url", "live_started_at",
   "live_viewer_count", "elite_tier", "custom_domain", "theme_layout", "theme_accent", "hero_headline",
   "hero_subheadline", "hero_cta_text", "seo_title", "seo_description", "loyalty_enabled",
