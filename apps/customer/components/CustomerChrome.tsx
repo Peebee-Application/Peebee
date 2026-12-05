@@ -26,11 +26,21 @@ export function CustomerChrome({ children, navigation, hasNav }: { children: Rea
   const sideOpen = sidebarPath === pathname && !chat.open && drawer.mode === "closed";
   const opener = useRef<HTMLButtonElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const previousPath = useRef(pathname);
   const scrollPositions = useRef(new Map<string, number>());
   const restore = useRef(false);
+
+  function syncEdges(element: HTMLElement | null) {
+    const host = shell.current;
+    if (!host || !element) return;
+    const top = element.scrollTop > 4;
+    const bottom = element.scrollHeight - element.clientHeight - element.scrollTop > 4;
+    host.dataset.edgeTop = top ? "true" : "false";
+    host.dataset.edgeBottom = bottom ? "true" : "false";
+  }
 
   function closeSidebar() {
     setSidebarPath(null);
@@ -56,12 +66,29 @@ export function CustomerChrome({ children, navigation, hasNav }: { children: Rea
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
+  useEffect(() => {
+    const element = pane.current;
+    const inner = content.current;
+    if (!element) return;
+    const update = () => syncEdges(element);
+    update();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    ro?.observe(element);
+    if (inner) ro?.observe(inner);
+    window.addEventListener("resize", update);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [pathname]);
+
   useLayoutEffect(() => {
     const element = pane.current;
     if (!element || previousPath.current === pathname) return;
     previousPath.current = pathname;
     element.scrollTop = restore.current ? scrollPositions.current.get(pathname) ?? 0 : 0;
     restore.current = false;
+    syncEdges(element);
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
       content.current?.getAnimations().forEach(animation => animation.cancel());
       content.current?.animate({ top: ["12px", "0px"] }, { duration: 180, easing: "ease-out" });
@@ -106,12 +133,19 @@ export function CustomerChrome({ children, navigation, hasNav }: { children: Rea
             <Menu size={24} aria-hidden />
           </button>}
         />
-        <main ref={pane} className={`customer-content-pane ${hasNav ? "customer-nav-content-clearance" : ""}`}
-          onScroll={event => scrollPositions.current.set(pathname, event.currentTarget.scrollTop)}>
-          <OfflineBanner />
-          <StaleDataNotice />
-          <div ref={content} className="customer-chrome-content">{children}</div>
-        </main>
+        <div ref={shell} className="customer-content-shell" data-edge-top="false" data-edge-bottom="false">
+          <main ref={pane} className={`customer-content-pane ${hasNav ? "customer-nav-content-clearance" : ""}`}
+            onScroll={event => {
+              scrollPositions.current.set(pathname, event.currentTarget.scrollTop);
+              syncEdges(event.currentTarget);
+            }}>
+            <OfflineBanner />
+            <StaleDataNotice />
+            <div ref={content} className="customer-chrome-content">{children}</div>
+          </main>
+          <div className="customer-pane-edge customer-pane-edge--top" aria-hidden="true" />
+          <div className="customer-pane-edge customer-pane-edge--bottom" aria-hidden="true" />
+        </div>
         {navigation}
       </div>
       {sideOpen && <button type="button" className="customer-side-dismiss" aria-label="Close sidebar" tabIndex={-1} onClick={closeSidebar} />}

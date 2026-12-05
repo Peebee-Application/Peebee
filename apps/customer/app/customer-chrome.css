@@ -67,22 +67,108 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
   place-items: center;
   border-radius: 50%;
 }
-.customer-chrome .customer-content-pane {
+.customer-chrome .customer-content-shell {
+  position: relative;
   width: min(calc(100% - 12px), 32rem);
   min-height: 0;
   margin: 0 auto 6px;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background-color: rgb(var(--color-cream));
+}
+.customer-chrome .customer-content-pane {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   overflow: auto;
   overscroll-behavior-y: contain;
-  border-radius: var(--radius-card);
+  border-radius: inherit;
   background-color: rgb(var(--color-cream));
 }
 .customer-chrome-content { position: relative; }
 .customer-chrome .customer-nav-scrim { display: none; }
-:root.customer-drawer-stage .customer-chrome .customer-content-pane {
+:root.customer-drawer-stage .customer-chrome .customer-content-shell {
   width: min(calc(100% - 12px), 32rem);
-  overflow: auto;
+  overflow: hidden;
   border-radius: var(--radius-card);
   transform: none;
+}
+:root.customer-drawer-stage .customer-chrome .customer-content-pane {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  border-radius: inherit;
+  transform: none;
+}
+
+/* Universal scroll-exit blur & fade at the top and bottom edges of every
+   customer screen. Sits above regular scrolling content (z-index: 4) and
+   below sticky bars (z-index: 5+), bottom nav (z-index: 40), and drawers. */
+.customer-pane-edge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+.customer-pane-edge--fixed {
+  position: fixed;
+  z-index: 30;
+}
+.customer-pane-edge--top {
+  top: 0;
+  height: 48px;
+  background: linear-gradient(
+    to bottom,
+    rgb(var(--color-cream) / 0.96) 0%,
+    rgb(var(--color-cream) / 0.65) 45%,
+    rgb(var(--color-cream) / 0) 100%
+  );
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 28%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 28%, transparent 100%);
+}
+.customer-pane-edge--bottom {
+  bottom: 0;
+  height: 52px;
+  background: linear-gradient(
+    to top,
+    rgb(var(--color-cream) / 0.96) 0%,
+    rgb(var(--color-cream) / 0.72) 48%,
+    rgb(var(--color-cream) / 0) 100%
+  );
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  mask-image: linear-gradient(to top, #000 0%, #000 34%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 34%, transparent 100%);
+}
+.customer-chrome[data-nav="true"] .customer-pane-edge--bottom,
+.customer-pane-edge--bottom[data-has-nav="true"] {
+  height: calc(var(--customer-nav-content-gap, calc(87px + env(safe-area-inset-bottom))) + 14px);
+}
+.customer-content-shell[data-edge-top="true"] > .customer-pane-edge--top,
+.customer-pane-edge--top[data-active="true"] {
+  opacity: 1;
+}
+.customer-content-shell[data-edge-bottom="true"] > .customer-pane-edge--bottom,
+.customer-pane-edge--bottom[data-active="true"] {
+  opacity: 1;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .customer-pane-edge--top {
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+  .customer-pane-edge--bottom {
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .customer-pane-edge { transition: none; }
 }
 .customer-chrome .customer-drawer {
   top: calc(var(--customer-chrome-header-height) + 8px);

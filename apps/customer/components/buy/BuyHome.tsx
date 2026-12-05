@@ -239,7 +239,8 @@ export function BuyHome() {
   useEffect(() => {
     const node = sentinelRef.current;
     if (!node) return;
-    const watch = new IntersectionObserver(([entry]) => setSearchStuck(!entry?.isIntersecting), { rootMargin: "-64px 0px 0px 0px", threshold: 0 });
+    const scroller = node.closest(".customer-content-pane");
+    const watch = new IntersectionObserver(([entry]) => setSearchStuck(!entry?.isIntersecting), { root: scroller, rootMargin: "-12px 0px 0px 0px", threshold: 0 });
     watch.observe(node);
     return () => watch.disconnect();
   }, []);
@@ -445,8 +446,8 @@ export function BuyHome() {
       <div ref={sentinelRef} className="buy-stick-sentinel" aria-hidden />
       <section
         ref={composerRef}
-        className={`buy-composer${!composerActive ? " is-sticky" : ""}`}
-        data-stuck={!composerActive && searchStuck ? "" : undefined}
+        className="buy-composer is-sticky"
+        data-stuck={searchStuck ? "" : undefined}
         aria-label="Categories and shopping list"
       >
         <FilterSearchBar
