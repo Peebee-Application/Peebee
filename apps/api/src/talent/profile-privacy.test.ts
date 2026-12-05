@@ -9,4 +9,3 @@ test("profile serializer never copies a supplied phone number into a public work
     assert.equal(JSON.stringify(view).includes("+256700123456"), false);
   }
 });
-
