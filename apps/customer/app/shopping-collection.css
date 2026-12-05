@@ -202,6 +202,9 @@
 .market-product-featured .buy-dot::before { content: ""; background: rgb(255 255 255 / .28); }
 .market-product-featured .buy-dot__fill { inset-inline: 2px; background: white; }
 .market-product-grid { gap: 15px; }
+/* Catalog section spacing uses sibling margins. Set the inset-to-grid gap there. */
+.shop-page .market-product-featured:has(+ .market-product-grid) { margin-block-end: 0; }
+.shop-page .market-product-featured + .market-product-grid { margin-block-start: 40px; }
 .market-product-card--photo {
   --product-card-border: 4px;
   --product-card-radius: 25px;
