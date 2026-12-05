@@ -162,9 +162,8 @@
   --product-card-radius: 25px;
   position: relative;
   display: block;
-  width: min(100%, 230px);
+  width: 100%;
   min-width: 0;
-  margin-inline: auto;
   aspect-ratio: .82;
   overflow: hidden;
   isolation: isolate;
@@ -177,7 +176,6 @@
 .market-product-card--photo.is-featured {
   --product-card-border: 6px;
   --product-card-radius: 30px;
-  width: 100%;
   aspect-ratio: 1.28;
 }
 .market-product-card__photo-link { position: absolute; inset: 0; display: block; color: inherit; }
