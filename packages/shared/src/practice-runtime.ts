@@ -895,7 +895,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     if (patch.hasOrder === true && patch.stage && ["Create", "Match"].includes(patch.stage)) {
       patch = { acceptedRiderName: null, fareOffer: null, fareQuote: null, counters: [], ...patch, listPurchases: [], startedAt: Date.now(), stageTimes: { Create: Date.now(), [patch.stage]: Date.now() }, rating: null, chatMessages: [] };
       if (canUseStorage()) {
-        window.sessionStorage.removeItem(`peebee_practice_rider_call_${PRACTICE_ORDER_ID}`);
+        try { window.sessionStorage?.removeItem(`peebee_practice_rider_call_${PRACTICE_ORDER_ID}`); } catch { /* Session storage can be unavailable in embedded browsers. */ }
         window.localStorage.removeItem(`peebee-arrival:practice-customer:${PRACTICE_ORDER_ID}:practice-rider`);
       }
     } else if (patch.stage && patch.stage !== state.stage) {
