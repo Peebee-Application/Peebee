@@ -10,6 +10,7 @@ import { Notice, Spinner } from "../work/WorkUI";
 import { workFailure, type WorkFailure } from "../work/work-utils";
 import { LaundryStore } from "./LaundryStore";
 import { isBag, packageIcon, plain, sizeLabel, type LaundryCatalog, type LaundryPackage } from "./laundry-data";
+import { laundryPackagePhoto } from "./laundry-package-photo";
 
 const BOOK = "/services/laundry/book";
 
@@ -86,11 +87,13 @@ function Carousel({ bags, onChoose }: { bags: LaundryPackage[]; onChoose: (p: La
     <div ref={ref} className="lp-carousel" role="list">
       {bags.map((p) => {
         const Icon = packageIcon(p);
+        const photo = laundryPackagePhoto(p);
         const lines = (p.included ?? []).slice(0, 2);
         const no = (p.notAllowed ?? []).slice(0, 2);
         return (
           <article key={p.id} role="listitem" data-popular={p.popular} className={`lp-card lp-pk ${p.popular ? "lp-hl" : ""}`}>
             {p.popular ? <span className="lp-badge"><Star size={14} strokeWidth={2.6} aria-hidden />Popular</span> : null}
+            {photo ? <img className="lp-pk-photo" src={photo.src} alt={photo.alt} width={800} height={450} loading="lazy" decoding="async" /> : null}
             <div className="lp-pk-head">
               <span className="ph-icon-chip"><Icon size={28} strokeWidth={2} aria-hidden /></span>
               <div className="min-w-0"><div className="lp-pk-name">{p.name}</div><div className="lp-pk-range">{sizeLabel(p)}</div></div>
