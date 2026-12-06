@@ -2,7 +2,7 @@
 
 Generated with the built-in image_gen tool. These depict fictional sandbox businesses and meals. Optimized deliverables are in `apps/customer/public/demo-food/`, as 600 px WebP images at quality 82. Originals remain in Codex's generated-image folder.
 
-The customer catalogue includes ten fictional businesses across restaurants, kitchens, street food and bakeries. The original twenty dish photos and four business thumbnails remain in Sandbox and Practice Mode; added demo dishes use the shared local SVG artwork, and additional business covers reuse the existing food imagery. No live restaurant listings are created.
+The customer catalogue includes twelve fictional businesses across restaurants, kitchens, street food, bakeries and juice bars; Green Table Café supplies the café example. The original twenty dish photos and four business thumbnails remain in Sandbox and Practice Mode. The eight newer businesses now have individual venue covers and photos for their signature meals and drinks; other menu entries keep the shared local SVG artwork. No live restaurant listings are created.
 
 ## Final prompt set
 
@@ -197,3 +197,32 @@ Saved file: [green-table-restaurant.webp](../apps/customer/public/demo-food/gree
 ```text
 Use case: photorealistic-natural. Asset type: restaurant thumbnail. One polished natural editorial photograph of a calm healthy-food cafe with fresh leafy plants, pale wood tables, a light stone counter, linen textures and large daylight windows. Square composition; subject clearly readable in a small thumbnail, safe central framing. Eye-level architectural photography, empty restaurant, no people. Soft warm daylight, realistic textures, restrained styling. No text, logos, watermark, collage, labels or graphics.
 ```
+## Eat venue and menu extension
+
+Generated with the built-in image_gen tool as square photographs, then resized to 600-square WebP at quality 82 for the customer app. Covers are used by the matching sandbox business; menu photos are mapped by demo item ID in `packages/shared/src/demo-food.ts`. Prompt set: square thumbnail-safe editorial photography, natural textures, soft warm daylight, no people, text, logos, labels, watermark, collage or graphics. Venue prompts use eye-level environmental photography; food and drink prompts use a 45-degree tabletop view.
+
+| File | Used for | Prompt subject |
+| --- | --- | --- |
+| `rolex-stall.webp` | Kampala Rolex Stop cover | A tidy Wandegeya roadside rolex kiosk with chapati griddle, chapatis, tomatoes and onions. |
+| `chapati-corner-street-food.webp` | Chapati Corner cover | A Nakawa chapati and grill stall with charcoal grill, chapati, skewers and roasted maize. |
+| `sharon-cooks-kitchen.webp` | Sharon Cooks cover | A welcoming Ugandan home kitchen with pots, banana leaves and local greens. |
+| `hearth-and-home-kitchen.webp` | Hearth & Home cover | A clean East African takeaway kitchen with warming pans and banana leaves. |
+| `golden-crumb-bakery.webp` | Golden Crumb Bakery cover | An artisan bakery counter with sourdough, croissants and cinnamon pastries. |
+| `sweet-oven-bakehouse.webp` | Sweet Oven Bakehouse cover | A cake counter with celebration cakes, cupcakes and banana bread. |
+| `sunburst-juice-bar.webp` | Sunburst Juice cover | A Kampala juice bar counter with juicer, blender, citrus, passion fruit and greens. |
+| `pure-press-juice-bar.webp` | Pure Press Juice Co. cover | A Bugolobi juice counter with bottled juices, cold press and fresh produce. |
+| `sunday-chicken-stew.webp` | Sharon Cooks · Sunday chicken stew | Ugandan chicken stew with matooke and local greens. |
+| `ginger-tea.webp` | Sharon Cooks · Ginger tea | Ginger tea with lemon, honey and fresh ginger. |
+| `beef-pilau.webp` | Hearth & Home · Beef pilau lunch box | East African beef pilau with kachumbari and chilli sauce. |
+| `passion-cooler.webp` | Hearth & Home and Kampala Rolex Stop · passion drinks | Chilled passion-fruit juice with ice and fresh fruit. |
+| `classic-egg-rolex.webp` | Kampala Rolex Stop · Classic egg rolex | A cut Ugandan egg rolex with chapati, omelette and tomato relish. |
+| `beef-skewers.webp` | Chapati Corner · Beef skewers | Char-grilled beef skewers with chapati and tomato chilli dip. |
+| `tamarind-cooler.webp` | Chapati Corner · Tamarind cooler | A chilled tamarind drink with ice and lime. |
+| `sourdough-loaf.webp` | Golden Crumb · Country sourdough loaf | A scored artisan sourdough loaf and cut slices on a board. |
+| `fresh-coffee.webp` | Golden Crumb · Fresh coffee | A steaming black coffee with crema and roasted beans. |
+| `chocolate-celebration-cake.webp` | Sweet Oven · Chocolate celebration cake | A rich chocolate cake slice with cocoa layers and frosting. |
+| `spiced-milk-tea.webp` | Sweet Oven · Spiced milk tea | A steaming milky chai with cinnamon, ginger and cardamom. |
+| `green-vitality-juice.webp` | Sunburst · Green Vitality juice | Green apple, cucumber, celery, spinach and lemon juice. |
+| `mango-passion-smoothie.webp` | Sunburst · Mango Passion smoothie | A thick mango and passion-fruit smoothie with yoghurt. |
+| `citrus-glow-juice.webp` | Pure Press · Citrus Glow juice | Fresh orange, grapefruit and lime juice. |
+| `avocado-green-smoothie.webp` | Pure Press · Avocado Green Protein smoothie | A creamy avocado, spinach and banana smoothie. |
