@@ -1,7 +1,7 @@
 /* Pharmacy & Health: Peebee's own clinical look. Calm white (or deep black)
    surfaces, ingredient-first product cards, a doctor's-slip hero and verified
    pharmacy rows. Gold stays the one accent; no new theme colours. */
-.rx-page { --rx-gold-ink: #7a5d06; --rx-card: 255 255 255; --rx-line: rgb(0 0 0 / .06); --rx-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 10px 28px -18px rgb(0 0 0 / .28); }
+.rx-page { --shop-gutter: 20px; --rx-gold-ink: #7a5d06; --rx-card: 255 255 255; --rx-line: rgb(0 0 0 / .06); --rx-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 10px 28px -18px rgb(0 0 0 / .28); }
 :root[data-theme="dark"] .rx-page { --rx-gold-ink: rgb(var(--color-gold-400)); --rx-card: 22 22 22; --rx-line: rgb(255 255 255 / .07); --rx-shadow: 0 1px 0 rgb(255 255 255 / .03) inset, 0 14px 30px -20px rgb(0 0 0 / .9); }
 
 .rx-eyebrow { color: var(--rx-gold-ink); letter-spacing: .08em; }

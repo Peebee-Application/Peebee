@@ -1,7 +1,7 @@
 /* Shared collection screens (groceries, stores, See all). Tokens only.
    --shop-gutter matches the page's px-4 (1rem). The left inset is that gutter.
    The right side is only enough for the last item to scroll clear of the edge. */
-.shop-page { --shop-gutter: 1rem; --shop-scroll-end: 12px; padding-top: 8px; }
+.shop-page { --shop-gutter: 1rem; --shop-scroll-end: 12px; padding-top: 20px; }
 .shop-title { font-size: clamp(26px, 7vw, 32px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
 .shop-sub { margin-top: 4px; font-size: 14px; font-weight: 650; color: rgb(var(--color-ink-500)); }
 .shop-search {

@@ -15,16 +15,16 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { LiveStreamChannel, LiveStreamViewer, PinnedProduct } from "../../components/LiveStreamViewer";
-import { CartDrawer, CartDrawerTrigger } from "../../components/CartDrawer";
+import { CartDrawer } from "../../components/CartDrawer";
 import { ShoppingExtras } from "../../components/shopping/ShoppingExtras";
 import { useCustomerLocation, formatDistanceKm, haversineKm } from "../../lib/location";
 import { useCart, addToCart as addMarketplaceCartItem } from "../../lib/cart";
 import { FilterSearchBar } from "../../components/FilterSearchBar";
+import { useStickyExpand } from "../../components/buy/motion";
 import {
-  MarketGreetingHeader,
   MarketProductCard,
   type MarketVariant,
   defaultVariant,
@@ -234,6 +234,8 @@ export default function StoresPage() {
   });
 
   const cartItemCount = totalQuantity;
+  const filterBarRef = useRef<HTMLDivElement>(null);
+  useStickyExpand(filterBarRef, 70);
   useCollectionTitleFocus("stores-title");
   const heroSlides = [
     ...liveChannels.slice(0, 2).map((c) => ({
@@ -254,11 +256,7 @@ export default function StoresPage() {
   ];
 
   return (
-    <div className="shop-page mx-auto max-w-xl space-y-5 px-4 pb-28 pt-4">
-      <MarketGreetingHeader
-        trailing={<CartDrawerTrigger onClick={() => setCartDrawerOpen(true)} className="h-11 w-11" />}
-      />
-
+    <div className="shop-page mx-auto max-w-xl space-y-5 px-4 pb-28 pt-5">
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 id="stores-title" tabIndex={-1} className="page-title outline-none">Boutiques &amp; Stores</h1>
@@ -273,16 +271,18 @@ export default function StoresPage() {
       </div>
       <ShoppingExtras />
 
-      <FilterSearchBar
-        tabs={STORE_CATEGORIES.map((c) => ({ id: c, label: c }))}
-        activeId={selectedCategory}
-        onSelect={setSelectedCategory}
-        query={searchQuery}
-        onQueryChange={setSearchQuery}
-        placeholder="Search fashion, gadgets…"
-        ariaLabel="Store categories"
-        searchAriaLabel="Search stores"
-      />
+      <div ref={filterBarRef} className="buy-collection__bar" data-sticky-top-bar="">
+        <FilterSearchBar
+          tabs={STORE_CATEGORIES.map((c) => ({ id: c, label: c }))}
+          activeId={selectedCategory}
+          onSelect={setSelectedCategory}
+          query={searchQuery}
+          onQueryChange={setSearchQuery}
+          placeholder="Search fashion, gadgets…"
+          ariaLabel="Store categories"
+          searchAriaLabel="Search stores"
+        />
+      </div>
 
       <PromoBanner
         eyebrow="Verified stores"

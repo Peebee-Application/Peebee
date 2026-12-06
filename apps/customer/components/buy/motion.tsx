@@ -48,7 +48,7 @@ export function useScrollLink(name: "--buy-s" | "--c", range: number, target: "r
  * nears the top edge of its scroll container over `range` px, so horizontal expansion
  * finishes at the exact moment the bar snaps to the top.
  */
-export function useStickyExpand(barRef: RefObject<HTMLElement | null>, range = 70) {
+export function useStickyExpand(barRef: RefObject<HTMLElement | null>, range = 70, dep?: unknown) {
   useEffect(() => {
     const bar = barRef.current;
     if (!bar) return;
@@ -77,7 +77,7 @@ export function useStickyExpand(barRef: RefObject<HTMLElement | null>, range = 7
       bar.style.removeProperty("--stick-p");
       delete bar.dataset.stuck;
     };
-  }, [barRef, range]);
+  }, [barRef, range, dep]);
 }
 
 export function useBuyHomeChrome() {
