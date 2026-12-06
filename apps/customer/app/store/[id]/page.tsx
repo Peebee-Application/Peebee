@@ -2,17 +2,14 @@
 
 import { MarketFeaturedProducts } from "../../../components/marketplace/MarketFeaturedProducts";
 import { useEffect, useRef, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ChevronRight, LayoutGrid } from "lucide-react";
 import { api, errorMessage } from "../../../lib/api";
-import { LiveStreamChannel, LiveStreamViewer, PinnedProduct } from "../../../components/LiveStreamViewer";
+import { LiveStreamChannel, LiveStreamViewer } from "../../../components/LiveStreamViewer";
 import { FilterSearchBar } from "../../../components/FilterSearchBar";
 import { useStickyExpand } from "../../../components/buy/motion";
-import { MarketProductCard, defaultVariant, productPricing, softCard, ugx } from "../../../components/marketplace/MarketplaceUI";
-import { ProductImage } from "../../../components/ProductImage";
+import { MarketProductCard, defaultVariant, productPricing, softCard } from "../../../components/marketplace/MarketplaceUI";
 import { addToCart } from "../../../lib/cart";
-import { CartDrawer, CartDrawerTrigger } from "../../../components/CartDrawer";
 import { DigitalShelf } from "../../../components/marketplace/DigitalShelf";
 import { ServiceShelf, type ServiceItem } from "../../../components/marketplace/ServiceShelf";
 import { useCustomerLocation, formatDistanceKm, haversineKm } from "../../../lib/location";
@@ -69,7 +66,6 @@ interface StoreProduct {
 
 export default function StoreDetailPage() {
   const params = useParams();
-  const router = useRouter();
   const storeId = params?.id as string;
 
   const [loading, setLoading] = useState(true);
@@ -82,7 +78,6 @@ export default function StoreDetailPage() {
   const [activeChip, setActiveChip] = useState<string>("All");
   const [error, setError] = useState("");
   const [showLiveViewer, setShowLiveViewer] = useState(false);
-  const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const filterBarRef = useRef<HTMLDivElement>(null);
 
   const { lat: userLat, lng: userLng } = useCustomerLocation();
@@ -168,8 +163,6 @@ export default function StoreDetailPage() {
 
   // Feature a product with a real discount on the price the card shows.
   const promoProduct = products.find((p) => productPricing(p).discount > 0) || products[0];
-  const promoPricing = promoProduct ? productPricing(promoProduct) : null;
-  const promoDiscount = promoPricing?.discount ?? 0;
   const promoDefault = promoProduct ? defaultVariant(promoProduct) : undefined;
 
   // Same default as the product page: first variant when the product has variants.
@@ -236,24 +229,13 @@ export default function StoreDetailPage() {
       {/* =========================================================================
           SCREEN 1: STOREFRONT HEADER (Inspiration Screen 1)
       ========================================================================= */}
-      <header className="flex items-center justify-between py-2">
-        {/* Left: 4-square grid button in soft squircle */}
-        <button
-          type="button"
-          onClick={() => router.push("/stores")}
-          className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[rgb(var(--surface-card))] border border-[var(--border-faint)] text-ink active:scale-95"
-          aria-label="All Stores"
-        >
-          <LayoutGrid className="h-5 w-5" />
-        </button>
-
-        {/* Center: Greeting & Store Name */}
-        <div className="text-center min-w-0 px-2">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-ink-500 truncate">
+      <header className="flex items-center gap-3 py-1">
+        <div className="min-w-0 flex-1 text-left">
+          <p className="truncate text-[10px] font-bold uppercase tracking-wider text-ink-500">
             {store.distance_km != null ? `${formatDistanceKm(store.distance_km)} · ` : ""}
             {store.address ? store.address.split(",")[0] : "Kampala, UG"}
           </p>
-          <h1 className="text-base font-extrabold text-ink truncate leading-tight">
+          <h1 className="truncate text-base font-extrabold leading-tight text-ink">
             {store.name}
           </h1>
           <p className="truncate text-[12px] font-semibold text-ink-500">
@@ -263,13 +245,7 @@ export default function StoreDetailPage() {
             {" · Escrow"}
           </p>
         </div>
-
-        {/* Right: Cart Drawer Trigger & Store Avatar */}
-        <div className="flex items-center gap-2">
-          <CartDrawerTrigger
-            onClick={() => setCartDrawerOpen(true)}
-            className="h-11 w-11"
-          />
+        <div className="shrink-0">
           {store.logo_url ? (
             <img
               src={store.logo_url}
@@ -304,40 +280,6 @@ export default function StoreDetailPage() {
           searchAriaLabel={`Search ${store.name}`}
         />
       </div>
-
-      {/* Featured deal: compact, one line of copy. */}
-      {promoProduct && (
-        <Link
-          href={`/product/${promoProduct.id}`}
-          className={`${softCard} mt-4 flex items-center gap-3 p-2.5 pr-4 transition active:scale-[0.99]`}
-        >
-          <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-[16px] bg-[rgb(var(--surface-muted))]">
-            <ProductImage
-              src={promoProduct.image_url}
-              alt={promoProduct.title}
-              category={promoProduct.category_name || undefined}
-              className="h-full w-full object-cover"
-              aspectRatio="square"
-            />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-gold">
-              {promoDiscount ? `Featured deal · -${promoDiscount}%` : "Featured"}
-            </p>
-            <h2 className="mt-0.5 truncate text-sm font-bold text-ink">{promoProduct.title}</h2>
-            <p className="mt-0.5 whitespace-nowrap text-xs font-semibold tabular-nums text-ink">
-              {promoPricing?.from && <span className="mr-1 text-[11px] font-medium text-ink-500">from</span>}
-              {ugx(promoPricing?.price ?? promoProduct.price)}
-              {promoPricing?.compareAt != null ? (
-                <span className="ml-1.5 text-[10px] font-medium text-ink-500 line-through">
-                  {promoPricing.compareAt.toLocaleString()}
-                </span>
-              ) : null}
-            </p>
-          </div>
-          <ChevronRight className="h-4 w-4 shrink-0 text-ink-500" aria-hidden />
-        </Link>
-      )}
 
       {/* Live now: slim row instead of a full-width banner. */}
       {store.is_live ? (
@@ -403,12 +345,6 @@ export default function StoreDetailPage() {
 
       <DigitalShelf items={digitalItems} />
       <ServiceShelf items={serviceItems} />
-
-      {/* Slide-in Shopping Cart Drawer */}
-      <CartDrawer
-        isOpen={cartDrawerOpen}
-        onClose={() => setCartDrawerOpen(false)}
-      />
 
       {/* Live Stream Viewer Modal */}
       {showLiveViewer && (
