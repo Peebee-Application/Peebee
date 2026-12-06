@@ -183,7 +183,8 @@ export function MarketProductCard({ product, fallbackCategory, onAdd, photoStyle
               src={product.image_url}
               alt={product.title}
               category={product.category_name || fallbackCategory}
-              className="buy-zoom h-full w-full object-cover"
+              className="h-full w-full object-cover"
+              blurBase
             />
           </div>
           {badge && <span className="market-product-card__badge">{badge}</span>}
