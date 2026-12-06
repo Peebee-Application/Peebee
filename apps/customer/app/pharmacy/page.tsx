@@ -3,8 +3,9 @@
 import type { PharmacyPrescription } from "@peebee/shared";
 import { ChevronRight, FileText, HeartPulse, MapPin, Pill, Plus, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FilterSearchBar } from "../../components/FilterSearchBar";
+import { useStickyExpand } from "../../components/buy/motion";
 import { FeaturedProductSlider } from "../../components/marketplace/FeaturedProductSlider";
 import { ProductCardTitle } from "../../components/marketplace/ProductCardTitle";
 import { ProductImage } from "../../components/ProductImage";
@@ -187,13 +188,18 @@ export default function PharmacyPage() {
   }
 
   const rxShown = showAllRx ? prescriptions : prescriptions.slice(0, 2);
+  const filterBarRef = useRef<HTMLDivElement>(null);
+  useStickyExpand(filterBarRef, 70);
   useEffect(() => { document.getElementById("pharmacy-title")?.focus(); }, []);
 
   return (
     <div className="rx-page mx-auto max-w-lg space-y-7 px-5 pb-8 pt-6">
       {/* Title */}
-      <header className="space-y-4">
+      <header>
         <h1 id="pharmacy-title" tabIndex={-1} className="page-title outline-none">Pharmacy &amp; Health</h1>
+      </header>
+
+      <div ref={filterBarRef} className="buy-collection__bar !mt-4" data-sticky-top-bar="">
         <FilterSearchBar
           tabs={categories.map((c) => ({ id: c, label: c }))}
           activeId={category}
@@ -204,7 +210,7 @@ export default function PharmacyPage() {
           ariaLabel="Categories"
           searchAriaLabel="Search medicines"
         />
-      </header>
+      </div>
 
       {/* Doctor's slip */}
       <button type="button" onClick={() => openRx(null)} className="rx-hero flex w-full items-center gap-4 rounded-[26px] p-4 text-left">

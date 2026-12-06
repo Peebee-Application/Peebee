@@ -1,13 +1,14 @@
 "use client";
 
 import { MarketFeaturedProducts } from "../../../components/marketplace/MarketFeaturedProducts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ChevronRight, LayoutGrid } from "lucide-react";
 import { api, errorMessage } from "../../../lib/api";
 import { LiveStreamChannel, LiveStreamViewer, PinnedProduct } from "../../../components/LiveStreamViewer";
 import { FilterSearchBar } from "../../../components/FilterSearchBar";
+import { useStickyExpand } from "../../../components/buy/motion";
 import { MarketProductCard, defaultVariant, productPricing, softCard, ugx } from "../../../components/marketplace/MarketplaceUI";
 import { ProductImage } from "../../../components/ProductImage";
 import { addToCart } from "../../../lib/cart";
@@ -82,8 +83,10 @@ export default function StoreDetailPage() {
   const [error, setError] = useState("");
   const [showLiveViewer, setShowLiveViewer] = useState(false);
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
+  const filterBarRef = useRef<HTMLDivElement>(null);
 
   const { lat: userLat, lng: userLng } = useCustomerLocation();
+  useStickyExpand(filterBarRef, 70, Boolean(store));
 
   useEffect(() => {
     let active = true;
@@ -289,7 +292,7 @@ export default function StoreDetailPage() {
       </header>
 
       {/* Unified category filter + expanding search bar. */}
-      <div className="mt-3">
+      <div ref={filterBarRef} className="buy-collection__bar mt-3" data-sticky-top-bar="">
         <FilterSearchBar
           tabs={chips.map((c) => ({ id: c, label: c }))}
           activeId={activeChip}
