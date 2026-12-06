@@ -87,7 +87,9 @@
 }
 .buy-home .buy-product--photo .buy-thumb {
   position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto;
-  overflow: hidden; border-radius: 0; background: rgb(var(--surface-muted));
+  overflow: hidden;
+  border-radius: calc(var(--product-card-radius) - var(--product-card-border));
+  background: rgb(var(--surface-muted));
 }
 .buy-home .buy-product--photo .buy-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .buy-home .buy-product--photo .buy-product__row { position: absolute; inset: 0; display: block; padding: 0; pointer-events: none; }

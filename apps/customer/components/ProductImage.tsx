@@ -10,6 +10,7 @@ interface ProductImageProps {
   className?: string;
   aspectRatio?: "square" | "portrait" | "wide";
   priority?: boolean;
+  blurBase?: boolean;
 }
 
 export function ProductImage({
@@ -18,6 +19,7 @@ export function ProductImage({
   className = "",
   aspectRatio = "portrait",
   priority = false,
+  blurBase = false,
 }: ProductImageProps) {
   const [hasError, setHasError] = useState(false);
 
@@ -61,6 +63,16 @@ export function ProductImage({
         onLoad={(event) => { event.currentTarget.dataset.loaded = "true"; }}
         onError={() => setHasError(true)}
       />
+      {blurBase && (
+        <img
+          src={src}
+          alt=""
+          aria-hidden="true"
+          loading={priority ? "eager" : "lazy"}
+          decoding="async"
+          className="market-product-card__blurred-photo"
+        />
+      )}
     </div>
   );
 }

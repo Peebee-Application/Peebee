@@ -28,6 +28,7 @@ import { useVoiceNoteMaxSeconds } from "../../lib/useVoiceNoteMaxSeconds";
 import { ShoppingExtras } from "../shopping/ShoppingExtras";
 import { ProductQuickAdd } from "./ProductQuickAdd";
 import { FeaturedProductSlider } from "../marketplace/FeaturedProductSlider";
+import { MarketProductCard } from "../marketplace/MarketplaceUI";
 
 type MStore = {
   id: string; name: string; slug?: string; category?: string; logo_url?: string | null; banner_url?: string | null;
@@ -1005,12 +1006,17 @@ export function BuyHome() {
               <div className="buy-scroll" role="list">
                 {buyAgain.map((it) => (
                   <div key={it.id} role="listitem" className="buy-again">
-                    <div className="buy-thumb buy-again__img">
-                      {it.imageUrl && <img src={it.imageUrl} alt="" loading="lazy" />}
-                      <AddButton small label={`Add ${it.title} again`} onAdd={() => addToCart({ ...it, quantity: 1 })} />
-                    </div>
-                    <p className="buy-again__name">{it.title}</p>
-                    <p className="buy-again__price">{ugx(it.price)}</p>
+                    <MarketProductCard
+                      photoStyle
+                      product={{
+                        id: it.productId,
+                        title: it.title,
+                        price: it.price,
+                        compare_at_price: it.compareAtPrice,
+                        image_url: it.imageUrl,
+                      }}
+                      onAdd={() => addToCart({ ...it, quantity: 1 })}
+                    />
                   </div>
                 ))}
               </div>
@@ -1131,7 +1137,12 @@ function DealCard({ p, pr, settings, featured = false }: { p: MProduct; pr: Retu
   return (
     <article data-product-source={p.id} className={`buy-card buy-product buy-product--photo market-product-card--photo${featured ? " is-featured" : ""}`}>
       <PushLink href={`/product/${p.id}`} className="buy-thumb" aria-label={`View ${p.title}`}>
-        {p.image_url && <img src={p.image_url} alt="" loading="lazy" />}
+        {p.image_url && (
+          <>
+            <img src={p.image_url} alt="" loading="lazy" />
+            <img src={p.image_url} alt="" aria-hidden="true" loading="lazy" decoding="async" className="market-product-card__blurred-photo" />
+          </>
+        )}
         {tag && <span className="buy-deal">{tag}</span>}
       </PushLink>
       <div className="buy-product__row">

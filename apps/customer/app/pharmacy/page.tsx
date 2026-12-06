@@ -5,6 +5,7 @@ import { ChevronRight, FileText, HeartPulse, MapPin, Pill, Plus, ShieldCheck } f
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { FilterSearchBar } from "../../components/FilterSearchBar";
+import { FeaturedProductSlider } from "../../components/marketplace/FeaturedProductSlider";
 import { ProductImage } from "../../components/ProductImage";
 import { RxSheet } from "../../components/pharmacy/RxSheet";
 import { api } from "../../lib/api";
@@ -134,6 +135,47 @@ export default function PharmacyPage() {
     setRxOpen(true);
   }
 
+  function renderMedicine(m: Medicine, featured = false) {
+    const quantity = quantityOf(m);
+    const price = Number(m.price);
+    const previousPrice = Number(m.compare_at_price);
+    const details = [m.active_ingredient, m.dosage_form, m.pack_size].filter(Boolean).join(" · ");
+    return (
+      <article className={`market-product-card--photo${featured ? " is-featured" : ""}${m.rx_required ? " market-product-card--rx" : ""}`}>
+        <div className="market-product-card__photo">
+          <ProductImage src={m.image_url} alt="" className="h-full w-full object-cover" blurBase />
+        </div>
+        {m.rx_required && <span className="market-product-card__badge">Rx</span>}
+        <div className="market-product-card__copy">
+          <h3 className="market-product-card__photo-title">{m.title}</h3>
+          {details && <p className="market-product-card__description">{details}</p>}
+          <p className="market-product-card__photo-price">
+            <span className="market-product-card__amount">
+              <span className="market-product-card__currency">UGX</span>
+              {Math.round(price).toLocaleString("en-UG")}
+            </span>
+            {previousPrice > price && <s>{Math.round(previousPrice).toLocaleString("en-UG")}</s>}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => m.rx_required ? openRx(m) : add(m)}
+          aria-label={m.rx_required ? `${m.title} needs a prescription. Send yours` : quantity > 0 ? `Add another ${m.title}, ${quantity} in bag` : `Add ${m.title} to bag`}
+          className={`market-product-card__photo-add${popped === m.id ? " is-added" : ""}`}
+        >
+          {m.rx_required ? (
+            <span className="text-xs">Send Rx</span>
+          ) : (
+            <>
+              {quantity > 0 ? <span className="tabular-nums">{quantity}</span> : <Plus className="h-[18px] w-[18px]" aria-hidden />}
+              {featured && <span>add</span>}
+            </>
+          )}
+        </button>
+      </article>
+    );
+  }
+
   async function cancelRx(id: string) {
     try {
       await api.cancelPrescription(id);
@@ -219,7 +261,7 @@ export default function PharmacyPage() {
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-2 gap-3">
+          <div className="market-product-grid grid grid-cols-2">
             {[0, 1, 2, 3].map((i) => <div key={i} className="rx-card h-64 animate-pulse rounded-[22px]" />)}
           </div>
         ) : visible.length === 0 ? (
@@ -229,47 +271,12 @@ export default function PharmacyPage() {
             <p className="mt-1 text-xs text-ink-500">Try another name or ingredient, or send your prescription instead.</p>
           </div>
         ) : (
-          <ul className="grid grid-cols-2 gap-3">
-            {visible.map((m) => {
-              const qty = quantityOf(m);
-              return (
-                <li key={m.id} className="rx-card flex flex-col overflow-hidden rounded-[22px]">
-                  <div className="rx-card-media relative m-1.5 mb-0 aspect-[4/3.4] overflow-hidden rounded-[18px]">
-                    {m.image_url ? (
-                      <ProductImage src={m.image_url} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center text-ink-500/50"><Pill className="h-8 w-8" aria-hidden /></div>
-                    )}
-                    {m.dosage_form && <span className="rx-glass-chip absolute bottom-2 left-2 max-w-[calc(100%-1rem)] truncate rounded-full px-2 py-0.5 text-[10px] font-bold">{m.dosage_form}</span>}
-                    {m.rx_required && <span className="rx-badge-rx absolute right-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-black">Rx</span>}
-                  </div>
-                  <div className="flex flex-1 flex-col px-3 pb-3 pt-2.5">
-                    {m.active_ingredient && <p className="rx-ingredient truncate text-[11px] font-semibold">{m.active_ingredient}</p>}
-                    <h3 className="mt-0.5 line-clamp-2 text-[13.5px] font-bold leading-snug text-ink">{m.title}</h3>
-                    {m.pack_size && <p className="mt-0.5 truncate text-[11px] text-ink-500">{m.pack_size}</p>}
-                    <div className="mt-auto flex items-end justify-between gap-2 pt-3">
-                      <div className="min-w-0">
-                        <p className="text-[15px] font-extrabold tabular-nums leading-none text-ink">{ugx(m.price)}</p>
-                        {m.compare_at_price && m.compare_at_price > m.price && <p className="mt-1 text-[11px] tabular-nums text-ink-500 line-through">{ugx(m.compare_at_price)}</p>}
-                      </div>
-                      {m.rx_required ? (
-                        <button type="button" onClick={() => openRx(m)} aria-label={`${m.title} needs a prescription. Send yours`} className="rx-add is-rx flex h-9 shrink-0 items-center rounded-full px-3 text-[11px] font-black">Send Rx</button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => add(m)}
-                          aria-label={qty > 0 ? `Add another ${m.title}, ${qty} in bag` : `Add ${m.title} to bag`}
-                          className={`rx-add flex h-9 min-w-9 shrink-0 items-center justify-center rounded-full px-2 ${popped === m.id ? "is-in" : ""}`}
-                        >
-                          {qty > 0 ? <span className="text-[13px] font-black tabular-nums">{qty}</span> : <Plus className="h-[18px] w-[18px]" strokeWidth={2.5} aria-hidden />}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <>
+            <FeaturedProductSlider items={visible.slice(0, 4)} itemKey={(m) => m.id} renderItem={(m) => renderMedicine(m, true)} />
+            <ul className="market-product-grid grid grid-cols-2">
+              {visible.map((m) => <li key={m.id} className="min-w-0">{renderMedicine(m)}</li>)}
+            </ul>
+          </>
         )}
       </section>
 

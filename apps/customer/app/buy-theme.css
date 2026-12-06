@@ -418,10 +418,7 @@ html.buy-pull-page { overscroll-behavior-y: none; }
 .buy-near__meta .is-open { color: rgb(var(--color-green)); font-weight: 800; }
 .buy-near__meta .is-closed { color: rgb(var(--color-ink-500)); font-weight: 800; }
 
-.buy-again { width: 132px; flex-shrink: 0; }
-.buy-again__img { height: 108px; border-radius: 22px; }
-.buy-again__name { margin-top: 8px; font-size: 13px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.buy-again__price { font-size: 12px; font-weight: 700; color: rgb(var(--color-ink-500)); }
+.buy-again { width: clamp(148px, 43vw, 190px); flex-shrink: 0; }
 
 .buy-reel { position: relative; width: 112px; height: 160px; flex-shrink: 0; border-radius: 22px; overflow: hidden; background: rgb(var(--surface-muted)); color: #fff; }
 .buy-reel img { width: 100%; height: 100%; object-fit: cover; }
