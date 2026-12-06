@@ -4,6 +4,7 @@ import {
   ArrowRight, BadgeCheck, CalendarClock, Check, CircleCheck, CreditCard, Crown, Download, Eye, EyeOff, GraduationCap, KeyRound, ListChecks, Loader2,
   Lock, MessageSquareText, Minus, Monitor, Package, Percent, Phone, QrCode, Radio, RotateCcw, ShieldCheck, Smartphone, Store, Users, Wallet, X,
 } from "lucide-react";
+import { safeHttpsUrl } from "@peebee/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -218,7 +219,8 @@ function CheckoutFlow() {
     }
     if (res.data.payment) {
       setPayment(res.data.payment);
-      if (res.data.payment.redirectUrl) { window.location.href = res.data.payment.redirectUrl; return; }
+      const redirect = safeHttpsUrl(res.data.payment.redirectUrl);
+      if (redirect) { window.location.href = redirect; return; }
     }
     follow(res.data.checkout, res.data.message);
   }

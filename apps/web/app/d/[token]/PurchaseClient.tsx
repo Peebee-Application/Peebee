@@ -3,6 +3,20 @@
 import { Download, GraduationCap, Key, Lock, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+function safeHttpsUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:") return parsed.href;
+    if (parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) return parsed.href;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "https://api.peebee.online";
 
 type Purchase = {
@@ -69,8 +83,13 @@ export default function PurchaseClient({ token }: { token: string }) {
       if (!res.ok) {
         setNote(data.message || "We couldn't start the download.");
       } else {
-        window.location.href = data.downloadUrl;
-        setNote("Your download is starting.");
+        const downloadUrl = safeHttpsUrl(data.downloadUrl);
+        if (!downloadUrl) {
+          setNote("Invalid download link received.");
+        } else {
+          window.location.href = downloadUrl;
+          setNote("Your download is starting.");
+        }
       }
       await load(proof || undefined);
     } finally {

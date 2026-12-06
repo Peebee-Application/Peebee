@@ -184,7 +184,7 @@ export function CallsSettingsPanel() {
                   type="radio"
                   name="callsProvider"
                   checked={isActive}
-                  disabled={switching}
+                  disabled={switching || provider === "twilio" || provider === "agora"}
                   onChange={() => switchTo(provider)}
                   className="mt-0.5 h-4 w-4 accent-gold"
                 />

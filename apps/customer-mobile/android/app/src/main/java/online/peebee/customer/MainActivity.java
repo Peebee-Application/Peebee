@@ -2,6 +2,7 @@ package online.peebee.customer;
 
 import android.annotation.SuppressLint;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
 import android.view.View;
@@ -142,10 +143,41 @@ public class MainActivity extends BridgeActivity {
 
                 cookieManager.setAcceptThirdPartyCookies(popupWebView, true);
 
+                final boolean[] googleFlowTriggered = { false };
+
                 popupWebView.setWebViewClient(new WebViewClient() {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
-                        return false;
+                        Uri uri = request != null ? request.getUrl() : null;
+                        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) {
+                            closePopupWebView();
+                            return true;
+                        }
+                        String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
+                        if ("accounts.google.com".equals(host) || host.endsWith(".accounts.google.com")) {
+                            if (!googleFlowTriggered[0]) {
+                                googleFlowTriggered[0] = true;
+                                googleSignInClient.signOut().addOnCompleteListener(task -> {
+                                    try {
+                                        googleSignInLauncher.launch(googleSignInClient.getSignInIntent());
+                                    } catch (Exception e) {
+                                        if (popupWebView != null) {
+                                            popupWebView.setVisibility(View.VISIBLE);
+                                        }
+                                    }
+                                });
+                            }
+                            return false;
+                        }
+                        // Non-OAuth external link (e.g., payment checkout or support link):
+                        // open in the system browser instead of an unrestricted popup WebView.
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                        } catch (Exception ignored) {
+                            // No browser available
+                        }
+                        closePopupWebView();
+                        return true;
                     }
 
                     @Override
@@ -171,17 +203,6 @@ public class MainActivity extends BridgeActivity {
                 WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
                 transport.setWebView(popupWebView);
                 resultMsg.sendToTarget();
-
-                // Launch Android's native account picker (uses the Google accounts already signed in on the phone)
-                googleSignInClient.signOut().addOnCompleteListener(task -> {
-                    try {
-                        googleSignInLauncher.launch(googleSignInClient.getSignInIntent());
-                    } catch (Exception e) {
-                        if (popupWebView != null) {
-                            popupWebView.setVisibility(View.VISIBLE);
-                        }
-                    }
-                });
 
                 return true;
             }

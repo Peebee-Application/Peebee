@@ -17,10 +17,15 @@ export async function importsReady() {
 export async function requireImports() {
   if (!(await importsReady())) throw new ChannelsError("imports_unavailable", "Apply the Stream imports migration first.", 503);
 }
-/** SQLite cannot widen a CHECK in place; keep new providers off until the manual migration lands. */
+let socialPlatformsReadyCache: { ready: boolean; checkedAt: number } | null = null;
 export async function socialPlatformsReady() {
+  if (socialPlatformsReadyCache && (socialPlatformsReadyCache.ready || Date.now() - socialPlatformsReadyCache.checkedAt < 60_000)) {
+    return socialPlatformsReadyCache.ready;
+  }
   const row = (await db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'stream_import_jobs'")).rows[0];
-  return ["'x'", "'instagram'", "'facebook'"].every(p => String(row?.sql ?? "").includes(p));
+  const ready = ["'x'", "'instagram'", "'facebook'"].every(p => String(row?.sql ?? "").includes(p));
+  socialPlatformsReadyCache = { ready, checkedAt: Date.now() };
+  return ready;
 }
 export async function requireImportPlatform(platform: string) {
   if (!["youtube", "tiktok"].includes(platform) && !(await socialPlatformsReady())) throw new ChannelsError("social_migration_required", "Apply migration 0181_stream_social_platforms.sql before importing this source.", 503);

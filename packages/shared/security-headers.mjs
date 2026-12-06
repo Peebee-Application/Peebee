@@ -61,7 +61,7 @@ const VIDEO_PROVIDERS = [
  * Jitsi Meet External API hosts for embedded Peebee-branded live classrooms.
  * Only enabled on apps that opt in via `liveMeetings: true`.
  */
-const JITSI_HOSTS = ["https://meet.jit.si", "https://8x8.vc", "https://*.8x8.vc", "https://*.peebee.online"];
+const JITSI_HOSTS = ["https://meet.jit.si", "https://8x8.vc", "https://*.8x8.vc", "https://meet.peebee.online"];
 
 /**
  * @param {object} [options]

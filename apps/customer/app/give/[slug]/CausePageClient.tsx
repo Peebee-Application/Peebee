@@ -1,6 +1,6 @@
 "use client";
 
-import type { CauseView } from "@peebee/shared";
+import { safeHttpsUrl, type CauseView } from "@peebee/shared";
 import { BadgeCheck, CheckCircle2, Clock, HeartHandshake } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -89,7 +89,8 @@ export function CausePageClient({ slug }: { slug: string }) {
       try { window.sessionStorage.setItem(`${RECEIPT_KEY}:${slug}`, JSON.stringify(next)); } catch { /* ignore */ }
       setOpen(false);
       setReviewing(false);
-      if (r.redirectUrl) window.location.href = r.redirectUrl;
+      const redirect = safeHttpsUrl(r.redirectUrl);
+      if (redirect) window.location.href = redirect;
       else if (r.status === "successful") void load();
     } catch (err) {
       setFormError(errorMessage(err));

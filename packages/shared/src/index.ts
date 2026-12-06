@@ -8,6 +8,7 @@ export { PaymentRail } from "./payment-rail.js";
 export { roundedFromNote, roundFare, round500, roundNearest, floor500, ceil500, snap500, roundWith, setRoundingRule, getRoundingRule, normaliseRoundingRule, DEFAULT_ROUNDING_RULE } from "./fare.js";
 export type { RoundingRule } from "./fare.js";
 export { haversineKm } from "./geo.js";
+export { safeHttpsUrl } from "./url.js";
 export { DEFAULT_TIME_FEES, timeFeePolicy, timeFeeNotice } from "./time-fees.js";
 export type { TimeFeeSettings, TimeFeePolicy, OrderTimeFees } from "./time-fees.js";
 export type { PaymentRail as PaymentRailValue } from "./payment-rail.js";
