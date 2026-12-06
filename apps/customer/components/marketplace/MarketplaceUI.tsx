@@ -6,7 +6,8 @@
  * rounded corners and soft shadows, using Peebee's existing colour tokens
  * only (gold is the accent; no new colours are introduced).
  */
-import { Check, MapPin, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import type { ProductOption } from "@peebee/shared";
+import { Check, Loader2, MapPin, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { useAuth } from "../../lib/auth-context";
@@ -16,6 +17,7 @@ import "../../app/shopping-collection.css";
 import { ProductCardTitle } from "./ProductCardTitle";
 import { defaultVariant, productPricing, type MarketVariant } from "../../lib/product-pricing";
 import { PushLink } from "../buy/motion";
+import { ProductFlipCard } from "../buy/ProductFlipCard";
 
 export { defaultVariant, productPricing, type MarketVariant };
 
@@ -148,22 +150,24 @@ export type MarketProduct = {
   image_url?: string | null;
   category_name?: string | null;
   variants?: MarketVariant[] | null;
+  options?: ProductOption[] | null;
+  inventory_quantity?: number | null;
 };
 
 /**
  * Rounded image card: tap the image/name for detail, round button adds to cart.
- * The name wraps to two lines across the card width so longer titles stay readable;
- * price and the add button share the row underneath.
+ * Photo-style cards with variations flip 180deg in 3D to reveal the variation picker on the back face.
  */
 export function MarketProductCard({ product, fallbackCategory, onAdd, photoStyle = false, size = "compact" }: {
   product: MarketProduct;
   fallbackCategory?: string;
-  onAdd: () => void;
+  onAdd: (variant?: MarketVariant) => unknown;
   /** Photo-led card treatment used by Buy featured sliders and their compact listings. */
   photoStyle?: boolean;
   size?: "compact" | "featured";
 }) {
   const [added, setAdded] = useState(false);
+  const [picked, setPicked] = useState<{ price: number; compareAt: number | null } | null>(null);
   const pricing = productPricing(product);
   const discount = pricing.discount;
   // One badge at most: a real discount beats a merchandising tag.
@@ -176,42 +180,63 @@ export function MarketProductCard({ product, fallbackCategory, onAdd, photoStyle
   }
 
   if (photoStyle) {
+    const displayPrice = picked ? picked.price : pricing.price;
+    const displayCompareAt = picked
+      ? (picked.compareAt != null && picked.compareAt > picked.price ? picked.compareAt : null)
+      : pricing.compareAt;
+
     return (
-      <article data-product-source={product.id} data-card-size={size} className={`market-product-card market-product-card--photo ${size === "featured" ? "is-featured" : "is-compact"} buy-press`}>
-        <PushLink href={`/product/${product.id}`} className="market-product-card__photo-link group">
-          <div className="market-product-card__photo">
-            <ProductImage
-              src={product.image_url}
-              alt={product.title}
-              category={product.category_name || fallbackCategory}
-              className="h-full w-full object-cover"
-              blurBase
-            />
-          </div>
-          {badge && <span className="market-product-card__badge">{badge}</span>}
-          <div className="market-product-card__copy">
-            <ProductCardTitle title={product.title} />
-            {size === "featured" && product.description && (
-              <p className="market-product-card__description">{product.description}</p>
-            )}
-            <p className="market-product-card__photo-price">
-              <span className="market-product-card__amount">
-                <span className="market-product-card__currency">{pricing.from ? "From UGX" : "UGX"}</span>
-                {pricing.price.toLocaleString("en-UG")}
-              </span>
-              {pricing.compareAt != null && <s>{pricing.compareAt.toLocaleString("en-UG")}</s>}
-            </p>
-          </div>
-        </PushLink>
-        <button
-          type="button"
-          onClick={handleAdd}
-          aria-label={added ? `${product.title} added to cart` : `Add ${product.title} to cart`}
-          className={`market-product-card__photo-add${added ? " is-added" : ""}`}
-        >
-          {added ? <Check className="h-4 w-4" aria-hidden /> : <><Plus className="h-4 w-4" aria-hidden />{size === "featured" && <span>add</span>}</>}
-        </button>
-      </article>
+      <ProductFlipCard
+        product={{
+          id: product.id,
+          price: product.price,
+          variants: product.variants as never,
+          options: product.options,
+          inventory_quantity: product.inventory_quantity,
+        }}
+        title={product.title}
+        featured={size === "featured"}
+        onPrice={(next, was) => setPicked(next == null ? null : { price: next, compareAt: was })}
+        onAdd={(v) => onAdd(v as MarketVariant | undefined)}
+        renderFront={({ busy, done, onTrigger }) => (
+          <article data-product-source={product.id} data-card-size={size} className={`market-product-card market-product-card--photo ${size === "featured" ? "is-featured" : "is-compact"} buy-press`}>
+            <PushLink href={`/product/${product.id}`} className="market-product-card__photo-link group">
+              <div className="market-product-card__photo">
+                <ProductImage
+                  src={product.image_url}
+                  alt={product.title}
+                  category={product.category_name || fallbackCategory}
+                  className="h-full w-full object-cover"
+                  blurBase
+                />
+              </div>
+              {badge && <span className="market-product-card__badge">{badge}</span>}
+              <div className="market-product-card__copy">
+                <ProductCardTitle title={product.title} />
+                {size === "featured" && product.description && (
+                  <p className="market-product-card__description">{product.description}</p>
+                )}
+                <p className="market-product-card__photo-price">
+                  <span className="market-product-card__amount">
+                    <span className="market-product-card__currency">{!picked && pricing.from ? "From UGX" : "UGX"}</span>
+                    {displayPrice.toLocaleString("en-UG")}
+                  </span>
+                  {displayCompareAt != null && <s>{displayCompareAt.toLocaleString("en-UG")}</s>}
+                </p>
+              </div>
+            </PushLink>
+            <button
+              type="button"
+              onClick={onTrigger}
+              disabled={busy}
+              aria-label={done ? `${product.title} added to cart` : `Add ${product.title} to cart`}
+              className={`market-product-card__photo-add${done ? " is-added" : ""}`}
+            >
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : done ? <Check className="h-4 w-4" aria-hidden /> : <><Plus className="h-4 w-4" aria-hidden />{size === "featured" && <span>add</span>}</>}
+            </button>
+          </article>
+        )}
+      />
     );
   }
 

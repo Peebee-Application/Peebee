@@ -1,12 +1,13 @@
 import { FeaturedProductSlider } from "./FeaturedProductSlider";
 import { MarketProductCard, type MarketProduct } from "./MarketplaceUI";
+import type { MarketVariant } from "../../lib/product-pricing";
 
 export function MarketFeaturedProducts<T extends MarketProduct>({
   products, fallbackCategory, onAdd,
 }: {
   products: T[];
   fallbackCategory?: string;
-  onAdd: (product: T) => void;
+  onAdd: (product: T, variant?: MarketVariant) => void;
 }) {
   return (
     <FeaturedProductSlider
@@ -18,7 +19,7 @@ export function MarketFeaturedProducts<T extends MarketProduct>({
           fallbackCategory={fallbackCategory}
           photoStyle
           size="featured"
-          onAdd={() => onAdd(product)}
+          onAdd={(variant) => onAdd(product, variant)}
         />
       )}
     />

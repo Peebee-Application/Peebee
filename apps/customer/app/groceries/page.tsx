@@ -202,9 +202,9 @@ export default function GroceriesPage() {
     image_url?: string | null;
     category_name?: string | null;
     variants?: MarketVariant[] | null;
-  }) {
+  }, chosen?: MarketVariant) {
     // Same default as the store grid and product page: the first option.
-    const v = defaultVariant(item);
+    const v = chosen ?? defaultVariant(item);
     addMarketplaceCartItem({
       productId: item.id,
       storeId: item.store_id || "store_grocery_default",
@@ -214,7 +214,7 @@ export default function GroceriesPage() {
       variantTitle: v?.title,
       price: v?.price ?? item.price,
       compareAtPrice: (v ? v.compare_at_price : item.compare_at_price) || undefined,
-      imageUrl: item.image_url || undefined,
+      imageUrl: v?.image_url || item.image_url || undefined,
       category: item.category_name || "Groceries",
       quantity: 1,
     });
@@ -327,7 +327,7 @@ export default function GroceriesPage() {
             <MarketFeaturedProducts products={filteredProducts} fallbackCategory="Groceries" onAdd={handleAddToCart} />
             <div className="market-product-grid grid grid-cols-2">
               {filteredProducts.map((p) => (
-                <MarketProductCard photoStyle key={p.id} product={p} fallbackCategory={"Groceries"} onAdd={() => handleAddToCart(p)} />
+                <MarketProductCard photoStyle key={p.id} product={p} fallbackCategory={"Groceries"} onAdd={(v) => handleAddToCart(p, v)} />
               ))}
             </div>
           </>
