@@ -29,6 +29,7 @@ import { ShoppingExtras } from "../shopping/ShoppingExtras";
 import { ProductQuickAdd } from "./ProductQuickAdd";
 import { FeaturedProductSlider } from "../marketplace/FeaturedProductSlider";
 import { MarketProductCard } from "../marketplace/MarketplaceUI";
+import { ProductCardTitle } from "../marketplace/ProductCardTitle";
 
 type MStore = {
   id: string; name: string; slug?: string; category?: string; logo_url?: string | null; banner_url?: string | null;
@@ -1147,7 +1148,7 @@ function DealCard({ p, pr, settings, featured = false }: { p: MProduct; pr: Retu
       </PushLink>
       <div className="buy-product__row">
         <PushLink href={`/product/${p.id}`} className="market-product-card__copy">
-          <p className="market-product-card__photo-title">{p.title}</p>
+          <ProductCardTitle title={p.title} as="p" />
           {featured && p.description && <p className="market-product-card__description">{p.description}</p>}
           <p className="market-product-card__photo-price">
             <span className="market-product-card__amount">

@@ -301,18 +301,40 @@
   right: 0;
   bottom: 0;
   left: 0;
+  container-type: inline-size;
   padding: 0 9px 8px;
   padding-inline-start: 15px;
 }
-.market-product-card__photo-title { display: -webkit-box; overflow: hidden; color: rgb(var(--color-ink)); font-size: 15px; font-weight: 800; line-height: 1.18; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.market-product-card__photo-title {
+  --product-title-min: 13px;
+  --product-title-max: 18px;
+  /* Listed titles can use two lines, so they get a wider text budget. */
+  --product-title-width-budget: 275cqi;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: rgb(var(--color-ink));
+  font-size: 15px;
+  font-size: clamp(
+    var(--product-title-min),
+    calc(var(--product-title-width-budget) / var(--product-title-length, 1)),
+    var(--product-title-max)
+  );
+  font-weight: 800;
+  line-height: 1.18;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .market-product-card--photo.is-featured .market-product-card__photo-title {
+  --product-title-min: 15px;
+  --product-title-max: 20px;
+  --product-title-width-budget: 195cqi;
   display: block;
-  font-size: clamp(16px, 4.6vw, 18px);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .market-product-card__description { display: -webkit-box; overflow: hidden; margin-top: 4px; color: rgb(var(--color-ink-500)); font-size: 11px; font-weight: 550; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.market-product-card__photo-price { margin-top: 4px; padding-inline-end: calc(var(--product-add-width) + var(--product-add-join) - 8px); color: rgb(var(--color-gold)); font-size: clamp(18px, 5.1vw, 20px); font-weight: 850; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.market-product-card__photo-price { margin-top: 12px; padding-inline-end: calc(var(--product-add-width) + var(--product-add-join) - 8px); color: rgb(var(--color-gold)); font-size: clamp(18px, 5.1vw, 20px); font-weight: 850; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .market-product-card--photo.is-featured .market-product-card__copy { padding-inline-end: 14px; }
 .market-product-card--photo.is-featured .market-product-card__photo-price { font-size: 23px; }
 .market-product-card__amount { display: block; }
