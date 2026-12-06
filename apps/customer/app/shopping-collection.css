@@ -210,7 +210,9 @@
 .market-product-card--photo {
   --product-card-border: 4px;
   --product-card-radius: 25px;
-  --product-add-width: 44px;
+  --product-add-width: 52px;
+  --product-add-height: 50px;
+  --product-add-radius: 24px;
   --product-add-join: 10px;
   position: relative;
   display: block;
@@ -229,7 +231,7 @@
 .market-product-card--photo.is-featured {
   --product-card-border: 6px;
   --product-card-radius: 30px;
-  --product-add-width: 82px;
+  --product-add-width: 90px;
   --product-add-join: 14px;
 }
 .market-product-card--rx:not(.is-featured) { --product-add-width: 68px; }
@@ -318,12 +320,12 @@
   bottom: 0;
   display: flex;
   width: var(--product-add-width);
-  height: 44px;
+  height: var(--product-add-height);
   align-items: center;
   justify-content: center;
   gap: 7px;
   border: 0;
-  border-top-left-radius: 21px;
+  border-top-left-radius: var(--product-add-radius);
   background: white;
   color: black;
   font-size: 14px;

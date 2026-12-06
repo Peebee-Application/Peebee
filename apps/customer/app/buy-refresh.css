@@ -97,14 +97,14 @@
 .buy-home .buy-product--photo .buy-deal { z-index: 2; }
 .buy-home .buy-product--photo .buy-product__row > .buy-add {
   width: var(--product-add-width);
-  height: 44px;
-  border-radius: 21px 0 0 0;
+  height: var(--product-add-height);
+  border-radius: var(--product-add-radius) 0 0 0;
   background: white;
   box-shadow: none;
   transform: none;
 }
 .buy-home .buy-product--photo .buy-expand {
-  position: absolute; inset: auto 8px 48px; z-index: 3; width: auto; max-height: 66%; overflow: auto;
+  position: absolute; inset: auto 8px calc(var(--product-add-height) + 4px); z-index: 3; width: auto; max-height: 66%; overflow: auto;
   border-radius: 18px; background: rgb(var(--surface-card)); box-shadow: var(--shadow-card-hover);
 }
 .buy-home .buy-product--photo:has(.buy-expand.is-open) .market-product-card__copy { opacity: .12; }
