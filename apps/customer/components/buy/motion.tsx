@@ -43,6 +43,43 @@ export function useScrollLink(name: "--buy-s" | "--c", range: number, target: "r
   }, [name, range, target]);
 }
 
+/**
+ * Drives `--stick-p` (0 -> 1) and `data-stuck` on a `position: sticky; top: 0` bar as it
+ * nears the top edge of its scroll container over `range` px, so horizontal expansion
+ * finishes at the exact moment the bar snaps to the top.
+ */
+export function useStickyExpand(barRef: RefObject<HTMLElement | null>, range = 70) {
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const scroller = bar.closest<HTMLElement>(".customer-content-pane");
+    const target: EventTarget = scroller ?? window;
+    let lastP = -1;
+    const apply = () => {
+      const topEdge = scroller ? scroller.getBoundingClientRect().top : 0;
+      const dist = bar.getBoundingClientRect().top - topEdge;
+      const p = dist <= 0.5 ? 1 : dist >= range ? 0 : 1 - dist / range;
+      if (p === lastP) return;
+      lastP = p;
+      bar.style.setProperty("--stick-p", p.toFixed(4));
+      if (p === 1) bar.dataset.stuck = "";
+      else delete bar.dataset.stuck;
+    };
+    apply();
+    target.addEventListener("scroll", apply, { passive: true });
+    window.addEventListener("resize", apply, { passive: true });
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(apply) : null;
+    if (bar.parentElement) ro?.observe(bar.parentElement);
+    return () => {
+      target.removeEventListener("scroll", apply);
+      window.removeEventListener("resize", apply);
+      ro?.disconnect();
+      bar.style.removeProperty("--stick-p");
+      delete bar.dataset.stuck;
+    };
+  }, [barRef, range]);
+}
+
 export function useBuyHomeChrome() {
   useEffect(() => {
     const root = document.documentElement;
