@@ -150,7 +150,7 @@ export default function PharmacyPage() {
         {m.rx_required && <span className="market-product-card__badge">Rx</span>}
         <div className="market-product-card__copy">
           <ProductCardTitle title={m.title} />
-          {details && <p className="market-product-card__description">{details}</p>}
+          {featured && details && <p className="market-product-card__description">{details}</p>}
           <p className="market-product-card__photo-price">
             <span className="market-product-card__amount">
               <span className="market-product-card__currency">UGX</span>
