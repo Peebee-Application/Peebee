@@ -303,7 +303,7 @@ export function BuyHome() {
     const node = sentinelRef.current;
     if (!node) return;
     const scroller = node.closest(".customer-content-pane");
-    const watch = new IntersectionObserver(([entry]) => setSearchStuck(!entry?.isIntersecting), { root: scroller, rootMargin: "-12px 0px 0px 0px", threshold: 0 });
+    const watch = new IntersectionObserver(([entry]) => setSearchStuck(!entry?.isIntersecting), { root: scroller, rootMargin: "0px", threshold: 0 });
     watch.observe(node);
     return () => watch.disconnect();
   }, []);
