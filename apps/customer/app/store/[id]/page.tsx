@@ -173,8 +173,8 @@ export default function StoreDetailPage() {
   const promoDefault = promoProduct ? defaultVariant(promoProduct) : undefined;
 
   // Same default as the product page: first variant when the product has variants.
-  function addProduct(p: StoreProduct) {
-    const v = p.variants?.[0];
+  function addProduct(p: StoreProduct, chosen?: { id?: string; title?: string; price?: number; compare_at_price?: number | null; image_url?: string | null }) {
+    const v = chosen ?? p.variants?.[0];
     addToCart({
       productId: p.id,
       storeId: p.store_id,
@@ -185,7 +185,7 @@ export default function StoreDetailPage() {
       variantTitle: v?.title,
       price: v?.price ?? p.price,
       compareAtPrice: (v?.compare_at_price ?? p.compare_at_price) || undefined,
-      imageUrl: p.image_url || undefined,
+      imageUrl: chosen?.image_url || p.image_url || undefined,
       category: p.category_name || undefined,
       quantity: 1,
     });
@@ -393,7 +393,7 @@ export default function StoreDetailPage() {
                   key={p.id}
                   product={p}
                   fallbackCategory={store.category}
-                  onAdd={() => addProduct(p)}
+                  onAdd={(v) => addProduct(p, v)}
                 />
               ))}
             </div>

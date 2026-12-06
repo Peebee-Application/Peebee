@@ -100,8 +100,8 @@ function Shell({ title, id, query, onQuery, placeholder, filters, active, onSele
   );
 }
 
-function addProduct(p: Product) {
-  const v = defaultVariant(p);
+function addProduct(p: Product, chosen?: MarketVariant) {
+  const v = chosen ?? defaultVariant(p);
   addToCart({
     productId: p.id,
     storeId: p.store_id,
@@ -112,7 +112,7 @@ function addProduct(p: Product) {
     variantTitle: v?.title,
     price: v ? Number(v.price) : p.price,
     compareAtPrice: (v ? v.compare_at_price : p.compare_at_price) ?? undefined,
-    imageUrl: p.image_url ?? undefined,
+    imageUrl: (v?.image_url || p.image_url) ?? undefined,
     category: p.category_name || p.store_category,
   });
 }
@@ -152,7 +152,7 @@ export function DealsCollection() {
         <>
           <MarketFeaturedProducts products={rows} onAdd={addProduct} />
           <div className="market-product-grid grid grid-cols-2">
-            {rows.map((p) => <MarketProductCard photoStyle key={p.id} product={p} onAdd={() => addProduct(p)} />)}
+            {rows.map((p) => <MarketProductCard photoStyle key={p.id} product={p} onAdd={(v) => addProduct(p, v)} />)}
           </div>
         </>
       )}

@@ -3,7 +3,7 @@ import { customerScrollTop } from "../../lib/customer-scroll";
 
 import { DEFAULT_PRODUCT_VARIATIONS, resolveProductVariations, type OrderRow, type ProductOption, type ProductVariationSettings } from "@peebee/shared";
 import {
-  ArrowLeftRight, Camera, ChevronRight, Flame, Loader2, Mic, Play, Plus, ShieldCheck, Store,
+  ArrowLeftRight, Camera, Check, ChevronRight, Flame, Loader2, Mic, Play, Plus, ShieldCheck, Store,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -26,7 +26,7 @@ import { productPricing, type MarketVariant } from "../../lib/product-pricing";
 import { addSpotlightItemToCart } from "../../lib/spotlight-cart";
 import { useVoiceNoteMaxSeconds } from "../../lib/useVoiceNoteMaxSeconds";
 import { ShoppingExtras } from "../shopping/ShoppingExtras";
-import { ProductQuickAdd } from "./ProductQuickAdd";
+import { ProductFlipCard } from "./ProductFlipCard";
 import { FeaturedProductSlider } from "../marketplace/FeaturedProductSlider";
 import { MarketProductCard } from "../marketplace/MarketplaceUI";
 import { ProductCardTitle } from "../marketplace/ProductCardTitle";
@@ -1117,46 +1117,57 @@ function SectionHead({ title, href }: { title: string; href?: string }) {
   );
 }
 
-/** One product card on the Buy home. Options the admin chose open in place; the price follows the chosen variant. */
+/** One product card on the Buy home. Products with card options flip 180deg in 3D to reveal them on the back face. */
 function DealCard({ p, pr, settings, featured = false }: { p: MProduct; pr: ReturnType<typeof productPricing>; settings: ProductVariationSettings; featured?: boolean }) {
   const [picked, setPicked] = useState<{ price: number; compareAt: number | null } | null>(null);
   const tag = pr.discount > 0 ? "DEAL" : p.badge?.trim() || null;
   const price = picked ? picked.price : pr.price;
   const compareAt = picked ? (picked.compareAt != null && picked.compareAt > picked.price ? picked.compareAt : null) : pr.compareAt;
   return (
-    <article data-product-source={p.id} className={`buy-card buy-product buy-product--photo market-product-card--photo${featured ? " is-featured" : ""}`}>
-      <PushLink href={`/product/${p.id}`} className="buy-thumb" aria-label={`View ${p.title}`}>
-        {p.image_url && (
-          <>
-            <img src={p.image_url} alt="" loading="lazy" />
-            <img src={p.image_url} alt="" aria-hidden="true" loading="lazy" decoding="async" className="market-product-card__blurred-photo" />
-          </>
-        )}
-        {tag && <span className="buy-deal">{tag}</span>}
-      </PushLink>
-      <div className="buy-product__row">
-        <PushLink href={`/product/${p.id}`} className="market-product-card__copy">
-          <ProductCardTitle title={p.title} as="p" />
-          {featured && p.description && <p className="market-product-card__description">{p.description}</p>}
-          <p className="market-product-card__photo-price">
-            <span className="market-product-card__amount">
-              <span className="market-product-card__currency">{!picked && pr.from ? "From UGX" : "UGX"}</span>
-              {price.toLocaleString("en-UG")}
-            </span>
-            {compareAt != null && <s>{compareAt.toLocaleString("en-UG")}</s>}
-          </p>
-          {p.inventory_quantity != null && p.inventory_quantity > 0 && p.inventory_quantity <= 10 && <p className="sr-only">Only {p.inventory_quantity} left</p>}
-        </PushLink>
-        <ProductQuickAdd
-          product={{ id: p.id, price: p.price, variants: p.variants as never, options: p.options, inventory_quantity: p.inventory_quantity }}
-          settings={settings}
-          label={`Add ${p.title}`}
-          featured={featured}
-          onPrice={(next, was) => setPicked(next == null ? null : { price: next, compareAt: was })}
-          onAdd={(v) => addToCart({ productId: p.id, storeId: p.store_id, storeName: p.store_name, storeSlug: p.store_slug, title: p.title, variantId: v?.id, variantTitle: v?.title, price: v ? Number(v.price) : p.price, compareAtPrice: (v ? v.compare_at_price : p.compare_at_price) ?? undefined, imageUrl: (v?.image_url || p.image_url) ?? undefined, category: p.store_category })}
-        />
-      </div>
-    </article>
+    <ProductFlipCard
+      product={{ id: p.id, price: p.price, variants: p.variants as never, options: p.options, inventory_quantity: p.inventory_quantity }}
+      title={p.title}
+      settings={settings}
+      featured={featured}
+      onPrice={(next, was) => setPicked(next == null ? null : { price: next, compareAt: was })}
+      onAdd={(v) => addToCart({ productId: p.id, storeId: p.store_id, storeName: p.store_name, storeSlug: p.store_slug, title: p.title, variantId: v?.id, variantTitle: v?.title, price: v ? Number(v.price) : p.price, compareAtPrice: (v ? v.compare_at_price : p.compare_at_price) ?? undefined, imageUrl: (v?.image_url || p.image_url) ?? undefined, category: p.store_category })}
+      renderFront={({ busy, done, onTrigger }) => (
+        <article data-product-source={p.id} className={`buy-card buy-product buy-product--photo market-product-card--photo${featured ? " is-featured" : ""}`}>
+          <PushLink href={`/product/${p.id}`} className="buy-thumb" aria-label={`View ${p.title}`}>
+            {p.image_url && (
+              <>
+                <img src={p.image_url} alt="" loading="lazy" />
+                <img src={p.image_url} alt="" aria-hidden="true" loading="lazy" decoding="async" className="market-product-card__blurred-photo" />
+              </>
+            )}
+            {tag && <span className="buy-deal">{tag}</span>}
+          </PushLink>
+          <div className="buy-product__row">
+            <PushLink href={`/product/${p.id}`} className="market-product-card__copy">
+              <ProductCardTitle title={p.title} as="p" />
+              {featured && p.description && <p className="market-product-card__description">{p.description}</p>}
+              <p className="market-product-card__photo-price">
+                <span className="market-product-card__amount">
+                  <span className="market-product-card__currency">{!picked && pr.from ? "From UGX" : "UGX"}</span>
+                  {price.toLocaleString("en-UG")}
+                </span>
+                {compareAt != null && <s>{compareAt.toLocaleString("en-UG")}</s>}
+              </p>
+              {p.inventory_quantity != null && p.inventory_quantity > 0 && p.inventory_quantity <= 10 && <p className="sr-only">Only {p.inventory_quantity} left</p>}
+            </PushLink>
+            <button
+              type="button"
+              aria-label={done ? `${p.title} added to cart` : `Add ${p.title}`}
+              disabled={busy}
+              className={`buy-add market-product-card__photo-add${done ? " is-added" : ""}`}
+              onClick={onTrigger}
+            >
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : done ? <Check className="h-5 w-5" aria-hidden /> : <><Plus className="h-5 w-5" strokeWidth={2.6} aria-hidden />{featured && <span>add</span>}</>}
+            </button>
+          </div>
+        </article>
+      )}
+    />
   );
 }
 
