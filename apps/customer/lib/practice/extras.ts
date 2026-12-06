@@ -1,4 +1,4 @@
-import { handlePracticeRequest, practiceWalletBalance, practiceWalletSpend, practiceWalletRefund, type WorkJob, type WorkMessage } from "@peebee/shared";
+import { DEFAULT_ATTENTION_SETTINGS, handlePracticeRequest, practiceWalletBalance, practiceWalletSpend, practiceWalletRefund, type FollowUpMessage, type WorkJob, type WorkMessage } from "@peebee/shared";
 import { demoFoodMenu } from "@peebee/shared/demo-food";
 import { PRACTICE_FOOD_RESTAURANTS } from "@peebee/shared/practice-entebbe";
 import laundry from "./laundry.fixture.json";
@@ -10,6 +10,7 @@ export function createExtraSimulation() {
   const withdrawals: Array<Record<string, unknown>> = [];
   const workProgress = new Map<string, number>();
   const workMessages = new Map<string, WorkMessage[]>();
+  const followUpMessages = new Map<string, FollowUpMessage[]>();
   let locations = [{ id: "practice-location", user_id: "practice-customer", label: "Practice home", area: "Entebbe City", address: "Kitoro Road", lat: 0.0612, lng: 32.4637, created_at: at() }, { id: "practice-work", user_id: "practice-customer", label: "Work", area: "Entebbe", address: "Lakeside Gardens", lat: 0.055, lng: 32.469, created_at: at() }];
   let providerBalance = 50000;
   let supportStatus = "ai";
@@ -29,6 +30,28 @@ export function createExtraSimulation() {
   }
   return async (url: URL, method: string, body: Record<string, unknown>): Promise<Response | null> => {
     const path = url.pathname;
+    if (path === "/v1/attention/settings") return json({ settings: DEFAULT_ATTENTION_SETTINGS, available: true });
+    if (path === "/v1/attention/incoming") return json({ signal: null, settings: DEFAULT_ATTENTION_SETTINGS });
+    if (path === "/v1/attention/messages/unread") return json({ message: null });
+    const followUp = /^\/v1\/orders\/([^/]+)\/follow-up(?:\/messages(?:\/([^/]+))?(\/read)?)?$/.exec(path);
+    if (followUp) {
+      const { order } = await handlePracticeRequest("customer", `/v1/orders/${followUp[1]}`, "GET", {}).json();
+      if (path.endsWith("/follow-up")) return json({ parties: order.rider_id ? [{ userId: order.rider_id, role: "rider", label: "Rider", name: order.rider_name }] : [], active: !["Settle", "Cancelled"].includes(order.stage) });
+      if (path.endsWith("/read")) return json({ ok: true });
+      const recipientId = followUp[2] ?? String(body.recipientId ?? order.rider_id);
+      const key = `${order.created_at}:${recipientId}`;
+      const thread = followUpMessages.get(key) ?? [];
+      if (method === "POST") {
+        const text = typeof body.body === "string" ? body.body.trim() : "";
+        if (text) {
+          thread.push({ id: crypto.randomUUID(), senderId: "practice-customer", body: text, createdAt: Date.now() }, { id: crypto.randomUUID(), senderId: recipientId, body: order.stage === "Arrived" ? "Thank you. I’m waiting at your delivery point with your order." : "Your instructions are received. I’ll let you know when I arrive.", createdAt: Date.now() });
+          followUpMessages.set(key, thread);
+        }
+        return json({ ok: true });
+      }
+      return json({ messages: thread });
+    }
+    if (/^\/v1\/orders\/[^/]+\/attention$/.test(path)) return json({ id: `practice-attention-${crypto.randomUUID()}`, settings: DEFAULT_ATTENTION_SETTINGS });
     if (path === "/v1/payments/options") return json({ card: { available: true, direct: true }, mobileMoney: { direct: true } });
     const riderProfile = /^\/v1\/orders\/([^/]+)\/applicants\/([^/]+)\/profile$/.exec(path);
     if (riderProfile) return json({ riderId: riderProfile[2], riderName: "Daniel", joinedAt: "2024-01-01T00:00:00.000Z", verified: true, vehicleInfo: "Bajaj Boxer · Sample vehicle", area: "Entebbe", stage: { name: "Kitoro", area: "Entebbe", role: "member" }, bio: "Your simulated practice rider", totalKm: 2400, avgRating: 4.9, reviewCount: 120, recommendCount: 110, completed: { total: 200, rides: 140, parcels: 30, food: 20, shopping: 10 }, reviews: [{ id: "practice-review", rating: 5, comment: "A comfortable sample journey.", recommended: true, createdAt: at() }], nextOffset: null });
@@ -38,7 +61,7 @@ export function createExtraSimulation() {
       const order = detail.order;
       const total = order.final_total ?? order.estimated_total ?? 0;
       const delivery = order.delivery_fee ?? total;
-      return json({ items: (detail.items ?? []).map((item: { name: string; quantity: number; estimated_price: number | null }) => ({ orderId: order.id, storeName: null, name: item.name, quantity: item.quantity, price: item.estimated_price })), itemsSubtotal: Math.max(0, total - delivery), delivery: { total: delivery, mode: "rider", pickups: [order.pickup_address ?? "Entebbe"] }, total });
+      return json({ items: (detail.items ?? []).map((item: { name: string; quantity: number; unit_price: number | null }) => ({ orderId: order.id, storeName: order.restaurant_name ?? order.store_name ?? null, name: item.name, quantity: item.quantity, price: item.unit_price })), itemsSubtotal: Math.max(0, total - delivery), delivery: { total: delivery, mode: "rider", pickups: [order.pickup_address ?? "Entebbe"] }, total });
     }
     if (path === "/v1/orders/bundle-candidates") return json({ orders: [] });
     if (path === "/v1/personal-wallet/status") return json({ walletType: "personal", active: true, activationAvailable: true });

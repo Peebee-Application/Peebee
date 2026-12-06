@@ -1,13 +1,14 @@
 "use client";
 
 import { DeliveryProgress } from "../../../components/DeliveryProgress";
+import { DeliveryStatusCard } from "../../../components/DeliveryStatusCard";
 import { OrderFollowUp } from "../../../components/OrderFollowUp";
 import { RideJourney } from "../../../components/ride/RideJourney";
 import { RideStopsList } from "../../../components/ride/RideStopsList";
 import { useRegisterOrderNavContext } from "../../../lib/order-nav-context";
 import { useRegisterNavPrimaryAction } from "../../../lib/nav-primary-action";
 import { useChatDrawer } from "../../../lib/chat-drawer";
-import { ApiError, type CheckoutBreakdown, type OrderDetail, type OrderRating, type OrderRelay } from "@peebee/shared";
+import { ApiError, isPracticeMode, type CheckoutBreakdown, type OrderDetail, type OrderRating, type OrderRelay } from "@peebee/shared";
 import { MapPin, MessageCircle, Phone, TriangleAlert, User } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -626,10 +627,10 @@ export default function OrderDetailPage() {
 
   return (
     <div className="space-y-6 px-5 pt-6">
-      <OrderFollowUp key={order.id} order={order} itemCount={items.length} enabled={!order.is_ride && !navAwaitingPayment} />
-      <header className="space-y-1">
+      <OrderFollowUp key={`${order.id}:${order.created_at}`} order={order} itemCount={items.length} enabled={!order.is_ride && !navAwaitingPayment} />
+      <header><h1 className="page-title">{order.is_ride ? orderTitle(order) : "Your delivery"}</h1></header>
+      <section className="space-y-1">
         <div className="flex items-start justify-between gap-3">
-          <h1 className="page-title">{order.is_ride ? orderTitle(order) : "Your delivery"}</h1>
           {canCancel && (
             <div className="flex shrink-0 gap-2">
               <button
@@ -653,7 +654,7 @@ export default function OrderDetailPage() {
         </div>
         <p className="text-sm text-ink-500">Order #{order.id.slice(-6)} · {order.restaurant_name || order.store_name || orderTitle(order)}</p>
         <p className={`flex items-center gap-1.5 text-sm font-semibold ${order.stage === "Cancelled" ? "text-red-600" : "text-green"}`}>
-          {stageLabel(order.stage, order.type, !!order.is_ride)}
+          {order.restaurant_id && order.stage === "Shop" ? "Preparing" : stageLabel(order.stage, order.type, !!order.is_ride)}
           {staleLabel && (
             <span className="rounded-full bg-[rgb(var(--surface-muted))] px-2 py-0.5 text-[11px] font-medium text-ink-500">
               {t("order_updated")} {staleLabel}
@@ -669,7 +670,7 @@ export default function OrderDetailPage() {
         {!!order.is_ride && order.passenger_name && order.stage !== "Cancelled" && (
           <PassengerCard name={order.passenger_name} phone={order.passenger_phone ?? null} shareToken={order.share_token ?? null} />
         )}
-        {order.type === "parcel" && order.pickup_area && (
+        {(awaitingRiderOrPayment || order.stage === "Cancelled") && order.type === "parcel" && order.pickup_area && (
           <p className="flex items-center gap-1.5 text-sm text-ink-500">
             <MapPin className="h-3.5 w-3.5 text-ink-500" strokeWidth={2} aria-hidden />
             {order.is_ride ? t("order_pickup_point") : t("order_pickup")}
@@ -678,7 +679,7 @@ export default function OrderDetailPage() {
           </p>
         )}
         {!!order.is_ride && (detail.rideStops?.length ?? 0) > 0 && <RideStopsList stops={detail.rideStops!} className="pl-0.5" />}
-        {order.destination_area && (
+        {(awaitingRiderOrPayment || order.stage === "Cancelled") && order.destination_area && (
           <p className="flex items-center gap-1.5 text-sm text-ink-500">
             <MapPin className="h-3.5 w-3.5 text-ink-500" strokeWidth={2} aria-hidden />
             {order.type === "parcel" ? (order.is_ride ? t("order_destination") : t("order_deliver_to")) : ""}
@@ -686,7 +687,7 @@ export default function OrderDetailPage() {
             {order.destination_address ? ` · ${order.destination_address}` : ""}
           </p>
         )}
-      </header>
+      </section>
 
       {pendingFeeProposal && (
         <section className="home-card space-y-2 !border-l-4 !border-l-gold">
@@ -721,7 +722,7 @@ export default function OrderDetailPage() {
         </section>
       )}
 
-      {order.stage === "Cancelled" ? <OrderTimeline order={order} events={detail.events} statusLabel={stageLabel(order.stage, order.type)} /> : <DeliveryProgress stage={order.stage} />}
+      {order.stage === "Cancelled" ? <OrderTimeline order={order} events={detail.events} statusLabel={stageLabel(order.stage, order.type)} /> : <DeliveryProgress stage={order.stage} preparationLabel={order.type === "parcel" ? "Collecting" : order.restaurant_id ? "Preparing" : "Shopping"} />}
 
       {detail.relay && detail.relay.legs.length > 0 && <RelayTimeline relay={detail.relay} />}
 
@@ -740,8 +741,7 @@ export default function OrderDetailPage() {
           target={onMatatu && matatuLeg?.toLat != null && matatuLeg.toLng != null ? { lat: matatuLeg.toLat, lng: matatuLeg.toLng } : null}
         />
       )}
-
-      {order.stage === "Deliver" && order.rider_name && <section><h2 className="text-2xl font-extrabold">{order.rider_name.split(/\s+/)[0]} is on the way</h2><p className="mt-1 text-sm text-ink-500">Your rider is bringing your order.</p></section>}
+      <DeliveryStatusCard order={order} />
 
       {order.rider_id && (
         <RiderSummaryCard
@@ -938,7 +938,7 @@ export default function OrderDetailPage() {
                 label={order.is_ride ? t("order_slide_complete_trip") : t("order_slide_confirm_received")}
                 confirmedLabel={t("order_handover_confirmed")}
                 onConfirm={() => run(() => api.handoverOrder(orderId, order.pin_code as string))}
-                disabled={busy}
+                disabled={busy || (isPracticeMode() && !order.is_ride && order.stage !== "Arrived")}
               />
             </div>
           </>

@@ -274,8 +274,8 @@ test("Entebbe practice: shop and food orders paid from the practice wallet, a ri
     return ((await get("/v1/orders/practice-order")).order as { stage: string }).stage;
   };
   assert.equal(await stageAt(5), "Shop", "the rider is collecting it");
-  assert.equal(await stageAt(30), "Deliver", "on the way");
-  assert.equal(await stageAt(60), "Arrived", "at your door");
+  assert.equal(await stageAt(20), "Deliver", "on the way");
+  assert.equal(await stageAt(35), "Arrived", "at your door");
   assert.equal((await post("/v1/orders/practice-order/handover", { pin: "2468" })).status, 200);
   assert.equal(((await get("/v1/orders/practice-order")).order as { stage: string }).stage, "Settle");
   t.mock.restoreAll();
@@ -596,6 +596,8 @@ test("list purchase practice keeps merchant money pending until receipt without 
  const id=created.payment.id;
  await post(`/merchant-payments/${id}/merchant-confirm`,{amount:1000});
  const pending=await read('/rider/orders/practice-order/merchant-purchases');assert.equal(pending.purchases[0].delivery_pending,true);assert.equal(pending.purchases[0].status,'held');
- await post('/orders/practice-order/handover',{pin:'2468'});
+ assert.equal((await post('/orders/practice-order/handover',{pin:'2468'})).status,409,'a purchase stays held before arrival');
+ assert.equal((await post('/orders/practice-order/arrived',{})).status,200);
+ assert.equal((await post('/orders/practice-order/handover',{pin:'2468'})).status,200);
  const received=await read('/rider/orders/practice-order/merchant-purchases');assert.equal(received.purchases[0].purchase_status,'released');assert.equal(received.purchases[0].status,'available');
 });

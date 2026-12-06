@@ -90,6 +90,7 @@ jobs:
             sleep 1
           done
           pnpm --filter customer test:practice
+          pnpm --filter customer test:practice-delivery
 
   taxibee:
     runs-on: ubuntu-latest

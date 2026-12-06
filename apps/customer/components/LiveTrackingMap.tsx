@@ -1,6 +1,6 @@
 "use client";
 
-import { DEFAULT_RIDE_TRACKING_SETTINGS, isFreshLocation, rideIsEnRoute, travelMinutes, type OrderEvent, type OrderRow, type RideTrackingSettings } from "@peebee/shared";
+import { DEFAULT_RIDE_TRACKING_SETTINGS, isFreshLocation, isPracticeMode, rideIsEnRoute, travelMinutes, type OrderEvent, type OrderRow, type RideTrackingSettings } from "@peebee/shared";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Loader2, Navigation } from "lucide-react";
@@ -143,6 +143,9 @@ export function LiveTrackingMap({
   const trip = useRoadRoute(settings?.showEstimates && order.is_ride ? order.pickup_lat : null, order.pickup_lng, order.destination_lat, order.destination_lng);
   const route = currentLeg?.route;
   const currentMinutes = currentLeg ? travelMinutes(currentLeg.route.durationSeconds) : null;
+  const simulated = isPracticeMode();
+  const deliveryMinutes = simulated ? order.eta_minutes : currentMinutes;
+  const deliveryLabel = order.stage === "Arrived" ? "At your delivery point" : order.stage === "Deliver" ? deliveryMinutes ? `~${deliveryMinutes} min away` : "Heading to you" : "At the pickup point";
   const tripMinutes = trip ? travelMinutes(trip.route.durationSeconds) : null;
   const arrivalSeconds = enRoute ? currentLeg?.route.durationSeconds : currentLeg && trip ? currentLeg.route.durationSeconds + trip.route.durationSeconds : undefined;
   const arrivalTime = arrivalSeconds != null && currentLeg ? new Date(currentLeg.updatedAt + arrivalSeconds * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
@@ -164,7 +167,7 @@ export function LiveTrackingMap({
           </span>
           <h2 className="text-sm font-semibold text-ink">Live tracking</h2>
         </div>
-        <span className="text-xs font-semibold text-ink-500">{isRecent ? "Live location" : "Last known location"}</span>
+        <span className="text-xs font-semibold text-ink-500">{simulated ? "Simulated location" : isRecent ? "Live location" : "Last known location"}</span>
       </div>
 
       {!isRecent && <p role="status" className="text-xs text-ink-500">Location updates paused{order.rider_location_updated_at ? ` · last updated ${elapsedLabel(order.rider_location_updated_at, now)}` : ""}. Arrival estimates resume with a fresh location.</p>}
@@ -172,7 +175,7 @@ export function LiveTrackingMap({
         <div><p className="text-xs text-ink-500">Pickup</p><p className="font-bold">{enRoute ? "Picked up" : currentMinutes && isRecent ? `~${currentMinutes} min away` : "Waiting for estimate"}</p></div>
         <div><p className="text-xs text-ink-500">Destination</p><p className="font-bold">{order.stage === "Arrived" ? "Arrived" : enRoute ? currentMinutes && isRecent ? `~${currentMinutes} min remaining` : "Waiting for estimate" : tripMinutes ? `~${tripMinutes} min ride` : "Waiting for estimate"}</p>{isRecent && arrivalTime && order.stage !== "Arrived" && <p className="text-xs text-ink-500">Est. arrival {arrivalTime}</p>}</div>
       </div>}
-      {settings.showEstimates && !order.is_ride && isRecent && currentMinutes && <p className="text-sm font-semibold">~{currentMinutes} min away</p>}
+      {settings.showEstimates && !order.is_ride && isRecent && <p className="text-sm font-semibold">{deliveryLabel}</p>}
       {settings.showEstimates && <p className="text-xs text-ink-500">Road estimates exclude live traffic and pickup waiting time.</p>}
 
       <div className="relative h-56 w-full overflow-hidden rounded-xl">

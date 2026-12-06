@@ -71,16 +71,16 @@ export function OrderFollowUp({ order, itemCount, enabled = true }: { order: Ord
   return <>
     {messageParty && <FollowUpMessages api={api} orderId={order.id} recipientId={messageParty.userId} name={messageParty.name} onClose={() => setMessageParty(null)} />} 
     {arrival && active && order.stage === "Arrived" && settings.arrivalEnabled && <dialog ref={arrivalDialog} onCancel={() => setArrival(false)} onClose={() => setArrival(false)} aria-label="Your rider has arrived" className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto border-0 bg-cream p-0 text-ink">
-      <BrandHeader />
+      <div className="bg-[var(--customer-chrome-base)]"><BrandHeader /></div>
       <div className="mx-auto flex min-h-[calc(100dvh-4rem)] max-w-lg flex-col gap-4 px-5 pb-5 pt-4">
         <p className="text-sm text-ink-500">Order #{order.id.slice(-6)} · {order.restaurant_name || order.store_name || "Your delivery"}</p>
-        <div className="flex items-center justify-between gap-2 text-sm">{["Preparing", "On the way", "Arrived"].map((label, i) => <div key={label} className="flex flex-1 flex-col items-center gap-2"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-gold text-ink-gold">{i === 2 ? <MapPin aria-hidden /> : <Check aria-hidden />}</span><strong>{label}</strong></div>)}</div>
+        <div className="flex items-center justify-between gap-2 text-sm">{[order.type === "parcel" ? "Collected" : "Prepared", "On the way", "Arrived"].map((label, i) => <div key={label} className="flex flex-1 flex-col items-center gap-2"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-gold text-ink-gold">{i === 2 ? <MapPin aria-hidden /> : <Check aria-hidden />}</span><strong>{label}</strong></div>)}</div>
         <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
           <span className="relative flex h-36 w-36 items-center justify-center"><BellRing className="h-36 w-36 text-gold" strokeWidth={1.5} aria-hidden /><Bike className="absolute top-12 h-12 w-12 text-ink" strokeWidth={1.75} aria-hidden /></span>
-          <h1 className="text-4xl font-black tracking-tight">{name} is outside</h1>
+          <h1 className="page-title self-stretch">{name} is outside</h1>
           <p className="text-base text-ink-500">Your rider has arrived with your order.<br />Please meet {name} at the handoff spot.</p>
         </div>
-        <div className="flex items-center gap-3 rounded-2xl border border-[var(--border-faint)] p-4"><ShoppingBag aria-hidden /><strong>{order.restaurant_name || order.store_name || "Your order"}</strong><span className="text-sm text-ink-500">· {itemCount} items</span></div>
+        <div className="flex items-center gap-3 rounded-2xl border border-[var(--border-faint)] p-4"><ShoppingBag aria-hidden /><strong>{order.type === "parcel" ? "Your parcel" : order.restaurant_name || order.store_name || "Your order"}</strong>{order.type !== "parcel" && <span className="text-sm text-ink-500">· {itemCount} items</span>}</div>
         <button type="button" className="flex min-h-14 items-center justify-center gap-3 rounded-full bg-gold text-xl font-extrabold text-ink-gold" disabled={busy} onClick={async () => {
           if (!order.rider_id || lock.current) return;
           lock.current = true; setBusy(true); setError("");
