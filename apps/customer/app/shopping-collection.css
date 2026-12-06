@@ -342,5 +342,6 @@
 }
 .market-product-card__photo-add::before { right: 0; bottom: calc(100% - .5px); }
 .market-product-card__photo-add::after { right: calc(100% - .5px); bottom: 0; }
+.market-product-card__photo-add .lucide-plus { width: 24px; height: 24px; flex-shrink: 0; stroke-width: 2.5; }
 .market-product-card__photo-add.is-added { color: rgb(var(--color-green)); }
 .market-product-card--photo:focus-within { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
