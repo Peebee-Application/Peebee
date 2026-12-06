@@ -402,7 +402,7 @@ async function confirmBooking() {
 async function payScheduled() {
   if(!scheduledPending) return;
   const method=state.paymentMethod;
-  if(['corporate','voucher'].includes(method)) { await travelCredit?.review(scheduledPending.orderId,method); }
+  if(['corporate','voucher'].includes(method)) { await travelCredit?.review(scheduledPending.orderId,method); return; }
   else {
     if(!['wallet','mobile'].includes(method)) throw new Error('Scheduled departures are prepaid. Choose Peebee Wallet or mobile money.');
     const result=await api.fundOrder(scheduledPending.orderId,{paymentMethod:method==='mobile'?'mobile_money':'wallet',useWallet:method==='wallet',msisdn:method==='mobile'?$('#taxibee-msisdn')?.value:undefined,offerCode:$('#taxibee-offer-code')?.value.trim()||undefined});
@@ -603,7 +603,7 @@ if (!preview) features = installCustomerFeatures({
 
 if (!preview) account = installCustomerAuth({
   ui, api, user: () => user, trips: () => trips,
-  scheduledTrips: () => scheduledDepartures.map(d=>({id:d.id,routeId:d.routeId,isScheduled:true,scheduledDepartureId:d.id,boarding:d.fromName,destination:d.toName,seats:d.seatsLeft,fare:d.farePerSeat,plate:d.plate})),
+  scheduledTrips: () => scheduledDepartures.map(d=>({id:d.id,routeId:d.routeId,isScheduled:true,scheduledDepartureId:d.id,serviceClass:d.serviceClass,boarding:escape(d.fromName),destination:escape(d.toName),seats:d.seatsLeft,fare:d.farePerSeat,plate:escape(d.plate)})),
   selectScheduled: id => {selectedSchedule=scheduledDepartures.find(d=>d.id===id)||null;},
   canSaveDraft: () => !pendingOrder && !uncertainBooking,
   discardToken: apiLogoutToken,
@@ -653,7 +653,7 @@ document.addEventListener('click', async event => {
     const vehicle=(document.getElementById('taxibee-filter-vehicle') as HTMLSelectElement|null)?.value||'all';
     const minSpaces=Number((document.getElementById('taxibee-filter-spaces') as HTMLSelectElement|null)?.value||1);
     const period=(document.getElementById('taxibee-filter-period') as HTMLSelectElement|null)?.value||'any';
-    if(!['all','14','18'].includes(vehicle)||!Number.isInteger(minSpaces)||minSpaces<1||minSpaces>18||!['any','morning','afternoon','evening'].includes(period)) return ui.toast('Choose valid trip filters.','danger');
+    if(!['all','14','18','vip'].includes(vehicle)||!Number.isInteger(minSpaces)||minSpaces<1||minSpaces>18||!['any','morning','afternoon','evening'].includes(period)) return ui.toast('Choose valid trip filters.','danger');
     searchFilters={vehicle:vehicle as typeof searchFilters.vehicle,minSpaces,period:period as typeof searchFilters.period};
     try { localStorage.setItem(`taxibee-search-filters:${user?.id||'guest'}`,JSON.stringify(searchFilters)); }
     catch { return ui.toast('Your browser could not save these filters on this device.','danger'); }
@@ -681,7 +681,7 @@ document.addEventListener('click', async event => {
     block();
     selectedSchedule=scheduledDepartures.find(d=>d.id===button?.dataset.id)||null;
     if(!selectedSchedule) return ui.toast('That published departure is no longer available. Refresh and try again.','info');
-    state.activeTrip={id:selectedSchedule.id,routeId:selectedSchedule.routeId,isScheduled:true,scheduledDepartureId:selectedSchedule.id,boarding:selectedSchedule.fromName,destination:selectedSchedule.toName,depart:new Date(selectedSchedule.departsAt).toLocaleTimeString('en-UG',{timeZone:'Africa/Kampala',hour:'numeric',minute:'2-digit'}),plate:selectedSchedule.plate,seats:selectedSchedule.seatsLeft,fare:selectedSchedule.farePerSeat,vehicle:selectedSchedule.serviceClass==='vip'?'Taxibee VIP Highroof (13 seats)':`Commuter (${selectedSchedule.seatLayout})`};
+    state.activeTrip={id:selectedSchedule.id,routeId:selectedSchedule.routeId,isScheduled:true,scheduledDepartureId:selectedSchedule.id,serviceClass:selectedSchedule.serviceClass,boarding:escape(selectedSchedule.fromName),destination:escape(selectedSchedule.toName),depart:new Date(selectedSchedule.departsAt).toLocaleTimeString('en-UG',{timeZone:'Africa/Kampala',hour:'numeric',minute:'2-digit'}),plate:escape(selectedSchedule.plate),seats:selectedSchedule.seatsLeft,fare:selectedSchedule.farePerSeat,vehicle:selectedSchedule.serviceClass==='vip'?'Taxibee VIP Highroof (13 seats)':`Commuter (${selectedSchedule.seatLayout})`};
     state.searchFrom=selectedSchedule.fromName;state.searchTo=selectedSchedule.toName;state.bookingDate=kampalaDate(new Date(selectedSchedule.departsAt));state.ticketType='oneway';state.taxibeeOpenTicket=false;state.passengerCount=1;state.childCount=0;state.reservedChildSeatsCount=0;
     ui.navigate('passengers');return;
   }

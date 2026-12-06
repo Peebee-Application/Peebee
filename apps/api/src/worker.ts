@@ -173,7 +173,7 @@ export default {
    * backs the rest of this tick off, and the next ticks, for a minute. */
   async scheduled(event: { cron?: string }, env: WorkerEnv, ctx: CfExecutionContext): Promise<void> {
     bindEnv(env);
-    if (event.cron === "0 3 * * *") ctx.waitUntil(runDailyRenewals());
+    const isDaily = event.cron === "0 3 * * *";
     if (d1BackoffActive()) {
       console.warn("Skipping scheduled sweeps; D1 is backing off");
       return;
@@ -184,7 +184,12 @@ export default {
     }
     heartbeatRunning = true;
     ctx.waitUntil(
-      runHeartbeat()
+      (async () => {
+        await runHeartbeat();
+        if (isDaily && !d1BackoffActive()) {
+          await runDailyRenewals();
+        }
+      })()
         .catch((error) => {
           if (isD1Overloaded(error)) noteD1Overload();
           else console.error("Scheduled sweep failed:", error);

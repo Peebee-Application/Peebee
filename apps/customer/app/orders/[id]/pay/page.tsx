@@ -3,7 +3,7 @@
 import { Select } from "@peebee/shared/select";
 
 import type { CardInput, CustomerWalletSummary, OrderDetail, PaymentNextAction, PaymentOptions, WalletShareReceived } from "@peebee/shared";
-import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel } from "@peebee/shared";
+import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel, safeHttpsUrl } from "@peebee/shared";
 import { Banknote, CreditCard, Smartphone, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -204,7 +204,8 @@ export default function PaymentPage() {
         ...(method === "card" && cardDirect && cardInput ? { card: cardInput } : {}),
         ...(method === "wallet" ? { useWallet: true, walletId: selectedWallet?.walletId, walletOwnerId: selectedWallet?.ownerId } : {}),
       });
-      if (result.redirectUrl) { window.location.href = result.redirectUrl; return; }
+      const redirect = safeHttpsUrl(result.redirectUrl);
+      if (redirect) { window.location.href = redirect; return; }
       if (method === "card" && cardInput && result.payment?.id && result.nextAction) {
         setCardStep({ paymentId: result.payment.id, card: cardInput, action: result.nextAction });
         return;

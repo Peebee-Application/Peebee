@@ -194,6 +194,13 @@ class BridgeViewController: CAPBridgeViewController, WKUIDelegate {
     }
 
     @available(iOS 15.0, *)
+    private func isTrustedAppOrigin(_ webView: WKWebView, _ origin: WKSecurityOrigin) -> Bool {
+        return webView != popupWebView
+            && origin.protocol.lowercased() == "https"
+            && origin.host.lowercased() == "app.peebee.online"
+    }
+
+    @available(iOS 15.0, *)
     func webView(
         _ webView: WKWebView,
         requestMediaCapturePermissionFor origin: WKSecurityOrigin,
@@ -201,7 +208,7 @@ class BridgeViewController: CAPBridgeViewController, WKUIDelegate {
         type: WKMediaCaptureType,
         decisionHandler: @escaping (WKPermissionDecision) -> Void
     ) {
-        decisionHandler(.grant)
+        decisionHandler(isTrustedAppOrigin(webView, origin) ? .grant : .deny)
     }
 
     @available(iOS 15.0, *)
@@ -211,6 +218,6 @@ class BridgeViewController: CAPBridgeViewController, WKUIDelegate {
         initiatedByFrame frame: WKFrameInfo,
         decisionHandler: @escaping (WKPermissionDecision) -> Void
     ) {
-        decisionHandler(.grant)
+        decisionHandler(isTrustedAppOrigin(webView, origin) ? .grant : .deny)
     }
 }

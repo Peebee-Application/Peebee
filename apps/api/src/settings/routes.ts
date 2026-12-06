@@ -1329,6 +1329,13 @@ settingsRoutes.put(
     const parsed = setCallProviderSchema.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
 
+    if (parsed.data.provider === "twilio" || parsed.data.provider === "agora") {
+      return c.json(
+        { error: "provider_not_implemented", message: "That voice call provider is not implemented yet. Choose Cloudflare Realtime, Free P2P, or Mock." },
+        409,
+      );
+    }
+
     const before = await getActiveCallProvider();
     if (parsed.data.provider !== "mock" && !(await isCallProviderConfigured(parsed.data.provider as CallProviderIdentity))) {
       return c.json(

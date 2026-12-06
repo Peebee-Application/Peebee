@@ -185,20 +185,22 @@ function snapshotOf(root: HTMLElement): string | null {
   return html;
 }
 
+const snapshotCache = new Map<string, string>();
+const UNSAFE_SNAPSHOT_RE = /<(?:script|iframe|object|embed|svg|math|style|link|meta|base)\b|\bon[a-z]+\s*=|javascript:/i;
+
 function readSnapshot(path: string): string {
-  try {
-    return window.localStorage.getItem(STORE_PREFIX + path) || GENERIC_SNAPSHOT;
-  } catch {
-    return GENERIC_SNAPSHOT;
-  }
+  const cached = snapshotCache.get(path);
+  if (!cached || UNSAFE_SNAPSHOT_RE.test(cached)) return GENERIC_SNAPSHOT;
+  return cached;
 }
 
 function writeSnapshot(path: string, html: string) {
-  try {
-    window.localStorage.setItem(STORE_PREFIX + path, html);
-  } catch {
-    // Storage full or blocked: the generic wireframe is used instead.
+  if (UNSAFE_SNAPSHOT_RE.test(html)) return;
+  if (snapshotCache.size >= 40) {
+    const oldest = snapshotCache.keys().next().value;
+    if (oldest !== undefined) snapshotCache.delete(oldest);
   }
+  snapshotCache.set(path, html);
 }
 
 // ---- Keeping the screen fresh ----

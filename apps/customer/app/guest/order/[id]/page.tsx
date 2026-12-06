@@ -1,7 +1,7 @@
 "use client";
 
 import type { ChatMessage, OrderDetail } from "@peebee/shared";
-import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel, observeNotificationSnapshot } from "@peebee/shared";
+import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel, observeNotificationSnapshot, safeHttpsUrl } from "@peebee/shared";
 import { BellRing, Check, Copy, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -109,7 +109,8 @@ export default function GuestOrderPage() {
     setError(null);
     try {
       const result = await client!.fundOrder(id, { paymentMethod: "mobile_money", acceptedAmount: amount, msisdn: phone });
-      if (result.redirectUrl) { window.location.href = result.redirectUrl; return; }
+      const redirect = safeHttpsUrl(result.redirectUrl);
+      if (redirect) { window.location.href = redirect; return; }
       await load();
     } catch (err) {
       setError(errorMessage(err));

@@ -1,5 +1,6 @@
 "use client";
 
+import { safeHttpsUrl } from "@peebee/shared";
 import { Download, GraduationCap, Key, Lock, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
@@ -69,8 +70,13 @@ export default function PurchaseClient({ token }: { token: string }) {
       if (!res.ok) {
         setNote(data.message || "We couldn't start the download.");
       } else {
-        window.location.href = data.downloadUrl;
-        setNote("Your download is starting.");
+        const downloadUrl = safeHttpsUrl(data.downloadUrl);
+        if (!downloadUrl) {
+          setNote("Invalid download link received.");
+        } else {
+          window.location.href = downloadUrl;
+          setNote("Your download is starting.");
+        }
       }
       await load(proof || undefined);
     } finally {
