@@ -204,7 +204,7 @@ export default function StoreDetailPage() {
 
   if (error || !store) {
     return (
-      <div className="mx-auto max-w-md p-6 text-center space-y-4 pt-16">
+      <div className="mx-auto max-w-md space-y-4 p-6 pt-10 text-center">
         <h2 className="text-xl font-bold text-ink">Store Not Found</h2>
         <p className="text-xs text-ink-500">
           {error || "The store you requested is not currently active."}
@@ -232,7 +232,7 @@ export default function StoreDetailPage() {
   };
 
   return (
-    <div className="min-h-screen bg-cream pb-32 pt-2 px-4 max-w-md mx-auto text-ink">
+    <div className="mx-auto max-w-md bg-cream px-4 pb-8 pt-4 text-ink">
       {/* =========================================================================
           SCREEN 1: STOREFRONT HEADER (Inspiration Screen 1)
       ========================================================================= */}
