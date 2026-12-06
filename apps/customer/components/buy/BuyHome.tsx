@@ -19,7 +19,7 @@ import { addToCart, useCart, useEarlierCarts, type CartItem } from "../../lib/ca
 import { CartDrawer } from "../CartDrawer";
 import { FilterSearchBar } from "../FilterSearchBar";
 import { VoiceSearchWave } from "../VoiceSearchWave";
-import { Crossfade, PushLink, SnapDots, useBuyHomeChrome, useFadeImages, useHeroAutoplay, useSnapTrack } from "./motion";
+import { Crossfade, PushLink, SnapDots, useBuyHomeChrome, useFadeImages, useHeroAutoplay, useSnapTrack, useStickyExpand } from "./motion";
 import { formatDistanceKm, haversineKm, useCustomerLocation } from "../../lib/location";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { productPricing, type MarketVariant } from "../../lib/product-pricing";
@@ -292,21 +292,11 @@ export function BuyHome() {
   const imagePreviewRef = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const searchBarRef = useRef<HTMLElement>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
   const [bagOpen, setBagOpen] = useState(false);
-  const [searchStuck, setSearchStuck] = useState(false);
   const { rootRef, statusRef } = useSpotlightPull(bagOpen);
   useBuyHomeChrome();
   useFadeImages(rootRef);
-
-  useEffect(() => {
-    const node = sentinelRef.current;
-    if (!node) return;
-    const scroller = node.closest(".customer-content-pane");
-    const watch = new IntersectionObserver(([entry]) => setSearchStuck(!entry?.isIntersecting), { root: scroller, rootMargin: "0px", threshold: 0 });
-    watch.observe(node);
-    return () => watch.disconnect();
-  }, []);
+  useStickyExpand(searchBarRef, 70);
 
   const clearImagePreview = useCallback(() => {
     if (imagePreviewRef.current) {
@@ -788,12 +778,10 @@ export function BuyHome() {
         </section>
       ) : null}
 
-      <div ref={sentinelRef} className="buy-stick-sentinel" aria-hidden />
       <section
         ref={searchBarRef}
         className="buy-composer is-sticky"
         data-sticky-top-bar=""
-        data-stuck={searchStuck ? "" : undefined}
         aria-label="Categories and product search"
       >
         <FilterSearchBar

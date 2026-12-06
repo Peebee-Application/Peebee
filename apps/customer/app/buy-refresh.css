@@ -64,8 +64,7 @@
 .buy-collection .buy-cross__in, .buy-collection .buy-cross__out { min-width: 0; }
 .buy-collection .shop-search { min-height: 64px; gap: 12px; padding-inline: 20px 8px; }
 .buy-collection .shop-search input { min-height: 60px; font-size: 17px; }
-.buy-collection .buy-collection__bar { top: 0; margin-inline: 0; margin-top: 14px; padding-block: 0; }
-.buy-collection .buy-collection__bar[data-stuck] { margin-inline: calc(-1 * var(--shop-gutter, 20px)); }
+.buy-collection .buy-collection__bar { top: 0; margin-inline: calc(-1 * var(--shop-gutter, 20px) * var(--stick-p, 0)); margin-top: 14px; padding-block: 0; }
 .buy-collection .market-product-card { border-radius: 22px; overflow: hidden; padding-bottom: 14px; background: rgb(var(--surface-card)); box-shadow: var(--shadow-card); }
 .buy-collection .market-product-card > a > div { aspect-ratio: 1.55; border-radius: 0; background: rgb(var(--surface-card)); box-shadow: none; }
 .buy-collection .market-product-card > div { padding-inline: 10px; }

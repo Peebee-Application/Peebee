@@ -14,7 +14,7 @@ import { defaultVariant, productPricing, type MarketVariant } from "../../lib/pr
 import { FilterSearchBar } from "../FilterSearchBar";
 import { MarketProductCard } from "../marketplace/MarketplaceUI";
 import { CollectionHero, type CollectionSlide } from "../shopping/collection";
-import { Crossfade, PushLink, useFadeImages, useScrollLink } from "./motion";
+import { Crossfade, PushLink, useFadeImages, useScrollLink, useStickyExpand } from "./motion";
 
 type Shop = {
   id: string; name: string; slug?: string; category?: string; logo_url?: string | null; banner_url?: string | null;
@@ -71,26 +71,17 @@ function Shell({ title, id, query, onQuery, placeholder, filters, active, onSele
 }) {
   const router = useRouter();
   const pageRef = useRef<HTMLDivElement>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const [stuck, setStuck] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
   const back = () => { void navigateWithPush(router, "/shopping", "back"); };
   useRegisterNavBack(true, back);
   useScrollLink("--c", 48, pageRef);
   useFadeImages(pageRef);
+  useStickyExpand(barRef, 70);
   useEffect(() => { document.getElementById(id)?.focus({ preventScroll: true }); }, [id]);
-  useEffect(() => {
-    const node = sentinelRef.current;
-    if (!node) return;
-    const scroller = node.closest(".customer-content-pane");
-    const watch = new IntersectionObserver(([entry]) => setStuck(!entry?.isIntersecting), { root: scroller, rootMargin: "0px", threshold: 0 });
-    watch.observe(node);
-    return () => watch.disconnect();
-  }, []);
   return (
     <div ref={pageRef} className="buy-collection shop-page mx-auto max-w-lg px-5 pt-6">
       <h1 id={id} tabIndex={-1} className="page-title outline-none">{title}</h1>
-      <div ref={sentinelRef} className="buy-stick-sentinel" aria-hidden />
-      <div className="buy-collection__bar" data-sticky-top-bar="" data-stuck={stuck ? "" : undefined}>
+      <div ref={barRef} className="buy-collection__bar" data-sticky-top-bar="">
         <FilterSearchBar
           tabs={filters.map((f) => ({ id: f, label: f }))}
           activeId={active}
