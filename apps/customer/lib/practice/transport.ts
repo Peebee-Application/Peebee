@@ -1,4 +1,4 @@
-import { createPracticeFetch, type AuthUser } from "@peebee/shared";
+import { createPracticeFetch, haversineKm, practiceDeliveryRoute, type AuthUser } from "@peebee/shared";
 import fixture from "./settings.fixture.json";
 import { isCustomerUiPractice } from "./mode";
 import { createChannelsSimulation } from "./channels";
@@ -51,7 +51,10 @@ function buildTransport(): typeof fetch {
       response = json(url.pathname.includes("reverse") ? place : [place, { ...place, place_id: 2, lat: "0.055", lon: "32.469", display_name: "Kitoro Market, Entebbe, Uganda" }]);
     } else if (url.hostname.includes("project-osrm") || url.pathname.includes("/route/v1/")) {
       const points = url.pathname.split("/").pop()!.split(";").map((pair) => pair.split(",").map(Number));
-      response = json({ code: "Ok", routes: [{ geometry: { type: "LineString", coordinates: points }, distance: 2500, duration: 480 }] });
+      const from = { lat: points[0][1], lng: points[0][0] }, to = { lat: points[points.length - 1][1], lng: points[points.length - 1][0] };
+      const coordinates = practiceDeliveryRoute(from, to);
+      const distance = coordinates.slice(1).reduce((sum, [lng, lat], i) => sum + haversineKm(coordinates[i][1], coordinates[i][0], lat, lng) * 1000, 0);
+      response = json({ code: "Ok", routes: [{ geometry: { type: "LineString", coordinates }, distance, duration: distance / (2500 / 480) }] });
     } else if (/\/attention\//.test(url.pathname)) {
       response = json({ enabled: true, available: true, attention: null, requests: [], config: { enabled: true } });
     } else if (url.origin !== window.location.origin && !url.pathname.startsWith("/v1/")) {

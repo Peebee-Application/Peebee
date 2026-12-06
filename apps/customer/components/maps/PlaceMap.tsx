@@ -92,6 +92,7 @@ export default function PlaceMap({
         center={start ? [start.lat, start.lng] : (me ?? KAMPALA)}
         zoom={start || me ? 15 : 12}
         zoomControl={false}
+        zoomAnimation={false}
         className={`peebee-map h-full w-full${tiles.jawg ? " peebee-map-native" : ""}`}
       >
         <TileLayer key={tileUrl} url={tileUrl} attribution={tiles.attribution} />
