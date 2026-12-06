@@ -13,6 +13,7 @@ import { useAuth } from "../../lib/auth-context";
 import { useLocationLabel } from "../../lib/use-location-label";
 import { ProductImage } from "../ProductImage";
 import "../../app/shopping-collection.css";
+import { ProductCardTitle } from "./ProductCardTitle";
 import { defaultVariant, productPricing, type MarketVariant } from "../../lib/product-pricing";
 import { PushLink } from "../buy/motion";
 
@@ -189,7 +190,7 @@ export function MarketProductCard({ product, fallbackCategory, onAdd, photoStyle
           </div>
           {badge && <span className="market-product-card__badge">{badge}</span>}
           <div className="market-product-card__copy">
-            <h3 className="market-product-card__photo-title">{product.title}</h3>
+            <ProductCardTitle title={product.title} />
             {size === "featured" && product.description && (
               <p className="market-product-card__description">{product.description}</p>
             )}

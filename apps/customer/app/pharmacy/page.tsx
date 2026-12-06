@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { FilterSearchBar } from "../../components/FilterSearchBar";
 import { FeaturedProductSlider } from "../../components/marketplace/FeaturedProductSlider";
+import { ProductCardTitle } from "../../components/marketplace/ProductCardTitle";
 import { ProductImage } from "../../components/ProductImage";
 import { RxSheet } from "../../components/pharmacy/RxSheet";
 import { api } from "../../lib/api";
@@ -147,7 +148,7 @@ export default function PharmacyPage() {
         </div>
         {m.rx_required && <span className="market-product-card__badge">Rx</span>}
         <div className="market-product-card__copy">
-          <h3 className="market-product-card__photo-title">{m.title}</h3>
+          <ProductCardTitle title={m.title} />
           {details && <p className="market-product-card__description">{details}</p>}
           <p className="market-product-card__photo-price">
             <span className="market-product-card__amount">
