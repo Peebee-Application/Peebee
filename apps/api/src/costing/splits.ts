@@ -39,7 +39,16 @@ export async function extraCommissionFor(order: Row, gross: number): Promise<num
     const facts = await riderFacts(String(order.rider_id), env, new Date(), incentives.tzOffsetMinutes);
     const tier = tieredCommissionPercent(incentives, facts.ridesThisMonth);
     if (tier != null) return roundNearest((gross * tier) / 100);
-    return commissionAmount(rule, { gross, monthlyVolume: facts.ridesThisMonth });
+    // Money Flow commission tiers are denominated in UGX, not ride counts.
+    const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString().slice(0, 19).replace("T", " ");
+    const volRes = await db.execute({
+      sql: `SELECT COALESCE(SUM(COALESCE(final_total, estimated_total, 0)), 0) AS volume
+            FROM orders
+            WHERE rider_id = ? AND environment = ? AND stage = 'Settle' AND updated_at >= ?`,
+      args: [String(order.rider_id), env, monthStart],
+    });
+    const monthlyVolume = Number((volRes.rows[0] as Row | undefined)?.volume ?? 0);
+    return commissionAmount(rule, { gross, monthlyVolume });
   } catch (err) {
     console.error("Extra commission lookup failed; none is taken", err);
     return 0;

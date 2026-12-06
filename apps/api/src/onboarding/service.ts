@@ -171,10 +171,11 @@ export async function enroll(input:z.infer<typeof enrollmentSchema>,agentId:stri
     });
     if (await hasTable('fuel_station_managers')) {
       const mgrCode = `MGR-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+      const pinHash = p.managerPin ? await bcrypt.hash(String(p.managerPin), 10) : '';
       statements.push({
         sql: `INSERT INTO fuel_station_managers (id, outlet_id, user_id, manager_code, full_name, phone, pin, role, status)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
-        args: [newId('fmgr'), outletId, userId, mgrCode, input.name, input.phone ?? '', p.managerPin ?? '1234', p.managerRole ?? 'station_manager']
+        args: [newId('fmgr'), outletId, userId, mgrCode, input.name, input.phone ?? '', pinHash, p.managerRole ?? 'station_manager']
       });
     }
   }

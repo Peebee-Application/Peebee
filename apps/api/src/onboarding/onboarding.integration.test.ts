@@ -131,8 +131,10 @@ test('sales onboarding: access, atomic profiles, messaging and one-time activati
       const session=await activate(new URL(outbox.at(-1)!.link).hash.slice('#token='.length),'GasPassword123');
       assert.equal(new URL(outbox.at(-1)!.link).port,'3008');
       const manager=(await client.execute({sql:'SELECT * FROM fuel_station_managers WHERE user_id=?',args:[session.user.id]})).rows[0];
+      const bcryptMod = await import('bcryptjs');
       assert.equal(manager.role,'dealer');
-      assert.equal(manager.pin,'5678');
+      assert.notEqual(manager.pin,'5678');
+      assert.equal(bcryptMod.default.compareSync('5678', String(manager.pin)), true);
       assert.match(String(manager.manager_code),/^MGR-/);
     });
     await t.test('invalid business data leaves no orphan account',async()=>{

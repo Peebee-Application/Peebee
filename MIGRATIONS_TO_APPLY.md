@@ -27,9 +27,38 @@ UPDATE users SET is_demo = 1 WHERE name LIKE 'LIVETEST %';
 | `apps/api/src/db/migrations/0151_support_chat_identity.sql` | Support chat: records which app a chat came from and who was signed in (4 nullable columns on `support_chats`). Needs 0150 first. Until applied, chats work as before and the inbox shows "Not signed in" |
 | `apps/api/src/db/migrations/0152_ai_key_features.sql` | AI features: lets a Google AI key be reserved for one AI feature (`ai_api_keys.feature`) and allows one master key per pool. Needs 0074 first. Until applied, every feature shares one pool and Admin → AI features shows "separate" as unavailable |
 | `apps/api/src/db/migrations/0153_ai_key_usage.sql` | Google AI keys: records which AI feature each key has actually served (Admin → Google AI keys shows it per key). Needs 0074 first. Until applied, keys work as before and the usage lines stay empty |
+| `apps/api/src/db/migrations/0154_merchant_financial_reporting.sql` | Merchant financial reporting and reconciliation tables/columns |
 | `apps/api/src/db/migrations/0155_saved_number_verification.sql` | Verified withdrawal numbers: `saved_mobile_numbers.verified_at` and the SMS-code table. Riders and customers can verify a saved number; Admin → Payments → "Require a verified number to withdraw" stays unavailable (and off) until this is applied. Nothing changes for anyone until an admin turns that on |
-| `apps/api/src/db/migrations/0159_rider_bio.sql` | Rider profile bio (`riders.bio`). Renumbered from a second `0158_*` file so it does not collide with `0158_learn_creator.sql`, which is already applied and recorded in `d1_migrations`. Skip this file if `riders.bio` already exists. Until applied, profiles simply have no bio |
 | `apps/api/src/db/migrations/0156_support_chat_alerts.sql` | Support chat alerts and availability: reminder tracking on chats (`alerted_at`, `alert_count`), when a visitor last looked (`visitor_seen_at`), a contact line and a "left while the team was away" flag, and a table of which staff have the admin app open. Needs 0150 and 0151. Until applied, staff get one alert per waiting chat (no reminders), visitors are not pushed replies, nobody can be shown as online, and messages left while the team is away are not kept longer than a normal queued chat |
+| `apps/api/src/db/migrations/0157_school_chat.sql` | Learn school-to-parent messaging threads and messages |
+| `apps/api/src/db/migrations/0158_learn_creator.sql` | Learn creator platform tables (drafts, revisions, publications, reviews) |
+| `apps/api/src/db/migrations/0159_rider_bio.sql` | Rider profile bio (`riders.bio`). Renumbered from a second `0158_*` file so it does not collide with `0158_learn_creator.sql`, which is already applied and recorded in `d1_migrations`. Skip this file if `riders.bio` already exists. Until applied, profiles simply have no bio |
+| `apps/api/src/db/migrations/0161_wallet_accounts.sql` | Wallet accounts: secondary/shared wallets, payment requests (`wallet_requests`), freeze state, and idempotency keys |
+| `apps/api/src/db/migrations/0162_financial_guest_access.sql` | Financial model guest invitation links and verification codes |
+| `apps/api/src/db/migrations/0163_order_photos.sql` | Order photo uploads and attachment metadata |
+| `apps/api/src/db/migrations/0164_plan_checkout_store_items.sql` | Merchant plan checkout sessions and extended store item gallery/delivery JSON columns |
+| `apps/api/src/db/migrations/0165_order_attention.sql` | Order attention tracking for active rides/deliveries |
+| `apps/api/src/db/migrations/0166_wallet_alerts.sql` | Wallet money-movement alerts and notification preferences |
+| `apps/api/src/db/migrations/0167_list_merchant_purchases.sql` | Concierge list merchant-allocation purchases (`list_merchant_purchases`) |
+| `apps/api/src/db/migrations/0168_taxipress_numbered_seats.sql` | TaxiPress numbered seat selection |
+| `apps/api/src/db/migrations/0169_taxipress_return_packages.sql` | TaxiPress round-trip return packages |
+| `apps/api/src/db/migrations/0170_travel_credit.sql` | Corporate travel credit accounts, vouchers, and sponsored travel charges (`travel_charges`) |
+| `apps/api/src/db/migrations/0171_customer_account_tools.sql` | Customer account tools: saved places, sessions, contact-change verification |
+| `apps/api/src/db/migrations/0172_taxipress_scheduled_departures.sql` | TaxiPress scheduled departures and advance bookings |
+| `apps/api/src/db/migrations/0173_taxipress_saved_departures.sql` | TaxiPress saved departure templates |
+| `apps/api/src/db/migrations/0174_taxipress_vip_highroof.sql` | TaxiPress VIP Highroof service class |
+| `apps/api/src/db/migrations/0175_peebee_account_roles.sql` | Multi-role Peebee accounts (`user_roles`) |
+| `apps/api/src/db/migrations/0176_provider_wallets.sql` | Separated personal wallets (`personal_wallets`) and provider work wallets |
+| `apps/api/src/db/migrations/0177_mfa_and_step_up.sql` | Account security, TOTP/SMS MFA, `token_epoch`, and payment step-up grants |
+| `apps/api/src/db/migrations/0178_onboarding_sweep_indexes.sql` | D1 performance indexes for onboarding sweeps |
+| `apps/api/src/db/migrations/0179_d1_read_indexes.sql` | D1 hot-path read indexes across orders, payments, users, and sessions |
+| `apps/api/src/db/migrations/0180_stream_imports.sql` | Video stream import jobs |
+| `apps/api/src/db/migrations/0181_stream_social_platforms.sql` | Social platform metadata for stream imports |
+| `apps/api/src/db/migrations/0182_laundry_bags_and_stages.sql` | Laundry bag tracking and stage progression |
+| `apps/api/src/db/migrations/0183_fix_quotes.sql` | Fix service job quotes |
+| `apps/api/src/db/migrations/0184_laundry_journeys.sql` | Laundry pickup/delivery journey legs |
+| `apps/api/src/db/migrations/0185_fix_audit.sql` | Fix service audit trail |
+| `apps/api/src/db/migrations/0186_hire_cv.sql` | Hire/Talent CV profile sections |
 
 Each file is safe to read before running: they only add tables, columns and indexes. Run them one at a time and check
 the Admin → Commerce options page — an option whose migration is missing is shown as unavailable and cannot be chosen.

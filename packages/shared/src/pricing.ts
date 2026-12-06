@@ -248,6 +248,12 @@ export function computeFare(cfg: PricingConfig, input: FareInput): FareBreakdown
 
   let total = multiplied;
   const f = cfg.fees;
+  if (input.returnTrip && f.returnTripDiscountPercent > 0) {
+    const pct = Math.min(100, Math.max(0, f.returnTripDiscountPercent));
+    const off = total * (pct / 100);
+    total -= off;
+    lines.push({ key: "return", label: `Return trip ${pct}% off`, amount: -off });
+  }
   if (f.bookingFee.enabled) { total += f.bookingFee.amount; lines.push({ key: "booking", label: "Booking fee", amount: f.bookingFee.amount }); }
   if (input.scheduled && f.scheduledFee.enabled) { total += f.scheduledFee.amount; lines.push({ key: "scheduled", label: "Scheduled ride fee", amount: f.scheduledFee.amount }); }
   if ((input.stops ?? 0) > 0 && f.stopFee > 0) { const a = input.stops! * f.stopFee; total += a; lines.push({ key: "stops", label: `${input.stops} extra stop${input.stops === 1 ? "" : "s"}`, amount: a }); }
@@ -259,11 +265,6 @@ export function computeFare(cfg: PricingConfig, input: FareInput): FareBreakdown
   }
   if ((input.passThrough ?? 0) > 0) { total += input.passThrough!; lines.push({ key: "pass_through", label: "Tolls and parking", amount: input.passThrough! }); }
   if ((input.extra ?? 0) > 0) { total += input.extra!; lines.push({ key: "extra", label: "Additional charge", amount: input.extra! }); }
-  if (input.returnTrip && f.returnTripDiscountPercent > 0) {
-    const off = total * (f.returnTripDiscountPercent / 100);
-    total -= off;
-    lines.push({ key: "return", label: `Return trip ${f.returnTripDiscountPercent}% off`, amount: -off });
-  }
 
   const subtotal = total;
   let minimumApplied = false;
@@ -517,7 +518,9 @@ export function computeWaterfall(cfg: MoneyFlowConfig, input: WaterfallInput): W
   const relief = Math.min(baseCommission, Math.max(0, input.commissionRelief ?? 0));
   const commission = baseCommission - relief;
 
-  const fee = external && input.provider ? gatewayFee(cfg.providerFees, { provider: input.provider, direction: "collection", network: input.network, amount: gross, on: input.on }) : { fee: 0, rule: null };
+  const promoCost = Math.min(gross, Math.max(0, Math.round(input.platformFundedDiscount ?? 0)));
+  const chargeBase = Math.max(0, gross - promoCost);
+  const fee = external && input.provider && chargeBase > 0 ? gatewayFee(cfg.providerFees, { provider: input.provider, direction: "collection", network: input.network, amount: chargeBase, on: input.on }) : { fee: 0, rule: null };
   const bearer = splitGateway(mod.gatewayFeeBearer, fee.fee, mod.gatewayFeeCustomerPercent);
 
   const taxes: Waterfall["taxes"] = [];
@@ -532,13 +535,14 @@ export function computeWaterfall(cfg: MoneyFlowConfig, input: WaterfallInput): W
   const taxTotal = taxes.reduce((s, t) => s + t.amount, 0);
   const taxBy = (who: "customer" | "platform" | "provider") => taxes.filter((t) => t.bearer === who).reduce((s, t) => s + t.amount, 0);
 
-  const providerShare = Math.max(0, gross - baseCommission + relief - bearer.provider - taxBy("provider"));
+  const rawProvider = gross - baseCommission + relief - bearer.provider - taxBy("provider");
+  const providerShare = Math.max(0, rawProvider);
+  const providerShortfall = Math.max(0, -rawProvider);
   const customerSurcharge = bearer.customer + taxBy("customer");
-  const promoCost = Math.max(0, Math.round(input.platformFundedDiscount ?? 0));
   const customerPays = Math.max(0, gross - promoCost + customerSurcharge);
 
-  // Peebee's side: its commission, less the fees and taxes it bears, less any discount it funded.
-  const platformNet = commission - bearer.platform - taxBy("platform") - promoCost;
+  // Peebee's side: its commission, less the fees, taxes, promo and any provider-share clamping deficit it bears.
+  const platformNet = commission - bearer.platform - taxBy("platform") - promoCost - providerShortfall;
   const maintBase = cfg.maintenance.of === "gross" ? gross : Math.max(0, platformNet);
   const maintenance = cfg.maintenance.enabled ? Math.min(Math.max(0, platformNet), Math.round((maintBase * cfg.maintenance.percent) / 100)) : 0;
 

@@ -37,7 +37,13 @@ function addCadence(fromIso: string, cadence: SubscriptionCadence): string {
   const d = new Date(normalizeSqliteTimestamp(fromIso));
   if (cadence === "daily") d.setUTCDate(d.getUTCDate() + 1);
   else if (cadence === "weekly") d.setUTCDate(d.getUTCDate() + 7);
-  else d.setUTCMonth(d.getUTCMonth() + 1);
+  else {
+    const day = d.getUTCDate();
+    d.setUTCDate(1);
+    d.setUTCMonth(d.getUTCMonth() + 1);
+    const lastDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    d.setUTCDate(Math.min(day, lastDay));
+  }
   return toSqliteTimestamp(d);
 }
 
@@ -110,7 +116,11 @@ export async function renewSubscriptions(): Promise<{ attempted: number; renewed
   const dueRes = await db.execute({
     sql: `SELECT user_id, momo_msisdn FROM riders
           WHERE subscription_status IN ('active', 'past_due')
-          AND subscription_paid_through IS NOT NULL AND subscription_paid_through < datetime('now')`,
+          AND subscription_paid_through IS NOT NULL AND subscription_paid_through < datetime('now')
+          AND NOT EXISTS (
+            SELECT 1 FROM rider_subscription_payments p
+            WHERE p.rider_id = riders.user_id AND p.status = 'pending'
+          )`,
     args: [],
   });
   const due = dueRes.rows as Row[];
