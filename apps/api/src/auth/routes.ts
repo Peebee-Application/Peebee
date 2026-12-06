@@ -321,6 +321,10 @@ authRoutes.post("/google", async (c) => {
     row = refreshed.rows[0] as unknown as typeof row;
   }
 
+  if (row && row.status === "suspended") {
+    return c.json({ error: "account_suspended", message: "This account has been suspended" }, 403);
+  }
+
   // This account already exists under a different role — signing them in
   // here as-is would hand back a token that every route in this app rejects
   // (e.g. a customer landing in the rider app gets 403s everywhere). Tell
@@ -514,12 +518,12 @@ authRoutes.post("/password/reset/request", async (c) => {
   const lastCreatedAt = recent.rows[0]?.created_at as string | undefined;
   if (lastCreatedAt) {
     const remainingMs = RESET_COOLDOWN_SECONDS * 1000 - (Date.now() - parseSqliteTimestamp(lastCreatedAt).getTime());
-    if (remainingMs > 0) return c.json({ sent: true, retryAfterSeconds: Math.ceil(remainingMs / 1000) });
+    if (remainingMs > 0) return c.json({ sent: true });
   }
 
   try {
     const { devCode } = await createAndSendOtp(row.id, channel, target, "reset");
-    return c.json({ sent: true, channel, target: maskTarget(channel, target), ...(devCode ? { devCode } : {}) });
+    return c.json({ sent: true, ...(devCode ? { devCode } : {}) });
   } catch (err) {
     console.error("Failed to send password reset code:", err);
     return c.json({ sent: true });
@@ -533,6 +537,11 @@ const resetConfirmSchema = z.object({
 });
 
 authRoutes.post("/password/reset/confirm", async (c) => {
+  const ipCheck = await ipLimited(c, "reset");
+  if (!ipCheck.allowed) {
+    return tooManyRequests(c, ipCheck, "Too many reset attempts. Please wait a moment and try again.");
+  }
+
   const parsed = resetConfirmSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   const { identifier, code, newPassword } = parsed.data;
@@ -553,13 +562,17 @@ authRoutes.post("/password/reset/confirm", async (c) => {
   const otp = otpRes.rows[0] as unknown as
     | { id: string; code_hash: string; expires_at: string; attempts: number }
     | undefined;
-  if (!otp) return c.json({ error: "no_pending_code" }, 400);
+  if (!otp) return c.json({ error: "invalid_code" }, 400);
   if (new Date(otp.expires_at).getTime() < Date.now()) return c.json({ error: "code_expired" }, 400);
   if (otp.attempts >= RESET_MAX_ATTEMPTS) return c.json({ error: "too_many_attempts" }, 429);
 
   const codeHash = await hashCode(code);
   if (!timingSafeEqual(codeHash, otp.code_hash)) {
-    await db.execute({ sql: "UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?", args: [otp.id] });
+    const bumped = await db.execute({
+      sql: "UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ? AND consumed_at IS NULL AND attempts < ?",
+      args: [otp.id, RESET_MAX_ATTEMPTS],
+    });
+    if ((bumped.rowsAffected ?? 0) === 0) return c.json({ error: "too_many_attempts" }, 429);
     return c.json({ error: "invalid_code" }, 400);
   }
 

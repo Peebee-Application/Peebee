@@ -213,7 +213,10 @@ channelsRoutes.get("/public/channels/:handle/posts", async (c) => {
     const cfg = await requireChannels();
     const user = await optionalUser(c);
     const ch = await getChannelByHandle(c.req.param("handle") as string);
-    if (!ch || ch.status !== "active") throw new ChannelsError("not_found", "Channel not found.", 404);
+    const env = await getPlatformEnvironment();
+    if (!ch || ch.status !== "active" || String(ch.environment ?? "live") !== env) {
+      throw new ChannelsError("not_found", "Channel not found.", 404);
+    }
     const { posts, nextCursor } = await channelPosts(ch.id, Math.max(0, Number(c.req.query("cursor")) || 0), cfg.ranking.pageSize);
     c.header("Cache-Control", "private, no-store");
     return c.json({ posts: await serializePosts(posts, originOf(c), user?.id ?? null, cfg), nextCursor });
