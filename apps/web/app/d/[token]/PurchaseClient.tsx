@@ -1,8 +1,21 @@
 "use client";
 
-import { safeHttpsUrl } from "@peebee/shared";
 import { Download, GraduationCap, Key, Lock, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+
+function safeHttpsUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:") return parsed.href;
+    if (parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) return parsed.href;
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "https://api.peebee.online";
 
