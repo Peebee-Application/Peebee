@@ -1017,11 +1017,11 @@ export function BuyHome() {
               <SectionHead title="Reels, replays & picks" />
               <div className="buy-scroll" role="list">
                 {reels.map((r) => (
-                  <PushLink key={r.id} href={r.product?.id ? `/product/${r.product.id}` : `/store/${r.store_id}`} reelFor={r.product?.id} chrome={r.product?.id ? "reel" : "none"} role="listitem" className="buy-reel" aria-label={`${r.title} from ${r.store_name}`}>
+                  <Link key={r.id} href={`/spotlight?item=${encodeURIComponent(r.id)}`} role="listitem" className="buy-reel" aria-label={`${r.title} from ${r.store_name}`}>
                     {spotImg(r) && <img src={spotImg(r)!} alt="" loading="lazy" />}
                     {r.type === "video" ? <span className="buy-reel__play"><Play className="h-3 w-3 fill-current" aria-hidden /></span> : r.product != null && <span className="buy-reel__price">{ugx(r.product.price)}</span>}
                     <span className="buy-reel__t"><b>{r.product?.title || r.title}</b><small>{r.store_name}</small></span>
-                  </PushLink>
+                  </Link>
                 ))}
               </div>
             </>

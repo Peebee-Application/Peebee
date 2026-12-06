@@ -80,6 +80,15 @@ export default function SpotlightPage() {
 
   // Carousel current indexes per item
   const [carouselIndices, setCarouselIndices] = useState<Record<string, number>>({});
+  const [requestedItemId, setRequestedItemId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const itemId = new URLSearchParams(window.location.search).get("item");
+    if (!itemId) return;
+    setRequestedItemId(itemId);
+    if (!SHOWS_STORE_ITEMS[filter]) setSpotlightFilter("foryou");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     loadSpotlight();
@@ -187,8 +196,12 @@ export default function SpotlightPage() {
 
   // A store that is live on camera already has its live post in the feed: drop its store card so it is not shown twice.
   const liveStores = new Set(posts.filter((p) => p.liveStatus === "live" && p.publisher?.type === "store").map((p) => p.publisher!.id));
-  const storeItems = items.filter((i) => !liveStores.has(i.store_id));
-  const entries: FeedEntry[] = SHOWS_STORE_ITEMS[filter] ? interleave(posts, storeItems) : posts.map((post) => ({ kind: "post" as const, post }));
+  const storeItems = items.filter((i) => i.id === requestedItemId || !liveStores.has(i.store_id));
+  const baseEntries: FeedEntry[] = SHOWS_STORE_ITEMS[filter] ? interleave(posts, storeItems) : posts.map((post) => ({ kind: "post" as const, post }));
+  const requestedIndex = requestedItemId ? baseEntries.findIndex((e) => e.kind === "store" && e.item.id === requestedItemId) : -1;
+  const entries: FeedEntry[] = requestedIndex > 0
+    ? [baseEntries[requestedIndex]!, ...baseEntries.slice(0, requestedIndex), ...baseEntries.slice(requestedIndex + 1)]
+    : baseEntries;
 
   const topControls = (
     <div className="flex items-center justify-end gap-3 px-4">
