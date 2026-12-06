@@ -32,6 +32,9 @@
 .lp-carousel::-webkit-scrollbar { display: none; }
 .lp-carousel > * { flex: none; scroll-snap-align: start; }
 .lp-pk { width: min(290px, 78vw); padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.lp-pk-photo, .lp-pk-thumb { display: block; aspect-ratio: 16 / 9; object-fit: cover; background: rgb(var(--surface-muted)); }
+.lp-pk-photo { width: 100%; border-radius: 16px; }
+.lp-pk-thumb { width: 96px; flex: none; border-radius: 14px; }
 .lp-pk-head { display: flex; align-items: center; gap: 12px; }
 .lp-pk-name { font-size: 18px; font-weight: 750; line-height: 1.2; }
 .lp-pk-range { margin-top: 4px; font-size: 15px; color: rgb(var(--color-ink-500)); }

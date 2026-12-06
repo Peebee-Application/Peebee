@@ -29,6 +29,7 @@ import {
   ITEM_CHIPS, LAUNDRY_DEFAULTS, isBag, itemIcon, packageIcon, plain, priceFor, sizeLabel, ugx,
   type LaundryCatalog, type LaundryItem, type LaundryPackage, type Treatment,
 } from "./laundry-data";
+import { laundryPackagePhoto } from "./laundry-package-photo";
 
 type Step = "packages" | "items" | "addons" | "pickup" | "pay";
 const STEPS: Step[] = ["packages", "items", "addons", "pickup", "pay"];
@@ -623,11 +624,12 @@ function Stepper({ value, onChange, min = 0, max, small, unit }: { value: number
 
 function PackageRow({ pkg, count, onOpen, onCount }: { pkg: LaundryPackage; count: number; onOpen: () => void; onCount: (n: number) => void }) {
   const on = count > 0;
+  const photo = laundryPackagePhoto(pkg);
   return (
     <div className={`lp-card ${on ? "lp-selected" : "overflow-hidden"}`}>
       {pkg.popular && on ? <span className="lp-badge"><Star size={14} strokeWidth={2.6} aria-hidden />Popular</span> : null}
       <button type="button" className="lp-row" onClick={onOpen} aria-label={`${pkg.name}, ${sizeLabel(pkg)}, UGX ${plain(pkg.priceUgx)}. See details`}>
-        <span className="ph-icon-chip">{createElement(packageIcon(pkg), { size: 28, strokeWidth: 2, "aria-hidden": true })}</span>
+        {photo ? <img className="lp-pk-thumb" src={photo.src} alt={photo.alt} width={800} height={450} loading="lazy" decoding="async" /> : <span className="ph-icon-chip">{createElement(packageIcon(pkg), { size: 28, strokeWidth: 2, "aria-hidden": true })}</span>}
         <span className="lp-row-text"><strong>{pkg.name}</strong><small>{sizeLabel(pkg)}</small></span>
         <span className="lp-amt">{plain(pkg.priceUgx)}</span>
       </button>
