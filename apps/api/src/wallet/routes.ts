@@ -201,6 +201,9 @@ walletRoutes.post("/wallet/transfer", requireAuth, requireRole("customer"), requ
   const source = await assertSpendSource(user.sub, fromWalletId, accountSettings.sendFromShared);
   if (source.error) return c.json(source.error.body, source.error.status);
   if (await walletIsFrozen(source.ownerId, fromWalletId)) return c.json(frozenBody(), 409);
+  if (await walletIsFrozen(target.id)) {
+    return c.json({ error: "recipient_wallet_frozen", message: "The recipient's wallet cannot receive funds right now." }, 409);
+  }
 
   const environment = await getPlatformEnvironment();
   const column = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";

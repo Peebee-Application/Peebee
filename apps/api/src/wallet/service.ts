@@ -86,6 +86,12 @@ async function recordLedgerEntry(input: {
  * original/primary wallet (users.wallet_balance); pass one of their
  * secondary wallets' ids (see ../db/migrations/0045_multi_wallet.sql) to
  * credit that one instead. */
+function assertPositiveSafeInt(amount: number, op: string) {
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new Error(`${op}: amount must be a positive safe integer (got ${amount})`);
+  }
+}
+
 export async function creditWallet(
   userId: string,
   amount: number,
@@ -101,6 +107,7 @@ export async function creditWallet(
     idempotencyKey?: string;
   },
 ): Promise<number> {
+  assertPositiveSafeInt(amount, "creditWallet");
   const column = balanceColumn(info.environment);
   let balance: number;
   if (info.walletId) {
@@ -146,6 +153,7 @@ export async function debitWallet(
     allowInactivePersonalWallet?: boolean;
   },
 ): Promise<number | null> {
+  assertPositiveSafeInt(amount, "debitWallet");
   if (!info.allowInactivePersonalWallet && !(await personalWalletIsActive(userId))) return null;
   const balance = await applyDebit(userId, amount, info.environment, info.walletId);
   if (balance === null) return null;
