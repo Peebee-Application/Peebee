@@ -1,6 +1,5 @@
 import { Hono, type Context } from "hono";
-import { requireAuth } from "../auth/middleware.js";
-import { verifyToken } from "../auth/jwt.js";
+import { requireAuth, resolveOptionalAuth } from "../auth/middleware.js";
 import { clientIp, consume, hashKey } from "../lib/ratelimit.js";
 import { getAsset } from "../video/service.js";
 import { activeSubscription } from "../channels/access.js";
@@ -18,14 +17,8 @@ export const adsRoutes = new Hono();
 
 /** The signed-in viewer's id if there is a valid token, otherwise a hash of the visitor. */
 async function viewerKey(c: Context): Promise<string> {
-  const header = c.req.header("Authorization") ?? "";
-  if (header.startsWith("Bearer ")) {
-    try {
-      return (await verifyToken(header.slice(7))).sub;
-    } catch {
-      /* fall through to the anonymous key */
-    }
-  }
+  const user = await resolveOptionalAuth(c);
+  if (user) return user.sub;
   return `anon_${await hashKey(`${clientIp(c)}|${c.req.header("user-agent") ?? ""}`)}`;
 }
 

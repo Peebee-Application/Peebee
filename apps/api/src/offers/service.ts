@@ -161,34 +161,40 @@ export async function reserveOffers(order: Row, resolved: OrderOffer): Promise<v
   const userId = String(order.customer_id);
   await releaseOffers(orderId);
   const env = order.environment === "sandbox" ? "sandbox" : "live";
+  const hasGrants = await hasTable("offer_grants");
   for (const a of resolved.applied) {
+    if (a.usesGrant) {
+      if (!hasGrants) continue;
+      const dec = await db.execute({
+        sql: `UPDATE offer_grants SET uses_left = uses_left - 1 WHERE id = (SELECT id FROM offer_grants WHERE offer_id = ? AND user_id = ? AND uses_left > 0 AND (expires_at IS NULL OR expires_at > datetime('now')) ORDER BY expires_at IS NULL, expires_at LIMIT 1)`,
+        args: [a.offerId, userId],
+      });
+      if (!dec.rowsAffected) continue;
+    }
     await db.execute({
       sql: `INSERT OR REPLACE INTO offer_redemptions (id, offer_id, user_id, order_id, environment, full_fare, discount, cashback, funder, used_grant, status)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
       args: [newId("ore"), a.offerId, userId, orderId, env, resolved.fare, a.discount, a.cashback, a.funder, a.usesGrant ? 1 : 0],
     });
-    if (a.usesGrant && (await hasTable("offer_grants"))) {
-      await db.execute({
-        sql: `UPDATE offer_grants SET uses_left = uses_left - 1 WHERE id = (SELECT id FROM offer_grants WHERE offer_id = ? AND user_id = ? AND uses_left > 0 AND (expires_at IS NULL OR expires_at > datetime('now')) ORDER BY expires_at IS NULL, expires_at LIMIT 1)`,
-        args: [a.offerId, userId],
-      });
-    }
   }
 }
 
 /** Gives back what a not-yet-settled order had reserved (payment failed, order cancelled, or the fund is being retried). */
 export async function releaseOffers(orderId: string): Promise<void> {
   if (!(await offersAvailable())) return;
-  const held = await db.execute({ sql: "SELECT offer_id, user_id, used_grant FROM offer_redemptions WHERE order_id = ? AND status = 'pending'", args: [orderId] });
+  const held = await db.execute({ sql: "SELECT id, offer_id, user_id, used_grant FROM offer_redemptions WHERE order_id = ? AND status = 'pending'", args: [orderId] });
+  const hasGrants = await hasTable("offer_grants");
   for (const r of held.rows as Row[]) {
-    if (Number(r.used_grant) === 1 && (await hasTable("offer_grants"))) {
+    // Atomically delete each pending redemption before returning a ride-pack use
+    // so concurrent releaseOffers() calls can never amplify uses_left.
+    const removed = await db.execute({ sql: "DELETE FROM offer_redemptions WHERE id = ? AND status = 'pending'", args: [String(r.id)] });
+    if (removed.rowsAffected === 1 && Number(r.used_grant) === 1 && hasGrants) {
       await db.execute({
         sql: "UPDATE offer_grants SET uses_left = uses_left + 1 WHERE id = (SELECT id FROM offer_grants WHERE offer_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 1)",
         args: [String(r.offer_id), String(r.user_id)],
       });
     }
   }
-  await db.execute({ sql: "DELETE FROM offer_redemptions WHERE order_id = ? AND status = 'pending'", args: [orderId] });
 }
 
 /** Pending reservations whose order was cancelled, or was never paid within a few hours, are released. */

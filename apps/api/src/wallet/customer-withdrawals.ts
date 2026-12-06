@@ -11,7 +11,7 @@ import { z } from "zod";
 import { logActivity } from "../admin/activity.js";
 import { requirePermission } from "../admin/permissions.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
-import { db } from "../db/client.js";
+import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { hasTable } from "../lib/schema.js";
@@ -19,7 +19,7 @@ import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/setting
 import { getCreditConfig } from "../offers/config.js";
 import { checkPaymentStatus, initiateDisbursement, paymentProviderErrorResponse, paymentProviderHttpStatus, UnsupportedNetworkError } from "../payments/service.js";
 import { frozenBody, walletIsFrozen } from "./freeze.js";
-import { creditWallet, debitWallet } from "./service.js";
+import { creditWallet } from "./service.js";
 import { requireActivePersonalWallet } from "./personal-wallet.js";
 
 type Row = Record<string, unknown>;
@@ -93,17 +93,50 @@ customerWithdrawalRoutes.post("/wallet/withdraw", requireAuth, requireRole("cust
   }
 
   if (await walletIsFrozen(user.sub)) return c.json(frozenBody(), 409);
-  // Take the money first, atomically, so two requests can't spend the same balance.
-  const balance = await debitWallet(user.sub, amount, { type: "adjustment", environment: env, note: review ? "Withdrawal (awaiting review)" : "Withdrawal to mobile money" });
-  if (balance === null) {
+  const col = colFor(env);
+  const id = newId("cwd");
+  const note = review ? "Withdrawal (awaiting review)" : "Withdrawal to mobile money";
+  // Atomically debit the balance, re-check deposit lock / daily limit / max share,
+  // log the wallet ledger entry, and insert customer_withdrawals in one batch so
+  // concurrent requests cannot bypass lockDays, dailyLimit, or maxSharePercent.
+  const limitClauses: string[] = [`${col} >= ?`, `${col} - ? >= ?`];
+  const limitArgs: unknown[] = [amount, amount, allowance.locked];
+  if (w.dailyLimit > 0) {
+    limitClauses.push(
+      `(SELECT COALESCE(SUM(amount), 0) FROM customer_withdrawals WHERE user_id = ? AND environment = ? AND status IN ('review', 'pending', 'successful') AND created_at >= datetime('now', 'start of day')) + ? <= ?`,
+    );
+    limitArgs.push(user.sub, env, amount, w.dailyLimit);
+  }
+  if (w.maxPercentPerRequest > 0 && w.maxPercentPerRequest < 100) {
+    limitClauses.push(`? <= CAST((${col} * ?) / 100 AS INTEGER)`);
+    limitArgs.push(amount, w.maxPercentPerRequest);
+  }
+  try {
+    await executeBatch([
+      {
+        sql: `UPDATE users SET ${col} = ${col} - ?, updated_at = datetime('now') WHERE id = ? AND ${limitClauses.join(" AND ")}`,
+        args: [amount, user.sub, ...limitArgs],
+      },
+      requireChangedRow,
+      {
+        sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, note, environment)
+              SELECT ?, id, 'adjustment', ?, ${col}, ?, ? FROM users WHERE id = ?`,
+        args: [newId("wl"), -amount, note, env, user.sub],
+      },
+      {
+        sql: `INSERT INTO customer_withdrawals (id, user_id, amount, msisdn, status, review_reason, environment) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        args: [id, user.sub, amount, msisdn, review ? "review" : "pending", review ? `Bonus received in the last ${w.reviewIfWithinDays} days` : null, env],
+      },
+    ]);
+  } catch {
     if (await walletIsFrozen(user.sub)) return c.json(frozenBody(), 409);
+    const fresh = await withdrawalAllowance(user.sub, env);
+    if (amount > fresh.allowed) {
+      return c.json({ error: "amount_too_high", message: `You can withdraw up to UGX ${fresh.allowed.toLocaleString("en-UG")} right now.`, allowed: fresh.allowed }, 409);
+    }
     return c.json({ error: "insufficient_wallet_balance" }, 409);
   }
-  const id = newId("cwd");
-  await db.execute({
-    sql: `INSERT INTO customer_withdrawals (id, user_id, amount, msisdn, status, review_reason, environment) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    args: [id, user.sub, amount, msisdn, review ? "review" : "pending", review ? `Bonus received in the last ${w.reviewIfWithinDays} days` : null, env],
-  });
+  const balance = Number(((await db.execute({ sql: `SELECT ${col} AS b FROM users WHERE id = ?`, args: [user.sub] })).rows[0] as Row | undefined)?.b ?? 0);
   if (review) return c.json({ id, status: "review", message: "Your withdrawal is being checked. It usually takes a short while.", balance }, 202);
   return disburse(c, id, user.sub, amount, msisdn, env, balance);
 });

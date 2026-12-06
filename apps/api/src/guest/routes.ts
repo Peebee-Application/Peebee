@@ -3,8 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { logActivity } from "../admin/activity.js";
 import { requirePermission } from "../admin/permissions.js";
-import { requireAuth, requireRole } from "../auth/middleware.js";
-import { verifyToken } from "../auth/jwt.js";
+import { requireAuth, requireRole, resolveOptionalAuth } from "../auth/middleware.js";
 import { issueSessionToken as signToken } from "../security/tokens.js";
 import { toAuthUser } from "../auth/serialize.js";
 import { db } from "../db/client.js";
@@ -201,20 +200,6 @@ guestRoutes.post("/guest/checkout", async (c) => {
   }, 201);
 });
 
-/** The user id behind a normal (not guest-scoped) sign-in token that still points at a live account, else null. */
-async function registeredViewer(header: string | undefined): Promise<string | null> {
-  const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
-  if (!token) return null;
-  try {
-    const payload = await verifyToken(token);
-    if (payload.guestOrderId) return null;
-    const row = (await db.execute({ sql: "SELECT status FROM users WHERE id = ?", args: [payload.sub] })).rows[0] as Row | undefined;
-    return row && row.status !== "suspended" ? payload.sub : null;
-  } catch {
-    return null;
-  }
-}
-
 guestRoutes.get("/guest/track/:code", async (c) => {
   if (!(await hasTable("guest_orders"))) return c.json({ error: "not_found" }, 404);
   const limit = await consume(`ip:guest-track:${await hashKey(clientIp(c))}`, 30, 60);
@@ -229,7 +214,7 @@ guestRoutes.get("/guest/track/:code", async (c) => {
   if (!row) return c.json({ error: "not_found", message: "We couldn't find that tracking code." }, 404);
   const settings = await getGuestSettings();
   // A signed-in Peebee user can follow any code in the app, whatever the public-status switch says.
-  const viewer = await registeredViewer(c.req.header("Authorization"));
+  const viewer = (await resolveOptionalAuth(c))?.sub ?? null;
   const base = {
     trackingCode: String(row.tracking_code),
     placedAt: String(row.created_at),
@@ -259,11 +244,21 @@ guestRoutes.post("/guest/track/:code/account", async (c) => {
   if (!row || !phone || row.phone !== phone) return c.json({ error: "not_found", message: "That code and phone number don't match." }, 404);
   if (row.existing_account) return c.json({ error: "has_account", message: "This number already has a Peebee account. Please sign in." }, 409);
   if (row.account_activated_at) return c.json({ error: "has_account", message: "An account was already created for this order. Please sign in." }, 409);
+  const hash = await bcrypt.hash(parsed.data.password, 10);
+  // Never overwrite an already-set password (e.g. set via password reset) or claim a suspended account.
   const claimed = await db.execute({
-    sql: "UPDATE users SET password_hash = ?, password_set_at = datetime('now') WHERE id = ?",
-    args: [await bcrypt.hash(parsed.data.password, 10), String(row.user_id)],
+    sql: "UPDATE users SET password_hash = ?, password_set_at = datetime('now'), sessions_valid_from = datetime('now') WHERE id = ? AND password_set_at IS NULL AND status = 'active'",
+    args: [hash, String(row.user_id)],
   });
-  if (!claimed.rowsAffected) return c.json({ error: "not_found" }, 404);
+  if (!claimed.rowsAffected) {
+    return c.json({ error: "has_account", message: "This account already has a password or cannot be activated here. Please sign in." }, 409);
+  }
+  if (await hasTable("account_security")) {
+    await db.execute({
+      sql: "UPDATE account_security SET token_epoch = ?, updated_at = datetime('now') WHERE user_id = ?",
+      args: [newId("ep"), String(row.user_id)],
+    });
+  }
   await db.execute({ sql: "UPDATE guest_orders SET account_activated_at = datetime('now') WHERE user_id = ? AND account_activated_at IS NULL", args: [String(row.user_id)] });
   const user = (await db.execute({ sql: "SELECT * FROM users WHERE id = ?", args: [String(row.user_id)] })).rows[0] as Row;
   return c.json({ token: await signToken({ sub: String(user.id), role: "customer", phone }), user: toAuthUser(user) });

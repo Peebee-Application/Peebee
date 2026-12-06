@@ -57,7 +57,11 @@ const money = z.number().int().min(1);
 
 const MEDIA_AUDIENCE = "peebee-learn-media";
 const MEDIA_TTL = "2h";
-const key = () => new TextEncoder().encode(process.env.JWT_SECRET ?? "");
+const key = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error("JWT_SECRET is not configured");
+  return new TextEncoder().encode(secret);
+};
 
 export async function signMediaToken(userId: string, lessonId: string): Promise<string> {
   return new SignJWT({ lid: lessonId })
@@ -137,7 +141,7 @@ export const mediaRoutes = new Hono();
 mediaRoutes.get("/media/:token", async (c) => {
   let lessonId: string;
   try {
-    const { payload } = await jwtVerify(c.req.param("token"), key(), { issuer: "peebee-api", audience: MEDIA_AUDIENCE });
+    const { payload } = await jwtVerify(c.req.param("token"), key(), { algorithms: ["HS256"], issuer: "peebee-api", audience: MEDIA_AUDIENCE });
     lessonId = String(payload.lid);
   } catch {
     return c.json({ error: "link_expired", message: "This video link has expired. Reload the lesson." }, 401);
@@ -192,7 +196,7 @@ mediaRoutes.get("/submission-file/:token", async (c) => {
   let contentType: string;
   let fileName: string;
   try {
-    const { payload } = await jwtVerify(c.req.param("token"), key(), { issuer: "peebee-api", audience: SUBMISSION_FILE_AUDIENCE });
+    const { payload } = await jwtVerify(c.req.param("token"), key(), { algorithms: ["HS256"], issuer: "peebee-api", audience: SUBMISSION_FILE_AUDIENCE });
     r2Key = String(payload.k ?? "");
     contentType = String(payload.ct ?? "application/octet-stream");
     fileName = String(payload.fn ?? "attachment");

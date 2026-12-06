@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { verifyToken } from "../auth/jwt.js";
+import { resolveOptionalAuth } from "../auth/middleware.js";
 import { clientIp, hashKey } from "../lib/ratelimit.js";
 
 /**
@@ -8,14 +8,8 @@ import { clientIp, hashKey } from "../lib/ratelimit.js";
  * told apart only by a hash of their network address and browser, for rate limits and view counting.
  */
 export async function optionalUser(c: Context): Promise<{ id: string; role: string } | null> {
-  const header = c.req.header("Authorization") ?? "";
-  if (!header.startsWith("Bearer ")) return null;
-  try {
-    const p = await verifyToken(header.slice(7));
-    return { id: p.sub, role: p.role };
-  } catch {
-    return null;
-  }
+  const user = await resolveOptionalAuth(c);
+  return user ? { id: user.sub, role: user.role } : null;
 }
 
 export async function viewerKey(c: Context, user: { id: string } | null): Promise<string> {

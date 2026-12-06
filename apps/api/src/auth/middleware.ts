@@ -78,7 +78,71 @@ function guestMayCall(method: string, path: string, orderId: string): boolean {
  *  - staff role changed      → adminRole is re-read every request, not cached in the token
  *  - temporary staff password → forcePasswordChange blocks everything but changing it
  */
+/**
+ * Resolves an optional Bearer token with the same revocation, suspension, role,
+ * session cutoff, token-epoch, and MFA checks as `requireAuth`. Returns `null`
+ * (never throws) when unauthenticated, guest-scoped, or invalid.
+ */
+export async function resolveOptionalAuth(c: Context): Promise<RequestUser | null> {
+  const existing = c.get("user");
+  if (existing && c.get("securityChecked")) {
+    return existing.guestOrderId ? null : existing;
+  }
+  const header = c.req.header("Authorization") ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : null;
+  if (!token) return null;
+
+  let payload: AuthTokenPayload;
+  try {
+    payload = await verifyToken(token);
+  } catch {
+    return null;
+  }
+  if (payload.guestOrderId) return null;
+
+  try {
+    const res = await db.execute({
+      sql: `SELECT u.name, u.status, u.sessions_valid_from, u.admin_role, u.force_password_change,
+                   (SELECT 1 FROM revoked_sessions r WHERE r.jti = ?) AS revoked
+            FROM users u WHERE u.id = ?`,
+      args: [payload.jti, payload.sub],
+    });
+    const row = res.rows[0] as
+      | {
+          name?: string;
+          status?: string;
+          sessions_valid_from?: string | null;
+          admin_role?: string | null;
+          force_password_change?: number | null;
+          revoked?: number | null;
+        }
+      | undefined;
+
+    if (!row || row.revoked || row.status === "suspended") return null;
+    if (!(await hasPeebeeRole(payload.sub, payload.role))) return null;
+    if (payload.role === "admin" && !isAdminRole(row.admin_role)) return null;
+    if (await isAwaitingActivation(payload.sub)) return null;
+    if (row.sessions_valid_from && payload.iat < sqliteSeconds(row.sessions_valid_from)) return null;
+
+    const user: RequestUser = {
+      ...payload,
+      name: row.name ?? "",
+      adminRole: isAdminRole(row.admin_role) ? row.admin_role : null,
+      forcePasswordChange: !!row.force_password_change,
+    };
+    const denied = await enforceAccountSecurity(c, user);
+    if (denied) return null;
+    return user;
+  } catch {
+    return null;
+  }
+}
+
 export async function requireAuth(c: Context, next: Next) {
+  if (c.get("user") && c.get("securityChecked")) {
+    await next();
+    return;
+  }
   const header = c.req.header("Authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
   if (!token) {

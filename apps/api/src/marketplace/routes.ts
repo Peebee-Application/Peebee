@@ -3333,7 +3333,7 @@ marketplaceRoutes.get("/marketplace/stores", async (c) => {
     });
   }
 
-  return c.json({ stores: stores.map(withPracticeStorePhotos) });
+  return c.json({ stores: stores.map(toPublicStore) });
 });
 
 marketplaceRoutes.get("/marketplace/stores/:id", async (c) => {

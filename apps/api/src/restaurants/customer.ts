@@ -36,6 +36,11 @@ function formatAmount(n: number): string {
   return `UGX ${n.toLocaleString("en-UG")}`;
 }
 
+function toCustomerRestaurant(row: Row): Row {
+  const { phone: _phone, owner_id: _ownerId, ...rest } = row;
+  return rest;
+}
+
 /** Restaurants a customer can actually order from right now: approved,
  * open, and in the currently active platform environment. */
 customerRestaurantRoutes.get("/restaurants", requireAuth, async (c) => {
@@ -50,21 +55,21 @@ customerRestaurantRoutes.get("/restaurants", requireAuth, async (c) => {
   const restaurants = environment === "sandbox" && !inPractice()
     ? [...scheduled.filter((row) => !demoFoodRestaurant(String(row.id))), ...DEMO_FOOD_RESTAURANTS.map((restaurant) => ({ ...restaurant, demo_checkout_enabled: true }))].sort((a, b) => Number(b.is_open) - Number(a.is_open) || String(a.name).localeCompare(String(b.name)))
     : scheduled.sort((a, b) => Number(b.is_open) - Number(a.is_open) || String(a.name).localeCompare(String(b.name)));
-  return c.json({ restaurants });
+  return c.json({ restaurants: restaurants.map(toCustomerRestaurant) });
 });
 
 customerRestaurantRoutes.get("/restaurants/:id", requireAuth, async (c) => {
   const id = c.req.param("id") as string;
   const environment = await getPlatformEnvironment();
   const demo = environment === "sandbox" ? demoFoodRestaurant(id) : undefined;
-  if (demo) return c.json({ restaurant: { ...demo, demo_checkout_enabled: true } });
+  if (demo) return c.json({ restaurant: toCustomerRestaurant({ ...demo, demo_checkout_enabled: true }) });
   const res = await db.execute({
     sql: "SELECT * FROM restaurants WHERE id = ? AND status = 'active' AND environment = ?",
     args: [id, environment],
   });
   const restaurant = res.rows[0] as Row | undefined;
   if (!restaurant) return c.json({ error: "not_found" }, 404);
-  return c.json({ restaurant: await reconcileFoodHours(restaurant) });
+  return c.json({ restaurant: toCustomerRestaurant(await reconcileFoodHours(restaurant)) });
 });
 
 async function activeRestaurantRow(id: string, environment: string): Promise<Row | undefined> {
