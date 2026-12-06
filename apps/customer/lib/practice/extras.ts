@@ -8,6 +8,7 @@ const at = () => new Date().toISOString();
 
 export function createExtraSimulation() {
   const withdrawals: Array<Record<string, unknown>> = [];
+  const practiceTopups = new Map<string, { id: string; amount: number; status: "pending" | "successful" | "failed"; settled: boolean }>();
   const workProgress = new Map<string, number>();
   const workMessages = new Map<string, WorkMessage[]>();
   let locations = [{ id: "practice-location", user_id: "practice-customer", label: "Practice home", area: "Entebbe City", address: "Kitoro Road", lat: 0.0612, lng: 32.4637, created_at: at() }, { id: "practice-work", user_id: "practice-customer", label: "Work", area: "Entebbe", address: "Lakeside Gardens", lat: 0.055, lng: 32.469, created_at: at() }];
@@ -58,6 +59,23 @@ export function createExtraSimulation() {
     if (path === "/v1/wallet/provider-wallets") return json({ wallets: [{ providerType: "work", providerId: "practice-provider", label: "Sample work earnings", balance: providerBalance }], environment: "sandbox" });
     if (path === "/v1/wallet/provider-transfers") { const amount = Number(body.amount); if (!Number.isSafeInteger(amount) || amount <= 0 || amount > providerBalance) return new Response(JSON.stringify({ message: "Check the amount against your sample earnings." }), { status: 400 }); providerBalance -= amount; practiceWalletRefund(amount, "Sample earnings transfer"); return json({ transferId: `practice-transfer-${Date.now()}`, amount, providerBalance, personalBalance: practiceWalletBalance() }); }
     if (path === "/v1/wallet/withdrawals") return json({ enabled: true, cash: practiceWalletBalance(), locked: 0, allowed: practiceWalletBalance(), lockDays: 0, minAmount: 1000, withdrawals });
+    if (path === "/v1/wallet/topup" && method === "POST") {
+      const amount = Math.max(100, Math.round(Number(body.amount ?? 0)));
+      const topupId = `practice-topup-${Date.now()}`;
+      practiceTopups.set(topupId, { id: topupId, amount, status: "pending", settled: false });
+      return json({ topupId, status: "pending", network: body.method === "card" ? null : "mtn" });
+    }
+    const topupRefresh = /^\/v1\/wallet\/topups\/([^/]+)\/refresh$/.exec(path);
+    if (topupRefresh && method === "GET") {
+      const tid = decodeURIComponent(topupRefresh[1]);
+      const rec = practiceTopups.get(tid);
+      if (rec && !rec.settled) {
+        rec.settled = true;
+        rec.status = "successful";
+        practiceWalletRefund(rec.amount, "Practice checkout payment");
+      }
+      return json({ topup: { id: tid, amount: rec?.amount ?? 0, status: "successful", created_at: at() } });
+    }
     if (path === "/v1/wallet/withdraw") { const amount = Number(body.amount); if (!Number.isSafeInteger(amount) || amount <= 0 || !practiceWalletSpend(amount, "Sample withdrawal")) return new Response(JSON.stringify({ error: "invalid_amount", message: "Enter an amount covered by your practice balance." }), { status: 400 }); const withdrawal = { id: `practice-withdrawal-${withdrawals.length + 1}`, amount, status: "successful", msisdn: body.msisdn, review_reason: null, created_at: at() }; withdrawals.push(withdrawal); return json({ id: withdrawal.id, status: "successful" }); }
     if (path === "/v1/wallet/alerts" || path === "/v1/wallet/alerts/read") return json({ alerts: [{ id: "practice-wallet-alert", event: "received", title: "Practice credit received", body: "Your sample wallet is ready to explore.", amount: 2000000, counterpartName: "Practice", accountName: "Personal", reference: "PRACTICE", createdAt: at() }], ok: true });
     if (path === "/v1/work/laundry/catalog") return json({ items: laundryItems, packages: [{ id: "practice-laundry-bag", name: "Laundry bag", description: "Sample wash and fold bag", minLb: null, maxLb: null, capacity: "Fits about 20 shirts", popular: true, included: ["T-shirts and shirts", "Underwear and socks"], notAllowed: ["Jeans", "Jackets and coats"], bagProductId: null, bagPriceUgx: null, priceUgx: 25000, maxCount: 5, sortOrder: 1, active: true }], settings: { pricing: laundry.pricing, offer: { minPercent: laundry.offerMinPercent, maxPercent: laundry.offerMaxPercent, stepUgx: laundry.offerStepUgx }, tips: { freeEnabled: laundry.tipFreeEnabled, conditionalEnabled: laundry.tipConditionalEnabled, maxUgx: laundry.tipMaxUgx, stepUgx: laundry.offerStepUgx, ontimeHours: laundry.tipOntimeHours }, rides: { pickupPayer: laundry.ridePayerPickup, deliveryPayer: laundry.ridePayerDelivery, splitCustomerPercent: laundry.rideSplitCustomerPercent }, overageUgxPerLb: laundry.overageUgxPerLb } });

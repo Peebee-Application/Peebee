@@ -2251,7 +2251,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getPersonalWalletStatus() {
       return request<{ walletType: "personal"; active: boolean; activationAvailable: boolean }>("/v1/personal-wallet/status");
     },
-    async topUpWallet(input: { amount: number; msisdn?: string; method?: "mobile_money" | "card"; card?: CardInput }) {
+    async topUpWallet(input: { amount: number; msisdn?: string; method?: "mobile_money" | "card"; card?: CardInput; returnPath?: string }) {
       return request<{ topupId: string; status: "pending"; network: string | null; redirectUrl?: string; nextAction?: PaymentNextAction }>(
         "/v1/wallet/topup",
         { method: "POST", body: JSON.stringify(input) },
