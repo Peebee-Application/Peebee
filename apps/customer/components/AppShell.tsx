@@ -39,16 +39,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // whole screen — its own header/footer replace BrandHeader/BottomNav so
   // the conversation gets the full viewport with nothing floating over it.
   const isChatThread = pathname.startsWith("/chat/") || /^\/restaurants\/[^/]+\/chat$/.test(pathname);
-  // Single store (/store/<id>) and single product (/product/<id> or /store/<id>/product/<productId>)
-  // screens take on full viewport view without top BrandHeader or bottom navigation bar.
-  const isSingleStore = /^\/store\/[^/]+$/.test(pathname);
+  // A product (/product/<id> or /store/<id>/product/<productId>) takes the full
+  // viewport, with no BrandHeader or BottomNav. A restaurant menu and a shop,
+  // pharmacy, or other store storefront (/store/<id>, /stores) keep both.
   const isSingleProduct = pathname.startsWith("/product/") || /^\/store\/[^/]+\/product\/[^/]+$/.test(pathname);
   // Spotlight is an edge-to-edge immersive feed: no header. It keeps the bottom nav,
   // which becomes Spotlight's own menu (Home button + five filters) floating over the feed.
   const isSpotlight = pathname === "/spotlight" || pathname.startsWith("/spotlight/");
   // Going live (the camera, or a helper device) takes the whole screen, like Spotlight, with no header or menu.
   const isGoLive = pathname === "/live" || pathname.startsWith("/live/");
-  const isImmersiveFullscreen = isSingleStore || isSingleProduct || isGoLive;
+  const isImmersiveFullscreen = isSingleProduct || isGoLive;
 
   const showHeader = !isAuthPage && !isChatThread && !isFoodDetail && !isImmersiveFullscreen && !isSpotlight;
   const showNav = !isAuthPage && !isChatThread && !isFoodDetail && !navigationOverlayOpen && !isImmersiveFullscreen;
