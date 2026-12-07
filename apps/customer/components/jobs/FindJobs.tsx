@@ -3,8 +3,9 @@
 import type { TalentJob, TalentJobType } from "@peebee/shared";
 import { ChevronRight, List, LocateFixed, Map as MapIcon, MapPin, Rocket, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
+import { RideLiveMap } from "../ride/RideLiveMap";
 import { api } from "../../lib/api";
 import { Badge, Chip, cardClass, EmptyState, FailureNote, JobsPage, Spinner, Unavailable } from "./JobsUI";
 import { budgetLabel, EMPLOYMENT, formatWorkDate, JOB_TYPE, jobsFailure, type JobsFailure } from "./jobs-utils";
