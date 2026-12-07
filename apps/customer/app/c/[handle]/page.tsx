@@ -3,12 +3,14 @@ import { absoluteImage } from "../../../lib/public-share";
 import { channelPath, clipText, fetchPublicChannel, siteUrl } from "../../../lib/public-channels";
 import { ChannelPageClient } from "./ChannelPageClient";
 
-type Props = { params: Promise<{ handle: string }>; searchParams: Promise<{ practice?: string }> };
+type Props = { params: Promise<{ handle: string }> };
 
 /** A channel's own page: its name, bio and picture for search engines and link previews. */
-export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { handle } = await params;
-  const data = await fetchPublicChannel(handle, (await searchParams).practice === "ui");
+  // Query strings such as ?practice=ui are read on the client. Awaiting
+  // searchParams here would make the route dynamic and break the phone export.
+  const data = await fetchPublicChannel(handle);
   if (!data) return { title: "Channel | Peebee", robots: { index: false } };
   const c = data.channel;
   const title = `${c.displayName} (@${c.handle}) on Peebee`;
@@ -23,7 +25,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   };
 }
 
-export default async function ChannelPage({ params, searchParams }: Props) {
+export default async function ChannelPage({ params }: Props) {
   const { handle } = await params;
   return <ChannelPageClient handle={handle} />;
 }
