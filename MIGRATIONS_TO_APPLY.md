@@ -59,6 +59,7 @@ UPDATE users SET is_demo = 1 WHERE name LIKE 'LIVETEST %';
 | `apps/api/src/db/migrations/0184_laundry_journeys.sql` | Laundry pickup/delivery journey legs |
 | `apps/api/src/db/migrations/0185_fix_audit.sql` | Fix service audit trail |
 | `apps/api/src/db/migrations/0186_hire_cv.sql` | Hire/Talent CV profile sections |
+| `apps/api/src/db/migrations/0187_work_domain_depth_and_boosts.sql` | Work module enrichment: job boosts, urgent bonuses, callout guarantee, completion reports, itemised quote breakdowns, pre-booking quote Q&A, on-site v2 scope revisions, provider saved jobs, periodic care reminders, and new Ugandan Clean & Fix catalogue rows |
 
 Each file is safe to read before running: they only add tables, columns and indexes. Run them one at a time and check
 the Admin → Commerce options page — an option whose migration is missing is shown as unavailable and cannot be chosen.

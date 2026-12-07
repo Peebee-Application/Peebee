@@ -263,7 +263,7 @@ export default function JobPage() {
 
           {fix.utilities ? (
             <p className="text-xs font-semibold text-ink-500">
-              Site utilities: Water ({fix.utilities.water === "provider_brings" ? "Bring water" : fix.utilities.water === "on_site" ? "On site" : "N/A"}) · Power ({fix.utilities.power === "provider_brings" ? "Bring generator/power" : fix.utilities.power === "on_site" ? "UMEME/Yaka on site" : "N/A"})
+              Site utilities: Water ({fix.utilities.water === "provider" ? "Bring water" : fix.utilities.water === "customer" ? "On site" : "N/A"}) · Power ({fix.utilities.power === "provider" ? "Bring generator/power" : fix.utilities.power === "customer" ? "UMEME/Yaka on site" : "N/A"})
             </p>
           ) : null}
 
