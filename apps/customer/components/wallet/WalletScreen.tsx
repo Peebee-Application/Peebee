@@ -172,10 +172,10 @@ function SheetFrame({ title, onClose, children }: { title: string; onClose: () =
   return (
     <div className="w-scrim flex items-end" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={title} className="w-sheet w-sheet-in max-h-[92dvh] w-full overflow-y-auto px-5 pb-8 pt-3" onClick={(e) => e.stopPropagation()}>
-        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-white/20" />
+        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-ink-500/30" />
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-[22px] font-extrabold">{title}</h2>
-          <button type="button" aria-label="Close" onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10"><X size={18} /></button>
+          <button type="button" aria-label="Close" onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-full bg-ink-500/10"><X size={18} /></button>
         </div>
         {children}
       </div>
@@ -253,49 +253,70 @@ export function WalletScreen() {
   const [intoId, setIntoId] = useState("primary");
   const openedAccount = useRef<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoadError(null);
-    try {
-      const [w, providerSources] = await Promise.all([
-        api.getWallet(),
-        api.getProviderWallets().catch(() => null),
-      ]);
-      setWallet(w);
-      setProviderWallets(providerSources?.wallets ?? []);
-      if (w.personalWalletActive === false) {
-        setWallets([]);
-        setFeatures(null);
-        setTotal(0);
-        setShares(null);
-        setContacts([]);
-        setRequests([]);
-        setIncoming(0);
-        setSpending(null);
-        return;
+  const tRef = useRef(t);
+  tRef.current = t;
+  const inflight = useRef<Promise<void> | null>(null);
+  const hasData = useRef(false);
+  const failures = useRef(0);
+  const lastFailure = useRef(0);
+
+  // Stable identity (no deps): effects depending on `load` must not re-run on every render.
+  // One request set at a time, backoff after failures, and the last good data stays on screen.
+  const load = useCallback(async (force = false) => {
+    if (inflight.current) return inflight.current;
+    if (!force && failures.current > 0 && Date.now() - lastFailure.current < Math.min(30_000, 1_000 * 2 ** failures.current)) return;
+    const run = (async () => {
+      setLoadError(null);
+      try {
+        const [w, providerSources] = await Promise.all([
+          api.getWallet(),
+          api.getProviderWallets().catch(() => null),
+        ]);
+        setWallet(w);
+        hasData.current = true;
+        setProviderWallets(providerSources?.wallets ?? []);
+        if (w.personalWalletActive === false) {
+          setWallets([]);
+          setFeatures(null);
+          setTotal(0);
+          setShares(null);
+          setContacts([]);
+          setRequests([]);
+          setIncoming(0);
+          setSpending(null);
+          failures.current = 0;
+          return;
+        }
+        const [list, sh, ct, rq, sp] = await Promise.all([
+          api.getWallets(),
+          api.getWalletShares().catch(() => ({ granted: [], received: [] })),
+          api.getWalletContacts().catch(() => ({ contacts: [], available: false })),
+          api.getWalletRequests().catch(() => ({ requests: [], incomingOpen: 0, available: false })),
+          api.getWalletSpending("month").catch(() => null),
+        ]);
+        setWallets(list.wallets);
+        setFeatures(list.features ?? null);
+        setMaxWallets(list.maxWallets);
+        setSuggested(list.suggestedNames);
+        setTotal(list.total ?? list.wallets.reduce((s, a) => s + a.balance, 0));
+        setShares(sh);
+        setContacts(ct.contacts);
+        setRequests(rq.requests);
+        setIncoming(rq.incomingOpen);
+        setSpending(sp);
+        failures.current = 0;
+      } catch (err) {
+        failures.current += 1;
+        lastFailure.current = Date.now();
+        // A failed refresh keeps showing the last good wallet instead of swapping it for an error screen.
+        if (!hasData.current) setLoadError(explain(err, tRef.current));
+      } finally {
+        setLoading(false);
       }
-      const [list, sh, ct, rq, sp] = await Promise.all([
-        api.getWallets(),
-        api.getWalletShares().catch(() => ({ granted: [], received: [] })),
-        api.getWalletContacts().catch(() => ({ contacts: [], available: false })),
-        api.getWalletRequests().catch(() => ({ requests: [], incomingOpen: 0, available: false })),
-        api.getWalletSpending("month").catch(() => null),
-      ]);
-      setWallets(list.wallets);
-      setFeatures(list.features ?? null);
-      setMaxWallets(list.maxWallets);
-      setSuggested(list.suggestedNames);
-      setTotal(list.total ?? list.wallets.reduce((s, a) => s + a.balance, 0));
-      setShares(sh);
-      setContacts(ct.contacts);
-      setRequests(rq.requests);
-      setIncoming(rq.incomingOpen);
-      setSpending(sp);
-    } catch (err) {
-      setLoadError(explain(err, t));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+    })();
+    inflight.current = run;
+    try { await run; } finally { inflight.current = null; }
+  }, []);
 
   async function activatePersonalWallet() {
     setActivationBusy(true);
@@ -303,7 +324,7 @@ export function WalletScreen() {
     try {
       await api.activatePersonalWallet();
       setLoading(true);
-      await load();
+      await load(true);
     } catch (err) {
       setActivationError(explain(err, t));
     } finally {
@@ -427,7 +448,7 @@ export function WalletScreen() {
       const body = { recipientId: person.recipientId, amount, note: note.trim() || undefined, fromWalletId: fromId, idempotencyKey: key };
       const res = payRequest ? await api.payWalletRequest(payRequest.id, { fromWalletId: fromId, idempotencyKey: key }) : await api.transferWallet(body);
       setResult({ kind: "success", title: t("wallet_sent_to", { name: res.recipientName ?? person.name }), amount, account: accountLabel(from?.name ?? "", !!from?.isPrimary, t), detail: res.balance != null ? whole(res.balance) : undefined });
-      await load();
+      await load(true);
     } catch (err) {
       setResult({ kind: "failed", title: t("wallet_failed"), detail: explain(err, t) });
     } finally {
@@ -441,7 +462,7 @@ export function WalletScreen() {
     try {
       await api.setWalletFrozen(id, on, on ? undefined : true);
       setConfirmUnfreeze(false);
-      await load();
+      await load(true);
     } catch (err) { setFormError(explain(err, t)); }
   }
 
@@ -475,13 +496,13 @@ export function WalletScreen() {
     setReview(false);
   }, 2);
 
-  if (loading) return <div className="w-canvas p-6 text-sm opacity-70" aria-busy="true">{t("wallet_loading")}</div>;
+  if (loading) return <div className="wallet-root w-canvas p-6 text-sm opacity-70" aria-busy="true">{t("wallet_loading")}</div>;
   if (loadError || !wallet) {
     return (
       <div className="wallet-root w-canvas space-y-4 px-6 py-16 text-center">
         <p className="text-lg font-extrabold">{t("wallet_load_error")}</p>
         {loadError && <p className="text-sm text-ink-500">{loadError}</p>}
-        <button type="button" onClick={() => { setLoading(true); void load(); }} className="w-pill w-pill-send mx-auto px-6">{t("wallet_retry")}</button>
+        <button type="button" onClick={() => { setLoading(true); void load(true); }} className="w-pill w-pill-send mx-auto px-6">{t("wallet_retry")}</button>
       </div>
     );
   }
@@ -519,7 +540,7 @@ export function WalletScreen() {
           <ProviderWorkWalletPanel
             wallets={providerWallets}
             personalWalletActive
-            onTransferred={() => { setLoading(true); void load(); }}
+            onTransferred={() => { void load(true); }}
           />
           <div className="w-tilegrid">
             <button type="button" className="w-tile" onClick={() => { setPerson(null); setReview(false); setExpr(emptyExpr()); openTab("send"); }}>
@@ -578,7 +599,7 @@ export function WalletScreen() {
                 </button>
               </article>
             ))}
-            <SharedBlock shares={shares} t={t} onAccept={async (id, action) => { if (action === "accept") await api.acceptWalletShare(id); else if (action === "decline") await api.declineWalletShare(id); else await api.revokeWalletShare(id); await load(); }} />
+            <SharedBlock shares={shares} t={t} onAccept={async (id, action) => { if (action === "accept") await api.acceptWalletShare(id); else if (action === "decline") await api.declineWalletShare(id); else await api.revokeWalletShare(id); await load(true); }} />
           </div>
         </div>
       )}
@@ -668,7 +689,7 @@ export function WalletScreen() {
               <span className="min-w-0 flex-1 text-left"><span className="w-pick-kicker">{t("wallet_from_account")}</span><b className="block truncate">{accountLabel(from?.name ?? "", !!from?.isPrimary, t)} · UGX {whole(available)}</b></span>
               <ChevronDown size={18} style={{ opacity: .55 }} />
             </button>
-            {frozenFrom && <p className="rounded-2xl bg-white/10 px-3 py-2 text-sm font-semibold">{t("wallet_frozen_banner", { name: accountLabel(from?.name ?? "", !!from?.isPrimary, t) })}</p>}
+            {frozenFrom && <p className="rounded-2xl bg-ink-500/10 px-3 py-2 text-sm font-semibold">{t("wallet_frozen_banner", { name: accountLabel(from?.name ?? "", !!from?.isPrimary, t) })}</p>}
             <div className="w-amount-box">
               <span className="w-cur">UGX</span>
               <span className={`w-amt ${expr.left ? "" : "is-empty"}`}>{expr.op ? `${whole(Number(expr.left || 0))} ${expr.op} ${expr.right}` : expr.left ? whole(Number(expr.left)) : "0"}</span>
@@ -722,11 +743,11 @@ export function WalletScreen() {
             setBusy(true); setFormError(null);
             try {
               await api.createWalletRequest({ recipientId: payer.recipientId, payer: payer.recipientId ? undefined : contactQ, amount: Number(requestAmount), intoWalletId: intoId, note: note || undefined });
-              setSheet(null); await load();
+              setSheet(null); await load(true);
             } catch (err) { setFormError(explain(err, t)); } finally { setBusy(false); }
           }}
           onPay={(r) => { setPayRequest(r); setPerson({ recipientId: r.recipientId, name: r.personName, maskedPhone: r.maskedPhone }); setExpr({ left: String(r.amount), op: null, right: "" }); setReview(true); setIdemKey(newKey()); setSheet(null); openTab("send"); }}
-          onAct={async (id, act) => { if (act === "decline") await api.declineWalletRequest(id); else if (act === "later") await api.laterWalletRequest(id); else await api.cancelWalletRequest(id); await load(); }}
+          onAct={async (id, act) => { if (act === "decline") await api.declineWalletRequest(id); else if (act === "later") await api.laterWalletRequest(id); else await api.cancelWalletRequest(id); await load(true); }}
         />
       </SheetFrame>}
 
@@ -765,7 +786,7 @@ export function WalletScreen() {
         <input inputMode="numeric" aria-label={t("wallet_cash_out")} value={cashAmount} onChange={(e) => setCashAmount(e.target.value.replace(/[^\d]/g, ""))} className="mb-2 w-full rounded-2xl" />
         <input aria-label="Mobile money number" value={cashPhone} onChange={(e) => setCashPhone(e.target.value)} className="mb-2 w-full rounded-2xl" placeholder="07…" />
         {formError && <p className="mb-2 text-sm text-danger-ink" role="alert">{formError}</p>}
-        <button type="button" className="w-pill w-pill-send h-14 w-full" disabled={busy || !!wallet.frozen} onClick={async () => { setBusy(true); setFormError(null); try { await api.withdrawCustomerWallet({ amount: Number(cashAmount), msisdn: cashPhone.trim() }); setSheet(null); await load(); } catch (err) { setFormError(explain(err, t)); } finally { setBusy(false); } }}>{t("wallet_cash_out")}</button>
+        <button type="button" className="w-pill w-pill-send h-14 w-full" disabled={busy || !!wallet.frozen} onClick={async () => { setBusy(true); setFormError(null); try { await api.withdrawCustomerWallet({ amount: Number(cashAmount), msisdn: cashPhone.trim() }); setSheet(null); await load(true); } catch (err) { setFormError(explain(err, t)); } finally { setBusy(false); } }}>{t("wallet_cash_out")}</button>
       </SheetFrame>}
 
       {sheet === "move" && <SheetFrame title={t("wallet_move")} onClose={() => setSheet(null)}>
@@ -773,7 +794,7 @@ export function WalletScreen() {
         <label className="mb-2 block text-xs font-bold text-ink-500">{t("wallet_to")}<select className="mt-1 w-full rounded-2xl" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>{wallets.filter((w) => w.id !== moveFrom).map((w) => <option key={w.id} value={w.id}>{accountLabel(w.name, w.isPrimary, t)}</option>)}</select></label>
         <input inputMode="numeric" aria-label={t("wallet_move")} value={moveAmount} onChange={(e) => setMoveAmount(e.target.value.replace(/[^\d]/g, ""))} className="mb-2 w-full rounded-2xl" />
         {formError && <p className="mb-2 text-sm text-danger-ink" role="alert">{formError}</p>}
-        <button type="button" className="w-pill w-pill-send h-14 w-full" disabled={busy} onClick={async () => { setBusy(true); setFormError(null); try { await api.transferBetweenWallets({ fromWalletId: moveFrom, toWalletId: moveTo, amount: Number(moveAmount), idempotencyKey: newKey() }); setSheet(null); await load(); } catch (err) { setFormError(explain(err, t)); } finally { setBusy(false); } }}>{t("wallet_move")}</button>
+        <button type="button" className="w-pill w-pill-send h-14 w-full" disabled={busy} onClick={async () => { setBusy(true); setFormError(null); try { await api.transferBetweenWallets({ fromWalletId: moveFrom, toWalletId: moveTo, amount: Number(moveAmount), idempotencyKey: newKey() }); setSheet(null); await load(true); } catch (err) { setFormError(explain(err, t)); } finally { setBusy(false); } }}>{t("wallet_move")}</button>
       </SheetFrame>}
 
       {sheet === "rewards" && <SheetFrame title={t("wallet_rewards")} onClose={() => setSheet(null)}><CreditSection hideCashout /></SheetFrame>}
@@ -790,18 +811,18 @@ export function WalletScreen() {
 
       {sheet === "settings" && selected && <SheetFrame title={t("wallet_account_settings")} onClose={() => setSheet(null)}>
         <label className="field-box mb-3 flex items-center rounded-2xl px-3"><input value={rename} onChange={(e) => setRename(e.target.value)} aria-label={t("wallet_account_settings")} maxLength={40} className="h-12 w-full bg-transparent outline-none" /></label>
-        <button type="button" className="mb-3 text-sm font-bold text-gold" onClick={async () => { await api.renameWallet(selected.id, rename.trim()); await load(); }}>{t("wallet_save")}</button>
+        <button type="button" className="mb-3 text-sm font-bold text-gold" onClick={async () => { await api.renameWallet(selected.id, rename.trim()); await load(true); }}>{t("wallet_save")}</button>
         {selected.isPrimary && <p className="mb-3 text-xs text-ink-500">UGX {whole(wallet.balance)} / {whole(wallet.cap)} {wallet.verified ? "" : ""}</p>}
         <p className="mb-2 text-sm font-bold">{selected.frozen ? t("wallet_frozen") : t("wallet_active")}</p>
         {confirmUnfreeze && <p className="mb-2 text-sm">{t("wallet_unfreeze_confirm")}</p>}
         <button type="button" className="mb-4 w-full rounded-full bg-[rgb(var(--surface-muted))] py-3 text-sm font-bold" onClick={() => void freeze(selected.id, !selected.frozen)}>{selected.frozen ? t("wallet_unfreeze") : t("wallet_freeze")}</button>
         <label className="field-box mb-2 flex items-center rounded-2xl px-3"><input value={shareTo} onChange={(e) => setShareTo(e.target.value)} placeholder={t("wallet_contact_phone")} aria-label={t("wallet_share_yours")} className="h-12 w-full bg-transparent outline-none" /></label>
-        <button type="button" className="mb-4 text-sm font-bold" onClick={async () => { setFormError(null); try { await api.shareWallet({ recipient: shareTo.trim(), walletId: selected.id }); setShareTo(""); await load(); } catch (err) { setFormError(explain(err, t)); } }}>{t("wallet_send_invite")}</button>
+        <button type="button" className="mb-4 text-sm font-bold" onClick={async () => { setFormError(null); try { await api.shareWallet({ recipient: shareTo.trim(), walletId: selected.id }); setShareTo(""); await load(true); } catch (err) { setFormError(explain(err, t)); } }}>{t("wallet_send_invite")}</button>
         {(shares?.granted ?? []).filter((g) => (g.wallet_id ?? "primary") === (selected.isPrimary ? null : selected.id) || (selected.isPrimary && !g.wallet_id)).map((g) => (
-          <div key={g.id} className="flex items-center justify-between py-2 text-sm"><span>{g.grantee_name} · {g.masked_phone} · {g.status}</span>{g.status !== "revoked" && g.status !== "declined" && <button type="button" className="font-bold" onClick={async () => { await api.revokeWalletShare(g.id); await load(); }}>{t("wallet_revoke")}</button>}</div>
+          <div key={g.id} className="flex items-center justify-between py-2 text-sm"><span>{g.grantee_name} · {g.masked_phone} · {g.status}</span>{g.status !== "revoked" && g.status !== "declined" && <button type="button" className="font-bold" onClick={async () => { await api.revokeWalletShare(g.id); await load(true); }}>{t("wallet_revoke")}</button>}</div>
         ))}
         {!selected.isPrimary && selected.balance === 0 && (confirmDelete ? (
-          <div className="mt-3 rounded-2xl bg-danger/10 p-3 text-sm text-danger-ink"><p>{t("wallet_delete_confirm")}</p><button type="button" className="mt-2 font-extrabold" onClick={async () => { try { await api.deleteWallet(selected.id); setSheet(null); await load(); } catch (err) { setFormError(explain(err, t)); } }}>{t("wallet_delete")}</button></div>
+          <div className="mt-3 rounded-2xl bg-danger/10 p-3 text-sm text-danger-ink"><p>{t("wallet_delete_confirm")}</p><button type="button" className="mt-2 font-extrabold" onClick={async () => { try { await api.deleteWallet(selected.id); setSheet(null); await load(true); } catch (err) { setFormError(explain(err, t)); } }}>{t("wallet_delete")}</button></div>
         ) : <button type="button" className="mt-3 flex items-center gap-2 text-sm font-bold text-danger" onClick={() => setConfirmDelete(true)}><Trash2 size={16} />{t("wallet_delete_account")}</button>)}
         {formError && <p className="mt-2 text-sm text-danger-ink" role="alert">{formError}</p>}
         <button type="button" className="mt-4 flex w-full items-center justify-center gap-2 rounded-full border py-3 text-sm font-bold" onClick={() => { setMoveFrom(selected.id); setMoveTo(wallets.find((w) => w.id !== selected.id)?.id ?? ""); setSheet("move"); }}><ArrowLeftRight size={16} />{t("wallet_move")}</button>
@@ -824,7 +845,7 @@ export function WalletScreen() {
         error={formError}
         setError={setFormError}
         setBusy={setBusy}
-        onSaved={async () => { setSheet(null); await load(); }}
+        onSaved={async () => { setSheet(null); await load(true); }}
         onClose={() => setSheet(null)}
       />}
 
@@ -832,7 +853,7 @@ export function WalletScreen() {
         <div className="mb-3 flex flex-wrap gap-2">{suggested.map((name) => <button key={name} type="button" className="rounded-full bg-[rgb(var(--surface-muted))] px-3 py-1.5 text-sm font-bold" onClick={() => setNewName(name)}>{name}</button>)}</div>
         <label className="field-box mb-3 flex items-center rounded-2xl px-3"><input value={newName} onChange={(e) => setNewName(e.target.value)} aria-label={t("wallet_new_account")} maxLength={40} className="h-12 w-full bg-transparent outline-none" /></label>
         {formError && <p className="mb-2 text-sm text-danger-ink">{formError}</p>}
-        <button type="button" className="w-pill w-pill-send h-14 w-full" disabled={busy || !newName.trim()} onClick={async () => { setBusy(true); setFormError(null); try { await api.createWallet(newName.trim()); setSheet(null); await load(); } catch (err) { setFormError(explain(err, t)); } finally { setBusy(false); } }}>{t("wallet_create_wallet")}</button>
+        <button type="button" className="w-pill w-pill-send h-14 w-full" disabled={busy || !newName.trim()} onClick={async () => { setBusy(true); setFormError(null); try { await api.createWallet(newName.trim()); setSheet(null); await load(true); } catch (err) { setFormError(explain(err, t)); } finally { setBusy(false); } }}>{t("wallet_create_wallet")}</button>
       </SheetFrame>}
 
       {result && (

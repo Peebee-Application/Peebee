@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 
 export type Language = "en" | "lg";
 
@@ -658,12 +658,13 @@ export function useLanguage() {
 
 export function useTranslate() {
   const { language } = useLanguage();
-  return (key: TranslationKey, params?: Record<string, string | number>) => {
+  // Stable per language: screens list `t` in effect and callback deps, and a new function every render re-ran their loads in a loop.
+  return useCallback((key: TranslationKey, params?: Record<string, string | number>) => {
     const template = STRINGS[key]?.[language] ?? STRINGS[key]?.en ?? key;
     if (!params) return template;
     return Object.entries(params).reduce(
       (text, [name, value]) => text.replace(`{${name}}`, String(value)),
       template,
     );
-  };
+  }, [language]);
 }
