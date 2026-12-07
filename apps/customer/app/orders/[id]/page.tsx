@@ -346,6 +346,9 @@ export default function OrderDetailPage() {
   const [waitingNoticeSeenKey, setWaitingNoticeSeenKey] = useState<string | null>(null);
   const { markUpdated, label: staleLabel } = useFreshness();
   const matching = useRef(false);
+  // Set once the customer cancels a still-searching ride from the search screen: stops this page's polling and
+  // matching retries so a late reload can't flip the "Request cancelled" confirmation back to the search.
+  const searchCancelled = useRef(false);
 
   async function cancelThisOrder() {
     setBusy(true);
@@ -356,6 +359,19 @@ export default function OrderDetailPage() {
       await load();
     } catch (err) {
       setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmCancelSearch(): Promise<{ ok: boolean; message?: string }> {
+    setBusy(true);
+    try {
+      await api.customerCancelOrder(orderId, detail?.timeFees?.cancellationDue ?? 0);
+      searchCancelled.current = true;
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, message: errorMessage(err) };
     } finally {
       setBusy(false);
     }
@@ -375,6 +391,7 @@ export default function OrderDetailPage() {
 
   const load = useCallback(async () => {
     const res = await api.getOrder(orderId);
+    if (searchCancelled.current) return res;
     setDetail(res);
     markUpdated();
     // Opening the order counts as "seen" for the home screen's reminder
@@ -425,7 +442,7 @@ export default function OrderDetailPage() {
     let cancelled = false;
 
     async function attempt() {
-      if (matching.current) return;
+      if (matching.current || searchCancelled.current) return;
       matching.current = true;
       try {
         await api.matchOrder(orderId);
@@ -613,8 +630,8 @@ export default function OrderDetailPage() {
           busy={busy}
           error={error}
           canCancel={canCancel}
-          paymentRequired={navAwaitingPayment}
           onCancel={() => setCancelConfirm("cancel")}
+          onConfirmCancelSearch={confirmCancelSearch}
           onChanged={() => void load().catch(() => {})}
           onRated={handleRated}
           onComplete={() => run(() => api.handoverOrder(orderId, order.pin_code as string))}
