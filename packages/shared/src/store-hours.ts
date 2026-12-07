@@ -1,6 +1,6 @@
 /**
  * A store's weekly opening hours, as merchants set them and customers read them.
- * Stored on `stores.opening_hours_json` (migration 0189) as `{ "days": [Mon … Sun] }`,
+ * Stored on `stores.opening_hours_json` (migration 0190) as `{ "days": [Mon … Sun] }`,
  * each day `{ "open": "08:00", "close": "20:00" }` or `null` when closed all day.
  * Times are the store's local time: Uganda is UTC+3 all year, so no daylight saving.
  */

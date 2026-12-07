@@ -1142,7 +1142,7 @@ marketplaceRoutes.put("/merchants/me/store", requireAuth, async (c) => {
     loyalty_cashback_percent: z.number().min(0).max(50).optional(),
     b2b_wholesale_enabled: z.boolean().optional(),
     b2b_min_order_amount: z.number().int().nonnegative().optional(),
-    // Store details sheet (migration 0189). Hours are Mon..Sun, each open/close "HH:MM" or null for closed; null clears them.
+    // Store details sheet (migration 0190). Hours are Mon..Sun, each open/close "HH:MM" or null for closed; null clears them.
     opening_hours: z.object({
       days: z.array(z.object({ open: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), close: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }).refine((d) => d.open !== d.close, "Open and close can't be the same time").nullable()).length(7),
     }).nullable().optional(),

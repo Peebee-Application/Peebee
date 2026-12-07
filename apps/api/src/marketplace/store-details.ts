@@ -14,7 +14,7 @@ type Row = Record<string, unknown>;
 
 /**
  * What the store details sheet on the customer store page shows beyond the public store row.
- * Every part is null when its data is missing, its table/column isn't migrated yet (0189),
+ * Every part is null when its data is missing, its table/column isn't migrated yet (0190),
  * or the admin switched it off in Marketplace settings, and the sheet hides that part.
  */
 export type StoreDetailsPayload = StoreDetailsData;

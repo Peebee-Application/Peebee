@@ -606,7 +606,7 @@ const DEFAULTS = {
   marketplace_elite_lms_sync_enabled: "1",
   marketplace_elite_max_courses: "50",
   marketplace_elite_max_digital_products: "200",
-  /** Store details sheet on the customer store page (migration 0189 adds the data it shows) */
+  /** Store details sheet on the customer store page (migration 0190 adds the data it shows) */
   marketplace_store_details_sheet_enabled: "1",
   marketplace_store_opening_hours_enabled: "1",
   marketplace_store_delivery_estimate_enabled: "1",

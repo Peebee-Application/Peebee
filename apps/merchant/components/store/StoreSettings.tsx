@@ -12,7 +12,7 @@ export type SettingsStore = {
   name: string; category: "groceries" | "stores"; description: string | null; logo_url: string | null; phone: string | null;
   whatsapp_number?: string | null; address?: string | null; min_order_amount?: number; status: "active" | "inactive";
   is_open?: number | boolean | null; delivery_enabled?: number | boolean | null; pickup_enabled?: number | boolean | null;
-  /** Migration 0189: present (maybe null) once the columns exist. */
+  /** Migration 0190: present (maybe null) once the columns exist. */
   opening_hours_json?: string | null; delivery_eta_min_minutes?: number | null; delivery_eta_max_minutes?: number | null;
 };
 
