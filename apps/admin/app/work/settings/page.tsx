@@ -24,8 +24,13 @@ type NumKey =
   | "maxQuoteUgx" | "freeCancelMinutes" | "lateCancelFeePercent" | "autoConfirmHours" | "disputeWindowHours" | "jobsPerHour"
   | "maxRematches" | "maxPhotosPerJob" | "maxPhotoKb" | "onsiteRadiusM" | "onsiteMinMinutes" | "onsiteSuspendAfterFlags" | "onsiteWindowDays" | "locationRetentionDays"
   | "fixQuoteWindowMinutes" | "fixMaxQuotes" | "fixFinishCodeAttempts" | "fixFinishCodeLockMinutes" | "fixSelectionDeadlineMinutes"
-  | "fixMinQuoteUgx" | "fixNoShowGraceMinutes" | "fixEtaMinutesPerKm" | "fixEtaMinMinutes" | "fixVoiceMaxKb" | "fixVoiceMaxSeconds";
-type BoolKey = "scheduleTomorrowEnabled" | "enabled" | "requireApproval" | "rematchOnProviderCancel" | "photosEnabled" | "chatEnabled" | "trackingEnabled" | "onsiteCheckEnabled" | "onsiteFlagNoLocation" | "onsiteRequireLocation" | "fixFinishCodeRequired";
+  | "fixMinQuoteUgx" | "fixNoShowGraceMinutes" | "fixEtaMinutesPerKm" | "fixEtaMinMinutes" | "fixVoiceMaxKb" | "fixVoiceMaxSeconds"
+  | "boostPriorityFeeUgx" | "boostWideInviteFeeUgx" | "boostAutoInviteCount" | "urgentBonusCommissionPercent"
+  | "cleanWaterFeeUgx" | "cleanPowerFeeUgx" | "cleanHaulAwayFeeUgx";
+type BoolKey =
+  | "scheduleTomorrowEnabled" | "enabled" | "requireApproval" | "rematchOnProviderCancel" | "photosEnabled" | "chatEnabled"
+  | "trackingEnabled" | "onsiteCheckEnabled" | "onsiteFlagNoLocation" | "onsiteRequireLocation" | "fixFinishCodeRequired"
+  | "boostEnabled" | "calloutGuaranteeEnabled" | "careRemindersEnabled";
 
 /** Ranges are exactly those in apps/api/src/settings/routes.ts (`work`). */
 const NUM: Record<NumKey, { label: string; min: number; max: number; hint?: string }> = {
@@ -61,6 +66,13 @@ const NUM: Record<NumKey, { label: string; min: number; max: number; hint?: stri
   fixEtaMinMinutes: { label: "Minimum ETA (minutes)", min: 1, max: 180, hint: "Floor for the distance estimate." },
   fixVoiceMaxKb: { label: "Largest voice note (KB)", min: 100, max: 20480 },
   fixVoiceMaxSeconds: { label: "Voice note length (seconds)", min: 5, max: 300 },
+  boostPriorityFeeUgx: { label: "Priority Spotlight fee (UGX)", min: 0, max: 1_000_000, hint: "Pins job at top of pro feed" },
+  boostWideInviteFeeUgx: { label: "Wide-Net + Auto-Invite fee (UGX)", min: 0, max: 1_000_000, hint: "Expands radius and directly invites top pros" },
+  boostAutoInviteCount: { label: "Top pros auto-invited on Wide-Net", min: 1, max: 30 },
+  urgentBonusCommissionPercent: { label: "Commission on customer Express Bonus (%)", min: 0, max: 60, hint: "Default 0% so 100% of the customer bonus motivates rapid arrival" },
+  cleanWaterFeeUgx: { label: "Clean: provider brings water surcharge (UGX)", min: 0, max: 500_000 },
+  cleanPowerFeeUgx: { label: "Clean: provider brings power/generator surcharge (UGX)", min: 0, max: 500_000 },
+  cleanHaulAwayFeeUgx: { label: "Clean: haul-away debris/clippings surcharge (UGX)", min: 0, max: 500_000 },
 };
 
 const SECTIONS: { title: string; keys: NumKey[] }[] = [
@@ -126,6 +138,8 @@ export default function WorkSettingsPage() {
   const [form, setForm] = useState<Form | null>(null);
   const [nums, setNums] = useState<Record<string, string>>({});
   const [quick, setQuick] = useState("60, 180");
+  const [bonusList, setBonusList] = useState("10000, 20000, 35000");
+  const [radiusMult, setRadiusMult] = useState("2");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -134,6 +148,8 @@ export default function WorkSettingsPage() {
     const next = withDefaults(w);
     setForm(next);
     setQuick(next.scheduleQuickMinutes.join(", "));
+    setBonusList(next.urgentBonusOptionsUgx.join(", "));
+    setRadiusMult(String(next.boostWideRadiusMultiplier));
     setNums(Object.fromEntries((Object.keys(NUM) as NumKey[]).map((k) => [k, String(next[k])])));
   }
 
@@ -159,6 +175,13 @@ export default function WorkSettingsPage() {
     return hours.sort((a, b) => a - b);
   }
 
+  function parseBonuses(text: string): number[] | null {
+    const parts = text.split(",").map((t) => t.trim()).filter(Boolean);
+    const vals = parts.map(Number);
+    if (parts.length > 5 || vals.some((v) => !Number.isInteger(v) || v < 1000 || v > 1_000_000) || new Set(vals).size !== vals.length) return null;
+    return vals.sort((a, b) => a - b);
+  }
+
   function problem(): string | null {
     if (!form) return null;
     for (const k of Object.keys(NUM) as NumKey[]) {
@@ -166,6 +189,9 @@ export default function WorkSettingsPage() {
       const n = Number(nums[k]);
       if (nums[k] === "" || !Number.isInteger(n) || n < spec.min || n > spec.max) return `${spec.label} must be a whole number from ${spec.min.toLocaleString()} to ${spec.max.toLocaleString()}.`;
     }
+    const mult = Number(radiusMult);
+    if (!Number.isFinite(mult) || mult < 1 || mult > 5) return "Wide-Net radius multiplier must be between 1 and 5.";
+    if (parseBonuses(bonusList) === null) return "Express bonus options must be up to 5 different amounts from 1,000 to 1,000,000 UGX.";
     if (parseQuick(quick) === null) return "Quick times must be up to four different whole minutes from 5 to 4320, like 60, 180.";
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(form.scheduleTomorrowTime)) return "Choose a time for the Tomorrow option.";
     if (form.pricingModes.length === 0) return "Turn on at least one pricing mode.";
@@ -175,8 +201,11 @@ export default function WorkSettingsPage() {
     if (!form.fixTrades.length) return "Add at least one Fix trade.";
     for (const trade of form.fixTrades) {
       if (!/^[a-z0-9-]{2,32}$/.test(trade.id)) return "Each Fix trade needs a short id made of letters, numbers and dashes.";
-      if (trade.questions.length < 2 || trade.questions.length > 3) return `${trade.name || "A trade"} needs 2 or 3 questions.`;
+      if (trade.questions.length < 2 || trade.questions.length > 6) return `${trade.name || "A trade"} needs 2 to 6 questions.`;
       if (trade.questions.some((q) => q.prompt.trim().length < 2 || q.chips.length < 2)) return `${trade.name || "A trade"} needs a question and at least two choices.`;
+      if (trade.guideMinUgx != null && trade.guideMaxUgx != null && trade.guideMinUgx > trade.guideMaxUgx) {
+        return `${trade.name}: market guide min cannot exceed max.`;
+      }
     }
     return null;
   }
@@ -190,7 +219,13 @@ export default function WorkSettingsPage() {
     setError(null);
     setSaved(false);
     try {
-      const payload = { ...form, scheduleQuickMinutes: parseQuick(quick) ?? [], ...Object.fromEntries((Object.keys(NUM) as NumKey[]).map((k) => [k, Number(nums[k])])) } as WorkAdminSettings;
+      const payload = {
+        ...form,
+        scheduleQuickMinutes: parseQuick(quick) ?? [],
+        urgentBonusOptionsUgx: parseBonuses(bonusList) ?? [],
+        boostWideRadiusMultiplier: Math.round(Number(radiusMult) * 10) / 10,
+        ...Object.fromEntries((Object.keys(NUM) as NumKey[]).map((k) => [k, Number(nums[k])])),
+      } as WorkAdminSettings;
       const res = await api.workAdminUpdateSettings(payload);
       apply(res.settings.work);
       setSaved(true);
@@ -261,6 +296,59 @@ export default function WorkSettingsPage() {
         </section>
       ))}
 
+      <Fold title="Job boosting, aided discovery & Clean utility surcharges">
+        <Toggle
+          managed
+          label="Job boosting & aided discovery"
+          hint="Customers can boost open Fix/Clean jobs with Priority Spotlight, Wide-Net + Auto-Invite Top Pros, or an escrow-held Urgent Express Bonus."
+          checked={form.boostEnabled}
+          disabled={ro}
+          onChange={(v) => setBool("boostEnabled", v)}
+        />
+        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+          {numField("boostPriorityFeeUgx")}
+          {numField("boostWideInviteFeeUgx")}
+          <Field label="Wide-Net radius multiplier" hint="Expands search radius (1.0 to 5.0×, e.g. 2)">
+            <input
+              inputMode="decimal"
+              disabled={ro}
+              value={radiusMult}
+              onChange={(e) => { setSaved(false); setRadiusMult(e.target.value.replace(/[^\d.]/g, "")); }}
+              className={inputCls}
+            />
+          </Field>
+          {numField("boostAutoInviteCount")}
+        </div>
+        <Field label="Urgent Express Bonus choices (UGX)" hint="Up to 5 comma-separated amounts held in escrow for the pro (1,000 to 1,000,000). Refunded if unclaimed.">
+          <input
+            disabled={ro}
+            value={bonusList}
+            onChange={(e) => { setSaved(false); setBonusList(e.target.value.replace(/[^\d,\s]/g, "")); }}
+            className={inputCls}
+          />
+        </Field>
+        {numField("urgentBonusCommissionPercent")}
+        <Toggle
+          label="Call-out Protected badge on Fix jobs"
+          hint="Customers can hold the trade's call-out fee upfront in escrow to earn a Call-out Protected badge (counts 100% toward the chosen quote or refunds if no quotes arrive)."
+          checked={form.calloutGuaranteeEnabled}
+          disabled={ro}
+          onChange={(v) => setBool("calloutGuaranteeEnabled", v)}
+        />
+        <Toggle
+          label="Periodic Care Reminders"
+          hint="Non-auto-charging maintenance reminders (car service, AC coil wash, solar panel clean, water tank scrub)."
+          checked={form.careRemindersEnabled}
+          disabled={ro}
+          onChange={(v) => setBool("careRemindersEnabled", v)}
+        />
+        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-3">
+          {numField("cleanWaterFeeUgx")}
+          {numField("cleanPowerFeeUgx")}
+          {numField("cleanHaulAwayFeeUgx")}
+        </div>
+      </Fold>
+
       <Fold title="Provider cancellations, photos, chat and tracking">
         <Toggle
           label="Re-match when a provider cancels"
@@ -279,9 +367,9 @@ export default function WorkSettingsPage() {
         <Toggle managed label="Live tracking" hint="Customer sees the provider's location while the job is on." checked={form.trackingEnabled} disabled={ro} onChange={(v) => setBool("trackingEnabled", v)} />
       </Fold>
 
-      <Fold title="Fix trades">
+      <Fold title="Fix trades & Ugandan market price guides">
         <Toggle label="Finish code required" hint="The pro enters the code the customer shows them before the job can be marked done. On by default." checked={form.fixFinishCodeRequired} disabled={ro} onChange={(v) => setBool("fixFinishCodeRequired", v)} />
-        <p className="text-xs text-ink-500">Photo count and size use the photo limits above. Voice length and size are the Fix voice fields. A trade that is off is hidden from customers. A new trade is saved as a Fix service, and a warning shows when no live pro offers it.</p>
+        <p className="text-xs text-ink-500">Edit each trade&apos;s Ugandan market labour benchmark (Min / Avg / Max UGX), call-out fee norm, care reminder cadence, and diagnostic questions. Changes take effect immediately for customers and pros.</p>
         <FixTradesEditor trades={form.fixTrades} disabled={ro} coverage={coverage} onChange={(fixTrades) => { setSaved(false); setForm({ ...form, fixTrades }); }} />
       </Fold>
 
@@ -336,44 +424,138 @@ function FixTradesEditor({ trades, disabled, coverage, onChange }: { trades: Fix
   function update(index: number, next: FixTrade) {
     onChange(trades.map((trade, i) => (i === index ? next : trade)));
   }
+
+  function loadUgandanDefaults() {
+    const byId = new Map(trades.map((t) => [t.id, t]));
+    const merged: FixTrade[] = DEFAULT_FIX_TRADES.map((def) => {
+      const existing = byId.get(def.id);
+      byId.delete(def.id);
+      return existing ? { ...def, enabled: existing.enabled } : def;
+    });
+    onChange([...merged, ...byId.values()].slice(0, 24));
+  }
+
   return (
     <div className="space-y-4">
+      {!disabled ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-3">
+          <span className="text-xs text-ink-500">Sync all 9 researched 2026 Ugandan Fix trades &amp; Kampala UGX market guides</span>
+          <button
+            type="button"
+            onClick={loadUgandanDefaults}
+            className="rounded-full bg-gold px-3.5 py-1.5 text-xs font-bold text-ink-gold"
+          >
+            Load 9 Ugandan market defaults
+          </button>
+        </div>
+      ) : null}
+
       {trades.map((trade, index) => (
         <div key={trade.id} className="space-y-3 rounded-2xl border border-[var(--border-faint)] p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-bold text-ink">{trade.name || "New trade"}{trade.enabled === false ? " · off" : ""}</p>
             <button type="button" disabled={disabled || trades.length < 2} onClick={() => onChange(trades.filter((_, i) => i !== index))} className="text-xs font-bold text-ink-500 disabled:opacity-40">Remove</button>
           </div>
-          <Field label="Name">
-            <input disabled={disabled} value={trade.name} onChange={(e) => update(index, { ...trade, name: e.target.value })} className={inputCls} />
-          </Field>
+          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+            <Field label="Name">
+              <input disabled={disabled} value={trade.name} onChange={(e) => update(index, { ...trade, name: e.target.value })} className={inputCls} />
+            </Field>
+            <Field label="Tagline (shown on Fix home)">
+              <input disabled={disabled} value={trade.tagline ?? ""} maxLength={160} onChange={(e) => update(index, { ...trade, tagline: e.target.value })} className={inputCls} />
+            </Field>
+          </div>
           <Toggle label="Trade is on" hint="Off hides it from customers. Pros can still be assigned the service." checked={trade.enabled !== false} disabled={disabled} onChange={(enabled) => update(index, { ...trade, enabled })} />
           <Toggle label="Popular" checked={trade.popular} disabled={disabled} onChange={(popular) => update(index, { ...trade, popular })} />
           {(coverage[trade.id] ?? 0) === 0 ? <p className="text-xs font-semibold text-ink">No live pro offers {trade.name || "this trade"} yet. Jobs for it will expire with no quotes until one does.</p> : <p className="text-xs text-ink-500">{coverage[trade.id]} live pro{coverage[trade.id] === 1 ? "" : "s"} offer this.</p>}
-          <Field label="Photo prompt">
-            <input disabled={disabled} value={trade.photoPrompt} maxLength={160} onChange={(e) => update(index, { ...trade, photoPrompt: e.target.value })} className={inputCls} />
-          </Field>
-          <Field label="Voice prompt">
-            <input disabled={disabled} value={trade.voicePrompt} maxLength={160} onChange={(e) => update(index, { ...trade, voicePrompt: e.target.value })} className={inputCls} />
-          </Field>
+
+          <div className="grid grid-cols-2 gap-3 min-[520px]:grid-cols-4">
+            <Field label="Call-out norm (UGX)">
+              <input
+                inputMode="numeric"
+                disabled={disabled}
+                value={trade.calloutDefaultUgx ?? ""}
+                onChange={(e) => update(index, { ...trade, calloutDefaultUgx: e.target.value === "" ? undefined : Number(e.target.value.replace(/\D/g, "")) })}
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Guide Min (UGX)">
+              <input
+                inputMode="numeric"
+                disabled={disabled}
+                value={trade.guideMinUgx ?? ""}
+                onChange={(e) => update(index, { ...trade, guideMinUgx: e.target.value === "" ? undefined : Number(e.target.value.replace(/\D/g, "")) })}
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Guide Avg (UGX)">
+              <input
+                inputMode="numeric"
+                disabled={disabled}
+                value={trade.guideAvgUgx ?? ""}
+                onChange={(e) => update(index, { ...trade, guideAvgUgx: e.target.value === "" ? undefined : Number(e.target.value.replace(/\D/g, "")) })}
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Guide Max (UGX)">
+              <input
+                inputMode="numeric"
+                disabled={disabled}
+                value={trade.guideMaxUgx ?? ""}
+                onChange={(e) => update(index, { ...trade, guideMaxUgx: e.target.value === "" ? undefined : Number(e.target.value.replace(/\D/g, "")) })}
+                className={inputCls}
+              />
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-3">
+            <Field label="Care reminder (days)" hint="Blank = none">
+              <input
+                inputMode="numeric"
+                disabled={disabled}
+                value={trade.careReminderDays ?? ""}
+                onChange={(e) => update(index, { ...trade, careReminderDays: e.target.value === "" ? null : Number(e.target.value.replace(/\D/g, "")) })}
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Photo prompt">
+              <input disabled={disabled} value={trade.photoPrompt} maxLength={160} onChange={(e) => update(index, { ...trade, photoPrompt: e.target.value })} className={inputCls} />
+            </Field>
+            <Field label="Voice prompt">
+              <input disabled={disabled} value={trade.voicePrompt} maxLength={160} onChange={(e) => update(index, { ...trade, voicePrompt: e.target.value })} className={inputCls} />
+            </Field>
+          </div>
+
           {trade.questions.map((question, qi) => (
             <div key={question.id} className="space-y-2">
-              <Field label={`Question ${qi + 1}`}>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-ink-500">Question {qi + 1}</span>
+                {trade.questions.length > 2 ? (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => update(index, { ...trade, questions: trade.questions.filter((_, i) => i !== qi) })}
+                    className="text-xs font-bold text-ink-500"
+                  >
+                    Remove question
+                  </button>
+                ) : null}
+              </div>
+              <Field label="Prompt">
                 <input disabled={disabled} value={question.prompt} onChange={(e) => {
                   const questions = trade.questions.map((q, i) => i === qi ? { ...q, prompt: e.target.value } : q);
                   update(index, { ...trade, questions });
                 }} className={inputCls} />
               </Field>
-              <Field label="Choices" hint="Separate choices with commas. Two to eight.">
+              <Field label="Choices" hint="Separate choices with commas (2 to 10).">
                 <input disabled={disabled} value={question.chips.map((c) => c.label).join(", ")} onChange={(e) => {
-                  const chips = e.target.value.split(",").map((label) => label.trim()).filter(Boolean).slice(0, 8).map((label) => ({ id: slugId(label), label }));
+                  const chips = e.target.value.split(",").map((lbl) => lbl.trim()).filter(Boolean).slice(0, 10).map((lbl) => ({ id: slugId(lbl), label: lbl }));
                   const questions = trade.questions.map((q, i) => i === qi ? { ...q, chips } : q);
                   update(index, { ...trade, questions });
                 }} className={inputCls} />
               </Field>
             </div>
           ))}
-          {trade.questions.length < 3 ? (
+          {trade.questions.length < 6 ? (
             <button type="button" disabled={disabled} onClick={() => update(index, { ...trade, questions: [...trade.questions, { id: `q${trade.questions.length + 1}`, prompt: "", chips: [] }] })} className="text-xs font-bold text-gold">Add a question</button>
           ) : null}
           <p className="text-xs text-ink-500">Service id {trade.serviceId}. Pros offer this service to see its jobs.</p>
@@ -381,10 +563,10 @@ function FixTradesEditor({ trades, disabled, coverage, onChange }: { trades: Fix
       ))}
       <button
         type="button"
-        disabled={disabled || trades.length >= 20}
+        disabled={disabled || trades.length >= 24}
         onClick={() => {
           const id = `trade-${trades.length + 1}`;
-          onChange([...trades, { id, name: "New trade", serviceId: `wsv_fix_${id}`, popular: false, enabled: true, photoPrompt: "Add a photo of the problem", voicePrompt: "Or explain it in a voice note", questions: [
+          onChange([...trades, { id, name: "New trade", serviceId: `wsv_fix_${id}`, popular: false, enabled: true, calloutDefaultUgx: 15000, guideMinUgx: 30000, guideAvgUgx: 50000, guideMaxUgx: 120000, photoPrompt: "Add a photo of the problem", voicePrompt: "Or explain it in a voice note", questions: [
             { id: "q1", prompt: "What is the problem?", chips: [{ id: "one", label: "One" }, { id: "two", label: "Two" }] },
             { id: "q2", prompt: "Where is it?", chips: [{ id: "inside", label: "Inside" }, { id: "outside", label: "Outside" }] },
           ] }]);

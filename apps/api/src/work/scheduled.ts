@@ -1,5 +1,6 @@
 import { isFixQuoteJob } from "@peebee/shared";
 import { db } from "../db/client.js";
+import { hasColumn } from "../lib/schema.js";
 import { settleJob } from "./jobs.js";
 import { applyPendingMoney, notifyCustomer, notifyProviderUser, transition, workReady, type Row } from "./service.js";
 import { purgeTrails } from "./onsite.js";
@@ -81,10 +82,17 @@ export async function sweepWork(): Promise<{ expired: number; lapsedQuotes: numb
 
   // Fix jobs that already have quotes stay open until the selection deadline. They are excluded here
   // so a pile of them cannot fill the page and block every other expiry.
+  const [hasGuaranteed, hasBonus] = await Promise.all([
+    hasColumn("work_jobs", "callout_guaranteed"),
+    hasColumn("work_jobs", "urgent_bonus_ugx"),
+  ]);
+  const fixHoldClause = hasGuaranteed && hasBonus
+    ? "(COALESCE(callout_guaranteed, 0) = 1 OR (COALESCE(callout_fee_ugx, 0) = 0 AND COALESCE(held_ugx, 0) = COALESCE(urgent_bonus_ugx, 0)))"
+    : "COALESCE(callout_fee_ugx, 0) = 0 AND COALESCE(held_ugx, 0) = 0";
   const openSql = `SELECT * FROM work_jobs WHERE status = 'open' AND expires_at IS NOT NULL AND expires_at <= datetime('now')
     AND NOT (
       service_type = 'fix' AND matching_mode = 'customer_picks' AND pricing_mode = 'quote'
-      AND COALESCE(callout_fee_ugx, 0) = 0 AND COALESCE(held_ugx, 0) = 0
+      AND ${fixHoldClause}
       AND EXISTS (SELECT 1 FROM work_offers WHERE job_id = work_jobs.id AND status = 'pending')
       AND datetime(expires_at, '+' || ? || ' minutes') > datetime('now')
     )`;

@@ -7,6 +7,7 @@
 
 import { DEFAULT_FIX_TRADES } from "./fix-trades.js";
 import { practiceModuleOn } from "./modules.js";
+import { DEFAULT_CLEAN_UTILITY_FEES, DEFAULT_TRADE_BLUEPRINTS, DEFAULT_WORK_BOOST_CONFIG } from "./work-blueprints.js";
 
 type Json = Record<string, any>;
 const KEY = "peebee_practice_work_v1";
@@ -15,14 +16,19 @@ const err = (status: number, error: string, message: string) => ok({ error, mess
 const iso = (offsetMs = 0) => new Date(Date.now() + offsetMs).toISOString();
 
 type Svc = [id: string, type: "clean" | "laundry" | "fix", category: string, name: string, description: string, mode: "fixed" | "quote", unit: string, price: number, callout: number, max?: number];
-/** Same ids, names and prices as the seeded catalogue (migrations 0098/0099). */
+/** Same ids, names and prices as the seeded catalogue (migrations 0098/0099/0187). */
 export const PRACTICE_WORK_SERVICES: Svc[] = [
   ["wsv_clean_house_standard", "clean", "house", "Standard home clean", "Dusting, floors, kitchen and bathrooms, per bedroom", "fixed", "bedroom", 35000, 0, 10],
   ["wsv_clean_house_deep", "clean", "house", "Deep home clean", "Top-to-bottom clean including appliances and windows, per bedroom", "fixed", "bedroom", 60000, 0, 10],
   ["wsv_clean_move", "clean", "house", "Move-in / move-out clean", "Empty home, priced after the provider looks", "quote", "job", 0, 10000],
   ["wsv_clean_office", "clean", "office", "Office clean", "Desks, floors, kitchenette and washrooms", "fixed", "50 m² block", 80000, 0, 20],
-  ["wsv_clean_car_wash", "clean", "vehicle", "Car wash (inside and out)", "At your home or office", "fixed", "car", 25000, 0, 5],
-  ["wsv_clean_sofa", "clean", "upholstery", "Sofa / upholstery cleaning", "Shampoo and extraction", "fixed", "seat", 15000, 0, 12],
+  ["wsv_clean_car_wash", "clean", "car", "Car wash (inside and out)", "At your home or office", "fixed", "car", 25000, 0, 5],
+  ["wsv_clean_sofa", "clean", "household", "Sofa / upholstery cleaning", "Shampoo and extraction", "fixed", "seat", 15000, 0, 12],
+  ["wsv_clean_fumigation_home", "clean", "fumigation", "Home fumigation (cockroaches & bedbugs)", "Licensed indoor & perimeter pest treatment, per bedroom", "fixed", "bedroom", 60000, 0, 10],
+  ["wsv_clean_fumigation_termites", "clean", "fumigation", "Termite, rodent & bee control", "Targeted compound, roof or ant-hill treatment; priced after inspection", "quote", "job", 0, 15000],
+  ["wsv_clean_compound_slash", "clean", "compound", "Compound slashing, edging & sweeping", "Lawn mowing / brush-cutter slashing & sweeping per standard 50×100 ft plot", "fixed", "plot", 45000, 0, 6],
+  ["wsv_clean_hedge_garden", "clean", "compound", "Hedge trimming & flower-bed weeding", "Ornamental hedge shaping, pruning & garden bed tidy-up", "fixed", "visit", 40000, 0, 4],
+  ["wsv_clean_water_tank", "clean", "household", "Overhead water tank wash & disinfection", "Drain, scrub sediment & chlorine-rinse up to 2,000L tank", "fixed", "tank", 100000, 0, 6],
   ["wsv_laundry_wash_kg", "laundry", "wash_fold", "Everyday clothes, wash and fold", "Washed, tumble dried and folded, per kg", "fixed", "kg", 5000, 0, 30],
   ["wsv_laundry_wash_bag", "laundry", "wash_fold", "Full laundry bag (about 6 kg)", "Washed, dried and folded", "fixed", "bag", 25000, 0, 5],
   ["wsv_laundry_suit", "laundry", "dry_clean", "2-piece suit", "Solvent clean and steam press", "fixed", "suit", 18000, 0, 10],
@@ -43,6 +49,10 @@ const settings = () => ({
   enabled: true, serviceTypes: ["clean", "laundry", "fix"], pricingModes: ["fixed", "quote"], matchingModes: ["broadcast", "customer_picks", "admin_assigns"],
   defaultMatching: "broadcast", photosEnabled: practiceModuleOn("hive.work.photos"), maxPhotosPerJob: 6, maxPhotoKb: 900, chatEnabled: practiceModuleOn("hive.work.chat"), trackingEnabled: practiceModuleOn("hive.work.tracking"),
   quoteValidHours: 24, freeCancelMinutes: 10, lateCancelFeePercent: 20, autoConfirmHours: 24, disputeWindowHours: 48, minLeadMinutes: 60, maxAdvanceDays: 14,
+  boost: DEFAULT_WORK_BOOST_CONFIG,
+  cleanWaterFeeUgx: DEFAULT_CLEAN_UTILITY_FEES.waterFeeUgx,
+  cleanPowerFeeUgx: DEFAULT_CLEAN_UTILITY_FEES.powerFeeUgx,
+  cleanHaulAwayFeeUgx: DEFAULT_CLEAN_UTILITY_FEES.haulAwayFeeUgx,
 });
 
 /** Sample pins: offsets in ~cells from the customer, by trade. Coarse on purpose, like the live endpoint. */
@@ -52,9 +62,14 @@ const PIN_OFFSETS: Array<["clean" | "laundry" | "fix", number, number]> = [
   ["fix", 0.013, 0.010], ["fix", -0.009, -0.002],
 ];
 
-type State = { jobs: Json[] };
+type State = { jobs: Json[]; reminders?: Json[] };
 function load(): State {
-  try { return JSON.parse(window.localStorage.getItem(KEY) ?? "") as State; } catch { return { jobs: [] }; }
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(KEY) ?? "") as State;
+    return { jobs: Array.isArray(raw.jobs) ? raw.jobs : [], reminders: Array.isArray(raw.reminders) ? raw.reminders : [] };
+  } catch {
+    return { jobs: [], reminders: [] };
+  }
 }
 function save(s: State) { try { window.localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage full or blocked */ } }
 
@@ -62,7 +77,7 @@ const PROVIDER = { id: "practice-provider", kind: "individual", name: "Ruth N. (
 
 /** Moves a practice job along on its own so the live card and tracking can be tried. */
 function advance(job: Json): Json {
-  if (job.status !== "open") return job;
+  if (job.status !== "open" || job.matchingMode === "customer_picks") return job;
   const age = Date.now() - new Date(job.createdAt).getTime();
   if (age < 8000) return job;
   const assigned: Json = {
@@ -73,6 +88,7 @@ function advance(job: Json): Json {
   return assigned;
 }
 function actionsFor(job: Json): string[] {
+  if (job.status === "open" && job.matchingMode === "customer_picks") return ["cancel", "choose_provider"];
   if (job.status === "open") return ["cancel"];
   if (job.status === "quoted") return ["accept_quote", "decline_quote", "cancel"];
   if (job.status === "booked" || job.status === "in_progress") return ["cancel", "report_problem"];
@@ -97,13 +113,46 @@ export function practiceWorkRequest(path: string, method: string, body: Json, qu
   state.jobs = state.jobs.map(advance);
   save(state);
 
+  if (method === "GET" && path === "/v1/work/care-reminders") return ok({ reminders: state.reminders ?? [] });
+  if (method === "POST" && path === "/v1/work/care-reminders") {
+    const reminder = {
+      id: `practice-rem-${Date.now().toString(36)}`,
+      serviceType: body.serviceType === "clean" ? "clean" : "fix",
+      tradeId: body.tradeId ?? null,
+      subserviceId: body.subserviceId ?? null,
+      title: String(body.title ?? "Scheduled care"),
+      area: body.area ?? null,
+      cadenceDays: Number(body.cadenceDays) || 90,
+      nextDueAt: iso((Number(body.cadenceDays) || 90) * 86_400_000),
+      status: "active",
+      prefill: body.prefill ?? {},
+    };
+    state.reminders = [...(state.reminders ?? []), reminder];
+    save(state);
+    return ok({ reminder }, 201);
+  }
+  const remMatch = /^\/v1\/work\/care-reminders\/([^/]+)\/([^/]+)$/.exec(path);
+  if (method === "POST" && remMatch) {
+    const rem = (state.reminders ?? []).find((r) => r.id === decodeURIComponent(remMatch[1]!));
+    if (!rem) return err(404, "not_found", "Reminder not found");
+    const act = remMatch[2];
+    if (act === "skip") rem.nextDueAt = iso((Number(rem.cadenceDays) || 90) * 86_400_000);
+    else rem.status = act === "pause" ? "paused" : act === "resume" ? "active" : "cancelled";
+    save(state);
+    return ok({ ok: true, reminder: rem });
+  }
+
   if (method === "GET" && path === "/v1/work/jobs") return ok({ jobs: [...state.jobs].reverse().map((j) => ({ ...j, actions: actionsFor(j) })) });
 
   if (method === "POST" && path === "/v1/work/jobs") {
     const s = PRACTICE_WORK_SERVICES.find((x) => x[0] === body.serviceId);
     if (!s) return err(400, "unknown_service", "Choose a service.");
     const qty = Math.max(1, Number(body.quantity) || 1);
-    const price = s[5] === "fixed" ? s[7] * qty : s[8];
+    const waterExtra = body.waterSource === "provider" ? DEFAULT_CLEAN_UTILITY_FEES.waterFeeUgx : 0;
+    const powerExtra = body.powerSource === "provider" ? DEFAULT_CLEAN_UTILITY_FEES.powerFeeUgx : 0;
+    const haulExtra = body.wasteHandling === "haul_away" ? DEFAULT_CLEAN_UTILITY_FEES.haulAwayFeeUgx : 0;
+    const bonus = Number(body.urgentBonusUgx) || 0;
+    const price = s[5] === "fixed" ? s[7] * qty + waterExtra + powerExtra + haulExtra + bonus : s[8] + bonus;
     const job = {
       id: `practice-work-${Date.now().toString(36)}`, status: "open", customer: null, service: { id: s[0], type: s[1], name: s[3] },
       pricingMode: s[5], matchingMode: body.matchingMode ?? "broadcast", quantity: qty, details: String(body.details ?? ""),
@@ -111,7 +160,11 @@ export function practiceWorkRequest(path: string, method: string, body: Json, qu
       scheduledFor: body.scheduledFor ?? null, unitPriceUgx: s[7], calloutFeeUgx: s[8], priceUgx: price, heldUgx: price,
       commissionPercent: 0, commissionUgx: 0, expiresAt: iso(30 * 60_000), quoteExpiresAt: null, confirmBy: null, provider: null, workerName: null,
       rating: null, review: null, cancelReason: null, cancelledBy: null, disputeReason: null, resolutionNote: null,
-      createdAt: iso(), assignedAt: null, startedAt: null, completedAt: null, settledAt: null, practice: true,
+      createdAt: iso(), assignedAt: null, startedAt: null, completedAt: null, settledAt: null,
+      boostTier: body.boostTier && body.boostTier !== "none" ? body.boostTier : null,
+      boosted: Boolean(body.boostTier && body.boostTier !== "none"),
+      urgentBonusUgx: bonus,
+      practice: true,
     };
     state.jobs.push(job);
     save(state);
@@ -119,24 +172,78 @@ export function practiceWorkRequest(path: string, method: string, body: Json, qu
   }
 
   if (method === "GET" && path === "/v1/work/fix/config") {
-    return ok({ quoteWindowMinutes: 20, maxQuotes: 5, minLeadMinutes: 30, maxAdvanceDays: 30, trades: DEFAULT_FIX_TRADES, photosEnabled: true, voiceEnabled: false });
+    return ok({
+      quoteWindowMinutes: 20, maxQuotes: 5, minLeadMinutes: 30, maxAdvanceDays: 30,
+      trades: DEFAULT_FIX_TRADES, photosEnabled: true, voiceEnabled: false, boost: DEFAULT_WORK_BOOST_CONFIG,
+    });
   }
   if (method === "POST" && path === "/v1/work/fix/jobs") {
     const trade = DEFAULT_FIX_TRADES.find((t) => t.id === body.tradeId) ?? DEFAULT_FIX_TRADES[0];
+    const bp = trade ? DEFAULT_TRADE_BLUEPRINTS[trade.id] : undefined;
+    const sub = body.subserviceId ? bp?.subservices.find((s) => s.id === body.subserviceId) : undefined;
+    const avg = sub?.guideAvgUgx ?? trade?.guideAvgUgx ?? 50_000;
     const offers = [
-      { id: "practice-offer-1", priceUgx: 45_000, etaMinutes: 20, distanceKm: 2, message: "", provider: { id: "p-musa", kind: "individual", name: "Musa K.", bio: "", rating: 4.8, ratingCount: 32, jobsCompleted: 32 } },
-      { id: "practice-offer-2", priceUgx: 40_000, etaMinutes: 35, distanceKm: 4, message: "", provider: { id: "p-aisha", kind: "individual", name: "Aisha N.", bio: "", rating: 4.9, ratingCount: 18, jobsCompleted: 18 } },
-      { id: "practice-offer-3", priceUgx: 52_000, etaMinutes: 25, distanceKm: 3, message: "", provider: { id: "p-peter", kind: "individual", name: "Peter O.", bio: "", rating: 4.6, ratingCount: 11, jobsCompleted: 11 } },
+      {
+        id: "practice-offer-1", priceUgx: avg, etaMinutes: 20, distanceKm: 2.1, version: 1,
+        message: "Ready nearby with tools and parts.",
+        provider: { id: "p-musa", kind: "individual", name: "Musa K.", bio: "Certified Kampala technician", rating: 4.8, ratingCount: 32, jobsCompleted: 48 },
+        quoteBreakdown: {
+          items: [
+            { label: `${sub?.name ?? trade?.name ?? "Repair"} labour`, kind: "labour", qty: 1, unitUgx: Math.round(avg * 0.65) },
+            { label: "Consumables & fittings", kind: "parts", qty: 1, unitUgx: avg - Math.round(avg * 0.65) },
+          ],
+          includes: ["On-site test", "Clean-up after work"],
+          excludes: [],
+          warrantyDays: 30,
+        },
+        questions: [],
+      },
+      {
+        id: "practice-offer-2", priceUgx: Math.max(25_000, Math.round(avg * 0.88)), etaMinutes: 35, distanceKm: 4.0, version: 1,
+        message: "Can inspect and complete today.",
+        provider: { id: "p-aisha", kind: "individual", name: "Aisha N.", bio: "Mobile repair specialist", rating: 4.9, ratingCount: 18, jobsCompleted: 29 },
+        quoteBreakdown: {
+          items: [{ label: `${sub?.name ?? trade?.name ?? "Service"} labour`, kind: "labour", qty: 1, unitUgx: Math.max(25_000, Math.round(avg * 0.88)) }],
+          includes: ["Inspection included"],
+          excludes: ["Replacement parts if needed"],
+          warrantyDays: 14,
+        },
+        questions: [],
+      },
     ];
+    const bonus = Number(body.urgentBonusUgx) || 0;
+    const calloutHold = body.calloutGuarantee ? (sub?.calloutUgx ?? trade?.calloutDefaultUgx ?? 20_000) : 0;
     const job = {
       id: `practice-fix-${Date.now().toString(36)}`, status: "open", customer: null, service: { id: trade?.serviceId ?? "wsv_fix_plumbing", type: "fix", name: trade?.name ?? "Plumbing" },
       pricingMode: "quote", matchingMode: "customer_picks", quantity: 1, details: String(body.note ?? ""),
       address: String(body.address ?? "Kisaasi, Kampala"), area: body.area ?? "Kisaasi", lat: body.lat ?? null, lng: body.lng ?? null,
-      scheduledFor: body.scheduledFor ?? null, unitPriceUgx: 0, calloutFeeUgx: 0, priceUgx: 0, heldUgx: 0,
+      scheduledFor: body.scheduledFor ?? null, unitPriceUgx: 0, calloutFeeUgx: calloutHold, priceUgx: 0, heldUgx: calloutHold + bonus,
       commissionPercent: 15, commissionUgx: 0, expiresAt: iso(20 * 60_000), quoteExpiresAt: null, confirmBy: null, provider: null, workerName: null,
       rating: null, review: null, cancelReason: null, cancelledBy: null, disputeReason: null, resolutionNote: null,
       createdAt: iso(), assignedAt: null, startedAt: null, completedAt: null, settledAt: null,
-      finishCode: null, offerCount: offers.length, offers, fix: { tradeId: trade?.id ?? "plumbing", tradeName: trade?.name ?? "Plumbing", answers: [], note: String(body.note ?? ""), timeBand: body.timeBand ?? "asap", placeLabel: String(body.placeLabel ?? ""), scheduledLabel: String(body.scheduledLabel ?? "") },
+      boostTier: body.boostTier && body.boostTier !== "none" ? body.boostTier : null,
+      boosted: Boolean(body.boostTier && body.boostTier !== "none"),
+      urgentBonusUgx: bonus,
+      calloutGuaranteed: calloutHold > 0,
+      revisions: [],
+      finishCode: null, offerCount: offers.length, offers,
+      fix: {
+        tradeId: trade?.id ?? "plumbing",
+        tradeName: trade?.name ?? "Plumbing",
+        ...(sub ? { subserviceId: sub.id, subserviceName: sub.name, subserviceGroup: sub.group } : {}),
+        answers: [],
+        vehicle: body.vehicle ?? null,
+        partsPolicy: body.partsPolicy ?? null,
+        utilities: body.utilities ?? null,
+        accessNotes: body.accessNotes ?? "",
+        priceGuide: sub
+          ? { minUgx: sub.guideMinUgx, avgUgx: sub.guideAvgUgx, maxUgx: sub.guideMaxUgx, calloutUgx: sub.calloutUgx, unitLabel: sub.unitLabel }
+          : null,
+        note: String(body.note ?? ""),
+        timeBand: body.timeBand ?? "asap",
+        placeLabel: String(body.placeLabel ?? ""),
+        scheduledLabel: String(body.scheduledLabel ?? ""),
+      },
       practice: true,
     };
     state.jobs.push(job);
@@ -150,12 +257,45 @@ export function practiceWorkRequest(path: string, method: string, body: Json, qu
     if (!job) return err(404, "not_found", "Job not found");
     const sub = m[2] ?? "";
     const update = (patch: Json) => { Object.assign(job, patch); save(state); return ok({ ok: true, job }); };
-    if (method === "GET" && sub === "") return ok({ job, actions: actionsFor(job), offers: job.offers ?? [], timeline: [{ action: "created", actor_kind: "customer", created_at: job.createdAt }] });
+    if (method === "GET" && sub === "") {
+      return ok({ job, actions: actionsFor(job), offers: job.offers ?? [], revisions: job.revisions ?? [], timeline: [{ action: "created", actor_kind: "customer", created_at: job.createdAt }] });
+    }
+    if (method === "POST" && sub === "boost") {
+      const tier = body.tier && body.tier !== "none" ? body.tier : (job.boostTier ?? "priority");
+      const bonus = Math.max(Number(job.urgentBonusUgx) || 0, Number(body.urgentBonusUgx) || 0);
+      Object.assign(job, { boostTier: tier, boosted: true, urgentBonusUgx: bonus, expiresAt: iso(30 * 60_000) });
+      save(state);
+      return ok({ ok: true, job, chargedUgx: 0, invitedProviders: tier === "wide_invite" ? 4 : 0 });
+    }
+    const qaMatch = /^offers\/([^/]+)\/questions$/.exec(sub);
+    if (method === "POST" && qaMatch) {
+      const offer = (job.offers ?? []).find((o: Json) => o.id === decodeURIComponent(qaMatch[1] ?? ""));
+      if (!offer) return err(404, "offer_not_found", "Offer not found");
+      const q = { id: `pq-${Date.now()}`, offerId: offer.id, senderKind: "customer", body: String(body.body ?? ""), createdAt: iso() };
+      const autoReply = { id: `pr-${Date.now() + 1}`, offerId: offer.id, senderKind: "provider", body: "Yes — genuine parts & 30-day workmanship warranty included.", createdAt: iso(1000) };
+      offer.questions = [...(offer.questions ?? []), q, autoReply];
+      save(state);
+      return ok({ question: q }, 201);
+    }
+    const revMatch = /^revisions\/([^/]+)\/decide$/.exec(sub);
+    if (method === "POST" && revMatch) {
+      const rev = (job.revisions ?? []).find((r: Json) => r.id === decodeURIComponent(revMatch[1] ?? ""));
+      if (!rev) return err(404, "not_found", "Revision not found");
+      rev.status = body.decision === "approve" ? "approved" : "declined";
+      rev.decidedAt = iso();
+      if (rev.status === "approved") {
+        job.heldUgx = Number(job.heldUgx || 0) + Number(rev.extraUgx || 0);
+        job.priceUgx = Number(job.priceUgx || 0) + Number(rev.extraUgx || 0);
+      }
+      save(state);
+      return ok({ ok: true, job });
+    }
     const picked = /^offers\/([^/]+)\/select$/.exec(sub);
     if (method === "POST" && picked) {
       const offer = (job.offers ?? []).find((o: Json) => o.id === decodeURIComponent(picked[1] ?? ""));
       if (!offer) return err(404, "offer_not_found", "That offer is no longer available.");
-      return update({ status: "booked", heldUgx: offer.priceUgx, priceUgx: offer.priceUgx, provider: offer.provider, finishCode: "4821", assignedAt: iso(), bookedAt: iso() });
+      const total = Number(offer.priceUgx) + Number(job.urgentBonusUgx || 0);
+      return update({ status: "booked", heldUgx: total, priceUgx: total, provider: offer.provider, finishCode: "4821", assignedAt: iso(), bookedAt: iso() });
     }
     if (method === "GET" && (sub === "photos")) return ok({ photos: [] });
     if (method === "GET" && sub.startsWith("messages")) return ok({ messages: [] });

@@ -1,3 +1,4 @@
+import { parseHireRoleGuides, type HireCategoryGuide } from "@peebee/shared";
 import { patchSchema } from "../lib/patch-schema.js";
 import { z } from "zod";
 import { getSetting, setSetting } from "../lib/settings.js";
@@ -77,6 +78,8 @@ export type TalentSettings = {
   lateCancelFeePercent: number;
   /** Of a late-cancel fee, this percent goes to the person who was cancelled on; the rest is Peebee's. */
   lateCancelPartySharePercent: number;
+  /** Ugandan daily & monthly role wage guides shown on Post Job, editable in Admin. */
+  roleGuides: Record<string, HireCategoryGuide>;
 };
 
 const KEYS = [
@@ -88,6 +91,7 @@ const KEYS = [
   "talent_boost_days", "talent_reviews_enabled", "talent_chat_enabled", "talent_hide_contacts", "talent_unpaid_commission_limit_ugx",
   "talent_recurring_enabled", "talent_recurring_frequencies", "talent_recurring_max_active", "talent_recurring_max_runs", "talent_recurring_max_failures",
   "talent_cancel_free_minutes", "talent_late_cancel_fee_mode", "talent_late_cancel_fee_ugx", "talent_late_cancel_fee_percent", "talent_late_cancel_party_share_percent",
+  "talent_role_rate_guides",
 ] as const;
 
 const int = (raw: string | undefined, fallback: number, min: number, max: number) => {
@@ -144,8 +148,19 @@ export async function getTalentSettings(): Promise<TalentSettings> {
     lateCancelFeeUgx: int(v.talent_late_cancel_fee_ugx, 5000, 0, 10_000_000),
     lateCancelFeePercent: int(v.talent_late_cancel_fee_percent, 10, 0, 50),
     lateCancelPartySharePercent: int(v.talent_late_cancel_party_share_percent, 70, 0, 100),
+    roleGuides: parseHireRoleGuides(v.talent_role_rate_guides),
   };
 }
+
+const roleGuideEntrySchema = z.object({
+  categoryId: z.string().min(1).max(60).optional(),
+  dailyMinUgx: z.number().int().min(1000).max(50_000_000),
+  dailyAvgUgx: z.number().int().min(1000).max(50_000_000),
+  dailyMaxUgx: z.number().int().min(1000).max(50_000_000),
+  monthlyAvgUgx: z.number().int().min(1000).max(500_000_000),
+  scopeChips: z.array(z.string().trim().min(1).max(60)).max(8).optional(),
+  defaultPerks: z.array(z.string().trim().min(1).max(60)).max(8).optional(),
+});
 
 /** The admin settings form. Ranges match getTalentSettings. */
 export const talentSettingsSchema = patchSchema(z
@@ -187,6 +202,7 @@ export const talentSettingsSchema = patchSchema(z
     lateCancelFeeUgx: z.number().int().min(0).max(10_000_000),
     lateCancelFeePercent: z.number().int().min(0).max(50),
     lateCancelPartySharePercent: z.number().int().min(0).max(100),
+    roleGuides: z.record(z.string(), roleGuideEntrySchema),
   }))
   .superRefine((d, ctx) => {
     if (d.paymentModes && d.defaultPaymentMode && !d.paymentModes.includes(d.defaultPaymentMode)) {
@@ -233,5 +249,6 @@ export async function setTalentSettings(next: TalentSettingsInput): Promise<void
   if (next.recurringEnabled != null) put("talent_recurring_enabled", flag(next.recurringEnabled));
   if (next.recurringFrequencies) put("talent_recurring_frequencies", next.recurringFrequencies.join(","));
   if (next.hideContacts != null) put("talent_hide_contacts", flag(next.hideContacts));
+  if (next.roleGuides) put("talent_role_rate_guides", JSON.stringify(parseHireRoleGuides(next.roleGuides)));
   await Promise.all(writes);
 }

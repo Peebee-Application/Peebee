@@ -1,5 +1,12 @@
 /** Draft and schedule helpers for the Fix post-a-job flow. Progress survives leaving the page. */
 
+import type {
+  SubservicePrompt,
+  WorkBoostTier,
+  WorkPartsPolicy,
+  WorkSiteUtilities,
+  WorkVehicleSpec,
+} from "@peebee/shared";
 import { newIdempotencyKey } from "../components/work/work-utils";
 import {
   clusterOfHour,
@@ -14,7 +21,17 @@ import {
 export type FixBand = TimeCluster;
 export type FixDraft = {
   tradeId: string;
+  subserviceGroup: "urgent" | "planned";
+  subserviceId: string | null;
   answers: Record<string, string>;
+  subserviceAnswers: Record<string, string | string[]>;
+  vehicle: WorkVehicleSpec | null;
+  partsPolicy: WorkPartsPolicy | null;
+  utilities: WorkSiteUtilities;
+  accessNotes: string;
+  calloutGuarantee: boolean;
+  boostTier: WorkBoostTier;
+  urgentBonusUgx: number;
   note: string;
   placeId: string | null;
   placeLabel: string;
@@ -31,12 +48,22 @@ export type FixDraft = {
   voiceDataUrl: string | null;
 };
 
-const KEY = "peebee.fix.draft.v1";
+const KEY = "peebee.fix.draft.v2";
 
 export function emptyDraft(tradeId: string): FixDraft {
   return {
     tradeId,
+    subserviceGroup: tradeId === "mechanic" ? "urgent" : "planned",
+    subserviceId: null,
     answers: {},
+    subserviceAnswers: {},
+    vehicle: null,
+    partsPolicy: tradeId === "mechanic" ? "pro_supplies" : null,
+    utilities: { water: "customer", power: "customer" },
+    accessNotes: "",
+    calloutGuarantee: false,
+    boostTier: "none",
+    urgentBonusUgx: 0,
     note: "",
     placeId: null,
     placeLabel: "",
@@ -67,6 +94,8 @@ export function loadDraft(tradeId: string): FixDraft {
       ...parsed,
       tradeId,
       answers: parsed.answers ?? {},
+      subserviceAnswers: parsed.subserviceAnswers ?? {},
+      utilities: parsed.utilities ?? { water: "customer", power: "customer" },
       when,
       slotId: when === "later" ? slotId : null,
     };
@@ -83,6 +112,17 @@ export function saveDraft(draft: FixDraft): void {
 export function clearDraft(): void {
   if (typeof window === "undefined") return;
   try { window.localStorage.removeItem(KEY); } catch { /* ignore */ }
+}
+
+export function subservicePromptsReady(
+  prompts: SubservicePrompt[] | undefined,
+  subserviceAnswers: Record<string, string | string[]>,
+): boolean {
+  if (!prompts || prompts.length === 0) return true;
+  return prompts.every((p) => {
+    const v = subserviceAnswers[p.id];
+    return Array.isArray(v) ? v.length > 0 : typeof v === "string" && v.length > 0;
+  });
 }
 
 export const dayId = dayKey;

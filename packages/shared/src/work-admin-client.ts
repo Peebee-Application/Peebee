@@ -202,6 +202,19 @@ export type WorkAdminSettings = {
   fixVoiceMaxSeconds?: number;
   /** Per-trade questions and photo/voice prompts. Absent until the API sends them. */
   fixTrades?: import("./fix-trades.js").FixTrade[];
+  /** Boost, aided discovery, utility surcharges & care reminders (Admin-controlled). */
+  boostEnabled?: boolean;
+  boostPriorityFeeUgx?: number;
+  boostWideInviteFeeUgx?: number;
+  boostWideRadiusMultiplier?: number;
+  boostAutoInviteCount?: number;
+  urgentBonusOptionsUgx?: number[];
+  urgentBonusCommissionPercent?: number;
+  calloutGuaranteeEnabled?: boolean;
+  careRemindersEnabled?: boolean;
+  cleanWaterFeeUgx?: number;
+  cleanPowerFeeUgx?: number;
+  cleanHaulAwayFeeUgx?: number;
 };
 
 export const WORK_SETTINGS_EXTRA_DEFAULTS = {
@@ -236,6 +249,18 @@ export const WORK_SETTINGS_EXTRA_DEFAULTS = {
   fixEtaMinMinutes: 10,
   fixVoiceMaxKb: 8192,
   fixVoiceMaxSeconds: 60,
+  boostEnabled: true,
+  boostPriorityFeeUgx: 5000,
+  boostWideInviteFeeUgx: 10000,
+  boostWideRadiusMultiplier: 2,
+  boostAutoInviteCount: 5,
+  urgentBonusOptionsUgx: [10000, 20000, 35000] as number[],
+  urgentBonusCommissionPercent: 0,
+  calloutGuaranteeEnabled: true,
+  careRemindersEnabled: true,
+  cleanWaterFeeUgx: 15000,
+  cleanPowerFeeUgx: 15000,
+  cleanHaulAwayFeeUgx: 25000,
 } as const;
 
 export type WorkFlagKind = "cancel_after_onsite" | "cancel_no_location";

@@ -42,6 +42,7 @@ export type TalentAdminSettings = {
   lateCancelFeeUgx: number;
   lateCancelFeePercent: number;
   lateCancelPartySharePercent: number;
+  roleGuides?: Record<string, import("./work-blueprints.js").HireCategoryGuide>;
 };
 
 export type TalentAdminOverview = {

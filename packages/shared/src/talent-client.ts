@@ -37,6 +37,7 @@ export type TalentConfig = {
   cancellation: { freeMinutes: number; mode: "flat" | "percent"; feeUgx: number; feePercent: number; partySharePercent: number };
   categories: TalentCategory[];
   fees: TalentFee[];
+  roleGuides?: Record<string, import("./work-blueprints.js").HireCategoryGuide>;
 };
 
 export type TalentRateType = "hour" | "day" | "week" | "month" | "job" | "negotiable";
@@ -192,6 +193,7 @@ export type TalentJob = {
   pendingApplications?: number;
   boostable?: boolean;
   freeAccess?: boolean;
+  perks?: string[];
 };
 
 export type TalentJobInput = {
@@ -205,6 +207,7 @@ export type TalentJobInput = {
   lng?: number;
   remote?: boolean;
   skills?: string[];
+  perks?: string[];
   startsAt?: string;
   deadline?: string;
   budgetMinUgx?: number;
@@ -212,6 +215,8 @@ export type TalentJobInput = {
   paymentMode?: TalentPaymentMode;
   workersNeeded?: number;
   employmentType?: "full_time" | "part_time" | "contract" | "casual" | "internship";
+  boostNow?: boolean;
+  autoInviteTop?: boolean;
   idempotencyKey?: string;
   acceptRules: true;
 };
@@ -399,7 +404,7 @@ export function talentMethods(request: Request) {
 
     // ---- Hire ----
     talentPostJob(input: TalentJobInput) {
-      return post<{ job: TalentJob; charged: number; needsReview: boolean }>("/v1/talent/jobs", input);
+      return post<{ job: TalentJob; charged: number; boostCharged?: number; autoInvited?: number; needsReview: boolean }>("/v1/talent/jobs", input);
     },
     talentMyJobs() {
       return request<{ jobs: TalentJob[] }>("/v1/talent/jobs/mine");
@@ -410,8 +415,8 @@ export function talentMethods(request: Request) {
     talentCloseJob(id: string) {
       return post<{ ok: true }>(`/v1/talent/jobs/${enc(id)}/close`);
     },
-    talentBoostJob(id: string) {
-      return post<{ ok: true; boostedUntil: string; charged: number }>(`/v1/talent/jobs/${enc(id)}/boost`);
+    talentBoostJob(id: string, opts: { autoInviteTop?: boolean } = {}) {
+      return post<{ ok: true; boostedUntil: string; charged: number; autoInvited?: number }>(`/v1/talent/jobs/${enc(id)}/boost`, opts);
     },
     talentInvite(jobId: string, workerId: string) {
       return post<{ ok: true }>(`/v1/talent/jobs/${enc(jobId)}/invite`, { workerId });

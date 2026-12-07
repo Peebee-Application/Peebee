@@ -91,6 +91,26 @@ export function splitHeld(held: number, commissionPercent: number, refundUgx: nu
   return { refund, commission, payout: providerSide - commission };
 }
 
+/**
+ * Splits held money when the customer also attached an Urgent Express Bonus (`urgentBonusUgx`),
+ * whose commission is controlled separately by `urgentBonusCommissionPercent` (default 0% so 100% motivates the pro).
+ */
+export function splitHeldWithBonus(
+  held: number,
+  commissionPercent: number,
+  urgentBonusUgx: number,
+  urgentBonusCommissionPercent: number,
+  refundUgx: number,
+) {
+  if (urgentBonusUgx <= 0) return splitHeld(held, commissionPercent, refundUgx);
+  const refund = Math.max(0, Math.min(held, Math.round(refundUgx)));
+  const providerSide = held - refund;
+  const bonusShare = Math.min(providerSide, Math.max(0, Math.round(urgentBonusUgx)));
+  const baseShare = providerSide - bonusShare;
+  const commission = percentOf(baseShare, commissionPercent) + percentOf(bonusShare, urgentBonusCommissionPercent);
+  return { refund, commission, payout: providerSide - commission };
+}
+
 // ---------------------------------------------------------------------------
 // Events
 // ---------------------------------------------------------------------------
@@ -300,6 +320,19 @@ export function canWork(provider: Row, settings: WorkSettings): boolean {
   return (settings.providerKinds as string[]).includes(provider.kind);
 }
 
+export function activeBoostTier(job: Row, nowStr = toDb()): "none" | "priority" | "wide_invite" {
+  const tier = job.boost_tier;
+  if (tier !== "priority" && tier !== "wide_invite") return "none";
+  if (job.boosted_until && String(job.boosted_until) <= nowStr) return "none";
+  return tier;
+}
+
+export function jobEffectiveRadiusKm(job: Row, settings: WorkSettings, nowStr = toDb()): number {
+  return activeBoostTier(job, nowStr) === "wide_invite"
+    ? Math.min(250, settings.radiusKm * Math.max(1, settings.boostWideRadiusMultiplier))
+    : settings.radiusKm;
+}
+
 /** Open jobs a provider can see: their services, in range, still within the offer window. */
 export async function openJobsFor(provider: Row, settings: WorkSettings): Promise<Row[]> {
   const rows = (
@@ -309,19 +342,28 @@ export async function openJobsFor(provider: Row, settings: WorkSettings): Promis
               AND (j.expires_at IS NULL OR j.expires_at > datetime('now'))
               AND j.service_id IN (SELECT service_id FROM work_provider_services WHERE provider_id = ?)
               AND NOT EXISTS (SELECT 1 FROM work_events e WHERE e.job_id = j.id AND e.action = 'provider_cancelled' AND json_extract(e.detail, '$.providerId') = ?)
-            ORDER BY j.created_at DESC LIMIT 100`,
+            ORDER BY j.created_at DESC LIMIT 120`,
       args: [provider.environment, provider.id, provider.id],
     })
   ).rows as Row[];
-  return rows.filter((j) => {
+  const nowStr = toDb();
+  const visible = rows.filter((j) => {
     if (j.lat == null || j.lng == null || provider.lat == null || provider.lng == null) return true;
-    return haversineKm(Number(provider.lat), Number(provider.lng), Number(j.lat), Number(j.lng)) <= settings.radiusKm;
+    return haversineKm(Number(provider.lat), Number(provider.lng), Number(j.lat), Number(j.lng)) <= jobEffectiveRadiusKm(j, settings, nowStr);
   });
+  visible.sort((a, b) => {
+    const rankA = (activeBoostTier(a, nowStr) === "wide_invite" ? 2 : activeBoostTier(a, nowStr) === "priority" ? 1 : 0) + (Number(a.urgent_bonus_ugx ?? 0) > 0 ? 1 : 0);
+    const rankB = (activeBoostTier(b, nowStr) === "wide_invite" ? 2 : activeBoostTier(b, nowStr) === "priority" ? 1 : 0) + (Number(b.urgent_bonus_ugx ?? 0) > 0 ? 1 : 0);
+    if (rankB !== rankA) return rankB - rankA;
+    return String(b.created_at).localeCompare(String(a.created_at));
+  });
+  return visible.slice(0, 100);
 }
 
 /** Tells nearby online providers about a new job. Best effort, never blocks booking. */
 export async function notifyProviders(job: Row, settings: WorkSettings): Promise<number> {
   try {
+    const radius = jobEffectiveRadiusKm(job, settings);
     const candidates = (
       await db.execute({
         sql: `SELECT p.id, p.user_id, p.lat, p.lng FROM work_providers p
@@ -332,15 +374,18 @@ export async function notifyProviders(job: Row, settings: WorkSettings): Promise
     ).rows as Row[];
     const near = candidates
       .map((p) => ({ p, km: p.lat == null || job.lat == null ? 0 : haversineKm(Number(p.lat), Number(p.lng), Number(job.lat), Number(job.lng)) }))
-      .filter((c) => c.km <= settings.radiusKm)
+      .filter((c) => c.km <= radius)
       .sort((a, b) => a.km - b.km)
       .slice(0, settings.maxNotified);
-    const body = String(job.service_type) === "fix" || String(job.service_type) === "laundry"
+    const bonus = Number(job.urgent_bonus_ugx ?? 0);
+    const bonusTag = bonus > 0 ? ` · +UGX ${bonus.toLocaleString("en-UG")} bonus` : "";
+    const body = (String(job.service_type) === "fix" || String(job.service_type) === "laundry"
       ? (job.area && String(job.area).trim() ? String(job.area).trim() : "Nearby job")
-      : String(job.area || job.address || "Nearby job");
+      : String(job.area || job.address || "Nearby job")) + bonusTag;
+    const priorityPrefix = activeBoostTier(job) !== "none" ? "Priority " : "New ";
     for (const { p } of near) {
       notifyUser(String(p.user_id), {
-        title: `New ${job.service_type} job: ${job.service_name}`,
+        title: `${priorityPrefix}${job.service_type} job: ${job.service_name}`,
         body,
         url: "/jobs",
         tag: `work-${job.id}`,
@@ -349,6 +394,43 @@ export async function notifyProviders(job: Row, settings: WorkSettings): Promise
     return near.length;
   } catch (err) {
     console.error("[work] provider notification failed:", err);
+    return 0;
+  }
+}
+
+/** Directly invites top-rated nearby providers (online or recently active) when a customer selects Wide-Net + Auto-Invite. */
+export async function autoInviteTopProviders(job: Row, settings: WorkSettings): Promise<number> {
+  try {
+    const radius = jobEffectiveRadiusKm(job, settings);
+    const candidates = (
+      await db.execute({
+        sql: `SELECT p.id, p.user_id, p.lat, p.lng, p.online, p.rating_sum, p.rating_count, p.jobs_completed
+              FROM work_providers p
+              JOIN work_provider_services s ON s.provider_id = p.id AND s.service_id = ?
+              WHERE p.environment = ? ${settings.requireApproval ? "AND p.status = 'approved'" : "AND p.status NOT IN ('suspended', 'rejected')"}
+                AND p.user_id != ?`,
+        args: [job.service_id, job.environment, job.customer_id],
+      })
+    ).rows as Row[];
+    const ranked = candidates
+      .map((p) => {
+        const km = p.lat == null || job.lat == null ? 0 : haversineKm(Number(p.lat), Number(p.lng), Number(job.lat), Number(job.lng));
+        const count = Number(p.rating_count ?? 0);
+        const avg = count > 0 ? Number(p.rating_sum ?? 0) / count : 4.2;
+        return { p, km, avg, done: Number(p.jobs_completed ?? 0), online: Number(p.online ?? 0) };
+      })
+      .filter((c) => c.km <= radius)
+      .sort((a, b) => b.online - a.online || b.avg - a.avg || b.done - a.done || a.km - b.km)
+      .slice(0, settings.boostAutoInviteCount);
+    const bonus = Number(job.urgent_bonus_ugx ?? 0);
+    const areaLabel = job.area && String(job.area).trim() ? String(job.area).trim() : "near you";
+    const body = `${job.service_name} in ${areaLabel}${bonus > 0 ? ` · +UGX ${bonus.toLocaleString("en-UG")} express bonus` : ""}`;
+    for (const { p } of ranked) {
+      await notifyProviderUser(String(p.user_id), String(job.id), "priority_invite", "Direct invite: top-rated pro needed", body);
+    }
+    return ranked.length;
+  } catch (err) {
+    console.error("[work] auto-invite failed:", err);
     return 0;
   }
 }

@@ -54,12 +54,28 @@ export type WorkPublicSettings = {
   fixEtaMinutesPerKm?: number;
   fixEtaMinMinutes?: number;
   fixVoiceMaxSeconds?: number;
+  boost?: import("./work-blueprints.js").WorkBoostConfig;
+  cleanWaterFeeUgx?: number;
+  cleanPowerFeeUgx?: number;
+  cleanHaulAwayFeeUgx?: number;
 };
 
 export type WorkJobStatus =
   | "open" | "assigned" | "quoted" | "booked" | "in_progress" | "completed" | "settled" | "cancelled" | "expired" | "disputed" | "refunded";
 
 export type WorkJobProvider = { id: string; kind: string; name: string; bio: string; rating: number | null; ratingCount: number; jobsCompleted: number };
+
+export type WorkOfferView = {
+  id: string;
+  priceUgx: number;
+  etaMinutes: number | null;
+  distanceKm: number | null;
+  version: number;
+  message: string;
+  provider: WorkJobProvider;
+  quoteBreakdown?: import("./work-blueprints.js").WorkQuoteBreakdown | null;
+  questions?: import("./work-blueprints.js").WorkQuoteQuestion[];
+};
 
 export type WorkJob = {
   id: string;
@@ -105,7 +121,7 @@ export type WorkJob = {
   /** Where the provider is while the job is booked or in progress (customer and staff only). */
   providerLocation?: { lat: number; lng: number; updatedAt: string | null } | null;
   /** On the provider's open-jobs feed: their own offer, if any. */
-  myOffer?: { price_ugx: number; eta_minutes: number | null; status: string } | null;
+  myOffer?: { price_ugx: number; eta_minutes: number | null; status: string; quote_breakdown?: import("./work-blueprints.js").WorkQuoteBreakdown | null } | null;
   /** Pending quotes on an open Fix job, when the list endpoint counted them. */
   offerCount?: number;
   /** The open-job feed sets this when the admin quote cap is already full. */
@@ -118,10 +134,19 @@ export type WorkJob = {
   providerPhone?: string | null;
   /** True when a voice note was saved on a Fix job. */
   hasVoiceNote?: boolean;
-  /** The chips and time the customer sent with a Fix job. */
+  /** The chips, vehicle, utilities and time the customer sent with a Fix job. */
   fix?: import("./fix-trades.js").FixBrief | null;
   /** Approximate distance from the provider to the job, computed server-side without exposing exact coordinates. */
   distanceKm?: number | null;
+  /** Boost & Aided Discovery state. */
+  boostTier?: import("./work-blueprints.js").WorkBoostTier | null;
+  boosted?: boolean;
+  boostedUntil?: string | null;
+  urgentBonusUgx?: number;
+  calloutGuaranteed?: boolean;
+  savedByMe?: boolean;
+  /** Completion report checklist and notes submitted by the pro. */
+  completionReport?: { checklist: string[]; partsNote?: string; completedAt?: string } | null;
   /** Laundry orders only. */
   laundry?: WorkLaundryDetail | null;
 };
@@ -203,7 +228,7 @@ export type WorkStaffMember = { user_id: string; role: "owner" | "staff"; status
 
 /** A laundry supply (bag, zipper cover…): a normal product in the laundry store. */
 export type WorkLaundrySupply = { id: string; title: string; description: string; price: number; kind: string; images: string[]; active: boolean; sortOrder: number };
-export type WorkPhoto = { id: string; phase: "request" | "before" | "after"; uploaderKind: "customer" | "provider"; note: string | null; sizeBytes: number; createdAt: string };
+export type WorkPhoto = { id: string; phase: "request" | "before" | "after" | "parts"; uploaderKind: "customer" | "provider"; note: string | null; sizeBytes: number; createdAt: string };
 export type WorkMessage = { id: string; from: "customer" | "provider"; senderName?: string; body: string; createdAt: string };
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -324,6 +349,11 @@ export function workMethods(request: Request) {
       lng?: number;
       scheduledFor?: string;
       matchingMode?: WorkMatchingMode;
+      waterSource?: "customer" | "provider";
+      powerSource?: "customer" | "provider";
+      wasteHandling?: "bag_leave" | "haul_away";
+      boostTier?: import("./work-blueprints.js").WorkBoostTier;
+      urgentBonusUgx?: number;
       idempotencyKey?: string;
     }) {
       return post<{ job: WorkJob; actions: WorkCustomerAction[]; repeated?: boolean }>("/v1/work/jobs", input);
@@ -332,9 +362,15 @@ export function workMethods(request: Request) {
       return request<{ jobs: (WorkJob & { actions: WorkCustomerAction[] })[] }>("/v1/work/jobs");
     },
     workJob(id: string) {
-      return request<{ job: WorkJob; actions: WorkCustomerAction[]; offers: { id: string; priceUgx: number; etaMinutes: number | null; distanceKm: number | null; version: number; message: string; provider: WorkJobProvider }[]; timeline: { action: string; actor_kind: string; created_at: string }[] }>(`/v1/work/jobs/${encodeURIComponent(id)}`);
+      return request<{
+        job: WorkJob;
+        actions: WorkCustomerAction[];
+        offers: WorkOfferView[];
+        revisions?: import("./work-blueprints.js").WorkScopeRevision[];
+        timeline: { action: string; actor_kind: string; created_at: string }[];
+      }>(`/v1/work/jobs/${encodeURIComponent(id)}`);
     },
-    /** Trades, questions and the quote window for the Fix flow. */
+    /** Trades, questions, boost options and the quote window for the Fix flow. */
     workFixConfig() {
       return request<{
         quoteWindowMinutes: number;
@@ -346,12 +382,22 @@ export function workMethods(request: Request) {
         trades: import("./fix-trades.js").FixTrade[];
         photosEnabled: boolean;
         voiceEnabled: boolean;
+        boost?: import("./work-blueprints.js").WorkBoostConfig;
       }>("/v1/work/fix/config");
     },
-    /** Post a Fix job. Nothing is taken from the wallet until the customer chooses a quote. */
+    /** Post a Fix job. Optional Call-out Guarantee or Express Bonus / Boost may be selected upfront. */
     workPostFixJob(input: {
       tradeId: string;
+      subserviceId?: string;
       answers: Record<string, string>;
+      subserviceAnswers?: Record<string, string | string[]>;
+      vehicle?: import("./work-blueprints.js").WorkVehicleSpec | null;
+      partsPolicy?: import("./work-blueprints.js").WorkPartsPolicy | null;
+      utilities?: import("./work-blueprints.js").WorkSiteUtilities | null;
+      accessNotes?: string;
+      calloutGuarantee?: boolean;
+      boostTier?: import("./work-blueprints.js").WorkBoostTier;
+      urgentBonusUgx?: number;
       note?: string;
       address: string;
       area?: string;
@@ -364,6 +410,32 @@ export function workMethods(request: Request) {
       idempotencyKey?: string;
     }) {
       return post<{ job: WorkJob; actions: WorkCustomerAction[]; repeated?: boolean }>("/v1/work/fix/jobs", input);
+    },
+    workBoostJob(jobId: string, input: { tier?: import("./work-blueprints.js").WorkBoostTier; urgentBonusUgx?: number; idempotencyKey?: string }) {
+      return post<{ ok: true; job: WorkJob; chargedUgx: number; invitedProviders: number }>(`/v1/work/jobs/${encodeURIComponent(jobId)}/boost`, input);
+    },
+    workAskOfferQuestion(jobId: string, offerId: string, body: string) {
+      return post<{ question: import("./work-blueprints.js").WorkQuoteQuestion }>(`/v1/work/jobs/${encodeURIComponent(jobId)}/offers/${encodeURIComponent(offerId)}/questions`, { body });
+    },
+    workDecideRevision(jobId: string, revisionId: string, decision: "approve" | "decline") {
+      return post<{ ok: true; job: WorkJob }>(`/v1/work/jobs/${encodeURIComponent(jobId)}/revisions/${encodeURIComponent(revisionId)}/decide`, { decision });
+    },
+    workCareReminders() {
+      return request<{ reminders: import("./work-blueprints.js").WorkCareReminder[] }>("/v1/work/care-reminders");
+    },
+    workCreateCareReminder(input: {
+      serviceType: "clean" | "fix";
+      tradeId?: string;
+      subserviceId?: string;
+      title: string;
+      area?: string;
+      cadenceDays: number;
+      prefill?: Record<string, unknown>;
+    }) {
+      return post<{ reminder: import("./work-blueprints.js").WorkCareReminder }>("/v1/work/care-reminders", input);
+    },
+    workUpdateCareReminder(id: string, action: "skip" | "pause" | "resume" | "cancel") {
+      return post<{ ok: true; reminder?: import("./work-blueprints.js").WorkCareReminder }>(`/v1/work/care-reminders/${encodeURIComponent(id)}/${action}`);
     },
     workUploadFixVoice(jobId: string, file: Blob) {
       const form = new FormData();
@@ -539,22 +611,50 @@ export function workMethods(request: Request) {
       return request<{ jobs: WorkJob[] }>("/v1/work/provider/jobs/open");
     },
     workProviderJob(jobId: string) {
-      return request<{ job: WorkJob; role: "owner" | "staff" }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}`);
+      return request<{
+        job: WorkJob;
+        role: "owner" | "staff";
+        questions?: import("./work-blueprints.js").WorkQuoteQuestion[];
+        revisions?: import("./work-blueprints.js").WorkScopeRevision[];
+      }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}`);
     },
     workProviderJobs(status?: string) {
       return request<{ jobs: WorkJob[] }>(`/v1/work/provider/jobs${status ? `?status=${encodeURIComponent(status)}` : ""}`);
     },
+    workToggleSavedJob(jobId: string) {
+      return post<{ saved: boolean }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/save`);
+    },
+    workSavedJobs() {
+      return request<{ jobs: WorkJob[] }>("/v1/work/provider/jobs/saved");
+    },
     workAcceptJob(jobId: string) {
       return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/accept`);
     },
-    workOfferOnJob(jobId: string, input: { priceUgx?: number; etaMinutes?: number; message?: string }) {
+    workOfferOnJob(
+      jobId: string,
+      input: {
+        priceUgx?: number;
+        etaMinutes?: number;
+        message?: string;
+        quoteBreakdown?: import("./work-blueprints.js").WorkQuoteBreakdown | null;
+      },
+    ) {
       return post<{ ok: true; priceUgx: number }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/offer`, input);
+    },
+    workReplyOfferQuestion(jobId: string, body: string) {
+      return post<{ question: import("./work-blueprints.js").WorkQuoteQuestion }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/offer/questions`, { body });
+    },
+    workProposeRevision(
+      jobId: string,
+      input: { reason: string; items: import("./work-blueprints.js").WorkQuoteLineItem[]; photoId?: string },
+    ) {
+      return post<{ revision: import("./work-blueprints.js").WorkScopeRevision }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/revisions`, input);
     },
     workWithdrawOffer(jobId: string) {
       return request<{ ok: true }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/offer`, { method: "DELETE" });
     },
-    workQuote(jobId: string, priceUgx: number) {
-      return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/quote`, { priceUgx });
+    workQuote(jobId: string, priceUgx: number, quoteBreakdown?: import("./work-blueprints.js").WorkQuoteBreakdown | null) {
+      return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/quote`, { priceUgx, ...(quoteBreakdown ? { quoteBreakdown } : {}) });
     },
     workAssignWorker(jobId: string, workerId: string) {
       return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/assign-worker`, { workerId });
@@ -582,8 +682,8 @@ export function workMethods(request: Request) {
     workStartJob(jobId: string) {
       return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/start`);
     },
-    workCompleteJob(jobId: string, note?: string, code?: string) {
-      return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/complete`, { note, code });
+    workCompleteJob(jobId: string, note?: string, code?: string, completion?: { checklist?: string[]; partsNote?: string }) {
+      return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/complete`, { note, code, ...completion });
     },
     workProviderServices() {
       return request<{ services: { id: string; type: string; category: string; name: string }[]; minQuoteUgx: number; maxQuoteUgx: number; finishCodeRequired: boolean; quoteWindowMinutes: number }>("/v1/work/provider/services");
@@ -600,7 +700,7 @@ export function workMethods(request: Request) {
     workProviderJobPhotos(jobId: string) {
       return request<{ photos: WorkPhoto[] }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/photos`);
     },
-    workProviderUploadPhoto(jobId: string, file: Blob, phase: "before" | "after", note?: string) {
+    workProviderUploadPhoto(jobId: string, file: Blob, phase: "before" | "after" | "parts", note?: string) {
       const form = new FormData();
       form.append("file", file, "photo.jpg");
       form.append("phase", phase);

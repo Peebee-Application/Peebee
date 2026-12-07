@@ -35,9 +35,11 @@ export const STATUS_LABEL: Record<WorkJobStatus, string> = {
 };
 
 /** What you earn from a job at its commission, before it has been paid out. */
-export function estimatedEarnings(job: Pick<WorkJob, "priceUgx" | "heldUgx" | "commissionPercent">): number {
-  const base = job.heldUgx || job.priceUgx;
-  return base - Math.round((base * job.commissionPercent) / 100);
+export function estimatedEarnings(job: Pick<WorkJob, "priceUgx" | "heldUgx" | "commissionPercent" | "urgentBonusUgx">): number {
+  const total = job.heldUgx || job.priceUgx;
+  const bonus = Math.min(total, Math.max(0, job.urgentBonusUgx ?? 0));
+  const fare = Math.max(0, total - bonus);
+  return fare - Math.round((fare * job.commissionPercent) / 100) + bonus;
 }
 
 export const ACTIVE_STATUSES: WorkJobStatus[] = ["assigned", "quoted", "booked", "in_progress", "completed", "disputed"];

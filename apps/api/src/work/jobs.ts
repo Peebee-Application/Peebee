@@ -1,13 +1,14 @@
-import { parseFixBrief } from "@peebee/shared";
+import { parseFixBrief, parseQuoteBreakdown } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { haversineKm } from "../lib/geo.js";
+import { hasTable } from "../lib/schema.js";
 import type { PlatformEnvironment } from "../lib/settings.js";
-import { fallbackEtaMinutes, type WorkSettings } from "./settings.js";
+import { fallbackEtaMinutes, getWorkSettings, type WorkSettings } from "./settings.js";
 import { checkCancellation } from "./onsite.js";
 import { cancelOpenLaundryLegs, createLaundryRiderLeg, isLaundryJob, laundryCustomerPoints, laundryOrderFor, planLaundryCancel, planLaundrySettlement } from "./laundry-orders.js";
 import {
-  applyMoney, applyPendingMoney, chargeCustomer, dropUnpaidHold, fromDb, inMinutes, logEvent, notifyCustomer, notifyProviderUser, notifyProviders, percentOf, publicProvider,
-  recordStrike, splitHeld, toDb, transition, workExtrasReady, type ActorKind, type MoneyPlan, type Row,
+  activeBoostTier, applyMoney, applyPendingMoney, chargeCustomer, dropUnpaidHold, fromDb, inMinutes, logEvent, notifyCustomer, notifyProviderUser, notifyProviders, percentOf, publicProvider,
+  recordStrike, splitHeld, splitHeldWithBonus, toDb, transition, workExtrasReady, type ActorKind, type MoneyPlan, type Row,
 } from "./service.js";
 
 export type Actor = { id: string | null; kind: ActorKind };
@@ -114,7 +115,8 @@ export async function assignProvider(
 
   // Quote-priced, with a price already on the table (the customer picked an offer).
   if (opts.offerPriceUgx && opts.offerPriceUgx > 0) {
-    const price = opts.offerPriceUgx;
+    const bonus = Math.max(0, Number(job.urgent_bonus_ugx ?? 0));
+    const price = opts.offerPriceUgx + bonus;
     const extra = price - Number(job.held_ugx);
     if (extra > 0) {
       const result = await chargeCustomer({
@@ -277,7 +279,11 @@ export async function settleJob(
   const laundry = isLaundryJob(job) ? await laundryOrderFor(String(job.id)) : null;
   const plan = laundry ? planLaundrySettlement(job, laundry, { userId: String(provider.user_id) }, { refundUgx: opts.refundUgx, to: opts.to, disputed: String(job.status) === "disputed" }) : null;
   const held = Number(job.held_ugx);
-  const split = plan ? { commission: plan.platformUgx, payout: plan.money.find((m) => m.kind === "payout")?.amount ?? 0, refund: plan.money.find((m) => m.kind === "refund")?.amount ?? 0 } : splitHeld(held, Number(job.commission_percent), opts.refundUgx);
+  const urgentBonusUgx = Math.max(0, Number(job.urgent_bonus_ugx ?? 0));
+  const bonusCommissionPct = urgentBonusUgx > 0 ? (await getWorkSettings()).urgentBonusCommissionPercent : Number(job.commission_percent);
+  const split = plan
+    ? { commission: plan.platformUgx, payout: plan.money.find((m) => m.kind === "payout")?.amount ?? 0, refund: plan.money.find((m) => m.kind === "refund")?.amount ?? 0 }
+    : splitHeldWithBonus(held, Number(job.commission_percent), urgentBonusUgx, bonusCommissionPct, opts.refundUgx);
   const money: MoneyPlan[] = plan ? plan.money : [
     { kind: "refund", userId: String(job.customer_id), amount: split.refund, note: `Peebee Work refund — ${job.service_name}` },
     { kind: "payout", userId: String(provider.user_id), amount: split.payout, note: `Peebee Work earnings — ${job.service_name}` },
@@ -314,6 +320,20 @@ function parseJsonList(raw: unknown): { itemId: string; name: string; count: num
     return Array.isArray(v) ? v : [];
   } catch {
     return [];
+  }
+}
+
+function parseCompletionReport(raw: unknown): { checklist: string[]; partsNote: string; completedAt: string } | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    const v = JSON.parse(raw) as Record<string, unknown>;
+    if (!v || typeof v !== "object") return null;
+    const checklist = Array.isArray(v.checklist) ? v.checklist.filter((s): s is string => typeof s === "string").slice(0, 12) : [];
+    const partsNote = typeof v.partsNote === "string" ? v.partsNote.slice(0, 400) : "";
+    const completedAt = typeof v.completedAt === "string" ? v.completedAt : "";
+    return checklist.length || partsNote ? { checklist, partsNote, completedAt } : null;
+  } catch {
+    return null;
   }
 }
 
@@ -395,10 +415,49 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
   if (unpickedFixProvider && fix) {
     fix = { ...fix, placeLabel: "" };
   }
+  let revisions: Array<{
+    id: string;
+    jobId: string;
+    version: number;
+    reason: string;
+    items: ReturnType<typeof parseQuoteBreakdown> extends infer T ? T extends { items: infer I } ? I : never : never;
+    extraUgx: number;
+    photoId: string | null;
+    status: "pending" | "approved" | "declined";
+    createdAt: string;
+    decidedAt: string | null;
+  }> = [];
+  if (!unpickedFixProvider && job.provider_id && (await hasTable("work_scope_revisions"))) {
+    const revRows = (await db.execute({
+      sql: "SELECT * FROM work_scope_revisions WHERE job_id = ? ORDER BY version, created_at",
+      args: [job.id],
+    })).rows as Row[];
+    revisions = revRows.map((r) => {
+      let parsedItems: ReturnType<typeof parseQuoteBreakdown> = null;
+      try {
+        parsedItems = parseQuoteBreakdown({ items: JSON.parse(String(r.items_json ?? "[]")) });
+      } catch {
+        parsedItems = null;
+      }
+      return {
+        id: String(r.id),
+        jobId: String(r.job_id ?? job.id),
+        version: Number(r.version ?? 2),
+        reason: String(r.reason ?? ""),
+        items: parsedItems?.items ?? [],
+        extraUgx: Number(r.extra_ugx ?? 0),
+        photoId: r.photo_id ? String(r.photo_id) : null,
+        status: (r.status === "approved" || r.status === "declined" ? r.status : "pending"),
+        createdAt: String(r.created_at),
+        decidedAt: r.decided_at ? String(r.decided_at) : null,
+      };
+    });
+  }
   const distanceKm =
     viewer === "provider" && opts?.providerCoords && job.lat != null && job.lng != null
       ? Math.round(haversineKm(opts.providerCoords.lat, opts.providerCoords.lng, Number(job.lat), Number(job.lng)) * 10) / 10
       : null;
+  const boostTier = activeBoostTier(job);
   return {
     id: job.id,
     status: job.status,
@@ -438,6 +497,14 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
     settledAt: job.settled_at ?? null,
     arrivedAt,
     rematchCount: Number(job.rematch_count ?? 0),
+    boostTier: boostTier === "none" ? null : boostTier,
+    boosted: boostTier !== "none",
+    boostedUntil: boostTier === "none" ? null : (job.boosted_until ?? null),
+    boostFeeUgx: Number(job.boost_fee_ugx ?? 0),
+    urgentBonusUgx: Number(job.urgent_bonus_ugx ?? 0),
+    calloutGuaranteed: Number(job.callout_guaranteed ?? 0) === 1,
+    completionReport: parseCompletionReport(job.completion_report),
+    revisions,
     laundry: laundryDetail ? {
       returnAddress: laundryDetail.return_address != null && String(laundryDetail.return_address).trim() ? String(laundryDetail.return_address) : null,
       returnArea: laundryDetail.return_area ?? null,

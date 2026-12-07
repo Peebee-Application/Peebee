@@ -48,6 +48,15 @@ export function JobDetail({ id }: { id: string }) {
               {job.deadline ? <li>Needed by {formatWorkDate(job.deadline)}</li> : null}
             </ul>
             <p className="whitespace-pre-line text-sm leading-relaxed text-ink">{job.description}</p>
+            {job.perks && job.perks.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {job.perks.map((p) => (
+                  <span key={p} className="rounded-full border border-gold/40 bg-gold/10 px-2.5 py-1 text-[11px] font-semibold text-gold">
+                    {p}
+                  </span>
+                ))}
+              </div>
+            ) : null}
             {job.skills.length ? <div className="flex flex-wrap gap-1.5">{job.skills.map((s) => <span key={s} className="rounded-full bg-[rgb(var(--surface-muted))] px-2.5 py-1 text-[11px] font-semibold">{s}</span>)}</div> : null}
             <div className="flex items-center justify-between border-t border-[var(--border-faint)] pt-3 text-xs text-ink-500">
               <span className="flex items-center gap-1.5">{job.employer.name}{job.employer.verified ? <BadgeCheck className="h-4 w-4 text-gold" aria-label="Verified" /> : null}<Rating rating={job.employer.rating} count={job.employer.ratingCount} /></span>
@@ -144,6 +153,7 @@ function EmployerPanel({ job, config, reload }: { job: TalentJob; config: Talent
   const [open, setOpen] = useState<string | null>(null);
   const [showRepeat, setShowRepeat] = useState(false);
   const [repeated, setRepeated] = useState(false);
+  const [boostNote, setBoostNote] = useState<string | null>(null);
 
   const loadApplicants = useCallback(() => {
     api.talentApplicants(job.id).then((r) => setApplicants(r.applicants)).catch((err) => setFailure(jobsFailure(err)));
@@ -180,13 +190,32 @@ function EmployerPanel({ job, config, reload }: { job: TalentJob; config: Talent
       {canClose ? (
       <section className={`${cardClass} space-y-3`}>
         <h3 className="text-sm font-bold">Manage this job</h3>
+        {job.status === "open" ? (
+          <BusyButton
+            busy={busy === "boost_invite"}
+            className={primaryBtn}
+            onClick={() =>
+              act("boost_invite", async () => {
+                const r = await api.talentBoostJob(job.id, { autoInviteTop: true });
+                setBoostNote(
+                  r.autoInvited && r.autoInvited > 0
+                    ? `Featured & invited ${r.autoInvited} top verified worker${r.autoInvited === 1 ? "" : "s"}!`
+                    : "Your job is now featured at the top of the worker feed.",
+                );
+              })
+            }
+          >
+            <Rocket className="h-4 w-4" aria-hidden /> Boost & Auto-Invite Top Workers
+          </BusyButton>
+        ) : null}
         <div className="grid grid-cols-2 gap-2">
           {job.status === "open" ? (
-            <BusyButton busy={busy === "boost"} className={secondaryBtn} onClick={() => act("boost", () => api.talentBoostJob(job.id))}><Rocket className="h-4 w-4" aria-hidden />Boost</BusyButton>
+            <BusyButton busy={busy === "boost"} className={secondaryBtn} onClick={() => act("boost", () => api.talentBoostJob(job.id))}><Rocket className="h-4 w-4" aria-hidden />Boost only</BusyButton>
           ) : null}
-          {job.status === "open" ? <Link href={`/services/hire/workers?forJob=${job.id}`} className={secondaryBtn}><UserPlus className="h-4 w-4" aria-hidden />Invite</Link> : null}
-          {canClose ? <BusyButton busy={busy === "close"} className={secondaryBtn} onClick={() => act("close", () => api.talentCloseJob(job.id))}>Close job</BusyButton> : null}
+          {job.status === "open" ? <Link href={`/services/hire/workers?forJob=${job.id}`} className={secondaryBtn}><UserPlus className="h-4 w-4" aria-hidden />Browse & invite</Link> : null}
+          {canClose ? <BusyButton busy={busy === "close"} className={`${secondaryBtn} ${job.status === "open" ? "col-span-2" : ""}`} onClick={() => act("close", () => api.talentCloseJob(job.id))}>Close job</BusyButton> : null}
         </div>
+        {boostNote ? <Notice tone="info" text={boostNote} /> : null}
         {job.status === "open" && !config.freeAccess ? <p className="text-[11px] text-ink-500">Boosting shows your job first for {config.limits.boostDays} days.</p> : null}
         <FailureNote failure={failure} />
       </section>

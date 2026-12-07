@@ -1,7 +1,17 @@
 "use client";
 
-import type { SavedLocation, WorkMatchingMode, WorkPublicSettings, WorkService, WorkServiceType } from "@peebee/shared";
-import { Clock, LocateFixed, MapPin, Minus, Plus, ShieldCheck, Wallet } from "lucide-react";
+import {
+  cleanNeedsUtilities,
+  DEFAULT_CLEAN_UTILITY_FEES,
+  DEFAULT_WORK_BOOST_CONFIG,
+  type SavedLocation,
+  type WorkBoostTier,
+  type WorkMatchingMode,
+  type WorkPublicSettings,
+  type WorkService,
+  type WorkServiceType,
+} from "@peebee/shared";
+import { Clock, Droplets, LocateFixed, MapPin, Minus, Plus, ShieldCheck, Trash2, Wallet, Zap } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -9,6 +19,7 @@ import { api } from "../../lib/api";
 import { readBookPrefill } from "../../lib/clean-home";
 import { schedulePresets } from "../../lib/hive-home";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { WorkBoostCard } from "../fix/WorkBoostCard";
 import { cardClass, Notice, primaryBtn, Spinner, UnavailablePanel, WorkPage } from "./WorkUI";
 import { WorkTopUp } from "./WorkTopUp";
 import {
@@ -101,6 +112,11 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
   const [serviceId, setServiceId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [details, setDetails] = useState("");
+  const [waterSource, setWaterSource] = useState<"customer" | "provider">("customer");
+  const [powerSource, setPowerSource] = useState<"customer" | "provider">("customer");
+  const [wasteHandling, setWasteHandling] = useState<"bag_leave" | "haul_away">("bag_leave");
+  const [boostTier, setBoostTier] = useState<WorkBoostTier>("none");
+  const [urgentBonusUgx, setUrgentBonusUgx] = useState(0);
   // Place and category chosen on the Clean home arrive in the URL; the rest of the form is unchanged.
   const homePick = useMemo(() => (typeof window === "undefined" ? {} : readBookPrefill(window.location.search)), []);
   const [address, setAddress] = useState(homePick.address ?? "");
@@ -128,6 +144,28 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
   const chooseMatching = modes.length > 1;
   const effectiveMatching: WorkMatchingMode = chooseMatching && modes.includes(matching) ? matching : settings.defaultMatching;
 
+  const utilNeeds = useMemo(
+    () => (type === "clean" && service ? cleanNeedsUtilities(service.category, service.id) : { water: false, power: false, waste: false }),
+    [type, service],
+  );
+  const waterFeeUgx = settings.cleanWaterFeeUgx ?? DEFAULT_CLEAN_UTILITY_FEES.waterFeeUgx;
+  const powerFeeUgx = settings.cleanPowerFeeUgx ?? DEFAULT_CLEAN_UTILITY_FEES.powerFeeUgx;
+  const haulAwayFeeUgx = settings.cleanHaulAwayFeeUgx ?? DEFAULT_CLEAN_UTILITY_FEES.haulAwayFeeUgx;
+
+  const utilityExtraUgx =
+    (utilNeeds.water && waterSource === "provider" ? waterFeeUgx : 0) +
+    (utilNeeds.power && powerSource === "provider" ? powerFeeUgx : 0) +
+    (utilNeeds.waste && wasteHandling === "haul_away" ? haulAwayFeeUgx : 0);
+
+  const boostCfg = settings.boost ?? DEFAULT_WORK_BOOST_CONFIG;
+  const boostFeeUgx =
+    !boostCfg.enabled || boostTier === "none"
+      ? 0
+      : boostTier === "wide_invite"
+        ? boostCfg.wideInviteFeeUgx
+        : boostCfg.priorityFeeUgx;
+  const effectiveBonusUgx = boostCfg.enabled ? urgentBonusUgx : 0;
+
   useEffect(() => {
     api
       .getLocations()
@@ -138,6 +176,9 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
   function pickService(s: WorkService) {
     setServiceId(s.id);
     setQuantity(s.minQuantity);
+    setWaterSource("customer");
+    setPowerSource("customer");
+    setWasteHandling("bag_leave");
     setFailure(null);
     setLocalError(null);
   }
@@ -170,7 +211,9 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
   const minWhen = toLocalInput(new Date(Date.now() + (minLead + 1) * 60_000));
   const maxWhen = toLocalInput(new Date(Date.now() + settings.maxAdvanceDays * 86_400_000));
 
-  const payAmount = !service ? undefined : formatUgx(isQuote ? service.calloutFeeUgx : service.unitPriceUgx * effectiveQuantity);
+  const basePayUgx = !service ? 0 : isQuote ? service.calloutFeeUgx : service.unitPriceUgx * effectiveQuantity;
+  const totalUpfrontUgx = basePayUgx + (isQuote ? 0 : utilityExtraUgx) + effectiveBonusUgx + boostFeeUgx;
+  const payAmount = !service ? undefined : formatUgx(totalUpfrontUgx);
   const payLabel = !payAmount ? "" : isQuote ? `Book and hold ${payAmount}` : `Book and pay ${payAmount}`;
   // Steps are driven from the nav: a step button until a service is chosen, then solid gold to pay.
   useRegisterNavPrimaryAction(
@@ -212,6 +255,11 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
       lng: coords?.lng,
       scheduledFor,
       matchingMode: chooseMatching ? effectiveMatching : undefined,
+      ...(utilNeeds.water ? { waterSource } : {}),
+      ...(utilNeeds.power ? { powerSource } : {}),
+      ...(utilNeeds.waste ? { wasteHandling } : {}),
+      ...(boostTier !== "none" ? { boostTier } : {}),
+      ...(effectiveBonusUgx > 0 ? { urgentBonusUgx: effectiveBonusUgx } : {}),
     };
     // The same key for the same booking, so a retry or double tap never charges twice.
     // Changing anything about the booking is a new booking, so it gets a new key.
@@ -227,9 +275,8 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
       const f = workFailure(err);
       setFailure(f);
       if (f.topUp) {
-        const needed = service.pricingMode === "fixed" ? service.unitPriceUgx * effectiveQuantity : service.calloutFeeUgx;
         nonce.current += 1;
-        setTopUp(needed > 0 ? { needed, nonce: nonce.current } : null);
+        setTopUp(totalUpfrontUgx > 0 ? { needed: totalUpfrontUgx, nonce: nonce.current } : null);
       } else setTopUp(null);
       setBusy(false);
     }
@@ -321,6 +368,107 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
             </section>
           ) : null}
 
+          {utilNeeds.water || utilNeeds.power || utilNeeds.waste ? (
+            <section className={`${cardClass} space-y-3`} aria-label="Site utilities and waste">
+              <h2 className="text-xs font-bold uppercase tracking-wider">Site readiness (Kampala utility check)</h2>
+              {utilNeeds.water ? (
+                <div className="space-y-1.5">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <Droplets className="h-3.5 w-3.5 text-gold" aria-hidden /> Water on site (NWSC / tank)
+                  </p>
+                  <div className="grid grid-cols-2 gap-2" role="group" aria-label="Site water">
+                    <button
+                      type="button"
+                      aria-pressed={waterSource === "customer"}
+                      onClick={() => setWaterSource("customer")}
+                      className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
+                        waterSource === "customer" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                      }`}
+                    >
+                      Tap water on site
+                      <span className="block font-normal text-ink-500">Included</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={waterSource === "provider"}
+                      onClick={() => setWaterSource("provider")}
+                      className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
+                        waterSource === "provider" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                      }`}
+                    >
+                      Bring water
+                      <span className="block font-normal text-ink-500">{isQuote ? "Included in quote" : `+${formatUgx(waterFeeUgx)}`}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {utilNeeds.power ? (
+                <div className="space-y-1.5">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <Zap className="h-3.5 w-3.5 text-gold" aria-hidden /> Electricity on site (UMEME / Yaka)
+                  </p>
+                  <div className="grid grid-cols-2 gap-2" role="group" aria-label="Site electricity">
+                    <button
+                      type="button"
+                      aria-pressed={powerSource === "customer"}
+                      onClick={() => setPowerSource("customer")}
+                      className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
+                        powerSource === "customer" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                      }`}
+                    >
+                      Power on site
+                      <span className="block font-normal text-ink-500">Included</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={powerSource === "provider"}
+                      onClick={() => setPowerSource("provider")}
+                      className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
+                        powerSource === "provider" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                      }`}
+                    >
+                      Bring power / gen
+                      <span className="block font-normal text-ink-500">{isQuote ? "Included in quote" : `+${formatUgx(powerFeeUgx)}`}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {utilNeeds.waste ? (
+                <div className="space-y-1.5">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <Trash2 className="h-3.5 w-3.5 text-gold" aria-hidden /> Grass clippings & debris
+                  </p>
+                  <div className="grid grid-cols-2 gap-2" role="group" aria-label="Waste handling">
+                    <button
+                      type="button"
+                      aria-pressed={wasteHandling === "bag_leave"}
+                      onClick={() => setWasteHandling("bag_leave")}
+                      className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
+                        wasteHandling === "bag_leave" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                      }`}
+                    >
+                      Bag & leave at gate
+                      <span className="block font-normal text-ink-500">Included</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={wasteHandling === "haul_away"}
+                      onClick={() => setWasteHandling("haul_away")}
+                      className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
+                        wasteHandling === "haul_away" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                      }`}
+                    >
+                      Haul away off-site
+                      <span className="block font-normal text-ink-500">{isQuote ? "Included in quote" : `+${formatUgx(haulAwayFeeUgx)}`}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+
           <section className={`${cardClass} space-y-2`}>
             <label htmlFor="work-details" className="text-xs font-bold uppercase tracking-wider">
               2. Details {isQuote ? "(what needs doing?)" : "(optional)"}
@@ -331,7 +479,7 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
               onChange={(e) => setDetails(e.target.value)}
               maxLength={1000}
               rows={3}
-              placeholder={type === "fix" ? "Describe the problem so the provider can prepare" : "Anything the provider should know"}
+              placeholder={type === "fix" ? "Describe the problem so the provider can prepare" : "Gate instructions, surface material, pet warning, or specific stains"}
               className={fieldClass}
             />
           </section>
@@ -462,7 +610,23 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
             </section>
           ) : null}
 
-          <PriceSummary service={service} quantity={effectiveQuantity} settings={settings} />
+          <WorkBoostCard
+            config={settings.boost}
+            boostTier={boostTier}
+            onBoostTier={setBoostTier}
+            urgentBonusUgx={urgentBonusUgx}
+            onUrgentBonus={setUrgentBonusUgx}
+            compact
+          />
+
+          <PriceSummary
+            service={service}
+            quantity={effectiveQuantity}
+            settings={settings}
+            utilityExtraUgx={isQuote ? 0 : utilityExtraUgx}
+            urgentBonusUgx={effectiveBonusUgx}
+            boostFeeUgx={boostFeeUgx}
+          />
 
           <Notice text={localError ?? undefined} />
           <Notice failure={failure} inlineTopUp={!!topUp} />
@@ -489,9 +653,24 @@ function hoursLabelMinutes(minutes: number): string {
   return `${minutes} minutes`;
 }
 
-function PriceSummary({ service, quantity, settings }: { service: WorkService; quantity: number; settings: WorkPublicSettings }) {
+function PriceSummary({
+  service,
+  quantity,
+  settings,
+  utilityExtraUgx,
+  urgentBonusUgx,
+  boostFeeUgx,
+}: {
+  service: WorkService;
+  quantity: number;
+  settings: WorkPublicSettings;
+  utilityExtraUgx: number;
+  urgentBonusUgx: number;
+  boostFeeUgx: number;
+}) {
   if (service.pricingMode === "fixed") {
-    const total = service.unitPriceUgx * quantity;
+    const base = service.unitPriceUgx * quantity;
+    const total = base + utilityExtraUgx + urgentBonusUgx + boostFeeUgx;
     return (
       <section className={`${cardClass} space-y-2`} aria-label="Price">
         <h2 className="text-xs font-bold uppercase tracking-wider">Price</h2>
@@ -499,19 +678,60 @@ function PriceSummary({ service, quantity, settings }: { service: WorkService; q
           <span className="text-ink-500">
             {formatUgx(service.unitPriceUgx)} x {quantity}
           </span>
+          <span className="font-semibold text-ink">{formatUgx(base)}</span>
+        </div>
+        {utilityExtraUgx > 0 ? (
+          <div className="flex justify-between text-xs text-ink-500">
+            <span>Site utilities / haul-away</span>
+            <span>+{formatUgx(utilityExtraUgx)}</span>
+          </div>
+        ) : null}
+        {urgentBonusUgx > 0 ? (
+          <div className="flex justify-between text-xs text-ink-500">
+            <span>Urgent Express Bonus (escrow)</span>
+            <span>+{formatUgx(urgentBonusUgx)}</span>
+          </div>
+        ) : null}
+        {boostFeeUgx > 0 ? (
+          <div className="flex justify-between text-xs text-ink-500">
+            <span>Boost visibility fee</span>
+            <span>+{formatUgx(boostFeeUgx)}</span>
+          </div>
+        ) : null}
+        <div className="flex justify-between border-t border-[var(--border-faint)] pt-2 text-sm">
+          <span className="font-bold">Total due now</span>
           <span className="font-bold text-gold">{formatUgx(total)}</span>
         </div>
-        <p className="text-xs leading-relaxed text-ink-500">The full price is held from your wallet when you book. If nobody takes the job, you are refunded.</p>
+        <p className="text-xs leading-relaxed text-ink-500">The job amount is held safely in escrow when you book. If nobody takes the job, your held funds are refunded.</p>
       </section>
     );
   }
+  const totalNow = service.calloutFeeUgx + urgentBonusUgx + boostFeeUgx;
   return (
     <section className={`${cardClass} space-y-2`} aria-label="Price">
       <h2 className="text-xs font-bold uppercase tracking-wider">Price</h2>
       <div className="flex justify-between text-sm">
         <span className="text-ink-500">Call-out fee held now</span>
-        <span className="font-bold text-gold">{service.calloutFeeUgx > 0 ? formatUgx(service.calloutFeeUgx) : "None"}</span>
+        <span className="font-semibold text-ink">{service.calloutFeeUgx > 0 ? formatUgx(service.calloutFeeUgx) : "None"}</span>
       </div>
+      {urgentBonusUgx > 0 ? (
+        <div className="flex justify-between text-xs text-ink-500">
+          <span>Urgent Express Bonus (escrow)</span>
+          <span>+{formatUgx(urgentBonusUgx)}</span>
+        </div>
+      ) : null}
+      {boostFeeUgx > 0 ? (
+        <div className="flex justify-between text-xs text-ink-500">
+          <span>Boost visibility fee</span>
+          <span>+{formatUgx(boostFeeUgx)}</span>
+        </div>
+      ) : null}
+      {totalNow !== service.calloutFeeUgx ? (
+        <div className="flex justify-between border-t border-[var(--border-faint)] pt-2 text-sm">
+          <span className="font-bold">Total due now</span>
+          <span className="font-bold text-gold">{formatUgx(totalNow)}</span>
+        </div>
+      ) : null}
       <p className="text-xs leading-relaxed text-ink-500">
         This job is priced after inspection. The provider comes to look at the work and sends you a quote{settings.quoteValidHours ? `, valid for ${hoursLabel(settings.quoteValidHours)}` : ""}.
         {service.calloutFeeUgx > 0

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { isFixQuoteJob } from "@peebee/shared";
+import { isFixQuoteJob, parseQuoteBreakdown, sumQuoteItems, type WorkQuoteBreakdown, type WorkQuoteQuestion } from "@peebee/shared";
 import { z } from "zod";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
@@ -275,9 +275,27 @@ providerRoutes.get("/provider/jobs/open", async (c) => {
   if ("error" in w) return c.json(w.error, w.status);
   if (w.ctx.role !== "owner") return c.json({ error: "forbidden", message: "Only the account owner can take new jobs." }, 403);
   const jobs = await openJobsFor(w.ctx.provider, w.settings);
+  const [hasBreakdown, hasSaved] = await Promise.all([
+    hasColumn("work_offers", "quote_breakdown"),
+    hasTable("work_saved_jobs"),
+  ]);
+  const offerSql = hasBreakdown
+    ? "SELECT job_id, price_ugx, eta_minutes, status, quote_breakdown FROM work_offers WHERE provider_id = ?"
+    : "SELECT job_id, price_ugx, eta_minutes, status FROM work_offers WHERE provider_id = ?";
   const offers = new Map(
-    ((await db.execute({ sql: "SELECT job_id, price_ugx, eta_minutes, status FROM work_offers WHERE provider_id = ?", args: [w.ctx.provider.id] })).rows as Row[]).map((o) => [String(o.job_id), o]),
+    ((await db.execute({ sql: offerSql, args: [w.ctx.provider.id] })).rows as Row[]).map((o) => [
+      String(o.job_id),
+      {
+        price_ugx: Number(o.price_ugx),
+        eta_minutes: o.eta_minutes == null ? null : Number(o.eta_minutes),
+        status: String(o.status),
+        quote_breakdown: parseQuoteBreakdown(o.quote_breakdown),
+      },
+    ]),
   );
+  const savedSet = hasSaved
+    ? new Set(((await db.execute({ sql: "SELECT job_id FROM work_saved_jobs WHERE provider_id = ?", args: [w.ctx.provider.id] })).rows as Row[]).map((r) => String(r.job_id)))
+    : new Set<string>();
   const ids = jobs.map((j) => String(j.id));
   const counts = new Map<string, number>();
   if (ids.length) {
@@ -298,6 +316,7 @@ providerRoutes.get("/provider/jobs/open", async (c) => {
         offerCount,
         quotesFull: fix && offerCount >= w.settings.fixMaxQuotes && !offers.has(String(j.id)),
         minQuoteUgx: fix ? w.settings.fixMinQuoteUgx : null,
+        savedByMe: savedSet.has(String(j.id)),
       };
     })),
     quoteWindowMinutes: w.settings.fixQuoteWindowMinutes,
@@ -339,8 +358,46 @@ providerRoutes.get("/provider/jobs/:id", async (c) => {
     job = (await openJobsFor(ctx.provider, settings)).find((j) => j.id === id) ?? null;
   }
   if (!job) return c.json({ error: "not_found", message: "Job not found." }, 404);
-  const myOffer = (await db.execute({ sql: "SELECT price_ugx, eta_minutes, message, status FROM work_offers WHERE job_id = ? AND provider_id = ?", args: [job.id, ctx.provider.id] })).rows[0] ?? null;
-  return c.json({ job: { ...(await jobView(job, "provider", providerViewOpts(ctx.provider))), myOffer }, role: ctx.role });
+  const [hasBreakdown, hasQuestions, hasSaved] = await Promise.all([
+    hasColumn("work_offers", "quote_breakdown"),
+    hasTable("work_quote_questions"),
+    hasTable("work_saved_jobs"),
+  ]);
+  const offerRow = (await db.execute({
+    sql: hasBreakdown
+      ? "SELECT id, price_ugx, eta_minutes, message, status, quote_breakdown FROM work_offers WHERE job_id = ? AND provider_id = ?"
+      : "SELECT id, price_ugx, eta_minutes, message, status FROM work_offers WHERE job_id = ? AND provider_id = ?",
+    args: [job.id, ctx.provider.id],
+  })).rows[0] as Row | undefined;
+  const myOffer = offerRow
+    ? {
+        id: String(offerRow.id),
+        price_ugx: Number(offerRow.price_ugx),
+        eta_minutes: offerRow.eta_minutes == null ? null : Number(offerRow.eta_minutes),
+        message: offerRow.message ?? "",
+        status: String(offerRow.status),
+        quote_breakdown: parseQuoteBreakdown(offerRow.quote_breakdown),
+      }
+    : null;
+  let questions: WorkQuoteQuestion[] = [];
+  if (offerRow && hasQuestions) {
+    const qRows = (await db.execute({
+      sql: "SELECT id, offer_id, sender_kind, body, created_at FROM work_quote_questions WHERE offer_id = ? ORDER BY created_at, rowid",
+      args: [offerRow.id],
+    })).rows as Row[];
+    questions = qRows.map((q) => ({
+      id: String(q.id),
+      offerId: String(q.offer_id),
+      senderKind: q.sender_kind === "provider" ? "provider" : "customer",
+      body: String(q.body),
+      createdAt: String(q.created_at),
+    }));
+  }
+  const savedByMe = hasSaved
+    ? (await db.execute({ sql: "SELECT 1 FROM work_saved_jobs WHERE provider_id = ? AND job_id = ? LIMIT 1", args: [ctx.provider.id, job.id] })).rows.length > 0
+    : false;
+  const view = await jobView(job, "provider", providerViewOpts(ctx.provider));
+  return c.json({ job: { ...view, myOffer, savedByMe }, role: ctx.role, questions, revisions: view.revisions });
 });
 
 providerRoutes.post("/provider/jobs/:id/accept", async (c) => {
@@ -362,29 +419,57 @@ providerRoutes.post("/provider/jobs/:id/accept", async (c) => {
  * Inserts or updates one offer. For a capped Fix job the count check is inside the INSERT,
  * so two pros racing for the last slot cannot both succeed.
  */
-async function placeOffer(job: Row, providerId: string, price: number, eta: number | null, message: string, maxQuotes: number | null): Promise<"ok" | "full"> {
-  const versioned = await hasColumn("work_offers", "version");
+async function placeOffer(
+  job: Row,
+  providerId: string,
+  price: number,
+  eta: number | null,
+  message: string,
+  maxQuotes: number | null,
+  breakdown: WorkQuoteBreakdown | null,
+): Promise<"ok" | "full"> {
+  const [versioned, hasBreakdown] = await Promise.all([
+    hasColumn("work_offers", "version"),
+    hasColumn("work_offers", "quote_breakdown"),
+  ]);
   const cap = maxQuotes ?? 1_000_000;
-  const sql = versioned
-    ? `INSERT INTO work_offers (id, job_id, provider_id, price_ugx, eta_minutes, message, status, version)
-       SELECT ?, ?, ?, ?, ?, ?, 'pending', 1
-       WHERE (SELECT COUNT(*) FROM work_offers WHERE job_id = ? AND status = 'pending' AND provider_id != ?) < ?
-       ON CONFLICT(job_id, provider_id) DO UPDATE SET
-         price_ugx = excluded.price_ugx, eta_minutes = excluded.eta_minutes, message = excluded.message,
-         status = 'pending', version = work_offers.version + 1`
-    : `INSERT INTO work_offers (id, job_id, provider_id, price_ugx, eta_minutes, message, status)
-       SELECT ?, ?, ?, ?, ?, ?, 'pending'
-       WHERE (SELECT COUNT(*) FROM work_offers WHERE job_id = ? AND status = 'pending' AND provider_id != ?) < ?
-       ON CONFLICT(job_id, provider_id) DO UPDATE SET
-         price_ugx = excluded.price_ugx, eta_minutes = excluded.eta_minutes, message = excluded.message, status = 'pending'`;
-  const res = await db.execute({
-    sql,
-    args: [newId("wof"), job.id, providerId, price, eta, message, job.id, providerId, cap],
-  });
+  const breakdownJson = breakdown ? JSON.stringify(breakdown) : null;
+  let sql: string;
+  let args: unknown[];
+  if (versioned && hasBreakdown) {
+    sql = `INSERT INTO work_offers (id, job_id, provider_id, price_ugx, eta_minutes, message, status, version, quote_breakdown)
+           SELECT ?, ?, ?, ?, ?, ?, 'pending', 1, ?
+           WHERE (SELECT COUNT(*) FROM work_offers WHERE job_id = ? AND status = 'pending' AND provider_id != ?) < ?
+           ON CONFLICT(job_id, provider_id) DO UPDATE SET
+             price_ugx = excluded.price_ugx, eta_minutes = excluded.eta_minutes, message = excluded.message,
+             quote_breakdown = excluded.quote_breakdown, status = 'pending', version = work_offers.version + 1`;
+    args = [newId("wof"), job.id, providerId, price, eta, message, breakdownJson, job.id, providerId, cap];
+  } else if (versioned) {
+    sql = `INSERT INTO work_offers (id, job_id, provider_id, price_ugx, eta_minutes, message, status, version)
+           SELECT ?, ?, ?, ?, ?, ?, 'pending', 1
+           WHERE (SELECT COUNT(*) FROM work_offers WHERE job_id = ? AND status = 'pending' AND provider_id != ?) < ?
+           ON CONFLICT(job_id, provider_id) DO UPDATE SET
+             price_ugx = excluded.price_ugx, eta_minutes = excluded.eta_minutes, message = excluded.message,
+             status = 'pending', version = work_offers.version + 1`;
+    args = [newId("wof"), job.id, providerId, price, eta, message, job.id, providerId, cap];
+  } else {
+    sql = `INSERT INTO work_offers (id, job_id, provider_id, price_ugx, eta_minutes, message, status)
+           SELECT ?, ?, ?, ?, ?, ?, 'pending'
+           WHERE (SELECT COUNT(*) FROM work_offers WHERE job_id = ? AND status = 'pending' AND provider_id != ?) < ?
+           ON CONFLICT(job_id, provider_id) DO UPDATE SET
+             price_ugx = excluded.price_ugx, eta_minutes = excluded.eta_minutes, message = excluded.message, status = 'pending'`;
+    args = [newId("wof"), job.id, providerId, price, eta, message, job.id, providerId, cap];
+  }
+  const res = await db.execute({ sql, args: args as never });
   return (res.rowsAffected ?? 0) > 0 ? "ok" : "full";
 }
 
-const offerSchema = z.object({ priceUgx: z.number().int().min(1).max(1_000_000_000).optional(), etaMinutes: z.number().int().min(1).max(10080).optional(), message: z.string().max(300).default("") });
+const offerSchema = z.object({
+  priceUgx: z.number().int().min(1).max(1_000_000_000).optional(),
+  etaMinutes: z.number().int().min(1).max(10080).optional(),
+  message: z.string().max(300).default(""),
+  quoteBreakdown: z.unknown().optional(),
+});
 
 providerRoutes.post("/provider/jobs/:id/offer", async (c) => {
   const w = await working(c);
@@ -403,18 +488,20 @@ providerRoutes.post("/provider/jobs/:id/offer", async (c) => {
     }
   }
 
-  // A fixed-price job has one price; a quote job needs the provider's own.
+  const breakdown = parseQuoteBreakdown(parsed.data.quoteBreakdown);
+  // A fixed-price job has one price; a quote job needs the provider's own (or the sum of their itemised lines).
   let price = Number(job.price_ugx);
   if (job.pricing_mode === "quote") {
-    price = parsed.data.priceUgx ?? 0;
+    const itemSum = breakdown && breakdown.items.length > 0 ? sumQuoteItems(breakdown.items) : 0;
+    price = parsed.data.priceUgx ?? itemSum;
     const floor = isFixQuoteJob(job) ? Math.max(Number(job.callout_fee_ugx), w.settings.fixMinQuoteUgx) : Math.max(1, Number(job.callout_fee_ugx));
     if (price < floor || price > w.settings.maxQuoteUgx) {
       return c.json({ error: "invalid_price", message: `Quote between ${floor.toLocaleString("en-UG")} and ${w.settings.maxQuoteUgx.toLocaleString("en-UG")} UGX.` }, 400);
     }
   }
-  const placed = await placeOffer(job, String(w.ctx.provider.id), price, parsed.data.etaMinutes ?? null, parsed.data.message, isFixQuoteJob(job) ? w.settings.fixMaxQuotes : null);
+  const placed = await placeOffer(job, String(w.ctx.provider.id), price, parsed.data.etaMinutes ?? null, parsed.data.message, isFixQuoteJob(job) ? w.settings.fixMaxQuotes : null, breakdown);
   if (placed === "full") return c.json({ error: "quotes_full", message: "This job already has enough quotes." }, 409);
-  await logEvent(String(job.id), c.get("user").sub, "provider", "offered", { providerId: w.ctx.provider.id, priceUgx: price });
+  await logEvent(String(job.id), c.get("user").sub, "provider", "offered", { providerId: w.ctx.provider.id, priceUgx: price, itemised: Boolean(breakdown?.items.length) });
   notifyCustomer(job, "You have a new offer", String(job.service_name));
   return c.json({ ok: true, priceUgx: price });
 });
@@ -430,21 +517,24 @@ providerRoutes.post("/provider/jobs/:id/quote", async (c) => {
   const w = await working(c);
   if ("error" in w) return c.json(w.error, w.status);
   if (w.ctx.role !== "owner") return c.json({ error: "forbidden", message: "Only the account owner can quote." }, 403);
-  const parsed = z.object({ priceUgx: z.number().int().min(1).max(1_000_000_000) }).safeParse(await c.req.json().catch(() => ({})));
+  const parsed = z.object({ priceUgx: z.number().int().min(1).max(1_000_000_000).optional(), quoteBreakdown: z.unknown().optional() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", message: "Enter your price in UGX." }, 400);
   const job = await myJob(w.ctx, c.get("user").sub, c.req.param("id") as string);
   if (!job) return c.json({ error: "not_found", message: "Job not found." }, 404);
   if (job.pricing_mode !== "quote" || !["assigned", "quoted"].includes(String(job.status))) return c.json({ error: "cannot_quote", message: "This job isn't waiting for a quote." }, 409);
-  const price = parsed.data.priceUgx;
-  if (price < Number(job.callout_fee_ugx) || price > w.settings.maxQuoteUgx) {
+  const breakdown = parseQuoteBreakdown(parsed.data.quoteBreakdown);
+  const itemSum = breakdown && breakdown.items.length > 0 ? sumQuoteItems(breakdown.items) : 0;
+  const baseQuote = parsed.data.priceUgx ?? itemSum;
+  if (baseQuote < Number(job.callout_fee_ugx) || baseQuote > w.settings.maxQuoteUgx) {
     return c.json({ error: "invalid_price", message: `Quote between ${Number(job.callout_fee_ugx).toLocaleString("en-UG")} and ${w.settings.maxQuoteUgx.toLocaleString("en-UG")} UGX.` }, 400);
   }
+  const totalWithBonus = baseQuote + Math.max(0, Number(job.urgent_bonus_ugx ?? 0));
   const ok = await transition({
-    jobId: String(job.id), from: ["assigned", "quoted"], to: "quoted", set: { price_ugx: price, quoted_at: toDb(), quote_expires_at: inHours(w.settings.quoteValidHours) },
-    environment: job.environment === "sandbox" ? "sandbox" : "live", actor: { id: c.get("user").sub, kind: "provider" }, action: "quoted", detail: { priceUgx: price },
+    jobId: String(job.id), from: ["assigned", "quoted"], to: "quoted", set: { price_ugx: totalWithBonus, quoted_at: toDb(), quote_expires_at: inHours(w.settings.quoteValidHours) },
+    environment: job.environment === "sandbox" ? "sandbox" : "live", actor: { id: c.get("user").sub, kind: "provider" }, action: "quoted", detail: { priceUgx: totalWithBonus, quoteBreakdown: breakdown },
   });
   if (!ok) return c.json({ error: "cannot_quote", message: "This job just changed. Refresh and try again." }, 409);
-  notifyCustomer(job, "Your quote is ready", `${job.service_name}: UGX ${price.toLocaleString("en-UG")}`);
+  notifyCustomer(job, "Your quote is ready", `${job.service_name}: UGX ${totalWithBonus.toLocaleString("en-UG")}`);
   return c.json({ job: await jobView((await getJob(String(job.id))) as Row, "provider", providerViewOpts(w.ctx.provider)) });
 });
 
@@ -480,16 +570,27 @@ async function progress(c: any, from: string, to: "in_progress" | "completed") {
     }
   }
   const now = toDb();
-  const body = (await c.req.json().catch(() => ({}))) as { note?: string; code?: string };
+  const body = (await c.req.json().catch(() => ({}))) as { note?: string; code?: string; checklist?: unknown; partsNote?: unknown };
   if (to === "completed" && settings.fixFinishCodeRequired && job.finish_code) {
     const verdict = await checkFinishCode(String(job.id), String(body.code ?? "").replace(/\D/g, ""), String(job.finish_code), settings.fixFinishCodeAttempts, settings.fixFinishCodeLockMinutes);
     if (!verdict.ok) return c.json({ error: verdict.error, message: verdict.message, retryAfterSeconds: verdict.retryAfterSeconds }, verdict.status);
   }
+  const completionCols: Record<string, unknown> = {};
+  if (to === "completed") {
+    const checklist = Array.isArray(body.checklist)
+      ? body.checklist.map((x) => String(x ?? "").trim().slice(0, 100)).filter(Boolean).slice(0, 12)
+      : [];
+    const partsNote = typeof body.partsNote === "string" ? body.partsNote.trim().slice(0, 400) : "";
+    if ((checklist.length > 0 || partsNote) && (await hasColumn("work_jobs", "completion_report"))) {
+      completionCols.completion_report = JSON.stringify({ checklist, partsNote, completedAt: now });
+    }
+  }
   const ok = await transition({
     jobId: String(job.id), from: [from], to,
-    set: to === "in_progress" ? { started_at: now } : { completed_at: now, confirm_by: inHours(payoutReleaseHours(settings)) },
+    set: to === "in_progress" ? { started_at: now } : { completed_at: now, confirm_by: inHours(payoutReleaseHours(settings)), ...completionCols },
     environment: job.environment === "sandbox" ? "sandbox" : "live",
-    actor: { id: user.sub, kind: ctx.role === "owner" ? "provider" : "worker" }, action: to === "in_progress" ? "started" : "completed", detail: body.note ? { note: String(body.note).slice(0, 300) } : undefined,
+    actor: { id: user.sub, kind: ctx.role === "owner" ? "provider" : "worker" }, action: to === "in_progress" ? "started" : "completed",
+    detail: body.note ? { note: String(body.note).slice(0, 300) } : undefined,
   });
   if (!ok) return c.json({ error: "wrong_state", message: to === "in_progress" ? "This job isn't ready to start (it may still need a quote or payment)." : "This job isn't in progress." }, 409);
   notifyCustomer(job, to === "in_progress" ? "Your job has started" : "Your job is done — please confirm", String(job.service_name));

@@ -2,12 +2,14 @@
 
 export const CLEAN_BOOK = "/services/clean/book";
 
-export type CleanCategoryId = "house" | "office" | "car" | "household";
+export type CleanCategoryId = "house" | "office" | "car" | "household" | "fumigation" | "compound";
 export const CLEAN_TILES: { id: CleanCategoryId; label: string }[] = [
   { id: "house", label: "Home" },
   { id: "office", label: "Office" },
   { id: "car", label: "Car" },
   { id: "household", label: "Household" },
+  { id: "fumigation", label: "Fumigation" },
+  { id: "compound", label: "Compound" },
 ];
 
 type PriceSource = { category: string; pricingMode: "fixed" | "quote"; unitPriceUgx: number; calloutFeeUgx: number };
