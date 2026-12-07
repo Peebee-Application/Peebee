@@ -11,7 +11,7 @@
 }
 .wallet-root .w-hero { min-height: 216px; padding: 18px 20px 20px; }
 .wallet-root .w-band { min-height: 168px; padding: 20px 16px 28px; }
-.wallet-root .w-dim { color: rgb(var(--color-cream) / 0.62); }
+.wallet-root .w-dim { color: rgb(var(--color-ink-500)); }
 .wallet-root .w-cur { color: rgb(var(--color-cream) / 0.5); font-weight: 700; font-size: 18px; }
 .wallet-root .w-amt { font-size: 46px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.05; }
 .wallet-root .w-pill {
@@ -19,7 +19,7 @@
   gap: 8px; font-size: 15px; font-weight: 700;
 }
 .wallet-root .w-pill-send { background: rgb(var(--color-gold)); color: rgb(var(--color-ink)); box-shadow: 0 6px 20px -2px rgb(var(--color-gold) / 0.4); }
-.wallet-root .w-pill-ghost { background: rgb(255 255 255 / 0.08); border: 1px solid rgb(255 255 255 / 0.16); color: rgb(var(--color-cream)); }
+.wallet-root .w-pill-ghost { background: rgb(var(--surface-muted)); border: 1px solid var(--border-faint); color: rgb(var(--color-ink)); }
 .wallet-root .w-card,
 .wallet-root .w-row,
 .wallet-root .w-sheet,
@@ -34,17 +34,17 @@
 .wallet-root .w-acard { position: relative; height: 132px; border-radius: 24px; overflow: hidden; padding: 16px 18px; }
 .wallet-root .w-acard .rings { position: absolute; right: -40px; top: 50%; width: 210px; height: 210px; transform: translateY(-50%); }
 .wallet-root .w-acard .rings span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 999px; border: 1.5px solid var(--ring); }
-.wallet-root .w-gold { background: linear-gradient(135deg, rgb(var(--color-gold-400)), rgb(var(--color-gold))); color: rgb(var(--color-ink)); --ring: rgb(255 255 255 / 0.35); --btn: rgb(255 255 255 / 0.28); box-shadow: 0 16px 30px -12px rgb(var(--color-gold) / 0.6); }
-.wallet-root .w-slate { background: linear-gradient(135deg, rgb(var(--color-ink-500)), rgb(var(--color-black-700))); color: #fff; --ring: rgb(255 255 255 / 0.18); --btn: rgb(255 255 255 / 0.14); box-shadow: 0 16px 30px -12px rgb(var(--color-ink-500) / 0.65); }
+.wallet-root .w-gold { background: linear-gradient(135deg, rgb(var(--color-gold-400)), rgb(var(--color-gold))); color: rgb(var(--color-ink-gold)); --ring: rgb(255 255 255 / 0.35); --btn: rgb(255 255 255 / 0.28); box-shadow: 0 16px 30px -12px rgb(var(--color-gold) / 0.6); }
+.wallet-root .w-slate { background: linear-gradient(135deg, rgb(var(--color-ink-gold) / 0.86), rgb(var(--color-ink-gold))); color: #fff; --ring: rgb(255 255 255 / 0.18); --btn: rgb(255 255 255 / 0.14); box-shadow: 0 16px 30px -12px rgb(var(--color-ink-500) / 0.65); }
 .wallet-root .w-cream { background: linear-gradient(135deg, rgb(var(--color-cream-50)), rgb(var(--color-cream-100))); color: rgb(var(--color-ink)); --ring: rgb(10 10 10 / 0.08); --btn: rgb(10 10 10 / 0.06); border: 1px solid var(--border-faint); box-shadow: 0 16px 30px -12px rgb(10 10 10 / 0.18); }
 .wallet-root .w-frozen { filter: saturate(0.4); }
 .wallet-root .w-round { width: 36px; height: 36px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: var(--btn); }
 .wallet-root .w-key {
-  height: 50px; border-radius: 16px; background: #2a2a2d; color: #faf8ef; font-size: 23px; font-weight: 700;
-  border: 1px solid rgba(247, 243, 238, 0.08);
+  height: 50px; border-radius: 16px; background: rgb(var(--surface-muted)); color: rgb(var(--color-ink)); font-size: 23px; font-weight: 700;
+  border: 1px solid var(--border-faint);
 }
-.wallet-root .w-key:active, .wallet-root .w-key.is-pressed { background: #3a3a3e; transform: scale(0.96); }
-.wallet-root .w-op { height: 42px; border-radius: 999px; background: #2a2a2d; color: #faf8ef; font-size: 20px; font-weight: 700; }
+.wallet-root .w-key:active, .wallet-root .w-key.is-pressed { background: rgb(var(--color-gold) / 0.22); transform: scale(0.96); }
+.wallet-root .w-op { height: 42px; border-radius: 999px; background: rgb(var(--surface-muted)); color: rgb(var(--color-ink)); font-size: 20px; font-weight: 700; }
 .wallet-root .w-op.on { background: rgb(var(--color-gold) / 0.2); box-shadow: inset 0 0 0 1.5px rgb(var(--color-gold) / 0.6); }
 .wallet-root .w-chip {
   display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border-radius: 999px;
@@ -70,7 +70,7 @@
 .wallet-root.w-canvas {
   min-height: calc(100dvh - 4rem);
   background: transparent;
-  color: var(--wallet-fg, #faf8ef);
+  color: rgb(var(--color-ink));
   padding-bottom: 8px;
 }
 .wallet-root .w-mast { padding: 8px 20px 20px; }
@@ -97,31 +97,31 @@
   min-height: 100px;
   padding: 16px;
   border-radius: 24px;
-  background: #232326;
-  color: #faf8ef;
-  border: 1px solid rgba(247, 243, 238, 0.1);
+  background: rgb(var(--surface-card));
+  color: rgb(var(--color-ink));
+  border: 1px solid var(--border-faint);
   text-align: left;
 }
 .wallet-root .w-tile-icon {
   width: 36px; height: 36px; border-radius: 12px;
   display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(212, 165, 42, 0.16); color: #e8d48a;
+  background: rgb(var(--color-gold) / 0.2); color: rgb(var(--color-ink));
 }
 .wallet-root .w-tile-label { font-size: 15px; font-weight: 700; }
 .wallet-root .w-lift {
-  background: #232326;
-  color: #faf8ef;
-  border: 1px solid rgba(247, 243, 238, 0.1);
+  background: rgb(var(--surface-card));
+  color: rgb(var(--color-ink));
+  border: 1px solid var(--border-faint);
   box-shadow: none;
 }
-.wallet-root .w-lift .text-ink-500, .wallet-root .w-lift .w-dim { color: rgba(250, 248, 239, 0.62); }
+.wallet-root .w-lift .text-ink-500, .wallet-root .w-lift .w-dim { color: rgb(var(--color-ink-500)); }
 .wallet-root .w-section-title { margin: 8px 20px 10px; font-size: 18px; font-weight: 800; }
 .wallet-root .w-chiprow { display: flex; gap: 8px; padding: 0 20px 12px; }
 .wallet-root .w-filter {
   height: 36px; padding: 0 16px; border-radius: 999px; font-size: 13px; font-weight: 800;
-  background: #2a2a2d; color: #faf8ef; border: 0;
+  background: rgb(var(--surface-muted)); color: rgb(var(--color-ink)); border: 0;
 }
-.wallet-root .w-filter.on { background: #0a0a0a; color: #faf8ef; }
+.wallet-root .w-filter.on { background: rgb(var(--color-ink)); color: rgb(var(--color-cream)); }
 .wallet-root .w-day { margin: 16px 20px 6px; font-size: 13px; font-weight: 700; opacity: .7; }
 .wallet-root .w-infield {
   position: relative;
@@ -130,9 +130,9 @@
   min-height: 56px;
   padding: 0 16px;
   border-radius: 16px;
-  background: #2a2a2d;
-  border: 1px solid rgba(247, 243, 238, 0.12);
-  color: #fff;
+  background: rgb(var(--surface-muted));
+  border: 1px solid var(--border-faint);
+  color: rgb(var(--color-ink));
 }
 .wallet-root .w-infield input {
   width: 100%;
@@ -155,8 +155,8 @@
   height: 40px;
   padding: 0 14px;
   border-radius: 999px;
-  background: var(--wallet-new-bg, rgb(var(--color-gold)));
-  color: var(--wallet-new-fg, rgb(var(--color-ink-gold)));
+  background: rgb(var(--color-gold));
+  color: rgb(var(--color-ink-gold));
   font-size: 13px;
   font-weight: 800;
   display: inline-flex;
@@ -171,9 +171,9 @@
   padding: 0 14px;
   min-height: 48px;
   border-radius: 16px;
-  background: #2a2a2d;
-  border: 1px solid rgba(247, 243, 238, 0.12);
-  color: #fff;
+  background: rgb(var(--surface-muted));
+  border: 1px solid var(--border-faint);
+  color: rgb(var(--color-ink));
 }
 .wallet-root .w-search input {
   width: 100%; height: 48px; background: transparent; border: 0; outline: none; color: inherit; padding: 0;
@@ -181,38 +181,38 @@
 .wallet-root .w-search input::placeholder { color: #a0a4aa; }
 .wallet-root .w-steps { display: flex; align-items: center; gap: 0; padding: 0 20px 18px; margin: 0; list-style: none; font-size: 12px; font-weight: 700; }
 .wallet-root .w-step { display: inline-flex; align-items: center; gap: 6px; opacity: .45; }
-.wallet-root .w-step.on { opacity: 1; color: var(--wallet-step-on, rgb(var(--color-gold))); }
+.wallet-root .w-step.on { opacity: 1; color: rgb(var(--color-ink)); }
 .wallet-root .w-step.done { opacity: .8; }
 .wallet-root .w-step-dot { width: 7px; height: 7px; border-radius: 99px; background: currentColor; }
 .wallet-root .w-step-line { width: 16px; height: 1px; margin: 0 6px; background: currentColor; opacity: .5; }
 .wallet-root .w-pick {
   display: flex; align-items: center; gap: 12px; width: 100%;
   min-height: 64px; padding: 8px 14px; border-radius: 20px; text-align: left;
-  background: #232326; color: #faf8ef; border: 1px solid rgba(247, 243, 238, 0.1);
+  background: rgb(var(--surface-card)); color: rgb(var(--color-ink)); border: 1px solid var(--border-faint);
 }
 .wallet-root .w-pick-kicker { display: block; font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; opacity: .55; }
 .wallet-root .w-amount-box {
   display: flex; align-items: baseline; gap: 8px; min-height: 76px; padding: 16px 18px;
-  border-radius: 20px; background: #232326; color: #faf8ef; border: 1px solid rgba(247, 243, 238, 0.1);
+  border-radius: 20px; background: rgb(var(--surface-card)); color: rgb(var(--color-ink)); border: 1px solid var(--border-faint);
 }
 .wallet-root .w-amount-box .w-amt { font-size: 32px; }
 .wallet-root .w-amount-box .w-amt.is-empty { opacity: .35; }
 .wallet-root .w-amtchip {
   height: 40px; padding: 0 16px; border-radius: 999px; font-size: 14px; font-weight: 800;
-  background: #2a2a2d; color: #faf8ef; border: 1px solid rgba(247, 243, 238, 0.1);
+  background: rgb(var(--surface-muted)); color: rgb(var(--color-ink)); border: 1px solid var(--border-faint);
 }
 .wallet-root .w-amtchip.on { background: rgb(var(--color-gold)); color: rgb(var(--color-ink)); border-color: transparent; }
 .wallet-root .w-cta {
   height: 52px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
   gap: 8px; font-size: 16px; font-weight: 800;
-  background: var(--wallet-new-bg, rgb(var(--color-gold)));
-  color: var(--wallet-new-fg, rgb(var(--color-ink-gold)));
+  background: rgb(var(--color-gold));
+  color: rgb(var(--color-ink-gold));
 }
 
-/* v5 sheets: charcoal on the wallet canvas, never a bright white card. */
+/* v5 sheets: surface tokens, so they follow light and dark mode. */
 .wallet-root .w-sheet {
-  background: #1c1c1e;
-  color: #faf8ef;
-  border: 1px solid rgba(247, 243, 238, 0.1);
-  box-shadow: 0 -16px 40px rgb(0 0 0 / 0.45);
+  background: rgb(var(--surface-card));
+  color: rgb(var(--color-ink));
+  border: 1px solid var(--border-faint);
+  box-shadow: 0 -16px 40px rgb(0 0 0 / 0.25);
 }
