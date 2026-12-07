@@ -600,6 +600,8 @@ const updateSchema = z.object({
       cleanWaterFeeUgx: z.number().int().min(0).max(500_000),
       cleanPowerFeeUgx: z.number().int().min(0).max(500_000),
       cleanHaulAwayFeeUgx: z.number().int().min(0).max(500_000),
+      individualMaxCategories: z.number().int().min(1).max(10),
+      providerRequireVerification: z.boolean(),
       fixTrades: z.array(z.object({
         id: z.string().regex(/^[a-z0-9-]{2,32}$/),
         name: z.string().min(2).max(40),

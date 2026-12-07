@@ -58,6 +58,8 @@ export type WorkPublicSettings = {
   cleanWaterFeeUgx?: number;
   cleanPowerFeeUgx?: number;
   cleanHaulAwayFeeUgx?: number;
+  individualMaxCategories?: number;
+  providerRequireVerification?: boolean;
 };
 
 export type WorkJobStatus =
@@ -222,6 +224,17 @@ export type WorkProviderProfile = {
   ratingCount: number;
   jobsCompleted: number;
   services: { id: string; type: WorkServiceType; category: string; name: string }[];
+  primaryField?: string | null;
+  workingZones?: string[];
+  serviceRadiusKm?: number | null;
+  baseArea?: string | null;
+  experienceYears?: number | null;
+  idType?: import("./work-provider-fields.js").WorkProviderIdType | null;
+  idNumber?: string | null;
+  tradeCert?: string | null;
+  verificationStatus?: import("./work-provider-fields.js").WorkProviderVerificationStatus;
+  lat?: number | null;
+  lng?: number | null;
 };
 
 export type WorkStaffMember = { user_id: string; role: "owner" | "staff"; status: "active" | "revoked"; name: string; phone: string | null };
@@ -589,13 +602,47 @@ export function workMethods(request: Request) {
       });
     },
     // ---- Provider ----
-    workProviderRegister(input: { kind: "individual" | "company"; displayName: string; companyName?: string; phone?: string; bio?: string; serviceIds: string[] }) {
+    workProviderRegister(input: {
+      kind: "individual" | "company";
+      displayName: string;
+      companyName?: string;
+      phone?: string;
+      bio?: string;
+      serviceIds: string[];
+      primaryField?: string;
+      workingZones?: string[];
+      serviceRadiusKm?: number;
+      baseArea?: string;
+      experienceYears?: number;
+      idType?: import("./work-provider-fields.js").WorkProviderIdType;
+      idNumber?: string;
+      tradeCert?: string;
+      lat?: number;
+      lng?: number;
+    }) {
       return post<{ provider: WorkProviderProfile }>("/v1/work/provider/register", input);
     },
     workProviderMe() {
       return request<{ provider: WorkProviderProfile; canWork: boolean }>("/v1/work/provider/me");
     },
-    workProviderUpdate(input: { displayName?: string; companyName?: string; phone?: string; bio?: string; serviceIds?: string[]; online?: boolean; lat?: number; lng?: number }) {
+    workProviderUpdate(input: {
+      displayName?: string;
+      companyName?: string;
+      phone?: string;
+      bio?: string;
+      serviceIds?: string[];
+      primaryField?: string;
+      workingZones?: string[];
+      serviceRadiusKm?: number;
+      baseArea?: string;
+      experienceYears?: number;
+      idType?: import("./work-provider-fields.js").WorkProviderIdType;
+      idNumber?: string;
+      tradeCert?: string;
+      online?: boolean;
+      lat?: number;
+      lng?: number;
+    }) {
       return request<{ provider: WorkProviderProfile }>("/v1/work/provider/me", { method: "PUT", body: JSON.stringify(input) });
     },
     workStaff() {
@@ -686,7 +733,14 @@ export function workMethods(request: Request) {
       return post<{ job: WorkJob }>(`/v1/work/provider/jobs/${encodeURIComponent(jobId)}/complete`, { note, code, ...completion });
     },
     workProviderServices() {
-      return request<{ services: { id: string; type: string; category: string; name: string }[]; minQuoteUgx: number; maxQuoteUgx: number; finishCodeRequired: boolean; quoteWindowMinutes: number }>("/v1/work/provider/services");
+      return request<{
+        services: { id: string; type: string; category: string; name: string; description?: string; pricingMode?: string }[];
+        minQuoteUgx: number;
+        maxQuoteUgx: number;
+        finishCodeRequired: boolean;
+        quoteWindowMinutes: number;
+        individualMaxCategories?: number;
+      }>("/v1/work/provider/services");
     },
     workNotices() {
       return request<{ notices: { id: string; jobId: string | null; kind: string; title: string; body: string; createdAt: string }[] }>("/v1/work/provider/notices");

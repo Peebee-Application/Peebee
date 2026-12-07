@@ -124,6 +124,10 @@ export type WorkSettings = {
   cleanWaterFeeUgx: number;
   cleanPowerFeeUgx: number;
   cleanHaulAwayFeeUgx: number;
+  /** Max distinct service categories an individual provider may select (companies are unrestricted). */
+  individualMaxCategories: number;
+  /** When on, API registration requires ID verification details and at least one working zone. */
+  providerRequireVerification: boolean;
 };
 
 /**
@@ -186,6 +190,7 @@ export async function getWorkSettings(): Promise<WorkSettings> {
     "work_boost_enabled", "work_boost_priority_ugx", "work_boost_wide_ugx", "work_boost_radius_multiplier", "work_boost_auto_invite_count",
     "work_urgent_bonus_options_ugx", "work_urgent_bonus_commission_percent", "work_callout_guarantee_enabled", "work_care_reminders_enabled",
     "work_clean_water_fee_ugx", "work_clean_power_fee_ugx", "work_clean_haul_away_fee_ugx",
+    "work_individual_max_categories", "work_provider_require_verification",
   ] as const;
   const v = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await getSetting(k)]))) as Record<(typeof keys)[number], string>;
   const matchingModes = list(v.work_matching_modes, WORK_MATCHING_MODES);
@@ -256,6 +261,8 @@ export async function getWorkSettings(): Promise<WorkSettings> {
     cleanWaterFeeUgx: int(v.work_clean_water_fee_ugx, 15_000, 0, 500_000),
     cleanPowerFeeUgx: int(v.work_clean_power_fee_ugx, 15_000, 0, 500_000),
     cleanHaulAwayFeeUgx: int(v.work_clean_haul_away_fee_ugx, 25_000, 0, 500_000),
+    individualMaxCategories: int(v.work_individual_max_categories, 3, 1, 10),
+    providerRequireVerification: v.work_provider_require_verification === "1",
   };
 }
 
@@ -331,5 +338,7 @@ export async function setWorkSettings(next: Partial<WorkSettings>): Promise<void
   if (next.cleanWaterFeeUgx != null) put("work_clean_water_fee_ugx", String(next.cleanWaterFeeUgx));
   if (next.cleanPowerFeeUgx != null) put("work_clean_power_fee_ugx", String(next.cleanPowerFeeUgx));
   if (next.cleanHaulAwayFeeUgx != null) put("work_clean_haul_away_fee_ugx", String(next.cleanHaulAwayFeeUgx));
+  if (next.individualMaxCategories != null) put("work_individual_max_categories", String(next.individualMaxCategories));
+  if (next.providerRequireVerification != null) put("work_provider_require_verification", next.providerRequireVerification ? "1" : "0");
   await Promise.all(writes);
 }

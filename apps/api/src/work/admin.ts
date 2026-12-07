@@ -8,7 +8,7 @@ import { newId } from "../lib/ids.js";
 import { notifyUser } from "../lib/webpush.js";
 import { assignProvider, cancelJob, getJob, getProvider, jobView, settleJob } from "./jobs.js";
 import { dwellAt, suspendForReview, trailFor } from "./onsite.js";
-import { hasTable } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
 import { ensureProviderWorkWallet } from "../wallet/provider-work-wallet.js";
 import { notifyCustomer, notifyProviders, workExtrasReady, workOnsiteReady, type Row } from "./service.js";
 import { DEMO_WALLET_UGX, installWorkDemo, removeWorkDemo, workDemoStatus, WorkDemoError } from "./demo.js";
@@ -232,6 +232,15 @@ for (const [action, rule] of Object.entries(providerDecisions)) {
       args: [rule.to, note || null, rule.to, user.sub, rule.to, rule.to, id, ...rule.from],
     });
     if ((res.rowsAffected ?? 0) !== 1) return c.json({ error: "invalid_transition", message: `That provider can't be ${rule.label.toLowerCase()} from here.` }, 409);
+    if ((rule.to === "approved" || rule.to === "rejected") && (await hasColumn("work_providers", "verification_status"))) {
+      await db.execute({
+        sql:
+          rule.to === "approved"
+            ? "UPDATE work_providers SET verification_status = CASE WHEN id_number IS NOT NULL AND id_number != '' THEN 'verified' ELSE verification_status END WHERE id = ?"
+            : "UPDATE work_providers SET verification_status = 'rejected' WHERE id = ?",
+        args: [id],
+      });
+    }
     await logActivity({ actor: user, action: `work.provider.${action}`, summary: `${rule.label} provider ${id}`, entityType: "work_provider", entityId: id, after: { note }, ip: ip(c) });
     return c.json({ ok: true });
   });
