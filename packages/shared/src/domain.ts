@@ -428,6 +428,14 @@ export type MarketplaceSettings = {
   eliteLmsSyncEnabled?: boolean;
   eliteMaxCourses?: number;
   eliteMaxDigitalProducts?: number;
+  /** Store details sheet on the customer store page, and which parts of it show */
+  storeDetailsSheetEnabled?: boolean;
+  storeOpeningHoursEnabled?: boolean;
+  storeDeliveryEstimateEnabled?: boolean;
+  storeFollowEnabled?: boolean;
+  storeReviewsEnabled?: boolean;
+  /** Reviews (and the star rating) show only once a store has at least this many */
+  storeReviewsMinCount?: number;
 };
 
 export type StoreCollection = {

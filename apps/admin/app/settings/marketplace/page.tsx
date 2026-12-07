@@ -61,6 +61,12 @@ export default function MarketplaceSettingsPage() {
   const [eliteLmsSyncEnabled, setEliteLmsSyncEnabled] = useState(true);
   const [eliteMaxCourses, setEliteMaxCourses] = useState(50);
   const [eliteMaxDigitalProducts, setEliteMaxDigitalProducts] = useState(200);
+  const [storeDetailsSheetEnabled, setStoreDetailsSheetEnabled] = useState(true);
+  const [storeOpeningHoursEnabled, setStoreOpeningHoursEnabled] = useState(true);
+  const [storeDeliveryEstimateEnabled, setStoreDeliveryEstimateEnabled] = useState(true);
+  const [storeFollowEnabled, setStoreFollowEnabled] = useState(true);
+  const [storeReviewsEnabled, setStoreReviewsEnabled] = useState(true);
+  const [storeReviewsMinCount, setStoreReviewsMinCount] = useState(3);
 
   const load = useCallback(async () => {
     const res = await api.adminGetMarketplaceSettings();
@@ -106,6 +112,12 @@ export default function MarketplaceSettingsPage() {
     setEliteLmsSyncEnabled(m.eliteLmsSyncEnabled ?? true);
     setEliteMaxCourses(m.eliteMaxCourses ?? 50);
     setEliteMaxDigitalProducts(m.eliteMaxDigitalProducts ?? 200);
+    setStoreDetailsSheetEnabled(m.storeDetailsSheetEnabled ?? true);
+    setStoreOpeningHoursEnabled(m.storeOpeningHoursEnabled ?? true);
+    setStoreDeliveryEstimateEnabled(m.storeDeliveryEstimateEnabled ?? true);
+    setStoreFollowEnabled(m.storeFollowEnabled ?? true);
+    setStoreReviewsEnabled(m.storeReviewsEnabled ?? true);
+    setStoreReviewsMinCount(m.storeReviewsMinCount ?? 3);
   }, []);
 
   useEffect(() => {
@@ -169,6 +181,12 @@ export default function MarketplaceSettingsPage() {
         eliteLmsSyncEnabled,
         eliteMaxCourses,
         eliteMaxDigitalProducts,
+        storeDetailsSheetEnabled,
+        storeOpeningHoursEnabled,
+        storeDeliveryEstimateEnabled,
+        storeFollowEnabled,
+        storeReviewsEnabled,
+        storeReviewsMinCount,
       };
 
       await api.adminUpdateMarketplaceSettings(payload);
@@ -815,6 +833,152 @@ export default function MarketplaceSettingsPage() {
             </div>
           </div>
         </section>
+
+        {/* Store details sheet (customer store page) */}
+        <Fold head={<div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gold/15 text-gold">
+              <Store className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-ink">Store details sheet</h2>
+              <p className="text-xs text-ink-500">What customers see when they tap a store. A store&apos;s plan is never shown.</p>
+            </div>
+          </div>}>
+          <div className="space-y-1 pt-2">
+            <div className="flex items-center justify-between gap-4 py-2 border-t border-[var(--border-faint)] first:border-t-0">
+              <div>
+                <span className="block text-xs font-bold text-ink">Store details sheet</span>
+                <span className="text-[10px] text-ink-500">Customers tap a store&apos;s avatar to see its hours, location, delivery and reviews</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={storeDetailsSheetEnabled}
+                aria-label="Store details sheet"
+                disabled={!canManage}
+                onClick={() => setStoreDetailsSheetEnabled(!storeDetailsSheetEnabled)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50 ${
+                  storeDetailsSheetEnabled ? "bg-gold" : "bg-neutral-300 dark:bg-neutral-700"
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                    storeDetailsSheetEnabled ? "translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 py-2 border-t border-[var(--border-faint)] first:border-t-0">
+              <div>
+                <span className="block text-xs font-bold text-ink">Opening hours</span>
+                <span className="text-[10px] text-ink-500">Show the hours merchants set, with open now and closing time</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={storeOpeningHoursEnabled}
+                aria-label="Opening hours"
+                disabled={!canManage || !storeDetailsSheetEnabled}
+                onClick={() => setStoreOpeningHoursEnabled(!storeOpeningHoursEnabled)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50 ${
+                  storeOpeningHoursEnabled ? "bg-gold" : "bg-neutral-300 dark:bg-neutral-700"
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                    storeOpeningHoursEnabled ? "translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 py-2 border-t border-[var(--border-faint)] first:border-t-0">
+              <div>
+                <span className="block text-xs font-bold text-ink">Delivery fee estimate</span>
+                <span className="text-[10px] text-ink-500">Show the rider fee checkout would charge from the customer&apos;s location</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={storeDeliveryEstimateEnabled}
+                aria-label="Delivery fee estimate"
+                disabled={!canManage || !storeDetailsSheetEnabled}
+                onClick={() => setStoreDeliveryEstimateEnabled(!storeDeliveryEstimateEnabled)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50 ${
+                  storeDeliveryEstimateEnabled ? "bg-gold" : "bg-neutral-300 dark:bg-neutral-700"
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                    storeDeliveryEstimateEnabled ? "translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 py-2 border-t border-[var(--border-faint)] first:border-t-0">
+              <div>
+                <span className="block text-xs font-bold text-ink">Follow stores</span>
+                <span className="text-[10px] text-ink-500">Signed-in customers can follow a store</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={storeFollowEnabled}
+                aria-label="Follow stores"
+                disabled={!canManage || !storeDetailsSheetEnabled}
+                onClick={() => setStoreFollowEnabled(!storeFollowEnabled)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50 ${
+                  storeFollowEnabled ? "bg-gold" : "bg-neutral-300 dark:bg-neutral-700"
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                    storeFollowEnabled ? "translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 py-2 border-t border-[var(--border-faint)] first:border-t-0">
+              <div>
+                <span className="block text-xs font-bold text-ink">Store ratings & reviews</span>
+                <span className="text-[10px] text-ink-500">Show a store&apos;s star rating and latest reviews once it has enough</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={storeReviewsEnabled}
+                aria-label="Store ratings & reviews"
+                disabled={!canManage || !storeDetailsSheetEnabled}
+                onClick={() => setStoreReviewsEnabled(!storeReviewsEnabled)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50 ${
+                  storeReviewsEnabled ? "bg-gold" : "bg-neutral-300 dark:bg-neutral-700"
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                    storeReviewsEnabled ? "translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
+
+            <label className="block pt-2 text-xs font-semibold text-ink">
+              Reviews needed before a rating shows
+              <input
+                type="number"
+                min="1"
+                max="100"
+                disabled={!canManage || !storeDetailsSheetEnabled || !storeReviewsEnabled}
+                value={storeReviewsMinCount}
+                onChange={(e) => setStoreReviewsMinCount(Math.max(1, Math.min(100, Number(e.target.value) || 1)))}
+                className="mt-1 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] p-2.5 text-xs font-mono font-bold text-ink"
+              />
+            </label>
+          </div>
+        </Fold>
 
         {/* Commissions & Delivery Rules */}
         <Fold head={<div className="flex items-center gap-3">

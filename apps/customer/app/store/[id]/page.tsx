@@ -13,6 +13,8 @@ import { addToCart } from "../../../lib/cart";
 import { DigitalShelf } from "../../../components/marketplace/DigitalShelf";
 import { ServiceShelf, type ServiceItem } from "../../../components/marketplace/ServiceShelf";
 import { useCustomerLocation, formatDistanceKm, haversineKm } from "../../../lib/location";
+import { StoreDetailsSheet, storeInitials } from "../../../components/store/StoreDetailsSheet";
+import { formatDeliveryEta, storeOpenState, type StoreDetailsData } from "@peebee/shared";
 
 interface StoreDetail {
   id: string;
@@ -78,6 +80,8 @@ export default function StoreDetailPage() {
   const [activeChip, setActiveChip] = useState<string>("All");
   const [error, setError] = useState("");
   const [showLiveViewer, setShowLiveViewer] = useState(false);
+  const [details, setDetails] = useState<StoreDetailsData | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const filterBarRef = useRef<HTMLDivElement>(null);
 
   const { lat: userLat, lng: userLng } = useCustomerLocation();
@@ -112,6 +116,7 @@ export default function StoreDetailPage() {
               Math.round(haversineKm(userLat, userLng, Number(loadedStore.lat), Number(loadedStore.lng)) * 10) / 10;
           }
           setStore(loadedStore);
+          setDetails(storeRes.details ?? null);
           setDigitalItems((storeRes as { digitalProducts?: any[] }).digitalProducts ?? []);
           setServiceItems((storeRes as { services?: ServiceItem[] }).services ?? []);
         } else {
@@ -212,6 +217,12 @@ export default function StoreDetailPage() {
     );
   }
 
+  // The merchant's switch wins; within it, the opening hours (when set) say whether it's open right now.
+  const openNow = !(store.is_open === 0 || store.is_open === false) && (details?.opening_hours ? storeOpenState(details.opening_hours).open : true);
+  const deliveryEta = details?.delivery_eta && !(store.delivery_enabled === 0 || store.delivery_enabled === false)
+    ? formatDeliveryEta(details.delivery_eta.min, details.delivery_eta.max)
+    : null;
+
   const liveChannel: LiveStreamChannel = {
     id: store.id,
     name: store.name,
@@ -239,32 +250,52 @@ export default function StoreDetailPage() {
             {store.name}
           </h1>
           <p className="truncate text-[12px] font-semibold text-ink-500">
-            <span className={store.is_open === 0 || store.is_open === false ? "" : "text-green"}>{store.is_open === 0 || store.is_open === false ? "Closed" : "Open"}</span>
+            <span className={openNow ? "text-green" : ""}>{openNow ? "Open" : "Closed"}</span>
             {store.delivery_enabled === 0 || store.delivery_enabled === false ? "" : " · Delivery"}
             {store.pickup_enabled ? " · Pickup" : ""}
             {" · Escrow"}
           </p>
         </div>
-        <div className="shrink-0">
-          {store.logo_url ? (
-            <img
-              src={store.logo_url}
-              alt={store.name}
-              className="h-11 w-11 rounded-full object-cover border-2 border-gold/40 shadow-xs"
-              onError={(e) => {
-                e.currentTarget.style.display = "none";
-                const fallback = e.currentTarget.nextElementSibling as HTMLElement | null;
-                if (fallback) fallback.style.display = "flex";
-              }}
-            />
-          ) : null}
-          <div
-            style={{ display: store.logo_url ? "none" : "flex" }}
-            className="h-11 w-11 items-center justify-center rounded-full bg-gold/20 border-2 border-gold/40 font-bold text-gold text-sm shadow-xs"
-          >
-            {store.name.slice(0, 2).toUpperCase()}
-          </div>
-        </div>
+        {(() => {
+          const avatar = (
+            <>
+              {store.logo_url ? (
+                <img
+                  src={store.logo_url}
+                  alt=""
+                  className="h-11 w-11 rounded-full object-cover border-2 border-gold/40 shadow-xs"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                    const fallback = e.currentTarget.nextElementSibling as HTMLElement | null;
+                    if (fallback) fallback.style.display = "flex";
+                  }}
+                />
+              ) : null}
+              <span
+                style={{ display: store.logo_url ? "none" : "flex" }}
+                className="h-11 w-11 items-center justify-center rounded-full bg-gold/20 border-2 border-gold/40 font-bold text-gold text-sm shadow-xs"
+                aria-hidden
+              >
+                {storeInitials(store.name)}
+              </span>
+            </>
+          );
+          return details?.sheet ? (
+            <button
+              type="button"
+              className="ss-avatar"
+              onClick={() => setSheetOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={sheetOpen}
+              aria-label={`About ${store.name}: hours, location and delivery`}
+              data-testid="store-details-open"
+            >
+              {avatar}
+            </button>
+          ) : (
+            <div className="shrink-0" role="img" aria-label={store.name}>{avatar}</div>
+          );
+        })()}
       </header>
 
       {/* Unified category filter + expanding search bar. */}
@@ -307,7 +338,7 @@ export default function StoreDetailPage() {
       ========================================================================= */}
       <section className="mt-3">
         <p className="mb-3 px-0.5 text-[11px] font-medium text-ink-500">
-          {filteredProducts.length} item{filteredProducts.length === 1 ? "" : "s"} · Delivery 20–35 min
+          {filteredProducts.length} item{filteredProducts.length === 1 ? "" : "s"}{deliveryEta ? ` · Delivery ${deliveryEta}` : ""}
         </p>
 
         {filteredProducts.length === 0 ? (
@@ -369,6 +400,9 @@ export default function StoreDetailPage() {
           }}
         />
       )}
+      {details?.sheet && sheetOpen ? (
+        <StoreDetailsSheet open onClose={() => setSheetOpen(false)} store={store} details={details} />
+      ) : null}
     </div>
   );
 }

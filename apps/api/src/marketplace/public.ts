@@ -20,12 +20,13 @@ export function withPracticeStorePhotos(row: Row): Row {
 /**
  * Structural rail: anything an anonymous caller can read is an allow-list, never `SELECT *`.
  * A new `stores` column stays private until it is added here on purpose.
+ * A store's plan (`pro_tier`, `elite_tier`) is never public: customers don't see subscription status.
  */
 const PUBLIC_STORE_FIELDS = [
   "id", "name", "slug", "category", "sub_category", "description", "announcement", "logo_url", "banner_url",
   "address", "lat", "lng", "is_open", "delivery_enabled", "pickup_enabled",
-  "min_order_amount", "pro_tier", "is_live", "live_channel_title", "live_stream_url", "live_started_at",
-  "live_viewer_count", "elite_tier", "custom_domain", "theme_layout", "theme_accent", "hero_headline",
+  "min_order_amount", "is_live", "live_channel_title", "live_stream_url", "live_started_at",
+  "live_viewer_count", "custom_domain", "theme_layout", "theme_accent", "hero_headline",
   "hero_subheadline", "hero_cta_text", "seo_title", "seo_description", "loyalty_enabled",
   "loyalty_cashback_percent", "b2b_wholesale_enabled", "b2b_min_order_amount", "web_store_enabled",
   // computed by the route
