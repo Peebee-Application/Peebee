@@ -2,6 +2,7 @@
 
 import { Search, X } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { useStickyExpand } from "./buy/motion";
 
 export interface FilterTabOption {
   id: string;
@@ -36,6 +37,21 @@ export interface FilterSearchBarProps {
   leadingPreview?: ReactNode;
   /** Called when the user pastes an image directly into the search input. */
   onImagePaste?: (file: File) => void;
+}
+
+/**
+ * Shared sticky dock for filter/search controls outside the Buy collection shell.
+ * It keeps the control inset while resting, then expands to the content pane edges
+ * as it reaches the top of the scroll viewport.
+ */
+export function FilterSearchDock({ children, className = "" }: { children: ReactNode; className?: string }) {
+  const dockRef = useRef<HTMLDivElement>(null);
+  useStickyExpand(dockRef, 70);
+  return (
+    <div ref={dockRef} className={`filter-search-dock ${className}`.trim()} data-sticky-top-bar="">
+      {children}
+    </div>
+  );
 }
 
 /**

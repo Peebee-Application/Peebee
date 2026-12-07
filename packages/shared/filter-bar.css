@@ -280,6 +280,30 @@
   display: grid;
   place-items: center;
 }
+
+/* Shared module dock: inset at rest, then expands to the content-pane edges while sticking. */
+.filter-search-dock {
+  --filter-dock-gutter: 20px;
+  --stick-p: 0;
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  min-width: 0;
+  margin-inline: calc(-1 * var(--filter-dock-gutter) * var(--stick-p));
+  padding: 0;
+  border-radius: calc(20px + (var(--radius-card, 24px) - 20px) * var(--stick-p)) calc(20px + (var(--radius-card, 24px) - 20px) * var(--stick-p)) 20px 20px;
+  background: rgb(var(--color-cream) / calc(.78 * var(--stick-p)));
+  transition: background 200ms ease-out, backdrop-filter 200ms ease-out;
+}
+.filter-search-dock .filter-search { border-radius: inherit; }
+.filter-search-dock[data-stuck] {
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+}
+.filter-search-dock[data-stuck] .filter-search { box-shadow: var(--shadow-float-capsule, 0 8px 24px rgb(10 10 10 / .12)); }
+@media (prefers-reduced-motion: reduce) {
+  .filter-search-dock { transition: none; }
+}
 @keyframes filter-wave-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.45; transform: scale(0.82); }

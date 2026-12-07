@@ -50,56 +50,56 @@ const seeds = [
     { name: "Banana oat pancakes", description: "Fluffy oat pancakes with banana and a drizzle of honey.", price: 12000, art: "baked", category: "Breakfast", featured: true },
     { name: "Berry yoghurt cup", description: "Creamy yoghurt layered with seasonal fruit and crunchy granola.", price: 8500, art: "salad", category: "Breakfast" },
   ] },
-  { slug: "sharon-cooks", name: "Sharon Cooks", cuisine: "Ugandan · Home-cooked", businessType: "kitchen", address: "Demo location · Kira", open: true, cover: "beef-luwombo", dishes: [
+  { slug: "sharon-cooks", name: "Sharon Cooks", cuisine: "Ugandan · Home-cooked", businessType: "kitchen", address: "Demo location · Kira", open: true, cover: "sharon-cooks-kitchen", dishes: [
     { name: "Sunday chicken stew", description: "Slow-simmered chicken stew with matooke and fresh herbs.", price: 18000, art: "rice", category: "Mains", featured: true, options: true },
     { name: "Groundnut beans & matooke", description: "Creamy groundnut beans served with soft steamed matooke.", price: 14000, art: "rice", category: "Mains" },
     { name: "Pumpkin leaf greens", description: "Tender local greens cooked with onion and a little groundnut.", price: 7000, art: "salad", category: "Sides" },
     { name: "Fresh chapati", description: "Flaky pan-cooked chapati, made fresh to order.", price: 3000, art: "wrap", category: "Sides" },
     { name: "Ginger tea", description: "Warming ginger tea with lemon and a touch of honey.", price: 4000, art: "drink", category: "Drinks" },
   ] },
-  { slug: "hearth-and-home", name: "Hearth & Home Kitchen", cuisine: "East African · Comfort food", businessType: "kitchen", address: "Demo location · Ntinda", open: true, cover: "chicken-pilau", dishes: [
+  { slug: "hearth-and-home", name: "Hearth & Home Kitchen", cuisine: "East African · Comfort food", businessType: "kitchen", address: "Demo location · Ntinda", open: true, cover: "hearth-and-home-kitchen", dishes: [
     { name: "Beef pilau lunch box", description: "Fragrant spiced rice with tender beef and kachumbari.", price: 16000, art: "rice", category: "Mains", featured: true },
     { name: "Chicken curry & rice", description: "A gentle coconut chicken curry with steamed rice.", price: 19000, art: "grill", category: "Mains" },
     { name: "Crispy cassava bites", description: "Golden cassava pieces with a tangy tomato chilli dip.", price: 6000, art: "grill", category: "Snacks" },
     { name: "Chapati roll", description: "Soft chapati rolled with egg, greens and a fresh tomato relish.", price: 8000, art: "wrap", category: "Snacks" },
     { name: "Passion cooler", description: "Fresh passion fruit juice served chilled.", price: 5000, art: "drink", category: "Drinks" },
   ] },
-  { slug: "kampala-rolex-stop", name: "Kampala Rolex Stop", cuisine: "Rolex · Street food", businessType: "street_food", address: "Demo location · Wandegeya", open: true, cover: "loaded-chips", dishes: [
+  { slug: "kampala-rolex-stop", name: "Kampala Rolex Stop", cuisine: "Rolex · Street food", businessType: "street_food", address: "Demo location · Wandegeya", open: true, cover: "rolex-stall", dishes: [
     { name: "Classic egg rolex", description: "Fresh chapati wrapped around a fluffy two-egg vegetable omelette.", price: 5000, art: "wrap", category: "Rolex", featured: true },
     { name: "Beef rolex", description: "A hot chapati with egg, spiced beef, cabbage and tomato.", price: 8000, art: "wrap", category: "Rolex", badge: "trending" },
     { name: "Avocado rolex", description: "Egg rolex finished with creamy avocado and fresh greens.", price: 7000, art: "wrap", category: "Rolex" },
     { name: "Golden samosas", description: "Crisp savoury samosas with a bright tomato dip.", price: 3000, art: "samosa", category: "Quick bites" },
     { name: "Passion juice", description: "A chilled cup of fresh passion fruit juice.", price: 3000, art: "drink", category: "Drinks" },
   ] },
-  { slug: "chapati-corner", name: "Chapati Corner", cuisine: "Grilled bites · Street food", businessType: "street_food", address: "Demo location · Nakawa", open: true, cover: "bun-yard-restaurant", dishes: [
+  { slug: "chapati-corner", name: "Chapati Corner", cuisine: "Grilled bites · Street food", businessType: "street_food", address: "Demo location · Nakawa", open: true, cover: "chapati-corner-street-food", dishes: [
     { name: "Beef skewers", description: "Char-grilled beef skewers with onion, pepper and a smoky sauce.", price: 10000, art: "grill", category: "Grill", featured: true },
     { name: "Spiced grilled maize", description: "Sweet roasted maize brushed with chilli-lime butter.", price: 4000, art: "grill", category: "Grill" },
     { name: "Chapati and beans", description: "Fresh chapati with slow-cooked beans and kachumbari.", price: 7000, art: "wrap", category: "Quick meals" },
     { name: "Crispy plantain", description: "Golden ripe plantain with a pinch of chilli salt.", price: 5000, art: "grill", category: "Quick bites" },
     { name: "Tamarind cooler", description: "A refreshing sweet-tart tamarind drink over ice.", price: 3500, art: "drink", category: "Drinks" },
   ] },
-  { slug: "golden-crumb", name: "Golden Crumb Bakery", cuisine: "Breads · Pastries", businessType: "bakery", address: "Demo location · Kololo", open: true, cover: "garlic-bread", dishes: [
+  { slug: "golden-crumb", name: "Golden Crumb Bakery", cuisine: "Breads · Pastries", businessType: "bakery", address: "Demo location · Kololo", open: true, cover: "golden-crumb-bakery", dishes: [
     { name: "Country sourdough loaf", description: "A crusty slow-fermented loaf with a soft, open crumb.", price: 14000, art: "baked", category: "Breads", featured: true },
     { name: "Cinnamon swirl", description: "Soft rolled pastry with cinnamon sugar and a light glaze.", price: 7000, art: "baked", category: "Pastries" },
     { name: "Chocolate croissant", description: "Buttery laminated pastry with a dark chocolate centre.", price: 8000, art: "baked", category: "Pastries" },
     { name: "Berry tart", description: "A crisp pastry shell with vanilla cream and seasonal berries.", price: 10000, art: "cake", category: "Cakes & tarts" },
     { name: "Fresh coffee", description: "A smooth freshly brewed cup, served hot.", price: 6000, art: "drink", category: "Drinks" },
   ] },
-  { slug: "sweet-oven", name: "Sweet Oven Bakehouse", cuisine: "Cakes · Baked treats", businessType: "bakery", address: "Demo location · Bugolobi", open: false, cover: "vanilla-shake", dishes: [
+  { slug: "sweet-oven", name: "Sweet Oven Bakehouse", cuisine: "Cakes · Baked treats", businessType: "bakery", address: "Demo location · Bugolobi", open: false, cover: "sweet-oven-bakehouse", dishes: [
     { name: "Chocolate celebration cake", description: "A rich chocolate sponge with silky cocoa frosting.", price: 16000, art: "cake", category: "Cakes", featured: true },
     { name: "Banana bread slice", description: "Moist banana loaf with warm spice and toasted nuts.", price: 6000, art: "baked", category: "Loaves" },
     { name: "Vanilla cupcakes", description: "Soft vanilla cakes topped with a swirl of buttercream.", price: 5000, art: "cake", category: "Cakes" },
     { name: "Sugar doughnuts", description: "Pillowy doughnuts rolled in a light dusting of sugar.", price: 4000, art: "baked", category: "Pastries" },
     { name: "Spiced milk tea", description: "Black tea simmered with milk, ginger and warming spices.", price: 3500, art: "drink", category: "Drinks" },
   ] },
-  { slug: "sunburst-juice", name: "Sunburst Juice & Smoothie Bar", cuisine: "Cold-Pressed Juices · Smoothies · Booster Shots", businessType: "juices", address: "Demo location · Kololo", open: true, cover: "mango-smoothie", dishes: [
+  { slug: "sunburst-juice", name: "Sunburst Juice & Smoothie Bar", cuisine: "Cold-Pressed Juices · Smoothies · Booster Shots", businessType: "juices", address: "Demo location · Kololo", open: true, cover: "sunburst-juice-bar", dishes: [
     { name: "Green Vitality Cold-Pressed Juice", description: "Freshly pressed spinach, green apple, cucumber, celery and lemon. Sealed in spill-proof packaging to lock in nutrients and chill.", price: 12000, art: "drink", category: "Cold-Pressed Juices", featured: true, options: true, badge: "trending" },
     { name: "Mango Passion Tropical Smoothie", description: "Velvety blend of ripe mango, passion fruit, yoghurt and a drizzle of honey. Leak-proof sealed for transit.", price: 14000, art: "drink", category: "Smoothies", featured: true, badge: "new" },
     { name: "Ginger Turmeric Immunity Shot", description: "Concentrated cold-pressed organic ginger root, fresh turmeric, lemon and cayenne pepper.", price: 6000, art: "drink", category: "Wellness Shots" },
     { name: "Watermelon Mint Hydration Juice", description: "Pure pressed sweet watermelon with crushed garden mint over ice. Prepared in spill-proof bottle.", price: 10000, art: "drink", category: "Cold-Pressed Juices" },
     { name: "Acai Superberry Energy Bowl", description: "Blended organic berries and acai, topped with banana slices, chia seeds and granola.", price: 16000, art: "salad", category: "Wellness Bowls" },
   ] },
-  { slug: "pure-press", name: "Pure Press Juice Co.", cuisine: "Fresh Juices · Wellness Shots · Smoothies", businessType: "juices", address: "Demo location · Bugolobi", open: true, cover: "lemon-cooler", dishes: [
+  { slug: "pure-press", name: "Pure Press Juice Co.", cuisine: "Fresh Juices · Wellness Shots · Smoothies", businessType: "juices", address: "Demo location · Bugolobi", open: true, cover: "pure-press-juice-bar", dishes: [
     { name: "Citrus Glow Orange Grapefruit", description: "Freshly pressed sweet Ugandan oranges, ruby grapefruit and a hint of lime. Sealed spill-proof.", price: 11000, art: "drink", category: "Cold-Pressed Juices", featured: true },
     { name: "Avocado Green Protein Smoothie", description: "Creamy Hass avocado blended with spinach, banana, oat milk and plant protein. Spill-proof lid sealed.", price: 15000, art: "drink", category: "Smoothies", featured: true },
     { name: "Wheatgrass Pure Energy Shot", description: "Potent raw cold-extracted wheatgrass shot packed with active chlorophyll and enzymes.", price: 7000, art: "drink", category: "Wellness Shots" },
@@ -136,19 +136,28 @@ export function demoFoodRestaurant(id: string): Restaurant | undefined {
   return DEMO_FOOD_RESTAURANTS.find((restaurant) => restaurant.id === id);
 }
 
-const dishPhotos: Record<string, string[]> = {
-  lakeview: ['chicken-pilau', 'beef-luwombo', 'tilapia-chips', 'garden-salad', 'passion-juice'],
-  'brick-oven': ['margherita-pizza', 'bbq-pizza', 'vegetable-pizza', 'garlic-bread', 'lemon-cooler'],
-  'bun-yard': ['beef-burger', 'chicken-burger', 'plant-burger', 'loaded-chips', 'vanilla-shake'],
-  'green-table': ['avocado-bowl', 'chicken-salad', 'vegetable-rice', 'fruit-bowl', 'mango-smoothie'],
+const dishPhotos: Record<string, Record<number, string>> = {
+  lakeview: { 1: 'chicken-pilau', 2: 'beef-luwombo', 3: 'tilapia-chips', 4: 'garden-salad', 5: 'passion-juice', 6: 'beef-samosas', 7: 'warm-banana-cake' },
+  'brick-oven': { 1: 'margherita-pizza', 2: 'bbq-pizza', 3: 'vegetable-pizza', 4: 'garlic-bread', 5: 'lemon-cooler', 6: 'tomato-basil-soup', 7: 'chocolate-cake-slice' },
+  'bun-yard': { 1: 'beef-burger', 2: 'chicken-burger', 3: 'plant-burger', 4: 'loaded-chips', 5: 'vanilla-shake', 6: 'crispy-onion-rings', 7: 'fudge-brownie' },
+  'green-table': { 1: 'avocado-bowl', 2: 'chicken-salad', 3: 'vegetable-rice', 4: 'fruit-bowl', 5: 'mango-smoothie', 6: 'banana-oat-pancakes', 7: 'berry-yoghurt-cup' },
+  'sharon-cooks': { 1: 'sunday-chicken-stew', 2: 'groundnut-beans-matooke', 3: 'pumpkin-leaf-greens', 4: 'fresh-chapati', 5: 'ginger-tea' },
+  'hearth-and-home': { 1: 'beef-pilau', 2: 'chicken-curry-rice', 3: 'crispy-cassava-bites', 4: 'chapati-roll', 5: 'passion-cooler' },
+  'kampala-rolex-stop': { 1: 'classic-egg-rolex', 2: 'beef-rolex', 3: 'avocado-rolex', 4: 'golden-samosas', 5: 'passion-cooler' },
+  'chapati-corner': { 1: 'beef-skewers', 2: 'spiced-grilled-maize', 3: 'chapati-and-beans', 4: 'crispy-plantain', 5: 'tamarind-cooler' },
+  'golden-crumb': { 1: 'sourdough-loaf', 2: 'cinnamon-swirl', 3: 'chocolate-croissant', 4: 'berry-tart', 5: 'fresh-coffee' },
+  'sweet-oven': { 1: 'chocolate-celebration-cake', 2: 'banana-bread-slice', 3: 'vanilla-cupcakes', 4: 'sugar-doughnuts', 5: 'spiced-milk-tea' },
+  'sunburst-juice': { 1: 'green-vitality-juice', 2: 'mango-passion-smoothie', 3: 'ginger-turmeric-shot', 4: 'watermelon-mint-juice', 5: 'acai-superberry-bowl' },
+  'pure-press': { 1: 'citrus-glow-juice', 2: 'avocado-green-smoothie', 3: 'wheatgrass-energy-shot', 4: 'beetroot-apple-detox-juice' },
 };
 
 /** Generated photos shipped with the customer app, also used in Practice. */
 export function demoFoodPhotoPath(itemId: string): string | undefined {
-  for (const [slug, photos] of Object.entries(dishPhotos)) {
-    const index = photos.findIndex((_, index) => itemId === `demo-food-${slug}-item-${index + 1}`);
-    if (index >= 0) return `/demo-food/${photos[index]}.webp`;
-  }
+  const match = itemId.match(/^(?:demo-food-([a-z0-9-]+)|prac_rest_([a-z0-9-]+))-item-(\d+)$/);
+  const slug = match?.[1] ?? match?.[2];
+  const index = match?.[3];
+  const photo = slug && index ? dishPhotos[slug]?.[Number(index)] : undefined;
+  return photo ? `/demo-food/${photo}.webp` : undefined;
 }
 
 export function demoRestaurantPhotoPath(id: string): string | undefined {

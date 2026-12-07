@@ -18,6 +18,10 @@ export async function requireImports() {
   if (!(await importsReady())) throw new ChannelsError("imports_unavailable", "Apply the Stream imports migration first.", 503);
 }
 let socialPlatformsReadyCache: { ready: boolean; checkedAt: number } | null = null;
+/** Tests replace the jobs table in place. Production never rolls that migration back. */
+export function resetSocialPlatformsReadyCache() {
+  socialPlatformsReadyCache = null;
+}
 export async function socialPlatformsReady() {
   if (socialPlatformsReadyCache && (socialPlatformsReadyCache.ready || Date.now() - socialPlatformsReadyCache.checkedAt < 60_000)) {
     return socialPlatformsReadyCache.ready;

@@ -6,7 +6,8 @@ import { demoFoodPhotoPath, demoRestaurantPhotoPath } from "@peebee/shared/demo-
 import { BadgeCheck, ChefHat, ChevronLeft, ChevronRight, Clock, Flame, Leaf, Link2, Lock, RotateCcw, ShieldCheck, ShoppingBag, Snowflake, Store, Tag, Timer, UtensilsCrossed, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useStickyExpand } from "../buy/motion";
 import { FilterSearchBar, type FilterTabOption } from "../FilterSearchBar";
 import { api, errorMessage } from "../../lib/api";
 import { cartOwnerId, formatCartDate } from "../../lib/cart";
@@ -177,6 +178,8 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   const [carts, setCarts] = useState<{ earlier: ReturnType<typeof listFoodEarlierCarts>; open: ReturnType<typeof listFoodCarts> }>({ earlier: [], open: [] });
   const copy = COPY[type];
   const info = FOOD_BUSINESS_TYPES.find((t) => t.value === type);
+  const filterBarRef = useRef<HTMLDivElement>(null);
+  useStickyExpand(filterBarRef, 70, `${type}:${all?.length ?? -1}`);
 
   useEffect(() => {
     let live = true;
@@ -214,7 +217,7 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   );
 
   const renderFilterSearch = (tabs: FilterTabOption[], activeId: string, onSelect: (id: string) => void, ariaLabel: string) => (
-    <div className="mt-4">
+    <div ref={filterBarRef} className="buy-collection__bar mt-4" data-sticky-top-bar="">
       <FilterSearchBar
         tabs={tabs}
         activeId={activeId}

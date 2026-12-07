@@ -130,7 +130,7 @@ export function CartDrawer({
     router.push(bagCheckoutHref("delivery"));
   };
 
-  // Screens without the bottom nav (single store, product) keep the bag's own buttons.
+  // A product screen has no shared bottom nav, so the bag keeps its own buttons.
   const navPresent = useSyncExternalStore(isOpen ? subscribeNavPresence : subscribeHydration, navIsPresent, serverNotReady);
   // While open, the drawer drives the bottom nav (which floats above it):
   // Home → Back (closes the bag), and the right capsule is this bag's next step.

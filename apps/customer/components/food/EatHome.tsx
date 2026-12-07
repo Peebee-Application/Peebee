@@ -5,7 +5,7 @@ import { demoFoodPhotoPath } from "@peebee/shared/demo-food";
 import { ArrowRight, Beef, ChevronDown, Clock, CupSoda, Drumstick, EggFried, LayoutGrid, LocateFixed, MapPin, Navigation, Pizza, Plus, SlidersHorizontal, Soup, UtensilsCrossed, Wheat, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FilterSearchBar } from "../FilterSearchBar";
+import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { api, errorMessage } from "../../lib/api";
 import { EAT_CHIPS, type EatChipId, dishHref, eatSections, kmLabel, ugx } from "../../lib/eat-home";
 import { getStoredCustomerCoordinates, setCachedCustomerCoordinates } from "../../lib/location";
@@ -15,7 +15,7 @@ const CHIP_ICONS: Record<EatChipId, LucideIcon> = { all: LayoutGrid, rolex: EggF
 const RADII = [2, 5, 10] as const;
 
 function useNearbyPhoto(item: FoodNearbyItem) {
-  const demo = item.isDemo ? demoFoodPhotoPath(item.id) : undefined;
+  const demo = demoFoodPhotoPath(item.id);
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (demo || !item.photoKey) return;
@@ -150,7 +150,7 @@ export function EatHome() {
 
   const located = !!result?.located;
   const items = result?.items ?? [];
-  const { slider, best, more } = eatSections(items, (i) => (i.isDemo ? !!demoFoodPhotoPath(i.id) : !!i.photoKey));
+  const { slider, best, more } = eatSections(items, (i) => !!demoFoodPhotoPath(i.id) || !!i.photoKey);
   const within = `Within ${radiusKm} km`;
 
   const onScroll = () => {
@@ -172,7 +172,7 @@ export function EatHome() {
       </div>
       <h1 className="page-title mt-3">Eat</h1>
 
-      <div className="mt-4">
+      <FilterSearchDock className="mt-4">
         <FilterSearchBar
           tabs={EAT_CHIPS.map((c) => {
             const Icon = CHIP_ICONS[c.id];
@@ -187,7 +187,7 @@ export function EatHome() {
           ariaLabel="Food"
           searchAriaLabel="Search dishes or places"
         />
-      </div>
+      </FilterSearchDock>
       {showFilters && (
         <>
         <div className="filter-bar eh-filters" role="group" aria-label="Distance">

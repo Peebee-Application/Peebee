@@ -3,9 +3,8 @@
 import type { TalentJob, TalentJobType } from "@peebee/shared";
 import { ChevronRight, List, LocateFixed, Map as MapIcon, MapPin, Rocket, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { FilterSearchBar } from "../FilterSearchBar";
-import { RideLiveMap } from "../ride/RideLiveMap";
+import { useCallback, useEffect, useState } from "react";
+import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { api } from "../../lib/api";
 import { Badge, Chip, cardClass, EmptyState, FailureNote, JobsPage, Spinner, Unavailable } from "./JobsUI";
 import { budgetLabel, EMPLOYMENT, formatWorkDate, JOB_TYPE, jobsFailure, type JobsFailure } from "./jobs-utils";
@@ -117,19 +116,21 @@ export function FindJobs() {
   return (
     <JobsPage eyebrow="Peebee Hire" title="Find work" backHref="/services/hire" backLabel="Back to Hire">
       <form onSubmit={(e) => { e.preventDefault(); void load(); }} className="space-y-3">
-        <FilterSearchBar
-          tabs={[
+        <FilterSearchDock>
+          <FilterSearchBar
+            tabs={[
             { id: "", label: "All" },
             ...(config?.jobTypes ?? []).map((t) => ({ id: t, label: JOB_TYPE[t].label })),
-          ]}
-          activeId={type}
-          onSelect={(id) => setType(id === "" ? "" : type === id ? "" : (id as TalentJobType))}
-          query={q}
-          onQueryChange={setQ}
-          placeholder="Search jobs, e.g. cleaner, driver"
-          ariaLabel="Job types"
-          searchAriaLabel="Search jobs"
-        />
+            ]}
+            activeId={type}
+            onSelect={(id) => setType(id === "" ? "" : type === id ? "" : (id as TalentJobType))}
+            query={q}
+            onQueryChange={setQ}
+            placeholder="Search jobs, e.g. cleaner, driver"
+            ariaLabel="Job types"
+            searchAriaLabel="Search jobs"
+          />
+        </FilterSearchDock>
         <div className="filter-bar flex gap-2 overflow-x-auto pb-1">
           <Chip on={segment === ""} onClick={() => setSegment("")}>All work</Chip>
           <Chip on={segment === "informal"} onClick={() => setSegment("informal")}>Trades & everyday</Chip>

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "../../../lib/api";
-import { FilterSearchBar } from "../../../components/FilterSearchBar";
+import { FilterSearchBar, FilterSearchDock } from "../../../components/FilterSearchBar";
 import {
   EDUCATION_STREAMS,
   DEMO_CREATORS,
@@ -454,8 +454,11 @@ export default function CustomerLearnPage() {
           </div>
         </div>
 
-        {/* Unified Filter + Expanding Search Bar */}
-        {(activeTab === "explore" || activeTab === "live") && !selectedCourse && !activeLiveMeeting && (
+      </header>
+
+      {/* Unified Filter + Expanding Search Bar */}
+      {(activeTab === "explore" || activeTab === "live") && !selectedCourse && !activeLiveMeeting && (
+        <FilterSearchDock>
           <FilterSearchBar
             tabs={[
               { id: "all", label: `All Streams (${courses.length})` },
@@ -472,8 +475,8 @@ export default function CustomerLearnPage() {
             ariaLabel="Education streams"
             searchAriaLabel="Search courses"
           />
-        )}
-      </header>
+        </FilterSearchDock>
+      )}
 
       {/* =====================================================================
           VIEW 1: INTERACTIVE COURSE, LESSON & QUIZ PLAYER (When a course is open)
