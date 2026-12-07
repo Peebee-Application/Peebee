@@ -390,7 +390,10 @@
     "membershipBannerBody": "",
     "membershipBannerHref": "/account",
     "heroEnabled": false,
-    "heroSlides": []
+    "heroSlides": [],
+    "productReviewsEnabled": true,
+    "moreFromStoreEnabled": true,
+    "savedProductsEnabled": true
   },
   "productVariations": {
     "quickAddEnabled": true,

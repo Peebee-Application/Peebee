@@ -47,7 +47,14 @@ export default function ShoppingFeaturesPage() {
   return (
     <SettingsPageShell title="Shopping features" loading={loading}>
       <form onSubmit={save} className="space-y-5">
-        <p className="text-sm text-ink-500">These stay off until you turn them on. Photo search, the member badge and in-store codes still have no live service, so customers see a coming-soon note rather than made-up results. The banner and hero only show the words you type here.</p>
+        <p className="text-sm text-ink-500">Apart from the product page switches, these stay off until you turn them on. Photo search, the member badge and in-store codes still have no live service, so customers see a coming-soon note rather than made-up results. The banner and hero only show the words you type here.</p>
+        <section className="home-card space-y-3">
+          <h2 className="font-bold">Product page</h2>
+          <p className="text-xs text-ink-500">These only show real data. Reviews come from customers whose order with the item was delivered. Each one stays hidden until database migration 0189 has been applied.</p>
+          <label className="flex items-center gap-3 text-sm"><Switch checked={config.productReviewsEnabled} onChange={(e) => change({ productReviewsEnabled: e.target.checked })} />Show ratings and verified reviews, and let customers who received the item review it</label>
+          <label className="flex items-center gap-3 text-sm"><Switch checked={config.moreFromStoreEnabled} onChange={(e) => change({ moreFromStoreEnabled: e.target.checked })} />Show more items from the same store</label>
+          <label className="flex items-center gap-3 text-sm"><Switch checked={config.savedProductsEnabled} onChange={(e) => change({ savedProductsEnabled: e.target.checked })} />Let signed-in customers save items with the heart</label>
+        </section>
         <section className="home-card space-y-3">
           <h2 className="font-bold">Photo search</h2>
           <label className="flex items-center gap-3 text-sm"><Switch checked={config.cameraSearchEnabled} onChange={(e) => change({ cameraSearchEnabled: e.target.checked })} />Let customers try searching the catalogue from a photo</label>

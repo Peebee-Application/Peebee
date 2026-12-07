@@ -13,6 +13,9 @@ test("shopping features stay off and drop blank slides", () => {
   assert.equal(features.cameraSearchEnabled, false);
   assert.equal(features.memberBadgeEnabled, false);
   assert.equal(features.heroSlides.length, 1);
+  assert.equal(features.productReviewsEnabled, true);
+  assert.equal(resolveShoppingFeatures({ savedProductsEnabled: false }).savedProductsEnabled, false);
+  assert.equal(resolveShoppingFeatures({ moreFromStoreEnabled: false }).moreFromStoreEnabled, false);
   assert.equal(features.heroSlides[0]?.href, "/groceries");
   assert.equal(resolveShoppingFeatures({ membershipBannerHref: "https://evil.example" }).membershipBannerHref, "/account");
   const defaults = resolveShoppingFeatures(null);

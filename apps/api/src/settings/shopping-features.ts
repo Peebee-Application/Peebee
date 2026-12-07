@@ -21,6 +21,9 @@ export const shoppingFeaturesSchema = z.object({
     href: path,
     imageUrl: z.string().trim().max(400),
   })).max(6),
+  productReviewsEnabled: z.boolean(),
+  moreFromStoreEnabled: z.boolean(),
+  savedProductsEnabled: z.boolean(),
 });
 
 export async function getShoppingFeatureSettings(): Promise<ShoppingFeatureSettings> {

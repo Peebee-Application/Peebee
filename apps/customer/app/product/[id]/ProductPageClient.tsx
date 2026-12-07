@@ -1,34 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  ArrowLeft,
-  Bookmark,
-  Check,
-  ChevronRight,
-  Heart,
-  Minus,
-  Play,
-  Plus,
-  ShieldCheck,
-  ShoppingBag,
-  Sparkles,
-  Store,
-  Truck,
-  Zap,
+  ArrowLeft, Check, ChevronRight, Heart, Minus, Play, Plus, RotateCcw, ShieldCheck, ShoppingBag, Star, Store, Truck, Zap,
 } from "lucide-react";
+import {
+  defaultSelection, findVariant, resolveShoppingFeatures, selectValue,
+  type ProductOption, type ProductReviewSummary, type Selection, type ShoppingFeatureSettings,
+} from "@peebee/shared";
 import { api, errorMessage } from "../../../lib/api";
+import { useAuth } from "../../../lib/auth-context";
+import { useRequireAccount } from "../../../lib/guest-access";
 import { ProductImage } from "../../../components/ProductImage";
-import { addToCart, useCart } from "../../../lib/cart";
-import { CartDrawer, CartDrawerTrigger } from "../../../components/CartDrawer";
+import { addToCart, updateQuantity, useCart } from "../../../lib/cart";
+import { CartDrawer } from "../../../components/CartDrawer";
 import { ShareButton } from "../../../components/ShareButton";
 import { clearReel, navigateWithPush, productArmedFor, reelArmedFor } from "../../../lib/buy-motion";
-import { defaultSelection, findVariant, selectValue, type ProductOption, type Selection } from "@peebee/shared";
 import { OptionPicker } from "../../../components/buy/OptionPicker";
-import { BottomNav } from "../../../components/BottomNav";
-import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../lib/nav-primary-action";
+import { ProductReviews } from "../../../components/buy/product/ProductReviews";
 
 interface ProductVariant {
   id: string;
@@ -59,11 +50,13 @@ interface ProductData {
   delivery?: { delivery?: boolean; pickup?: boolean; sameDay?: boolean; readyInDays?: number; returnsDays?: number } | null;
   category_name?: string | null;
   inventory_quantity?: number;
+  track_inventory?: number | boolean | null;
   has_variants?: number | boolean;
   variants?: ProductVariant[];
   options?: ProductOption[];
 }
 
+/** Only what the page shows. Never a store's subscription, plan or tier: customers do not see that. */
 interface StoreData {
   id: string;
   name: string;
@@ -71,15 +64,26 @@ interface StoreData {
   logo_url?: string | null;
   address?: string | null;
   is_open?: number | boolean;
-  is_live?: number | boolean;
   delivery_enabled?: number | boolean;
   category?: string;
+}
+
+interface RelatedProduct { id: string; title: string; price: number; image_url?: string | null; has_variants?: number | boolean; status?: string }
+
+const ugx = (n: number) => `UGX ${Math.round(n).toLocaleString("en-US")}`;
+const LOW_STOCK = 5;
+const ADDED_MS = 6000;
+
+function initials(name: string) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "P";
 }
 
 export function ProductPageClient() {
   const params = useParams();
   const router = useRouter();
   const productId = params?.id as string;
+  const { user } = useAuth();
+  const requireAccount = useRequireAccount();
 
   const [loading, setLoading] = useState(true);
   const [product, setProduct] = useState<ProductData | null>(null);
@@ -89,31 +93,36 @@ export function ProductPageClient() {
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(null);
   const [selection, setSelection] = useState<Selection>({});
   const [quantity, setQuantity] = useState(1);
-  const [isFavorited, setIsFavorited] = useState(false);
-  const [addedToast, setAddedToast] = useState(false);
   const [showFullDesc, setShowFullDesc] = useState(false);
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
+  const [compact, setCompact] = useState(false);
+  const [added, setAdded] = useState<{ lineId: string; quantity: number; label: string; image?: string } | null>(null);
 
-  const { totalQuantity } = useCart();
+  const [features, setFeatures] = useState<ShoppingFeatureSettings | null>(null);
+  const [reviewsFor, setReviewsFor] = useState<{ id: string; data: ProductReviewSummary | null }>({ id: "", data: null });
+  const [relatedFor, setRelatedFor] = useState<{ id: string; items: RelatedProduct[] }>({ id: "", items: [] });
+  const [savedFor, setSavedFor] = useState<{ id: string; saved: boolean }>({ id: "", saved: false });
+
+  const galleryRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const addedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { items, totalQuantity } = useCart();
 
   useEffect(() => {
     let active = true;
-
     async function fetchProduct() {
       if (!productId) return;
       setLoading(true);
       setError(null);
-
       try {
         const res = await api.getMarketplaceProduct(productId);
         if (!active) return;
-
         if (res && res.product) {
           setProduct(res.product);
           setStore(res.store || null);
-
-          // Select first variant if available
+          setPhotoIndex(0);
+          setQuantity(1);
           if (res.product.variants && res.product.variants.length > 0) {
             const options: ProductOption[] = res.product.options ?? [];
             const tracked = res.product.track_inventory == null || !!res.product.track_inventory;
@@ -124,6 +133,8 @@ export function ProductPageClient() {
             } else {
               setSelectedVariant(res.product.variants[0]);
             }
+          } else {
+            setSelectedVariant(null);
           }
         } else {
           setError("Product not found");
@@ -135,30 +146,166 @@ export function ProductPageClient() {
         if (active) setLoading(false);
       }
     }
-
-    fetchProduct();
-    return () => {
-      active = false;
-    };
+    void fetchProduct();
+    return () => { active = false; };
   }, [productId]);
 
-  const activePrice = selectedVariant ? selectedVariant.price : (product?.price ?? 0);
-  const media: { kind: "image" | "video"; src: string }[] = [
-    ...(product?.images?.length ? product.images : product?.image_url ? [product.image_url] : []).map((src) => ({ kind: "image" as const, src })),
-    ...(product?.video_url ? [{ kind: "video" as const, src: product.video_url }] : []),
-  ];
-  const activeCompareAt = selectedVariant
-    ? selectedVariant.compare_at_price
-    : product?.compare_at_price;
+  useEffect(() => {
+    let live = true;
+    api.getSettings().then(({ settings }) => { if (live) setFeatures(resolveShoppingFeatures(settings.shoppingFeatures)); }).catch(() => undefined);
+    return () => { live = false; };
+  }, []);
 
-  const discountPercent =
-    activeCompareAt && activeCompareAt > activePrice
-      ? Math.round(((activeCompareAt - activePrice) / activeCompareAt) * 100)
-      : null;
+  const loadReviews = useCallback(async () => {
+    try { setReviewsFor({ id: productId, data: await api.getProductReviews(productId) }); } catch { setReviewsFor({ id: productId, data: null }); }
+  }, [productId]);
 
-  const handleAddToCart = (directToCart = false) => {
-    if (!product) return;
+  useEffect(() => {
+    if (!product || !features?.productReviewsEnabled) return;
+    let live = true;
+    api.getProductReviews(product.id).then((r) => { if (live) setReviewsFor({ id: product.id, data: r }); }).catch(() => { if (live) setReviewsFor({ id: product.id, data: null }); });
+    return () => { live = false; };
+  }, [product, features?.productReviewsEnabled, user]);
 
+  useEffect(() => {
+    if (!product || !features?.moreFromStoreEnabled) return;
+    let live = true;
+    api.getMarketplaceStoreProducts(product.store_id)
+      .then(({ products }) => {
+        if (!live) return;
+        setRelatedFor({ id: product.id, items: (products as RelatedProduct[]).filter((p) => p.id !== product.id && (!p.status || p.status === "active")).slice(0, 10) });
+      })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [product, features?.moreFromStoreEnabled]);
+
+  useEffect(() => {
+    if (!product || !user || !features?.savedProductsEnabled) return;
+    let live = true;
+    api.getProductSaved(product.id).then((s) => { if (live) setSavedFor({ id: product.id, saved: s.available && s.saved }); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [product, user, features?.savedProductsEnabled]);
+
+  // The compact top bar takes over once the gallery has scrolled away.
+  useEffect(() => {
+    const onScroll = () => {
+      const h = galleryRef.current?.offsetHeight ?? 400;
+      setCompact(window.scrollY > h - 110);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [product]);
+
+  useEffect(() => () => { if (addedTimer.current) clearTimeout(addedTimer.current); }, []);
+
+  const media = (() => {
+    const photos = product?.images?.length ? product.images : product?.image_url ? [product.image_url] : [];
+    const list: { kind: "image" | "video"; src: string }[] = photos.map((src) => ({ kind: "image" as const, src }));
+    if (selectedVariant?.image_url) {
+      if (list[0]) list[0] = { kind: "image", src: selectedVariant.image_url };
+      else list.push({ kind: "image", src: selectedVariant.image_url });
+    }
+    if (product?.video_url) list.push({ kind: "video", src: product.video_url });
+    return list;
+  })();
+
+  const showPhoto = (i: number) => {
+    setPhotoIndex(i);
+    const track = trackRef.current;
+    if (track) track.scrollTo({ left: i * track.clientWidth, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
+  const onTrackScroll = () => {
+    const track = trackRef.current;
+    if (!track || !track.clientWidth) return;
+    const i = Math.round(track.scrollLeft / track.clientWidth);
+    if (i !== photoIndex) setPhotoIndex(i);
+  };
+
+  if (loading) {
+    return (
+      <div className="pdp pdp--loading" aria-busy="true">
+        <div className="pdp-gallery pdp-skel" />
+        <div className="pdp-sheet">
+          <div className="pdp-skel pdp-skel--line" style={{ width: "40%" }} />
+          <div className="pdp-skel pdp-skel--title" />
+          <div className="pdp-skel pdp-skel--line" style={{ width: "30%" }} />
+          <p role="status" className="pdp-fine">Loading product…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !product) {
+    return (
+      <div className="pdp pdp-empty">
+        <span className="pdp-iconchip pdp-iconchip--lg" aria-hidden="true"><ShoppingBag size={28} strokeWidth={1.75} /></span>
+        <h1>Product not found</h1>
+        <p>{error && error !== "Product not found" ? error : "This item may have been moved or is no longer sold."}</p>
+        <Link href="/stores" className="pdp-cta pdp-cta--small">Explore stores</Link>
+        <button type="button" className="pdp-link" onClick={() => router.back()}>Go back</button>
+      </div>
+    );
+  }
+
+  const reviews = features?.productReviewsEnabled && reviewsFor.id === product.id ? reviewsFor.data : null;
+  const related = features?.moreFromStoreEnabled && relatedFor.id === product.id ? relatedFor.items : [];
+  const saved = !!user && savedFor.id === product.id && savedFor.saved;
+  const setSaved = (next: boolean) => setSavedFor({ id: product.id, saved: next });
+  const hasVariants = !!product.variants && product.variants.length > 0;
+  const tracked = product.track_inventory == null || !!product.track_inventory;
+  const noCombination = hasVariants && !selectedVariant;
+  const activePrice = selectedVariant ? selectedVariant.price : product.price;
+  const activeCompareAt = selectedVariant ? selectedVariant.compare_at_price : product.compare_at_price;
+  const discountPercent = activeCompareAt && activeCompareAt > activePrice ? Math.round(((activeCompareAt - activePrice) / activeCompareAt) * 100) : null;
+  // One source of truth for stock: the chosen variant when there is one, otherwise the product.
+  const stockRaw = selectedVariant ? selectedVariant.inventory_quantity : product.inventory_quantity;
+  const stock = !tracked || stockRaw == null ? Infinity : Math.max(0, Number(stockRaw));
+  const lineId = `${product.id}:${selectedVariant?.id || "default"}`;
+  const inBag = items.find((i) => i.id === lineId)?.quantity ?? 0;
+  const canAdd = Number.isFinite(stock) ? Math.max(0, stock - inBag) : 99;
+  const qty = Math.max(1, Math.min(quantity, canAdd || 1));
+  const soldOut = !noCombination && stock <= 0;
+  const allInBag = !noCombination && !soldOut && canAdd <= 0;
+  const stockState: "out" | "low" | "in" = noCombination ? "in" : soldOut ? "out" : stock <= LOW_STOCK ? "low" : "in";
+  const stockLabel = stockState === "out" ? "Out of stock" : stockState === "low" ? `Only ${stock} left` : "In stock";
+  const area = store?.address?.split(",")[0]?.trim();
+  const delivery = product.delivery;
+  const deliveryCards = delivery ? [
+    delivery.delivery !== false && { icon: Truck, title: "Delivery", sub: "To your door" },
+    delivery.pickup !== false && { icon: Store, title: "Pickup", sub: "From the store" },
+    delivery.sameDay ? { icon: Zap, title: "Same day", sub: "Order early" }
+      : (delivery.readyInDays ?? 0) > 0 && { icon: Zap, title: `Ready in ${delivery.readyInDays} ${delivery.readyInDays === 1 ? "day" : "days"}`, sub: "Made for you" },
+    (delivery.returnsDays ?? 0) > 0 && { icon: RotateCcw, title: `${delivery.returnsDays}-day returns`, sub: "If it is not right" },
+  ].filter(Boolean) as { icon: typeof Truck; title: string; sub: string }[] : [];
+  const rated = !!reviews?.available && reviews.ratingCount > 0 && reviews.averageRating != null;
+  const variantLabel = selectedVariant && product.options?.length ? Object.values(selection).filter(Boolean).join(" · ") : selectedVariant?.title;
+
+  const goBack = () => {
+    if (reelArmedFor(product.id)) {
+      clearReel();
+      void navigateWithPush(router, "", "back", "reel");
+    } else if (productArmedFor(product.id)) {
+      void navigateWithPush(router, "", "back", "card");
+    } else if (window.history.length > 1) router.back();
+    else router.push(store?.id ? `/store/${store.id}` : "/stores");
+  };
+
+  const toggleSaved = async () => {
+    if (!requireAccount({ returnTo: `/product/${product.id}` })) return;
+    const next = !saved;
+    setSaved(next);
+    if (!features?.savedProductsEnabled) return;
+    try {
+      const res = await api.setProductSaved(product.id, next);
+      if (res.available) setSaved(res.saved);
+    } catch {
+      // Saving is not live yet (or offline): keep the heart as tapped for this visit.
+    }
+  };
+
+  const handleAddToCart = () => {
+    if (noCombination || soldOut || allInBag) return;
     addToCart({
       productId: product.id,
       storeId: product.store_id,
@@ -171,375 +318,241 @@ export function ProductPageClient() {
       compareAtPrice: activeCompareAt || undefined,
       imageUrl: selectedVariant?.image_url || product.image_url || undefined,
       category: product.category_name || undefined,
-      quantity,
+      quantity: qty,
     });
-
-    if (directToCart) {
-      router.push("/cart");
-    } else {
-      setCartDrawerOpen(true);
-      setAddedToast(true);
-      setTimeout(() => setAddedToast(false), 2000);
-    }
+    setAdded({ lineId, quantity: qty, label: [variantLabel, `Qty ${qty}`].filter(Boolean).join(" · "), image: selectedVariant?.image_url || product.image_url || undefined });
+    setQuantity(1);
+    if (addedTimer.current) clearTimeout(addedTimer.current);
+    addedTimer.current = setTimeout(() => setAdded(null), ADDED_MS);
   };
 
-  useRegisterNavBack(!!product && !cartDrawerOpen, () => goBackOr(router, store?.id ? `/store/${store.id}` : "/stores"));
-  useRegisterNavPrimaryAction(product && !cartDrawerOpen ? {
-    label: "Add to cart", detail: `UGX ${(activePrice * quantity).toLocaleString()}`,
-    disabled: (selectedVariant?.inventory_quantity ?? product.inventory_quantity ?? 1) <= 0,
-    onClick: () => handleAddToCart(false),
-  } : null);
+  const undoAdd = () => {
+    if (!added) return;
+    updateQuantity(added.lineId, -added.quantity);
+    setAdded(null);
+  };
 
-  if (loading) {
-    return (
-      <div className="flex min-h-[75vh] items-center justify-center p-4">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-10 w-10 animate-spin rounded-full border-3 border-gold border-t-transparent" />
-          <p className="text-sm font-semibold text-ink-500">Loading product…</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error || !product) {
-    return (
-      <div className="mx-auto max-w-md p-6 text-center space-y-4 pt-16">
-        <div className="w-16 h-16 mx-auto rounded-full bg-surface-subtle flex items-center justify-center text-ink-500">
-          <ShoppingBag className="w-8 h-8 opacity-40" />
-        </div>
-        <h2 className="text-xl font-bold text-ink">Product Not Found</h2>
-        <p className="text-xs text-ink-500">
-          {error || "This item may have been moved or is currently out of stock."}
-        </p>
-        <Link
-          href="/stores"
-          className="inline-block rounded-full bg-gold px-6 py-3 text-xs font-bold text-ink-gold shadow-md"
-        >
-          Explore Other Stores
-        </Link>
-      </div>
-    );
-  }
+  const shareTarget = {
+    url: `/product/${encodeURIComponent(product.id)}`,
+    title: product.title,
+    text: `${product.title} for ${ugx(activePrice)}${store?.name ? ` at ${store.name}` : ""} on Peebee`,
+  };
+  const heartLabel = saved ? `Remove ${product.title} from saved` : `Save ${product.title}`;
 
   return (
-    <div className="min-h-screen pb-32 text-ink">
-      {/* Container restricted to mobile/tablet column */}
-      <div className="mx-auto max-w-md relative">
-        {/* =========================================================================
-            HERO IMAGE MEDIA CARD (Screen 2: Curved Bottom [40px] & Floating Buttons)
-        ========================================================================= */}
-        <div className="px-4 pt-4">
-        <div data-product-hero="" className="relative w-full aspect-[4/5] sm:aspect-[1/1] overflow-hidden rounded-[32px] bg-[rgb(var(--surface-muted))] shadow-[var(--shadow-card-hover)]" data-reel-vt={reelArmedFor(product.id) ? "" : undefined}>
-          {media[photoIndex]?.kind === "video" ? (
-            <video src={media[photoIndex].src} className="w-full h-full object-cover" controls playsInline autoPlay muted />
-          ) : (
-            <ProductImage
-              src={photoIndex === 0 ? selectedVariant?.image_url || media[0]?.src || product.image_url : media[photoIndex]?.src}
-              alt={product.title}
-              category={product.category_name || undefined}
-              priority
-              className="w-full h-full object-cover"
-            />
-          )}
-          {media.length > 1 && (
-            <div className="absolute bottom-4 inset-x-0 flex justify-center gap-1.5 z-10" aria-hidden="true">
-              {media.map((m, i) => (
-                <span key={m.src} className={`h-1.5 rounded-full transition-all ${i === photoIndex ? "w-5 bg-gold" : "w-1.5 bg-white/70"}`} />
-              ))}
-            </div>
-          )}
+    <div className="pdp">
+      {/* Compact bar once the gallery has scrolled off */}
+      <div className={`pdp-compact${compact ? " is-on" : ""}`} aria-hidden={!compact}>
+        <button type="button" className="pdp-cbtn" onClick={goBack} aria-label="Back" tabIndex={compact ? 0 : -1}><ArrowLeft size={20} strokeWidth={1.75} /></button>
+        <p className="pdp-compact__t">{product.title}</p>
+        <button type="button" className={`pdp-cbtn${saved ? " is-saved" : ""}`} onClick={() => void toggleSaved()} aria-label={heartLabel} aria-pressed={saved} tabIndex={compact ? 0 : -1}><Heart size={20} strokeWidth={1.75} fill={saved ? "currentColor" : "none"} /></button>
+        <button type="button" className="pdp-cbtn" onClick={() => setCartDrawerOpen(true)} aria-label={`Open bag, ${totalQuantity} items`} tabIndex={compact ? 0 : -1}>
+          <ShoppingBag size={20} strokeWidth={1.75} />{totalQuantity > 0 && <span className="pdp-count">{totalQuantity}</span>}
+        </button>
+      </div>
 
-          {/* Floating Top Nav (Back Button & Favorite Button) */}
-          <div className="buy-rise absolute top-4 inset-x-4 flex items-center justify-between z-20">
-            <button
-              type="button"
-              onClick={() => {
-                if (reelArmedFor(product.id)) {
-                  clearReel();
-                  void navigateWithPush(router, "", "back", "reel");
-                } else if (productArmedFor(product.id)) {
-                  void navigateWithPush(router, "", "back", "card");
-                } else router.back();
-              }}
-              aria-label="Back"
-              className="w-11 h-11 rounded-full flex items-center justify-center bg-[rgb(var(--surface-card)/.9)] backdrop-blur-md border border-[var(--border-faint)] text-ink shadow-[var(--shadow-card)] active:scale-95 transition-transform"
-            >
-              <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+      <div ref={galleryRef} className="pdp-gallery" data-product-hero="" data-reel-vt={reelArmedFor(product.id) ? "" : undefined}>
+        <div ref={trackRef} className="pdp-track" onScroll={onTrackScroll} aria-roledescription="carousel" aria-label={`${product.title} photos`}>
+          {media.length === 0 && (
+            <div className="pdp-slide"><ProductImage src={null} alt={product.title} category={product.category_name || undefined} priority className="w-full h-full object-cover" /></div>
+          )}
+          {media.map((m, i) => (
+            <div key={`${m.kind}-${m.src}-${i}`} className="pdp-slide" aria-roledescription="slide" aria-label={`${i + 1} of ${media.length}`}>
+              {m.kind === "video"
+                ? <video src={m.src} controls playsInline muted preload="metadata" />
+                : <ProductImage src={m.src} alt={i === 0 ? product.title : `${product.title}, photo ${i + 1}`} category={product.category_name || undefined} priority={i === 0} className="w-full h-full object-cover" />}
+            </div>
+          ))}
+        </div>
+        <div className="pdp-scrim-top" aria-hidden="true" />
+        <div className="pdp-scrim-bot" aria-hidden="true" />
+        <div className="pdp-gtop buy-rise">
+          <button type="button" className="pdp-glass pdp-gbtn" onClick={goBack} aria-label="Back"><ArrowLeft size={22} strokeWidth={1.75} /></button>
+          <div className="pdp-gright">
+            <ShareButton target={shareTarget} label={`Share ${product.title}`} className="pdp-glass pdp-gbtn" />
+            <button type="button" className="pdp-glass pdp-gbtn" onClick={() => setCartDrawerOpen(true)} aria-label={`Open bag, ${totalQuantity} items`}>
+              <ShoppingBag size={21} strokeWidth={1.75} />{totalQuantity > 0 && <span className="pdp-count">{totalQuantity}</span>}
             </button>
-
-            <div className="flex items-center gap-2">
-              <ShareButton
-                target={{
-                  url: `/product/${encodeURIComponent(product.id)}`,
-                  title: product.title,
-                  text: `${product.title} for UGX ${Math.round(activePrice).toLocaleString("en-US")}${store?.name ? ` at ${store.name}` : ""} on Peebee`,
-                }}
-                label={`Share ${product.title}`}
-                className="w-11 h-11 rounded-full flex items-center justify-center bg-[rgb(var(--surface-card)/.9)] backdrop-blur-md border border-[var(--border-faint)] text-ink shadow-[var(--shadow-card)] active:scale-95 transition-transform"
-              />
-              {/* Cart Drawer Shortcut Button */}
-              <CartDrawerTrigger
-                onClick={() => setCartDrawerOpen(true)}
-                className="w-11 h-11"
-              />
-
-              <button
-                type="button"
-                onClick={() => setIsFavorited(!isFavorited)}
-                aria-label="Favorite"
-                className={`w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-md border shadow-md active:scale-95 transition-transform ${
-                  isFavorited
-                    ? "bg-red-500 text-white border-red-400"
-                    : "bg-[rgb(var(--surface-card)/.9)] text-ink border-[var(--border-faint)]"
-                }`}
-              >
-                <Heart
-                  className="w-5 h-5"
-                  fill={isFavorited ? "currentColor" : "none"}
-                  strokeWidth={2.2}
-                />
-              </button>
-            </div>
+            <button type="button" className={`pdp-glass pdp-gbtn${saved ? " is-saved" : ""}`} onClick={() => void toggleSaved()} aria-label={heartLabel} aria-pressed={saved}>
+              <Heart size={21} strokeWidth={1.75} fill={saved ? "currentColor" : "none"} />
+            </button>
           </div>
-
         </div>
         {media.length > 1 && (
-          <div data-product-gallery="" className="flex gap-2 overflow-x-auto pt-3 pb-1 [scrollbar-width:none]">
+          <div className="pdp-dots" aria-hidden="true">
+            {media.map((m, i) => <span key={`${m.src}-${i}`} className={i === photoIndex ? "is-on" : ""} />)}
+          </div>
+        )}
+      </div>
+
+      <div className={`pdp-sheet${productArmedFor(product.id) ? " buy-card-follow" : ""}`}>
+        {media.length > 1 && (
+          <div className="pdp-thumbs" data-product-gallery="">
             {media.map((m, i) => (
-              <button
-                key={m.src}
-                type="button"
-                onClick={() => setPhotoIndex(i)}
-                aria-label={m.kind === "video" ? "Play video" : `Photo ${i + 1}`}
-                aria-pressed={i === photoIndex}
-                className={`relative shrink-0 w-16 h-16 rounded-2xl overflow-hidden border-2 bg-[rgb(var(--surface-muted))] ${i === photoIndex ? "border-gold" : "border-transparent"}`}
-              >
-                {m.kind === "video" ? (
-                  <span className="absolute inset-0 flex items-center justify-center text-ink"><Play className="w-6 h-6" /></span>
-                ) : (
-                  <ProductImage src={m.src} alt="" className="w-full h-full object-cover" />
-                )}
+              <button key={`${m.src}-${i}`} type="button" onClick={() => showPhoto(i)} aria-label={m.kind === "video" ? "Play video" : `Photo ${i + 1}`} aria-pressed={i === photoIndex} className={`pdp-thumb${i === photoIndex ? " is-on" : ""}`}>
+                {m.kind === "video"
+                  ? <span className="pdp-thumb__play"><Play size={18} strokeWidth={1.75} fill="currentColor" /></span>
+                  : <ProductImage src={m.src} alt="" className="w-full h-full object-cover" />}
               </button>
             ))}
           </div>
         )}
+
+        <div className="pdp-meta">
+          <div className="pdp-badges">
+            {product.badge ? <span className="pdp-badge pdp-badge--gold">{product.badge}</span>
+              : product.category_name ? <span className="pdp-badge pdp-badge--plain">{product.category_name}</span> : null}
+            {discountPercent && <span className="pdp-badge pdp-badge--off">{discountPercent}% off</span>}
+          </div>
+          {!noCombination && <p className={`pdp-stock is-${stockState}`}><i aria-hidden="true" />{stockLabel}</p>}
         </div>
 
-        {/* =========================================================================
-            PRODUCT DETAILS & PRICE (Screen 2: Title Left, Bold Price Right)
-        ========================================================================= */}
-        <div className={`px-6 pt-6 space-y-5${productArmedFor(product.id) ? " buy-card-follow" : ""}`}>
-          {/* Header Row: Title on Left, Price on Right */}
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex-1 min-w-0">
-              {/* Category / Badge Pill */}
-              <div className="flex items-center gap-2 mb-1.5">
-                {product.badge ? (
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-gold/20 text-gold border border-gold/30">
-                    {product.badge}
-                  </span>
-                ) : (
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-ink-500">
-                    {product.category_name || "Featured Product"}
-                  </span>
-                )}
-                {discountPercent && (
-                  <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-red-500/15 text-red-500 border border-red-500/20">
-                    {discountPercent}% OFF
-                  </span>
-                )}
-              </div>
-
-              <h1 className="text-2xl font-bold text-ink tracking-tight leading-tight">
-                {product.title}
-              </h1>
-
-              {/* Store Reference Link */}
-              {store && (
-                <Link
-                  href={`/store/${store.id}`}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-500 hover:text-gold mt-1 transition-colors"
-                >
-                  <Store className="w-3.5 h-3.5" />
-                  <span>{store.name}</span>
-                  <ChevronRight className="w-3 h-3 opacity-60" />
-                </Link>
-              )}
-            </div>
-
-            {/* Right: Bold Price */}
-            <div className="text-right shrink-0">
-              <div className="text-xl font-bold text-ink tracking-tight">
-                UGX {activePrice.toLocaleString()}
-              </div>
-              {activeCompareAt && activeCompareAt > activePrice && (
-                <div className="text-xs text-ink-500 line-through font-semibold mt-0.5">
-                  UGX {activeCompareAt.toLocaleString()}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Description Section */}
-          {product.description && (
-            <div>
-              <h2 className="sr-only">Description</h2>
-              <p
-                className={`text-sm text-ink-500 leading-relaxed font-normal ${
-                  showFullDesc ? "" : "line-clamp-3"
-                }`}
-              >
-                {product.description}
-              </p>
-              {product.description.length > 140 && (
-                <button
-                  type="button"
-                  onClick={() => setShowFullDesc(!showFullDesc)}
-                  className="text-xs font-bold text-gold hover:underline mt-1 inline-block"
-                >
-                  {showFullDesc ? "Show less" : "Read more"}
-                </button>
-              )}
-            </div>
-          )}
-
-          {product.delivery && (
-            <div data-product-delivery="" className="flex flex-wrap gap-2">
-              {product.delivery.delivery !== false && (
-                <span className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[rgb(var(--surface-muted))] text-xs font-semibold text-ink">
-                  <Truck className="w-4 h-4 text-gold" /> Delivery
-                </span>
-              )}
-              {product.delivery.pickup !== false && (
-                <span className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[rgb(var(--surface-muted))] text-xs font-semibold text-ink">
-                  <Store className="w-4 h-4 text-gold" /> Pickup
-                </span>
-              )}
-              {product.delivery.sameDay && (
-                <span className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[rgb(var(--surface-muted))] text-xs font-semibold text-ink">
-                  <Zap className="w-4 h-4 text-gold" /> Same day
-                </span>
-              )}
-              {!product.delivery.sameDay && (product.delivery.readyInDays ?? 0) > 0 && (
-                <span className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[rgb(var(--surface-muted))] text-xs font-semibold text-ink">
-                  Ready in {product.delivery.readyInDays} {product.delivery.readyInDays === 1 ? "day" : "days"}
-                </span>
-              )}
-              {(product.delivery.returnsDays ?? 0) > 0 && (
-                <span className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[rgb(var(--surface-muted))] text-xs font-semibold text-ink">
-                  <ShieldCheck className="w-4 h-4 text-gold" /> {product.delivery.returnsDays}-day returns
-                </span>
-              )}
-            </div>
-          )}
-
-          {/* =========================================================================
-              VARIANT SELECTOR (Screen 2: Sizes / Options Pills)
-          ========================================================================= */}
-          {product.variants && product.variants.length > 0 && (product.options?.length ?? 0) > 0 && (
-            <div className="pt-2">
-              <OptionPicker
-                options={product.options!}
-                variants={product.variants}
-                selection={selection}
-                idPrefix="pdp"
-                onSelect={(key, value) => {
-                  const next = selectValue(product.variants!, product.options!, selection, key, value);
-                  setSelection(next);
-                  setSelectedVariant(findVariant(product.variants!, product.options!, next));
-                }}
-              />
-              {!selectedVariant && <p className="mt-2 text-xs font-semibold text-ink-500">That combination is not available. Pick another option.</p>}
-            </div>
-          )}
-          {product.variants && product.variants.length > 0 && !(product.options?.length) && (
-            <div className="pt-2 ">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-ink-500">
-                  Select Option
-                </span>
-                {selectedVariant && (
-                  <span className="text-xs font-bold text-gold">
-                    {selectedVariant.title}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {product.variants.map((v) => {
-                  const isSelected = selectedVariant?.id === v.id;
-                  return (
-                    <button
-                      key={v.id}
-                      type="button"
-                      onClick={() => setSelectedVariant(v)}
-                      className={`min-h-11 px-4 rounded-full text-xs font-semibold transition-all border active:scale-95 ${
-                        isSelected
-                          ? "bg-gold text-ink-gold border-gold shadow-[var(--shadow-glow-gold)]"
-                          : "bg-[rgb(var(--surface-muted))] text-ink-500 border-transparent hover:text-ink"
-                      }`}
-                    >
-                      {v.title}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Quantity Stepper & Stock Status */}
-          <div className="pt-3  flex items-center justify-between">
-            <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-ink-500 block mb-1">
-                Quantity
-              </span>
-              <div className="field-box inline-flex items-center gap-1 rounded-full px-1">
-                <button
-                  type="button"
-                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  className="h-11 w-11 rounded-full flex items-center justify-center text-ink active:scale-95"
-                  aria-label="Decrease quantity"
-                >
-                  <Minus className="w-4 h-4" />
-                </button>
-                <span className="text-sm font-black w-6 text-center" aria-live="polite">{quantity}</span>
-                <button
-                  type="button"
-                  onClick={() => setQuantity((q) => q + 1)}
-                  className="h-11 w-11 rounded-full flex items-center justify-center text-ink active:scale-95"
-                  aria-label="Increase quantity"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="text-right">
-              <div className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[rgb(var(--color-green)/.12)] px-3 text-xs font-bold text-green">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>{(product.inventory_quantity ?? 1) > 0 ? "In stock" : "Out of stock"}</span>
-              </div>
-              <p className="text-[11px] font-semibold text-ink-500 mt-1">Paid to the shop after you receive it</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Toast Notification */}
-        {addedToast && (
-          <div className="fixed top-4 inset-x-4 z-50 mx-auto max-w-sm rounded-2xl bg-gold p-3 text-center text-xs font-bold text-ink-gold shadow-2xl flex items-center justify-center gap-2 animate-in fade-in slide-in-from-top duration-200">
-            <Check className="w-4 h-4 stroke-[3]" />
-            <span>Added {quantity} item(s) to bag!</span>
-          </div>
+        <h1 className="pdp-title">{product.title}</h1>
+        <p className="pdp-price">
+          <b>{ugx(activePrice)}</b>
+          {activeCompareAt && activeCompareAt > activePrice ? <s><span className="sr-only">Was </span>{ugx(activeCompareAt)}</s> : null}
+        </p>
+        {rated && (
+          <a href="#reviews" className="pdp-rating">
+            <Star size={18} strokeWidth={1.75} fill="currentColor" className="pdp-star" aria-hidden="true" />
+            <b>{reviews!.averageRating!.toFixed(1)}</b>
+            <span>({reviews!.ratingCount} {reviews!.ratingCount === 1 ? "review" : "reviews"})</span>
+          </a>
         )}
 
-        <BottomNav />
+        {store && (
+          <Link href={`/store/${store.id}`} className="pdp-card pdp-store">
+            {store.logo_url
+              ? <span className="pdp-avatar pdp-avatar--img"><ProductImage src={store.logo_url} alt="" className="w-full h-full object-cover" /></span>
+              : <span className="pdp-avatar" aria-hidden="true">{initials(store.name)}</span>}
+            <span className="pdp-store__t">
+              <strong>{store.name}</strong>
+              <small>
+                {area && <span>{area}</span>}
+                {area && store.is_open != null && <span aria-hidden="true">·</span>}
+                {store.is_open != null && (store.is_open ? <em>Open now</em> : <span>Closed</span>)}
+              </small>
+            </span>
+            <ChevronRight size={20} strokeWidth={1.75} className="pdp-chev" aria-hidden="true" />
+          </Link>
+        )}
 
-        {/* Slide-in Shopping Cart Drawer */}
-        <CartDrawer
-          isOpen={cartDrawerOpen}
-          onClose={() => setCartDrawerOpen(false)}
-        />
+        {hasVariants && (product.options?.length ?? 0) > 0 && (
+          <section className="pdp-sec pdp-opts" aria-label="Options">
+            <OptionPicker
+              options={product.options!}
+              variants={product.variants!}
+              selection={selection}
+              tracked={tracked}
+              idPrefix="pdp"
+              onSelect={(key, value) => {
+                const next = selectValue(product.variants!, product.options!, selection, key, value);
+                setSelection(next);
+                setSelectedVariant(findVariant(product.variants!, product.options!, next));
+                setQuantity(1);
+              }}
+            />
+            {noCombination && <p className="pdp-note-warn" role="status">That combination is not available. Pick another option.</p>}
+          </section>
+        )}
+        {hasVariants && !(product.options?.length) && (
+          <section className="pdp-sec pdp-opts" aria-labelledby="pdp-variant-l">
+            <p id="pdp-variant-l" className="buy-opt__label">Option<b>{selectedVariant?.title}</b></p>
+            <div role="radiogroup" aria-labelledby="pdp-variant-l" className="buy-opt__row">
+              {product.variants!.map((v) => {
+                const on = selectedVariant?.id === v.id;
+                const off = tracked && v.inventory_quantity != null && v.inventory_quantity <= 0;
+                return (
+                  <button key={v.id} type="button" role="radio" aria-checked={on} aria-label={`${v.title}${off ? ", out of stock" : ""}`} className={`buy-chip${on ? " is-on" : ""}${off ? " is-off" : ""}`} onClick={() => { setSelectedVariant(v); setQuantity(1); }}>
+                    {v.title}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {product.description && (
+          <section className="pdp-sec" aria-labelledby="pdp-about-h">
+            <div className="pdp-sec-h"><h2 id="pdp-about-h">About this item</h2></div>
+            <p className={`pdp-desc${showFullDesc ? "" : " is-clamped"}`}>{product.description}</p>
+            {product.description.length > 140 && (
+              <button type="button" className="pdp-more" aria-expanded={showFullDesc} onClick={() => setShowFullDesc(!showFullDesc)}>{showFullDesc ? "Show less" : "Read more"}</button>
+            )}
+          </section>
+        )}
+
+        {deliveryCards.length > 0 && (
+          <section className="pdp-sec" aria-labelledby="pdp-del-h" data-product-delivery="">
+            <div className="pdp-sec-h"><h2 id="pdp-del-h">Delivery &amp; returns</h2></div>
+            <div className="pdp-grid2">
+              {deliveryCards.map(({ icon: Icon, title, sub }) => (
+                <div key={title} className="pdp-card pdp-svc">
+                  <span className="pdp-iconchip" aria-hidden="true"><Icon size={20} strokeWidth={1.75} /></span>
+                  <span><strong>{title}</strong><small>{sub}</small></span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {features?.productReviewsEnabled && <ProductReviews key={`${reviews?.myReview?.id ?? "new"}-${reviews?.eligibleOrderId ?? ""}`} productId={product.id} summary={reviews} onSaved={loadReviews} />}
+
+        {related.length > 0 && store && (
+          <section className="pdp-sec" aria-labelledby="pdp-more-h">
+            <div className="pdp-sec-h">
+              <h2 id="pdp-more-h">More from this store</h2>
+              <Link href={`/store/${store.id}`} className="pdp-sec-link">See all<ChevronRight size={18} strokeWidth={1.75} aria-hidden="true" /></Link>
+            </div>
+            <div className="pdp-rail">
+              {related.map((p) => (
+                <Link key={p.id} href={`/product/${encodeURIComponent(p.id)}`} className="pdp-card pdp-tile">
+                  <span className="pdp-tile__ph"><ProductImage src={p.image_url} alt="" className="w-full h-full object-cover" /></span>
+                  <strong>{p.title}</strong>
+                  <span>{ugx(Number(p.price) || 0)}</span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
+
+      {added && (
+        <div className="pdp-added" role="status" aria-live="polite">
+          {added.image && <span className="pdp-added__th"><ProductImage src={added.image} alt="" className="w-full h-full object-cover" /></span>}
+          <span className="pdp-added__t">
+            <strong><i aria-hidden="true"><Check size={13} strokeWidth={3} /></i>Added to bag</strong>
+            <small>{added.label}</small>
+          </span>
+          <button type="button" className="pdp-added__undo" onClick={undoAdd}>Undo</button>
+          <button type="button" className="pdp-added__view" onClick={() => { setAdded(null); setCartDrawerOpen(true); }}>View bag</button>
+        </div>
+      )}
+
+      <div className="pdp-barfix">
+        <p className="pdp-barnote"><ShieldCheck size={15} strokeWidth={1.75} aria-hidden="true" />Pay the shop after you receive it</p>
+        <div className="pdp-barrow">
+          <div className="pdp-step" role="group" aria-label="Quantity">
+            <button type="button" onClick={() => setQuantity(Math.max(1, qty - 1))} disabled={qty <= 1 || soldOut || noCombination} aria-label="Decrease quantity"><Minus size={20} strokeWidth={2} /></button>
+            <span className="pdp-step__n" aria-live="polite">{qty}</span>
+            <button type="button" onClick={() => setQuantity(Math.min(canAdd, qty + 1))} disabled={qty >= canAdd || soldOut || noCombination} aria-label="Increase quantity"><Plus size={20} strokeWidth={2} /></button>
+          </div>
+          {noCombination ? (
+            <button type="button" className="pdp-cta" disabled><span><span className="pdp-cta__l">Pick another option</span><span className="pdp-cta__d">This combination is not available</span></span></button>
+          ) : soldOut ? (
+            <button type="button" className="pdp-cta" disabled><span><span className="pdp-cta__l">Out of stock</span><span className="pdp-cta__d">Check back soon</span></span></button>
+          ) : allInBag ? (
+            <button type="button" className="pdp-cta" onClick={() => setCartDrawerOpen(true)}><span><span className="pdp-cta__l">All {stock} in your bag</span><span className="pdp-cta__d">View bag</span></span><span className="pdp-cta__ic" aria-hidden="true"><ShoppingBag size={21} strokeWidth={1.75} /></span></button>
+          ) : (
+            <button type="button" className="pdp-cta" onClick={handleAddToCart} aria-label={`Add to cart, ${ugx(activePrice * qty)}`}>
+              <span><span className="pdp-cta__l">Add to cart</span><span className="pdp-cta__d">{ugx(activePrice * qty)}</span></span>
+              <span className="pdp-cta__ic" aria-hidden="true"><ShoppingBag size={21} strokeWidth={1.75} /></span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <CartDrawer isOpen={cartDrawerOpen} onClose={() => setCartDrawerOpen(false)} />
     </div>
   );
 }
