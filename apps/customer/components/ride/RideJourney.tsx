@@ -48,7 +48,7 @@ export function RideJourney({
   onChanged,
   onRated,
   canCancel,
-  paymentRequired = false,
+  onConfirmCancelSearch,
 }: {
   detail: OrderDetail;
   busy: boolean;
@@ -59,7 +59,8 @@ export function RideJourney({
   onChanged: () => void;
   onRated: (rating: OrderRating) => void;
   canCancel: boolean;
-  paymentRequired?: boolean;
+  /** Cancels a still-searching request on the server; resolves ok once it is cancelled. */
+  onConfirmCancelSearch: () => Promise<{ ok: boolean; message?: string }>;
 }) {
   const { order } = detail;
   const router = useRouter();
@@ -124,7 +125,7 @@ export function RideJourney({
 
   if (moment === "finding" && !order.rider_id && !scheduled) return <RideSearch
     key={order.id} detail={detail} label={Kind} icon={KindIcon} busy={busy} error={error}
-    canCancel={canCancel} paymentRequired={paymentRequired} onCancel={onCancel} onChanged={onChanged}
+    canCancel={canCancel} onConfirmCancel={onConfirmCancelSearch} onChanged={onChanged}
   />;
 
 
