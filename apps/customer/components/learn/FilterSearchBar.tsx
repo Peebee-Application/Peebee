@@ -1,1 +1,1 @@
-export { FilterSearchBar, type FilterSearchBarProps, type FilterTabOption } from "../FilterSearchBar";
+export { FilterSearchBar, FilterSearchDock, type FilterSearchBarProps, type FilterTabOption } from "../FilterSearchBar";

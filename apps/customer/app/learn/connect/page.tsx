@@ -5,7 +5,7 @@ import { BadgeCheck, ChevronRight, MessagesSquare, Plus, Send } from "lucide-rea
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { homeFont } from "../../../components/home/home-font";
-import { FilterSearchBar } from "../../../components/learn/FilterSearchBar";
+import { FilterSearchBar, FilterSearchDock } from "../../../components/learn/FilterSearchBar";
 import { api, errorMessage } from "../../../lib/api";
 
 const MAX_CHARS = 1500;
@@ -351,16 +351,18 @@ export default function ConnectPage() {
             </button>
           )}
 
-          <FilterSearchBar
-            tabs={tabs}
-            activeId={course}
-            onSelect={setCourse}
-            query={query}
-            onQueryChange={setQuery}
-            placeholder="Search questions or topics"
-            ariaLabel="Filter by course"
-            searchAriaLabel="Search questions"
-          />
+          <FilterSearchDock>
+            <FilterSearchBar
+              tabs={tabs}
+              activeId={course}
+              onSelect={setCourse}
+              query={query}
+              onQueryChange={setQuery}
+              placeholder="Search questions or topics"
+              ariaLabel="Filter by course"
+              searchAriaLabel="Search questions"
+            />
+          </FilterSearchDock>
 
           {visibleTopics.length === 0 ? (
             <div className="ph-empty">

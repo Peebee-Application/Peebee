@@ -25,7 +25,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { homeFont } from "../../components/home/home-font";
-import { FilterSearchBar } from "../../components/learn/FilterSearchBar";
+import { FilterSearchBar, FilterSearchDock } from "../../components/learn/FilterSearchBar";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 
@@ -435,10 +435,11 @@ function LearnHome() {
 
       {browsing ? (
         <>
-          <FilterSearchBar
-            tabs={filterTabs}
-            activeId={activeTab}
-            onSelect={(id) => {
+          <FilterSearchDock>
+            <FilterSearchBar
+              tabs={filterTabs}
+              activeId={activeTab}
+              onSelect={(id) => {
               if (id === "free") {
                 router.replace("/learn", { scroll: false });
                 setOnly("free");
@@ -450,13 +451,14 @@ function LearnHome() {
               } else {
                 pickStream(id as EducationStream);
               }
-            }}
-            query={query}
-            onQueryChange={setQuery}
-            placeholder="Search courses, schools or subjects"
-            ariaLabel="Filter courses"
-            searchAriaLabel="Search courses"
-          />
+              }}
+              query={query}
+              onQueryChange={setQuery}
+              placeholder="Search courses, schools or subjects"
+              ariaLabel="Filter courses"
+              searchAriaLabel="Search courses"
+            />
+          </FilterSearchDock>
 
           {schools.length > 1 && (
             <div role="tablist" aria-label="Schools" className="ln-seg-track">
