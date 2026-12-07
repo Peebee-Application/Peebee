@@ -8,7 +8,9 @@ import {
   type WorkPublicSettings,
   type WorkService,
 } from "@peebee/shared";
-import { ArrowLeft, ArrowRight, Building2, Check, ShieldCheck, User } from "lucide-react";
+import { ArrowRight, Building2, Check, ShieldCheck, User } from "lucide-react";
+import { ActionBar, Banner, CardHead, Field } from "../../components/ui/WorkUI";
+import { IdDocumentPicker } from "../../components/ui/IdDocumentPicker";
 import { useEffect, useState } from "react";
 import { ProviderServicesPicker } from "../../components/ProviderServicesPicker";
 import { WorkingZonesEditor } from "../../components/WorkingZonesEditor";
@@ -21,6 +23,8 @@ const STEPS = [
   { id: 3, label: "Working Zones" },
   { id: 4, label: "Verification" },
 ] as const;
+
+type IssueField = "displayName" | "companyName" | "phone" | "baseArea" | "idNumber";
 
 export default function OnboardPage() {
   const { user, setProvider, refreshProvider } = useAuth();
@@ -54,6 +58,8 @@ export default function OnboardPage() {
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Which field the last validation message is about, so that field gets the error border.
+  const [errorField, setErrorField] = useState<IssueField | null>(null);
 
   useEffect(() => {
     api
@@ -95,29 +101,33 @@ export default function OnboardPage() {
     }
   }
 
-  function validateStep(s: 1 | 2 | 3 | 4): string | null {
+  type Issue = { field: IssueField | null; message: string };
+  function validateStep(s: 1 | 2 | 3 | 4): Issue | null {
     if (s === 1) {
-      if (displayName.trim().length < 2) return "Enter your full name.";
-      if (kind === "company" && companyName.trim().length < 2) return "Enter your company name.";
-      if (phone.trim() && phone.trim().length < 7) return "Enter a valid phone number.";
+      if (displayName.trim().length < 2) return { field: "displayName", message: "Enter your full name." };
+      if (kind === "company" && companyName.trim().length < 2) return { field: "companyName", message: "Enter your company name." };
+      if (phone.trim() && phone.trim().length < 7) return { field: "phone", message: "Enter a valid phone number." };
       return null;
     }
     if (s === 2) {
-      if (selectedIds.length === 0) return "Choose your primary field and at least one service you offer.";
+      if (selectedIds.length === 0) return { field: null, message: "Choose your primary field and at least one service you offer." };
       if (kind === "individual" && activeCategories.length > maxCategories) {
-        return `Individual accounts can cover up to ${maxCategories} categories. Remove a category or switch to a Company account.`;
+        return { field: null, message: `Individual accounts can cover up to ${maxCategories} categories. Remove a category or switch to a Company account.` };
       }
       return null;
     }
     if (s === 3) {
-      if (!baseArea.trim()) return "Enter your base neighbourhood or town.";
-      if (workingZones.length === 0) return "Select at least one working zone where you accept jobs.";
+      if (!baseArea.trim()) return { field: "baseArea", message: "Enter your base neighbourhood or town." };
+      if (workingZones.length === 0) return { field: null, message: "Select at least one working zone where you accept jobs." };
       return null;
     }
     if (idNumber.trim().length < 4) {
-      return kind === "company"
-        ? "Enter your URSB registration number or owner ID number for verification."
-        : "Enter your ID number (NIN, Passport, or Driving Permit) for verification.";
+      return {
+        field: "idNumber",
+        message: kind === "company"
+          ? "Enter your URSB registration number or owner ID number for verification."
+          : "Enter your ID number (NIN, Passport, or Driving Permit) for verification.",
+      };
     }
     return null;
   }
@@ -125,7 +135,8 @@ export default function OnboardPage() {
   function nextStep() {
     const issue = validateStep(step);
     if (issue) {
-      setError(issue);
+      setError(issue.message);
+      setErrorField(issue.field);
       return;
     }
     setError(null);
@@ -143,9 +154,11 @@ export default function OnboardPage() {
     e.preventDefault();
     const issue = validateStep(4);
     if (issue) {
-      setError(issue);
+      setError(issue.message);
+      setErrorField(issue.field);
       return;
     }
+    setErrorField(null);
     setBusy(true);
     setError(null);
     try {
@@ -177,14 +190,15 @@ export default function OnboardPage() {
   }
 
   const activeIdMeta = WORK_ID_TYPES.find((t) => t.id === idType) ?? WORK_ID_TYPES[0];
+  const errField = error ? errorField : null;
 
   return (
-    <form onSubmit={submit} className="space-y-5 pb-6">
-      <div className="space-y-2">
-        <p className="text-xs font-black uppercase tracking-wider text-gold">
+    <form onSubmit={submit} className="wk-screen">
+      <div>
+        <p className="wk-eyebrow">
           Step {step} of {STEPS.length} · {STEPS[step - 1].label}
         </p>
-        <h1 className="text-2xl font-black text-ink">
+        <h1 className="wk-h1">
           {step === 1
             ? "Set up your provider profile"
             : step === 2
@@ -193,7 +207,7 @@ export default function OnboardPage() {
                 ? "Set your working zones"
                 : "Verify your identity"}
         </h1>
-        <p className="text-sm font-medium text-ink-500">
+        <p className="wk-sub">
           {step === 1
             ? "Choose whether you work independently or as a company. You can update these details in Settings anytime."
             : step === 2
@@ -205,38 +219,24 @@ export default function OnboardPage() {
                 : "Peebee verifies every provider before they go live so customers can book with confidence."}
         </p>
 
-        <div className="grid grid-cols-4 gap-1.5 pt-1" aria-label="Onboarding progress">
+        <div className="wk-prog" aria-label="Onboarding progress">
           {STEPS.map((s) => (
-            <div key={s.id} className="space-y-1">
-              <div
-                className={`h-1.5 rounded-full transition-colors ${
-                  s.id <= step ? "bg-gold" : "bg-[var(--border-faint)]"
-                }`}
-              />
-              <span className={`block truncate text-[11px] font-bold ${s.id === step ? "text-ink" : "text-ink-500"}`}>
-                {s.label}
-              </span>
+            <div key={s.id} className={`${s.id <= step ? "on" : ""} ${s.id === step ? "cur" : ""}`}>
+              <i />
+              <span>{s.label}</span>
             </div>
           ))}
         </div>
       </div>
 
-      {loadError && (
-        <div className="rounded-2xl bg-red-500/10 p-3 text-sm font-bold text-red-600" role="alert">
-          {loadError}
-        </div>
-      )}
-      {error && (
-        <div className="rounded-2xl bg-red-500/10 p-3 text-sm font-bold text-red-600" role="alert">
-          {error}
-        </div>
-      )}
+      {loadError && <Banner tone="err">{loadError}</Banner>}
+      {error && <Banner tone="err">{error}</Banner>}
 
       {step === 1 && (
-        <div className="space-y-4">
-          <section className="space-y-2">
-            <h2 className="text-sm font-black uppercase tracking-wider text-ink-500">Account type</h2>
-            <div className="grid grid-cols-2 gap-2.5">
+        <>
+          <section className="wk-stack">
+            <h2 className="wk-lbl">Account type</h2>
+            <div className="wk-tiles">
               {([
                 {
                   id: "individual",
@@ -258,19 +258,26 @@ export default function OnboardPage() {
                     type="button"
                     onClick={() => switchKind(k.id)}
                     aria-pressed={kind === k.id}
-                    className="select-card items-start gap-1 text-left"
+                    className="wk-tile"
                   >
-                    <k.icon className="select-card__icon h-5 w-5 text-ink-500" aria-hidden />
-                    <span className="select-card__title text-lg text-ink">{k.label}</span>
-                    <span className="select-card__sub !text-xs">{k.hint}</span>
+                    {kind === k.id && (
+                      <span className="wk-tick" aria-hidden>
+                        <Check className="h-[15px] w-[15px]" strokeWidth={3.2} />
+                      </span>
+                    )}
+                    <span className="wk-tile-ic" aria-hidden>
+                      <k.icon className="h-[22px] w-[22px]" />
+                    </span>
+                    <b>{k.label}</b>
+                    <small>{k.hint}</small>
                   </button>
                 ))}
             </div>
           </section>
 
-          <section className="home-card space-y-4 p-4">
-            <label className="block space-y-1">
-              <span className="text-sm font-bold text-ink-500">{kind === "company" ? "Contact person" : "Your full name"}</span>
+          <section className="wk-stack">
+            <h2 className="wk-lbl">{kind === "company" ? "About your company" : "About you"}</h2>
+            <Field label={kind === "company" ? "Contact person" : "Your full name"} error={errField === "displayName"}>
               <input
                 required
                 minLength={2}
@@ -278,13 +285,12 @@ export default function OnboardPage() {
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="e.g. Samuel Mukasa"
-                className="w-full text-base font-medium text-ink outline-none"
+                aria-invalid={errField === "displayName" || undefined}
               />
-            </label>
+            </Field>
 
             {kind === "company" && (
-              <label className="block space-y-1">
-                <span className="text-sm font-bold text-ink-500">Registered company / business name</span>
+              <Field label="Registered company / business name" error={errField === "companyName"}>
                 <input
                   required
                   minLength={2}
@@ -292,57 +298,50 @@ export default function OnboardPage() {
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
                   placeholder="e.g. Kampala Prime Facilities Ltd"
-                  className="w-full text-base font-medium text-ink outline-none"
+                  aria-invalid={errField === "companyName" || undefined}
                 />
-              </label>
+              </Field>
             )}
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <label className="block space-y-1">
-                <span className="text-sm font-bold text-ink-500">Work phone number</span>
-                <input
-                  type="tel"
-                  value={phone ?? ""}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+256 7XX XXX XXX"
-                  className="w-full text-base font-medium text-ink outline-none"
-                />
-              </label>
+            <Field label="Work phone number" error={errField === "phone"}>
+              <input
+                type="tel"
+                value={phone ?? ""}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+256 7XX XXX XXX"
+                aria-invalid={errField === "phone" || undefined}
+              />
+            </Field>
 
-              <label className="block space-y-1">
-                <span className="text-sm font-bold text-ink-500">Years of experience</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={60}
-                  inputMode="numeric"
-                  value={experienceYears}
-                  onChange={(e) => setExperienceYears(e.target.value)}
-                  placeholder="e.g. 5"
-                  className="w-full text-base font-medium text-ink outline-none"
-                />
-              </label>
-            </div>
+            <Field label="Years of experience">
+              <input
+                type="number"
+                min={0}
+                max={60}
+                inputMode="numeric"
+                value={experienceYears}
+                onChange={(e) => setExperienceYears(e.target.value)}
+                placeholder="e.g. 5"
+              />
+            </Field>
 
-            <label className="block space-y-1">
-              <span className="text-sm font-bold text-ink-500">Short professional bio (optional)</span>
+            <Field label="Short professional bio (optional)" textarea>
               <textarea
                 rows={3}
                 maxLength={500}
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 placeholder="Tools you carry, specialist equipment, training, or notable work…"
-                className="w-full resize-none text-base font-medium text-ink outline-none"
               />
-            </label>
+            </Field>
           </section>
-        </div>
+        </>
       )}
 
       {step === 2 && (
-        <div className="space-y-3">
+        <div className="wk-stack">
           {services.length === 0 && !loadError ? (
-            <p className="text-base text-ink-500">Loading services…</p>
+            <p className="wk-empty">Loading services…</p>
           ) : (
             <ProviderServicesPicker
               kind={kind}
@@ -368,6 +367,7 @@ export default function OnboardPage() {
           serviceRadiusKm={serviceRadiusKm}
           lat={coords?.lat ?? null}
           lng={coords?.lng ?? null}
+          baseAreaError={errField === "baseArea"}
           onBaseAreaChange={setBaseArea}
           onZonesChange={setWorkingZones}
           onRadiusChange={setServiceRadiusKm}
@@ -376,43 +376,19 @@ export default function OnboardPage() {
       )}
 
       {step === 4 && (
-        <div className="space-y-4">
-          <section className="home-card space-y-4 p-4">
-            <div className="flex items-start gap-2.5">
-              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-gold" aria-hidden />
-              <div>
-                <p className="text-sm font-black text-ink">Identity &amp; trade verification</p>
-                <p className="text-xs font-medium text-ink-500">
-                  Your ID number is kept strictly private and used only by Peebee staff to verify your account.
-                </p>
-              </div>
-            </div>
+        <>
+          <section className="wk-card">
+            <CardHead
+              icon={<ShieldCheck className="h-5 w-5" aria-hidden />}
+              title="Identity & trade verification"
+              caption="Your ID number is kept strictly private and used only by Peebee staff to verify your account."
+            />
+          </section>
 
-            <div className="space-y-1.5">
-              <span className="text-sm font-bold text-ink-500">Document type</span>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {WORK_ID_TYPES.map((t) => {
-                  const on = idType === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => setIdType(t.id)}
-                      className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left text-sm font-bold transition ${
-                        on ? "border-gold bg-gold/15 text-ink" : "border-[var(--border-faint)] text-ink-500"
-                      }`}
-                    >
-                      <span>{t.label}</span>
-                      {on && <Check className="h-4 w-4 text-gold" aria-hidden />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          <IdDocumentPicker idType={idType} onChange={setIdType} />
 
-            <label className="block space-y-1">
-              <span className="text-sm font-bold text-ink-500">{activeIdMeta.label} number</span>
+          <div className="wk-stack">
+            <Field label={`${activeIdMeta.label} number`} error={errField === "idNumber"}>
               <input
                 required
                 minLength={4}
@@ -420,83 +396,63 @@ export default function OnboardPage() {
                 value={idNumber}
                 onChange={(e) => setIdNumber(e.target.value)}
                 placeholder={activeIdMeta.placeholder}
-                className="w-full text-base font-medium text-ink outline-none"
+                aria-invalid={errField === "idNumber" || undefined}
               />
-            </label>
+            </Field>
 
-            <label className="block space-y-1">
-              <span className="text-sm font-bold text-ink-500">Trade licence / certificate reference (optional)</span>
+            <Field label="Trade licence / certificate reference (optional)">
               <input
                 maxLength={120}
                 value={tradeCert}
                 onChange={(e) => setTradeCert(e.target.value)}
                 placeholder="e.g. ERA Electrical Permit, NWSC Plumber ID, Directorate of Industrial Training cert"
-                className="w-full text-base font-medium text-ink outline-none"
               />
-            </label>
-          </section>
+            </Field>
+          </div>
 
-          <section className="home-card space-y-2 p-4 text-sm">
-            <p className="text-xs font-black uppercase tracking-wider text-ink-500">Review summary</p>
-            <div className="flex justify-between gap-2">
-              <span className="text-ink-500">Account</span>
-              <span className="font-bold text-ink">
-                {kind === "company" ? `${companyName.trim()} (Company)` : `${displayName.trim()} (Individual)`}
-              </span>
+          <section className="wk-card" style={{ gap: 10 }}>
+            <p className="wk-lbl">Review summary</p>
+            <div className="wk-sum-row">
+              <span>Account</span>
+              <b>{kind === "company" ? `${companyName.trim()} (Company)` : `${displayName.trim()} (Individual)`}</b>
             </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-ink-500">Primary field</span>
-              <span className="font-bold text-ink">
-                {primaryField ? workCategoryLabel(primaryField) : "—"}
-              </span>
+            <div className="wk-sum-row">
+              <span>Primary field</span>
+              <b>{primaryField ? workCategoryLabel(primaryField) : "—"}</b>
             </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-ink-500">Categories &amp; services</span>
-              <span className="font-bold text-ink">
+            <div className="wk-sum-row">
+              <span>Categories &amp; services</span>
+              <b>
                 {activeCategories.length} {activeCategories.length === 1 ? "category" : "categories"} · {selectedIds.length} {selectedIds.length === 1 ? "service" : "services"}
-              </span>
+              </b>
             </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-ink-500">Coverage</span>
-              <span className="text-right font-bold text-ink">
+            <div className="wk-sum-row">
+              <span>Coverage</span>
+              <b>
                 {baseArea.trim() || "—"} ({serviceRadiusKm} km) · {workingZones.length} {workingZones.length === 1 ? "zone" : "zones"}
-              </span>
+              </b>
             </div>
           </section>
-        </div>
+        </>
       )}
 
-      <div className="flex items-center gap-2.5 pt-2">
-        {step > 1 && (
-          <button
-            type="button"
-            onClick={prevStep}
-            disabled={busy}
-            className="inline-flex min-h-14 items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-faint)] px-5 text-base font-black text-ink transition active:scale-[0.98]"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden /> Back
-          </button>
-        )}
-
+      <ActionBar onBack={step > 1 ? prevStep : undefined} backDisabled={busy}>
         {step < 4 ? (
           <button
             type="button"
             onClick={nextStep}
             disabled={services.length === 0 && step === 2}
-            className="inline-flex min-h-14 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-gold px-5 text-lg font-black text-ink-gold shadow transition active:scale-[0.98] disabled:opacity-50"
+            className="wk-act"
           >
-            Continue <ArrowRight className="h-4 w-4" aria-hidden />
+            Continue <ArrowRight className="h-[22px] w-[22px]" strokeWidth={2.6} aria-hidden />
           </button>
         ) : (
-          <button
-            type="submit"
-            disabled={busy || services.length === 0}
-            className="min-h-14 flex-1 rounded-2xl bg-gold px-5 text-lg font-black text-ink-gold shadow transition active:scale-[0.98] disabled:opacity-50"
-          >
+          <button type="submit" disabled={busy || services.length === 0} className="wk-act">
             {busy ? "Submitting…" : "Submit for verification"}
+            {!busy && <ShieldCheck className="h-[22px] w-[22px]" strokeWidth={2.4} aria-hidden />}
           </button>
         )}
-      </div>
+      </ActionBar>
     </form>
   );
 }

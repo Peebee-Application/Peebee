@@ -1,7 +1,8 @@
 "use client";
 
 import { UGANDA_WORK_ZONES, WORK_RADIUS_OPTIONS } from "@peebee/shared";
-import { Check, LocateFixed, MapPin, Plus, X } from "lucide-react";
+import { Check, LocateFixed, MapPin, Plus, Route, X } from "lucide-react";
+import { CardHead, Field } from "./ui/WorkUI";
 import { useState } from "react";
 
 type Props = {
@@ -10,6 +11,8 @@ type Props = {
   serviceRadiusKm: number;
   lat: number | null;
   lng: number | null;
+  /** Shows the error border on the base area field (its validation message is shown by the screen). */
+  baseAreaError?: boolean;
   onBaseAreaChange: (val: string) => void;
   onZonesChange: (next: string[]) => void;
   onRadiusChange: (km: number) => void;
@@ -22,6 +25,7 @@ export function WorkingZonesEditor({
   serviceRadiusKm,
   lat,
   lng,
+  baseAreaError,
   onBaseAreaChange,
   onZonesChange,
   onRadiusChange,
@@ -68,63 +72,53 @@ export function WorkingZonesEditor({
     );
   }
 
-  return (
-    <div className="space-y-4">
-      <div className="home-card space-y-3 p-4">
-        <div className="space-y-1">
-          <span className="text-sm font-black uppercase tracking-wider text-ink-500">Base area &amp; GPS pin</span>
-          <p className="text-xs font-medium text-ink-500">Where you usually start your day. Helps match you with nearby jobs.</p>
-        </div>
+  const pinned = lat != null && lng != null;
 
-        <label className="block space-y-1">
-          <span className="text-sm font-bold text-ink-500">Base neighbourhood or town</span>
+  return (
+    <div className="wk-stack" style={{ gap: 22 }}>
+      <div className="wk-card">
+        <CardHead
+          icon={<MapPin className="h-5 w-5" aria-hidden />}
+          title="Base area & GPS pin"
+          caption="Where you usually start your day. Helps match you with nearby jobs."
+        />
+
+        <Field label="Base neighbourhood or town" error={baseAreaError}>
           <input
             value={baseArea}
             onChange={(e) => onBaseAreaChange(e.target.value)}
             maxLength={80}
             placeholder="e.g. Ntinda, Kampala"
-            className="w-full text-base font-medium text-ink outline-none"
+            aria-invalid={baseAreaError || undefined}
           />
-        </label>
+        </Field>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={locating}
-            onClick={locateMe}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-faint)] px-3.5 text-sm font-bold text-ink transition active:scale-95 disabled:opacity-50"
-          >
-            <LocateFixed className="h-4 w-4 text-gold" aria-hidden />
-            {locating ? "Pinning location…" : lat != null && lng != null ? "Update GPS pin" : "Use my current location"}
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" disabled={locating} onClick={locateMe} className="wk-btn sm auto">
+            <LocateFixed className="h-[19px] w-[19px]" strokeWidth={2.2} style={{ color: "var(--wk-goldtext)" }} aria-hidden />
+            {locating ? "Pinning location…" : pinned ? "Update GPS pin" : "Use my current location"}
           </button>
-          {lat != null && lng != null && (
-            <span className="inline-flex items-center gap-1 text-xs font-bold text-gold">
-              <MapPin className="h-3.5 w-3.5" aria-hidden />
+          {pinned && (
+            <span className="inline-flex items-center gap-1.5 text-sm font-bold wk-gold-text">
+              <MapPin className="h-4 w-4" strokeWidth={2.4} aria-hidden />
               Pinned ({lat.toFixed(3)}, {lng.toFixed(3)})
             </span>
           )}
         </div>
-        {locError && <p className="text-xs font-bold text-red-600">{locError}</p>}
+        {locError && <p className="text-sm font-bold" style={{ color: "var(--wk-danger)" }} role="alert">{locError}</p>}
       </div>
 
-      <div className="home-card space-y-3 p-4">
-        <div className="space-y-1">
-          <span className="text-sm font-black uppercase tracking-wider text-ink-500">Service radius</span>
-          <p className="text-xs font-medium text-ink-500">How far from your base you are willing to travel for jobs.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <div className="wk-card">
+        <CardHead
+          icon={<Route className="h-5 w-5" aria-hidden />}
+          title="Service radius"
+          caption="How far from your base you are willing to travel for jobs."
+        />
+        <div className="wk-chips">
           {WORK_RADIUS_OPTIONS.map((km) => {
             const on = serviceRadiusKm === km;
             return (
-              <button
-                key={km}
-                type="button"
-                aria-pressed={on}
-                onClick={() => onRadiusChange(km)}
-                className={`rounded-full border px-3.5 py-1.5 text-sm font-bold transition active:scale-95 ${
-                  on ? "border-gold bg-gold text-ink-gold" : "border-[var(--border-faint)] text-ink"
-                }`}
-              >
+              <button key={km} type="button" aria-pressed={on} onClick={() => onRadiusChange(km)} className={`wk-chip ${on ? "fill" : ""}`}>
                 {km} km
               </button>
             );
@@ -132,32 +126,25 @@ export function WorkingZonesEditor({
         </div>
       </div>
 
-      <div className="home-card space-y-3 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-black uppercase tracking-wider text-ink-500">Working zones</span>
-          <span className="rounded-full bg-gold/15 px-2.5 py-0.5 text-xs font-black text-gold">
-            {workingZones.length} / 15 selected
-          </span>
+      <div className="wk-card">
+        <div className="wk-sh">
+          <h3>Working zones</h3>
+          <span className="wk-count" aria-live="polite">{workingZones.length} / 15 selected</span>
         </div>
-        <p className="text-xs font-medium text-ink-500">Pick all neighbourhoods or towns where you actively accept work.</p>
+        <p className="wk-cap">Pick all neighbourhoods or towns where you actively accept work.</p>
 
         {workingZones.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
+          <div className="wk-chips">
             {workingZones.map((zone) => (
-              <button
-                key={zone}
-                type="button"
-                onClick={() => toggleZone(zone)}
-                className="inline-flex items-center gap-1 rounded-full bg-gold px-3 py-1 text-xs font-black text-ink-gold"
-              >
+              <button key={zone} type="button" onClick={() => toggleZone(zone)} className="wk-chip sm fill" aria-label={`Remove ${zone}`}>
                 {zone}
-                <X className="h-3 w-3" aria-hidden />
+                <X className="h-3.5 w-3.5 opacity-80" strokeWidth={3} aria-hidden />
               </button>
             ))}
           </div>
         )}
 
-        <div className="field-box flex items-center gap-2 rounded-2xl px-3">
+        <div className="wk-field field-box sm" style={{ padding: "6px 8px 6px 16px" }}>
           <input
             value={customZone}
             onChange={(e) => setCustomZone(e.target.value)}
@@ -169,35 +156,27 @@ export function WorkingZonesEditor({
             }}
             maxLength={60}
             placeholder="Add another area (e.g. Seeta, Lubowa…)"
-            className="min-h-11 flex-1 text-sm font-medium text-ink outline-none"
+            aria-label="Add another area"
+            style={{ fontSize: 15 }}
           />
           <button
             type="button"
             onClick={addCustomZone}
             disabled={!customZone.trim() || workingZones.length >= 15}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gold text-ink-gold disabled:opacity-40"
+            className="wk-send"
+            style={{ width: 42, height: 42 }}
             aria-label="Add zone"
           >
-            <Plus className="h-4 w-4" aria-hidden />
+            <Plus className="h-5 w-5" strokeWidth={2.8} aria-hidden />
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 pt-1">
+        <div className="wk-chips" style={{ gap: 7 }}>
           {UGANDA_WORK_ZONES.map((zone) => {
             const on = workingZones.includes(zone);
             return (
-              <button
-                key={zone}
-                type="button"
-                aria-pressed={on}
-                onClick={() => toggleZone(zone)}
-                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition active:scale-95 ${
-                  on
-                    ? "border-gold bg-gold/15 text-ink"
-                    : "border-[var(--border-faint)] text-ink-500"
-                }`}
-              >
-                {on && <Check className="h-3 w-3 text-gold" aria-hidden />}
+              <button key={zone} type="button" aria-pressed={on} onClick={() => toggleZone(zone)} className="wk-chip sm">
+                {on && <Check className="h-4 w-4 wk-gold-text" strokeWidth={2.8} aria-hidden />}
                 {zone}
               </button>
             );

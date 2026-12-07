@@ -1,12 +1,12 @@
 "use client";
 
 import { formatVehicleSpec, type WorkJob } from "@peebee/shared";
-import { Bookmark, Briefcase, Car, CheckCircle2, Clock, Flame, MapPin, Power, Rocket, ShieldCheck, Wrench } from "lucide-react";
+import { Bookmark, Briefcase, Car, CheckCircle2, Clock, Flame, MapPin, Power, Rocket, ShieldCheck, Timer, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { JobPhotos } from "../components/JobPhotos";
 import { StatusBadge } from "../components/StatusBadge";
-import { TabBar } from "../components/TabBar";
+import { Banner, Field, IconCircle } from "../components/ui/WorkUI";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 import { estimatedEarnings, parseDbTime, ugx, whenLabel } from "../lib/format";
@@ -115,11 +115,14 @@ export default function HomePage() {
   const shown = showAll ? list : list.slice(0, 6);
 
   return (
-    <div className="space-y-4">
+    <div className="wk-screen" style={{ gap: 18 }}>
       {provider.status !== "approved" && (
-        <div className="home-card space-y-1 !p-4">
-          <p className="text-xl font-black text-ink">{provider.status === "pending" ? "Waiting for approval" : provider.status === "suspended" ? "Account suspended" : "Not approved"}</p>
-          <p className="text-lg text-ink-500">{provider.statusNote || (provider.status === "pending" ? "Peebee is checking your account." : "Contact Peebee support.")}</p>
+        <div className="wk-card" style={{ flexDirection: "row", alignItems: "flex-start", gap: 14 }}>
+          <IconCircle><Clock className="h-[22px] w-[22px]" aria-hidden /></IconCircle>
+          <div className="min-w-0">
+            <p className="text-[24px] font-bold leading-tight tracking-tight">{provider.status === "pending" ? "Waiting for approval" : provider.status === "suspended" ? "Account suspended" : "Not approved"}</p>
+            <p className="mt-1 text-[17px] font-medium" style={{ color: "var(--wk-ink5)" }}>{provider.statusNote || (provider.status === "pending" ? "Peebee is checking your account." : "Contact Peebee support.")}</p>
+          </div>
         </div>
       )}
 
@@ -128,54 +131,63 @@ export default function HomePage() {
           type="button"
           onClick={toggleOnline}
           disabled={!canWork}
-          className={`flex min-h-20 w-full items-center justify-between gap-3 rounded-3xl p-4 text-left transition active:scale-[0.99] disabled:opacity-50 ${provider.online ? "bg-gold text-ink-gold" : "home-card"}`}
+          aria-pressed={provider.online}
+          className={`wk-online ${provider.online ? "is-on" : ""}`}
         >
-          <span className="text-2xl font-black">{provider.online ? "You are online" : "Go online"}</span>
+          <span>{provider.online ? "You are online" : "Go online"}</span>
           <Power className="h-8 w-8 shrink-0" aria-hidden />
         </button>
       )}
 
       {notices.map((n) => (
-        <Link key={n.id} href={n.jobId ? `/jobs/${n.jobId}` : "/jobs"} onClick={() => void api.workReadNotice(n.id)} className="block rounded-3xl bg-gold p-4 text-ink-gold" role="status">
-          <p className="text-xl font-black">{n.title}</p>
-          <p className="text-base">{n.body}</p>
+        <Link key={n.id} href={n.jobId ? `/jobs/${n.jobId}` : "/jobs"} onClick={() => void api.workReadNotice(n.id)} className="wk-ban gold" role="status">
+          <b>{n.title}</b>
+          <span>{n.body}</span>
         </Link>
       ))}
 
-      {error && <div className="rounded-2xl bg-red-500/10 p-3 text-lg font-bold text-red-600" role="alert">{error}</div>}
-      {notice && <div className="rounded-2xl bg-green/10 p-3 text-lg font-bold text-green" role="status">{notice}</div>}
+      {error && <Banner tone="err">{error}</Banner>}
+      {notice && <Banner tone="good">{notice}</Banner>}
 
       {canOpen && (
-        <TabBar
-          label="Jobs"
-          active={view}
-          onChange={(t) => { setTab(t); setShowAll(false); }}
-          tabs={[
+        <div className="wk-seg" role="tablist" aria-label="Jobs">
+          {([
             { id: "open", label: "Open", icon: Briefcase, count: open.length },
             { id: "saved", label: "Saved", icon: Bookmark, count: saved.length },
             { id: "mine", label: "Mine", icon: CheckCircle2, count: active.length },
-          ]}
-        />
+          ] as const).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={view === t.id}
+              onClick={() => { setTab(t.id); setShowAll(false); }}
+            >
+              <t.icon className="h-[18px] w-[18px] shrink-0" strokeWidth={2.2} aria-hidden />
+              {t.label}{t.count > 0 ? ` (${t.count})` : ""}
+            </button>
+          ))}
+        </div>
       )}
 
-      {view === "open" && !provider.online && <p className="home-card text-center text-lg text-ink-500">Go online to see jobs.</p>}
-      {view === "open" && provider.online && open.length === 0 && <p className="home-card text-center text-lg text-ink-500">No jobs right now.</p>}
-      {view === "saved" && saved.length === 0 && <p className="home-card text-center text-lg text-ink-500">Bookmark open jobs to review or quote later.</p>}
-      {view === "mine" && active.length === 0 && <p className="home-card text-center text-lg text-ink-500">No jobs yet.</p>}
+      {view === "open" && !provider.online && <p className="wk-empty">Go online to see jobs.</p>}
+      {view === "open" && provider.online && open.length === 0 && <p className="wk-empty">No jobs right now.</p>}
+      {view === "saved" && saved.length === 0 && <p className="wk-empty">Bookmark open jobs to review or quote later.</p>}
+      {view === "mine" && active.length === 0 && <p className="wk-empty">No jobs yet.</p>}
 
       {shown.map((j) =>
         view === "mine" ? (
           <JobCard key={j.id} job={j} />
         ) : (
-          <div key={j.id} className="home-card space-y-3 !p-4">
+          <div key={j.id} className="wk-card">
             <JobSummary job={j} onToggleSaved={() => void toggleSaved(j.id)} />
             {needsFixQuote(j) ? <QuoteCountdown job={j} /> : null}
             {needsFixQuote(j) ? <JobPhotos jobId={j.id} canAdd={false} /> : null}
-            {j.quotesFull ? <p className="text-lg font-bold text-ink" role="status">Quotes are full on this job.</p> : null}
+            {j.quotesFull ? <p className="text-[17px] font-bold" role="status">Quotes are full on this job.</p> : null}
             {j.myOffer ? (
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-lg font-bold text-gold">Offer sent{j.myOffer.price_ugx ? ` · ${ugx(j.myOffer.price_ugx)}` : ""}. Waiting.</p>
-                <Link href={`/jobs/${j.id}`} className="text-sm font-bold text-gold underline">Open &amp; Q&amp;A</Link>
+              <div className="wk-stack" style={{ gap: 4 }}>
+                <p className="text-[17px] font-extrabold wk-gold-text">Offer sent{j.myOffer.price_ugx ? ` · ${ugx(j.myOffer.price_ugx)}` : ""}. Waiting.</p>
+                <Link href={`/jobs/${j.id}`} className="wk-link" style={{ fontSize: 15, minHeight: 36, textDecoration: "underline" }}>Open &amp; Q&amp;A</Link>
               </div>
             ) : (
               <OpenJobAction job={j} busy={busyId === j.id} onAccept={(price, eta) => accept(j, price, eta)} />
@@ -184,7 +196,7 @@ export default function HomePage() {
         ),
       )}
       {list.length > 6 && !showAll && (
-        <button type="button" onClick={() => setShowAll(true)} className="flex min-h-14 w-full items-center justify-center text-lg font-bold text-gold">Show all {list.length}</button>
+        <button type="button" onClick={() => setShowAll(true)} className="wk-btn">Show all {list.length}</button>
       )}
     </div>
   );
@@ -193,37 +205,36 @@ export default function HomePage() {
 function JobSummary({ job, onToggleSaved }: { job: WorkJob; onToggleSaved?: () => void }) {
   const fix = job.fix ?? null;
   const vehicleText = formatVehicleSpec(fix?.vehicle);
+  const hasTags = job.boosted || (job.urgentBonusUgx ?? 0) > 0 || job.calloutGuaranteed || fix?.subserviceGroup === "roadside";
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {job.boosted ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-gold px-2.5 py-0.5 text-xs font-black text-ink-gold">
-            <Rocket className="h-3.5 w-3.5" aria-hidden />
-            {job.boostTier === "wide_invite" ? "Wide-Net Priority" : "Priority"}
-          </span>
-        ) : null}
-        {(job.urgentBonusUgx ?? 0) > 0 ? (
-          <span className="inline-flex items-center gap-1 rounded-full border border-gold bg-gold/15 px-2.5 py-0.5 text-xs font-black text-gold">
-            <Flame className="h-3.5 w-3.5" aria-hidden />
-            +{ugx(job.urgentBonusUgx ?? 0)} express bonus
-          </span>
-        ) : null}
-        {job.calloutGuaranteed ? (
-          <span className="inline-flex items-center gap-1 rounded-full border border-gold/40 bg-gold/10 px-2.5 py-0.5 text-xs font-bold text-gold">
-            <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
-            Call-out Protected
-          </span>
-        ) : null}
-        {fix?.subserviceGroup === "roadside" ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2.5 py-0.5 text-xs font-bold text-cream">
-            Roadside Rescue
-          </span>
-        ) : null}
-      </div>
+    <div className="wk-stack">
+      {hasTags ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {job.boosted ? (
+            <span className="wk-tag">
+              <Rocket className="h-3.5 w-3.5" aria-hidden />
+              {job.boostTier === "wide_invite" ? "Wide-Net Priority" : "Priority"}
+            </span>
+          ) : null}
+          {(job.urgentBonusUgx ?? 0) > 0 ? (
+            <span className="wk-tag outline">
+              <Flame className="h-3.5 w-3.5" aria-hidden />
+              +{ugx(job.urgentBonusUgx ?? 0)} express bonus
+            </span>
+          ) : null}
+          {job.calloutGuaranteed ? (
+            <span className="wk-tag outline">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
+              Call-out Protected
+            </span>
+          ) : null}
+          {fix?.subserviceGroup === "roadside" ? <span className="wk-tag ink">Roadside Rescue</span> : null}
+        </div>
+      ) : null}
 
       <div className="flex items-start justify-between gap-2">
         <Link href={`/jobs/${job.id}`} className="min-w-0 flex-1">
-          <p className="text-xl font-black text-ink">
+          <p className="wk-price" style={{ fontSize: 22 }}>
             {fix?.subserviceName ? `${job.service.name}: ${fix.subserviceName}` : `${job.service.name}${job.quantity > 1 ? ` × ${job.quantity}` : ""}`}
           </p>
         </Link>
@@ -234,11 +245,9 @@ function JobSummary({ job, onToggleSaved }: { job: WorkJob; onToggleSaved?: () =
               aria-pressed={Boolean(job.savedByMe)}
               aria-label={job.savedByMe ? "Remove from saved jobs" : "Save job"}
               onClick={onToggleSaved}
-              className={`grid h-10 w-10 place-items-center rounded-full border ${
-                job.savedByMe ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink-500"
-              }`}
+              className="wk-iconbtn"
             >
-              <Bookmark className="h-4 w-4" aria-hidden />
+              <Bookmark className="h-[18px] w-[18px]" aria-hidden />
             </button>
           ) : null}
           <StatusBadge status={job.status} />
@@ -246,35 +255,39 @@ function JobSummary({ job, onToggleSaved }: { job: WorkJob; onToggleSaved?: () =
       </div>
 
       {fix ? (
-        <div className="flex flex-wrap gap-1.5 text-xs font-bold">
-          {vehicleText ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[rgb(var(--surface-muted))] px-2.5 py-1 text-ink">
-              <Car className="h-3.5 w-3.5 text-gold" aria-hidden /> {vehicleText}
-            </span>
-          ) : null}
-          {fix.partsPolicy && PARTS_LABEL[fix.partsPolicy] ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[rgb(var(--surface-muted))] px-2.5 py-1 text-ink">
-              <Wrench className="h-3.5 w-3.5 text-gold" aria-hidden /> {PARTS_LABEL[fix.partsPolicy]}
-            </span>
-          ) : null}
-          {fix.answers.slice(0, 3).map((a) => (
-            <span key={`${a.question}-${a.answer}`} className="rounded-full bg-[rgb(var(--surface-muted))] px-2.5 py-1 text-ink-500">
-              {a.answer}
-            </span>
-          ))}
-        </div>
+        (vehicleText || (fix.partsPolicy && PARTS_LABEL[fix.partsPolicy]) || fix.answers.length > 0) ? (
+          <div className="wk-chips">
+            {vehicleText ? (
+              <span className="wk-chip sm">
+                <Car className="h-4 w-4 wk-gold-text" aria-hidden /> {vehicleText}
+              </span>
+            ) : null}
+            {fix.partsPolicy && PARTS_LABEL[fix.partsPolicy] ? (
+              <span className="wk-chip sm">
+                <Wrench className="h-4 w-4 wk-gold-text" aria-hidden /> {PARTS_LABEL[fix.partsPolicy]}
+              </span>
+            ) : null}
+            {fix.answers.slice(0, 3).map((a) => (
+              <span key={`${a.question}-${a.answer}`} className="wk-chip sm">
+                {a.answer}
+              </span>
+            ))}
+          </div>
+        ) : null
       ) : job.details ? (
-        <p className="line-clamp-2 text-base text-ink-500">{job.details}</p>
+        <p className="line-clamp-2 text-base" style={{ color: "var(--wk-ink5)" }}>{job.details}</p>
       ) : null}
 
-      <p className="flex items-center gap-2 text-lg text-ink-500"><MapPin className="h-5 w-5 shrink-0 text-gold" aria-hidden />{job.area || job.address || "Nearby area"}{job.distanceKm != null ? ` · ~${job.distanceKm} km` : ""}</p>
-      <p className="flex items-center gap-2 text-lg text-ink-500"><Clock className="h-5 w-5 shrink-0 text-gold" aria-hidden />{fix?.scheduledLabel || whenLabel(job.scheduledFor)}</p>
+      <div className="wk-stack" style={{ gap: 6 }}>
+        <p className="wk-meta"><MapPin className="h-5 w-5" aria-hidden />{job.area || job.address || "Nearby area"}{job.distanceKm != null ? ` · ~${job.distanceKm} km` : ""}</p>
+        <p className="wk-meta"><Clock className="h-5 w-5" aria-hidden />{fix?.scheduledLabel || whenLabel(job.scheduledFor)}</p>
+      </div>
       {fix?.priceGuide ? (
-        <p className="text-sm font-bold text-ink-500">
-          Kampala labour guide: <span className="text-ink">{ugx(fix.priceGuide.minUgx)} – {ugx(fix.priceGuide.maxUgx)}</span> ({fix.priceGuide.unitLabel})
+        <p className="text-[14.5px] font-semibold" style={{ color: "var(--wk-ink5)" }}>
+          Kampala labour guide: <b style={{ color: "var(--wk-ink)" }}>{ugx(fix.priceGuide.minUgx)} – {ugx(fix.priceGuide.maxUgx)}</b> ({fix.priceGuide.unitLabel})
         </p>
       ) : null}
-      <p className="text-xl font-black text-ink">
+      <p className="wk-price">
         {job.service.type === "fix" && job.pricingMode === "quote" && job.priceUgx === 0
           ? "Send your price for this Fix job"
           : job.pricingMode === "quote" && job.priceUgx === 0
@@ -297,10 +310,15 @@ function QuoteCountdown({ job }: { job: WorkJob }) {
   }, []);
   if (!job.expiresAt) return null;
   const left = parseDbTime(job.expiresAt).getTime() - now;
-  if (left <= 0) return <p className="text-lg font-bold text-ink" role="status">The quote window has closed.</p>;
+  if (left <= 0) return <p className="text-[17px] font-bold" role="status">The quote window has closed.</p>;
   const mins = Math.floor(left / 60_000);
   const secs = Math.floor((left % 60_000) / 1000);
-  return <p className="text-lg font-bold text-ink" role="timer">{mins}:{String(secs).padStart(2, "0")} left to quote</p>;
+  return (
+    <p className="wk-row text-[17px] font-extrabold" style={{ gap: 8 }} role="timer">
+      <Timer className="h-5 w-5 wk-gold-text" aria-hidden />
+      {mins}:{String(secs).padStart(2, "0")} left to quote
+    </p>
+  );
 }
 
 function OpenJobAction({ job, busy, onAccept }: { job: WorkJob; busy: boolean; onAccept: (price?: number, eta?: number) => void }) {
@@ -311,36 +329,32 @@ function OpenJobAction({ job, busy, onAccept }: { job: WorkJob; busy: boolean; o
   const floor = job.minQuoteUgx ?? 1;
   if (!needsFixQuote(job)) {
     return (
-      <button type="button" onClick={() => onAccept()} disabled={busy} className="min-h-16 w-full rounded-2xl bg-gold text-xl font-extrabold text-ink-gold transition active:scale-[0.98] disabled:opacity-50">
+      <button type="button" onClick={() => onAccept()} disabled={busy} className="wk-btn primary">
         {busy ? "Please wait…" : job.matchingMode === "broadcast" ? "Accept" : "Send offer"}
       </button>
     );
   }
   return (
-    <div className="space-y-2">
-      <label className="field-box block rounded-2xl px-4 py-3">
-        <span className="text-sm font-bold text-ink-500">Quick quote total (UGX) · at least {ugx(floor)}</span>
-        <input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))} className="w-full border-0 bg-transparent p-0 text-lg font-bold text-ink outline-none" aria-label="Your quote in UGX" />
-      </label>
-      <label className="field-box block rounded-2xl px-4 py-3">
-        <span className="text-sm font-bold text-ink-500">Minutes until you arrive (optional)</span>
-        <input inputMode="numeric" value={eta} onChange={(e) => setEta(e.target.value.replace(/\D/g, ""))} className="w-full border-0 bg-transparent p-0 text-lg font-bold text-ink outline-none" aria-label="Minutes until you arrive" />
-      </label>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <button type="button" onClick={() => onAccept(amount, etaMinutes || undefined)} disabled={busy || amount < floor || !!job.quotesFull} className="min-h-14 w-full rounded-2xl bg-gold text-lg font-extrabold text-ink-gold transition active:scale-[0.98] disabled:opacity-50">
-          {busy ? "Please wait…" : job.quotesFull ? "Quotes are full" : "Send quick quote"}
-        </button>
-        <Link href={`/jobs/${job.id}`} className="flex min-h-14 w-full items-center justify-center rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-base font-bold text-ink">
-          Itemise parts &amp; labour →
-        </Link>
-      </div>
+    <div className="wk-stack">
+      <Field label={`Quick quote total (UGX) · at least ${ugx(floor)}`}>
+        <input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))} aria-label="Your quote in UGX" />
+      </Field>
+      <Field label="Minutes until you arrive (optional)">
+        <input inputMode="numeric" value={eta} onChange={(e) => setEta(e.target.value.replace(/\D/g, ""))} aria-label="Minutes until you arrive" />
+      </Field>
+      <button type="button" onClick={() => onAccept(amount, etaMinutes || undefined)} disabled={busy || amount < floor || !!job.quotesFull} className="wk-btn primary">
+        {busy ? "Please wait…" : job.quotesFull ? "Quotes are full" : "Send quick quote"}
+      </button>
+      <Link href={`/jobs/${job.id}`} className="wk-btn sm">
+        Itemise parts &amp; labour →
+      </Link>
     </div>
   );
 }
 
 function JobCard({ job }: { job: WorkJob }) {
   return (
-    <Link href={`/jobs/${job.id}`} className="home-card block !p-4 transition active:scale-[0.99]">
+    <Link href={`/jobs/${job.id}`} className="wk-card transition active:scale-[0.99] motion-reduce:transform-none">
       <JobSummary job={job} />
     </Link>
   );
