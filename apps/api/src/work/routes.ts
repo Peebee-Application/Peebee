@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { adminRoutes } from "./admin.js";
 import { customerRoutes } from "./customer.js";
+import { enrichmentRoutes } from "./enrichment.js";
 import { extrasRoutes } from "./extras.js";
 import { fixRoutes } from "./fix.js";
 import { laundryRoutes } from "./laundry.js";
@@ -35,6 +36,7 @@ workRoutes.use("/admin/*", requireRole("admin"));
 
 workRoutes.route("/", extrasRoutes);
 workRoutes.route("/", fixRoutes);
+workRoutes.route("/", enrichmentRoutes);
 workRoutes.route("/", laundryRoutes);
 workRoutes.route("/", laundryJobRoutes);
 workRoutes.route("/", laundryStoreRoutes);

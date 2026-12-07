@@ -351,7 +351,7 @@ export * from "./food-orders.js";
 export * from "./colour-scenes.js";
 export * from "./food-feedback.js";
 export type {
-  WorkCustomerAction, WorkJob, WorkJobProvider, WorkJobStatus, WorkNearby, WorkMatchingMode, WorkMessage, WorkPhoto, WorkPricingMode, WorkProviderProfile, WorkPublicSettings,
+  WorkCustomerAction, WorkJob, WorkJobProvider, WorkJobStatus, WorkNearby, WorkMatchingMode, WorkMessage, WorkOfferView, WorkPhoto, WorkPricingMode, WorkProviderProfile, WorkPublicSettings,
   WorkService, WorkServiceType, WorkStaffMember, WorkLaundryDetail, WorkLaundrySupply, LaundryStage,
 } from "./work-client.js";
 export { LAUNDRY_STAGES } from "./work-client.js";
@@ -362,7 +362,8 @@ export type {
 } from "./work-admin-client.js";
 export { WORK_SETTINGS_EXTRA_DEFAULTS } from "./work-admin-client.js";
 export { DEFAULT_FIX_TRADES, FIX_MAX_QUOTES_DEFAULT, FIX_QUOTE_WINDOW_DEFAULT, isFixQuoteJob, parseFixBrief, parseFixTrades, slugId } from "./fix-trades.js";
-export type { FixBrief, FixChip, FixQuestion, FixTrade } from "./fix-trades.js";
+export type { FixBrief, FixChip, FixPriceGuideSnap, FixQuestion, FixTrade } from "./fix-trades.js";
+export * from "./work-blueprints.js";
 export * from "./talent-client.js";
 export { TALENT_DEMO } from "./practice-talent.js";
 export * from "./talent-admin-client.js";

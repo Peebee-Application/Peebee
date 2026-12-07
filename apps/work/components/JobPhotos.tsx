@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { shrinkPhoto } from "../lib/image";
 
-const PHASE_LABEL: Record<WorkPhoto["phase"], string> = { request: "From the customer", before: "Before", after: "After" };
+const PHASE_LABEL: Record<WorkPhoto["phase"], string> = { request: "From the customer", before: "Before", parts: "Parts / materials", after: "After" };
 
 function Thumb({ photo }: { photo: WorkPhoto }) {
   const [src, setSrc] = useState<string | null>(null);
@@ -34,12 +34,12 @@ function Thumb({ photo }: { photo: WorkPhoto }) {
   );
 }
 
-/** Photos on a job. The provider can add before/after photos once the job is theirs and still active. */
+/** Photos on a job. The provider can add before/parts/after photos once the job is theirs and still active. */
 export function JobPhotos({ jobId, canAdd, maxPhotos }: { jobId: string; canAdd: boolean; maxPhotos?: number }) {
   const [photos, setPhotos] = useState<WorkPhoto[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [phase, setPhase] = useState<"before" | "after">("before");
+  const [phase, setPhase] = useState<"before" | "parts" | "after">("before");
   const input = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => api.workProviderJobPhotos(jobId).then((r) => setPhotos(r.photos)).catch(() => {}), [jobId]);
@@ -68,8 +68,9 @@ export function JobPhotos({ jobId, canAdd, maxPhotos }: { jobId: string; canAdd:
       {photos.length > 0 && <div className="grid grid-cols-3 gap-2">{photos.map((p) => <Thumb key={p.id} photo={p} />)}</div>}
       {canAdd && (!maxPhotos || photos.length < maxPhotos) && (
         <div className="flex items-center gap-2">
-          <select value={phase} onChange={(e) => setPhase(e.target.value as "before" | "after")} aria-label="Photo type" className="rounded-full border border-[var(--border-faint)] px-3 py-2 text-base font-bold text-ink outline-none">
+          <select value={phase} onChange={(e) => setPhase(e.target.value as "before" | "parts" | "after")} aria-label="Photo type" className="rounded-full border border-[var(--border-faint)] px-3 py-2 text-base font-bold text-ink outline-none">
             <option value="before">Before</option>
+            <option value="parts">Parts</option>
             <option value="after">After</option>
           </select>
           <button type="button" disabled={busy} onClick={() => input.current?.click()} className="flex flex-1 items-center justify-center gap-2 min-h-14 rounded-2xl bg-gold text-lg font-black text-ink-gold transition active:scale-[0.98] disabled:opacity-50">

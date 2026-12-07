@@ -45,6 +45,7 @@ profileRoutes.get("/config", async (c) => {
     cancellation: { freeMinutes: s.cancelFreeMinutes, mode: s.lateCancelFeeMode, feeUgx: s.freeAccess ? 0 : s.lateCancelFeeUgx, feePercent: s.freeAccess ? 0 : s.lateCancelFeePercent, partySharePercent: s.lateCancelPartySharePercent },
     categories: await categoriesList(),
     fees: await publicFeeSchedule(s),
+    roleGuides: s.roleGuides,
   });
 });
 

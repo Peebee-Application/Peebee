@@ -1,7 +1,7 @@
 "use client";
 
 import type { SavedLocation, WorkNearby, WorkPublicSettings, WorkService } from "@peebee/shared";
-import { Armchair, Building2, Car, ChevronLeft, Home, Sparkles, type LucideIcon } from "lucide-react";
+import { Armchair, Bug, Building2, Car, Home, Sparkles, Trees, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -22,7 +22,14 @@ import { loadPlaces, type Place } from "../../lib/places";
 import { CleanPlaces } from "./CleanPlaces";
 import { CleanSlider } from "./CleanSlider";
 
-const TILE_ICON: Record<CleanCategoryId, LucideIcon> = { house: Home, office: Building2, car: Car, household: Armchair };
+const TILE_ICON: Record<CleanCategoryId, LucideIcon> = {
+  house: Home,
+  office: Building2,
+  car: Car,
+  household: Armchair,
+  fumigation: Bug,
+  compound: Trees,
+};
 
 type Catalog = { services: WorkService[]; settings: WorkPublicSettings };
 type CatalogState = { kind: "loading" } | { kind: "ready"; data: Catalog } | { kind: "closed"; message: string } | { kind: "error"; failure: WorkFailure };

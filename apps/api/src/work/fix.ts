@@ -1,5 +1,13 @@
 import { Hono } from "hono";
-import { parseFixBrief, parseFixTrades, type FixBrief, type FixTrade } from "@peebee/shared";
+import {
+  DEFAULT_TRADE_BLUEPRINTS,
+  formatVehicleSpec,
+  parseFixBrief,
+  parseFixTrades,
+  type FixBrief,
+  type FixTrade,
+  type WorkBoostConfig,
+} from "@peebee/shared";
 import { z } from "zod";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
@@ -9,13 +17,28 @@ import { hasColumn } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { getR2Bucket, r2IsReady, uploadResponseHeaders } from "../storage/r2.js";
 import { customerActions, getJob, jobView } from "./jobs.js";
-import { canWork, commissionFor, logEvent, notifyProviders, openJobsFor, providerFor, toDb, workExtrasReady, type Row } from "./service.js";
-import { getWorkSettings } from "./settings.js";
+import {
+  autoInviteTopProviders,
+  canWork,
+  chargeCustomer,
+  commissionFor,
+  dropUnpaidHold,
+  inMinutes,
+  logEvent,
+  notifyProviders,
+  openJobsFor,
+  providerFor,
+  toDb,
+  workExtrasReady,
+  type Row,
+} from "./service.js";
+import { getWorkSettings, type WorkSettings } from "./settings.js";
 
 /**
- * Fix quotes. The customer describes a job and posts it with nothing held.
- * Nearby providers send a price inside the admin window. The wallet is held
- * only when the customer picks one (the existing offer-select path).
+ * Fix quotes. The customer describes a job and posts it with nothing held (unless they
+ * opt into a Call-out Guarantee, Urgent Express Bonus, or Priority Boost).
+ * Nearby providers send a price inside the admin window. The wallet holds the repair
+ * price when the customer picks one (the existing offer-select path).
  * Clean and Laundry keep booking the way they do today.
  */
 
@@ -23,9 +46,28 @@ export const fixRoutes = new Hono();
 
 const VOICE_TYPES = new Set(["audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-m4a"]);
 
+export function boostConfigView(settings: WorkSettings, colsReady: boolean): WorkBoostConfig {
+  return {
+    enabled: colsReady && settings.boostEnabled,
+    priorityFeeUgx: settings.boostPriorityFeeUgx,
+    wideInviteFeeUgx: settings.boostWideInviteFeeUgx,
+    wideRadiusMultiplier: settings.boostWideRadiusMultiplier,
+    autoInviteCount: settings.boostAutoInviteCount,
+    urgentBonusOptionsUgx: settings.urgentBonusOptionsUgx,
+    urgentBonusCommissionPercent: settings.urgentBonusCommissionPercent,
+    calloutGuaranteeEnabled: colsReady && settings.calloutGuaranteeEnabled,
+    careRemindersEnabled: settings.careRemindersEnabled,
+  };
+}
+
 fixRoutes.get("/fix/config", async (c) => {
   const settings = await getWorkSettings();
-  const [brief, voice, extras] = await Promise.all([hasColumn("work_jobs", "fix_brief"), hasColumn("work_jobs", "voice_note_key"), workExtrasReady()]);
+  const [brief, voice, extras, boostCols] = await Promise.all([
+    hasColumn("work_jobs", "fix_brief"),
+    hasColumn("work_jobs", "voice_note_key"),
+    workExtrasReady(),
+    hasColumn("work_jobs", "boost_tier"),
+  ]);
   return c.json({
     quoteWindowMinutes: settings.fixQuoteWindowMinutes,
     maxQuotes: settings.fixMaxQuotes,
@@ -41,12 +83,35 @@ fixRoutes.get("/fix/config", async (c) => {
     photosEnabled: extras && settings.photosEnabled,
     voiceEnabled: voice && r2IsReady(),
     briefEnabled: brief,
+    boost: boostConfigView(settings, boostCols),
   });
+});
+
+const vehicleSchema = z.object({
+  kind: z.enum(["saloon", "suv", "van", "boda", "truck"]).default("saloon"),
+  make: z.string().trim().min(1).max(50),
+  model: z.string().trim().min(1).max(60),
+  year: z.string().trim().max(24).default("Not sure"),
+  fuel: z.enum(["petrol", "diesel", "hybrid", "electric", "not_sure"]).default("not_sure"),
+  transmission: z.enum(["automatic", "manual", "not_sure"]).default("not_sure"),
+  drivable: z.enum(["yes", "limp", "no", "not_sure"]).optional(),
 });
 
 const postSchema = z.object({
   tradeId: z.string().min(2).max(32),
-  answers: z.record(z.string(), z.string().min(1).max(40)),
+  subserviceId: z.string().min(1).max(64).optional(),
+  answers: z.record(z.string(), z.string().min(1).max(80)).default({}),
+  subserviceAnswers: z.record(z.string(), z.union([z.string().max(120), z.array(z.string().max(80)).max(8)])).optional(),
+  vehicle: vehicleSchema.nullable().optional(),
+  partsPolicy: z.enum(["pro_supplies", "customer_has_parts", "inspect_first"]).nullable().optional(),
+  utilities: z.object({
+    water: z.enum(["customer", "provider", "not_needed"]).default("customer"),
+    power: z.enum(["customer", "provider", "not_needed"]).default("customer"),
+  }).nullable().optional(),
+  accessNotes: z.string().max(240).optional(),
+  calloutGuarantee: z.boolean().optional(),
+  boostTier: z.enum(["none", "priority", "wide_invite"]).optional(),
+  urgentBonusUgx: z.number().int().min(0).max(1_000_000).optional(),
   note: z.string().max(500).optional(),
   address: z.string().min(3).max(200),
   area: z.string().max(80).optional(),
@@ -105,21 +170,38 @@ fixRoutes.post("/fix/jobs", async (c) => {
   const id = newId("wjob");
   const details = detailText(brief);
   const expires = toDb(new Date(Date.now() + settings.fixQuoteWindowMinutes * 60_000));
-  const briefColumn = await hasColumn("work_jobs", "fix_brief");
+  const [briefColumn, boostColumn] = await Promise.all([
+    hasColumn("work_jobs", "fix_brief"),
+    hasColumn("work_jobs", "boost_tier"),
+  ]);
+
+  const calloutHold = d.calloutGuarantee && settings.calloutGuaranteeEnabled && boostColumn
+    ? Math.max(0, brief.priceGuide?.calloutUgx ?? trade.calloutDefaultUgx ?? 0)
+    : 0;
+  const bonusHold = settings.boostEnabled && boostColumn && d.urgentBonusUgx && d.urgentBonusUgx > 0
+    ? d.urgentBonusUgx
+    : 0;
+  const boostTier = settings.boostEnabled && boostColumn && d.boostTier && d.boostTier !== "none" ? d.boostTier : "none";
+  const boostFee = boostTier === "wide_invite" ? settings.boostWideInviteFeeUgx : boostTier === "priority" ? settings.boostPriorityFeeUgx : 0;
+  const escrowHold = calloutHold + bonusHold;
+  const totalUpfront = escrowHold + boostFee;
+  const boostedUntil = boostTier !== "none" ? inMinutes(Math.max(settings.fixQuoteWindowMinutes, 120)) : null;
+
   try {
+    const initialStatus = totalUpfront > 0 ? "pending_payment" : "open";
     if (briefColumn) {
       await db.execute({
         sql: `INSERT INTO work_jobs (id, customer_id, service_id, service_type, service_name, pricing_mode, matching_mode, status, quantity, details,
                 address, area, lat, lng, scheduled_for, unit_price_ugx, callout_fee_ugx, price_ugx, held_ugx, commission_percent, idempotency_key, environment, expires_at, fix_brief)
-              VALUES (?, ?, ?, 'fix', ?, 'quote', 'customer_picks', 'open', 1, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?, ?, ?)`,
-        args: [id, user.sub, service.id, trade.name, details, d.address, d.area ?? null, d.lat, d.lng, scheduledFor, commissionFor(service, settings), d.idempotencyKey ?? null, environment, expires, JSON.stringify(brief)],
+              VALUES (?, ?, ?, 'fix', ?, 'quote', 'customer_picks', ?, 1, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?, ?, ?)`,
+        args: [id, user.sub, service.id, trade.name, initialStatus, details, d.address, d.area ?? null, d.lat, d.lng, scheduledFor, commissionFor(service, settings), d.idempotencyKey ?? null, environment, expires, JSON.stringify(brief)],
       });
     } else {
       await db.execute({
         sql: `INSERT INTO work_jobs (id, customer_id, service_id, service_type, service_name, pricing_mode, matching_mode, status, quantity, details,
                 address, area, lat, lng, scheduled_for, unit_price_ugx, callout_fee_ugx, price_ugx, held_ugx, commission_percent, idempotency_key, environment, expires_at)
-              VALUES (?, ?, ?, 'fix', ?, 'quote', 'customer_picks', 'open', 1, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?, ?)`,
-        args: [id, user.sub, service.id, trade.name, details, d.address, d.area ?? null, d.lat, d.lng, scheduledFor, commissionFor(service, settings), d.idempotencyKey ?? null, environment, expires],
+              VALUES (?, ?, ?, 'fix', ?, 'quote', 'customer_picks', ?, 1, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?, ?)`,
+        args: [id, user.sub, service.id, trade.name, initialStatus, details, d.address, d.area ?? null, d.lat, d.lng, scheduledFor, commissionFor(service, settings), d.idempotencyKey ?? null, environment, expires],
       });
     }
   } catch (err) {
@@ -128,9 +210,45 @@ fixRoutes.post("/fix/jobs", async (c) => {
     throw err;
   }
 
-  await logEvent(id, user.sub, "customer", "created", { tradeId: trade.id, pricingMode: "quote", matchingMode: "customer_picks", fixQuotes: true });
+  if (totalUpfront > 0) {
+    const activate = {
+      sql: `UPDATE work_jobs SET status = 'open', callout_fee_ugx = ?, held_ugx = ?, callout_guaranteed = ?, urgent_bonus_ugx = ?,
+              boost_tier = ?, boosted_until = ?, boost_fee_ugx = ?, updated_at = datetime('now')
+            WHERE id = ? AND status = 'pending_payment'`,
+      args: [calloutHold, escrowHold, calloutHold > 0 ? 1 : 0, bonusHold, boostTier === "none" ? null : boostTier, boostedUntil, boostFee, id],
+    };
+    const charged = await chargeCustomer({
+      jobId: id,
+      key: "fix-open",
+      customerId: user.sub,
+      amount: totalUpfront,
+      environment,
+      note: `Peebee Fix — ${trade.name}${boostTier !== "none" ? " (boosted)" : ""}`,
+      then: activate,
+    });
+    if (!charged.charged) {
+      await dropUnpaidHold(id, "fix-open");
+      await db.execute({ sql: "DELETE FROM work_jobs WHERE id = ? AND status = 'pending_payment'", args: [id] });
+      return c.json({
+        error: "insufficient_wallet",
+        message: `Add UGX ${totalUpfront.toLocaleString("en-UG")} to your wallet for the selected boost or call-out guarantee, or post free without them.`,
+      }, 402);
+    }
+  }
+
+  await logEvent(id, user.sub, "customer", "created", {
+    tradeId: trade.id,
+    subserviceId: brief.subserviceId ?? null,
+    pricingMode: "quote",
+    matchingMode: "customer_picks",
+    fixQuotes: true,
+    boostTier: boostTier === "none" ? undefined : boostTier,
+    urgentBonusUgx: bonusHold || undefined,
+    calloutGuaranteed: calloutHold > 0 || undefined,
+  });
   const job = (await getJob(id)) as Row;
   await notifyProviders(job, settings);
+  if (boostTier === "wide_invite") await autoInviteTopProviders(job, settings);
   return c.json({ job: await jobView(job, "customer"), actions: customerActions(job, settings) }, 201);
 });
 
@@ -262,17 +380,64 @@ export async function syncFixTradeServices(trades: unknown): Promise<string | nu
 }
 
 function briefFor(trade: FixTrade, d: z.infer<typeof postSchema>): FixBrief | null {
+  const bp = DEFAULT_TRADE_BLUEPRINTS[trade.id];
+  const sub = d.subserviceId ? bp?.subservices.find((s) => s.id === d.subserviceId) : undefined;
   const answers: FixBrief["answers"] = [];
-  for (const question of trade.questions) {
-    const chipId = d.answers[question.id];
-    const chip = question.chips.find((c) => c.id === chipId);
-    if (!chip) return null;
-    answers.push({ question: question.prompt, answer: chip.label });
+
+  if (sub && sub.prompts && sub.prompts.length > 0 && d.subserviceAnswers) {
+    for (const p of sub.prompts) {
+      const raw = d.subserviceAnswers[p.id];
+      const chosen = Array.isArray(raw)
+        ? raw.filter((v) => p.options.includes(v))
+        : typeof raw === "string" && p.options.includes(raw)
+          ? [raw]
+          : [];
+      if (chosen.length === 0) return null;
+      answers.push({ question: p.label, answer: chosen.join(", ") });
+    }
+    // Also capture optional secondary trade questions (like "Where is the vehicle?") if answered.
+    for (const question of trade.questions.slice(1)) {
+      const chipId = d.answers[question.id];
+      const chip = chipId ? question.chips.find((c) => c.id === chipId) : undefined;
+      if (chip) answers.push({ question: question.prompt, answer: chip.label });
+    }
+  } else {
+    for (const question of trade.questions) {
+      const chipId = d.answers[question.id];
+      const chip = question.chips.find((c) => c.id === chipId);
+      if (!chip) return null;
+      answers.push({ question: question.prompt, answer: chip.label });
+    }
   }
+
+  const priceGuide = sub
+    ? {
+        minUgx: sub.guideMinUgx,
+        avgUgx: sub.guideAvgUgx,
+        maxUgx: sub.guideMaxUgx,
+        calloutUgx: sub.calloutUgx,
+        unitLabel: sub.unitLabel,
+      }
+    : trade.guideMinUgx != null && trade.guideAvgUgx != null && trade.guideMaxUgx != null
+      ? {
+          minUgx: trade.guideMinUgx,
+          avgUgx: trade.guideAvgUgx,
+          maxUgx: trade.guideMaxUgx,
+          calloutUgx: trade.calloutDefaultUgx ?? bp?.calloutDefaultUgx ?? 0,
+          unitLabel: bp?.unitLabel ?? "estimated labour",
+        }
+      : null;
+
   return {
     tradeId: trade.id,
     tradeName: trade.name,
+    ...(sub ? { subserviceId: sub.id, subserviceName: sub.name, subserviceGroup: sub.group } : {}),
     answers,
+    ...(d.vehicle ? { vehicle: d.vehicle } : {}),
+    ...(d.partsPolicy ? { partsPolicy: d.partsPolicy } : {}),
+    ...(d.utilities ? { utilities: d.utilities } : {}),
+    ...(d.accessNotes?.trim() ? { accessNotes: d.accessNotes.trim().slice(0, 240) } : {}),
+    ...(priceGuide ? { priceGuide } : {}),
     note: (d.note ?? "").trim(),
     timeBand: d.timeBand,
     placeLabel: (d.placeLabel ?? "").trim(),
@@ -283,7 +448,32 @@ function briefFor(trade: FixTrade, d: z.infer<typeof postSchema>): FixBrief | nu
 function detailText(brief: FixBrief): string {
   const bits = brief.answers.map((a) => a.answer);
   const when = brief.timeBand === "asap" ? "As soon as possible" : brief.scheduledLabel || brief.timeBand;
-  const lines = [`${brief.tradeName}: ${bits.join(", ")}.`, brief.note, `When: ${when}.`, brief.placeLabel ? `Place: ${brief.placeLabel}.` : ""];
+  const head = brief.subserviceName ? `${brief.tradeName} (${brief.subserviceName})` : brief.tradeName;
+  const veh = brief.vehicle ? `Vehicle: ${formatVehicleSpec(brief.vehicle)}.` : "";
+  const parts =
+    brief.partsPolicy === "customer_has_parts"
+      ? "Parts: Customer already has parts."
+      : brief.partsPolicy === "pro_supplies"
+        ? "Parts: Pro to quote & bring parts."
+        : brief.partsPolicy === "inspect_first"
+          ? "Parts: Inspect & confirm parts needed."
+          : "";
+  const utils = brief.utilities
+    ? [
+        brief.utilities.water === "provider" ? "Bring water" : "",
+        brief.utilities.power === "provider" ? "Bring generator/power" : "",
+      ].filter(Boolean).join(", ")
+    : "";
+  const lines = [
+    `${head}: ${bits.join(", ")}.`,
+    veh,
+    parts,
+    utils ? `Utilities: ${utils}.` : "",
+    brief.accessNotes ? `Access: ${brief.accessNotes}.` : "",
+    brief.note,
+    `When: ${when}.`,
+    brief.placeLabel ? `Place: ${brief.placeLabel}.` : "",
+  ];
   return lines.filter(Boolean).join("\n").slice(0, 1000);
 }
 

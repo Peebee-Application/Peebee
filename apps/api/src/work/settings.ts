@@ -111,6 +111,19 @@ export type WorkSettings = {
   /** Largest voice note, and how long a recording may run. */
   fixVoiceMaxKb: number;
   fixVoiceMaxSeconds: number;
+  /** Job boosting, customer express bonuses, call-out guarantee, care reminders, and Clean utility fees. */
+  boostEnabled: boolean;
+  boostPriorityFeeUgx: number;
+  boostWideInviteFeeUgx: number;
+  boostWideRadiusMultiplier: number;
+  boostAutoInviteCount: number;
+  urgentBonusOptionsUgx: number[];
+  urgentBonusCommissionPercent: number;
+  calloutGuaranteeEnabled: boolean;
+  careRemindersEnabled: boolean;
+  cleanWaterFeeUgx: number;
+  cleanPowerFeeUgx: number;
+  cleanHaulAwayFeeUgx: number;
 };
 
 /**
@@ -137,6 +150,17 @@ const int = (raw: string | undefined, fallback: number, min: number, max: number
   return Number.isFinite(n) && raw !== undefined && raw !== "" ? Math.max(min, Math.min(max, Math.round(n))) : fallback;
 };
 
+const float = (raw: string | undefined, fallback: number, min: number, max: number) => {
+  const n = Number(raw);
+  return Number.isFinite(n) && raw !== undefined && raw !== "" ? Math.max(min, Math.min(max, Math.round(n * 10) / 10)) : fallback;
+};
+
+function bonusOptions(raw: string | undefined): number[] {
+  if (raw === undefined) return [10_000, 20_000, 35_000];
+  const vals = raw.split(",").map((v) => Number(v.trim())).filter((n) => Number.isInteger(n) && n >= 1000 && n <= 1_000_000);
+  return [...new Set(vals)].sort((a, b) => a - b).slice(0, 5);
+}
+
 /** "60,180" -> [60, 180]: whole minutes 5-4320 (72 hours), no repeats, at most four, ascending. Unset falls back to 1 and 3 hours; an empty list means none. */
 function quickMinutes(raw: string | undefined): number[] {
   if (raw === undefined) return [60, 180];
@@ -159,6 +183,9 @@ export async function getWorkSettings(): Promise<WorkSettings> {
     "work_fix_finish_code_required", "work_fix_finish_code_attempts", "work_fix_finish_code_lock_minutes",
     "work_fix_selection_deadline_minutes", "work_fix_min_quote_ugx", "work_fix_no_show_grace_minutes",
     "work_fix_eta_minutes_per_km", "work_fix_eta_min_minutes", "work_fix_voice_max_kb", "work_fix_voice_max_seconds",
+    "work_boost_enabled", "work_boost_priority_ugx", "work_boost_wide_ugx", "work_boost_radius_multiplier", "work_boost_auto_invite_count",
+    "work_urgent_bonus_options_ugx", "work_urgent_bonus_commission_percent", "work_callout_guarantee_enabled", "work_care_reminders_enabled",
+    "work_clean_water_fee_ugx", "work_clean_power_fee_ugx", "work_clean_haul_away_fee_ugx",
   ] as const;
   const v = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await getSetting(k)]))) as Record<(typeof keys)[number], string>;
   const matchingModes = list(v.work_matching_modes, WORK_MATCHING_MODES);
@@ -217,6 +244,18 @@ export async function getWorkSettings(): Promise<WorkSettings> {
     fixEtaMinMinutes: int(v.work_fix_eta_min_minutes, 10, 1, 180),
     fixVoiceMaxKb: int(v.work_fix_voice_max_kb, 8192, 100, 20480),
     fixVoiceMaxSeconds: int(v.work_fix_voice_max_seconds, 60, 5, 300),
+    boostEnabled: v.work_boost_enabled !== "0",
+    boostPriorityFeeUgx: int(v.work_boost_priority_ugx, 5_000, 0, 1_000_000),
+    boostWideInviteFeeUgx: int(v.work_boost_wide_ugx, 10_000, 0, 1_000_000),
+    boostWideRadiusMultiplier: float(v.work_boost_radius_multiplier, 2, 1, 5),
+    boostAutoInviteCount: int(v.work_boost_auto_invite_count, 5, 1, 30),
+    urgentBonusOptionsUgx: bonusOptions(v.work_urgent_bonus_options_ugx),
+    urgentBonusCommissionPercent: int(v.work_urgent_bonus_commission_percent, 0, 0, 60),
+    calloutGuaranteeEnabled: v.work_callout_guarantee_enabled !== "0",
+    careRemindersEnabled: v.work_care_reminders_enabled !== "0",
+    cleanWaterFeeUgx: int(v.work_clean_water_fee_ugx, 15_000, 0, 500_000),
+    cleanPowerFeeUgx: int(v.work_clean_power_fee_ugx, 15_000, 0, 500_000),
+    cleanHaulAwayFeeUgx: int(v.work_clean_haul_away_fee_ugx, 25_000, 0, 500_000),
   };
 }
 
@@ -280,5 +319,17 @@ export async function setWorkSettings(next: Partial<WorkSettings>): Promise<void
   if (next.fixEtaMinMinutes != null) put("work_fix_eta_min_minutes", String(next.fixEtaMinMinutes));
   if (next.fixVoiceMaxKb != null) put("work_fix_voice_max_kb", String(next.fixVoiceMaxKb));
   if (next.fixVoiceMaxSeconds != null) put("work_fix_voice_max_seconds", String(next.fixVoiceMaxSeconds));
+  if (next.boostEnabled != null) put("work_boost_enabled", next.boostEnabled ? "1" : "0");
+  if (next.boostPriorityFeeUgx != null) put("work_boost_priority_ugx", String(next.boostPriorityFeeUgx));
+  if (next.boostWideInviteFeeUgx != null) put("work_boost_wide_ugx", String(next.boostWideInviteFeeUgx));
+  if (next.boostWideRadiusMultiplier != null) put("work_boost_radius_multiplier", String(next.boostWideRadiusMultiplier));
+  if (next.boostAutoInviteCount != null) put("work_boost_auto_invite_count", String(next.boostAutoInviteCount));
+  if (next.urgentBonusOptionsUgx) put("work_urgent_bonus_options_ugx", next.urgentBonusOptionsUgx.join(","));
+  if (next.urgentBonusCommissionPercent != null) put("work_urgent_bonus_commission_percent", String(next.urgentBonusCommissionPercent));
+  if (next.calloutGuaranteeEnabled != null) put("work_callout_guarantee_enabled", next.calloutGuaranteeEnabled ? "1" : "0");
+  if (next.careRemindersEnabled != null) put("work_care_reminders_enabled", next.careRemindersEnabled ? "1" : "0");
+  if (next.cleanWaterFeeUgx != null) put("work_clean_water_fee_ugx", String(next.cleanWaterFeeUgx));
+  if (next.cleanPowerFeeUgx != null) put("work_clean_power_fee_ugx", String(next.cleanPowerFeeUgx));
+  if (next.cleanHaulAwayFeeUgx != null) put("work_clean_haul_away_fee_ugx", String(next.cleanHaulAwayFeeUgx));
   await Promise.all(writes);
 }

@@ -8,7 +8,7 @@ import { compressImage } from "../../lib/image-compress";
 import { cardClass, Notice, primaryBtn } from "./WorkUI";
 import { workFailure } from "./work-utils";
 
-const PHASE_LABEL: Record<WorkPhoto["phase"], string> = { request: "From you", before: "Before", after: "After" };
+const PHASE_LABEL: Record<WorkPhoto["phase"], string> = { request: "From you", before: "Before", after: "After", parts: "Parts / materials" };
 
 function Thumb({ photo }: { photo: WorkPhoto }) {
   const [src, setSrc] = useState<string | null>(null);

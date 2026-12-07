@@ -70,9 +70,21 @@ function detectImage(bytes: Uint8Array): { ext: string; type: string } | null {
   return null;
 }
 
-const photoView = (r: Row) => ({
-  id: r.id, phase: r.phase, uploaderKind: r.uploader_kind, note: r.note ?? null, sizeBytes: Number(r.size_bytes), createdAt: r.created_at,
-});
+const PARTS_PREFIX = "[parts]";
+
+const photoView = (r: Row) => {
+  const rawNote = r.note == null ? null : String(r.note);
+  const isParts = r.phase === "after" && rawNote != null && rawNote.startsWith(PARTS_PREFIX);
+  const cleanNote = isParts ? (rawNote.slice(PARTS_PREFIX.length).trim() || null) : rawNote;
+  return {
+    id: r.id,
+    phase: isParts ? "parts" : r.phase,
+    uploaderKind: r.uploader_kind,
+    note: cleanNote,
+    sizeBytes: Number(r.size_bytes),
+    createdAt: r.created_at,
+  };
+};
 
 async function addPhoto(c: Context, jobId: string, forSide: "customer" | "provider") {
   const user = c.get("user") as RequestUser;
@@ -82,7 +94,7 @@ async function addPhoto(c: Context, jobId: string, forSide: "customer" | "provid
   if (!side || side.kind !== forSide) return c.json(NOT_FOUND, 404);
   const job = side.job;
 
-  // A provider adds before/after photos once the job is theirs and until it is paid out; a customer can add to a live job.
+  // A provider adds before/after/parts photos once the job is theirs and until it is paid out; a customer can add to a live job.
   const allowed = forSide === "provider" ? ["booked", "in_progress", "completed"] : LIVE_STATUSES;
   if (!allowed.includes(String(job.status))) return c.json({ error: "job_closed", message: "This job isn't accepting photos right now." }, 409);
 
@@ -102,18 +114,21 @@ async function addPhoto(c: Context, jobId: string, forSide: "customer" | "provid
   if (!detected) return c.json({ error: "unsupported_file_type", message: "That file isn't a valid photo." }, 400);
 
   const phaseRaw = String(form?.get("phase") ?? (forSide === "provider" ? "after" : "request"));
-  const phase = forSide === "customer" ? "request" : phaseRaw === "before" ? "before" : "after";
-  const note = String(form?.get("note") ?? "").trim().slice(0, 200) || null;
+  const isParts = forSide === "provider" && phaseRaw === "parts";
+  const dbPhase = forSide === "customer" ? "request" : phaseRaw === "before" ? "before" : "after";
+  const publicPhase = isParts ? "parts" : dbPhase;
+  const userNote = String(form?.get("note") ?? "").trim().slice(0, 190) || null;
+  const dbNote = isParts ? (userNote ? `${PARTS_PREFIX} ${userNote}` : PARTS_PREFIX) : userNote;
 
   const id = newId("wph");
   const key = `work/${job.id}/${id}.${detected.ext}`;
   await getR2Bucket().put(key, bytes, { httpMetadata: { contentType: detected.type } });
   await db.execute({
     sql: `INSERT INTO work_job_photos (id, job_id, uploader_id, uploader_kind, phase, storage_key, content_type, size_bytes, note, environment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [id, job.id, user.sub, forSide, phase, key, detected.type, bytes.length, note, job.environment === "sandbox" ? "sandbox" : "live"],
+    args: [id, job.id, user.sub, forSide, dbPhase, key, detected.type, bytes.length, dbNote, job.environment === "sandbox" ? "sandbox" : "live"],
   });
-  await logEvent(String(job.id), user.sub, forSide, "photo_added", { photoId: id, phase });
-  return c.json({ photo: { id, phase, uploaderKind: forSide, note, sizeBytes: bytes.length, createdAt: toDb() } }, 201);
+  await logEvent(String(job.id), user.sub, forSide, "photo_added", { photoId: id, phase: publicPhase });
+  return c.json({ photo: { id, phase: publicPhase, uploaderKind: forSide, note: userNote, sizeBytes: bytes.length, createdAt: toDb() } }, 201);
 }
 
 extrasRoutes.post("/jobs/:id/photos", (c) => addPhoto(c, c.req.param("id") as string, "customer"));

@@ -3,7 +3,13 @@
 import { Fold } from "../../../components/Fold";
 
 import { Select } from "../../../components/ui/Select";
-import type { TalentAdminCategory, TalentAdminSettings, TalentJobType } from "@peebee/shared";
+import {
+  DEFAULT_HIRE_CATEGORY_GUIDES,
+  type HireCategoryGuide,
+  type TalentAdminCategory,
+  type TalentAdminSettings,
+  type TalentJobType,
+} from "@peebee/shared";
 import { useCallback, useEffect, useState } from "react";
 import { Chip, ErrorNote, Field, inputCls, label, Toggle, useTalentPermissions } from "../../../components/talent/ui";
 import { api, errorMessage } from "../../../lib/api";
@@ -48,6 +54,7 @@ export default function TalentSettingsPage() {
   const { canManage } = useTalentPermissions();
   const [form, setForm] = useState<TalentAdminSettings | null>(null);
   const [nums, setNums] = useState<Record<string, string>>({});
+  const [roleGuides, setRoleGuides] = useState<Record<string, HireCategoryGuide>>(DEFAULT_HIRE_CATEGORY_GUIDES);
   const [categories, setCategories] = useState<TalentAdminCategory[]>([]);
   const [newCat, setNewCat] = useState("");
   const [newSeg, setNewSeg] = useState<"informal" | "professional" | "both">("both");
@@ -58,6 +65,7 @@ export default function TalentSettingsPage() {
 
   const apply = useCallback((s: TalentAdminSettings) => {
     setForm(s);
+    setRoleGuides({ ...DEFAULT_HIRE_CATEGORY_GUIDES, ...(s.roleGuides ?? {}) });
     setNums(Object.fromEntries((Object.keys(NUM) as NumKey[]).map((k) => [k, String(s[k])])));
   }, []);
   const loadCats = useCallback(() => { api.talentAdminCategories().then((r) => setCategories(r.categories)).catch((e) => setError(errorMessage(e))); }, []);
@@ -67,6 +75,15 @@ export default function TalentSettingsPage() {
   const ro = !canManage;
   const set = <K extends keyof TalentAdminSettings>(k: K, v: TalentAdminSettings[K]) => { setSaved(false); setForm({ ...form, [k]: v }); };
 
+  function updateGuide(catKey: string, patch: Partial<HireCategoryGuide>) {
+    setSaved(false);
+    setRoleGuides((cur) => {
+      const base = cur[catKey] ?? DEFAULT_HIRE_CATEGORY_GUIDES[catKey];
+      if (!base) return cur;
+      return { ...cur, [catKey]: { ...base, ...patch } };
+    });
+  }
+
   function problem(): string | null {
     for (const k of Object.keys(NUM) as NumKey[]) {
       const n = Number(nums[k]);
@@ -75,6 +92,14 @@ export default function TalentSettingsPage() {
     if (Number(nums.minJobUgx) > Number(nums.maxJobUgx)) return "The smallest job can't be more than the largest.";
     if (form!.paymentModes.length === 0) return "Allow at least one way to pay for gigs and projects.";
     if (!form!.paymentModes.includes(form!.defaultPaymentMode)) return "The default way to pay must be one that is switched on.";
+    for (const [slug, g] of Object.entries(roleGuides)) {
+      if (g.dailyMinUgx < 1000 || g.dailyMinUgx > g.dailyMaxUgx || g.dailyAvgUgx < g.dailyMinUgx || g.dailyAvgUgx > g.dailyMaxUgx) {
+        return `Role wage guide "${label(slug)}": ensure Min ≤ Avg ≤ Max (at least UGX 1,000).`;
+      }
+      if (g.monthlyAvgUgx < g.dailyMinUgx) {
+        return `Role wage guide "${label(slug)}": monthly average must be at least the daily minimum.`;
+      }
+    }
     return null;
   }
 
@@ -84,7 +109,11 @@ export default function TalentSettingsPage() {
     if (p) return setError(p);
     setBusy(true); setError(null); setSaved(false);
     try {
-      const payload = { ...form!, ...Object.fromEntries((Object.keys(NUM) as NumKey[]).map((k) => [k, Number(nums[k])])) } as TalentAdminSettings;
+      const payload = {
+        ...form!,
+        roleGuides,
+        ...Object.fromEntries((Object.keys(NUM) as NumKey[]).map((k) => [k, Number(nums[k])])),
+      } as TalentAdminSettings;
       const res = await api.talentAdminUpdateSettings(payload);
       apply(res.settings);
       setSaved(true);
@@ -131,6 +160,64 @@ export default function TalentSettingsPage() {
       <Fold title="Late-cancel fee type">
         <div className="flex flex-wrap gap-1.5">{(["flat", "percent"] as const).map((m) => <Chip key={m} on={form.lateCancelFeeMode === m} disabled={ro} onClick={() => set("lateCancelFeeMode", m)}>{m === "flat" ? "Flat amount" : "Percentage"}</Chip>)}</div>
         <p className="text-xs text-ink-500">Flat is the default (UGX 5,000). The amounts are set under Cancellation below. The fee is never more than the work still to be paid for.</p>
+      </Fold>
+
+      <Fold title="Ugandan role wage guides (UGX)">
+        <p className="text-xs text-ink-500">Shown on the customer Post-a-Job screen as 1-tap Economy, Market Avg, Experienced daily rates and full-time monthly benchmarks.</p>
+        {!ro ? (
+          <button
+            type="button"
+            onClick={() => { setSaved(false); setRoleGuides(DEFAULT_HIRE_CATEGORY_GUIDES); }}
+            className="rounded-full border border-[var(--border-faint)] px-3.5 py-1.5 text-xs font-bold text-gold"
+          >
+            Reset to 2026 Ugandan market defaults
+          </button>
+        ) : null}
+        <div className="space-y-3">
+          {Object.entries(roleGuides).map(([slug, g]) => (
+            <div key={slug} className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
+              <p className="text-xs font-bold text-ink">{label(slug)}</p>
+              <div className="grid grid-cols-2 gap-2 min-[520px]:grid-cols-4">
+                <Field label="Daily Min">
+                  <input
+                    inputMode="numeric"
+                    disabled={ro}
+                    value={String(g.dailyMinUgx)}
+                    onChange={(e) => updateGuide(slug, { dailyMinUgx: Number(e.target.value.replace(/\D/g, "")) || 0 })}
+                    className={inputCls}
+                  />
+                </Field>
+                <Field label="Daily Avg">
+                  <input
+                    inputMode="numeric"
+                    disabled={ro}
+                    value={String(g.dailyAvgUgx)}
+                    onChange={(e) => updateGuide(slug, { dailyAvgUgx: Number(e.target.value.replace(/\D/g, "")) || 0 })}
+                    className={inputCls}
+                  />
+                </Field>
+                <Field label="Daily Max">
+                  <input
+                    inputMode="numeric"
+                    disabled={ro}
+                    value={String(g.dailyMaxUgx)}
+                    onChange={(e) => updateGuide(slug, { dailyMaxUgx: Number(e.target.value.replace(/\D/g, "")) || 0 })}
+                    className={inputCls}
+                  />
+                </Field>
+                <Field label="Monthly Avg">
+                  <input
+                    inputMode="numeric"
+                    disabled={ro}
+                    value={String(g.monthlyAvgUgx)}
+                    onChange={(e) => updateGuide(slug, { monthlyAvgUgx: Number(e.target.value.replace(/\D/g, "")) || 0 })}
+                    className={inputCls}
+                  />
+                </Field>
+              </div>
+            </div>
+          ))}
+        </div>
       </Fold>
 
       {SECTIONS.map((sec) => (

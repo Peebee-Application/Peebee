@@ -1,5 +1,7 @@
+import { parseQuoteBreakdown, type WorkQuoteQuestion } from "@peebee/shared";
 import { haversineKm } from "../lib/geo.js";
-import { stampFinishCode } from "./fix.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
+import { boostConfigView, stampFinishCode } from "./fix.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { db } from "../db/client.js";
@@ -8,7 +10,23 @@ import { consume } from "../lib/ratelimit.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { assignProvider, cancelJob, customerActions, getJob, getProvider, jobView, settleJob } from "./jobs.js";
 import { notifyUser } from "../lib/webpush.js";
-import { applyMoney, chargeCustomer, commissionFor, dropUnpaidHold, fromDb, inMinutes, logEvent, notifyProviderUser, notifyProviders, publicProvider, toDb, transition, workExtrasReady, type Row } from "./service.js";
+import {
+  applyMoney,
+  autoInviteTopProviders,
+  chargeCustomer,
+  commissionFor,
+  dropUnpaidHold,
+  fromDb,
+  inMinutes,
+  logEvent,
+  notifyProviderUser,
+  notifyProviders,
+  publicProvider,
+  toDb,
+  transition,
+  workExtrasReady,
+  type Row,
+} from "./service.js";
 import { fallbackEtaMinutes, getWorkSettings, type WorkMatchingMode } from "./settings.js";
 import { emptyNearby, summariseNearby, type NearbyRow } from "./nearby.js";
 
@@ -22,10 +40,10 @@ const money = (n: number) => `UGX ${n.toLocaleString("en-UG")}`;
 
 customerRoutes.get("/catalog", async (c) => {
   const settings = await getWorkSettings();
-  const extras = await workExtrasReady();
+  const [extras, boostCols] = await Promise.all([workExtrasReady(), hasColumn("work_jobs", "boost_tier")]);
   const type = c.req.query("type");
   const types = settings.serviceTypes.filter((t) => !type || t === type);
-  if (types.length === 0) return c.json({ services: [], settings: publicSettings(settings, extras) });
+  if (types.length === 0) return c.json({ services: [], settings: publicSettings(settings, extras, boostCols) });
   const rows = (
     await db.execute({
       sql: `SELECT * FROM work_services WHERE active = 1 AND type IN (${types.map(() => "?").join(", ")}) ORDER BY sort_order, name`,
@@ -39,7 +57,7 @@ customerRoutes.get("/catalog", async (c) => {
       unitLabel: r.unit_label, unitPriceUgx: Number(r.unit_price_ugx), calloutFeeUgx: Number(r.callout_fee_ugx),
       minQuantity: Number(r.min_quantity), maxQuantity: Number(r.max_quantity),
     }));
-  return c.json({ services, settings: publicSettings(settings, extras) });
+  return c.json({ services, settings: publicSettings(settings, extras, boostCols) });
 });
 
 // Nearby providers for the Hive map: counts by trade and coarse, jittered pins (see nearby.ts).
@@ -80,7 +98,7 @@ customerRoutes.get("/nearby", async (c) => {
   }
 });
 
-function publicSettings(s: Awaited<ReturnType<typeof getWorkSettings>>, extras = false) {
+function publicSettings(s: Awaited<ReturnType<typeof getWorkSettings>>, extras = false, boostCols = false) {
   return {
     // Photos, chat and tracking only show as available once migration 0099 is in, so apps never offer what would fail.
     photosEnabled: extras && s.photosEnabled, maxPhotosPerJob: s.maxPhotosPerJob, maxPhotoKb: s.maxPhotoKb,
@@ -92,6 +110,10 @@ function publicSettings(s: Awaited<ReturnType<typeof getWorkSettings>>, extras =
     fixFinishCodeRequired: s.fixFinishCodeRequired, fixMinQuoteUgx: s.fixMinQuoteUgx, fixNoShowGraceMinutes: s.fixNoShowGraceMinutes,
     fixSelectionDeadlineMinutes: s.fixSelectionDeadlineMinutes, fixQuoteWindowMinutes: s.fixQuoteWindowMinutes, fixMaxQuotes: s.fixMaxQuotes,
     fixEtaMinutesPerKm: s.fixEtaMinutesPerKm, fixEtaMinMinutes: s.fixEtaMinMinutes, fixVoiceMaxSeconds: s.fixVoiceMaxSeconds,
+    boost: boostConfigView(s, boostCols),
+    cleanWaterFeeUgx: s.cleanWaterFeeUgx,
+    cleanPowerFeeUgx: s.cleanPowerFeeUgx,
+    cleanHaulAwayFeeUgx: s.cleanHaulAwayFeeUgx,
   };
 }
 
@@ -109,6 +131,11 @@ const bookSchema = z.object({
   lng: z.number().min(-180).max(180).optional(),
   scheduledFor: z.string().max(40).optional(),
   matchingMode: z.enum(["broadcast", "customer_picks", "admin_assigns"]).optional(),
+  waterSource: z.enum(["customer", "provider"]).optional(),
+  powerSource: z.enum(["customer", "provider"]).optional(),
+  wasteHandling: z.enum(["bag_leave", "haul_away"]).optional(),
+  boostTier: z.enum(["none", "priority", "wide_invite"]).optional(),
+  urgentBonusUgx: z.number().int().min(0).max(1_000_000).optional(),
   idempotencyKey: z.string().min(8).max(64).optional(),
 });
 
@@ -164,11 +191,28 @@ customerRoutes.post("/jobs", async (c) => {
     return c.json({ error: "too_many_requests", message: "You've booked several jobs already. Try again later.", retryAfterSeconds: limit.retryAfterSeconds }, 429);
   }
 
+  const boostCol = await hasColumn("work_jobs", "boost_tier");
+  const isClean = String(service.type) === "clean";
+  const waterFee = isClean && d.waterSource === "provider" ? settings.cleanWaterFeeUgx : 0;
+  const powerFee = isClean && d.powerSource === "provider" ? settings.cleanPowerFeeUgx : 0;
+  const haulFee = isClean && d.wasteHandling === "haul_away" ? settings.cleanHaulAwayFeeUgx : 0;
+  const cleanSurcharge = waterFee + powerFee + haulFee;
+  const bonusHold = settings.boostEnabled && boostCol && d.urgentBonusUgx && d.urgentBonusUgx > 0 ? d.urgentBonusUgx : 0;
+  const boostTier = settings.boostEnabled && boostCol && d.boostTier && d.boostTier !== "none" ? d.boostTier : "none";
+  const boostFee = boostTier === "wide_invite" ? settings.boostWideInviteFeeUgx : boostTier === "priority" ? settings.boostPriorityFeeUgx : 0;
+
+  const extraLines: string[] = [];
+  if (isClean && d.waterSource) extraLines.push(d.waterSource === "provider" ? `Water: Provider brings water (+${money(waterFee)})` : "Water: Available on site");
+  if (isClean && d.powerSource) extraLines.push(d.powerSource === "provider" ? `Electricity: Provider brings power (+${money(powerFee)})` : "Electricity: Available on site");
+  if (isClean && d.wasteHandling) extraLines.push(d.wasteHandling === "haul_away" ? `Waste: Haul clippings/rubbish away (+${money(haulFee)})` : "Waste: Bag & leave at gate");
+  const fullDetails = [d.details.trim(), ...extraLines].filter(Boolean).join("\n").slice(0, 1000);
+
   // Price and commission come from the catalogue and settings, never from the request.
   const unitPrice = Number(service.unit_price_ugx);
   const callout = Number(service.callout_fee_ugx);
-  const price = pricingMode === "fixed" ? unitPrice * quantity : 0;
-  const hold = pricingMode === "fixed" ? price : callout;
+  const price = pricingMode === "fixed" ? unitPrice * quantity + cleanSurcharge + bonusHold : 0;
+  const hold = pricingMode === "fixed" ? price : callout + bonusHold;
+  const totalCharge = hold + boostFee;
   if (pricingMode === "fixed" && price <= 0) return c.json({ error: "pricing_unavailable", message: "That service can't be booked right now." }, 409);
 
   const environment = await getPlatformEnvironment();
@@ -178,7 +222,7 @@ customerRoutes.post("/jobs", async (c) => {
       sql: `INSERT INTO work_jobs (id, customer_id, service_id, service_type, service_name, pricing_mode, matching_mode, status, quantity, details,
               address, area, lat, lng, scheduled_for, unit_price_ugx, callout_fee_ugx, price_ugx, commission_percent, idempotency_key, environment)
             VALUES (?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      args: [id, user.sub, service.id, service.type, service.name, pricingMode, matchingMode, quantity, d.details, d.address, d.area ?? null, d.lat ?? null, d.lng ?? null,
+      args: [id, user.sub, service.id, service.type, service.name, pricingMode, matchingMode, quantity, fullDetails, d.address, d.area ?? null, d.lat ?? null, d.lng ?? null,
         scheduledFor, unitPrice, callout, price, commissionFor(service, settings), d.idempotencyKey ?? null, environment],
     });
   } catch (err) {
@@ -187,21 +231,43 @@ customerRoutes.post("/jobs", async (c) => {
     throw err;
   }
 
-  const open = { sql: "UPDATE work_jobs SET status = 'open', held_ugx = ?, expires_at = ?, updated_at = datetime('now') WHERE id = ? AND status = 'pending_payment'", args: [hold, inMinutes(settings.offerWindowMinutes), id] };
-  if (hold > 0) {
-    const result = await chargeCustomer({ jobId: id, key: "booking", customerId: user.sub, amount: hold, environment, note: `Peebee Work — ${service.name}`, then: open });
+  const boostedUntil = boostTier !== "none" ? inMinutes(Math.max(settings.offerWindowMinutes, 120)) : null;
+  const open = boostCol
+    ? {
+        sql: `UPDATE work_jobs SET status = 'open', held_ugx = ?, urgent_bonus_ugx = ?, boost_tier = ?, boosted_until = ?, boost_fee_ugx = ?, expires_at = ?, updated_at = datetime('now')
+              WHERE id = ? AND status = 'pending_payment'`,
+        args: [hold, bonusHold, boostTier === "none" ? null : boostTier, boostedUntil, boostFee, inMinutes(settings.offerWindowMinutes), id],
+      }
+    : {
+        sql: "UPDATE work_jobs SET status = 'open', held_ugx = ?, expires_at = ?, updated_at = datetime('now') WHERE id = ? AND status = 'pending_payment'",
+        args: [hold, inMinutes(settings.offerWindowMinutes), id],
+      };
+
+  if (totalCharge > 0) {
+    const result = await chargeCustomer({ jobId: id, key: "booking", customerId: user.sub, amount: totalCharge, environment, note: `Peebee Work — ${service.name}`, then: open });
     if (!result.charged) {
       await dropUnpaidHold(id, "booking");
       await db.execute({ sql: "DELETE FROM work_jobs WHERE id = ? AND status = 'pending_payment'", args: [id] });
-      return c.json({ error: "insufficient_wallet", message: `You need ${money(hold)} in your wallet to book this. Top up and try again.` }, 402);
+      return c.json({ error: "insufficient_wallet", message: `You need ${money(totalCharge)} in your wallet to book this. Top up and try again.` }, 402);
     }
   } else {
     await db.execute(open);
   }
-  await logEvent(id, user.sub, "customer", "created", { serviceId: service.id, quantity, pricingMode, matchingMode });
+  await logEvent(id, user.sub, "customer", "created", {
+    serviceId: service.id,
+    quantity,
+    pricingMode,
+    matchingMode,
+    cleanSurcharge: cleanSurcharge || undefined,
+    boostTier: boostTier === "none" ? undefined : boostTier,
+    urgentBonusUgx: bonusHold || undefined,
+  });
 
   const job = (await getJob(id)) as Row;
-  if (matchingMode !== "admin_assigns") await notifyProviders(job, settings);
+  if (matchingMode !== "admin_assigns") {
+    await notifyProviders(job, settings);
+    if (boostTier === "wide_invite") await autoInviteTopProviders(job, settings);
+  }
   return c.json({ job: await jobView(job, "customer"), actions: customerActions(job, settings) }, 201);
 });
 
@@ -244,20 +310,46 @@ customerRoutes.get("/jobs/:id", async (c) => {
         args: [job.id],
       })
     ).rows as Row[];
+    const qByOffer = new Map<string, WorkQuoteQuestion[]>();
+    if (rows.length > 0 && (await hasTable("work_quote_questions"))) {
+      const qRows = (await db.execute({
+        sql: "SELECT id, offer_id, sender_kind, body, created_at FROM work_quote_questions WHERE job_id = ? ORDER BY created_at, rowid",
+        args: [job.id],
+      })).rows as Row[];
+      for (const q of qRows) {
+        const oid = String(q.offer_id);
+        const list = qByOffer.get(oid) ?? [];
+        list.push({
+          id: String(q.id),
+          offerId: oid,
+          senderKind: q.sender_kind === "provider" ? "provider" : "customer",
+          body: String(q.body),
+          createdAt: String(q.created_at),
+        });
+        qByOffer.set(oid, list);
+      }
+    }
     offers = rows.map((o) => {
       const distanceKm = job.lat != null && job.lng != null && o.lat != null && o.lng != null
         ? Math.round(haversineKm(Number(job.lat), Number(job.lng), Number(o.lat), Number(o.lng)) * 10) / 10
         : null;
       const eta = o.eta_minutes != null ? Number(o.eta_minutes) : distanceKm != null ? fallbackEtaMinutes(distanceKm, settings) : null;
       return {
-        id: o.offer_id, priceUgx: job.pricing_mode === "fixed" ? Number(job.price_ugx) : Number(o.offer_price), etaMinutes: eta, distanceKm,
+        id: o.offer_id,
+        priceUgx: job.pricing_mode === "fixed" ? Number(job.price_ugx) : Number(o.offer_price),
+        etaMinutes: eta,
+        distanceKm,
         version: Number(o.version ?? 1),
-        message: o.message ?? "", provider: publicProvider(o),
+        message: o.message ?? "",
+        provider: publicProvider(o),
+        quoteBreakdown: parseQuoteBreakdown(o.quote_breakdown),
+        questions: qByOffer.get(String(o.offer_id)) ?? [],
       };
     });
   }
+  const view = await jobView(job, "customer");
   const events = (await db.execute({ sql: "SELECT action, actor_kind, created_at FROM work_events WHERE job_id = ? ORDER BY created_at, rowid", args: [job.id] })).rows;
-  return c.json({ job: await jobView(job, "customer"), actions: customerActions(job, settings), offers, timeline: events });
+  return c.json({ job: view, actions: customerActions(job, settings), offers, revisions: view.revisions, timeline: events });
 });
 
 // ---------------------------------------------------------------------------

@@ -1,10 +1,11 @@
 "use client";
 
 import type { TalentJob, TalentJobType } from "@peebee/shared";
-import { ChevronRight, LocateFixed, MapPin, Rocket } from "lucide-react";
+import { ChevronRight, List, LocateFixed, Map as MapIcon, MapPin, Rocket, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { FilterSearchBar } from "../FilterSearchBar";
+import { RideLiveMap } from "../ride/RideLiveMap";
 import { api } from "../../lib/api";
 import { Badge, Chip, cardClass, EmptyState, FailureNote, JobsPage, Spinner, Unavailable } from "./JobsUI";
 import { budgetLabel, EMPLOYMENT, formatWorkDate, JOB_TYPE, jobsFailure, type JobsFailure } from "./jobs-utils";
@@ -25,8 +26,22 @@ export function JobCard({ job, showStatus }: { job: TalentJob; showStatus?: bool
         </div>
       </div>
       <p className="line-clamp-2 text-xs text-ink-500">{job.description}</p>
+      {job.perks && job.perks.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {job.perks.slice(0, 3).map((p) => (
+            <span key={p} className="rounded-full bg-[rgb(var(--surface-muted))] px-2 py-0.5 text-[10px] font-semibold text-ink">
+              {p}
+            </span>
+          ))}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <strong className="text-gold">{budgetLabel(job)}</strong>
+        {job.paymentMode === "escrow" ? (
+          <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-gold">
+            <ShieldCheck className="h-3 w-3" aria-hidden /> Escrow
+          </span>
+        ) : null}
         <span className="inline-flex items-center gap-1 text-ink-500"><MapPin className="h-3 w-3" aria-hidden />{job.remote ? "Remote" : job.area ?? "—"}{job.distanceKm != null ? ` · ${job.distanceKm} km` : ""}</span>
         <span className="text-ink-500">{formatWorkDate(job.createdAt)}</span>
       </div>
@@ -46,6 +61,7 @@ export function FindJobs() {
   const [q, setQ] = useState("");
   const [remote, setRemote] = useState(false);
   const [sort, setSort] = useState<"newest" | "budget" | "nearest">("newest");
+  const [viewMode, setViewMode] = useState<"list" | "map">("list");
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [jobs, setJobs] = useState<TalentJob[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -80,6 +96,14 @@ export function FindJobs() {
       { timeout: 8000 },
     );
   }
+
+  const mapPins = useMemo(
+    () =>
+      (jobs ?? [])
+        .filter((j) => j.lat != null && j.lng != null)
+        .map((j) => ({ type: "fix" as const, lat: j.lat!, lng: j.lng! })),
+    [jobs],
+  );
 
   if (configFailure) {
     return (
@@ -125,10 +149,38 @@ export function FindJobs() {
           </select>
         </div>
       </form>
+
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-ink-500">{jobs ? `${total} ${total === 1 ? "job" : "jobs"}` : ""}</p>
+        <div className="filter-bar inline-flex gap-1" role="group" aria-label="View mode">
+          <button
+            type="button"
+            aria-pressed={viewMode === "list"}
+            onClick={() => setViewMode("list")}
+            className="inline-flex min-h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold"
+          >
+            <List className="h-3.5 w-3.5" aria-hidden /> List
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === "map"}
+            onClick={() => setViewMode("map")}
+            className="inline-flex min-h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold"
+          >
+            <MapIcon className="h-3.5 w-3.5" aria-hidden /> Map
+          </button>
+        </div>
+      </div>
+
+      {viewMode === "map" ? (
+        <div className="relative h-64 overflow-hidden rounded-3xl border border-[var(--border-faint)]">
+          <RideLiveMap pins={mapPins} onPosition={(lat, lng) => { if (!coords) setCoords({ lat, lng }); }} />
+        </div>
+      ) : null}
+
       <FailureNote failure={failure} />
       {!jobs ? <Spinner label="Looking for work" /> : null}
       {jobs && jobs.length === 0 && !failure ? <EmptyState title="No jobs match" text="Try different filters, or check back soon. New jobs are posted all the time." action={<Link href="/services/hire/profile" className="flex min-h-[48px] items-center justify-center rounded-2xl bg-gold font-bold text-ink-gold">Set up my worker profile</Link>} /> : null}
-      {jobs && jobs.length > 0 ? <p className="text-xs text-ink-500">{total} {total === 1 ? "job" : "jobs"}</p> : null}
       <ul className="space-y-3">{jobs?.map((j) => <li key={j.id}><JobCard job={j} /></li>)}</ul>
     </JobsPage>
   );

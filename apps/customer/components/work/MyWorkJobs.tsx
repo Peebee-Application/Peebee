@@ -1,7 +1,7 @@
 "use client";
 
-import type { WorkCustomerAction, WorkJob } from "@peebee/shared";
-import { ChevronRight, Droplets, Hammer, Sparkles } from "lucide-react";
+import { formatVehicleSpec, type WorkCustomerAction, type WorkJob } from "@peebee/shared";
+import { AlertCircle, ChevronRight, Droplets, Flame, Hammer, Rocket, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { api } from "../../lib/api";
@@ -89,26 +89,57 @@ export function MyWorkJobs() {
         <ul className="space-y-3" aria-label="Your jobs">
           {jobs.map((job) => {
             const Icon = TYPE_ICON[job.service.type] ?? Sparkles;
-            const hint = job.actions.map((a) => ACTION_HINT[a]).find(Boolean);
+            const pendingRev = (job as Row & { revisions?: { status: string }[] }).revisions?.some((r) => r.status === "pending");
+            const quotes = job.offerCount ?? 0;
+            const hint = pendingRev
+              ? "Extra work (v2) to review"
+              : job.status === "open" && quotes > 0
+                ? `${quotes} quote${quotes === 1 ? "" : "s"} to compare`
+                : job.actions.map((a) => ACTION_HINT[a]).find(Boolean);
             const laundryStage = job.laundry?.stage ? LAUNDRY_STAGE_LABEL[job.laundry.stage] ?? job.laundry.stage : null;
             const canBookAgain = job.laundry && (job.laundry.stage === "delivered" || job.status === "settled" || job.status === "completed" || job.status === "cancelled");
+            const title = job.fix?.subserviceName
+              ? `${job.service.name} · ${job.fix.subserviceName}`
+              : job.service.name;
+            const veh = job.fix?.vehicle ? formatVehicleSpec(job.fix.vehicle) : "";
+            const priceLabel = job.pricingMode === "quote" && job.priceUgx <= 0
+              ? job.calloutFeeUgx > 0 ? `Call-out ${formatUgx(job.calloutFeeUgx)}` : "Awaiting quotes"
+              : formatUgx(job.priceUgx);
             return (
               <li key={job.id} className="space-y-2">
-                <Link href={`/services/work/${encodeURIComponent(job.id)}`} className={`${cardClass} flex min-h-[72px] items-center gap-3 transition-transform active:scale-[0.99]`}>
+                <Link href={`/services/work/${encodeURIComponent(job.id)}`} className={`${cardClass} flex min-h-[76px] items-center gap-3 transition-transform active:scale-[0.99]`}>
                   <span className="ph-icon-chip">
                     <Icon className="h-5 w-5" aria-hidden />
                   </span>
                   <span className="min-w-0 flex-1 space-y-1">
                     <span className="flex items-center justify-between gap-2">
-                      <strong className="truncate text-sm">{job.service.name}</strong>
+                      <strong className="truncate text-sm">{title}</strong>
                       <StatusBadge status={job.status} />
                     </span>
-                    <span className="block text-xs text-ink-500">
-                      {laundryStage ? `${laundryStage} · ` : ""}{job.scheduledFor ? `For ${formatWorkDate(job.scheduledFor)}` : `Booked ${formatWorkDate(job.createdAt)}`} · {job.address}
+                    {veh ? <span className="block truncate text-xs font-semibold text-ink">{veh}</span> : null}
+                    <span className="block truncate text-xs text-ink-500">
+                      {laundryStage ? `${laundryStage} · ` : ""}{job.scheduledFor ? `For ${formatWorkDate(job.scheduledFor)}` : `Booked ${formatWorkDate(job.createdAt)}`} · {job.area || job.address}
                     </span>
-                    <span className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-gold">{job.pricingMode === "quote" && job.priceUgx <= 0 ? `Call-out ${formatUgx(job.calloutFeeUgx)}` : formatUgx(job.priceUgx)}</span>
-                      {hint ? <span className="font-semibold text-gold">{hint}</span> : null}
+                    <span className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+                      <span className="flex items-center gap-1.5">
+                        <span className="font-bold text-gold">{priceLabel}</span>
+                        {job.boosted ? (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-gold/15 px-2 py-0.5 text-[10px] font-bold text-gold">
+                            <Rocket className="h-2.5 w-2.5" aria-hidden />Boosted
+                          </span>
+                        ) : null}
+                        {(job.urgentBonusUgx ?? 0) > 0 ? (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-gold/15 px-2 py-0.5 text-[10px] font-bold text-gold">
+                            <Flame className="h-2.5 w-2.5" aria-hidden />+{formatUgx(job.urgentBonusUgx!)}
+                          </span>
+                        ) : null}
+                      </span>
+                      {hint ? (
+                        <span className="inline-flex items-center gap-1 font-semibold text-gold">
+                          {pendingRev ? <AlertCircle className="h-3.5 w-3.5" aria-hidden /> : null}
+                          {hint}
+                        </span>
+                      ) : null}
                     </span>
                   </span>
                   <ChevronRight className="h-5 w-5 shrink-0 text-ink-500" aria-hidden />

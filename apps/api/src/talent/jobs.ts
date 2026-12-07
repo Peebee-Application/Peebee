@@ -24,7 +24,12 @@ function employerName(r: Row) {
   return r.business_name ? String(r.business_name) : firstName(r.employer_name);
 }
 
+const PERK_PREFIX = "perk:";
+
 export function jobView(j: Row, extra: Record<string, unknown> = {}) {
+  const rawTags = parseList(j.skills);
+  const skills = rawTags.filter((s) => !s.startsWith(PERK_PREFIX));
+  const perks = rawTags.filter((s) => s.startsWith(PERK_PREFIX)).map((s) => s.slice(PERK_PREFIX.length));
   return {
     id: String(j.id),
     type: String(j.type),
@@ -37,7 +42,8 @@ export function jobView(j: Row, extra: Record<string, unknown> = {}) {
     lat: j.lat == null ? null : Number(j.lat),
     lng: j.lng == null ? null : Number(j.lng),
     remote: Number(j.remote) === 1,
-    skills: parseList(j.skills),
+    skills,
+    perks,
     startsAt: j.starts_at ? String(j.starts_at) : null,
     deadline: j.deadline ? String(j.deadline) : null,
     budgetMinUgx: Number(j.budget_min_ugx),
@@ -71,6 +77,48 @@ async function loadJob(id: string): Promise<Row | undefined> {
   return (await db.execute({ sql: `${JOB_SELECT} WHERE j.id = ?`, args: [id] })).rows[0] as Row | undefined;
 }
 
+/** Auto-invites top-rated available workers in the job's category when an employer selects Aided Discovery. */
+export async function autoInviteTopTalentWorkers(job: Row, s: TalentSettings): Promise<number> {
+  try {
+    const rows = (
+      await db.execute({
+        sql: `SELECT p.user_id, p.lat, p.lng, p.radius_km, p.remote, p.rating_sum, p.rating_count, p.jobs_completed
+              FROM talent_profiles p
+              JOIN talent_profile_categories pc ON pc.user_id = p.user_id AND pc.category_id = ?
+              WHERE p.status = 'approved' AND p.activated_at IS NOT NULL AND p.visible = 1
+                AND p.availability = 'available' AND p.user_id != ?
+              LIMIT 150`,
+        args: [job.category_id, job.employer_id],
+      })
+    ).rows as Row[];
+    const ranked = rows
+      .map((p) => {
+        const km = job.lat != null && p.lat != null ? haversineKm(Number(p.lat), Number(p.lng), Number(job.lat), Number(job.lng)) : 0;
+        const near = Number(job.remote) === 1 || Number(p.remote) === 1 || job.lat == null || p.lat == null || km <= Math.max(Number(p.radius_km), s.searchRadiusKm * 1.5);
+        const count = Number(p.rating_count ?? 0);
+        const avg = count > 0 ? Number(p.rating_sum ?? 0) / count : 4.2;
+        return { p, near, km, avg, done: Number(p.jobs_completed ?? 0) };
+      })
+      .filter((c) => c.near)
+      .sort((a, b) => b.avg - a.avg || b.done - a.done || a.km - b.km)
+      .slice(0, 5);
+
+    let invited = 0;
+    for (const { p } of ranked) {
+      const uid = String(p.user_id);
+      const res = await db.execute({ sql: "INSERT OR IGNORE INTO talent_invites (job_id, worker_id) VALUES (?, ?)", args: [job.id, uid] });
+      if ((res.rowsAffected ?? 0) > 0) {
+        tell(uid, "Priority invite to apply", `${employerName(job)} invited top-rated workers to "${String(job.title)}".`, `/services/hire/${job.id}`);
+        invited += 1;
+      }
+    }
+    return invited;
+  } catch (err) {
+    console.error("[talent] auto-invite failed:", err);
+    return 0;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Posting
 // ---------------------------------------------------------------------------
@@ -86,6 +134,7 @@ const postSchema = z.object({
   lng: z.number().min(-180).max(180).optional(),
   remote: z.boolean().default(false),
   skills: z.array(z.string().trim().min(1).max(40)).max(30).default([]),
+  perks: z.array(z.string().trim().min(1).max(60)).max(10).default([]),
   startsAt: z.string().max(40).optional(),
   deadline: z.string().max(40).optional(),
   budgetMinUgx: z.number().int().min(0).max(10_000_000_000).default(0),
@@ -93,6 +142,8 @@ const postSchema = z.object({
   paymentMode: z.enum(["escrow", "direct"]).optional(),
   workersNeeded: z.number().int().min(1).max(500).default(1),
   employmentType: z.enum(["full_time", "part_time", "contract", "casual", "internship"]).optional(),
+  boostNow: z.boolean().optional(),
+  autoInviteTop: z.boolean().optional(),
   idempotencyKey: z.string().min(8).max(64).optional(),
   /** The employer confirms the work is lawful. Required. */
   acceptRules: z.literal(true, { error: "Confirm that this work is lawful." }),
@@ -148,7 +199,11 @@ jobRoutes.post("/jobs", async (c) => {
   const open = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM talent_jobs WHERE employer_id = ? AND status IN ('open', 'pending_review', 'in_progress')", args: [user.sub] })).rows[0] as Row).n);
   if (open >= s.maxOpenJobs) return c.json({ error: "too_many_open_jobs", message: `You can have ${s.maxOpenJobs} jobs open at once. Close one first.` }, 409);
 
-  const screen = await screenText(d.title, d.description, d.skills.join(" "), d.address);
+  const cleanSkills = d.skills.filter((sk) => !sk.startsWith(PERK_PREFIX));
+  const cleanPerks = [...new Set(d.perks.map((p) => p.trim()).filter(Boolean))];
+  const storedTags = [...cleanSkills, ...cleanPerks.map((p) => `${PERK_PREFIX}${p}`)];
+
+  const screen = await screenText(d.title, d.description, [...cleanSkills, ...cleanPerks].join(" "), d.address);
   if (screen.state === "blocked") return c.json({ error: "prohibited_work", message: blockedMessage(screen) }, 422);
 
   // Employer record + onboarding (once). A first-time employer gets the platform trial.
@@ -166,7 +221,7 @@ jobRoutes.post("/jobs", async (c) => {
             budget_min_ugx, budget_max_ugx, payment_mode, workers_needed, employment_type, moderation_state, idempotency_key, expires_at, published_at, environment)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
-      id, user.sub, d.type, d.categoryId, d.title, d.description, status, d.area ?? null, d.address ?? null, d.lat ?? null, d.lng ?? null, d.remote ? 1 : 0, JSON.stringify(d.skills),
+      id, user.sub, d.type, d.categoryId, d.title, d.description, status, d.area ?? null, d.address ?? null, d.lat ?? null, d.lng ?? null, d.remote ? 1 : 0, JSON.stringify(storedTags),
       startsAt, deadline, budgetMin, budgetMax, paymentMode, d.workersNeeded, d.employmentType ?? null, screen.state === "review" ? "review" : "clear",
       d.idempotencyKey ?? null, inDays(s.jobExpiryDays), needsReview ? null : toDb(), env,
     ],
@@ -179,12 +234,26 @@ jobRoutes.post("/jobs", async (c) => {
     return c.json({ error: fee.error, needed: fee.needed, message: fee.message }, 402);
   }
   await db.execute({ sql: "UPDATE talent_jobs SET listing_fee_ugx = ? WHERE id = ?", args: [fee.amount, id] });
+
+  let boostCharged = 0;
+  if (status === "open" && d.boostNow) {
+    const boostRes = await charge({ userId: user.sub, audience: "employer", kind: "boost", jobType: d.type, base: budgetMax, jobId: id, idempotencyKey: `boost:job:${id}`, environment: env, settings: s });
+    if (boostRes.ok) {
+      boostCharged = boostRes.amount;
+      await db.execute({ sql: "UPDATE talent_jobs SET boosted_until = ?, updated_at = datetime('now') WHERE id = ?", args: [inDays(s.boostDays), id] });
+    }
+  }
+
   await db.execute({ sql: "UPDATE talent_employers SET jobs_posted = jobs_posted + 1 WHERE user_id = ?", args: [user.sub] });
   if (screen.state === "review") await queueForReview("job", id, screen);
-  await logEvent({ jobId: id, actorId: user.sub, kind: "employer", action: "posted", detail: { type: d.type, status } });
+  await logEvent({ jobId: id, actorId: user.sub, kind: "employer", action: "posted", detail: { type: d.type, status, boosted: Boolean(d.boostNow) } });
   const job = (await loadJob(id))!;
-  if (status === "open") void alertMatchingWorkers(job, s);
-  return c.json({ job: jobView(job), charged: fee.amount, needsReview }, 201);
+  let autoInvited = 0;
+  if (status === "open") {
+    void alertMatchingWorkers(job, s);
+    if (d.autoInviteTop) autoInvited = await autoInviteTopTalentWorkers(job, s);
+  }
+  return c.json({ job: jobView(job), charged: fee.amount, boostCharged, autoInvited, needsReview }, 201);
 });
 
 /** Tells nearby workers in the job's category about it. Best effort; honours the "job alerts" Pro feature. */
@@ -359,12 +428,14 @@ jobRoutes.post("/jobs/:id/boost", async (c) => {
   const j = await loadJob(c.req.param("id"));
   if (!j || String(j.employer_id) !== user.sub) return c.json({ error: "not_found" }, 404);
   if (j.status !== "open") return c.json({ error: "not_open", message: "Only open jobs can be boosted." }, 409);
+  const body = (await c.req.json().catch(() => ({}))) as { autoInviteTop?: boolean };
   const result = await charge({ userId: user.sub, audience: "employer", kind: "boost", jobType: String(j.type), base: Number(j.budget_max_ugx), jobId: String(j.id), idempotencyKey: `boost:job:${j.id}:${toDb().slice(0, 13)}`, environment: await getPlatformEnvironment(), settings: s });
   if (!result.ok) return c.json({ error: result.error, needed: result.needed, message: result.message }, 402);
   const from = j.boosted_until && String(j.boosted_until) > toDb() ? String(j.boosted_until) : toDb();
   const until = toDb(new Date(new Date(`${from.replace(" ", "T")}Z`).getTime() + s.boostDays * 86_400_000));
   await db.execute({ sql: "UPDATE talent_jobs SET boosted_until = ?, updated_at = datetime('now') WHERE id = ?", args: [until, j.id] });
-  return c.json({ ok: true, boostedUntil: until, charged: result.amount });
+  const autoInvited = body.autoInviteTop ? await autoInviteTopTalentWorkers(j, s) : 0;
+  return c.json({ ok: true, boostedUntil: until, charged: result.amount, autoInvited });
 });
 
 jobRoutes.post("/jobs/:id/invite", async (c) => {
