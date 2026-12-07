@@ -2,6 +2,7 @@ import {persistSecuritySession} from './security-session.js';
 import {completeSecurityCheck,openAccountSecurity} from './security-dialog.js';
 import type { AttentionParty, AttentionSettings, AttentionSignal, FollowUpMessage, FollowUpMessagePreview } from "./attention.js";
 import type { PublicReceipt } from "./receipt.js";
+import type { ProductReviewSummary, SavedProductState } from "./product-feedback.js";
 import type { AppUpdatesSettings, AppUpdatesUpdate } from "./app-updates.js";
 import { applyModuleAvailability, rememberModuleAvailability, type ModuleSettingsUpdate, type ModuleSettings } from "./modules.js";
 import { isPracticeStorageOn } from "./practice.js";
@@ -2540,6 +2541,21 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
     async getMarketplaceProduct(id: string) {
       return request<{ product: any; store?: any }>(`/v1/marketplace/products/${id}`);
+    },
+    async getProductReviews(id: string) {
+      return request<ProductReviewSummary>(`/v1/marketplace/products/${encodeURIComponent(id)}/reviews`);
+    },
+    async saveProductReview(id: string, input: { orderId: string; rating: number; comment?: string }) {
+      return request<{ ok: true }>(`/v1/marketplace/products/${encodeURIComponent(id)}/review`, { method: "PUT", body: JSON.stringify(input) });
+    },
+    async getProductSaved(id: string) {
+      return request<SavedProductState>(`/v1/marketplace/products/${encodeURIComponent(id)}/saved`);
+    },
+    async setProductSaved(id: string, saved: boolean) {
+      return request<SavedProductState>(`/v1/marketplace/products/${encodeURIComponent(id)}/saved`, { method: "PUT", body: JSON.stringify({ saved }) });
+    },
+    async getSavedProducts() {
+      return request<{ available: boolean; products: Array<{ id: string; store_id: string; title: string; price: number; compare_at_price: number | null; image_url: string | null; store_name: string }> }>("/v1/marketplace/saved-products");
     },
     async getMarketplaceLiveChannels() {
       return request<{ liveChannels: any[] }>("/v1/marketplace/live");

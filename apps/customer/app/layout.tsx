@@ -19,6 +19,7 @@ import "./hire-profile.css";
 import "./customer-chrome.css";
 import "./cart-reveal.css";
 import "./buy-refresh.css";
+import "./product-page.css";
 import "./practice-theme.css";
 import { AppShell } from "../components/AppShell";
 import { CallOverlay } from "../components/CallOverlay";

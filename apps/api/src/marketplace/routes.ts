@@ -4121,6 +4121,8 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
   }
   const createdOrders: Row[] = [];
   const supportsStoreId = (await hasColumn("orders", "store_id")) && (await hasTable("stores"));
+  // Migration 0189: remember which product each line came from, for verified product reviews.
+  const tracksProducts = await hasColumn("list_items", "source_product_id");
 
   for (const [stopIndex, stop] of stops.entries()) {
     const listId = newId("list");
@@ -4131,10 +4133,9 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
 
     for (const it of stop.items) {
       const itemName = it.variantTitle ? `${it.title} (${it.variantTitle})` : it.title;
-      await db.execute({
-        sql: "INSERT INTO list_items (id, list_id, name, quantity, unit_price) VALUES (?, ?, ?, ?, ?)",
-        args: [newId("item"), listId, itemName, it.quantity, it.price],
-      });
+      await db.execute(tracksProducts
+        ? { sql: "INSERT INTO list_items (id, list_id, name, quantity, unit_price, source_product_id) VALUES (?, ?, ?, ?, ?, ?)", args: [newId("item"), listId, itemName, it.quantity, it.price, it.productId] }
+        : { sql: "INSERT INTO list_items (id, list_id, name, quantity, unit_price) VALUES (?, ?, ?, ?, ?)", args: [newId("item"), listId, itemName, it.quantity, it.price] });
     }
 
     const orderId = newId("ord");

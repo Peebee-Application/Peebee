@@ -350,6 +350,7 @@ export * from "./food-business.js";
 export * from "./food-orders.js";
 export * from "./colour-scenes.js";
 export * from "./food-feedback.js";
+export * from "./product-feedback.js";
 export type {
   WorkCustomerAction, WorkJob, WorkJobProvider, WorkJobStatus, WorkNearby, WorkMatchingMode, WorkMessage, WorkOfferView, WorkPhoto, WorkPricingMode, WorkProviderProfile, WorkPublicSettings,
   WorkService, WorkServiceType, WorkStaffMember, WorkLaundryDetail, WorkLaundrySupply, LaundryStage,
