@@ -8,7 +8,7 @@ import {
   workCategoryLabel,
   type WorkServiceType,
 } from "@peebee/shared";
-import { Building2, Check, ChevronDown, ChevronUp, Lock, Star } from "lucide-react";
+import { Building2, Check, ChevronDown, ChevronUp, Lock, Star, TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 
 export type PickerService = {
@@ -117,29 +117,35 @@ export function ProviderServicesPicker({
     onChange(selectedIds, catKey);
   }
 
+  const capMessage =
+    capWarning ??
+    (atIndividualLimit
+      ? `Individual providers can focus on up to ${maxCategories} ${maxCategories === 1 ? "category" : "categories"}. Remove a category first or switch to a Company account.`
+      : null);
+
   return (
-    <div className="space-y-4">
-      <div className="home-card space-y-2.5 p-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm font-black uppercase tracking-wider text-ink-500">
+    <div className="wk-stack" style={{ gap: 22 }}>
+      <div className="wk-card">
+        <div className="wk-sh" style={{ alignItems: "flex-start" }}>
+          <p className="wk-sh-title">
             {kind === "individual" ? "Dedicated field & categories" : "Company service lines"}
           </p>
-          <span className="rounded-full bg-gold/15 px-2.5 py-0.5 text-xs font-black text-gold">
+          <span className="wk-count" aria-live="polite">
             {kind === "individual"
               ? `${activeCategories.length} / ${maxCategories} categories`
               : `${activeCategories.length} ${activeCategories.length === 1 ? "category" : "categories"}`}
           </span>
         </div>
-        <p className="text-sm font-medium text-ink-500">
+        <p className="wk-cap">
           {kind === "individual"
             ? `Choose your main trade and up to ${maxCategories} related ${maxCategories === 1 ? "category" : "categories"} total so customers trust your specialisation.`
             : "Companies can offer multiple trades and cleaning lines across Fix, Clean, and Laundry."}
         </p>
 
         {activeCategories.length > 0 && (
-          <div className="space-y-1.5 pt-1">
-            <p className="text-xs font-bold text-ink-500">Tap a selected category to set it as your primary field:</p>
-            <div className="flex flex-wrap gap-1.5">
+          <div className="wk-stack" style={{ gap: 8 }}>
+            <p className="text-sm font-bold" style={{ color: "var(--wk-ink5)" }}>Tap a selected category to set it as your primary field:</p>
+            <div className="wk-chips">
               {activeCategories.map((catKey) => {
                 const isPrimary = (primaryField || activeCategories[0]) === catKey;
                 return (
@@ -148,13 +154,9 @@ export function ProviderServicesPicker({
                     type="button"
                     onClick={() => setPrimary(catKey)}
                     aria-pressed={isPrimary}
-                    className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition ${
-                      isPrimary
-                        ? "border-gold bg-gold text-ink-gold"
-                        : "border-[var(--border-faint)] bg-[var(--surface-2)] text-ink"
-                    }`}
+                    className={`wk-chip sm ${isPrimary ? "fill" : ""}`}
                   >
-                    {isPrimary && <Star className="h-3 w-3 fill-current" aria-hidden />}
+                    {isPrimary && <Star className="h-3.5 w-3.5 fill-current" aria-hidden />}
                     {workCategoryLabel(catKey)}
                     {isPrimary ? " · Primary" : ""}
                   </button>
@@ -165,9 +167,12 @@ export function ProviderServicesPicker({
         )}
       </div>
 
-      {capWarning && (
-        <div className="rounded-2xl border border-gold/40 bg-gold/10 p-3 text-sm font-bold text-ink space-y-2" role="alert">
-          <p>{capWarning}</p>
+      {capMessage && (
+        <div className="wk-ban warn" role={capWarning ? "alert" : "status"}>
+          <div className="flex gap-2.5">
+            <TriangleAlert className="h-[22px] w-[22px] shrink-0" strokeWidth={2.2} aria-hidden />
+            <span>{capMessage}</span>
+          </div>
           {onSwitchToCompany && (
             <button
               type="button"
@@ -175,9 +180,10 @@ export function ProviderServicesPicker({
                 setCapWarning(null);
                 onSwitchToCompany();
               }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-gold px-3.5 py-1.5 text-xs font-black text-ink-gold"
+              className="wk-btn primary sm auto"
+              style={{ minHeight: 44, fontSize: 15 }}
             >
-              <Building2 className="h-3.5 w-3.5" aria-hidden />
+              <Building2 className="h-[18px] w-[18px]" strokeWidth={2.4} aria-hidden />
               Switch to Company account
             </button>
           )}
@@ -185,7 +191,7 @@ export function ProviderServicesPicker({
       )}
 
       {availableTracks.length > 1 && (
-        <div className="filter-bar" role="tablist" aria-label="Service tracks">
+        <div className="wk-seg" role="tablist" aria-label="Service tracks">
           {availableTracks.map((track) => {
             const countInTrack = services.filter((s) => s.type === track && selectedSet.has(s.id)).length;
             return (
@@ -204,7 +210,7 @@ export function ProviderServicesPicker({
         </div>
       )}
 
-      <div className="space-y-2.5">
+      <div className="wk-stack">
         {groupedByCategory.map(({ key, rawCategory, items }) => {
           const selectedInCat = items.filter((s) => selectedSet.has(s.id)).length;
           const isLocked = atIndividualLimit && !activeCatSet.has(key);
@@ -212,135 +218,97 @@ export function ProviderServicesPicker({
           const isExpanded = !isSingle && (expandedCat === key || selectedInCat > 0);
           const isPrimary = (primaryField || activeCategories[0]) === key && selectedInCat > 0;
           const hint = workCategoryHint(rawCategory);
+          const primaryBadge = isPrimary ? (
+            <span className="wk-mini">
+              <Star className="h-[11px] w-[11px] fill-current" aria-hidden /> Primary
+            </span>
+          ) : null;
 
           if (isSingle) {
             const s = items[0];
             const on = selectedSet.has(s.id);
             return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={on}
-                onClick={() => toggleService(s)}
-                className={`w-full rounded-2xl border p-3.5 text-left transition active:scale-[0.99] ${
-                  on
-                    ? "border-gold bg-gold/10"
-                    : isLocked
-                      ? "border-[var(--border-faint)] bg-[var(--surface-2)]/50 opacity-60"
-                      : "border-[var(--border-faint)] bg-[var(--surface-1)]"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-base font-black text-ink">{workCategoryLabel(rawCategory)}</span>
-                      {isPrimary && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-gold px-2 py-0.5 text-[11px] font-black text-ink-gold">
-                          <Star className="h-2.5 w-2.5 fill-current" aria-hidden /> Primary
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs font-medium text-ink-500">{s.description || hint || s.name}</p>
+              <div key={key} className={`wk-cat ${on ? "is-on" : ""} ${isLocked ? "is-locked" : ""}`}>
+                <button type="button" aria-pressed={on} onClick={() => toggleService(s)} className="wk-cat-hd">
+                  <div className="min-w-0">
+                    <b>
+                      {workCategoryLabel(rawCategory)}
+                      {primaryBadge}
+                    </b>
+                    <p>{s.description || hint || s.name}</p>
                   </div>
-                  <span
-                    className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
-                      on
-                        ? "border-gold bg-gold text-ink-gold"
-                        : "border-[var(--border-faint)] text-ink-500"
-                    }`}
-                  >
-                    {on ? <Check className="h-3.5 w-3.5" aria-hidden /> : isLocked ? <Lock className="h-3 w-3" aria-hidden /> : null}
+                  <span>
+                    {on ? (
+                      <span className="wk-check on"><Check className="h-[15px] w-[15px]" strokeWidth={3.4} aria-hidden /></span>
+                    ) : isLocked ? (
+                      <Lock className="h-5 w-5" aria-label="Locked" />
+                    ) : (
+                      <span className="wk-check" aria-hidden />
+                    )}
                   </span>
-                </div>
-              </button>
+                </button>
+              </div>
             );
           }
 
           return (
-            <div
-              key={key}
-              className={`rounded-2xl border transition ${
-                selectedInCat > 0
-                  ? "border-gold/70 bg-gold/5"
-                  : isLocked
-                    ? "border-[var(--border-faint)] bg-[var(--surface-2)]/50 opacity-65"
-                    : "border-[var(--border-faint)] bg-[var(--surface-1)]"
-              }`}
-            >
+            <div key={key} className={`wk-cat ${selectedInCat > 0 ? "is-on" : ""} ${isLocked ? "is-locked" : ""}`}>
               <button
                 type="button"
                 onClick={() => setExpandedCat(isExpanded ? null : key)}
-                className="flex w-full items-start justify-between gap-3 p-3.5 text-left"
+                aria-expanded={isExpanded}
+                className="wk-cat-hd"
               >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-base font-black text-ink">{workCategoryLabel(rawCategory)}</span>
+                <div className="min-w-0">
+                  <b>
+                    {workCategoryLabel(rawCategory)}
                     {selectedInCat > 0 && (
-                      <span className="rounded-full bg-gold/20 px-2 py-0.5 text-[11px] font-black text-gold">
+                      <span className="wk-mini soft">
                         {selectedInCat} of {items.length}
                       </span>
                     )}
-                    {isPrimary && (
-                      <span className="inline-flex items-center gap-0.5 rounded-full bg-gold px-2 py-0.5 text-[11px] font-black text-ink-gold">
-                        <Star className="h-2.5 w-2.5 fill-current" aria-hidden /> Primary
-                      </span>
-                    )}
-                  </div>
-                  {hint && <p className="text-xs font-medium text-ink-500">{hint}</p>}
+                    {primaryBadge}
+                  </b>
+                  {hint && <p>{hint}</p>}
                 </div>
-                <span className="mt-1 shrink-0 text-ink-500">
+                <span>
                   {isLocked ? (
-                    <Lock className="h-4 w-4" aria-hidden />
+                    <Lock className="h-5 w-5" aria-label="Locked" />
                   ) : isExpanded ? (
-                    <ChevronUp className="h-4 w-4" aria-hidden />
+                    <ChevronUp className="h-[22px] w-[22px]" aria-hidden />
                   ) : (
-                    <ChevronDown className="h-4 w-4" aria-hidden />
+                    <ChevronDown className="h-[22px] w-[22px]" aria-hidden />
                   )}
                 </span>
               </button>
 
               {isExpanded && (
-                <div className="space-y-2 border-t border-[var(--border-faint)] px-3.5 pb-3.5 pt-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-ink-500">Select specific services</span>
+                <div className="wk-cat-bd">
+                  <div className="wk-sh">
+                    <span className="text-sm font-bold" style={{ color: "var(--wk-ink5)" }}>Select specific services</span>
                     <button
                       type="button"
                       onClick={() => selectAllInCategory(key, items)}
-                      className="text-xs font-black text-gold"
+                      className="wk-link"
+                      style={{ fontSize: 14.5, minHeight: 36 }}
                     >
                       {selectedInCat === items.length ? "Clear category" : "Select all"}
                     </button>
                   </div>
-                  <div className="space-y-1.5">
-                    {items.map((s) => {
-                      const on = selectedSet.has(s.id);
-                      return (
-                        <button
-                          key={s.id}
-                          type="button"
-                          aria-pressed={on}
-                          onClick={() => toggleService(s)}
-                          className={`flex w-full items-start justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
-                            on
-                              ? "border-gold bg-gold/15"
-                              : "border-[var(--border-faint)] bg-[var(--surface-2)]/60"
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-ink">{s.name}</p>
-                            {s.description && <p className="text-xs text-ink-500">{s.description}</p>}
-                          </div>
-                          <span
-                            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
-                              on ? "border-gold bg-gold text-ink-gold" : "border-[var(--border-faint)]"
-                            }`}
-                          >
-                            {on && <Check className="h-3 w-3" aria-hidden />}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {items.map((s) => {
+                    const on = selectedSet.has(s.id);
+                    return (
+                      <button key={s.id} type="button" aria-pressed={on} onClick={() => toggleService(s)} className="wk-svc">
+                        <div className="min-w-0">
+                          <b>{s.name}</b>
+                          {s.description && <small>{s.description}</small>}
+                        </div>
+                        <span className="wk-check" aria-hidden>
+                          {on && <Check className="h-[15px] w-[15px]" strokeWidth={3.4} />}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>

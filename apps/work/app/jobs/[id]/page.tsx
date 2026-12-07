@@ -13,7 +13,8 @@ import {
   type WorkScopeRevision,
   type WorkStaffMember,
 } from "@peebee/shared";
-import { Bookmark, Car, CheckSquare, Flame, MessageSquare, Phone, Plus, Rocket, Send, ShieldCheck, Square, Trash2, Wrench } from "lucide-react";
+import { Bookmark, Car, Check, ChevronDown, ChevronLeft, CircleCheck, Flame, MessageSquare, Phone, Plus, Rocket, Send, ShieldCheck, Timer, Trash2, Wrench } from "lucide-react";
+import { ActionBar, Banner, CardHead, Field } from "../../../components/ui/WorkUI";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { StatusBadge } from "../../../components/StatusBadge";
@@ -117,10 +118,10 @@ export default function JobPage() {
     }
   }
 
-  if (!job) return error ? <div className="rounded-2xl bg-red-500/10 p-3 text-base font-bold text-red-600" role="alert">{error}</div> : <p className="text-base text-ink-500">Loading…</p>;
+  if (!job) return error ? <Banner tone="err">{error}</Banner> : <p className="wk-empty">Loading…</p>;
 
   const owner = role === "owner";
-  const btn = "w-full min-h-16 rounded-2xl bg-gold text-xl font-black text-ink-gold shadow transition active:scale-[0.98] disabled:opacity-50";
+  const btn = "wk-btn primary";
   const validLines = lines.filter((l) => l.label.trim().length > 0 && l.qty > 0 && l.unitUgx >= 0);
   const itemisedTotal = sumQuoteItems(validLines);
   const quoteNum = quoteMode === "itemised" ? itemisedTotal : Number(quote);
@@ -146,96 +147,120 @@ export default function JobPage() {
     setList(list.includes(val) ? list.filter((x) => x !== val) : [...list, val]);
   }
 
+  const showComposer =
+    owner && ((job.status === "open" && job.matchingMode === "customer_picks" && job.pricingMode === "quote") || (job.status === "assigned" && job.pricingMode === "quote"));
+  const showFinish = job.status === "in_progress" && !laundry;
+  const finishCodeNeeded = job.service.type === "fix" && flags?.fixFinishCodeRequired !== false;
+  const offerDisabled = busy || !quoteNum || (job.service.type === "fix" && !!flags?.fixMinQuoteUgx && quoteNum < flags.fixMinQuoteUgx) || !!job.quotesFull;
+  const sendOffer = () =>
+    run(() =>
+      api.workOfferOnJob(job.id, {
+        priceUgx: quoteNum,
+        ...(eta ? { etaMinutes: Number(eta) } : {}),
+        ...(offerMsg.trim() ? { message: offerMsg.trim() } : {}),
+        quoteBreakdown: buildBreakdown(),
+      }),
+    );
+  const finish = () =>
+    run(() =>
+      api.workCompleteJob(job.id, note.trim() || undefined, code || undefined, {
+        ...(checkedItems.length > 0 ? { checklist: checkedItems } : {}),
+        ...(partsNote.trim() ? { partsNote: partsNote.trim() } : {}),
+      }),
+    );
+  const hasTags = job.boosted || (job.urgentBonusUgx ?? 0) > 0 || job.calloutGuaranteed;
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+    <div className="wk-screen" style={{ gap: 18 }}>
+      <div className="wk-stack" style={{ gap: 10 }}>
+        <Link href="/jobs" className="wk-backlink">
+          <ChevronLeft className="h-5 w-5" aria-hidden /> Jobs
+        </Link>
+        {hasTags ? (
+          <div className="flex flex-wrap items-center gap-1.5">
             {job.boosted ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-gold px-2.5 py-0.5 text-xs font-black text-ink-gold">
+              <span className="wk-tag">
                 <Rocket className="h-3.5 w-3.5" aria-hidden />
                 {job.boostTier === "wide_invite" ? "Wide-Net Priority" : "Priority"}
               </span>
             ) : null}
             {(job.urgentBonusUgx ?? 0) > 0 ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-gold bg-gold/15 px-2.5 py-0.5 text-xs font-black text-gold">
+              <span className="wk-tag outline">
                 <Flame className="h-3.5 w-3.5" aria-hidden />
                 +{ugx(job.urgentBonusUgx ?? 0)} express bonus
               </span>
             ) : null}
             {job.calloutGuaranteed ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-gold/40 bg-gold/10 px-2.5 py-0.5 text-xs font-bold text-gold">
+              <span className="wk-tag outline">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
                 Call-out Protected
               </span>
             ) : null}
           </div>
-          <h1 className="text-xl font-black text-ink">
+        ) : null}
+        <div className="flex items-start justify-between gap-2">
+          <h1 className="wk-h1 min-w-0" style={{ marginTop: 0, fontSize: 28 }}>
             {fix?.subserviceName ? `${job.service.name}: ${fix.subserviceName}` : `${job.service.name}${job.quantity > 1 ? ` × ${job.quantity}` : ""}`}
           </h1>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {owner && job.status === "open" ? (
-            <button
-              type="button"
-              aria-pressed={Boolean(job.savedByMe)}
-              aria-label={job.savedByMe ? "Unsave job" : "Save job"}
-              onClick={() => void run(() => api.workToggleSavedJob(job.id))}
-              className={`grid h-10 w-10 place-items-center rounded-full border ${
-                job.savedByMe ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink-500"
-              }`}
-            >
-              <Bookmark className="h-4 w-4" aria-hidden />
-            </button>
-          ) : null}
-          <StatusBadge status={job.status} />
+          <div className="flex shrink-0 items-center gap-1.5 pt-1">
+            {owner && job.status === "open" ? (
+              <button
+                type="button"
+                aria-pressed={Boolean(job.savedByMe)}
+                aria-label={job.savedByMe ? "Unsave job" : "Save job"}
+                onClick={() => void run(() => api.workToggleSavedJob(job.id))}
+                className="wk-iconbtn"
+              >
+                <Bookmark className="h-[18px] w-[18px]" aria-hidden />
+              </button>
+            ) : null}
+            <StatusBadge status={job.status} />
+          </div>
         </div>
       </div>
 
-      {error && <div className="rounded-2xl bg-red-500/10 p-3 text-base font-bold text-red-600" role="alert">{error}</div>}
+      {error && <Banner tone="err">{error}</Banner>}
 
-      <section className="home-card space-y-2 p-4 text-base font-medium text-ink-500">
+      <section className="wk-card wk-dl" style={{ gap: 8 }}>
         {job.address ? (
-          <p><span className="font-black text-ink">Where: </span>{job.address}{job.area && job.area !== job.address ? ` (${job.area})` : ""}</p>
+          <p><b>Where: </b>{job.address}{job.area && job.area !== job.address ? ` (${job.area})` : ""}</p>
         ) : (
           <p>
-            <span className="font-black text-ink">Area: </span>
+            <b>Area: </b>
             {job.area || "Nearby area"}
             {job.distanceKm != null ? ` · about ${job.distanceKm} km away` : ""}
-            <span className="block text-sm text-ink-500">Exact address is shared once the customer picks your quote.</span>
+            <span className="block text-[14.5px]">Exact address is shared once the customer picks your quote.</span>
           </p>
         )}
-        <p><span className="font-black text-ink">When: </span>{fix?.scheduledLabel || whenLabel(job.scheduledFor)}</p>
-        {job.details && !fix && <p><span className="font-black text-ink">Details: </span>{job.details}</p>}
+        <p><b>When: </b>{fix?.scheduledLabel || whenLabel(job.scheduledFor)}</p>
+        {job.details && !fix && <p><b>Details: </b>{job.details}</p>}
         {job.pricingMode === "quote" && job.priceUgx === 0
-          ? <p><span className="font-black text-ink">Call-out fee: </span>{ugx(job.calloutFeeUgx)}</p>
-          : <p><span className="font-black text-ink">You earn: </span>{ugx(estimatedEarnings(job))} <span>({ugx(job.priceUgx)} less {job.commissionPercent}%{(job.urgentBonusUgx ?? 0) > 0 ? ` + ${ugx(job.urgentBonusUgx ?? 0)} bonus` : ""})</span></p>}
-        {job.workerName && <p><span className="font-black text-ink">Assigned to: </span>{job.workerName}</p>}
+          ? <p><b>Call-out fee: </b>{ugx(job.calloutFeeUgx)}</p>
+          : <p><b>You earn: </b>{ugx(estimatedEarnings(job))} <span>({ugx(job.priceUgx)} less {job.commissionPercent}%{(job.urgentBonusUgx ?? 0) > 0 ? ` + ${ugx(job.urgentBonusUgx ?? 0)} bonus` : ""})</span></p>}
+        {job.workerName && <p><b>Assigned to: </b>{job.workerName}</p>}
         {job.customer && (
-          <p className="flex items-center gap-1.5">
-            <span className="font-black text-ink">Customer: </span>{job.customer.name}
-            {job.customer.phone && <a href={`tel:${job.customer.phone}`} className="ml-1 inline-flex items-center gap-1 font-black text-gold"><Phone className="h-3.5 w-3.5" aria-hidden />{job.customer.phone}</a>}
+          <p className="flex flex-wrap items-center gap-1.5">
+            <b>Customer: </b>{job.customer.name}
+            {job.customer.phone && <a href={`tel:${job.customer.phone}`} className="ml-1 inline-flex min-h-[36px] items-center gap-1 font-extrabold wk-gold-text"><Phone className="h-4 w-4" aria-hidden />{job.customer.phone}</a>}
           </p>
         )}
-        {job.disputeReason && <p className="text-red-600"><span className="font-black">Reported problem: </span>{job.disputeReason}</p>}
+        {job.disputeReason && <p style={{ color: "var(--wk-danger)" }}><b style={{ color: "inherit" }}>Reported problem: </b>{job.disputeReason}</p>}
       </section>
 
       {fix ? (
-        <section className="home-card space-y-3 p-4" aria-label="Customer technical brief">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-black uppercase tracking-wider text-ink-500">Technical brief</h2>
-            {fix.subserviceGroup === "roadside" ? (
-              <span className="rounded-full bg-ink px-2.5 py-0.5 text-xs font-bold text-cream">Urgent Roadside</span>
-            ) : null}
+        <section className="wk-card" aria-label="Customer technical brief">
+          <div className="wk-sh">
+            <h2 className="wk-sh-title">Technical brief</h2>
+            {fix.subserviceGroup === "roadside" ? <span className="wk-tag ink">Urgent Roadside</span> : null}
           </div>
 
           {vehicleText ? (
-            <div className="flex items-start gap-2 rounded-2xl bg-[rgb(var(--surface-muted))] p-3">
-              <Car className="mt-0.5 h-5 w-5 shrink-0 text-gold" aria-hidden />
-              <div className="text-sm">
-                <p className="font-black text-ink">{vehicleText}</p>
+            <div className="wk-tile-muted flex items-start gap-3">
+              <Car className="mt-0.5 h-6 w-6 shrink-0 wk-gold-text" aria-hidden />
+              <div>
+                <p className="text-[17px] font-extrabold">{vehicleText}</p>
                 {fix.vehicle?.drivable && fix.vehicle.drivable !== "not_sure" ? (
-                  <p className="text-xs text-ink-500">
+                  <p className="text-[14.5px] font-medium" style={{ color: "var(--wk-ink5)" }}>
                     Drivability: {fix.vehicle.drivable === "no" ? "Immobilised / won't move" : fix.vehicle.drivable === "limp" ? "Starts / limps with fault" : "Drivable"}
                   </p>
                 ) : null}
@@ -244,36 +269,36 @@ export default function JobPage() {
           ) : null}
 
           {fix.answers.length > 0 ? (
-            <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <dl className="grid grid-cols-2 gap-2.5">
               {fix.answers.map((a) => (
-                <div key={`${a.question}-${a.answer}`} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-2.5 text-sm">
-                  <dt className="text-xs font-bold text-ink-500">{a.question}</dt>
-                  <dd className="font-bold text-ink">{a.answer}</dd>
+                <div key={`${a.question}-${a.answer}`} className="wk-tile-muted">
+                  <dt className="text-[13.5px] font-semibold leading-snug" style={{ color: "var(--wk-ink5)" }}>{a.question}</dt>
+                  <dd className="text-[16px] font-extrabold">{a.answer}</dd>
                 </div>
               ))}
             </dl>
           ) : null}
 
           {fix.partsPolicy && PARTS_POLICY_COPY[fix.partsPolicy] ? (
-            <p className="flex items-center gap-2 text-sm font-bold text-ink">
-              <Wrench className="h-4 w-4 shrink-0 text-gold" aria-hidden />
+            <p className="flex items-center gap-2.5 text-[16px] font-bold">
+              <Wrench className="h-5 w-5 shrink-0 wk-gold-text" aria-hidden />
               {PARTS_POLICY_COPY[fix.partsPolicy]}
             </p>
           ) : null}
 
           {fix.utilities ? (
-            <p className="text-xs font-semibold text-ink-500">
+            <p className="text-[14.5px] font-medium" style={{ color: "var(--wk-ink5)" }}>
               Site utilities: Water ({fix.utilities.water === "provider" ? "Bring water" : fix.utilities.water === "customer" ? "On site" : "N/A"}) · Power ({fix.utilities.power === "provider" ? "Bring generator/power" : fix.utilities.power === "customer" ? "UMEME/Yaka on site" : "N/A"})
             </p>
           ) : null}
 
-          {fix.accessNotes ? <p className="text-sm text-ink"><span className="font-bold">Site access: </span>{fix.accessNotes}</p> : null}
-          {fix.note ? <p className="text-sm text-ink"><span className="font-bold">Customer note: </span>{fix.note}</p> : null}
+          {fix.accessNotes ? <p className="text-[16px]"><b>Site access: </b>{fix.accessNotes}</p> : null}
+          {fix.note ? <p className="text-[16px]"><b>Customer note: </b>{fix.note}</p> : null}
 
           {fix.priceGuide ? (
-            <div className="rounded-2xl border border-gold/40 bg-gold/10 p-3 text-xs">
-              <p className="font-black text-gold">Kampala market labour benchmark ({fix.priceGuide.unitLabel})</p>
-              <p className="mt-0.5 text-ink">
+            <div className="wk-guide">
+              <b>Kampala market labour benchmark ({fix.priceGuide.unitLabel})</b>
+              <p className="mt-0.5">
                 Typical range: <strong>{ugx(fix.priceGuide.minUgx)} – {ugx(fix.priceGuide.maxUgx)}</strong> (avg {ugx(fix.priceGuide.avgUgx)})
               </p>
             </div>
@@ -282,236 +307,170 @@ export default function JobPage() {
       ) : null}
 
       {owner && staff.length > 0 && ["assigned", "booked"].includes(job.status) && (
-        <section className="home-card space-y-2 p-4">
-          <label className="block space-y-1">
-            <span className="text-base font-bold text-ink-500">Assign to a team member</span>
-            <select defaultValue="" disabled={busy} onChange={(e) => e.target.value && run(() => api.workAssignWorker(job.id, e.target.value))} className="w-full text-lg font-medium text-ink outline-none">
+        <section className="wk-card">
+          <Field label="Assign to a team member">
+            <select defaultValue="" disabled={busy} onChange={(e) => e.target.value && run(() => api.workAssignWorker(job.id, e.target.value))}>
               <option value="" disabled>Choose…</option>
               {staff.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
             </select>
-          </label>
+          </Field>
         </section>
       )}
 
       {job.hasVoiceNote ? <VoiceNote jobId={job.id} /> : null}
 
-      {owner && ((job.status === "open" && job.matchingMode === "customer_picks" && job.pricingMode === "quote") || (job.status === "assigned" && job.pricingMode === "quote")) && (
-        <section className="home-card space-y-3 p-4">
-          {job.status === "open" && job.expiresAt ? <QuoteClock expiresAt={job.expiresAt} now={now} /> : null}
-          {job.quotesFull ? <p className="text-lg font-bold text-ink" role="status">Quotes are full.</p> : null}
+      {showComposer && (
+        <>
+          <section className="wk-card">
+            {job.status === "open" && job.expiresAt ? <QuoteClock expiresAt={job.expiresAt} now={now} /> : null}
+            {job.quotesFull ? <p className="text-[17px] font-bold" role="status">Quotes are full.</p> : null}
 
-          <div className="filter-bar flex gap-1 rounded-2xl bg-[rgb(var(--surface-muted))] p-1" role="tablist" aria-label="Quote style">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={quoteMode === "itemised"}
-              onClick={() => setQuoteMode("itemised")}
-              className={`min-h-11 flex-1 rounded-xl text-sm font-bold ${quoteMode === "itemised" ? "bg-gold text-ink-gold" : "text-ink-500"}`}
-            >
-              Itemised (Wins 2× more)
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={quoteMode === "quick"}
-              onClick={() => setQuoteMode("quick")}
-              className={`min-h-11 flex-1 rounded-xl text-sm font-bold ${quoteMode === "quick" ? "bg-gold text-ink-gold" : "text-ink-500"}`}
-            >
-              Quick Total
-            </button>
-          </div>
-
-          {quoteMode === "itemised" ? (
-            <div className="space-y-3">
-              <div className="space-y-2">
-                {lines.map((line, idx) => (
-                  <div key={idx} className="space-y-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-3">
-                    <div className="flex items-center gap-2">
-                      <select
-                        value={line.kind}
-                        onChange={(e) => setLines(lines.map((l, i) => (i === idx ? { ...l, kind: e.target.value as WorkQuoteItemKind } : l)))}
-                        aria-label="Line type"
-                        className="rounded-xl border border-[var(--border-faint)] px-2.5 py-2 text-xs font-bold text-ink"
-                      >
-                        <option value="labour">Labour</option>
-                        <option value="parts">Parts</option>
-                        <option value="fee">Call-out / Fee</option>
-                      </select>
-                      <input
-                        value={line.label}
-                        onChange={(e) => setLines(lines.map((l, i) => (i === idx ? { ...l, label: e.target.value } : l)))}
-                        placeholder="e.g. Brake pads (front pair)"
-                        className="min-w-0 flex-1 rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm font-semibold text-ink"
-                      />
-                      {lines.length > 1 ? (
-                        <button
-                          type="button"
-                          aria-label="Remove line"
-                          onClick={() => setLines(lines.filter((_, i) => i !== idx))}
-                          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-500"
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden />
-                        </button>
-                      ) : null}
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="field-box rounded-xl px-3 py-1.5">
-                        <span className="mr-2 text-xs font-bold text-ink-500">Qty</span>
-                        <input
-                          inputMode="numeric"
-                          value={String(line.qty)}
-                          onChange={(e) => setLines(lines.map((l, i) => (i === idx ? { ...l, qty: Math.max(1, Number(e.target.value.replace(/\D/g, "")) || 1) } : l)))}
-                          className="w-full text-sm font-bold text-ink"
-                        />
-                      </label>
-                      <label className="field-box rounded-xl px-3 py-1.5">
-                        <span className="mr-2 text-xs font-bold text-ink-500">UGX</span>
-                        <input
-                          inputMode="numeric"
-                          value={line.unitUgx ? String(line.unitUgx) : ""}
-                          onChange={(e) => setLines(lines.map((l, i) => (i === idx ? { ...l, unitUgx: Number(e.target.value.replace(/\D/g, "")) || 0 } : l)))}
-                          placeholder="0"
-                          className="w-full text-sm font-bold text-ink"
-                        />
-                      </label>
-                    </div>
-                  </div>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setLines([...lines, { label: "", kind: "parts", qty: 1, unitUgx: 0 }])}
-                  className="inline-flex min-h-10 items-center gap-1.5 text-sm font-bold text-gold"
-                >
-                  <Plus className="h-4 w-4" aria-hidden /> Add parts or labour line
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <p className="text-xs font-bold text-ink-500">What&apos;s included</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {INCLUDE_CHIPS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      aria-pressed={includes.includes(c)}
-                      onClick={() => toggleChip(includes, setIncludes, c)}
-                      className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                        includes.includes(c) ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink-500"
-                      }`}
-                    >
-                      {c}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <p className="text-xs font-bold text-ink-500">Exclusions (if any)</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {EXCLUDE_CHIPS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      aria-pressed={excludes.includes(c)}
-                      onClick={() => toggleChip(excludes, setExcludes, c)}
-                      className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                        excludes.includes(c) ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink-500"
-                      }`}
-                    >
-                      {c}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <p className="text-xs font-bold text-ink-500">Workmanship warranty</p>
-                <div className="filter-bar flex gap-1.5 overflow-x-auto pb-1">
-                  {WARRANTY_OPTIONS.map((w) => (
-                    <button
-                      key={w}
-                      type="button"
-                      aria-pressed={warrantyDays === w}
-                      onClick={() => setWarrantyDays(w)}
-                      className="min-h-9 rounded-full px-3 text-xs font-bold"
-                    >
-                      {w === 0 ? "No warranty" : `${w} days`}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between rounded-2xl bg-[rgb(var(--surface-muted))] px-4 py-3">
-                <span className="text-sm font-bold text-ink-500">Itemised total</span>
-                <span className="text-xl font-black text-gold">{ugx(itemisedTotal)}</span>
-              </div>
+            <div className="wk-seg" role="tablist" aria-label="Quote style">
+              <button type="button" role="tab" aria-selected={quoteMode === "itemised"} onClick={() => setQuoteMode("itemised")}>
+                Itemised (Wins 2× more)
+              </button>
+              <button type="button" role="tab" aria-selected={quoteMode === "quick"} onClick={() => setQuoteMode("quick")}>
+                Quick Total
+              </button>
             </div>
-          ) : (
-            <label className="field-box block rounded-2xl px-4 py-3">
-              <span className="text-base font-bold text-ink-500">Your quote (UGX){job.service.type === "fix" && flags?.fixMinQuoteUgx ? ` · at least ${ugx(flags.fixMinQuoteUgx)}` : ""}</span>
-              <input inputMode="numeric" value={quote} onChange={(e) => setQuote(e.target.value.replace(/\D/g, ""))} className="w-full border-0 bg-transparent p-0 text-lg font-medium text-ink outline-none" aria-label="Your quote in UGX" />
-            </label>
-          )}
+
+            {quoteMode === "itemised" ? (
+              <>
+                <div className="wk-stack">
+                  {lines.map((line, idx) => (
+                    <div key={idx} className="wk-line">
+                      <div className="wk-line-top">
+                        <label className="wk-select">
+                          <select
+                            value={line.kind}
+                            onChange={(e) => setLines(lines.map((l, i) => (i === idx ? { ...l, kind: e.target.value as WorkQuoteItemKind } : l)))}
+                            aria-label="Line type"
+                          >
+                            <option value="labour">Labour</option>
+                            <option value="parts">Parts</option>
+                            <option value="fee">Call-out / Fee</option>
+                          </select>
+                          <ChevronDown className="h-4 w-4" aria-hidden />
+                        </label>
+                        {lines.length > 1 ? (
+                          <button
+                            type="button"
+                            aria-label="Remove line"
+                            onClick={() => setLines(lines.filter((_, i) => i !== idx))}
+                            className="wk-del"
+                          >
+                            <Trash2 className="h-5 w-5" aria-hidden />
+                          </button>
+                        ) : null}
+                      </div>
+                      <Field label="Item" className="sm">
+                        <input
+                          value={line.label}
+                          onChange={(e) => setLines(lines.map((l, i) => (i === idx ? { ...l, label: e.target.value } : l)))}
+                          placeholder="e.g. Brake pads (front pair)"
+                          aria-label="Item name"
+                        />
+                      </Field>
+                      <div className="wk-inline">
+                        <label className="wk-field field-box">
+                          <span>Qty</span>
+                          <input
+                            inputMode="numeric"
+                            value={String(line.qty)}
+                            onChange={(e) => setLines(lines.map((l, i) => (i === idx ? { ...l, qty: Math.max(1, Number(e.target.value.replace(/\D/g, "")) || 1) } : l)))}
+                            aria-label="Quantity"
+                          />
+                        </label>
+                        <label className="wk-field field-box">
+                          <span>UGX</span>
+                          <input
+                            inputMode="numeric"
+                            value={line.unitUgx ? String(line.unitUgx) : ""}
+                            onChange={(e) => setLines(lines.map((l, i) => (i === idx ? { ...l, unitUgx: Number(e.target.value.replace(/\D/g, "")) || 0 } : l)))}
+                            placeholder="0"
+                            aria-label="Unit price in UGX"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setLines([...lines, { label: "", kind: "parts", qty: 1, unitUgx: 0 }])}
+                    className="wk-link"
+                  >
+                    <Plus className="h-5 w-5" strokeWidth={2.8} aria-hidden /> Add parts or labour line
+                  </button>
+                </div>
+
+                <div className="wk-stack" style={{ gap: 8 }}>
+                  <p className="wk-lbl">What&apos;s included</p>
+                  <div className="wk-chips">
+                    {INCLUDE_CHIPS.map((c) => (
+                      <button key={c} type="button" aria-pressed={includes.includes(c)} onClick={() => toggleChip(includes, setIncludes, c)} className="wk-chip sm">
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="wk-stack" style={{ gap: 8 }}>
+                  <p className="wk-lbl">Exclusions (if any)</p>
+                  <div className="wk-chips">
+                    {EXCLUDE_CHIPS.map((c) => (
+                      <button key={c} type="button" aria-pressed={excludes.includes(c)} onClick={() => toggleChip(excludes, setExcludes, c)} className="wk-chip sm">
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="wk-stack" style={{ gap: 8 }}>
+                  <p className="wk-lbl">Workmanship warranty</p>
+                  <div className="wk-chips">
+                    {WARRANTY_OPTIONS.map((w) => (
+                      <button key={w} type="button" aria-pressed={warrantyDays === w} onClick={() => setWarrantyDays(w)} className={`wk-chip sm ${warrantyDays === w ? "fill" : ""}`}>
+                        {w === 0 ? "No warranty" : `${w} days`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="wk-total">
+                  <span>Itemised total</span>
+                  <b>{ugx(itemisedTotal)}</b>
+                </div>
+              </>
+            ) : (
+              <Field label={`Your quote (UGX)${job.service.type === "fix" && flags?.fixMinQuoteUgx ? ` · at least ${ugx(flags.fixMinQuoteUgx)}` : ""}`}>
+                <input inputMode="numeric" value={quote} onChange={(e) => setQuote(e.target.value.replace(/\D/g, ""))} aria-label="Your quote in UGX" />
+              </Field>
+            )}
+          </section>
 
           {job.status === "open" ? (
-            <>
-              <label className="field-box block rounded-2xl px-4 py-3">
-                <span className="text-base font-bold text-ink-500">Minutes until you arrive</span>
-                <input inputMode="numeric" value={eta} onChange={(e) => setEta(e.target.value.replace(/\D/g, ""))} className="w-full border-0 bg-transparent p-0 text-lg font-medium text-ink outline-none" aria-label="Minutes until you arrive" />
-              </label>
-              <label className="field-box block rounded-2xl px-4 py-3">
-                <span className="text-base font-bold text-ink-500">Short note to customer (optional)</span>
-                <input value={offerMsg} onChange={(e) => setOfferMsg(e.target.value)} maxLength={240} placeholder="e.g. Carrying OBD2 scanner & Toyota brake pads" className="w-full border-0 bg-transparent p-0 text-base font-medium text-ink outline-none" />
-              </label>
-              <button
-                type="button"
-                disabled={busy || !quoteNum || (job.service.type === "fix" && !!flags?.fixMinQuoteUgx && quoteNum < flags.fixMinQuoteUgx) || !!job.quotesFull}
-                onClick={() =>
-                  run(() =>
-                    api.workOfferOnJob(job.id, {
-                      priceUgx: quoteNum,
-                      ...(eta ? { etaMinutes: Number(eta) } : {}),
-                      ...(offerMsg.trim() ? { message: offerMsg.trim() } : {}),
-                      quoteBreakdown: buildBreakdown(),
-                    }),
-                  )
-                }
-                className={btn}
-              >
-                {job.quotesFull ? "Quotes are full" : job.myOffer ? `Update quote (${ugx(quoteNum)})` : `Send quote (${ugx(quoteNum)})`}
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              disabled={busy || !quoteNum}
-              onClick={() => run(() => api.workQuote(job.id, quoteNum, buildBreakdown()))}
-              className={btn}
-            >
-              Send quote ({ugx(quoteNum)})
-            </button>
-          )}
-        </section>
+            <div className="wk-stack">
+              <Field label="Minutes until you arrive">
+                <input inputMode="numeric" value={eta} onChange={(e) => setEta(e.target.value.replace(/\D/g, ""))} aria-label="Minutes until you arrive" />
+              </Field>
+              <Field label="Short note to customer (optional)">
+                <input value={offerMsg} onChange={(e) => setOfferMsg(e.target.value)} maxLength={240} placeholder="e.g. Carrying OBD2 scanner & Toyota brake pads" />
+              </Field>
+            </div>
+          ) : null}
+        </>
       )}
 
       {owner && job.status === "open" && (questions.length > 0 || job.myOffer) ? (
-        <section className="home-card space-y-3 p-4" aria-label="Customer quote questions">
-          <h2 className="flex items-center gap-2 text-base font-black text-ink">
-            <MessageSquare className="h-5 w-5 text-gold" aria-hidden />
-            Pre-booking Q&amp;A
-          </h2>
+        <section className="wk-card" aria-label="Customer quote questions">
+          <CardHead icon={<MessageSquare className="h-5 w-5" aria-hidden />} title="Pre-booking Q&A" />
           {questions.length === 0 ? (
-            <p className="text-sm text-ink-500">If the customer asks a question about your quote before booking, it will appear here.</p>
+            <p className="wk-cap">If the customer asks a question about your quote before booking, it will appear here.</p>
           ) : (
-            <div className="space-y-2">
+            <div className="flex flex-col gap-2.5">
               {questions.map((q) => (
-                <div
-                  key={q.id}
-                  className={`rounded-2xl p-3 text-sm ${
-                    q.senderKind === "provider" ? "bg-gold/15 text-ink" : "bg-[rgb(var(--surface-muted))] text-ink"
-                  }`}
-                >
-                  <span className="block text-xs font-bold text-ink-500">{q.senderKind === "provider" ? "You" : "Customer"}</span>
+                <div key={q.id} className={`wk-bub ${q.senderKind === "provider" ? "you" : "them"}`}>
+                  <small>{q.senderKind === "provider" ? "You" : "Customer"}</small>
                   <p>{q.body}</p>
                 </div>
               ))}
@@ -526,22 +485,19 @@ export default function JobPage() {
                 setQaReply("");
                 void run(() => api.workReplyOfferQuestion(job.id, body));
               }}
-              className="field-box gap-2 px-3 py-2"
+              className="wk-field field-box sm"
+              style={{ padding: "6px 8px 6px 16px" }}
             >
               <input
                 value={qaReply}
                 onChange={(e) => setQaReply(e.target.value)}
                 maxLength={400}
                 placeholder="Reply about scope, parts or timing (no phone numbers)"
-                className="min-w-0 flex-1 text-sm text-ink"
+                aria-label="Reply to the customer"
+                style={{ fontSize: 15 }}
               />
-              <button
-                type="submit"
-                disabled={busy || qaReply.trim().length < 2}
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gold text-ink-gold disabled:opacity-40"
-                aria-label="Send reply"
-              >
-                <Send className="h-4 w-4" aria-hidden />
+              <button type="submit" disabled={busy || qaReply.trim().length < 2} className="wk-send" aria-label="Send reply">
+                <Send className="h-[18px] w-[18px]" aria-hidden />
               </button>
             </form>
           ) : null}
@@ -549,114 +505,119 @@ export default function JobPage() {
       ) : null}
 
       {job.status === "booked" && flags?.trackingEnabled && !job.arrivedAt && !laundry && (
-        <button type="button" disabled={busy} onClick={() => run(() => api.workArrived(job.id))} className="w-full min-h-14 rounded-2xl border border-[var(--border-faint)] text-lg font-black text-ink transition active:scale-[0.98] disabled:opacity-50">I&apos;ve arrived</button>
+        <button type="button" disabled={busy} onClick={() => run(() => api.workArrived(job.id))} className="wk-btn">I&apos;ve arrived</button>
       )}
-      {job.status === "booked" && job.arrivedAt && <p className="text-base font-black text-green">Arrived. The customer knows.</p>}
+      {job.status === "booked" && job.arrivedAt && <Banner tone="good">Arrived. The customer knows.</Banner>}
       {job.status === "booked" && !laundry && <button type="button" disabled={busy} onClick={() => run(() => api.workStartJob(job.id))} className={btn}>Start job</button>}
 
       {laundry && <LaundryStages job={job} busy={busy} btn={btn} run={run} />}
 
       {revisions.length > 0 && !laundry ? (
-        <section className="home-card space-y-2 p-4" aria-label="Scope revisions">
-          <h2 className="text-sm font-black uppercase tracking-wider text-ink-500">Additional work (v2)</h2>
+        <section className="wk-card" aria-label="Scope revisions">
+          <h2 className="wk-sh-title">Additional work (v2)</h2>
           {revisions.map((r) => (
-            <div key={r.id} className="space-y-1 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-3 text-sm">
-              <div className="flex items-center justify-between font-bold">
+            <div key={r.id} className="wk-line" style={{ gap: 6 }}>
+              <div className="flex flex-col gap-0.5 text-[16px] font-extrabold">
                 <span>v{r.version} · +{ugx(r.extraUgx)}</span>
-                <span className={r.status === "approved" ? "text-green" : "text-gold"}>
+                <span className="text-[14.5px]" style={{ color: r.status === "approved" ? "var(--wk-green)" : "var(--wk-goldtext)" }}>
                   {r.status === "pending" ? "Awaiting customer approval" : r.status === "approved" ? "Approved & funded in escrow" : "Declined (stick to v1)"}
                 </span>
               </div>
-              <p className="text-ink-500">{r.reason}</p>
+              <p className="wk-cap">{r.reason}</p>
             </div>
           ))}
         </section>
       ) : null}
 
-      {job.status === "in_progress" && !laundry && (
+      {showFinish && (
         <>
           {!hasPendingRevision ? (
-            <section className="home-card space-y-3 p-4">
+            <section className="wk-card">
               {!showRevForm ? (
-                <button
-                  type="button"
-                  onClick={() => setShowRevForm(true)}
-                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-base font-bold text-ink"
-                >
-                  <Plus className="h-4 w-4 text-gold" aria-hidden /> Discovered extra parts/work? Propose v2
+                <button type="button" onClick={() => setShowRevForm(true)} className="wk-link">
+                  <Plus className="h-5 w-5" strokeWidth={2.8} aria-hidden /> Discovered extra parts/work? Propose v2
                 </button>
               ) : (
-                <div className="space-y-3">
-                  <p className="text-base font-black text-ink">Propose additional on-site work (v2)</p>
-                  <p className="text-xs text-ink-500">Customer approves and locks the extra funds in Peebee escrow before you proceed. Original v1 scope stays protected.</p>
-                  <textarea
-                    rows={2}
-                    maxLength={400}
-                    value={revReason}
-                    onChange={(e) => setRevReason(e.target.value)}
-                    placeholder="Explain what you found on inspection (e.g. worn tie-rod end needs replacing)"
-                    className="w-full rounded-2xl border border-[var(--border-faint)] p-3 text-sm text-ink"
-                  />
+                <div className="wk-stack">
+                  <p className="text-[17px] font-[750]">Propose additional on-site work (v2)</p>
+                  <p className="wk-cap">Customer approves and locks the extra funds in Peebee escrow before you proceed. Original v1 scope stays protected.</p>
+                  <Field label="What you found" textarea>
+                    <textarea
+                      rows={2}
+                      maxLength={400}
+                      value={revReason}
+                      onChange={(e) => setRevReason(e.target.value)}
+                      placeholder="Explain what you found on inspection (e.g. worn tie-rod end needs replacing)"
+                    />
+                  </Field>
                   {revLines.map((rl, idx) => (
-                    <div key={idx} className="grid grid-cols-[6rem_1fr_7rem] gap-2">
-                      <select
-                        value={rl.kind}
-                        onChange={(e) => setRevLines(revLines.map((x, i) => (i === idx ? { ...x, kind: e.target.value as WorkQuoteItemKind } : x)))}
-                        className="rounded-xl border border-[var(--border-faint)] px-2 py-2 text-xs font-bold text-ink"
-                      >
-                        <option value="parts">Parts</option>
-                        <option value="labour">Labour</option>
-                      </select>
-                      <input
-                        value={rl.label}
-                        onChange={(e) => setRevLines(revLines.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))}
-                        placeholder="Item name"
-                        className="rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm text-ink"
-                      />
-                      <input
-                        inputMode="numeric"
-                        value={rl.unitUgx ? String(rl.unitUgx) : ""}
-                        onChange={(e) => setRevLines(revLines.map((x, i) => (i === idx ? { ...x, unitUgx: Number(e.target.value.replace(/\D/g, "")) || 0 } : x)))}
-                        placeholder="UGX"
-                        className="rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm font-bold text-ink"
-                      />
+                    <div key={idx} className="wk-line">
+                      <label className="wk-select" style={{ alignSelf: "flex-start" }}>
+                        <select
+                          value={rl.kind}
+                          onChange={(e) => setRevLines(revLines.map((x, i) => (i === idx ? { ...x, kind: e.target.value as WorkQuoteItemKind } : x)))}
+                          aria-label="Line type"
+                        >
+                          <option value="parts">Parts</option>
+                          <option value="labour">Labour</option>
+                        </select>
+                        <ChevronDown className="h-4 w-4" aria-hidden />
+                      </label>
+                      <Field label="Item" className="sm">
+                        <input
+                          value={rl.label}
+                          onChange={(e) => setRevLines(revLines.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))}
+                          placeholder="Item name"
+                          aria-label="Item name"
+                        />
+                      </Field>
+                      <div className="wk-inline" style={{ gridTemplateColumns: "1fr" }}>
+                        <label className="wk-field field-box">
+                          <span>UGX</span>
+                          <input
+                            inputMode="numeric"
+                            value={rl.unitUgx ? String(rl.unitUgx) : ""}
+                            onChange={(e) => setRevLines(revLines.map((x, i) => (i === idx ? { ...x, unitUgx: Number(e.target.value.replace(/\D/g, "")) || 0 } : x)))}
+                            placeholder="0"
+                            aria-label="Price in UGX"
+                          />
+                        </label>
+                      </div>
                     </div>
                   ))}
-                  <div className="flex items-center justify-between">
-                    <button type="button" onClick={() => setRevLines([...revLines, { label: "", kind: "parts", qty: 1, unitUgx: 0 }])} className="text-xs font-bold text-gold">
+                  <div className="wk-sh">
+                    <button type="button" onClick={() => setRevLines([...revLines, { label: "", kind: "parts", qty: 1, unitUgx: 0 }])} className="wk-link" style={{ fontSize: 15 }}>
                       + Add line
                     </button>
-                    <span className="text-sm font-black text-gold">Extra: {ugx(sumQuoteItems(revLines))}</span>
+                    <b className="text-[16px] wk-gold-text">Extra: {ugx(sumQuoteItems(revLines))}</b>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button type="button" onClick={() => setShowRevForm(false)} className="min-h-12 rounded-2xl border border-[var(--border-faint)] text-sm font-bold text-ink">
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy || revReason.trim().length < 5 || sumQuoteItems(revLines.filter((l) => l.label.trim() && l.unitUgx > 0)) <= 0}
-                      onClick={() =>
-                        run(async () => {
-                          const clean = revLines.filter((l) => l.label.trim() && l.unitUgx > 0).map((l) => ({ ...l, label: l.label.trim() }));
-                          await api.workProposeRevision(job.id, { reason: revReason.trim(), items: clean });
-                          setShowRevForm(false);
-                          setRevReason("");
-                          setRevLines([{ label: "", kind: "parts", qty: 1, unitUgx: 0 }]);
-                        })
-                      }
-                      className="min-h-12 rounded-2xl bg-gold text-sm font-black text-ink-gold disabled:opacity-50"
-                    >
-                      Send v2 for approval
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    disabled={busy || revReason.trim().length < 5 || sumQuoteItems(revLines.filter((l) => l.label.trim() && l.unitUgx > 0)) <= 0}
+                    onClick={() =>
+                      run(async () => {
+                        const clean = revLines.filter((l) => l.label.trim() && l.unitUgx > 0).map((l) => ({ ...l, label: l.label.trim() }));
+                        await api.workProposeRevision(job.id, { reason: revReason.trim(), items: clean });
+                        setShowRevForm(false);
+                        setRevReason("");
+                        setRevLines([{ label: "", kind: "parts", qty: 1, unitUgx: 0 }]);
+                      })
+                    }
+                    className="wk-btn primary sm"
+                  >
+                    Send v2 for approval
+                  </button>
+                  <button type="button" onClick={() => setShowRevForm(false)} className="wk-btn sm">
+                    Cancel
+                  </button>
                 </div>
               )}
             </section>
           ) : null}
 
-          <section className="home-card space-y-3 p-4">
-            <div className="space-y-2">
-              <p className="text-sm font-black uppercase tracking-wider text-ink-500">Completion checklist</p>
+          <section className="wk-card">
+            <h2 className="wk-sh-title">Completion checklist</h2>
+            <div className="wk-stack" style={{ gap: 8 }}>
               {tradeChecklist.map((item) => {
                 const on = checkedItems.includes(item);
                 return (
@@ -665,61 +626,43 @@ export default function JobPage() {
                     type="button"
                     aria-pressed={on}
                     onClick={() => setCheckedItems(on ? checkedItems.filter((x) => x !== item) : [...checkedItems, item])}
-                    className={`flex w-full items-center gap-2.5 rounded-2xl border p-3 text-left text-sm font-semibold ${
-                      on ? "border-gold bg-gold/10 text-ink" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink-500"
-                    }`}
+                    className="wk-svc"
+                    style={{ alignItems: "center" }}
                   >
-                    {on ? <CheckSquare className="h-5 w-5 shrink-0 text-gold" aria-hidden /> : <Square className="h-5 w-5 shrink-0 text-ink-500" aria-hidden />}
-                    <span>{item}</span>
+                    <b style={{ fontSize: 15.5 }}>{item}</b>
+                    <span className="wk-check" aria-hidden>{on && <Check className="h-[15px] w-[15px]" strokeWidth={3.4} />}</span>
                   </button>
                 );
               })}
             </div>
 
             {job.service.type === "fix" ? (
-              <label className="block space-y-1">
-                <span className="text-sm font-bold text-ink-500">Parts fitted / serials / warranty note (optional)</span>
+              <Field label="Parts fitted / serials / warranty note (optional)">
                 <input
                   value={partsNote}
                   onChange={(e) => setPartsNote(e.target.value)}
                   maxLength={300}
                   placeholder="e.g. Fitted genuine Denso plugs & 4L Toyota 5W-30"
-                  className="w-full rounded-2xl border border-[var(--border-faint)] px-3 py-2.5 text-sm font-medium text-ink"
                 />
-              </label>
+              </Field>
             ) : null}
 
-            <label className="block space-y-1">
-              <span className="text-base font-bold text-ink-500">Handover note for the customer (optional)</span>
-              <textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className="w-full resize-none rounded-2xl border border-[var(--border-faint)] text-base font-medium text-ink outline-none" />
-            </label>
-            {job.service.type === "fix" && flags?.fixFinishCodeRequired !== false && (
-              <label className="field-box block rounded-2xl px-4 py-3">
-                <span className="text-base font-bold text-ink-500">Finish code from the customer</span>
-                <input inputMode="numeric" autoComplete="one-time-code" maxLength={4} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 4))} className="w-full border-0 bg-transparent p-0 text-3xl font-black tracking-widest text-ink outline-none" aria-label="Finish code" />
-              </label>
-            )}
-            <button
-              type="button"
-              disabled={busy || (job.service.type === "fix" && flags?.fixFinishCodeRequired !== false && code.length !== 4)}
-              onClick={() =>
-                run(() =>
-                  api.workCompleteJob(job.id, note.trim() || undefined, code || undefined, {
-                    ...(checkedItems.length > 0 ? { checklist: checkedItems } : {}),
-                    ...(partsNote.trim() ? { partsNote: partsNote.trim() } : {}),
-                  }),
-                )
-              }
-              className={btn}
-            >
-              Mark as finished
-            </button>
+            <Field label="Handover note for the customer (optional)" textarea>
+              <textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+            </Field>
           </section>
+          {finishCodeNeeded && (
+            <section className="wk-card">
+              <Field label="Finish code from the customer">
+                <input inputMode="numeric" autoComplete="one-time-code" maxLength={4} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 4))} className="wk-code" aria-label="Finish code" />
+              </Field>
+            </section>
+          )}
         </>
       )}
 
-      {job.status === "completed" && <p className="text-base font-medium text-ink-500">Finished. Paid when the customer confirms{job.confirmBy ? `, or automatically ${whenLabel(job.confirmBy)}` : ""}.</p>}
-      {job.status === "settled" && <p className="text-base font-black text-green">Paid out to your wallet.</p>}
+      {job.status === "completed" && <p className="text-[16px] font-medium" style={{ color: "var(--wk-ink5)" }}>Finished. Paid when the customer confirms{job.confirmBy ? `, or automatically ${whenLabel(job.confirmBy)}` : ""}.</p>}
+      {job.status === "settled" && <Banner tone="good">Paid out to your wallet.</Banner>}
 
       {flags?.trackingEnabled && !laundry && <ShareLocation jobId={job.id} active={["booked", "in_progress"].includes(job.status)} />}
       {flags?.photosEnabled && <JobPhotos jobId={job.id} canAdd={["booked", "in_progress", "completed"].includes(job.status)} maxPhotos={flags.maxPhotosPerJob} />}
@@ -744,21 +687,46 @@ export default function JobPage() {
               await load();
             }
           }}
-          className="w-full min-h-14 rounded-2xl border border-red-500/40 text-lg font-black text-red-600 transition active:scale-[0.98] disabled:opacity-50"
+          className="wk-btn danger"
         >
           Cancel job
         </button>
       )}
+
+      {showComposer ? (
+        <ActionBar onBack={() => router.back()}>
+          {job.status === "open" ? (
+            <button type="button" disabled={offerDisabled} onClick={sendOffer} className="wk-act">
+              {job.quotesFull ? "Quotes are full" : job.myOffer ? `Update quote (${ugx(quoteNum)})` : `Send quote (${ugx(quoteNum)})`}
+            </button>
+          ) : (
+            <button type="button" disabled={busy || !quoteNum} onClick={() => run(() => api.workQuote(job.id, quoteNum, buildBreakdown()))} className="wk-act">
+              Send quote ({ugx(quoteNum)})
+            </button>
+          )}
+        </ActionBar>
+      ) : showFinish ? (
+        <ActionBar onBack={() => router.back()}>
+          <button type="button" disabled={busy || (finishCodeNeeded && code.length !== 4)} onClick={finish} className="wk-act">
+            Mark as finished <CircleCheck className="h-[22px] w-[22px]" strokeWidth={2.4} aria-hidden />
+          </button>
+        </ActionBar>
+      ) : null}
     </div>
   );
 }
 
 function QuoteClock({ expiresAt, now }: { expiresAt: string; now: number }) {
   const left = parseDbTime(expiresAt).getTime() - now;
-  if (left <= 0) return <p className="text-lg font-bold text-ink" role="status">The quote window has closed.</p>;
+  if (left <= 0) return <p className="text-[17px] font-bold" role="status">The quote window has closed.</p>;
   const mins = Math.floor(left / 60_000);
   const secs = Math.floor((left % 60_000) / 1000);
-  return <p className="text-lg font-bold text-ink" role="timer">{mins}:{String(secs).padStart(2, "0")} left to quote</p>;
+  return (
+    <p className="wk-row text-[17px] font-extrabold" style={{ gap: 8 }} role="timer">
+      <Timer className="h-5 w-5 wk-gold-text" aria-hidden />
+      {mins}:{String(secs).padStart(2, "0")} left to quote
+    </p>
+  );
 }
 
 function VoiceNote({ jobId }: { jobId: string }) {
@@ -775,8 +743,8 @@ function VoiceNote({ jobId }: { jobId: string }) {
     return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
   }, [jobId]);
   return (
-    <section className="home-card space-y-2 p-4">
-      <h2 className="text-base font-black uppercase tracking-wider text-ink-500">Voice note</h2>
+    <section className="wk-card">
+      <h2 className="wk-sh-title">Voice note</h2>
       {error ? <p className="text-base font-bold text-red-600" role="alert">{error}</p> : null}
       {src ? <audio controls src={src} className="w-full" /> : !error ? <p className="text-base text-ink-500">Loading the voice note…</p> : null}
     </section>
