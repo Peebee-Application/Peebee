@@ -114,6 +114,8 @@ function publicSettings(s: Awaited<ReturnType<typeof getWorkSettings>>, extras =
     cleanWaterFeeUgx: s.cleanWaterFeeUgx,
     cleanPowerFeeUgx: s.cleanPowerFeeUgx,
     cleanHaulAwayFeeUgx: s.cleanHaulAwayFeeUgx,
+    individualMaxCategories: s.individualMaxCategories,
+    providerRequireVerification: s.providerRequireVerification,
   };
 }
 

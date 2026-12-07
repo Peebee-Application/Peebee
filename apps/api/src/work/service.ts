@@ -347,9 +347,12 @@ export async function openJobsFor(provider: Row, settings: WorkSettings): Promis
     })
   ).rows as Row[];
   const nowStr = toDb();
+  const providerMaxKm = Number(provider.service_radius_km ?? 0);
   const visible = rows.filter((j) => {
     if (j.lat == null || j.lng == null || provider.lat == null || provider.lng == null) return true;
-    return haversineKm(Number(provider.lat), Number(provider.lng), Number(j.lat), Number(j.lng)) <= jobEffectiveRadiusKm(j, settings, nowStr);
+    const jobKm = jobEffectiveRadiusKm(j, settings, nowStr);
+    const limitKm = providerMaxKm > 0 ? Math.min(jobKm, providerMaxKm) : jobKm;
+    return haversineKm(Number(provider.lat), Number(provider.lng), Number(j.lat), Number(j.lng)) <= limitKm;
   });
   visible.sort((a, b) => {
     const rankA = (activeBoostTier(a, nowStr) === "wide_invite" ? 2 : activeBoostTier(a, nowStr) === "priority" ? 1 : 0) + (Number(a.urgent_bonus_ugx ?? 0) > 0 ? 1 : 0);

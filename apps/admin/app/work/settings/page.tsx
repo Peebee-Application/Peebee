@@ -26,11 +26,11 @@ type NumKey =
   | "fixQuoteWindowMinutes" | "fixMaxQuotes" | "fixFinishCodeAttempts" | "fixFinishCodeLockMinutes" | "fixSelectionDeadlineMinutes"
   | "fixMinQuoteUgx" | "fixNoShowGraceMinutes" | "fixEtaMinutesPerKm" | "fixEtaMinMinutes" | "fixVoiceMaxKb" | "fixVoiceMaxSeconds"
   | "boostPriorityFeeUgx" | "boostWideInviteFeeUgx" | "boostAutoInviteCount" | "urgentBonusCommissionPercent"
-  | "cleanWaterFeeUgx" | "cleanPowerFeeUgx" | "cleanHaulAwayFeeUgx";
+  | "cleanWaterFeeUgx" | "cleanPowerFeeUgx" | "cleanHaulAwayFeeUgx" | "individualMaxCategories";
 type BoolKey =
   | "scheduleTomorrowEnabled" | "enabled" | "requireApproval" | "rematchOnProviderCancel" | "photosEnabled" | "chatEnabled"
   | "trackingEnabled" | "onsiteCheckEnabled" | "onsiteFlagNoLocation" | "onsiteRequireLocation" | "fixFinishCodeRequired"
-  | "boostEnabled" | "calloutGuaranteeEnabled" | "careRemindersEnabled";
+  | "boostEnabled" | "calloutGuaranteeEnabled" | "careRemindersEnabled" | "providerRequireVerification";
 
 /** Ranges are exactly those in apps/api/src/settings/routes.ts (`work`). */
 const NUM: Record<NumKey, { label: string; min: number; max: number; hint?: string }> = {
@@ -73,6 +73,7 @@ const NUM: Record<NumKey, { label: string; min: number; max: number; hint?: stri
   cleanWaterFeeUgx: { label: "Clean: provider brings water surcharge (UGX)", min: 0, max: 500_000 },
   cleanPowerFeeUgx: { label: "Clean: provider brings power/generator surcharge (UGX)", min: 0, max: 500_000 },
   cleanHaulAwayFeeUgx: { label: "Clean: haul-away debris/clippings surcharge (UGX)", min: 0, max: 500_000 },
+  individualMaxCategories: { label: "Max service categories per individual", min: 1, max: 10, hint: "Individuals focus on up to this many distinct categories; companies can offer any" },
 };
 
 const SECTIONS: { title: string; keys: NumKey[] }[] = [
@@ -286,7 +287,9 @@ export default function WorkSettingsPage() {
           <p className="text-xs font-semibold text-ink-500">Who may register</p>
           <Chips options={KINDS} value={form.providerKinds} disabled={ro} onChange={(v) => setList("providerKinds", v)} />
         </div>
+        {numField("individualMaxCategories")}
         <Toggle label="Require staff approval" hint="Providers must be approved before they can go online or take jobs." checked={form.requireApproval} disabled={ro} onChange={(v) => setBool("requireApproval", v)} />
+        <Toggle label="Require ID & working zones on registration" hint="Rejects provider registrations without an ID document number and at least one working zone." checked={form.providerRequireVerification} disabled={ro} onChange={(v) => setBool("providerRequireVerification", v)} />
       </Fold>
 
       {SECTIONS.map((s) => (

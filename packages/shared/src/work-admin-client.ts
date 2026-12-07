@@ -68,6 +68,15 @@ export type WorkAdminProviderRow = {
   strikes?: number;
   /** Comma-separated catalogue ids, for the services editor. */
   service_ids?: string | null;
+  primary_field?: string | null;
+  working_zones?: string | null;
+  service_radius_km?: number | null;
+  base_area?: string | null;
+  experience_years?: number | null;
+  id_type?: string | null;
+  id_number?: string | null;
+  trade_cert?: string | null;
+  verification_status?: string | null;
 };
 
 export type WorkAdminProvider = WorkAdminProviderRow & {
@@ -215,6 +224,8 @@ export type WorkAdminSettings = {
   cleanWaterFeeUgx?: number;
   cleanPowerFeeUgx?: number;
   cleanHaulAwayFeeUgx?: number;
+  individualMaxCategories?: number;
+  providerRequireVerification?: boolean;
 };
 
 export const WORK_SETTINGS_EXTRA_DEFAULTS = {
@@ -261,6 +272,8 @@ export const WORK_SETTINGS_EXTRA_DEFAULTS = {
   cleanWaterFeeUgx: 15000,
   cleanPowerFeeUgx: 15000,
   cleanHaulAwayFeeUgx: 25000,
+  individualMaxCategories: 3,
+  providerRequireVerification: false,
 } as const;
 
 export type WorkFlagKind = "cancel_after_onsite" | "cancel_no_location";

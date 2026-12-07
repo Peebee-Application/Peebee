@@ -1,5 +1,14 @@
 import { Hono } from "hono";
-import { isFixQuoteJob, parseQuoteBreakdown, sumQuoteItems, type WorkQuoteBreakdown, type WorkQuoteQuestion } from "@peebee/shared";
+import {
+  distinctServiceCategories,
+  isFixQuoteJob,
+  parseQuoteBreakdown,
+  parseWorkingZones,
+  sumQuoteItems,
+  workCategoryKey,
+  type WorkQuoteBreakdown,
+  type WorkQuoteQuestion,
+} from "@peebee/shared";
 import { z } from "zod";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
@@ -22,13 +31,25 @@ const NOT_PROVIDER = { error: "not_a_provider", message: "Register as a provider
 // Registering and profile
 // ---------------------------------------------------------------------------
 
+const idTypeSchema = z.enum(["national_id", "passport", "driving_permit", "business_reg"]);
+
 const registerSchema = z.object({
   kind: z.enum(["individual", "company"]),
-  displayName: z.string().min(2).max(80),
-  companyName: z.string().min(2).max(100).optional(),
-  phone: z.string().min(7).max(20).optional(),
-  bio: z.string().max(500).default(""),
+  displayName: z.string().trim().min(2).max(80),
+  companyName: z.string().trim().min(2).max(100).optional(),
+  phone: z.string().trim().min(7).max(20).optional(),
+  bio: z.string().trim().max(500).default(""),
   serviceIds: z.array(z.string().min(1).max(80)).min(1).max(40),
+  primaryField: z.string().trim().min(1).max(60).optional(),
+  workingZones: z.array(z.string().trim().min(1).max(60)).max(15).optional(),
+  serviceRadiusKm: z.number().int().min(1).max(100).optional(),
+  baseArea: z.string().trim().max(80).optional(),
+  experienceYears: z.number().int().min(0).max(60).optional(),
+  idType: idTypeSchema.optional(),
+  idNumber: z.string().trim().min(4).max(60).optional(),
+  tradeCert: z.string().trim().max(120).optional(),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
 });
 
 async function servicesOf(providerId: string) {
@@ -42,6 +63,11 @@ async function servicesOf(providerId: string) {
 
 async function profileView(provider: Row, role: "owner" | "staff") {
   const count = Number(provider.rating_count);
+  const rawVerification = provider.verification_status ? String(provider.verification_status) : "unsubmitted";
+  const verificationStatus =
+    rawVerification === "pending" || rawVerification === "verified" || rawVerification === "rejected"
+      ? rawVerification
+      : "unsubmitted";
   return {
     id: provider.id,
     kind: provider.kind,
@@ -57,13 +83,44 @@ async function profileView(provider: Row, role: "owner" | "staff") {
     ratingCount: count,
     jobsCompleted: Number(provider.jobs_completed),
     services: await servicesOf(String(provider.id)),
+    primaryField: provider.primary_field ? String(provider.primary_field) : null,
+    workingZones: parseWorkingZones(provider.working_zones),
+    serviceRadiusKm: provider.service_radius_km == null ? null : Number(provider.service_radius_km),
+    baseArea: provider.base_area ? String(provider.base_area) : null,
+    experienceYears: provider.experience_years == null ? null : Number(provider.experience_years),
+    idType: provider.id_type ? String(provider.id_type) : null,
+    idNumber: provider.id_number ? String(provider.id_number) : null,
+    tradeCert: provider.trade_cert ? String(provider.trade_cert) : null,
+    verificationStatus,
+    lat: provider.lat == null ? null : Number(provider.lat),
+    lng: provider.lng == null ? null : Number(provider.lng),
   };
 }
 
-async function validServiceIds(ids: string[]): Promise<string[] | null> {
+async function validServiceRows(ids: string[]): Promise<{ id: string; type: string; category: string }[] | null> {
   const unique = [...new Set(ids)];
-  const rows = (await db.execute({ sql: `SELECT id FROM work_services WHERE active = 1 AND id IN (${unique.map(() => "?").join(", ")})`, args: unique })).rows;
-  return rows.length === unique.length ? unique : null;
+  if (unique.length === 0) return null;
+  const rows = (
+    await db.execute({
+      sql: `SELECT id, type, category FROM work_services WHERE active = 1 AND id IN (${unique.map(() => "?").join(", ")})`,
+      args: unique,
+    })
+  ).rows as Row[];
+  if (rows.length !== unique.length) return null;
+  return rows.map((r) => ({ id: String(r.id), type: String(r.type), category: String(r.category) }));
+}
+
+function categoryCapViolation(
+  kind: string,
+  services: { id: string; type: string; category: string }[],
+  maxCategories: number,
+): string | null {
+  if (kind !== "individual") return null;
+  const cats = distinctServiceCategories(services, services.map((s) => s.id));
+  if (cats.length > maxCategories) {
+    return `Individual providers can offer services in at most ${maxCategories} ${maxCategories === 1 ? "category" : "categories"}. Register as a company to offer more.`;
+  }
+  return null;
 }
 
 providerRoutes.post("/provider/register", async (c) => {
@@ -78,25 +135,55 @@ providerRoutes.post("/provider/register", async (c) => {
     return c.json({ error: "kind_unavailable", message: d.kind === "company" ? "Company accounts aren't open yet." : "Individual accounts aren't open yet." }, 403);
   }
   if (d.kind === "company" && !d.companyName) return c.json({ error: "invalid_body", message: "Enter your company name." }, 400);
+  if ((d.lat == null) !== (d.lng == null)) return c.json({ error: "invalid_body", message: "Send both latitude and longitude." }, 400);
   if (await providerFor(user.sub)) return c.json({ error: "already_registered", message: "You're already registered." }, 409);
 
-  const serviceIds = await validServiceIds(d.serviceIds);
-  if (!serviceIds) return c.json({ error: "invalid_services", message: "One of those services isn't available." }, 400);
+  const serviceRows = await validServiceRows(d.serviceIds);
+  if (!serviceRows) return c.json({ error: "invalid_services", message: "One of those services isn't available." }, 400);
+
+  const capError = categoryCapViolation(d.kind, serviceRows, settings.individualMaxCategories);
+  if (capError) return c.json({ error: "too_many_categories", message: capError }, 400);
+
+  const zones = parseWorkingZones(d.workingZones ?? []);
+  if (settings.providerRequireVerification) {
+    if (zones.length === 0) return c.json({ error: "working_zones_required", message: "Select at least one working zone." }, 400);
+    if (!d.idType || !d.idNumber) return c.json({ error: "verification_required", message: "Enter your ID document type and number for verification." }, 400);
+  }
+
+  const resolvedPrimary = d.primaryField || workCategoryKey(serviceRows[0].type, serviceRows[0].category);
+  const verificationStatus = d.idType && d.idNumber ? "pending" : "unsubmitted";
+  const hasExtendedCols = await hasColumn("work_providers", "primary_field");
 
   const id = newId("wpr");
   const status = settings.requireApproval ? "pending" : "approved";
+  const env = await getPlatformEnvironment();
   try {
-    await db.execute({
-      sql: `INSERT INTO work_providers (id, user_id, kind, display_name, company_name, phone, bio, status, environment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      args: [id, user.sub, d.kind, d.displayName, d.companyName ?? null, d.phone ?? null, d.bio, status, await getPlatformEnvironment()],
-    });
+    if (hasExtendedCols) {
+      await db.execute({
+        sql: `INSERT INTO work_providers (
+                id, user_id, kind, display_name, company_name, phone, bio, status, environment,
+                lat, lng, location_at, primary_field, working_zones, service_radius_km, base_area,
+                experience_years, id_type, id_number, trade_cert, verification_status
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN NULL ELSE datetime('now') END, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          id, user.sub, d.kind, d.displayName, d.companyName ?? null, d.phone ?? null, d.bio, status, env,
+          d.lat ?? null, d.lng ?? null, d.lat ?? null, resolvedPrimary, JSON.stringify(zones), d.serviceRadiusKm ?? null, d.baseArea || null,
+          d.experienceYears ?? null, d.idType ?? null, d.idNumber ?? null, d.tradeCert || null, verificationStatus,
+        ],
+      });
+    } else {
+      await db.execute({
+        sql: `INSERT INTO work_providers (id, user_id, kind, display_name, company_name, phone, bio, status, environment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [id, user.sub, d.kind, d.displayName, d.companyName ?? null, d.phone ?? null, d.bio, status, env],
+      });
+    }
   } catch {
     return c.json({ error: "already_registered", message: "You're already registered." }, 409);
   }
   await db.execute({ sql: "INSERT INTO work_provider_members (provider_id, user_id, role) VALUES (?, ?, 'owner')", args: [id, user.sub] });
-  await ensureProviderWorkWallet("work", id, await getPlatformEnvironment());
-  for (const serviceId of serviceIds) {
-    await db.execute({ sql: "INSERT OR IGNORE INTO work_provider_services (provider_id, service_id) VALUES (?, ?)", args: [id, serviceId] });
+  await ensureProviderWorkWallet("work", id, env);
+  for (const row of serviceRows) {
+    await db.execute({ sql: "INSERT OR IGNORE INTO work_provider_services (provider_id, service_id) VALUES (?, ?)", args: [id, row.id] });
   }
   const created = (await providerFor(user.sub))!;
   return c.json({ provider: await profileView(created.provider, created.role) }, 201);
@@ -121,9 +208,18 @@ providerRoutes.get("/provider/services", async (c) => {
     }
   }
   const types = settings.serviceTypes;
-  if (types.length === 0) return c.json({ services: [], minQuoteUgx: settings.fixMinQuoteUgx, finishCodeRequired: settings.fixFinishCodeRequired });
+  if (types.length === 0) {
+    return c.json({
+      services: [],
+      minQuoteUgx: settings.fixMinQuoteUgx,
+      maxQuoteUgx: settings.maxQuoteUgx,
+      finishCodeRequired: settings.fixFinishCodeRequired,
+      quoteWindowMinutes: settings.fixQuoteWindowMinutes,
+      individualMaxCategories: settings.individualMaxCategories,
+    });
+  }
   const rows = (await db.execute({
-    sql: `SELECT id, type, category, name FROM work_services WHERE active = 1 AND type IN (${types.map(() => "?").join(", ")}) ORDER BY sort_order, name`,
+    sql: `SELECT id, type, category, name, description, pricing_mode AS pricingMode FROM work_services WHERE active = 1 AND type IN (${types.map(() => "?").join(", ")}) ORDER BY sort_order, name`,
     args: types,
   })).rows;
   return c.json({
@@ -132,6 +228,7 @@ providerRoutes.get("/provider/services", async (c) => {
     maxQuoteUgx: settings.maxQuoteUgx,
     finishCodeRequired: settings.fixFinishCodeRequired,
     quoteWindowMinutes: settings.fixQuoteWindowMinutes,
+    individualMaxCategories: settings.individualMaxCategories,
   });
 });
 
@@ -163,11 +260,19 @@ providerRoutes.get("/provider/me", async (c) => {
 });
 
 const updateSchema = z.object({
-  displayName: z.string().min(2).max(80).optional(),
-  companyName: z.string().min(2).max(100).optional(),
-  phone: z.string().min(7).max(20).optional(),
-  bio: z.string().max(500).optional(),
+  displayName: z.string().trim().min(2).max(80).optional(),
+  companyName: z.string().trim().min(2).max(100).optional(),
+  phone: z.string().trim().min(7).max(20).optional(),
+  bio: z.string().trim().max(500).optional(),
   serviceIds: z.array(z.string().min(1).max(80)).min(1).max(40).optional(),
+  primaryField: z.string().trim().min(1).max(60).optional(),
+  workingZones: z.array(z.string().trim().min(1).max(60)).max(15).optional(),
+  serviceRadiusKm: z.number().int().min(1).max(100).optional(),
+  baseArea: z.string().trim().max(80).optional(),
+  experienceYears: z.number().int().min(0).max(60).optional(),
+  idType: idTypeSchema.optional(),
+  idNumber: z.string().trim().min(4).max(60).optional(),
+  tradeCert: z.string().trim().max(120).optional(),
   online: z.boolean().optional(),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
@@ -187,17 +292,73 @@ providerRoutes.put("/provider/me", async (c) => {
   }
   if ((d.lat == null) !== (d.lng == null)) return c.json({ error: "invalid_body", message: "Send both latitude and longitude." }, 400);
   if (d.serviceIds) {
-    const ids = await validServiceIds(d.serviceIds);
-    if (!ids) return c.json({ error: "invalid_services", message: "One of those services isn't available." }, 400);
+    const serviceRows = await validServiceRows(d.serviceIds);
+    if (!serviceRows) return c.json({ error: "invalid_services", message: "One of those services isn't available." }, 400);
+    const capError = categoryCapViolation(String(ctx.provider.kind), serviceRows, settings.individualMaxCategories);
+    if (capError) return c.json({ error: "too_many_categories", message: capError }, 400);
     await db.execute({ sql: "DELETE FROM work_provider_services WHERE provider_id = ?", args: [ctx.provider.id] });
-    for (const sid of ids) await db.execute({ sql: "INSERT OR IGNORE INTO work_provider_services (provider_id, service_id) VALUES (?, ?)", args: [ctx.provider.id, sid] });
+    for (const row of serviceRows) await db.execute({ sql: "INSERT OR IGNORE INTO work_provider_services (provider_id, service_id) VALUES (?, ?)", args: [ctx.provider.id, row.id] });
   }
-  await db.execute({
-    sql: `UPDATE work_providers SET display_name = COALESCE(?, display_name), company_name = COALESCE(?, company_name), phone = COALESCE(?, phone), bio = COALESCE(?, bio),
-            online = COALESCE(?, online), lat = COALESCE(?, lat), lng = COALESCE(?, lng), location_at = CASE WHEN ? IS NULL THEN location_at ELSE datetime('now') END,
-            updated_at = datetime('now') WHERE id = ?`,
-    args: [d.displayName ?? null, d.companyName ?? null, d.phone ?? null, d.bio ?? null, d.online == null ? null : d.online ? 1 : 0, d.lat ?? null, d.lng ?? null, d.lat ?? null, ctx.provider.id],
-  });
+
+  const hasExtendedCols = await hasColumn("work_providers", "primary_field");
+  if (hasExtendedCols) {
+    const zonesJson = d.workingZones !== undefined ? JSON.stringify(parseWorkingZones(d.workingZones)) : null;
+    const idChanged =
+      (d.idType !== undefined && d.idType !== ctx.provider.id_type) ||
+      (d.idNumber !== undefined && d.idNumber !== ctx.provider.id_number);
+    const nextVerificationStatus = idChanged && (d.idNumber ?? ctx.provider.id_number) ? "pending" : null;
+    await db.execute({
+      sql: `UPDATE work_providers
+            SET display_name = COALESCE(?, display_name),
+                company_name = COALESCE(?, company_name),
+                phone = COALESCE(?, phone),
+                bio = COALESCE(?, bio),
+                online = COALESCE(?, online),
+                lat = COALESCE(?, lat),
+                lng = COALESCE(?, lng),
+                location_at = CASE WHEN ? IS NULL THEN location_at ELSE datetime('now') END,
+                primary_field = COALESCE(?, primary_field),
+                working_zones = COALESCE(?, working_zones),
+                service_radius_km = COALESCE(?, service_radius_km),
+                base_area = CASE WHEN ? = 1 THEN ? ELSE base_area END,
+                experience_years = COALESCE(?, experience_years),
+                id_type = COALESCE(?, id_type),
+                id_number = COALESCE(?, id_number),
+                trade_cert = CASE WHEN ? = 1 THEN ? ELSE trade_cert END,
+                verification_status = COALESCE(?, verification_status),
+                updated_at = datetime('now')
+            WHERE id = ?`,
+      args: [
+        d.displayName ?? null,
+        d.companyName ?? null,
+        d.phone ?? null,
+        d.bio ?? null,
+        d.online == null ? null : d.online ? 1 : 0,
+        d.lat ?? null,
+        d.lng ?? null,
+        d.lat ?? null,
+        d.primaryField ?? null,
+        zonesJson,
+        d.serviceRadiusKm ?? null,
+        d.baseArea !== undefined ? 1 : 0,
+        d.baseArea || null,
+        d.experienceYears ?? null,
+        d.idType ?? null,
+        d.idNumber ?? null,
+        d.tradeCert !== undefined ? 1 : 0,
+        d.tradeCert || null,
+        nextVerificationStatus,
+        ctx.provider.id,
+      ],
+    });
+  } else {
+    await db.execute({
+      sql: `UPDATE work_providers SET display_name = COALESCE(?, display_name), company_name = COALESCE(?, company_name), phone = COALESCE(?, phone), bio = COALESCE(?, bio),
+              online = COALESCE(?, online), lat = COALESCE(?, lat), lng = COALESCE(?, lng), location_at = CASE WHEN ? IS NULL THEN location_at ELSE datetime('now') END,
+              updated_at = datetime('now') WHERE id = ?`,
+      args: [d.displayName ?? null, d.companyName ?? null, d.phone ?? null, d.bio ?? null, d.online == null ? null : d.online ? 1 : 0, d.lat ?? null, d.lng ?? null, d.lat ?? null, ctx.provider.id],
+    });
+  }
   const fresh = (await providerFor(c.get("user").sub))!;
   return c.json({ provider: await profileView(fresh.provider, fresh.role) });
 });

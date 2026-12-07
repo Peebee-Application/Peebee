@@ -1,7 +1,7 @@
 "use client";
 
 import { Select } from "../../../components/ui/Select";
-import type { WorkAdminProvider, WorkAdminService, WorkProviderAction, WorkProviderStatus } from "@peebee/shared";
+import { parseWorkingZones, workCategoryLabel, type WorkAdminProvider, type WorkAdminService, type WorkProviderAction, type WorkProviderStatus } from "@peebee/shared";
 import { useCallback, useEffect, useState } from "react";
 import { Badge, ConfirmDialog, ErrorNote, Field, inputCls, label, useWorkPermissions, when } from "../../../components/work/ui";
 import { api, errorMessage } from "../../../lib/api";
@@ -134,6 +134,27 @@ export default function WorkProvidersPage() {
               </span>
             </div>
             <p className="text-xs text-ink-500">Services: {p.services || "none chosen"}{(p.strikes ?? 0) > 0 ? ` · ${p.strikes} strike${p.strikes === 1 ? "" : "s"}` : ""}</p>
+            {(p.primary_field || p.base_area || p.service_radius_km != null || p.experience_years != null) && (
+              <p className="text-xs text-ink-500">
+                {[
+                  p.primary_field ? `Field: ${workCategoryLabel(p.primary_field)}` : null,
+                  p.base_area ? `Base: ${p.base_area}` : null,
+                  p.service_radius_km != null ? `Radius: ${p.service_radius_km} km` : null,
+                  p.experience_years != null ? `${p.experience_years} yrs exp` : null,
+                ].filter(Boolean).join(" · ")}
+              </p>
+            )}
+            {(() => {
+              const zones = parseWorkingZones(p.working_zones);
+              return zones.length > 0 ? <p className="text-xs text-ink-500">Zones: {zones.join(", ")}</p> : null;
+            })()}
+            {(p.id_number || p.trade_cert || (p.verification_status && p.verification_status !== "unsubmitted")) && (
+              <p className="text-xs font-medium text-ink">
+                Verification: <span className="capitalize">{p.verification_status || "unsubmitted"}</span>
+                {p.id_type && p.id_number ? ` · ${p.id_type.replace(/_/g, " ")} ${p.id_number}` : ""}
+                {p.trade_cert ? ` · Cert: ${p.trade_cert}` : ""}
+              </p>
+            )}
             <p className="text-xs text-ink-500">
               {p.rating_count > 0 ? `${(p.rating_sum / p.rating_count).toFixed(1)} rating (${p.rating_count})` : "No ratings"} · {p.jobs_completed} jobs completed · joined {when(p.created_at)}
             </p>

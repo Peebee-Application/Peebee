@@ -764,6 +764,8 @@ const DEFAULTS = {
   work_clean_water_fee_ugx: "15000",
   work_clean_power_fee_ugx: "15000",
   work_clean_haul_away_fee_ugx: "25000",
+  work_individual_max_categories: "3",
+  work_provider_require_verification: "0",
   // Laundry marketplace: how each laundry service is priced (fixed = admin prices apply; estimate = customer may make an offer).
   laundry_pricing_wash_fold: "fixed",
   laundry_pricing_dry_clean: "fixed",
