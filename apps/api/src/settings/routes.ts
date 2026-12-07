@@ -670,6 +670,12 @@ const updateSchema = z.object({
     eliteLmsSyncEnabled: z.boolean(),
     eliteMaxCourses: z.number().int().min(1).max(1000),
     eliteMaxDigitalProducts: z.number().int().min(1).max(5000),
+    storeDetailsSheetEnabled: z.boolean(),
+    storeOpeningHoursEnabled: z.boolean(),
+    storeDeliveryEstimateEnabled: z.boolean(),
+    storeFollowEnabled: z.boolean(),
+    storeReviewsEnabled: z.boolean(),
+    storeReviewsMinCount: z.number().int().min(1).max(100),
     }))
     .optional(),
   rideForOtherEnabled: z.boolean().optional(),

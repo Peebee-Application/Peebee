@@ -1,16 +1,19 @@
 "use client";
 
-import { AlignLeft, Check, Globe, Hand, Leaf, MapPin, MessageCircle, Phone, ShoppingBag, Smartphone, Store as StoreIcon, Truck, Wallet, ExternalLink, type LucideIcon } from "lucide-react";
+import { AlignLeft, Check, Clock, Globe, Hand, Leaf, MapPin, MessageCircle, Phone, ShoppingBag, Smartphone, Store as StoreIcon, Truck, Wallet, ExternalLink, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ErrorNote, GRow, Group, SectionLabel, Toggle } from "../account/AccountUI";
 import { BottomSheet } from "./BottomSheet";
 import { PageHeader, fieldCls, labelCls } from "./StoreUI";
 import { api, errorMessage } from "../../lib/api";
+import { STORE_WEEKDAYS, formatDeliveryEta, formatStoreTime, groupOpeningHours, parseOpeningHours, type StoreDayHours } from "@peebee/shared";
 
 export type SettingsStore = {
   name: string; category: "groceries" | "stores"; description: string | null; logo_url: string | null; phone: string | null;
   whatsapp_number?: string | null; address?: string | null; min_order_amount?: number; status: "active" | "inactive";
   is_open?: number | boolean | null; delivery_enabled?: number | boolean | null; pickup_enabled?: number | boolean | null;
+  /** Migration 0190: present (maybe null) once the columns exist. */
+  opening_hours_json?: string | null; delivery_eta_min_minutes?: number | null; delivery_eta_max_minutes?: number | null;
 };
 
 type TextField = "name" | "description" | "phone" | "whatsapp_number" | "address";
@@ -29,7 +32,9 @@ const on = (v: unknown, dflt = true) => (v == null ? dflt : v === true || Number
 export function StoreSettings({ store, canEdit, onBack, onSaved, logo, siteHost, buyUrl }: {
   store: SettingsStore; canEdit: boolean; onBack: () => void; onSaved: (patch: Partial<SettingsStore>) => void; logo: ReactNode; siteHost: string; buyUrl: string;
 }) {
-  const [editing, setEditing] = useState<TextField | "min_order" | null>(null);
+  const [editing, setEditing] = useState<TextField | "min_order" | "hours" | "eta" | null>(null);
+  const [days, setDays] = useState<StoreDayHours[]>([]);
+  const [eta, setEta] = useState({ min: "", max: "" });
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -48,9 +53,19 @@ export function StoreSettings({ store, canEdit, onBack, onSaved, logo, siteHost,
     setBusy(field);
     try { await save({ [field]: next }, label); } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(null); }
   }
-  function open(field: TextField | "min_order") {
+  function open(field: TextField | "min_order" | "hours" | "eta") {
     if (!canEdit) return;
     setSheetError("");
+    if (field === "hours") {
+      setDays(parseOpeningHours(store.opening_hours_json)?.days ?? Array.from({ length: 7 }, (_, i) => (i < 6 ? { open: "08:00", close: "20:00" } : null)));
+      setEditing(field);
+      return;
+    }
+    if (field === "eta") {
+      setEta({ min: store.delivery_eta_min_minutes ? String(store.delivery_eta_min_minutes) : "", max: store.delivery_eta_max_minutes ? String(store.delivery_eta_max_minutes) : "" });
+      setEditing(field);
+      return;
+    }
     setValue(field === "min_order" ? String(store.min_order_amount ?? 5000) : String((store as Record<string, unknown>)[field] ?? ""));
     setEditing(field);
   }
@@ -58,6 +73,22 @@ export function StoreSettings({ store, canEdit, onBack, onSaved, logo, siteHost,
     e.preventDefault();
     if (!editing) return;
     let patch: Record<string, unknown>;
+    if (editing === "hours") {
+      if (days.some((d) => d && d.open === d.close)) { setSheetError("Opening and closing can't be the same time."); return; }
+      patch = { opening_hours: days.some(Boolean) ? { days } : null };
+      setBusy("sheet"); setSheetError("");
+      try { await save(patch, "Opening hours"); setEditing(null); } catch (cause) { setSheetError(errorMessage(cause)); } finally { setBusy(null); }
+      return;
+    }
+    if (editing === "eta") {
+      const min = eta.min ? Number(eta.min) : null;
+      const max = eta.max ? Number(eta.max) : null;
+      if ((min != null && !(min > 0)) || (max != null && !(max > 0))) { setSheetError("Type minutes, like 25."); return; }
+      if (min != null && max != null && min > max) { setSheetError("The first time should be the shorter one."); return; }
+      setBusy("sheet"); setSheetError("");
+      try { await save({ delivery_eta_min_minutes: min, delivery_eta_max_minutes: max }, "Delivery time"); setEditing(null); } catch (cause) { setSheetError(errorMessage(cause)); } finally { setBusy(null); }
+      return;
+    }
     if (editing === "min_order") {
       const n = Number(value.replace(/[^\d]/g, ""));
       if (!Number.isFinite(n) || n < 0) { setSheetError("Type an amount."); return; }
@@ -108,7 +139,15 @@ export function StoreSettings({ store, canEdit, onBack, onSaved, logo, siteHost,
       <Group>
         <GRow icon={Wallet} label="Minimum order" value={ugx(store.min_order_amount ?? 5000)} trail={trail} onClick={canEdit ? () => open("min_order") : undefined} testId="setting-min-order" />
         {toggleRow("delivery_enabled", Truck, "Delivery", "setting-delivery")}
+        {"delivery_eta_min_minutes" in store && (
+          <GRow icon={Clock} label="Delivery time" value={formatDeliveryEta(store.delivery_eta_min_minutes, store.delivery_eta_max_minutes) ?? <span className="text-ink-500">Not set</span>} trail={trail} onClick={canEdit ? () => open("eta") : undefined} testId="setting-eta" />
+        )}
         {toggleRow("pickup_enabled", Hand, "Pickup", "setting-pickup")}
+        {"opening_hours_json" in store && (() => {
+          const hours = parseOpeningHours(store.opening_hours_json);
+          const summary = hours ? groupOpeningHours(hours).map((r) => `${r.label} ${r.hours}`).join(" · ") : null;
+          return <GRow icon={Clock} label="Opening hours" value={summary ?? <span className="text-ink-500">Not set</span>} trail={trail} onClick={canEdit ? () => open("hours") : undefined} testId="setting-hours" />;
+        })()}
       </Group>
       <SectionLabel>Contact</SectionLabel>
       <Group>
@@ -123,12 +162,43 @@ export function StoreSettings({ store, canEdit, onBack, onSaved, logo, siteHost,
       </Group>
 
       {editing && (
-        <BottomSheet title={editing === "min_order" ? "Minimum order" : TEXT[editing].title} onClose={() => setEditing(null)} testId="setting-sheet"
+        <BottomSheet title={editing === "min_order" ? "Minimum order" : editing === "hours" ? "Opening hours" : editing === "eta" ? "Delivery time" : TEXT[editing].title} onClose={() => setEditing(null)} testId="setting-sheet"
           footer={<button type="submit" form="setting-form" disabled={busy === "sheet"} data-testid="setting-save"
             className="flex min-h-16 w-full items-center justify-center gap-2.5 rounded-full bg-gold text-[20px] font-black text-ink-gold shadow-[0_8px_22px_rgb(var(--gold)/0.35)] active:scale-[.98] disabled:opacity-50">
             <Check className="h-6 w-6" strokeWidth={3} /> {busy === "sheet" ? "Saving…" : "Save"}</button>}>
           <form id="setting-form" onSubmit={submit} className="space-y-4 pt-1">
-            {editing === "min_order" ? (
+            {editing === "hours" ? (
+              <div className="space-y-3">
+                <p className="text-[16px] font-semibold text-ink-500">Customers see these on your store, with &ldquo;Open now&rdquo; and your closing time.</p>
+                {days.map((d, i) => (
+                  <div key={STORE_WEEKDAYS[i]} className="rounded-[20px] border-2 border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3">
+                    <button type="button" className="flex w-full items-center justify-between gap-3 text-left" aria-pressed={Boolean(d)} data-testid={`hours-day-${i}`}
+                      onClick={() => setDays((prev) => prev.map((x, j) => (j === i ? (x ? null : { open: "08:00", close: "20:00" }) : x)))}>
+                      <span className="text-[19px] font-black text-ink">{STORE_WEEKDAYS[i]}</span>
+                      <span className="flex items-center gap-3 text-[16px] font-bold text-ink-500">{d ? `${formatStoreTime(d.open)} – ${formatStoreTime(d.close)}` : "Closed"}<Toggle on={Boolean(d)} /></span>
+                    </button>
+                    {d && (
+                      <div className="mt-3 grid grid-cols-2 gap-2.5">
+                        <label className="block"><span className="mb-1 block text-[14px] font-extrabold text-ink-500">Opens</span>
+                          <input type="time" value={d.open} onChange={(e) => setDays((prev) => prev.map((x, j) => (j === i && x ? { ...x, open: e.target.value || x.open } : x)))} className={fieldCls} aria-label={`${STORE_WEEKDAYS[i]} opens`} /></label>
+                        <label className="block"><span className="mb-1 block text-[14px] font-extrabold text-ink-500">Closes</span>
+                          <input type="time" value={d.close} onChange={(e) => setDays((prev) => prev.map((x, j) => (j === i && x ? { ...x, close: e.target.value || x.close } : x)))} className={fieldCls} aria-label={`${STORE_WEEKDAYS[i]} closes`} /></label>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : editing === "eta" ? (
+              <div className="space-y-3">
+                <p className="text-[16px] font-semibold text-ink-500">How long your orders usually take to reach customers. Leave both empty to hide it.</p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="block"><span className={labelCls}>From (min)</span>
+                    <input inputMode="numeric" value={eta.min} onChange={(e) => setEta((v) => ({ ...v, min: e.target.value.replace(/[^\d]/g, "").slice(0, 4) }))} className={fieldCls} placeholder="25" data-testid="eta-min" /></label>
+                  <label className="block"><span className={labelCls}>To (min)</span>
+                    <input inputMode="numeric" value={eta.max} onChange={(e) => setEta((v) => ({ ...v, max: e.target.value.replace(/[^\d]/g, "").slice(0, 4) }))} className={fieldCls} placeholder="35" data-testid="eta-max" /></label>
+                </div>
+              </div>
+            ) : editing === "min_order" ? (
               <>
                 <label htmlFor="setting-input" className="flex min-h-[84px] items-center gap-2.5 rounded-[20px] border-[2.5px] border-gold bg-[rgb(var(--surface-input))] px-[18px] shadow-[0_0_0_5px_rgb(var(--gold)/0.2)]">
                   <span className="text-[20px] font-black text-ink-500">UGX</span>

@@ -606,6 +606,13 @@ const DEFAULTS = {
   marketplace_elite_lms_sync_enabled: "1",
   marketplace_elite_max_courses: "50",
   marketplace_elite_max_digital_products: "200",
+  /** Store details sheet on the customer store page (migration 0190 adds the data it shows) */
+  marketplace_store_details_sheet_enabled: "1",
+  marketplace_store_opening_hours_enabled: "1",
+  marketplace_store_delivery_estimate_enabled: "1",
+  marketplace_store_follow_enabled: "1",
+  marketplace_store_reviews_enabled: "1",
+  marketplace_store_reviews_min_count: "3",
   /** Peebee Learn Studio: schools, classes, courses and lessons made by educators */
   learn_enabled: "1",
   learn_streams: "sprouts,foundations,academy,compass,skills",
@@ -2282,6 +2289,12 @@ export type MarketplaceSettings = {
   eliteLmsSyncEnabled: boolean;
   eliteMaxCourses: number;
   eliteMaxDigitalProducts: number;
+  storeDetailsSheetEnabled: boolean;
+  storeOpeningHoursEnabled: boolean;
+  storeDeliveryEstimateEnabled: boolean;
+  storeFollowEnabled: boolean;
+  storeReviewsEnabled: boolean;
+  storeReviewsMinCount: number;
 };
 
 export async function getMarketplaceSettings(): Promise<MarketplaceSettings> {
@@ -2327,6 +2340,12 @@ export async function getMarketplaceSettings(): Promise<MarketplaceSettings> {
     eliteLmsSyncStr,
     eliteMaxCoursesStr,
     eliteMaxDigitalProductsStr,
+    storeSheetStr,
+    storeHoursStr,
+    storeEstimateStr,
+    storeFollowStr,
+    storeReviewsStr,
+    storeReviewsMinStr,
   ] = await Promise.all([
     getSetting("marketplace_enabled"),
     getSetting("marketplace_live_enabled"),
@@ -2369,6 +2388,12 @@ export async function getMarketplaceSettings(): Promise<MarketplaceSettings> {
     getSetting("marketplace_elite_lms_sync_enabled"),
     getSetting("marketplace_elite_max_courses"),
     getSetting("marketplace_elite_max_digital_products"),
+    getSetting("marketplace_store_details_sheet_enabled"),
+    getSetting("marketplace_store_opening_hours_enabled"),
+    getSetting("marketplace_store_delivery_estimate_enabled"),
+    getSetting("marketplace_store_follow_enabled"),
+    getSetting("marketplace_store_reviews_enabled"),
+    getSetting("marketplace_store_reviews_min_count"),
   ]);
 
   return {
@@ -2413,6 +2438,12 @@ export async function getMarketplaceSettings(): Promise<MarketplaceSettings> {
     eliteLmsSyncEnabled: eliteLmsSyncStr !== "0",
     eliteMaxCourses: Math.max(1, Number(eliteMaxCoursesStr) || 50),
     eliteMaxDigitalProducts: Math.max(1, Number(eliteMaxDigitalProductsStr) || 200),
+    storeDetailsSheetEnabled: storeSheetStr !== "0",
+    storeOpeningHoursEnabled: storeHoursStr !== "0",
+    storeDeliveryEstimateEnabled: storeEstimateStr !== "0",
+    storeFollowEnabled: storeFollowStr !== "0",
+    storeReviewsEnabled: storeReviewsStr !== "0",
+    storeReviewsMinCount: Math.max(1, Math.min(100, Math.round(Number(storeReviewsMinStr)) || 3)),
   };
 }
 
@@ -2455,6 +2486,12 @@ export async function setMarketplaceSettings(next: Partial<MarketplaceSettings>)
   if (next.eliteSmsAlertsEnabled != null) writes.push(setSetting("marketplace_elite_sms_alerts_enabled", next.eliteSmsAlertsEnabled ? "1" : "0"));
   if (next.eliteSmsCostPerMessageUgx != null) writes.push(setSetting("marketplace_elite_sms_cost_per_message_ugx", String(Math.max(0, Math.round(next.eliteSmsCostPerMessageUgx)))));
   if (next.smsProvider != null) writes.push(setSetting("marketplace_sms_provider", next.smsProvider));
+  if (next.storeDetailsSheetEnabled != null) writes.push(setSetting("marketplace_store_details_sheet_enabled", next.storeDetailsSheetEnabled ? "1" : "0"));
+  if (next.storeOpeningHoursEnabled != null) writes.push(setSetting("marketplace_store_opening_hours_enabled", next.storeOpeningHoursEnabled ? "1" : "0"));
+  if (next.storeDeliveryEstimateEnabled != null) writes.push(setSetting("marketplace_store_delivery_estimate_enabled", next.storeDeliveryEstimateEnabled ? "1" : "0"));
+  if (next.storeFollowEnabled != null) writes.push(setSetting("marketplace_store_follow_enabled", next.storeFollowEnabled ? "1" : "0"));
+  if (next.storeReviewsEnabled != null) writes.push(setSetting("marketplace_store_reviews_enabled", next.storeReviewsEnabled ? "1" : "0"));
+  if (next.storeReviewsMinCount != null) writes.push(setSetting("marketplace_store_reviews_min_count", String(Math.max(1, Math.min(100, Math.round(next.storeReviewsMinCount))))));
   await Promise.all(writes);
 }
 
