@@ -18,6 +18,7 @@ import { learningCreatorMethods } from "./learn-creator.js";
 import { videoAdsMethods } from "./video-ads-client.js";
 import { channelsMethods, type LiveHostView, type LiveStoreItems } from "./channels-client.js";
 import type { PracticeRole } from "./practice.js";
+import type { StoreDetailsData } from "./store-hours.js";
 import type {
   FareCounter,
   FareOffer,
@@ -2494,6 +2495,12 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       const q = params.toString() ? `?${params.toString()}` : "";
       return request<{ stores: any[] }>(`/v1/marketplace/stores${q}`);
     },
+    async getStoreFollow(id: string) {
+      return request<{ following: boolean }>(`/v1/marketplace/stores/${encodeURIComponent(id)}/follow`);
+    },
+    async setStoreFollow(id: string, following: boolean) {
+      return request<{ following: boolean }>(`/v1/marketplace/stores/${encodeURIComponent(id)}/follow`, { method: "PUT", body: JSON.stringify({ following }) });
+    },
     async getMarketplaceStore(id: string, lat?: number | null, lng?: number | null) {
       const params = new URLSearchParams();
       if (lat != null && !isNaN(lat)) params.set("lat", String(lat));
@@ -2501,6 +2508,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       const q = params.toString() ? `?${params.toString()}` : "";
       return request<{
         store: any;
+        details?: StoreDetailsData;
         collections?: StoreCollection[];
         discounts?: StoreDiscount[];
         outlets?: Array<{ id: string; name: string; code: string; address: string | null; lat?: number | null; lng?: number | null; status: string }>;

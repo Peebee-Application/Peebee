@@ -4,7 +4,6 @@ import {
   Building2,
   Check,
   ChevronRight,
-  Crown,
   ExternalLink,
   FileText,
   Gift,
@@ -195,8 +194,6 @@ interface StorefrontStore {
   address?: string | null;
   is_open?: number | boolean;
   min_order_amount?: number;
-  pro_tier?: "free" | "pro_store" | "pro_live" | "elite";
-  elite_tier?: number | boolean;
   custom_domain?: string | null;
   subdomain_url?: string;
   marketplace_url?: string;
@@ -616,7 +613,6 @@ export default function StorefrontClient({ overrideSlug, initial }: { overrideSl
 
   const themeLayout = store.theme_layout || "grid";
   const themeAccent = store.theme_accent || "gold";
-  const isElite = store.pro_tier === "elite" || Boolean(store.elite_tier);
   const dedicatedHost = store.custom_domain || `${store.slug}.peebee.online`;
   const customerAppStoreUrl = `${CUSTOMER_APP_URL}/store/${store.slug}`;
   // Admin decides how a web shopper completes an order (handoff to the app, or the store's WhatsApp).
@@ -706,12 +702,6 @@ export default function StorefrontClient({ overrideSlug, initial }: { overrideSl
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="truncate text-lg font-black text-ink">{store.name}</h1>
-                {isElite && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-gold/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-ink">
-                    <Crown className="h-3 w-3 text-gold" />
-                    Elite Brand Store
-                  </span>
-                )}
               </div>
               <p className="truncate text-xs text-ink-500">
                 {store.address || ""}

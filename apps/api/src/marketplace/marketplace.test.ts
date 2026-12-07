@@ -490,7 +490,12 @@ test("merchant elite tier: upgrades to elite, manages Store 2.0 theme, smart col
     const storefrontRes = await app.request("/v1/marketplace/stores/shop.kampalaboutique.ug");
     assert.equal(storefrontRes.status, 200);
     const storefrontData = (await storefrontRes.json()) as any;
-    assert.equal(storefrontData.store.pro_tier, "elite");
+    // Customers never see a store's plan; the details sheet data rides along, empty until the merchant fills it in.
+    assert.equal(storefrontData.store.pro_tier, undefined);
+    assert.equal(storefrontData.store.elite_tier, undefined);
+    assert.equal(storefrontData.details.sheet, true);
+    assert.equal(storefrontData.details.opening_hours, null);
+    assert.equal(storefrontData.details.rating, null);
     assert.equal(storefrontData.store.theme_layout, "editorial");
     assert.equal(storefrontData.channels.dedicatedStorefrontUrl, `https://${updatedStore.slug}.peebee.online`);
     assert.equal(storefrontData.channels.customerAppUrl, `https://app.peebee.online/store/${updatedStore.slug}`);

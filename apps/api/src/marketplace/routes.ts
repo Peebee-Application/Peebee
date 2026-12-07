@@ -33,6 +33,7 @@ import { merchantPlanComparison } from "./plan-comparison.js";
 import { PLAN_LABEL, PLAN_RANK, applyPlanPurchase, periodDays, planPrice } from "./plan-purchase.js";
 import { planCheckoutRoutes } from "./plan-checkout.js";
 import { storeItemRoutes } from "./store-items.js";
+import { storeDetailsFor, storeDetailsRoutes } from "./store-details.js";
 import { storeLiveCameraRoutes } from "./store-live-camera.js";
 import { cleanSections, parseSections } from "./sections.js";
 import { soldOutLicenseProducts } from "./digital-sales.js";
@@ -45,6 +46,7 @@ marketplaceRoutes.use("/merchants/me/*", merchantRoleGuard);
 marketplaceRoutes.route("/", digitalLmsRoutes);
 marketplaceRoutes.route("/", planCheckoutRoutes);
 marketplaceRoutes.route("/", storeItemRoutes);
+marketplaceRoutes.route("/", storeDetailsRoutes);
 marketplaceRoutes.route("/", storeLiveCameraRoutes);
 
 type Row = Record<string, unknown>;
@@ -1140,7 +1142,13 @@ marketplaceRoutes.put("/merchants/me/store", requireAuth, async (c) => {
     loyalty_cashback_percent: z.number().min(0).max(50).optional(),
     b2b_wholesale_enabled: z.boolean().optional(),
     b2b_min_order_amount: z.number().int().nonnegative().optional(),
-  });
+    // Store details sheet (migration 0189). Hours are Mon..Sun, each open/close "HH:MM" or null for closed; null clears them.
+    opening_hours: z.object({
+      days: z.array(z.object({ open: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), close: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }).refine((d) => d.open !== d.close, "Open and close can't be the same time").nullable()).length(7),
+    }).nullable().optional(),
+    delivery_eta_min_minutes: z.number().int().min(1).max(24 * 60).nullable().optional(),
+    delivery_eta_max_minutes: z.number().int().min(1).max(24 * 60).nullable().optional(),
+  }).refine((b) => b.delivery_eta_min_minutes == null || b.delivery_eta_max_minutes == null || b.delivery_eta_min_minutes <= b.delivery_eta_max_minutes, { message: "The shortest delivery time can't be longer than the longest", path: ["delivery_eta_max_minutes"] });
 
   const parsed = updateSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
@@ -1191,6 +1199,21 @@ marketplaceRoutes.put("/merchants/me/store", requireAuth, async (c) => {
   if (parsed.data.delivery_enabled != null) { updates.push("delivery_enabled = ?"); args.push(parsed.data.delivery_enabled ? 1 : 0); }
   if (parsed.data.pickup_enabled != null) { updates.push("pickup_enabled = ?"); args.push(parsed.data.pickup_enabled ? 1 : 0); }
   if (parsed.data.min_order_amount != null) { updates.push("min_order_amount = ?"); args.push(parsed.data.min_order_amount); }
+  if (parsed.data.opening_hours !== undefined && (await hasColumn("stores", "opening_hours_json"))) {
+    const hours = parsed.data.opening_hours;
+    if (hours && hours.days.some(Boolean)) { updates.push("opening_hours_json = ?"); args.push(JSON.stringify(hours)); }
+    else updates.push("opening_hours_json = NULL");
+  }
+  if (await hasColumn("stores", "delivery_eta_min_minutes")) {
+    if (parsed.data.delivery_eta_min_minutes !== undefined) {
+      if (parsed.data.delivery_eta_min_minutes === null) updates.push("delivery_eta_min_minutes = NULL");
+      else { updates.push("delivery_eta_min_minutes = ?"); args.push(parsed.data.delivery_eta_min_minutes); }
+    }
+    if (parsed.data.delivery_eta_max_minutes !== undefined) {
+      if (parsed.data.delivery_eta_max_minutes === null) updates.push("delivery_eta_max_minutes = NULL");
+      else { updates.push("delivery_eta_max_minutes = ?"); args.push(parsed.data.delivery_eta_max_minutes); }
+    }
+  }
 
   if (await hasColumn("stores", "custom_domain")) {
     if (parsed.data.custom_domain != null) {
@@ -3358,11 +3381,7 @@ marketplaceRoutes.get("/marketplace/stores/:id", async (c) => {
     return c.json({ error: "store_not_found" }, 404);
   }
 
-  {
-    const sp = await storePlan(store);
-    store = { ...store, pro_tier: sp.isElite ? "elite" : sp.plan === "merchant" ? "free" : sp.plan };
-  }
-
+  // A store's plan (Pro, Elite) is between the merchant and Peebee: customers never see it.
   const slug = String(store.slug || store.id);
   const customDomainLive = Boolean(store.custom_domain) && Number(store.domain_verified || 0) === 1
     && (await getOption<string>("storefront_domain_mode")) === "subdomain_plus_verified_custom_domains";
@@ -3384,6 +3403,8 @@ marketplaceRoutes.get("/marketplace/stores/:id", async (c) => {
   }
 
   const storeId = String(store.id);
+  const customerPoint = userLat != null && !isNaN(userLat) && userLng != null && !isNaN(userLng) ? { lat: userLat, lng: userLng } : null;
+  const details = await storeDetailsFor(store, customerPoint);
   let collections: Row[] = [];
   if (await hasTable("store_collections")) {
     const colRes = await db.execute({
@@ -3459,6 +3480,7 @@ marketplaceRoutes.get("/marketplace/stores/:id", async (c) => {
 
   return c.json({
     store: toPublicStore(store),
+    details,
     collections,
     discounts,
     bundles,
