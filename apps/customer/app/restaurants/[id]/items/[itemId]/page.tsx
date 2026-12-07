@@ -3,12 +3,12 @@ import { SharedItemGate } from "../../../../../components/SharedItemGate";
 import { absoluteImage, dishJsonLd, dishPath, dishText, fetchPublicDish, jsonLd, SITE_URL, ugx } from "../../../../../lib/public-share";
 import RestaurantPage from "../../page";
 
-type Props = { params: Promise<{ id: string; itemId: string }>; searchParams: Promise<{ practice?: string }> };
+type Props = { params: Promise<{ id: string; itemId: string }> };
 
 /** Each dish's own page: its title, description and photo for search engines and link previews. */
-export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id, itemId } = await params;
-  const dish = await fetchPublicDish(id, itemId, (await searchParams).practice === "ui");
+  const dish = await fetchPublicDish(id, itemId);
   if (!dish) return { title: "Peebee Food", robots: { index: false } };
   const text = dishText(dish);
   const url = `${SITE_URL}${dishPath(id, itemId)}`;
@@ -35,9 +35,9 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   };
 }
 
-export default async function DishPage({ params, searchParams }: Props) {
+export default async function DishPage({ params }: Props) {
   const { id, itemId } = await params;
-  const dish = await fetchPublicDish(id, itemId, (await searchParams).practice === "ui");
+  const dish = await fetchPublicDish(id, itemId);
   if (!dish) return <RestaurantPage />;
   const text = dishText(dish);
   return (

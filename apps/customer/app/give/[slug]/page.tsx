@@ -3,12 +3,12 @@ import { absoluteImage, ugx } from "../../../lib/public-share";
 import { causePath, clipText, fetchPublicCause, siteUrl } from "../../../lib/public-channels";
 import { CausePageClient } from "./CausePageClient";
 
-type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ practice?: string }> };
+type Props = { params: Promise<{ slug: string }> };
 
 /** A cause's own link: works with no account and no app, and previews well when shared. */
-export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const data = await fetchPublicCause(slug, (await searchParams).practice === "ui");
+  const data = await fetchPublicCause(slug);
   if (!data) return { title: "Cause | Peebee", robots: { index: false } };
   const c = data.cause;
   const title = `${c.title} | Give on Peebee`;
@@ -24,7 +24,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   };
 }
 
-export default async function CausePage({ params, searchParams }: Props) {
+export default async function CausePage({ params }: Props) {
   const { slug } = await params;
   return <CausePageClient slug={slug} />;
 }

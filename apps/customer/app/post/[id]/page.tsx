@@ -3,12 +3,14 @@ import { absoluteImage } from "../../../lib/public-share";
 import { clipText, fetchPublicPost, postPath, siteUrl } from "../../../lib/public-channels";
 import { PostPageClient } from "./PostPageClient";
 
-type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ practice?: string }> };
+type Props = { params: Promise<{ id: string }> };
 
 /** One post's own link. A locked post previews only what its creator lets the public see. */
-export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const data = await fetchPublicPost(id, (await searchParams).practice === "ui");
+  // Query strings such as ?practice=ui are read on the client. Awaiting
+  // searchParams here would make the route dynamic and break the phone export.
+  const data = await fetchPublicPost(id);
   if (!data) return { title: "Post | Peebee", robots: { index: false } };
   const p = data.post;
   const who = p.publisher?.name ?? "Peebee";
@@ -24,7 +26,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   };
 }
 
-export default async function PostPage({ params, searchParams }: Props) {
+export default async function PostPage({ params }: Props) {
   const { id } = await params;
   return <PostPageClient id={id} />;
 }
