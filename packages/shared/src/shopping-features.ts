@@ -1,5 +1,6 @@
-/** Admin switches for shopping capabilities that do not have a live backend yet.
- * Every switch defaults off. Copy the admin types is real content; catalogue facts are not invented here. */
+/** Admin switches for shopping capabilities.
+ * Switches for features without a live backend default off. The product page switches (reviews, more from this
+ * store, saved items) default on because they only ever show real data and hide themselves when there is none. Copy the admin types is real content; catalogue facts are not invented here. */
 export type ShoppingHeroSlide = {
   id: string;
   title: string;
@@ -20,6 +21,12 @@ export type ShoppingFeatureSettings = {
   membershipBannerHref: string;
   heroEnabled: boolean;
   heroSlides: ShoppingHeroSlide[];
+  /** Product page: verified ratings and reviews from customers who received the item. */
+  productReviewsEnabled: boolean;
+  /** Product page: a rail of other items from the same store. */
+  moreFromStoreEnabled: boolean;
+  /** Product page: the heart saves the item to the customer's account. */
+  savedProductsEnabled: boolean;
 };
 
 export const DEFAULT_SHOPPING_FEATURES: ShoppingFeatureSettings = {
@@ -33,6 +40,9 @@ export const DEFAULT_SHOPPING_FEATURES: ShoppingFeatureSettings = {
   membershipBannerHref: "/account",
   heroEnabled: false,
   heroSlides: [],
+  productReviewsEnabled: true,
+  moreFromStoreEnabled: true,
+  savedProductsEnabled: true,
 };
 
 function text(value: unknown, max: number): string {
@@ -57,6 +67,9 @@ export function resolveShoppingFeatures(stored: Partial<ShoppingFeatureSettings>
     membershipBannerBody: text(base.membershipBannerBody, 180),
     membershipBannerHref: path(base.membershipBannerHref, "/account"),
     heroEnabled: base.heroEnabled === true,
+    productReviewsEnabled: base.productReviewsEnabled !== false,
+    moreFromStoreEnabled: base.moreFromStoreEnabled !== false,
+    savedProductsEnabled: base.savedProductsEnabled !== false,
     heroSlides: slides.slice(0, 6).flatMap((slide, index) => {
       const title = text(slide?.title, 80);
       if (!title) return [];
