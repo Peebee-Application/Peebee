@@ -2,7 +2,43 @@
 
 Generated with the built-in image_gen tool. These depict fictional sandbox businesses and meals. Optimized deliverables are in `apps/customer/public/demo-food/`, as 600 px WebP images at quality 82. Originals remain in Codex's generated-image folder.
 
-The customer catalogue includes twelve fictional businesses across restaurants, kitchens, street food, bakeries and juice bars; Green Table Café supplies the café example. The original twenty dish photos and four business thumbnails remain in Sandbox and Practice Mode. The eight newer businesses now have individual venue covers and photos for their signature meals and drinks; other menu entries keep the shared local SVG artwork. No live restaurant listings are created.
+The customer catalogue includes twelve fictional businesses across restaurants, kitchens, street food, bakeries and juice bars; Green Table Café supplies the café example. All 67 menu entries in the Practice catalogue now resolve to a dedicated food or drink photo, and all twelve businesses have individual venue covers. No live restaurant listings are created.
+
+The 31 added menu photos below close the previous coverage gaps. `passion-cooler.webp` is intentionally reused for the same passion drink at Hearth & Home and Kampala Rolex Stop.
+
+| File | Practice menu item |
+| --- | --- |
+| `beef-samosas.webp` | Lakeview Kitchen · Beef samosas |
+| `warm-banana-cake.webp` | Lakeview Kitchen · Warm banana cake |
+| `tomato-basil-soup.webp` | Brick Oven Social · Tomato basil soup |
+| `chocolate-cake-slice.webp` | Brick Oven Social · Chocolate cake slice |
+| `crispy-onion-rings.webp` | The Bun Yard · Crispy onion rings |
+| `fudge-brownie.webp` | The Bun Yard · Fudge brownie |
+| `banana-oat-pancakes.webp` | Green Table Café · Banana oat pancakes |
+| `berry-yoghurt-cup.webp` | Green Table Café · Berry yoghurt cup |
+| `groundnut-beans-matooke.webp` | Sharon Cooks · Groundnut beans & matooke |
+| `pumpkin-leaf-greens.webp` | Sharon Cooks · Pumpkin leaf greens |
+| `fresh-chapati.webp` | Sharon Cooks · Fresh chapati |
+| `chicken-curry-rice.webp` | Hearth & Home Kitchen · Chicken curry & rice |
+| `crispy-cassava-bites.webp` | Hearth & Home Kitchen · Crispy cassava bites |
+| `chapati-roll.webp` | Hearth & Home Kitchen · Chapati roll |
+| `beef-rolex.webp` | Kampala Rolex Stop · Beef rolex |
+| `avocado-rolex.webp` | Kampala Rolex Stop · Avocado rolex |
+| `golden-samosas.webp` | Kampala Rolex Stop · Golden samosas |
+| `spiced-grilled-maize.webp` | Chapati Corner · Spiced grilled maize |
+| `chapati-and-beans.webp` | Chapati Corner · Chapati and beans |
+| `crispy-plantain.webp` | Chapati Corner · Crispy plantain |
+| `cinnamon-swirl.webp` | Golden Crumb Bakery · Cinnamon swirl |
+| `chocolate-croissant.webp` | Golden Crumb Bakery · Chocolate croissant |
+| `berry-tart.webp` | Golden Crumb Bakery · Berry tart |
+| `banana-bread-slice.webp` | Sweet Oven Bakehouse · Banana bread slice |
+| `vanilla-cupcakes.webp` | Sweet Oven Bakehouse · Vanilla cupcakes |
+| `sugar-doughnuts.webp` | Sweet Oven Bakehouse · Sugar doughnuts |
+| `ginger-turmeric-shot.webp` | Sunburst Juice & Smoothie Bar · Ginger turmeric immunity shot |
+| `watermelon-mint-juice.webp` | Sunburst Juice & Smoothie Bar · Watermelon mint hydration juice |
+| `acai-superberry-bowl.webp` | Sunburst Juice & Smoothie Bar · Acai superberry energy bowl |
+| `wheatgrass-energy-shot.webp` | Pure Press Juice Co. · Wheatgrass pure energy shot |
+| `beetroot-apple-detox-juice.webp` | Pure Press Juice Co. · Beetroot apple detox juice |
 
 ## Final prompt set
 
