@@ -12,6 +12,7 @@ import { signToken } from "../auth/jwt.js";
 import { invalidateSettingsCache } from "../lib/settings.js";
 import { isModuleLive } from "../lib/modules.js";
 import { orderRoutes } from "../orders/routes.js";
+import { turnOffIncentives } from "../test-support/no-incentives.js";
 
 test("Concierge lifecycle integrity", async t => {
 const client = createClient({ url: "file::memory:" });
@@ -38,6 +39,8 @@ try {
     return (await client.batch(queries, "write"))
       .map(r => ({ results: r.rows, success: true, meta: { changes: r.rowsAffected, last_row_id: Number(r.lastInsertRowid ?? 0) } }));
   } } as unknown as D1Database);
+  // Peak-hour boost (500 UGX, weekdays 17:00–20:00) would otherwise change exact payouts when CI runs in the evening.
+  await turnOffIncentives();
   for (const [id, role] of [["audit-customer", "customer"], ["audit-other", "customer"], ["audit-rider", "rider"]]) {
     await client.execute({ sql: "INSERT INTO users(id,phone,name,password_hash,role,wallet_balance) VALUES(?,?,?,'audit',?,100000)", args: [id, id, id, role] });
   }
