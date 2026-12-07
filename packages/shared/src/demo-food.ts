@@ -137,24 +137,26 @@ export function demoFoodRestaurant(id: string): Restaurant | undefined {
 }
 
 const dishPhotos: Record<string, Record<number, string>> = {
-  lakeview: { 1: 'chicken-pilau', 2: 'beef-luwombo', 3: 'tilapia-chips', 4: 'garden-salad', 5: 'passion-juice' },
-  'brick-oven': { 1: 'margherita-pizza', 2: 'bbq-pizza', 3: 'vegetable-pizza', 4: 'garlic-bread', 5: 'lemon-cooler' },
-  'bun-yard': { 1: 'beef-burger', 2: 'chicken-burger', 3: 'plant-burger', 4: 'loaded-chips', 5: 'vanilla-shake' },
-  'green-table': { 1: 'avocado-bowl', 2: 'chicken-salad', 3: 'vegetable-rice', 4: 'fruit-bowl', 5: 'mango-smoothie' },
-  'sharon-cooks': { 1: 'sunday-chicken-stew', 5: 'ginger-tea' },
-  'hearth-and-home': { 1: 'beef-pilau', 5: 'passion-cooler' },
-  'kampala-rolex-stop': { 1: 'classic-egg-rolex', 5: 'passion-cooler' },
-  'chapati-corner': { 1: 'beef-skewers', 5: 'tamarind-cooler' },
-  'golden-crumb': { 1: 'sourdough-loaf', 5: 'fresh-coffee' },
-  'sweet-oven': { 1: 'chocolate-celebration-cake', 5: 'spiced-milk-tea' },
-  'sunburst-juice': { 1: 'green-vitality-juice', 2: 'mango-passion-smoothie' },
-  'pure-press': { 1: 'citrus-glow-juice', 2: 'avocado-green-smoothie' },
+  lakeview: { 1: 'chicken-pilau', 2: 'beef-luwombo', 3: 'tilapia-chips', 4: 'garden-salad', 5: 'passion-juice', 6: 'beef-samosas', 7: 'warm-banana-cake' },
+  'brick-oven': { 1: 'margherita-pizza', 2: 'bbq-pizza', 3: 'vegetable-pizza', 4: 'garlic-bread', 5: 'lemon-cooler', 6: 'tomato-basil-soup', 7: 'chocolate-cake-slice' },
+  'bun-yard': { 1: 'beef-burger', 2: 'chicken-burger', 3: 'plant-burger', 4: 'loaded-chips', 5: 'vanilla-shake', 6: 'crispy-onion-rings', 7: 'fudge-brownie' },
+  'green-table': { 1: 'avocado-bowl', 2: 'chicken-salad', 3: 'vegetable-rice', 4: 'fruit-bowl', 5: 'mango-smoothie', 6: 'banana-oat-pancakes', 7: 'berry-yoghurt-cup' },
+  'sharon-cooks': { 1: 'sunday-chicken-stew', 2: 'groundnut-beans-matooke', 3: 'pumpkin-leaf-greens', 4: 'fresh-chapati', 5: 'ginger-tea' },
+  'hearth-and-home': { 1: 'beef-pilau', 2: 'chicken-curry-rice', 3: 'crispy-cassava-bites', 4: 'chapati-roll', 5: 'passion-cooler' },
+  'kampala-rolex-stop': { 1: 'classic-egg-rolex', 2: 'beef-rolex', 3: 'avocado-rolex', 4: 'golden-samosas', 5: 'passion-cooler' },
+  'chapati-corner': { 1: 'beef-skewers', 2: 'spiced-grilled-maize', 3: 'chapati-and-beans', 4: 'crispy-plantain', 5: 'tamarind-cooler' },
+  'golden-crumb': { 1: 'sourdough-loaf', 2: 'cinnamon-swirl', 3: 'chocolate-croissant', 4: 'berry-tart', 5: 'fresh-coffee' },
+  'sweet-oven': { 1: 'chocolate-celebration-cake', 2: 'banana-bread-slice', 3: 'vanilla-cupcakes', 4: 'sugar-doughnuts', 5: 'spiced-milk-tea' },
+  'sunburst-juice': { 1: 'green-vitality-juice', 2: 'mango-passion-smoothie', 3: 'ginger-turmeric-shot', 4: 'watermelon-mint-juice', 5: 'acai-superberry-bowl' },
+  'pure-press': { 1: 'citrus-glow-juice', 2: 'avocado-green-smoothie', 3: 'wheatgrass-energy-shot', 4: 'beetroot-apple-detox-juice' },
 };
 
 /** Generated photos shipped with the customer app, also used in Practice. */
 export function demoFoodPhotoPath(itemId: string): string | undefined {
-  const match = itemId.match(/^demo-food-([a-z0-9-]+)-item-(\d+)$/);
-  const photo = match ? dishPhotos[match[1]!]?.[Number(match[2])] : undefined;
+  const match = itemId.match(/^(?:demo-food-([a-z0-9-]+)|prac_rest_([a-z0-9-]+))-item-(\d+)$/);
+  const slug = match?.[1] ?? match?.[2];
+  const index = match?.[3];
+  const photo = slug && index ? dishPhotos[slug]?.[Number(index)] : undefined;
   return photo ? `/demo-food/${photo}.webp` : undefined;
 }
 

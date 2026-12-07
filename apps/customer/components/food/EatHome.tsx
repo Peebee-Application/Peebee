@@ -15,7 +15,7 @@ const CHIP_ICONS: Record<EatChipId, LucideIcon> = { all: LayoutGrid, rolex: EggF
 const RADII = [2, 5, 10] as const;
 
 function useNearbyPhoto(item: FoodNearbyItem) {
-  const demo = item.isDemo ? demoFoodPhotoPath(item.id) : undefined;
+  const demo = demoFoodPhotoPath(item.id);
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (demo || !item.photoKey) return;
@@ -150,7 +150,7 @@ export function EatHome() {
 
   const located = !!result?.located;
   const items = result?.items ?? [];
-  const { slider, best, more } = eatSections(items, (i) => (i.isDemo ? !!demoFoodPhotoPath(i.id) : !!i.photoKey));
+  const { slider, best, more } = eatSections(items, (i) => !!demoFoodPhotoPath(i.id) || !!i.photoKey);
   const within = `Within ${radiusKm} km`;
 
   const onScroll = () => {
