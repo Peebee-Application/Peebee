@@ -9,6 +9,7 @@ import "./buy-theme.css";
 import "./food-cards.css";
 import "./food-subhome.css";
 import "./eat-home.css";
+import "./food-distance.css";
 import "./personalized-home.css";
 import "./work-home.css";
 import "./learn.css";

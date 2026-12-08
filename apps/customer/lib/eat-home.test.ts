@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FoodNearbyItem } from "@peebee/shared";
-import { dishHref, eatSections, kmLabel } from "./eat-home";
+import { EAT_RADII, deliveryEstimate, dishHref, eatSections, kmLabel, nearestStop, radiusValueText } from "./eat-home";
 
 const mk = (id: string, isFeatured: boolean, distanceKm: number | null) => ({ id, restaurantId: "r", name: id, isFeatured, distanceKm }) as FoodNearbyItem;
 
@@ -27,4 +27,25 @@ test("distance and links", () => {
   assert.equal(kmLabel(0), "< 0.1 km");
   assert.equal(kmLabel(2), "2.0 km");
   assert.equal(dishHref({ restaurantId: "a b", id: "x" }), "/restaurants/a%20b/items/x");
+});
+
+test("distance stops snap to the nearest of 2, 5 and 10 km", () => {
+  assert.deepEqual([...EAT_RADII], [2, 5, 10]);
+  assert.equal(nearestStop(0), 2);
+  assert.equal(nearestStop(3.4), 2);
+  assert.equal(nearestStop(3.6), 5);
+  assert.equal(nearestStop(7.4), 5);
+  assert.equal(nearestStop(8), 10);
+  assert.equal(nearestStop(25), 10);
+});
+
+test("estimated delivery: km x rate, never below the minimum, shared rounding", () => {
+  assert.equal(deliveryEstimate(2, 1000, 2000), 2000);
+  assert.equal(deliveryEstimate(5, 1000, 2000), 5000);
+  assert.equal(deliveryEstimate(10, 1000, 2000), 10000);
+  assert.equal(deliveryEstimate(1, 1000, 2000), 2000);
+  assert.equal(deliveryEstimate(5, 1250, 2000), 6500);
+  assert.equal(deliveryEstimate(5, null, 2000), null);
+  assert.equal(radiusValueText(5, 5000), "5 kilometres, estimated delivery UGX 5,000");
+  assert.equal(radiusValueText(2, null), "2 kilometres");
 });
