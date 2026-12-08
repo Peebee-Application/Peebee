@@ -64,7 +64,7 @@ export function Notice({ failure, text, tone = "error", inlineTopUp = false, chi
   );
 }
 
-export function UnavailablePanel({ title, message, backHref = "/services" }: { title: string; message: string; backHref?: string }) {
+export function UnavailablePanel({ title, message, backHref = "/services", backLabel = "Back to Services" }: { title: string; message: string; backHref?: string; backLabel?: string }) {
   return (
     <section className={`${cardClass} space-y-3 p-6 text-center`}>
       <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gold/15 text-gold">
@@ -73,7 +73,7 @@ export function UnavailablePanel({ title, message, backHref = "/services" }: { t
       <h2 className="text-lg font-bold">{title}</h2>
       <p className="text-sm leading-relaxed text-ink-500">{message}</p>
       <Link href={backHref} className={secondaryBtn}>
-        Back to Services
+        {backLabel}
       </Link>
     </section>
   );
