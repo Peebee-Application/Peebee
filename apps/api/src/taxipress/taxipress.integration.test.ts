@@ -54,11 +54,12 @@ test("taxipress: off by default, routes run on a relay route, staff control it",
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const json = async <T>(res: Response) => (await res.json()) as T;
-    type Config = { enabled: boolean; routes: Array<{ id: string; directionLabel: string; fromName: string; toName: string; farePerSeat: number }>; cashEnabled: boolean; parcelNotAllowed: string[] };
+    type Config = { serviceEnabled: boolean; enabled: boolean; routes: Array<{ id: string; directionLabel: string; fromName: string; toName: string; farePerSeat: number }>; cashEnabled: boolean; parcelNotAllowed: string[] };
     const config = async () => json<Config>(await call("customer", "taxipress/config"));
 
     await t.test("nothing is offered until staff set it up", async () => {
       const c = await config();
+      assert.equal(c.serviceEnabled, false);
       assert.equal(c.enabled, false);
       assert.deepEqual(c.routes, []);
       assert.equal((await call("customer", "admin/taxipress/settings")).status, 403);
@@ -107,6 +108,7 @@ test("taxipress: off by default, routes run on a relay route, staff control it",
 
       assert.equal((await call("staff", "admin/taxipress/settings", { enabled: true }, "PUT")).status, 200);
       const on = await config();
+      assert.equal(on.serviceEnabled, true);
       assert.equal(on.enabled, true);
       assert.equal(on.routes.length, 1);
       assert.equal(on.routes[0].fromName, "Kampala Stage");
@@ -121,7 +123,10 @@ test("taxipress: off by default, routes run on a relay route, staff control it",
 
     await t.test("switching the relay route off hides the Taxipress route", async () => {
       assert.equal((await call("staff", `admin/relay/routes/${relayRouteId}`, { active: false }, "PATCH")).status, 200);
-      assert.equal((await config()).enabled, false);
+      const unavailable = await config();
+      assert.equal(unavailable.serviceEnabled, true);
+      assert.equal(unavailable.enabled, false);
+      assert.deepEqual(unavailable.routes, []);
       assert.equal((await call("staff", `admin/relay/routes/${relayRouteId}`, { active: true }, "PATCH")).status, 200);
       assert.equal((await config()).enabled, true);
     });

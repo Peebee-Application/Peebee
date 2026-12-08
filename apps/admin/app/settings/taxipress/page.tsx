@@ -202,7 +202,7 @@ function SettingsTab() {
           <ModuleState on={s.enabled} />
           Taxipress is on
         </label>}>
-        <p className="text-xs text-ink-500">Off hides it from customers entirely. It also stays hidden while no route is running.</p>
+        <p className="text-xs text-ink-500">Off hides it from customers entirely. When it’s on, Rides shows TaxiPress even if no routes are available.</p>
       </Fold>
 
       <Fold title="When a taxi may leave">

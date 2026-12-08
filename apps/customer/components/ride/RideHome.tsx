@@ -437,7 +437,7 @@ export function RideHome() {
   const allModes: ModeItem[] = [
     { id: "boda", module: "ride.boda", label: "Boda", icon: Bike, sub: bodaFrom ? `from ${bodaFrom.toLocaleString("en-UG")}` : "Quick in town", prefer: "boda" },
     // Taxipress (when it is on) sits right after Boda.
-    ...(taxipress.enabled ? [{ id: "taxipress", module: "ride.taxipress", label: "Taxipress", icon: Bus, sub: "Book a seat", href: "/ride/taxipress" }] : []),
+    ...((taxipress.serviceEnabled ?? taxipress.enabled) ? [{ id: "taxipress", module: "ride.taxipress", label: "Taxipress", icon: Bus, sub: taxipress.enabled ? "Book a seat" : "No routes yet", href: "/ride/taxipress" }] : []),
     tiers
       ? { id: "car", module: "ride.car", label: "Car", icon: Car, sub: nearbyCars ? `${nearbyCars} nearby` : `from ${tiers.minimumFare.toLocaleString("en-UG")}`, prefer: "car" }
       : { id: "car", module: "ride.car", label: "Car", icon: Car, sub: "Book a car", href: "/ride/car" },

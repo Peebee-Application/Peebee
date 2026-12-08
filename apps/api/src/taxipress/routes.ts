@@ -73,6 +73,7 @@ async function customerConfig(c: Context) {
   const ready = await detailsReady();
   const columns = await detailsColumnsReady();
   return c.json({
+    serviceEnabled: settings.enabled,
     enabled: routes.length > 0,
     vipFareMarkupPercent: settings.vipFareMarkupPercent,
     routes: routes.map((r, i) => ({

@@ -114,6 +114,8 @@ export type TaxipressConfig = {
   returnRefundPercent?:number;
   numberedSeatsEnabled?: boolean;
   seatHoldSeconds?: number;
+  /** The service switch, independent of route availability. Older servers may omit it. */
+  serviceEnabled?: boolean;
   /** True only when staff switched it on and at least one route is running. */
   enabled: boolean;
   routes: Array<{
