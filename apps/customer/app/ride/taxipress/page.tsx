@@ -60,7 +60,9 @@ export default function TaxipressPage() {
       </header>
 
       {!taxipress.enabled ? (
-        <p className="text-sm text-ink-500" role="status">TaxiPress isn&apos;t running right now.</p>
+        <p className="text-sm text-ink-500" role="status">
+          {taxipress.serviceEnabled ? "No routes available yet." : "TaxiPress isn’t running right now."}
+        </p>
       ) : (
         <ul className="space-y-3">
           {cards.map((card) => {
