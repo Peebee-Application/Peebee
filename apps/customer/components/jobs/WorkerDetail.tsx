@@ -144,6 +144,7 @@ function Hero({ w, role, onShare }: { w: TalentWorker; role: string; onShare: ()
   const router = useRouter();
   const img = useRef<HTMLImageElement | null>(null);
   const photo = workerPhotoSrc(w) ?? mediaSrc(w.coverUrl);
+  const hasRating = w.rating != null && w.ratingCount > 0;
 
   useEffect(() => {
     const el = img.current;
@@ -184,13 +185,19 @@ function Hero({ w, role, onShare }: { w: TalentWorker; role: string; onShare: ()
         <div><button type="button" className="hp-circle" aria-label="Share" onClick={onShare}><Share2 size={20} aria-hidden /></button></div>
       </div>
       <div className="hp-info">
-        {w.verified ? <span className="hp-ver"><BadgeCheck size={16} strokeWidth={2.4} aria-hidden />Verified</span> : null}
+        {w.verified || hasRating || w.distanceKm != null ? (
+          <div className="hp-badges">
+            {w.verified ? <span className="hp-ver"><BadgeCheck size={16} strokeWidth={2.4} aria-hidden />Verified</span> : null}
+            {hasRating ? (
+              <span className="hp-rate" aria-label={`Rated ${w.rating!.toFixed(1)} from ${w.ratingCount} ${w.ratingCount === 1 ? "review" : "reviews"}`}>
+                <Star size={14} className="hp-star" aria-hidden />{w.rating!.toFixed(1)} <span className="hp-rate-count" aria-hidden>({w.ratingCount})</span>
+              </span>
+            ) : null}
+            {w.distanceKm != null ? <span className="hp-dist"><MapPin size={16} aria-hidden />{w.distanceKm < 1 ? "Under 1" : w.distanceKm.toFixed(1).replace(/\.0$/, "")} km</span> : null}
+          </div>
+        ) : null}
         <h1>{w.name}</h1>
         <p className="hp-role">{[role, w.area].filter(Boolean).join(" · ")}</p>
-        <div className="hp-meta">
-          {w.rating != null && w.ratingCount > 0 ? <span><Star size={16} className="hp-star" aria-hidden />{w.rating.toFixed(1)} <span style={{ fontWeight: 600, opacity: .8 }}>({w.ratingCount})</span></span> : <span>New</span>}
-          {w.distanceKm != null ? <span><MapPin size={16} aria-hidden />{w.distanceKm < 1 ? "Under 1" : w.distanceKm.toFixed(1).replace(/\.0$/, "")} km</span> : null}
-        </div>
       </div>
     </section>
   );
