@@ -841,6 +841,7 @@ select:is(:focus, :focus-visible) {
 .menu-item-cart-trigger { min-width: 68px; justify-content: flex-start; gap: 7px; padding: 0 10px 0 13px; }
 .menu-item-cart-trigger__count { display: inline-flex; min-width: 23px; height: 23px; align-items: center; justify-content: center; border-radius: 999px; padding: 0 5px; background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .menu-item-back-trigger { width: 46px; }
+.menu-item-floating-controls--end { justify-content: flex-end; }
 .menu-item-detail-page__ambient {
   position: absolute;
   z-index: -1;

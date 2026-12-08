@@ -2,14 +2,13 @@
 
 import type { FoodNearbyItem } from "@peebee/shared";
 import { demoFoodPhotoPath } from "@peebee/shared/demo-food";
-import { ArrowRight, Beef, ChevronDown, Clock, CupSoda, Drumstick, EggFried, LayoutGrid, LocateFixed, MapPin, Navigation, Pizza, Plus, SlidersHorizontal, Soup, UtensilsCrossed, Wheat, type LucideIcon } from "lucide-react";
+import { Beef, Clock, CloudOff, CupSoda, Drumstick, EggFried, LayoutGrid, LocateFixed, MapPin, Navigation, Pizza, Plus, SlidersHorizontal, Soup, UtensilsCrossed, Wheat, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { api, errorMessage } from "../../lib/api";
-import { EAT_CHIPS, EAT_RADII, type EatChipId, dishHref, eatSections, kmLabel, ugx } from "../../lib/eat-home";
+import { EAT_CHIPS, EAT_RADII, type EatChipId, dishHref, eatSections, kmLabel, railIndex, ugx } from "../../lib/eat-home";
 import { getStoredCustomerCoordinates, setCachedCustomerCoordinates } from "../../lib/location";
-import { useLocationLabel } from "../../lib/use-location-label";
 import { DeliveryDistanceSheet } from "./DeliveryDistanceSheet";
 
 const CHIP_ICONS: Record<EatChipId, LucideIcon> = { all: LayoutGrid, rolex: EggFried, pilau: Soup, burger: Beef, pizza: Pizza, chicken: Drumstick, juice: CupSoda, chapati: Wheat };
@@ -51,44 +50,22 @@ function useEatLocation() {
   return { coords, state, locate };
 }
 
-function Price({ item, className }: { item: FoodNearbyItem; className: string }) {
-  return <div className={className}><small>{item.from ? "From UGX" : "UGX"}</small>{ugx(item.price)}</div>;
+/** Small "UGX" on its own line above the bold amount. */
+function Price({ item }: { item: FoodNearbyItem }) {
+  return <div className="eh-price"><small>{item.from ? "From UGX" : "UGX"}</small><b>{ugx(item.price)}</b></div>;
 }
 
 function Place({ item }: { item: FoodNearbyItem }) {
   const km = kmLabel(item.distanceKm);
-  return <div className="eh-place"><MapPin aria-hidden="true" /><b>{item.restaurantName}</b>{km && <span>· {km}</span>}</div>;
+  return <div className="eh-place"><MapPin aria-hidden="true" /><b>{item.restaurantName}</b>{km && <span>{km}</span>}</div>;
 }
 
 function Photo({ src }: { src: string | null }) {
   return src ? <img src={src} alt="" loading="lazy" decoding="async" /> : <span className="eh-noimg" aria-hidden="true"><UtensilsCrossed /></span>;
 }
 
-function FeaturedCard({ item }: { item: FoodNearbyItem }) {
-  const photo = useNearbyPhoto(item);
-  const km = kmLabel(item.distanceKm);
-  return (
-    <article className="eh-feat">
-      <Link href={dishHref(item)} className="eh-hit" aria-label={`View ${item.name} from ${item.restaurantName}`} />
-      {photo && <div className="eh-fbg" style={{ backgroundImage: `url(${JSON.stringify(photo)})` }} aria-hidden="true" />}
-      {photo ? <img className="eh-fimg" src={photo} alt="" decoding="async" /> : <span className="eh-noimg eh-noimg--feat" aria-hidden="true"><UtensilsCrossed /></span>}
-      <div className="eh-fglass" aria-hidden="true" />
-      <div className="eh-ftxt">
-        <span className="eh-fbadge">Featured</span>
-        <h3>{item.name}</h3>
-        {item.description && <p>{item.description}</p>}
-        <div className="eh-fmeta">
-          {item.prepTimeMinutes ? <span><Clock aria-hidden="true" />{item.prepTimeMinutes} min</span> : null}
-          <span><MapPin aria-hidden="true" />{item.restaurantName}{km ? ` · ${km}` : ""}</span>
-        </div>
-        <Price item={item} className="eh-fprice" />
-      </div>
-      <span className="eh-fgo" aria-hidden="true"><ArrowRight /></span>
-    </article>
-  );
-}
-
-function BestCard({ item }: { item: FoodNearbyItem }) {
+/** The listed food card, portrait 2:2.7: photo, prep time, frosted panel with name, place, price and add. */
+function RailCard({ item }: { item: FoodNearbyItem }) {
   const photo = useNearbyPhoto(item);
   return (
     <article className="eh-bc">
@@ -98,10 +75,8 @@ function BestCard({ item }: { item: FoodNearbyItem }) {
       <div className="eh-frost">
         <h3>{item.name}</h3>
         {item.description && <p>{item.description}</p>}
-        <div className="eh-frow">
-          <div className="eh-min"><Place item={item} /><Price item={item} className="eh-price" /></div>
-          <span className="eh-add" aria-hidden="true"><Plus /></span>
-        </div>
+        <Place item={item} />
+        <div className="eh-frow"><Price item={item} /><span className="eh-add" aria-hidden="true"><Plus /></span></div>
       </div>
     </article>
   );
@@ -113,18 +88,44 @@ function GridCard({ item }: { item: FoodNearbyItem }) {
     <article className="eh-gc">
       <Link href={dishHref(item)} className="eh-hit" aria-label={`View ${item.name} from ${item.restaurantName}`} />
       <Photo src={photo} />
+      {item.prepTimeMinutes ? <span className="eh-gpill"><Clock aria-hidden="true" />{item.prepTimeMinutes} min</span> : null}
       <div className="eh-frost">
         <h3>{item.name}</h3>
         <Place item={item} />
-        <div className="eh-frow"><Price item={item} className="eh-price" /><span className="eh-add" aria-hidden="true"><Plus /></span></div>
+        <div className="eh-frow"><Price item={item} /><span className="eh-add" aria-hidden="true"><Plus /></span></div>
       </div>
     </article>
   );
 }
 
+/** A full-bleed swipe row: runs to the screen edges, the first card on the page's left margin, the next one peeking. */
+function Rail({ items, label, onIndex }: { items: FoodNearbyItem[]; label: string; onIndex?: (i: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const onScroll = () => {
+    const el = ref.current;
+    const first = el?.firstElementChild as HTMLElement | null;
+    if (el && first && onIndex) onIndex(railIndex(el.scrollLeft, first.offsetWidth, 12, items.length));
+  };
+  return (
+    <div className="eh-rail" ref={ref} onScroll={onIndex ? onScroll : undefined} role="list" aria-label={label}>
+      {items.map((i) => <div key={i.id} role="listitem" className="eh-rail-item"><RailCard item={i} /></div>)}
+    </div>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div className="eh-skel" role="status" aria-label="Finding food near you">
+      <i className="eh-skel-h" />
+      <div className="eh-skel-row"><i /><i /></div>
+      <i className="eh-skel-h" />
+      <div className="eh-skel-row"><i /><i /></div>
+    </div>
+  );
+}
+
 export function EatHome() {
   const { coords, state, locate } = useEatLocation();
-  const { label } = useLocationLabel();
   const [radiusKm, setRadiusKm] = useState<number>(5);
   const [chip, setChip] = useState<EatChipId>("all");
   const [query, setQuery] = useState("");
@@ -133,8 +134,8 @@ export function EatHome() {
   const [rates, setRates] = useState<{ ratePerKm: number; minimum: number } | null>(null);
   const [result, setResult] = useState<{ items: FoodNearbyItem[]; located: boolean; paused?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   const [slide, setSlide] = useState(0);
-  const track = useRef<HTMLDivElement>(null);
 
   // Admin → Pricing: the delivery rate per km and minimum fee, for the distance sheet's estimate.
   useEffect(() => {
@@ -155,31 +156,24 @@ export function EatHome() {
       .then((res) => { if (live) { setResult(res); setError(null); } })
       .catch((err) => { if (live) setError(errorMessage(err)); });
     return () => { live = false; };
-  }, [coords?.lat, coords?.lng, state, radiusKm, q]);
+  }, [coords?.lat, coords?.lng, state, radiusKm, q, retry]);
 
   const located = !!result?.located;
   const items = result?.items ?? [];
   const { slider, best, more } = eatSections(items, (i) => !!demoFoodPhotoPath(i.id) || !!i.photoKey);
   const within = `Within ${radiusKm} km`;
-
-  const onScroll = () => {
-    const el = track.current;
-    if (el) setSlide(Math.round(el.scrollLeft / Math.max(1, el.clientWidth)));
-  };
-  const pickChip = (id: EatChipId) => { setChip(id); setQuery(""); setTerm(""); setSlide(0); track.current?.scrollTo({ left: 0 }); };
+  const tryAgain = () => { setError(null); setResult(null); setRetry((n) => n + 1); };
+  const pickChip = (id: EatChipId) => { setChip(id); setQuery(""); setTerm(""); setSlide(0); };
 
   return (
     <div className="eh">
-      <div className="eh-top">
-        <button type="button" className="eh-loc" onClick={locate} aria-label={located ? `Location: ${label ?? "Your location"}. Tap to refresh` : "Set your location"}>
-          <MapPin className="eh-pin" aria-hidden="true" /><span>{coords ? label ?? "Your location" : "Set location"}</span><ChevronDown className="eh-cv" aria-hidden="true" />
-        </button>
+      <div className="eh-titlerow">
+        <h1 className="page-title">Eat</h1>
         <button type="button" className="eh-rad" aria-label={`Delivery distance: ${within}`} aria-haspopup="dialog" aria-expanded={distanceOpen} onClick={() => setDistanceOpen(true)}>
           {located ? <Navigation aria-hidden="true" /> : <SlidersHorizontal aria-hidden="true" />}
           {within}
         </button>
       </div>
-      <h1 className="page-title mt-3">Eat</h1>
 
       <FilterSearchDock className="mt-4">
         <FilterSearchBar
@@ -218,33 +212,42 @@ export function EatHome() {
           <button type="button" onClick={locate}>Use my location</button>
         </div>
       )}
-      {result?.paused && <p role="status" className="eh-empty">Food ordering is currently paused by the platform.</p>}
-      {error && <div role="alert" className="eh-empty"><b>Couldn’t load dishes.</b><p>{error}</p></div>}
-      {!error && !result && <p role="status" className="eh-empty">Finding food near you…</p>}
+      {result?.paused && <div role="status" className="eh-state"><span className="eh-state-ic"><UtensilsCrossed aria-hidden="true" /></span><b>Food ordering is paused</b><p>The platform has paused food orders for now.</p></div>}
+      {error && (
+        <div role="alert" className="eh-state">
+          <span className="eh-state-ic"><CloudOff aria-hidden="true" /></span>
+          <b>Couldn’t load dishes</b>
+          <p title={error}>Check your connection and try again.</p>
+          <button type="button" onClick={tryAgain}>Try again</button>
+        </div>
+      )}
+      {!error && !result && <Skeleton />}
       {!error && result && !result.paused && items.length === 0 && (
-        <div className="eh-empty"><b>{q ? `No ${q} ${located ? `within ${radiusKm} km` : "right now"}.` : located ? `Nothing open within ${radiusKm} km yet.` : "Nothing open right now."}</b>
-          <p>{located && radiusKm < 10 ? "Try a wider distance or another dish." : "Try another dish or check back soon."}</p></div>
+        <div className="eh-state" role="status">
+          <span className="eh-state-ic"><UtensilsCrossed aria-hidden="true" /></span>
+          <b>{q ? `No ${q} ${located ? `within ${radiusKm} km` : "right now"}` : located ? `Nothing open within ${radiusKm} km yet` : "Nothing open right now"}</b>
+          <p>{located && radiusKm < 10 ? "Try a wider distance or another dish." : "Try another dish or check back soon."}</p>
+        </div>
       )}
 
       {slider.length > 0 && (
-        <>
-          <div className="eh-track" ref={track} onScroll={onScroll} aria-label="Featured dishes">
-            {slider.map((i) => <FeaturedCard key={i.id} item={i} />)}
-          </div>
+        <section aria-label="Featured">
+          <div className="eh-sec"><h2>Featured</h2>{slider.length > 1 && <small>Swipe for more</small>}</div>
+          <Rail key={q} items={slider} label="Featured dishes" onIndex={setSlide} />
           {slider.length > 1 && <div className="eh-dots" aria-hidden="true">{slider.map((i, n) => <i key={i.id} className={n === slide ? "is-on" : ""} />)}</div>}
-        </>
+        </section>
       )}
       {best.length > 0 && (
-        <>
+        <section aria-label={located ? "Best food near you" : "Open now"}>
           <div className="eh-sec"><h2>{located ? "Best food near you" : "Open now"}</h2>{located && <small>{within}</small>}</div>
-          {best.map((i) => <BestCard key={i.id} item={i} />)}
-        </>
+          <Rail key={q} items={best} label={located ? "Best food near you" : "Open now"} />
+        </section>
       )}
       {more.length > 0 && (
-        <>
+        <section aria-label={located ? `More within ${radiusKm} km` : "More to try"}>
           <div className="eh-sec"><h2>{located ? `More within ${radiusKm} km` : "More to try"}</h2><small>{more.length} dish{more.length === 1 ? "" : "es"}</small></div>
           <div className="eh-grid">{more.map((i) => <GridCard key={i.id} item={i} />)}</div>
-        </>
+        </section>
       )}
     </div>
   );

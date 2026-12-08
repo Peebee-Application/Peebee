@@ -1,0 +1,6 @@
+/* Food cart pull-up (components/food/FoodCartSheet.tsx): Buy's cart-reveal sheet, grouped by venue. */
+.food-cart-grab { display: block; width: 44px; height: 5px; margin: 10px auto 0; border-radius: 999px; background: rgb(var(--color-ink) / .25); position: absolute; left: 50%; translate: -50% 0; top: clamp(78px, 13dvh, 124px); }
+.food-cart-group + .food-cart-group { border-top: 1px solid var(--border-faint); margin-top: 4px; padding-top: 14px; }
+.food-cart-group__name { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; color: rgb(var(--color-gold-400)); font-size: 14px; font-weight: 700; }
+.food-cart-group__name svg { flex: none; }
+.food-cart-layer .cart-reveal-quantity button:disabled { opacity: .35; }
