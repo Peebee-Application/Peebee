@@ -2,14 +2,14 @@
  * Hire person profile (D-hybrid). Full-bleed portrait hero with parallax, a stats card that overlaps it,
  * one segmented tab block, a work gallery and reels. Side margin lives in --hire-pad (24px on this screen only).
  */
-.hp { --hire-pad: 24px; --hp-hero: 548px; position: relative; box-sizing: border-box; max-width: 32rem; margin: 0 auto; padding-bottom: calc(96px + env(safe-area-inset-bottom)); color: rgb(var(--color-ink)); }
+.hp { --hire-pad: 24px; --hp-hero-ratio: 1 / 1.3; position: relative; box-sizing: border-box; max-width: 32rem; margin: 0 auto; padding-bottom: calc(96px + env(safe-area-inset-bottom)); color: rgb(var(--color-ink)); }
 .hp *, .hp *::before, .hp *::after { box-sizing: border-box; }
 .hp h1, .hp h2, .hp h3, .hp p { margin: 0; }
 .hp svg { display: block; flex: none; }
 .hp img, .hp video { display: block; }
 
 /* Hero: full-bleed, never padded. The image moves at ~0.45x the scroll and grows slightly. */
-.hp-hero { position: relative; height: var(--hp-hero); border-radius: 0 0 40px 40px; overflow: hidden; background: #1b1b1b; color: #fff; isolation: isolate; }
+.hp-hero { position: relative; width: 100%; aspect-ratio: var(--hp-hero-ratio); container-type: inline-size; border-radius: 0 0 40px 40px; overflow: hidden; background: #1b1b1b; color: #fff; isolation: isolate; }
 .hp-hero-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; transform-origin: 50% 0; will-change: transform; backface-visibility: hidden; }
 .hp-hero-fallback { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(120% 80% at 50% 20%, rgb(var(--color-gold) / .35), #141414 70%); font-size: 120px; font-weight: 800; color: rgb(var(--color-gold)); }
 .hp-hero::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgb(10 10 10 / .42) 0%, transparent 22%, transparent 40%, rgb(10 10 10 / .92) 100%); }
@@ -19,17 +19,21 @@
 .hp-info { position: absolute; z-index: 2; left: var(--hire-pad); right: var(--hire-pad); bottom: 72px; }
 .hp-info h1 { margin-top: 12px; font-size: 40px; line-height: 1.02; font-weight: 800; letter-spacing: -.035em; overflow-wrap: anywhere; }
 .hp-role { margin-top: 8px !important; font-size: 18px; font-weight: 600; color: rgb(255 255 255 / .86); }
-.hp-meta { margin-top: 12px; display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 700; }
-.hp-meta span { display: inline-flex; align-items: center; gap: 4px; }
+/* Badge row above the name: Verified pill, then the rating as a matching glass pill beside it. */
+.hp-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; }
+.hp-badges > span { display: inline-flex; align-items: center; gap: 4px; }
+.hp-rate { height: 28px; padding: 0 12px 0 10px; border-radius: 999px; background: rgb(10 10 10 / .46); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgb(255 255 255 / .18); color: #fff; }
+.hp-rate-count { font-weight: 600; opacity: .82; }
+.hp-dist { height: 28px; font-size: 15px; font-weight: 700; padding: 0 2px; }
 .hp-star { color: rgb(var(--color-gold)); fill: rgb(var(--color-gold)); }
 .hp-ver { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 12px 0 8px; border-radius: 999px; background: rgb(var(--color-gold)); color: #0a0a0a; font-size: 13px; font-weight: 800; }
 
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: scroll()) {
-    .hp-hero-img { animation: hp-parallax linear both; animation-timeline: scroll(nearest block); animation-range: 0 var(--hp-hero); }
+    .hp-hero-img { animation: hp-parallax linear both; animation-timeline: scroll(nearest block); animation-range: 0 calc(100cqw * 1.3); }
   }
 }
-@keyframes hp-parallax { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(0, calc(var(--hp-hero) * .45), 0) scale(1.08); } }
+@keyframes hp-parallax { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(0, 45%, 0) scale(1.08); } }
 
 /* Cards and blocks sit on --hire-pad. */
 .hp-card { border-radius: 24px; background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); box-shadow: var(--shadow-card); }
@@ -40,6 +44,8 @@
 .hp-stats span { font-size: 13px; font-weight: 650; color: rgb(var(--color-ink-500)); }
 
 .hp-tabs { display: flex; margin: 20px var(--hire-pad) 0; padding: 4px; height: 56px; border-radius: 24px; background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); box-shadow: var(--shadow-card); }
+/* The shared .filter-bar.filter-bar sets margin-inline: 0; keep the tab strip inset like the stats card. */
+.hp .filter-bar.hp-tabs { margin-inline: var(--hire-pad); }
 .hp-tabs button { flex: 1; min-width: 0; height: 48px; border: 0; border-radius: 20px; background: transparent; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 16px; font-weight: 700; color: rgb(var(--color-ink)); }
 .hp-tabs button[aria-selected="true"] { background: rgb(var(--color-gold)); color: #0a0a0a; }
 .hp-tabs i { font-style: normal; font-size: 13px; font-weight: 700; opacity: .72; }
@@ -119,4 +125,4 @@
 .hp-viewer-pair figure { margin: 0; position: relative; }
 .hp-viewer-pair figcaption { position: absolute; left: 8px; top: 8px; height: 24px; padding: 0 10px; border-radius: 999px; display: inline-flex; align-items: center; background: rgb(10 10 10 / .6); font-size: 12px; font-weight: 700; }
 
-.hp-skel { height: var(--hp-hero); border-radius: 0 0 40px 40px; background: rgb(var(--surface-muted)); }
+.hp-skel { width: 100%; aspect-ratio: var(--hp-hero-ratio); border-radius: 0 0 40px 40px; background: rgb(var(--surface-muted)); }
