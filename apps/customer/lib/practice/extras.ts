@@ -3,7 +3,7 @@ import { demoFoodMenu } from "@peebee/shared/demo-food";
 import { PRACTICE_FOOD_RESTAURANTS } from "@peebee/shared/practice-entebbe";
 import laundry from "./laundry.fixture.json";
 
-const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const at = () => new Date().toISOString();
 
 export function createExtraSimulation() {
@@ -105,8 +105,10 @@ export function createExtraSimulation() {
         return json({ messages: list });
       }
       if (method === "GET" && !workPath[2]) {
-        const result = await handlePracticeRequest("customer", path, method, body, url.searchParams).json() as { job?: WorkJob; actions: string[] };
-        if (!result.job) return json(result);
+        const upstream = await handlePracticeRequest("customer", path, method, body, url.searchParams);
+        const result = await upstream.json() as { job?: WorkJob; actions: string[]; offers?: unknown[]; timeline?: unknown[] };
+        // Keep the upstream status: a missing job is a 404, and turning it into a 200 made the job page crash on deep links.
+        if (!upstream.ok || !result.job) return json(result, upstream.ok ? 404 : upstream.status);
         const job = result.job;
         if ((job.status === "booked" || job.status === "in_progress") && !workProgress.has(job.id)) workProgress.set(job.id, Date.now());
         const age = Date.now() - (workProgress.get(job.id) ?? Date.now());
@@ -116,7 +118,7 @@ export function createExtraSimulation() {
         const saved = JSON.parse(window.localStorage.getItem("peebee_practice_work_v1") ?? '{"jobs":[]}') as { jobs: WorkJob[] };
         saved.jobs = saved.jobs.map((entry) => entry.id === job.id ? job : entry);
         window.localStorage.setItem("peebee_practice_work_v1", JSON.stringify(saved));
-        return json({ ...result, job, offers: [], timeline: [{ action: "booked", actor_kind: "customer", created_at: job.createdAt }] });
+        return json({ ...result, job, offers: result.offers ?? [], timeline: result.timeline ?? [{ action: "booked", actor_kind: "customer", created_at: job.createdAt }] });
       }
     }
     if (path.startsWith("/v1/support-chat")) {

@@ -16,6 +16,7 @@ import { WorkTopUp } from "./WorkTopUp";
 import { FixJob } from "../fix/FixJob";
 import { LaundryTracking } from "../laundry/LaundryTracking";
 import { formatUgx, formatWorkDate, hoursLabel, isActiveStatus, workFailure, type WorkFailure } from "./work-utils";
+import { hasWorkJob } from "../../lib/work-job-detail-shape";
 
 type Detail = Awaited<ReturnType<typeof api.workJob>>;
 type Panel = "cancel" | "decline" | "problem" | null;
@@ -64,6 +65,11 @@ export function WorkJobDetail({ id }: { id: string }) {
   const refresh = useCallback(async () => {
     try {
       const d = await api.workJob(id);
+      // A 200 without a job (a practice or cached copy of a not-found body) is a missing job, not something to render.
+      if (!hasWorkJob(d)) {
+        if (!detailRef.current) setMissing(true);
+        return;
+      }
       detailRef.current = d;
       setDetail(d);
       setLoadFailure(null);
@@ -91,19 +97,19 @@ export function WorkJobDetail({ id }: { id: string }) {
     [refresh],
   );
 
-  if (detail?.job.service.type === "fix") {
+  if (detail?.job?.service?.type === "fix") {
     return <FixJob detail={detail} settings={settings} onChanged={refresh} />;
   }
 
   return (
     <WorkPage
-      eyebrow={detail?.job.laundry ? undefined : "Peebee Work"}
-      title={detail?.job.laundry ? (detail.job.service.name || "Laundry") : "Job"}
+      eyebrow={detail?.job?.laundry ? undefined : "Peebee Work"}
+      title={detail?.job?.laundry ? (detail.job.service?.name || "Laundry") : "Job"}
       backHref="/services/work"
       backLabel="Back to my jobs"
     >
       {missing ? (
-        <UnavailablePanel title="Job not found" message="We couldn't find that job. It may belong to another account." backHref="/services/work" />
+        <UnavailablePanel title="Job not found" message="We couldn't find that job. It may belong to another account." backHref="/services/work" backLabel="Back to my jobs" />
       ) : loadFailure ? (
         <div className="space-y-3">
           <Notice failure={loadFailure} />
