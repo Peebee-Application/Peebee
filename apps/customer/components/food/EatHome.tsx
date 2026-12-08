@@ -7,12 +7,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { api, errorMessage } from "../../lib/api";
-import { EAT_CHIPS, type EatChipId, dishHref, eatSections, kmLabel, ugx } from "../../lib/eat-home";
+import { EAT_CHIPS, EAT_RADII, type EatChipId, dishHref, eatSections, kmLabel, ugx } from "../../lib/eat-home";
 import { getStoredCustomerCoordinates, setCachedCustomerCoordinates } from "../../lib/location";
 import { useLocationLabel } from "../../lib/use-location-label";
+import { DeliveryDistanceSheet } from "./DeliveryDistanceSheet";
 
 const CHIP_ICONS: Record<EatChipId, LucideIcon> = { all: LayoutGrid, rolex: EggFried, pilau: Soup, burger: Beef, pizza: Pizza, chicken: Drumstick, juice: CupSoda, chapati: Wheat };
-const RADII = [2, 5, 10] as const;
 
 function useNearbyPhoto(item: FoodNearbyItem) {
   const demo = demoFoodPhotoPath(item.id);
@@ -129,11 +129,20 @@ export function EatHome() {
   const [chip, setChip] = useState<EatChipId>("all");
   const [query, setQuery] = useState("");
   const [term, setTerm] = useState("");
-  const [showFilters, setShowFilters] = useState(false);
+  const [distanceOpen, setDistanceOpen] = useState(false);
+  const [rates, setRates] = useState<{ ratePerKm: number; minimum: number } | null>(null);
   const [result, setResult] = useState<{ items: FoodNearbyItem[]; located: boolean; paused?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [slide, setSlide] = useState(0);
   const track = useRef<HTMLDivElement>(null);
+
+  // Admin → Pricing: the delivery rate per km and minimum fee, for the distance sheet's estimate.
+  useEffect(() => {
+    let live = true;
+    api.getSettings().then(({ settings }) => { if (live) setRates({ ratePerKm: settings.deliveryRatePerKm, minimum: settings.minimumDeliveryFee }); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const closeDistance = useCallback(() => setDistanceOpen(false), []);
 
   useEffect(() => { const t = setTimeout(() => setTerm(query.trim()), 300); return () => clearTimeout(t); }, [query]);
 
@@ -165,7 +174,7 @@ export function EatHome() {
         <button type="button" className="eh-loc" onClick={locate} aria-label={located ? `Location: ${label ?? "Your location"}. Tap to refresh` : "Set your location"}>
           <MapPin className="eh-pin" aria-hidden="true" /><span>{coords ? label ?? "Your location" : "Set location"}</span><ChevronDown className="eh-cv" aria-hidden="true" />
         </button>
-        <button type="button" className="eh-rad" aria-label="Distance filter" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
+        <button type="button" className="eh-rad" aria-label={`Delivery distance: ${within}`} aria-haspopup="dialog" aria-expanded={distanceOpen} onClick={() => setDistanceOpen(true)}>
           {located ? <Navigation aria-hidden="true" /> : <SlidersHorizontal aria-hidden="true" />}
           {within}
         </button>
@@ -188,16 +197,18 @@ export function EatHome() {
           searchAriaLabel="Search dishes or places"
         />
       </FilterSearchDock>
-      {showFilters && (
-        <>
-        <div className="filter-bar eh-filters" role="group" aria-label="Distance">
-          {RADII.map((r) => (
-            <button key={r} type="button" className={`eh-chip ${radiusKm === r ? "is-on" : ""}`} aria-pressed={radiusKm === r} disabled={!located}
-              onClick={() => { setRadiusKm(r); setShowFilters(false); }}>Within {r} km</button>
-          ))}
-        </div>
-        {!located && <p className="eh-note">Set your location to filter by distance.</p>}
-        </>
+      {distanceOpen && (
+        <DeliveryDistanceSheet
+          km={radiusKm}
+          stops={EAT_RADII}
+          coords={coords}
+          located={located}
+          ratePerKm={rates?.ratePerKm ?? null}
+          minimumFee={rates?.minimum ?? null}
+          onApply={(km) => { setRadiusKm(km); setDistanceOpen(false); }}
+          onClose={closeDistance}
+          onLocate={locate}
+        />
       )}
 
       {state !== "locating" && !located && result && !result.paused && (

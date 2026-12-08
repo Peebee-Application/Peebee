@@ -1,0 +1,60 @@
+/* Eat home "Within N km" sheet (components/food/DeliveryDistanceSheet.tsx). Home's finish: the store-details sheet surface,
+   22px heading, soft surface cards, gold pill. Existing tokens only; the blue "you are here" dot is the map convention. */
+.fd-root{position:fixed;inset:0;z-index:60;font-family:var(--font-page-title),Roboto,system-ui,sans-serif;color:rgb(var(--color-ink))}
+.fd-dim{position:absolute;inset:0;background:rgba(10,10,10,.38);animation:fd-fade 220ms ease both}
+.fd-sheet{position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:28rem;max-height:calc(100dvh - 72px);display:flex;flex-direction:column;overflow:hidden;isolation:isolate;
+  padding:0 16px calc(22px + env(safe-area-inset-bottom));border-radius:32px 32px 0 0;
+  background:radial-gradient(ellipse 260px 120px at 50% 0,rgb(var(--color-gold)/.14),transparent 80%),linear-gradient(180deg,rgb(var(--surface-card)) 0%,rgb(var(--color-cream)) 30%);
+  border-top:1px solid rgb(255 255 255/.65);box-shadow:0 -16px 48px -12px rgba(10,10,10,.3),0 -2px 10px rgba(10,10,10,.06);
+  transition:transform 280ms cubic-bezier(.2,.8,.2,1);animation:fd-rise 320ms cubic-bezier(.2,.8,.2,1) both;overscroll-behavior:contain}
+.fd-sheet.is-dragging{transition:none}
+:root[data-theme="dark"] .fd-sheet{border-top-color:rgb(255 255 255/.12);box-shadow:0 -16px 48px -12px rgba(0,0,0,.7)}
+.fd-root h2,.fd-root p{margin:0}
+.fd-root :is(button,[role="slider"]):focus-visible{outline:3px solid rgb(var(--color-gold));outline-offset:3px}
+.fd-drag{flex:none;touch-action:none;cursor:grab}
+.fd-grab{display:flex;justify-content:center;padding-top:10px}
+.fd-grab i{display:block;width:44px;height:5px;border-radius:999px;background:rgb(var(--color-ink-500)/.38)}
+.fd-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 4px 14px}
+.fd-top h2{font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.02em}
+.fd-close{width:44px;height:44px;flex:none;border-radius:50%;display:grid;place-items:center;background:rgb(var(--surface-card));border:1px solid var(--border-faint);box-shadow:var(--shadow-card);color:rgb(var(--color-ink))}
+
+/* One clean rounded shape: tiles, circle and attribution are all clipped inside. */
+.fd-map{position:relative;flex:none;height:clamp(220px,calc(100dvh - 430px),440px);border-radius:26px;overflow:hidden;isolation:isolate;transform:translateZ(0);
+  background:rgb(var(--surface-muted));border:1px solid var(--border-faint);box-shadow:var(--shadow-card)}
+.fd-map .leaflet-container{background:rgb(var(--surface-muted));font-family:inherit}
+.fd-map .leaflet-control-attribution{font-size:10px;border-radius:8px 0 0 0}
+.fd-map-wait{width:100%;height:100%;background:rgb(var(--surface-muted))}
+.fd-you-wrap{background:none;border:0}
+.fd-you{display:block;width:22px;height:22px;border-radius:50%;background:rgb(28 92 214);border:3.5px solid #fff;box-shadow:0 0 0 8px rgb(28 92 214/.18),0 3px 8px rgb(0 0 0/.3)}
+.fd-unset{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:24px;text-align:center}
+.fd-unset svg{width:30px;height:30px;color:rgb(var(--color-gold));margin-bottom:4px}
+.fd-unset b{font-size:18px;font-weight:700}
+.fd-unset p{font-size:14px;line-height:1.4;color:rgb(var(--color-ink-500))}
+.fd-unset button{margin-top:10px;min-height:44px;padding:0 20px;border-radius:999px;background:rgb(var(--color-ink));color:rgb(var(--color-cream));font-size:15px;font-weight:650;border:0}
+
+.fd-read{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:24px 8px 0}
+.fd-read.is-off{opacity:.45}
+.fd-km{font-size:44px;font-weight:800;letter-spacing:-.035em;line-height:1;font-variant-numeric:tabular-nums}
+.fd-km small{font-size:22px;font-weight:650;margin-left:5px;letter-spacing:0;color:rgb(var(--color-ink)/.75)}
+.fd-fee{text-align:right}
+.fd-fee span{display:block;font-size:13px;font-weight:600;color:rgb(var(--color-ink-500))}
+.fd-fee b{display:block;margin-top:3px;font-size:28px;font-weight:800;letter-spacing:-.02em;line-height:1;font-variant-numeric:tabular-nums}
+.fd-fee b small{font-size:14px;font-weight:700;margin-right:5px;letter-spacing:.02em;color:rgb(var(--color-ink)/.6)}
+
+/* 48px tall touch target around an 8px track. */
+.fd-slider{position:relative;flex:none;height:48px;margin:14px 18px 0;touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent;border-radius:999px}
+.fd-slider[aria-disabled="true"]{cursor:default;opacity:.45}
+.fd-trk{position:absolute;left:0;right:0;top:50%;height:8px;margin-top:-4px;border-radius:999px;background:rgb(var(--color-ink)/.12);overflow:hidden}
+.fd-fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:rgb(var(--color-gold));transition:width 200ms cubic-bezier(.2,.8,.2,1)}
+.fd-hnd{position:absolute;top:50%;width:38px;height:38px;margin:-19px 0 0 -19px;border-radius:50%;background:rgb(var(--surface-card));border:4px solid rgb(var(--color-gold));box-shadow:0 4px 14px rgb(0 0 0/.22);transition:left 200ms cubic-bezier(.2,.8,.2,1)}
+
+.fd-go{flex:none;margin-top:20px;min-height:58px;border-radius:999px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:17px;font-weight:750;border:0;
+  background:rgb(var(--color-gold));color:rgb(var(--color-ink-gold));box-shadow:var(--shadow-glow-gold);transition:transform 150ms}
+.fd-go:active{transform:scale(.98)}
+.fd-go:disabled{opacity:.5;box-shadow:none}
+
+@keyframes fd-rise{from{translate:0 100%}to{translate:0 0}}
+@keyframes fd-fade{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){
+  .fd-sheet,.fd-dim,.fd-fill,.fd-hnd,.fd-go{animation:none;transition:none}
+}

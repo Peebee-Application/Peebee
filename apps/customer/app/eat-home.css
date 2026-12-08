@@ -18,8 +18,6 @@
 .eh-search input::placeholder{color:rgb(var(--color-ink-500))}
 .eh-filt{margin-left:auto;width:44px;height:44px;border-radius:14px;background:#0a0a0a;color:rgb(224 185 61);display:grid;place-items:center;border:0;flex:none}
 :root[data-theme="dark"] .eh-filt{background:rgb(var(--color-gold));color:#0a0a0a}
-.eh-filters{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.eh-filters .eh-chip:disabled{opacity:.5}
-.eh-note{width:100%;margin:2px 0 0;font-size:12px;color:rgb(var(--color-ink-500))}
 .eh-chips{display:flex;gap:8px;margin:14px -17px 0;padding:0 17px 4px;overflow-x:auto;scrollbar-width:none}.eh-chips::-webkit-scrollbar{display:none}
 .eh-chip{flex:none;display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 14px 0 12px;border-radius:999px;background:rgb(var(--surface-card)/.8);border:1px solid var(--border-faint);color:inherit;font-size:14px;font-weight:600;white-space:nowrap}
 .eh-chip svg{width:17px;height:17px;stroke-width:1.9}
