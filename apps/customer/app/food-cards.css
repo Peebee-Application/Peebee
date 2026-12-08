@@ -190,3 +190,54 @@
 .fc-feature__left { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
 .fc-feature__left .fc-price { margin-top: 0; }
 .fc-feature__left .fc-meta:empty { display: none; }
+
+/* ── Venue page v2 (approved Food mockups): portrait 2:2.7 cards ─────────
+ * One rounded shape: overflow + isolation + clip-path keep the photo, gradient and frosted panel inside the
+ * card's edge, so no corner pokes out. Price: small "UGX" on its own line over the bold amount, left-aligned,
+ * with the add pill lined up with the amount. Category pages (FoodSubHome) keep their own cards. */
+.fc-heading { margin: 0; font-size: 22px; font-weight: 650; line-height: 1.2; letter-spacing: -.01em; color: rgb(var(--color-ink)); }
+.fc-card--portrait, .fc-card--menu { overflow: hidden; clip-path: inset(0 round var(--fc-radius)); transform: translateZ(0); }
+.fc-card--portrait:has(.fc-hit:focus-visible), .fc-card--menu:has(.fc-hit:focus-visible) { clip-path: none; }
+.fc-card--portrait:has(.fc-hit:active), .fc-card--menu:has(.fc-hit:active) { transform: scale(.98); }
+.fc-card--portrait { --fc-frame: 0px; width: min(52vw, 200px); aspect-ratio: 2 / 2.7; padding: 0; }
+:root[data-theme="dark"] .fc-card--portrait { --fc-frame: 0px; }
+.fc-card--portrait .fc-feature__media { inset: 0; border-radius: inherit; }
+.fc-card--portrait .fc-feature__body { left: 0; right: 0; bottom: 0; padding: 14px 12px 12px 16px; }
+.fc-card--portrait .fc-feature__body .fc-name { font-size: 20px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.fc-card--portrait .fc-feature__body .fc-desc { -webkit-line-clamp: 2; }
+.fc-card--portrait .fc-row, .fc-card--menu .fc-row { align-items: flex-end; }
+.fc-card--portrait .fc-overlay--left, .fc-card--menu .fc-overlay--left { top: 12px; left: 12px; }
+.fc-card--portrait .fc-overlay--right, .fc-card--menu .fc-overlay--right { top: 12px; right: 12px; }
+.fc-card--portrait .fc-price, .fc-card--menu .fc-price { flex-direction: column; align-items: flex-start; gap: 0; margin-top: 0; line-height: 1; }
+.fc-card--portrait .fc-price__ccy, .fc-card--menu .fc-price__ccy { display: block; margin: 0 0 3px; font-size: 10px; font-weight: 700; letter-spacing: .06em; line-height: 1; }
+.fc-card--portrait .fc-price__amount, .fc-card--menu .fc-price__amount { line-height: 1; }
+
+.fc-card--menu { --fc-radius: 24px; --fc-inset: 7px; display: block; padding: 0; aspect-ratio: 2 / 2.7; container-type: inline-size; }
+.fc-menu__media {
+  position: absolute; inset: 0; overflow: hidden; border-radius: inherit;
+  background: linear-gradient(160deg, rgb(var(--surface-muted)), rgb(var(--color-gold) / .14)); color: rgb(var(--color-gold));
+}
+.fc-menu__media.is-empty { display: flex; align-items: flex-start; justify-content: center; padding-top: 26%; }
+.fc-menu__media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 500ms var(--ease-out-expo, cubic-bezier(.16,1,.3,1)); }
+.fc-card--menu:hover .fc-menu__media img { transform: scale(1.04); }
+/* Frosted panel, radius concentric with the card's. */
+.fc-menu__panel {
+  position: absolute; z-index: 2; left: var(--fc-inset); right: var(--fc-inset); bottom: var(--fc-inset);
+  display: flex; flex-direction: column; padding: 10px 10px 10px 12px; pointer-events: none;
+  border-radius: calc(var(--fc-radius) - var(--fc-inset)); border: 1px solid rgb(255 255 255 / .5);
+  background: rgb(255 255 255 / .76); -webkit-backdrop-filter: blur(20px) saturate(140%); backdrop-filter: blur(20px) saturate(140%);
+}
+:root[data-theme="dark"] .fc-menu__panel { background: rgb(18 18 18 / .62); border-color: rgb(255 255 255 / .12); }
+.fc-card--menu .fc-name { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 15px; font-weight: 750; line-height: 1.2; }
+.fc-card--menu .fc-row { margin-top: 8px; gap: 4px; }
+.fc-card--menu .fc-price__ccy { color: var(--fc-name); opacity: .65; }
+.fc-card--menu .fc-price__amount { font-size: 15px; font-weight: 800; }
+.fc-card--menu .fc-add { pointer-events: auto; min-height: 32px; padding: 0 9px 0 11px; gap: 3px; font-size: 12.5px; --fc-pill-bg: rgb(var(--color-gold)); --fc-pill-ink: #0a0a0a; }
+.fc-card--menu .fc-add:disabled { --fc-pill-bg: rgb(var(--surface-muted)); --fc-pill-ink: rgb(var(--color-ink)); }
+.fc-card--menu .fc-add__qty { min-width: 18px; height: 18px; font-size: 11px; }
+@container (max-width: 150px) { .fc-card--menu .fc-add > span:not(.fc-add__qty) { display: none; } .fc-card--menu .fc-add { padding: 0 8px; } }
+@media (prefers-reduced-motion: reduce) {
+  .fc-menu__media img { transition: none; }
+  .fc-card--portrait:has(.fc-hit:active), .fc-card--menu:has(.fc-hit:active) { transform: none; }
+  .fc-card--menu:hover .fc-menu__media img { transform: none; }
+}

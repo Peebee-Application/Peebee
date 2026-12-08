@@ -50,3 +50,9 @@ export function deliveryEstimate(km: number, ratePerKm: number | null | undefine
 export function radiusValueText(km: number, fee: number | null): string {
   return `${km} kilometre${km === 1 ? "" : "s"}${fee != null ? `, estimated delivery UGX ${ugx(fee)}` : ""}`;
 }
+
+/** Which card of a snapping rail is in front, from its scroll position (for the dots). */
+export function railIndex(scrollLeft: number, cardWidth: number, gap: number, count: number): number {
+  if (count <= 0 || cardWidth <= 0) return 0;
+  return Math.min(count - 1, Math.max(0, Math.round(scrollLeft / (cardWidth + gap))));
+}

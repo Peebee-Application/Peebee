@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FoodNearbyItem } from "@peebee/shared";
-import { EAT_RADII, deliveryEstimate, dishHref, eatSections, kmLabel, nearestStop, radiusValueText } from "./eat-home";
+import { EAT_RADII, deliveryEstimate, dishHref, eatSections, kmLabel, nearestStop, radiusValueText, railIndex } from "./eat-home";
 
 const mk = (id: string, isFeatured: boolean, distanceKm: number | null) => ({ id, restaurantId: "r", name: id, isFeatured, distanceKm }) as FoodNearbyItem;
 
@@ -48,4 +48,14 @@ test("estimated delivery: km x rate, never below the minimum, shared rounding", 
   assert.equal(deliveryEstimate(5, null, 2000), null);
   assert.equal(radiusValueText(5, 5000), "5 kilometres, estimated delivery UGX 5,000");
   assert.equal(radiusValueText(2, null), "2 kilometres");
+});
+
+test("rail dots follow the card in front", () => {
+  assert.equal(railIndex(0, 200, 12, 4), 0);
+  assert.equal(railIndex(100, 200, 12, 4), 0);
+  assert.equal(railIndex(110, 200, 12, 4), 1);
+  assert.equal(railIndex(424, 200, 12, 4), 2);
+  assert.equal(railIndex(5000, 200, 12, 4), 3);
+  assert.equal(railIndex(50, 0, 12, 4), 0);
+  assert.equal(railIndex(50, 200, 12, 0), 0);
 });

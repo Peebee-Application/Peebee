@@ -14,6 +14,7 @@ import { PlaceFlow } from "../../../components/PlaceFlow";
 import { RouteSummary } from "../../../components/home/RouteSummary";
 import { placeFields, type Place } from "../../../lib/places";
 import { DishReviews } from "../../../components/DishReviews";
+import { FoodCartSheet, type FoodCartSheetGroup } from "../../../components/food/FoodCartSheet";
 import { BusinessLogo } from "../../../components/BusinessLogo";
 import { useAuth } from "../../../lib/auth-context";
 import { api, errorMessage } from "../../../lib/api";
@@ -77,16 +78,16 @@ function useMenuItemPhoto(itemId: string, hasPhoto = true, revision?:string) {
   return demoPhoto ?? (hasPhoto ? url : null);
 }
 
-function MenuItemThumb({ itemId, photoKey, revision, size = "row" }: { itemId: string; photoKey?: string | null; revision?: string; size?: "row" | "modal" }) {
+function MenuItemThumb({ itemId, photoKey, revision, size = "row" }: { itemId: string; photoKey?: string | null; revision?: string; size?: "row" | "modal" | "sheet" }) {
   const url = useMenuItemPhoto(itemId, photoKey === undefined ? true : !!photoKey, revision);
 
-  const dims = size === "row" ? "h-14 w-14 rounded-xl" : "h-64 w-full rounded-3xl";
+  const dims = size === "sheet" ? "h-full w-full" : size === "row" ? "h-14 w-14 rounded-xl" : "h-64 w-full rounded-3xl";
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src={url ?? "/brand/food-hero.webp"}
       alt={url ? "Menu item photo" : "Food illustration"}
-      className={`${dims} shrink-0 rounded-3xl object-cover ${size === "modal" ? "mb-1" : ""}`}
+      className={`${dims} shrink-0 ${size === "sheet" ? "" : "rounded-3xl "}object-cover ${size === "modal" ? "mb-1" : ""}`}
     />
   );
 }
@@ -141,8 +142,7 @@ function DishPrice({ item }: { item: MenuItem }) {
   const pricing = menuItemPricing(item);
   return (
     <span className="fc-price">
-      {pricing.from && <span className="fc-price__from">from</span>}
-      <span className="fc-price__ccy">UGX</span>
+      <span className="fc-price__ccy">{pricing.from ? "From UGX" : "UGX"}</span>
       <span className="fc-price__amount">{pricing.price.toLocaleString("en-UG")}</span>
     </span>
   );
@@ -189,7 +189,7 @@ function FeaturedDishCard(props: DishCardProps) {
   const photoUrl = useMenuItemPhoto(item.id, !!item.photo_key, item.updated_at);
   const badge = item.badge ? DISH_BADGE_LABEL[item.badge] : "Chef's pick";
   return (
-    <article className="fc-card fc-card--featured">
+    <article className="fc-card fc-card--featured fc-card--portrait">
       <button type="button" className="fc-hit" onClick={onOpen} aria-label={`View ${item.name}`} />
       <span className={`fc-feature__media ${photoUrl ? "" : "is-empty"}`} aria-hidden="true">
         {photoUrl ? <img src={photoUrl} alt="" loading="lazy" decoding="async" /> : <UtensilsCrossed size={44} />}
@@ -213,24 +213,23 @@ function FeaturedDishCard(props: DishCardProps) {
   );
 }
 
-/** General menu dish: photo inset in the top of the card, then name, short
- * muted description, price, and a meta row with a subtle "Add +" pill. */
+/** Menu dish: a portrait 2:2.7 card, the photo filling it, with a frosted panel carrying the name, price and a gold
+ * "Add +" pill. One rounded shape: photo, gradient and panel are all clipped inside it. */
 function GeneralDishCard(props: DishCardProps) {
-  const { item, insight, onOpen } = props;
+  const { item, onOpen } = props;
   const photoUrl = useMenuItemPhoto(item.id, !!item.photo_key, item.updated_at);
   return (
-    <article className="fc-card fc-card--general">
+    <article className="fc-card fc-card--menu">
       <button type="button" className="fc-hit" onClick={onOpen} aria-label={`View ${item.name}`} />
-      <span className={`fc-general__media ${photoUrl ? "" : "is-empty"}`}>
+      <span className={`fc-menu__media ${photoUrl ? "" : "is-empty"}`} aria-hidden="true">
         {photoUrl ? <img src={photoUrl} alt="" loading="lazy" decoding="async" /> : <UtensilsCrossed size={34} />}
-        {item.badge && <DishBadge label={DISH_BADGE_LABEL[item.badge]} corner="left" />}
       </span>
-      <span className="fc-general__body">
+      {item.prep_time_minutes ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{item.prep_time_minutes} min</span> : null}
+      {item.badge && <DishBadge label={DISH_BADGE_LABEL[item.badge]} corner="right" />}
+      <span className="fc-menu__panel">
         <DishName item={item} />
-        {item.description && <span className="fc-desc">{item.description}</span>}
-        <DishPrice item={item} />
         <span className="fc-row">
-          <DishMeta item={item} insight={insight} />
+          <DishPrice item={item} />
           <DishAddButton {...props} />
         </span>
       </span>
@@ -274,122 +273,6 @@ function otherRestaurantCartKeys(storagePrefix: string, currentCartKey: string):
   } catch {
     return [];
   }
-}
-
-function MenuOrderList({
-  cart,
-  itemsTotal,
-  cartCount,
-  thisName,
-  otherGroup,
-  isOpen,
-  onClose,
-  onRemoveLine,
-  onViewCart,
-}: {
-  cart: CartLine[];
-  itemsTotal: number;
-  cartCount: number;
-  /** With another restaurant combined into the same delivery, its items are listed too, under its name. */
-  thisName?: string;
-  otherGroup?: { name: string; lines: CartLine[] } | null;
-  isOpen: boolean;
-  onClose: () => void;
-  onRemoveLine: (key: string) => void;
-  onViewCart: () => void;
-}) {
-  const t = useTranslate();
-  const [portalReady, setPortalReady] = useState(false);
-
-  useEffect(() => setPortalReady(true), []);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen, onClose]);
-
-  if (!portalReady || typeof document === "undefined") return null;
-
-  const renderLine = (line: CartLine, removable: boolean) => (
-    <li className="menu-item-order-list__line" key={line.key}>
-      <MenuItemThumb itemId={line.menuItemId} photoKey={line.photoKey} revision={line.photoRevision} />
-      <span className="menu-item-order-list__copy">
-        <span className="menu-item-order-list__name" title={line.name}>{line.name}</span>
-        <span className="menu-item-order-list__meta">{line.quantity} × {formatUgx(line.unitPrice)} {t("order_each")}{line.choiceNames?.length ? ` · ${line.choiceNames.join(", ")}` : ""}</span>
-        <span className="menu-item-order-list__subtotal">{t("restaurant_subtotal")} · {formatUgx(line.unitPrice * line.quantity)}</span>
-      </span>
-      {removable && (
-        <button type="button" className="menu-item-order-list__remove" aria-label={`${t("restaurant_remove")} ${line.name}`} onClick={() => onRemoveLine(line.key)}>
-          <Trash2 size={17} strokeWidth={1.9} aria-hidden="true" />
-        </button>
-      )}
-    </li>
-  );
-
-  return createPortal(
-    <div className={`menu-item-cart-layer${isOpen ? " is-open" : ""}`} aria-hidden={!isOpen}>
-      <button type="button" className="menu-item-cart-layer__backdrop" aria-label="Close cart" tabIndex={isOpen ? 0 : -1} onClick={onClose} />
-      <aside
-        className="menu-item-cart-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="menu-item-cart-title"
-        inert={!isOpen}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="menu-item-cart-drawer__header">
-          <div>
-            <h2 id="menu-item-cart-title" className="menu-item-cart-drawer__title">{t("restaurant_your_cart")}</h2>
-            <p className="menu-item-cart-drawer__count" aria-live="polite">{t("restaurant_order_list_item_count", { count: cartCount })}</p>
-          </div>
-          <button type="button" className="menu-item-cart-drawer__close" aria-label="Close cart" onClick={onClose}>
-            <X size={21} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="menu-item-cart-drawer__body">
-          {cart.length > 0 || otherGroup?.lines.length ? (
-            <>
-              {otherGroup?.lines.length ? <p className="restaurant-cart-group__name">{otherGroup.name}</p> : null}
-              {otherGroup?.lines.length ? (
-                <ul className="menu-item-order-list__lines">
-                  {otherGroup.lines.map((line) => renderLine(line, false))}
-                </ul>
-              ) : null}
-              {otherGroup?.lines.length && cart.length > 0 ? <hr className="restaurant-cart-group__divider" /> : null}
-              {otherGroup?.lines.length && cart.length > 0 && thisName ? <p className="restaurant-cart-group__name">{thisName}</p> : null}
-              {cart.length > 0 && (
-                <ul className="menu-item-order-list__lines">
-                  {cart.map((line) => renderLine(line, true))}
-                </ul>
-              )}
-            </>
-          ) : (
-            <p className="px-1 py-3 text-sm text-ink-500">{t("restaurant_order_list_empty")}</p>
-          )}
-        </div>
-        <div className="menu-item-cart-drawer__footer">
-          <div className="menu-item-cart-drawer__total">
-            <span>{t("restaurant_items_total")}</span>
-            <strong>{formatUgx(itemsTotal)}</strong>
-          </div>
-          <div className="customer-nav-shell flex w-full items-stretch">
-            <div className="customer-nav-anchor"><button type="button" aria-label="Back to menu" onClick={onClose} className="customer-nav-anchor-button"><ChevronLeft aria-hidden /></button></div>
-            <NavAction action={{ label: t("restaurant_checkout"), disabled: cart.length === 0, onClick: onViewCart }} />
-          </div>
-        </div>
-      </aside>
-    </div>,
-    document.body,
-  );
 }
 
 function MenuItemDeckCard({ item, position, isActive, dragOffset = 0, isDragging = false, onSelect }: {
@@ -546,7 +429,7 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
                         >
                           <span>{choice.name}</span>
                           <span className="menu-item-deck__pill-price">
-                            {activeChoice ? "✓" : choice.price_delta > 0 ? `+${formatUgx(choice.price_delta)}` : "+"}
+                            {choice.price_delta > 0 ? `+${choice.price_delta.toLocaleString("en-UG")}` : ""}
                           </span>
                         </button>
                       );
@@ -748,53 +631,39 @@ function ItemDetailPage({
   item,
   items,
   categoryName,
-  cart,
-  itemsTotal,
   cartCount,
   thisName,
-  otherGroup,
   restaurantId,
   onBack,
   isDemo = false,
   isOpen = true,
-  onRemoveLine,
-  onViewCart,
+  cartOpen = false,
+  onOpenCart,
   onAdd,
 }: {
   item: MenuItem;
   items: MenuItem[];
   categoryName: string;
-  cart: CartLine[];
-  itemsTotal: number;
   cartCount: number;
   thisName?: string;
-  otherGroup?: { name: string; lines: CartLine[] } | null;
   restaurantId: string;
   onBack: () => void;
   isDemo?: boolean;
   isOpen?: boolean;
-  onRemoveLine: (key: string) => void;
-  onViewCart: () => void;
+  cartOpen?: boolean;
+  /** Opens the pull-up food cart (the same sheet as the venue page). */
+  onOpenCart: () => void;
   onAdd: (item: MenuItem, line: CartAddLine) => boolean;
 }) {
-  const t = useTranslate();
   const [activeItemId, setActiveItemId] = useState(item.id);
-  const [cartOpen, setCartOpen] = useState(false);
-  const cartTriggerRef = useRef<HTMLButtonElement>(null);
   const activeItem = items.find((row) => row.id === activeItemId) ?? item;
   const activePhoto = useMenuItemPhoto(activeItem.id, !!activeItem.photo_key, activeItem.updated_at);
-  const closeCart = useCallback(() => {
-    setCartOpen(false);
-    cartTriggerRef.current?.focus();
-  }, []);
 
   return (
     <div className="menu-item-detail-page">
-      <main className={`menu-item-detail-page__content${cartOpen ? " is-shifted" : ""}`}>
-        <div className="menu-item-floating-controls">
-          <button type="button" className="menu-item-back-trigger" aria-label={t("restaurant_back_to_menu")} onClick={onBack}>
-            <ChevronLeft size={24} aria-hidden="true" />
-          </button>
+      <main className="menu-item-detail-page__content">
+        {/* Back lives in the bottom bar; the top keeps only Share and the cart. */}
+        <div className="menu-item-floating-controls menu-item-floating-controls--end">
           <div className="flex items-center gap-2">
             <ShareButton
               target={{
@@ -805,7 +674,7 @@ function ItemDetailPage({
               label={`Share ${activeItem.name}`}
               className="menu-item-back-trigger"
             />
-            <button ref={cartTriggerRef} type="button" className="menu-item-cart-trigger" aria-label={`Open cart, ${cartCount} ${cartCount === 1 ? "item" : "items"}`} aria-expanded={cartOpen} onClick={() => setCartOpen(true)}>
+            <button type="button" className="menu-item-cart-trigger" aria-label={`Open cart, ${cartCount} ${cartCount === 1 ? "item" : "items"}`} aria-haspopup="dialog" aria-expanded={cartOpen} onClick={onOpenCart}>
               <ShoppingCart size={21} strokeWidth={2} aria-hidden="true" />
               <span className="menu-item-cart-trigger__count" aria-live="polite">{cartCount}</span>
             </button>
@@ -825,20 +694,6 @@ function ItemDetailPage({
         />
         <MenuItemDetailPanel onBack={onBack} item={activeItem} isOpen={isOpen} isDemo={isDemo} restaurantId={restaurantId} onAdd={onAdd} />
       </main>
-      <MenuOrderList
-        cart={cart}
-        itemsTotal={itemsTotal}
-        cartCount={cartCount}
-        thisName={thisName}
-        otherGroup={otherGroup}
-        isOpen={cartOpen}
-        onClose={closeCart}
-        onRemoveLine={onRemoveLine}
-        onViewCart={() => {
-          setCartOpen(false);
-          onViewCart();
-        }}
-      />
     </div>
   );
 }
@@ -1147,6 +1002,19 @@ export default function RestaurantPage() {
   function removeLine(key: string) {
     updateCart(cart.filter(l=>l.key!==key));
   }
+  function changeLineQuantity(key: string, delta: -1 | 1) {
+    updateCart(cart.map(l=>l.key===key?{...l,quantity:Math.min(50,Math.max(1,l.quantity+delta))}:l));
+  }
+  /** The combined venue's cart lives under its own key; editing it here writes it back there. */
+  function updateCombinedLines(next: CartLine[]) {
+    if (!combineOther) return;
+    const key=`${cartStoragePrefix}${combineOther.id}`;
+    if (next.length===0) { removeFoodCart(key); chooseCombine(null); setCombineOther(null); return; }
+    writeFoodCart(key,next,undefined,combineOther.name);
+    setCombineOther({...combineOther,lines:next});
+  }
+  const [cartOpen, setCartOpen] = useState(false);
+  const closeCart = useCallback(() => setCartOpen(false), []);
 
   const itemsTotal = cart.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
   const cartCount = cart.reduce((sum, l) => sum + l.quantity, 0);
@@ -1290,10 +1158,11 @@ export default function RestaurantPage() {
         : {
             tone: "cart",
             label: "Cart",
-            sublabel: `${cartCount} item${cartCount === 1 ? "" : "s"}`,
-            count: cartCount,
-            detail: formatUgx(itemsTotal),
-            onClick: openCheckout,
+            // Everything in the pull-up cart, including a venue combined into the same delivery.
+            sublabel: `${orderItemCount} item${orderItemCount === 1 ? "" : "s"}`,
+            count: orderItemCount,
+            detail: formatUgx(itemsTotal + combineOtherItemsTotal),
+            onClick: () => setCartOpen(true),
           },
   );
 
@@ -1327,6 +1196,34 @@ export default function RestaurantPage() {
           />
         );
 
+  // This venue first, then the venue joined to the same delivery.
+  const cartGroups: FoodCartSheetGroup[] = [
+    { id: "here", name: restaurant.name, lines: cart },
+    ...(combineOther ? [{ id: combineOther.id, name: combineOther.name, combined: true, lines: combineOther.lines }] : []),
+  ];
+  const linesOf = (groupId: string) => groupId === "here" ? cart : combineOther?.lines ?? [];
+  const cartSheet = (
+    <FoodCartSheet
+      isOpen={cartOpen}
+      groups={cartGroups}
+      renderPhoto={(groupId, line) => {
+        const full = linesOf(groupId).find((l) => l.key === line.key);
+        return <MenuItemThumb itemId={full?.menuItemId ?? line.key} photoKey={full?.photoKey} revision={full?.photoRevision} size="sheet" />;
+      }}
+      onClose={closeCart}
+      onQuantity={(groupId, key, delta) => {
+        if (groupId === "here") changeLineQuantity(key, delta);
+        else updateCombinedLines(linesOf(groupId).map((l) => l.key === key ? { ...l, quantity: Math.min(50, Math.max(1, l.quantity + delta)) } : l));
+      }}
+      onRemove={(groupId, key) => {
+        if (groupId === "here") removeLine(key);
+        else updateCombinedLines(linesOf(groupId).filter((l) => l.key !== key));
+      }}
+      continueDisabled={cart.length === 0}
+      onContinue={() => { setCartOpen(false); openCheckout(); }}
+    />
+  );
+
   if (itemId) {
     const item = allItems.find((row) => row.id === itemId);
     if (!item) {
@@ -1340,19 +1237,17 @@ export default function RestaurantPage() {
           item={item}
           items={categoryItems}
           categoryName={category?.name ?? t("restaurant_menu_items")}
-          cart={cart}
-          itemsTotal={checkoutItemsTotal}
           cartCount={orderItemCount}
           thisName={restaurant.name}
-          otherGroup={combineOther ? { name: combineOther.name, lines: combineOther.lines } : null}
           restaurantId={id}
           onBack={() => router.push(`/restaurants/${id}`)}
           isDemo={restaurant.is_demo}
           isOpen={!!restaurant.is_open}
-          onRemoveLine={removeLine}
-          onViewCart={openCheckout}
+          cartOpen={cartOpen}
+          onOpenCart={() => setCartOpen(true)}
           onAdd={requestAddToCart}
         />
+        {cartSheet}
         {cartSwitchDialog}
       </>
     );
@@ -1443,7 +1338,7 @@ export default function RestaurantPage() {
         <div id="food-menu" className="restaurant-profile-intro">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <h1 className="break-words text-3xl font-bold leading-tight tracking-tight text-ink">{restaurant.name}</h1>
+              <h1 className="page-title break-words">{restaurant.name}</h1>
               <p className="mt-2 truncate text-sm text-ink-500">{foodBusinessLabel(restaurant.business_type)}{restaurant.cuisine ? ` · ${restaurant.cuisine}` : ""} · {restaurant.is_open ? "Open now" : "Closed"}</p>
             </div>
             {!restaurant.is_demo&&<Link href={`/restaurants/${id}/chat`} aria-label={`${t('restaurant_chat')} ${restaurant.name}`} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full glass-panel text-white transition-transform active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold"><MessageCircle size={20}/></Link>}
@@ -1475,33 +1370,14 @@ export default function RestaurantPage() {
           </div>
         )}
 
-        {featuredItems.length>0&&<section className="mb-7 space-y-3"><div className="flex items-baseline justify-between"><h2 className="text-2xl font-bold tracking-tight text-ink">Featured</h2><span className="text-xs text-ink-500">Selected by the kitchen</span></div><DishRail label="Featured dishes">{featuredItems.map(item=><FeaturedDishCard key={item.id} {...dishProps(item)}/>)}</DishRail></section>}
-        {menuSections.length>0&&<section className="mb-6 space-y-3" aria-label="Menu"><h2 className="text-2xl font-bold tracking-tight text-ink">Menu</h2>{menuSections.map(section=><div key={section.key} className="fc-section"><h3 className="fc-section__title">{section.name}</h3><div className="fc-grid">{section.items.map(item=><GeneralDishCard key={item.id} {...dishProps(item)}/>)}</div></div>)}</section>}
+        {featuredItems.length>0&&<section className="mb-7 space-y-3"><div className="flex items-baseline justify-between"><h2 className="fc-heading">Featured</h2><span className="text-[13px] text-ink-500">Selected by the kitchen</span></div><DishRail label="Featured dishes">{featuredItems.map(item=><FeaturedDishCard key={item.id} {...dishProps(item)}/>)}</DishRail></section>}
+        {menuSections.length>0&&<section className="mb-6 space-y-3" aria-label="Menu"><h2 className="fc-heading">Menu</h2>{menuSections.map(section=><div key={section.key} className="fc-section"><h3 className="fc-section__title">{section.name}</h3><div className="fc-grid">{section.items.map(item=><GeneralDishCard key={item.id} {...dishProps(item)}/>)}</div></div>)}</section>}
         {menu.categories.length === 0 && menu.uncategorizedItems.length === 0 && (
           <p className="py-10 text-center text-sm text-ink-500">{t("restaurant_no_menu_yet")}</p>
         )}
 
 
-      {cart.length > 0 && step === "menu" && (
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-500">{t("restaurant_your_cart")}</h2>
-          <ul className="space-y-2">
-            {cart.map((l) => (
-              <li key={l.key} className="home-card flex items-center justify-between !rounded-2xl !px-3 !py-3">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-ink">
-                    {l.quantity}× {l.name}
-                  </span>
-                  <span className="block text-xs text-ink-500">{formatUgx(l.unitPrice * l.quantity)}</span>
-                </span>
-                <button onClick={() => removeLine(l.key)} className="shrink-0 text-xs font-semibold text-red-500">
-                  {t("restaurant_remove")}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {cartSheet}
       {cartSwitchDialog}
       </div>
     </div>
