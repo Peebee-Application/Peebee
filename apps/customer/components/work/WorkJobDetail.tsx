@@ -1,7 +1,8 @@
 "use client";
 
+import { STATUS_LABEL } from "./work-utils";
 import type { WorkCustomerAction, WorkJob, WorkPublicSettings } from "@peebee/shared";
-import { Check, Star, User } from "lucide-react";
+import { CalendarDays, Check, ClipboardList, MapPin, Sparkles, Star, User } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -175,6 +176,11 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
     setPanel((cur) => (cur === p ? null : p));
   }
 
+  const clean = job.service.type === "clean";
+  const cleanStatus = job.status === "quoted" ? "Quote ready"
+    : job.status === "booked" && job.provider ? "Cleaner assigned"
+    : STATUS_LABEL[job.status]?.label ?? job.status;
+  const cleanProgress = { open: 15, assigned: 30, quoted: 45, booked: 55, in_progress: 75, completed: 90, settled: 100 }[job.status as string];
   const isQuote = job.pricingMode === "quote";
   const quotePrice = job.priceUgx;
   const quoteExtra = Math.max(0, quotePrice - job.heldUgx);
@@ -183,8 +189,25 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
   const laundryDone = !!job.laundry && (job.status === "completed" || job.status === "settled" || job.laundry.stage === "delivered");
   const refundCancel = has("cancel") && job.heldUgx > 0;
   const submitRating = () => run("rate", () => api.workRate(job.id, rating, review.trim() || undefined), "Thanks for your rating.");
+  const acceptQuote = () => run("accept", () => api.workAcceptQuote(job.id), "Quote accepted. Your job is booked.", quoteExtra);
+  const confirmDone = () => run("confirm", () => api.workConfirm(job.id), "Thanks. The provider has been paid.");
   useRegisterNavPrimaryAction(
-    laundryDone
+    clean && panel === "decline" ? null
+      : clean && panel === "problem" ? {
+          label: "Report problem", busy: busy === "problem", disabled: !!busy || !problemOk,
+          onClick: () => run("problem", () => api.workReportProblem(job.id, reason.trim()), "Problem reported. Peebee will review it."),
+        }
+      : clean && has("accept_quote") ? {
+          label: "Accept quote", confirmation: true, confirmationLabel: "Slide to accept",
+          detail: quoteExtra > 0 ? formatUgx(quoteExtra) : undefined, busy: busy === "accept", disabled: !!busy, onClick: acceptQuote,
+        }
+      : clean && has("confirm") ? {
+          label: "Confirm job is done", confirmation: true, busy: busy === "confirm", disabled: !!busy, onClick: confirmDone,
+        }
+      : clean && has("rate") ? {
+          label: "Submit rating", busy: busy === "rate", disabled: !!busy || rating < 1, onClick: submitRating,
+        }
+      : laundryDone
       ? has("rate") && rating >= 1
         ? { tone: "gold", label: busy === "rate" ? "Sending…" : "Submit", onClick: submitRating, busy: busy === "rate", disabled: !!busy }
         : { tone: "gold", label: "Book again", onClick: () => router.push("/services/laundry/book") }
@@ -204,7 +227,7 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
 
   const laundryRate = !!job.laundry && has("rate");
   return (
-    <>
+    <div className={clean ? "clean-work space-y-5" : "space-y-5"}>
       {laundryRate ? (
         <section className="lp-card space-y-4 p-5" aria-labelledby="rate-heading">
           <div className="ph-section-heading !mb-0"><h2 id="rate-heading">How was your laundry?</h2></div>
@@ -227,7 +250,16 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
         </section>
       ) : null}
 
-      {!job.laundry ? (
+      {clean ? (
+        <section className="ph-active-order" aria-label="Status" aria-live="polite">
+          <div className="flex items-center gap-3">
+            <span className="ph-icon-chip clean-status-icon"><Sparkles className="h-5 w-5" aria-hidden /></span>
+            <div><h2>{cleanStatus}</h2><p>{job.service.name}</p></div>
+          </div>
+          {cleanProgress ? <div className="ph-order-progress" aria-hidden><span style={{ width: `${cleanProgress}%` }} /></div> : null}
+          <p>{statusMessage(job, settings)}</p>
+        </section>
+      ) : !job.laundry ? (
       <section className={`${cardClass} space-y-3`} aria-label="Status">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -313,8 +345,8 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
             <Line label={quoteExtra > 0 ? "You pay now from your wallet" : "You pay now"} value={formatUgx(quoteExtra)} bold />
           </dl>
           {job.quoteExpiresAt ? <p className="text-xs text-ink-500">Quote valid until {formatWorkDate(job.quoteExpiresAt)}.</p> : null}
-          {has("accept_quote") ? (
-            <button type="button" disabled={!!busy} onClick={() => run("accept", () => api.workAcceptQuote(job.id), "Quote accepted. Your job is booked.", quoteExtra)} className={primaryBtn}>
+          {!clean && has("accept_quote") ? (
+            <button type="button" disabled={!!busy} onClick={acceptQuote} className={primaryBtn}>
               {busy === "accept" ? "Accepting..." : quoteExtra > 0 ? `Accept and pay ${formatUgx(quoteExtra)}` : "Accept quote"}
             </button>
           ) : null}
@@ -354,8 +386,8 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
                 : ""}
             {settings && has("report_problem") ? ` You can report a problem within ${hoursLabel(settings.disputeWindowHours)} of completion.` : ""}
           </p>
-          {has("confirm") ? (
-            <button type="button" disabled={!!busy} onClick={() => run("confirm", () => api.workConfirm(job.id), "Thanks. The provider has been paid.")} className={primaryBtn}>
+          {!clean && has("confirm") ? (
+            <button type="button" disabled={!!busy} onClick={confirmDone} className={primaryBtn}>
               <Check className="h-5 w-5" aria-hidden />
               {busy === "confirm" ? "Confirming..." : "Confirm job is done"}
             </button>
@@ -371,9 +403,9 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
                   <button type="button" onClick={() => toggle("problem")} className={secondaryBtn}>
                     Back
                   </button>
-                  <button type="button" disabled={!!busy || !problemOk} onClick={() => run("problem", () => api.workReportProblem(job.id, reason.trim()), "Problem reported. Peebee will review it.")} className={primaryBtn}>
+                  {!clean ? <button type="button" disabled={!!busy || !problemOk} onClick={() => run("problem", () => api.workReportProblem(job.id, reason.trim()), "Problem reported. Peebee will review it.")} className={primaryBtn}>
                     {busy === "problem" ? "Sending..." : "Report problem"}
-                  </button>
+                  </button> : null}
                 </div>
               </div>
             ) : (
@@ -411,14 +443,23 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
             </label>
             <textarea id="rate-review" value={review} onChange={(e) => setReview(e.target.value)} maxLength={500} rows={3} className={fieldClass} placeholder="How was it?" />
           </div>
-          <button type="button" disabled={!!busy || rating < 1} onClick={() => run("rate", () => api.workRate(job.id, rating, review.trim() || undefined), "Thanks for your rating.")} className={primaryBtn}>
+          {!clean ? <button type="button" disabled={!!busy || rating < 1} onClick={submitRating} className={primaryBtn}>
             {busy === "rate" ? "Sending..." : "Submit rating"}
-          </button>
+          </button> : null}
         </section>
       ) : null}
 
       {job.laundry ? <div className="ph-section-heading"><h2>Details</h2></div> : null}
-      <section className={`${cardClass} space-y-3`} aria-label="Job details">
+      {clean ? (
+        <section aria-label="Job details">
+          <ul className="ph-list-rows clean-detail-list">
+            <li><span className="ph-icon-chip"><MapPin className="h-5 w-5" aria-hidden /></span><div><strong>Address</strong><small>{job.address}</small></div></li>
+            {!isQuote && job.quantity > 1 ? <li><span className="ph-icon-chip"><ClipboardList className="h-5 w-5" aria-hidden /></span><div><strong>Quantity</strong><small>{job.quantity}</small></div></li> : null}
+            <li><span className="ph-icon-chip"><CalendarDays className="h-5 w-5" aria-hidden /></span><div><strong>Schedule</strong><small>{job.scheduledFor ? formatWorkDate(job.scheduledFor) : "As soon as possible"}</small></div></li>
+          </ul>
+          {job.details ? <p className="mt-3 text-[15px] text-ink-500">{job.details}</p> : null}
+        </section>
+      ) : <section className={`${cardClass} space-y-3`} aria-label="Job details">
         {job.laundry ? null : <h2 className="text-xs font-bold uppercase tracking-wider">Details</h2>}
         <dl className="space-y-2 text-[15px]">
           <Line label="Service" value={job.service.name} />
@@ -427,7 +468,7 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
           <Line label="Where" value={job.address} />
         </dl>
         {job.details ? <p className="text-[15px] text-ink-500">{job.details}</p> : null}
-      </section>
+      </section>}
 
       {job.laundry && job.laundry.lines.length > 0 ? (
         <>
@@ -534,7 +575,7 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
       <Link href="/services/work" className={secondaryBtn}>
         All my jobs
       </Link>
-    </>
+    </div>
   );
 }
 

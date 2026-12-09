@@ -1,12 +1,12 @@
 "use client";
 
-import { formatVehicleSpec, type WorkCustomerAction, type WorkJob } from "@peebee/shared";
+import { formatVehicleSpec, type WorkCustomerAction, type WorkJob, type WorkServiceType } from "@peebee/shared";
 import { AlertCircle, ChevronRight, Droplets, Flame, Hammer, Rocket, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { useLivePolling } from "../../lib/use-live-polling";
-import { cardClass, Notice, primaryBtn, secondaryBtn, Spinner, StatusBadge, WorkPage } from "./WorkUI";
+import { cardClass, Notice, secondaryBtn, Spinner, StatusBadge, WorkPage } from "./WorkUI";
 import { formatUgx, formatWorkDate, isActiveStatus, WORK_TYPES, workFailure, type WorkFailure } from "./work-utils";
 
 type Row = WorkJob & { actions: WorkCustomerAction[] };
@@ -31,6 +31,7 @@ const ACTION_HINT: Partial<Record<WorkCustomerAction, string>> = {
 };
 
 export function MyWorkJobs() {
+  const [filter, setFilter] = useState<WorkServiceType | "all">("all");
   const [jobs, setJobs] = useState<Row[] | null>(null);
   const [failure, setFailure] = useState<WorkFailure | null>(null);
   const jobsRef = useRef<Row[] | null>(null);
@@ -57,6 +58,8 @@ export function MyWorkJobs() {
     15_000,
     [load],
   );
+
+  const visibleJobs = jobs?.filter((job) => filter === "all" || job.service.type === filter);
 
   return (
     <WorkPage eyebrow="Peebee Work" title="My jobs" backHref="/services" backLabel="Back to Services">
@@ -86,8 +89,18 @@ export function MyWorkJobs() {
       ) : null}
 
       {jobs && jobs.length > 0 ? (
-        <ul className="space-y-3" aria-label="Your jobs">
-          {jobs.map((job) => {
+        <div className="filter-bar" role="group" aria-label="Filter jobs">
+          {(["all", "clean", "fix", "laundry"] as const).map((type) => (
+            <button key={type} type="button" aria-pressed={filter === type} onClick={() => setFilter(type)}>
+              {type === "all" ? "All" : WORK_TYPES[type].title}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {!!jobs?.length && visibleJobs?.length === 0 ? <p className="ph-empty" role="status">No {filter} jobs yet.</p> : null}
+      {visibleJobs && visibleJobs.length > 0 ? (
+        <ul className="ph-list-rows" aria-label="Your jobs">
+          {visibleJobs.map((job) => {
             const Icon = TYPE_ICON[job.service.type] ?? Sparkles;
             const pendingRev = (job as Row & { revisions?: { status: string }[] }).revisions?.some((r) => r.status === "pending");
             const quotes = job.offerCount ?? 0;
@@ -107,19 +120,19 @@ export function MyWorkJobs() {
               : formatUgx(job.priceUgx);
             return (
               <li key={job.id} className="space-y-2">
-                <Link href={`/services/work/${encodeURIComponent(job.id)}`} className={`${cardClass} flex min-h-[76px] items-center gap-3 transition-transform active:scale-[0.99]`}>
+                <Link href={`/services/work/${encodeURIComponent(job.id)}`} className="active:opacity-80">
                   <span className="ph-icon-chip">
                     <Icon className="h-5 w-5" aria-hidden />
                   </span>
                   <span className="min-w-0 flex-1 space-y-1">
-                    <span className="flex items-center justify-between gap-2">
-                      <strong className="truncate text-sm">{title}</strong>
+                    <span className="block">
+                      <strong>{title}</strong>
                       <StatusBadge status={job.status} />
                     </span>
                     {veh ? <span className="block truncate text-xs font-semibold text-ink">{veh}</span> : null}
-                    <span className="block truncate text-xs text-ink-500">
+                    <small>
                       {laundryStage ? `${laundryStage} · ` : ""}{job.scheduledFor ? `For ${formatWorkDate(job.scheduledFor)}` : `Booked ${formatWorkDate(job.createdAt)}`} · {job.area || job.address}
-                    </span>
+                    </small>
                     <span className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
                       <span className="flex items-center gap-1.5">
                         <span className="font-bold text-gold">{priceLabel}</span>
@@ -155,7 +168,7 @@ export function MyWorkJobs() {
         </ul>
       ) : null}
 
-      <Link href="/services" className={primaryBtn}>
+      <Link href="/services" className="flex min-h-11 items-center justify-center text-sm font-semibold text-gold underline">
         Book another service
       </Link>
     </WorkPage>

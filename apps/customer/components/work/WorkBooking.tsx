@@ -11,12 +11,12 @@ import {
   type WorkService,
   type WorkServiceType,
 } from "@peebee/shared";
-import { Clock, Droplets, LocateFixed, MapPin, Minus, Plus, ShieldCheck, Trash2, Wallet, Zap } from "lucide-react";
+import { Clock, Droplets, LocateFixed, MapPin, Minus, Plus, ShieldCheck, Sparkles, Trash2, Wallet, Zap } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
-import { readBookPrefill } from "../../lib/clean-home";
+import { CLEAN_TILES, readBookPrefill } from "../../lib/clean-home";
 import { schedulePresets } from "../../lib/hive-home";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { WorkBoostCard } from "../fix/WorkBoostCard";
@@ -103,6 +103,9 @@ export function WorkBooking({ type }: { type: WorkServiceType }) {
 
 function BookingForm({ type, services, settings }: { type: WorkServiceType; services: WorkService[]; settings: WorkPublicSettings }) {
   const router = useRouter();
+  const clean = type === "clean";
+  const [step, setStep] = useState<"service" | "details" | "review">("service");
+  const stepHeading = useRef<HTMLHeadingElement>(null);
   const categories = useMemo(() => {
     const map = new Map<string, WorkService[]>();
     for (const s of services) map.set(s.category, [...(map.get(s.category) ?? []), s]);
@@ -135,6 +138,9 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
   const keyRef = useRef<{ sig: string; key: string } | null>(null);
   const [topUp, setTopUp] = useState<{ needed: number; nonce: number } | null>(null);
   const nonce = useRef(0);
+
+  const activeCategory = onlyCategory ?? categories[0]?.[0];
+  const visibleCategories = categories.filter(([category]) => clean ? category === activeCategory : !onlyCategory || category === onlyCategory);
 
   const service = services.find((s) => s.id === serviceId) ?? null;
   const isQuote = service?.pricingMode === "quote";
@@ -174,6 +180,7 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
   }, []);
 
   function pickService(s: WorkService) {
+    if (s.id === serviceId) return;
     setServiceId(s.id);
     setQuantity(s.minQuantity);
     setWaterSource("customer");
@@ -215,35 +222,63 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
   const totalUpfrontUgx = basePayUgx + (isQuote ? 0 : utilityExtraUgx) + effectiveBonusUgx + boostFeeUgx;
   const payAmount = !service ? undefined : formatUgx(totalUpfrontUgx);
   const payLabel = !payAmount ? "" : isQuote ? `Book and hold ${payAmount}` : `Book and pay ${payAmount}`;
-  // Steps are driven from the nav: a step button until a service is chosen, then solid gold to pay.
+  useEffect(() => {
+    if (step !== "service") stepHeading.current?.focus();
+  }, [step]);
+
+  function go(next: typeof step) {
+    setLocalError(null);
+    setStep(next);
+    window.scrollTo(0, 0);
+  }
+
+  useRegisterNavBack(clean && step !== "service" && !busy, () => go(step === "review" ? "details" : "service"), 1);
   useRegisterNavPrimaryAction(
-    service
-      ? { tone: "gold", confirmation: true, label: busy ? "Booking…" : "Pay", confirmationLabel: isQuote ? "Slide to hold" : "Slide to pay", detail: payAmount, sublabel: "Held until done", icon: Wallet, busy, disabled: busy, onClick: attempt }
-      : { tone: "step", label: "Choose service", sublabel: "Pick one above", disabled: true, onClick: () => {} },
+    clean && step !== "review"
+      ? {
+          label: step === "service" ? "Cleaning details" : "Review booking",
+          sublabel: step === "service" ? service?.name : undefined,
+          detail: step === "details" ? payAmount : undefined,
+          disabled: !service,
+          onClick: () => {
+            if (step === "service") return go("details");
+            const error = validateDetails(!chooseMatching);
+            if (error) return setLocalError(error);
+            go("review");
+          },
+        }
+      : service
+        ? { tone: "gold", confirmation: true, label: busy ? "Booking…" : "Pay", confirmationLabel: isQuote ? "Slide to hold" : "Slide to pay", detail: payAmount, sublabel: clean ? "Wallet" : "Held until done", icon: Wallet, busy, disabled: busy, onClick: attempt }
+        : { tone: "step", label: "Choose service", sublabel: "Pick one above", disabled: true, onClick: () => {} },
   );
+
+  function validateDetails(checkMatching = true) {
+    if (address.trim().length < 3) return "Tell us where the job is. Enter an address or pick a saved place.";
+    if (checkMatching && effectiveMatching === "broadcast" && !coords) return "Share your location so nearby providers can be found. Tap “Use my location” or pick a saved place that has a map pin.";
+    if (when === "later") {
+      const date = new Date(whenValue);
+      if (Number.isNaN(date.getTime())) return "Choose the date and time you want the job done.";
+      const ahead = (date.getTime() - Date.now()) / 60_000;
+      if (ahead < minLead) return `Please book at least ${minLead} minutes ahead.`;
+      if (ahead > settings.maxAdvanceDays * 1440) return `You can book up to ${settings.maxAdvanceDays} days ahead.`;
+    }
+    return null;
+  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    void attempt();
+    if (!clean) void attempt();
   }
 
-  // Also used to retry after a top-up: the payload is unchanged, so the idempotency key is too.
+  // A top-up retries the same booking with the same idempotency key.
   async function attempt() {
     if (busy || !service) return;
     setFailure(null);
-    setLocalError(null);
+    const error = validateDetails();
+    setLocalError(error);
+    if (error) return;
     const addr = address.trim();
-    if (addr.length < 3) return setLocalError("Tell us where the job is. Enter an address or pick a saved place.");
-    if (effectiveMatching === "broadcast" && !coords) return setLocalError("Share your location so nearby providers can be found. Tap \"Use my location\" or pick a saved place that has a map pin.");
-    let scheduledFor: string | undefined;
-    if (when === "later") {
-      const d = whenValue ? new Date(whenValue) : null;
-      if (!d || Number.isNaN(d.getTime())) return setLocalError("Choose the date and time you want the job done.");
-      const ahead = (d.getTime() - Date.now()) / 60_000;
-      if (ahead < minLead) return setLocalError(`Please book at least ${minLead} minutes ahead.`);
-      if (ahead > settings.maxAdvanceDays * 1440) return setLocalError(`You can book up to ${settings.maxAdvanceDays} days ahead.`);
-      scheduledFor = d.toISOString();
-    }
+    const scheduledFor = when === "later" ? new Date(whenValue).toISOString() : undefined;
 
     const payload = {
       serviceId: service.id,
@@ -283,15 +318,28 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
   }
 
   return (
-    <form onSubmit={submit} className="space-y-5" noValidate>
-      <section aria-labelledby="svc-heading" className="space-y-3">
+    <form onSubmit={submit} className={clean ? "clean-work space-y-6" : "space-y-5"} noValidate>
+      <section aria-labelledby="svc-heading" className="space-y-3" hidden={clean && step !== "service"}>
         <h2 id="svc-heading" className="text-xs font-bold uppercase tracking-wider">
-          1. What do you need?
+          {clean ? "Choose a service" : "1. What do you need?"}
         </h2>
-        {categories.filter(([category]) => !onlyCategory || category === onlyCategory).map(([category, list]) => (
-          <div key={category} className={`${cardClass} space-y-2`}>
-            <h3 className="text-sm font-bold">{category}</h3>
-            <div className="space-y-2" role="group" aria-label={category}>
+        {clean && categories.length > 1 ? (
+          <div className="filter-bar" role="group" aria-label="Cleaning category">
+            {categories.map(([category]) => (
+              <button key={category} type="button" aria-pressed={category === activeCategory} onClick={() => {
+                if (category === activeCategory) return;
+                setOnlyCategory(category);
+                setServiceId(null);
+              }}>
+                {CLEAN_TILES.find(({ id }) => id === category)?.label ?? category}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {visibleCategories.map(([category, list]) => (
+          <div key={category} className={clean ? "ph-list-rows clean-service-list" : `${cardClass} space-y-2`}>
+            {clean ? null : <h3 className="text-sm font-bold">{category}</h3>}
+            <div className={clean ? "divide-y divide-[var(--border-faint)]" : "space-y-2"} role="group" aria-label={category}>
               {list.map((s) => {
                 const active = s.id === serviceId;
                 return (
@@ -300,8 +348,9 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
                     type="button"
                     aria-pressed={active}
                     onClick={() => pickService(s)}
-                    className="select-card !flex-row items-center justify-between gap-3 text-left"
+                    className={clean ? "clean-service-row" : "select-card !flex-row items-center justify-between gap-3 text-left"}
                   >
+                    {clean ? <span className="ph-icon-chip"><Sparkles className="h-5 w-5" aria-hidden /></span> : null}
                     <span className="min-w-0 flex-1">
                       <span className="select-card__title text-sm text-ink">{s.name}</span>
                       {s.description ? <span className="line-clamp-2 block text-xs leading-snug text-ink-500">{s.description}</span> : null}
@@ -325,7 +374,7 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
             </div>
           </div>
         ))}
-        {onlyCategory ? (
+        {!clean && onlyCategory ? (
           <button type="button" onClick={() => setOnlyCategory(null)} className="flex min-h-[44px] w-full items-center justify-center text-sm font-semibold text-gold underline">
             See all services
           </button>
@@ -334,316 +383,345 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
 
       {service ? (
         <>
-          {canChooseQuantity ? (
-            <section className={`${cardClass} space-y-2`} aria-labelledby="qty-heading">
-              <h2 id="qty-heading" className="text-xs font-bold uppercase tracking-wider">
-                How many {service.unitLabel ? `(${service.unitLabel})` : ""}?
-              </h2>
-              <div className="flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  aria-label="Decrease quantity"
-                  disabled={effectiveQuantity <= service.minQuantity}
-                  onClick={() => setQuantity(effectiveQuantity - 1)}
-                  className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] disabled:opacity-40"
-                >
-                  <Minus className="h-5 w-5" aria-hidden />
+          <div className="space-y-5" hidden={clean && step !== "details"}>
+            {clean ? (
+              <>
+                <h2 ref={step === "details" ? stepHeading : null} tabIndex={-1} className="ph-section-title">Cleaning details</h2>
+                <button type="button" className={`${cardClass} flex w-full items-center justify-between gap-3 text-left`} onClick={() => go("service")}>
+                  <strong>{service.name}</strong><span className="text-sm text-ink-500">Change</span>
                 </button>
-                <output aria-live="polite" className="text-2xl font-bold">
-                  {effectiveQuantity}
-                </output>
-                <button
-                  type="button"
-                  aria-label="Increase quantity"
-                  disabled={effectiveQuantity >= service.maxQuantity}
-                  onClick={() => setQuantity(effectiveQuantity + 1)}
-                  className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] disabled:opacity-40"
-                >
-                  <Plus className="h-5 w-5" aria-hidden />
-                </button>
-              </div>
-              <p className="text-center text-xs text-ink-500">
-                {service.minQuantity} to {service.maxQuantity}
-              </p>
-            </section>
-          ) : null}
-
-          {utilNeeds.water || utilNeeds.power || utilNeeds.waste ? (
-            <section className={`${cardClass} space-y-3`} aria-label="Site utilities and waste">
-              <h2 className="text-xs font-bold uppercase tracking-wider">Site readiness (Kampala utility check)</h2>
-              {utilNeeds.water ? (
-                <div className="space-y-1.5">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                    <Droplets className="h-3.5 w-3.5 text-gold" aria-hidden /> Water on site (NWSC / tank)
-                  </p>
-                  <div className="grid grid-cols-2 gap-2" role="group" aria-label="Site water">
-                    <button
-                      type="button"
-                      aria-pressed={waterSource === "customer"}
-                      onClick={() => setWaterSource("customer")}
-                      className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
-                        waterSource === "customer" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
-                      }`}
-                    >
-                      Tap water on site
-                      <span className="block font-normal text-ink-500">Included</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={waterSource === "provider"}
-                      onClick={() => setWaterSource("provider")}
-                      className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
-                        waterSource === "provider" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
-                      }`}
-                    >
-                      Bring water
-                      <span className="block font-normal text-ink-500">{isQuote ? "Included in quote" : `+${formatUgx(waterFeeUgx)}`}</span>
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-
-              {utilNeeds.power ? (
-                <div className="space-y-1.5">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                    <Zap className="h-3.5 w-3.5 text-gold" aria-hidden /> Electricity on site (UMEME / Yaka)
-                  </p>
-                  <div className="grid grid-cols-2 gap-2" role="group" aria-label="Site electricity">
-                    <button
-                      type="button"
-                      aria-pressed={powerSource === "customer"}
-                      onClick={() => setPowerSource("customer")}
-                      className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
-                        powerSource === "customer" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
-                      }`}
-                    >
-                      Power on site
-                      <span className="block font-normal text-ink-500">Included</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={powerSource === "provider"}
-                      onClick={() => setPowerSource("provider")}
-                      className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
-                        powerSource === "provider" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
-                      }`}
-                    >
-                      Bring power / gen
-                      <span className="block font-normal text-ink-500">{isQuote ? "Included in quote" : `+${formatUgx(powerFeeUgx)}`}</span>
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-
-              {utilNeeds.waste ? (
-                <div className="space-y-1.5">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                    <Trash2 className="h-3.5 w-3.5 text-gold" aria-hidden /> Grass clippings & debris
-                  </p>
-                  <div className="grid grid-cols-2 gap-2" role="group" aria-label="Waste handling">
-                    <button
-                      type="button"
-                      aria-pressed={wasteHandling === "bag_leave"}
-                      onClick={() => setWasteHandling("bag_leave")}
-                      className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
-                        wasteHandling === "bag_leave" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
-                      }`}
-                    >
-                      Bag & leave at gate
-                      <span className="block font-normal text-ink-500">Included</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={wasteHandling === "haul_away"}
-                      onClick={() => setWasteHandling("haul_away")}
-                      className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
-                        wasteHandling === "haul_away" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
-                      }`}
-                    >
-                      Haul away off-site
-                      <span className="block font-normal text-ink-500">{isQuote ? "Included in quote" : `+${formatUgx(haulAwayFeeUgx)}`}</span>
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </section>
-          ) : null}
-
-          <section className={`${cardClass} space-y-2`}>
-            <label htmlFor="work-details" className="text-xs font-bold uppercase tracking-wider">
-              2. Details {isQuote ? "(what needs doing?)" : "(optional)"}
-            </label>
-            <textarea
-              id="work-details"
-              value={details}
-              onChange={(e) => setDetails(e.target.value)}
-              maxLength={1000}
-              rows={3}
-              placeholder={type === "fix" ? "Describe the problem so the provider can prepare" : "Gate instructions, surface material, pet warning, or specific stains"}
-              className={fieldClass}
-            />
-          </section>
-
-          <section className={`${cardClass} space-y-3`} aria-labelledby="addr-heading">
-            <h2 id="addr-heading" className="text-xs font-bold uppercase tracking-wider">
-              3. Where?
-            </h2>
-            {saved.length > 0 ? (
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Saved places">
-                {saved.map((l) => {
-                  const active = address === (l.address || l.area || l.label);
-                  return (
-                    <button
-                      key={l.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => pickSaved(l)}
-                      className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${
-                        active ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
-                      }`}
-                    >
-                      <MapPin className="h-3.5 w-3.5" aria-hidden />
-                      {l.label}
-                    </button>
-                  );
-                })}
-              </div>
+              </>
             ) : null}
-            <div>
-              <label htmlFor="work-address" className="mb-1 block text-xs text-ink-500">
-                Address
-              </label>
-              <input
-                id="work-address"
-                type="text"
-                value={address}
-                onChange={(e) => {
-                  setAddress(e.target.value);
-                  setArea(undefined);
-                }}
-                maxLength={200}
-                autoComplete="street-address"
-                placeholder="Street, building or landmark"
-                className={`${fieldClass} min-h-[48px]`}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={shareMyLocation}
-              disabled={locStatus === "locating"}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-sm font-semibold disabled:opacity-60"
-            >
-              <LocateFixed className="h-4 w-4 text-gold" aria-hidden />
-              {locStatus === "locating" ? "Finding you..." : coords ? "Location shared. Tap to update" : "Use my location"}
-            </button>
-            {locStatus === "denied" ? <p className="text-xs text-ink-500" role="status">We couldn&apos;t get your location. Check your browser permission and try again.</p> : null}
-            {effectiveMatching === "broadcast" && !coords ? <p className="text-xs text-ink-500">Sharing your location lets us notify providers near you.</p> : null}
-          </section>
+            {canChooseQuantity ? (
+              <section className={`${cardClass} space-y-2`} aria-labelledby="qty-heading">
+                <h2 id="qty-heading" className="text-xs font-bold uppercase tracking-wider">
+                  How many {service.unitLabel ? `(${service.unitLabel})` : ""}?
+                </h2>
+                <div className="flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    aria-label="Decrease quantity"
+                    disabled={effectiveQuantity <= service.minQuantity}
+                    onClick={() => setQuantity(effectiveQuantity - 1)}
+                    className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] disabled:opacity-40"
+                  >
+                    <Minus className="h-5 w-5" aria-hidden />
+                  </button>
+                  <output aria-live="polite" className="text-2xl font-bold">
+                    {effectiveQuantity}
+                  </output>
+                  <button
+                    type="button"
+                    aria-label="Increase quantity"
+                    disabled={effectiveQuantity >= service.maxQuantity}
+                    onClick={() => setQuantity(effectiveQuantity + 1)}
+                    className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] disabled:opacity-40"
+                  >
+                    <Plus className="h-5 w-5" aria-hidden />
+                  </button>
+                </div>
+                <p className="text-center text-xs text-ink-500">
+                  {service.minQuantity} to {service.maxQuantity}
+                </p>
+              </section>
+            ) : null}
 
-          <section className={`${cardClass} space-y-3`} aria-labelledby="when-heading">
-            <h2 id="when-heading" className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
-              <Clock className="h-4 w-4 text-gold" aria-hidden /> 4. When?
-            </h2>
-            <div className="grid grid-cols-2 gap-2" role="group" aria-label="When">
-              {(
-                [
-                  ["asap", "As soon as possible"],
-                  ["later", "Pick a time"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={when === id}
-                  onClick={() => setWhen(id)}
-                  className={`min-h-[48px] rounded-2xl border px-2 text-sm font-semibold ${
-                    when === id ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {when === "later" ? (
-              <div className="space-y-3">
-                {presets.length > 0 ? (
-                  <div className="flex flex-wrap gap-2" role="group" aria-label="Quick times">
-                    {presets.map((p) => (
-                      <button key={p.id} type="button" aria-pressed={whenValue === p.at} onClick={() => setWhenValue(p.at)} className={`ride-chip ${whenValue === p.at ? "is-on" : ""}`}>
-                        {p.label}
+            {utilNeeds.water || utilNeeds.power || utilNeeds.waste ? (
+              <section className={`${cardClass} space-y-3`} aria-label="Site utilities and waste">
+                <h2 className="text-xs font-bold uppercase tracking-wider">Site readiness</h2>
+                {utilNeeds.water ? (
+                  <div className="space-y-1.5">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                      <Droplets className="h-3.5 w-3.5 text-gold" aria-hidden /> Water on site (NWSC / tank)
+                    </p>
+                    <div className="grid grid-cols-2 gap-2" role="group" aria-label="Site water">
+                      <button
+                        type="button"
+                        aria-pressed={waterSource === "customer"}
+                        onClick={() => setWaterSource("customer")}
+                        className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
+                          waterSource === "customer" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                        }`}
+                      >
+                        Tap water on site
+                        <span className="block font-normal text-ink-500">Included</span>
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        aria-pressed={waterSource === "provider"}
+                        onClick={() => setWaterSource("provider")}
+                        className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
+                          waterSource === "provider" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                        }`}
+                      >
+                        Bring water
+                        <span className="block font-normal text-ink-500">{isQuote ? "Included in quote" : `+${formatUgx(waterFeeUgx)}`}</span>
+                      </button>
+                    </div>
                   </div>
                 ) : null}
-                <div>
-                <label htmlFor="work-when" className="mb-1 block text-xs text-ink-500">
-                  Date and time
-                </label>
-                <input id="work-when" type="datetime-local" value={whenValue} min={minWhen} max={maxWhen} onChange={(e) => setWhenValue(e.target.value)} className={`${fieldClass} min-h-[48px]`} />
-                <p className="mt-1 text-xs text-ink-500">
-                  At least {hoursLabelMinutes(minLead)} ahead, and up to {settings.maxAdvanceDays} days in advance.
-                </p>
-                </div>
-              </div>
-            ) : null}
-          </section>
 
-          {chooseMatching ? (
-            <section className={`${cardClass} space-y-2`} aria-labelledby="match-heading">
-              <h2 id="match-heading" className="text-xs font-bold uppercase tracking-wider">
-                5. How should we find a provider?
+                {utilNeeds.power ? (
+                  <div className="space-y-1.5">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                      <Zap className="h-3.5 w-3.5 text-gold" aria-hidden /> Electricity on site (UMEME / Yaka)
+                    </p>
+                    <div className="grid grid-cols-2 gap-2" role="group" aria-label="Site electricity">
+                      <button
+                        type="button"
+                        aria-pressed={powerSource === "customer"}
+                        onClick={() => setPowerSource("customer")}
+                        className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
+                          powerSource === "customer" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                        }`}
+                      >
+                        Power on site
+                        <span className="block font-normal text-ink-500">Included</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={powerSource === "provider"}
+                        onClick={() => setPowerSource("provider")}
+                        className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
+                          powerSource === "provider" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                        }`}
+                      >
+                        Bring power / gen
+                        <span className="block font-normal text-ink-500">{isQuote ? "Included in quote" : `+${formatUgx(powerFeeUgx)}`}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {utilNeeds.waste ? (
+                  <div className="space-y-1.5">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                      <Trash2 className="h-3.5 w-3.5 text-gold" aria-hidden /> Grass clippings & debris
+                    </p>
+                    <div className="grid grid-cols-2 gap-2" role="group" aria-label="Waste handling">
+                      <button
+                        type="button"
+                        aria-pressed={wasteHandling === "bag_leave"}
+                        onClick={() => setWasteHandling("bag_leave")}
+                        className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
+                          wasteHandling === "bag_leave" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                        }`}
+                      >
+                        Bag & leave at gate
+                        <span className="block font-normal text-ink-500">Included</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={wasteHandling === "haul_away"}
+                        onClick={() => setWasteHandling("haul_away")}
+                        className={`min-h-[44px] rounded-2xl border px-3 py-2 text-left text-xs font-semibold ${
+                          wasteHandling === "haul_away" ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                        }`}
+                      >
+                        Haul away off-site
+                        <span className="block font-normal text-ink-500">{isQuote ? "Included in quote" : `+${formatUgx(haulAwayFeeUgx)}`}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+
+            <section className={`${cardClass} space-y-2`}>
+              <label htmlFor="work-details" className="text-xs font-bold uppercase tracking-wider">
+                2. Details {isQuote ? "(what needs doing?)" : "(optional)"}
+              </label>
+              <textarea
+                id="work-details"
+                value={details}
+                onChange={(e) => setDetails(e.target.value)}
+                maxLength={1000}
+                rows={3}
+                placeholder={type === "fix" ? "Describe the problem so the provider can prepare" : "Gate instructions, surface material, pet warning, or specific stains"}
+                className={fieldClass}
+              />
+            </section>
+
+            <section className={`${cardClass} space-y-3`} aria-labelledby="addr-heading">
+              <h2 id="addr-heading" className="text-xs font-bold uppercase tracking-wider">
+                {clean ? "Address" : "3. Where?"}
               </h2>
-              <div className="space-y-2" role="group" aria-label="How to find a provider">
-                {modes.map((m) => (
+              {saved.length > 0 ? (
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Saved places">
+                  {saved.map((l) => {
+                    const active = address === (l.address || l.area || l.label);
+                    return (
+                      <button
+                        key={l.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => pickSaved(l)}
+                        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${
+                          active ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                        }`}
+                      >
+                        <MapPin className="h-3.5 w-3.5" aria-hidden />
+                        {l.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              <div>
+                <label htmlFor="work-address" className="mb-1 block text-xs text-ink-500">
+                  Address
+                </label>
+                <input
+                  id="work-address"
+                  type="text"
+                  value={address}
+                  onChange={(e) => {
+                    setAddress(e.target.value);
+                    setArea(undefined);
+                  }}
+                  maxLength={200}
+                  autoComplete="street-address"
+                  placeholder="Street, building or landmark"
+                  className={`${fieldClass} min-h-[48px]`}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={shareMyLocation}
+                disabled={locStatus === "locating"}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-sm font-semibold disabled:opacity-60"
+              >
+                <LocateFixed className="h-4 w-4 text-gold" aria-hidden />
+                {locStatus === "locating" ? "Finding you..." : coords ? "Location shared. Tap to update" : "Use my location"}
+              </button>
+              {locStatus === "denied" ? <p className="text-xs text-ink-500" role="status">We couldn&apos;t get your location. Check your browser permission and try again.</p> : null}
+              {effectiveMatching === "broadcast" && !coords ? <p className="text-xs text-ink-500">Sharing your location lets us notify providers near you.</p> : null}
+            </section>
+
+            <section className={`${cardClass} space-y-3`} aria-labelledby="when-heading">
+              <h2 id="when-heading" className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
+                <Clock className="h-4 w-4 text-gold" aria-hidden /> {clean ? "Schedule" : "4. When?"}
+              </h2>
+              <div className="grid grid-cols-2 gap-2" role="group" aria-label="When">
+                {(
+                  [
+                    ["asap", "As soon as possible"],
+                    ["later", "Pick a time"],
+                  ] as const
+                ).map(([id, label]) => (
                   <button
-                    key={m}
+                    key={id}
                     type="button"
-                    aria-pressed={effectiveMatching === m}
-                    onClick={() => setMatching(m)}
-                    className="select-card text-left"
+                    aria-pressed={when === id}
+                    onClick={() => setWhen(id)}
+                    className={`min-h-[48px] rounded-2xl border px-2 text-sm font-semibold ${
+                      when === id ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                    }`}
                   >
-                    <span className="select-card__title text-sm text-ink">{MATCHING_COPY[m].title}</span>
-                    <span className="block text-xs leading-snug text-ink-500">{MATCHING_COPY[m].body}</span>
+                    {label}
                   </button>
                 ))}
               </div>
+              {when === "later" ? (
+                <div className="space-y-3">
+                  {presets.length > 0 ? (
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Quick times">
+                      {presets.map((p) => (
+                        <button key={p.id} type="button" aria-pressed={whenValue === p.at} onClick={() => setWhenValue(p.at)} className={`ride-chip ${whenValue === p.at ? "is-on" : ""}`}>
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div>
+                  <label htmlFor="work-when" className="mb-1 block text-xs text-ink-500">
+                    Date and time
+                  </label>
+                  <input id="work-when" type="datetime-local" value={whenValue} min={minWhen} max={maxWhen} onChange={(e) => setWhenValue(e.target.value)} className={`${fieldClass} min-h-[48px]`} />
+                  <p className="mt-1 text-xs text-ink-500">
+                    At least {hoursLabelMinutes(minLead)} ahead, and up to {settings.maxAdvanceDays} days in advance.
+                  </p>
+                  </div>
+                </div>
+              ) : null}
             </section>
-          ) : null}
 
-          <WorkBoostCard
-            config={settings.boost}
-            boostTier={boostTier}
-            onBoostTier={setBoostTier}
-            urgentBonusUgx={urgentBonusUgx}
-            onUrgentBonus={setUrgentBonusUgx}
-            compact
-          />
+            {clean && step === "details" ? <Notice text={localError ?? undefined} /> : null}
+          </div>
+          <div className="space-y-5" hidden={clean && step !== "review"}>
+            {clean ? (
+              <>
+                <h2 ref={step === "review" ? stepHeading : null} tabIndex={-1} className="ph-section-title">Review booking</h2>
+                <dl className={`${cardClass} divide-y divide-[var(--border-faint)] text-sm`}>
+                  <div className="flex justify-between gap-3 pb-3"><dt>Service</dt><dd className="text-right font-semibold">{service.name}</dd></div>
+                  <div className="flex justify-between gap-3 py-3"><dt>Address</dt><dd className="text-right font-semibold">{address}</dd></div>
+                  <div className="flex justify-between gap-3 pt-3"><dt>When</dt><dd className="text-right font-semibold">{when === "later" && whenValue ? new Date(whenValue).toLocaleString("en-UG") : "As soon as possible"}</dd></div>
+                </dl>
+              </>
+            ) : null}
+            {chooseMatching ? (
+              <section className={`${cardClass} space-y-2`} aria-labelledby="match-heading">
+                <h2 id="match-heading" className="text-xs font-bold uppercase tracking-wider">
+                  {clean ? "Find a cleaner" : "5. How should we find a provider?"}
+                </h2>
+                <div className="space-y-2" role="group" aria-label="How to find a provider">
+                  {modes.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      aria-pressed={effectiveMatching === m}
+                      onClick={() => setMatching(m)}
+                      className="select-card text-left"
+                    >
+                      <span className="select-card__title text-sm text-ink">{MATCHING_COPY[m].title}</span>
+                      <span className="block text-xs leading-snug text-ink-500">{MATCHING_COPY[m].body}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
 
-          <PriceSummary
-            service={service}
-            quantity={effectiveQuantity}
-            settings={settings}
-            utilityExtraUgx={isQuote ? 0 : utilityExtraUgx}
-            urgentBonusUgx={effectiveBonusUgx}
-            boostFeeUgx={boostFeeUgx}
-          />
+            <WorkBoostCard
+              config={settings.boost}
+              boostTier={boostTier}
+              onBoostTier={setBoostTier}
+              urgentBonusUgx={urgentBonusUgx}
+              onUrgentBonus={setUrgentBonusUgx}
+              compact
+            />
 
-          <Notice text={localError ?? undefined} />
-          <Notice failure={failure} inlineTopUp={!!topUp} />
-          {topUp ? <WorkTopUp key={topUp.nonce} neededUgx={topUp.needed} onCredited={() => void attempt()} /> : null}
+            <PriceSummary
+              service={service}
+              quantity={effectiveQuantity}
+              settings={settings}
+              utilityExtraUgx={isQuote ? 0 : utilityExtraUgx}
+              urgentBonusUgx={effectiveBonusUgx}
+              boostFeeUgx={boostFeeUgx}
+            />
 
-          {/* Paying happens from the nav's gold button; this keeps Enter-to-submit working. */}
-          <button type="submit" disabled={busy} className="sr-only">
-            {busy ? "Booking..." : payLabel}
-          </button>
-          <p className="flex items-start gap-2 text-xs text-ink-500">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden />
-            {settings.photosEnabled ? "You can add photos of the job right after booking. " : ""}Payment comes from your Peebee wallet. Peebee holds the money and only pays the provider after you confirm the job is done.
-          </p>
+            {clean ? (
+              <section className={`${cardClass} flex items-center gap-3`} aria-label="Payment method">
+                <span className="ph-icon-chip"><Wallet className="h-5 w-5" aria-hidden /></span>
+                <div><strong>Peebee wallet</strong><p className="text-sm text-ink-500">Payment is held until you confirm the job is done.</p></div>
+              </section>
+            ) : null}
+            {!clean || step === "review" ? <Notice text={localError ?? undefined} /> : null}
+            <Notice failure={failure} inlineTopUp={!!topUp} />
+            {topUp ? <WorkTopUp key={topUp.nonce} neededUgx={topUp.needed} onCredited={() => void attempt()} /> : null}
+
+            {/* Paying happens from the nav's gold button; this keeps Enter-to-submit working. */}
+            {!clean ? <button type="submit" disabled={busy} className="sr-only">
+              {busy ? "Booking..." : payLabel}
+            </button> : null}
+            {!clean || settings.photosEnabled ? <p className="flex items-start gap-2 text-xs text-ink-500">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden />
+              {settings.photosEnabled ? "You can add photos of the job right after booking. " : ""}{!clean ? "Payment comes from your Peebee wallet. Peebee holds the money and only pays the provider after you confirm the job is done." : null}
+            </p> : null}
+          </div>
         </>
-      ) : (
+      ) : !clean ? (
         <p className="text-center text-sm text-ink-500">Choose a service above to continue.</p>
-      )}
+      ) : null}
     </form>
   );
 }
