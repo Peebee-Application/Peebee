@@ -128,3 +128,21 @@
 .home-active-card__progress > span { display: block; height: 100%; }
 :root[data-theme="dark"] .home-active-card::before { opacity: .65; }
 @media (max-width: 374px) { .home-active-card { padding: 14px; } .home-active-card__summary { gap: 8px; } .home-active-card__avatar { width: 48px; height: 48px; flex-basis: 48px; } .home-active-card .home-active-card__title h2 { font-size: 17px; } .home-active-card__pin { padding-inline: 7px; font-size: 11px; } .home-active-card__actions { gap: 8px; } }
+
+/* Clean booking and job details use Home's list, card and heading styles. */
+.clean-work .clean-service-list { overflow: hidden; }
+.clean-work .clean-service-row[aria-pressed="true"] {
+  background: rgb(var(--color-gold) / .1);
+  box-shadow: inset 3px 0 rgb(var(--color-gold));
+}
+.clean-work .clean-service-row .select-card__title { font-size: 17px; font-weight: 650; }
+.clean-work .clean-service-row .ph-icon-chip { flex: 0 0 44px; }
+.clean-work h2.tracking-wider {
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.clean-work .clean-status-icon { background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); }
+.clean-work .clean-detail-list li { display: flex; align-items: center; gap: 12px; min-height: 80px; padding: 12px; }
