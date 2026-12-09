@@ -860,6 +860,11 @@ export default function RestaurantPage() {
 
   const [delivery, setDelivery] = useState<Place | null>(null);
   const [deliveryPromptOpen, setDeliveryPromptOpen] = useState(false);
+  const [deliveryDraft, setDeliveryDraft] = useState<Place | null>(null);
+  function closeDeliveryPrompt() {
+    setDeliveryPromptOpen(false);
+    setDeliveryDraft(null);
+  }
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bundleCandidates, setBundleCandidates] = useState<Array<{id:string;restaurant_name:string|null;pickup_address:string|null;pickup_lat:number;pickup_lng:number;destination_lat:number;destination_lng:number;delivery_fee:number|null;estimated_total:number|null}>>([]);
@@ -884,7 +889,7 @@ export default function RestaurantPage() {
     }
     checkoutOpenedHere.current = false;
     setStep("menu");
-    setDeliveryPromptOpen(false);
+    closeDeliveryPrompt();
     setChoosing(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkoutRequested, id]);
@@ -901,7 +906,7 @@ export default function RestaurantPage() {
   function backToMenu() {
     checkoutOpenedHere.current = false;
     setStep("menu");
-    setDeliveryPromptOpen(false);
+    closeDeliveryPrompt();
     setChoosing(false);
     router.replace(`/restaurants/${id}`, { scroll: false });
   }
@@ -1285,17 +1290,18 @@ export default function RestaurantPage() {
           </section>
         )}
         {deliveryPromptOpen && !choosing && orderItemCount > 0 ? (
-          <DeliveryLocationPrompt place={delivery} onPick={setDelivery}
-            onSearch={() => setChoosing(true)} onClose={() => setDeliveryPromptOpen(false)} />
+          <DeliveryLocationPrompt place={deliveryDraft ?? delivery} onPick={setDeliveryDraft}
+            onSearch={() => setChoosing(true)} onClose={closeDeliveryPrompt}
+            onDone={(place) => { setDelivery(place); closeDeliveryPrompt(); }} />
         ) : null}
         {choosing && (
           <PlaceFlow
             concept="food"
             labels={{ destination: "Deliver to?", search: "Deliver to?" }}
-            initial={{ destination: delivery }}
+            initial={{ destination: deliveryDraft ?? delivery }}
             onClose={() => setChoosing(false)}
             onDone={(r) => {
-              setDelivery(r.destination);
+              setDeliveryDraft(r.destination);
               setChoosing(false);
             }}
           />

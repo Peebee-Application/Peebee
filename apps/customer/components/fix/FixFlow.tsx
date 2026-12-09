@@ -907,7 +907,10 @@ function FixWizard({ trade, config, initialSubId }: { trade: FixTrade; config: C
       ) : null}
 
       {draft.step === 2 && !placeFlowOpen ? (
-        <BookingLocationTimePrompt onClose={goBack} onDone={next} doneLabel="Review" disabled={busy || !stepOk}>
+        <BookingLocationTimePrompt onClose={() => {
+          setWhenOpen(false);
+          patch({ step: 1, subserviceId: null, subserviceAnswers: {} });
+        }} onDone={next} doneLabel="Review" disabled={busy || !stepOk}>
           <BookingPlaceField
             label={whereDisplay}
             onSearch={() => setPlaceFlowOpen(true)}

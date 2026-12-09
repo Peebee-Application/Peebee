@@ -752,7 +752,13 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
         <p className="text-center text-sm text-ink-500">Choose a service above to continue.</p>
       ) : null}
       {clean && locationPromptOpen && !placeOpen ? (
-        <BookingLocationTimePrompt onClose={() => { setLocationPromptOpen(false); setTimeOpen(false); setLocalError(null); }}
+        <BookingLocationTimePrompt onClose={() => {
+            if (step === "service") setServiceId(null);
+            setLocationPromptOpen(false);
+            setTimeOpen(false);
+            setManualOpen(false);
+            setLocalError(null);
+          }}
           onDone={() => {
             const error = validateDetails(!chooseMatching);
             if (error) { setLocalError(error); return; }

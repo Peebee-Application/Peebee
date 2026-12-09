@@ -19,6 +19,7 @@ import { bagDestinationFields, useBagDeliveryPlace } from "../../lib/bag-place";
 import { bagRelayLastMileInput, bagRelayShownLegs } from "../../components/BagRelayDetails";
 import { BagDeliveryBreakdown } from "../../components/BagDeliveryBreakdown";
 import { OrderBreakdown } from "../../components/OrderBreakdown";
+import type { Place } from "../../lib/places";
 import { PlaceFlow } from "../../components/PlaceFlow";
 import { SavedCartsList, useCartRows } from "../../components/SavedCarts";
 import { pickMeetStageId, type LastMileChoiceValue } from "../../components/LastMileChoice";
@@ -147,7 +148,12 @@ function CartCheckout() {
   // Where the bag goes: chosen on the map and remembered on this device. Never a default place.
   const delivery = useBagDeliveryPlace();
   const [deliveryPromptOpen, setDeliveryPromptOpen] = useState(false);
+  const [deliveryDraft, setDeliveryDraft] = useState<Place | null>(null);
   const [choosingPlace, setChoosingPlace] = useState(false);
+  function closeDeliveryPrompt() {
+    setDeliveryPromptOpen(false);
+    setDeliveryDraft(null);
+  }
   // The delivery fee is the server's, for this place and the chosen way. Checkout waits for it.
   const [deliveryMode, setDeliveryMode] = useState<BagDeliveryMode | undefined>(undefined);
   const [relayLastMile, setRelayLastMile] = useState<LastMileChoiceValue>("door");
@@ -546,17 +552,18 @@ function CartCheckout() {
         )}
       </div>
       {deliveryPromptOpen && !choosingPlace && step !== "bag" ? (
-        <DeliveryLocationPrompt place={delivery.place} onPick={delivery.choose}
-          onSearch={() => setChoosingPlace(true)} onClose={() => setDeliveryPromptOpen(false)} />
+        <DeliveryLocationPrompt place={deliveryDraft ?? delivery.place} onPick={setDeliveryDraft}
+          onSearch={() => setChoosingPlace(true)} onClose={closeDeliveryPrompt}
+          onDone={(place) => { delivery.choose(place); closeDeliveryPrompt(); }} />
       ) : null}
       {choosingPlace && (
         <PlaceFlow
           concept="shopping"
           labels={{ destination: "Deliver to?", search: "Deliver to?" }}
-          initial={{ destination: delivery.place }}
+          initial={{ destination: deliveryDraft ?? delivery.place }}
           onClose={() => setChoosingPlace(false)}
           onDone={(r) => {
-            delivery.choose(r.destination);
+            setDeliveryDraft(r.destination);
             setChoosingPlace(false);
           }}
         />

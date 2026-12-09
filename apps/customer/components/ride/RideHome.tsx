@@ -709,7 +709,7 @@ export function RideHome() {
                 <ul className="edge-carousel -mb-2 -mt-1.5 flex snap-x gap-2 overflow-x-auto pb-3 pt-1.5" aria-label="Ride types">
                   {modes.map((m) => {
                     const Icon = m.icon;
-                    const on = !!m.prefer && m.prefer === prefer;
+                    const on = !!m.prefer && m.prefer === picked;
                     const body = (
                       <>
                         <Icon className="ride-mode__icon h-6 w-6" strokeWidth={1.9} aria-hidden />
@@ -769,7 +769,7 @@ export function RideHome() {
       </section>
 
       {bookingPromptOpen && !placeFlow ? (
-        <BookingLocationTimePrompt onClose={closeBookingPrompt} disabled={!promptRoute} onDone={() => {
+        <BookingLocationTimePrompt onClose={() => { setPrefer(null); closeBookingPrompt(); }} disabled={!promptRoute} onDone={() => {
           if (!promptRoute) return;
           setRoute(promptRoute);
           closeBookingPrompt();
