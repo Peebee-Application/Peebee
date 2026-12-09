@@ -1,3 +1,5 @@
+import { providerPath, providerHosted, PROVIDER_TOKEN_KEY } from "@peebee/shared/provider-path";
+import { providerFuelStorage } from "@peebee/shared/provider-path";
 import { configurePracticeSession, createApiClient, createPracticeFetch, friendlyErrorMessage } from "@peebee/shared";
 
 export const TOKEN_KEY = "peebee_gas_token";
@@ -8,27 +10,31 @@ export const MODE_KEY = "peebee_gas_mode";
 export const OUTLET_KEY = "peebee_gas_outlet";
 
 export function getStoredToken() {
-  return typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY);
+  return typeof window === "undefined" ? null : providerFuelStorage().getItem(TOKEN_KEY);
 }
 
 export function getStoredOutletId() {
-  return typeof window === "undefined" ? null : window.localStorage.getItem(OUTLET_KEY);
+  return typeof window === "undefined" ? null : providerFuelStorage().getItem(OUTLET_KEY);
 }
 
-export const api = createApiClient({
+const gasApi = createApiClient({
   baseUrl: process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000",
   fetchImpl: createPracticeFetch("gas"),
   getToken: getStoredToken,
   onUnauthorized() {
     if (typeof window === "undefined") return;
-    window.localStorage.removeItem(TOKEN_KEY);
-    window.localStorage.removeItem(ATTENDANT_KEY);
-    window.localStorage.removeItem(MANAGER_KEY);
-    window.localStorage.removeItem(ROLE_KEY);
-    window.localStorage.removeItem(MODE_KEY);
-    if (window.location.pathname !== "/login") window.location.href = "/login";
+    providerFuelStorage().removeItem(TOKEN_KEY);
+    providerFuelStorage().removeItem(ATTENDANT_KEY);
+    providerFuelStorage().removeItem(MANAGER_KEY);
+    providerFuelStorage().removeItem(ROLE_KEY);
+    providerFuelStorage().removeItem(MODE_KEY);
+    if (window.location.pathname !== "/login") window.location.href = providerPath("/login");
   },
 });
+// Platform settings require a Peebee session; a pump credential has a different audience.
+const identityApi = createApiClient({baseUrl: process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000",
+  getToken: () => typeof window === "undefined" ? null : localStorage.getItem(PROVIDER_TOKEN_KEY)});
+export const api = {...gasApi, getSettings: () => providerHosted ? identityApi.getSettings() : gasApi.getSettings()};
 
 export const errorMessage = friendlyErrorMessage;
 

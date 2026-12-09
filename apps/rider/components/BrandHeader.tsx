@@ -1,4 +1,5 @@
 "use client";
+import { ProviderHeader } from "@peebee/shared/provider-host";
 
 import { BrandLogo } from "./BrandLogo";
 import Link from "next/link";
@@ -9,7 +10,7 @@ export function BrandHeader() {
   const isDarkMode = activeTheme === "dark";
 
   return (
-    <header className="customer-header sticky top-0 z-40 transition-colors">
+    <ProviderHeader service="rider" legacy={<header className="customer-header sticky top-0 z-40 transition-colors">
       <div className="mx-auto flex h-16 max-w-lg items-center justify-between gap-3 px-4">
         <Link
           href="/"
@@ -36,6 +37,6 @@ export function BrandHeader() {
           Rider
         </span>
       </div>
-    </header>
+    </header>} />
   );
 }

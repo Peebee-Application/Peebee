@@ -1,3 +1,6 @@
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ProviderZone } from "@peebee/shared/provider-host";
+import "@peebee/shared/provider-host.css";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AppShell } from "../components/AppShell";
@@ -23,9 +26,9 @@ const THEME_INIT_SCRIPT = `
 `;
 
 export const metadata: Metadata = {
-  title: "Peebee Gas — Fuel Merchant",
+  title: providerHosted ? "Peebee Provider" : "Peebee Gas — Fuel Merchant",
   description: "Petrol station merchant & pump attendant voucher redemption for Peebee riders",
-  manifest: "/manifest.json",
+  manifest: providerHosted ? "/manifest.webmanifest" : "/manifest.json",
   icons: {
     icon: [
       { url: "/favicon.svg?v=logo-6", sizes: "any", type: "image/svg+xml" },
@@ -36,7 +39,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Peebee Gas",
+    title: providerHosted ? "Peebee Provider" : "Peebee Gas",
   },
 };
 
@@ -60,9 +63,9 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body><ServiceWorkerRegister />
-        <AuthProvider>
+        <ProviderZone service="gas"><AuthProvider>
           <AppShell><DataRefresh>{children}</DataRefresh></AppShell>
-        </AuthProvider>
+        </AuthProvider></ProviderZone>
       </body>
     </html>
   );

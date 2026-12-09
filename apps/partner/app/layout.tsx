@@ -1,3 +1,6 @@
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ProviderZone } from "@peebee/shared/provider-host";
+import "@peebee/shared/provider-host.css";
 import '@peebee/shared/auth.css';
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
@@ -29,9 +32,9 @@ const THEME_INIT_SCRIPT = `
 `;
 
 export const metadata: Metadata = {
-  title: "Peebee Car",
+  title: providerHosted ? "Peebee Provider" : "Peebee Car",
   description: "Own or drive a car on Peebee",
-  manifest: "/manifest.webmanifest",
+  manifest: providerHosted ? "/manifest.webmanifest" : "/manifest.webmanifest",
   icons: {
     icon: [
       { url: "/favicon.svg?v=logo-6", sizes: "any", type: "image/svg+xml" },
@@ -39,7 +42,7 @@ export const metadata: Metadata = {
     ],
     apple: "/icons/apple-touch-icon.png?v=logo-6",
   },
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Peebee Car" },
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: providerHosted ? "Peebee Provider" : "Peebee Car" },
 };
 export const viewport: Viewport = { themeColor: "#000000", viewportFit: "cover" };
 
@@ -52,13 +55,13 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         </Script>
         <ServiceWorkerRegister />
         <ServerPracticeFrame />
-        <AuthProvider>
+        <ProviderZone service="car"><AuthProvider>
           <CallsProvider>
             <AppShell><DataRefresh>{children}</DataRefresh></AppShell>
             <CallOverlay />
           </CallsProvider>
-        </AuthProvider>
-        <InstallPrompt />
+        </AuthProvider></ProviderZone>
+        {!providerHosted && <InstallPrompt />}
       </body>
     </html>
   );

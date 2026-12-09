@@ -76,6 +76,7 @@ const DEFAULTS = {
    * doesn't delete or move anything — it just changes which environment's
    * rows every read/write path in the app targets. */
   platform_environment: "live",
+  provider_app_enabled: "0",
   /** Allows users to launch isolated guided practice journeys. Unlike
    * platform_environment this never redirects operational API traffic. */
   user_practice_mode_enabled: "1",

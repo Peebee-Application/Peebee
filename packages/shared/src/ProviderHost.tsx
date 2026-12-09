@@ -1,0 +1,134 @@
+"use client";
+import { useEffect, useState, type ReactNode } from 'react';
+import { createApiClient, ApiError } from './api-client.js';
+import { PROVIDER_TYPES, type ProviderType } from './provider-workspaces.js';
+import { providerHosted, PROVIDER_TOKEN_KEY, PROVIDER_WORKSPACE_KEY, prepareProviderIdentity, providerFuelStorage } from './provider-path.js';
+import { ProviderInstall } from './ProviderInstall.js';
+import { endServerPractice, discardPracticeSession } from './practice-server.js';
+import { PRACTICE_MODE_STORAGE_KEY } from './practice.js';
+
+const storageNames: Record<ProviderType, string> = {merchant:'merchant', food:'restaurant', rider:'rider', car:'partner', work:'work', learn:'learn', gas:'gas', pharmacy:'pharmacy'};
+const baseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:10000';
+const identity = createApiClient({baseUrl, getToken: () => typeof window === 'undefined' ? null : localStorage.getItem(PROVIDER_TOKEN_KEY)});
+
+/** One header implementation for every provider zone, while retaining service controls. */
+export function ProviderHeader({service, legacy, force = false}: {service?: ProviderType; legacy?: ReactNode; force?: boolean}) {
+  if (!providerHosted && !force) return <>{legacy}</>;
+  const definition = PROVIDER_TYPES.find(type => type.key === service);
+  return <div className="provider-chrome">
+    <header className="provider-header">
+      {/* A full navigation between zones unloads their stores, subscriptions and location watchers. */}
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+      <a href="/" className="provider-wordmark" aria-label="Peebee Provider services">Peebee <small>Provider</small></a>
+      <span className="provider-service-name">{definition?.name ?? 'Your services'}</span>
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+      <a href="/" className="provider-switch">Switch service</a>
+    </header>
+    {legacy && <details className="provider-tools"><summary>Service controls</summary><div>{legacy}</div></details>}
+  </div>;
+}
+
+/** Mount domain state only after the shared identity has been validated and scoped. */
+export function ProviderZone({service, children}: {service: ProviderType; children: ReactNode}) {
+  const [ready, setReady] = useState(!providerHosted);
+  const [error, setError] = useState('');
+  const [needsProfile, setNeedsProfile] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!providerHosted) return;
+    let active = true;
+    const currentSession = localStorage.getItem(PROVIDER_TOKEN_KEY);
+    const goToLogin = () => window.location.assign('/login?next=' + encodeURIComponent(window.location.pathname + window.location.search));
+    const scope = async () => {
+      // A zone switch starts in the person's real account, never another service's demo identity.
+      let continuePractice = sessionStorage.getItem('peebee_provider_zone') === service
+        && localStorage.getItem(PRACTICE_MODE_STORAGE_KEY) === '1'
+        && !new URLSearchParams(window.location.search).has('providerAccount');
+      if (!continuePractice) { endServerPractice(); localStorage.removeItem(PRACTICE_MODE_STORAGE_KEY); }
+      // Activation links must remain usable on a new device, including while signed out.
+      if (/\/(activate|verify\/confirmed)$/.test(window.location.pathname)) { if (active) setReady(true); return; }
+      if (!currentSession) { goToLogin(); return; }
+      try {
+        const me = await identity.me();
+        if (!active) return;
+        if (localStorage.getItem('peebee_provider_user_id') !== me.user.id) {
+          discardPracticeSession(); continuePractice = false;
+        }
+        prepareProviderIdentity(me.user.id);
+        const directory = await identity.providerAccounts();
+        if (!active) return;
+        if (!directory.providerEnabled) throw new Error('The Provider app is currently unavailable. Peebee Admin controls its availability.');
+        if (!directory.enabled[service]) throw new Error('This service is currently unavailable. Peebee Admin controls its availability.');
+        const query = new URLSearchParams(window.location.search);
+        let workspace: {type: ProviderType; id: string; membership: string} | null = null;
+        const saved = sessionStorage.getItem(PROVIDER_WORKSPACE_KEY);
+        if (saved) { try { workspace = JSON.parse(saved); } catch { /* reset below */ } }
+        const requestedId = query.get('providerAccount');
+        const requestedRole = query.get('providerMembership');
+        const selected = directory.accounts.find(account => account.type === service
+          && account.id === (requestedId ?? (workspace?.type === service ? workspace.id : null))
+          && (!requestedRole || account.membership === requestedRole))
+          ?? (!requestedId ? directory.accounts.find(account => account.type === service) : undefined);
+        if (requestedId && !selected) throw new Error('You no longer have access to this provider account. Choose another account.');
+        if (service === 'pharmacy' && (!selected || selected.status !== 'approved')) throw new Error('Pharmacy access requires a licensed, approved pharmacy and an owner or manager membership. Complete your merchant business details, then contact Peebee support for pharmacy approval.');
+        workspace = selected ? {type: service, id: selected.id, membership: selected.membership} : null;
+        if (workspace) sessionStorage.setItem(PROVIDER_WORKSPACE_KEY, JSON.stringify(workspace));
+        else sessionStorage.removeItem(PROVIDER_WORKSPACE_KEY);
+        sessionStorage.setItem('peebee_provider_zone', service);
+        if (continuePractice) { if (active) setReady(true); return; }
+        if (service === 'gas' && workspace && (workspace.membership === 'manager' || workspace.membership === 'attendant')) {
+          const result = await identity.providerFuelSession(workspace.id,workspace.membership);
+          if(!active)return;
+          providerFuelStorage().setItem('peebee_gas_token',result.token);
+          providerFuelStorage().setItem('peebee_gas_role',result.kind);
+          providerFuelStorage().setItem('peebee_gas_mode',result.kind);
+          providerFuelStorage().setItem('peebee_gas_outlet',result.outletId);
+          providerFuelStorage().removeItem('peebee_gas_attendant');providerFuelStorage().removeItem('peebee_gas_manager');
+        } else if (service !== 'gas') {
+          const role = service === 'rider' ? 'rider' : 'customer';
+          const result = await identity.providerSession(role);
+          if (!active) return;
+          const name = storageNames[service];
+          localStorage.setItem(`peebee_${name}_token`, result.token);
+          localStorage.setItem(`peebee_${name}_user`, JSON.stringify(result.user));
+          if (service === 'merchant') {
+            if (workspace) { localStorage.setItem('peebee_merchant_selected', workspace.id); sessionStorage.setItem('peebee_merchant_selected', workspace.id); }
+            else { localStorage.removeItem('peebee_merchant_selected'); sessionStorage.removeItem('peebee_merchant_selected'); }
+          }
+          if (service === 'car' && workspace) localStorage.setItem('peebee_partner_mode', workspace.membership === 'owner' ? 'owner' : 'driver');
+          if (service === 'pharmacy' && workspace) localStorage.setItem('peebee_pharmacy_store', workspace.id);
+        }
+        if (active) setReady(true);
+      } catch (cause) {
+        if (!active) return;
+        if (cause instanceof ApiError && cause.status === 401) { localStorage.removeItem(PROVIDER_TOKEN_KEY); goToLogin(); return; }
+        if (cause instanceof ApiError && cause.code === 'profile_required') setNeedsProfile(true);
+        setError(cause instanceof Error ? cause.message : 'Could not open this provider workspace.');
+      }
+    };
+    void scope();
+    const sessionChanged = (event: StorageEvent) => {
+      if (event.key === PROVIDER_TOKEN_KEY && event.newValue !== currentSession) window.location.assign('/');
+    };
+    window.addEventListener('storage', sessionChanged);
+    return () => { active = false; window.removeEventListener('storage', sessionChanged); };
+  }, [service, retry]);
+  if (!providerHosted) return <>{children}</>;
+  if (!ready) return <div className="provider-host"><ProviderHeader service={service}/><main className="provider-bridge">
+    <h1>{needsProfile ? 'Add a provider profile' : error ? 'Workspace unavailable' : 'Opening your workspace…'}</h1>
+    {error && <p role="alert">{error}</p>}
+    {needsProfile && <><p>This adds a {service === 'rider' ? 'rider' : 'business'} profile to your existing identity. You must complete this service’s own documents and approval before working.</p>
+      <p><a href="/verify">Verify your email or phone</a></p>
+      <button onClick={async () => {
+        try {
+          const role = service === 'rider' ? 'rider' : 'customer';
+          await identity.activateProfile(role);
+          setNeedsProfile(false); setError(''); setRetry(value => value + 1);
+        } catch(cause) { setError(cause instanceof Error ? cause.message : 'Could not add this profile.'); }
+      }}>Add profile and continue</button></>}
+    {error && !needsProfile && <button onClick={() => { setError(''); setRetry(value => value + 1); }}>Try again</button>}
+    {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+    <p><a href="/">Choose another service</a></p>
+  </main></div>;
+  return <div className="provider-host"><ProviderInstall />{children}</div>;
+}

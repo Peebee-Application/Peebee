@@ -52,11 +52,13 @@ export async function signToken(payload: {
   mfaVersion?: string;
   mfaAt?: number;
   sessionExpiresAt?: number;
+  /** A provider workspace is another scope of the same login session. */
+  sessionId?: string;
 }): Promise<string> {
   return new SignJWT({ ...(payload.mfaVersion ? {mv:payload.mfaVersion,ma:payload.mfaAt} : {}), ...(payload.authEpoch ? {av:payload.authEpoch} : {}), role: payload.role, phone: payload.phone ?? null, ...(payload.guestOrderId ? { gst: payload.guestOrderId } : {}), ...(payload.practice ? { prc: 1 } : {}) })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(payload.sub)
-    .setJti(crypto.randomUUID())
+    .setJti(payload.sessionId ?? crypto.randomUUID())
     .setIssuer(ISSUER)
     .setAudience(AUDIENCE)
     .setIssuedAt()

@@ -1,4 +1,6 @@
 import {securityRoutes} from "./security/routes.js";
+import { providerWorkspaceRoutes } from "./providers/routes.js";
+import { providerWorkspaceScope } from "./providers/scope.js";
 import {accountToolsRoutes} from './account-tools/routes.js';
 import { attentionRoutes } from "./orders/attention.js";
 import { Hono } from "hono";
@@ -105,6 +107,7 @@ import { educationRoutes } from "./education/routes.js";
 const app = new Hono();
 
 const devOrigins = [
+  "http://localhost:3014", // unified provider gateway
   "http://localhost:3000",
   "http://localhost:3001",
   "http://localhost:3002", // apps/admin dev server
@@ -117,6 +120,7 @@ const devOrigins = [
 ];
 
 const defaultOrigins = [
+  "https://provider.peebee.online",
   "https://peebee.online",
   "https://www.peebee.online",
   "https://stores.peebee.online", // merchant sign-up site
@@ -175,7 +179,7 @@ app.use("*", (c, next) => {
       return undefined;
     },
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization", "X-Chat-Secret", "X-Merchant-Id", "X-File-Name", "X-Phone-Proof", "X-Upload-Length", "X-Security-Grant"],
+    allowHeaders: ["Content-Type", "Authorization", "X-Chat-Secret", "X-Merchant-Id", "X-File-Name", "X-Phone-Proof", "X-Upload-Length", "X-Security-Grant", "X-Provider-Service", "X-Provider-Account"],
     exposeHeaders: ["X-Peebee-Stale", "X-Peebee-Stale-At"],
   })(c, next);
 });
@@ -310,6 +314,7 @@ app.get("/v1", (c) =>
 app.use("/v1/*", publicStaleMiddleware());
 // Requests made with a practice session token are answered from the practice database; see practice/scope.ts.
 app.use("/v1/*", practiceScope);
+app.use("/v1/*", providerWorkspaceScope);
 // Money alerts run after the response. waitUntil keeps them alive on a Worker.
 app.use("/v1/*", async (c, next) => {
   await withMoneyAlertWait((promise) => {
@@ -427,6 +432,7 @@ app.route("/v1", customerWithdrawalAdminRoutes);
 app.route("/v1", offersAdminRoutes);
 app.route("/v1", costingAdminRoutes);
 app.route("/v1", walletsRoutes);
+app.route("/v1", providerWorkspaceRoutes);
 app.route("/v1", stageRoutes);
 app.route("/v1", stageAdminRoutes);
 app.route("/v1", merchantRoutes);

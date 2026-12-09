@@ -1,4 +1,6 @@
 "use client";
+import { providerPath } from "@peebee/shared/provider-path";
+
 
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -23,7 +25,7 @@ export default function RepayLoanPage() {
     try {
       const res = await api.requestStageRepayment(loanId, { amount: value, method });
       if (method === "momo" && res.momoRecipientMsisdn) {
-        window.location.href = `tel:*165*3*${res.momoRecipientMsisdn}*${value}%23`;
+        window.location.href = providerPath(`tel:*165*3*${res.momoRecipientMsisdn}*${value}%23`);
       }
       setDone(true);
     } catch (err) {

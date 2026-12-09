@@ -1,4 +1,7 @@
 "use client";
+import { providerPath } from "@peebee/shared/provider-path";
+import { ProviderConnection } from "../../components/ProviderConnection";
+
 
 import {
   Briefcase,
@@ -141,6 +144,7 @@ export default function AccountPage() {
         )}
       </section>
 
+      <ProviderConnection />
       {/* Link to Station Manager Portal */}
       {isManager && (
         <Link
@@ -193,7 +197,7 @@ export default function AccountPage() {
       {/* Practise on the shared practice world: a practice station, real riders' codes and the same screens as live. */}
       <button
         type="button"
-        onClick={() => { void launchPractice("gas").then((path) => window.location.assign(path)); }}
+        onClick={() => { void launchPractice("gas").then((path) => window.location.assign(providerPath(path))); }}
         className="home-card flex w-full items-center justify-between p-4 text-left transition hover:border-gold/50 active:scale-[0.99]"
       >
         <div className="flex items-center gap-3">

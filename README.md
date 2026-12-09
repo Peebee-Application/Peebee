@@ -22,6 +22,7 @@ apps/rider/      # rider web PWA
 apps/admin/      # admin dashboard (riders, customers, orders, integrations)
 apps/restaurant/ # restaurant order, payment, and wallet app
 apps/merchant/   # formal merchant onboarding, payments, wallet, outlets, and staff
+apps/provider/   # unified provider entry point (migration in progress)
 apps/web/        # public website, terms, and privacy pages
 apps/api/        # real backend (Hono, on Cloudflare Workers)
 workers/api/     # legacy CF worker scaffold — leave alone
@@ -43,5 +44,8 @@ Never commit `.env` or secrets. Cloudflare secrets are set via `wrangler secret 
 `infra/CLOUDFLARE.md`). See `infra/ENV.md` for the full env name matrix.
 
 ## Module audits
+
+The [unified provider app plan](docs/unified-provider-app.md) describes the staged
+migration, service account boundaries and the first implemented increment.
 
 The [module audit register](docs/module-audits/README.md) records the repeatable review process, module reports, evidence, open findings and retest requirements. Concierge is the first reviewed module.

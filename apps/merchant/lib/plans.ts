@@ -1,5 +1,6 @@
 import { createPracticeFetch } from "@peebee/shared";
-import { api, getStoredToken } from "./api";
+import { api, getStoredToken, getSelectedMerchant } from "./api";
+import { providerWorkspaceHeaders } from "@peebee/shared/provider-path";
 
 /** Plan checkout and add-item wizard calls. Unlike merchantRequest these keep the server's error code, which the flows branch on. */
 export type Tier = "merchant" | "pro_live" | "elite";
@@ -9,11 +10,11 @@ export type Method = "wallet" | "mobile_money" | "card" | "free";
 export type ApiResult<T> = { ok: true; status: number; data: T } | { ok: false; status: number; error: string; message: string; data: Record<string, unknown> };
 
 function headers(json = true) {
-  const h = new Headers();
+  const h = new Headers(providerWorkspaceHeaders());
   if (json) h.set("Content-Type", "application/json");
   const token = getStoredToken();
   if (token) h.set("Authorization", `Bearer ${token}`);
-  const selected = typeof window === "undefined" ? null : localStorage.getItem("peebee_merchant_selected");
+  const selected = getSelectedMerchant();
   if (selected) h.set("X-Merchant-Id", selected);
   return h;
 }

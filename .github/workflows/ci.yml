@@ -39,13 +39,19 @@ jobs:
       - name: Typecheck apps
         run: |
           set -e
-          for app in api admin customer merchant partner restaurant rider web sales preview-hub work learn tv; do
+          for app in api admin customer merchant partner restaurant rider web sales preview-hub work learn tv provider; do
             echo "::group::tsc $app"
             (cd apps/$app && npx tsc --noEmit)
             echo "::endgroup::"
           done
       - name: App-update publisher credential tests
         run: node --test scripts/bootstrap-app-update-token.test.mjs
+      - name: Provider app lint
+        run: pnpm --filter provider lint
+      - name: Provider gateway routing
+        run: node --test apps/provider/gateway/routing.test.mjs
+      - name: Provider identity and fuel storage isolation
+        run: pnpm --filter api exec tsx --test ../provider/lib/provider-path.test.ts
       - name: API tests
         working-directory: apps/api
         run: npm test
@@ -66,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [admin, customer, merchant, partner, restaurant, rider, web, sales, work, learn, tv, gas, pharmacy]
+        app: [admin, customer, merchant, partner, restaurant, rider, web, sales, work, learn, tv, gas, pharmacy, provider]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -128,3 +134,16 @@ jobs:
           done
           pnpm --filter taxibee test:browser
           pnpm --filter taxibee exec node scripts/csp-smoke.mjs
+
+  provider-zones:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build all hosted provider Worker bundles sequentially
+        run: node scripts/provider.mjs bundle

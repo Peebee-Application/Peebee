@@ -2,6 +2,7 @@
 export const SUPPORT_APPS = [
   { id: "website", label: "Website" },
   { id: "customer", label: "Customer app" },
+  { id: "provider", label: "Provider app" },
   { id: "rider", label: "Rider app" },
   { id: "restaurant", label: "Restaurant app" },
   { id: "merchant", label: "Merchant app" },

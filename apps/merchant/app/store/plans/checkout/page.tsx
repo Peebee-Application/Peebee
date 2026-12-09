@@ -1,4 +1,6 @@
 "use client";
+import { providerPath } from "@peebee/shared/provider-path";
+
 
 import {
   ArrowRight, BadgeCheck, CalendarClock, Check, CircleCheck, CreditCard, Crown, Download, Eye, EyeOff, GraduationCap, KeyRound, ListChecks, Loader2,
@@ -220,7 +222,7 @@ function CheckoutFlow() {
     if (res.data.payment) {
       setPayment(res.data.payment);
       const redirect = safeHttpsUrl(res.data.payment.redirectUrl);
-      if (redirect) { window.location.href = redirect; return; }
+      if (redirect) { window.location.href = providerPath(redirect); return; }
     }
     follow(res.data.checkout, res.data.message);
   }

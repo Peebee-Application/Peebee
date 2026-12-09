@@ -1,3 +1,4 @@
+import { ownedRestaurantRows } from "./ownership.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
@@ -36,10 +37,7 @@ sellerOrderRoutes.get(
         return c.json({ error: "invalid_cursor" }, 400);
       }
     }
-    const owned = await db.execute({
-      sql: "SELECT id FROM restaurants WHERE owner_id = ?",
-      args: [c.get("user").sub],
-    });
+    const owned = await ownedRestaurantRows(c.get("user").sub);
     const restaurantId = owned.rows[0]?.id;
     if (!restaurantId) return c.json({ error: "not_found" }, 404);
     const environment = await getPlatformEnvironment();

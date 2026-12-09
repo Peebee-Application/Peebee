@@ -1,3 +1,4 @@
+import { providerPath } from "@peebee/shared/provider-path";
 import { configurePracticeSession, createApiClient, friendlyErrorMessage } from "@peebee/shared";
 
 
@@ -15,7 +16,7 @@ export const api = createApiClient({
     if (typeof window === "undefined") return;
     window.localStorage.removeItem(TOKEN_KEY);
     window.localStorage.removeItem(USER_KEY);
-    if (window.location.pathname !== "/login") window.location.href = "/login";
+    if (window.location.pathname !== "/login") window.location.href = providerPath("/login");
   },
 });
 

@@ -1,4 +1,5 @@
 import { patchSchema } from "../lib/patch-schema.js";
+import { ownedRestaurantRows } from "./ownership.js";
 /**
  * Menu management — Phase 2 of food ordering (see restaurants/routes.ts
  * for Phase 1's business-account context). Owner-only CRUD for now;
@@ -28,7 +29,7 @@ export const menuRoutes = new Hono();
 type Row = Record<string, unknown>;
 
 async function ownedRestaurantId(userId: string): Promise<string | null> {
-  const res = await db.execute({ sql: "SELECT id FROM restaurants WHERE owner_id = ?", args: [userId] });
+  const res = await ownedRestaurantRows(userId);
   return (res.rows[0] as Row | undefined)?.id as string | undefined ?? null;
 }
 

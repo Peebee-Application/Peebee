@@ -1,4 +1,6 @@
 "use client";
+import { providerPath } from "@peebee/shared/provider-path";
+
 
 import { Fuel } from "lucide-react";
 import { PracticePromptDialog } from "@peebee/shared/practice-ui";
@@ -66,7 +68,7 @@ export function PracticeProposalPrompt() {
     sessionStorage.setItem(PRACTICE_PROPOSED_KEY, "1");
     setOpen(false);
     void launchPractice("gas").then((path) => {
-      if (typeof window !== "undefined") window.location.assign(path);
+      if (typeof window !== "undefined") window.location.assign(providerPath(path));
     });
   }
 

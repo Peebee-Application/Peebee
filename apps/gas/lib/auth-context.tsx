@@ -1,4 +1,5 @@
 "use client";
+import { providerFuelStorage } from "@peebee/shared/provider-path";
 
 import type {
   FuelStationOutlet,
@@ -79,7 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setOutlets(res.outlets);
       if (!selectedOutletId && res.outlets[0]) {
         setSelectedOutletId(res.outlets[0].id);
-        localStorage.setItem(OUTLET_KEY, res.outlets[0].id);
+        providerFuelStorage().setItem(OUTLET_KEY, res.outlets[0].id);
       }
     } catch (e) {
       setError(errorMessage(e));
@@ -87,6 +88,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [selectedOutletId]);
 
   const refreshShift = useCallback(async () => {
+    // A manager token cannot call attendant-only shift endpoints.
+    if (role !== "attendant") return;
     const outletId = selectedOutletId || "fout_total_lugogo";
     try {
       const res = await api.gasShiftSummary(outletId);
@@ -94,7 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore background refresh errors
     }
-  }, [selectedOutletId]);
+  }, [selectedOutletId, role]);
 
   const refreshSales = useCallback(
     async (period = "today") => {
@@ -115,10 +118,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     async function initSession() {
       try {
-        const storedToken = localStorage.getItem(TOKEN_KEY);
-        const storedOutlet = localStorage.getItem(OUTLET_KEY);
-        const storedRole = localStorage.getItem(ROLE_KEY) as "attendant" | "manager" | null;
-        const storedMode = localStorage.getItem(MODE_KEY) as "attendant" | "manager" | null;
+        const storedToken = providerFuelStorage().getItem(TOKEN_KEY);
+        const storedOutlet = providerFuelStorage().getItem(OUTLET_KEY);
+        const storedRole = providerFuelStorage().getItem(ROLE_KEY) as "attendant" | "manager" | null;
+        const storedMode = providerFuelStorage().getItem(MODE_KEY) as "attendant" | "manager" | null;
 
         if (storedOutlet) setSelectedOutletId(storedOutlet);
         if (storedRole) setRole(storedRole);
@@ -134,11 +137,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 if (!storedMode) setActiveMode("manager");
                 if (mgrRes.outlet?.id) {
                   setSelectedOutletId(mgrRes.outlet.id);
-                  localStorage.setItem(OUTLET_KEY, mgrRes.outlet.id);
+                  providerFuelStorage().setItem(OUTLET_KEY, mgrRes.outlet.id);
                 }
               }
             } catch {
-              const cached = localStorage.getItem(MANAGER_KEY);
+              const cached = providerFuelStorage().getItem(MANAGER_KEY);
               if (cached) setManager(JSON.parse(cached));
             }
           } else {
@@ -150,11 +153,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 setActiveMode("attendant");
                 if (meRes.outlet?.id) {
                   setSelectedOutletId(meRes.outlet.id);
-                  localStorage.setItem(OUTLET_KEY, meRes.outlet.id);
+                  providerFuelStorage().setItem(OUTLET_KEY, meRes.outlet.id);
                 }
               }
             } catch {
-              const storedAttendant = localStorage.getItem(ATTENDANT_KEY);
+              const storedAttendant = providerFuelStorage().getItem(ATTENDANT_KEY);
               if (storedAttendant) {
                 setAttendant(JSON.parse(storedAttendant));
                 setRole("attendant");
@@ -183,7 +186,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const selectOutlet = useCallback(
     (outletId: string) => {
       setSelectedOutletId(outletId);
-      localStorage.setItem(OUTLET_KEY, outletId);
+      providerFuelStorage().setItem(OUTLET_KEY, outletId);
       void refreshShift();
       if (role === "manager") {
         void refreshSales();
@@ -198,12 +201,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const res = await api.gasAttendantLogin(code, pin, outletId);
         if (res.ok) {
-          localStorage.setItem(TOKEN_KEY, res.token);
-          localStorage.setItem(ATTENDANT_KEY, JSON.stringify(res.attendant));
-          localStorage.setItem(ROLE_KEY, "attendant");
-          localStorage.setItem(MODE_KEY, "attendant");
+          providerFuelStorage().setItem(TOKEN_KEY, res.token);
+          providerFuelStorage().setItem(ATTENDANT_KEY, JSON.stringify(res.attendant));
+          providerFuelStorage().setItem(ROLE_KEY, "attendant");
+          providerFuelStorage().setItem(MODE_KEY, "attendant");
           if (res.outlet?.id) {
-            localStorage.setItem(OUTLET_KEY, res.outlet.id);
+            providerFuelStorage().setItem(OUTLET_KEY, res.outlet.id);
             setSelectedOutletId(res.outlet.id);
           }
           setAttendant(res.attendant);
@@ -227,12 +230,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const res = await api.gasManagerLogin(code, pin, outletId);
         if (res.ok) {
-          localStorage.setItem(TOKEN_KEY, res.token);
-          localStorage.setItem(MANAGER_KEY, JSON.stringify(res.manager));
-          localStorage.setItem(ROLE_KEY, "manager");
-          localStorage.setItem(MODE_KEY, "manager");
+          providerFuelStorage().setItem(TOKEN_KEY, res.token);
+          providerFuelStorage().setItem(MANAGER_KEY, JSON.stringify(res.manager));
+          providerFuelStorage().setItem(ROLE_KEY, "manager");
+          providerFuelStorage().setItem(MODE_KEY, "manager");
           if (res.outlet?.id) {
-            localStorage.setItem(OUTLET_KEY, res.outlet.id);
+            providerFuelStorage().setItem(OUTLET_KEY, res.outlet.id);
             setSelectedOutletId(res.outlet.id);
           }
           setManager(res.manager);
@@ -253,22 +256,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const switchToPumpMode = useCallback(() => {
     setActiveMode("attendant");
-    localStorage.setItem(MODE_KEY, "attendant");
+    providerFuelStorage().setItem(MODE_KEY, "attendant");
   }, []);
 
   const switchToManagerMode = useCallback(() => {
     setActiveMode("manager");
-    localStorage.setItem(MODE_KEY, "manager");
+    providerFuelStorage().setItem(MODE_KEY, "manager");
   }, []);
 
   const logout = useCallback(() => {
     // Cached pages and data belong to the signed-in account; drop them on logout.
     navigator.serviceWorker?.controller?.postMessage("clear-runtime-cache");
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(ATTENDANT_KEY);
-    localStorage.removeItem(MANAGER_KEY);
-    localStorage.removeItem(ROLE_KEY);
-    localStorage.removeItem(MODE_KEY);
+    providerFuelStorage().removeItem(TOKEN_KEY);
+    providerFuelStorage().removeItem(ATTENDANT_KEY);
+    providerFuelStorage().removeItem(MANAGER_KEY);
+    providerFuelStorage().removeItem(ROLE_KEY);
+    providerFuelStorage().removeItem(MODE_KEY);
     if (typeof window !== "undefined") {
       sessionStorage.removeItem("peebee_gas_session_start");
       sessionStorage.removeItem("peebee_gas_practice_proposed");
@@ -284,7 +287,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAttendant((prev) => {
       if (!prev) return null;
       const updated = { ...prev, on_duty: onDuty };
-      localStorage.setItem(ATTENDANT_KEY, JSON.stringify(updated));
+      providerFuelStorage().setItem(ATTENDANT_KEY, JSON.stringify(updated));
       return updated;
     });
 

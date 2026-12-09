@@ -1,0 +1,20 @@
+.provider-header { display:flex; align-items:center; gap:12px; min-height:72px; padding: max(14px, env(safe-area-inset-top)) 20px 14px; background:rgb(var(--color-cream,255 255 255)); color:rgb(var(--color-ink,10 10 10)); border-bottom:1px solid rgb(var(--color-ink,10 10 10) / .1); }
+.provider-chrome { position:sticky; top:0; z-index:45; }
+.provider-wordmark { font-size:24px; font-weight:900; letter-spacing:-1px; text-decoration:none; line-height:1; }
+.provider-wordmark small { display:block; padding-top:5px; font-size:10px; letter-spacing:2px; text-transform:uppercase; }
+.provider-service-name { flex:1; font-size:13px; font-weight:700; }
+.provider-switch { flex-shrink:0; font-size:12px; font-weight:700; padding:12px; border-radius:24px; background:rgb(var(--color-gold,201 162 39)); color:rgb(var(--color-ink-gold,10 10 10)); text-decoration:none; }
+.provider-tools { background:rgb(var(--color-cream,255 255 255)); color:rgb(var(--color-ink,10 10 10)); }
+.provider-tools summary { padding:8px 20px; font-size:12px; cursor:pointer; }
+.provider-tools .customer-header { position:static; }
+.provider-bridge { max-width:480px; margin:auto; padding:24px; }
+.provider-bridge h1 { font-size:24px; font-weight:750; }
+.provider-bridge p { margin:16px 0; line-height:1.6; }
+.provider-bridge button { background:rgb(var(--color-gold,201 162 39)); color:rgb(var(--color-ink-gold,10 10 10)); border:0; padding:14px 20px; border-radius:16px; font-weight:700; }
+.provider-host .customer-nav-capsule { background:rgb(var(--surface-card,var(--color-cream,255 255 255))); color:rgb(var(--color-ink,10 10 10)); border:1px solid rgb(var(--color-ink,10 10 10) / .1); box-shadow:0 8px 28px rgb(var(--color-ink,10 10 10) / .12); border-radius:24px; }
+.provider-host .customer-nav-item { color:inherit; height:62px; border-radius:18px; }
+.provider-host .customer-nav-item.is-active { background:rgb(var(--color-gold,201 162 39)); color:rgb(var(--color-ink-gold,10 10 10)); }
+.provider-host .customer-nav-indicator { background:currentColor; }
+.provider-host :focus-visible { outline:2px solid rgb(var(--color-gold,201 162 39)); outline-offset:3px; }
+
+.provider-install{position:fixed;bottom:6rem;left:1rem;right:1rem;z-index:100;max-width:34rem;margin:auto;display:flex;gap:.75rem;align-items:center;padding:1rem;border:1px solid rgb(var(--color-ink)/.15);border-radius:1rem;background:rgb(var(--surface));color:rgb(var(--color-ink))}.provider-install span{flex:1}.provider-install button{padding:.5rem;border-radius:.5rem;background:rgb(var(--color-gold));color:rgb(var(--color-ink))}

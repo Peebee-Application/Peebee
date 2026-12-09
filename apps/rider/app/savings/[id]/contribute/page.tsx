@@ -1,4 +1,6 @@
 "use client";
+import { providerPath } from "@peebee/shared/provider-path";
+
 
 import type { StageContribution } from "@peebee/shared";
 import { Camera, MessageCircle, Phone } from "lucide-react";
@@ -57,7 +59,7 @@ export default function ContributePage() {
       const res = await api.createStageContribution(stageId, { shares: shareCount, method });
       setShares("");
       if (method === "momo" && res.momoRecipientMsisdn) {
-        window.location.href = `tel:*165*3*${res.momoRecipientMsisdn}*${res.amount}%23`;
+        window.location.href = providerPath(`tel:*165*3*${res.momoRecipientMsisdn}*${res.amount}%23`);
       }
       await loadPending();
     } catch (err) {

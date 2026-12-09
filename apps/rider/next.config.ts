@@ -1,3 +1,4 @@
+import { withProviderZone } from "../../packages/shared/provider-zone.mjs";
 import type { NextConfig } from "next";
 // Plain .mjs shared by all three apps — see that file for what the policy
 // does and doesn't cover.
@@ -27,4 +28,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withProviderZone(nextConfig, "rider");

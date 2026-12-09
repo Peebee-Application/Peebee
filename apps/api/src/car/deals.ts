@@ -153,7 +153,7 @@ dealRoutes.post("/car/deals/requests/:id/decision", async (c) => {
 
   if (!parsed.data.accept) {
     await db.execute({ sql: "UPDATE driver_requests SET status = 'declined', decided_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [id] });
-    notifyUser(String(req.driver_id), { title: "Your car application was declined", body: "You can apply to another owner's car.", url: "/find-car", tag: `deal-${id}` }).catch(() => {});
+    notifyUser(String(req.driver_id), { providerService: "car", title: "Your car application was declined", body: "You can apply to another owner's car.", url: "/find-car", tag: `deal-${id}` }).catch(() => {});
     return c.json({ ok: true });
   }
 
@@ -180,7 +180,7 @@ dealRoutes.post("/car/deals/requests/:id/decision", async (c) => {
   if (created.rowsAffected === 0) return c.json({ error: "has_driver", message: "This car already has a driver." }, 409);
   await db.execute({ sql: "UPDATE driver_requests SET status = 'accepted', decided_at = datetime('now') WHERE id = ?", args: [id] });
   await db.execute({ sql: "UPDATE driver_requests SET status = 'declined', decided_at = datetime('now') WHERE vehicle_id = ? AND status = 'pending'", args: [String(req.vehicle_id)] });
-  notifyUser(String(req.driver_id), { title: "You can drive this car", body: "The owner accepted your application. Go online to start.", url: "/", tag: `deal-${id}` }).catch(() => {});
+  notifyUser(String(req.driver_id), { providerService: "car", title: "You can drive this car", body: "The owner accepted your application. Go online to start.", url: "/", tag: `deal-${id}` }).catch(() => {});
   return c.json({ ok: true });
 });
 
@@ -197,7 +197,7 @@ dealRoutes.post("/car/deals/vehicles/:vehicleId/end", async (c) => {
   const busy = await db.execute({ sql: "SELECT 1 FROM orders WHERE rider_id = ? AND stage NOT IN ('Settle', 'Cancelled') LIMIT 1", args: [driverId] });
   if (busy.rows.length > 0) return c.json({ error: "ride_in_progress", message: "The driver is on a ride. Try again when it's finished." }, 409);
   await endAssignment(vehicleId, driverId, user.sub);
-  notifyUser(driverId, { title: "Your car agreement has ended", body: "The owner ended it. You can apply to another car.", url: "/find-car", tag: `deal-end-${vehicleId}` }).catch(() => {});
+  notifyUser(driverId, { providerService: "car", title: "Your car agreement has ended", body: "The owner ended it. You can apply to another car.", url: "/find-car", tag: `deal-end-${vehicleId}` }).catch(() => {});
   return c.json({ ok: true });
 });
 
@@ -243,7 +243,7 @@ dealRoutes.post("/car/deals/cars/:vehicleId/request", async (c) => {
     args: [newId("dreq"), vehicleId, user.sub, String(car.owner_id), String(car.fee_type), (car.owner_share_percent as number | null) ?? null, (car.rent_amount as number | null) ?? null, (car.rent_period as string | null) ?? null],
   });
   if (created.rowsAffected === 0) return c.json({ error: "already_applied", message: "You've already applied for this car." }, 409);
-  notifyUser(String(car.owner_id), { title: "A driver wants to drive your car", body: "Review the application and accept or decline.", url: "/rentals", tag: `deal-req-${vehicleId}` }).catch(() => {});
+  notifyUser(String(car.owner_id), { providerService: "car", title: "A driver wants to drive your car", body: "Review the application and accept or decline.", url: "/rentals", tag: `deal-req-${vehicleId}` }).catch(() => {});
   return c.json({ ok: true }, 201);
 });
 

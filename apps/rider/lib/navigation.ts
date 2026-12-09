@@ -1,3 +1,4 @@
+import { providerPath } from "@peebee/shared/provider-path";
 const ANDROID_STORE_URL = "https://play.google.com/store/apps/details?id=com.google.android.apps.maps";
 const IOS_STORE_URL = "https://apps.apple.com/app/id585027354";
 
@@ -41,7 +42,7 @@ export function openMapsNavigation(lat: number, lng: number, onAppNotFound?: () 
 
   const fallbackTimer = setTimeout(() => {
     if (!document.hidden) {
-      window.location.href = universalUrl;
+      window.location.href = providerPath(universalUrl);
       onAppNotFound?.();
     }
   }, 1500);
@@ -54,5 +55,5 @@ export function openMapsNavigation(lat: number, lng: number, onAppNotFound?: () 
     { once: true },
   );
 
-  window.location.href = scheme;
+  window.location.href = providerPath(scheme);
 }

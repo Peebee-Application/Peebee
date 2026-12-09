@@ -4,6 +4,7 @@ node_modules
 
 # next
 .next
+.next-provider
 out
 .vercel
 .open-next

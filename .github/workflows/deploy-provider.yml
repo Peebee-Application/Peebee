@@ -1,0 +1,29 @@
+name: Deploy unified Provider
+on:
+  workflow_dispatch:
+concurrency:
+  group: provider-live
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      OPEN_NEXT_DEPLOY: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify clean current main
+        run: node scripts/preflight-deploy.mjs
+      - name: Build and deploy services, root and gateway sequentially
+        run: pnpm deploy:provider

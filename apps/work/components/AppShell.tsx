@@ -1,4 +1,5 @@
 "use client";
+import { ProviderHeader } from "@peebee/shared/provider-host";
 
 import { ModuleRouteGate } from "@peebee/shared/module-gate";
 import { MODULE_ROUTES } from "../lib/module-routes";
@@ -56,7 +57,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-dvh bg-cream text-ink">
-      <header className="customer-header sticky top-0 z-30 px-4 py-3 backdrop-blur">
+      <ProviderHeader service="work" legacy={<header className="customer-header sticky top-0 z-30 px-4 py-3 backdrop-blur">
         <div className="mx-auto flex max-w-lg items-center justify-between">
           <BrandLogo wordmark={false} className="[&_img]:h-9 [&_img]:w-9" />
           <div className="min-w-0 flex-1 px-3">
@@ -70,7 +71,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
           )}
         </div>
-      </header>
+      </header>} />
       <main className={isHire ? "" : `mx-auto max-w-lg px-4 py-4 ${showNav ? "customer-nav-content-clearance" : ""}`}><ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate></main>
       {showNav && <BottomNav />}
     </div>

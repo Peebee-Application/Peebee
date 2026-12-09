@@ -1,3 +1,4 @@
+import { ownedRestaurantRows } from "./ownership.js";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { requireAuth,requireRole } from "../auth/middleware.js";
@@ -10,7 +11,7 @@ import { newId } from "../lib/ids.js";
 
 export const coverRoutes=new Hono();
 coverRoutes.post("/restaurants/me/cover",requireAuth,requireRole("customer"),bodyLimit({maxSize:4*1024*1024+64*1024,onError:(c)=>c.json({error:"file_too_large"},413)}),async(c)=>{
-  const business=(await db.execute({sql:"SELECT id FROM restaurants WHERE owner_id=?",args:[c.get("user").sub]})).rows[0];
+  const business=(await ownedRestaurantRows(c.get("user").sub)).rows[0];
   if(!business)return c.json({error:"not_found"},404);
   const form=await c.req.formData().catch(()=>null),file=form?.get("file");
   if(!(file instanceof File))return c.json({error:"missing_file"},400);

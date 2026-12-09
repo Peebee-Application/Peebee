@@ -1,3 +1,6 @@
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ProviderZone } from "@peebee/shared/provider-host";
+import "@peebee/shared/provider-host.css";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AppShell } from "../components/AppShell";
@@ -24,9 +27,9 @@ const THEME_INIT_SCRIPT = `
 `;
 
 export const metadata: Metadata = {
-  title: "Peebee Pharmacy — Pharmacist Dispensing Console",
+  title: providerHosted ? "Peebee Provider" : "Peebee Pharmacy — Pharmacist Dispensing Console",
   description: "Licensed pharmacy prescription review, medicine dispensing and NDA compliance for Peebee",
-  manifest: "/manifest.json",
+  manifest: providerHosted ? "/manifest.webmanifest" : "/manifest.json",
   icons: {
     icon: [
       { url: "/favicon.svg?v=pharma-1", sizes: "any", type: "image/svg+xml" },
@@ -35,7 +38,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Peebee Pharmacy",
+    title: providerHosted ? "Peebee Provider" : "Peebee Pharmacy",
   },
 };
 
@@ -59,9 +62,9 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body><ServiceWorkerRegister /><ServerPracticeFrame />
-        <AuthProvider>
+        <ProviderZone service="pharmacy"><AuthProvider>
           <AppShell><DataRefresh>{children}</DataRefresh></AppShell>
-        </AuthProvider>
+        </AuthProvider></ProviderZone>
       </body>
     </html>
   );

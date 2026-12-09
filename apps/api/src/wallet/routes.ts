@@ -1,3 +1,4 @@
+import { providerReturnUrl } from "../providers/scope.js";
 import { Hono } from "hono";
 import { getCreditBalance } from "../offers/credit.js";
 import { z } from "zod";
@@ -112,7 +113,7 @@ walletRoutes.post("/wallet/topup", requireAuth, requireRole("customer"), require
       name: user.name,
       method,
       card,
-      returnUrl: `${appBaseUrl("customer")}/wallet?topup_return=${topupId}`,
+      returnUrl: providerReturnUrl(`/wallet?topup_return=${topupId}`, `${appBaseUrl("customer")}/wallet?topup_return=${topupId}`),
       forceMock: environment === "sandbox",
     });
 

@@ -102,7 +102,7 @@ schoolChatRoutes.post("/schools/:id", async (c) => {
   if (slow) return slow;
   const text = (parsed.data as { body: string }).body;
   const id = await send(school.id as string, user.sub, "customer", text);
-  notifyUser(school.owner_id as string, { title: user.name || "New message", body: preview("text", text), url: `/chat/${school.id}/${user.sub}`, tag: `school-chat-${school.id}-${user.sub}` }).catch(() => {});
+  notifyUser(school.owner_id as string, { providerService: "learn", title: user.name || "New message", body: preview("text", text), url: `/chat/${school.id}/${user.sub}`, tag: `school-chat-${school.id}-${user.sub}` }).catch(() => {});
   return c.json({ ok: true, id }, 201);
 });
 
