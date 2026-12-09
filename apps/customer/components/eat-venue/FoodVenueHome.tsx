@@ -4,6 +4,7 @@
 import { type FoodSignatureDish, type MenuItem, type MenuItemBadge } from "@peebee/shared";
 import { demoFoodPhotoPath } from "@peebee/shared/demo-food";
 import { Check, Clock, Flame, Sparkles, Tag, UtensilsCrossed } from "lucide-react";
+import localFont from "next/font/local";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -14,6 +15,7 @@ import { useResolvedTheme } from "../../lib/theme";
 import "./eat-venue.css";
 import { VENUE_COPY, dishScreenHref, quickAddDish, venueCardPrice, type VenueType } from "../../lib/venue-home";
 
+const display = localFont({ src: "../../lib/fonts/playfair-display/playfair-display-latin.woff2", weight: "600 800", style: "normal", display: "swap", variable: "--font-venue-display" });
 
 const BADGE: Record<MenuItemBadge, { label: string; Icon: typeof Flame }> = {
   trending: { label: "Popular", Icon: Flame },
@@ -98,7 +100,7 @@ export function FoodVenueHome({ type }: { type: VenueType }) {
   }
 
   return (
-    <section className="fvh" data-venue={type} aria-labelledby="fvh-title">
+    <section className={`fvh ${display.variable}`} data-venue={type} aria-labelledby="fvh-title">
       <img className="fvh__scene" src={theme === "dark" ? copy.scene.dark : copy.scene.light} alt="" aria-hidden="true" decoding="async" fetchPriority="high" />
       <span className="fvh__wash" aria-hidden="true" />
       <header className="fvh__intro">

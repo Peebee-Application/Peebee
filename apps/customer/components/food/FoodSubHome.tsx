@@ -163,9 +163,9 @@ const MOODS: Mood[] = [
   { key: "sale", label: "Offers", Icon: Tag, test: (d) => d.item.badge === "sale" },
 ];
 
-export function FoodSubHome({ type, backHref = "/food" }: { type: FoodBusinessType; /** Where the nav back chevron goes (the venue home when opened from "See all"). */ backHref?: string }) {
+export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   const router = useRouter();
-  useRegisterNavBack(true, () => router.push(backHref));
+  useRegisterNavBack(true, () => router.push("/food"));
   const [all, setAll] = useState<Restaurant[] | null>(null);
   const [paused, setPaused] = useState(false);
   const [error, setError] = useState<string | null>(null);
