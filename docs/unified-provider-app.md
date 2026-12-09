@@ -102,3 +102,10 @@ are reused; browser entry tests do not prove every transaction or device behavio
 The delivered installation target is the PWA. No native APK/IPA or app-store listing
 is claimed. Native packaging and background location/push parity require a separate
 mobile acceptance pass before store distribution.
+
+Practice remains within the active service across document navigation. Switching back
+to the service selector exits practice; signing out discards saved practice credentials
+before clearing service sessions. Real fuel credentials are isolated per tab. Storage
+regression tests cover identity changes, stale accounts, practice separation and request
+headers. Release tooling pins patched cross-spawn and Capacitor tar dependencies; the
+archive update was checked against all five Capacitor platform/plugin templates.

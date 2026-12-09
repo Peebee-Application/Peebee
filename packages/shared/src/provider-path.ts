@@ -38,4 +38,12 @@ export function providerWorkspaceHeaders(): Record<string, string> {
 }
 
 /** Fuel actors are scoped to a tab in the unified app. */
-export function providerFuelStorage(): Storage { return providerHosted ? window.sessionStorage : window.localStorage; }
+export function providerFuelStorage(): Storage {
+  // The existing practice session applier backs up/restores local storage.
+  // Real station credentials remain isolated per tab.
+  if (providerHosted) {
+    try { if (JSON.parse(localStorage.getItem('peebee_practice_server') ?? 'null')?.role === 'gas') return window.localStorage; } catch { /* no practice session */ }
+    return window.sessionStorage;
+  }
+  return window.localStorage;
+}

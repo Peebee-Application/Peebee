@@ -4,7 +4,7 @@ import { createApiClient, ApiError } from './api-client.js';
 import { PROVIDER_TYPES, type ProviderType } from './provider-workspaces.js';
 import { providerHosted, PROVIDER_TOKEN_KEY, PROVIDER_WORKSPACE_KEY, prepareProviderIdentity, providerFuelStorage } from './provider-path.js';
 import { ProviderInstall } from './ProviderInstall.js';
-import { endServerPractice } from './practice-server.js';
+import { endServerPractice, discardPracticeSession } from './practice-server.js';
 import { PRACTICE_MODE_STORAGE_KEY } from './practice.js';
 
 const storageNames: Record<ProviderType, string> = {merchant:'merchant', food:'restaurant', rider:'rider', car:'partner', work:'work', learn:'learn', gas:'gas', pharmacy:'pharmacy'};
@@ -41,14 +41,19 @@ export function ProviderZone({service, children}: {service: ProviderType; childr
     const goToLogin = () => window.location.assign('/login?next=' + encodeURIComponent(window.location.pathname + window.location.search));
     const scope = async () => {
       // A zone switch starts in the person's real account, never another service's demo identity.
-      endServerPractice();
-      localStorage.removeItem(PRACTICE_MODE_STORAGE_KEY);
+      let continuePractice = sessionStorage.getItem('peebee_provider_zone') === service
+        && localStorage.getItem(PRACTICE_MODE_STORAGE_KEY) === '1'
+        && !new URLSearchParams(window.location.search).has('providerAccount');
+      if (!continuePractice) { endServerPractice(); localStorage.removeItem(PRACTICE_MODE_STORAGE_KEY); }
       // Activation links must remain usable on a new device, including while signed out.
       if (/\/(activate|verify\/confirmed)$/.test(window.location.pathname)) { if (active) setReady(true); return; }
       if (!currentSession) { goToLogin(); return; }
       try {
         const me = await identity.me();
         if (!active) return;
+        if (localStorage.getItem('peebee_provider_user_id') !== me.user.id) {
+          discardPracticeSession(); continuePractice = false;
+        }
         prepareProviderIdentity(me.user.id);
         const directory = await identity.providerAccounts();
         if (!active) return;
@@ -69,6 +74,8 @@ export function ProviderZone({service, children}: {service: ProviderType; childr
         workspace = selected ? {type: service, id: selected.id, membership: selected.membership} : null;
         if (workspace) sessionStorage.setItem(PROVIDER_WORKSPACE_KEY, JSON.stringify(workspace));
         else sessionStorage.removeItem(PROVIDER_WORKSPACE_KEY);
+        sessionStorage.setItem('peebee_provider_zone', service);
+        if (continuePractice) { if (active) setReady(true); return; }
         if (service === 'gas' && workspace && (workspace.membership === 'manager' || workspace.membership === 'attendant')) {
           const result = await identity.providerFuelSession(workspace.id,workspace.membership);
           if(!active)return;

@@ -7,6 +7,7 @@ import { AccountLogin } from "@peebee/shared/account-login";
 import { AccountGoogleButton } from "@peebee/shared/account-google";
 import { ProviderHeader } from "@peebee/shared/provider-host";
 import Link from "next/link";
+import { endServerPractice, discardPracticeSession, PRACTICE_MODE_STORAGE_KEY } from "@peebee/shared";
 import { prepareProviderIdentity } from "@peebee/shared/provider-path";
 
 type User = { id: string; name: string; role: string };
@@ -26,6 +27,7 @@ export default function ProviderHome() {
   const invalidateRequests = useCallback(() => { ++epoch.current; }, []);
   const clearSession = useCallback(() => {
     ++epoch.current;
+    discardPracticeSession();
     localStorage.removeItem(TOKEN_KEY);
     for (const name of ['merchant','restaurant','rider','partner','work','learn','pharmacy','gas']) {
       for (const key of Object.keys(localStorage)) if (key.startsWith(`peebee_${name}_`)) localStorage.removeItem(key);
@@ -45,6 +47,9 @@ export default function ProviderHome() {
         api.providerAccounts(),
       ]);
       if (current !== epoch.current) return;
+      if (localStorage.getItem('peebee_provider_user_id') === me.user.id) endServerPractice();
+      else discardPracticeSession();
+      localStorage.removeItem(PRACTICE_MODE_STORAGE_KEY);
       prepareProviderIdentity(me.user.id);
       setUser(me.user); setDirectory(data); setToken(localStorage.getItem(TOKEN_KEY) ?? session);
     } catch (cause) {
