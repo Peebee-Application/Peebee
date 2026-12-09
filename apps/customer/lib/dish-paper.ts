@@ -38,3 +38,93 @@ export function springSettled(state: PaperSpring): boolean {
 export function findSizeOption(options: MenuItemOption[]): MenuItemOption | null {
   return options.find((option) => !option.multi_select && option.choices.length === 2 && /\b(size|portion)\b/i.test(option.name)) ?? null;
 }
+
+/** Gap between the Quantity row and the details' dashed divider, and how much of the details peek above the nav bar (px). */
+export const PAPER_QTY_GAP = 14;
+export const PAPER_PEEK = 11;
+/** The smallest the dish photo may shrink to when a dish has very many option groups (px). */
+export const PAPER_MIN_PHOTO = 104;
+const PAPER_TOOTH = 10;
+
+export type PaperFitInput = {
+  /** Top edge of the bottom nav bar, measured from the top of the screen area (px). */
+  navTop: number;
+  /** Where the photo stage starts when it is not nudged (px). */
+  stageTop: number;
+  /** Distance from the paper's top (zigzag peaks) to the bottom of the Quantity row (px). */
+  quantityBottom: number;
+  /** Widest the square photo may be (px). */
+  stageWidth: number;
+};
+
+export type PaperFit = {
+  /** Where the zigzag peaks sit (px from the top). */
+  paperTop: number;
+  /** The paper's resting offset: the straight part below the teeth begins here. */
+  rest: number;
+  /** Side of the square photo. */
+  square: number;
+  /** How far the photo stage is pushed down so a narrow-capped photo stays centred in the free space. */
+  nudge: number;
+  /** False when so many option groups need the room that the photo hit its minimum size. */
+  fits: boolean;
+};
+
+/**
+ * The receipt shows a "short" paper: the Quantity row is the last thing above the nav bar, with a small gap and then
+ * a thin slice of the details peeking. The photo takes whatever height that frees up.
+ */
+export function fitPaper(input: PaperFitInput): PaperFit {
+  const wanted = input.navTop - PAPER_QTY_GAP - PAPER_PEEK - input.quantityBottom;
+  const maxSquare = wanted - PAPER_TOOTH - input.stageTop;
+  if (maxSquare < PAPER_MIN_PHOTO) {
+    const paperTop = input.stageTop + PAPER_MIN_PHOTO + PAPER_TOOTH;
+    return { paperTop, rest: paperTop + PAPER_TOOTH, square: PAPER_MIN_PHOTO, nudge: 0, fits: false };
+  }
+  const square = Math.min(maxSquare, Math.max(PAPER_MIN_PHOTO, input.stageWidth));
+  return {
+    paperTop: wanted,
+    rest: wanted + PAPER_TOOTH,
+    square: Math.round(square),
+    nudge: Math.max(0, Math.floor((maxSquare - square) / 2)),
+    fits: true,
+  };
+}
+
+/** Menus with more than this many options lay their options out in two columns so they stay short. */
+export const MENU_GRID_FROM = 5;
+export function menuColumns(optionCount: number): 1 | 2 {
+  return optionCount >= MENU_GRID_FROM ? 2 : 1;
+}
+
+export type PillSummary =
+  | { kind: "choose" }
+  | { kind: "none" }
+  | { kind: "value"; name: string; more: number };
+
+/** What the small pill on an option line shows: the pick, "Name +n" for several, "Choose" for a missing required pick, else "None". */
+export function pillSummary(option: Pick<MenuItemOption, "required" | "choices">, selectedIds: string[]): PillSummary {
+  const picked = option.choices.filter((choice) => selectedIds.includes(choice.id));
+  if (picked.length === 0) return option.required ? { kind: "choose" } : { kind: "none" };
+  return { kind: "value", name: picked[0].name, more: picked.length - 1 };
+}
+
+export type MenuPlacementInput = {
+  pill: { top: number; bottom: number };
+  menuHeight: number;
+  /** The area the menu may use: below the header, above the nav bar. */
+  bounds: { top: number; bottom: number };
+  gap?: number;
+};
+export type MenuPlacement = { dir: "down" | "up"; top: number; maxHeight: number };
+
+/** Opens below the pill when it fits, flips up when it doesn't, and as a last resort caps its height so it scrolls instead of being clipped. */
+export function placeMenu({ pill, menuHeight, bounds, gap = 6 }: MenuPlacementInput): MenuPlacement {
+  const below = bounds.bottom - (pill.bottom + gap);
+  const above = pill.top - gap - bounds.top;
+  if (menuHeight <= below) return { dir: "down", top: pill.bottom + gap, maxHeight: below };
+  if (menuHeight <= above) return { dir: "up", top: pill.top - gap - menuHeight, maxHeight: above };
+  if (below >= above) return { dir: "down", top: pill.bottom + gap, maxHeight: Math.max(0, below) };
+  const height = Math.max(0, above);
+  return { dir: "up", top: pill.top - gap - height, maxHeight: height };
+}

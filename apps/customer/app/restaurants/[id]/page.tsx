@@ -16,7 +16,8 @@ import { PlaceFlow } from "../../../components/PlaceFlow";
 import { placeFields, type Place } from "../../../lib/places";
 import { DishReviews } from "../../../components/DishReviews";
 import { useRisingPaper, usePrefersReducedMotion } from "../../../components/food/useRisingPaper";
-import { findSizeOption } from "../../../lib/dish-paper";
+import { useDishPaperFit } from "../../../components/food/useDishPaperFit";
+import { DishOptionLines } from "../../../components/food/DishOptionLines";
 import { FoodCartSheet, type FoodCartSheetGroup } from "../../../components/food/FoodCartSheet";
 import { BusinessLogo } from "../../../components/BusinessLogo";
 import { useAuth } from "../../../lib/auth-context";
@@ -367,6 +368,9 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
     quantity: 1,
   });
   const [addedItemId, setAddedItemId] = useState<string | null>(null);
+  const [openOption, setOpenOption] = useState<{ itemId: string; optionId: string } | null>(null);
+  const openOptionId = openOption?.itemId === item.id ? openOption.optionId : null;
+  const setOpenOptionId = useCallback((optionId: string | null) => setOpenOption(optionId ? { itemId: item.id, optionId } : null), [item.id]);
   const [availabilityMessage, setAvailabilityMessage] = useState<string | null>(null);
   const selected = configuration.itemId === item.id ? configuration.selected : {};
   const quantity = configuration.itemId === item.id ? configuration.quantity : 1;
@@ -405,7 +409,12 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
     updateConfiguration((configuration) => ({ ...configuration, selected: { ...configuration.selected, [option.id]: [choiceId] } }));
   }
 
-  const sizeOption = findSizeOption(item.options);
+  /** Picking in a dropdown: required single-choice groups always keep a pick; optional ones can be cleared by tapping the pick again. */
+  function pickChoice(option: MenuItemOption, choiceId: string) {
+    if (!option.multi_select && option.required) chooseOnly(option, choiceId);
+    else toggleChoice(option, choiceId);
+  }
+
   const missingRequired = item.options.filter((option) => option.required && (selected[option.id] ?? []).length === 0);
   const choiceIds = Object.values(selected).flat();
   const choices = item.options.flatMap((option) => option.choices).filter((choice) => choiceIds.includes(choice.id));
@@ -417,7 +426,8 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
       setAvailabilityMessage(unavailableMessage);
       return;
     }
-    if (missingRequired.length > 0) return;
+    // While a required choice is missing, the bottom button opens that choice's menu instead.
+    if (missingRequired.length > 0) { setOpenOptionId(missingRequired[0].id); return; }
     if (onAdd(item, { unitPrice, choiceIds, choiceNames: choices.map((choice) => choice.name), quantity })) {
       setAddedItemId(item.id);
       setTimeout(() => setAddedItemId((current) => current === item.id ? null : current), 1400);
@@ -430,51 +440,12 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
       <section ref={paperRef} className="menu-item-detail-card" data-expanded={expanded ? "true" : undefined} aria-live="polite">
         <div className="menu-item-detail-card__scroll">
           <div key={item.id} className="menu-item-detail-card__content">
-          <h1 className="menu-item-deck__title">{item.name}</h1>
-          {item.description && <p className="menu-item-deck__desc">{item.description}</p>}
-          {expanded && sizeOption && (
-            <div className="menu-item-deck__size-switch" role="radiogroup" aria-label={sizeOption.name}>
-              {sizeOption.choices.map((choice) => {
-                const active = (selected[sizeOption.id] ?? []).includes(choice.id);
-                return (
-                  <button key={choice.id} type="button" role="radio" aria-checked={active} data-selected={active ? "true" : undefined} onClick={() => chooseOnly(sizeOption, choice.id)}>
-                    <span>{choice.name}</span>
-                    {choice.price_delta > 0 && <span className="menu-item-deck__pill-price">+{choice.price_delta.toLocaleString("en-UG")}</span>}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {item.options.some((option) => !(expanded && option === sizeOption)) && (
-            <div className="menu-item-deck__options">
-              {item.options.filter((option) => !(expanded && option === sizeOption)).map((option) => (
-                <fieldset className="menu-item-deck__option" key={option.id}>
-                  <legend className="menu-item-deck__option-title">
-                    {option.name} {option.required ? t("restaurant_required") : t("restaurant_optional")}
-                  </legend>
-                  <div className="menu-item-deck__pills">
-                    {option.choices.map((choice) => {
-                      const activeChoice = (selected[option.id] ?? []).includes(choice.id);
-                      return (
-                        <button
-                          key={choice.id}
-                          type="button"
-                          className="menu-item-deck__pill"
-                          data-selected={activeChoice ? "true" : undefined}
-                          aria-pressed={activeChoice}
-                          onClick={() => toggleChoice(option, choice.id)}
-                        >
-                          <span>{choice.name}</span>
-                          <span className="menu-item-deck__pill-price">
-                            {choice.price_delta > 0 ? `+${choice.price_delta.toLocaleString("en-UG")}` : ""}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-              ))}
-            </div>
+          <div className="menu-item-deck__head">
+            <h1 className="menu-item-deck__title">{item.name}</h1>
+            <span className="menu-item-deck__price">{formatUgx(item.price)}</span>
+          </div>
+          {item.options.length > 0 && (
+            <DishOptionLines options={item.options} selected={selected} onPick={pickChoice} openId={openOptionId} onOpenChange={setOpenOptionId} />
           )}
           <div className="menu-item-deck__qty">
             <span className="text-xs font-semibold text-ink">{t("restaurant_quantity")}</span>
@@ -488,6 +459,8 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
               </button>
             </div>
           </div>
+          <div className="menu-item-deck__details">
+          {item.description && <p className="menu-item-deck__desc">{item.description}</p>}
           {!isDemo && (
             <Link href={`/restaurants/${restaurantId}/chat?item=${item.id}&itemName=${encodeURIComponent(item.name)}`} className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-gold hover:underline">
               <MessageCircle className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden />
@@ -495,6 +468,7 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
             </Link>
           )}
           <div className="pt-3"><DishReviews restaurantId={restaurantId} itemId={item.id} isDemo={isDemo} /></div>
+          </div>
           </div>
         </div>
       </section>
@@ -507,7 +481,7 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
         )}
         <div className="customer-nav-shell flex w-full items-stretch">
           <div className="customer-nav-anchor"><button type="button" aria-label={t("restaurant_back_to_menu")} onClick={onBack} className="customer-nav-anchor-button"><ChevronLeft aria-hidden /></button></div>
-          <NavAction action={{ label: unavailableMessage ?? (missingRequired.length > 0 ? `${t("restaurant_choose")} ${missingRequired[0].name}` : addedAnim ? "Added" : "Add to cart"), detail: formatUgx(configuredTotal), disabled: !!unavailableMessage || missingRequired.length > 0, onClick: handleAdd }} />
+          <NavAction action={{ label: unavailableMessage ?? (missingRequired.length > 0 ? `${t("restaurant_choose")} ${missingRequired[0].name}` : addedAnim ? "Added" : "Add to cart"), detail: formatUgx(configuredTotal), disabled: !!unavailableMessage, onClick: handleAdd }} />
         </div>
       </div>
     </>
@@ -706,6 +680,7 @@ function ItemDetailPage({
   const reducedMotion = usePrefersReducedMotion();
   const { rootRef, paperRef, rootHandlers } = useRisingPaper({ enabled: !reducedMotion });
   const activeItem = items.find((row) => row.id === activeItemId) ?? item;
+  useDishPaperFit(rootRef, activeItem.id);
   const activePhoto = useMenuItemPhoto(activeItem.id, !!activeItem.photo_key, activeItem.updated_at);
 
   return (

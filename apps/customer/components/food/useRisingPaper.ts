@@ -46,6 +46,14 @@ export function useRisingPaper({ enabled }: { enabled: boolean }) {
 
   const measure = useCallback(() => {
     const paper = paperRef.current;
+    const content = paper?.querySelector<HTMLElement>(".menu-item-detail-card__content");
+    const clip = paper?.parentElement;
+    if (paper && content && clip) {
+      // Only lift as far as there is content hidden below the nav bar; if everything fits, allow a tiny nudge.
+      const hidden = content.getBoundingClientRect().bottom - clip.getBoundingClientRect().bottom;
+      maxLift.current = hidden > 8 ? Math.min(hidden + 24, Math.max(120, paper.offsetTop - PAPER_HEADER_GAP)) : 14;
+      return;
+    }
     maxLift.current = Math.max(120, (paper?.offsetTop ?? 360) - PAPER_HEADER_GAP);
   }, []);
 
@@ -83,6 +91,8 @@ export function useRisingPaper({ enabled }: { enabled: boolean }) {
 
   const onPointerDown = useCallback((event: React.PointerEvent<HTMLElement>) => {
     if (!enabled || (event.pointerType === "mouse" && event.button !== 0)) return;
+    // Taps on the choices (chips, size switch, stepper, links) never start a paper drag.
+    if ((event.target as HTMLElement).closest("button, a, input, textarea, select, [role='radio']")) { gesture.current = null; return; }
     stopSpring();
     measure();
     // Catching the paper mid-spring keeps its place: the drag resumes from where it is.
