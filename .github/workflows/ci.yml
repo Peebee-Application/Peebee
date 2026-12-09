@@ -143,5 +143,5 @@ jobs:
           node-version: "22"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Build all hosted provider zones sequentially
-        run: pnpm build:provider
+      - name: Build all hosted provider Worker bundles sequentially
+        run: node scripts/provider.mjs bundle
