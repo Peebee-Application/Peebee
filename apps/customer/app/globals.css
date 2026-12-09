@@ -816,6 +816,11 @@ select:is(:focus, :focus-visible) {
   /* One paper colour for the receipt body and its zigzag top, in every mode and scene (never the restaurant tint). */
   --dish-paper-rgb: 255 255 255;
   --dish-paper-ink: 10 10 10;
+  /* The page colour the hero photo fades into: the cream page in light, charcoal in dark (never the Practice navy). */
+  --dish-base-rgb: var(--color-cream);
+  /* Surfaces of the rows inside the paper. */
+  --dish-row-rgb: 242 242 242;
+  --dish-row-border: rgb(10 10 10 / .1);
 }
 [data-theme="dark"] .menu-item-detail-page { --dish-ambient-opacity: .3; }
 @media (prefers-color-scheme: dark) {
@@ -828,6 +833,12 @@ select:is(:focus, :focus-visible) {
 }
 [data-theme="dark"] .menu-item-detail-page { --dish-paper-rgb: 30 30 30; --dish-paper-ink: 245 245 245; }
 [data-theme="light"] .menu-item-detail-page { --dish-paper-rgb: 255 255 255; --dish-paper-ink: 10 10 10; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .menu-item-detail-page { --dish-base-rgb: 20 20 20; --dish-row-rgb: 42 42 42; --dish-row-border: rgb(255 255 255 / .1); }
+}
+[data-theme="dark"] .menu-item-detail-page { --dish-base-rgb: 20 20 20; --dish-row-rgb: 42 42 42; --dish-row-border: rgb(255 255 255 / .1); }
+[data-theme="light"] .menu-item-detail-page { --dish-base-rgb: var(--color-cream); --dish-row-rgb: 242 242 242; --dish-row-border: rgb(10 10 10 / .1); }
+.menu-item-detail-page { background: rgb(var(--dish-base-rgb)); }
 .menu-item-detail-page__content {
   --dish-stage-top: calc(env(safe-area-inset-top) + 74px);
   --dish-stage-w: min(100vw - 40px, 440px);
@@ -871,7 +882,7 @@ select:is(:focus, :focus-visible) {
     rgb(var(--dish-dark-rgb)) 32%,
     rgb(var(--dish-dark-rgb) / .74) 46%,
     rgb(var(--dish-dark-rgb) / .3) 62%,
-    rgb(var(--color-cream) / 0) 84%);
+    rgb(var(--dish-base-rgb) / 0) 84%);
   content: "";
 }
 .menu-item-detail-page__content.is-shifted { transform: translateX(-80vw); }
@@ -998,16 +1009,12 @@ select:is(:focus, :focus-visible) {
 }
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__card:not([data-position="active"]) { opacity: 0; pointer-events: none; }
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__photo-box { border-radius: 0; }
-.menu-item-deck__photo-box::after {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(to bottom, transparent 46%, rgb(var(--color-cream) / .55) 78%, rgb(var(--color-cream)) 100%);
-  opacity: 0;
-  transition: opacity 480ms ease;
-  content: "";
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="active"],
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__photo-box { background: transparent; }
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__photo {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 56%, rgb(0 0 0 / .82) 68%, rgb(0 0 0 / .45) 80%, rgb(0 0 0 / .12) 92%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 56%, rgb(0 0 0 / .82) 68%, rgb(0 0 0 / .45) 80%, rgb(0 0 0 / .12) 92%, transparent 100%);
 }
-.menu-item-detail-page[data-expanded="true"] .menu-item-deck__photo-box::after { opacity: 1; }
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__badge { top: calc(env(safe-area-inset-top) + 76px); left: 20px; }
 .menu-item-deck__zoom {
   position: absolute;
@@ -1025,7 +1032,7 @@ select:is(:focus, :focus-visible) {
   -webkit-backdrop-filter: blur(8px);
   transition: bottom 560ms var(--dish-ease), right 560ms var(--dish-ease);
 }
-.menu-item-detail-page[data-expanded="true"] .menu-item-deck__zoom { right: 20px; bottom: calc(var(--dish-sheet-overlap) + 16px); }
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__zoom { top: calc(env(safe-area-inset-top) + 72px); right: 20px; bottom: auto; }
 .menu-item-deck__card[data-position="active"] {
   z-index: 10;
   opacity: 1;
@@ -2291,3 +2298,19 @@ html[data-theme="dark"] .customer-drawer {
 .ride-search .ride-trip-card :is(button, a) { min-height: 56px; font-size: 17px; }
 .ride-search .ride-trip-card > div > span > span:first-child { font-size: 18px; }
 @media (max-width: 374px) { .ride-search-heading h1 { font-size: 28px; } .ride-search-route { padding: 24px 20px; } .ride-search-place { gap: 16px; } }
+
+/* Rows inside the receipt: charcoal-family surfaces on the charcoal paper (dark, including Practice). */
+.menu-item-detail-card .menu-item-deck__pill,
+.menu-item-detail-card .menu-item-deck__size-switch button,
+.menu-item-detail-card .menu-item-deck__qty {
+  background: rgb(var(--dish-row-rgb));
+  border: 1px solid var(--dish-row-border);
+  color: rgb(var(--dish-paper-ink));
+}
+.menu-item-detail-card .menu-item-deck__pill[data-selected="true"],
+.menu-item-detail-card .menu-item-deck__size-switch button[data-selected="true"] {
+  border-color: rgb(var(--color-gold));
+  background: rgb(var(--color-gold) / .15);
+}
+.menu-item-detail-card .menu-item-deck__title { color: rgb(var(--dish-paper-ink)); }
+.menu-item-detail-card .menu-item-deck__qty button.glass-panel { background: rgb(var(--dish-paper-rgb)); color: rgb(var(--dish-paper-ink)); }
