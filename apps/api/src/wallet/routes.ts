@@ -76,13 +76,15 @@ const topupSchema = z.object({
   method: z.enum(["mobile_money", "card"]).optional(),
   // Only sent when the admin has Peebee's own card form switched on (Flutterwave direct card).
   card: cardSchema.optional(),
+  // Optional safe in-app return path (e.g. Learn checkout returning from hosted card auth).
+  returnPath: z.string().max(300).optional(),
 });
 
 walletRoutes.post("/wallet/topup", requireAuth, requireRole("customer"), requireActivePersonalWallet, async (c) => {
   const user = c.get("user");
   const parsed = topupSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
-  const { amount, method, card } = parsed.data;
+  const { amount, method, card, returnPath } = parsed.data;
   const msisdn = method === "card" ? undefined : parsed.data.msisdn;
 
   const environment = await getPlatformEnvironment();
@@ -104,6 +106,11 @@ walletRoutes.post("/wallet/topup", requireAuth, requireRole("customer"), require
   }
 
   const topupId = newId("wtu");
+  const safeReturnPath =
+    returnPath && returnPath.startsWith("/learn/") && !returnPath.includes("://") && !returnPath.startsWith("//")
+      ? returnPath
+      : "/wallet";
+  const returnSep = safeReturnPath.includes("?") ? "&" : "?";
   try {
     const initiated = await initiateCollection({
       referenceId: topupId,
@@ -112,7 +119,7 @@ walletRoutes.post("/wallet/topup", requireAuth, requireRole("customer"), require
       name: user.name,
       method,
       card,
-      returnUrl: `${appBaseUrl("customer")}/wallet?topup_return=${topupId}`,
+      returnUrl: `${appBaseUrl("customer")}${safeReturnPath}${returnSep}topup_return=${topupId}`,
       forceMock: environment === "sandbox",
     });
 

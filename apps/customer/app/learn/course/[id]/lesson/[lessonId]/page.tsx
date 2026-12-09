@@ -34,7 +34,15 @@ function Media({ lesson, onEnded }: { lesson: LearnerLessonDetail; onEnded: () =
 
   if (error) return <p role="alert" className="rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-ink">{error}</p>;
   if (lesson.hasMedia && !url) return <div className="ph-skeleton aspect-video w-full" />;
-  if (url && lesson.contentType === "audio") return <AudioPlayer src={url} art={<LearnThumb src={api.learnArtUrl("lesson", lesson.id)} />} onEnded={onEnded} />;
+  if (url && lesson.contentType === "audio") {
+    return (
+      <AudioPlayer
+        src={url}
+        art={<LearnThumb src={api.learnArtUrl("lesson", lesson.id)} ratio="1 / 1" className="h-full w-full" />}
+        onEnded={onEnded}
+      />
+    );
+  }
   if (url) return <video controls playsInline preload="metadata" src={url} onEnded={onEnded} className="aspect-video w-full rounded-[24px] bg-black" />;
   return null;
 }
@@ -206,7 +214,13 @@ export default function LessonPage() {
 
       {lesson && (
         <>
-          {lesson.contentType === "assignment" && lesson.assignment && <AssignmentView lesson={lesson} onChanged={() => void refresh()} />}
+          {lesson.contentType === "assignment" && lesson.assignment && (
+            <AssignmentView
+              lesson={lesson}
+              onChanged={() => void refresh()}
+              onClose={() => router.push(`/learn/course/${id}`)}
+            />
+          )}
 
           {(lesson.contentType === "video" || lesson.contentType === "audio") && (
             <>

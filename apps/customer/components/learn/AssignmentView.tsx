@@ -85,7 +85,15 @@ function OptionalVoiceBrief({ lessonId }: { lessonId: string }) {
  * Assignment screen: instructions (with optional tutor voice brief),
  * submission via written response or file attachment/link, and main BottomNav primary CTA.
  */
-export function AssignmentView({ lesson, onChanged }: { lesson: LearnerLessonDetail; onChanged: () => void }) {
+export function AssignmentView({
+  lesson,
+  onChanged,
+  onClose,
+}: {
+  lesson: LearnerLessonDetail;
+  onChanged: () => void;
+  onClose?: () => void;
+}) {
   const a = lesson.assignment!;
   const sub = a.submission;
   const [mode, setMode] = useState<"response" | "attachment">(() => (sub?.link && !sub.body ? "attachment" : "response"));
@@ -144,16 +152,18 @@ export function AssignmentView({ lesson, onChanged }: { lesson: LearnerLessonDet
         },
       };
     }
-    if (sub && a.open) {
+    if (sub && onClose) {
       return {
         tone: "gold" as const,
-        label: "Change and hand in again",
-        sublabel: `${a.maxPoints} pts`,
-        onClick: (): void => setEditing(true),
+        label: "Close session",
+        sublabel: graded && percent !== null ? `${sub.score}/${a.maxPoints} · ${percent}%` : "Back to course",
+        onClick: (): void => {
+          onClose();
+        },
       };
     }
     return null;
-  }, [editing, busy, uploading, sub, a.maxPoints, a.dueAt, a.open, body, link, submit]);
+  }, [editing, busy, uploading, sub, graded, percent, a.maxPoints, a.dueAt, body, link, submit, onClose]);
 
   useRegisterNavPrimaryAction(navAction, 20);
 
@@ -202,7 +212,18 @@ export function AssignmentView({ lesson, onChanged }: { lesson: LearnerLessonDet
 
       {editing ? (
         <div className="ln-card">
-          <strong className="text-base font-bold text-ink">Your submission</strong>
+          <div className="flex items-center justify-between gap-2">
+            <strong className="text-base font-bold text-ink">Your submission</strong>
+            {sub && (
+              <button
+                type="button"
+                onClick={() => setEditing(false)}
+                className="text-xs font-bold text-ink-500"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
 
           <div role="tablist" aria-label="Submission type" className="ln-seg-track is-equal">
             <button
@@ -326,6 +347,15 @@ export function AssignmentView({ lesson, onChanged }: { lesson: LearnerLessonDet
             <a href={sub.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-sm font-bold text-gold underline">
               <Paperclip size={15} aria-hidden /> Open submitted attachment
             </a>
+          )}
+          {a.open && (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="ph-secondary mt-1 !min-h-[46px] !text-sm"
+            >
+              Resubmit
+            </button>
           )}
           {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
         </section>
