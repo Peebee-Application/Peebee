@@ -49,6 +49,7 @@ function SignatureCard({ dish, onAdd, added }: { dish: FoodSignatureDish; onAdd:
       <span className={`fvh-card__media${photo ? "" : " is-empty"}`} aria-hidden="true">
         {photo ? <img src={photo} alt="" loading="lazy" decoding="async" /> : <UtensilsCrossed size={36} />}
       </span>
+      {photo && <span className="fvh-card__frost" aria-hidden="true"><img className="fvh-card__frost-img" src={photo} alt="" loading="lazy" decoding="async" /></span>}
       {item.prep_time_minutes ? <span className="fvh-card__time"><Clock size={12} strokeWidth={2.4} aria-hidden="true" />{item.prep_time_minutes} min</span> : null}
       {badge && <span className="fvh-card__badge"><badge.Icon size={11} strokeWidth={2.6} aria-hidden="true" />{badge.label}</span>}
       <span className="fvh-card__body">
