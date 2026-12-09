@@ -1,5 +1,6 @@
 "use client";
 
+import { BookingPlaceField, BookingPlaceSuggestions } from "../../components/places/BookingPlaceField";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -15,7 +16,7 @@ import { api, errorMessage } from "../../lib/api";
 import { useBagQuote, type BagDeliveryMode, type BagQuote } from "../../lib/bag-quote";
 import { bagDestinationFields, useBagDeliveryPlace } from "../../lib/bag-place";
 import { bagRelayLastMileInput, bagRelayShownLegs } from "../../components/BagRelayDetails";
-import { BagDeliveryBreakdown, BagDestinationCard } from "../../components/BagDeliveryBreakdown";
+import { BagDeliveryBreakdown } from "../../components/BagDeliveryBreakdown";
 import { OrderBreakdown } from "../../components/OrderBreakdown";
 import { PlaceFlow } from "../../components/PlaceFlow";
 import { SavedCartsList, useCartRows } from "../../components/SavedCarts";
@@ -469,16 +470,8 @@ function CartCheckout() {
         {step === "delivery" && (
           <>
             <section className="space-y-2" aria-label="Delivery location">
-              <p className="text-xs font-bold uppercase tracking-wider text-ink-500 flex items-center gap-1.5">
-                <MapPin className="h-3.5 w-3.5 text-gold" aria-hidden />
-                <span>Delivery location</span>
-              </p>
-              <BagDestinationCard
-                place={delivery.place}
-                ready={delivery.ready}
-                onChange={() => setChoosingPlace(true)}
-                disabled={isSubmitting}
-              />
+              <BookingPlaceField label={delivery.place?.label || "Deliver to?"} onSearch={() => setChoosingPlace(true)} disabled={isSubmitting || !delivery.ready} />
+              <BookingPlaceSuggestions value={delivery.place} onPick={delivery.choose} disabled={isSubmitting || !delivery.ready} />
             </section>
 
             <section className="rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 space-y-3 shadow-[var(--shadow-card)]" aria-label="How it's delivered">
@@ -553,6 +546,7 @@ function CartCheckout() {
       {choosingPlace && (
         <PlaceFlow
           concept="shopping"
+          labels={{ destination: "Deliver to?", search: "Deliver to?" }}
           initial={{ destination: delivery.place }}
           onClose={() => setChoosingPlace(false)}
           onDone={(r) => {

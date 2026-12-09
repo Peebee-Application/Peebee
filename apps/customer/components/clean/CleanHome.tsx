@@ -17,7 +17,7 @@ import { PlaceFlow } from "../PlaceFlow";
 import { WhenSheet } from "../WhenSheet";
 import { defaultLaundryPlace, pickedFromSearch, type PickedPlace } from "../laundry/LaundryLocations";
 import { RideLiveMap } from "../ride/RideLiveMap";
-import { RideWhereField } from "../places/RideWhereField";
+import { BookingPlaceField } from "../places/BookingPlaceField";
 import { loadPlaces, type Place } from "../../lib/places";
 import { CleanPlaces } from "./CleanPlaces";
 import { CleanSlider } from "./CleanSlider";
@@ -37,7 +37,7 @@ type CatalogState = { kind: "loading" } | { kind: "ready"; data: Catalog } | { k
 const EMPTY_PLACE: PickedPlace = { locationId: null, address: "", area: "" };
 
 /**
- * Clean home: a snapping hero carousel (hero, "Clean where?", nearby cleaners), then what needs cleaning.
+ * Clean home: a snapping hero carousel (hero, "Come to?", nearby cleaners), then what needs cleaning.
  * Whatever is chosen here (place, time, category) is carried into the booking form at /services/clean/book.
  */
 export function CleanHome() {
@@ -123,14 +123,13 @@ export function CleanHome() {
     },
     {
       key: "where",
-      label: "Clean where?",
+      label: "Come to?",
       node: (
         <div className="cl-where cl-where-slide">
-          <RideWhereField
-            label="Clean where?"
+          <BookingPlaceField
+            label="Come to?"
             onSearch={() => setPlaceFlow(true)}
             whenLabel={slot ? slotPillLabel(slot.startsAt) : "Now"}
-            showClock={!!slot}
             whenOpen={whenOpen}
             onToggleWhen={() => setWhenOpen((o) => !o)}
           />
@@ -210,7 +209,7 @@ export function CleanHome() {
         <PlaceFlow
           concept="shopping"
           initial={place.address.trim() ? { destination: { label: place.area || place.address, area: place.area || null, address: place.address || null, lat: place.lat ?? null, lng: place.lng ?? null } } : undefined}
-          labels={{ destination: "Clean where?", confirm: "Use this place", search: "Clean where?" }}
+          labels={{ destination: "Come to?", confirm: "Use this place", search: "Come to?" }}
           onDone={(r) => { void applyFromFlow(r.destination); }}
           onClose={() => setPlaceFlow(false)}
         />

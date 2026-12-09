@@ -19,7 +19,7 @@ import { MobileNumberPicker } from "../MobileNumberPicker";
 import { BottomDrawer } from "../BottomDrawer";
 import { WhenSheet } from "../WhenSheet";
 import { PlaceFlow } from "../PlaceFlow";
-import { RideWhereField } from "../places/RideWhereField";
+import { BookingPlaceField } from "../places/BookingPlaceField";
 import { loadPlaces, type Place } from "../../lib/places";
 import { defaultLaundryPlace, LaundryLocations, pickedFromSearch, type PickedPlace } from "./LaundryLocations";
 import { Notice, Spinner, UnavailablePanel } from "../work/WorkUI";
@@ -460,8 +460,8 @@ export function LaundryBooking() {
         <>
           <Head back="Add-ons" title="Pickup" onBack={prev} />
           <div className="space-y-3">
-          <RideWhereField
-            label="Pickup from?"
+          <BookingPlaceField
+            label="Pick up from?"
             onSearch={() => setPlaceFlow("pickup")}
             whenLabel={pickupWhenLabel}
             whenOpen={whenOpen}
@@ -486,7 +486,7 @@ export function LaundryBooking() {
               </li>
             </ul>
             <BottomDrawer isOpen={returnSheet} onClose={() => setReturnSheet(false)} title="Return to">
-              <RideWhereField label="Return to?" onSearch={() => setPlaceFlow("return")} />
+              <BookingPlaceField label="Return to?" onSearch={() => setPlaceFlow("return")} />
               <LaundryLocations
                 value={returnSame ? { locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng } : returnPlace}
                 onChange={(place) => {
@@ -533,9 +533,9 @@ export function LaundryBooking() {
                     : undefined)
               }
               labels={{
-                destination: placeFlow === "pickup" ? "Pickup from?" : "Return to?",
+                destination: placeFlow === "pickup" ? "Pick up from?" : "Return to?",
                 confirm: "Use this place",
-                search: placeFlow === "pickup" ? "Pickup from?" : "Return to?",
+                search: placeFlow === "pickup" ? "Pick up from?" : "Return to?",
               }}
               onDone={(r) => { void applyFromFlow(r.destination, placeFlow); }}
               onClose={() => setPlaceFlow(null)}

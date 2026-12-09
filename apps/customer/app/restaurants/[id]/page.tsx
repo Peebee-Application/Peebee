@@ -1,4 +1,5 @@
 "use client";
+import { BookingPlaceField, BookingPlaceSuggestions } from "../../../components/places/BookingPlaceField";
 import { FoodCover } from "@peebee/shared/food-cover";
 
 import type { FoodItemInsight, FoodRestaurantTrust, MenuCategory, MenuItem, MenuItemBadge, MenuItemOption, Restaurant, RestaurantMenu } from "@peebee/shared";
@@ -11,7 +12,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ShareButton } from "../../../components/ShareButton";
 import { PlaceFlow } from "../../../components/PlaceFlow";
-import { RouteSummary } from "../../../components/home/RouteSummary";
 import { placeFields, type Place } from "../../../lib/places";
 import { DishReviews } from "../../../components/DishReviews";
 import { FoodCartSheet, type FoodCartSheetGroup } from "../../../components/food/FoodCartSheet";
@@ -873,7 +873,7 @@ export default function RestaurantPage() {
       if (takeFoodCheckoutTap(id)) {
         checkoutOpenedHere.current = true;
         setStep("checkout");
-        setChoosing(true);
+        setChoosing(false);
         return;
       }
       // Brought back by Back/Forward or a reload: show the menu with the cart kept as it was.
@@ -889,7 +889,7 @@ export default function RestaurantPage() {
     checkoutOpenedHere.current = true;
     foodCheckoutTap = { restaurantId: id, at: Date.now() };
     setStep("checkout");
-    setChoosing(true);
+    setChoosing(false);
     router.push(`/restaurants/${id}?checkout=1`, { scroll: false });
   }
 
@@ -1259,11 +1259,12 @@ export default function RestaurantPage() {
         {orderItemCount === 0 && (
           <div className="food-menu-card px-4 py-5 text-center text-sm text-ink-500">Your cart is empty. Add items from the menu to check out.</div>
         )}
-        {!delivery && !choosing && <button onClick={() => setChoosing(true)} className="food-menu-card w-full text-left font-semibold">Choose delivery location →</button>}
-
-        {delivery && (
-          <RouteSummary pickup={null} destination={delivery} destinationLabel={t("place_delivery")} onChange={() => setChoosing(true)} />
-        )}
+        {!choosing ? (
+          <section className="space-y-2" aria-label="Delivery location">
+            <BookingPlaceField label={delivery?.label || "Deliver to?"} onSearch={() => setChoosing(true)} disabled={busy} />
+            <BookingPlaceSuggestions value={delivery} onPick={setDelivery} disabled={busy} />
+          </section>
+        ) : null}
         {bundleCandidates.length > 0 && delivery && !combineOther && (
           <section className="food-menu-card space-y-3 px-4 py-4" aria-label="Combine delivery">
             <div><h2 className="font-bold text-ink">Already have an order?</h2><p className="mt-1 text-sm text-ink-500">Combine one unpaid order with this pickup. One rider collects both, then delivers to the same address.</p></div>
@@ -1281,8 +1282,9 @@ export default function RestaurantPage() {
         {choosing && (
           <PlaceFlow
             concept="food"
+            labels={{ destination: "Deliver to?", search: "Deliver to?" }}
             initial={{ destination: delivery }}
-            onClose={() => (delivery ? setChoosing(false) : backToMenu())}
+            onClose={() => setChoosing(false)}
             onDone={(r) => {
               setDelivery(r.destination);
               setChoosing(false);

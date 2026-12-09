@@ -105,6 +105,7 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
     return (
       <PlaceFlow
         concept="parcel"
+        labels={{ destination: "Send to?", search: "Send to?" }}
         initial={route ?? undefined}
         onClose={() => (route ? setChoosing(false) : onClose())}
         onBack={() => (route ? setChoosing(false) : goBackOr(router, "/deliver"))}

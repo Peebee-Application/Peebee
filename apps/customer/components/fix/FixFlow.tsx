@@ -67,7 +67,7 @@ import { useVoiceNoteMaxSeconds } from "../../lib/useVoiceNoteMaxSeconds";
 import { slotWhenLabel } from "../../lib/when-slots";
 import { LaundryLocations, pickedFromSearch, type PickedPlace } from "../laundry/LaundryLocations";
 import { PlaceFlow } from "../PlaceFlow";
-import { RideWhereField } from "../places/RideWhereField";
+import { BookingPlaceField } from "../places/BookingPlaceField";
 import { WhenSheet } from "../WhenSheet";
 import { WorkTopUp } from "../work/WorkTopUp";
 import { Notice, Spinner } from "../work/WorkUI";
@@ -585,7 +585,7 @@ function FixWizard({ trade, config, initialSubId }: { trade: FixTrade; config: C
 
   const whereDisplay = draft.address.trim()
     ? (draft.placeLabel && draft.placeLabel !== draft.address ? `${draft.placeLabel} · ${draft.area || draft.address}` : draft.address)
-    : trade.id === "mechanic" ? "Where is the vehicle parked?" : "Where should the pro come?";
+    : trade.id === "mechanic" ? "Where is the vehicle?" : "Come to?";
   const needsPin = draft.address.trim().length >= 3 && (draft.lat == null || draft.lng == null);
 
   const guideMin = activeSub?.guideMinUgx ?? trade.guideMinUgx ?? bp?.guideMinUgx;
@@ -907,11 +907,10 @@ function FixWizard({ trade, config, initialSubId }: { trade: FixTrade; config: C
 
       {draft.step === 2 ? (
         <div className="space-y-4">
-          <RideWhereField
+          <BookingPlaceField
             label={whereDisplay}
             onSearch={() => setPlaceFlowOpen(true)}
             whenLabel={draft.when === "later" && chosenSlot ? slotWhenLabel(chosenSlot.startsAt) : "Now"}
-            showClock={draft.when === "later" && !!chosenSlot}
             whenOpen={whenOpen}
             onToggleWhen={() => setWhenOpen((o) => !o)}
           />
