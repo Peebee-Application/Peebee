@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactNode } from 'react';
 import { createApiClient, ApiError } from './api-client.js';
-import { PROVIDER_TYPES, type ProviderType } from './provider-workspaces.js';
+import { PROVIDER_TYPES, resolveProviderAccount, type ProviderType } from './provider-workspaces.js';
 import { providerHosted, PROVIDER_TOKEN_KEY, PROVIDER_WORKSPACE_KEY, prepareProviderIdentity, providerFuelStorage } from './provider-path.js';
 import { ProviderInstall } from './ProviderInstall.js';
 import { endServerPractice, discardPracticeSession } from './practice-server.js';
@@ -65,11 +65,8 @@ export function ProviderZone({service, children}: {service: ProviderType; childr
         if (saved) { try { workspace = JSON.parse(saved); } catch { /* reset below */ } }
         const requestedId = query.get('providerAccount');
         const requestedRole = query.get('providerMembership');
-        const selected = directory.accounts.find(account => account.type === service
-          && account.id === (requestedId ?? (workspace?.type === service ? workspace.id : null))
-          && (!requestedRole || account.membership === requestedRole))
-          ?? (!requestedId ? directory.accounts.find(account => account.type === service) : undefined);
-        if (requestedId && !selected) throw new Error('You no longer have access to this provider account. Choose another account.');
+        const selected = resolveProviderAccount(directory.accounts,service,workspace,requestedId,requestedRole);
+        if ((requestedId || workspace?.type === service) && !selected) throw new Error('You no longer have access to this provider account. Choose another account.');
         if (service === 'pharmacy' && (!selected || selected.status !== 'approved')) throw new Error('Pharmacy access requires a licensed, approved pharmacy and an owner or manager membership. Complete your merchant business details, then contact Peebee support for pharmacy approval.');
         workspace = selected ? {type: service, id: selected.id, membership: selected.membership} : null;
         if (workspace) sessionStorage.setItem(PROVIDER_WORKSPACE_KEY, JSON.stringify(workspace));
@@ -95,7 +92,7 @@ export function ProviderZone({service, children}: {service: ProviderType; childr
             if (workspace) { localStorage.setItem('peebee_merchant_selected', workspace.id); sessionStorage.setItem('peebee_merchant_selected', workspace.id); }
             else { localStorage.removeItem('peebee_merchant_selected'); sessionStorage.removeItem('peebee_merchant_selected'); }
           }
-          if (service === 'car' && workspace) localStorage.setItem('peebee_partner_mode', workspace.membership === 'owner' ? 'owner' : 'driver');
+          if (service === 'car' && workspace && (requestedRole || !sessionStorage.getItem('peebee_partner_mode'))) sessionStorage.setItem('peebee_partner_mode', workspace.membership === 'owner' ? 'owner' : 'driver');
           if (service === 'pharmacy' && workspace) localStorage.setItem('peebee_pharmacy_store', workspace.id);
         }
         if (active) setReady(true);

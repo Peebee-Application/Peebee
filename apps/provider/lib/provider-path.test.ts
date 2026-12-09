@@ -26,9 +26,12 @@ test('real fuel credentials stay per tab; practice restores separately; changing
     local.setItem('peebee-theme','dark');
     session.setItem(paths.PROVIDER_WORKSPACE_KEY,JSON.stringify({type:'gas',id:'old-station'}));
     session.setItem('peebee_gas_token','old-station-token');
+    session.setItem('peebee_partner_mode','owner');
     paths.prepareProviderIdentity('new-person');
     assert.equal(local.getItem('peebee_merchant_token'),null);
     assert.equal(session.getItem('peebee_gas_token'),null);
+    assert.equal(session.getItem('peebee_partner_mode'),null);
+    assert.equal(paths.providerCarStorage(),session);
     assert.equal(session.getItem(paths.PROVIDER_WORKSPACE_KEY),null);
     assert.equal(local.getItem('peebee-theme'),'dark');
     assert.equal(paths.providerFuelStorage(),session);
