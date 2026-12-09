@@ -772,6 +772,30 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       const query = qs.toString();
       return request<{ items: FoodNearbyItem[]; located: boolean; radiusKm: number; paused?: boolean }>(`/v1/food/nearby-items${query ? `?${query}` : ""}`);
     },
+    /** Signature dishes across every venue of one type (the Eat venue homes), most ordered first.
+     * Each entry carries the venue and the full dish with its options. */
+    async foodSignatureDishes(type: import("./food-business.js").FoodBusinessType) {
+      return request<{ dishes: FoodSignatureDish[]; paused?: boolean }>(`/v1/food/signature-dishes?type=${encodeURIComponent(type)}`);
+    },
+    /** Replace the venue's signature dishes list (order = display order). Empty clears it. */
+    async setSignatureDishes(itemIds: string[]) {
+      return request<{ itemIds: string[] }>("/v1/restaurants/me/menu/signature", { method: "PUT", body: JSON.stringify({ itemIds }) });
+    },
+    /** Venue background scene: `light` (daytime) or `dark` (optional evening version). */
+    async uploadRestaurantBackground(file: Blob, variant: "light" | "dark") {
+      const form = new FormData(); form.append("file", file, "background.jpg");
+      const response = await f(`${root}/v1/restaurants/me/background?variant=${variant}`, { method: "POST", headers: authHeaders(), body: form });
+      if (!response.ok) throw new Error(response.status === 503 ? "Venue backgrounds are being enabled. Please try again shortly." : "Could not save your background. Use a JPG, PNG or WebP image under 4 MB.");
+      return response.json() as Promise<{ ok: true; variant: "light" | "dark"; key: string }>;
+    },
+    async removeRestaurantBackground(variant: "light" | "dark") {
+      return request<{ ok: true }>(`/v1/restaurants/me/background?variant=${variant}`, { method: "DELETE" });
+    },
+    async restaurantBackgroundBlob(id: string, variant: "light" | "dark", revision?: string) {
+      const response = await f(`${root}/v1/restaurants/${encodeURIComponent(id)}/background?variant=${variant}${revision ? `&v=${encodeURIComponent(revision)}` : ""}`, { headers: authHeaders() });
+      if (!response.ok) throw new Error("Background unavailable");
+      return response.blob();
+    },
     async listRestaurants() {
       return request<{ restaurants: Restaurant[]; /** Food ordering is switched off by an admin. */ paused?: boolean }>("/v1/restaurants");
     },
@@ -4084,6 +4108,17 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
 export type ApiClient = ReturnType<typeof createApiClient>;
 
 /** One dish row from GET /v1/food/nearby-items. */
+/** One dish from GET /v1/food/signature-dishes. */
+export interface FoodSignatureDish {
+  restaurant: Restaurant;
+  item: MenuItem;
+  /** Orders that included this dish (cancelled ones left out). */
+  orderCount: number;
+  signatureRank: number | null;
+  /** A required choice (e.g. Size) means Add opens the dish screen instead of adding straight away. */
+  hasRequiredOptions: boolean;
+}
+
 export interface FoodNearbyItem {
   id: string; restaurantId: string; restaurantName: string; businessType: string;
   name: string; description: string | null; price: number; from: boolean;

@@ -9,6 +9,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { AppearanceSettings } from "../../components/AppearanceSettings";
 import { CoverEditor } from "../../components/CoverEditor";
+import { VenueBackgroundEditor } from "../../components/VenueBackgroundEditor";
 import { LogoEditor } from "../../components/LogoEditor";
 import { BusinessStyleEditor } from "../../components/BusinessStyleEditor";
 import { ChangePasswordPanel } from "../../components/ChangePasswordPanel";
@@ -201,6 +202,7 @@ export default function AccountPage() {
       {restaurant && (
         <Accordion title="Photos and style" icon={Palette}>
       {restaurant&&<CoverEditor restaurant={restaurant} onSaved={async()=>{const res=await api.myRestaurant();setRestaurant(res.restaurant);await refreshRestaurant();}}/>}
+      {restaurant&&<VenueBackgroundEditor restaurant={restaurant} onSaved={async()=>{const res=await api.myRestaurant();setRestaurant(res.restaurant);await refreshRestaurant();}}/>}
       {restaurant&&<LogoEditor restaurant={restaurant} onSaved={async()=>{const res=await api.myRestaurant();setRestaurant(res.restaurant);await refreshRestaurant();}}/>}
       {restaurant&&<BusinessStyleEditor restaurant={restaurant} onSaved={async()=>{const res=await api.myRestaurant();setRestaurant(res.restaurant);await refreshRestaurant();}}/>}
         </Accordion>

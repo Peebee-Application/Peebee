@@ -1453,6 +1453,10 @@ export type Restaurant = {
   lng: number | null;
   logo_key: string | null;
   cover_key: string | null;
+  /** Venue background scene behind its storefront (daytime) and its optional evening
+   * version for dark mode. Absent until migration 0192. */
+  background_key?: string | null;
+  background_dark_key?: string | null;
   status: RestaurantStatus;
   is_open: number;
   /** Scheduled opening hours, "HH:MM" 24-hour local time. Both null means
@@ -1756,6 +1760,8 @@ export type MenuItemBadge = "sale" | "new" | "trending";
 
 export type MenuItem = {
   is_featured?: number;
+  /** Place in the venue's "Signature dishes" list (1 = first); null/absent = not a signature dish. */
+  signature_rank?: number | null;
   id: string;
   restaurant_id: string;
   category_id: string | null;

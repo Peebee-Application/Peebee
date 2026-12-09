@@ -19,6 +19,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MenuItemEditor } from "../../components/MenuItemEditor";
 import { MenuPhoto } from "../../components/MenuPhoto";
+import { SignatureDishes, signatureList } from "../../components/SignatureDishes";
 import { Modal } from "../../components/Modal";
 import { api, errorMessage } from "../../lib/api";
 
@@ -307,6 +308,7 @@ export default function MenuPage() {
       setSelectedSection((previous) =>
         previous === "all" ||
         previous === "none" ||
+        previous === "signature" ||
         result.categories.some((category) => category.id === previous)
           ? previous
           : "all",
@@ -378,7 +380,7 @@ export default function MenuPage() {
           onClick={() =>
             openEditor(
               null,
-              selectedSection === "all" || selectedSection === "none"
+              selectedSection === "all" || selectedSection === "none" || selectedSection === "signature"
                 ? null
                 : selectedSection,
             )
@@ -473,6 +475,7 @@ export default function MenuPage() {
           >
             {[
               { id: "all", name: "All dishes", count: items.length },
+              { id: "signature", name: "Signature", count: signatureList(items).length },
               ...sections
                 .filter(
                   (section) => section.items.length || section.id !== "none",
@@ -494,6 +497,9 @@ export default function MenuPage() {
               </button>
             ))}
           </div>
+          {!query && (selectedSection === "all" || selectedSection === "signature") && (
+            <SignatureDishes items={items} onChanged={async (message) => { await load(); setNotice(message); }} />
+          )}
           {(() => { let left = shown; return visible.map((section) => { const sectionItems = section.items.slice(0, Math.max(0, left)); left -= sectionItems.length; return { ...section, items: sectionItems, full: section.items.length }; }); })().map((section) =>
             section.items.length ? (
               <section key={section.id} className="space-y-3">
