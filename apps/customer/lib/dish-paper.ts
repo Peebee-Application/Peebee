@@ -17,6 +17,52 @@ export function rubberBand(raw: number, max: number): number {
   return soft + room * (1 - Math.exp(-(raw - soft) / room));
 }
 
+/** Gap kept below the last line of the description / ingredients / reviews when the paper is fully pulled up (px). */
+export const PAPER_PULLUP_PAD = 40;
+
+export type PullUpInput = {
+  /** Bottom of the paper's content, measured at the current lift (viewport px). */
+  contentBottom: number;
+  /** Current lift of the paper (px). */
+  lift: number;
+  /** Top of the bottom nav bar (viewport px). */
+  navTop: number;
+  /** Top of the paper at rest, including its zigzag (viewport px). */
+  paperRestTop: number;
+  /** Highest the paper's top may rise: just under the header strip (viewport px). */
+  topLimit: number;
+  pad?: number;
+};
+
+/**
+ * How far the paper may rise. The fully raised position puts the end of the content
+ * PAPER_PULLUP_PAD above the nav bar. If the paper would have to rise past the header for that,
+ * the paper stops at `topLimit` and the rest is covered by scrolling the content inside the paper.
+ */
+export function pullUpRange({ contentBottom, lift, navTop, paperRestTop, topLimit, pad = PAPER_PULLUP_PAD }: PullUpInput): { paperMax: number; innerMax: number } {
+  const wanted = Math.max(0, contentBottom + lift - (navTop - pad));
+  const room = Math.max(0, paperRestTop - topLimit);
+  const paperMax = Math.min(wanted, room);
+  return { paperMax, innerMax: wanted - paperMax };
+}
+
+/**
+ * Drag distance to pull distance. 1:1 until the end stop `total`; pulling further only adds a
+ * small rubber-band give (at most PAPER_OVERSHOOT) so the stop feels soft but is never passed.
+ */
+export const PAPER_OVERSHOOT = 2;
+export function followPull(raw: number, total: number): number {
+  if (raw <= 0) return 0;
+  if (raw <= total) return raw;
+  return total + PAPER_OVERSHOOT * (1 - Math.exp(-(raw - total) / (PAPER_OVERSHOOT * 3)));
+}
+
+/** Splits a pull into the paper's own lift (up to `paperMax`) and the content's inner scroll after that. */
+export function splitPull(value: number, paperMax: number): { paper: number; inner: number } {
+  const v = Math.max(0, value);
+  return { paper: Math.min(v, paperMax), inner: Math.max(0, v - paperMax) };
+}
+
 export type PaperSpring = { lift: number; velocity: number };
 
 /**

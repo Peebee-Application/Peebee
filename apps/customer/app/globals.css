@@ -1004,10 +1004,56 @@ select:is(:focus, :focus-visible) {
   height: var(--dish-hero-h);
   padding: 0;
   border-color: transparent;
+  border-width: 0;
   border-radius: 0;
   box-shadow: none;
 }
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__card:not([data-position="active"]) { opacity: 0; pointer-events: none; }
+/* Expanded gallery: neighbouring dishes sit one full screen-width to either side, full-bleed like the active one,
+   so a horizontal swipe slides between them (it snaps on release, as at rest). */
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="next"],
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="previous"],
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="far-next"],
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="far-previous"] {
+  top: calc(var(--dish-hero-h) / 2 - var(--dish-stage-top));
+  width: calc(var(--dish-stage-w) + 40px);
+  height: var(--dish-hero-h);
+  padding: 0;
+  border-color: transparent;
+  border-width: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="next"] {
+  opacity: 1;
+  transform: translateX(calc(-50% + 100% - 1px)) translateY(-50%) translateZ(0);
+}
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="previous"] {
+  opacity: 1;
+  transform: translateX(calc(-50% - 100% + 1px)) translateY(-50%) translateZ(0);
+}
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="far-next"] { transform: translateX(calc(-50% + 200%)) translateY(-50%) translateZ(0); }
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="far-previous"] { transform: translateX(calc(-50% - 200%)) translateY(-50%) translateZ(0); }
+/* Slim image-position bars on the full-bleed photo. */
+.menu-item-deck__dots {
+  position: absolute;
+  z-index: 12;
+  left: 20px;
+  right: 20px;
+  top: calc(var(--dish-hero-h) - var(--dish-stage-top) - 16px);
+  display: flex;
+  gap: 6px;
+  pointer-events: none;
+}
+.menu-item-deck__dot {
+  flex: 1 1 0;
+  height: 3px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / .45);
+  box-shadow: 0 1px 3px rgb(0 0 0 / .35);
+  transition: background-color 240ms ease;
+}
+.menu-item-deck__dot[data-active="true"] { background: rgb(var(--color-gold)); }
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__photo-box { border-radius: 0; }
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="active"],
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__photo-box { background: transparent; }
