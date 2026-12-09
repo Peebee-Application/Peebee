@@ -1,8 +1,7 @@
-import { Suspense } from "react";
-import { FoodVenueRoute } from "../../components/eat-venue/FoodVenueRoute";
+import { FoodSubHome } from "../../components/food/FoodSubHome";
 
 export const metadata = { title: "Kitchens | Peebee" };
 
 export default function KitchensPage() {
-  return <Suspense fallback={null}><FoodVenueRoute type="kitchen" /></Suspense>;
+  return <FoodSubHome type="kitchen" />;
 }

@@ -1442,11 +1442,6 @@ select:is(:focus, :focus-visible) {
 .customer-nav-item:hover { background: rgb(var(--color-cream) / .15); }
 .customer-nav-item.is-active { background: rgb(var(--color-gold-400)); transform: scaleY(1.09); }
 .customer-nav-item.is-active svg { stroke-width: 2.7; transform: scale(1.13); }
-/* Eat dock (Restaurants, Kitchens, Street, Bakeries, Juices): with 4 of 5 equal tabs in view, the label
-   area is ~65px at 375 wide, so "Restaurants" was cut to "Restauran…". Trim the tab side padding and
-   tighten the label slightly, the same for every tab (tiles stay equal width and symmetric). */
-.customer-nav-shell[data-menu-group="food"] .customer-nav-item { padding-inline: 0; }
-.customer-nav-shell[data-menu-group="food"] .customer-nav-item > span { font-size: 10.5px; letter-spacing: -.015em; }
 .customer-nav-item:disabled { opacity: .42; cursor: not-allowed; }
 .customer-nav-action, .customer-nav-confirm { position: relative; display: flex; align-items: center; flex: 1; min-width: 0; height: 100%; border-radius: 20px; background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); overflow: hidden; }
 .customer-nav-action { justify-content: space-between; gap: 12px; padding: 0 16px 0 20px; text-align: left; }
