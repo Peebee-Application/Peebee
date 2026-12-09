@@ -83,6 +83,13 @@ export function createExtraSimulation() {
     }
     if (path === "/v1/users/me/profile") { const user = JSON.parse(window.localStorage.getItem("peebee_customer_user")!); user.name = String(body.name ?? user.name); window.localStorage.setItem("peebee_customer_user", JSON.stringify(user)); return json({ name: user.name }); }
     if (path === "/v1/users/me/profile-photo") return json({ hasProfilePhoto: method !== "DELETE" });
+    if (path === "/v1/food/signature-dishes") {
+      const type = url.searchParams.get("type") ?? "restaurant";
+      const dishes = PRACTICE_FOOD_RESTAURANTS.filter((restaurant) => (restaurant.business_type ?? "restaurant") === type).flatMap((restaurant) =>
+        (demoFoodMenu(restaurant.id)?.categories.flatMap((category) => category.items) ?? []).filter((item) => item.signature_rank != null).slice(0, 3)
+          .map((item) => ({ restaurant, item, orderCount: 0, signatureRank: item.signature_rank ?? null, hasRequiredOptions: item.options.some((option) => !!option.required) })));
+      return json({ dishes: dishes.sort((a, b) => Number(b.restaurant.is_open) - Number(a.restaurant.is_open) || (a.signatureRank ?? 99) - (b.signatureRank ?? 99)).slice(0, 12) });
+    }
     if (path === "/v1/food/nearby-items") return json({ items: PRACTICE_FOOD_RESTAURANTS.flatMap((restaurant) => (demoFoodMenu(restaurant.id)?.categories.flatMap((category) => category.items) ?? []).slice(0, 3).map((item) => ({ id: item.id, restaurantId: restaurant.id, restaurantName: restaurant.name, businessType: restaurant.business_type, name: item.name, description: item.description, price: item.price, from: false, photoKey: item.photo_key, updatedAt: item.updated_at, isFeatured: true, prepTimeMinutes: item.prep_time_minutes, badge: item.badge ?? null, categoryName: "Popular", distanceKm: 1.2, isDemo: true }))), located: true, radiusKm: 10 });
     if (path === "/v1/wallet/provider-wallets") return json({ wallets: [{ providerType: "work", providerId: "practice-provider", label: "Sample work earnings", balance: providerBalance }], environment: "sandbox" });
     if (path === "/v1/wallet/provider-transfers") { const amount = Number(body.amount); if (!Number.isSafeInteger(amount) || amount <= 0 || amount > providerBalance) return new Response(JSON.stringify({ message: "Check the amount against your sample earnings." }), { status: 400 }); providerBalance -= amount; practiceWalletRefund(amount, "Sample earnings transfer"); return json({ transferId: `practice-transfer-${Date.now()}`, amount, providerBalance, personalBalance: practiceWalletBalance() }); }

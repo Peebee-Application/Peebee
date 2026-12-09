@@ -374,7 +374,7 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
             </button>
           )}
 
-          <div className="customer-nav-shell pointer-events-auto flex w-full items-stretch">
+          <div className="customer-nav-shell pointer-events-auto flex w-full items-stretch" data-menu-group={menuGroup}>
             <div className="customer-nav-anchor">
               <button type="button" aria-label={onWallet ? "Back" : primaryAction?.closeToHome ? "Close and go to Home" : backAction ? primaryAction?.confirmation ? "Cancel confirmation" : navBack || rightMode !== "links" ? "Back" : "Back to Home" : onHomeScreen ? homeMenu.navigation.streamLabel : "Home"}
                 onClick={backAction ?? (() => router.push(onHomeScreen ? "/spotlight" : "/"))}

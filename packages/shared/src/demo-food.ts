@@ -177,6 +177,7 @@ export function demoFoodMenu(id: string): RestaurantMenu | undefined {
       name: dish.name, description: dish.description, price: dish.price, photo_key: `demo-food/${dish.art}`,
       available: 1, prep_time_minutes: index < 3 ? 25 : 10, sort_order: index,
       is_featured: dish.featured ? 1 : 0,
+      signature_rank: dish.featured ? seed.dishes.slice(0, index + 1).filter((d) => d.featured).length : null,
       badge: "badge" in dish ? dish.badge ?? null : null, created_at: CREATED, updated_at: CREATED,
       options: "options" in dish && dish.options ? [
         { id: optionId, menu_item_id: itemId, name: "Size", required: 1, multi_select: 0, sort_order: 0,

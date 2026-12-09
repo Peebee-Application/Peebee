@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import { ShareButton } from "../../../components/ShareButton";
 import { PlaceFlow } from "../../../components/PlaceFlow";
 import { placeFields, type Place } from "../../../lib/places";
+import { useVenueBackground } from "../../../lib/use-venue-background";
 import { useRisingPaper, usePrefersReducedMotion } from "../../../components/food/useRisingPaper";
 import { useDishPaperFit } from "../../../components/food/useDishPaperFit";
 import { DishOptionLines } from "../../../components/food/DishOptionLines";
@@ -890,6 +891,7 @@ export default function RestaurantPage() {
   const checkoutRequested = searchParams.get("checkout") === "1";
 
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
+  const venueBackground=useVenueBackground(restaurant);
   const [menu, setMenu] = useState<RestaurantMenu | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [insights,setInsights]=useState<Record<string,FoodItemInsight>>({});
@@ -1431,7 +1433,7 @@ export default function RestaurantPage() {
   return (
     <div className="relative">
       <div className="restaurant-cover-pin sticky top-16 z-0 -mb-[calc(100svh-4rem)] h-[calc(100svh-4rem)]">
-        <FoodCover id={restaurant.id} name={restaurant.name} description={restaurant.cuisine} coverKey={restaurant.cover_key} loadCover={api.restaurantCoverBlob} revision={allItems.find(item=>item.photo_key)?.updated_at} previewUrl={restaurant.is_demo?demoRestaurantPhotoPath(restaurant.id)??undefined:undefined} parallax showCaption={false} placeholder={<Store size={64} className="text-gold"/>}/>
+        <FoodCover id={restaurant.id} name={restaurant.name} description={restaurant.cuisine} coverKey={restaurant.cover_key} loadCover={api.restaurantCoverBlob} revision={allItems.find(item=>item.photo_key)?.updated_at} previewUrl={venueBackground??(restaurant.is_demo?demoRestaurantPhotoPath(restaurant.id)??undefined:undefined)} parallax showCaption={false} placeholder={<Store size={64} className="text-gold"/>}/>
       </div>
       <div className="restaurant-profile-content relative z-10 px-4">
         {/* Back + business badge ride with the content (not the pinned cover) so they scroll away and never sit over the headings below. */}
