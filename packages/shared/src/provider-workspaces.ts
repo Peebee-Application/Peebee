@@ -27,3 +27,12 @@ export type ProviderDirectory = {
   /** Missing migrations and separate authentication are distinct from no account. */
   discovery: Record<ProviderType, "available" | "upgrade_pending" | "separate_login">;
 };
+
+export type ProviderWorkspace = {type: ProviderType; id: string; membership: string};
+/** Preserve the account and membership on deep links and reloads; never substitute a revoked account. */
+export function resolveProviderAccount(accounts: ProviderAccount[], service: ProviderType, saved: ProviderWorkspace | null, requestedId: string | null, requestedMembership: string | null): ProviderAccount | undefined {
+  const remembered = saved?.type === service ? saved : null;
+  const id = requestedId ?? remembered?.id;
+  const membership = requestedMembership ?? ((!requestedId || requestedId === remembered?.id) ? remembered?.membership : null);
+  return accounts.find(account => account.type === service && (!id || account.id === id) && (!membership || account.membership === membership));
+}

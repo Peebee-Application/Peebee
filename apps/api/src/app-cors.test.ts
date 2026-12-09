@@ -9,6 +9,7 @@ test("production CORS accepts configured Peebee apps and rejects unrelated origi
   const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, ""));
   process.env.ENVIRONMENT = "production";
   process.env.CORS_ORIGINS = config.vars.CORS_ORIGINS;
+  assert.ok(config.vars.CORS_ORIGINS.split(',').includes('https://provider.peebee.online'), 'the deployed Provider origin must be configured, not only present in fallback defaults');
   try {
     for (const origin of config.vars.CORS_ORIGINS.split(",")) {
       const response = await app.request("/health", { headers: { Origin: origin } });

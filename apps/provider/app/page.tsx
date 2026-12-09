@@ -33,6 +33,9 @@ export default function ProviderHome() {
       for (const key of Object.keys(localStorage)) if (key.startsWith(`peebee_${name}_`)) localStorage.removeItem(key);
     }
     sessionStorage.removeItem('peebee_provider_workspace');
+    sessionStorage.removeItem('peebee_partner_mode');
+    sessionStorage.removeItem('peebee_merchant_selected');
+    sessionStorage.removeItem('peebee_provider_zone');
     for (const key of Object.keys(sessionStorage)) if (key.startsWith('peebee_gas_')) sessionStorage.removeItem(key);
     setToken(null); setUser(null); setDirectory(null); setSelected(null); setTab("services");
     setBusy(false);

@@ -1,4 +1,5 @@
 "use client";
+import { providerCarStorage } from "@peebee/shared/provider-path";
 
 import { resetNotificationSnapshots } from "@peebee/shared";
 
@@ -37,7 +38,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const raw = localStorage.getItem(USER_KEY);
       if (raw) setUser(JSON.parse(raw) as AuthUser);
-      const stored = localStorage.getItem(MODE_KEY);
+      const stored = providerCarStorage().getItem(MODE_KEY);
       if (stored === "owner" || stored === "driver") setModeState(stored);
     } finally {
       setReady(true);
@@ -65,7 +66,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshMe]);
 
   const setMode = useCallback((next: PartnerMode) => {
-    localStorage.setItem(MODE_KEY, next);
+    providerCarStorage().setItem(MODE_KEY, next);
     setModeState(next);
   }, []);
 

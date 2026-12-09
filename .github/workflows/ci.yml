@@ -51,7 +51,7 @@ jobs:
       - name: Provider gateway routing
         run: node --test apps/provider/gateway/routing.test.mjs
       - name: Provider identity and fuel storage isolation
-        run: pnpm --filter api exec tsx --test ../provider/lib/provider-path.test.ts
+        run: pnpm --filter api exec tsx --test ../provider/lib/provider-path.test.ts ../provider/lib/provider-workspaces.test.ts
       - name: API tests
         working-directory: apps/api
         run: npm test

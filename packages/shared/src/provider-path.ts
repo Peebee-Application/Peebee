@@ -13,6 +13,9 @@ export function prepareProviderIdentity(userId: string) {
       for (const key of Object.keys(localStorage)) if (key.startsWith(`peebee_${name}_`)) localStorage.removeItem(key);
     }
     sessionStorage.removeItem(PROVIDER_WORKSPACE_KEY);
+    sessionStorage.removeItem('peebee_partner_mode');
+    sessionStorage.removeItem('peebee_merchant_selected');
+    sessionStorage.removeItem('peebee_provider_zone');
     for (const key of Object.keys(sessionStorage)) if (key.startsWith('peebee_gas_')) sessionStorage.removeItem(key);
   }
   localStorage.setItem('peebee_provider_user_id',userId);
@@ -47,3 +50,5 @@ export function providerFuelStorage(): Storage {
   }
   return window.localStorage;
 }
+
+export function providerCarStorage(): Storage {return providerHosted ? window.sessionStorage : window.localStorage;}
