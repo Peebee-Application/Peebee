@@ -808,21 +808,82 @@ select:is(:focus, :focus-visible) {
   min-height: 100dvh;
   overflow-x: clip;
 }
+/* Dish page: a dark, photo-tinted backdrop that fades into the cream page; the photo card on top; and a
+   "receipt paper" that rises over the photo while it is dragged and springs back when let go. */
+.menu-item-detail-page {
+  --dish-dark-rgb: var(--color-black-700);
+  --dish-ambient-opacity: .4;
+  /* One paper colour for the receipt body and its zigzag top, in every mode and scene (never the restaurant tint). */
+  --dish-paper-rgb: 255 255 255;
+  --dish-paper-ink: 10 10 10;
+  /* The page colour the hero photo fades into: the cream page in light, charcoal in dark (never the Practice navy). */
+  --dish-base-rgb: var(--color-cream);
+  /* Surfaces of the rows inside the paper. */
+  --dish-row-rgb: 242 242 242;
+  --dish-row-border: rgb(10 10 10 / .1);
+}
+[data-theme="dark"] .menu-item-detail-page { --dish-ambient-opacity: .3; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .menu-item-detail-page { --dish-dark-rgb: 0 0 0; --dish-ambient-opacity: .3; }
+}
+[data-theme="dark"] .menu-item-detail-page { --dish-dark-rgb: 0 0 0; }
+[data-theme="light"] .menu-item-detail-page { --dish-dark-rgb: var(--color-black-700); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .menu-item-detail-page { --dish-paper-rgb: 30 30 30; --dish-paper-ink: 245 245 245; }
+}
+[data-theme="dark"] .menu-item-detail-page { --dish-paper-rgb: 30 30 30; --dish-paper-ink: 245 245 245; }
+[data-theme="light"] .menu-item-detail-page { --dish-paper-rgb: 255 255 255; --dish-paper-ink: 10 10 10; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .menu-item-detail-page { --dish-base-rgb: 20 20 20; --dish-row-rgb: 42 42 42; --dish-row-border: rgb(255 255 255 / .1); }
+}
+[data-theme="dark"] .menu-item-detail-page { --dish-base-rgb: 20 20 20; --dish-row-rgb: 42 42 42; --dish-row-border: rgb(255 255 255 / .1); }
+[data-theme="light"] .menu-item-detail-page { --dish-base-rgb: var(--color-cream); --dish-row-rgb: 242 242 242; --dish-row-border: rgb(10 10 10 / .1); }
+.menu-item-detail-page { background: rgb(var(--dish-base-rgb)); }
 .menu-item-detail-page__content {
+  --dish-stage-top: calc(env(safe-area-inset-top) + 74px);
+  --dish-stage-w: min(100vw - 40px, 440px);
+  --menu-square-size: min(68vw, 292px, 36dvh);
+  --dish-hero-h: 50dvh;
+  --dish-sheet-overlap: 28px;
+  --dish-rest: calc(var(--dish-stage-top) + var(--menu-square-size) + 20px);
+  /* The bottom nav bar: 78px tall, 18px above the bottom edge (plus the safe area). */
+  --dish-nav-bottom: calc(env(safe-area-inset-bottom) + 18px);
+  --dish-nav-room: calc(var(--dish-nav-bottom) + 78px);
+  /* The paper ends halfway behind the nav bar, where the bar's sides are still straight. */
+  --dish-paper-bottom: calc(var(--dish-nav-bottom) + 39px);
+  --dish-paper-inset: 38px;
+  --dish-tooth: 10px;
+  --dish-ease: cubic-bezier(.16, 1, .3, 1);
+  --dish-lift: 0;
   position: relative;
   isolation: isolate;
   display: flex;
   width: 100%;
   max-width: 480px;
+  height: 100dvh;
   flex-direction: column;
   align-items: stretch;
-  gap: 10px;
   margin-inline: auto;
-  min-height: 100dvh;
-  padding: calc(env(safe-area-inset-top) + 74px) 24px calc(env(safe-area-inset-bottom) + 18px);
+  overflow: clip;
+  padding: var(--dish-stage-top) 20px 0;
+  touch-action: none;
+  overscroll-behavior: none;
   transform: translateX(0);
   transition: transform 340ms cubic-bezier(.2,.8,.2,1);
   will-change: transform;
+}
+.menu-item-detail-page__content::before {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg,
+    rgb(var(--dish-dark-rgb)) 0%,
+    rgb(var(--dish-dark-rgb)) 32%,
+    rgb(var(--dish-dark-rgb) / .74) 46%,
+    rgb(var(--dish-dark-rgb) / .3) 62%,
+    rgb(var(--dish-base-rgb) / 0) 84%);
+  content: "";
 }
 .menu-item-detail-page__content.is-shifted { transform: translateX(-80vw); }
 .menu-item-floating-controls {
@@ -834,8 +895,39 @@ select:is(:focus, :focus-visible) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   pointer-events: none;
 }
+/* The header strip (restaurant name) only appears with the full-bleed photo. */
+.menu-item-floating-controls__title {
+  min-width: 0;
+  overflow: hidden;
+  padding-left: 8px;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 8px rgb(0 0 0 / .5);
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 360ms ease, transform 480ms var(--dish-ease);
+}
+.menu-item-detail-page[data-expanded="true"] .menu-item-floating-controls__title { opacity: 1; transform: none; }
+.menu-item-header-scrim {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(env(safe-area-inset-top) + 104px);
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgb(0 0 0 / .62), rgb(0 0 0 / .28) 56%, transparent);
+  opacity: 0;
+  transition: opacity 420ms ease;
+}
+.menu-item-detail-page[data-expanded="true"] .menu-item-header-scrim { opacity: 1; }
 .menu-item-cart-trigger,
 .menu-item-back-trigger { pointer-events: auto; height: 46px; border-radius: 999px; }
 .menu-item-cart-trigger { min-width: 68px; justify-content: flex-start; gap: 7px; padding: 0 10px 0 13px; }
@@ -846,28 +938,23 @@ select:is(:focus, :focus-visible) {
   position: absolute;
   z-index: -1;
   top: 0;
-  left: -24px;
-  right: -24px;
-  height: min(108vw, 468px);
+  left: -20px;
+  right: -20px;
+  height: 62dvh;
   pointer-events: none;
   background-position: center;
   background-size: cover;
-  filter: blur(34px) saturate(.8) brightness(.78);
-  opacity: .44;
-  transform: scale(1.06);
-  animation: menu-backdrop-arrive 420ms ease both;
-  mask-image: linear-gradient(to bottom, #000 0%, #000 36%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 36%, transparent 100%);
-}
-.menu-item-detail-page__ambient::after {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to bottom, rgb(var(--color-black) / .2), rgb(var(--color-black) / .1) 52%, transparent 100%);
-  content: "";
+  filter: blur(48px) saturate(1.2) brightness(.8);
+  mix-blend-mode: screen;
+  opacity: var(--dish-ambient-opacity);
+  transform: scale(1.3);
+  animation: menu-backdrop-arrive 520ms ease both;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 38%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 38%, transparent 100%);
 }
 @keyframes menu-backdrop-arrive {
-  from { opacity: .08; transform: scale(1.12); }
-  to { opacity: .44; transform: scale(1.06); }
+  from { opacity: .08; transform: scale(1.4); }
+  to { opacity: var(--dish-ambient-opacity); transform: scale(1.3); }
 }
 .menu-item-deck {
   position: relative;
@@ -878,13 +965,12 @@ select:is(:focus, :focus-visible) {
   width: 100%;
   user-select: none;
   outline: none;
+  opacity: calc(1 - var(--dish-lift, 0) * .5);
 }
 .menu-item-deck__stage {
-  --menu-square-size: min(68vw, 292px, 36dvh);
   position: relative;
   flex: 0 0 auto;
-  width: calc(100vw - 48px);
-  max-width: 432px;
+  width: var(--dish-stage-w);
   height: var(--menu-square-size);
   margin-inline: auto;
   perspective: 1200px;
@@ -905,9 +991,48 @@ select:is(:focus, :focus-visible) {
   background: rgb(var(--surface-card));
   box-shadow: 0 15px 30px -10px rgb(10 10 10 / .28), 0 4px 12px -6px rgb(10 10 10 / .14);
   transform-origin: center center;
-  transition: transform 440ms cubic-bezier(.2,.8,.2,1), opacity 380ms ease, box-shadow 380ms ease;
+  transition: transform 440ms cubic-bezier(.2,.8,.2,1), opacity 380ms ease, box-shadow 380ms ease,
+    top 560ms var(--dish-ease), width 560ms var(--dish-ease), height 560ms var(--dish-ease),
+    padding 560ms var(--dish-ease), border-radius 560ms var(--dish-ease), border-color 360ms ease;
   will-change: transform, opacity;
+  cursor: pointer;
 }
+/* Photo tapped: the active photo grows into a full-bleed hero (top half, edge to edge) and the rest step aside. */
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="active"] {
+  top: calc(var(--dish-hero-h) / 2 - var(--dish-stage-top));
+  width: calc(var(--dish-stage-w) + 40px);
+  height: var(--dish-hero-h);
+  padding: 0;
+  border-color: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__card:not([data-position="active"]) { opacity: 0; pointer-events: none; }
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__photo-box { border-radius: 0; }
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="active"],
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__photo-box { background: transparent; }
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__photo {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 56%, rgb(0 0 0 / .82) 68%, rgb(0 0 0 / .45) 80%, rgb(0 0 0 / .12) 92%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 56%, rgb(0 0 0 / .82) 68%, rgb(0 0 0 / .45) 80%, rgb(0 0 0 / .12) 92%, transparent 100%);
+}
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__badge { top: calc(env(safe-area-inset-top) + 76px); left: 20px; }
+.menu-item-deck__zoom {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgb(0 0 0 / .5);
+  color: #fff;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: bottom 560ms var(--dish-ease), right 560ms var(--dish-ease);
+}
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__zoom { top: calc(env(safe-area-inset-top) + 72px); right: 20px; bottom: auto; }
 .menu-item-deck__card[data-position="active"] {
   z-index: 10;
   opacity: 1;
@@ -950,6 +1075,7 @@ select:is(:focus, :focus-visible) {
   height: 100%;
   margin: 0;
   border-radius: 20px;
+  transition: border-radius 560ms var(--dish-ease);
   overflow: hidden;
   flex-shrink: 0;
   background: rgb(var(--surface-muted));
@@ -979,6 +1105,7 @@ select:is(:focus, :focus-visible) {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   box-shadow: 0 2px 8px rgb(10 10 10 / .2);
+  transition: top 560ms var(--dish-ease), left 560ms var(--dish-ease);
 }
 .menu-item-deck__price-tag {
   padding: 7px 8px 9px;
@@ -998,30 +1125,49 @@ select:is(:focus, :focus-visible) {
   padding: 2px 14px 10px;
   scrollbar-width: thin;
 }
-.menu-item-detail-card {
-  display: flex;
-  width: calc(100% - 32px);
-  align-self: center;
-  min-height: 0;
-  max-height: min(42dvh, 360px);
-  flex: 0 1 auto;
-  flex-direction: column;
+.menu-item-paper-clip {
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 var(--dish-paper-bottom) 0;
   overflow: hidden;
-  border: 1px solid rgb(var(--color-ink) / .1);
-  border-bottom: 0;
-  border-radius: 26px 26px 0 0;
-  background: rgb(var(--surface-card));
-  color: rgb(var(--color-ink));
-  box-shadow: 0 12px 30px -14px rgb(10 10 10 / .28), 0 3px 10px rgb(10 10 10 / .05);
-  margin-top: auto;
+  pointer-events: none;
 }
+.menu-item-detail-card {
+  --dish-paper-zig: polygon(0.000% var(--dish-tooth),2.500% 0,5.000% var(--dish-tooth),7.500% 0,10.000% var(--dish-tooth),12.500% 0,15.000% var(--dish-tooth),17.500% 0,20.000% var(--dish-tooth),22.500% 0,25.000% var(--dish-tooth),27.500% 0,30.000% var(--dish-tooth),32.500% 0,35.000% var(--dish-tooth),37.500% 0,40.000% var(--dish-tooth),42.500% 0,45.000% var(--dish-tooth),47.500% 0,50.000% var(--dish-tooth),52.500% 0,55.000% var(--dish-tooth),57.500% 0,60.000% var(--dish-tooth),62.500% 0,65.000% var(--dish-tooth),67.500% 0,70.000% var(--dish-tooth),72.500% 0,75.000% var(--dish-tooth),77.500% 0,80.000% var(--dish-tooth),82.500% 0,85.000% var(--dish-tooth),87.500% 0,90.000% var(--dish-tooth),92.500% 0,95.000% var(--dish-tooth),97.500% 0,100% var(--dish-tooth),100% 100%,0 100%);
+  position: absolute;
+  top: calc(var(--dish-rest) - var(--dish-tooth));
+  /* Longer than the screen: the part below the nav bar is always clipped, even at full lift. */
+  bottom: -100dvh;
+  left: var(--dish-paper-inset);
+  right: var(--dish-paper-inset);
+  pointer-events: auto;
+  /* A receipt: the zigzag torn top is cut from this same element, so it is always the paper's own colour. */
+  border-radius: 0;
+  background-color: rgb(var(--dish-paper-rgb));
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E"),
+    repeating-linear-gradient(180deg, transparent 0 31px, rgb(var(--dish-paper-ink) / .035) 31px 32px);
+  color: rgb(var(--dish-paper-ink));
+  clip-path: var(--dish-paper-zig);
+  filter: drop-shadow(0 -8px 14px rgb(0 0 0 / .22)) drop-shadow(0 6px 10px rgb(0 0 0 / .08));
+  transition: top 560ms var(--dish-ease), left 560ms var(--dish-ease), right 560ms var(--dish-ease), border-radius 560ms var(--dish-ease);
+  will-change: transform;
+}
+/* A gold grip hints that the paper can be pulled up. */
+.menu-item-detail-card::after {
+  position: absolute;
+  top: calc(var(--dish-tooth) + 10px);
+  left: 50%;
+  width: 44px;
+  height: 4px;
+  border-radius: 4px;
+  background: rgb(var(--color-gold) / .8);
+  transform: translateX(-50%);
+  content: "";
+}
+/* Photo expanded: the paper keeps exactly the same receipt shape, width and zigzag as the normal view. */
 .menu-item-detail-card__scroll {
-  min-height: 0;
-  flex: 1 1 auto;
-  overflow-y: auto;
-  padding: 17px 17px 34px;
-  scrollbar-width: thin;
-  overscroll-behavior: contain;
+  padding: calc(var(--dish-tooth) + 30px) 30px calc(39px + 30px);
 }
 .menu-item-detail-card__content { animation: menu-item-details-enter 280ms cubic-bezier(.2,.8,.2,1) both; }
 @keyframes menu-item-details-enter {
@@ -1106,14 +1252,39 @@ select:is(:focus, :focus-visible) {
   padding: 8px 10px;
 }
 .menu-item-deck__footer {
-  position: relative;
-  z-index: 2;
+  position: absolute;
+  z-index: 6;
+  left: 20px;
+  right: 20px;
+  bottom: calc(env(safe-area-inset-bottom) + 18px);
   display: flex;
-  width: calc(100% - 4px);
-  align-self: center;
-  flex: 0 0 auto;
-  margin: -25px 0 0;
-  padding: 0 0 2px;
+  padding: 0;
+}
+.menu-item-deck__size-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 16px;
+}
+.menu-item-deck__size-switch button {
+  display: flex;
+  min-height: 56px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1px solid rgb(var(--color-ink) / .12);
+  border-radius: 16px;
+  background: rgb(var(--surface-muted));
+  color: rgb(var(--color-ink));
+  font-size: 16px;
+  font-weight: 700;
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+.menu-item-deck__size-switch button[data-selected="true"] {
+  border-color: rgb(var(--color-gold));
+  background: rgb(var(--color-gold) / .15);
+  box-shadow: 0 2px 8px rgb(201 162 39 / .18);
 }
 .menu-item-deck__availability-note {
   position: absolute;
@@ -1179,12 +1350,23 @@ select:is(:focus, :focus-visible) {
   .menu-item-cart-drawer,
   .menu-item-detail-page__content,
   .menu-item-detail-page__ambient,
+  .menu-item-detail-card,
+  .menu-item-detail-card::before,
+  .menu-item-deck__zoom,
+  .menu-item-deck__badge,
+  .menu-item-deck__photo-box,
+  .menu-item-floating-controls__title,
+  .menu-item-header-scrim,
   .menu-item-detail-card__content { transition: none; animation: none; }
+  /* No drag or spring: the paper stays put and scrolls normally inside its own area. */
+  .menu-item-detail-page__content { touch-action: auto; }
+  .menu-item-detail-card { top: var(--dish-rest); bottom: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; border-radius: 26px 26px 0 0; filter: none; box-shadow: 0 12px 30px -14px rgb(10 10 10 / .28); clip-path: none; }
+  .menu-item-detail-card::after { display: none; }
+  .menu-item-detail-card__scroll { padding: 30px 30px 30px; }
   .restaurant-cart-switch-dialog { animation: none; }
 }
 @media (max-height: 700px) {
-  .menu-item-deck__stage { --menu-square-size: min(68vw, 250px, 32dvh); }
-  .menu-item-detail-card { max-height: min(36dvh, 270px); }
+  .menu-item-detail-page__content { --menu-square-size: min(68vw, 250px, 32dvh); }
 }
 @media (prefers-reduced-motion: reduce) {
 
@@ -2116,3 +2298,19 @@ html[data-theme="dark"] .customer-drawer {
 .ride-search .ride-trip-card :is(button, a) { min-height: 56px; font-size: 17px; }
 .ride-search .ride-trip-card > div > span > span:first-child { font-size: 18px; }
 @media (max-width: 374px) { .ride-search-heading h1 { font-size: 28px; } .ride-search-route { padding: 24px 20px; } .ride-search-place { gap: 16px; } }
+
+/* Rows inside the receipt: charcoal-family surfaces on the charcoal paper (dark, including Practice). */
+.menu-item-detail-card .menu-item-deck__pill,
+.menu-item-detail-card .menu-item-deck__size-switch button,
+.menu-item-detail-card .menu-item-deck__qty {
+  background: rgb(var(--dish-row-rgb));
+  border: 1px solid var(--dish-row-border);
+  color: rgb(var(--dish-paper-ink));
+}
+.menu-item-detail-card .menu-item-deck__pill[data-selected="true"],
+.menu-item-detail-card .menu-item-deck__size-switch button[data-selected="true"] {
+  border-color: rgb(var(--color-gold));
+  background: rgb(var(--color-gold) / .15);
+}
+.menu-item-detail-card .menu-item-deck__title { color: rgb(var(--dish-paper-ink)); }
+.menu-item-detail-card .menu-item-deck__qty button.glass-panel { background: rgb(var(--dish-paper-rgb)); color: rgb(var(--dish-paper-ink)); }
