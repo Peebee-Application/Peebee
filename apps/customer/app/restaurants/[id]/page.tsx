@@ -15,11 +15,14 @@ import { ShareButton } from "../../../components/ShareButton";
 import { PlaceFlow } from "../../../components/PlaceFlow";
 import { placeFields, type Place } from "../../../lib/places";
 import { useVenueBackground } from "../../../lib/use-venue-background";
-import { DishReviews } from "../../../components/DishReviews";
 import { useRisingPaper, usePrefersReducedMotion } from "../../../components/food/useRisingPaper";
 import { useDishPaperFit } from "../../../components/food/useDishPaperFit";
 import { DishOptionLines } from "../../../components/food/DishOptionLines";
 import { FoodCartSheet, type FoodCartSheetGroup } from "../../../components/food/FoodCartSheet";
+import { DishCartReveal, DishNavCartButton, type DishRevealLine } from "../../../components/food/DishCartReveal";
+import { DishReviewsButton, DishReviewsDrawer } from "../../../components/food/DishReviewsDrawer";
+import { useDishFeedback } from "../../../components/food/useDishFeedback";
+import { CART_REVEAL_MS, findAddedLine, type RevealLine } from "../../../lib/dish-cart-reveal";
 import { BusinessLogo } from "../../../components/BusinessLogo";
 import { useAuth } from "../../../lib/auth-context";
 import { api, errorMessage } from "../../../lib/api";
@@ -294,14 +297,18 @@ function MenuItemDeckCard({ item, position, isActive, dragOffset = 0, isDragging
 }) {
   const t = useTranslate();
   const photo = useMenuItemPhoto(item.id, !!item.photo_key, item.updated_at);
+  const step = expanded ? "100% - 1px" : "102%";
+  const far = expanded ? "200%" : "204%";
   const dragStyle: React.CSSProperties = isDragging && dragOffset !== 0 ? {
     transition: "none",
     transform: isActive
-      ? `translateX(calc(-50% + ${dragOffset}px)) translateY(-50%) scale(${1 - Math.min(0.08, Math.abs(dragOffset) * 0.0003)}) translateZ(0)`
+      ? `translateX(calc(-50% + ${dragOffset}px)) translateY(-50%)${expanded ? "" : ` scale(${1 - Math.min(0.08, Math.abs(dragOffset) * 0.0003)}) translateZ(0)`}`
       : position === "next"
-      ? `translateX(calc(-50% + 102% + ${dragOffset}px)) translateY(-50%) scale(${0.88 + (dragOffset < 0 ? Math.min(0.08, -dragOffset * 0.0003) : 0)}) rotateY(${-5 + (dragOffset < 0 ? 5 : 0)}deg) translateZ(-40px)`
+      ? `translateX(calc(-50% + ${step} + ${dragOffset}px)) translateY(-50%)${expanded ? "" : ` scale(${0.88 + (dragOffset < 0 ? Math.min(0.08, -dragOffset * 0.0003) : 0)}) rotateY(${-5 + (dragOffset < 0 ? 5 : 0)}deg) translateZ(-40px)`}`
       : position === "previous"
-      ? `translateX(calc(-50% - 102% + ${dragOffset}px)) translateY(-50%) scale(${0.88 + (dragOffset > 0 ? Math.min(0.08, dragOffset * 0.0003) : 0)}) rotateY(${5 - (dragOffset > 0 ? 5 : 0)}deg) translateZ(-40px)`
+      ? `translateX(calc(-50% - ${step} + ${dragOffset}px)) translateY(-50%)${expanded ? "" : ` scale(${0.88 + (dragOffset > 0 ? Math.min(0.08, dragOffset * 0.0003) : 0)}) rotateY(${5 - (dragOffset > 0 ? 5 : 0)}deg) translateZ(-40px)`}`
+      : (position === "far-next" || position === "far-previous") && expanded
+      ? `translateX(calc(-50% ${position === "far-next" ? "+" : "-"} ${far} + ${dragOffset}px)) translateY(-50%)`
       : undefined,
   } : {};
 
@@ -322,7 +329,9 @@ function MenuItemDeckCard({ item, position, isActive, dragOffset = 0, isDragging
           else onSelect(item);
         }
       }}
-      onClick={() => {
+      onClick={(event) => {
+        const deck = (event.currentTarget as HTMLElement).closest<HTMLElement>(".menu-item-deck");
+        if (deck?.dataset.swiped) { delete deck.dataset.swiped; return; }
         if (isActive) onToggleHero();
         else onSelect(item);
       }}
@@ -330,7 +339,7 @@ function MenuItemDeckCard({ item, position, isActive, dragOffset = 0, isDragging
       <div className="menu-item-deck__photo-box" aria-hidden="true">
         {photo ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img className="menu-item-deck__photo" src={photo} alt="" />
+          <img className="menu-item-deck__photo" src={photo} alt="" draggable={false} />
         ) : (
           <div className="menu-item-deck__photo--empty">
             <UtensilsCrossed size={48} />
@@ -351,8 +360,11 @@ function MenuItemDeckCard({ item, position, isActive, dragOffset = 0, isDragging
   );
 }
 
-function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId, expanded = false, paperRef, onAdd, onBack }: {
+function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId, expanded = false, paperRef, onAdd, onBack, cartCount = 0, onOpenCart }: {
   onBack: () => void;
+  /** Items in this restaurant's cart: shows the bottom-bar cart button once there is at least one. */
+  cartCount?: number;
+  onOpenCart?: () => void;
   item: MenuItem;
   /** The photo is the full-bleed hero: the paper becomes a rounded sheet with a size switch. */
   expanded?: boolean;
@@ -468,7 +480,6 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
               {t("restaurant_ask_about_item")}
             </Link>
           )}
-          <div className="pt-3"><DishReviews restaurantId={restaurantId} itemId={item.id} isDemo={isDemo} /></div>
           </div>
           </div>
         </div>
@@ -482,6 +493,7 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
         )}
         <div className="customer-nav-shell flex w-full items-stretch">
           <div className="customer-nav-anchor"><button type="button" aria-label={t("restaurant_back_to_menu")} onClick={onBack} className="customer-nav-anchor-button"><ChevronLeft aria-hidden /></button></div>
+          {cartCount > 0 && onOpenCart && <DishNavCartButton count={cartCount} onClick={onOpenCart} />}
           <NavAction action={{ label: unavailableMessage ?? (missingRequired.length > 0 ? `${t("restaurant_choose")} ${missingRequired[0].name}` : addedAnim ? "Added" : "Add to cart"), detail: formatUgx(configuredTotal), disabled: !!unavailableMessage, onClick: handleAdd }} />
         </div>
       </div>
@@ -512,6 +524,7 @@ function MenuItemDeck({
   const dragAxis = useRef<"x" | "y" | null>(null);
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  // A horizontal swipe must never count as the tap that opens or closes the full-bleed photo.
 
   useEffect(() => () => {
     if (wheelTimer.current) clearTimeout(wheelTimer.current);
@@ -525,7 +538,6 @@ function MenuItemDeck({
   }
 
   function handleWheel(event: React.WheelEvent<HTMLElement>) {
-    if (expanded) return;
     const delta = event.shiftKey && Math.abs(event.deltaX) < 12 ? event.deltaY : event.deltaX;
     if (Math.abs(delta) < 12 || (delta > 0 && index >= items.length - 1) || (delta < 0 && index === 0)) return;
     if (wheelLocked.current) return;
@@ -535,15 +547,16 @@ function MenuItemDeck({
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLElement>) {
-    if (expanded || !["ArrowRight", "ArrowLeft"].includes(event.key)) return;
+    if (!["ArrowRight", "ArrowLeft"].includes(event.key)) return;
     const delta = event.key === "ArrowRight" ? 1 : -1;
     move(delta as -1 | 1);
   }
 
   function handlePointerDown(event: React.PointerEvent<HTMLElement>) {
-    if (event.button !== 0 || expanded) return;
+    if (event.button !== 0) return;
     pointerStart.current = { x: event.clientX, y: event.clientY };
     dragAxis.current = null;
+    delete (event.currentTarget as HTMLElement).dataset.swiped;
   }
 
   function handlePointerMove(event: React.PointerEvent<HTMLElement>) {
@@ -581,6 +594,7 @@ function MenuItemDeck({
       setDragOffset(0);
       dragAxis.current = null;
 
+      if (Math.abs(dx) > 8) (event.currentTarget as HTMLElement).dataset.swiped = "true";
       if (dx < -40 && index < items.length - 1) {
         move(1);
       } else if (dx > 40 && index > 0) {
@@ -644,6 +658,13 @@ function MenuItemDeck({
           );
         })}
       </div>
+      {expanded && items.length > 1 && (
+        <div className="menu-item-deck__dots" aria-hidden="true">
+          {items.map((menuItem, i) => (
+            <span key={menuItem.id} className="menu-item-deck__dot" data-active={i === index ? "true" : undefined} />
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -661,6 +682,8 @@ function ItemDetailPage({
   cartOpen = false,
   onOpenCart,
   onAdd,
+  cartLines = [],
+  renderCartPhoto,
 }: {
   item: MenuItem;
   items: MenuItem[];
@@ -675,6 +698,9 @@ function ItemDetailPage({
   /** Opens the pull-up food cart (the same sheet as the venue page). */
   onOpenCart: () => void;
   onAdd: (item: MenuItem, line: CartAddLine) => boolean;
+  /** This restaurant's cart, shown when the page lifts after Add to cart. */
+  cartLines?: DishRevealLine[];
+  renderCartPhoto: (line: DishRevealLine) => React.ReactNode;
 }) {
   const [activeItemId, setActiveItemId] = useState(item.id);
   const [expanded, setExpanded] = useState(false);
@@ -683,9 +709,34 @@ function ItemDetailPage({
   const activeItem = items.find((row) => row.id === activeItemId) ?? item;
   useDishPaperFit(rootRef, activeItem.id);
   const activePhoto = useMenuItemPhoto(activeItem.id, !!activeItem.photo_key, activeItem.updated_at);
+  // The page lifts to uncover the cart after Add to cart, or slides left to uncover the reviews drawer.
+  const [push, setPush] = useState<"cart" | "reviews" | null>(null);
+  const [revealBefore, setRevealBefore] = useState<{ lines: RevealLine[]; run: number } | null>(null);
+  const addedLine = revealBefore ? findAddedLine(revealBefore.lines, cartLines) : null;
+  const feedbackState = useDishFeedback(restaurantId, activeItem.id, isDemo);
+  const closePush = useCallback(() => setPush(null), []);
+  useEffect(() => {
+    if (push !== "cart") return;
+    const timeout = window.setTimeout(() => setPush((current) => current === "cart" ? null : current), CART_REVEAL_MS);
+    return () => window.clearTimeout(timeout);
+  }, [push, revealBefore]);
+  function addAndReveal(menuItem: MenuItem, line: CartAddLine) {
+    const before = cartLines.map((row) => ({ key: row.key, quantity: row.quantity }));
+    const added = onAdd(menuItem, line);
+    if (added) {
+      setRevealBefore((current) => ({ lines: before, run: (current?.run ?? 0) + 1 }));
+      setPush("cart");
+    }
+    return added;
+  }
+  function openCartSheet() {
+    setPush(null);
+    onOpenCart();
+  }
 
   return (
-    <div className="menu-item-detail-page" data-expanded={expanded ? "true" : undefined}>
+    <>
+    <div className="menu-item-detail-page" data-expanded={expanded ? "true" : undefined} data-push={push ?? undefined}>
       <main ref={rootRef} className="menu-item-detail-page__content" {...rootHandlers}>
         <div
           key={activeItem.id}
@@ -707,10 +758,7 @@ function ItemDetailPage({
               label={`Share ${activeItem.name}`}
               className="menu-item-back-trigger"
             />
-            <button type="button" className="menu-item-cart-trigger" aria-label={`Open cart, ${cartCount} ${cartCount === 1 ? "item" : "items"}`} aria-haspopup="dialog" aria-expanded={cartOpen} onClick={onOpenCart}>
-              <ShoppingCart size={21} strokeWidth={2} aria-hidden="true" />
-              <span className="menu-item-cart-trigger__count" aria-live="polite">{cartCount}</span>
-            </button>
+            <DishReviewsButton rating={feedbackState.feedback?.averageRating} open={push === "reviews"} onClick={() => setPush("reviews")} />
           </div>
         </div>
         <MenuItemDeck
@@ -721,9 +769,13 @@ function ItemDetailPage({
           onSelect={(nextItem) => setActiveItemId(nextItem.id)}
           onToggleHero={() => setExpanded((current) => !current)}
         />
-        <MenuItemDetailPanel onBack={onBack} item={activeItem} expanded={expanded} paperRef={paperRef} isOpen={isOpen} isDemo={isDemo} restaurantId={restaurantId} onAdd={onAdd} />
+        <MenuItemDetailPanel onBack={onBack} item={activeItem} expanded={expanded} paperRef={paperRef} isOpen={isOpen} isDemo={isDemo} restaurantId={restaurantId} onAdd={addAndReveal} cartCount={cartCount} onOpenCart={openCartSheet} />
       </main>
+      {push && <button type="button" className="dish-push-catch" aria-label={push === "cart" ? "Back to the dish" : "Close reviews"} onClick={closePush} />}
     </div>
+    <DishCartReveal key={revealBefore?.run ?? 0} open={push === "cart" && !cartOpen} lines={cartLines} addedKey={addedLine?.key ?? null} renderPhoto={renderCartPhoto} />
+    <DishReviewsDrawer open={push === "reviews"} itemName={activeItem.name} state={feedbackState} onClose={closePush} />
+    </>
   );
 }
 
@@ -1286,6 +1338,11 @@ export default function RestaurantPage() {
           cartOpen={cartOpen}
           onOpenCart={() => setCartOpen(true)}
           onAdd={requestAddToCart}
+          cartLines={cart}
+          renderCartPhoto={(line) => {
+            const full = cart.find((row) => row.key === line.key);
+            return <MenuItemThumb itemId={full?.menuItemId ?? line.key} photoKey={full?.photoKey} revision={full?.photoRevision} size="sheet" />;
+          }}
         />
         {cartSheet}
         {cartSwitchDialog}

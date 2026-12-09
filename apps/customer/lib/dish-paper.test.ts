@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { MenuItemOption } from "@peebee/shared";
-import { findSizeOption, fitPaper, menuColumns, pillSummary, placeMenu, rubberBand, springSettled, springStep, PAPER_MIN_PHOTO, PAPER_PEEK, PAPER_QTY_GAP, type PaperSpring } from "./dish-paper";
+import { findSizeOption, fitPaper, menuColumns, pillSummary, placeMenu, rubberBand, springSettled, springStep, PAPER_PULLUP_PAD, PAPER_OVERSHOOT, pullUpRange, splitPull, followPull, PAPER_MIN_PHOTO, PAPER_PEEK, PAPER_QTY_GAP, type PaperSpring } from "./dish-paper";
 
 test("the paper follows the finger first, then resists and never passes the maximum", () => {
   assert.equal(rubberBand(0, 300), 0);
@@ -94,4 +94,35 @@ test("a menu opens below when it fits, flips up when it does not, and is capped 
   const capped = placeMenu({ pill: { top: 300, bottom: 340 }, menuHeight: 900, bounds });
   assert.ok(capped.maxHeight <= 660);
   assert.ok(capped.top >= bounds.top && capped.top + capped.maxHeight <= bounds.bottom);
+});
+
+test("the fully pulled-up paper leaves 40px below the end of the content", () => {
+  assert.equal(PAPER_PULLUP_PAD, 40);
+  // Pilau-like: content ends at 894, nav top 748, paper top 465.
+  const range = pullUpRange({ contentBottom: 894, lift: 0, navTop: 748, paperRestTop: 465, topLimit: 72 });
+  assert.equal(range.paperMax, 894 - (748 - 40));
+  assert.equal(range.innerMax, 0);
+  // Measured mid-lift gives the same range.
+  const mid = pullUpRange({ contentBottom: 894 - 60, lift: 60, navTop: 748, paperRestTop: 465, topLimit: 72 });
+  assert.deepEqual(mid, range);
+});
+
+test("content that already ends above the 40px line does not lift the paper", () => {
+  const range = pullUpRange({ contentBottom: 600, lift: 0, navTop: 748, paperRestTop: 465, topLimit: 72 });
+  assert.deepEqual(range, { paperMax: 0, innerMax: 0 });
+});
+
+test("very long content stops the paper under the header and scrolls inside it instead", () => {
+  const range = pullUpRange({ contentBottom: 1600, lift: 0, navTop: 748, paperRestTop: 465, topLimit: 72 });
+  assert.equal(range.paperMax, 465 - 72);
+  assert.equal(range.paperMax + range.innerMax, 1600 - (748 - 40));
+  assert.deepEqual(splitPull(500, range.paperMax), { paper: range.paperMax, inner: 500 - range.paperMax });
+  assert.deepEqual(splitPull(100, range.paperMax), { paper: 100, inner: 0 });
+});
+
+test("the pull follows the finger 1:1 up to the stop and only rubber-bands a little past it", () => {
+  assert.equal(followPull(120, 186), 120);
+  assert.equal(followPull(186, 186), 186);
+  assert.ok(followPull(4000, 186) <= 186 + PAPER_OVERSHOOT);
+  assert.equal(followPull(-30, 186), 0);
 });
