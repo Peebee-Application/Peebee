@@ -74,6 +74,7 @@ import { filterByModule, useModules } from "../lib/modules";
 import { SPOTLIGHT_FILTERS, setSpotlightFilter, useSpotlightFilter, type SpotlightFilter } from "../lib/spotlight-filter";
 import { SPACE_PAGES, selectedMenuScroll } from "../lib/nav-layout";
 import { useOrderNavContext } from "../lib/order-nav-context";
+import { useFoodVenueNavType } from "../lib/food-venue-nav-context";
 import { NavAction } from "./NavAction";
 import { goBackOr, useNavBack, useNavPrimaryAction } from "../lib/nav-primary-action";
 import { useHeaderDrawerOptional } from "../lib/header-drawer";
@@ -277,7 +278,9 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
   // Ride can grow to eight; past five the row scrolls sideways instead of squeezing the names.
   // Hire's people search lives under /services/hire/workers; with the separate Work shortcut off, it belongs to Hire.
   const workersShown = homeMenu.hive.shortcuts.some((s) => s.id === "workers" && s.enabled) && hireAvailability.workers;
-  const selectedKey = menuGroup === "spotlight" ? `sp-${spotlightFilter}` : selectedItem === "workers" && !workersShown ? "hire" : selectedItem;
+  // A venue page is always /restaurants/:id, so its own type (bakery, juices…) picks the Eat dock tab.
+  const venueType = useFoodVenueNavType();
+  const selectedKey = menuGroup === "spotlight" ? `sp-${spotlightFilter}` : selectedItem === "workers" && !workersShown ? "hire" : menuGroup === "food" && venueType ? venueType : selectedItem;
   const itemSignature = menuItems.map((item) => item.id).join(",");
   useEffect(() => {
     const menu = menuRef.current;

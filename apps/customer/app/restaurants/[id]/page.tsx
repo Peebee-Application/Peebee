@@ -17,6 +17,7 @@ import { placeFields, type Place } from "../../../lib/places";
 import { useVenueBackground } from "../../../lib/use-venue-background";
 import { VenuePageHome } from "../../../components/eat-venue/VenuePageHome";
 import { pickVenueDishes, venueClusterHref } from "../../../lib/venue-page";
+import { useRegisterFoodVenueNavType } from "../../../lib/food-venue-nav-context";
 import { useRisingPaper, usePrefersReducedMotion } from "../../../components/food/useRisingPaper";
 import { useDishPaperFit } from "../../../components/food/useDishPaperFit";
 import { DishOptionLines } from "../../../components/food/DishOptionLines";
@@ -895,6 +896,8 @@ export default function RestaurantPage() {
   const viewMenu = searchParams.get("view") === "menu";
 
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
+  // The Eat dock lights this venue's own type (Bakeries for a bakery…), not always Restaurants.
+  useRegisterFoodVenueNavType(id, restaurant?.business_type);
   const venueBackground=useVenueBackground(restaurant);
   const [menu, setMenu] = useState<RestaurantMenu | null>(null);
   const [error, setError] = useState<string | null>(null);
