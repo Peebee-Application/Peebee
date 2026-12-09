@@ -59,7 +59,8 @@ export function useRisingPaper({ enabled }: { enabled: boolean }) {
       state = springStep(state, (now - last) / 1000);
       last = now;
       if (springSettled(state)) { apply(0); velocity.current = 0; frame.current = 0; return; }
-      apply(state.lift);
+      // A little bounce is fine, but never below rest: the paper's bottom must stay behind the nav bar.
+      apply(Math.max(0, state.lift));
       frame.current = requestAnimationFrame(tick);
     };
     frame.current = requestAnimationFrame(tick);

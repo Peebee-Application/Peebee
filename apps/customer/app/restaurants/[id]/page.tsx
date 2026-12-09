@@ -426,6 +426,7 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
 
   return (
     <>
+      <div className="menu-item-paper-clip">
       <section ref={paperRef} className="menu-item-detail-card" data-expanded={expanded ? "true" : undefined} aria-live="polite">
         <div className="menu-item-detail-card__scroll">
           <div key={item.id} className="menu-item-detail-card__content">
@@ -497,6 +498,7 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
           </div>
         </div>
       </section>
+      </div>
       <div className="menu-item-deck__footer">
         {availabilityMessage && (
           <p className="menu-item-deck__availability-note" role="status" aria-live="polite">

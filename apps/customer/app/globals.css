@@ -813,6 +813,9 @@ select:is(:focus, :focus-visible) {
 .menu-item-detail-page {
   --dish-dark-rgb: var(--color-black-700);
   --dish-ambient-opacity: .4;
+  /* One paper colour for the receipt body and its zigzag top, in every mode and scene (never the restaurant tint). */
+  --dish-paper-rgb: 255 255 255;
+  --dish-paper-ink: 10 10 10;
 }
 [data-theme="dark"] .menu-item-detail-page { --dish-ambient-opacity: .3; }
 @media (prefers-color-scheme: dark) {
@@ -820,6 +823,11 @@ select:is(:focus, :focus-visible) {
 }
 [data-theme="dark"] .menu-item-detail-page { --dish-dark-rgb: 0 0 0; }
 [data-theme="light"] .menu-item-detail-page { --dish-dark-rgb: var(--color-black-700); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .menu-item-detail-page { --dish-paper-rgb: 30 30 30; --dish-paper-ink: 245 245 245; }
+}
+[data-theme="dark"] .menu-item-detail-page { --dish-paper-rgb: 30 30 30; --dish-paper-ink: 245 245 245; }
+[data-theme="light"] .menu-item-detail-page { --dish-paper-rgb: 255 255 255; --dish-paper-ink: 10 10 10; }
 .menu-item-detail-page__content {
   --dish-stage-top: calc(env(safe-area-inset-top) + 74px);
   --dish-stage-w: min(100vw - 40px, 440px);
@@ -827,7 +835,13 @@ select:is(:focus, :focus-visible) {
   --dish-hero-h: 50dvh;
   --dish-sheet-overlap: 28px;
   --dish-rest: calc(var(--dish-stage-top) + var(--menu-square-size) + 20px);
-  --dish-nav-room: calc(env(safe-area-inset-bottom) + 18px + 78px);
+  /* The bottom nav bar: 78px tall, 18px above the bottom edge (plus the safe area). */
+  --dish-nav-bottom: calc(env(safe-area-inset-bottom) + 18px);
+  --dish-nav-room: calc(var(--dish-nav-bottom) + 78px);
+  /* The paper ends halfway behind the nav bar, where the bar's sides are still straight. */
+  --dish-paper-bottom: calc(var(--dish-nav-bottom) + 39px);
+  --dish-paper-inset: 38px;
+  --dish-tooth: 10px;
   --dish-ease: cubic-bezier(.16, 1, .3, 1);
   --dish-lift: 0;
   position: relative;
@@ -984,6 +998,16 @@ select:is(:focus, :focus-visible) {
 }
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__card:not([data-position="active"]) { opacity: 0; pointer-events: none; }
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__photo-box { border-radius: 0; }
+.menu-item-deck__photo-box::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent 46%, rgb(var(--color-cream) / .55) 78%, rgb(var(--color-cream)) 100%);
+  opacity: 0;
+  transition: opacity 480ms ease;
+  content: "";
+}
+.menu-item-detail-page[data-expanded="true"] .menu-item-deck__photo-box::after { opacity: 1; }
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__badge { top: calc(env(safe-area-inset-top) + 76px); left: 20px; }
 .menu-item-deck__zoom {
   position: absolute;
@@ -1094,41 +1118,38 @@ select:is(:focus, :focus-visible) {
   padding: 2px 14px 10px;
   scrollbar-width: thin;
 }
-.menu-item-detail-card {
+.menu-item-paper-clip {
   position: absolute;
   z-index: 3;
-  top: var(--dish-rest);
-  left: 20px;
-  right: 20px;
-  min-height: 100dvh;
-  /* A receipt: a zigzag torn top edge, a hint of paper grain and ruled lines, a soft shadow. */
+  inset: 0 0 var(--dish-paper-bottom) 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.menu-item-detail-card {
+  --dish-paper-zig: polygon(0.000% var(--dish-tooth),2.500% 0,5.000% var(--dish-tooth),7.500% 0,10.000% var(--dish-tooth),12.500% 0,15.000% var(--dish-tooth),17.500% 0,20.000% var(--dish-tooth),22.500% 0,25.000% var(--dish-tooth),27.500% 0,30.000% var(--dish-tooth),32.500% 0,35.000% var(--dish-tooth),37.500% 0,40.000% var(--dish-tooth),42.500% 0,45.000% var(--dish-tooth),47.500% 0,50.000% var(--dish-tooth),52.500% 0,55.000% var(--dish-tooth),57.500% 0,60.000% var(--dish-tooth),62.500% 0,65.000% var(--dish-tooth),67.500% 0,70.000% var(--dish-tooth),72.500% 0,75.000% var(--dish-tooth),77.500% 0,80.000% var(--dish-tooth),82.500% 0,85.000% var(--dish-tooth),87.500% 0,90.000% var(--dish-tooth),92.500% 0,95.000% var(--dish-tooth),97.500% 0,100% var(--dish-tooth),100% 100%,0 100%);
+  position: absolute;
+  top: calc(var(--dish-rest) - var(--dish-tooth));
+  /* Longer than the screen: the part below the nav bar is always clipped, even at full lift. */
+  bottom: -100dvh;
+  left: var(--dish-paper-inset);
+  right: var(--dish-paper-inset);
+  pointer-events: auto;
+  /* A receipt: the zigzag torn top is cut from this same element, so it is always the paper's own colour. */
   border-radius: 0;
-  background-color: rgb(var(--surface-card));
+  background-color: rgb(var(--dish-paper-rgb));
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E"),
-    repeating-linear-gradient(180deg, transparent 0 31px, rgb(var(--color-ink) / .035) 31px 32px);
-  color: rgb(var(--color-ink));
+    repeating-linear-gradient(180deg, transparent 0 31px, rgb(var(--dish-paper-ink) / .035) 31px 32px);
+  color: rgb(var(--dish-paper-ink));
+  clip-path: var(--dish-paper-zig);
   filter: drop-shadow(0 -8px 14px rgb(0 0 0 / .22)) drop-shadow(0 6px 10px rgb(0 0 0 / .08));
   transition: top 560ms var(--dish-ease), left 560ms var(--dish-ease), right 560ms var(--dish-ease), border-radius 560ms var(--dish-ease);
   will-change: transform;
 }
-.menu-item-detail-card::before {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% - 1px);
-  height: 10px;
-  background: rgb(var(--surface-card));
-  -webkit-mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) 50% 0 / 20px 100%;
-  mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) 50% 0 / 20px 100%;
-  opacity: 1;
-  transition: opacity 360ms ease;
-  content: "";
-}
 /* A gold grip hints that the paper can be pulled up. */
 .menu-item-detail-card::after {
   position: absolute;
-  top: 10px;
+  top: calc(var(--dish-tooth) + 10px);
   left: 50%;
   width: 44px;
   height: 4px;
@@ -1137,16 +1158,9 @@ select:is(:focus, :focus-visible) {
   transform: translateX(-50%);
   content: "";
 }
-/* Photo expanded: the paper becomes a rounded sheet that slides up over the photo's bottom edge. */
-.menu-item-detail-page[data-expanded="true"] .menu-item-detail-card {
-  top: calc(var(--dish-hero-h) - var(--dish-sheet-overlap));
-  left: 0;
-  right: 0;
-  border-radius: 28px 28px 0 0;
-}
-.menu-item-detail-page[data-expanded="true"] .menu-item-detail-card::before { opacity: 0; }
+/* Photo expanded: the paper keeps exactly the same receipt shape, width and zigzag as the normal view. */
 .menu-item-detail-card__scroll {
-  padding: 30px 20px calc(var(--dish-nav-room) + 40px);
+  padding: calc(var(--dish-tooth) + 30px) 30px calc(39px + 30px);
 }
 .menu-item-detail-card__content { animation: menu-item-details-enter 280ms cubic-bezier(.2,.8,.2,1) both; }
 @keyframes menu-item-details-enter {
@@ -1238,18 +1252,6 @@ select:is(:focus, :focus-visible) {
   bottom: calc(env(safe-area-inset-bottom) + 18px);
   display: flex;
   padding: 0;
-}
-/* Whatever passes under the bottom bar fades out first, so the bar always reads clearly. */
-.menu-item-deck__footer::before {
-  position: absolute;
-  z-index: -1;
-  left: 0;
-  right: 0;
-  bottom: calc(-1 * (env(safe-area-inset-bottom) + 18px));
-  height: calc(env(safe-area-inset-bottom) + 18px + 78px + 36px);
-  pointer-events: none;
-  background: linear-gradient(to bottom, rgb(var(--surface-card) / 0), rgb(var(--surface-card) / .94) 62%, rgb(var(--surface-card)));
-  content: "";
 }
 .menu-item-deck__size-switch {
   display: grid;
@@ -1351,10 +1353,9 @@ select:is(:focus, :focus-visible) {
   .menu-item-detail-card__content { transition: none; animation: none; }
   /* No drag or spring: the paper stays put and scrolls normally inside its own area. */
   .menu-item-detail-page__content { touch-action: auto; }
-  .menu-item-detail-card { bottom: var(--dish-nav-room); min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; border-radius: 26px 26px 0 0; filter: none; box-shadow: 0 12px 30px -14px rgb(10 10 10 / .28); }
-  .menu-item-detail-card::before, .menu-item-detail-card::after { display: none; }
-  .menu-item-detail-card__scroll { padding-bottom: 24px; }
-  .menu-item-deck__footer::before { display: none; }
+  .menu-item-detail-card { top: var(--dish-rest); bottom: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; border-radius: 26px 26px 0 0; filter: none; box-shadow: 0 12px 30px -14px rgb(10 10 10 / .28); clip-path: none; }
+  .menu-item-detail-card::after { display: none; }
+  .menu-item-detail-card__scroll { padding: 30px 30px 30px; }
   .restaurant-cart-switch-dialog { animation: none; }
 }
 @media (max-height: 700px) {

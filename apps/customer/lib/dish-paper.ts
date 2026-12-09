@@ -2,8 +2,7 @@ import type { MenuItemOption } from "@peebee/shared";
 
 /** Height of the header strip the lifted paper may rise up to (px). */
 export const PAPER_HEADER_GAP = 72;
-/** How far the paper may be pulled below its resting place (px). */
-export const PAPER_PULL_DOWN = 28;
+/** The paper never goes below its resting place, so its bottom can never slip out under the nav bar. */
 
 /**
  * Maps a raw drag distance to a paper lift. The paper follows the finger 1:1 for most of the
@@ -11,7 +10,7 @@ export const PAPER_PULL_DOWN = 28;
  */
 export function rubberBand(raw: number, max: number): number {
   if (max <= 0) return 0;
-  if (raw < 0) return -PAPER_PULL_DOWN * (1 - Math.exp(raw / (PAPER_PULL_DOWN * 2.2)));
+  if (raw <= 0) return 0;
   const soft = max * 0.62;
   if (raw <= soft) return raw;
   const room = max - soft;

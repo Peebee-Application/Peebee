@@ -12,9 +12,9 @@ test("the paper follows the finger first, then resists and never passes the maxi
   assert.ok(rubberBand(400, 300) > rubberBand(300, 300));
 });
 
-test("pulling down only gives a small give", () => {
-  assert.ok(rubberBand(-500, 300) > -28.01);
-  assert.ok(rubberBand(-10, 300) < 0);
+test("pulling down never moves the paper below rest", () => {
+  assert.equal(rubberBand(-500, 300), 0);
+  assert.equal(rubberBand(-10, 300), 0);
   assert.equal(rubberBand(50, 0), 0);
 });
 
