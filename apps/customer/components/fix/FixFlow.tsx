@@ -67,8 +67,9 @@ import { useVoiceNoteMaxSeconds } from "../../lib/useVoiceNoteMaxSeconds";
 import { slotWhenLabel } from "../../lib/when-slots";
 import { LaundryLocations, pickedFromSearch, type PickedPlace } from "../laundry/LaundryLocations";
 import { PlaceFlow } from "../PlaceFlow";
+import { BookingLocationTimePrompt } from "../places/BookingLocationTimePrompt";
 import { BookingPlaceField } from "../places/BookingPlaceField";
-import { WhenSheet } from "../WhenSheet";
+import { BookingSlotChoices } from "../places/BookingSlotChoices";
 import { WorkTopUp } from "../work/WorkTopUp";
 import { Notice, Spinner } from "../work/WorkUI";
 import { formatUgx, formatWorkDate, workFailure, type WorkFailure } from "../work/work-utils";
@@ -574,7 +575,7 @@ function FixWizard({ trade, config, initialSubId }: { trade: FixTrade; config: C
           busy,
           onClick: post,
         };
-  useRegisterNavPrimaryAction(nav);
+  useRegisterNavPrimaryAction(draft.step === 2 ? null : nav);
 
   const summary = activeSub
     ? [
@@ -905,15 +906,27 @@ function FixWizard({ trade, config, initialSubId }: { trade: FixTrade; config: C
         </div>
       ) : null}
 
-      {draft.step === 2 ? (
-        <div className="space-y-4">
+      {draft.step === 2 && !placeFlowOpen ? (
+        <BookingLocationTimePrompt onClose={goBack} onDone={next} doneLabel="Review" disabled={busy || !stepOk}>
           <BookingPlaceField
             label={whereDisplay}
             onSearch={() => setPlaceFlowOpen(true)}
             whenLabel={draft.when === "later" && chosenSlot ? slotWhenLabel(chosenSlot.startsAt) : "Now"}
             whenOpen={whenOpen}
+            whenControls="fix-when"
             onToggleWhen={() => setWhenOpen((o) => !o)}
           />
+          {whenOpen ? (
+            <BookingSlotChoices
+              id="fix-when"
+              days={days}
+              minLeadMinutes={minLeadMinutes}
+              nowSub={trade.id === "mechanic" ? "Dispatch nearest mobile mechanic now" : "As soon as a pro can come"}
+              chosen={chosenSlot}
+              onNow={() => { patch({ when: "asap", slotId: null }); setWhenOpen(false); }}
+              onPick={(slot) => { patch({ when: "later", slotId: slot.id }); setWhenOpen(false); }}
+            />
+          ) : null}
           <LaundryLocations
             value={{
               locationId: draft.placeId,
@@ -949,7 +962,7 @@ function FixWizard({ trade, config, initialSubId }: { trade: FixTrade; config: C
               <button type="button" onClick={() => setWhenOpen(true)} className="font-bold text-gold">Pick another time</button>
             </p>
           ) : null}
-        </div>
+        </BookingLocationTimePrompt>
       ) : null}
 
       {draft.step === 3 ? (
@@ -1013,16 +1026,6 @@ function FixWizard({ trade, config, initialSubId }: { trade: FixTrade; config: C
       <Notice text={localError ?? undefined} />
       <Notice failure={failure} inlineTopUp={!!topUp} />
       {busy ? <p role="status" className="text-sm font-semibold text-gold">Posting your job…</p> : null}
-      <WhenSheet
-        open={whenOpen}
-        onClose={() => setWhenOpen(false)}
-        days={days}
-        minLeadMinutes={minLeadMinutes}
-        nowSub={trade.id === "mechanic" ? "Dispatch nearest mobile mechanic now" : "As soon as a pro can come"}
-        chosen={chosenSlot}
-        onNow={() => patch({ when: "asap", slotId: null })}
-        onPick={(s) => patch({ when: "later", slotId: s.id })}
-      />
       {placeFlowOpen ? (
         <PlaceFlow
           concept="shopping"

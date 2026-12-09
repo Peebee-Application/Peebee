@@ -17,8 +17,9 @@ import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction 
 import { buildDaySlots, dayKey, slotOpen as isWhenSlotOpen, slotWhenLabel, whenDays } from "../../lib/when-slots";
 import { MobileNumberPicker } from "../MobileNumberPicker";
 import { BottomDrawer } from "../BottomDrawer";
-import { WhenSheet } from "../WhenSheet";
+import { BookingSlotChoices } from "../places/BookingSlotChoices";
 import { PlaceFlow } from "../PlaceFlow";
+import { BookingLocationTimePrompt } from "../places/BookingLocationTimePrompt";
 import { BookingPlaceField } from "../places/BookingPlaceField";
 import { loadPlaces, type Place } from "../../lib/places";
 import { defaultLaundryPlace, LaundryLocations, pickedFromSearch, type PickedPlace } from "./LaundryLocations";
@@ -357,7 +358,7 @@ export function LaundryBooking() {
       };
     }
   }
-  useRegisterNavPrimaryAction(action);
+  useRegisterNavPrimaryAction(step === "pickup" ? null : action);
 
   if (loadFailure) {
     return <main className="lp-body mx-auto max-w-lg"><UnavailablePanel title="Laundry unavailable" message={loadFailure.message} backHref="/services/laundry" /></main>;
@@ -459,68 +460,76 @@ export function LaundryBooking() {
       {step === "pickup" && (
         <>
           <Head back="Add-ons" title="Pickup" onBack={prev} />
-          <div className="space-y-3">
-          <BookingPlaceField
-            label="Pick up from?"
-            onSearch={() => setPlaceFlow("pickup")}
-            whenLabel={pickupWhenLabel}
-            whenOpen={whenOpen}
-            onToggleWhen={() => setWhenOpen((o) => !o)}
-          />
-          <LaundryLocations
-            value={{ locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng }}
-            onChange={applyPlace}
-          />
-          </div>
-          <section aria-labelledby="lp-return">
-            <ul className="ph-list-rows">
-              <li>
-                <button type="button" id="lp-return" onClick={() => setReturnSheet(true)} className="flex w-full items-center gap-3 p-3 text-left" style={{ minHeight: 80 }}>
-                  <span className="ph-icon-chip"><MapPin size={22} strokeWidth={1.75} aria-hidden /></span>
-                  <span className="min-w-0 flex-1">
-                    <strong>Return to</strong>
-                    <small>{returnSame ? "Same as pickup" : (returnPlace.area || returnPlace.address || "A different place")}</small>
-                  </span>
-                  <ChevronRight size={20} className="shrink-0 text-ink-500" aria-hidden />
-                </button>
-              </li>
-            </ul>
-            <BottomDrawer isOpen={returnSheet} onClose={() => setReturnSheet(false)} title="Return to">
-              <BookingPlaceField label="Return to?" onSearch={() => setPlaceFlow("return")} />
-              <LaundryLocations
-                value={returnSame ? { locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng } : returnPlace}
-                onChange={(place) => {
-                  const same = place.locationId != null && place.locationId === pickupLocationId;
-                  setReturnSame(same);
-                  setReturnPlace(place);
-                  setReturnSheet(false);
-                }}
-              />
-              <button
-                type="button"
-                className="ph-secondary"
-                onClick={() => { setReturnSame(true); setReturnSheet(false); }}
-              >
-                Same as pickup
-              </button>
-            </BottomDrawer>
-          </section>
-          <WhenSheet
-            open={whenOpen}
-            onClose={() => setWhenOpen(false)}
-            days={days}
-            minLeadMinutes={LEAD_MINUTES}
-            nowSub="As soon as a rider can collect"
-            nowOpen={nowOpen}
-            slotConfig={settings.pickup}
-            chosen={whenMode === "slot" ? chosenSlot : null}
-            onNow={() => setWhenMode("now")}
-            onPick={(s) => {
-              setWhenMode("slot");
-              setDay(dayKey(s.startsAt));
-              setSlot(s.id);
-            }}
-          />
+          {!placeFlow && !returnSheet ? (
+            <BookingLocationTimePrompt title="Pickup and time" onClose={prev} onDone={() => go("pay")}
+              doneLabel="Payment" disabled={!pickupReady || totalUgx == null}>
+              <div className="space-y-3">
+                <BookingPlaceField
+                  label="Pick up from?"
+                  onSearch={() => setPlaceFlow("pickup")}
+                  whenLabel={pickupWhenLabel}
+                  whenOpen={whenOpen}
+                  whenControls="laundry-when"
+                  onToggleWhen={() => setWhenOpen((o) => !o)}
+                />
+                {whenOpen ? (
+                  <BookingSlotChoices
+                    id="laundry-when"
+                    days={days}
+                    minLeadMinutes={LEAD_MINUTES}
+                    nowSub="As soon as a rider can collect"
+                    nowOpen={nowOpen}
+                    slotConfig={settings.pickup}
+                    chosen={whenMode === "slot" ? chosenSlot : null}
+                    onNow={() => { setWhenMode("now"); setWhenOpen(false); }}
+                    onPick={(s) => {
+                      setWhenMode("slot");
+                      setDay(dayKey(s.startsAt));
+                      setSlot(s.id);
+                      setWhenOpen(false);
+                    }}
+                  />
+                ) : null}
+                <LaundryLocations
+                  value={{ locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng }}
+                  onChange={applyPlace}
+                />
+              </div>
+              <section aria-labelledby="lp-return">
+                <ul className="ph-list-rows">
+                  <li>
+                    <button type="button" id="lp-return" onClick={() => setReturnSheet(true)} className="flex w-full items-center gap-3 p-3 text-left" style={{ minHeight: 80 }}>
+                      <span className="ph-icon-chip"><MapPin size={22} strokeWidth={1.75} aria-hidden /></span>
+                      <span className="min-w-0 flex-1">
+                        <strong>Return to</strong>
+                        <small>{returnSame ? "Same as pickup" : (returnPlace.area || returnPlace.address || "A different place")}</small>
+                      </span>
+                      <ChevronRight size={20} className="shrink-0 text-ink-500" aria-hidden />
+                    </button>
+                  </li>
+                </ul>
+              </section>
+            </BookingLocationTimePrompt>
+          ) : null}
+          <BottomDrawer isOpen={returnSheet && !placeFlow} onClose={() => setReturnSheet(false)} title="Return to">
+            <BookingPlaceField label="Return to?" onSearch={() => setPlaceFlow("return")} />
+            <LaundryLocations
+              value={returnSame ? { locationId: pickupLocationId, address, area, lat: coords.lat, lng: coords.lng } : returnPlace}
+              onChange={(place) => {
+                const same = place.locationId != null && place.locationId === pickupLocationId;
+                setReturnSame(same);
+                setReturnPlace(place);
+                setReturnSheet(false);
+              }}
+            />
+            <button
+              type="button"
+              className="ph-secondary"
+              onClick={() => { setReturnSame(true); setReturnSheet(false); }}
+            >
+              Same as pickup
+            </button>
+          </BottomDrawer>
           {placeFlow && (
             <PlaceFlow
               concept="shopping"

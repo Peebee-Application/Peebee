@@ -14,7 +14,7 @@ import { useRegisterNavBack } from "../../lib/nav-primary-action";
 import { toLocalInput, workFailure, type WorkFailure } from "../work/work-utils";
 import { Notice, UnavailablePanel } from "../work/WorkUI";
 import { PlaceFlow } from "../PlaceFlow";
-import { WhenSheet } from "../WhenSheet";
+import { BookingSlotChoices } from "../places/BookingSlotChoices";
 import { defaultLaundryPlace, pickedFromSearch, type PickedPlace } from "../laundry/LaundryLocations";
 import { RideLiveMap } from "../ride/RideLiveMap";
 import { BookingPlaceField } from "../places/BookingPlaceField";
@@ -49,6 +49,10 @@ export function CleanHome() {
   const [whenOpen, setWhenOpen] = useState(false);
   const [placeFlow, setPlaceFlow] = useState(false);
   const [slideIndex, setSlideIndex] = useState(0);
+  const onSlideIndex = useCallback((index: number) => {
+    setSlideIndex(index);
+    if (index !== 1) setWhenOpen(false);
+  }, []);
   const [nearby, setNearby] = useState<WorkNearby | null>(null);
 
   // Links from the Hive sheet already carry a time or matching choice: go straight to booking with them.
@@ -123,6 +127,7 @@ export function CleanHome() {
     },
     {
       key: "where",
+      expanded: whenOpen,
       label: "Come to?",
       node: (
         <div className="cl-where cl-where-slide">
@@ -131,8 +136,20 @@ export function CleanHome() {
             onSearch={() => setPlaceFlow(true)}
             whenLabel={slot ? slotPillLabel(slot.startsAt) : "Now"}
             whenOpen={whenOpen}
+            whenControls="clean-home-when"
             onToggleWhen={() => setWhenOpen((o) => !o)}
           />
+          {whenOpen ? (
+            <BookingSlotChoices
+              id="clean-home-when"
+              days={days}
+              minLeadMinutes={minLead}
+              nowSub="As soon as a cleaner can come"
+              chosen={slot}
+              onNow={() => { setSlot(null); setWhenOpen(false); }}
+              onPick={(slot) => { setSlot(slot); setWhenOpen(false); }}
+            />
+          ) : null}
           <CleanPlaces value={place} onChange={choosePlace} onSaved={onSaved} />
         </div>
       ),
@@ -162,7 +179,7 @@ export function CleanHome() {
         <UnavailablePanel title="Clean isn't available yet" message={catalog.message} />
       ) : (
         <>
-          <CleanSlider slides={slides} label="Clean highlights" paused={whenOpen || placeFlow} onIndex={setSlideIndex} />
+          <CleanSlider slides={slides} label="Clean highlights" paused={whenOpen || placeFlow} onIndex={onSlideIndex} />
 
           <section aria-labelledby="cl-need">
             <div className="ph-section-heading"><h2 id="cl-need">What needs cleaning?</h2></div>
@@ -195,16 +212,6 @@ export function CleanHome() {
         </>
       )}
 
-      <WhenSheet
-        open={whenOpen}
-        onClose={() => setWhenOpen(false)}
-        days={days}
-        minLeadMinutes={minLead}
-        nowSub="As soon as a cleaner can come"
-        chosen={slot}
-        onNow={() => setSlot(null)}
-        onPick={setSlot}
-      />
       {placeFlow && (
         <PlaceFlow
           concept="shopping"

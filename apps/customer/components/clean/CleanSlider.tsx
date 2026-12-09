@@ -29,7 +29,7 @@ export function CleanSlider({
   paused = false,
   onIndex,
 }: {
-  slides: { key: string; label: string; node: ReactNode; card?: boolean }[];
+  slides: { key: string; label: string; node: ReactNode; card?: boolean; expanded?: boolean }[];
   label: string;
   /** Held from outside, e.g. while a sheet is open. */
   paused?: boolean;
@@ -120,7 +120,7 @@ export function CleanSlider({
         {slides.map((s, i) => (
           <article
             key={s.key}
-            className={`cl-slide${s.card ? " cl-slide--card" : ""}`}
+            className={`cl-slide${s.card ? " cl-slide--card" : ""}${s.expanded ? " cl-slide--expanded" : ""}`}
             aria-roledescription="slide"
             aria-label={`${i + 1} of ${count}: ${s.label}`}
             aria-hidden={i !== index}

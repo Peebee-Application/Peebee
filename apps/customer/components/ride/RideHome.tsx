@@ -26,7 +26,8 @@ import { useRoadRoute } from "../../lib/useRoadRoute";
 import { FeeProposalCard } from "../home/FeeProposalCard";
 import { RideModal } from "../home/RideModal";
 import { PlaceFlow, type PlaceResult } from "../PlaceFlow";
-import { BookingPlaceChip, BookingPlaceField, BookingPlaceRail, BookingTimeChoices, bookingPlaceIcon, sameBookingSpot } from "../places/BookingPlaceField";
+import { BookingLocationTimePrompt } from "../places/BookingLocationTimePrompt";
+import { BookingPlaceChip, BookingPlaceField, BookingPlaceRail, BookingPlaceSuggestions, BookingTimeChoices, bookingPlaceIcon, sameBookingSpot } from "../places/BookingPlaceField";
 import { WhoIsRiding } from "../WhoIsRiding";
 import { HoldToCall } from "./HoldToCall";
 import { NameYourFare } from "./NameYourFare";
@@ -115,6 +116,8 @@ export function RideHome() {
   const [passenger, setPassenger] = useState<RidePassenger | null>(null);
   const [pickingWho, setPickingWho] = useState(false);
   const [route, setRoute] = useState<PlaceResult | null>(null);
+  const [bookingPromptOpen, setBookingPromptOpen] = useState(false);
+  const [promptRoute, setPromptRoute] = useState<PlaceResult | null>(null);
   const [placeFlow, setPlaceFlow] = useState<{ pickup?: Place | null; destination?: Place | null } | null>(null);
   const [handoff, setHandoff] = useState<Handoff | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -173,6 +176,7 @@ export function RideHome() {
   // When: quick chips inside the admin's scheduling window.
   const nowOk = cfg ? cfg.onDemandEnabled : true;
   const chips = useMemo(() => whenChoices(cfg?.scheduled ?? null, nowOk), [cfg?.scheduled, nowOk]);
+  const canChooseTime = chips.length > 1 || !!cfg?.scheduled;
   useEffect(() => {
     if (!nowOk && whenAt == null && chips[0]?.at) setWhenAt(chips[0].at);
   }, [nowOk, whenAt, chips]);
@@ -368,11 +372,48 @@ export function RideHome() {
     if (from && !sameBookingSpot(from, dest)) setRoute({ pickup: from, destination: dest, passenger });
     else setPlaceFlow({ pickup: from, destination: dest });
   };
-  const openPicker = () => setPlaceFlow({ pickup: route?.pickup ?? currentLocationPlace() ?? here, destination: route?.destination ?? null });
+  const openPicker = () => {
+    const selected = bookingPromptOpen ? promptRoute : route;
+    setPlaceFlow({ pickup: selected?.pickup ?? currentLocationPlace() ?? here, destination: selected?.destination ?? null });
+  };
+  const choosePromptPlace = (destination: Place) => {
+    const pickup = promptRoute?.pickup ?? currentLocationPlace() ?? here;
+    if (pickup && !sameBookingSpot(pickup, destination)) setPromptRoute({ pickup, destination, passenger });
+    else setPlaceFlow({ pickup, destination });
+  };
+  const closeBookingPrompt = () => {
+    setBookingPromptOpen(false);
+    setPromptRoute(null);
+    setWhenOpen(false);
+  };
+  function renderPlaceAndTime(locationLabel: string, timeId: string, timeExpanded: boolean) {
+    return (
+      <>
+        <BookingPlaceField
+          label={locationLabel}
+          onSearch={openPicker}
+          whenLabel={canChooseTime ? whenLabel(whenAt) : undefined}
+          whenOpen={timeExpanded}
+          whenControls={timeId}
+          onToggleWhen={() => setWhenOpen((open) => !open)}
+        />
+
+        {timeExpanded && canChooseTime && (
+          <BookingTimeChoices id={timeId} choices={chips} value={whenAt}
+            onPick={(at) => { setWhenAt(at); setWhenOpen(false); }}
+            custom={cfg?.scheduled ? {
+              min: toLocalInput(new Date(Date.now() + cfg.scheduled.minLeadMinutes * 60_000 + 59_999)),
+              max: cfg.scheduled.maxAdvanceHours ? toLocalInput(new Date(Date.now() + cfg.scheduled.maxAdvanceHours * 3_600_000)) : undefined,
+              onChange: (value) => { if (withinSchedule(value, cfg.scheduled!)) { setWhenAt(value); setWhenOpen(false); } },
+            } : undefined} />
+        )}
+      </>
+    );
+  }
   const firstName = active?.rider_name?.split(" ")[0] ?? trip.car?.driverName?.split(" ")[0] ?? null;
 
   const nextRaise = offerLive && extras.offer && extras.offer.raisesLeft > 0 && extras.offer.amount + 500 <= extras.offer.max ? extras.offer.amount + 500 : null;
-  const navAction = handoff || placeFlow || pickingWho || stopPicker ? null
+  const navAction = handoff || placeFlow || bookingPromptOpen || pickingWho || stopPicker ? null
     : route
       ? chosen && nyfActive && nyfValue != null
         ? {
@@ -639,24 +680,7 @@ export function RideHome() {
               ) : null}
               <FeeProposalCard />
 
-              <BookingPlaceField
-                label={active ? "Where to next?" : "Where to?"}
-                onSearch={openPicker}
-                whenLabel={chips.length > 1 ? whenLabel(whenAt) : undefined}
-                whenOpen={whenOpen}
-                whenControls="ride-when"
-                onToggleWhen={() => setWhenOpen((open) => !open)}
-              />
-
-              {whenOpen && chips.length > 1 && (
-                <BookingTimeChoices id="ride-when" choices={chips} value={whenAt}
-                  onPick={(at) => { setWhenAt(at); setWhenOpen(false); }}
-                  custom={cfg?.scheduled ? {
-                    min: toLocalInput(new Date(Date.now() + cfg.scheduled.minLeadMinutes * 60_000)),
-                    max: cfg.scheduled.maxAdvanceHours ? toLocalInput(new Date(Date.now() + cfg.scheduled.maxAdvanceHours * 3_600_000)) : undefined,
-                    onChange: (value) => { if (value && withinSchedule(value, cfg.scheduled!)) setWhenAt(value); },
-                  } : undefined} />
-              )}
+              {renderPlaceAndTime(active ? "Where to next?" : "Where to?", "ride-when", whenOpen && !bookingPromptOpen)}
 
               {(placeChips.length > 0 || scheduledTrip) && (
                 <BookingPlaceRail>
@@ -703,7 +727,7 @@ export function RideHome() {
                         ) : m.href ? (
                           <Link href={m.href} onClick={m.onGo} className="ride-mode">{body}</Link>
                         ) : (
-                          <button type="button" aria-pressed={on} onClick={() => setPrefer(m.prefer!)} className={`ride-mode ${on ? "is-on" : ""}`}>{body}</button>
+                          <button type="button" aria-pressed={on} onClick={() => { setPrefer(m.prefer!); setBookingPromptOpen(true); }} className={`ride-mode ${on ? "is-on" : ""}`}>{body}</button>
                         )}
                       </li>
                     );
@@ -744,6 +768,17 @@ export function RideHome() {
         </div>
       </section>
 
+      {bookingPromptOpen && !placeFlow ? (
+        <BookingLocationTimePrompt onClose={closeBookingPrompt} disabled={!promptRoute} onDone={() => {
+          if (!promptRoute) return;
+          setRoute(promptRoute);
+          closeBookingPrompt();
+        }}>
+          {renderPlaceAndTime(promptRoute?.destination.label ?? "Where to?", "ride-prompt-when", whenOpen)}
+          <BookingPlaceSuggestions value={promptRoute?.destination} onPick={choosePromptPlace} />
+        </BookingLocationTimePrompt>
+      ) : null}
+
       {placeFlow && (
         <PlaceFlow
           concept="ride"
@@ -752,7 +787,9 @@ export function RideHome() {
           onBack={() => setPlaceFlow(null)}
           onDone={(r) => {
             if (r.passenger !== undefined) setPassenger(r.passenger);
-            setRoute({ ...r, passenger: r.passenger !== undefined ? r.passenger : passenger });
+            const selected = { ...r, passenger: r.passenger !== undefined ? r.passenger : passenger };
+            if (bookingPromptOpen) setPromptRoute(selected);
+            else setRoute(selected);
             setPlaceFlow(null);
           }}
         />

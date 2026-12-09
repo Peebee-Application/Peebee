@@ -19,6 +19,8 @@ import { api } from "../../lib/api";
 import { CLEAN_TILES, readBookPrefill } from "../../lib/clean-home";
 import { schedulePresets } from "../../lib/hive-home";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { BookingLocationTimePrompt } from "../places/BookingLocationTimePrompt";
+import { BookingDateTimePicker } from "../places/BookingDateTimePicker";
 import { PlaceFlow } from "../PlaceFlow";
 import { BookingPlaceField, BookingPlaceSuggestions, BookingTimeChoices } from "../places/BookingPlaceField";
 import type { Place } from "../../lib/places";
@@ -108,6 +110,7 @@ export function WorkBooking({ type }: { type: WorkServiceType }) {
 function BookingForm({ type, services, settings }: { type: WorkServiceType; services: WorkService[]; settings: WorkPublicSettings }) {
   const router = useRouter();
   const clean = type === "clean";
+  const [locationPromptOpen, setLocationPromptOpen] = useState(false);
   const [placeOpen, setPlaceOpen] = useState(false);
   const [timeOpen, setTimeOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
@@ -187,6 +190,7 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
   }, []);
 
   function pickService(s: WorkService) {
+    if (clean) setLocationPromptOpen(true);
     if (s.id === serviceId) return;
     setServiceId(s.id);
     setQuantity(s.minQuantity);
@@ -253,12 +257,12 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
   useRegisterNavPrimaryAction(
     clean && step !== "review"
       ? {
-          label: step === "service" ? "Cleaning details" : "Review booking",
+          label: step === "service" ? "Location and time" : "Review booking",
           sublabel: step === "service" ? service?.name : undefined,
           detail: step === "details" ? payAmount : undefined,
           disabled: !service,
           onClick: () => {
-            if (step === "service") return go("details");
+            if (step === "service") { setLocationPromptOpen(true); return; }
             const error = validateDetails(!chooseMatching);
             if (error) return setLocalError(error);
             go("review");
@@ -333,6 +337,65 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
       setBusy(false);
     }
   }
+
+  const addressFields = (
+    <section id="work-address-panel" className={`${cardClass} space-y-3`} aria-labelledby="addr-heading">
+      <h2 id="addr-heading" className="text-xs font-bold uppercase tracking-wider">
+        {clean ? "Address" : "3. Where?"}
+      </h2>
+      {!clean && saved.length > 0 ? (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Saved places">
+          {saved.map((l) => {
+            const active = address === (l.address || l.area || l.label);
+            return (
+              <button
+                key={l.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => pickSaved(l)}
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${
+                  active ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
+                }`}
+              >
+                <MapPin className="h-3.5 w-3.5" aria-hidden />
+                {l.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      <div>
+        <label htmlFor="work-address" className="mb-1 block text-xs text-ink-500">
+          Address
+        </label>
+        <input
+          id="work-address"
+          type="text"
+          value={address}
+          onChange={(e) => {
+            setAddress(e.target.value);
+            setArea(undefined);
+            if (clean) setCoords(null);
+          }}
+          maxLength={200}
+          autoComplete="street-address"
+          placeholder="Street, building or landmark"
+          className={`${fieldClass} min-h-[48px]`}
+        />
+      </div>
+      <button
+        type="button"
+        onClick={shareMyLocation}
+        disabled={locStatus === "locating"}
+        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-sm font-semibold disabled:opacity-60"
+      >
+        <LocateFixed className="h-4 w-4 text-gold" aria-hidden />
+        {locStatus === "locating" ? "Finding you..." : coords ? "Location shared. Tap to update" : "Use my location"}
+      </button>
+      {locStatus === "denied" ? <p className="text-xs text-ink-500" role="status">We couldn&apos;t get your location. Check your browser permission and try again.</p> : null}
+      {effectiveMatching === "broadcast" && !coords ? <p className="text-xs text-ink-500">Sharing your location lets us notify providers near you.</p> : null}
+    </section>
+  );
 
   return (
     <form onSubmit={submit} className={clean ? "clean-work space-y-6" : "space-y-5"} noValidate>
@@ -560,85 +623,12 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
             </section>
 
             {clean ? (
-              <section className="space-y-3" aria-label="Cleaning location and time">
-                <BookingPlaceField label={selectedPlace?.label || "Come to?"} onSearch={() => setPlaceOpen(true)}
-                  whenLabel={when === "later" ? (whenValue ? whenLabel(whenValue) : "Pick a time") : "Now"}
-                  whenOpen={timeOpen} whenControls="clean-when-panel" onToggleWhen={() => setTimeOpen((open) => !open)} />
-                <BookingPlaceSuggestions onPick={applyPlace} value={selectedPlace} />
-                <button type="button" aria-expanded={manualOpen} aria-controls="work-address-panel"
-                  className="min-h-11 text-sm font-semibold text-ink-500 underline" onClick={() => setManualOpen((open) => !open)}>
-                  Enter address manually
-                </button>
-              </section>
-            ) : null}
-            <section id="work-address-panel" className={`${cardClass} space-y-3`} hidden={clean && !manualOpen} aria-labelledby="addr-heading">
-              <h2 id="addr-heading" className="text-xs font-bold uppercase tracking-wider">
-                {clean ? "Address" : "3. Where?"}
-              </h2>
-              {!clean && saved.length > 0 ? (
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Saved places">
-                  {saved.map((l) => {
-                    const active = address === (l.address || l.area || l.label);
-                    return (
-                      <button
-                        key={l.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => pickSaved(l)}
-                        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${
-                          active ? "border-gold bg-gold/15 text-gold" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]"
-                        }`}
-                      >
-                        <MapPin className="h-3.5 w-3.5" aria-hidden />
-                        {l.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-              <div>
-                <label htmlFor="work-address" className="mb-1 block text-xs text-ink-500">
-                  Address
-                </label>
-                <input
-                  id="work-address"
-                  type="text"
-                  value={address}
-                  onChange={(e) => {
-                    setAddress(e.target.value);
-                    setArea(undefined);
-                    if (clean) setCoords(null);
-                  }}
-                  maxLength={200}
-                  autoComplete="street-address"
-                  placeholder="Street, building or landmark"
-                  className={`${fieldClass} min-h-[48px]`}
-                />
-              </div>
-              <button
-                type="button"
-                onClick={shareMyLocation}
-                disabled={locStatus === "locating"}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-sm font-semibold disabled:opacity-60"
-              >
-                <LocateFixed className="h-4 w-4 text-gold" aria-hidden />
-                {locStatus === "locating" ? "Finding you..." : coords ? "Location shared. Tap to update" : "Use my location"}
+              <button type="button" className={`${cardClass} flex w-full items-center justify-between gap-3 text-left`}
+                onClick={() => setLocationPromptOpen(true)}>
+                <span><strong className="block">{selectedPlace?.label || "Location and time"}</strong><small>{when === "later" ? whenLabel(whenValue) : "Now"}</small></span>
+                <span className="text-sm text-ink-500">Change</span>
               </button>
-              {locStatus === "denied" ? <p className="text-xs text-ink-500" role="status">We couldn&apos;t get your location. Check your browser permission and try again.</p> : null}
-              {effectiveMatching === "broadcast" && !coords ? <p className="text-xs text-ink-500">Sharing your location lets us notify providers near you.</p> : null}
-            </section>
-
-            {clean && timeOpen ? (
-              <BookingTimeChoices id="clean-when-panel"
-                choices={[{ id: "now", label: "Now", at: null }, ...presets.filter((preset) => preset.at >= minWhen && preset.at <= maxWhen)]}
-                value={when === "later" ? whenValue : null}
-                onPick={(at) => {
-                  setWhen(at ? "later" : "asap");
-                  if (at) setWhenValue(at);
-                  setTimeOpen(false);
-                }}
-                custom={{ min: minWhen, max: maxWhen, onChange: (value) => { setWhen("later"); setWhenValue(value); } }} />
-            ) : null}
+            ) : addressFields}
 
             <section id="work-when-panel" className={`${cardClass} space-y-3`} hidden={clean} aria-labelledby="when-heading">
               <h2 id="when-heading" className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
@@ -669,17 +659,14 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
                   {presets.length > 0 ? (
                     <div className="flex flex-wrap gap-2" role="group" aria-label="Quick times">
                       {presets.map((p) => (
-                        <button key={p.id} type="button" aria-pressed={whenValue === p.at} onClick={() => setWhenValue(p.at)} className={`ride-chip ${whenValue === p.at ? "is-on" : ""}`}>
+                        <button key={p.id} type="button" aria-pressed={whenValue === p.at} onClick={() => setWhenValue(p.at)} className={`ride-chip booking-time-pill ${whenValue === p.at ? "is-on" : ""}`}>
                           {p.label}
                         </button>
                       ))}
                     </div>
                   ) : null}
+                  <BookingDateTimePicker value={whenValue || null} min={minWhen} max={maxWhen} onChange={setWhenValue} />
                   <div>
-                  <label htmlFor="work-when" className="mb-1 block text-xs text-ink-500">
-                    Date and time
-                  </label>
-                  <input id="work-when" type="datetime-local" value={whenValue} min={minWhen} max={maxWhen} onChange={(e) => setWhenValue(e.target.value)} className={`${fieldClass} min-h-[48px]`} />
                   <p className="mt-1 text-xs text-ink-500">
                     At least {hoursLabelMinutes(minLead)} ahead, and up to {settings.maxAdvanceDays} days in advance.
                   </p>
@@ -763,6 +750,38 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
         </>
       ) : !clean ? (
         <p className="text-center text-sm text-ink-500">Choose a service above to continue.</p>
+      ) : null}
+      {clean && locationPromptOpen && !placeOpen ? (
+        <BookingLocationTimePrompt onClose={() => { setLocationPromptOpen(false); setTimeOpen(false); setLocalError(null); }}
+          onDone={() => {
+            const error = validateDetails(!chooseMatching);
+            if (error) { setLocalError(error); return; }
+            setLocationPromptOpen(false);
+            setTimeOpen(false);
+            if (step === "service") go("details");
+          }}>
+          <BookingPlaceField label={selectedPlace?.label || "Come to?"} onSearch={() => setPlaceOpen(true)}
+            whenLabel={when === "later" ? (whenValue ? whenLabel(whenValue) : "Pick a time") : "Now"}
+            whenOpen={timeOpen} whenControls="clean-when-panel" onToggleWhen={() => setTimeOpen((open) => !open)} />
+          {timeOpen ? (
+            <BookingTimeChoices id="clean-when-panel"
+              choices={[{ id: "now", label: "Now", at: null }, ...presets.filter((preset) => preset.at >= minWhen && preset.at <= maxWhen)]}
+              value={when === "later" ? whenValue : null}
+              onPick={(at) => {
+                setWhen(at ? "later" : "asap");
+                if (at) setWhenValue(at);
+                setTimeOpen(false);
+              }}
+              custom={{ min: minWhen, max: maxWhen, onChange: (value) => { setWhen("later"); setWhenValue(value); setTimeOpen(false); } }} />
+          ) : null}
+          <BookingPlaceSuggestions onPick={applyPlace} value={selectedPlace} />
+          <button type="button" aria-expanded={manualOpen} aria-controls="work-address-panel"
+            className="min-h-11 text-sm font-semibold text-ink-500 underline" onClick={() => setManualOpen((open) => !open)}>
+            Enter address manually
+          </button>
+          {manualOpen ? addressFields : null}
+          <Notice text={localError ?? undefined} />
+        </BookingLocationTimePrompt>
       ) : null}
       {placeOpen ? (
         <PlaceFlow concept="shopping" initial={{ destination: selectedPlace }}

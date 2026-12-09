@@ -6,6 +6,7 @@ import { ChevronLeft, Crown, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
+import { BookingDateTimePicker, BookingDropdown } from "../../components/places/BookingDateTimePicker";
 import type { PlaceResult } from "../../components/PlaceFlow";
 import { useRoadRoute } from "../../lib/useRoadRoute";
 import { RentalVehicleGallery } from "../../components/RentalVehicleGallery";
@@ -123,7 +124,11 @@ export default function RentPage() {
     e.preventDefault();
     setError("");
     setNotice("");
-    if (!selectedVehicle || !startsAt) return;
+    if (!selectedVehicle) return;
+    if (!startsAt || startsAt < defaultPickup()) {
+      setError("Choose a pickup time at least 30 minutes ahead.");
+      return;
+    }
     const end = rentalEnd();
     if (expiry && new Date(`${expiry}T23:59:59Z`).getTime() < end.getTime()) {
       setError("Your driving licence must remain valid through the rental return time.");
@@ -292,12 +297,13 @@ export default function RentPage() {
           {bookingStep === "details" ? (
             <form id="rent-details-form" onSubmit={continueToPayment} className="home-card space-y-4">
               <div><p className="text-xs font-bold uppercase tracking-wide text-gold">Booking details</p><h2 className="mt-1 text-lg font-bold text-ink">When do you need it?</h2></div>
-              <label className="block space-y-1 text-xs font-semibold text-ink-500">Pickup time<input required type="datetime-local" min={defaultPickup()} value={startsAt} onChange={(e) => setStartsAt(e.target.value)} className={field} /></label>
+              <BookingDateTimePicker label="Pickup time" value={startsAt} min={defaultPickup()} onChange={setStartsAt} />
               <div className="space-y-2">
-                <label className="text-xs font-semibold text-ink-500">Rental period</label>
-                <select value={periodType} onChange={(e) => setPeriodType(e.target.value as typeof periodType)} className={field}>
-                  <option value="hourly" disabled={selectedVehicle.hourlyEnabled === false}>Hourly</option><option value="half_day" disabled={selectedVehicle.halfDayEnabled === false}>Half-day · 6 hours</option><option value="full_day" disabled={selectedVehicle.fullDayEnabled === false}>Full day · 24 hours</option>
-                </select>
+                <BookingDropdown label="Rental period" value={periodType} onChange={setPeriodType} options={[
+                  { id: "hourly", label: "Hourly", disabled: selectedVehicle.hourlyEnabled === false },
+                  { id: "half_day", label: "Half-day · 6 hours", disabled: selectedVehicle.halfDayEnabled === false },
+                  { id: "full_day", label: "Full day · 24 hours", disabled: selectedVehicle.fullDayEnabled === false },
+                ]} />
                 {periodType === "hourly" && <label className="block space-y-1 text-xs font-semibold text-ink-500">Number of hours<input aria-label="Number of rental hours" type="number" min={1} max={24} value={hourCount} onChange={(e) => setHourCount(Math.min(24, Math.max(1, Number(e.target.value) || 1)))} className={field} /></label>}
                 <p className="text-xs text-ink-500">Return by {when(rentalEnd().toISOString())}. Rental time starts when the owner hands over the car.</p>
               </div>

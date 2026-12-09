@@ -40,7 +40,7 @@ export type FixDraft = {
   lat: number | null;
   lng: number | null;
   when: "asap" | "later";
-  /** Local "YYYY-MM-DDTHH:mm" slot id from WhenSheet, or null for ASAP. */
+  /** Local "YYYY-MM-DDTHH:mm" booking slot id, or null for ASAP. */
   slotId: string | null;
   step: 1 | 2 | 3;
   idempotencyKey: string;

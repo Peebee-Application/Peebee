@@ -1,4 +1,4 @@
-/** Neutral day/slot/cluster helpers for the shared WhenSheet across Fix, Laundry, and Clean. */
+/** Neutral day/slot/cluster helpers for the shared booking picker across Fix, Laundry, and Clean. */
 
 export type TimeCluster = "morning" | "afternoon" | "evening";
 
