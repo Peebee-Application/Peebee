@@ -1,4 +1,5 @@
 import {securityRoutes} from "./security/routes.js";
+import { providerWorkspaceRoutes } from "./providers/routes.js";
 import {accountToolsRoutes} from './account-tools/routes.js';
 import { attentionRoutes } from "./orders/attention.js";
 import { Hono } from "hono";
@@ -115,6 +116,7 @@ const devOrigins = [
 ];
 
 const defaultOrigins = [
+  "https://provider.peebee.online",
   "https://peebee.online",
   "https://www.peebee.online",
   "https://stores.peebee.online", // merchant sign-up site
@@ -423,6 +425,7 @@ app.route("/v1", customerWithdrawalAdminRoutes);
 app.route("/v1", offersAdminRoutes);
 app.route("/v1", costingAdminRoutes);
 app.route("/v1", walletsRoutes);
+app.route("/v1", providerWorkspaceRoutes);
 app.route("/v1", stageRoutes);
 app.route("/v1", stageAdminRoutes);
 app.route("/v1", merchantRoutes);

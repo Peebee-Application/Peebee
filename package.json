@@ -57,7 +57,9 @@
     "dev:taxibee": "pnpm --filter taxibee dev",
     "build:taxibee": "pnpm --filter taxibee build",
     "test:taxibee": "pnpm --filter taxibee test",
-    "deploy:taxibee": "pnpm --filter taxibee deploy"
+    "deploy:taxibee": "pnpm --filter taxibee deploy",
+    "dev:provider": "pnpm --filter provider dev",
+    "build:provider": "pnpm --filter provider build"
   },
   "engines": {
     "node": ">=22"

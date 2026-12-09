@@ -39,13 +39,15 @@ jobs:
       - name: Typecheck apps
         run: |
           set -e
-          for app in api admin customer merchant partner restaurant rider web sales preview-hub work learn tv; do
+          for app in api admin customer merchant partner restaurant rider web sales preview-hub work learn tv provider; do
             echo "::group::tsc $app"
             (cd apps/$app && npx tsc --noEmit)
             echo "::endgroup::"
           done
       - name: App-update publisher credential tests
         run: node --test scripts/bootstrap-app-update-token.test.mjs
+      - name: Provider app lint
+        run: pnpm --filter provider lint
       - name: API tests
         working-directory: apps/api
         run: npm test
@@ -66,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [admin, customer, merchant, partner, restaurant, rider, web, sales, work, learn, tv, gas, pharmacy]
+        app: [admin, customer, merchant, partner, restaurant, rider, web, sales, work, learn, tv, gas, pharmacy, provider]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

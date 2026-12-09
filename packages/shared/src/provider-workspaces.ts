@@ -1,0 +1,28 @@
+/** Structural adapters for the existing provider domains, not grants of access. */
+export const PROVIDER_TYPES = [
+  { key: "merchant", name: "Merchant", description: "Sell products and manage your business.", module: "buy.marketplace", origin: "https://merchant.peebee.online" },
+  { key: "food", name: "Food provider", description: "Run a restaurant, kitchen or food business.", module: "buy.food", origin: "https://restaurant.peebee.online" },
+  { key: "rider", name: "Boda rider", description: "Provide rides, shopping and deliveries.", module: "ride.boda", origin: "https://rider.peebee.online" },
+  { key: "car", name: "Car provider", description: "Manage vehicles or work as a driver.", module: "ride.car", origin: "https://car.peebee.online" },
+  { key: "work", name: "Work provider", description: "Offer cleaning, repairs, laundry and other services.", module: "hive.work", origin: "https://work.peebee.online" },
+  { key: "learn", name: "Learning provider", description: "Teach, publish courses or manage a school.", module: "learn", origin: "https://learn.peebee.online" },
+  { key: "gas", name: "Fuel station", description: "Manage station operations and fuel dispensing.", module: "buy.gas", origin: "https://gas.peebee.online" },
+  { key: "pharmacy", name: "Pharmacy", description: "Manage prescriptions and pharmacy services.", module: "buy.pharmacy", origin: "https://pharmacy.peebee.online" },
+] as const;
+
+export type ProviderType = (typeof PROVIDER_TYPES)[number]["key"];
+export type ProviderAccount = {
+  type: ProviderType;
+  id: string;
+  name: string;
+  /** Preserve the source domain's status: selection never changes approval. */
+  status: string;
+  membership: string;
+};
+
+export type ProviderDirectory = {
+  enabled: Record<ProviderType, boolean>;
+  accounts: ProviderAccount[];
+  /** Missing migrations and separate authentication are distinct from no account. */
+  discovery: Record<ProviderType, "available" | "upgrade_pending" | "separate_login">;
+};

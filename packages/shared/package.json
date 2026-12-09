@@ -6,6 +6,7 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
+    "./provider-workspaces": "./src/provider-workspaces.ts",
     "./demo-food": "./src/demo-food.ts",
     "./demo-marketplace": "./src/demo-marketplace.ts",
     "./practice-entebbe": "./src/practice-entebbe.ts",
