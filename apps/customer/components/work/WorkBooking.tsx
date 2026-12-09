@@ -19,6 +19,10 @@ import { api } from "../../lib/api";
 import { CLEAN_TILES, readBookPrefill } from "../../lib/clean-home";
 import { schedulePresets } from "../../lib/hive-home";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { PlaceFlow } from "../PlaceFlow";
+import { BookingPlaceField, BookingPlaceSuggestions, BookingTimeChoices } from "../places/BookingPlaceField";
+import type { Place } from "../../lib/places";
+import { whenLabel } from "../../lib/ride-home";
 import { WorkBoostCard } from "../fix/WorkBoostCard";
 import { cardClass, Notice, primaryBtn, Spinner, UnavailablePanel, WorkPage } from "./WorkUI";
 import { WorkTopUp } from "./WorkTopUp";
@@ -104,6 +108,9 @@ export function WorkBooking({ type }: { type: WorkServiceType }) {
 function BookingForm({ type, services, settings }: { type: WorkServiceType; services: WorkService[]; settings: WorkPublicSettings }) {
   const router = useRouter();
   const clean = type === "clean";
+  const [placeOpen, setPlaceOpen] = useState(false);
+  const [timeOpen, setTimeOpen] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
   const [step, setStep] = useState<"service" | "details" | "review">("service");
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const categories = useMemo(() => {
@@ -211,6 +218,16 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
     setAddress(l.address || l.area || l.label);
     setArea(l.area ?? undefined);
     setCoords(l.lat != null && l.lng != null ? { lat: l.lat, lng: l.lng } : null);
+  }
+
+  const selectedPlace: Place | null = address ? { label: area || address, address, area: area ?? null, lat: coords?.lat ?? null, lng: coords?.lng ?? null } : null;
+
+  function applyPlace(place: Place) {
+    setAddress((place.address || place.area || place.label).slice(0, 200));
+    setArea(place.area ?? undefined);
+    setCoords(place.lat != null && place.lng != null ? { lat: place.lat, lng: place.lng } : null);
+    setLocalError(null);
+    setManualOpen(false);
   }
 
   const presets = schedulePresets(settings);
@@ -542,11 +559,23 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
               />
             </section>
 
-            <section className={`${cardClass} space-y-3`} aria-labelledby="addr-heading">
+            {clean ? (
+              <section className="space-y-3" aria-label="Cleaning location and time">
+                <BookingPlaceField label={selectedPlace?.label || "Come to?"} onSearch={() => setPlaceOpen(true)}
+                  whenLabel={when === "later" ? (whenValue ? whenLabel(whenValue) : "Pick a time") : "Now"}
+                  whenOpen={timeOpen} whenControls="clean-when-panel" onToggleWhen={() => setTimeOpen((open) => !open)} />
+                <BookingPlaceSuggestions onPick={applyPlace} value={selectedPlace} />
+                <button type="button" aria-expanded={manualOpen} aria-controls="work-address-panel"
+                  className="min-h-11 text-sm font-semibold text-ink-500 underline" onClick={() => setManualOpen((open) => !open)}>
+                  Enter address manually
+                </button>
+              </section>
+            ) : null}
+            <section id="work-address-panel" className={`${cardClass} space-y-3`} hidden={clean && !manualOpen} aria-labelledby="addr-heading">
               <h2 id="addr-heading" className="text-xs font-bold uppercase tracking-wider">
                 {clean ? "Address" : "3. Where?"}
               </h2>
-              {saved.length > 0 ? (
+              {!clean && saved.length > 0 ? (
                 <div className="flex flex-wrap gap-2" role="group" aria-label="Saved places">
                   {saved.map((l) => {
                     const active = address === (l.address || l.area || l.label);
@@ -578,6 +607,7 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
                   onChange={(e) => {
                     setAddress(e.target.value);
                     setArea(undefined);
+                    if (clean) setCoords(null);
                   }}
                   maxLength={200}
                   autoComplete="street-address"
@@ -598,7 +628,19 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
               {effectiveMatching === "broadcast" && !coords ? <p className="text-xs text-ink-500">Sharing your location lets us notify providers near you.</p> : null}
             </section>
 
-            <section className={`${cardClass} space-y-3`} aria-labelledby="when-heading">
+            {clean && timeOpen ? (
+              <BookingTimeChoices id="clean-when-panel"
+                choices={[{ id: "now", label: "Now", at: null }, ...presets.filter((preset) => preset.at >= minWhen && preset.at <= maxWhen)]}
+                value={when === "later" ? whenValue : null}
+                onPick={(at) => {
+                  setWhen(at ? "later" : "asap");
+                  if (at) setWhenValue(at);
+                  setTimeOpen(false);
+                }}
+                custom={{ min: minWhen, max: maxWhen, onChange: (value) => { setWhen("later"); setWhenValue(value); } }} />
+            ) : null}
+
+            <section id="work-when-panel" className={`${cardClass} space-y-3`} hidden={clean} aria-labelledby="when-heading">
               <h2 id="when-heading" className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
                 <Clock className="h-4 w-4 text-gold" aria-hidden /> {clean ? "Schedule" : "4. When?"}
               </h2>
@@ -721,6 +763,12 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
         </>
       ) : !clean ? (
         <p className="text-center text-sm text-ink-500">Choose a service above to continue.</p>
+      ) : null}
+      {placeOpen ? (
+        <PlaceFlow concept="shopping" initial={{ destination: selectedPlace }}
+          labels={{ destination: "Come to?", search: "Come to?", confirm: "Use this place" }}
+          onClose={() => setPlaceOpen(false)}
+          onDone={({ destination }) => { applyPlace(destination); setPlaceOpen(false); }} />
       ) : null}
     </form>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { BookingPlaceChip, BookingPlaceField, BookingPlaceRail, bookingPlaceIcon, sameBookingSpot } from "./places/BookingPlaceField";
 import type { RidePassenger, SavedLocation, SavedPassenger } from "@peebee/shared";
 import { ArrowLeft, Briefcase, Clock, History, Home, Loader2, Map as MapIcon, MapPin, Navigation, Search, X, ArrowUpDown } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -474,16 +475,27 @@ export function PlaceFlow({
         <div className="soft-drawer customer-nav-content-clearance absolute inset-x-0 bottom-0 z-20 mx-auto max-w-lg space-y-4 pt-3">
           <span className="mx-auto block h-1.5 w-10 rounded-full bg-[rgb(var(--color-ink-500)/0.25)]" aria-hidden />
           <div className="px-4">
-            <button
-              type="button"
-              onClick={() => openSearch("destination")}
-              className="flex min-h-14 w-full items-center gap-3 rounded-2xl bg-[rgb(var(--surface-muted))] px-4 text-left active:scale-[0.99]"
-            >
-              <Search className="h-5 w-5 shrink-0 text-ink" strokeWidth={2.25} aria-hidden />
-              <span className="text-lg font-bold text-ink">{labels?.search ?? t("place_search")}</span>
-            </button>
+            <BookingPlaceField
+              label={labels?.search ?? (concept === "parcel" ? "Send to?" : t("place_search"))}
+              onSearch={() => openSearch("destination")}
+            />
           </div>
-          <SavedSlider saved={data.saved} onPick={(p) => choose(p, false, true)} heading={t("place_saved")} />
+          {data.saved.length || data.recent.length ? (
+            <div className="px-4">
+              <BookingPlaceRail>
+                {data.saved.map((location) => (
+                  <BookingPlaceChip key={location.id} label={location.label} icon={bookingPlaceIcon(location.label)}
+                    tag={location.area && location.area !== location.label ? `Saved · ${location.area}` : "Saved"}
+                    onClick={() => choose(placeFromSaved(location), false, true)} />
+                ))}
+                {data.recent.filter((place) => place.lat != null && place.lng != null && !data.saved.some((saved) => sameBookingSpot(placeFromSaved(saved), place))).slice(0, Math.max(0, 7 - data.saved.length)).map((place, index) => (
+                  <BookingPlaceChip key={`recent-${index}`} label={place.label} icon={History}
+                    tag={place.area && place.area !== place.label ? `Recent · ${place.area}` : "Recent"}
+                    onClick={() => choose(place, false, true)} />
+                ))}
+              </BookingPlaceRail>
+            </div>
+          ) : null}
         </div>
       )}
 

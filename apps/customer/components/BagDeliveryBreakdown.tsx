@@ -1,8 +1,7 @@
 "use client";
 
-import { ChevronDown, ChevronRight, MapPin } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type { BagTrip } from "@peebee/shared";
-import { placeSubtitle, type Place } from "../lib/places";
 import type { BagDeliveryMode, useBagQuote } from "../lib/bag-quote";
 import { deliveryModeName, deliveryModeSubtitle } from "../lib/delivery-modes";
 import { BagRelayDetails } from "./BagRelayDetails";
@@ -191,46 +190,3 @@ export function BagDeliveryBreakdown({
 }
 
 /** Where the bag goes: tap to choose or change the spot on the map. */
-export function BagDestinationCard({
-  place,
-  ready,
-  onChange,
-  disabled,
-  className = "",
-}: {
-  place: Place | null;
-  ready: boolean;
-  onChange: () => void;
-  disabled?: boolean;
-  className?: string;
-}) {
-  const subtitle = place ? placeSubtitle(place) : "";
-  return (
-    <button
-      type="button"
-      onClick={onChange}
-      disabled={disabled || !ready}
-      aria-label={place ? `Delivery to ${place.label}. Change delivery location` : "Choose delivery location"}
-      className={`flex w-full items-center gap-3 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-3 text-left transition hover:border-gold disabled:opacity-60 ${className}`}
-    >
-      <MapPin className="h-4 w-4 shrink-0 text-gold" aria-hidden />
-      <span className="min-w-0 flex-1">
-        {place ? (
-          <>
-            <span className="block truncate text-xs font-semibold text-ink">{place.label}</span>
-            {subtitle && <span className="mt-0.5 block truncate text-[11px] text-ink-500">{subtitle}</span>}
-          </>
-        ) : (
-          <>
-            <span className="block text-xs font-semibold text-ink">{ready ? "Choose delivery location" : "Finding your location…"}</span>
-            
-          </>
-        )}
-      </span>
-      <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-bold text-gold">
-        {place ? "Change" : "Choose"}
-        <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-      </span>
-    </button>
-  );
-}

@@ -1,7 +1,7 @@
 "use client";
 
 import type { SavedLocation } from "@peebee/shared";
-import { Briefcase, History, Home, LocateFixed, MapPin, Plus, type LucideIcon } from "lucide-react";
+import { History, LocateFixed, Plus } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
@@ -9,33 +9,14 @@ import { writeLastSavedLocationId } from "../../lib/laundry-booking-draft";
 import { loadPlaces, placeFromSaved as ridePlaceFromSaved, type Place } from "../../lib/places";
 import { pickedFromSearch, placeFromSaved, type PickedPlace } from "../laundry/LaundryLocations";
 import { Modal } from "../Modal";
+import { BookingPlaceChip, BookingPlaceRail, bookingPlaceIcon } from "../places/BookingPlaceField";
 
 const LocationMapPicker = dynamic(() => import("../LocationMapPicker").then((m) => m.LocationMapPicker), { ssr: false });
-
-function savedIcon(label: string): LucideIcon {
-  if (/\b(work|office)\b/i.test(label)) return Briefcase;
-  if (/\bhome\b/i.test(label)) return Home;
-  return MapPin;
-}
 
 const sameSpot = (a: { address?: string | null; lat?: number | null; lng?: number | null }, b: { address?: string | null; lat?: number | null; lng?: number | null }) =>
   !!(a.address && b.address && a.address === b.address) ||
   (a.lat != null && b.lat != null && Math.abs(a.lat - b.lat) < 0.0005 && Math.abs((a.lng ?? 0) - (b.lng ?? 0)) < 0.0005);
 
-function PlaceCard({ icon: Icon, title, sub, on, onClick }: { icon: LucideIcon; title: string; sub: string; on?: boolean; onClick: () => void }) {
-  return (
-    <button type="button" role="option" aria-selected={!!on} onClick={onClick} className={`ride-place cl-place${on ? " is-on" : ""}`} aria-label={`${title}, ${sub}`}>
-      <span className="ride-place__icon"><Icon aria-hidden /></span>
-      <span className="ride-place__text"><b>{title}</b><small>{sub}</small></span>
-    </button>
-  );
-}
-
-/**
- * Slide 2 rows: saved places (plus Current and Add place) and the places you went to recently.
- * Both rows bleed to the screen edges, the first card sits on the 20px grid and every card snaps there.
- * Same saved / recent source as laundry and Rides (loadPlaces).
- */
 export function CleanPlaces({
   value,
   onChange,
@@ -122,41 +103,20 @@ export function CleanPlaces({
 
   return (
     <>
-      <div className="cl-places" role="listbox" aria-label="Saved places">
-        <span className="cl-bleed-start" aria-hidden />
-        <PlaceCard icon={LocateFixed} title={locating ? "Finding you…" : "Current"} sub="Near me" on={currentOn} onClick={useCurrent} />
+      <BookingPlaceRail>
         {saved.map((loc) => (
-          <PlaceCard
-            key={loc.id}
-            icon={savedIcon(loc.label)}
-            title={loc.label}
-            sub={loc.area && loc.area !== loc.label ? loc.area : "Saved"}
-            on={value.locationId === loc.id}
-            onClick={() => pickSaved(loc)}
-          />
+          <BookingPlaceChip key={loc.id} icon={bookingPlaceIcon(loc.label)} label={loc.label}
+            tag={loc.area && loc.area !== loc.label ? `Saved · ${loc.area}` : "Saved"}
+            selected={value.locationId === loc.id} onClick={() => pickSaved(loc)} />
         ))}
-        <PlaceCard icon={Plus} title="Add place" sub="Save a new one" onClick={() => { setAdding(true); setAddError(null); setAddLabel("Home"); }} />
-        <span className="cl-bleed-end" aria-hidden />
-      </div>
-      {recentCards.length > 0 ? (
-        <div className="cl-recent" role="listbox" aria-label="Recent places">
-          <span className="cl-bleed-start" aria-hidden />
-          {recentCards.map((place, i) => (
-            <button
-              key={`r-${place.address ?? i}`}
-              type="button"
-              role="option"
-              aria-selected={!value.locationId && sameSpot(value, place)}
-              className={`cl-recent-pill${!value.locationId && sameSpot(value, place) ? " is-on" : ""}`}
-              onClick={() => onChange(pickedFromSearch(place, saved))}
-            >
-              <span className="cl-recent__icon"><History aria-hidden /></span>
-              <span className="cl-recent__text">{place.label}</span>
-            </button>
-          ))}
-          <span className="cl-bleed-end" aria-hidden />
-        </div>
-      ) : null}
+        {recentCards.map((place, i) => (
+          <BookingPlaceChip key={`r-${i}`} icon={History} label={place.label}
+            tag={place.area && place.area !== place.label ? `Recent · ${place.area}` : "Recent"}
+            selected={!value.locationId && sameSpot(value, place)} onClick={() => onChange(pickedFromSearch(place, saved))} />
+        ))}
+        <BookingPlaceChip icon={LocateFixed} label={locating ? "Finding you…" : "Current location"} selected={currentOn} onClick={useCurrent} />
+        <BookingPlaceChip icon={Plus} label="Add place" onClick={() => { setAdding(true); setAddError(null); setAddLabel("Home"); }} />
+      </BookingPlaceRail>
       {locError ? <p role="status" className="cl-pad text-[15px] text-ink-500">{locError}</p> : null}
 
       {adding && !mapOpen && (

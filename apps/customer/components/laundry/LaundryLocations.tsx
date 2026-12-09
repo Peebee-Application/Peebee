@@ -1,13 +1,14 @@
 "use client";
 
 import type { SavedLocation } from "@peebee/shared";
-import { Briefcase, History, Home, LocateFixed, MapPin, Plus, type LucideIcon } from "lucide-react";
+import { History, LocateFixed, Plus } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { readLastSavedLocationId, writeLastSavedLocationId } from "../../lib/laundry-booking-draft";
 import { loadPlaces, placeFromSaved as ridePlaceFromSaved, type Place } from "../../lib/places";
 import { Modal } from "../Modal";
+import { BookingPlaceChip, BookingPlaceRail, bookingPlaceIcon } from "../places/BookingPlaceField";
 
 const LocationMapPicker = dynamic(() => import("../LocationMapPicker").then((m) => m.LocationMapPicker), { ssr: false });
 
@@ -19,12 +20,6 @@ export type PickedPlace = {
   lat?: number;
   lng?: number;
 };
-
-function savedIcon(label: string): LucideIcon {
-  if (/\b(work|office)\b/i.test(label)) return Briefcase;
-  if (/\bhome\b/i.test(label)) return Home;
-  return MapPin;
-}
 
 export function placeFromSaved(loc: SavedLocation): PickedPlace {
   return {
@@ -56,37 +51,6 @@ const sameSpot = (a: { address?: string | null; lat?: number | null; lng?: numbe
 export function pickedFromSearch(place: Place, saved: SavedLocation[] = []): PickedPlace {
   const hit = saved.find((s) => sameSpot(ridePlaceFromSaved(s), place));
   return fromRidePlace(place, hit?.id ?? null, hit?.label);
-}
-
-function PlaceCard({
-  icon: Icon,
-  label,
-  tag,
-  selected,
-  onClick,
-}: {
-  icon: LucideIcon;
-  label: string;
-  tag?: string;
-  selected?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="option"
-      aria-selected={!!selected}
-      onClick={onClick}
-      className={`ride-place shrink-0 snap-start ${selected ? "is-on" : ""}`}
-      aria-label={tag ? `${label}, ${tag}` : label}
-    >
-      <span className="ride-place__icon"><Icon className="h-4 w-4" aria-hidden /></span>
-      <span className="min-w-0 text-left">
-        <span className="block max-w-[150px] truncate text-[13px] font-bold text-ink">{label}</span>
-        {tag ? <span className="block max-w-[150px] truncate text-[11px] font-semibold text-ink-500">{tag}</span> : null}
-      </span>
-    </button>
-  );
 }
 
 /**
@@ -197,19 +161,13 @@ export function LaundryLocations({
       {heading ? (
         <div className="ph-section-heading"><h2 id="lp-places-heading">{heading}</h2></div>
       ) : null}
-      <div
-        ref={railRef}
-        className="edge-carousel flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1"
-        style={{ ["--carousel-gutter" as string]: "20px", overflowAnchor: "none" }}
-        role="listbox"
-        aria-label={heading ?? "Places"}
-      >
+      <BookingPlaceRail railRef={railRef}>
         {saved.map((loc) => {
           const tag = loc.area && loc.area !== loc.label ? `Saved · ${loc.area}` : "Saved";
           return (
-            <PlaceCard
+            <BookingPlaceChip
               key={loc.id}
-              icon={savedIcon(loc.label)}
+              icon={bookingPlaceIcon(loc.label)}
               label={loc.label}
               tag={tag}
               selected={value.locationId === loc.id}
@@ -221,7 +179,7 @@ export function LaundryLocations({
           const tag = place.area && place.area !== place.label ? `Recent · ${place.area}` : "Recent";
           const selected = !value.locationId && sameSpot(value, place);
           return (
-            <PlaceCard
+            <BookingPlaceChip
               key={`r-${place.address ?? i}`}
               icon={History}
               label={place.label}
@@ -231,18 +189,18 @@ export function LaundryLocations({
             />
           );
         })}
-        <PlaceCard
+        <BookingPlaceChip
           icon={LocateFixed}
           label={locating ? "Finding you…" : "Current location"}
           selected={currentOn}
           onClick={useCurrent}
         />
-        <PlaceCard
+        <BookingPlaceChip
           icon={Plus}
           label="Add a place"
           onClick={() => { setAdding(true); setAddError(null); setAddLabel("Home"); }}
         />
-      </div>
+      </BookingPlaceRail>
       {locError ? <p role="status" className="text-[15px] text-ink-500">{locError}</p> : null}
 
       {adding && !mapOpen && (

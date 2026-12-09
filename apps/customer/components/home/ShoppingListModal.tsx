@@ -10,7 +10,7 @@ import { PlaceFlow } from "../PlaceFlow";
 import { api, errorMessage } from "../../lib/api";
 import { useTranslate } from "../../lib/i18n";
 import { placeFields, type Place } from "../../lib/places";
-import { RouteSummary } from "./RouteSummary";
+import { BookingPlaceField, BookingPlaceSuggestions } from "../places/BookingPlaceField";
 import { ListItemLine, blankItem, type Item } from "./ListItemLine";
 import { OrderPhotosPicker, settledPhotos, type PhotoDraft } from "./OrderPhotosPicker";
 import { OrderVoiceNoteRecorder } from "./OrderVoiceNoteRecorder";
@@ -177,7 +177,7 @@ export function ShoppingListModal({ onClose, initialItems }: { onClose: () => vo
   );
 
   // Delivery step: nav Back returns to the list (the picker handles its own Back).
-  useRegisterNavBack(step === "location" && !choosing && !!delivery, () => setStep("items"));
+  useRegisterNavBack(step === "location" && !choosing, () => setStep("items"));
 
   return (
     <Modal withMap heroImage={step === "items" ? "/brand/auth-illustration.webp" : undefined} title={step === "items" ? t("list_title") : t("list_delivery_location")} onClose={onClose}>
@@ -277,14 +277,18 @@ export function ShoppingListModal({ onClose, initialItems }: { onClose: () => vo
         </div>
       ) : (
         <div className="space-y-4">
-          {delivery && (
-            <RouteSummary pickup={null} destination={delivery} destinationLabel={t("place_delivery")} onChange={() => setChoosing(true)} />
-          )}
-          {(choosing || !delivery) && (
+          {!choosing ? (
+            <div className="space-y-2">
+              <BookingPlaceField label={delivery?.label || "Deliver to?"} onSearch={() => setChoosing(true)} disabled={busy} />
+              <BookingPlaceSuggestions value={delivery} onPick={setDelivery} disabled={busy} />
+            </div>
+          ) : null}
+          {choosing && (
             <PlaceFlow
               concept="shopping"
+              labels={{ destination: "Deliver to?", search: "Deliver to?" }}
               initial={{ destination: delivery }}
-              onClose={() => (delivery ? setChoosing(false) : setStep("items"))}
+              onClose={() => setChoosing(false)}
               onDone={(r) => {
                 setDelivery(r.destination);
                 setChoosing(false);

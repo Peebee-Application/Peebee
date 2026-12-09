@@ -5,8 +5,8 @@ import { RoundedNote } from "../RoundedNote";
 import type { CarCategory, CarConfig, FareCounter, FareOffer, OrderRow, RidePassenger, RideQuote, RideStop, SavedPassenger } from "@peebee/shared";
 import type { LucideIcon } from "lucide-react";
 import {
-  Ambulance, ArrowUpDown, Bike, Bus, Check, HandCoins, Briefcase, CalendarClock, Car, CarFront, ChevronDown, ChevronRight, Clock, Crown, History,
-  Home as HomeIcon, MapPin, Package, Route, Search, ShieldCheck, Share2, Truck, User, Users, UsersRound, Wallet,
+  Ambulance, ArrowUpDown, Bike, Bus, Check, HandCoins, CalendarClock, Car, CarFront, ChevronDown, ChevronRight, Clock, Crown, History,
+  Package, Route, ShieldCheck, Share2, Truck, User, Users, UsersRound, Wallet,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -26,6 +26,7 @@ import { useRoadRoute } from "../../lib/useRoadRoute";
 import { FeeProposalCard } from "../home/FeeProposalCard";
 import { RideModal } from "../home/RideModal";
 import { PlaceFlow, type PlaceResult } from "../PlaceFlow";
+import { BookingPlaceChip, BookingPlaceField, BookingPlaceRail, BookingTimeChoices, bookingPlaceIcon, sameBookingSpot } from "../places/BookingPlaceField";
 import { WhoIsRiding } from "../WhoIsRiding";
 import { HoldToCall } from "./HoldToCall";
 import { NameYourFare } from "./NameYourFare";
@@ -78,15 +79,6 @@ const CAR_SIZES: Array<{ id: CarSize; label: string; sub: string }> = [
 ];
 
 const PREFER_LABEL: Record<Prefer, string> = { boda: "Boda", car: "Car", move: "Move", luxury: "VIP" };
-
-function placeIcon(label: string): LucideIcon {
-  if (/\b(work|office)\b/i.test(label)) return Briefcase;
-  if (/\bhome\b/i.test(label)) return HomeIcon;
-  return MapPin;
-}
-
-const sameSpot = (a: Place, b: Place) =>
-  (a.address && b.address && a.address === b.address) || (a.lat != null && b.lat != null && Math.abs(a.lat - b.lat) < 0.0005 && Math.abs((a.lng ?? 0) - (b.lng ?? 0)) < 0.0005);
 
 /**
  * The Ride home ("Live Canvas"): a live map with a bottom sheet. Say where
@@ -373,7 +365,7 @@ export function RideHome() {
   // ---- navigation: the nav's right button drives each step -------------
   const choose = (dest: Place) => {
     const from = currentLocationPlace() ?? here;
-    if (from && !sameSpot(from, dest)) setRoute({ pickup: from, destination: dest, passenger });
+    if (from && !sameBookingSpot(from, dest)) setRoute({ pickup: from, destination: dest, passenger });
     else setPlaceFlow({ pickup: from, destination: dest });
   };
   const openPicker = () => setPlaceFlow({ pickup: route?.pickup ?? currentLocationPlace() ?? here, destination: route?.destination ?? null });
@@ -426,7 +418,7 @@ export function RideHome() {
   for (const s of savedPlaces) if (s !== usual) placeChips.push({ key: `s-${s.id}`, place: s, tag: "Saved" });
   for (const [i, r] of places.recent.entries()) {
     if (placeChips.length >= 7) break;
-    if (r.lat == null || placeChips.some((c) => sameSpot(c.place, r))) continue;
+    if (r.lat == null || placeChips.some((c) => sameBookingSpot(c.place, r))) continue;
     placeChips.push({ key: `r-${i}`, place: r, tag: "Recent" });
   }
   const scheduledTrip = active && trip.car?.scheduledFor && new Date(trip.car.scheduledFor).getTime() > Date.now() ? trip.car.scheduledFor : null;
@@ -647,63 +639,37 @@ export function RideHome() {
               ) : null}
               <FeeProposalCard />
 
-              <div className="ride-where flex items-center gap-2 rounded-[18px] p-1.5 pl-4">
-                <button type="button" onClick={openPicker} className="flex min-h-12 min-w-0 flex-1 items-center gap-3 text-left">
-                  <Search className="h-[22px] w-[22px] shrink-0 text-ink" strokeWidth={2.2} aria-hidden />
-                  <span className="truncate text-[19px] font-bold tracking-tight text-ink">{active ? "Where to next?" : "Where to?"}</span>
-                </button>
-                {chips.length > 1 && (
-                  <button type="button" onClick={() => setWhenOpen((o) => !o)} aria-expanded={whenOpen} aria-controls="ride-when" className="ride-when-btn flex h-11 shrink-0 items-center gap-1.5 rounded-[13px] px-3 text-[13px] font-bold text-ink">
-                    <Clock className="h-4 w-4" aria-hidden /> {whenLabel(whenAt)}
-                    <ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${whenOpen ? "rotate-180" : ""}`} aria-hidden />
-                  </button>
-                )}
-              </div>
+              <BookingPlaceField
+                label={active ? "Where to next?" : "Where to?"}
+                onSearch={openPicker}
+                whenLabel={chips.length > 1 ? whenLabel(whenAt) : undefined}
+                whenOpen={whenOpen}
+                whenControls="ride-when"
+                onToggleWhen={() => setWhenOpen((open) => !open)}
+              />
 
               {whenOpen && chips.length > 1 && (
-                <div id="ride-when" className="space-y-2">
-                  <div role="radiogroup" aria-label="When" className="edge-carousel flex gap-2 overflow-x-auto pb-0.5">
-                    {chips.map((c) => (
-                      <button key={c.id} type="button" role="radio" aria-checked={whenAt === c.at} onClick={() => { setWhenAt(c.at); setWhenOpen(false); }}
-                        className={`ride-chip shrink-0 ${whenAt === c.at ? "is-on" : ""}`}>
-                        {c.label}
-                      </button>
-                    ))}
-                  </div>
-                  {cfg?.scheduled && (
-                    <label className="flex items-center gap-2 text-xs font-semibold text-ink-500">
-                      <CalendarClock className="h-4 w-4" aria-hidden /> Or pick a time
-                      <input
-                        type="datetime-local"
-                        value={whenAt ?? ""}
-                        min={toLocalInput(new Date(Date.now() + cfg.scheduled.minLeadMinutes * 60_000))}
-                        max={cfg.scheduled.maxAdvanceHours ? toLocalInput(new Date(Date.now() + cfg.scheduled.maxAdvanceHours * 3_600_000)) : undefined}
-                        onChange={(e) => { if (e.target.value && withinSchedule(e.target.value, cfg.scheduled!)) setWhenAt(e.target.value); }}
-                        className="min-h-10 flex-1 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] px-2 text-sm text-ink"
-                      />
-                    </label>
-                  )}
-                </div>
+                <BookingTimeChoices id="ride-when" choices={chips} value={whenAt}
+                  onPick={(at) => { setWhenAt(at); setWhenOpen(false); }}
+                  custom={cfg?.scheduled ? {
+                    min: toLocalInput(new Date(Date.now() + cfg.scheduled.minLeadMinutes * 60_000)),
+                    max: cfg.scheduled.maxAdvanceHours ? toLocalInput(new Date(Date.now() + cfg.scheduled.maxAdvanceHours * 3_600_000)) : undefined,
+                    onChange: (value) => { if (value && withinSchedule(value, cfg.scheduled!)) setWhenAt(value); },
+                  } : undefined} />
               )}
 
               {(placeChips.length > 0 || scheduledTrip) && (
-                <div className="edge-carousel flex snap-x gap-2 overflow-x-auto pb-0.5" role="list" aria-label="Suggested places">
-                  {scheduledTrip && active && (
-                    <button type="button" role="listitem" onClick={() => router.push(`/orders/${active.id}`)} className="ride-place is-upcoming shrink-0 snap-start">
-                      <span className="ride-place__icon"><CalendarClock className="h-4 w-4" aria-hidden /></span>
-                      <span className="min-w-0 text-left"><span className="block truncate text-[13px] font-bold text-ink">{active.destination_area ?? "Scheduled ride"}</span><span className="block text-[11px] font-semibold text-ink-500">{whenLabel(toLocalInput(new Date(scheduledTrip)))}</span></span>
-                    </button>
-                  )}
-                  {placeChips.map(({ key, place, tag, hot }) => {
-                    const Icon = tag === "Recent" ? History : placeIcon(place.label);
-                    return (
-                      <button key={key} type="button" role="listitem" onClick={() => choose(place)} className={`ride-place shrink-0 snap-start ${hot ? "is-hot" : ""}`} aria-label={`${place.label}, ${tag}`}>
-                        <span className="ride-place__icon"><Icon className="h-4 w-4" aria-hidden /></span>
-                        <span className="min-w-0 text-left"><span className="block max-w-[150px] truncate text-[13px] font-bold text-ink">{place.label}</span><span className="block max-w-[150px] truncate text-[11px] font-semibold text-ink-500">{tag}{place.area && place.area !== place.label ? ` · ${place.area}` : ""}</span></span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <BookingPlaceRail>
+                  {scheduledTrip && active ? (
+                    <BookingPlaceChip icon={CalendarClock} upcoming label={active.destination_area ?? "Scheduled ride"}
+                      tag={whenLabel(toLocalInput(new Date(scheduledTrip)))} onClick={() => router.push(`/orders/${active.id}`)} />
+                  ) : null}
+                  {placeChips.map(({ key, place, tag, hot }) => (
+                    <BookingPlaceChip key={key} icon={tag === "Recent" ? History : bookingPlaceIcon(place.label)} hot={hot}
+                      label={place.label} tag={`${tag}${place.area && place.area !== place.label ? ` · ${place.area}` : ""}`}
+                      onClick={() => choose(place)} />
+                  ))}
+                </BookingPlaceRail>
               )}
 
               <div>

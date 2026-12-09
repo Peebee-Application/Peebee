@@ -27,31 +27,6 @@
 
 /* Slide 2: search, saved places, recent places. */
 .cl-where-slide { height: 100%; display: flex; flex-direction: column; gap: 16px; }
-.cl-where .ride-where { height: 56px; min-height: 56px; margin: 0 20px; padding: 0 6px 0 16px; border-radius: 999px; gap: 8px; }
-.cl-where .ride-where > button:first-child { min-height: 56px; gap: 8px; }
-.cl-where .ride-where > button:first-child svg { width: 20px; height: 20px; color: rgb(var(--color-ink-500)); }
-.cl-where .ride-where > button:first-child span { font-size: 17px; font-weight: 600; letter-spacing: 0; color: rgb(var(--color-ink-500)); }
-.cl-where .ride-when-btn { height: 44px; padding: 0 14px; border-radius: 999px; font-size: 16px; font-weight: 700; gap: 4px; white-space: nowrap; }
-.cl-where .ride-when-btn.is-set { padding: 0 12px; gap: 6px; font-size: 15px; }
-.cl-where .ride-when-btn svg { width: 16px; height: 16px; flex: none; }
-.cl-places, .cl-recent { --place-w: calc((100% - 68px) / 2); display: flex; gap: 8px; width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-snap-type: x mandatory; scroll-padding-left: 20px; -webkit-overflow-scrolling: touch; }
-.cl-places::-webkit-scrollbar, .cl-recent::-webkit-scrollbar { display: none; }
-.cl-bleed-start { flex: none; width: 12px; height: 1px; pointer-events: none; }
-.cl-bleed-end { flex: none; height: 1px; pointer-events: none; }
-.cl-places .cl-bleed-end { width: calc(100% - 28px - var(--place-w)); }
-.cl-recent .cl-bleed-end { width: calc(100% - 28px - 140px); }
-.cl-place { box-sizing: border-box; flex: 0 0 var(--place-w); width: var(--place-w); height: 64px; min-height: 64px; padding: 10px 12px; border-radius: 16px; border: 1.5px solid var(--border-faint); background: rgb(var(--surface-card)); display: flex; align-items: center; gap: 8px; text-align: left; color: rgb(var(--color-ink)); scroll-snap-align: start; scroll-snap-stop: always; }
-.cl-place .ride-place__icon { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px; }
-.cl-place .ride-place__icon svg { display: block; width: 18px; height: 18px; margin: 0; }
-.cl-place .ride-place__text { flex: 1; min-width: 0; }
-.cl-place b { display: block; font-size: 14px; font-weight: 750; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cl-place small { display: block; margin-top: 2px; font-size: 13px; font-weight: 600; line-height: 1.2; color: rgb(var(--color-ink-500)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cl-place.is-on { border-color: rgb(var(--color-gold)); }
-.cl-recent-pill { box-sizing: border-box; flex: 0 0 auto; max-width: 220px; height: 48px; min-height: 48px; padding: 0 14px; border-radius: 14px; border: 1.5px solid var(--border-faint); background: rgb(var(--surface-card)); display: flex; align-items: center; gap: 8px; text-align: left; color: rgb(var(--color-ink)); font-size: 14px; font-weight: 700; line-height: 1.2; white-space: nowrap; scroll-snap-align: start; scroll-snap-stop: always; }
-.cl-recent-pill.is-on { border-color: rgb(var(--color-gold)); }
-.cl-recent__icon { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 8px; background: rgb(var(--surface-muted)); color: rgb(var(--color-ink-500)); }
-.cl-recent__icon svg { display: block; width: 14px; height: 14px; margin: 0; }
-.cl-recent__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cl-pad { padding: 0 20px; }
 
 /* Slide 3: Clean-only nearby map. Read-only, so swipes always move the slider. */

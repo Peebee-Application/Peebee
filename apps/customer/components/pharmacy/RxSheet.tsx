@@ -1,11 +1,12 @@
 "use client";
 
 import type { PharmacyPrescription } from "@peebee/shared";
-import { AlertCircle, Camera, CheckCircle2, MapPin, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { AlertCircle, Camera, CheckCircle2, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, errorMessage } from "../../lib/api";
 import { compressImage } from "../../lib/image-compress";
+import { BookingPlaceField, BookingPlaceSuggestions } from "../places/BookingPlaceField";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 
 type Pharmacy = { id: string; name: string; address: string | null; phone: string | null };
@@ -46,6 +47,7 @@ export function RxSheet({
   const [patient, setPatient] = useState<Patient>("female");
   const [notes, setNotes] = useState("");
   const [address, setAddress] = useState("");
+  const [addressOpen, setAddressOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -217,10 +219,18 @@ export function RxSheet({
                 </div>
               </div>
 
-              <label className="block space-y-1.5">
-                <span className="block text-xs font-bold uppercase tracking-wider text-ink-500">Deliver to</span>
-                <span className="rx-field field-box flex items-center gap-2 rounded-2xl px-3"><MapPin className="h-4 w-4 shrink-0 text-gold" /><input value={address} onChange={(e) => setAddress(e.target.value.slice(0, 200))} placeholder="Area, street or landmark" className="w-full bg-transparent py-2.5 text-sm focus:outline-none" /></span>
-              </label>
+              <div className="space-y-2">
+                <BookingPlaceField label={address || "Deliver to?"} onSearch={() => setAddressOpen((open) => !open)} />
+                <BookingPlaceSuggestions onPick={(place) => {
+                  setAddress((place.address || place.area || place.label).slice(0, 200));
+                  setAddressOpen(false);
+                }} />
+                {addressOpen ? <label className="block space-y-1.5">
+                  <span className="block text-xs font-bold text-ink-500">Delivery address</span>
+                  <input autoFocus value={address} onChange={(e) => setAddress(e.target.value.slice(0, 200))}
+                    placeholder="Area, street or landmark" className="rx-field min-h-11 w-full rounded-2xl px-3 text-sm" />
+                </label> : null}
+              </div>
 
               <label className="block space-y-1.5">
                 <span className="block text-xs font-bold uppercase tracking-wider text-ink-500">Notes for the pharmacist <span className="normal-case tracking-normal font-medium">(optional)</span></span>
