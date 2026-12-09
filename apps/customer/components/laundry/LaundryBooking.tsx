@@ -461,7 +461,7 @@ export function LaundryBooking() {
         <>
           <Head back="Add-ons" title="Pickup" onBack={prev} />
           {!placeFlow && !returnSheet ? (
-            <BookingLocationTimePrompt title="Pickup and time" onClose={prev} onDone={() => go("pay")}
+            <BookingLocationTimePrompt title="Pickup and time" onClose={() => { setWhenOpen(false); prev(); }} onDone={() => go("pay")}
               doneLabel="Payment" disabled={!pickupReady || totalUgx == null}>
               <div className="space-y-3">
                 <BookingPlaceField

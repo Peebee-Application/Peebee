@@ -16,6 +16,7 @@ export function Modal({
   withMap = false,
   mapRoute,
   heroImage,
+  bottomActions,
 }: {
   title: string;
   onClose: () => void;
@@ -26,6 +27,8 @@ export function Modal({
   mapRoute?: SelectedRouteLocations;
   /** Optional artwork above an order sheet; location-selection sheets keep the live map. */
   heroImage?: string;
+  /** A footer inside the bottom sheet and its focus trap. */
+  bottomActions?: React.ReactNode;
 }) {
   const [mounted, setMounted] = useState(false);
   const locationFlowOpen = useSyncExternalStore(subscribeToLocationFlow, isLocationFlowOpen, () => false);
@@ -110,13 +113,15 @@ export function Modal({
   const header = (
     <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-faint)] px-5 py-4">
       <h2 className="text-lg font-bold text-ink">{title}</h2>
-      <button
-        onClick={onClose}
-        className="flex h-8 w-8 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))] text-ink-500"
-        aria-label="Close"
-      >
-        <X className="h-4 w-4" strokeWidth={2.25} />
-      </button>
+      {!bottomActions ? (
+        <button
+          onClick={onClose}
+          className="flex h-8 w-8 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))] text-ink-500"
+          aria-label="Close"
+        >
+          <X className="h-4 w-4" strokeWidth={2.25} />
+        </button>
+      ) : null}
     </div>
   );
 
@@ -161,9 +166,9 @@ export function Modal({
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center">
+    <div className={`fixed inset-0 z-[70] flex items-end justify-center ${bottomActions ? "booking-prompt-overlay" : "bg-black/70 backdrop-blur-sm sm:items-center"}`}>
       <div
-        className="flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-[28px] bg-cream shadow-2xl sm:rounded-[28px]"
+        className={`flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-cream shadow-2xl ${bottomActions ? "booking-prompt-sheet" : "max-w-lg sm:rounded-[28px]"}`}
         role="dialog"
         ref={dialogRef}
         tabIndex={-1}
@@ -171,7 +176,8 @@ export function Modal({
         aria-label={title}
       >
         {header}
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className={`flex-1 overflow-y-auto px-5 py-4 ${bottomActions ? "min-h-0 overscroll-contain" : ""}`}>{children}</div>
+        {bottomActions}
       </div>
     </div>,
     document.body,

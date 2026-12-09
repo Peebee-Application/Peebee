@@ -51,3 +51,18 @@
   min-height: 44px; padding: 8px 12px; border-radius: 12px; font-size: 14px; font-weight: 750;
   background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold));
 }
+
+/* The prompt rises with its action shell anchored to the bottom of the sheet. */
+.booking-prompt-overlay {
+  background: rgb(0 0 0 / .26);
+  animation: booking-prompt-dim 220ms ease-out both;
+}
+.booking-prompt-sheet { max-width: 664px; animation: slideDrawerUp var(--duration-fluid) var(--ease-out-expo) both; }
+.booking-prompt-footer { flex: none; padding: 4px 12px calc(12px + env(safe-area-inset-bottom)); }
+@keyframes booking-prompt-dim {
+  from { background: rgb(0 0 0 / 0); }
+  to { background: rgb(0 0 0 / .26); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .booking-prompt-overlay, .booking-prompt-sheet { animation: none; }
+}
