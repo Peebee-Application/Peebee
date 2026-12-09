@@ -6,7 +6,7 @@ import { FoodCover } from "@peebee/shared/food-cover";
 import type { FoodItemInsight, FoodRestaurantTrust, MenuCategory, MenuItem, MenuItemBadge, MenuItemOption, Restaurant, RestaurantMenu } from "@peebee/shared";
 import { foodBusinessLabel } from "@peebee/shared";
 import { demoFoodPhotoPath, demoRestaurantPhotoPath } from "@peebee/shared/demo-food";
-import { ArrowUpRight, BadgeCheck, ChevronLeft, ChevronDown, ChevronRight, Clock, Star, MessageCircle, Minus, Plus, ShoppingBag, ShoppingCart, Store, Trash2, UtensilsCrossed, X } from "lucide-react";
+import { ArrowUpRight, BadgeCheck, ChevronLeft, ChevronDown, ChevronRight, Clock, Maximize2, Minimize2, Star, MessageCircle, Minus, Plus, ShoppingBag, ShoppingCart, Store, Trash2, UtensilsCrossed, X } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,6 +15,8 @@ import { ShareButton } from "../../../components/ShareButton";
 import { PlaceFlow } from "../../../components/PlaceFlow";
 import { placeFields, type Place } from "../../../lib/places";
 import { DishReviews } from "../../../components/DishReviews";
+import { useRisingPaper, usePrefersReducedMotion } from "../../../components/food/useRisingPaper";
+import { findSizeOption } from "../../../lib/dish-paper";
 import { FoodCartSheet, type FoodCartSheetGroup } from "../../../components/food/FoodCartSheet";
 import { BusinessLogo } from "../../../components/BusinessLogo";
 import { useAuth } from "../../../lib/auth-context";
@@ -276,13 +278,17 @@ function otherRestaurantCartKeys(storagePrefix: string, currentCartKey: string):
   }
 }
 
-function MenuItemDeckCard({ item, position, isActive, dragOffset = 0, isDragging = false, onSelect }: {
+function MenuItemDeckCard({ item, position, isActive, dragOffset = 0, isDragging = false, expanded = false, onSelect, onToggleHero }: {
   item: MenuItem;
   position: "far-previous" | "previous" | "active" | "next" | "far-next";
   isActive: boolean;
   dragOffset?: number;
   isDragging?: boolean;
+  /** The photo is the full-bleed hero. */
+  expanded?: boolean;
   onSelect: (item: MenuItem) => void;
+  /** Tapping the active photo opens the hero; tapping it again closes it. */
+  onToggleHero: () => void;
 }) {
   const t = useTranslate();
   const photo = useMenuItemPhoto(item.id, !!item.photo_key, item.updated_at);
@@ -303,17 +309,20 @@ function MenuItemDeckCard({ item, position, isActive, dragOffset = 0, isDragging
       data-position={position}
       style={dragStyle}
       aria-current={isActive ? "true" : undefined}
-      aria-label={t("restaurant_menu_show_item", { item: item.name })}
+      aria-label={isActive ? (expanded ? "Shrink photo" : "Enlarge photo") : t("restaurant_menu_show_item", { item: item.name })}
+      aria-expanded={isActive ? expanded : undefined}
       role="button"
       tabIndex={isActive ? 0 : -1}
       onKeyDown={(event) => {
-        if (!isActive && (event.key === "Enter" || event.key === " ")) {
+        if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          onSelect(item);
+          if (isActive) onToggleHero();
+          else onSelect(item);
         }
       }}
       onClick={() => {
-        if (!isActive) onSelect(item);
+        if (isActive) onToggleHero();
+        else onSelect(item);
       }}
     >
       <div className="menu-item-deck__photo-box" aria-hidden="true">
@@ -330,14 +339,22 @@ function MenuItemDeckCard({ item, position, isActive, dragOffset = 0, isDragging
             {t(BADGE_KEYS[item.badge])}
           </span>
         )}
+        {isActive && (
+          <span className="menu-item-deck__zoom" aria-hidden="true">
+            {expanded ? <Minimize2 size={18} strokeWidth={2.2} /> : <Maximize2 size={18} strokeWidth={2.2} />}
+          </span>
+        )}
       </div>
     </div>
   );
 }
 
-function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId, onAdd, onBack }: {
+function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId, expanded = false, paperRef, onAdd, onBack }: {
   onBack: () => void;
   item: MenuItem;
+  /** The photo is the full-bleed hero: the paper becomes a rounded sheet with a size switch. */
+  expanded?: boolean;
+  paperRef: React.Ref<HTMLElement>;
   isOpen?: boolean;
   isDemo?: boolean;
   restaurantId: string;
@@ -384,6 +401,11 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
     });
   }
 
+  function chooseOnly(option: MenuItemOption, choiceId: string) {
+    updateConfiguration((configuration) => ({ ...configuration, selected: { ...configuration.selected, [option.id]: [choiceId] } }));
+  }
+
+  const sizeOption = findSizeOption(item.options);
   const missingRequired = item.options.filter((option) => option.required && (selected[option.id] ?? []).length === 0);
   const choiceIds = Object.values(selected).flat();
   const choices = item.options.flatMap((option) => option.choices).filter((choice) => choiceIds.includes(choice.id));
@@ -404,14 +426,27 @@ function MenuItemDetailPanel({ item, isOpen = true, isDemo = false, restaurantId
 
   return (
     <>
-      <section className="menu-item-detail-card" aria-live="polite">
+      <section ref={paperRef} className="menu-item-detail-card" data-expanded={expanded ? "true" : undefined} aria-live="polite">
         <div className="menu-item-detail-card__scroll">
           <div key={item.id} className="menu-item-detail-card__content">
           <h1 className="menu-item-deck__title">{item.name}</h1>
           {item.description && <p className="menu-item-deck__desc">{item.description}</p>}
-          {item.options.length > 0 && (
+          {expanded && sizeOption && (
+            <div className="menu-item-deck__size-switch" role="radiogroup" aria-label={sizeOption.name}>
+              {sizeOption.choices.map((choice) => {
+                const active = (selected[sizeOption.id] ?? []).includes(choice.id);
+                return (
+                  <button key={choice.id} type="button" role="radio" aria-checked={active} data-selected={active ? "true" : undefined} onClick={() => chooseOnly(sizeOption, choice.id)}>
+                    <span>{choice.name}</span>
+                    {choice.price_delta > 0 && <span className="menu-item-deck__pill-price">+{choice.price_delta.toLocaleString("en-UG")}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {item.options.some((option) => !(expanded && option === sizeOption)) && (
             <div className="menu-item-deck__options">
-              {item.options.map((option) => (
+              {item.options.filter((option) => !(expanded && option === sizeOption)).map((option) => (
                 <fieldset className="menu-item-deck__option" key={option.id}>
                   <legend className="menu-item-deck__option-title">
                     {option.name} {option.required ? t("restaurant_required") : t("restaurant_optional")}
@@ -481,12 +516,16 @@ function MenuItemDeck({
   items,
   categoryName,
   activeItemId,
+  expanded,
   onSelect,
+  onToggleHero,
 }: {
   items: MenuItem[];
   categoryName: string;
   activeItemId: string;
+  expanded: boolean;
   onSelect: (item: MenuItem) => void;
+  onToggleHero: () => void;
 }) {
   const t = useTranslate();
   const index = Math.max(0, items.findIndex((item) => item.id === activeItemId));
@@ -509,6 +548,7 @@ function MenuItemDeck({
   }
 
   function handleWheel(event: React.WheelEvent<HTMLElement>) {
+    if (expanded) return;
     const delta = event.shiftKey && Math.abs(event.deltaX) < 12 ? event.deltaY : event.deltaX;
     if (Math.abs(delta) < 12 || (delta > 0 && index >= items.length - 1) || (delta < 0 && index === 0)) return;
     if (wheelLocked.current) return;
@@ -518,13 +558,13 @@ function MenuItemDeck({
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLElement>) {
-    if (!["ArrowRight", "ArrowLeft"].includes(event.key)) return;
+    if (expanded || !["ArrowRight", "ArrowLeft"].includes(event.key)) return;
     const delta = event.key === "ArrowRight" ? 1 : -1;
     move(delta as -1 | 1);
   }
 
   function handlePointerDown(event: React.PointerEvent<HTMLElement>) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || expanded) return;
     pointerStart.current = { x: event.clientX, y: event.clientY };
     dragAxis.current = null;
   }
@@ -587,6 +627,7 @@ function MenuItemDeck({
   return (
     <section
       className="menu-item-deck"
+      data-expanded={expanded ? "true" : undefined}
       aria-label={t("restaurant_menu_browse_category", { category: categoryName })}
       aria-roledescription="item carousel"
       tabIndex={0}
@@ -619,7 +660,9 @@ function MenuItemDeck({
               isActive={distance === 0}
               dragOffset={dragOffset}
               isDragging={isDragging}
+              expanded={expanded}
               onSelect={onSelect}
+              onToggleHero={onToggleHero}
             />
           );
         })}
@@ -657,14 +700,25 @@ function ItemDetailPage({
   onAdd: (item: MenuItem, line: CartAddLine) => boolean;
 }) {
   const [activeItemId, setActiveItemId] = useState(item.id);
+  const [expanded, setExpanded] = useState(false);
+  const reducedMotion = usePrefersReducedMotion();
+  const { rootRef, paperRef, rootHandlers } = useRisingPaper({ enabled: !reducedMotion });
   const activeItem = items.find((row) => row.id === activeItemId) ?? item;
   const activePhoto = useMenuItemPhoto(activeItem.id, !!activeItem.photo_key, activeItem.updated_at);
 
   return (
-    <div className="menu-item-detail-page">
-      <main className="menu-item-detail-page__content">
-        {/* Back lives in the bottom bar; the top keeps only Share and the cart. */}
-        <div className="menu-item-floating-controls menu-item-floating-controls--end">
+    <div className="menu-item-detail-page" data-expanded={expanded ? "true" : undefined}>
+      <main ref={rootRef} className="menu-item-detail-page__content" {...rootHandlers}>
+        <div
+          key={activeItem.id}
+          className="menu-item-detail-page__ambient"
+          aria-hidden="true"
+          style={activePhoto ? { backgroundImage: `url("${activePhoto}")` } : undefined}
+        />
+        {/* The header strip appears with the full-bleed photo; back lives in the bottom bar. */}
+        <div className="menu-item-header-scrim" aria-hidden="true" />
+        <div className="menu-item-floating-controls">
+          <span className="menu-item-floating-controls__title" aria-hidden={!expanded}>{thisName ?? activeItem.name}</span>
           <div className="flex items-center gap-2">
             <ShareButton
               target={{
@@ -681,19 +735,15 @@ function ItemDetailPage({
             </button>
           </div>
         </div>
-        <div
-          key={activeItem.id}
-          className="menu-item-detail-page__ambient"
-          aria-hidden="true"
-          style={activePhoto ? { backgroundImage: `url("${activePhoto}")` } : undefined}
-        />
         <MenuItemDeck
           items={items}
           categoryName={categoryName}
           activeItemId={activeItem.id}
+          expanded={expanded}
           onSelect={(nextItem) => setActiveItemId(nextItem.id)}
+          onToggleHero={() => setExpanded((current) => !current)}
         />
-        <MenuItemDetailPanel onBack={onBack} item={activeItem} isOpen={isOpen} isDemo={isDemo} restaurantId={restaurantId} onAdd={onAdd} />
+        <MenuItemDetailPanel onBack={onBack} item={activeItem} expanded={expanded} paperRef={paperRef} isOpen={isOpen} isDemo={isDemo} restaurantId={restaurantId} onAdd={onAdd} />
       </main>
     </div>
   );
