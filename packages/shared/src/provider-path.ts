@@ -1,4 +1,7 @@
-export const providerService = process.env.NEXT_PUBLIC_PROVIDER_SERVICE ?? '';
+// Next replaces this public value at build time; shared clients also run in plain browsers.
+export const providerService = (() => {
+  try { return process.env.NEXT_PUBLIC_PROVIDER_SERVICE ?? ''; } catch { return ''; }
+})();
 export const providerHosted = providerService.length > 0;
 export const PROVIDER_TOKEN_KEY = 'peebee_provider_token';
 export const PROVIDER_WORKSPACE_KEY = 'peebee_provider_workspace';

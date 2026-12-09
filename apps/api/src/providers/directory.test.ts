@@ -163,6 +163,8 @@ test("authenticated provider route uses Admin availability and never accepts ano
     assert.equal((await post('/v1/providers/fuel/connect',{fuelToken:'invalid',consent:true})).status,401);
     const proof=await signGasToken({kind:'manager',id:'test_manager',outletId:'test_outlet'});
     assert.equal((await post('/v1/providers/fuel/connect',{fuelToken:proof})).status,400);
+    const practiceProof=await signGasToken({kind:'manager',id:'test_manager',outletId:'test_outlet',practice:true});
+    assert.equal((await post('/v1/providers/fuel/connect',{fuelToken:practiceProof,consent:true})).status,403);
     const connected=await post('/v1/providers/fuel/connect',{fuelToken:proof,consent:true});
     assert.equal(connected.status,200,await connected.clone().text());
     const fuel=await post('/v1/providers/fuel/session',{accountId:'test_manager',kind:'manager'});

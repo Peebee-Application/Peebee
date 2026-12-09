@@ -11,7 +11,7 @@ import { hasPeebeeRole } from "../auth/roles.js";
 import { issueSessionToken } from "../security/tokens.js";
 import { db } from "../db/client.js";
 import { toAuthUser } from "../auth/serialize.js";
-import { signGasToken, verifyGasSession } from "../gas/auth.js";
+import { signGasToken, verifyGasSession, gasTokenIsPractice } from "../gas/auth.js";
 import { hasColumn } from "../lib/schema.js";
 import { logActivity } from "../admin/activity.js";
 
@@ -38,6 +38,7 @@ providerWorkspaceRoutes.get("/providers/accounts", requireAuth, async (c) => {
 
 providerWorkspaceRoutes.post('/providers/fuel/session', requireAuth, async c=>{
   c.header('Cache-Control','no-store');
+  if(inPractice())return c.json({error:'live_identity_required'},403);
   if(await getSetting('provider_app_enabled')!=='1')return c.json({error:'provider_app_disabled'},503);
   const parsed=z.object({accountId:z.string().min(1).max(160),kind:z.enum(['manager','attendant'])}).safeParse(await c.req.json().catch(()=>null));
   if(!parsed.success)return c.json({error:'invalid_body'},400);
@@ -49,9 +50,11 @@ providerWorkspaceRoutes.post('/providers/fuel/session', requireAuth, async c=>{
 
 providerWorkspaceRoutes.post('/providers/fuel/connect', requireAuth, async c=>{
   c.header('Cache-Control','no-store');
+  if(inPractice())return c.json({error:'live_identity_required'},403);
   if(await getSetting('provider_app_enabled')!=='1')return c.json({error:'provider_app_disabled'},503);
   const parsed=z.object({fuelToken:z.string().min(1).max(8192),consent:z.literal(true)}).safeParse(await c.req.json().catch(()=>null));
   if(!parsed.success)return c.json({error:'consent_required'},400);
+  if(await gasTokenIsPractice(parsed.data.fuelToken))return c.json({error:'live_station_session_required'},403);
   const proof=await verifyGasSession(parsed.data.fuelToken);
   if(!proof)return c.json({error:'invalid_station_session'},401);
   const table=proof.kind==='manager'?'fuel_station_managers':'fuel_pump_attendants';
@@ -69,6 +72,7 @@ providerWorkspaceRoutes.post('/providers/fuel/connect', requireAuth, async c=>{
 /** Switch an already-held base profile. This must never create or approve a provider. */
 providerWorkspaceRoutes.post("/providers/session", requireAuth, async c => {
   c.header("Cache-Control", "no-store");
+  if (inPractice()) return c.json({error:"live_identity_required"},403);
   if (await getSetting("provider_app_enabled") !== "1") return c.json({error:"provider_app_disabled",message:"The Provider app is currently unavailable. Contact Peebee support."}, 503);
   const parsed = z.object({ role: z.enum(["customer", "rider"]) }).safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
