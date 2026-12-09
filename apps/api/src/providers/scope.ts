@@ -17,7 +17,7 @@ export function providerReturnUrl(path: string, fallback: string): string {
 }
 export async function providerWorkspaceScope(c: Context, next: Next) {
   const service = c.req.header('X-Provider-Service'), id = c.req.header('X-Provider-Account');
-  if (!service || !id) return next();
-  if (!['merchant','food','work','learn','car','rider','pharmacy','gas'].includes(service) || id.length > 160) return c.json({error:'invalid_workspace'},400);
-  return workspace.run({service,id}, next);
+  if (!service) return next();
+  if (!['merchant','food','work','learn','car','rider','pharmacy','gas'].includes(service) || (id?.length ?? 0) > 160) return c.json({error:'invalid_workspace'},400);
+  return workspace.run({service,id:id ?? ''}, next);
 }

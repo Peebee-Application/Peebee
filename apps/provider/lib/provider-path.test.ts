@@ -40,7 +40,7 @@ test('real fuel credentials stay per tab; practice restores separately; changing
     assert.equal(paths.providerPath('/gas/manager'),'/gas/manager');
     assert.equal(paths.providerPath('https://example.test/help'),'https://example.test/help');
     session.setItem(paths.PROVIDER_WORKSPACE_KEY,JSON.stringify({type:'merchant',id:'other-service'}));
-    assert.deepEqual(paths.providerWorkspaceHeaders(),{});
+    assert.deepEqual(paths.providerWorkspaceHeaders(),{'X-Provider-Service':'gas'});
     session.setItem(paths.PROVIDER_WORKSPACE_KEY,JSON.stringify({type:'gas',id:'my-station'}));
     assert.equal(paths.providerWorkspaceHeaders()['X-Provider-Account'],'my-station');
   } finally {

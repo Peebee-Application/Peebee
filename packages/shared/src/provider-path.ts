@@ -33,8 +33,8 @@ export function providerWorkspaceHeaders(): Record<string, string> {
   try {
     const workspace = JSON.parse(sessionStorage.getItem(PROVIDER_WORKSPACE_KEY) ?? 'null');
     return workspace?.type === providerService && workspace?.id
-      ? {'X-Provider-Service': providerService, 'X-Provider-Account': String(workspace.id)} : {};
-  } catch { return {}; }
+      ? {'X-Provider-Service': providerService, 'X-Provider-Account': String(workspace.id)} : {'X-Provider-Service': providerService};
+  } catch { return {'X-Provider-Service': providerService}; }
 }
 
 /** Fuel actors are scoped to a tab in the unified app. */
