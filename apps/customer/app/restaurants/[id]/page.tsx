@@ -15,6 +15,8 @@ import { ShareButton } from "../../../components/ShareButton";
 import { PlaceFlow } from "../../../components/PlaceFlow";
 import { placeFields, type Place } from "../../../lib/places";
 import { useVenueBackground } from "../../../lib/use-venue-background";
+import { VenuePageHome } from "../../../components/eat-venue/VenuePageHome";
+import { pickVenueDishes, venueClusterHref } from "../../../lib/venue-page";
 import { useRisingPaper, usePrefersReducedMotion } from "../../../components/food/useRisingPaper";
 import { useDishPaperFit } from "../../../components/food/useDishPaperFit";
 import { DishOptionLines } from "../../../components/food/DishOptionLines";
@@ -889,6 +891,8 @@ export default function RestaurantPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const checkoutRequested = searchParams.get("checkout") === "1";
+  // The venue's own page is one screen with its signature dishes; "See all" (?view=menu) opens the full menu below it.
+  const viewMenu = searchParams.get("view") === "menu";
 
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const venueBackground=useVenueBackground(restaurant);
@@ -1105,6 +1109,9 @@ export default function RestaurantPage() {
     writeFoodCart(key,next,undefined,combineOther.name);
     setCombineOther({...combineOther,lines:next});
   }
+  const [justAdded, setJustAdded] = useState<string | null>(null);
+  const justAddedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (justAddedTimer.current) clearTimeout(justAddedTimer.current); }, []);
   const [cartOpen, setCartOpen] = useState(false);
   const closeCart = useCallback(() => setCartOpen(false), []);
 
@@ -1234,7 +1241,9 @@ export default function RestaurantPage() {
       ? [combineOther?.name ?? selectedBundle?.restaurant_name ?? "Your earlier order", restaurant?.name ?? "This restaurant"]
       : [];
   // Checkout step: nav Back returns to the menu (the place picker has its own Back).
-  useRegisterNavBack(!!restaurant && onCheckoutStep, backToMenu);
+  // Checkout goes back to the menu step; the full menu goes back to the venue's page; the venue's page goes back to its cluster home.
+  // (A dish screen registers its own back.)
+  useRegisterNavBack(!!restaurant && !itemId, onCheckoutStep ? backToMenu : viewMenu ? () => router.replace(`/restaurants/${id}`, { scroll: false }) : () => router.push(venueClusterHref(restaurant?.business_type)));
   useRegisterNavPrimaryAction(
     !restaurant || !menu || itemId || cart.length === 0
       ? null
@@ -1427,6 +1436,32 @@ export default function RestaurantPage() {
           </button>
         </div>
       </div>
+    );
+  }
+
+  if (!viewMenu) {
+    const picked = pickVenueDishes(allItems, insights);
+    return (
+      <>
+        <VenuePageHome
+          restaurant={restaurant}
+          dishes={picked.items}
+          source={picked.source}
+          rating={restaurantTrust?.averageMenuRating != null ? restaurantTrust.averageMenuRating.toFixed(1) : null}
+          added={justAdded}
+          earlier={earlierHere && cart.length === 0 ? { count: earlierHereCount, onRestore: restoreEarlierHere, onDismiss: () => deleteFoodEarlierCart(cartOwner, earlierHere.id) } : null}
+          onAdd={(item) => {
+            // A dish that needs a choice (a size, say) opens its own screen; anything else goes straight into the cart.
+            if (item.options.some((option) => option.required && option.choices.length > 0)) { router.push(`/restaurants/${id}/items/${item.id}`); return; }
+            if (!requestAddToCart(item, { unitPrice: item.price, choiceIds: [], choiceNames: [], quantity: 1 })) return;
+            setJustAdded(item.id);
+            if (justAddedTimer.current) clearTimeout(justAddedTimer.current);
+            justAddedTimer.current = setTimeout(() => setJustAdded(null), 1800);
+          }}
+        />
+        {cartSheet}
+        {cartSwitchDialog}
+      </>
     );
   }
 
