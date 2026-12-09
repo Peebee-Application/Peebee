@@ -1,7 +1,8 @@
 "use client";
 
-import { Briefcase, CalendarClock, ChevronDown, Clock, History, Home, MapPin, Search, type LucideIcon } from "lucide-react";
+import { Briefcase, ChevronDown, Clock, History, Home, MapPin, Search, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode, type Ref } from "react";
+import { BookingDateTimePicker } from "./BookingDateTimePicker";
 import { loadPlaces, placeFromSaved, type Place, type PlacesBootstrap } from "../../lib/places";
 
 export function BookingPlaceField({
@@ -106,22 +107,15 @@ export function BookingTimeChoices({
 }) {
   return (
     <div id={id} className="space-y-2">
-      <div role="radiogroup" aria-label="When" className="edge-carousel flex gap-2 overflow-x-auto pb-0.5">
+      <div role="radiogroup" aria-label="When" className="booking-time-row">
         {choices.map((choice) => (
           <button key={choice.id} type="button" role="radio" aria-checked={value === choice.at} onClick={() => onPick(choice.at)}
-            className={`ride-chip shrink-0 ${value === choice.at ? "is-on" : ""}`}>
+            className={`ride-chip booking-time-pill ${value === choice.at ? "is-on" : ""}`}>
             {choice.label}
           </button>
         ))}
       </div>
-      {custom ? (
-        <label className="flex items-center gap-2 text-xs font-semibold text-ink-500">
-          <CalendarClock className="h-4 w-4" aria-hidden /> Or pick a time
-          <input type="datetime-local" value={value ?? ""} min={custom.min} max={custom.max}
-            onChange={(event) => custom.onChange(event.target.value)}
-            className="min-h-10 flex-1 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] px-2 text-sm text-ink" />
-        </label>
-      ) : null}
+      {custom ? <BookingDateTimePicker value={value} min={custom.min} max={custom.max} onChange={custom.onChange} /> : null}
     </div>
   );
 }

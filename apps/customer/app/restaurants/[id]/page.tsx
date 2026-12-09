@@ -1,5 +1,6 @@
 "use client";
-import { BookingPlaceField, BookingPlaceSuggestions } from "../../../components/places/BookingPlaceField";
+import { DeliveryLocationPrompt } from "../../../components/places/DeliveryLocationPrompt";
+import { BookingPlaceField } from "../../../components/places/BookingPlaceField";
 import { FoodCover } from "@peebee/shared/food-cover";
 
 import type { FoodItemInsight, FoodRestaurantTrust, MenuCategory, MenuItem, MenuItemBadge, MenuItemOption, Restaurant, RestaurantMenu } from "@peebee/shared";
@@ -858,6 +859,7 @@ export default function RestaurantPage() {
   const checkoutOpenedHere = useRef(false);
 
   const [delivery, setDelivery] = useState<Place | null>(null);
+  const [deliveryPromptOpen, setDeliveryPromptOpen] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bundleCandidates, setBundleCandidates] = useState<Array<{id:string;restaurant_name:string|null;pickup_address:string|null;pickup_lat:number;pickup_lng:number;destination_lat:number;destination_lng:number;delivery_fee:number|null;estimated_total:number|null}>>([]);
@@ -873,6 +875,7 @@ export default function RestaurantPage() {
       if (takeFoodCheckoutTap(id)) {
         checkoutOpenedHere.current = true;
         setStep("checkout");
+        setDeliveryPromptOpen(true);
         setChoosing(false);
         return;
       }
@@ -881,6 +884,7 @@ export default function RestaurantPage() {
     }
     checkoutOpenedHere.current = false;
     setStep("menu");
+    setDeliveryPromptOpen(false);
     setChoosing(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkoutRequested, id]);
@@ -889,6 +893,7 @@ export default function RestaurantPage() {
     checkoutOpenedHere.current = true;
     foodCheckoutTap = { restaurantId: id, at: Date.now() };
     setStep("checkout");
+    setDeliveryPromptOpen(true);
     setChoosing(false);
     router.push(`/restaurants/${id}?checkout=1`, { scroll: false });
   }
@@ -896,6 +901,7 @@ export default function RestaurantPage() {
   function backToMenu() {
     checkoutOpenedHere.current = false;
     setStep("menu");
+    setDeliveryPromptOpen(false);
     setChoosing(false);
     router.replace(`/restaurants/${id}`, { scroll: false });
   }
@@ -1261,8 +1267,7 @@ export default function RestaurantPage() {
         )}
         {!choosing ? (
           <section className="space-y-2" aria-label="Delivery location">
-            <BookingPlaceField label={delivery?.label || "Deliver to?"} onSearch={() => setChoosing(true)} disabled={busy} />
-            <BookingPlaceSuggestions value={delivery} onPick={setDelivery} disabled={busy} />
+            <BookingPlaceField label={delivery?.label || "Deliver to?"} onSearch={() => setDeliveryPromptOpen(true)} disabled={busy} />
           </section>
         ) : null}
         {bundleCandidates.length > 0 && delivery && !combineOther && (
@@ -1279,6 +1284,10 @@ export default function RestaurantPage() {
             })}
           </section>
         )}
+        {deliveryPromptOpen && !choosing && orderItemCount > 0 ? (
+          <DeliveryLocationPrompt place={delivery} onPick={setDelivery}
+            onSearch={() => setChoosing(true)} onClose={() => setDeliveryPromptOpen(false)} />
+        ) : null}
         {choosing && (
           <PlaceFlow
             concept="food"

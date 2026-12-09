@@ -1,7 +1,8 @@
 "use client";
 
 import { RoundedNote } from "../RoundedNote";
-import { bodaExact } from "../../lib/ride-home";
+import { BookingDateTimePicker } from "../places/BookingDateTimePicker";
+import { bodaExact, toLocalInput } from "../../lib/ride-home";
 import { useModules } from "../../lib/modules";
 import { DEFAULT_RIDE_TRACKING_SETTINGS, roundFare } from "@peebee/shared";
 import type { CarCategory, RidePassenger, RideStopInput, SavedPassenger } from "@peebee/shared";
@@ -348,20 +349,22 @@ export function RideModal({
 
   const cargoList = categories.filter((c) => c.kind === "cargo" || c.id.startsWith("peebee-cargo-"));
   const effectiveCargo = cargoList.length > 0 ? cargoList : FALLBACK_CARGO_CATEGORIES;
-  const luxurySchedule = schedule ? (
+  const scheduleControl = schedule ? (
     <div className="space-y-2">
       <div role="tablist" className="filter-bar flex gap-2">
         {(["now", "later"] as const).filter((w) => w === "later" || nowOk).map((w) => (
           <button key={w} type="button" role="tab" aria-selected={when === w} onClick={() => setWhen(w)}
-            className={`min-h-9 flex-1 rounded-full px-3 text-xs font-bold ${when === w ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}>
+            className={`min-h-9 flex-1 rounded-xl px-3 text-xs font-bold ${when === w ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}>
             {w === "now" ? "Now" : "Later"}
           </button>
         ))}
       </div>
       {when === "later" && (
         <>
-          <input type="datetime-local" value={pickupAt} onChange={(e) => setPickupAt(e.target.value)}
-            className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" aria-label="Pickup time" />
+          <BookingDateTimePicker label="Pickup time" value={pickupAt || null}
+            min={toLocalInput(new Date(Date.now() + schedule.minLeadMinutes * 60_000 + 59_999))}
+            max={schedule.maxAdvanceHours ? toLocalInput(new Date(Date.now() + schedule.maxAdvanceHours * 3_600_000)) : undefined}
+            onChange={setPickupAt} />
           <p className="text-xs text-ink-500">At least {schedule.minLeadMinutes} minutes ahead{schedule.maxAdvanceHours ? `, up to ${schedule.maxAdvanceHours} hours` : ""}.</p>
         </>
       )}
@@ -477,32 +480,12 @@ export function RideModal({
             emergencyNumber={emergencyNumber}
             nearby={specialNearby}
             onNearby={setSpecialNearby}
-            schedule={luxurySchedule}
+            schedule={scheduleControl}
             later={carSubMode === "luxury" && when === "later"}
           />
         ) : carMenuOpen && mode === "car" && carSubMode === "cargo" ? (
           <div className="space-y-3">
-            {schedule && (
-              <div className="space-y-2">
-                <div role="tablist" className="filter-bar flex gap-2">
-                  {(["now", "later"] as const).filter((w) => w === "later" || nowOk).map((w) => (
-                    <button key={w} type="button" role="tab" aria-selected={when === w} onClick={() => setWhen(w)}
-                      className={`min-h-9 flex-1 rounded-full px-3 text-xs font-bold ${when === w ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}>
-                      {w === "now" ? "Now" : "Later"}
-                    </button>
-                  ))}
-                </div>
-                {when === "later" && (
-                  <>
-                    <input type="datetime-local" value={pickupAt} onChange={(e) => setPickupAt(e.target.value)}
-                      className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" aria-label="Pickup time" />
-                    <p className="text-xs text-ink-500">
-                      At least {schedule.minLeadMinutes} minutes ahead{schedule.maxAdvanceHours ? `, up to ${schedule.maxAdvanceHours} hours` : ""}.
-                    </p>
-                  </>
-                )}
-              </div>
-            )}
+            {scheduleControl}
 
             <div>
               <p className="text-xs font-semibold text-ink-500 mb-2">Choose cargo & delivery vehicle</p>
@@ -544,27 +527,7 @@ export function RideModal({
           </div>
         ) : carMenuOpen && mode === "car" && tierPricing ? (
           <div className="space-y-2">
-            {schedule && (
-              <div className="space-y-2">
-                <div role="tablist" className="filter-bar flex gap-2">
-                  {(["now", "later"] as const).filter((w) => w === "later" || nowOk).map((w) => (
-                    <button key={w} type="button" role="tab" aria-selected={when === w} onClick={() => setWhen(w)}
-                      className={`min-h-9 flex-1 rounded-full px-3 text-xs font-bold ${when === w ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}>
-                      {w === "now" ? "Now" : "Later"}
-                    </button>
-                  ))}
-                </div>
-                {when === "later" && (
-                  <>
-                    <input type="datetime-local" value={pickupAt} onChange={(e) => setPickupAt(e.target.value)}
-                      className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" aria-label="Pickup time" />
-                    <p className="text-xs text-ink-500">
-                      At least {schedule.minLeadMinutes} minutes ahead{schedule.maxAdvanceHours ? `, up to ${schedule.maxAdvanceHours} hours` : ""}. Drivers see it shortly before pickup.
-                    </p>
-                  </>
-                )}
-              </div>
-            )}
+            {scheduleControl}
             <>
               <p className="text-xs font-semibold text-ink-500">Choose your Peebee car</p>
               <div role="group" aria-label="Choose car size" className="grid grid-cols-2 gap-2">

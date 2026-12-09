@@ -1847,7 +1847,7 @@ html[data-theme="dark"] .customer-drawer {
   box-shadow: 0 -12px 40px -14px rgb(10 10 10 / .24);
   transition: height .34s cubic-bezier(.2, .8, .2, 1);
 }
-.ride-where { background: rgb(var(--surface-muted)); }
+.ride-where { background: rgb(var(--surface-muted)); background: color-mix(in srgb, rgb(var(--surface-muted)) 95%, rgb(var(--color-ink))); }
 .ride-when-btn { background: rgb(var(--surface-card)); box-shadow: 0 1px 2px rgb(10 10 10 / .08); }
 .ride-chip {
   display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 999px;

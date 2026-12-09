@@ -10,6 +10,8 @@
 .cl-track { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .cl-track::-webkit-scrollbar { display: none; }
 .cl-slide { box-sizing: border-box; flex: 0 0 100%; width: 100%; height: 200px; overflow: hidden; scroll-snap-align: start; scroll-snap-stop: always; }
+.cl-slide--expanded { height: auto; min-height: 200px; }
+.cl-slide--expanded .cl-where-slide { height: auto; }
 .cl-slide--card { padding: 0 20px; }
 .cl-dots { display: flex; align-items: center; justify-content: center; gap: 10px; height: 8px; margin: 16px 20px; }
 .cl-dots button { width: 32px; height: 32px; display: grid; place-items: center; border: 0; background: transparent; padding: 0; margin: -12px 0; }
@@ -50,13 +52,3 @@
 .cl-tile-price { font-size: 13px; font-weight: 600; line-height: 1.2; color: rgb(var(--color-ink-500)); white-space: nowrap; }
 .cl-tile-skeleton { height: 64px; border-radius: 20px; background: rgb(var(--surface-muted)); }
 .cl-home a:focus-visible, .cl-home button:focus-visible { outline: 3px solid rgb(var(--color-gold)); outline-offset: 3px; }
-
-/* When sheet: Morning / Afternoon / Evening on one row (Clean only; laundry keeps its own 2+1 tiles). */
-/* Shared with the laundry pickup When sheet via WhenClusters. */
-.cl-clusters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.cl-cluster { position: relative; box-sizing: border-box; min-width: 0; min-height: 80px; padding: 12px 6px; border-radius: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); box-shadow: var(--shadow-card); color: rgb(var(--color-ink)); transition: transform 150ms; }
-.cl-cluster:active { transform: scale(.98); }
-.cl-cluster:disabled { opacity: .4; transform: none; }
-.cl-cluster.is-on { border-color: rgb(var(--color-gold)); background: rgb(var(--color-gold) / .1); }
-.cl-cluster .ph-icon-chip { flex: none; width: 36px; min-width: 36px; height: 36px; }
-.cl-cluster-label { font-size: 15px; font-weight: 700; line-height: 1.2; white-space: nowrap; }

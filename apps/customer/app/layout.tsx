@@ -3,6 +3,7 @@ import "./account-auth.css";
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import "./globals.css";
+import "./booking-time.css";
 import "./food-theme.css";
 import "./pharmacy-theme.css";
 import "./buy-theme.css";

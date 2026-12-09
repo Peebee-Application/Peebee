@@ -1,6 +1,7 @@
 "use client";
 
-import { BookingPlaceField, BookingPlaceSuggestions } from "../../components/places/BookingPlaceField";
+import { DeliveryLocationPrompt } from "../../components/places/DeliveryLocationPrompt";
+import { BookingPlaceField } from "../../components/places/BookingPlaceField";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -145,6 +146,7 @@ function CartCheckout() {
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   // Where the bag goes: chosen on the map and remembered on this device. Never a default place.
   const delivery = useBagDeliveryPlace();
+  const [deliveryPromptOpen, setDeliveryPromptOpen] = useState(false);
   const [choosingPlace, setChoosingPlace] = useState(false);
   // The delivery fee is the server's, for this place and the chosen way. Checkout waits for it.
   const [deliveryMode, setDeliveryMode] = useState<BagDeliveryMode | undefined>(undefined);
@@ -180,6 +182,7 @@ function CartCheckout() {
   const goToStep = (next: BagCheckoutStep) => {
     if (next !== "bag" && !requireAccount()) return;
     setCheckoutError(null);
+    if (next === "delivery" && step === "bag") setDeliveryPromptOpen(true);
     pushedSteps.current.add(next);
     router.push(bagCheckoutHref(next));
   };
@@ -262,7 +265,7 @@ function CartCheckout() {
           }
         : step === "delivery"
           ? bagQuote.needsDestination
-            ? { tone: "step", label: "Set location", onClick: () => setChoosingPlace(true) }
+            ? { tone: "step", label: "Set location", onClick: () => setDeliveryPromptOpen(true) }
             : {
                 tone: "step",
                 label: "Review",
@@ -270,7 +273,7 @@ function CartCheckout() {
                 onClick: () => goToStep("review"),
               }
           : bagQuote.needsDestination
-            ? { tone: "step", label: "Set location", onClick: () => setChoosingPlace(true) }
+            ? { tone: "step", label: "Set location", onClick: () => setDeliveryPromptOpen(true) }
             : {
                 tone: "gold",
                 label: isSubmitting ? "Placing order…" : total == null ? "Please wait…" : "Place order",
@@ -470,8 +473,7 @@ function CartCheckout() {
         {step === "delivery" && (
           <>
             <section className="space-y-2" aria-label="Delivery location">
-              <BookingPlaceField label={delivery.place?.label || "Deliver to?"} onSearch={() => setChoosingPlace(true)} disabled={isSubmitting || !delivery.ready} />
-              <BookingPlaceSuggestions value={delivery.place} onPick={delivery.choose} disabled={isSubmitting || !delivery.ready} />
+              <BookingPlaceField label={delivery.place?.label || "Deliver to?"} onSearch={() => setDeliveryPromptOpen(true)} disabled={isSubmitting || !delivery.ready} />
             </section>
 
             <section className="rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 space-y-3 shadow-[var(--shadow-card)]" aria-label="How it's delivered">
@@ -488,7 +490,7 @@ function CartCheckout() {
                   onLastMileChange={setRelayLastMile}
                   meetStageId={relayMeetStageId}
                   onMeetStageChange={setRelayMeetStageId}
-                  onChooseLocation={() => setChoosingPlace(true)}
+                  onChooseLocation={() => setDeliveryPromptOpen(true)}
                   disabled={isSubmitting}
                 />
               </div>
@@ -543,6 +545,10 @@ function CartCheckout() {
           </div>
         )}
       </div>
+      {deliveryPromptOpen && !choosingPlace && step !== "bag" ? (
+        <DeliveryLocationPrompt place={delivery.place} onPick={delivery.choose}
+          onSearch={() => setChoosingPlace(true)} onClose={() => setDeliveryPromptOpen(false)} />
+      ) : null}
       {choosingPlace && (
         <PlaceFlow
           concept="shopping"

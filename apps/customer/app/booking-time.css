@@ -1,0 +1,53 @@
+/* Shared booking controls. Only time choices use the shorter corner radius. */
+.ride-chip.booking-time-pill { border-radius: 12px; min-height: 44px; }
+.ride-chip.booking-time-pill:disabled { opacity: .4; cursor: not-allowed; }
+.booking-time-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.booking-picker-disclosure, .booking-select {
+  min-width: 0;
+  border: 1px solid var(--border-faint);
+  border-radius: 16px;
+  background: rgb(var(--surface-card));
+  color: rgb(var(--color-ink));
+}
+.booking-select-trigger {
+  display: flex; width: 100%; min-height: 44px; gap: 8px; align-items: center;
+  padding: 8px 12px; text-align: left; font-size: 14px; font-weight: 650;
+  list-style: none; cursor: pointer;
+}
+.booking-select-trigger::-webkit-details-marker { display: none; }
+.booking-select-trigger strong { margin-inline-start: auto; }
+.booking-select-trigger > svg { flex: none; }
+.booking-select-trigger > svg:last-child { margin-inline-start: auto; }
+.booking-select-trigger[aria-expanded="true"] > svg:last-child,
+.booking-picker-disclosure[open] > summary > svg:last-child { transform: rotate(180deg); }
+.booking-picker-body { display: grid; gap: 12px; padding: 0 12px 12px; }
+.booking-calendar-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.booking-calendar-heading button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; }
+.booking-calendar-grid {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center;
+}
+.booking-calendar-weekday { font-size: 11px; font-weight: 650; padding-block: 6px; color: rgb(var(--color-ink-500)); }
+.booking-calendar-grid button {
+  min-height: 40px; border: 1px solid transparent; border-radius: 10px;
+  font-size: 14px; font-weight: 650;
+}
+.booking-calendar button:not(:disabled):hover, .booking-select-options button:not(:disabled):hover { background: rgb(var(--surface-muted)); }
+.booking-calendar button[aria-pressed="true"], .booking-select-options button[aria-pressed="true"] {
+  border-color: rgb(var(--color-gold)); background: rgb(var(--color-gold) / .17);
+}
+.booking-clock { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: start; }
+.booking-select-options { max-height: 176px; overflow-y: auto; overscroll-behavior-y: contain; padding: 4px; }
+.booking-select-options > button {
+  display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 6px 10px; border: 1px solid transparent; border-radius: 10px;
+  text-align: left; font-size: 14px;
+}
+.booking-calendar button:disabled, .booking-select-options button:disabled, .booking-time-apply:disabled { opacity: .4; cursor: not-allowed; }
+.booking-calendar button:focus-visible, .booking-select-trigger:focus-visible,
+.booking-select-options button:focus-visible, .booking-time-apply:focus-visible {
+  outline: 2px solid rgb(var(--color-gold)); outline-offset: -2px;
+}
+.booking-time-apply {
+  min-height: 44px; padding: 8px 12px; border-radius: 12px; font-size: 14px; font-weight: 750;
+  background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold));
+}
