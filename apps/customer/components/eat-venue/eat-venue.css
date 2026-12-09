@@ -44,11 +44,11 @@
 .fvh__label { margin: 0; font-size: 15px; line-height: 20px; font-weight: 700; letter-spacing: .01em; color: var(--fvh-label); }
 .fvh__title {
   margin: 8px 0 0;
-  font-family: var(--font-venue-display), Georgia, "Times New Roman", serif;
+  font-family: var(--font-page-title), Roboto, sans-serif;
   font-size: var(--fvh-title);
   line-height: 1.04;
-  font-weight: 700;
-  letter-spacing: -.01em;
+  font-weight: 800;
+  letter-spacing: -.025em;
   color: var(--fvh-ink);
 }
 .fvh__title span { display: block; }
