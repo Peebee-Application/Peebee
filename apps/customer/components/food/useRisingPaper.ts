@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PAPER_HEADER_GAP, rubberBand, springSettled, springStep } from "../../lib/dish-paper";
+import { PAPER_HEADER_GAP, pullUpRange, splitPull, followPull, springSettled, springStep } from "../../lib/dish-paper";
 
 /** True when the person asked their device for less motion. */
 export function usePrefersReducedMotion() {
@@ -33,13 +33,20 @@ export function useRisingPaper({ enabled }: { enabled: boolean }) {
   const suppressClick = useRef(false);
   const held = useRef(false);
   const maxLift = useRef(280);
+  const innerMax = useRef(0);
+  const inner = useRef(0);
 
   const apply = useCallback((value: number) => {
     lift.current = value;
     const paper = paperRef.current;
     const root = rootRef.current;
-    if (paper) paper.style.transform = value === 0 ? "" : `translate3d(0, ${-value}px, 0)`;
-    if (root) root.style.setProperty("--dish-lift", String(Math.max(0, Math.min(1, value / Math.max(1, maxLift.current)))));
+    const total = maxLift.current + innerMax.current;
+    const split = splitPull(value, maxLift.current);
+    inner.current = split.inner;
+    if (paper) paper.style.transform = split.paper === 0 ? "" : `translate3d(0, ${-split.paper}px, 0)`;
+    const scroller = paper?.querySelector<HTMLElement>(".menu-item-detail-card__scroll");
+    if (scroller) scroller.style.transform = split.inner === 0 ? "" : `translate3d(0, ${-split.inner}px, 0)`;
+    if (root) root.style.setProperty("--dish-lift", String(Math.max(0, Math.min(1, value / Math.max(1, total)))));
   }, []);
 
   const stopSpring = useCallback(() => { cancelAnimationFrame(frame.current); frame.current = 0; }, []);
@@ -47,14 +54,26 @@ export function useRisingPaper({ enabled }: { enabled: boolean }) {
   const measure = useCallback(() => {
     const paper = paperRef.current;
     const content = paper?.querySelector<HTMLElement>(".menu-item-detail-card__content");
-    const clip = paper?.parentElement;
-    if (paper && content && clip) {
-      // Only lift as far as there is content hidden below the nav bar; if everything fits, allow a tiny nudge.
-      const hidden = content.getBoundingClientRect().bottom - clip.getBoundingClientRect().bottom;
-      maxLift.current = hidden > 8 ? Math.min(hidden + 24, Math.max(120, paper.offsetTop - PAPER_HEADER_GAP)) : 14;
+    const root = rootRef.current;
+    const nav = root?.querySelector<HTMLElement>(".menu-item-deck__footer .customer-nav-shell");
+    if (paper && content && nav) {
+      const paperRect = paper.getBoundingClientRect();
+      const stageTop = Number.parseFloat(getComputedStyle(root ?? document.documentElement).paddingTop) || 0;
+      const range = pullUpRange({
+        // The content sits inside the inner-scroll wrapper, so its rect already includes the inner offset.
+        contentBottom: content.getBoundingClientRect().bottom,
+        lift: lift.current,
+        navTop: nav.getBoundingClientRect().top,
+        // The paper's layout top (its zigzag) with the current lift added back.
+        paperRestTop: paperRect.top + (lift.current - inner.current),
+        topLimit: Math.max(PAPER_HEADER_GAP, stageTop - 2),
+      });
+      maxLift.current = range.paperMax;
+      innerMax.current = range.innerMax;
       return;
     }
     maxLift.current = Math.max(120, (paper?.offsetTop ?? 360) - PAPER_HEADER_GAP);
+    innerMax.current = 0;
   }, []);
 
   const release = useCallback(() => {
@@ -83,8 +102,9 @@ export function useRisingPaper({ enabled }: { enabled: boolean }) {
   useEffect(() => { if (!enabled) { stopSpring(); raw.current = 0; velocity.current = 0; apply(0); } }, [enabled, apply, stopSpring]);
 
   const setRaw = useCallback((next: number) => {
-    raw.current = Math.max(-200, Math.min(next, maxLift.current * 8));
-    const value = rubberBand(raw.current, maxLift.current);
+    const total = maxLift.current + innerMax.current;
+    raw.current = Math.max(-200, Math.min(next, total * 8));
+    const value = followPull(raw.current, total);
     velocity.current = 0;
     apply(value);
   }, [apply]);

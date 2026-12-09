@@ -293,14 +293,18 @@ function MenuItemDeckCard({ item, position, isActive, dragOffset = 0, isDragging
 }) {
   const t = useTranslate();
   const photo = useMenuItemPhoto(item.id, !!item.photo_key, item.updated_at);
+  const step = expanded ? "100% - 1px" : "102%";
+  const far = expanded ? "200%" : "204%";
   const dragStyle: React.CSSProperties = isDragging && dragOffset !== 0 ? {
     transition: "none",
     transform: isActive
-      ? `translateX(calc(-50% + ${dragOffset}px)) translateY(-50%) scale(${1 - Math.min(0.08, Math.abs(dragOffset) * 0.0003)}) translateZ(0)`
+      ? `translateX(calc(-50% + ${dragOffset}px)) translateY(-50%)${expanded ? "" : ` scale(${1 - Math.min(0.08, Math.abs(dragOffset) * 0.0003)}) translateZ(0)`}`
       : position === "next"
-      ? `translateX(calc(-50% + 102% + ${dragOffset}px)) translateY(-50%) scale(${0.88 + (dragOffset < 0 ? Math.min(0.08, -dragOffset * 0.0003) : 0)}) rotateY(${-5 + (dragOffset < 0 ? 5 : 0)}deg) translateZ(-40px)`
+      ? `translateX(calc(-50% + ${step} + ${dragOffset}px)) translateY(-50%)${expanded ? "" : ` scale(${0.88 + (dragOffset < 0 ? Math.min(0.08, -dragOffset * 0.0003) : 0)}) rotateY(${-5 + (dragOffset < 0 ? 5 : 0)}deg) translateZ(-40px)`}`
       : position === "previous"
-      ? `translateX(calc(-50% - 102% + ${dragOffset}px)) translateY(-50%) scale(${0.88 + (dragOffset > 0 ? Math.min(0.08, dragOffset * 0.0003) : 0)}) rotateY(${5 - (dragOffset > 0 ? 5 : 0)}deg) translateZ(-40px)`
+      ? `translateX(calc(-50% - ${step} + ${dragOffset}px)) translateY(-50%)${expanded ? "" : ` scale(${0.88 + (dragOffset > 0 ? Math.min(0.08, dragOffset * 0.0003) : 0)}) rotateY(${5 - (dragOffset > 0 ? 5 : 0)}deg) translateZ(-40px)`}`
+      : (position === "far-next" || position === "far-previous") && expanded
+      ? `translateX(calc(-50% ${position === "far-next" ? "+" : "-"} ${far} + ${dragOffset}px)) translateY(-50%)`
       : undefined,
   } : {};
 
@@ -321,7 +325,9 @@ function MenuItemDeckCard({ item, position, isActive, dragOffset = 0, isDragging
           else onSelect(item);
         }
       }}
-      onClick={() => {
+      onClick={(event) => {
+        const deck = (event.currentTarget as HTMLElement).closest<HTMLElement>(".menu-item-deck");
+        if (deck?.dataset.swiped) { delete deck.dataset.swiped; return; }
         if (isActive) onToggleHero();
         else onSelect(item);
       }}
@@ -329,7 +335,7 @@ function MenuItemDeckCard({ item, position, isActive, dragOffset = 0, isDragging
       <div className="menu-item-deck__photo-box" aria-hidden="true">
         {photo ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img className="menu-item-deck__photo" src={photo} alt="" />
+          <img className="menu-item-deck__photo" src={photo} alt="" draggable={false} />
         ) : (
           <div className="menu-item-deck__photo--empty">
             <UtensilsCrossed size={48} />
@@ -511,6 +517,7 @@ function MenuItemDeck({
   const dragAxis = useRef<"x" | "y" | null>(null);
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  // A horizontal swipe must never count as the tap that opens or closes the full-bleed photo.
 
   useEffect(() => () => {
     if (wheelTimer.current) clearTimeout(wheelTimer.current);
@@ -524,7 +531,6 @@ function MenuItemDeck({
   }
 
   function handleWheel(event: React.WheelEvent<HTMLElement>) {
-    if (expanded) return;
     const delta = event.shiftKey && Math.abs(event.deltaX) < 12 ? event.deltaY : event.deltaX;
     if (Math.abs(delta) < 12 || (delta > 0 && index >= items.length - 1) || (delta < 0 && index === 0)) return;
     if (wheelLocked.current) return;
@@ -534,15 +540,16 @@ function MenuItemDeck({
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLElement>) {
-    if (expanded || !["ArrowRight", "ArrowLeft"].includes(event.key)) return;
+    if (!["ArrowRight", "ArrowLeft"].includes(event.key)) return;
     const delta = event.key === "ArrowRight" ? 1 : -1;
     move(delta as -1 | 1);
   }
 
   function handlePointerDown(event: React.PointerEvent<HTMLElement>) {
-    if (event.button !== 0 || expanded) return;
+    if (event.button !== 0) return;
     pointerStart.current = { x: event.clientX, y: event.clientY };
     dragAxis.current = null;
+    delete (event.currentTarget as HTMLElement).dataset.swiped;
   }
 
   function handlePointerMove(event: React.PointerEvent<HTMLElement>) {
@@ -580,6 +587,7 @@ function MenuItemDeck({
       setDragOffset(0);
       dragAxis.current = null;
 
+      if (Math.abs(dx) > 8) (event.currentTarget as HTMLElement).dataset.swiped = "true";
       if (dx < -40 && index < items.length - 1) {
         move(1);
       } else if (dx > 40 && index > 0) {
@@ -643,6 +651,13 @@ function MenuItemDeck({
           );
         })}
       </div>
+      {expanded && items.length > 1 && (
+        <div className="menu-item-deck__dots" aria-hidden="true">
+          {items.map((menuItem, i) => (
+            <span key={menuItem.id} className="menu-item-deck__dot" data-active={i === index ? "true" : undefined} />
+          ))}
+        </div>
+      )}
     </section>
   );
 }
