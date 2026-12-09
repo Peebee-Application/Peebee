@@ -1,0 +1,164 @@
+/* Eat venue homes (Restaurant, Kitchen, Street food, Bakery): one screen, no vertical scroll.
+   The screen fills the rounded casement (behind the floating dock) instead of scrolling inside it. */
+.customer-content-pane:has(.fvh) { overflow: hidden; }
+.customer-chrome-content:has(.fvh) { position: static; }
+
+.fvh {
+  /* Just above the floating dock (its clearance less a few px leaves a 16px gap). */
+  --fvh-bottom: calc(var(--customer-nav-content-gap, calc(87px + env(safe-area-inset-bottom))) - 4px);
+  --fvh-card-w: clamp(124px, 38cqw, 150px);
+  --fvh-card-h: clamp(168px, calc(var(--fvh-card-w) * 1.47), 214px);
+  --fvh-title: clamp(34px, 11.6cqw, 46px);
+  --fvh-label: #8a6c12;
+  --fvh-ink: #0a0a0a;
+  --fvh-sub: rgb(10 10 10 / .74);
+  --fvh-all: #3f4449;
+  --fvh-glow: 0 0 14px rgb(250 248 239 / .95);
+  --fvh-wash:
+    radial-gradient(130% 34% at 50% 104%, rgb(var(--color-gold) / .30), transparent 72%),
+    linear-gradient(180deg, rgb(250 248 239 / .94) 0%, rgb(250 248 239 / .78) 17%, rgb(250 248 239 / 0) 36%, rgb(250 248 239 / 0) 42%, rgb(250 248 239 / .82) 58%, rgb(250 248 239 / .96) 80%, rgb(250 248 239));
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  container-type: size;
+  isolation: isolate;
+  background: rgb(250 248 239);
+}
+:root[data-theme="dark"] .fvh {
+  --fvh-label: rgb(var(--color-gold-400));
+  --fvh-ink: #fff;
+  --fvh-sub: rgb(255 255 255 / .8);
+  --fvh-all: rgb(var(--color-gold-400));
+  --fvh-glow: 0 0 14px rgb(8 8 8 / .7);
+  --fvh-wash:
+    radial-gradient(130% 30% at 50% 104%, rgb(var(--color-gold) / .14), transparent 72%),
+    linear-gradient(180deg, rgb(8 8 8 / .86) 0%, rgb(8 8 8 / .58) 18%, rgb(8 8 8 / 0) 38%, rgb(8 8 8 / 0) 47%, rgb(8 8 8 / .72) 61%, rgb(8 8 8 / .95) 82%, rgb(8 8 8));
+  background: #080808;
+}
+.fvh__scene { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: center 40%; }
+.fvh__wash { position: absolute; inset: 0; z-index: -1; background: var(--fvh-wash); pointer-events: none; }
+
+.fvh__intro { padding: 24px 20px 0; }
+.fvh__label { margin: 0; font-size: 15px; line-height: 20px; font-weight: 700; letter-spacing: .01em; color: var(--fvh-label); }
+.fvh__title {
+  margin: 8px 0 0;
+  font-family: var(--font-venue-display), Georgia, "Times New Roman", serif;
+  font-size: var(--fvh-title);
+  line-height: 1.04;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  color: var(--fvh-ink);
+}
+.fvh__title span { display: block; }
+.fvh__sub { margin: 12px 0 0; max-width: 300px; font-size: 15px; line-height: 21px; font-weight: 500; color: var(--fvh-sub); }
+
+.fvh__dishes { position: absolute; inset-inline: 0; bottom: var(--fvh-bottom); }
+.fvh__head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 0 20px; margin-bottom: 12px; }
+.fvh__head { text-shadow: var(--fvh-glow); }
+.fvh__head h2 { margin: 0; font-size: 19px; line-height: 24px; font-weight: 800; color: var(--fvh-ink); }
+.fvh__all { min-height: 32px; display: inline-flex; align-items: center; font-size: 14px; font-weight: 700; color: var(--fvh-all); }
+.fvh__rail {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0 20px 4px;
+  scroll-padding-inline: 20px;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.fvh__rail::-webkit-scrollbar { display: none; }
+.fvh__slot { flex: none; scroll-snap-align: start; }
+.fvh__empty {
+  margin: 0 20px; min-height: 56px; display: flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 20px; font-size: 15px; font-weight: 700; color: var(--fvh-ink);
+  background: rgb(255 255 255 / .72); backdrop-filter: blur(12px);
+}
+:root[data-theme="dark"] .fvh__empty { background: rgb(26 26 26 / .78); }
+
+/* Dish card: full photo, dark gradient base, prep time top-left, badge top-right. */
+.fvh-card {
+  position: relative; display: block; width: var(--fvh-card-w); height: var(--fvh-card-h);
+  border-radius: 22px; overflow: hidden; isolation: isolate; color: #fff;
+  background: #1c1c1c; box-shadow: 0 10px 24px rgb(0 0 0 / .18);
+}
+:root[data-theme="dark"] .fvh-card { box-shadow: 0 10px 26px rgb(0 0 0 / .5), inset 0 0 0 1px rgb(255 255 255 / .06); }
+.fvh-card--ghost { flex: none; background: rgb(255 255 255 / .5); box-shadow: none; animation: fvh-pulse 1.4s ease-in-out infinite; }
+:root[data-theme="dark"] .fvh-card--ghost { background: rgb(255 255 255 / .08); }
+@keyframes fvh-pulse { 50% { opacity: .55; } }
+.fvh-card__hit { position: absolute; inset: 0; z-index: 2; border-radius: inherit; }
+.fvh-card__hit:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: -2px; }
+.fvh-card__media { position: absolute; inset: 0; z-index: -1; display: grid; place-items: center; color: rgb(var(--color-gold)); }
+.fvh-card__media img { width: 100%; height: 100%; object-fit: cover; }
+/* Dark gradient base, lightened so the frosted base below carries the contrast. */
+.fvh-card__media::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(0 0 0 / .18) 0%, rgb(0 0 0 / 0) 24%, rgb(0 0 0 / 0) 36%, rgb(0 0 0 / .40) 62%, rgb(0 0 0 / .64) 100%); }
+/* Frosted-glass base behind the title, description, price and Add +: a blurred copy of the card photo
+   (12px) with a slight dark tint, masked so it fades in from ~45% of the card height with no hard edge.
+   The photo above it stays sharp. A blurred copy is used instead of backdrop-filter because Chrome
+   drops backdrop-filter inside a masked layer. Works the same at every card size and in both themes. */
+.fvh-card__frost {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, transparent 45%, rgb(0 0 0 / .3) 56%, rgb(0 0 0 / .8) 66%, #000 74%, #000 100%);
+  mask-image: linear-gradient(180deg, transparent 45%, rgb(0 0 0 / .3) 56%, rgb(0 0 0 / .8) 66%, #000 74%, #000 100%);
+}
+.fvh-card__frost-img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;
+  /* Scale up so the blur's soft edge stays outside the card. */
+  transform: scale(1.12);
+  filter: blur(12px);
+}
+.fvh-card__frost::after { content: ""; position: absolute; inset: 0; background: rgb(8 8 8 / .22); }
+
+.fvh-card__time, .fvh-card__badge {
+  position: absolute; top: 8px; z-index: 1; display: inline-flex; align-items: center; gap: 3px;
+  height: 22px; padding: 0 7px; border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 800; white-space: nowrap;
+}
+.fvh-card__time { left: 8px; color: #fff; background: rgb(10 10 10 / .55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.fvh-card__badge { right: 8px; color: #1a1405; background: rgb(var(--color-gold-400)); }
+.fvh-card__body { position: absolute; inset-inline: 0; bottom: 0; z-index: 1; display: flex; flex-direction: column; padding: 0 10px 10px; pointer-events: none; }
+.fvh-card__name { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 19px; font-weight: 800; }
+.fvh-card__desc {
+  margin-top: 2px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: 11px; line-height: 14px; color: rgb(255 255 255 / .78);
+}
+.fvh-card__row { margin-top: 8px; display: flex; align-items: flex-end; justify-content: space-between; gap: 6px; }
+.fvh-card__price { display: flex; flex-direction: column; min-width: 0; }
+.fvh-card__price small { white-space: nowrap; font-size: 9.5px; line-height: 12px; font-weight: 700; color: rgb(255 255 255 / .72); }
+.fvh-card__price b { font-size: 16px; line-height: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.fvh-card__add {
+  pointer-events: auto; position: relative; z-index: 3; flex: none;
+  min-height: 32px; display: inline-flex; align-items: center; gap: 3px; padding: 0 11px;
+  border-radius: 999px; background: #fff; color: #0a0a0a; font-size: 13px; font-weight: 800;
+  transition: transform .15s ease, background-color .2s ease;
+}
+.fvh-card__add:active { transform: scale(.93); }
+.fvh-card__add:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
+.fvh-card__add[data-added] { background: rgb(var(--color-gold-400)); color: #1a1405; }
+.fvh-card__add[aria-disabled="true"] { opacity: .6; font-size: 11.5px; padding: 0 9px; }
+
+/* Short screens (e.g. 375x667): smaller headline and cards so everything still fits. */
+@container (max-height: 660px) {
+  .fvh__intro, .fvh__dishes { --fvh-title: clamp(30px, 9.6cqw, 36px); --fvh-card-w: clamp(128px, 36cqw, 138px); --fvh-card-h: 180px; }
+  .fvh-card__time, .fvh-card__badge { top: 7px; height: 20px; padding: 0 6px; font-size: 9.5px; gap: 2px; }
+  .fvh-card__time { left: 7px; }
+  .fvh-card__badge { right: 7px; }
+  .fvh-card__body { padding: 0 8px 8px; }
+  .fvh-card__name { font-size: 14px; }
+  .fvh-card__row { margin-top: 6px; }
+  .fvh-card__price b { font-size: 15px; }
+  .fvh-card__add { min-height: 30px; padding: 0 9px; font-size: 12px; }
+  .fvh__intro { padding-top: 16px; }
+  .fvh__title { margin-top: 4px; }
+  .fvh__sub { margin-top: 8px; font-size: 14px; line-height: 19px; }
+  .fvh__head { margin-bottom: 8px; }
+  .fvh__head h2 { font-size: 17px; }
+}
+@container (max-height: 540px) {
+  .fvh__dishes { --fvh-card-h: 150px; }
+  .fvh__sub { display: none; }
+  .fvh-card__desc { -webkit-line-clamp: 1; }
+}
