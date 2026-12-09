@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { VenueLogoButton } from "../../../components/food/VenueLogoButton";
 import { ShareButton } from "../../../components/ShareButton";
 import { PlaceFlow } from "../../../components/PlaceFlow";
 import { placeFields, type Place } from "../../../lib/places";
@@ -679,6 +680,7 @@ function ItemDetailPage({
   cartCount,
   thisName,
   restaurantId,
+  logoKey,
   onBack,
   isDemo = false,
   isOpen = true,
@@ -694,6 +696,7 @@ function ItemDetailPage({
   cartCount: number;
   thisName?: string;
   restaurantId: string;
+  logoKey?: string | null;
   onBack: () => void;
   isDemo?: boolean;
   isOpen?: boolean;
@@ -750,7 +753,10 @@ function ItemDetailPage({
         {/* The header strip appears with the full-bleed photo; back lives in the bottom bar. */}
         <div className="menu-item-header-scrim" aria-hidden="true" />
         <div className="menu-item-floating-controls">
-          <span className="menu-item-floating-controls__title" aria-hidden={!expanded}>{thisName ?? activeItem.name}</span>
+          <div className="menu-item-floating-controls__venue">
+            <VenueLogoButton restaurantId={restaurantId} name={thisName} logoKey={logoKey} />
+            <span className="menu-item-floating-controls__title" aria-hidden={!expanded}>{thisName ?? activeItem.name}</span>
+          </div>
           <div className="flex items-center gap-2">
             <ShareButton
               target={{
@@ -1344,6 +1350,7 @@ export default function RestaurantPage() {
           cartCount={orderItemCount}
           thisName={restaurant.name}
           restaurantId={id}
+          logoKey={restaurant.logo_key}
           onBack={() => router.push(`/restaurants/${id}`)}
           isDemo={restaurant.is_demo}
           isOpen={!!restaurant.is_open}
