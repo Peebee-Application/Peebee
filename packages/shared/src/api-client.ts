@@ -3435,6 +3435,8 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async foodRestaurantTrust(id:string){return request<import("./food-feedback.js").FoodRestaurantTrust>(`/v1/restaurants/${encodeURIComponent(id)}/trust`);},
     async foodItemFeedback(id:string,itemId:string){return request<import("./food-feedback.js").FoodItemFeedback>(`/v1/restaurants/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}/reviews`);},
     async saveFoodItemReview(id:string,itemId:string,input:{orderId:string;rating:number;comment:string;recommended:boolean}){return request<{ok:true}>(`/v1/restaurants/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}/review`,{method:"PUT",body:JSON.stringify(input)});},
+    /** Like or recommend a dish (on) or take it back (off). Idempotent. */
+    async setFoodItemReaction(id:string,itemId:string,kind:import("./food-feedback.js").FoodItemReactionKind,on:boolean){return request<import("./food-feedback.js").FoodItemReactionState&{ok:true}>(`/v1/restaurants/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}/reactions/${kind}`,{method:on?"PUT":"DELETE"});},
     async adminPersonPhoto(kind: "riders" | "customers" | "restaurants" | "merchants", id: string): Promise<Blob> {
       const res=await f(`${root}/v1/admin/people/${kind}/${encodeURIComponent(id)}/photo`,{headers:authHeaders()});
       if (!res.ok) throw new Error("Photo unavailable");
