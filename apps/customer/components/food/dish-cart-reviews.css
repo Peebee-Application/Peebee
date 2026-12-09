@@ -13,6 +13,7 @@
   --dish-rv-line: 10 10 10;
   --dish-rv-shade: rgb(0 0 0 / .18);
   --dish-push-ease: cubic-bezier(.32, .72, 0, 1);
+  --dish-push-ms: 440ms;
   --dish-reveal-h: 380px;
   --dish-drawer-w: min(330px, calc(100vw - 60px));
   /* The app column is centred and at most 32rem wide on big screens. */
@@ -44,8 +45,13 @@
 }
 
 /* ---- The page push (lift for the cart, slide left for reviews). Corners stay square. ---- */
-.menu-item-detail-page { transition: transform 440ms var(--dish-push-ease), box-shadow 440ms ease; }
-.menu-item-detail-page[data-push] { z-index: 2; }
+/* Open and close share one duration and easing (--dish-push-ms / --dish-push-ease) with the cart panel
+   and the reviews drawer, so the page and the panel it uncovers always move together. */
+.menu-item-detail-page {
+  /* Above the panels it uncovers (z-index 1), so an anti-aliased seam never shows the panel over the page. */
+  z-index: 2;
+  transition: transform var(--dish-push-ms) var(--dish-push-ease), box-shadow var(--dish-push-ms) ease;
+}
 .menu-item-detail-page[data-push="cart"] { transform: translateY(calc(-1 * var(--dish-reveal-h))); box-shadow: 0 22px 44px -14px rgb(0 0 0 / .55); }
 .menu-item-detail-page[data-push="reviews"] { transform: translateX(calc(-1 * var(--dish-drawer-w))); }
 .dish-push-catch { position: absolute; inset: 0; z-index: 60; width: 100%; background: transparent; cursor: pointer; }
@@ -57,10 +63,25 @@
 
 /* ---- Add-to-cart reveal (dark, like the full cart sheet) ---- */
 .dish-reveal {
-  position: fixed; z-index: 1; bottom: 0; left: var(--dish-column-edge); right: var(--dish-column-edge);
-  height: var(--dish-reveal-h); overflow: hidden; padding: 26px 20px 0;
+  position: absolute; bottom: 0; left: 0; right: 0;
+  height: 100%; overflow: hidden; padding: 26px 20px 0;
   background: radial-gradient(ellipse 220px 180px at 100% 0%, rgb(var(--color-gold) / .14), transparent 80%) #0e0e0e;
   color: #f5f5f5;
+}
+/* Closed: parked just below the bottom edge. It rises in and drops out together with the page's lift. */
+.dish-reveal {
+  visibility: hidden;
+  transform: translate3d(0, 100%, 0);
+  transition:
+    transform var(--dish-push-ms) var(--dish-push-ease),
+    visibility 0s linear var(--dish-push-ms);
+}
+.dish-reveal[data-open] {
+  visibility: visible;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform var(--dish-push-ms) var(--dish-push-ease),
+    visibility 0s linear 0s;
 }
 .dish-reveal__timer {
   position: absolute; top: 0; left: 0; right: 0; height: 3px; background: rgb(var(--color-gold));
@@ -116,13 +137,27 @@
 .dish-rv-trigger svg { color: rgb(var(--color-gold)); fill: rgb(var(--color-gold)); }
 
 /* ---- Reviews drawer ---- */
+.dish-push-clip { position: fixed; z-index: 1; overflow: hidden; pointer-events: none; }
+.dish-push-clip--side { top: 0; bottom: 0; right: var(--dish-column-edge); width: var(--dish-drawer-w); }
+.dish-push-clip--bottom { bottom: 0; left: var(--dish-column-edge); right: var(--dish-column-edge); height: var(--dish-reveal-h); }
+.dish-push-clip > * { pointer-events: auto; }
 .dish-rv-drawer {
-  position: fixed; z-index: 1; top: 0; bottom: 0; right: var(--dish-column-edge); width: var(--dish-drawer-w);
+  position: absolute; top: 0; bottom: 0; right: 0; width: 100%;
   overflow: hidden; background: var(--dish-rv-bg); color: rgb(var(--dish-rv-ink));
-  visibility: hidden; transition: visibility 0s 460ms;
-  transform: translateZ(0);
+  visibility: hidden;
+  /* Closed: parked just past the right edge of the app column. It slides in from there with the page. */
+  transform: translate3d(100%, 0, 0);
+  transition:
+    transform var(--dish-push-ms) var(--dish-push-ease),
+    visibility 0s linear var(--dish-push-ms);
 }
-.dish-rv-drawer[data-open] { visibility: visible; transition-delay: 0s; }
+.dish-rv-drawer[data-open] {
+  visibility: visible;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform var(--dish-push-ms) var(--dish-push-ease),
+    visibility 0s linear 0s;
+}
 /* The pushed page casts a soft shadow on the drawer's left edge. */
 .dish-rv-drawer::before {
   content: ""; position: absolute; z-index: 6; top: 0; bottom: 0; left: 0; width: 44px; pointer-events: none;

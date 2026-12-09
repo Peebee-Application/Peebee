@@ -773,7 +773,7 @@ function ItemDetailPage({
       </main>
       {push && <button type="button" className="dish-push-catch" aria-label={push === "cart" ? "Back to the dish" : "Close reviews"} onClick={closePush} />}
     </div>
-    <DishCartReveal key={revealBefore?.run ?? 0} open={push === "cart" && !cartOpen} lines={cartLines} addedKey={addedLine?.key ?? null} renderPhoto={renderCartPhoto} />
+    <DishCartReveal run={revealBefore?.run ?? 0} open={push === "cart" && !cartOpen} lines={cartLines} addedKey={addedLine?.key ?? null} renderPhoto={renderCartPhoto} />
     <DishReviewsDrawer open={push === "reviews"} itemName={activeItem.name} state={feedbackState} onClose={closePush} />
     </>
   );
