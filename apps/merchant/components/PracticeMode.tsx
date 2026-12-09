@@ -1,4 +1,6 @@
 "use client";
+import { providerPath } from "@peebee/shared/provider-path";
+
 
 import {
   exitPracticeMode,
@@ -21,7 +23,7 @@ export function PracticeModeCard({ role }: { role: PracticeRole }) {
   const [available, setAvailable] = useState<boolean | null>(null);
   useEffect(() => { api.getSettings().then(({ settings }) => setAvailable(settings.practiceModeEnabled)).catch(() => setAvailable(false)); }, []);
   if (available == null) return null;
-  function start() { void launchPractice(role).then((path) => window.location.assign(path)); }
+  function start() { void launchPractice(role).then((path) => window.location.assign(providerPath(path))); }
   return (
     <section data-practice-role={role} className="flex flex-col gap-3.5 rounded-[26px] border-2 border-sky-400/40 bg-sky-500/[.09] p-[18px]">
       <div className="flex items-center gap-3.5">
@@ -36,15 +38,15 @@ export function PracticeModeCard({ role }: { role: PracticeRole }) {
 export function PracticeModeGuard({ role, pathname }: { role: PracticeRole; pathname: string }) {
   useEffect(() => {
     if (!isPracticeMode()) return;
-    if (pathname === "/practice") { window.location.replace(practiceStartPath(role)); return; }
-    api.getSettings().then(({ settings }) => { if (!settings.practiceModeEnabled) { exitPracticeMode(role); window.location.replace("/account"); } }).catch(() => undefined);
+    if (pathname === "/practice") { window.location.replace(providerPath(practiceStartPath(role))); return; }
+    api.getSettings().then(({ settings }) => { if (!settings.practiceModeEnabled) { exitPracticeMode(role); window.location.replace(providerPath("/account")); } }).catch(() => undefined);
   }, [pathname, role]);
   return null;
 }
 
 /** Blue screen border + "Practice mode" tab (shared); its X leaves practice. */
 export function PracticeModeBanner({ role }: { role: PracticeRole }) {
-  async function exit() { const completed = isPracticeJourneyComplete(role); exitPracticeMode(role); if (completed) await api.completePractice(role).catch(() => undefined); window.location.replace("/account"); }
+  async function exit() { const completed = isPracticeJourneyComplete(role); exitPracticeMode(role); if (completed) await api.completePractice(role).catch(() => undefined); window.location.replace(providerPath("/account")); }
   return <PracticeModeFrame onExit={exit} />;
 }
 
@@ -53,7 +55,7 @@ export function PracticeModePrompt({ role }: { role: PracticeRole }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (isPracticeMode()) return; api.getPracticeStatus(role).then(({ practice }) => { if (!practice.shouldPrompt) return; setOpen(true); void api.markPracticePrompted(role).catch(() => undefined); }).catch(() => undefined); }, [role]);
   if (!open) return null;
-  function start() { void launchPractice(role).then((path) => window.location.assign(path)); }
+  function start() { void launchPractice(role).then((path) => window.location.assign(providerPath(path))); }
   async function neverRemind() { setBusy(true); await api.dismissPracticeReminder(role).catch(() => undefined); setOpen(false); setBusy(false); }
   return <PracticePromptDialog
     id={`practice-prompt-${role}`}

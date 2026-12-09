@@ -1,4 +1,5 @@
 import {persistSecuritySession} from './security-session.js';
+import {providerWorkspaceHeaders} from './provider-path.js';
 import {completeSecurityCheck,openAccountSecurity} from './security-dialog.js';
 import type { AttentionParty, AttentionSettings, AttentionSignal, FollowUpMessage, FollowUpMessagePreview } from "./attention.js";
 import type { PublicReceipt } from "./receipt.js";
@@ -408,7 +409,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
 
   function authHeaders(): Record<string, string> {
     const token = getToken?.();
-    return token ? { Authorization: `Bearer ${token}` } : {};
+    return token ? { Authorization: `Bearer ${token}`, ...providerWorkspaceHeaders() } : {};
   }
 
   async function json<T>(res: Response, anonymous = false): Promise<T> {
@@ -514,6 +515,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
   }
 
   return {
+    providerAccounts: () => request<import('./provider-workspaces.js').ProviderDirectory>('/v1/providers/accounts'),
+    providerSession: (role: 'customer' | 'rider') => request<{token: string; user: AuthUser}>('/v1/providers/session', {method: 'POST', body: JSON.stringify({role})}),
+    providerFuelSession: (accountId: string, kind:'manager'|'attendant') => request<{token:string; kind:'manager'|'attendant'; outletId:string}>('/v1/providers/fuel/session',{method:'POST',body:JSON.stringify({accountId,kind})}),
+    providerConnectFuel: (fuelToken:string) => request<{ok:true}>('/v1/providers/fuel/connect',{method:'POST',body:JSON.stringify({fuelToken,consent:true})}),
+    providerLogin: (identifier: string, password: string) => request<{token: string; user: AuthUser}>('/v1/auth/login', {method: 'POST', body: JSON.stringify({identifier,password,role:'customer'})}),
     getUnreadFollowUpMessage: () => request<{ message: FollowUpMessagePreview | null }>("/v1/attention/messages/unread"),
     getFollowUpMessages: (orderId: string, recipientId: string) => request<{ messages: FollowUpMessage[] }>(`/v1/orders/${encodeURIComponent(orderId)}/follow-up/messages/${encodeURIComponent(recipientId)}`),
     readFollowUpMessages: (orderId: string, recipientId: string) => request<{ ok: boolean }>(`/v1/orders/${encodeURIComponent(orderId)}/follow-up/messages/${encodeURIComponent(recipientId)}/read`, { method: "POST", body: "{}" }),

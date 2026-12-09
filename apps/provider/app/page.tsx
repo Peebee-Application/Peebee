@@ -1,9 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { PROVIDER_TYPES, type ProviderDirectory, type ProviderType } from "@peebee/shared/provider-workspaces";
-import { ApiError, request, TOKEN_KEY } from "../lib/api";
+import { ApiError, api, TOKEN_KEY } from "../lib/api";
+import { AccountLogin } from "@peebee/shared/account-login";
+import { AccountGoogleButton } from "@peebee/shared/account-google";
+import { ProviderHeader } from "@peebee/shared/provider-host";
+import Link from "next/link";
+import { prepareProviderIdentity } from "@peebee/shared/provider-path";
 
 type User = { id: string; name: string; role: string };
 type Tab = "services" | "workspace" | "account";
@@ -15,7 +19,6 @@ export default function ProviderHome() {
   const [ready, setReady] = useState(false);
   const [selected, setSelected] = useState<ProviderType | null>(null);
   const [tab, setTab] = useState<Tab>("services");
-  const [register, setRegister] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const epoch = useRef(0);
@@ -24,6 +27,11 @@ export default function ProviderHome() {
   const clearSession = useCallback(() => {
     ++epoch.current;
     localStorage.removeItem(TOKEN_KEY);
+    for (const name of ['merchant','restaurant','rider','partner','work','learn','pharmacy','gas']) {
+      for (const key of Object.keys(localStorage)) if (key.startsWith(`peebee_${name}_`)) localStorage.removeItem(key);
+    }
+    sessionStorage.removeItem('peebee_provider_workspace');
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith('peebee_gas_')) sessionStorage.removeItem(key);
     setToken(null); setUser(null); setDirectory(null); setSelected(null); setTab("services");
     setBusy(false);
   }, []);
@@ -33,12 +41,12 @@ export default function ProviderHome() {
     setBusy(true); setError("");
     try {
       const [me, data] = await Promise.all([
-        request<{ user: User }>("/auth/me", session),
-        request<ProviderDirectory>("/providers/accounts", session),
+        api.me(),
+        api.providerAccounts(),
       ]);
       if (current !== epoch.current) return;
-      setUser(me.user); setDirectory(data); setToken(session);
-      localStorage.setItem(TOKEN_KEY, session);
+      prepareProviderIdentity(me.user.id);
+      setUser(me.user); setDirectory(data); setToken(localStorage.getItem(TOKEN_KEY) ?? session);
     } catch (cause) {
       if (current !== epoch.current) return;
       if (cause instanceof ApiError && cause.status === 401) clearSession();
@@ -60,45 +68,41 @@ export default function ProviderHome() {
     return () => { active = false; invalidateRequests(); };
   }, [load, invalidateRequests]);
 
-  async function authenticate(form: FormData) {
-    setBusy(true); setError("");
-    try {
-      const identifier = String(form.get("identifier") ?? "").trim();
-      const password = String(form.get("password") ?? "");
-      const result = await request<{ token: string }>(register ? "/auth/register" : "/auth/login", null,
-        register ? { name: String(form.get("name") ?? "").trim(), email: identifier, password, role: "customer" }
-          : { identifier, password, role: "customer" });
-      setToken(result.token);
-      localStorage.setItem(TOKEN_KEY, result.token);
-      await load(result.token);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not sign in."); }
-    finally { setBusy(false); }
+  async function acceptSession(result: {token: string}) {
+    localStorage.setItem(TOKEN_KEY, result.token);
+    setToken(result.token);
+    const next = new URLSearchParams(window.location.search).get("next");
+    if (next && /^\/(merchant|food|rider|car|work|learn|gas|pharmacy)(\/|$)/.test(next) && !next.includes("\\")) {
+      window.location.assign(next);
+      return;
+    }
+    await load(result.token);
   }
+  const googleSignIn = useCallback(async (credential: string) => {
+    const result = await api.googleAuth(credential, "customer");
+    localStorage.setItem(TOKEN_KEY, result.token);
+    setToken(result.token);
+    await load(result.token);
+  }, [load]);
 
   const provider = PROVIDER_TYPES.find(type => type.key === selected);
   const accounts = directory?.accounts.filter(account => account.type === selected) ?? [];
 
-  return <div className="app">
-    <header><Link className="brand" href="/">peebee <span>provider</span></Link>
-      {user && <button className="switch" onClick={() => setTab("services")}>{provider?.name ?? "Choose service"} <span aria-hidden="true">⌄</span></button>}
-    </header>
+  if (ready && !token) return <AccountLogin title="Your work, connected."
+    description="One account for every service you provide on Peebee."
+    login={async (identifier, password) => acceptSession(await api.providerLogin(identifier, password))}
+    register={async input => acceptSession(await api.register({...input, role: "customer"}))}
+    renderGoogle={onNotice => <AccountGoogleButton signIn={googleSignIn} variant="pill" onNotice={onNotice} />} />;
+
+  return <div className="app provider-host">
+    <ProviderHeader force service={selected ?? undefined} />
     <main id="main">
       {error && <div role="alert" className="notice">{error} {token && <button disabled={busy} onClick={() => void load(token)}>Try again</button>}</div>}
-      {!ready ? <p role="status">Loading…</p> : !token ? <section className="auth">
-        <p className="eyebrow">ONE PEEBEE. ALL YOUR SERVICES.</p>
-        <h1>Your work,<br />in one place.</h1>
-        <p className="muted">Sell, deliver, teach or offer a service. Start with your Peebee account.</p>
-        <form action={authenticate}>
-          {register && <label>Your name<input name="name" autoComplete="name" required /></label>}
-          <label>{register ? "Email" : "Email or phone"}<input name="identifier" type={register ? "email" : "text"} autoComplete="username" required /></label>
-          <label>Password<input name="password" type="password" autoComplete={register ? "new-password" : "current-password"} required /></label>
-          <button className="primary" disabled={busy}>{busy ? "Please wait…" : register ? "Create account" : "Sign in"}</button>
-        </form>
-        <button className="text-button" disabled={busy} onClick={() => { setRegister(!register); setError(""); }}>{register ? "Already have an account? Sign in" : "New to Peebee? Create an account"}</button>
-      </section> : !directory || !user ? <section><h1>Your provider accounts</h1><p role="status">{busy ? "Loading your services…" : "Your accounts could not be loaded. Please try again."}</p><button onClick={() => { clearSession(); setBusy(false); }}>Sign out</button></section>
+      {!ready ? <p role="status">Loading…</p> : !directory || !user ? <section><h1>Your provider accounts</h1><p role="status">{busy ? "Loading your services…" : "Your accounts could not be loaded. Please try again."}</p><button onClick={() => { clearSession(); setBusy(false); }}>Sign out</button></section>
         : tab === "services" ? <section>
           <p className="eyebrow">YOUR PROVIDER SPACE</p><h1>What would you<br />like to provide?</h1>
           <p className="muted">Choose a service to continue. You can use more than one with the same Peebee identity.</p>
+          {!directory.providerEnabled && <p className="notice">The Provider app is awaiting activation by Peebee Admin.</p>}
           <div className="service-grid">{PROVIDER_TYPES.map(type => {
             const mine = directory.accounts.filter(account => account.type === type.key);
             return <button className="service" key={type.key} aria-pressed={selected === type.key} onClick={() => { setSelected(type.key); setTab("workspace"); }}>
@@ -111,21 +115,22 @@ export default function ProviderHome() {
           <p className="eyebrow">YOUR WORKSPACE</p><h1>{provider.name}</h1><p className="muted">{provider.description}</p>
           <div className="account-list">{accounts.map(account => <article key={`${account.id}:${account.membership}`} className="account-card">
             <h2>{account.name}</h2><p>{account.membership} · {account.status.replaceAll("_", " ")}</p>
+            {directory.providerEnabled && directory.enabled[provider.key] && <a className="primary" href={`/${provider.key}?providerAccount=${encodeURIComponent(account.id)}&providerMembership=${encodeURIComponent(account.membership)}`}>Open workspace</a>}
           </article>)}</div>
-          {!accounts.length && <p>{directory.discovery[provider.key] === "separate_login" ? "Fuel stations use a station code and PIN. Continue to station sign-in to access your outlet." : directory.discovery[provider.key] === "upgrade_pending" ? "Account lookup needs a database update. You can still check your account in the existing service app." : "No linked account was found for this service. Continue to its app to complete your provider setup."}</p>}
+          {!accounts.length && <p>{directory.discovery[provider.key] === "separate_login" ? "Fuel stations use a station code and PIN. Open the station workspace to connect your outlet." : directory.discovery[provider.key] === "upgrade_pending" ? "Account lookup is being upgraded. You can check your account in its workspace." : "No linked account was found for this service. Open its workspace to complete your provider setup."}</p>}
           <div className="notice"><h2>Your service requirements</h2><p>Each service keeps its own application, documents and approval. Your status in another service does not approve this account.</p></div>
-          {directory.enabled[provider.key] ? <a className="primary" href={provider.origin} rel="noreferrer">Continue to {provider.name.toLowerCase()} app ↗</a> : <p className="notice">This service is currently unavailable. Availability is managed by Peebee Admin.</p>}
-          <p className="muted small">During the transition, service tools open in their existing app and may ask you to sign in again.</p>
+          {directory.providerEnabled && directory.enabled[provider.key] ? <a className="primary" href={`/${provider.key}`}>{accounts.length ? "Open service home" : "Set up this service"}</a> : <p className="notice">This service is currently unavailable. Availability is managed by Peebee Admin.</p>}
         </section> : <section><p className="eyebrow">PEEBEE ACCOUNT</p><h1>{user.name}</h1>
           <p className="muted">Your provider accounts share your Peebee identity. Each business or service keeps its own membership and approval.</p>
-          <button disabled={busy} onClick={() => void load(token)}>Refresh linked accounts</button>
-          <button className="text-button" disabled={busy} onClick={async () => { setBusy(true); try { await request("/auth/logout", token, {}); clearSession(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not sign out."); } finally { setBusy(false); } }}>Sign out</button>
+          <p><Link href="/verify">Verify email or phone</Link></p>
+          <button disabled={busy || !token} onClick={() => { if (token) void load(token); }}>Refresh linked accounts</button>
+          <button className="text-button" disabled={busy} onClick={async () => { setBusy(true); try { await api.logout(); clearSession(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not sign out."); } finally { setBusy(false); } }}>Sign out</button>
         </section>}
     </main>
-    {token && user && <nav aria-label="Provider navigation">
+    {token && user && <nav aria-label="Provider navigation" className="customer-nav"><div className="customer-nav-capsule">
       <button aria-current={tab === "services" ? "page" : undefined} onClick={() => setTab("services")}>Services</button>
       {provider && <button aria-current={tab === "workspace" ? "page" : undefined} onClick={() => setTab("workspace")}>{provider.name}</button>}
       <button aria-current={tab === "account" ? "page" : undefined} onClick={() => setTab("account")}>Account</button>
-    </nav>}
+    </div></nav>}
   </div>;
 }

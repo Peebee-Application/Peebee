@@ -4,7 +4,8 @@ import { resetNotificationSnapshots } from "@peebee/shared";
 
 import type { AuthUser, Merchant } from "@peebee/shared";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { api, errorMessage, TOKEN_KEY, USER_KEY } from "./api";
+import { api, errorMessage, TOKEN_KEY, USER_KEY, getSelectedMerchant } from "./api";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 type AuthState = {
   user: AuthUser | null;
@@ -38,7 +39,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const raw = localStorage.getItem(USER_KEY);
       if (raw) setUser(JSON.parse(raw) as AuthUser);
-      setSelectedId(localStorage.getItem("peebee_merchant_selected"));
+      setSelectedId(getSelectedMerchant());
     } finally {
       setReady(true);
     }
@@ -109,6 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     ++refreshEpoch.current;
     setMerchantsReady(false);
     localStorage.setItem("peebee_merchant_selected", id);
+    if (providerHosted) sessionStorage.setItem("peebee_merchant_selected", id);
     setSelectedId(id);
   }, [selectedId]);
 

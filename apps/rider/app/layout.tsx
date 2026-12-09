@@ -1,3 +1,6 @@
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ProviderZone } from "@peebee/shared/provider-host";
+import "@peebee/shared/provider-host.css";
 import '@peebee/shared/auth.css';
 import localFont from "next/font/local";
 import type { Metadata, Viewport } from "next";
@@ -37,9 +40,9 @@ const THEME_INIT_SCRIPT = `
 `;
 
 export const metadata: Metadata = {
-  title: "Peebee Rider",
+  title: providerHosted ? "Peebee Provider" : "Peebee Rider",
   description: "Peebee Concierge — rider app",
-  manifest: "/manifest.json",
+  manifest: providerHosted ? "/manifest.webmanifest" : "/manifest.json",
   icons: {
     icon: [
       { url: "/favicon.svg?v=logo-6", sizes: "any", type: "image/svg+xml" },
@@ -50,7 +53,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Peebee Rider",
+    title: providerHosted ? "Peebee Provider" : "Peebee Rider",
   },
 };
 
@@ -72,7 +75,7 @@ export default function RootLayout({
         </Script>
         <ServiceWorkerRegister />
         <OfflineBanner />
-        <AuthProvider>
+        <ProviderZone service="rider"><AuthProvider>
           <LanguageProvider>
             <CallsProvider>
               <AppShell><DataRefresh>{children}</DataRefresh></AppShell>
@@ -81,8 +84,8 @@ export default function RootLayout({
               <CallOverlay />
             </CallsProvider>
           </LanguageProvider>
-        </AuthProvider>
-        <InstallPrompt />
+        </AuthProvider></ProviderZone>
+        {!providerHosted && <InstallPrompt />}
       </body>
     </html>
   );

@@ -1,6 +1,6 @@
 import type { ProviderAccount, ProviderDirectory, ProviderType } from "@peebee/shared/provider-workspaces";
 import { db } from "../db/client.js";
-import { tablesExist } from "../lib/schema.js";
+import { tablesExist, hasColumn } from "../lib/schema.js";
 
 const adapters: { type: ProviderType; tables: string[]; sql: string; environment?: boolean }[] = [
   { type: "merchant", tables: ["merchants", "merchant_members"], environment: true,
@@ -33,7 +33,7 @@ const adapters: { type: ProviderType; tables: string[]; sql: string; environment
 ];
 
 /** Read-only projection. Domain endpoints remain responsible for every permission and approval. */
-export async function providerDirectory(userId: string, environment: "live" | "sandbox"): Promise<Omit<ProviderDirectory, "enabled">> {
+export async function providerDirectory(userId: string, environment: "live" | "sandbox"): Promise<Omit<ProviderDirectory, "enabled" | "providerEnabled">> {
   const accounts: ProviderAccount[] = [];
   const discovery = { gas: "separate_login" } as ProviderDirectory["discovery"];
   for (const adapter of adapters) {
@@ -47,6 +47,14 @@ export async function providerDirectory(userId: string, environment: "live" | "s
     const result = await db.execute({ sql: adapter.sql, args });
     discovery[adapter.type] = "available";
     for (const row of result.rows) accounts.push({ type: adapter.type, id: String(row.id), name: String(row.name), status: String(row.status), membership: String(row.membership) });
+  }
+  if (await tablesExist(['fuel_station_managers','fuel_pump_attendants','fuel_station_outlets','fuel_stations'])
+      && await hasColumn('fuel_station_managers','user_id') && await hasColumn('fuel_pump_attendants','user_id')) {
+    discovery.gas='available';
+    for (const [table,membership] of [['fuel_station_managers','manager'],['fuel_pump_attendants','attendant']] as const) {
+      const rows=await db.execute({sql:`SELECT a.id,o.name,a.status FROM ${table} a JOIN fuel_station_outlets o ON o.id=a.outlet_id WHERE a.user_id=?`,args:[userId]});
+      for(const row of rows.rows)accounts.push({type:'gas',id:String(row.id),name:String(row.name),status:String(row.status),membership});
+    }
   }
   return { accounts, discovery };
 }

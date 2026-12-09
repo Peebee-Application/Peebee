@@ -1,3 +1,4 @@
+import { providerReturnUrl } from "../providers/scope.js";
 import { settleTopupByReference } from "../wallet/topup-settle.js";
 import { Hono, type Context } from "hono";
 import { db } from "../db/client.js";
@@ -243,9 +244,10 @@ paymentRoutes.post("/payments/:id/card/continue", requireAuth, async (c) => {
       // Where the bank's 3-D Secure page sends the customer back: this app only.
       const base = appBaseUrl("customer");
       const requested = typeof rawBody.returnUrl === "string" ? rawBody.returnUrl : "";
-      const returnUrl = requested.startsWith(`${base}/`)
+      const providerBase = providerReturnUrl("/", "");
+      const returnUrl = requested.startsWith(`${base}/`) || (providerBase !== "" && requested.startsWith(providerBase))
         ? requested
-        : paymentRow ? `${base}/orders/${String(paymentRow.order_id)}/pay?payment_return=1` : `${base}/wallet?topup_return=${id}`;
+        : paymentRow ? `${base}/orders/${String(paymentRow.order_id)}/pay?payment_return=1` : providerReturnUrl(`/wallet?topup_return=${id}`, `${base}/wallet?topup_return=${id}`);
       result = await adapter.depositFunds({
         referenceId: id,
         returnUrl,

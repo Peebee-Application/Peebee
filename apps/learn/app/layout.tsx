@@ -1,3 +1,6 @@
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ProviderZone } from "@peebee/shared/provider-host";
+import "@peebee/shared/provider-host.css";
 import "@peebee/shared/auth.css";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
@@ -26,9 +29,9 @@ const THEME_INIT_SCRIPT = `
 `;
 
 export const metadata: Metadata = {
-  title: "Peebee Learn — Educator Studio",
+  title: providerHosted ? "Peebee Provider" : "Peebee Learn — Educator Studio",
   description: "Create a school, run classes and masterclasses, and publish courses and lessons for every stage of learning, from kindergarten to university to everyday skills",
-  manifest: "/manifest.json",
+  manifest: providerHosted ? "/manifest.webmanifest" : "/manifest.json",
   icons: {
     icon: [
       { url: "/favicon.svg?v=logo-6", sizes: "any", type: "image/svg+xml" },
@@ -36,7 +39,7 @@ export const metadata: Metadata = {
     ],
     apple: "/icons/apple-touch-icon.png?v=logo-6",
   },
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Peebee Learn" },
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: providerHosted ? "Peebee Provider" : "Peebee Learn" },
 };
 
 export const viewport: Viewport = {
@@ -55,12 +58,12 @@ export default function RootLayout({ children }: { children: any }) {
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body><ServiceWorkerRegister />
-        <AuthProvider>
+        <ProviderZone service="learn"><AuthProvider>
           <CallsProvider>
             <AppShell><DataRefresh>{children}</DataRefresh></AppShell>
             <CallOverlay />
           </CallsProvider>
-        </AuthProvider>
+        </AuthProvider></ProviderZone>
       </body>
     </html>
   );

@@ -48,6 +48,8 @@ jobs:
         run: node --test scripts/bootstrap-app-update-token.test.mjs
       - name: Provider app lint
         run: pnpm --filter provider lint
+      - name: Provider gateway routing
+        run: node --test apps/provider/gateway/routing.test.mjs
       - name: API tests
         working-directory: apps/api
         run: npm test
@@ -130,3 +132,16 @@ jobs:
           done
           pnpm --filter taxibee test:browser
           pnpm --filter taxibee exec node scripts/csp-smoke.mjs
+
+  provider-zones:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build all hosted provider zones sequentially
+        run: pnpm build:provider

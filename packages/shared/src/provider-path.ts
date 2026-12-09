@@ -1,0 +1,38 @@
+export const providerService = process.env.NEXT_PUBLIC_PROVIDER_SERVICE ?? '';
+export const providerHosted = providerService.length > 0;
+export const PROVIDER_TOKEN_KEY = 'peebee_provider_token';
+export const PROVIDER_WORKSPACE_KEY = 'peebee_provider_workspace';
+
+/** Drop other identities' service sessions before mounting a new account on a shared device. */
+export function prepareProviderIdentity(userId: string) {
+  if (localStorage.getItem('peebee_provider_user_id') !== userId) {
+    for (const name of ['merchant','restaurant','rider','partner','work','learn','pharmacy','gas']) {
+      for (const key of Object.keys(localStorage)) if (key.startsWith(`peebee_${name}_`)) localStorage.removeItem(key);
+    }
+    sessionStorage.removeItem(PROVIDER_WORKSPACE_KEY);
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith('peebee_gas_')) sessionStorage.removeItem(key);
+  }
+  localStorage.setItem('peebee_provider_user_id',userId);
+}
+
+/** Native navigation doesn't get Next's automatic basePath handling. */
+export function providerPath(path: string): string {
+  if (!providerHosted || !path.startsWith('/') || path.startsWith('//')) return path;
+  const base = `/${providerService}`;
+  if (path === base || path.startsWith(base + '/') || path.startsWith(base + '?')) return path;
+  // Returning to sign-in leaves the zone; it must never show a second account login.
+  if (path === '/login' && providerService !== 'gas') return '/login';
+  return base + (path === '/' ? '' : path);
+}
+
+export function providerWorkspaceHeaders(): Record<string, string> {
+  if (!providerHosted || typeof window === 'undefined') return {};
+  try {
+    const workspace = JSON.parse(sessionStorage.getItem(PROVIDER_WORKSPACE_KEY) ?? 'null');
+    return workspace?.type === providerService && workspace?.id
+      ? {'X-Provider-Service': providerService, 'X-Provider-Account': String(workspace.id)} : {};
+  } catch { return {}; }
+}
+
+/** Fuel actors are scoped to a tab in the unified app. */
+export function providerFuelStorage(): Storage { return providerHosted ? window.sessionStorage : window.localStorage; }

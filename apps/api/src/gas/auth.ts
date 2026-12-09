@@ -4,6 +4,10 @@ import { SignJWT, jwtVerify } from "jose";
 import { db } from "../db/client.js";
 import { checkLockout, clearFailures, hashKey, recordFailure } from "../lib/ratelimit.js";
 import { getGasSettings } from "../lib/settings.js";
+import type { RequestUser } from "../auth/middleware.js";
+import { hasPeebeeRole } from "../auth/roles.js";
+import { securityAccount } from "../security/state.js";
+import { hasMfaProof } from "../security/challenges.js";
 
 /**
  * Sign-in for pump attendants and station managers.
@@ -39,29 +43,43 @@ function secretKey() {
   return encoder.encode(`gas-session:${secret}`);
 }
 
-export async function signGasToken(actor: { kind: GasActor["kind"]; id: string; outletId: string; practice?: boolean }): Promise<string> {
+type ProviderSession = Pick<RequestUser,'sub'|'role'|'jti'|'iat'|'exp'|'authEpoch'|'mfaVersion'|'mfaAt'>;
+export async function signGasToken(actor: { kind: GasActor["kind"]; id: string; outletId: string; practice?: boolean; providerSession?: ProviderSession }): Promise<string> {
   const { sessionHours } = await getGasSettings();
-  return new SignJWT({ kind: actor.kind, outlet: actor.outletId, ...(actor.practice ? { prc: 1 } : {}) })
+  const parent = actor.providerSession;
+  return new SignJWT({ kind: actor.kind, outlet: actor.outletId, ...(actor.practice ? { prc: 1 } : {}), ...(parent ? {provider: {sub:parent.sub,role:parent.role,jti:parent.jti,iat:parent.iat,exp:parent.exp,authEpoch:parent.authEpoch,mfaVersion:parent.mfaVersion,mfaAt:parent.mfaAt}} : {}) })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(actor.id)
-    .setJti(crypto.randomUUID())
+    .setJti(parent?.jti ?? crypto.randomUUID())
     .setIssuer(ISSUER)
     .setAudience(AUDIENCE)
     .setIssuedAt()
-    .setExpirationTime(`${sessionHours}h`)
+    .setExpirationTime(parent ? Math.min(parent.exp ?? Infinity, Math.floor(Date.now()/1000) + sessionHours*3600) : `${sessionHours}h`)
     .sign(secretKey());
 }
 
-async function readToken(c: Context): Promise<{ kind: GasActor["kind"]; id: string; outletId: string } | null> {
-  const header = c.req.header("Authorization") ?? "";
-  if (!header.startsWith("Bearer ")) return null;
+export async function verifyGasSession(raw: string): Promise<{ kind: GasActor["kind"]; id: string; outletId: string } | null> {
   try {
-    const { payload } = await jwtVerify(header.slice(7).trim(), secretKey(), { issuer: ISSUER, audience: AUDIENCE });
+    const { payload } = await jwtVerify(raw, secretKey(), { issuer: ISSUER, audience: AUDIENCE });
     if ((payload.kind !== "attendant" && payload.kind !== "manager") || !payload.sub || typeof payload.outlet !== "string") return null;
+    if(payload.provider) {
+      const parent = payload.provider as ProviderSession;
+      const row = (await db.execute({sql:`SELECT status,sessions_valid_from,force_password_change,
+        (SELECT 1 FROM revoked_sessions WHERE jti=?) AS revoked FROM users WHERE id=?`,args:[parent.jti,parent.sub]})).rows[0];
+      if(!row || row.status==='suspended' || row.revoked || row.force_password_change || !(await hasPeebeeRole(parent.sub,parent.role))) return null;
+      if(row.sessions_valid_from && parent.iat < Math.floor(new Date(String(row.sessions_valid_from).replace(' ','T')+'Z').getTime()/1000))return null;
+      const security = await securityAccount(parent.sub);
+      if(security?.token_epoch && security.token_epoch!==parent.authEpoch)return null;
+      if(security?.enabled_at && !(await hasMfaProof({...parent,phone:null,name:'',adminRole:null,forcePasswordChange:false},security)))return null;
+    }
     return { kind: payload.kind, id: payload.sub, outletId: payload.outlet };
   } catch {
     return null;
   }
+}
+async function readToken(c: Context) {
+  const header = c.req.header('Authorization') ?? '';
+  return header.startsWith('Bearer ') ? verifyGasSession(header.slice(7).trim()) : null;
 }
 
 /** Does this pump session belong to the practice world? Used to send its requests to the sandbox. */

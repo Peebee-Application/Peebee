@@ -1,4 +1,6 @@
 "use client";
+import { providerPath } from "@peebee/shared/provider-path";
+
 
 import { exitPracticeMode, isPracticeMode, launchPractice } from "@peebee/shared";
 import { ChevronRight, FlaskConical, Laptop, LogOut, Moon, Sun, LifeBuoy } from "lucide-react";
@@ -86,7 +88,7 @@ export default function AccountPage() {
             <Button
               variant="secondary"
               onClick={() => {
-                void launchPractice("learner").then((path) => window.location.assign(path));
+                void launchPractice("learner").then((path) => window.location.assign(providerPath(path)));
               }}
             >
               Turn on sandbox

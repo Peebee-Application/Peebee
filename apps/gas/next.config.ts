@@ -1,3 +1,4 @@
+import { withProviderZone } from "../../packages/shared/provider-zone.mjs";
 import type { NextConfig } from "next";
 import { securityHeaderRules } from "../../packages/shared/security-headers.mjs";
 
@@ -14,4 +15,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withProviderZone(nextConfig, "gas");

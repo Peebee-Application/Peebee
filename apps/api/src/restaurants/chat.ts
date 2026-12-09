@@ -1,3 +1,4 @@
+import { ownedRestaurantRows } from "./ownership.js";
 /**
  * Customer <-> restaurant messaging. Kept separate from ../orders chat
  * (chat_messages, hard-wired to customer/rider order pairs) — a restaurant
@@ -62,7 +63,7 @@ async function resolveReplyToId(rawReplyToId: unknown, restaurantId: string, cus
 }
 
 async function restaurantByOwner(ownerId: string): Promise<Row | undefined> {
-  const res = await db.execute({ sql: "SELECT * FROM restaurants WHERE owner_id = ?", args: [ownerId] });
+  const res = await ownedRestaurantRows(ownerId);
   return res.rows[0] as Row | undefined;
 }
 
@@ -141,7 +142,7 @@ restaurantChatRoutes.post("/restaurants/:id/chat", requireAuth, requireRole("cus
             VALUES (?, ?, ?, 'customer', ?, ?, ?)`,
       args: [messageId, restaurantId, user.sub, stored.type, stored.key, replyToId],
     });
-    notifyUser(restaurant.owner_id as string, {
+    notifyUser(restaurant.owner_id as string, { providerService: "food",
       title: user.name || "New message",
       body: preview(stored.type, null),
       url: `/chat/${user.sub}`,
@@ -168,7 +169,7 @@ restaurantChatRoutes.post("/restaurants/:id/chat", requireAuth, requireRole("cus
       replyToId,
     ],
   });
-  notifyUser(restaurant.owner_id as string, {
+  notifyUser(restaurant.owner_id as string, { providerService: "food",
     title: user.name || "New message",
     body: preview("text", parsed.data.body),
     url: `/chat/${user.sub}`,

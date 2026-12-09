@@ -1,4 +1,6 @@
 "use client";
+import { providerPath } from "@peebee/shared/provider-path";
+
 
 import { isProSubscriptionCurrent, type AdminStageSummary, type Stage } from "@peebee/shared";
 import { ChevronRight, Crown, PiggyBank, Plus } from "lucide-react";
@@ -69,7 +71,7 @@ export default function SavingsIndexPage() {
     setError(null);
     try {
       await api.joinStage(stageId);
-      window.location.href = `/savings/${stageId}`;
+      window.location.href = providerPath(`/savings/${stageId}`);
     } catch (err) {
       setError(errorMessage(err));
       setJoiningId(null);

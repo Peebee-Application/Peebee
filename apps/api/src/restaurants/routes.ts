@@ -24,6 +24,7 @@ import { merchantBusinessStatements } from "../merchants/service.js";
 import { merchantCodeFor } from "../lib/profile-codes.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
+import { ownedRestaurantRows } from "./ownership.js";
 import { reconcileFoodHours } from "./hours.js";
 import { isColourScene } from "@peebee/shared";
 
@@ -134,6 +135,8 @@ restaurantRoutes.post("/restaurants/apply", requireAuth, requireRole("customer")
  * apart from "restaurant with no fields set". */
 restaurantRoutes.get("/restaurants/me", requireAuth, requireRole("customer"), async (c) => {
   const user = c.get("user");
+  const owned = (await ownedRestaurantRows(user.sub)).rows[0];
+  if (!owned) return c.json({ error: "not_found" }, 404);
   const linked = await hasTable("merchants") && await hasTable("merchant_outlets")
     && await hasColumn("restaurants", "outlet_id") && await hasColumn("merchants", "merchant_code");
   const res = await db.execute({
@@ -142,9 +145,9 @@ restaurantRoutes.get("/restaurants/me", requireAuth, requireRole("customer"), as
          FROM restaurants restaurant
          LEFT JOIN merchant_outlets outlet ON outlet.id=restaurant.outlet_id
          LEFT JOIN merchants merchant ON merchant.id=restaurant.merchant_id
-         WHERE restaurant.owner_id=?`
-      : "SELECT * FROM restaurants WHERE owner_id = ?",
-    args: [user.sub],
+         WHERE restaurant.owner_id=? AND restaurant.id=?`
+      : "SELECT * FROM restaurants WHERE owner_id = ? AND id = ?",
+    args: [user.sub, String(owned.id)],
   });
   const restaurant = res.rows[0] as Row | undefined;
   if (!restaurant) return c.json({ error: "not_found" }, 404);
@@ -165,7 +168,7 @@ restaurantRoutes.patch("/restaurants/me", requireAuth, requireRole("customer"), 
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   const d = parsed.data;
 
-  const existing = await db.execute({ sql: "SELECT id FROM restaurants WHERE owner_id = ?", args: [user.sub] });
+  const existing = await ownedRestaurantRows(user.sub);
   if (existing.rows.length === 0) return c.json({ error: "not_found" }, 404);
 
   const fields: Record<string, unknown> = {};
@@ -193,12 +196,12 @@ restaurantRoutes.patch("/restaurants/me", requireAuth, requireRole("customer"), 
   if (keys.length > 0) {
     const setClause = keys.map((k) => `${k} = ?`).join(", ");
     await db.execute({
-      sql: `UPDATE restaurants SET ${setClause}${keys.every(key=>key.startsWith("theme_"))?"":", updated_at = datetime('now')"} WHERE owner_id = ?`,
-      args: [...keys.map((k) => fields[k]), user.sub] as never,
+      sql: `UPDATE restaurants SET ${setClause}${keys.every(key=>key.startsWith("theme_"))?"":", updated_at = datetime('now')"} WHERE owner_id = ? AND id = ?`,
+      args: [...keys.map((k) => fields[k]), user.sub, String(existing.rows[0].id)] as never,
     });
   }
 
-  const res = await db.execute({ sql: "SELECT * FROM restaurants WHERE owner_id = ?", args: [user.sub] });
+  const res = await ownedRestaurantRows(user.sub);
   return c.json({ restaurant: res.rows[0] });
 });
 

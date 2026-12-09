@@ -1,3 +1,4 @@
+import { providerReturnUrl } from "../providers/scope.js";
 /**
  * Verified plan checkout: Plans → Review → Pay → Verify → Done.
  *
@@ -616,7 +617,7 @@ planCheckoutRoutes.post("/merchants/me/store/plan-checkouts/:id/verify", require
       amount: Number(verified.amount),
       method: method === "card" ? "card" : "mobile_money",
       narrative: `Peebee plan ${String(verified.reference)}`,
-      returnUrl: `${merchantAppUrl()}/store/plans/checkout?checkout=${String(verified.id)}`,
+      returnUrl: providerReturnUrl(`/store/plans/checkout?checkout=${String(verified.id)}`, `${merchantAppUrl()}/store/plans/checkout?checkout=${String(verified.id)}`),
       forceMock: environment === "sandbox",
     });
     await db.execute({

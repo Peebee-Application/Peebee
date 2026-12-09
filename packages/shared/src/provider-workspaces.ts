@@ -21,6 +21,7 @@ export type ProviderAccount = {
 };
 
 export type ProviderDirectory = {
+  providerEnabled: boolean;
   enabled: Record<ProviderType, boolean>;
   accounts: ProviderAccount[];
   /** Missing migrations and separate authentication are distinct from no account. */

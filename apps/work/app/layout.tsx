@@ -1,3 +1,6 @@
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ProviderZone } from "@peebee/shared/provider-host";
+import "@peebee/shared/provider-host.css";
 import "@peebee/shared/auth.css";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
@@ -27,9 +30,9 @@ const THEME_INIT_SCRIPT = `
 `;
 
 export const metadata: Metadata = {
-  title: "Peebee Work — Providers",
+  title: providerHosted ? "Peebee Provider" : "Peebee Work — Providers",
   description: "Take cleaning, repair and laundry jobs near you, get paid through Peebee",
-  manifest: "/manifest.json",
+  manifest: providerHosted ? "/manifest.webmanifest" : "/manifest.json",
   icons: {
     icon: [
       { url: "/favicon.svg?v=logo-6", sizes: "any", type: "image/svg+xml" },
@@ -37,7 +40,7 @@ export const metadata: Metadata = {
     ],
     apple: "/icons/apple-touch-icon.png?v=logo-6",
   },
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Peebee Work" },
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: providerHosted ? "Peebee Provider" : "Peebee Work" },
 };
 
 export const viewport: Viewport = {
@@ -56,9 +59,9 @@ export default function RootLayout({ children }: { children: any }) {
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body><ServiceWorkerRegister /><ServerPracticeFrame />
-        <AuthProvider>
+        <ProviderZone service="work"><AuthProvider>
           <AppShell><DataRefresh>{children}</DataRefresh></AppShell>
-        </AuthProvider>
+        </AuthProvider></ProviderZone>
       </body>
     </html>
   );

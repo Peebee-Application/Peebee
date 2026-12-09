@@ -1,4 +1,5 @@
 "use client";
+import { ProviderHeader } from "@peebee/shared/provider-host";
 
 import { ModuleRouteGate } from "@peebee/shared/module-gate";
 import Link from "next/link";
@@ -32,7 +33,7 @@ export function AppShell({ children }: { children: any }) {
 
   return (
     <div className="min-h-dvh bg-cream text-ink">
-      <header className="customer-header sticky top-0 z-30 transition-colors">
+      <ProviderHeader service="pharmacy" legacy={<header className="customer-header sticky top-0 z-30 transition-colors">
         <div className="mx-auto flex h-16 max-w-xl items-center justify-between gap-3 px-4">
           <Link
             href="/"
@@ -74,7 +75,7 @@ export function AppShell({ children }: { children: any }) {
             })}
           </div>
         </div>
-      </header>
+      </header>} />
 
       <main className="mx-auto max-w-lg px-4 py-4 customer-nav-content-clearance">
         <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate>

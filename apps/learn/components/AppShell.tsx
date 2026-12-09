@@ -1,4 +1,5 @@
 "use client";
+import { ProviderHeader } from "@peebee/shared/provider-host";
 
 import { ModuleRouteGate } from "@peebee/shared/module-gate";
 import { MODULE_ROUTES } from "../lib/module-routes";
@@ -61,7 +62,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <PracticeModeFrame onExit={handleExitPractice} label="Educator Sandbox" />
 
       {!isMeetingRoom && (
-        <header className="customer-header sticky top-0 z-30 px-4 py-3 backdrop-blur">
+        <ProviderHeader service="learn" legacy={<header className="customer-header sticky top-0 z-30 px-4 py-3 backdrop-blur">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <Link href="/" className="flex min-w-0 items-center gap-2.5" aria-label="Peebee Learn home">
               <BrandLogo wordmark={false} className="shrink-0 [&_img]:h-9 [&_img]:w-9" />
@@ -78,7 +79,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span>{isPracticeActive ? "Sandbox on" : "Sandbox"}</span>
             </Link>
           </div>
-        </header>
+        </header>} />
       )}
 
       <main className={isMeetingRoom ? "mx-auto max-w-5xl" : "customer-nav-content-clearance mx-auto max-w-5xl px-4 py-5"}><ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate></main>

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { selectedProviderAccount } from "../providers/scope.js";
 import { z } from "zod";
 import { logActivity } from "../admin/activity.js";
 import { requirePermission } from "../admin/permissions.js";
@@ -50,6 +51,7 @@ pharmacyRoutes.use("*", async (c, next) => {
 
 /** The approved pharmacy stores this user may act for: active owner/manager of the merchant that owns them. */
 async function pharmaciesFor(userId: string): Promise<Row[]> {
+  const selected = selectedProviderAccount("pharmacy");
   const res = await db.execute({
     sql: `SELECT s.id, s.name, s.address, s.phone, s.merchant_id, m.role AS member_role, pa.licence_number
           FROM merchant_members m
@@ -58,8 +60,9 @@ async function pharmaciesFor(userId: string): Promise<Row[]> {
           JOIN pharmacy_approvals pa ON pa.store_id = s.id AND pa.status = 'approved'
           WHERE m.user_id = ? AND m.status = 'active' AND m.role IN ('owner', 'manager')
             AND mer.status = 'active' AND s.status = 'active'
+            ${selected ? 'AND s.id = ? AND mer.environment = ?' : ''}
           ORDER BY s.name`,
-    args: [userId],
+    args: selected ? [userId, selected, await getPlatformEnvironment()] : [userId],
   });
   return res.rows as Row[];
 }

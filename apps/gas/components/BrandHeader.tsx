@@ -1,4 +1,5 @@
 "use client";
+import { ProviderHeader } from "@peebee/shared/provider-host";
 
 import {
   Briefcase,
@@ -74,7 +75,7 @@ export function BrandHeader() {
   const modeSuperscript = isSandbox ? "demo" : "Gas";
 
   return (
-    <header
+    <ProviderHeader service="gas" legacy={<header
       className="customer-header sticky top-0 z-40 transition-colors"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
@@ -374,6 +375,6 @@ export function BrandHeader() {
           </div>
         </div>
       </div>
-    </header>
+    </header>} />
   );
 }

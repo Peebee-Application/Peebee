@@ -20,7 +20,7 @@ async function getVapidKeys(): Promise<ApplicationServerKeys | null> {
 
 type PushSubscriptionRow = { id: string; endpoint: string; p256dh: string; auth: string };
 
-export type PushPayload = { ttlSeconds?: number; title: string; body: string; url: string; tag: string };
+export type PushPayload = { ttlSeconds?: number; title: string; body: string; url: string; tag: string; providerService?: import('@peebee/shared/provider-workspaces').ProviderType };
 
 /**
  * Sends one push notification. Returns false (never throws) on any failure —

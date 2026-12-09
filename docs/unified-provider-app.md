@@ -1,128 +1,104 @@
 # Unified Peebee Provider app
 
-## Outcome
+## Product and account model
 
-One installed provider app and one Peebee identity. A person can operate a shop,
-food business, boda, car, service business, school, fuel station and pharmacy.
-They choose an account to work in and can switch without losing another account.
-The header is shared. Bottom navigation has a consistent appearance and changes
-to the tools of the selected service and staff membership.
+One installable app at `provider.peebee.online`, using the customer app's actual
+shared login, registration, Google sign-in, recovery and verification interface.
+A person selects a service and account, then uses its existing operational screens.
 
-This is a staged migration of the existing apps, preserving their functionality.
-An app that only links to the old sites is an interim step, not the finished product.
+Identity remains `users`/`user_roles`. Business accounts and memberships remain in
+their existing domain tables. Merchant, Food, Work, Learn, Car owner/driver, Rider,
+Pharmacy and Fuel requirements and approval states remain independent. Selecting
+an account never grants permissions or changes an approval. Adding a missing base
+profile requires explicit consent; fuel linking requires the existing code/PIN
+proof and explicit consent, and cannot replace another person's link.
 
-## Account model and boundaries
+## Ordered implementation plan
 
-- Identity: existing `users` and `user_roles`; do not add a role for every business.
-- Service account: keep the existing domain record (`merchants`, `restaurants`,
-  `riders`, `car_partners`, `work_providers`, `edu_schools`, pharmacy approvals).
-- Membership: account owner, manager, cashier, driver, teacher or staff. Resolve
-  permissions from the source domain on every operation.
-- Workspace: service type + account ID + membership + live/practice environment.
-  Car owner and driver contexts remain distinct even for the same user.
-- Approval belongs to the service account. Merchant approval never grants rider
-  verification, pharmacy approval, teaching permissions or fuel dispensing rights.
-- Selection is UI state, never an authorization grant. Suspended and pending
-  accounts remain visible for remediation; operational access stays domain-controlled.
+1. **Shared identity and account discovery — implemented.** Authenticated directory,
+   environment filtering, membership checks, multiple accounts, separate car roles,
+   optional-schema handling, session restoration and shared customer login UI.
+2. **Shared shell and Merchant — implemented.** One header implementation, account
+   selector, common navigation appearance, original domain tabs and service controls.
+   Merchant selection is isolated per tab and every request retains ownership checks.
+3. **Independent service onboarding — implemented using existing workflows.** Source
+   onboarding, document forms, verification and review queues are mounted in the
+   unified app. Rider documents do not become merchant requirements. Pharmacy remains
+   approval-controlled. Fuel identities are linked only after credential proof.
+4. **Remaining services — integrated.** Food, Work, Learn, Car, Rider, Pharmacy and
+   Fuel run under their own paths on the same origin. No iframe or copied operational
+   screens. Account-scoped Food/Work/Pharmacy queries narrow existing ownership checks.
+5. **Installation and release infrastructure — implemented.** One PWA manifest,
+   network-only service worker, push deep-link routing, Cloudflare gateway, service
+   bindings, sequential builds and main-only release workflow. Admin activation defaults
+   off. Production release and real-device acceptance remain release gates below.
 
-## Delivery plan
+## Runtime architecture
 
-### 1. Entry point and account discovery (implemented in this PR)
+Next.js multi-zones preserve all eight source applications, their auth providers,
+CSS, guards, navigation and business logic. Hosted builds use these base paths:
 
-- New `apps/provider` Next.js app, manifest, shared header and bottom navigation.
-- Existing password sign-in and email registration; session validation on restoration.
-- Catalogue of eight provider types; read-only `GET /v1/providers/accounts` discovers
-  existing memberships for the authenticated identity only.
-- Multiple business accounts and separate owner/driver statuses; preserve raw domain statuses.
-- Existing Admin module switches control service availability. No new fees,
-  verification rules, limits or approval policies are introduced.
-- Check optional tables before querying. Missing migrations produce an explicit
-  account-lookup-unavailable state, not a failed legacy endpoint.
-- Fuel station access is explicitly separate: its existing code/PIN identities
-  are not inferred from phone numbers or silently attached to users.
-- Continue links preserve existing apps during migration. Authentication and
-  selected account do **not** transfer across their origins yet.
+| Service | Source app | Path |
+| --- | --- | --- |
+| Merchant | merchant | `/merchant` |
+| Food | restaurant | `/food` |
+| Work | work | `/work` |
+| Learn | learn | `/learn` |
+| Car | partner | `/car` |
+| Boda rider | rider | `/rider` |
+| Pharmacy | pharmacy | `/pharmacy` |
+| Fuel | gas | `/gas` |
 
-Run `pnpm dev:provider` (port 3014) alongside `pnpm dev:api`. Set
-`apps/provider/.env.local` using its `.env.example` if needed.
-This increment adds no database migration and no production deployment target.
+Within a service, Next.js routes normally. Between services, full document navigation
+unloads the previous app's subscriptions, stores and location watchers. The common
+header retains original specialist controls under **Service controls**. Each domain
+still decides its tabs from its existing permissions, mode and Admin module settings.
+Standalone builds retain their original behavior.
 
-### 2. Shared shell and first complete service: Merchant
+A scoped provider token shares the parent login's session ID and expiry. Revocation
+therefore invalidates its sibling service tokens. Fuel tokens retain their narrower
+actor permissions and additionally validate the bound parent identity/session. No
+phone-number matching or silent identity linking is used.
 
-Extract reusable merchant screens and domain providers, then mount under
-`/merchant/[accountId]/*` in the provider app. Keep existing merchant routes as
-thin wrappers around the same screens so both apps remain usable during rollout.
-The shell owns header, service/account selector, safe-area spacing, notifications,
-theme, session, install prompt and bottom navigation. Domain modules supply their
-navigation and screens. Avoid iframes and wholesale copies of business logic.
+The gateway forwards only fixed zone bindings. Root-relative legacy media assets
+resolve using a same-origin referring zone; this does not proxy APIs or arbitrary
+hosts. All manifests and service-worker paths resolve to the one root installation.
+No account responses, credentials or documents are cached offline.
 
-First navigation adapters: Merchant (Home, Sales, Products, Wallet, Business),
-Food (Orders, Menu, Wallet, Business), Rider (Jobs, Activity, Wallet, Account),
-Car (Trips, Vehicles, Earnings, Account), Work (Jobs, Services, Team, Earnings),
-Learn (Schools, Courses, Classes, Account), Fuel (Redeem, Dispenses, Shift, Account),
-Pharmacy (Prescriptions, Inventory, Account). Audit these against current routes
-and membership permissions before enabling each adapter; do not invent dead tabs.
+## Commands and rollout
 
-Acceptance: existing merchant onboarding, outlet/staff selection, orders, product
-editing, payments, wallet and settings work inside the provider origin. Opening
-a second business changes all request scoping and clears the first business's data.
-Document workflow parity against the old app before marking the adapter complete.
+- `pnpm dev:provider` starts root, eight hosted zones and the local gateway on 3014.
+  Run the API separately on 10000. Set `NEXT_PUBLIC_API_URL` if needed.
+- `pnpm build:provider` builds the zones sequentially, then the root.
+- `node scripts/provider.mjs bundle` also creates all OpenNext Worker bundles.
+- `pnpm check:provider` builds and typechecks each hosted app.
+- `pnpm deploy:provider` runs deployment preflight, then builds/deploys zones, root
+  and finally gateway. It requires clean `main` matching freshly fetched `origin/main`.
+- GitHub **Deploy unified Provider** is manual and main-only. It uses the repository's
+  Cloudflare secrets and the same preflight. Deploy the API before enabling the app.
 
-### 3. Onboarding and adding another provider service
+Admin → Services → Hive → Unified Provider app controls `provider_app_enabled`
+(default `0`). Existing service switches remain authoritative. No new migration is
+required: fuel uses the existing nullable `user_id` links. Missing optional schema
+produces an explicit unavailable state. Future migrations must be applied by hand.
 
-Reuse each domain's forms and submission APIs inside the shared app. Show a
-service-specific checklist returned by its existing verification settings/schema.
-Rider identity/vehicle documents, merchant business details, food premises/menu,
-Work service skills/zones, school details, pharmacy licensing and station/outlet
-credentials remain independent. Required fields must come from Admin-controlled
-policies; any new policy needs settings validation, Admin UI and activity logging.
+Keep legacy applications available during rollout. Disable the Provider module to
+stop new workspace entry without affecting those legacy apps.
 
-Reuse `/auth/profiles/activate` with explicit consent when an additional base
-customer/rider profile is needed. Switching to an already-held profile must not
-silently create a new application. Reuse source review queues and remediation.
-Design a verified, audited fuel identity-linking flow; code/PIN credentials must
-not be converted to normal user tokens by this frontend.
+## Verification and release gates
 
-Acceptance: an existing merchant can apply as a rider, see a pending rider
-checklist and continue trading as a merchant; rejection/suspension in one domain
-does not change another. Retries cannot create duplicate applications.
+Local verification has covered production compilation of all eight hosted apps and
+root; real browser sign-in and entry to each workspace; multiple merchants; separate
+car roles; rider document requirements; linked fuel manager entry; and targeted API
+security, ownership, onboarding, session-revocation and gas tests. The fixture API
+uses disposable local data, never live business records.
 
-### 4. Move the remaining provider apps
+Before general rollout, verify Cloudflare bundles and deployment, real Google OAuth
+origin configuration, email links, uploads, payment/bank returns, push delivery and
+installation on supported phones. Exercise real operational transactions in staging,
+including switching during a job and session expiry. Existing business workflows
+are reused; browser entry tests do not prove every transaction or device behavior.
 
-Migrate Food, Work, Learn, Car, Rider, Pharmacy and Fuel in small parity PRs.
-Extract service-specific CSS into scoped modules to prevent global style collisions.
-Keep one active service context; abort requests, reset caches, disconnect old
-subscriptions, stop location/watchers and remove stale account headers on switching.
-Guard dirty forms and in-progress transactions; ongoing rides/jobs remain server
-records and must not disappear when their screen unmounts.
-
-Acceptance for every service: common header and bottom navigation, valid deep
-links, correct permissions, documents, notifications, uploads and payment flows;
-no other workspace's data visible after switching, signing out or session expiry.
-
-### 5. Packaging and controlled rollout
-
-Add Cloudflare provider worker/domain, preview integration and Admin-controlled
-rollout settings with a safe default. Ship API and frontend from merged, clean
-`main` using deployment preflight. Apply any future migrations by hand; every
-new hot path must tolerate their absence until applied.
-
-Add provider mobile packaging only after domain parity. Verify push notification
-deep links carry the correct service/account context and still require membership.
-Move legacy links gradually and retain rollback routes until adoption/parity is
-verified. Do not retire old apps or change production DNS in this foundation PR.
-
-## Verification
-
-Directory tests cover identity and environment isolation, revoked memberships,
-pending/suspended statuses, multiple businesses and missing optional tables.
-Provider build, lint and TypeScript checks cover the initial app. Later phases
-must add browser/API/data checks for the complete service being migrated, including
-cross-account access attempts and switch-during-request races.
-
-## Remaining work after this increment
-
-In-app operational screens, domain-specific bottom navigation, in-app onboarding
-checklists, fuel identity linking, Google/MFA recovery flows, production routing,
-native packaging and full workflow parity remain planned work. No service is
-claimed to be migrated merely because it appears in the selector.
+The delivered installation target is the PWA. No native APK/IPA or app-store listing
+is claimed. Native packaging and background location/push parity require a separate
+mobile acceptance pass before store distribution.

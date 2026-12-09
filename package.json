@@ -58,8 +58,10 @@
     "build:taxibee": "pnpm --filter taxibee build",
     "test:taxibee": "pnpm --filter taxibee test",
     "deploy:taxibee": "pnpm --filter taxibee deploy",
-    "dev:provider": "pnpm --filter provider dev",
-    "build:provider": "pnpm --filter provider build"
+    "dev:provider": "node scripts/provider.mjs dev",
+    "build:provider": "node scripts/provider.mjs build",
+    "check:provider": "node scripts/provider.mjs check",
+    "deploy:provider": "node scripts/provider.mjs deploy"
   },
   "engines": {
     "node": ">=22"

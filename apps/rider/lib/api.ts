@@ -1,3 +1,4 @@
+import { providerPath } from "@peebee/shared/provider-path";
 import { configurePracticeSession, createApiClient, createPracticeFetch, friendlyErrorMessage } from "@peebee/shared";
 
 export const TOKEN_KEY = "peebee_rider_token";
@@ -16,7 +17,7 @@ function onUnauthorized() {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(TOKEN_KEY);
   window.localStorage.removeItem(USER_KEY);
-  if (!window.location.pathname.startsWith("/login")) window.location.href = "/login";
+  if (!window.location.pathname.startsWith("/login")) window.location.href = providerPath("/login");
 }
 
 export const api = createApiClient({

@@ -19,10 +19,12 @@ export default function PumpHomePage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (ready && !attendant) {
+    if (ready && manager) {
+      router.replace("/manager");
+    } else if (ready && !attendant) {
       router.replace("/login");
     }
-  }, [ready, attendant, router]);
+  }, [ready, attendant, manager, router]);
 
   async function handleVerify(codeToVerify: string) {
     const trimmed = codeToVerify.trim().toUpperCase();

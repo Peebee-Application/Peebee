@@ -1,4 +1,5 @@
 "use client";
+import { ProviderHeader } from "@peebee/shared/provider-host";
 
 import { ModuleRouteGate } from "@peebee/shared/module-gate";
 import { MODULE_ROUTES } from "../lib/module-routes";
@@ -24,7 +25,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <AuthGate>
       {!bare && (
-        <header className="customer-header sticky top-0 z-30 transition-colors">
+        <ProviderHeader service="car" legacy={<header className="customer-header sticky top-0 z-30 transition-colors">
           <div className="mx-auto flex h-16 max-w-xl items-center justify-between gap-3 px-4">
             <Link
               href="/"
@@ -75,7 +76,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               })}
             </div>
           </div>
-        </header>
+        </header>} />
       )}
       {!bare && <ServiceBanner />}
       <main className={`mx-auto min-h-dvh max-w-xl ${bare ? "" : "pb-[calc(88px+env(safe-area-inset-bottom))]"}`}>

@@ -1,3 +1,6 @@
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ProviderZone } from "@peebee/shared/provider-host";
+import "@peebee/shared/provider-host.css";
 import '@peebee/shared/auth.css';
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
@@ -33,9 +36,9 @@ const THEME_INIT_SCRIPT = `
 `;
 
 export const metadata: Metadata = {
-  title: "Peebee Food",
+  title: providerHosted ? "Peebee Provider" : "Peebee Food",
   description: "Peebee Food — restaurants, kitchens, street food and bakeries",
-  manifest: "/manifest.json",
+  manifest: providerHosted ? "/manifest.webmanifest" : "/manifest.json",
   icons: {
     icon: [
       { url: "/favicon.svg?v=logo-6", sizes: "any", type: "image/svg+xml" },
@@ -46,7 +49,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Peebee Food",
+    title: providerHosted ? "Peebee Provider" : "Peebee Food",
   },
 };
 
@@ -68,15 +71,15 @@ export default function RootLayout({
         </Script>
         <ServiceWorkerRegister />
         <OfflineBanner />
-        <AuthProvider>
+        <ProviderZone service="food"><AuthProvider>
           <LanguageProvider>
             <CallsProvider>
               <AppShell><DataRefresh>{children}</DataRefresh></AppShell>
               <CallOverlay />
             </CallsProvider>
           </LanguageProvider>
-        </AuthProvider>
-        <InstallPrompt />
+        </AuthProvider></ProviderZone>
+        {!providerHosted && <InstallPrompt />}
       </body>
     </html>
   );

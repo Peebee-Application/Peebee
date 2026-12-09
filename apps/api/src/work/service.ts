@@ -3,6 +3,8 @@ import { hasColumn, hasTable, tablesExist } from "../lib/schema.js";
 import { newId } from "../lib/ids.js";
 import { haversineKm } from "../lib/geo.js";
 import type { PlatformEnvironment } from "../lib/settings.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
+import { selectedProviderAccount } from "../providers/scope.js";
 import { notifyUser } from "../lib/webpush.js";
 import { creditProviderWorkWallet } from "../wallet/provider-work-wallet.js";
 import type { WorkSettings } from "./settings.js";
@@ -303,11 +305,12 @@ export async function transition(input: {
 
 /** The provider this user works for (as owner or staff), if any. */
 export async function providerFor(userId: string): Promise<{ provider: Row; role: "owner" | "staff" } | null> {
+  const selected = selectedProviderAccount("work");
   const row = (
     await db.execute({
       sql: `SELECT p.*, m.role AS member_role FROM work_provider_members m JOIN work_providers p ON p.id = m.provider_id
-            WHERE m.user_id = ? AND m.status = 'active' ORDER BY (m.role = 'owner') DESC LIMIT 1`,
-      args: [userId],
+              WHERE m.user_id = ? AND m.status = 'active' ${selected ? 'AND p.id = ? AND p.environment = ?' : ''} ORDER BY (m.role = 'owner') DESC LIMIT 1`,
+        args: selected ? [userId, selected, await getPlatformEnvironment()] : [userId],
     })
   ).rows[0] as Row | undefined;
   return row ? { provider: row, role: row.member_role === "owner" ? "owner" : "staff" } : null;
@@ -390,7 +393,7 @@ export async function notifyProviders(job: Row, settings: WorkSettings): Promise
       notifyUser(String(p.user_id), {
         title: `${priorityPrefix}${job.service_type} job: ${job.service_name}`,
         body,
-        url: "/jobs",
+        url: "/jobs", providerService: "work",
         tag: `work-${job.id}`,
       }).catch(() => {});
     }
@@ -445,7 +448,7 @@ export async function notifyCustomer(job: Row, title: string, body: string) {
 
 /** Push plus an in-app notice. The notice table is optional until migration 0185. */
 export async function notifyProviderUser(userId: string, jobId: string, kind: string, title: string, body: string) {
-  notifyUser(userId, { title, body, url: `/jobs/${jobId}`, tag: `work-${jobId}` }).catch(() => {});
+  notifyUser(userId, { title, body, url: `/jobs/${jobId}`, providerService: "work", tag: `work-${jobId}` }).catch(() => {});
   await postNotice(userId, jobId, kind, title, body);
 }
 
