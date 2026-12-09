@@ -398,6 +398,7 @@ const STRINGS: Record<string, { en: string; lg: string }> = {
   restaurant_optional: { en: "(optional)", lg: "(si kyetaagisa)" },
   restaurant_quantity: { en: "Quantity", lg: "Obungi" },
   restaurant_choose: { en: "Choose", lg: "Londa" },
+  restaurant_none: { en: "None", lg: "Tewali" },
   restaurant_add: { en: "Add", lg: "Ongeza" },
   restaurant_chat: { en: "Chat", lg: "Emboozi" },
   restaurant_no_menu_yet: { en: "This restaurant hasn't added any menu items yet.", lg: "Eduuka lino terinnateekawo bintu ku lukalala lwalyo." },
