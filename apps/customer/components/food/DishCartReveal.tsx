@@ -17,34 +17,31 @@ function Price({ value }: { value: number }) {
  * on a gold highlight, and a thin gold line that runs down until the page drops back (CART_REVEAL_MS).
  * The page owns the lift; this panel only sits underneath it.
  */
-export function DishCartReveal({ open, lines, addedKey, renderPhoto }: {
+export function DishCartReveal({ open, run = 0, lines, addedKey, renderPhoto }: {
   open: boolean;
+  /** Counts adds; restarts the added row's slide-in and the gold timer line without remounting the panel. */
+  run?: number;
   lines: DishRevealLine[];
   addedKey: string | null;
   renderPhoto: (line: DishRevealLine) => ReactNode;
 }) {
-  // Stay mounted while the page drops back over the panel.
-  // Keyed per add by the page, so it always starts open; after it closes it lingers while the page drops back.
-  const [gone, setGone] = useState(!open);
-  useEffect(() => {
-    if (open) return;
-    const timeout = window.setTimeout(() => setGone(true), 480);
-    return () => window.clearTimeout(timeout);
-  }, [open]);
-  if ((gone && !open) || typeof document === "undefined") return null;
+  // Always mounted (parked below the screen while closed) so opening and closing are both CSS transitions
+  // that start in the same frame as the page's lift or drop.
+  if (typeof document === "undefined") return null;
   const ordered = revealOrder(lines, addedKey).slice(0, 3);
   const count = lines.reduce((n, line) => n + line.quantity, 0);
   const total = lines.reduce((n, line) => n + line.unitPrice * line.quantity, 0);
   return createPortal(
+    <div className="dish-push-clip dish-push-clip--bottom">
     <section className="dish-reveal" data-open={open ? "true" : undefined} aria-live="polite" aria-label="Added to cart" style={{ ["--dish-reveal-ms" as string]: `${CART_REVEAL_MS}ms` }}>
-      <span className="dish-reveal__timer" aria-hidden />
+      <span key={`timer-${run}`} className="dish-reveal__timer" aria-hidden />
       <header className="dish-reveal__head">
         <h2>Added to cart</h2>
         <span>{count} item{count === 1 ? "" : "s"}</span>
       </header>
       <ul className="dish-reveal__list">
         {ordered.map((line) => (
-          <li key={line.key} className="dish-reveal__row" data-new={line.key === addedKey ? "true" : undefined}>
+          <li key={line.key === addedKey ? `${line.key}-${run}` : line.key} className="dish-reveal__row" data-new={line.key === addedKey ? "true" : undefined}>
             <span className="dish-reveal__img">{renderPhoto(line)}</span>
             <span className="dish-reveal__text">
               <strong>{line.name}</strong>
@@ -58,7 +55,8 @@ export function DishCartReveal({ open, lines, addedKey, renderPhoto }: {
         ))}
       </ul>
       <footer className="dish-reveal__total"><span>Items total</span><Price value={total} /></footer>
-    </section>,
+    </section>
+    </div>,
     document.body,
   );
 }

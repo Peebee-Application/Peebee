@@ -86,6 +86,7 @@ export function DishReviewsDrawer({ open, itemName, state, onClose }: {
   if (typeof document === "undefined") return null;
   const shownRating = rating || feedback?.myReview?.rating || 0;
   return createPortal(
+    <div className="dish-push-clip dish-push-clip--side">
     <aside className="dish-rv-drawer" data-open={open ? "true" : undefined} role="dialog" aria-modal="true" aria-label={`Reviews for ${itemName}`} aria-hidden={!open} inert={!open}>
       <div className="dish-rv-drawer__head">
         <button ref={closeRef} type="button" className="dish-rv-close" aria-label="Close reviews" onClick={onClose}><X size={22} aria-hidden /></button>
@@ -152,7 +153,8 @@ export function DishReviewsDrawer({ open, itemName, state, onClose }: {
           </button>
         </div>
       </form>
-    </aside>,
+    </aside>
+    </div>,
     document.body,
   );
 }
