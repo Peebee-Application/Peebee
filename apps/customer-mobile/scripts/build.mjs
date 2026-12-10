@@ -47,7 +47,19 @@ patch("tailwind.config.ts", "../../packages/shared/", "../../../packages/shared/
 // read behind a Suspense boundary: wrap the root layout's <body> contents.
 {
   const target = path.join(stage, "app/layout.tsx");
-  const text = fs.readFileSync(target, "utf8");
+  let text = fs.readFileSync(target, "utf8");
+  // That boundary makes everything inside it render only in the phone, so the
+  // layout's <Script strategy="beforeInteractive"> (the practice-mode bootstrap
+  // and the theme init) is never written into the exported HTML and never runs:
+  // practice mode silently does nothing. Move it out of the boundary, into a
+  // plain <script> in <head>, which an export keeps.
+  const early = /[ \t]*<Script id="theme-init" strategy="beforeInteractive">\s*\{([\s\S]*?)\}\s*<\/Script>[ \t]*\n?/;
+  const found = early.exec(text);
+  if (!found) throw new Error('app/layout.tsx: no <Script id="theme-init" strategy="beforeInteractive"> found — update scripts/build.mjs');
+  text = text.replace(early, "");
+  const head = `<head><script id="theme-init" dangerouslySetInnerHTML={{ __html: ${found[1].trim()} }} /></head>`;
+  if (!/<body[\s>]/.test(text)) throw new Error("app/layout.tsx: no <body> found — update scripts/build.mjs");
+  text = text.replace(/<body[\s>]/, (m) => `${head}${m}`);
   const body = /(<body[^>]*>)([\s\S]*?)(<\/body>)/;
   if (!body.test(text)) throw new Error('app/layout.tsx: no <body> found — update scripts/build.mjs');
   fs.writeFileSync(
@@ -94,6 +106,17 @@ const status = spawnSync(process.execPath, [require.resolve("next/dist/bin/next"
 }).status;
 if (status !== 0) process.exit(status ?? 1);
 fs.renameSync(path.join(stage, "www"), www);
+
+// The practice-mode bootstrap must be a real script in the exported HTML. If a
+// change to the layout stops it being written there, practice silently stops
+// working in the app, so fail the build instead.
+{
+  const html = fs.readFileSync(path.join(www, "index.html"), "utf8");
+  const head = html.slice(0, html.indexOf("</head>"));
+  if (!/<script id="theme-init">[\s\S]*__peebeePracticeSession/.test(head)) {
+    throw new Error("www/index.html: the practice-mode bootstrap is missing from <head> — practice mode would not work in the app");
+  }
+}
 
 // 6. The web app serves the demo clips through a range-aware route; in the
 //    bundle they are ordinary files at the same URL. The service worker and
