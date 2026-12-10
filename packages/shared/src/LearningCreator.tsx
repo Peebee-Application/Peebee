@@ -12,6 +12,8 @@ import {
   type LearningResource,
   type learningCreatorMethods,
 } from "./learn-creator.js";
+import { LearnThumb } from "./LearnThumb.js";
+import { learnThemeArtUrl } from "./learn-artwork.js";
 import { LearningEarnings } from "./LearningEarnings.js";
 import { LearningResourceView } from "./LearningResourceView.js";
 
@@ -409,6 +411,7 @@ export function LearningCreator({
                 className={`${card} text-left`}
                 onClick={() => void run(() => open(w.courseId))}
               >
+                <LearnThumb src={learnThemeArtUrl(w.draft.title)} className="mb-3 rounded-xl" />
                 <span className="block font-semibold">{w.draft.title}</span>
                 <span className="text-xs text-ink-500">
                   {w.context} · Revision {w.revision} ·{" "}
@@ -477,6 +480,7 @@ export function LearningCreator({
           </div>
           {preview ? (
             <section className={`${card} space-y-5`}>
+              <LearnThumb src={learnThemeArtUrl(draft.title)} className="rounded-xl" />
               <h2 className="text-xl font-semibold">{draft.title}</h2>
               <p>{draft.summary}</p>
               {draft.modules.map((m) => (

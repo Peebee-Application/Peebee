@@ -2698,9 +2698,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       });
       return json<{ ok: true; media: { contentType: string; sizeBytes: number } }>(res);
     },
-    /** Where the picture for a school, course, lesson or stream is served. Public; drawn from the title unless the educator set a cover. */
+    /** Where the picture for a school, course, lesson or stream is served. Public; illustrated by subject unless the educator set a cover. */
     learnArtUrl(kind: "school" | "course" | "lesson" | "stream", id: string) {
-      return `${root}/v1/education/art/${kind}/${encodeURIComponent(id)}`;
+      return `${root}/v1/education/art/${kind}/${encodeURIComponent(id)}?v=learn-art-1`;
     },
     /** Sets the cover picture of a course or school (JPEG, PNG or WebP). */
     async studioSetCover(kind: "course" | "school", id: string, file: Blob) {

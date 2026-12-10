@@ -20,6 +20,7 @@
     "./auth.css": "./auth.css",
     "./google-button": "./src/GoogleButtonSurface.tsx",
     "./food-cover": "./src/FoodCover.tsx",
+    "./learn-artwork": "./src/learn-artwork.ts",
     "./learn-thumb": "./src/LearnThumb.tsx",
     "./school-chat": "./src/SchoolChat.tsx",
     "./learning-creator": "./src/LearningCreator.tsx",

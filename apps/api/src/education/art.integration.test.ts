@@ -9,6 +9,7 @@ import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { setR2Binding, type R2Bucket } from "../storage/r2.js";
+import { LEARN_ART_THEMES, learnArtTheme } from "@peebee/shared/learn-artwork";
 import { drawArt, wrapTitle } from "./art.js";
 import { sniffImage } from "./learning.js";
 import { setLearnSettings } from "./settings.js";
@@ -118,7 +119,9 @@ test("a published course, school and lesson get a drawn picture; drafts reveal n
     assert.equal(res.status, 200);
     assert.match(res.headers.get("content-type") ?? "", /image\/svg\+xml/);
     assert.equal(res.headers.get("x-content-type-options"), "nosniff");
-    assert.ok((await res.text()).includes(text), `${kind} art shows its title`);
+    const svg = await res.text();
+    assert.ok(svg.includes(text), `${kind} art shows its title`);
+    assert.ok(svg.includes("data:image/webp;base64,"), `${kind} includes generated artwork`);
   }
   assert.equal((await t.raw("/education/art/course/nope")).status, 200, "unknown ids still draw a plain picture");
   assert.equal((await t.raw("/education/art/stream/sprouts")).status, 200);
@@ -164,4 +167,26 @@ test("before migration 0115 the pictures are still drawn and uploads say 'being 
   assert.equal((await t.raw(`/education/art/course/${t.course.id}`)).status, 200);
   assert.equal((await t.raw(`/education/art/school/${t.school.id}`)).status, 200);
   assert.equal((await put(t, `/courses/${t.course.id}/cover`, t.owner, PNG())).status, 503);
+});
+
+
+test("generated themes load without a session and lesson covers inherit the course subject", async () => {
+  const t = await setup();
+  for (const theme of LEARN_ART_THEMES) {
+    const res = await t.raw(`/education/art/theme/${theme}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "image/webp");
+    const bytes = Buffer.from(await res.arrayBuffer());
+    assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
+    assert.equal(bytes.toString("ascii", 8, 12), "WEBP");
+  }
+  assert.equal((await t.raw("/education/art/theme/unknown")).status, 404);
+  assert.equal(learnArtTheme("Guitar masterclass", "skills"), "music");
+  assert.equal(learnArtTheme("Bookkeeping with Mobile Money", "skills"), "business");
+  assert.equal(learnArtTheme("Smartphone Repair Fundamentals", "skills"), "computing");
+  await t.client.execute({ sql: "UPDATE edu_courses SET title = 'Guitar Masterclass' WHERE id = ?", args: [t.course.id] });
+  await t.publish();
+  const lesson = await t.raw(`/education/art/lesson/${t.lesson.id}`);
+  const theme = await t.raw("/education/art/theme/music");
+  assert.ok((await lesson.text()).includes(Buffer.from(await theme.arrayBuffer()).toString("base64")));
 });
