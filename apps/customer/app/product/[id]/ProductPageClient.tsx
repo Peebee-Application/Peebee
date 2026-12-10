@@ -21,12 +21,12 @@ import { clearReel, navigateWithPush, productArmedFor, reelArmedFor } from "../.
 import { OptionPicker } from "../../../components/buy/OptionPicker";
 import { ProductReviews } from "../../../components/buy/product/ProductReviews";
 import { StoreLogoButton } from "../../../components/buy/StoreLogoButton";
-import { DishCartReveal, DishNavCartButton, type DishRevealLine } from "../../../components/food/DishCartReveal";
+import { DishNavCartButton } from "../../../components/food/DishCartReveal";
+import { useCartPushReveal } from "../../../components/cart-push/CartPushReveal";
 import { DishReviewsButton, DishReviewsDrawer } from "../../../components/food/DishReviewsDrawer";
 import { useProductFeedback } from "../../../lib/product-feedback";
 import { NavAction } from "../../../components/NavAction";
 import { ChevronLeft } from "lucide-react";
-import { CART_REVEAL_MS } from "../../../lib/dish-cart-reveal";
 import "../../../components/food/dish-cart-reviews.css";
 
 interface ProductVariant {
@@ -104,9 +104,9 @@ export function ProductPageClient() {
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [compact, setCompact] = useState(false);
-  // After Add to cart the page lifts to uncover the cart panel (the dish screen's reveal); the reviews drawer slides it left.
-  const [push, setPush] = useState<"cart" | "reviews" | null>(null);
-  const [reveal, setReveal] = useState<{ addedKey: string | null; run: number }>({ addedKey: null, run: 0 });
+  // Add to cart lifts the page to uncover the shared cart panel (CartPushProvider); the reviews drawer slides it left.
+  const cartPush = useCartPushReveal();
+  const [push, setPush] = useState<"reviews" | null>(null);
 
   const [features, setFeatures] = useState<ShoppingFeatureSettings | null>(null);
   const [reviewsFor, setReviewsFor] = useState<{ id: string; data: ProductReviewSummary | null }>({ id: "", data: null });
@@ -210,11 +210,6 @@ export function ProductPageClient() {
   }, [product]);
 
   const feedbackState = useProductFeedback(productId);
-  useEffect(() => {
-    if (push !== "cart") return;
-    const timeout = window.setTimeout(() => setPush((current) => (current === "cart" ? null : current)), CART_REVEAL_MS);
-    return () => window.clearTimeout(timeout);
-  }, [push, reveal.run]);
 
   const media = (() => {
     const photos = product?.images?.length ? product.images : product?.image_url ? [product.image_url] : [];
@@ -337,8 +332,8 @@ export function ProductPageClient() {
       category: product.category_name || undefined,
       quantity: qty,
     });
-    setReveal((current) => ({ addedKey: lineId, run: current.run + 1 }));
-    setPush("cart");
+    setPush(null);
+    cartPush.reveal(lineId);
     setQuantity(1);
   };
 
@@ -349,18 +344,16 @@ export function ProductPageClient() {
   };
   const heartLabel = saved ? `Remove ${product.title} from saved` : `Save ${product.title}`;
 
-  const revealLines: DishRevealLine[] = items.map((row) => ({ key: row.id, name: row.title, unitPrice: row.price, quantity: row.quantity, choiceNames: row.variantTitle ? [row.variantTitle] : [] }));
-
   return (
-    <div ref={pdpRef} className="pdp pdp--dish" data-push={push ?? undefined}>
-      {/* Compact bar once the gallery has scrolled off */}
+    <div ref={pdpRef} className="pdp pdp--dish" data-cart-push-lift="" data-push={push ?? undefined}>
+      {/* Compact bar once the gallery has scrolled off: the same top row as the photo (store logo left, share and reviews right) */}
       <div className={`pdp-compact${compact ? " is-on" : ""}`} aria-hidden={!compact}>
-        <button type="button" className="pdp-cbtn" onClick={goBack} aria-label="Back" tabIndex={compact ? 0 : -1}><ArrowLeft size={20} strokeWidth={1.75} /></button>
+        <StoreLogoButton storeId={store?.id} name={store?.name} logoUrl={store?.logo_url} />
         <p className="pdp-compact__t">{product.title}</p>
-        <button type="button" className={`pdp-cbtn${saved ? " is-saved" : ""}`} onClick={() => void toggleSaved()} aria-label={heartLabel} aria-pressed={saved} tabIndex={compact ? 0 : -1}><Heart size={20} strokeWidth={1.75} fill={saved ? "currentColor" : "none"} /></button>
-        <button type="button" className="pdp-cbtn" onClick={() => setCartDrawerOpen(true)} aria-label={`Open bag, ${totalQuantity} items`} tabIndex={compact ? 0 : -1}>
-          <ShoppingBag size={20} strokeWidth={1.75} />{totalQuantity > 0 && <span className="pdp-count">{totalQuantity}</span>}
-        </button>
+        <div className="pdp-gright">
+          <ShareButton target={shareTarget} label={`Share ${product.title}`} className="menu-item-back-trigger" />
+          <DishReviewsButton rating={feedbackState.feedback?.ratingCount ? feedbackState.feedback.averageRating : null} open={push === "reviews"} onClick={() => setPush((current) => (current === "reviews" ? null : "reviews"))} />
+        </div>
       </div>
 
       <div ref={galleryRef} className="pdp-gallery" data-product-hero="" data-reel-vt={reelArmedFor(product.id) ? "" : undefined}>
@@ -546,13 +539,9 @@ export function ProductPageClient() {
                 : { label: "Add to cart", detail: ugx(activePrice * qty), onClick: handleAddToCart }} />
         </div>
       </div>
-      {push && <button type="button" className="dish-push-catch" aria-label={push === "cart" ? "Back to the product" : "Close reviews"} onClick={() => setPush(null)} />}
+      {push && <button type="button" className="dish-push-catch" aria-label="Close reviews" onClick={() => setPush(null)} />}
 
       <CartDrawer isOpen={cartDrawerOpen} onClose={() => setCartDrawerOpen(false)} />
-      <DishCartReveal run={reveal.run} open={push === "cart"} lines={revealLines} addedKey={reveal.addedKey} renderPhoto={(line) => {
-        const full = items.find((row) => row.id === line.key);
-        return <ProductImage src={full?.imageUrl ?? null} alt="" className="h-full w-full object-cover" />;
-      }} />
       <DishReviewsDrawer open={push === "reviews"} itemName={product.title} state={feedbackState} reactions={false} noun="item" onClose={() => setPush(null)} />
 
     </div>

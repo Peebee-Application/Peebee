@@ -1,3 +1,4 @@
+import { RootCartPush } from "../components/cart-push/RootCartPush";
 import '@peebee/shared/auth.css';
 import "./account-auth.css";
 import type { Metadata, Viewport } from "next";
@@ -105,7 +106,7 @@ export default function RootLayout({
         <AuthProvider>
           <LanguageProvider>
             <CallsProvider>
-              <AppShell><DataRefresh>{children}</DataRefresh></AppShell>
+              <RootCartPush><AppShell><DataRefresh>{children}</DataRefresh></AppShell></RootCartPush>
               <PushNotifications />
               <CallOverlay />
             </CallsProvider>

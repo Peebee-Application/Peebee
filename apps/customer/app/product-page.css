@@ -188,14 +188,19 @@
 .pdp.pdp--dish {
   /* Viewport-sized and scrolls inside itself, so the lift (cart) and slide (reviews) uncover the panels underneath on a long page. */
   position: fixed; inset: 0; z-index: 2; overflow-y: auto; overscroll-behavior: contain; min-height: 0; transition: transform var(--dish-push-ms) var(--dish-push-ease), box-shadow var(--dish-push-ms) ease; background: rgb(var(--color-cream)); }
-.pdp.pdp--dish[data-push="cart"] { transform: translateY(calc(-1 * var(--dish-reveal-h))); box-shadow: 0 22px 44px -14px rgb(0 0 0 / .55); }
 .pdp.pdp--dish[data-push="reviews"] { transform: translateX(calc(-1 * var(--dish-drawer-w))); }
 .pdp--dish .pdp-gtop { align-items: center; }
+/* Compact bar once the photo has scrolled away: the same top row, store logo left, share and reviews right. */
+.pdp--dish .pdp-compact { gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 20px 10px; }
+.pdp--dish .pdp-compact__t { padding-left: 0; }
+.pdp--dish .pdp-compact .pdp-gright .menu-item-back-trigger,
+.pdp--dish .pdp-compact .pdp-gright .menu-item-cart-trigger { height: 46px; }
 .pdp--dish .pdp-gright .menu-item-back-trigger,
 .pdp--dish .pdp-gright .menu-item-cart-trigger { height: 46px; }
 /* The bottom bar: the dish screen's floating dock (back, square cart, gold Add to cart). */
 .pdp-dishbar { position: fixed; z-index: 25; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 18px); width: calc(100% - 40px); max-width: calc(var(--pdp-w) - 40px); transform: translateX(-50%); }
 .pdp-dishbar .customer-nav-shell { display: flex; align-items: stretch; }
+.pdp-dishbar .customer-nav-anchor-button { color: #fff; }
 .pdp-dishbar .customer-nav-action { flex: 1; min-width: 0; }
 .pdp--dish .pdp-qty { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
 .pdp--dish .pdp-qty__l { font-size: 15px; font-weight: 700; }

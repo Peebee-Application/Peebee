@@ -21,7 +21,7 @@ import { LiveStreamChannel, LiveStreamViewer, PinnedProduct } from "../../compon
 import { CartDrawer } from "../../components/CartDrawer";
 import { ShoppingExtras } from "../../components/shopping/ShoppingExtras";
 import { useCustomerLocation, formatDistanceKm, haversineKm } from "../../lib/location";
-import { useCart, addToCart as addMarketplaceCartItem } from "../../lib/cart";
+import { addToCart as addMarketplaceCartItem } from "../../lib/cart";
 import { FilterSearchBar } from "../../components/FilterSearchBar";
 import { useStickyExpand } from "../../components/buy/motion";
 import {
@@ -96,9 +96,7 @@ export default function StoresPage() {
 
   // Cart state
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
-  const [cartNotice, setCartNotice] = useState("");
 
-  const { totalQuantity } = useCart();
   const { lat: userLat, lng: userLng } = useCustomerLocation();
 
   useEffect(() => {
@@ -218,9 +216,6 @@ export default function StoresPage() {
       category: item.category_name || undefined,
       quantity: 1,
     });
-    setCartDrawerOpen(true);
-    setCartNotice(`Added "${item.title}" to bag!`);
-    setTimeout(() => setCartNotice(""), 2500);
   }
 
   const filteredStores = stores.filter((s) =>
@@ -233,7 +228,6 @@ export default function StoresPage() {
     return matchesCat && matchesQuery;
   });
 
-  const cartItemCount = totalQuantity;
   const filterBarRef = useRef<HTMLDivElement>(null);
   useStickyExpand(filterBarRef, 70);
   useCollectionTitleFocus("stores-title");
@@ -294,13 +288,6 @@ export default function StoresPage() {
       <CollectionHero slides={heroSlides} label="Featured from stores" />
       <LiveRail shops={liveChannels} onOpen={handleOpenLive} />
 
-      {/* Notice Banner */}
-      {cartNotice && (
-        <div className="flex items-center justify-between rounded-[20px] bg-gold/15 px-4 py-3 text-xs font-semibold text-ink animate-fade-in">
-          <span>{cartNotice}</span>
-          <span className="text-gold font-mono">{cartItemCount} items</span>
-        </div>
-      )}
 
       {/* Featured Products Catalog Grid */}
       <section className="space-y-3">
@@ -413,7 +400,7 @@ export default function StoresPage() {
           channel={activeLiveChannel}
           pinnedProduct={pinnedProduct}
           onClose={() => setActiveLiveChannel(null)}
-          onAddToCart={(p) =>
+          onAddToCart={(p) => {
             handleAddToCart({
               id: p.id,
               title: p.title,
@@ -422,8 +409,10 @@ export default function StoresPage() {
               image_url: p.image_url,
               store_id: activeLiveChannel.id,
               store_name: activeLiveChannel.name,
-            })
-          }
+            });
+            // The live viewer covers the page, so its adds keep opening the bag over it.
+            setCartDrawerOpen(true);
+          }}
         />
       )}
     </div>

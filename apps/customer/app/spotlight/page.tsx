@@ -14,6 +14,7 @@ import { useAuth } from "../../lib/auth-context";
 import { useChannelsConfig } from "../../lib/channels";
 import { setSpotlightFilter, useSpotlightFilter, type SpotlightFilter } from "../../lib/spotlight-filter";
 import "../../components/spotlight/spotlight.css";
+import { useCartPushReveal } from "../../components/cart-push/CartPushReveal";
 
 const ugx = (val: number) => `UGX ${Number(val).toLocaleString()}`;
 
@@ -75,8 +76,8 @@ export default function SpotlightPage() {
   // Quick buy writes to the shared marketplace cart (lib/cart.ts), the same
   // one the cart drawer and /cart read. It used to be local page state.
   const { totalQuantity: cartItemCount, total: cartTotal } = useCart();
+  const cartPush = useCartPushReveal();
   const [cartOpen, setCartOpen] = useState(false);
-  const [quickBuyNotice, setQuickBuyNotice] = useState("");
 
   // Carousel current indexes per item
   const [carouselIndices, setCarouselIndices] = useState<Record<string, number>>({});
@@ -169,9 +170,8 @@ export default function SpotlightPage() {
   }
 
   async function handleQuickBuy(item: SpotlightItem) {
-    await addSpotlightItemToCart(item, (id) => api.getMarketplaceProduct(id));
-    setQuickBuyNotice(`Added "${item.product.title}" to cart`);
-    setTimeout(() => setQuickBuyNotice(""), 2400);
+    const line = await addSpotlightItemToCart(item, (id) => api.getMarketplaceProduct(id));
+    cartPush.reveal(`${line.productId}:${line.variantId || "default"}`);
   }
 
   function handleCarouselNav(itemId: string, direction: "prev" | "next", total: number) {
@@ -215,12 +215,6 @@ export default function SpotlightPage() {
 
   return (
     <div className="sl-root relative h-dvh w-full overflow-hidden bg-black text-white">
-      {quickBuyNotice && (
-        <div role="status" className="absolute inset-x-4 top-20 z-40 mx-auto max-w-sm rounded-full bg-gold px-4 py-2.5 text-center text-xs font-semibold text-ink-gold shadow-[var(--shadow-glow-gold)] animate-fade-in">
-          {quickBuyNotice}
-        </div>
-      )}
-
       {loading ? (
         <div className="flex h-full w-full items-center justify-center">
           <div className="flex flex-col items-center gap-3">

@@ -15,15 +15,27 @@ type Api = {
 };
 
 const Ctx = createContext<Api | null>(null);
+const DepthCtx = createContext(0);
 
-/* Pages that own their add flow (the Eat venue menu) mount the provider around their own tree, but the
-   add handlers can sit above it; a tiny module store lets them trigger the reveal. */
-let externalReveal: ((key: string | null) => void) | null = null;
-export function triggerCartPushReveal(addedKey: string | null) { externalReveal?.(addedKey); }
+/* Pages that own their add flow (the Eat venue menu) mount a provider around their own tree, but the add
+   handlers can sit above it; a tiny module registry lets them trigger the reveal. The deepest provider wins. */
+const registry = new Map<symbol, { depth: number; reveal: (key: string | null) => void }>();
+export function triggerCartPushReveal(addedKey: string | null) {
+  let best: { depth: number; reveal: (key: string | null) => void } | null = null;
+  for (const entry of registry.values()) if (!best || entry.depth >= best.depth) best = entry;
+  best?.reveal(addedKey);
+}
 
 /** Safe everywhere: outside a provider it does nothing, so shared cards can call it. */
 export function useCartPushReveal(): Api {
   return useContext(Ctx) ?? { reveal: () => {}, close: () => {}, open: false };
+}
+
+/** The element that lifts: a page that marks its own root (the product page), else the app chrome surface, else <main>. */
+function liftTarget(): HTMLElement | null {
+  return document.querySelector<HTMLElement>("[data-cart-push-lift]")
+    ?? document.querySelector<HTMLElement>(".customer-chrome-surface")
+    ?? document.querySelector<HTMLElement>(".app-stage__inner > main");
 }
 
 /**
@@ -36,37 +48,46 @@ export function CartPushProvider({ lines, renderPhoto, children }: {
   renderPhoto?: (line: CartPushLine) => ReactNode;
   children: ReactNode;
 }) {
+  const depth = useContext(DepthCtx) + 1;
   const [state, setState] = useState<{ open: boolean; addedKey: string | null; run: number }>({ open: false, addedKey: null, run: 0 });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lifted = useRef<HTMLElement | null>(null);
   const close = useCallback(() => setState((s) => ({ ...s, open: false })), []);
   const reveal = useCallback((addedKey: string | null) => {
+    // Arm the transition first: the shell class has to be on (and styled) before the open attribute lands.
+    const target = liftTarget();
+    if (target) { target.classList.add("cart-push-shell"); void target.getBoundingClientRect(); lifted.current = target; }
     setState((s) => ({ open: true, addedKey, run: s.run + 1 }));
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setState((s) => ({ ...s, open: false })), CART_REVEAL_MS);
   }, []);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  useEffect(() => { externalReveal = reveal; return () => { if (externalReveal === reveal) externalReveal = null; }; }, [reveal]);
-  const api = useMemo(() => ({ reveal, close, open: state.open }), [reveal, close, state.open]);
-  // Pages inside the app chrome lift the chrome surface (header + content); full-screen pages (no chrome) lift <main>.
   useEffect(() => {
-    const target = document.querySelector<HTMLElement>(".customer-chrome-surface") ?? document.querySelector<HTMLElement>(".app-stage__inner > main");
+    const id = Symbol("cart-push");
+    registry.set(id, { depth, reveal });
+    return () => { registry.delete(id); };
+  }, [depth, reveal]);
+  const api = useMemo(() => ({ reveal, close, open: state.open }), [reveal, close, state.open]);
+  useEffect(() => {
+    const target = lifted.current;
     if (!target) return;
-    target.classList.add("cart-push-shell");
     if (state.open) target.setAttribute("data-cart-push", "true"); else target.removeAttribute("data-cart-push");
-    return () => { target.classList.remove("cart-push-shell"); target.removeAttribute("data-cart-push"); };
   }, [state.open]);
+  useEffect(() => () => { lifted.current?.removeAttribute("data-cart-push"); }, []);
   return (
-    <Ctx.Provider value={api}>
-      {children}
-      <DishCartReveal
-        run={state.run}
-        open={state.open}
-        lines={lines}
-        addedKey={state.addedKey}
-        renderPhoto={(line) => renderPhoto ? renderPhoto(line as CartPushLine) : <CartPushPhoto src={(line as CartPushLine).imageUrl} />}
-      />
-      {state.open && <button type="button" className="cart-push-catch" aria-label="Back to shopping" onClick={close} />}
-    </Ctx.Provider>
+    <DepthCtx.Provider value={depth}>
+      <Ctx.Provider value={api}>
+        {children}
+        <DishCartReveal
+          run={state.run}
+          open={state.open}
+          lines={lines}
+          addedKey={state.addedKey}
+          renderPhoto={(line) => renderPhoto ? renderPhoto(line as CartPushLine) : <CartPushPhoto src={(line as CartPushLine).imageUrl} />}
+        />
+        {state.open && <button type="button" className="cart-push-catch" aria-label="Back to shopping" onClick={close} />}
+      </Ctx.Provider>
+    </DepthCtx.Provider>
   );
 }
 

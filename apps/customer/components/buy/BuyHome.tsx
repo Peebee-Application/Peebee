@@ -17,7 +17,7 @@ import {
 } from "../../lib/buy-home";
 import { addToCart, useCart, useEarlierCarts, type CartItem } from "../../lib/cart";
 import { CartDrawer } from "../CartDrawer";
-import { CartPushProvider, useCartPushReveal } from "../cart-push/CartPushReveal";
+import { useCartPushReveal } from "../cart-push/CartPushReveal";
 import { FilterSearchBar } from "../FilterSearchBar";
 import { VoiceSearchWave } from "../VoiceSearchWave";
 import { Crossfade, PushLink, SnapDots, useBuyHomeChrome, useFadeImages, useHeroAutoplay, useSnapTrack, useStickyExpand } from "./motion";
@@ -751,7 +751,6 @@ export function BuyHome() {
 
 
   return (
-    <CartPushProvider lines={cart.items.map((row) => ({ key: row.id, name: row.title, unitPrice: row.price, quantity: row.quantity, choiceNames: row.variantTitle ? [row.variantTitle] : [], imageUrl: row.imageUrl }))}>
     <div ref={rootRef} className="buy-home customer-nav-content-clearance mx-auto max-w-lg">
       <p ref={statusRef} className="sr-only" role="status" />
       <h1 className="page-title sr-only">Buy</h1>
@@ -772,7 +771,7 @@ export function BuyHome() {
 
       {!loaded && <div className="buy-skel" aria-hidden="true"><i /><i /></div>}
       {slides.length > 0 ? (
-        <HeroCarousel key={slides.map((s) => s.id).join("|")} slides={slides} imageFor={spotImg} onAdd={(sp) => (sp.product ? addSpotlightItemToCart({ ...sp, product: sp.product }, (id) => api.getMarketplaceProduct(id)) : Promise.resolve())} />
+        <HeroCarousel key={slides.map((s) => s.id).join("|")} slides={slides} imageFor={spotImg} onAdd={(sp) => (sp.product ? addSpotlightItemToCart({ ...sp, product: sp.product }, (id) => api.getMarketplaceProduct(id)).then((line) => { cartPush.reveal(`${line.productId}:${line.variantId || "default"}`); return line; }) : Promise.resolve())} />
       ) : loaded ? (
         <section className="buy-hero buy-hero--empty" aria-label="Featured from nearby shops">
           <Store className="h-6 w-6 buy-gold" aria-hidden />
@@ -1007,7 +1006,7 @@ export function BuyHome() {
                         compare_at_price: it.compareAtPrice,
                         image_url: it.imageUrl,
                       }}
-                      onAdd={() => { addToCart({ ...it, quantity: 1 }); cartPush.reveal(it.id); }}
+                      onAdd={() => addToCart({ ...it, quantity: 1 })}
                     />
                   </div>
                 ))}
@@ -1045,7 +1044,6 @@ export function BuyHome() {
       <CartDrawer isOpen={bagOpen} onClose={() => setBagOpen(false)} />
       {!loaded && <p className="sr-only" role="status">Loading shops</p>}
     </div>
-    </CartPushProvider>
   );
 }
 
@@ -1123,7 +1121,6 @@ function SectionHead({ title, href }: { title: string; href?: string }) {
 
 /** One product card on the Buy home. Products with card options flip 180deg in 3D to reveal them on the back face. */
 function DealCard({ p, pr, settings, featured = false }: { p: MProduct; pr: ReturnType<typeof productPricing>; settings: ProductVariationSettings; featured?: boolean }) {
-  const cartPush = useCartPushReveal();
   const [picked, setPicked] = useState<{ price: number; compareAt: number | null } | null>(null);
   const tag = pr.discount > 0 ? "DEAL" : p.badge?.trim() || null;
   const price = picked ? picked.price : pr.price;
@@ -1135,7 +1132,7 @@ function DealCard({ p, pr, settings, featured = false }: { p: MProduct; pr: Retu
       settings={settings}
       featured={featured}
       onPrice={(next, was) => setPicked(next == null ? null : { price: next, compareAt: was })}
-      onAdd={(v) => { addToCart({ productId: p.id, storeId: p.store_id, storeName: p.store_name, storeSlug: p.store_slug, title: p.title, variantId: v?.id, variantTitle: v?.title, price: v ? Number(v.price) : p.price, compareAtPrice: (v ? v.compare_at_price : p.compare_at_price) ?? undefined, imageUrl: (v?.image_url || p.image_url) ?? undefined, category: p.store_category }); cartPush.reveal(`${p.id}:${v?.id || "default"}`); }}
+      onAdd={(v) => addToCart({ productId: p.id, storeId: p.store_id, storeName: p.store_name, storeSlug: p.store_slug, title: p.title, variantId: v?.id, variantTitle: v?.title, price: v ? Number(v.price) : p.price, compareAtPrice: (v ? v.compare_at_price : p.compare_at_price) ?? undefined, imageUrl: (v?.image_url || p.image_url) ?? undefined, category: p.store_category })}
       renderFront={({ busy, done, onTrigger }) => (
         <article data-product-source={p.id} className={`buy-card buy-product buy-product--photo market-product-card--photo${featured ? " is-featured" : ""}`}>
           <PushLink href={`/product/${p.id}`} className="buy-thumb" aria-label={`View ${p.title}`}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { ShoppingCart } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CART_REVEAL_MS, revealOrder } from "../../lib/dish-cart-reveal";
 import "./dish-cart-reviews.css";
@@ -17,6 +17,8 @@ function Price({ value }: { value: number }) {
  * on a gold highlight, and a thin gold line that runs down until the page drops back (CART_REVEAL_MS).
  * The page owns the lift; this panel only sits underneath it.
  */
+const subscribeNever = () => () => {};
+
 export function DishCartReveal({ open, run = 0, lines, addedKey, renderPhoto }: {
   open: boolean;
   /** Counts adds; restarts the added row's slide-in and the gold timer line without remounting the panel. */
@@ -27,7 +29,9 @@ export function DishCartReveal({ open, run = 0, lines, addedKey, renderPhoto }: 
 }) {
   // Always mounted (parked below the screen while closed) so opening and closing are both CSS transitions
   // that start in the same frame as the page's lift or drop.
-  if (typeof document === "undefined") return null;
+  // false on the server and during hydration (the portal target is document.body), true afterwards.
+  const mounted = useSyncExternalStore(subscribeNever, () => true, () => false);
+  if (!mounted) return null;
   const ordered = revealOrder(lines, addedKey).slice(0, 3);
   const count = lines.reduce((n, line) => n + line.quantity, 0);
   const total = lines.reduce((n, line) => n + line.unitPrice * line.quantity, 0);
