@@ -17,6 +17,7 @@ import { PlaceFlow } from "../../../components/PlaceFlow";
 import { placeFields, type Place } from "../../../lib/places";
 import { useVenueBackground } from "../../../lib/use-venue-background";
 import { VenuePageHome } from "../../../components/eat-venue/VenuePageHome";
+import { CartPushProvider, triggerCartPushReveal } from "../../../components/cart-push/CartPushReveal";
 import { pickVenueDishes, venueClusterHref } from "../../../lib/venue-page";
 import { useRegisterFoodVenueNavType } from "../../../lib/food-venue-nav-context";
 import { useRisingPaper, usePrefersReducedMotion } from "../../../components/food/useRisingPaper";
@@ -1287,7 +1288,7 @@ export default function RestaurantPage() {
   const featuredItems=allItems.filter(item=>item.is_featured);
   const menuSections=[...menu.categories.filter(category=>category.items.length>0).map(category=>({key:category.id,name:category.name,items:category.items})),...(menu.uncategorizedItems.length?[{key:"more",name:menu.categories.length?"More":t("restaurant_menu_items"),items:menu.uncategorizedItems}]:[])];
   const quantityByItem=cart.reduce<Record<string,number>>((acc,line)=>{acc[line.menuItemId]=(acc[line.menuItemId]??0)+line.quantity;return acc;},{});
-  const dishProps=(item:MenuItem)=>({item,insight:insights[item.id],quantity:quantityByItem[item.id]??0,restaurantOpen:!!restaurant.is_open,onOpen:()=>router.push(`/restaurants/${id}/items/${item.id}`),onAdd:()=>{requestAddToCart(item,{unitPrice:item.price,choiceIds:[],choiceNames:[],quantity:1});}});
+  const dishProps=(item:MenuItem)=>({item,insight:insights[item.id],quantity:quantityByItem[item.id]??0,restaurantOpen:!!restaurant.is_open,onOpen:()=>router.push(`/restaurants/${id}/items/${item.id}`),onAdd:()=>{if(requestAddToCart(item,{unitPrice:item.price,choiceIds:[],choiceNames:[],quantity:1}))triggerCartPushReveal(`${item.id}:`);}});
   const restaurantRating=restaurantTrustStatus==="loading"?"…":restaurantTrustStatus==="unavailable"?"—":restaurantTrust?.averageMenuRating==null?"New":`${restaurantTrust.averageMenuRating.toFixed(1)}/5`;
   const restaurantRatingDetail=restaurantTrustStatus==="loading"?"Loading":restaurantTrustStatus==="unavailable"?"Unavailable":restaurantTrust?.menuReviewCount?`${restaurantTrust.menuReviewCount.toLocaleString()} dish ratings`:"No dish ratings yet";
   const completedOrderCount=restaurantTrustStatus==="ready"&&restaurantTrust?restaurantTrust.completedOrderCount.toLocaleString():restaurantTrustStatus==="loading"?"…":"—";
@@ -1449,9 +1450,17 @@ export default function RestaurantPage() {
     );
   }
 
+  // The Eat cart's own add-to-cart push (the dish screen's panel) for this venue's menu and its home.
+  const withCartPush = (page: React.ReactNode) => (
+    <CartPushProvider lines={cart.map((row) => ({ key: row.key, name: row.name, unitPrice: row.unitPrice, quantity: row.quantity, choiceNames: row.choiceNames }))} renderPhoto={(line) => {
+      const full = cart.find((row) => row.key === line.key);
+      return <MenuItemThumb itemId={full?.menuItemId ?? line.key} photoKey={full?.photoKey} revision={full?.photoRevision} size="sheet" />;
+    }}>{page}</CartPushProvider>
+  );
+
   if (!viewMenu) {
     const picked = pickVenueDishes(allItems, insights);
-    return (
+    return withCartPush(
       <>
         <VenuePageHome
           restaurant={restaurant}
@@ -1464,6 +1473,7 @@ export default function RestaurantPage() {
             // A dish that needs a choice (a size, say) opens its own screen; anything else goes straight into the cart.
             if (item.options.some((option) => option.required && option.choices.length > 0)) { router.push(`/restaurants/${id}/items/${item.id}`); return; }
             if (!requestAddToCart(item, { unitPrice: item.price, choiceIds: [], choiceNames: [], quantity: 1 })) return;
+            triggerCartPushReveal(`${item.id}:`);
             setJustAdded(item.id);
             if (justAddedTimer.current) clearTimeout(justAddedTimer.current);
             justAddedTimer.current = setTimeout(() => setJustAdded(null), 1800);
@@ -1476,6 +1486,7 @@ export default function RestaurantPage() {
   }
 
   return (
+    withCartPush(
     <div className="relative">
       <div className="restaurant-cover-pin sticky top-16 z-0 -mb-[calc(100svh-4rem)] h-[calc(100svh-4rem)]">
         <FoodCover id={restaurant.id} name={restaurant.name} description={restaurant.cuisine} coverKey={restaurant.cover_key} loadCover={api.restaurantCoverBlob} revision={allItems.find(item=>item.photo_key)?.updated_at} previewUrl={venueBackground??(restaurant.is_demo?demoRestaurantPhotoPath(restaurant.id)??undefined:undefined)} parallax showCaption={false} placeholder={<Store size={64} className="text-gold"/>}/>
@@ -1529,5 +1540,6 @@ export default function RestaurantPage() {
       {cartSwitchDialog}
       </div>
     </div>
+    )
   );
 }

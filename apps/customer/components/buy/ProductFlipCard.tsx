@@ -1,5 +1,6 @@
 "use client";
 
+import { useCartPushReveal } from "../cart-push/CartPushReveal";
 import {
   cardOptions,
   DEFAULT_PRODUCT_VARIATIONS,
@@ -57,6 +58,7 @@ export function ProductFlipCard({
   onPrice?: (price: number | null, compareAt: number | null) => void;
   renderFront: (ctx: FlipFrontContext) => ReactNode;
 }) {
+  const cartPush = useCartPushReveal();
   const variants = useMemo(() => (product.variants ?? []) as FlipVariant[], [product.variants]);
   const options = useMemo(
     () => (product.options && product.options.length ? product.options : deriveProductOptions(variants, settings)),
@@ -90,6 +92,7 @@ export function ProductFlipCard({
     setState("busy");
     try {
       await onAdd(variant);
+      cartPush.reveal(`${product.id}:${variant?.id || "default"}`);
       setState("done");
       window.setTimeout(() => {
         setFlipped(false);

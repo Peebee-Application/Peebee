@@ -14,12 +14,20 @@ import { api, errorMessage } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
 import { useRequireAccount } from "../../../lib/guest-access";
 import { ProductImage } from "../../../components/ProductImage";
-import { addToCart, updateQuantity, useCart } from "../../../lib/cart";
+import { addToCart, useCart } from "../../../lib/cart";
 import { CartDrawer } from "../../../components/CartDrawer";
 import { ShareButton } from "../../../components/ShareButton";
 import { clearReel, navigateWithPush, productArmedFor, reelArmedFor } from "../../../lib/buy-motion";
 import { OptionPicker } from "../../../components/buy/OptionPicker";
 import { ProductReviews } from "../../../components/buy/product/ProductReviews";
+import { StoreLogoButton } from "../../../components/buy/StoreLogoButton";
+import { DishNavCartButton } from "../../../components/food/DishCartReveal";
+import { useCartPushReveal } from "../../../components/cart-push/CartPushReveal";
+import { DishReviewsButton, DishReviewsDrawer } from "../../../components/food/DishReviewsDrawer";
+import { useProductFeedback } from "../../../lib/product-feedback";
+import { NavAction } from "../../../components/NavAction";
+import { ChevronLeft } from "lucide-react";
+import "../../../components/food/dish-cart-reviews.css";
 
 interface ProductVariant {
   id: string;
@@ -72,7 +80,6 @@ interface RelatedProduct { id: string; title: string; price: number; image_url?:
 
 const ugx = (n: number) => `UGX ${Math.round(n).toLocaleString("en-US")}`;
 const LOW_STOCK = 5;
-const ADDED_MS = 6000;
 
 function initials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "P";
@@ -97,7 +104,9 @@ export function ProductPageClient() {
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [compact, setCompact] = useState(false);
-  const [added, setAdded] = useState<{ lineId: string; quantity: number; label: string; image?: string } | null>(null);
+  // Add to cart lifts the page to uncover the shared cart panel (CartPushProvider); the reviews drawer slides it left.
+  const cartPush = useCartPushReveal();
+  const [push, setPush] = useState<"reviews" | null>(null);
 
   const [features, setFeatures] = useState<ShoppingFeatureSettings | null>(null);
   const [reviewsFor, setReviewsFor] = useState<{ id: string; data: ProductReviewSummary | null }>({ id: "", data: null });
@@ -105,8 +114,8 @@ export function ProductPageClient() {
   const [savedFor, setSavedFor] = useState<{ id: string; saved: boolean }>({ id: "", saved: false });
 
   const galleryRef = useRef<HTMLDivElement>(null);
+  const pdpRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
-  const addedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { items, totalQuantity } = useCart();
 
   useEffect(() => {
@@ -190,14 +199,17 @@ export function ProductPageClient() {
   useEffect(() => {
     const onScroll = () => {
       const h = galleryRef.current?.offsetHeight ?? 400;
-      setCompact(window.scrollY > h - 110);
+      const y = pdpRef.current ? pdpRef.current.scrollTop : window.scrollY;
+      setCompact(y > h - 110);
     };
     onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    // The dish-style page scrolls inside itself (so the push panels can be uncovered); fall back to the window.
+    const scroller: HTMLElement | Window = pdpRef.current ?? window;
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", onScroll);
   }, [product]);
 
-  useEffect(() => () => { if (addedTimer.current) clearTimeout(addedTimer.current); }, []);
+  const feedbackState = useProductFeedback(productId);
 
   const media = (() => {
     const photos = product?.images?.length ? product.images : product?.image_url ? [product.image_url] : [];
@@ -320,16 +332,9 @@ export function ProductPageClient() {
       category: product.category_name || undefined,
       quantity: qty,
     });
-    setAdded({ lineId, quantity: qty, label: [variantLabel, `Qty ${qty}`].filter(Boolean).join(" · "), image: selectedVariant?.image_url || product.image_url || undefined });
+    setPush(null);
+    cartPush.reveal(lineId);
     setQuantity(1);
-    if (addedTimer.current) clearTimeout(addedTimer.current);
-    addedTimer.current = setTimeout(() => setAdded(null), ADDED_MS);
-  };
-
-  const undoAdd = () => {
-    if (!added) return;
-    updateQuantity(added.lineId, -added.quantity);
-    setAdded(null);
   };
 
   const shareTarget = {
@@ -340,15 +345,15 @@ export function ProductPageClient() {
   const heartLabel = saved ? `Remove ${product.title} from saved` : `Save ${product.title}`;
 
   return (
-    <div className="pdp">
-      {/* Compact bar once the gallery has scrolled off */}
+    <div ref={pdpRef} className="pdp pdp--dish" data-cart-push-lift="" data-push={push ?? undefined}>
+      {/* Compact bar once the gallery has scrolled off: the same top row as the photo (store logo left, share and reviews right) */}
       <div className={`pdp-compact${compact ? " is-on" : ""}`} aria-hidden={!compact}>
-        <button type="button" className="pdp-cbtn" onClick={goBack} aria-label="Back" tabIndex={compact ? 0 : -1}><ArrowLeft size={20} strokeWidth={1.75} /></button>
+        <StoreLogoButton storeId={store?.id} name={store?.name} logoUrl={store?.logo_url} />
         <p className="pdp-compact__t">{product.title}</p>
-        <button type="button" className={`pdp-cbtn${saved ? " is-saved" : ""}`} onClick={() => void toggleSaved()} aria-label={heartLabel} aria-pressed={saved} tabIndex={compact ? 0 : -1}><Heart size={20} strokeWidth={1.75} fill={saved ? "currentColor" : "none"} /></button>
-        <button type="button" className="pdp-cbtn" onClick={() => setCartDrawerOpen(true)} aria-label={`Open bag, ${totalQuantity} items`} tabIndex={compact ? 0 : -1}>
-          <ShoppingBag size={20} strokeWidth={1.75} />{totalQuantity > 0 && <span className="pdp-count">{totalQuantity}</span>}
-        </button>
+        <div className="pdp-gright">
+          <ShareButton target={shareTarget} label={`Share ${product.title}`} className="menu-item-back-trigger" />
+          <DishReviewsButton rating={feedbackState.feedback?.ratingCount ? feedbackState.feedback.averageRating : null} open={push === "reviews"} onClick={() => setPush((current) => (current === "reviews" ? null : "reviews"))} />
+        </div>
       </div>
 
       <div ref={galleryRef} className="pdp-gallery" data-product-hero="" data-reel-vt={reelArmedFor(product.id) ? "" : undefined}>
@@ -367,15 +372,10 @@ export function ProductPageClient() {
         <div className="pdp-scrim-top" aria-hidden="true" />
         <div className="pdp-scrim-bot" aria-hidden="true" />
         <div className="pdp-gtop buy-rise">
-          <button type="button" className="pdp-glass pdp-gbtn" onClick={goBack} aria-label="Back"><ArrowLeft size={22} strokeWidth={1.75} /></button>
+          <StoreLogoButton storeId={store?.id} name={store?.name} logoUrl={store?.logo_url} />
           <div className="pdp-gright">
-            <ShareButton target={shareTarget} label={`Share ${product.title}`} className="pdp-glass pdp-gbtn" />
-            <button type="button" className="pdp-glass pdp-gbtn" onClick={() => setCartDrawerOpen(true)} aria-label={`Open bag, ${totalQuantity} items`}>
-              <ShoppingBag size={21} strokeWidth={1.75} />{totalQuantity > 0 && <span className="pdp-count">{totalQuantity}</span>}
-            </button>
-            <button type="button" className={`pdp-glass pdp-gbtn${saved ? " is-saved" : ""}`} onClick={() => void toggleSaved()} aria-label={heartLabel} aria-pressed={saved}>
-              <Heart size={21} strokeWidth={1.75} fill={saved ? "currentColor" : "none"} />
-            </button>
+            <ShareButton target={shareTarget} label={`Share ${product.title}`} className="menu-item-back-trigger" />
+            <DishReviewsButton rating={feedbackState.feedback?.ratingCount ? feedbackState.feedback.averageRating : null} open={push === "reviews"} onClick={() => setPush((current) => (current === "reviews" ? null : "reviews"))} />
           </div>
         </div>
         {media.length > 1 && (
@@ -412,6 +412,15 @@ export function ProductPageClient() {
           <b>{ugx(activePrice)}</b>
           {activeCompareAt && activeCompareAt > activePrice ? <s><span className="sr-only">Was </span>{ugx(activeCompareAt)}</s> : null}
         </p>
+        <div className="pdp-qty">
+          <span className="pdp-qty__l">Quantity</span>
+          <div className="pdp-step" role="group" aria-label="Quantity">
+            <button type="button" onClick={() => setQuantity(Math.max(1, qty - 1))} disabled={qty <= 1 || soldOut || noCombination} aria-label="Decrease quantity"><Minus size={20} strokeWidth={2} /></button>
+            <span className="pdp-step__n" aria-live="polite">{qty}</span>
+            <button type="button" onClick={() => setQuantity(Math.min(canAdd, qty + 1))} disabled={qty >= canAdd || soldOut || noCombination} aria-label="Increase quantity"><Plus size={20} strokeWidth={2} /></button>
+          </div>
+        </div>
+
         {rated && (
           <a href="#reviews" className="pdp-rating">
             <Star size={18} strokeWidth={1.75} fill="currentColor" className="pdp-star" aria-hidden="true" />
@@ -517,42 +526,24 @@ export function ProductPageClient() {
         )}
       </div>
 
-      {added && (
-        <div className="pdp-added" role="status" aria-live="polite">
-          {added.image && <span className="pdp-added__th"><ProductImage src={added.image} alt="" className="w-full h-full object-cover" /></span>}
-          <span className="pdp-added__t">
-            <strong><i aria-hidden="true"><Check size={13} strokeWidth={3} /></i>Added to bag</strong>
-            <small>{added.label}</small>
-          </span>
-          <button type="button" className="pdp-added__undo" onClick={undoAdd}>Undo</button>
-          <button type="button" className="pdp-added__view" onClick={() => { setAdded(null); setCartDrawerOpen(true); }}>View bag</button>
-        </div>
-      )}
-
-      <div className="pdp-barfix">
-        <p className="pdp-barnote"><ShieldCheck size={15} strokeWidth={1.75} aria-hidden="true" />Pay the shop after you receive it</p>
-        <div className="pdp-barrow">
-          <div className="pdp-step" role="group" aria-label="Quantity">
-            <button type="button" onClick={() => setQuantity(Math.max(1, qty - 1))} disabled={qty <= 1 || soldOut || noCombination} aria-label="Decrease quantity"><Minus size={20} strokeWidth={2} /></button>
-            <span className="pdp-step__n" aria-live="polite">{qty}</span>
-            <button type="button" onClick={() => setQuantity(Math.min(canAdd, qty + 1))} disabled={qty >= canAdd || soldOut || noCombination} aria-label="Increase quantity"><Plus size={20} strokeWidth={2} /></button>
-          </div>
-          {noCombination ? (
-            <button type="button" className="pdp-cta" disabled><span><span className="pdp-cta__l">Pick another option</span><span className="pdp-cta__d">This combination is not available</span></span></button>
-          ) : soldOut ? (
-            <button type="button" className="pdp-cta" disabled><span><span className="pdp-cta__l">Out of stock</span><span className="pdp-cta__d">Check back soon</span></span></button>
-          ) : allInBag ? (
-            <button type="button" className="pdp-cta" onClick={() => setCartDrawerOpen(true)}><span><span className="pdp-cta__l">All {stock} in your bag</span><span className="pdp-cta__d">View bag</span></span><span className="pdp-cta__ic" aria-hidden="true"><ShoppingBag size={21} strokeWidth={1.75} /></span></button>
-          ) : (
-            <button type="button" className="pdp-cta" onClick={handleAddToCart} aria-label={`Add to cart, ${ugx(activePrice * qty)}`}>
-              <span><span className="pdp-cta__l">Add to cart</span><span className="pdp-cta__d">{ugx(activePrice * qty)}</span></span>
-              <span className="pdp-cta__ic" aria-hidden="true"><ShoppingBag size={21} strokeWidth={1.75} /></span>
-            </button>
-          )}
+      <div className="pdp-dishbar">
+        <div className="customer-nav-shell flex w-full items-stretch">
+          <div className="customer-nav-anchor"><button type="button" aria-label="Back" onClick={goBack} className="customer-nav-anchor-button"><ChevronLeft aria-hidden /></button></div>
+          {totalQuantity > 0 && <DishNavCartButton count={totalQuantity} onClick={() => { setPush(null); setCartDrawerOpen(true); }} />}
+          <NavAction action={noCombination
+            ? { label: "Pick another option", detail: "This combination is not available", disabled: true, onClick: () => {} }
+            : soldOut
+              ? { label: "Out of stock", detail: "Check back soon", disabled: true, onClick: () => {} }
+              : allInBag
+                ? { label: `All ${stock} in your bag`, detail: "View bag", tone: "cart", onClick: () => setCartDrawerOpen(true) }
+                : { label: "Add to cart", detail: ugx(activePrice * qty), onClick: handleAddToCart }} />
         </div>
       </div>
+      {push && <button type="button" className="dish-push-catch" aria-label="Close reviews" onClick={() => setPush(null)} />}
 
       <CartDrawer isOpen={cartDrawerOpen} onClose={() => setCartDrawerOpen(false)} />
+      <DishReviewsDrawer open={push === "reviews"} itemName={product.title} state={feedbackState} reactions={false} noun="item" onClose={() => setPush(null)} />
+
     </div>
   );
 }

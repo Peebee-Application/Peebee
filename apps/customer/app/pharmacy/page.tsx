@@ -12,6 +12,7 @@ import { ProductImage } from "../../components/ProductImage";
 import { RxSheet } from "../../components/pharmacy/RxSheet";
 import { api } from "../../lib/api";
 import { addToCart, useCart } from "../../lib/cart";
+import { useCartPushReveal } from "../../components/cart-push/CartPushReveal";
 import { formatDistanceKm, useCustomerLocation } from "../../lib/location";
 
 interface PharmacyStore {
@@ -63,6 +64,7 @@ function shortDate(ts: string) {
 export default function PharmacyPage() {
   const { lat, lng, label: locationLabel } = useCustomerLocation();
   const { items: cartItems } = useCart();
+  const cartPush = useCartPushReveal();
   const [stores, setStores] = useState<PharmacyStore[]>([]);
   const [medicines, setMedicines] = useState<Medicine[]>([]);
   const [loading, setLoading] = useState(true);
@@ -130,6 +132,7 @@ export default function PharmacyPage() {
     });
     setPopped(m.id);
     window.setTimeout(() => setPopped((id) => (id === m.id ? null : id)), 300);
+    cartPush.reveal(`${m.id}:default`);
   }
 
   function openRx(m: Medicine | null) {

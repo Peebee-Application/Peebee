@@ -17,6 +17,7 @@ import {
 } from "../../lib/buy-home";
 import { addToCart, useCart, useEarlierCarts, type CartItem } from "../../lib/cart";
 import { CartDrawer } from "../CartDrawer";
+import { useCartPushReveal } from "../cart-push/CartPushReveal";
 import { FilterSearchBar } from "../FilterSearchBar";
 import { VoiceSearchWave } from "../VoiceSearchWave";
 import { Crossfade, PushLink, SnapDots, useBuyHomeChrome, useFadeImages, useHeroAutoplay, useSnapTrack, useStickyExpand } from "./motion";
@@ -217,6 +218,7 @@ export function BuyHome() {
   const { user } = useAuth();
   const maxVoiceSeconds = useVoiceNoteMaxSeconds();
   const cart = useCart();
+  const cartPush = useCartPushReveal();
   const { carts: earlier } = useEarlierCarts();
 
   // ---- data -------------------------------------------------------------
@@ -769,7 +771,7 @@ export function BuyHome() {
 
       {!loaded && <div className="buy-skel" aria-hidden="true"><i /><i /></div>}
       {slides.length > 0 ? (
-        <HeroCarousel key={slides.map((s) => s.id).join("|")} slides={slides} imageFor={spotImg} onAdd={(sp) => (sp.product ? addSpotlightItemToCart({ ...sp, product: sp.product }, (id) => api.getMarketplaceProduct(id)) : Promise.resolve())} />
+        <HeroCarousel key={slides.map((s) => s.id).join("|")} slides={slides} imageFor={spotImg} onAdd={(sp) => (sp.product ? addSpotlightItemToCart({ ...sp, product: sp.product }, (id) => api.getMarketplaceProduct(id)).then((line) => { cartPush.reveal(`${line.productId}:${line.variantId || "default"}`); return line; }) : Promise.resolve())} />
       ) : loaded ? (
         <section className="buy-hero buy-hero--empty" aria-label="Featured from nearby shops">
           <Store className="h-6 w-6 buy-gold" aria-hidden />

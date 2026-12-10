@@ -17,7 +17,7 @@ const BADGE: Record<MenuItemBadge, { label: string; Icon: typeof Flame }> = {
 };
 
 /** Photo for a dish: the demo photo, or the uploaded one (same rules as the food cards). */
-function useDishPhoto(item: MenuItem) {
+export function useDishPhoto(item: MenuItem) {
   const demo = demoFoodPhotoPath(item.id);
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
