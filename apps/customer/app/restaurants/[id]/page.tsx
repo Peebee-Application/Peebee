@@ -755,7 +755,7 @@ function ItemDetailPage({
         <div className="menu-item-floating-controls">
           <div className="menu-item-floating-controls__venue">
             <VenueLogoButton restaurantId={restaurantId} name={thisName} logoKey={logoKey} />
-            <span className="menu-item-floating-controls__title" aria-hidden={!expanded}>{thisName ?? activeItem.name}</span>
+            <Link href={`/restaurants/${encodeURIComponent(restaurantId)}`} className="menu-item-floating-controls__title">{thisName ?? activeItem.name}</Link>
           </div>
           <div className="flex items-center gap-2">
             <ShareButton
