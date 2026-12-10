@@ -257,3 +257,9 @@
   font-size: 10px; font-weight: 700; letter-spacing: .06em; line-height: 1; color: var(--fc-muted);
 }
 .fc-general__body .fc-price__amount { line-height: 1; }
+
+/* Listed-card quick add: real button; after the first add it reads "(n) +". The label box keeps the
+   width of "Add" so the pill doesn't change size between states. */
+button.fc-add--quick { cursor: pointer; font-family: inherit; -webkit-appearance: none; appearance: none; }
+.fc-add--quick .fc-add__label { display: inline-block; min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
+.fc-add--quick.is-counted { font-weight: 750; }

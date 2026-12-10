@@ -4,26 +4,28 @@ import type { FoodNearbyItem } from "@peebee/shared";
 import { demoFoodPhotoPath } from "@peebee/shared/demo-food";
 import { Beef, Clock, CloudOff, CupSoda, Drumstick, EggFried, LayoutGrid, LocateFixed, MapPin, Navigation, Pizza, Plus, SlidersHorizontal, Soup, UtensilsCrossed, Wheat, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { api, errorMessage } from "../../lib/api";
 import { EAT_CHIPS, EAT_RADII, type EatChipId, dishHref, eatSections, kmLabel, railIndex, ugx } from "../../lib/eat-home";
 import { getStoredCustomerCoordinates, setCachedCustomerCoordinates } from "../../lib/location";
 import { DeliveryDistanceSheet } from "./DeliveryDistanceSheet";
+import { CartPushProvider } from "../cart-push/CartPushReveal";
+import { menuItemForNearby, useFoodQuickAdd } from "../../lib/use-food-quick-add";
 
 const CHIP_ICONS: Record<EatChipId, LucideIcon> = { all: LayoutGrid, rolex: EggFried, pilau: Soup, burger: Beef, pizza: Pizza, chicken: Drumstick, juice: CupSoda, chapati: Wheat };
 
-function useNearbyPhoto(item: FoodNearbyItem) {
-  const demo = demoFoodPhotoPath(item.id);
+function useNearbyPhoto(item: FoodNearbyItem | undefined) {
+  const demo = item ? demoFoodPhotoPath(item.id) : null;
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
-    if (demo || !item.photoKey) return;
+    if (!item || demo || !item.photoKey) return;
     let live = true, objectUrl: string | null = null;
     const rev = item.updatedAt ? Date.parse(item.updatedAt.includes("T") ? item.updatedAt : item.updatedAt.replace(" ", "T") + "Z") : undefined;
     api.menuItemPhotoBlob(item.id, rev).then((blob) => { if (!live || !blob.type.startsWith("image/")) return; objectUrl = URL.createObjectURL(blob); setUrl(objectUrl); }).catch(() => {});
     return () => { live = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [item.id, item.photoKey, item.updatedAt, demo]);
-  return demo ?? (item.photoKey ? url : null);
+  }, [item?.id, item?.photoKey, item?.updatedAt, demo]);
+  return demo ?? (item?.photoKey ? url : null);
 }
 
 /** Real coordinates only (geolocation now, or the last place the phone reported); never a default city. */
@@ -65,6 +67,32 @@ function Photo({ src }: { src: string | null }) {
 }
 
 /** The listed food card, portrait 2:2.7: photo, prep time, frosted panel with name, place, price and add. */
+function NearbyCartThumb({ item }: { item: FoodNearbyItem | undefined }) {
+  const photo = useNearbyPhoto(item);
+  return photo ? <img src={photo} alt="" decoding="async" /> : null;
+}
+
+type EatQuickCtx = { add: (item: FoodNearbyItem) => void; countFor: (restaurantId: string, itemId: string) => number };
+const EatQuickContext = createContext<EatQuickCtx | null>(null);
+
+/** The round gold + on a /food card: adds one portion to that venue's Eat cart (required choices
+ * use their first choice) and plays the cart push; once in the cart it shows "(n) +". */
+function QuickPlus({ item }: { item: FoodNearbyItem }) {
+  const quick = useContext(EatQuickContext);
+  const count = quick ? quick.countFor(item.restaurantId, item.id) : 0;
+  return (
+    <button
+      type="button"
+      className={`eh-add eh-add--quick ${count > 0 ? "is-counted" : ""}`}
+      aria-label={count > 0 ? `Add another ${item.name}, ${count} in cart` : `Add ${item.name}`}
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); quick?.add(item); }}
+    >
+      {count > 0 && <span>({count})</span>}
+      <Plus aria-hidden="true" />
+    </button>
+  );
+}
+
 function RailCard({ item }: { item: FoodNearbyItem }) {
   const photo = useNearbyPhoto(item);
   return (
@@ -75,7 +103,7 @@ function RailCard({ item }: { item: FoodNearbyItem }) {
       <div className="eh-frost">
         <h3>{item.name}</h3>
         {item.description && <p>{item.description}</p>}
-        <div className="eh-frow"><Price item={item} /><span className="eh-add" aria-hidden="true"><Plus /></span></div>
+        <div className="eh-frow"><Price item={item} /><QuickPlus item={item} /></div>
       </div>
     </article>
   );
@@ -91,7 +119,7 @@ function GridCard({ item }: { item: FoodNearbyItem }) {
       <div className="eh-frost">
         <h3>{item.name}</h3>
         <Place item={item} />
-        <div className="eh-frow"><Price item={item} /><span className="eh-add" aria-hidden="true"><Plus /></span></div>
+        <div className="eh-frow"><Price item={item} /><QuickPlus item={item} /></div>
       </div>
     </article>
   );
@@ -163,8 +191,18 @@ export function EatHome() {
   const within = `Within ${radiusKm} km`;
   const tryAgain = () => { setError(null); setResult(null); setRetry((n) => n + 1); };
   const pickChip = (id: EatChipId) => { setChip(id); setQuery(""); setTerm(""); setSlide(0); };
+  const quick = useFoodQuickAdd();
+  const quickValue = useMemo<EatQuickCtx>(() => ({
+    add: (item) => { void menuItemForNearby(item).then((full) => quick.add({ restaurantId: item.restaurantId, restaurantName: item.restaurantName }, full)); },
+    countFor: quick.countFor,
+  }), [quick]);
 
   return (
+    <EatQuickContext.Provider value={quickValue}>
+    <CartPushProvider
+      lines={quick.pushLines.map((row) => ({ key: row.key, name: row.name, unitPrice: row.unitPrice, quantity: row.quantity, choiceNames: row.choiceNames }))}
+      renderPhoto={(line) => <NearbyCartThumb item={items.find((i) => i.id === quick.pushLines.find((row) => row.key === line.key)?.menuItemId)} />}
+    >
     <div className="eh">
       <div className="eh-titlerow">
         <h1 className="page-title">Eat</h1>
@@ -249,5 +287,7 @@ export function EatHome() {
         </section>
       )}
     </div>
+    </CartPushProvider>
+    </EatQuickContext.Provider>
   );
 }

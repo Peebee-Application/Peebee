@@ -6,29 +6,32 @@ import { demoFoodPhotoPath, demoRestaurantPhotoPath } from "@peebee/shared/demo-
 import { BadgeCheck, Beef, CakeSlice, ChefHat, ChevronLeft, ChevronRight, Clock, Coffee, Croissant, CupSoda, Drumstick, EggFried, Fish, Flame, IceCreamCone, LayoutGrid, Leaf, Link2, Lock, Pizza, RotateCcw, Salad, Sandwich, ShieldCheck, ShoppingBag, Snowflake, Soup, Store, Tag, Timer, UtensilsCrossed, Wheat, Sparkles, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { FilterSearchBar, FilterSearchDock, type FilterTabOption } from "../FilterSearchBar";
 import { api, errorMessage } from "../../lib/api";
 import { cartOwnerId, formatCartDate } from "../../lib/cart";
 import { listFoodCarts, listFoodEarlierCarts } from "../../lib/food-carts";
+import { FOOD_CART_EVENT } from "../../lib/venue-home";
 import { useRegisterNavBack } from "../../lib/nav-primary-action";
 import { menuItemPricing } from "../../lib/product-pricing";
+import { CartPushProvider } from "../cart-push/CartPushReveal";
+import { useFoodQuickAdd } from "../../lib/use-food-quick-add";
 import { businessTypeOf, collectDishes, cuisineTags, dishesUnder, featuredDishes, hoursLabel, matchesQuery, menuSections, quickDishes, type SubHomeDish } from "../../lib/food-subhome";
 
 const BADGE: Record<MenuItemBadge, string> = { trending: "Popular", new: "New", sale: "Offer" };
 
 /** Photo for a dish: the demo photo, or the uploaded one (same rules as the restaurant page). */
-function useDishPhoto(item: MenuItem) {
-  const demo = demoFoodPhotoPath(item.id);
+function useDishPhoto(item: MenuItem | undefined) {
+  const demo = item ? demoFoodPhotoPath(item.id) : null;
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
-    if (demo || !item.photo_key) return;
+    if (!item || demo || !item.photo_key) return;
     let live = true, objectUrl: string | null = null;
     const rev = item.updated_at ? Date.parse(item.updated_at.includes("T") ? item.updated_at : item.updated_at.replace(" ", "T") + "Z") : undefined;
     api.menuItemPhotoBlob(item.id, rev).then((blob) => { if (!live || !blob.type.startsWith("image/")) return; objectUrl = URL.createObjectURL(blob); setUrl(objectUrl); }).catch(() => {});
     return () => { live = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [item.id, item.photo_key, item.updated_at, demo]);
-  return demo ?? (item.photo_key ? url : null);
+  }, [item?.id, item?.photo_key, item?.updated_at, demo]);
+  return demo ?? (item?.photo_key ? url : null);
 }
 
 /** Cover for a business: demo cover, or its uploaded cover; null shows a plain icon. */
@@ -51,9 +54,37 @@ function Price({ item }: { item: MenuItem }) {
 
 const dishHref = (d: SubHomeDish) => `/restaurants/${d.restaurant.id}/items/${d.item.id}`;
 
+type QuickAddCtx = { add: (d: SubHomeDish) => void; countFor: (restaurantId: string, itemId: string) => number };
+const QuickAddContext = createContext<QuickAddCtx | null>(null);
+
+/** "Add +" on a listed dish card: a real button above the card's link. Adds one portion to the
+ * venue's Eat cart and plays the cart push; once the dish is in the cart it shows "(n) +". */
 function AddPill({ d }: { d: SubHomeDish }) {
+  const quick = useContext(QuickAddContext);
   if (!d.restaurant.is_open) return <span className="fc-add" aria-disabled="true">Closed</span>;
-  return <span className="fc-add" data-choose=""><span>Add</span><span aria-hidden="true">+</span></span>;
+  const count = quick ? quick.countFor(d.restaurant.id, d.item.id) : 0;
+  return (
+    <button
+      type="button"
+      className={`fc-add fc-add--quick ${count > 0 ? "is-counted" : ""}`}
+      aria-label={count > 0 ? `Add another ${d.item.name}, ${count} in cart` : `Add ${d.item.name}`}
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); quick?.add(d); }}
+    >
+      <span className="fc-add__label">{count > 0 ? <>({count})</> : "Add"}</span><span aria-hidden="true">+</span>
+    </button>
+  );
+}
+
+/** Dish photo in the cart push panel, from the cluster's already loaded menus. */
+function ListCartThumb({ restaurantId, menuItemId, menus }: { restaurantId: string; menuItemId: string; menus: Record<string, RestaurantMenu | undefined> }) {
+  const menu = menus[restaurantId];
+  const item = menu ? [...menu.categories.flatMap((c) => c.items), ...menu.uncategorizedItems].find((i) => i.id === menuItemId) : undefined;
+  return <DishThumb item={item} />;
+}
+
+function DishThumb({ item }: { item: MenuItem | undefined }) {
+  const photo = useDishPhoto(item);
+  return photo ? <img src={photo} alt="" decoding="async" /> : null;
 }
 
 /** Featured card: full photo, frosted base, badge top-right, prep time top-left. */
@@ -188,6 +219,11 @@ const MOODS: Mood[] = [
 export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   const router = useRouter();
   useRegisterNavBack(true, () => router.push("/food"));
+  const quick = useFoodQuickAdd();
+  const quickValue = useMemo<QuickAddCtx>(() => ({
+    add: (d) => quick.add({ restaurantId: d.restaurant.id, restaurantName: d.restaurant.name }, d.item),
+    countFor: quick.countFor,
+  }), [quick]);
   const [all, setAll] = useState<Restaurant[] | null>(null);
   const [paused, setPaused] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -218,7 +254,10 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   }, [businesses]);
 
   useEffect(() => {
-    queueMicrotask(() => { try { const owner = cartOwnerId(); setCarts({ earlier: listFoodEarlierCarts(owner), open: listFoodCarts(owner) }); } catch { /* storage unavailable */ } });
+    const refresh = () => { try { const owner = cartOwnerId(); setCarts({ earlier: listFoodEarlierCarts(owner), open: listFoodCarts(owner) }); } catch { /* storage unavailable */ } };
+    queueMicrotask(refresh);
+    window.addEventListener(FOOD_CART_EVENT, refresh);
+    return () => window.removeEventListener(FOOD_CART_EVENT, refresh);
   }, []);
 
   const ids = new Set(businesses.map((b) => b.id));
@@ -325,6 +364,11 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   }
 
   return (
+    <QuickAddContext.Provider value={quickValue}>
+    <CartPushProvider
+      lines={quick.pushLines.map((row) => ({ key: row.key, name: row.name, unitPrice: row.unitPrice, quantity: row.quantity, choiceNames: row.choiceNames }))}
+      renderPhoto={(line) => <ListCartThumb restaurantId={quick.pushRestaurantId} menuItemId={quick.pushLines.find((row) => row.key === line.key)?.menuItemId ?? ""} menus={menus} />}
+    >
     <div className="fsh px-5 pb-8 pt-6" data-food-type={type}>
       <h1 className="page-title">{copy.title}</h1>
       {paused && <p role="status" className="home-card mt-4 text-sm">Food ordering is currently paused by the platform.</p>}
@@ -334,5 +378,7 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
         ? <div className="home-card mt-5 py-8 text-center"><p className="font-semibold">Nothing here just yet.</p><p className="mt-2 text-sm text-ink-500">No places in this category are taking orders right now.</p><Link href="/food" className="fsh-goldbtn mt-4 inline-flex">Browse all food</Link></div>
         : <>{body}{shown.length === 0 && dishes.length === 0 && <div className="home-card mt-5 py-8 text-center"><p className="font-semibold">No matches.</p><p className="mt-2 text-sm text-ink-500">Try another search{openOnly ? " or include closed places" : ""}.</p></div>}</>)}
     </div>
+    </CartPushProvider>
+    </QuickAddContext.Provider>
   );
 }

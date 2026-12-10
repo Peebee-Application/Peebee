@@ -72,3 +72,49 @@ export function quickAddDish(owner: string, restaurant: Pick<Restaurant, "id" | 
 export function quickCartLines(owner: string, restaurantId: string): { key: string; menuItemId: string; name: string; choiceNames: string[]; unitPrice: number; quantity: number }[] {
   return readFoodCart(`peebee-food-cart:${owner}:${restaurantId}`, isLine).lines.map(({ key, menuItemId, name, choiceNames, unitPrice, quantity }) => ({ key, menuItemId, name, choiceNames, unitPrice, quantity }));
 }
+
+/** Dispatched on window after a food cart is written outside a restaurant's own page, so list cards refresh their counts. */
+export const FOOD_CART_EVENT = "peebee:food_cart_change";
+
+/** The first choice (by sort order) of every required option that has choices. */
+export function defaultRequiredChoices(item: Pick<MenuItem, "options">): { choiceIds: string[]; choiceNames: string[]; delta: number } {
+  const choiceIds: string[] = [];
+  const choiceNames: string[] = [];
+  let delta = 0;
+  for (const option of item.options ?? []) {
+    if (!option.required || !option.choices?.length) continue;
+    const first = [...option.choices].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))[0];
+    choiceIds.push(first.id);
+    choiceNames.push(first.name);
+    delta += Number(first.price_delta) || 0;
+  }
+  return { choiceIds, choiceNames, delta };
+}
+
+/**
+ * Quick add from a list card. Always adds: a dish with required choices goes in with the first
+ * choice of each required option (same line key as picking those choices on the dish screen).
+ * Carts open at other venues are left as they are.
+ */
+export function quickAddDishAlways(owner: string, restaurant: Pick<Restaurant, "id" | "name">, item: MenuItem, expiryHours: number): string {
+  const key = `peebee-food-cart:${owner}:${restaurant.id}`;
+  const saved = readFoodCart(key, isLine);
+  let lines = saved.lines;
+  if (lines.length && !isFoodCartFresh(saved, expiryHours)) { setAsideFoodCart(owner, restaurant.id, restaurant.name, saved); lines = []; }
+  const picks = defaultRequiredChoices(item);
+  const lineKey = `${item.id}:${[...picks.choiceIds].sort().join(",")}`;
+  const existing = lines.find((l) => l.key === lineKey);
+  const next = existing
+    ? lines.map((l) => (l.key === lineKey ? { ...l, quantity: Math.min(50, l.quantity + 1) } : l))
+    : [...lines, { key: lineKey, menuItemId: item.id, name: item.name, choiceNames: picks.choiceNames, photoKey: item.photo_key, photoRevision: item.updated_at, unitPrice: Number(item.price) + picks.delta, quantity: 1, choiceIds: picks.choiceIds }];
+  writeFoodCart(key, next, undefined, restaurant.name);
+  try { window.dispatchEvent(new Event(FOOD_CART_EVENT)); } catch {}
+  return lineKey;
+}
+
+/** How many of a dish (any choices) are in its venue's cart. */
+export function foodCartDishCount(owner: string, restaurantId: string, itemId: string): number {
+  return readFoodCart(`peebee-food-cart:${owner}:${restaurantId}`, isLine).lines
+    .filter((l) => l.menuItemId === itemId)
+    .reduce((n, l) => n + (Number(l.quantity) || 0), 0);
+}
