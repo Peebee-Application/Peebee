@@ -1034,26 +1034,34 @@ select:is(:focus, :focus-visible) {
 }
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="far-next"] { transform: translateX(calc(-50% + 200%)) translateY(-50%) translateZ(0); }
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="far-previous"] { transform: translateX(calc(-50% - 200%)) translateY(-50%) translateZ(0); }
-/* Slim image-position bars on the full-bleed photo. */
+/* Compact image-position dots on the full-bleed photo: a short gold pill for the current dish, small dots for the rest, in a frosted capsule. */
 .menu-item-deck__dots {
   position: absolute;
   z-index: 12;
-  left: 20px;
-  right: 20px;
-  top: calc(var(--dish-hero-h) - var(--dish-stage-top) - 16px);
+  left: 50%;
+  top: calc(var(--dish-hero-h) - var(--dish-stage-top) - 20px);
+  transform: translateX(-50%);
   display: flex;
+  align-items: center;
   gap: 6px;
+  padding: 5px;
+  border-radius: 999px;
+  background: rgb(10 10 10 / .42);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 2px 10px rgb(0 0 0 / .18), inset 0 0 0 1px rgb(255 255 255 / .1);
   pointer-events: none;
 }
 .menu-item-deck__dot {
-  flex: 1 1 0;
-  height: 3px;
-  border-radius: 3px;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
   background: rgb(255 255 255 / .45);
-  box-shadow: 0 1px 3px rgb(0 0 0 / .35);
-  transition: background-color 240ms ease;
+  transition: width 250ms ease, background-color 250ms ease;
 }
-.menu-item-deck__dot[data-active="true"] { background: rgb(var(--color-gold)); }
+.menu-item-deck__dot[data-active="true"] { width: 20px; background: rgb(var(--color-gold)); }
+@media (prefers-reduced-motion: reduce) { .menu-item-deck__dot { transition: none; } }
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__photo-box { border-radius: 0; }
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__card[data-position="active"],
 .menu-item-detail-page[data-expanded="true"] .menu-item-deck__photo-box { background: transparent; }
