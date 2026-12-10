@@ -1,8 +1,9 @@
 "use client";
 import { ArrowLeftRight, LayoutGrid } from "lucide-react";
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { usePathname } from "next/navigation";
 import { createApiClient, ApiError } from './api-client.js';
-import { PROVIDER_TYPES, resolveProviderAccount, type ProviderType } from './provider-workspaces.js';
+import { PROVIDER_TYPES, resolveProviderAccount, type ProviderAccount, type ProviderType } from './provider-workspaces.js';
 import { providerHosted, PROVIDER_TOKEN_KEY, PROVIDER_WORKSPACE_KEY, prepareProviderIdentity, providerFuelStorage, PROVIDER_STUDIO_TOKEN_KEY, PROVIDER_STUDIO_USER_KEY } from './provider-path.js';
 import { ProviderInstall } from './ProviderInstall.js';
 import { endServerPractice, discardPracticeSession } from './practice-server.js';
@@ -12,11 +13,45 @@ const storageNames: Record<ProviderType, string> = {merchant:'merchant', food:'r
 const baseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:10000';
 const identity = createApiClient({baseUrl, getToken: () => typeof window === 'undefined' ? null : localStorage.getItem(PROVIDER_TOKEN_KEY)});
 
+const WorkspaceAccount = createContext<{ account?: ProviderAccount } | null>(null);
+
+const WORKSPACE_ART: Partial<Record<ProviderType, string>> = {
+  merchant: "buy", food: "eat", rider: "ride", car: "ride", work: "hive", learn: "learn",
+};
+
+function WorkspaceOverview({ service }: { service: ProviderType }) {
+  const workspace = useContext(WorkspaceAccount);
+  const pathname = usePathname();
+  if (!workspace || (pathname !== "/" && pathname !== `/${service}`)) return null;
+  const { account } = workspace;
+  const definition = PROVIDER_TYPES.find(type => type.key === service);
+  const art = WORKSPACE_ART[service];
+  return <section className="provider-workspace-overview" aria-label="Workspace overview">
+    <div className="provider-workspace-intro">
+      <p className="provider-eyebrow">Peebee Provider</p>
+      <h2>{definition?.name}</h2>
+      <p>{definition?.description}</p>
+      {art && <div className={`provider-workspace-art provider-workspace-art--${art}`} aria-hidden />}
+    </div>
+    <div className="provider-workspace-identity">
+      {account ? <>
+        <p className="provider-eyebrow">Active workspace</p>
+        <h3>{account.name}</h3>
+        <p>{account.membership} <span aria-hidden>·</span> <span className="provider-workspace-status">{account.status.replaceAll("_", " ")}</span></p>
+      </> : <>
+        <p className="provider-eyebrow">Service account</p>
+        <h3>Provider setup</h3>
+        <a href={`/onboarding?service=${service}`}>View registration steps</a>
+      </>}
+    </div>
+  </section>;
+}
+
 /** One header implementation for every provider zone, while retaining service controls. */
 export function ProviderHeader({service, legacy, force = false}: {service?: ProviderType; legacy?: ReactNode; force?: boolean}) {
   if (!providerHosted && !force) return <>{legacy}</>;
   const definition = PROVIDER_TYPES.find(type => type.key === service);
-  return <div className="provider-chrome">
+  return <><div className="provider-chrome">
     <aside className="provider-desktop-rail" aria-label="Workspace">
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       <a href="/" className="provider-rail-brand"><LayoutGrid size={23} aria-hidden /><span>Peebee <small>Provider</small></span></a>
@@ -31,13 +66,14 @@ export function ProviderHeader({service, legacy, force = false}: {service?: Prov
       <a href="/" className="provider-switch"><ArrowLeftRight size={15} aria-hidden /> <span>Switch service</span></a>
     </header>
     {legacy && <details className="provider-tools"><summary>Service controls</summary><div>{legacy}</div></details>}
-  </div>;
+  </div>{service && <WorkspaceOverview service={service} />}</>;
 }
 
 /** Mount domain state only after the shared identity has been validated and scoped. */
 export function ProviderZone({service, children, force = false}: {service: ProviderType; children: ReactNode; force?: boolean}) {
   const hosted = providerHosted || force;
   const [ready, setReady] = useState(!hosted);
+  const [account, setAccount] = useState<ProviderAccount>();
   const [error, setError] = useState('');
   const [needsProfile, setNeedsProfile] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -75,6 +111,7 @@ export function ProviderZone({service, children, force = false}: {service: Provi
         const selected = resolveProviderAccount(directory.accounts,service,workspace,requestedId,requestedRole);
         if ((requestedId || workspace?.type === service) && !selected) throw new Error('You no longer have access to this provider account. Choose another account.');
         if (service === 'pharmacy' && (!selected || selected.status !== 'approved')) throw new Error('Pharmacy access requires a licensed, approved pharmacy and an owner or manager membership. Complete your merchant business details, then contact Peebee support for pharmacy approval.');
+        setAccount(selected);
         workspace = selected ? {type: service, id: selected.id, membership: selected.membership} : null;
         if (workspace) sessionStorage.setItem(PROVIDER_WORKSPACE_KEY, JSON.stringify(workspace));
         else sessionStorage.removeItem(PROVIDER_WORKSPACE_KEY);
@@ -139,5 +176,5 @@ export function ProviderZone({service, children, force = false}: {service: Provi
     {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
     <p><a href="/">Choose another service</a></p>
   </main></div>;
-  return <div className="provider-host">{!force && <ProviderInstall />}{children}</div>;
+  return <WorkspaceAccount.Provider value={{ account }}><div className="provider-host provider-workspace">{!force && <ProviderInstall />}{children}</div></WorkspaceAccount.Provider>;
 }
