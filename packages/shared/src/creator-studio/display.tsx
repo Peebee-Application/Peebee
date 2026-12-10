@@ -17,4 +17,3 @@ export function ProgressBar({ percent, label }: { percent: number; label?: strin
     </div>
   );
 }
-
