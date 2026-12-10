@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
+import { isUserVerified } from "@peebee/shared";
 import { ProviderHeader } from "@peebee/shared/provider-host";
 import { PROVIDER_TYPES, type ProviderDirectory, type ProviderType } from "@peebee/shared/provider-workspaces";
 import { ApiError, api, TOKEN_KEY } from "../../lib/api";
 import { SETUP } from "./services";
 
 export default function OnboardingPage() {
+  const [verified, setVerified] = useState(false);
   const [directory, setDirectory] = useState<ProviderDirectory | null>(null);
   const [service, setService] = useState<ProviderType>();
   const [error, setError] = useState("");
@@ -21,8 +23,9 @@ export default function OnboardingPage() {
     const login = () => window.location.replace("/login?next=" + encodeURIComponent(next));
     if (!localStorage.getItem(TOKEN_KEY)) { login(); return; }
     const requested = new URLSearchParams(window.location.search).get("service");
-    void api.providerAccounts().then(data => {
+    void Promise.all([api.me(), api.providerAccounts()]).then(([identity, data]) => {
       if (!active) return;
+      setVerified(isUserVerified(identity.user));
       setDirectory(data);
       setService(PROVIDER_TYPES.find(type => type.key === requested)?.key);
     }).catch(cause => {
@@ -74,8 +77,14 @@ export default function OnboardingPage() {
                 <li><strong>Prepare your details</strong><p>{setup.prepare}</p></li>
                 <li><strong>Complete service setup</strong><p>{setup.review}</p></li>
               </ol>
-              <a className="provider-action" href={setup.href}>{setup.action}<ArrowRight size={17} aria-hidden /></a>
-              {setup.secondary && <a className="provider-secondary" href={setup.secondary.href}>{setup.secondary.label}</a>}
+              {verified ? <>
+                <a className="provider-action" href={setup.href}>{setup.action}<ArrowRight size={17} aria-hidden /></a>
+                {service === "pharmacy" && directory.enabled.merchant && !directory.accounts.some(account => account.type === "merchant") && <a className="provider-secondary" href="/merchant/apply">Register your merchant business</a>}
+                {setup.secondary && <a className="provider-secondary" href={setup.secondary.href}>{setup.secondary.label}</a>}
+              </> : <>
+                <p>Verify your email or phone to continue with this registration.</p>
+                <Link className="provider-action" href={`/verify?service=${service}`}>Verify your account<ArrowRight size={17} aria-hidden /></Link>
+              </>}
               {accounts.length > 0 && <div className="provider-onboarding-accounts">
                 <h3>Existing accounts</h3>
                 {accounts.map(account => <a key={account.id + ":" + account.membership} href={`/${service}?providerAccount=${encodeURIComponent(account.id)}&providerMembership=${encodeURIComponent(account.membership)}`}>

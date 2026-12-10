@@ -88,8 +88,8 @@ export async function setup(opts: { migrate?: boolean; sandbox?: boolean } = {})
     await client.execute({ sql: "UPDATE users SET wallet_balance_sandbox = wallet_balance_sandbox + ?, wallet_balance = wallet_balance + ? WHERE id = ?", args: [amount, amount, id] });
   };
   const wallet = async (id: string) => Number((await client.execute({ sql: "SELECT wallet_balance_sandbox AS b FROM users WHERE id = ?", args: [id] })).rows[0]!.b);
-  const call = async (path: string, o: { method?: string; token?: string; body?: unknown; form?: FormData } = {}) => {
-    const headers: Record<string, string> = o.token ? { Authorization: `Bearer ${o.token}` } : {};
+  const call = async (path: string, o: { method?: string; token?: string; body?: unknown; form?: FormData; headers?: Record<string, string> } = {}) => {
+    const headers: Record<string, string> = { ...o.headers, ...(o.token ? { Authorization: `Bearer ${o.token}` } : {}) };
     if (!o.form) headers["Content-Type"] = "application/json";
     const res = await app.request(`/v1${path}`, {
       // Action endpoints (like, subscribe, unlock...) are POSTs even without a body.

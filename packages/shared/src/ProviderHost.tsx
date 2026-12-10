@@ -110,6 +110,7 @@ export function ProviderZone({service, children, force = false}: {service: Provi
         const requestedRole = query.get('providerMembership');
         const selected = resolveProviderAccount(directory.accounts,service,workspace,requestedId,requestedRole);
         if ((requestedId || workspace?.type === service) && !selected) throw new Error('You no longer have access to this provider account. Choose another account.');
+        if (service === 'pharmacy' && selected?.status === 'pending_business_activation') throw new Error('Your pharmacy licence is approved. Activate the merchant business and its linked online store to open Pharmacy.');
         if (service === 'pharmacy' && (!selected || selected.status !== 'approved')) throw new Error('Pharmacy access requires a licensed, approved pharmacy and an owner or manager membership. Complete your merchant business details, then contact Peebee support for pharmacy approval.');
         setAccount(selected);
         workspace = selected ? {type: service, id: selected.id, membership: selected.membership} : null;
@@ -164,7 +165,7 @@ export function ProviderZone({service, children, force = false}: {service: Provi
     <h1>{needsProfile ? 'Add a provider profile' : error ? 'Workspace unavailable' : 'Opening your workspace…'}</h1>
     {error && <p role="alert">{error}</p>}
     {needsProfile && <><p>This adds a {service === 'rider' ? 'rider' : 'business'} profile to your existing identity. You must complete this service’s own documents and approval before working.</p>
-      <p><a href="/verify">Verify your email or phone</a></p>
+      <p><a href={`/verify?service=${service}`}>Verify your email or phone</a></p>
       <button onClick={async () => {
         try {
           const role = service === 'rider' ? 'rider' : 'customer';
