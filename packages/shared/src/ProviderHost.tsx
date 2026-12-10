@@ -1,4 +1,5 @@
 "use client";
+import { ArrowLeftRight, LayoutGrid } from "lucide-react";
 import { useEffect, useState, type ReactNode } from 'react';
 import { createApiClient, ApiError } from './api-client.js';
 import { PROVIDER_TYPES, resolveProviderAccount, type ProviderType } from './provider-workspaces.js';
@@ -16,13 +17,18 @@ export function ProviderHeader({service, legacy, force = false}: {service?: Prov
   if (!providerHosted && !force) return <>{legacy}</>;
   const definition = PROVIDER_TYPES.find(type => type.key === service);
   return <div className="provider-chrome">
+    <aside className="provider-desktop-rail" aria-label="Workspace">
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+      <a href="/" className="provider-rail-brand"><LayoutGrid size={23} aria-hidden /><span>Peebee <small>Provider</small></span></a>
+      <span className="provider-rail-label">{definition?.name ?? "Provider directory"}</span>
+    </aside>
     <header className="provider-header">
       {/* A full navigation between zones unloads their stores, subscriptions and location watchers. */}
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       <a href="/" className="provider-wordmark" aria-label="Peebee Provider services">Peebee <small>Provider</small></a>
       <span className="provider-service-name">{definition?.name ?? 'Your services'}</span>
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-      <a href="/" className="provider-switch">Switch service</a>
+      <a href="/" className="provider-switch"><ArrowLeftRight size={15} aria-hidden /> <span>Switch service</span></a>
     </header>
     {legacy && <details className="provider-tools"><summary>Service controls</summary><div>{legacy}</div></details>}
   </div>;
