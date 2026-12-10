@@ -263,19 +263,33 @@
 .dish-rv-send:focus-visible, .dish-rv-close:focus-visible, .dish-rv-toggle:focus-visible, .dish-rv-rate button:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
 
 /* Dish screen top row: the venue's name beside its logo, in both the normal and the full-bleed photo state.
-   A frosted pill in the style of the share and rating pills, tucked behind the logo so the two read as one. */
-.menu-item-floating-controls .menu-item-floating-controls__venue { flex: 1 1 auto; gap: 0; }
+   Plain text, no pill or shape, matching the See all header (venue-menu-blur.css): name in Roboto bold 16px,
+   tagline under it at 11.5px. Left-aligned beside the logo and vertically centred on it. The text block shrinks
+   so long names end in an ellipsis before the share button. */
+.menu-item-floating-controls .menu-item-floating-controls__venue { flex: 0 1 auto; gap: 10px; margin-right: auto; }
 .menu-item-floating-controls .menu-item-floating-controls__title {
-  pointer-events: auto; display: block; min-width: 0; max-width: 170px;
-  height: 46px; margin-left: -23px; padding: 0 18px 0 35px;
-  border-radius: 999px; border: 1px solid var(--border-faint);
-  background: rgb(var(--surface-card) / .88);
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  box-shadow: 0 5px 18px rgb(0 0 0 / .12);
-  color: rgb(var(--color-ink));
-  font-family: Roboto, ui-sans-serif, system-ui, sans-serif; font-size: 15.5px; font-weight: 700; line-height: 44px; letter-spacing: -.01em;
-  text-shadow: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  pointer-events: auto; display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  flex: 0 1 auto; min-width: 0; max-width: 210px; text-decoration: none;
+  height: auto; margin: 0; padding: 0;
+  border: 0; border-radius: 0; background: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
+  /* White with a soft dark shadow in every state: the top sits over a blurred dish photo, dark grey-blue even in light mode. */
+  color: #fff;
+  font-family: Roboto, ui-sans-serif, system-ui, sans-serif; line-height: 1.2;
+  text-shadow: none; white-space: normal; overflow: visible;
   opacity: 1; transform: none;
 }
-.menu-item-floating-controls .menu-item-floating-controls__venue > .menu-item-venue-logo { z-index: 1; }
-.menu-item-floating-controls .menu-item-floating-controls__title:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 3px; }
+.menu-item-floating-controls__name {
+  display: block; min-width: 0;
+  font-family: Roboto, ui-sans-serif, system-ui, sans-serif; font-size: 16px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.menu-item-floating-controls__tagline {
+  display: block; min-width: 0;
+  font-family: Roboto, ui-sans-serif, system-ui, sans-serif; font-size: 11.5px; font-weight: 500; line-height: 1.2;
+  color: rgb(255 255 255 / .85);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.menu-item-floating-controls .menu-item-floating-controls__name,
+.menu-item-floating-controls .menu-item-floating-controls__tagline { text-shadow: 0 1px 3px rgb(0 0 0 / .75), 0 0 12px rgb(0 0 0 / .55); }
+.menu-item-floating-controls .menu-item-floating-controls__title:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 3px; border-radius: 6px; }
