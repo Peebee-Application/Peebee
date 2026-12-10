@@ -3,12 +3,11 @@
 
 import { FOOD_BUSINESS_TYPES, foodBusinessLabel, type FoodBusinessType, type MenuItem, type MenuItemBadge, type Restaurant, type RestaurantMenu } from "@peebee/shared";
 import { demoFoodPhotoPath, demoRestaurantPhotoPath } from "@peebee/shared/demo-food";
-import { BadgeCheck, ChefHat, ChevronLeft, ChevronRight, Clock, Flame, Leaf, Link2, Lock, RotateCcw, ShieldCheck, ShoppingBag, Snowflake, Store, Tag, Timer, UtensilsCrossed, Sparkles } from "lucide-react";
+import { BadgeCheck, Beef, CakeSlice, ChefHat, ChevronLeft, ChevronRight, Clock, Coffee, Croissant, CupSoda, Drumstick, EggFried, Fish, Flame, IceCreamCone, LayoutGrid, Leaf, Link2, Lock, Pizza, RotateCcw, Salad, Sandwich, ShieldCheck, ShoppingBag, Snowflake, Soup, Store, Tag, Timer, UtensilsCrossed, Wheat, Sparkles, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useStickyExpand } from "../buy/motion";
-import { FilterSearchBar, type FilterTabOption } from "../FilterSearchBar";
+import { useEffect, useMemo, useState } from "react";
+import { FilterSearchBar, FilterSearchDock, type FilterTabOption } from "../FilterSearchBar";
 import { api, errorMessage } from "../../lib/api";
 import { cartOwnerId, formatCartDate } from "../../lib/cart";
 import { listFoodCarts, listFoodEarlierCarts } from "../../lib/food-carts";
@@ -147,6 +146,29 @@ function SectionTile({ name, restaurantId, item }: { name: string; restaurantId:
   return <Link href={`/restaurants/${restaurantId}`} className="fsh-bento__tile">{photo ? <img src={photo} alt="" loading="lazy" /> : <span className="fsh-bento__empty"><UtensilsCrossed size={28} aria-hidden="true" /></span>}<span className="fsh-bento__label"><b>{name}</b></span></Link>;
 }
 
+/** Lucide icon for a cuisine word the businesses use ("Burgers", "Café", "Pizza · Italian"). */
+const CUISINE_ICONS: [RegExp, LucideIcon][] = [
+  [/burger/i, Beef],
+  [/caf[eé]|coffee/i, Coffee],
+  [/pizza/i, Pizza],
+  [/italian/i, Pizza],
+  [/sandwich/i, Sandwich],
+  [/rolex|egg/i, EggFried],
+  [/chapati|bread|wheat/i, Wheat],
+  [/pastr|croissant|bake/i, Croissant],
+  [/cake|dessert|treat/i, CakeSlice],
+  [/ice ?cream|gelato/i, IceCreamCone],
+  [/juice|smoothie|shot|drink/i, CupSoda],
+  [/fish|seafood/i, Fish],
+  [/grill|bbq/i, Flame],
+  [/chicken|roast/i, Drumstick],
+  [/healthy|salad|wellness|vegan|vegetarian/i, Salad],
+  [/ugandan|african|local|home|comfort|soup|stew/i, Soup],
+];
+export function cuisineIcon(label: string): LucideIcon {
+  return CUISINE_ICONS.find(([re]) => re.test(label))?.[1] ?? UtensilsCrossed;
+}
+
 const COPY: Record<FoodBusinessType, { eyebrow: string; title: string; search: string }> = {
   restaurant: { eyebrow: "Sit-down favourites, delivered", title: "Restaurants", search: "Search restaurants…" },
   kitchen: { eyebrow: "Home kitchens", title: "Craving home cooking?", search: "Search dishes…" },
@@ -178,8 +200,6 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   const [carts, setCarts] = useState<{ earlier: ReturnType<typeof listFoodEarlierCarts>; open: ReturnType<typeof listFoodCarts> }>({ earlier: [], open: [] });
   const copy = COPY[type];
   const info = FOOD_BUSINESS_TYPES.find((t) => t.value === type);
-  const filterBarRef = useRef<HTMLDivElement>(null);
-  useStickyExpand(filterBarRef, 70, `${type}:${all?.length ?? -1}`);
 
   useEffect(() => {
     let live = true;
@@ -217,7 +237,7 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   );
 
   const renderFilterSearch = (tabs: FilterTabOption[], activeId: string, onSelect: (id: string) => void, ariaLabel: string) => (
-    <div ref={filterBarRef} className="buy-collection__bar mt-4" data-sticky-top-bar="">
+    <FilterSearchDock className="mt-4">
       <FilterSearchBar
         tabs={tabs}
         activeId={activeId}
@@ -228,12 +248,12 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
         ariaLabel={ariaLabel}
         searchAriaLabel={copy.search.replace("…", "")}
       />
-    </div>
+    </FilterSearchDock>
   );
 
   const openTabs: FilterTabOption[] = [
-    { id: "all", label: "All" },
-    { id: "open", label: "Open now" },
+    { id: "all", label: "All", icon: <LayoutGrid aria-hidden="true" /> },
+    { id: "open", label: "Open now", icon: <Clock aria-hidden="true" /> },
   ];
   const openFilterBar = renderFilterSearch(openTabs, openOnly ? "open" : "all", (id) => setOpenOnly(id === "open"), "Availability");
 
@@ -241,9 +261,9 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   if (type === "restaurant") {
     const tags = cuisineTags(businesses);
     const tabs: FilterTabOption[] = [
-      { id: "__all", label: "All" },
-      { id: "__open", label: "Open now" },
-      ...tags.map((t) => ({ id: t, label: t })),
+      { id: "__all", label: "All", icon: <LayoutGrid aria-hidden="true" /> },
+      { id: "__open", label: "Open now", icon: <Clock aria-hidden="true" /> },
+      ...tags.map((t) => { const Icon = cuisineIcon(t); return { id: t, label: t, icon: <Icon aria-hidden="true" /> }; }),
     ];
     const activeId = tag ?? (openOnly ? "__open" : "__all");
     body = <>
@@ -260,9 +280,9 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
     const moods = MOODS.filter((m) => dishesAll.some(m.test));
     const picked = mood ? dishes.filter(MOODS.find((m) => m.key === mood)!.test) : dishes;
     const tabs: FilterTabOption[] = [
-      { id: "__all", label: "All dishes" },
-      { id: "__open", label: "Open now" },
-      ...moods.map((m) => ({ id: m.key, label: m.label, icon: <m.Icon size={14} aria-hidden="true" /> })),
+      { id: "__all", label: "All dishes", icon: <LayoutGrid aria-hidden="true" /> },
+      { id: "__open", label: "Open now", icon: <Clock aria-hidden="true" /> },
+      ...moods.map((m) => ({ id: m.key, label: m.label, icon: <m.Icon aria-hidden="true" /> })),
     ];
     const activeId = mood ?? (openOnly ? "__open" : "__all");
     body = <>

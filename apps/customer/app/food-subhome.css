@@ -1,6 +1,8 @@
 /* Food sub homes (Restaurants, Kitchens, Bakeries, Street food, Juices). Black/gold; light stays bright.
    The filter/search bar reuses Buy's sticky bar unchanged: inset at the 20px gutter while
    resting (matching the Buy home), expanding to the pane edges only once it sticks at the top. */
+/* Same sticky dock as the main Eat home; expand to the pane edges using this page's own gutter. */
+.fsh .filter-search-dock { --filter-dock-gutter: var(--shop-gutter); }
 .fsh { --fsh-surf: rgb(var(--surface-card)); --fsh-line: var(--border-faint); --fsh-muted: rgb(var(--color-ink-500)); --fsh-gold: rgb(var(--color-gold)); --shop-gutter: 1.25rem; }
 .fsh-back { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; font-size: 14px; font-weight: 700; color: var(--fsh-muted); }
 .fsh-eyebrow { margin: 2px 0 0; font-size: 12px; font-weight: 700; color: var(--fsh-gold); }
