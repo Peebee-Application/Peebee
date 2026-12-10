@@ -90,7 +90,7 @@ export default function ProviderHome() {
     setToken(result.token);
     const next = new URLSearchParams(window.location.search).get("next");
     const destination = next?.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? new URL(next, window.location.origin) : null;
-    if (destination?.origin === window.location.origin && PROVIDER_TYPES.some(type => destination.pathname.split("/")[1] === type.key)) {
+    if (destination?.origin === window.location.origin && (destination.pathname === "/onboarding" || PROVIDER_TYPES.some(type => destination.pathname.split("/")[1] === type.key))) {
       window.location.assign(destination.href);
       return;
     }
@@ -122,7 +122,7 @@ export default function ProviderHome() {
           </article>)}</div>
           {!accounts.length && <p>{directory.discovery[provider.key] === "separate_login" ? "Fuel stations use a station code and PIN. Open the station workspace to connect your outlet." : directory.discovery[provider.key] === "upgrade_pending" ? "Account lookup is being upgraded. You can check your account in its workspace." : provider.key === "studio" ? "Open Creator Studio to set up your channel." : "No linked account was found for this service. Open its workspace to complete your provider setup."}</p>}
           <div className="notice"><h2>Your service requirements</h2><p>{provider.key === "studio" ? "Use your existing Peebee identity to open a channel. Withdrawals follow the creator verification and payout rules in Admin." : "Each service keeps its own application, documents and approval. Your status in another service does not approve this account."}</p></div>
-          {directory.providerEnabled && directory.enabled[provider.key] ? <a className="primary" href={`/${provider.key}`}>{accounts.length ? "Open service home" : "Set up this service"}</a> : <p className="notice">This service is currently unavailable. Availability is managed by Peebee Admin.</p>}
+          {directory.providerEnabled && directory.enabled[provider.key] ? <div className="provider-directory-actions"><a className="primary" href={`/onboarding?service=${provider.key}`}>Registration steps</a><a href={`/${provider.key}`}>Open service home</a></div> : <p className="notice">This service is currently unavailable. Availability is managed by Peebee Admin.</p>}
   </> : null;
 
   return <div className="app provider-host">
@@ -134,7 +134,7 @@ export default function ProviderHome() {
           <div className="provider-directory-intro"><p className="eyebrow">PEEBEE PROVIDER</p><h1>Your services</h1>
           <p className="muted">Choose a service to continue. You can use more than one with the same Peebee identity.</p></div>
           {!directory.providerEnabled && <p className="notice">The Provider app is awaiting activation by Peebee Admin.</p>}
-          <div className="provider-directory-controls">
+          <div className="provider-directory-controls"><Link className="provider-action" href="/onboarding">Become a provider</Link>
             <label className="field-box provider-search"><Search size={18} aria-hidden /><input type="search" aria-label="Search services or accounts" placeholder="Search services or accounts" value={query} onChange={event => setQuery(event.target.value)} /></label>
             <div className="provider-filters" aria-label="Filter workspaces"><button type="button" aria-pressed={!linkedOnly} onClick={() => setLinkedOnly(false)}>All services</button><button type="button" aria-pressed={linkedOnly} onClick={() => setLinkedOnly(true)}>Linked accounts</button></div>
           </div>
