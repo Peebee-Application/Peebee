@@ -12,6 +12,7 @@ import { ProductImage } from "../../components/ProductImage";
 import { RxSheet } from "../../components/pharmacy/RxSheet";
 import { api } from "../../lib/api";
 import { addToCart, useCart } from "../../lib/cart";
+import { CartPushProvider, triggerCartPushReveal } from "../../components/cart-push/CartPushReveal";
 import { formatDistanceKm, useCustomerLocation } from "../../lib/location";
 
 interface PharmacyStore {
@@ -130,6 +131,7 @@ export default function PharmacyPage() {
     });
     setPopped(m.id);
     window.setTimeout(() => setPopped((id) => (id === m.id ? null : id)), 300);
+    triggerCartPushReveal(`${m.id}:default`);
   }
 
   function openRx(m: Medicine | null) {
@@ -193,6 +195,7 @@ export default function PharmacyPage() {
   useEffect(() => { document.getElementById("pharmacy-title")?.focus(); }, []);
 
   return (
+    <CartPushProvider lines={cartItems.map((row) => ({ key: row.id, name: row.title, unitPrice: row.price, quantity: row.quantity, choiceNames: row.variantTitle ? [row.variantTitle] : [], imageUrl: row.imageUrl }))}>
     <div className="rx-page mx-auto max-w-lg space-y-7 px-5 pb-8 pt-6">
       {/* Title */}
       <header>
@@ -332,5 +335,6 @@ export default function PharmacyPage() {
         defaultAddress={locationLabel || ""}
       />
     </div>
+    </CartPushProvider>
   );
 }

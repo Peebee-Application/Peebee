@@ -39,11 +39,15 @@ function ReviewCard({ review }: { review: FoodItemReview }) {
  * panel underneath: stats, Like / Recommend, the reviews and a chat-style composer docked at the bottom.
  * Anyone can type, but only a customer who has received this dish can post.
  */
-export function DishReviewsDrawer({ open, itemName, state, onClose }: {
+export function DishReviewsDrawer({ open, itemName, state, onClose, reactions = true, noun = "dish" }: {
   open: boolean;
   itemName: string;
   state: DishFeedbackState;
   onClose: () => void;
+  /** Buy products have no likes or recommends yet: hide the Orders / Likes / Recommends tiles and the Like / Recommend pair. */
+  reactions?: boolean;
+  /** What the locked composer says to order ("Order this dish…" / "Order this item…"). */
+  noun?: "dish" | "item";
 }) {
   const { feedback, error, toggle, post, reload } = state;
   const [text, setText] = useState("");
@@ -107,15 +111,15 @@ export function DishReviewsDrawer({ open, itemName, state, onClose }: {
                 <small>{compact(feedback.ratingCount)} {feedback.ratingCount === 1 ? "rating" : "ratings"}</small>
               </div>
             </div>
-            <div className="dish-rv-stats">
+            {reactions && <div className="dish-rv-stats">
               <div className="dish-rv-stat"><ShoppingBag size={20} aria-hidden /><b>{compact(feedback.orderCount)}</b><span>Orders</span></div>
               <div className="dish-rv-stat"><Heart size={20} aria-hidden /><b>{compact(feedback.likeCount)}</b><span>Likes</span></div>
               <div className="dish-rv-stat"><ThumbsUp size={20} aria-hidden /><b>{compact(feedback.recommendCount)}</b><span>Recommends</span></div>
-            </div>
-            <div className="dish-rv-pair">
+            </div>}
+            {reactions && <div className="dish-rv-pair">
               <button type="button" className="dish-rv-toggle" aria-pressed={feedback.myReactions.like} onClick={() => toggle("like")}><Heart size={20} aria-hidden />Like</button>
               <button type="button" className="dish-rv-toggle" aria-pressed={feedback.myReactions.recommend} onClick={() => toggle("recommend")}><ThumbsUp size={20} aria-hidden />Recommend</button>
-            </div>
+            </div>}
             {error && <p className="dish-rv-error" role="alert">{error}</p>}
             <div className="dish-rv-list">
               {feedback.reviews.map((review) => <ReviewCard key={review.id} review={review} />)}
@@ -148,7 +152,7 @@ export function DishReviewsDrawer({ open, itemName, state, onClose }: {
               onChange={(event) => setText(event.target.value)}
             />
           </div>
-          <button type="submit" className="dish-rv-send" aria-label={canReview ? "Post review" : "Order this dish to post a review"} aria-disabled={!sendActive} data-active={sendActive ? "true" : undefined}>
+          <button type="submit" className="dish-rv-send" aria-label={canReview ? "Post review" : `Order this ${noun} to post a review`} aria-disabled={!sendActive} data-active={sendActive ? "true" : undefined}>
             <SendHorizontal size={24} aria-hidden />
           </button>
         </div>
