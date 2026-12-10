@@ -75,7 +75,6 @@ function RailCard({ item }: { item: FoodNearbyItem }) {
       <div className="eh-frost">
         <h3>{item.name}</h3>
         {item.description && <p>{item.description}</p>}
-        <Place item={item} />
         <div className="eh-frow"><Price item={item} /><span className="eh-add" aria-hidden="true"><Plus /></span></div>
       </div>
     </article>

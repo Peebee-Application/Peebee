@@ -46,7 +46,7 @@ function useCover(b: Restaurant) {
 
 function Price({ item }: { item: MenuItem }) {
   const p = menuItemPricing(item);
-  return <span className="fc-price">{p.from && <span className="fc-price__from">from</span>}<span className="fc-price__ccy">UGX</span><span className="fc-price__amount">{p.price.toLocaleString("en-UG")}</span></span>;
+  return <span className="fc-price"><span className="fc-price__ccyline">{p.from && <span className="fc-price__from">from</span>}<span className="fc-price__ccy">UGX</span></span><span className="fc-price__amount">{p.price.toLocaleString("en-UG")}</span></span>;
 }
 
 const dishHref = (d: SubHomeDish) => `/restaurants/${d.restaurant.id}/items/${d.item.id}`;
@@ -77,7 +77,7 @@ function FeaturedCard({ d, showPlace = true }: { d: SubHomeDish; showPlace?: boo
   );
 }
 
-/** General card: photo in a rounded square, badge top-left, prep time in the bottom row, one-line title. */
+/** General card: photo in a rounded square, prep time top-left and badge top-right on the photo, name, vendor and a bottom row with the stacked price left of Add +. */
 function GeneralCard({ d }: { d: SubHomeDish }) {
   const photo = useDishPhoto(d.item);
   return (
@@ -85,14 +85,14 @@ function GeneralCard({ d }: { d: SubHomeDish }) {
       <Link href={dishHref(d)} className="fc-hit" aria-label={`View ${d.item.name} from ${d.restaurant.name}`} />
       <span className={`fc-general__media ${photo ? "" : "is-empty"}`}>
         {photo ? <img src={photo} alt="" loading="lazy" decoding="async" /> : <UtensilsCrossed size={34} />}
-        {d.item.badge && <span className="fc-badge fc-overlay fc-overlay--left"><BadgeCheck size={12} strokeWidth={2.4} aria-hidden="true" />{BADGE[d.item.badge]}</span>}
+        {d.item.prep_time_minutes ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{d.item.prep_time_minutes} min</span> : null}
+        {d.item.badge && <span className="fc-badge fc-overlay fc-overlay--right"><BadgeCheck size={12} strokeWidth={2.4} aria-hidden="true" />{BADGE[d.item.badge]}</span>}
       </span>
       <span className="fc-general__body">
         <h3 className="fc-name" title={d.item.name}>{d.item.name}</h3>
         <span className="fc-desc">{d.restaurant.name}</span>
-        <Price item={d.item} />
         <span className="fc-row">
-          <span className="fc-meta">{d.item.prep_time_minutes ? <span className="fc-meta__item"><Clock size={13} aria-hidden="true" />{d.item.prep_time_minutes} min</span> : null}</span>
+          <Price item={d.item} />
           <AddPill d={d} />
         </span>
       </span>

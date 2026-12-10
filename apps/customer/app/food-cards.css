@@ -241,3 +241,19 @@
   .fc-card--portrait:has(.fc-hit:active), .fc-card--menu:has(.fc-hit:active) { transform: none; }
   .fc-card--menu:hover .fc-menu__media img { transform: none; }
 }
+
+/* ── General dish card, compact (cluster homes): prep time badge top-left on the
+   photo (same frosted pill as the other cards), gold badge top-right; the details
+   below hold only the name, the vendor and one bottom row: stacked price left, Add +. */
+.fc-general__media .fc-overlay--right { top: 8px; right: 8px; }
+.fc-general__body .fc-row { margin-top: auto; padding-top: 8px; align-items: flex-end; }
+.fc-general__body .fc-price {
+  flex-direction: column; align-items: flex-start; gap: 0; margin-top: 0; padding-top: 0; line-height: 1;
+}
+/* Groups "from" + "UGX"; inline-level so featured rail cards keep their one-line price. */
+.fc-price__ccyline { display: inline-flex; align-items: baseline; gap: 3px; }
+.fc-general__body .fc-price__ccyline { margin-bottom: 3px; line-height: 1; }
+.fc-general__body .fc-price__from, .fc-general__body .fc-price__ccy {
+  font-size: 10px; font-weight: 700; letter-spacing: .06em; line-height: 1; color: var(--fc-muted);
+}
+.fc-general__body .fc-price__amount { line-height: 1; }
