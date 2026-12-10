@@ -44,14 +44,30 @@
 .fvh__label { margin: 0; font-size: 15px; line-height: 20px; font-weight: 700; letter-spacing: .01em; color: var(--fvh-label); }
 .fvh__title {
   margin: 8px 0 0;
-  font-family: var(--font-venue-display), Georgia, "Times New Roman", serif;
+  font-family: var(--font-page-title), Roboto, sans-serif;
   font-size: var(--fvh-title);
   line-height: 1.04;
-  font-weight: 700;
-  letter-spacing: -.01em;
+  font-weight: 800;
+  letter-spacing: -.025em;
   color: var(--fvh-ink);
 }
 .fvh__title span { display: block; }
+/* A venue's own page: the headline is the venue's name, at most two lines (the page shrinks long names to fit). */
+.fvh__title--name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; text-wrap: balance; }
+.fvh--venue .fvh__sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.fvh__scene--fade { animation: fvh-scene-in .35s ease-out both; }
+@keyframes fvh-scene-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fvh__scene--fade { animation: none; } }
+.fvh__top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fvh__top:has(.fvh__chat) { min-height: 40px; }
+.fvh__label small { margin-left: 8px; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: var(--fvh-sub); }
+.fvh__label small > span::before { content: "· "; }
+.fvh__label small svg { color: var(--fvh-label); }
+.fvh__chat { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: rgb(10 10 10 / .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.fvh__chat:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
+.fvh__earlier { margin-top: 10px; display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 6px 0 12px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #fff; background: rgb(10 10 10 / .62); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.fvh__earlier button { min-height: 32px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 800; color: rgb(var(--color-gold-400)); }
+.fvh__earlier button:last-child { padding: 0 8px; color: rgb(255 255 255 / .75); }
 .fvh__sub { margin: 12px 0 0; max-width: 300px; font-size: 15px; line-height: 21px; font-weight: 500; color: var(--fvh-sub); }
 
 .fvh__dishes { position: absolute; inset-inline: 0; bottom: var(--fvh-bottom); }
@@ -119,7 +135,7 @@
 }
 .fvh-card__time { left: 8px; color: #fff; background: rgb(10 10 10 / .55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .fvh-card__badge { right: 8px; color: #1a1405; background: rgb(var(--color-gold-400)); }
-.fvh-card__body { position: absolute; inset-inline: 0; bottom: 0; z-index: 1; display: flex; flex-direction: column; padding: 0 10px 10px; pointer-events: none; }
+.fvh-card__body { position: absolute; inset-inline: 0; bottom: 0; display: flex; flex-direction: column; padding: 0 10px 10px; pointer-events: none; }
 .fvh-card__name { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 19px; font-weight: 800; }
 .fvh-card__desc {
   margin-top: 2px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
