@@ -261,3 +261,21 @@
 }
 .dish-rv-send[data-active] { background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); }
 .dish-rv-send:focus-visible, .dish-rv-close:focus-visible, .dish-rv-toggle:focus-visible, .dish-rv-rate button:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
+
+/* Dish screen top row: the venue's name beside its logo, in both the normal and the full-bleed photo state.
+   A frosted pill in the style of the share and rating pills, tucked behind the logo so the two read as one. */
+.menu-item-floating-controls .menu-item-floating-controls__venue { flex: 1 1 auto; gap: 0; }
+.menu-item-floating-controls .menu-item-floating-controls__title {
+  pointer-events: auto; display: block; min-width: 0; max-width: 170px;
+  height: 46px; margin-left: -23px; padding: 0 18px 0 35px;
+  border-radius: 999px; border: 1px solid var(--border-faint);
+  background: rgb(var(--surface-card) / .88);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  box-shadow: 0 5px 18px rgb(0 0 0 / .12);
+  color: rgb(var(--color-ink));
+  font-family: Roboto, ui-sans-serif, system-ui, sans-serif; font-size: 15.5px; font-weight: 700; line-height: 44px; letter-spacing: -.01em;
+  text-shadow: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  opacity: 1; transform: none;
+}
+.menu-item-floating-controls .menu-item-floating-controls__venue > .menu-item-venue-logo { z-index: 1; }
+.menu-item-floating-controls .menu-item-floating-controls__title:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 3px; }
