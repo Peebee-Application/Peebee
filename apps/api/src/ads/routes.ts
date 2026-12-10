@@ -19,7 +19,7 @@ export const adsRoutes = new Hono();
 async function viewerKey(c: Context): Promise<string> {
   const user = await resolveOptionalAuth(c);
   if (user) return user.sub;
-  return `anon_${await hashKey(`${clientIp(c)}|${c.req.header("user-agent") ?? ""}`)}`;
+  return `anon_${await hashKey(clientIp(c))}`;
 }
 
 const origin = (c: Context) => new URL(c.req.url).origin;

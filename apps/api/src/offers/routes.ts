@@ -134,16 +134,24 @@ offersRoutes.post("/offers/referral/apply", requireAuth, async (c) => {
   const owner = (await db.execute({ sql: "SELECT user_id FROM customer_offer_profiles WHERE referral_code = ?", args: [parsed.data.code.toUpperCase()] })).rows[0] as Row | undefined;
   if (!owner) return c.json({ error: "invalid_code", message: "That invitation code isn't valid." }, 404);
   if (owner.user_id === user.sub) return c.json({ error: "own_code", message: "You can't use your own code." }, 400);
+  const ownerProfile = (await db.execute({ sql: "SELECT referred_by FROM customer_offer_profiles WHERE user_id = ?", args: [String(owner.user_id)] })).rows[0] as Row | undefined;
+  if (ownerProfile?.referred_by === user.sub) {
+    return c.json({ error: "mutual_referral", message: "You can't use an invitation code from someone you already invited." }, 400);
+  }
   const mine = (await db.execute({ sql: "SELECT referred_by FROM customer_offer_profiles WHERE user_id = ?", args: [user.sub] })).rows[0] as Row | undefined;
   if (mine?.referred_by) return c.json({ error: "already_invited", message: "You already joined with an invitation." }, 409);
   // An invitation only counts for someone who has not ridden or worked yet.
   const done = await db.execute({ sql: "SELECT 1 FROM orders WHERE (customer_id = ? OR rider_id = ?) AND stage = 'Settle' LIMIT 1", args: [user.sub, user.sub] });
   if (done.rows.length > 0) return c.json({ error: "too_late", message: "Invitations are for new members." }, 409);
-  await db.execute({
+  const saved = await db.execute({
     sql: `INSERT INTO customer_offer_profiles (user_id, referred_by) VALUES (?, ?)
-          ON CONFLICT(user_id) DO UPDATE SET referred_by = excluded.referred_by, updated_at = datetime('now')`,
+          ON CONFLICT(user_id) DO UPDATE SET referred_by = excluded.referred_by, updated_at = datetime('now')
+          WHERE customer_offer_profiles.referred_by IS NULL`,
     args: [user.sub, String(owner.user_id)],
   });
+  if ((saved.rowsAffected ?? 0) === 0) {
+    return c.json({ error: "already_invited", message: "You already joined with an invitation." }, 409);
+  }
   return c.json({ ok: true });
 });
 

@@ -86,13 +86,22 @@ async function queuePosition(chat: Row): Promise<number | null> {
 
 // --------------------------------------------------------------------------------------------- visitor
 
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 async function loadOwnChat(c: Context): Promise<{ chat: Row } | { error: Response }> {
   const id = idOf(c);
   const secret = c.req.header("x-chat-secret") ?? "";
   const res = await db.execute({ sql: "SELECT * FROM support_chats WHERE id = ?", args: [id] });
   const chat = res.rows[0] as Row | undefined;
   // One answer for "no such chat" and "wrong secret" so ids cannot be probed.
-  if (!chat || !secret || (await shaHex(secret)) !== chat.secret_hash) return { error: c.json({ error: "not_found" }, 404) };
+  if (!chat || !secret || !constantTimeEqual(await shaHex(secret), String(chat.secret_hash ?? ""))) {
+    return { error: c.json({ error: "not_found" }, 404) };
+  }
   return { chat };
 }
 
