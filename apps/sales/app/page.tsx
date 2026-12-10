@@ -121,6 +121,7 @@ export default function Sales() {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [channel, setChannel] = useState<ActivationChannel>("auto");
+  const [existingFuelAccount, setExistingFuelAccount] = useState(false);
   const [consent, setConsent] = useState(false);
   const [defer, setDefer] = useState(false);
 
@@ -137,6 +138,7 @@ export default function Sales() {
     type: OnboardingType;
     channel: string;
     sent: boolean;
+    linkedExisting: boolean;
   } | null>(null);
 
   const requestId = useRef("");
@@ -204,6 +206,7 @@ export default function Sales() {
   // Automatic Step Transition when an account type is chosen
   function handleSelectType(selectedType: OnboardingType) {
     setType(selectedType);
+    setExistingFuelAccount(false);
     setError("");
     setNotice("");
     setStep(2);
@@ -243,11 +246,11 @@ export default function Sales() {
       setError("Provide at least a phone number or an email address.");
       return false;
     }
-    if (channel === "email" && !email.trim()) {
+    if (!existingFuelAccount && channel === "email" && !email.trim()) {
       setError("Email address is required for Email activation.");
       return false;
     }
-    if ((channel === "sms" || channel === "whatsapp") && !phone.trim()) {
+    if (!existingFuelAccount && (channel === "sms" || channel === "whatsapp") && !phone.trim()) {
       setError(`Phone number is required for ${channel === "sms" ? "SMS" : "WhatsApp"} activation.`);
       return false;
     }
@@ -313,6 +316,7 @@ export default function Sales() {
     setPhone("");
     setEmail("");
     setConsent(false);
+    setExistingFuelAccount(false);
     setDefer(false);
     setDrafts(emptyDrafts());
     setError("");
@@ -342,18 +346,20 @@ export default function Sales() {
           name: name.trim(),
           phone: phone.trim() || undefined,
           email: email.trim() || undefined,
-          preferredChannel: channel,
+          preferredChannel: existingFuelAccount ? "auto" : channel,
+          existingFuelAccount: selectedType === "gas" && existingFuelAccount,
           consent: true,
           profile: cleanProfile,
         }),
       );
       for (const [key, value] of Object.entries(draft.files)) {
-        form.set(key, value);
+        if (!existingFuelAccount || key !== "stationDoc") form.set(key, value);
       }
 
       const result = await request<{
         delivery?: { sent: boolean; channel?: string };
         replayed?: boolean;
+        linkedExisting?: boolean;
       }>("/sales/onboarding", { method: "POST", body: form });
 
       setSuccessInfo({
@@ -361,6 +367,7 @@ export default function Sales() {
         type: selectedType,
         channel: result.delivery?.channel ?? channel,
         sent: !!result.delivery?.sent,
+        linkedExisting: result.linkedExisting === true,
       });
 
       setStep(6); // Success screen
@@ -670,7 +677,11 @@ export default function Sales() {
                     Provide at least a phone number or email address.
                   </p>
 
-                  <label className="block text-base font-bold">
+                  {type === "gas" && me?.superAdmin && <label className="flex items-start gap-3">
+                      <input type="checkbox" checked={existingFuelAccount} onChange={event => setExistingFuelAccount(event.target.checked)} />
+                      <span><strong>Use an existing Peebee account</strong><br />Enter the manager’s verified Peebee email or phone. Review the station permit and confirm the manager’s consent before submitting.</span>
+                    </label>}
+                  {!existingFuelAccount && <label className="block text-base font-bold">
                     Preferred activation channel
                     <Select
                       value={channel}
@@ -683,7 +694,7 @@ export default function Sales() {
                       <option value="sms">SMS text</option>
                       <option value="email">Email</option>
                     </Select>
-                  </label>
+                  </label>}
                 </div>
 
                 <div className="flex flex-col-reverse gap-3 border-t border-[var(--border-faint)] pt-4 [&>*]:w-full">
@@ -984,7 +995,7 @@ export default function Sales() {
                     )}
                     {type === "gas" && (
                       <>
-                        {upload("stationDoc", "Station Operating Permit / License", false)}
+                        {!existingFuelAccount && upload("stationDoc", "Station Operating Permit / License", false)}
                         {upload("ownerId", "Manager ID Document", false)}
                       </>
                     )}
@@ -1059,7 +1070,7 @@ export default function Sales() {
                       </div>
                     </div>
                     <span className="rounded-full bg-gold/20 px-3 py-1 text-xs font-bold text-ink">
-                      {channel === "auto" ? "Best Channel" : channel.toUpperCase()}
+                      {existingFuelAccount ? "Existing Peebee account" : channel === "auto" ? "Best Channel" : channel.toUpperCase()}
                     </span>
                   </div>
 
@@ -1213,7 +1224,7 @@ export default function Sales() {
                     className="mt-1"
                   />
                   <span>
-                    The person has agreed to create their Peebee account and receive an activation invitation.
+                    {existingFuelAccount ? "I reviewed the station permit and the manager agreed to link this station to their existing Peebee account." : "The person has agreed to create their Peebee account and receive an activation invitation."}
                   </span>
                 </label>
 
@@ -1235,7 +1246,7 @@ export default function Sales() {
                     <span>
                       {busy
                         ? "Saving & sending…"
-                        : `Register ${labels[type]} & Send Activation`}
+                        : existingFuelAccount ? "Provision linked fuel station" : `Register ${labels[type]} & Send Activation`}
                     </span>
                     <ArrowRight size={16} />
                   </button>
@@ -1255,10 +1266,10 @@ export default function Sales() {
                   </span>
                   <h2 className="mt-3 text-2xl font-black">{successInfo.name} is Registered!</h2>
                   <p className="mt-2 text-sm text-ink-500 max-w-md mx-auto">
-                    {labels[successInfo.type]} account was created.
-                    {successInfo.sent
+                    {successInfo.linkedExisting ? "The station manager can open Fuel in Peebee Provider with their existing sign-in." : `${labels[successInfo.type]} account was created.`}
+                    {!successInfo.linkedExisting && (successInfo.sent
                       ? ` Activation invitation was sent via ${successInfo.channel.toUpperCase()}.`
-                      : " Account is saved; activation can be resent from Records anytime."}
+                      : " Account is saved; activation can be resent from Records anytime.")}
                   </p>
                 </div>
 

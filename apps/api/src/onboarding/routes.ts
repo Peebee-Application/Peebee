@@ -12,7 +12,7 @@ import { newId } from '../lib/ids.js';
 import { clientIp, consume, hashKey } from '../lib/ratelimit.js';
 import { getR2Bucket } from '../storage/r2.js';
 import { extensionForMime, baseMimeType } from '../lib/mime.js';
-import { activate, activationPreview, enroll, enrollmentSchema, invite, OnboardingError, normalizePhone } from './service.js';
+import { activate, activationPreview, enroll, enrollExistingFuelAccount, enrollmentSchema, invite, OnboardingError, normalizePhone } from './service.js';
 import { onboardingSettings, saveOnboardingSettings, settingsSchema } from './messaging.js';
 import { isAwaitingActivation } from './state.js';
 import { salesAccess } from './access.js';
@@ -100,6 +100,13 @@ onboardingRoutes.post('/sales/onboarding',bodyLimit({maxSize:30*1024*1024}),asyn
   const parsed=enrollmentSchema.safeParse(data);
   if(!parsed.success)return c.json({error:'invalid_body',message:parsed.error.issues.map(i=>i.message).join(' '),issues:parsed.error.issues},400);
   const input=parsed.data, user=c.get('user');
+  if(input.existingFuelAccount){
+    if(user.adminRole!=='super_admin')return c.json({error:'forbidden',message:'A Peebee administrator must provision a station for an existing account.'},403);
+    if(form?.has('stationDoc'))return c.json({error:'review_document_first',message:'Review the station permit before provisioning an existing account. Remove the attachment from this form to continue.'},400);
+    const result=await enrollExistingFuelAccount(input,user.sub);
+    if(!result.replayed)await logActivity({actor:user,action:'onboarding.gas.existing',entityType:'fuel_manager',entityId:result.id,summary:'Provisioned a fuel station for an existing verified Peebee identity',ip:clientIp(c)});
+    return c.json({...result,linkedExisting:true},result.replayed?200:201);
+  }
   // Validate every file before writing anything. Agent-chosen keys never enter SQL.
   const documents:Record<string,string>={},uploads:Array<{file:File;key:string;field:string}>=[];
   const files:{field:string;types:string[];limit:number;audience:string}[]=[

@@ -42,8 +42,9 @@ const profileSchema=z.object({
 export const enrollmentSchema=z.object({
   requestId:z.string().uuid(),accountType:z.enum(['customer','rider','partner','restaurant','merchant','gas']),name:z.string().trim().min(2).max(80),
   email:z.preprocess(v=>typeof v==='string'&&v.trim()?v.trim().toLowerCase():undefined,z.string().email().max(160).optional()),phone,
-  preferredChannel:z.enum(['auto','email','sms','whatsapp']).default('auto'),consent:z.literal(true),profile:profileSchema.prefault({}),
+  preferredChannel:z.enum(['auto','email','sms','whatsapp']).default('auto'),consent:z.literal(true),existingFuelAccount:z.boolean().optional(),profile:profileSchema.prefault({}),
 }).superRefine((d,ctx)=>{
+  if(d.existingFuelAccount&&(d.accountType!=='gas'||(!d.email&&!d.phone)))ctx.addIssue({code:'custom',path:['email'],message:'Enter the existing Peebee account’s verified email or phone.'});
   if(!d.email&&!d.phone)ctx.addIssue({code:'custom',path:['email'],message:'Add an email or phone number.'});
   if(d.preferredChannel==='email'&&!d.email)ctx.addIssue({code:'custom',path:['email'],message:'Email is required for email activation.'});
   if(['sms','whatsapp'].includes(d.preferredChannel)&&!d.phone)ctx.addIssue({code:'custom',path:['phone'],message:'Phone is required for this channel.'});
@@ -67,6 +68,75 @@ export function appUrl(type:string):string {
   return (process.env[env]??(prod?live:local)).replace(/\/$/,'');
 }
 export const tokenHash=(value:string)=>createHash('sha256').update(value).digest('hex');
+async function fuelStationStatements(input: z.infer<typeof enrollmentSchema>, userId: string, managerId: string) {
+  const p = input.profile;
+  const statements: DbStatement[] = [];
+  const brandName = String(p.stationBrand ?? p.businessName ?? 'Independent Fuel');
+  const outletName = String(p.outletName ?? p.businessName ?? `${brandName} Station`);
+  let stationId = 'fsta_independent';
+  const existingStation = await db.execute({ sql: "SELECT id, status FROM fuel_stations WHERE lower(brand_name) = lower(?) LIMIT 1", args: [brandName] });
+  if (existingStation.rows[0]?.id) {
+    if (input.existingFuelAccount && existingStation.rows[0].status !== 'active') throw new OnboardingError('station_inactive', 409, 'This fuel station brand is inactive. Review its status before provisioning an outlet.');
+    stationId = String(existingStation.rows[0].id);
+  } else {
+    stationId = newId('fsta');
+    statements.push({
+      sql: "INSERT OR IGNORE INTO fuel_stations (id, brand_name, company_name, status) VALUES (?, ?, ?, 'active')",
+      args: [stationId, brandName, p.legalName ?? brandName]
+    });
+  }
+  const outletId = newId('fout');
+  const outletCode = `OUT-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+  statements.push({
+    sql: `INSERT INTO fuel_station_outlets (id, station_id, name, code, address, lat, lng, phone, active_pumps, status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+    args: [outletId, stationId, outletName, outletCode, p.address ?? null, p.lat ?? null, p.lng ?? null, input.phone ?? null, p.activePumps ?? 4]
+  });
+  if (await hasTable('fuel_station_managers')) {
+    const mgrCode = `MGR-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+    const pinHash = p.managerPin ? await bcrypt.hash(String(p.managerPin), 10) : '';
+    statements.push({
+      sql: `INSERT INTO fuel_station_managers (id, outlet_id, user_id, manager_code, full_name, phone, pin, role, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+      args: [managerId, outletId, userId, mgrCode, input.name, input.phone ?? '', pinHash, p.managerRole ?? 'station_manager']
+    });
+  }
+  return statements;
+}
+
+/** Staff provision a new outlet for an active, verified identity without changing its login. */
+export async function enrollExistingFuelAccount(input: z.infer<typeof enrollmentSchema>, agentId: string) {
+  if (input.accountType !== 'gas' || (!input.email && !input.phone)) throw new OnboardingError('invalid_body', 400, 'Enter the existing account’s verified email or phone.');
+  if (!(await hasTable('fuel_stations')) || !(await hasTable('fuel_station_outlets')) || !(await hasColumn('fuel_station_managers', 'user_id'))) {
+    throw new OnboardingError('fuel_onboarding_not_ready', 503, 'Fuel station setup is temporarily unavailable.');
+  }
+  const identity = (await db.execute({
+    sql: `SELECT id FROM users WHERE (? IS NULL OR (lower(email)=? AND email_verified_at IS NOT NULL))
+          AND (? IS NULL OR (phone=? AND phone_verified_at IS NOT NULL)) AND status='active'
+          AND role IN ('customer','rider') AND admin_role IS NULL
+          AND NOT EXISTS (SELECT 1 FROM onboarding_accounts WHERE user_id=users.id AND activated_at IS NULL)`,
+    args: [input.email ?? null, input.email ?? null, input.phone ?? null, input.phone ?? null],
+  })).rows[0];
+  if (!identity) throw new OnboardingError('verified_account_required', 409, 'Ask the provider to verify the Peebee email or phone you entered before provisioning the station.');
+  const userId = String(identity.id);
+  const id = 'fmgr_' + createHash('sha256').update(agentId + ':' + input.requestId).digest('hex').slice(0, 24);
+  const existing = async () => (await db.execute({ sql: 'SELECT user_id FROM fuel_station_managers WHERE id=?', args: [id] })).rows[0];
+  const replay = (linkedUserId: unknown) => {
+    if (linkedUserId !== userId) throw new OnboardingError('request_already_used', 409, 'Start a new registration for a different account.');
+    return { id, replayed: true };
+  };
+  const previous = await existing();
+  if (previous) return replay(previous.user_id);
+  try {
+    await executeBatch(await fuelStationStatements(input, userId, id));
+  } catch (error) {
+    const concurrent = await existing();
+    if (concurrent) return replay(concurrent.user_id);
+    throw error;
+  }
+  return { id, replayed: false };
+}
+
 export async function enroll(input:z.infer<typeof enrollmentSchema>,agentId:string,documents:Record<string,string>={}) {
   const previous=await db.execute({sql:'SELECT id FROM onboarding_accounts WHERE agent_id=? AND request_id=?',args:[agentId,input.requestId]});
   if(previous.rows[0]) return {id:String(previous.rows[0].id),replayed:true};
@@ -149,35 +219,7 @@ export async function enroll(input:z.infer<typeof enrollmentSchema>,agentId:stri
     }
   }
   if(input.accountType==='gas' && await hasTable('fuel_stations') && await hasTable('fuel_station_outlets')) {
-    const brandName = String(p.stationBrand ?? p.businessName ?? 'Independent Fuel');
-    const outletName = String(p.outletName ?? p.businessName ?? `${brandName} Station`);
-    let stationId = 'fsta_independent';
-    const existingStation = await db.execute({ sql: "SELECT id FROM fuel_stations WHERE lower(brand_name) = lower(?) LIMIT 1", args: [brandName] });
-    if (existingStation.rows[0]?.id) {
-      stationId = String(existingStation.rows[0].id);
-    } else {
-      stationId = newId('fsta');
-      statements.push({
-        sql: "INSERT OR IGNORE INTO fuel_stations (id, brand_name, company_name, status) VALUES (?, ?, ?, 'active')",
-        args: [stationId, brandName, p.legalName ?? brandName]
-      });
-    }
-    const outletId = newId('fout');
-    const outletCode = `OUT-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
-    statements.push({
-      sql: `INSERT INTO fuel_station_outlets (id, station_id, name, code, address, lat, lng, phone, active_pumps, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
-      args: [outletId, stationId, outletName, outletCode, p.address ?? null, p.lat ?? null, p.lng ?? null, input.phone ?? null, p.activePumps ?? 4]
-    });
-    if (await hasTable('fuel_station_managers')) {
-      const mgrCode = `MGR-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
-      const pinHash = p.managerPin ? await bcrypt.hash(String(p.managerPin), 10) : '';
-      statements.push({
-        sql: `INSERT INTO fuel_station_managers (id, outlet_id, user_id, manager_code, full_name, phone, pin, role, status)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
-        args: [newId('fmgr'), outletId, userId, mgrCode, input.name, input.phone ?? '', pinHash, p.managerRole ?? 'station_manager']
-      });
-    }
+    statements.push(...await fuelStationStatements(input, userId, newId('fmgr')));
   }
   try{await executeBatch(statements);}catch(error){
     const concurrent=await db.execute({sql:'SELECT id FROM onboarding_accounts WHERE agent_id=? AND request_id=?',args:[agentId,input.requestId]});

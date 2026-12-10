@@ -51,9 +51,9 @@ test("provider directory isolates identity, environment and memberships without 
       INSERT INTO work_provider_members VALUES ('w1','alice','active'),('w2','alice','active'),('w3','alice','revoked'),('w4','alice','active');
       CREATE TABLE edu_schools (id TEXT, owner_id TEXT, name TEXT, status TEXT);
       INSERT INTO edu_schools VALUES ('s1','alice','My school','suspended'),('s2','bob','Other school','active');
-      CREATE TABLE stores (id TEXT, name TEXT, merchant_id TEXT);
+      CREATE TABLE stores (id TEXT, name TEXT, merchant_id TEXT, status TEXT DEFAULT 'active');
       CREATE TABLE pharmacy_approvals (store_id TEXT, status TEXT);
-      INSERT INTO stores VALUES ('p1','Pharmacy','m1'),('p2','Other pharmacy','m3'),('p3','Revoked pharmacy','m5');
+      INSERT INTO stores (id,name,merchant_id) VALUES ('p1','Pharmacy','m1'),('p2','Other pharmacy','m3'),('p3','Revoked pharmacy','m5');
       INSERT INTO pharmacy_approvals VALUES ('p1','pending'),('p2','approved'),('p3','approved');
     `);
     const live = await providerDirectory("alice", "live");
