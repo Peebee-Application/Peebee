@@ -1,16 +1,17 @@
 "use client";
 
 import { Eye, Radio } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, errorMessage } from "../../lib/api";
-import { LiveCommentInput, LiveCommentList } from "./LiveChat";
-import { useLiveFeed } from "./useLiveFeed";
+import { useStudio, StudioLink } from "./runtime.js";
+import { friendlyErrorMessage as errorMessage } from "../api-client.js";
+import { LiveCommentInput, LiveCommentList } from "./LiveChat.js";
+import { useLiveFeed } from "./useLiveFeed.js";
 
 type Stream = { id: string; title: string | null; mine: boolean };
 
 /** The second device: watch the numbers, read the comments, hide or pin them, reply as the host. No camera needed. */
 export function HelperConsole() {
+  const { api, provider } = useStudio();
   const [streams, setStreams] = useState<Stream[] | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -71,13 +72,14 @@ export function HelperConsole() {
         {error && <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</p>}
         <button type="submit" disabled={busy || code.length !== 6} className="min-h-12 w-full rounded-full bg-gold px-6 text-sm font-bold text-ink-gold disabled:opacity-50">Join as helper</button>
       </form>
-      <Link href="/spotlight" className="text-center text-xs font-semibold text-ink-500">Back to Spotlight</Link>
+      <StudioLink href="/spotlight" className="text-center text-xs font-semibold text-ink-500">{provider ? "Back to Studio" : "Back to Spotlight"}</StudioLink>
     </div>
   );
 }
 
 function Console({ streamId, onLeave }: { streamId: string; onLeave: () => void }) {
-  const feed = useLiveFeed(streamId);
+  const { api } = useStudio();
+  const feed = useLiveFeed(api, streamId);
   const s = feed.state;
   return (
     <div className="relative flex h-dvh w-full flex-col bg-neutral-950 text-white">
@@ -95,7 +97,7 @@ function Console({ streamId, onLeave }: { streamId: string; onLeave: () => void 
         {s?.status === "ended" ? (
           <div className="space-y-3 pt-10 text-center"><p className="text-lg font-bold">This stream has ended.</p><button type="button" onClick={onLeave} className="rounded-full bg-gold px-6 py-3 text-sm font-bold text-ink-gold">Done</button></div>
         ) : (
-          <LiveCommentList comments={feed.comments} pinned={s?.pinned ?? null} canModerate streamId={streamId} max={40} className="[&>div:last-child]:max-h-none"
+          <LiveCommentList api={api} comments={feed.comments} pinned={s?.pinned ?? null} canModerate streamId={streamId} max={40} className="[&>div:last-child]:max-h-none"
             onChanged={(id, change) => feed.patch((prev) => prev.map((c) => (c.id === id ? { ...c, hidden: change === "hide" ? true : c.hidden, pinned: change === "pin" } : c)))} />
         )}
         {s && s.status === "live" && feed.comments.length === 0 && <p className="pt-8 text-center text-sm text-white/60">No comments yet. They will appear here.</p>}
@@ -103,7 +105,7 @@ function Console({ streamId, onLeave }: { streamId: string; onLeave: () => void 
       {s?.status === "live" && (
         <div className="space-y-2 px-4 pt-2" style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
           <p className="text-[11px] text-white/60">Tap a comment to hide or pin it.</p>
-          <LiveCommentInput streamId={streamId} maxChars={s.maxCommentChars} placeholder="Reply as the host…" onSent={feed.refresh} />
+          <LiveCommentInput api={api} streamId={streamId} maxChars={s.maxCommentChars} placeholder="Reply as the host…" onSent={feed.refresh} />
         </div>
       )}
     </div>

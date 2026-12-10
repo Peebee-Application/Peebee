@@ -2,7 +2,7 @@ import type { Config } from "tailwindcss";
 
 const config: Config = {
   darkMode: ["selector", '[data-theme="dark"]'],
-  content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "../../packages/shared/src/Account*.tsx"],
+  content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "../../packages/shared/src/Account*.tsx", "../../packages/shared/src/creator-studio/**/*.tsx"],
   theme: {
     extend: {
       colors: {

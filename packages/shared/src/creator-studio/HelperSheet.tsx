@@ -2,10 +2,12 @@
 
 import { Copy, Smartphone } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, errorMessage } from "../../lib/api";
+import { useStudio } from "./runtime.js";
+import { friendlyErrorMessage as errorMessage } from "../api-client.js";
 
 /** How to run the stream from a second phone: open Peebee there signed in as the host, or give a helper the code. */
 export function HelperSheet({ open, onClose, streamId }: { open: boolean; onClose: () => void; streamId: string }) {
+  const { api, helperHref } = useStudio();
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -26,7 +28,7 @@ export function HelperSheet({ open, onClose, streamId }: { open: boolean; onClos
       <div className="w-full space-y-4 rounded-[28px] bg-[rgb(var(--surface-card))] p-5 text-ink">
         <div className="flex items-center gap-3"><Smartphone className="h-6 w-6 text-gold" aria-hidden /><h2 className="text-lg font-extrabold">Add a helper device</h2></div>
         <ol className="list-decimal space-y-1.5 pl-5 text-sm text-ink-500">
-          <li>On the other phone, open Peebee and go to <b className="text-ink">{origin.replace(/^https?:\/\//, "")}/live/helper</b>.</li>
+          <li>On the other phone, open Peebee and go to <b className="text-ink">{origin.replace(/^https?:\/\//, "")}{helperHref}</b>.</li>
           <li>Signed in as you? It opens by itself. Someone else helping? They type this code:</li>
         </ol>
         {error ? <p role="alert" className="text-sm font-semibold text-red-700">{error}</p> : (

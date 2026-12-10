@@ -1,11 +1,11 @@
 "use client";
 
-import type { VideoAssetView, VideoProviderOption } from "@peebee/shared";
+import type { VideoAssetView, VideoProviderOption } from "../index.js";
 import { CheckCircle2, Film, Link2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorMessage } from "../../lib/api";
-import { uploadToProvider } from "../../lib/video-upload";
-import { Button, Chip, Notice, TextField } from "./ui";
+import { useStudio } from "./runtime.js";
+import { friendlyErrorMessage as errorMessage } from "../api-client.js";
+import { Button, Chip, Notice, TextField } from "./ui.js";
 
 type Mode = "upload" | "bring";
 
@@ -15,6 +15,7 @@ type Mode = "upload" | "bring";
  * earnings from the provider never come with it.
  */
 export function VideoPicker({ protectedPlayback, asset, onAsset }: { protectedPlayback: boolean; asset: VideoAssetView | null; onAsset: (a: VideoAssetView | null) => void }) {
+  const { api, uploadToProvider } = useStudio();
   const [providers, setProviders] = useState<VideoProviderOption[] | null>(null);
   const [maxSeconds, setMaxSeconds] = useState(600);
   const [mode, setMode] = useState<Mode>("upload");

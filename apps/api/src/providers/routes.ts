@@ -13,6 +13,7 @@ import { db } from "../db/client.js";
 import { toAuthUser } from "../auth/serialize.js";
 import { signGasToken, verifyGasSession, gasTokenIsPractice } from "../gas/auth.js";
 import { hasColumn } from "../lib/schema.js";
+import { getChannelsConfig } from "../channels/settings.js";
 import { logActivity } from "../admin/activity.js";
 
 async function fuelAccount(userId: string, kind: 'manager'|'attendant', id: string) {
@@ -28,11 +29,14 @@ async function fuelAccount(userId: string, kind: 'manager'|'attendant', id: stri
 export const providerWorkspaceRoutes = new Hono();
 providerWorkspaceRoutes.get("/providers/accounts", requireAuth, async (c) => {
   c.header("Cache-Control", "no-store");
-  const modules = await getModuleSettings();
+  const [modules, channels, directory] = await Promise.all([
+    getModuleSettings(), getChannelsConfig(),
+    getPlatformEnvironment().then(environment => providerDirectory(c.get("user").sub, environment)),
+  ]);
   const enabled = Object.fromEntries(PROVIDER_TYPES.map((type) => [type.key,
-    isModuleOn(type.module, inPractice() ? "practice" : "live", modules.available),
+    type.key === "studio" ? channels.enabled && directory.discovery.studio === "available" : isModuleOn(type.module, inPractice() ? "practice" : "live", modules.available),
   ])) as Record<ProviderType, boolean>;
-  return c.json({ ...await providerDirectory(c.get("user").sub, await getPlatformEnvironment()), enabled,
+  return c.json({ ...directory, enabled,
     providerEnabled: await getSetting("provider_app_enabled") === "1" });
 });
 

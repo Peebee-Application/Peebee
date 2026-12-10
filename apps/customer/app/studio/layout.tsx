@@ -3,6 +3,7 @@
 import { Clapperboard, HandCoins, HeartHandshake, Home, ListVideo, PlusCircle, Tv, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { CustomerStudioRuntime } from "../../components/studio/CustomerStudioRuntime";
 import { useChannelsConfig } from "../../lib/channels";
 
 const TABS = [
@@ -43,7 +44,7 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
           );
         })}
       </nav>
-      <div className="space-y-4 px-4 pt-3">{children}</div>
+      <div className="space-y-4 px-4 pt-3"><CustomerStudioRuntime>{children}</CustomerStudioRuntime></div>
     </div>
   );
 }

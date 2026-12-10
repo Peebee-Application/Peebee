@@ -6,7 +6,7 @@ test('every provider page, deep link and build asset stays in its zone',()=>{
     assert.equal(routeProviderRequest('https://provider.peebee.online'+path).binding,zone.binding);
   }
   assert.equal(routeProviderRequest('https://provider.peebee.online/merchant-other').binding,'ROOT');
-  for(const path of ['/login','/manifest.webmanifest','/sw.js','/_next/static/app.js','/help']) assert.equal(routeProviderRequest('https://provider.peebee.online'+path).binding,'ROOT');
+  for(const path of ['/login','/manifest.webmanifest','/sw.js','/_next/static/app.js','/help','/studio','/studio/live/helper','/studio/withdraw']) assert.equal(routeProviderRequest('https://provider.peebee.online'+path).binding,'ROOT');
 });
 test('public assets resolve inside the referring zone without proxying APIs or external origins',()=>{
   const local='https://provider.peebee.online';

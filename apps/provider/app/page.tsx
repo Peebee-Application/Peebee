@@ -8,7 +8,7 @@ import { AccountGoogleButton } from "@peebee/shared/account-google";
 import { ProviderHeader } from "@peebee/shared/provider-host";
 import Link from "next/link";
 import { endServerPractice, discardPracticeSession, PRACTICE_MODE_STORAGE_KEY } from "@peebee/shared";
-import { prepareProviderIdentity } from "@peebee/shared/provider-path";
+import { prepareProviderIdentity, clearProviderStudioSession } from "@peebee/shared/provider-path";
 
 type User = { id: string; name: string; role: string };
 type Tab = "services" | "workspace" | "account";
@@ -32,6 +32,7 @@ export default function ProviderHome() {
     for (const name of ['merchant','restaurant','rider','partner','work','learn','pharmacy','gas']) {
       for (const key of Object.keys(localStorage)) if (key.startsWith(`peebee_${name}_`)) localStorage.removeItem(key);
     }
+    clearProviderStudioSession();
     sessionStorage.removeItem('peebee_provider_workspace');
     sessionStorage.removeItem('peebee_partner_mode');
     sessionStorage.removeItem('peebee_merchant_selected');
@@ -76,22 +77,21 @@ export default function ProviderHome() {
     return () => { active = false; invalidateRequests(); };
   }, [load, invalidateRequests]);
 
-  async function acceptSession(result: {token: string}) {
+  const acceptSession = useCallback(async (result: {token: string}) => {
     localStorage.setItem(TOKEN_KEY, result.token);
     setToken(result.token);
     const next = new URLSearchParams(window.location.search).get("next");
-    if (next && /^\/(merchant|food|rider|car|work|learn|gas|pharmacy)(\/|$)/.test(next) && !next.includes("\\")) {
-      window.location.assign(next);
+    const destination = next?.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? new URL(next, window.location.origin) : null;
+    if (destination?.origin === window.location.origin && PROVIDER_TYPES.some(type => destination.pathname.split("/")[1] === type.key)) {
+      window.location.assign(destination.href);
       return;
     }
     await load(result.token);
-  }
+  }, [load]);
   const googleSignIn = useCallback(async (credential: string) => {
     const result = await api.googleAuth(credential, "customer");
-    localStorage.setItem(TOKEN_KEY, result.token);
-    setToken(result.token);
-    await load(result.token);
-  }, [load]);
+    await acceptSession(result);
+  }, [acceptSession]);
 
   const provider = PROVIDER_TYPES.find(type => type.key === selected);
   const accounts = directory?.accounts.filter(account => account.type === selected) ?? [];
@@ -125,8 +125,8 @@ export default function ProviderHome() {
             <h2>{account.name}</h2><p>{account.membership} · {account.status.replaceAll("_", " ")}</p>
             {directory.providerEnabled && directory.enabled[provider.key] && <a className="primary" href={`/${provider.key}?providerAccount=${encodeURIComponent(account.id)}&providerMembership=${encodeURIComponent(account.membership)}`}>Open workspace</a>}
           </article>)}</div>
-          {!accounts.length && <p>{directory.discovery[provider.key] === "separate_login" ? "Fuel stations use a station code and PIN. Open the station workspace to connect your outlet." : directory.discovery[provider.key] === "upgrade_pending" ? "Account lookup is being upgraded. You can check your account in its workspace." : "No linked account was found for this service. Open its workspace to complete your provider setup."}</p>}
-          <div className="notice"><h2>Your service requirements</h2><p>Each service keeps its own application, documents and approval. Your status in another service does not approve this account.</p></div>
+          {!accounts.length && <p>{directory.discovery[provider.key] === "separate_login" ? "Fuel stations use a station code and PIN. Open the station workspace to connect your outlet." : directory.discovery[provider.key] === "upgrade_pending" ? "Account lookup is being upgraded. You can check your account in its workspace." : provider.key === "studio" ? "Open Creator Studio to set up your channel." : "No linked account was found for this service. Open its workspace to complete your provider setup."}</p>}
+          <div className="notice"><h2>Your service requirements</h2><p>{provider.key === "studio" ? "Use your existing Peebee identity to open a channel. Withdrawals follow the creator verification and payout rules in Admin." : "Each service keeps its own application, documents and approval. Your status in another service does not approve this account."}</p></div>
           {directory.providerEnabled && directory.enabled[provider.key] ? <a className="primary" href={`/${provider.key}`}>{accounts.length ? "Open service home" : "Set up this service"}</a> : <p className="notice">This service is currently unavailable. Availability is managed by Peebee Admin.</p>}
         </section> : <section><p className="eyebrow">PEEBEE ACCOUNT</p><h1>{user.name}</h1>
           <p className="muted">Your provider accounts share your Peebee identity. Each business or service keeps its own membership and approval.</p>
