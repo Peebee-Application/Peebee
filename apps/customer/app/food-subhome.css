@@ -1,15 +1,9 @@
 /* Food sub homes (Restaurants, Kitchens, Bakeries, Street food, Juices). Black/gold; light stays bright.
-   The filter reuses Stores' sticky bar. --shop-gutter matches this page's px-5 so the
-   track reaches both pane edges, while the first chip stays on the title's gutter. */
+   The filter/search bar reuses Buy's sticky bar unchanged: inset at the 20px gutter while
+   resting (matching the Buy home), expanding to the pane edges only once it sticks at the top. */
+/* Same sticky dock as the main Eat home; expand to the pane edges using this page's own gutter. */
+.fsh .filter-search-dock { --filter-dock-gutter: var(--shop-gutter); }
 .fsh { --fsh-surf: rgb(var(--surface-card)); --fsh-line: var(--border-faint); --fsh-muted: rgb(var(--color-ink-500)); --fsh-gold: rgb(var(--color-gold)); --shop-gutter: 1.25rem; }
-.fsh .buy-collection__bar { margin-inline: calc(-1 * var(--shop-gutter)); }
-.fsh .buy-collection__bar .filter-search {
-  border-radius: calc(var(--radius-card, 24px) * var(--stick-p, 0)) calc(var(--radius-card, 24px) * var(--stick-p, 0)) 0 0;
-}
-.fsh .buy-collection__bar .filter-search-tabs {
-  padding-left: calc(var(--shop-gutter) - 5px);
-  scroll-padding-inline: calc(var(--shop-gutter) - 5px) 0;
-}
 .fsh-back { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; font-size: 14px; font-weight: 700; color: var(--fsh-muted); }
 .fsh-eyebrow { margin: 2px 0 0; font-size: 12px; font-weight: 700; color: var(--fsh-gold); }
 .fsh-title { margin: 2px 0 0; font-size: 27px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
