@@ -679,6 +679,7 @@ function ItemDetailPage({
   categoryName,
   cartCount,
   thisName,
+  venueTaglineText,
   restaurantId,
   logoKey,
   onBack,
@@ -695,6 +696,8 @@ function ItemDetailPage({
   categoryName: string;
   cartCount: number;
   thisName?: string;
+  /** The venue's tagline (description, else cuisine), shown under its name beside the logo. */
+  venueTaglineText?: string;
   restaurantId: string;
   logoKey?: string | null;
   onBack: () => void;
@@ -755,7 +758,11 @@ function ItemDetailPage({
         <div className="menu-item-floating-controls">
           <div className="menu-item-floating-controls__venue">
             <VenueLogoButton restaurantId={restaurantId} name={thisName} logoKey={logoKey} />
-            <Link href={`/restaurants/${encodeURIComponent(restaurantId)}`} className="menu-item-floating-controls__title">{thisName ?? activeItem.name}</Link>
+            {/* Plain text like the See all header: venue name, with its tagline underneath when it has one. */}
+            <Link href={`/restaurants/${encodeURIComponent(restaurantId)}`} className="menu-item-floating-controls__title">
+              <span className="menu-item-floating-controls__name">{thisName ?? activeItem.name}</span>
+              {venueTaglineText && <span className="menu-item-floating-controls__tagline">{venueTaglineText}</span>}
+            </Link>
           </div>
           <div className="flex items-center gap-2">
             <ShareButton
@@ -1347,6 +1354,7 @@ export default function RestaurantPage() {
           categoryName={category?.name ?? t("restaurant_menu_items")}
           cartCount={orderItemCount}
           thisName={restaurant.name}
+          venueTaglineText={venueTagline(restaurant)}
           restaurantId={id}
           logoKey={restaurant.logo_key}
           onBack={() => router.push(`/restaurants/${id}`)}
