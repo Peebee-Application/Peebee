@@ -70,10 +70,12 @@
 }
 .venue-menu-blur__name:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 3px; }
 
-/* Pinned cap: the same blurred picture and tint as the backdrop, masked so it fades out below the buttons. */
+/* Pinned cap: the masked copy of the blurred, tinted backdrop at 75% opacity, so cards stay faintly visible
+   as they slide behind the logo, name and share row, with a soft fade at its lower edge. (backdrop-filter does
+   not render on this sticky layer in Chrome, so the blurred copy carries the frosted look.) */
 .venue-menu-blur__top .venue-menu-blur__bg--cap {
   position: absolute;
-  z-index: -1;
+  z-index: 0;
   top: 0;
   bottom: auto;
   left: 0;
@@ -81,8 +83,9 @@
   height: 124px;
   transform: none;
   border-radius: 0;
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 56%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 56%, transparent 100%);
+  opacity: .75;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
 }
 .venue-menu-blur__bg--cap img {
   inset: auto;
@@ -92,3 +95,4 @@
   height: calc(100dvh - var(--customer-chrome-header-height, 64px) - 6px);
   transform: translateX(-50%) scale(1.18);
 }
+.venue-menu-blur__venue, .venue-menu-blur__top > .menu-item-back-trigger { position: relative; z-index: 1; }
