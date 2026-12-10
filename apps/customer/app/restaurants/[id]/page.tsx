@@ -1289,9 +1289,6 @@ export default function RestaurantPage() {
   const menuSections=[...menu.categories.filter(category=>category.items.length>0).map(category=>({key:category.id,name:category.name,items:category.items})),...(menu.uncategorizedItems.length?[{key:"more",name:menu.categories.length?"More":t("restaurant_menu_items"),items:menu.uncategorizedItems}]:[])];
   const quantityByItem=cart.reduce<Record<string,number>>((acc,line)=>{acc[line.menuItemId]=(acc[line.menuItemId]??0)+line.quantity;return acc;},{});
   const dishProps=(item:MenuItem)=>({item,insight:insights[item.id],quantity:quantityByItem[item.id]??0,restaurantOpen:!!restaurant.is_open,onOpen:()=>router.push(`/restaurants/${id}/items/${item.id}`),onAdd:()=>{if(requestAddToCart(item,{unitPrice:item.price,choiceIds:[],choiceNames:[],quantity:1}))triggerCartPushReveal(`${item.id}:`);}});
-  const restaurantRating=restaurantTrustStatus==="loading"?"…":restaurantTrustStatus==="unavailable"?"—":restaurantTrust?.averageMenuRating==null?"New":`${restaurantTrust.averageMenuRating.toFixed(1)}/5`;
-  const restaurantRatingDetail=restaurantTrustStatus==="loading"?"Loading":restaurantTrustStatus==="unavailable"?"Unavailable":restaurantTrust?.menuReviewCount?`${restaurantTrust.menuReviewCount.toLocaleString()} dish ratings`:"No dish ratings yet";
-  const completedOrderCount=restaurantTrustStatus==="ready"&&restaurantTrust?restaurantTrust.completedOrderCount.toLocaleString():restaurantTrustStatus==="loading"?"…":"—";
   // Shown on both the menu and a dish page: adding the first item while another restaurant has a saved cart asks how to deliver.
   const cartSwitchDialog = pendingRestaurantCartSwitch && (
           <RestaurantCartSwitchDialog
@@ -1506,7 +1503,10 @@ export default function RestaurantPage() {
           )}
           <div className="venue-menu-blur__tint" />
         </div>
-        <VenueLogoButton restaurantId={id} name={restaurant.name} logoKey={restaurant.logo_key} />
+        <div className="venue-menu-blur__venue">
+          <VenueLogoButton restaurantId={id} name={restaurant.name} logoKey={restaurant.logo_key} />
+          <Link href={`/restaurants/${encodeURIComponent(id)}`} className="venue-menu-blur__name">{restaurant.name}</Link>
+        </div>
         <ShareButton
           target={{
             url: `/restaurants/${encodeURIComponent(id)}?view=menu`,
@@ -1518,28 +1518,6 @@ export default function RestaurantPage() {
         />
       </div>
       <div className="restaurant-profile-content venue-menu-blur__content relative z-10 px-4">
-        <div id="food-menu" className="restaurant-profile-intro">
-          <div className="flex items-center justify-between gap-4">
-            <div className="min-w-0">
-              <h1 className="page-title break-words">{restaurant.name}</h1>
-              <p className="mt-2 truncate text-sm text-ink-500">{foodBusinessLabel(restaurant.business_type)}{restaurant.cuisine ? ` · ${restaurant.cuisine}` : ""} · {restaurant.is_open ? "Open now" : "Closed"}</p>
-            </div>
-            {!restaurant.is_demo&&<Link href={`/restaurants/${id}/chat`} aria-label={`${t('restaurant_chat')} ${restaurant.name}`} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full glass-panel text-white transition-transform active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold"><MessageCircle size={20}/></Link>}
-          </div>
-          {restaurant.description?.trim()&&<p className="restaurant-profile-intro__bio mt-2 text-sm leading-snug text-ink-500">{restaurant.description}</p>}
-          <div className="restaurant-profile-intro__stats">
-            <div className="restaurant-profile-stat" aria-label={`Restaurant food rating: ${restaurantRating}, ${restaurantRatingDetail}`}>
-              <Star size={14} className="shrink-0 text-gold" aria-hidden="true"/>
-              <span className="restaurant-profile-stat__value">{restaurantRating}</span>
-              <span className="restaurant-profile-stat__detail">{restaurantRatingDetail}</span>
-            </div>
-            <div className="restaurant-profile-stat" aria-label={`${completedOrderCount} completed orders`}>
-              <ShoppingBag size={14} className="shrink-0 text-ink-500" aria-hidden="true"/>
-              <span className="restaurant-profile-stat__value">{completedOrderCount}</span>
-              <span className="restaurant-profile-stat__detail">completed orders</span>
-            </div>
-          </div>
-        </div>
         {error && <p className="mb-6 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         {earlierHere && cart.length === 0 && (
           <div role="status" className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3.5 py-3">

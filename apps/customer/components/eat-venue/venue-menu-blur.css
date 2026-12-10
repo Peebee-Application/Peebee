@@ -47,11 +47,28 @@
   pointer-events: none;
 }
 .venue-menu-blur__top > * { pointer-events: auto; }
+.venue-menu-blur__top > .venue-menu-blur__bg--cap { pointer-events: none; }
 .venue-menu-blur__top .menu-item-back-trigger { flex: none; }
 
-/* The sharp photo band is gone, so the info card moves up under the top row. */
-.venue-menu-blur .restaurant-profile-content.venue-menu-blur__content { padding-top: 76px; }
-.venue-menu-blur .restaurant-profile-intro { margin-top: 0; }
+/* The info card is gone: "Featured" follows the pinned top row. */
+.venue-menu-blur .restaurant-profile-content.venue-menu-blur__content { padding-top: 78px; }
+
+/* Venue name beside the logo, copied from the dish screen header (#671): a frosted pill in the share pill's style,
+   tucked behind the gold logo. Own class names so this does not touch #671's dish-cart-reviews.css. */
+.venue-menu-blur__venue { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; margin-right: 12px; pointer-events: none; }
+.venue-menu-blur__venue > .menu-item-venue-logo { z-index: 1; }
+.venue-menu-blur__name {
+  pointer-events: auto; display: block; min-width: 0; max-width: 200px;
+  height: 46px; margin-left: -23px; padding: 0 18px 0 35px;
+  border-radius: 999px; border: 1px solid var(--border-faint);
+  background: rgb(var(--surface-card) / .88);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  box-shadow: 0 5px 18px rgb(0 0 0 / .12);
+  color: rgb(var(--color-ink));
+  font-family: Roboto, ui-sans-serif, system-ui, sans-serif; font-size: 15.5px; font-weight: 700; line-height: 44px; letter-spacing: -.01em;
+  text-decoration: none; text-shadow: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.venue-menu-blur__name:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 3px; }
 
 /* Pinned cap: the same blurred picture and tint as the backdrop, masked so it fades out below the buttons. */
 .venue-menu-blur__top .venue-menu-blur__bg--cap {
