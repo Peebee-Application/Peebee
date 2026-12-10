@@ -60,7 +60,7 @@ const c = (key: string, label: string, description: string, path: string, parent
 });
 
 export const MODULES: readonly ModuleDef[] = [
-  m("provider_app", "hive", "Unified Provider app", "One provider app for merchants, food, riders, cars, work, learning, pharmacy and fuel. Existing service apps remain available.", { coverage: "none", has: [], missing: ["Use each service's own practice workflow"] }, { liveKey: "provider_app_enabled", defaultOn: false }),
+  m("provider_app", "hive", "Unified Provider app", "One provider app for merchants, food, riders, cars, work, learning, pharmacy, fuel and creators. Existing service apps remain available.", { coverage: "none", has: [], missing: ["Use each service's own practice workflow"] }, { liveKey: "provider_app_enabled", defaultOn: false }),
   // Ride
   m("ride", "ride", "Rides", "Every way of moving a person. Off pauses all of them.", { coverage: "full", has: ["customers", "boda riders", "car drivers", "trips"] }, { liveKey: "service_ride_enabled", defaultOn: true }),
   m("ride.boda", "ride", "Boda", "Motorcycle rides, multi-stop trips and Name your fare.", { coverage: "full", has: ["boda riders", "stages", "fare offers", "live trips"] }, { parent: "ride" }),

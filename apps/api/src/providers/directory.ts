@@ -23,6 +23,8 @@ const adapters: { type: ProviderType; tables: string[]; sql: string; environment
       CASE WHEN p.user_id = ? THEN 'owner' ELSE 'staff' END AS membership
       FROM work_providers p WHERE p.environment = ? AND (p.user_id = ? OR EXISTS
       (SELECT 1 FROM work_provider_members pm WHERE pm.provider_id = p.id AND pm.user_id = ? AND pm.status = 'active'))` },
+  { type: "studio", tables: ["channels", "posts"], environment: true,
+    sql: `SELECT id, display_name AS name, status, 'owner' AS membership FROM channels WHERE owner_id = ? AND environment = ?` },
   { type: "learn", tables: ["edu_schools"],
     sql: `SELECT id, name, status, 'owner' AS membership FROM edu_schools WHERE owner_id = ?` },
   { type: "pharmacy", tables: ["merchant_members", "merchants", "stores", "pharmacy_approvals"], environment: true,

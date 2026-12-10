@@ -50,7 +50,26 @@
     "./provider-host.css": "./provider-host.css",
     "./account-recovery": "./src/AccountRecovery.tsx",
     "./account-verification": "./src/AccountVerification.tsx",
-    "./provider-install": "./src/ProviderInstall.tsx"
+    "./provider-install": "./src/ProviderInstall.tsx",
+    "./creator-studio/airing-format": "./src/creator-studio/airing-format.ts",
+    "./creator-studio/Broadcast": "./src/creator-studio/Broadcast.tsx",
+    "./creator-studio/Causes": "./src/creator-studio/Causes.tsx",
+    "./creator-studio/CreatePost": "./src/creator-studio/CreatePost.tsx",
+    "./creator-studio/display": "./src/creator-studio/display.tsx",
+    "./creator-studio/format": "./src/creator-studio/format.ts",
+    "./creator-studio/HelperConsole": "./src/creator-studio/HelperConsole.tsx",
+    "./creator-studio/Home": "./src/creator-studio/Home.tsx",
+    "./creator-studio/image-compress": "./src/creator-studio/image-compress.ts",
+    "./creator-studio/LiveChat": "./src/creator-studio/LiveChat.tsx",
+    "./creator-studio/LiveHost": "./src/creator-studio/LiveHost.tsx",
+    "./creator-studio/Members": "./src/creator-studio/Members.tsx",
+    "./creator-studio/Money": "./src/creator-studio/Money.tsx",
+    "./creator-studio/Posts": "./src/creator-studio/Posts.tsx",
+    "./creator-studio/Profile": "./src/creator-studio/Profile.tsx",
+    "./creator-studio/useLiveFeed": "./src/creator-studio/useLiveFeed.ts",
+    "./creator-studio/video-upload": "./src/creator-studio/video-upload.ts",
+    "./creator-studio/Withdraw": "./src/creator-studio/Withdraw.tsx",
+    "./creator-studio/runtime": "./src/creator-studio/runtime.tsx"
   },
   "scripts": {
     "lint": "tsc --noEmit",
@@ -66,7 +85,8 @@
     "@radix-ui/react-select": "^2.3.7",
     "jsqr": "^1.4.0",
     "lucide-react": "^0.468.0",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "tus-js-client": "4.2.3"
   },
   "peerDependencies": {
     "react": "^19.0.0",

@@ -4,14 +4,8 @@ import type { CauseView } from "@peebee/shared";
 import Link from "next/link";
 import { ugx } from "../../lib/channels";
 
-/** The money bar shared by a cause card and a cause page. */
-export function ProgressBar({ percent, label }: { percent: number; label?: string }) {
-  return (
-    <div role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={label ?? "Progress towards the goal"} className="h-2.5 w-full overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]">
-      <div className="h-full rounded-full bg-gold transition-all" style={{ width: `${Math.max(2, percent)}%` }} />
-    </div>
-  );
-}
+import { ProgressBar } from "@peebee/shared/creator-studio/display";
+export { ProgressBar };
 
 export function CauseCard({ cause }: { cause: CauseView }) {
   return (

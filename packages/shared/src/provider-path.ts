@@ -4,6 +4,12 @@ export const providerService = (() => {
 })();
 export const providerHosted = providerService.length > 0;
 export const PROVIDER_TOKEN_KEY = 'peebee_provider_token';
+export const PROVIDER_STUDIO_TOKEN_KEY = 'peebee_studio_token';
+export const PROVIDER_STUDIO_USER_KEY = 'peebee_studio_name';
+export function clearProviderStudioSession() {
+  sessionStorage.removeItem(PROVIDER_STUDIO_TOKEN_KEY);
+  sessionStorage.removeItem(PROVIDER_STUDIO_USER_KEY);
+}
 export const PROVIDER_WORKSPACE_KEY = 'peebee_provider_workspace';
 
 /** Drop other identities' service sessions before mounting a new account on a shared device. */
@@ -12,6 +18,7 @@ export function prepareProviderIdentity(userId: string) {
     for (const name of ['merchant','restaurant','rider','partner','work','learn','pharmacy','gas']) {
       for (const key of Object.keys(localStorage)) if (key.startsWith(`peebee_${name}_`)) localStorage.removeItem(key);
     }
+    clearProviderStudioSession();
     sessionStorage.removeItem(PROVIDER_WORKSPACE_KEY);
     sessionStorage.removeItem('peebee_partner_mode');
     sessionStorage.removeItem('peebee_merchant_selected');

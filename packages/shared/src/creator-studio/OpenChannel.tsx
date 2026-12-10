@@ -2,21 +2,20 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ApiError } from "@peebee/shared";
-import { api, errorMessage } from "../../lib/api";
-import { useAuth } from "../../lib/auth-context";
-import { uploadPicture } from "../../lib/channels";
-import { Avatar } from "../channels/PostParts";
-import { Button, Card, Notice, TextArea, TextField } from "./ui";
-import type { ChannelsPublicConfig } from "@peebee/shared";
+import { ApiError } from "../index.js";
+import { useStudio } from "./runtime.js";
+import { friendlyErrorMessage as errorMessage } from "../api-client.js";
+import { Avatar } from "./display.js";
+import { Button, Card, Notice, TextArea, TextField } from "./ui.js";
+import type { ChannelsPublicConfig } from "../index.js";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 20);
 
 /** Opens a channel, or converts the account into one. Nothing here asks for ID: that only happens when you withdraw money. */
 export function OpenChannel({ config, onOpened }: { config: ChannelsPublicConfig; onOpened: () => void }) {
-  const { user } = useAuth();
+  const { api, userName, uploadPicture, provider } = useStudio();
   const router = useRouter();
-  const [displayName, setDisplayName] = useState(user?.name ?? "");
+  const [displayName, setDisplayName] = useState(userName);
   const [handle, setHandle] = useState("");
   const [touched, setTouched] = useState(false);
   const [bio, setBio] = useState("");
@@ -41,14 +40,14 @@ export function OpenChannel({ config, onOpened }: { config: ChannelsPublicConfig
       const { channel } = await api.openChannel({ handle, displayName, bio, avatarPath: avatar?.path ?? null, ageConfirmed: age });
       onOpened();
       // Straight to the new channel, so the person sees what they just made.
-      router.push(`/c/${channel.handle}`);
+      if (!provider) router.push(`/c/${channel.handle}`);
       return;
     } catch (err) {
       // A second tap, or a slow first one: the channel already exists, so go to it instead of showing an error.
       if (err instanceof ApiError && err.code === "already_has_channel") {
         try {
           const mine = await api.myChannel();
-          if (mine.channel) { onOpened(); router.push(`/c/${mine.channel.handle}`); return; }
+          if (mine.channel) { onOpened(); if (!provider) router.push(`/c/${mine.channel.handle}`); return; }
         } catch { /* fall through to the message */ }
       }
       setError(errorMessage(err));

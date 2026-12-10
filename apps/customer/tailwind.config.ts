@@ -4,6 +4,7 @@ const config: Config = {
   darkMode: ["selector", '[data-theme="dark"]'],
   content: [
     "../../packages/shared/src/Learning*.tsx",
+    "../../packages/shared/src/creator-studio/**/*.tsx",
     "../../packages/shared/src/FoodCover.tsx",
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
     "./components/**/*.{js,ts,jsx,tsx,mdx}",

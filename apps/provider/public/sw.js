@@ -3,7 +3,7 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", () => {});
 
-const services = new Set(['merchant','food','rider','car','work','learn','gas','pharmacy']);
+const services = new Set(['merchant','food','rider','car','work','learn','gas','pharmacy','studio']);
 const hosts = {'merchant.peebee.online':'merchant','restaurant.peebee.online':'food','food.peebee.online':'food','rider.peebee.online':'rider','car.peebee.online':'car','partner.peebee.online':'car','work.peebee.online':'work','learn.peebee.online':'learn','gas.peebee.online':'gas','pharmacy.peebee.online':'pharmacy'};
 function notificationPath(data) {
   try {

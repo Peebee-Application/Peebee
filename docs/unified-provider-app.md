@@ -65,6 +65,16 @@ resolve using a same-origin referring zone; this does not proxy APIs or arbitrar
 hosts. All manifests and service-worker paths resolve to the one root installation.
 No account responses, credentials or documents are cached offline.
 
+## Creator Studio
+
+Creator Studio is an independent service in the Provider picker at `/studio`.
+It runs inside the Provider entry app and shares the existing Customer Studio
+screens, channel records, publishing, broadcasts, and earnings APIs. The
+Provider header and bottom tabs apply throughout Studio. Public viewing opens
+the Customer viewer, while authoring and live host controls stay in Provider.
+Access follows the Unified Provider app switch and Admin's existing Channels
+settings. No schema changes are required.
+
 ## Commands and rollout
 
 - `pnpm dev:provider` starts root, eight hosted zones and the local gateway on 3014.

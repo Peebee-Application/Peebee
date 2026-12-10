@@ -132,3 +132,12 @@ nav button[aria-current="page"] { background: rgb(var(--gold)); font-weight: 700
   --surface-input: 36 36 36;
   --border-faint: rgba(247, 243, 238, 0.1);
 }
+
+.creator-provider-content { max-width: 760px; margin-inline: auto; padding: 18px 16px calc(100px + env(safe-area-inset-bottom)); }
+.creator-provider-content .page-title { font-size: 1.65rem; font-weight: 800; letter-spacing: -.02em; }
+.creator-provider-content .field-box { background: rgb(var(--surface-input)); }
+.creator-provider-content .field-box :is(input, textarea, select) { background: transparent; }
+.creator-provider-content input:is([type="checkbox"], [type="radio"]) { width: revert-layer; padding: 0; }
+.creator-provider-nav { z-index: 40; }
+.creator-provider-nav .customer-nav-capsule { display: flex; justify-content: safe center; gap: 4px; padding: 5px; max-width: 720px; width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.creator-provider-nav .customer-nav-item { display: flex; flex: 1 0 64px; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; text-decoration: none; }

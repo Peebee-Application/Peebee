@@ -9,16 +9,8 @@ import { useAuth } from "../../lib/auth-context";
 import { compactNumber, shareLink, timeAgo, ugx } from "../../lib/channels";
 import { BottomDrawer } from "../BottomDrawer";
 
-/** Avatar with initials when there is no picture. */
-export function Avatar({ name, url, size = 40 }: { name: string; url: string | null; size?: number }) {
-  const initials = name.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
-  return url ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={url} alt="" width={size} height={size} className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />
-  ) : (
-    <span className="flex shrink-0 items-center justify-center rounded-full bg-gold/20 text-xs font-bold text-gold" style={{ width: size, height: size }} aria-hidden>{initials}</span>
-  );
-}
+import { Avatar } from "@peebee/shared/creator-studio/display";
+export { Avatar };
 
 /** Who a post is from, with a link to their channel when they have one. */
 export function PublisherLine({ post, dark = false }: { post: PostView; dark?: boolean }) {

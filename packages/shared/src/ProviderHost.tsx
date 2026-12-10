@@ -2,12 +2,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createApiClient, ApiError } from './api-client.js';
 import { PROVIDER_TYPES, resolveProviderAccount, type ProviderType } from './provider-workspaces.js';
-import { providerHosted, PROVIDER_TOKEN_KEY, PROVIDER_WORKSPACE_KEY, prepareProviderIdentity, providerFuelStorage } from './provider-path.js';
+import { providerHosted, PROVIDER_TOKEN_KEY, PROVIDER_WORKSPACE_KEY, prepareProviderIdentity, providerFuelStorage, PROVIDER_STUDIO_TOKEN_KEY, PROVIDER_STUDIO_USER_KEY } from './provider-path.js';
 import { ProviderInstall } from './ProviderInstall.js';
 import { endServerPractice, discardPracticeSession } from './practice-server.js';
 import { PRACTICE_MODE_STORAGE_KEY } from './practice.js';
 
-const storageNames: Record<ProviderType, string> = {merchant:'merchant', food:'restaurant', rider:'rider', car:'partner', work:'work', learn:'learn', gas:'gas', pharmacy:'pharmacy'};
+const storageNames: Record<ProviderType, string> = {merchant:'merchant', food:'restaurant', rider:'rider', car:'partner', work:'work', learn:'learn', gas:'gas', pharmacy:'pharmacy', studio:'studio'};
 const baseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:10000';
 const identity = createApiClient({baseUrl, getToken: () => typeof window === 'undefined' ? null : localStorage.getItem(PROVIDER_TOKEN_KEY)});
 
@@ -29,13 +29,14 @@ export function ProviderHeader({service, legacy, force = false}: {service?: Prov
 }
 
 /** Mount domain state only after the shared identity has been validated and scoped. */
-export function ProviderZone({service, children}: {service: ProviderType; children: ReactNode}) {
-  const [ready, setReady] = useState(!providerHosted);
+export function ProviderZone({service, children, force = false}: {service: ProviderType; children: ReactNode; force?: boolean}) {
+  const hosted = providerHosted || force;
+  const [ready, setReady] = useState(!hosted);
   const [error, setError] = useState('');
   const [needsProfile, setNeedsProfile] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (!providerHosted) return;
+    if (!hosted) return;
     let active = true;
     const currentSession = localStorage.getItem(PROVIDER_TOKEN_KEY);
     const goToLogin = () => window.location.assign('/login?next=' + encodeURIComponent(window.location.pathname + window.location.search));
@@ -86,8 +87,13 @@ export function ProviderZone({service, children}: {service: ProviderType; childr
           const result = await identity.providerSession(role);
           if (!active) return;
           const name = storageNames[service];
-          localStorage.setItem(`peebee_${name}_token`, result.token);
-          localStorage.setItem(`peebee_${name}_user`, JSON.stringify(result.user));
+          if (service === 'studio') {
+            sessionStorage.setItem(PROVIDER_STUDIO_TOKEN_KEY, result.token);
+            sessionStorage.setItem(PROVIDER_STUDIO_USER_KEY, result.user.name);
+          } else {
+            localStorage.setItem(`peebee_${name}_token`, result.token);
+            localStorage.setItem(`peebee_${name}_user`, JSON.stringify(result.user));
+          }
           if (service === 'merchant') {
             if (workspace) { localStorage.setItem('peebee_merchant_selected', workspace.id); sessionStorage.setItem('peebee_merchant_selected', workspace.id); }
             else { localStorage.removeItem('peebee_merchant_selected'); sessionStorage.removeItem('peebee_merchant_selected'); }
@@ -109,8 +115,8 @@ export function ProviderZone({service, children}: {service: ProviderType; childr
     };
     window.addEventListener('storage', sessionChanged);
     return () => { active = false; window.removeEventListener('storage', sessionChanged); };
-  }, [service, retry]);
-  if (!providerHosted) return <>{children}</>;
+  }, [service, retry, hosted]);
+  if (!hosted) return <>{children}</>;
   if (!ready) return <div className="provider-host"><ProviderHeader service={service}/><main className="provider-bridge">
     <h1>{needsProfile ? 'Add a provider profile' : error ? 'Workspace unavailable' : 'Opening your workspace…'}</h1>
     {error && <p role="alert">{error}</p>}
@@ -127,5 +133,5 @@ export function ProviderZone({service, children}: {service: ProviderType; childr
     {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
     <p><a href="/">Choose another service</a></p>
   </main></div>;
-  return <div className="provider-host"><ProviderInstall />{children}</div>;
+  return <div className="provider-host">{!force && <ProviderInstall />}{children}</div>;
 }

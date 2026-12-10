@@ -1,17 +1,17 @@
 "use client";
 
-import type { LiveHostView, PublisherView } from "@peebee/shared";
+import type { LiveHostView, PublisherView } from "../index.js";
 import { Eye, Loader2, Mic, MicOff, Radio, SwitchCamera, UsersRound, X } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useMyChannel } from "../studio/useMyChannel";
-import { api, errorMessage } from "../../lib/api";
-import { LiveCommentInput, LiveCommentList } from "./LiveChat";
-import { HelperSheet } from "./HelperSheet";
-import { useCamera } from "./useCamera";
-import { useLiveFeed } from "./useLiveFeed";
-import { publishWhip, whenConnected } from "./whip";
+import { useMyChannel } from "./useMyChannel.js";
+import { useStudio, StudioLink } from "./runtime.js";
+import { friendlyErrorMessage as errorMessage } from "../api-client.js";
+import { LiveCommentInput, LiveCommentList } from "./LiveChat.js";
+import { HelperSheet } from "./HelperSheet.js";
+import { useCamera } from "./useCamera.js";
+import { useLiveFeed } from "./useLiveFeed.js";
+import { publishWhip, whenConnected } from "./whip.js";
 
 const KIND_LABEL: Record<string, string> = { channel: "My channel", personal: "Me", store: "Store", restaurant: "Restaurant", learn: "School", driver: "Driver" };
 type Phase = "setup" | "connecting" | "live" | "ended";
@@ -28,6 +28,7 @@ const clock = (totalSeconds: number) => {
  * stream on a second phone to help. No stream addresses, no encoder.
  */
 export function LiveHost() {
+  const { api, exitHref, provider } = useStudio();
   const router = useRouter();
   const { config, identities, loading } = useMyChannel();
   const cam = useCamera();
@@ -54,7 +55,7 @@ export function LiveHost() {
   );
   const identity = usable.find((i) => `${i.type}:${i.id}` === identityKey) ?? usable[0] ?? null;
 
-  const feed = useLiveFeed(phase === "live" && live ? live.id : null);
+  const feed = useLiveFeed(api, phase === "live" && live ? live.id : null);
 
   // Open the camera as soon as the screen opens, and pick up a stream left open from earlier.
   useEffect(() => {
@@ -206,7 +207,7 @@ export function LiveHost() {
           <Radio className="mx-auto h-10 w-10 text-gold" aria-hidden />
           <h1 className="text-lg font-bold">Going live is coming soon</h1>
           <p className="text-sm text-white/70">It is not open yet. Check back shortly.</p>
-          <Link href="/spotlight" className="inline-block rounded-full bg-gold px-6 py-3 text-sm font-bold text-ink-gold">Back to Spotlight</Link>
+          <StudioLink href="/spotlight" className="inline-block rounded-full bg-gold px-6 py-3 text-sm font-bold text-ink-gold">{provider ? "Back to Studio" : "Back to Spotlight"}</StudioLink>
         </div>
       </Shell>
     );
@@ -217,7 +218,7 @@ export function LiveHost() {
         <div className="m-auto max-w-xs space-y-3 px-6 text-center">
           <h1 className="text-lg font-bold">You cannot go live yet</h1>
           <p className="text-sm text-white/70">Open a channel first, then come back here.</p>
-          <Link href="/studio" className="inline-block rounded-full bg-gold px-6 py-3 text-sm font-bold text-ink-gold">Open a channel</Link>
+          <StudioLink href="/studio" className="inline-block rounded-full bg-gold px-6 py-3 text-sm font-bold text-ink-gold">Open a channel</StudioLink>
         </div>
       </Shell>
     );
@@ -235,7 +236,7 @@ export function LiveHost() {
             <Tile label="Comments" value={String(summary?.comments ?? 0)} />
           </div>
           {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
-          <button type="button" onClick={() => router.push("/spotlight")} className="min-h-12 w-full rounded-full bg-gold px-6 text-sm font-bold text-ink-gold">Done</button>
+          <button type="button" onClick={() => router.push(exitHref)} className="min-h-12 w-full rounded-full bg-gold px-6 text-sm font-bold text-ink-gold">Done</button>
         </div>
       </Shell>
     );
@@ -279,11 +280,10 @@ export function LiveHost() {
           <>
             {feed.state?.commentsEnabled !== false && (
               <>
-                <LiveCommentList
-                  comments={feed.comments} pinned={feed.state?.pinned ?? null} canModerate streamId={live.id} max={6} className="pr-14"
+                <LiveCommentList api={api} comments={feed.comments} pinned={feed.state?.pinned ?? null} canModerate streamId={live.id} max={6} className="pr-14"
                   onChanged={(id, change) => feed.patch((prev) => prev.map((c) => (c.id === id ? { ...c, hidden: change === "hide" ? true : c.hidden, pinned: change === "pin" } : c)))}
                 />
-                <LiveCommentInput streamId={live.id} maxChars={feed.state?.maxCommentChars ?? 200} placeholder="Reply to your viewers…" onSent={feed.refresh} />
+                <LiveCommentInput api={api} streamId={live.id} maxChars={feed.state?.maxCommentChars ?? 200} placeholder="Reply to your viewers…" onSent={feed.refresh} />
               </>
             )}
           </>
