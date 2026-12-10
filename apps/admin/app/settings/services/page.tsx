@@ -146,6 +146,7 @@ function ClusterCard({ cluster, world, flags, available, onToggle, notices, onNo
   const [open, setOpen] = useState(false);
   const root = MODULES.find((m) => m.key === cluster.id);
   const inside = MODULES.filter((m) => m.cluster === cluster.id && m.key !== cluster.id);
+  const topLevel = inside.filter((m) => !m.parent || m.parent === cluster.id);
   const on = inside.filter((m) => available[m.key]![world]).length;
   const rootOn = root ? flags[root.key]![world] : true;
   const liveOnly = root?.practice.coverage === "none";
@@ -171,9 +172,9 @@ function ClusterCard({ cluster, world, flags, available, onToggle, notices, onNo
         )}
       </header>
       {root && !rootOn && !(world === "practice" && liveOnly) && <NoticeEditor def={root} notice={notices[root.key]} onChange={(n) => onNotice(root.key, n)} />}
-      {open && rootOn && !(world === "practice" && liveOnly) && root && childrenOf(root.key).length > 0 && (
+      {open && rootOn && !(world === "practice" && liveOnly) && root && topLevel.length > 0 && (
         <ul className="space-y-1 border-t border-[var(--border-faint)] pt-2">
-          {childrenOf(root.key).map((c) => <ModuleRow key={c.key} def={c} depth={0} world={world} flags={flags} available={available} onToggle={onToggle} notices={notices} onNotice={onNotice} />)}
+          {topLevel.map((c) => <ModuleRow key={c.key} def={c} depth={0} world={world} flags={flags} available={available} onToggle={onToggle} notices={notices} onNotice={onNotice} />)}
         </ul>
       )}
     </section>
