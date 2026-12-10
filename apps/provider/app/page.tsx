@@ -7,11 +7,14 @@ import { AccountLogin } from "@peebee/shared/account-login";
 import { AccountGoogleButton } from "@peebee/shared/account-google";
 import { ProviderHeader } from "@peebee/shared/provider-host";
 import Link from "next/link";
+import Image from "next/image";
 import { Bike, Building2, CarFront, Clapperboard, Fuel, GraduationCap, LayoutGrid, Search, ShoppingBag, Stethoscope, UserRound, Utensils } from "lucide-react";
 import { endServerPractice, discardPracticeSession, PRACTICE_MODE_STORAGE_KEY } from "@peebee/shared";
 import { prepareProviderIdentity, clearProviderStudioSession } from "@peebee/shared/provider-path";
 
 type User = { id: string; name: string; role: string };
+const SERVICE_PHOTOS: Partial<Record<ProviderType, string>> = { merchant:"buy", food:"eat", rider:"ride", work:"hive", learn:"learn" };
+
 const SERVICE_ICONS = {merchant:ShoppingBag, food:Utensils, rider:Bike, car:CarFront, work:Building2, learn:GraduationCap, gas:Fuel, pharmacy:Stethoscope, studio:Clapperboard};
 
 type Tab = "services" | "workspace" | "account";
@@ -128,8 +131,8 @@ export default function ProviderHome() {
       {error && <div role="alert" className="notice">{error} {token && <button disabled={busy} onClick={() => void load(token)}>Try again</button>}</div>}
       {!ready ? <p role="status">Loading…</p> : !directory || !user ? <section><h1>Your provider accounts</h1><p role="status">{busy ? "Loading your services…" : "Your accounts could not be loaded. Please try again."}</p><button onClick={() => { clearSession(); setBusy(false); }}>Sign out</button></section>
         : (tab === "services" || tab === "workspace") ? <div className="provider-directory-layout"><section className={tab === "workspace" ? "provider-directory-behind-detail" : ""}>
-          <p className="eyebrow">WORKSPACES</p><h1>Your services</h1>
-          <p className="muted">Choose a service to continue. You can use more than one with the same Peebee identity.</p>
+          <div className="provider-directory-intro"><p className="eyebrow">PEEBEE PROVIDER</p><h1>Your services</h1>
+          <p className="muted">Choose a service to continue. You can use more than one with the same Peebee identity.</p></div>
           {!directory.providerEnabled && <p className="notice">The Provider app is awaiting activation by Peebee Admin.</p>}
           <div className="provider-directory-controls">
             <label className="field-box provider-search"><Search size={18} aria-hidden /><input type="search" aria-label="Search services or accounts" placeholder="Search services or accounts" value={query} onChange={event => setQuery(event.target.value)} /></label>
@@ -140,10 +143,15 @@ export default function ProviderHome() {
             const Icon = SERVICE_ICONS[type.key];
             const mine = directory.accounts.filter(account => account.type === type.key);
             return <button className="service" key={type.key} aria-pressed={selected === type.key} onClick={() => { setSelected(type.key); setTab("workspace"); }}>
-              <span className="provider-service-icon"><Icon size={22} aria-hidden /></span>
+              <span className="provider-service-cover">
+                {SERVICE_PHOTOS[type.key] && <Image src={`/photos/hero-${SERVICE_PHOTOS[type.key]}.webp`} alt="" fill sizes="(min-width: 1100px) 300px, 50vw" />}
+                <span className="provider-service-icon"><Icon size={21} aria-hidden /></span>
+              </span>
+              <span className="provider-service-copy">
               <span className="service-name">{type.name}<span aria-hidden="true">↗</span></span>
               <span className="muted">{type.description}</span>
               <span className="service-status">{!directory.enabled[type.key] ? "Currently unavailable" : mine.length ? `${mine.length} linked ${mine.length === 1 ? "account" : "accounts"}` : directory.discovery[type.key] === "separate_login" ? "Station sign-in" : directory.discovery[type.key] === "upgrade_pending" ? "Account lookup unavailable" : "Get started"}</span>
+              </span>
             </button>;
           })}</div>
         </section>{provider && tab === "workspace" && <section className="provider-workspace-detail" aria-label={provider.name}>
