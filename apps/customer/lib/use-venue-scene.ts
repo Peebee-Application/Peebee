@@ -10,6 +10,7 @@ import { venueGenericScene } from "./venue-page";
 
 /** How long a venue with an uploaded background waits for it before showing its cover instead. */
 const BACKGROUND_WAIT_MS = 1500;
+const EMPTY_VENUE = { id: "" } as Pick<Restaurant, "id" | "business_type" | "is_demo" | "cover_key" | "background_key" | "background_dark_key">;
 
 /**
  * The picture behind a venue's page, always the venue's own when it has one:
@@ -18,7 +19,8 @@ const BACKGROUND_WAIT_MS = 1500;
  *   3. only when it has no image at all, a generic scene for its type.
  * `null` while the picture is still being chosen, so the page never flashes a different one first.
  */
-export function useVenueScene(restaurant: Pick<Restaurant, "id" | "business_type" | "is_demo" | "cover_key" | "background_key" | "background_dark_key">): string | null {
+export function useVenueScene(venue: Pick<Restaurant, "id" | "business_type" | "is_demo" | "cover_key" | "background_key" | "background_dark_key"> | null | undefined): string | null {
+  const restaurant = venue ?? EMPTY_VENUE;
   const dark = useResolvedTheme() === "dark";
   const background = useVenueBackground(restaurant);
   const hasBackground = !!(restaurant.background_key || restaurant.background_dark_key);
@@ -35,6 +37,7 @@ export function useVenueScene(restaurant: Pick<Restaurant, "id" | "business_type
   useEffect(() => {
     if (demoCover) return;
     let live = true, url: string | undefined;
+    if (!restaurant.id) return;
     api.restaurantCoverBlob(restaurant.id, restaurant.cover_key ?? "menu-fallback")
       .then((blob) => { if (!live) return; if (blob.type.startsWith("image/")) { url = URL.createObjectURL(blob); setCover({ id: restaurant.id, url }); } else setCover({ id: restaurant.id, url: null }); })
       .catch(() => { if (live) setCover({ id: restaurant.id, url: null }); });

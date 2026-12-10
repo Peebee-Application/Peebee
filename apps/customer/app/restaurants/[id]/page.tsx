@@ -1,12 +1,11 @@
 "use client";
 import { DeliveryLocationPrompt } from "../../../components/places/DeliveryLocationPrompt";
 import { BookingPlaceField } from "../../../components/places/BookingPlaceField";
-import { FoodCover } from "@peebee/shared/food-cover";
 
 import type { FoodItemInsight, FoodRestaurantTrust, MenuCategory, MenuItem, MenuItemBadge, MenuItemOption, Restaurant, RestaurantMenu } from "@peebee/shared";
 import { foodBusinessLabel } from "@peebee/shared";
-import { demoFoodPhotoPath, demoRestaurantPhotoPath } from "@peebee/shared/demo-food";
-import { ArrowUpRight, BadgeCheck, ChevronLeft, ChevronDown, ChevronRight, Clock, Maximize2, Minimize2, Star, MessageCircle, Minus, Plus, ShoppingBag, ShoppingCart, Store, Trash2, UtensilsCrossed, X } from "lucide-react";
+import { demoFoodPhotoPath } from "@peebee/shared/demo-food";
+import { ArrowUpRight, BadgeCheck, ChevronLeft, ChevronDown, ChevronRight, Clock, Maximize2, Minimize2, Star, MessageCircle, Minus, Plus, ShoppingBag, ShoppingCart, Trash2, UtensilsCrossed, X } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,7 +14,8 @@ import { VenueLogoButton } from "../../../components/food/VenueLogoButton";
 import { ShareButton } from "../../../components/ShareButton";
 import { PlaceFlow } from "../../../components/PlaceFlow";
 import { placeFields, type Place } from "../../../lib/places";
-import { useVenueBackground } from "../../../lib/use-venue-background";
+import { useVenueScene } from "../../../lib/use-venue-scene";
+import "../../../components/eat-venue/venue-menu-blur.css";
 import { VenuePageHome } from "../../../components/eat-venue/VenuePageHome";
 import { CartPushProvider, triggerCartPushReveal } from "../../../components/cart-push/CartPushReveal";
 import { pickVenueDishes, venueClusterHref } from "../../../lib/venue-page";
@@ -28,7 +28,6 @@ import { DishCartReveal, DishNavCartButton, type DishRevealLine } from "../../..
 import { DishReviewsButton, DishReviewsDrawer } from "../../../components/food/DishReviewsDrawer";
 import { useDishFeedback } from "../../../components/food/useDishFeedback";
 import { CART_REVEAL_MS, findAddedLine, type RevealLine } from "../../../lib/dish-cart-reveal";
-import { BusinessLogo } from "../../../components/BusinessLogo";
 import { useAuth } from "../../../lib/auth-context";
 import { api, errorMessage } from "../../../lib/api";
 import { NavAction } from "../../../components/NavAction";
@@ -905,7 +904,8 @@ export default function RestaurantPage() {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   // The Eat dock lights this venue's own type (Bakeries for a bakery…), not always Restaurants.
   useRegisterFoodVenueNavType(id, restaurant?.business_type);
-  const venueBackground=useVenueBackground(restaurant);
+  // See all (?view=menu): the venue's own picture, blurred, as a fixed backdrop behind the full menu.
+  const venueScene=useVenueScene(restaurant);
   const [menu, setMenu] = useState<RestaurantMenu | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [insights,setInsights]=useState<Record<string,FoodItemInsight>>({});
@@ -1487,13 +1487,37 @@ export default function RestaurantPage() {
 
   return (
     withCartPush(
-    <div className="relative">
-      <div className="restaurant-cover-pin sticky top-16 z-0 -mb-[calc(100svh-4rem)] h-[calc(100svh-4rem)]">
-        <FoodCover id={restaurant.id} name={restaurant.name} description={restaurant.cuisine} coverKey={restaurant.cover_key} loadCover={api.restaurantCoverBlob} revision={allItems.find(item=>item.photo_key)?.updated_at} previewUrl={venueBackground??(restaurant.is_demo?demoRestaurantPhotoPath(restaurant.id)??undefined:undefined)} parallax showCaption={false} placeholder={<Store size={64} className="text-gold"/>}/>
+    <div className="venue-menu-blur relative">
+      {/* Fixed (not sticky) backdrop: stays put while the menu scrolls in the content pane. */}
+      <div className="venue-menu-blur__bg" aria-hidden="true">
+        {venueScene && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img key={venueScene} src={venueScene} alt="" decoding="async" />
+        )}
+        <div className="venue-menu-blur__tint" />
       </div>
-      <div className="restaurant-profile-content relative z-10 px-4">
-        {/* Back + business badge ride with the content (not the pinned cover) so they scroll away and never sit over the headings below. */}
-        <div className="restaurant-cover-actions absolute inset-x-0 top-4 z-20 flex items-start justify-between px-4"><Link href="/restaurants" aria-label="Back to food businesses" className="flex h-12 w-12 items-center justify-center rounded-full glass-panel"><ChevronLeft size={24}/></Link><BusinessLogo id={id} name={restaurant.name} logoKey={restaurant.logo_key} businessType={foodBusinessLabel(restaurant.business_type)} isOpen={!!restaurant.is_open} isDemo={!!restaurant.is_demo} createdAt={restaurant.created_at} trust={restaurantTrust}/></div>
+      {/* Pinned top row: the venue logo (opens its page) and share, the same buttons as the dish screen. */}
+      <div className="venue-menu-blur__top">
+        {/* Copy of the blurred backdrop, pinned with the buttons, so menu content fades out underneath them. */}
+        <div className="venue-menu-blur__bg venue-menu-blur__bg--cap" aria-hidden="true">
+          {venueScene && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={venueScene} src={venueScene} alt="" decoding="async" />
+          )}
+          <div className="venue-menu-blur__tint" />
+        </div>
+        <VenueLogoButton restaurantId={id} name={restaurant.name} logoKey={restaurant.logo_key} />
+        <ShareButton
+          target={{
+            url: `/restaurants/${encodeURIComponent(id)}?view=menu`,
+            title: `${restaurant.name} menu on Peebee`,
+            text: `${restaurant.name} on Peebee Food`,
+          }}
+          label={`Share ${restaurant.name}`}
+          className="menu-item-back-trigger"
+        />
+      </div>
+      <div className="restaurant-profile-content venue-menu-blur__content relative z-10 px-4">
         <div id="food-menu" className="restaurant-profile-intro">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
