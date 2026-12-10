@@ -28,7 +28,10 @@ const adapters: { type: ProviderType; tables: string[]; sql: string; environment
   { type: "learn", tables: ["edu_schools"],
     sql: `SELECT id, name, status, 'owner' AS membership FROM edu_schools WHERE owner_id = ?` },
   { type: "pharmacy", tables: ["merchant_members", "merchants", "stores", "pharmacy_approvals"], environment: true,
-    sql: `SELECT s.id, s.name, pa.status, mm.role AS membership FROM merchant_members mm
+    sql: `SELECT s.id, s.name,
+      CASE WHEN pa.status = 'approved' AND (m.status <> 'active' OR s.status <> 'active')
+        THEN 'pending_business_activation' ELSE pa.status END AS status,
+      mm.role AS membership FROM merchant_members mm
       JOIN merchants m ON m.id = mm.merchant_id JOIN stores s ON s.merchant_id = m.id
       JOIN pharmacy_approvals pa ON pa.store_id = s.id
       WHERE mm.user_id = ? AND mm.status = 'active' AND mm.role IN ('owner', 'manager') AND m.environment = ?` },

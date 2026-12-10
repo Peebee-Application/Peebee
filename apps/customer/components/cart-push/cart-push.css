@@ -1,0 +1,7 @@
+/* Shared add-to-cart push: the page (or the app's content shell) lifts to uncover the dish screen's cart panel. */
+.cart-push-shell { transition: transform var(--dish-push-ms, 440ms) var(--dish-push-ease, cubic-bezier(.32, .72, 0, 1)), box-shadow var(--dish-push-ms, 440ms) ease; }
+.cart-push-shell:not([data-cart-push-lift]) { position: relative; z-index: 2; }
+.cart-push-shell[data-cart-push="true"] { transform: translateY(calc(-1 * var(--dish-reveal-h, 380px))); box-shadow: 0 22px 44px -14px rgb(0 0 0 / .55); }
+.cart-push-catch { position: fixed; inset: 0 0 var(--dish-reveal-h, 380px) 0; z-index: 60; background: transparent; cursor: pointer; }
+.cart-push-photo-empty { display: block; width: 100%; height: 100%; background: #2a2a2a; }
+@media (prefers-reduced-motion: reduce) { .cart-push-shell { transition: none !important; } }

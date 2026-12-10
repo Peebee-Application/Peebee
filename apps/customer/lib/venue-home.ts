@@ -67,3 +67,8 @@ export function quickAddDish(owner: string, restaurant: Pick<Restaurant, "id" | 
   writeFoodCart(key, next, undefined, restaurant.name);
   return "added";
 }
+
+/** The lines now in a venue's cart, in the shape the add-to-cart panel shows (read after quickAddDish added one). */
+export function quickCartLines(owner: string, restaurantId: string): { key: string; menuItemId: string; name: string; choiceNames: string[]; unitPrice: number; quantity: number }[] {
+  return readFoodCart(`peebee-food-cart:${owner}:${restaurantId}`, isLine).lines.map(({ key, menuItemId, name, choiceNames, unitPrice, quantity }) => ({ key, menuItemId, name, choiceNames, unitPrice, quantity }));
+}

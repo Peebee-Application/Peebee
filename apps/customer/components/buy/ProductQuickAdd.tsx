@@ -7,6 +7,7 @@ import {
 import { Check, Loader2, Plus, X } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { OptionPicker } from "./OptionPicker";
+import { useCartPushReveal } from "../cart-push/CartPushReveal";
 
 type QuickVariant = VariantLike & { id: string; title: string; price: number };
 
@@ -35,6 +36,7 @@ export function ProductQuickAdd({
   const [selection, setSelection] = useState<Selection>(() => defaultSelection(variants, options));
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   const panelId = useId();
+  const cartPush = useCartPushReveal();
   const chosen = findVariant(variants, options, selection) as QuickVariant | null;
   const soldOut = !!chosen && chosen.inventory_quantity != null && chosen.inventory_quantity <= 0;
 
@@ -42,6 +44,7 @@ export function ProductQuickAdd({
     setState("busy");
     try {
       await onAdd(variant);
+      cartPush.reveal(`${product.id}:${variant?.id || "default"}`);
       setState("done");
       window.setTimeout(() => { setState("idle"); setOpen(false); onPrice?.(null, null); }, 900);
     } catch {
