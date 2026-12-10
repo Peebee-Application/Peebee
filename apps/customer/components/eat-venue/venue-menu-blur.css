@@ -27,11 +27,11 @@
   object-fit: cover;
   object-position: center 40%;
   /* Scaled up so the blur's soft edges stay outside the card. */
-  transform: scale(1.18);
-  filter: blur(28px) saturate(1.15);
+  transform: scale(1.08);
+  filter: blur(12px) saturate(1.1);
 }
-.venue-menu-blur__tint { position: absolute; inset: 0; background: rgb(250 248 239 / .46); }
-:root[data-theme="dark"] .venue-menu-blur__tint { background: rgb(8 12 18 / .58); }
+.venue-menu-blur__tint { position: absolute; inset: 0; background: rgb(255 253 247 / .62); }
+:root[data-theme="dark"] .venue-menu-blur__tint { background: rgb(6 9 14 / .68); }
 
 /* Pinned top row: venue logo left, share right. Zero-height sticky wrapper so the menu starts high. */
 .venue-menu-blur__top {
@@ -53,22 +53,28 @@
 /* The info card is gone: "Featured" follows the pinned top row. */
 .venue-menu-blur .restaurant-profile-content.venue-menu-blur__content { padding-top: 78px; }
 
-/* Venue name beside the logo, copied from the dish screen header (#671): a frosted pill in the share pill's style,
-   tucked behind the gold logo. Own class names so this does not touch #671's dish-cart-reviews.css. */
-.venue-menu-blur__venue { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; margin-right: 12px; pointer-events: none; }
-.venue-menu-blur__venue > .menu-item-venue-logo { z-index: 1; }
-.venue-menu-blur__name {
-  pointer-events: auto; display: block; min-width: 0; max-width: 200px;
-  height: 46px; margin-left: -23px; padding: 0 18px 0 35px;
-  border-radius: 999px; border: 1px solid var(--border-faint);
-  background: rgb(var(--surface-card) / .88);
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  box-shadow: 0 5px 18px rgb(0 0 0 / .12);
-  color: rgb(var(--color-ink));
-  font-family: Roboto, ui-sans-serif, system-ui, sans-serif; font-size: 15.5px; font-weight: 700; line-height: 44px; letter-spacing: -.01em;
-  text-decoration: none; text-shadow: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+/* Venue name and tagline beside the logo: plain text, no pill or shape. */
+.venue-menu-blur__venue { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 auto; margin-right: 12px; pointer-events: none; }
+.venue-menu-blur__identity {
+  pointer-events: auto; display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  min-width: 0; max-width: 210px; text-decoration: none; color: rgb(var(--color-ink));
 }
-.venue-menu-blur__name:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 3px; }
+.venue-menu-blur__name {
+  display: block; min-width: 0;
+  font-family: Roboto, ui-sans-serif, system-ui, sans-serif; font-size: 16px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgb(255 255 255 / .85), 0 0 10px rgb(255 255 255 / .7);
+}
+.venue-menu-blur__tagline {
+  display: block; min-width: 0;
+  font-family: Roboto, ui-sans-serif, system-ui, sans-serif; font-size: 11.5px; font-weight: 500; line-height: 1.2;
+  color: rgb(var(--color-ink-500));
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgb(255 255 255 / .85), 0 0 8px rgb(255 255 255 / .6);
+}
+:root[data-theme="dark"] .venue-menu-blur__name { text-shadow: 0 1px 3px rgb(0 0 0 / .75), 0 0 12px rgb(0 0 0 / .55); }
+:root[data-theme="dark"] .venue-menu-blur__tagline { text-shadow: 0 1px 3px rgb(0 0 0 / .75), 0 0 10px rgb(0 0 0 / .5); }
+.venue-menu-blur__identity:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 3px; border-radius: 6px; }
 
 /* Pinned cap: the masked copy of the blurred, tinted backdrop at 75% opacity, so cards stay faintly visible
    as they slide behind the logo, name and share row, with a soft fade at its lower edge. (backdrop-filter does
@@ -93,6 +99,6 @@
   left: 50%;
   width: min(calc(100vw - 12px), 32rem);
   height: calc(100dvh - var(--customer-chrome-header-height, 64px) - 6px);
-  transform: translateX(-50%) scale(1.18);
+  transform: translateX(-50%) scale(1.08);
 }
 .venue-menu-blur__venue, .venue-menu-blur__top > .menu-item-back-trigger { position: relative; z-index: 1; }

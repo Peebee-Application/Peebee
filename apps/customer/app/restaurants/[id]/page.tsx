@@ -18,7 +18,7 @@ import { useVenueScene } from "../../../lib/use-venue-scene";
 import "../../../components/eat-venue/venue-menu-blur.css";
 import { VenuePageHome } from "../../../components/eat-venue/VenuePageHome";
 import { CartPushProvider, triggerCartPushReveal } from "../../../components/cart-push/CartPushReveal";
-import { pickVenueDishes, venueClusterHref } from "../../../lib/venue-page";
+import { pickVenueDishes, venueClusterHref, venueTagline } from "../../../lib/venue-page";
 import { useRegisterFoodVenueNavType } from "../../../lib/food-venue-nav-context";
 import { useRisingPaper, usePrefersReducedMotion } from "../../../components/food/useRisingPaper";
 import { useDishPaperFit } from "../../../components/food/useDishPaperFit";
@@ -1505,7 +1505,10 @@ export default function RestaurantPage() {
         </div>
         <div className="venue-menu-blur__venue">
           <VenueLogoButton restaurantId={id} name={restaurant.name} logoKey={restaurant.logo_key} />
-          <Link href={`/restaurants/${encodeURIComponent(id)}`} className="venue-menu-blur__name">{restaurant.name}</Link>
+          <Link href={`/restaurants/${encodeURIComponent(id)}`} className="venue-menu-blur__identity">
+            <span className="venue-menu-blur__name">{restaurant.name}</span>
+            {venueTagline(restaurant) && <span className="venue-menu-blur__tagline">{venueTagline(restaurant)}</span>}
+          </Link>
         </div>
         <ShareButton
           target={{
