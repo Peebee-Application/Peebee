@@ -67,6 +67,7 @@ import { useHireAvailability, useHomeMenu, type HireAvailability } from "../lib/
 import { useSpecialCarServices, type SpecialCarServices } from "../lib/special-car";
 import { useTaxipress } from "../lib/taxipress";
 import { useLivePolling } from "../lib/use-live-polling";
+import { useLongPress } from "../lib/use-long-press";
 import { BottomDrawer } from "./BottomDrawer";
 import { CartDrawer } from "./CartDrawer";
 import { useCart } from "../lib/cart";
@@ -77,7 +78,6 @@ import { useOrderNavContext } from "../lib/order-nav-context";
 import { useFoodVenueNavType } from "../lib/food-venue-nav-context";
 import { NavAction } from "./NavAction";
 import { goBackOr, useNavBack, useNavPrimaryAction } from "../lib/nav-primary-action";
-import { useHeaderDrawerOptional } from "../lib/header-drawer";
 
 type MenuGroup = "original" | "ride" | "shopping" | "food" | "hive" | "learn" | "spotlight" | "spaces" | "wallet";
 type MenuItem = { id: string; label: string; /** The Services module that shows or hides this button. */ module?: string; /** A second name that swaps with `label`. */ alt?: { label: string; seconds: number }; icon: LucideIcon; href?: string; group?: Exclude<MenuGroup, "original" | "spotlight" | "wallet">; disabled?: boolean; /** Its module is off and Admin chose to grey it out: the button stays, inactive. */ offline?: boolean; /** A Spotlight filter this button switches on. */ spotlight?: SpotlightFilter };
@@ -250,18 +250,12 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
 
   const onWallet = menuGroup === "wallet";
   const walletTab = useSyncExternalStore(subscribeWalletTab, getWalletTab, () => "central" as WalletTab);
-  const headerDrawer = useHeaderDrawerOptional();
-  // Flow-owned Back wins (wallet review cancel, etc.). On wallet, Back opens
-  // the header menu. closeToHome (ride arrival/payment) returns to Home without
-  // cancelling the underlying job. Ordinary submenus return Home.
-  const backAction = navBack ?? (onWallet
-    ? () => {
-        headerDrawer?.openMenu();
-        goBackOr(router, "/");
-      }
-    : primaryAction?.closeToHome ? () => router.push("/") : rightMode !== "links"
+  // Flow-owned Back handles registered steps. Other Back taps return one
+  // browser-history entry, with Home as the fallback when there is no history.
+  const backAction = navBack ?? (menuGroup !== "original" && menuGroup !== "spotlight" || rightMode !== "links" || onWallet
     ? () => goBackOr(router, "/")
-    : menuGroup !== "original" && menuGroup !== "spotlight" ? () => router.push("/") : null);
+    : null);
+  const backLongPress = useLongPress(() => router.push("/"));
   const onHomeScreen = pathname === "/" && menuGroup === "original";
 
   const moduleOn = useModules();
@@ -379,10 +373,11 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
 
           <div className="customer-nav-shell pointer-events-auto flex w-full items-stretch">
             <div className="customer-nav-anchor">
-              <button type="button" aria-label={onWallet ? "Back" : primaryAction?.closeToHome ? "Close and go to Home" : backAction ? primaryAction?.confirmation ? "Cancel confirmation" : navBack || rightMode !== "links" ? "Back" : "Back to Home" : onHomeScreen ? homeMenu.navigation.streamLabel : "Home"}
+              <button type="button" aria-label={onWallet ? "Back" : backAction ? primaryAction?.confirmation ? "Cancel confirmation" : "Back" : onHomeScreen ? homeMenu.navigation.streamLabel : "Home"}
                 onClick={backAction ?? (() => router.push(onHomeScreen ? "/spotlight" : "/"))}
+                {...(backAction ? backLongPress : {})}
                 className="customer-nav-anchor-button">
-                {backAction ? primaryAction?.confirmation || primaryAction?.closeToHome ? <X aria-hidden /> : <ChevronLeft aria-hidden /> : onHomeScreen ? <Flame aria-hidden /> : <Home aria-hidden />}
+                {backAction ? primaryAction?.confirmation ? <X aria-hidden /> : <ChevronLeft aria-hidden /> : onHomeScreen ? <Flame aria-hidden /> : <Home aria-hidden />}
                 {!onWallet && !backAction && <span>{onHomeScreen ? homeMenu.navigation.streamLabel : t("nav_home")}</span>}
               </button>
             </div>
