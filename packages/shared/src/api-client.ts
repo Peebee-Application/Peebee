@@ -494,10 +494,10 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     throw new ApiError(428,'security_retry_required','Start this action again to complete security verification.');
   }
 
-  async function activateRequestedProfile<T extends { token: string; user: AuthUser; riderStatus?: "pending_verification"; profileRequired?: "customer" | "rider" }>(
+  async function activateRequestedProfile<T extends { token: string; user: AuthUser; riderStatus?: "pending_verification"; profileRequired?: "customer" | "rider"; showExploreWelcome?: boolean }>(
     result: T,
     role: "customer" | "rider" | "admin",
-  ) {
+  ): Promise<{ token: string; user: AuthUser; riderStatus?: "pending_verification"; showExploreWelcome?: boolean }> {
     if (!result.profileRequired) return result;
     const profile = result.profileRequired;
     const copy = profile === "rider"
@@ -507,11 +507,12 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     if (!accepted) {
       throw new ApiError(409, "profile_required", `A ${profile} profile is needed to continue in this app.`);
     }
-    return request<{ token: string; user: AuthUser; riderStatus?: "pending_verification" }>("/v1/auth/profiles/activate", {
+    const activated = await request<{ token: string; user: AuthUser; riderStatus?: "pending_verification" }>("/v1/auth/profiles/activate", {
       method: "POST",
       headers: { Authorization: `Bearer ${result.token}` },
       body: JSON.stringify({ role, consent: true }),
     });
+    return { ...activated, showExploreWelcome: result.showExploreWelcome };
   }
 
   return {
@@ -552,7 +553,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
     async login(input: { identifier: string; password: string; role?: "customer" | "rider" | "admin" }) {
       const role = input.role ?? "customer";
-      const result = await request<{ token: string; user: AuthUser; profileRequired?: "customer" | "rider" }>("/v1/auth/login", {
+      const result = await request<{ token: string; user: AuthUser; profileRequired?: "customer" | "rider"; showExploreWelcome?: boolean }>("/v1/auth/login", {
         method: "POST",
         body: JSON.stringify({ ...input, role }),
       });
@@ -580,7 +581,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
     /** Sign in/up with Google — `idToken` is the credential Google Identity Services hands the client. */
     async googleAuth(idToken: string, role: "customer" | "rider" = "customer") {
-      const result = await request<{ token: string; user: AuthUser; riderStatus?: "pending_verification"; profileRequired?: "customer" | "rider" }>("/v1/auth/google", {
+      const result = await request<{ token: string; user: AuthUser; riderStatus?: "pending_verification"; profileRequired?: "customer" | "rider"; showExploreWelcome?: boolean }>("/v1/auth/google", {
         method: "POST",
         body: JSON.stringify({ idToken, role }),
       });

@@ -18,6 +18,7 @@ import { OfflineBanner } from "./OfflineBanner";
 import { StaleDataNotice } from "./StaleDataNotice";
 import { GuestAccessProvider } from "../lib/guest-access";
 import { PracticeModeBanner, PracticeModeGuard, PracticeModePrompt } from "./PracticeMode";
+import { ExploreWelcomeExperience } from "./home/HomeScreensaver";
 import { isNavigationOverlayOpen, subscribeToNavigationOverlay } from "../lib/location-flow-state";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -58,6 +59,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <GuestAccessProvider>
     <AuthGate>
+      <ExploreWelcomeExperience />
       <ChatDrawerShell>
 
       {user && <PracticeModeGuard role="customer" pathname={pathname} />}

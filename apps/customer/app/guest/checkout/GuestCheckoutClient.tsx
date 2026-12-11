@@ -94,7 +94,7 @@ export function GuestCheckoutClient() {
         await guestClient(result.token).uploadOrderPhotoToOrder(result.orderId, photo.blob, { note: photo.note.trim() || undefined }).catch(() => {});
       }
       // They chose to make an account: they are signed in already, and the guest page still works for this order.
-      if (result.sessionToken && result.user) setSession(result.sessionToken, result.user);
+      if (result.sessionToken && result.user) setSession(result.sessionToken, result.user, result.accountCreated);
       router.replace(`/guest/order/${result.orderId}`);
     } catch (err) {
       setError(errorMessage(err));

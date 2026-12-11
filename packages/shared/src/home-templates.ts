@@ -59,7 +59,7 @@ export type HomeShortcutId = (typeof HOME_SHORTCUTS)[number]["id"];
 export const HOME_SHORTCUT_IDS = HOME_SHORTCUTS.map((s) => s.id) as [HomeShortcutId, ...HomeShortcutId[]];
 
 /** Bounds protect timers and renderable layouts; all operating values below are editable in Admin. */
-export const HOME_TEMPLATE_LIMITS = { minSeconds: 10, maxSeconds: 86400, maxShortcuts: 6, maxWeight: 20, maxInteractionSeconds: 120 } as const;
+export const HOME_TEMPLATE_LIMITS = { minSeconds: 10, maxSeconds: 86400, maxShortcuts: 6, maxWeight: 20, maxInteractionSeconds: 120, maxExploreWelcomeDays: 365 } as const;
 export type HomeTemplatesSettings = {
   personalization: HomePersonalizationSettings;
   enabled: boolean;
@@ -74,6 +74,7 @@ export type HomeTemplatesSettings = {
   interactionPauseSeconds: number;
   exploreTypeMs: number;
   exploreHoldSeconds: number;
+  exploreWelcomeAfterDays: number;
   exploreLines: { module: "ride" | "eat" | "buy" | "work" | "learn"; text: string }[];
 };
 export const DEFAULT_HOME_TEMPLATES: HomeTemplatesSettings = {
@@ -90,6 +91,7 @@ export const DEFAULT_HOME_TEMPLATES: HomeTemplatesSettings = {
   interactionPauseSeconds: 15,
   exploreTypeMs: 65,
   exploreHoldSeconds: 4,
+  exploreWelcomeAfterDays: 7,
   exploreLines: [
     { module: "ride", text: "Your next stop starts here." },
     { module: "eat", text: "Find your next favourite bite." },
@@ -117,9 +119,11 @@ export function resolveHomeTemplates(value: unknown): HomeTemplatesSettings {
   if (v.exploreTypeMs !== undefined && !integer(v.exploreTypeMs, 20, 300)) return fallback();
   if (v.rotateOnReturn !== undefined && typeof v.rotateOnReturn !== "boolean") return fallback();
   if (v.exploreHoldSeconds !== undefined && !integer(v.exploreHoldSeconds, 2, 30)) return fallback();
+  if (v.exploreWelcomeAfterDays !== undefined && !integer(v.exploreWelcomeAfterDays, 1, HOME_TEMPLATE_LIMITS.maxExploreWelcomeDays)) return fallback();
   if (v.exploreLines !== undefined && (!Array.isArray(v.exploreLines) || v.exploreLines.length < 1 || v.exploreLines.length > 30 || !v.exploreLines.every((entry) => entry && typeof entry === "object" && ["ride", "eat", "buy", "work", "learn"].includes(entry.module) && typeof entry.text === "string" && entry.text.trim().length > 0 && entry.text.length <= 120))) return fallback();
   return structuredClone({ ...v, personalization: resolveHomePersonalization(v.personalization), rotateOnReturn: v.rotateOnReturn ?? false, exploreTypeMs: v.exploreTypeMs ?? DEFAULT_HOME_TEMPLATES.exploreTypeMs,
     exploreHoldSeconds: v.exploreHoldSeconds ?? DEFAULT_HOME_TEMPLATES.exploreHoldSeconds,
+    exploreWelcomeAfterDays: v.exploreWelcomeAfterDays ?? DEFAULT_HOME_TEMPLATES.exploreWelcomeAfterDays,
     exploreLines: v.exploreLines ?? DEFAULT_HOME_TEMPLATES.exploreLines }) as HomeTemplatesSettings;
 }
 

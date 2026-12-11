@@ -32,6 +32,7 @@ export const homeTemplatesSchema = z.object({
   interactionPauseSeconds: z.number().int().min(1).max(limits.maxInteractionSeconds),
   exploreTypeMs: z.number().int().min(20).max(300).default(DEFAULT_HOME_TEMPLATES.exploreTypeMs),
   exploreHoldSeconds: z.number().int().min(2).max(30).default(DEFAULT_HOME_TEMPLATES.exploreHoldSeconds),
+  exploreWelcomeAfterDays: z.number().int().min(1).max(limits.maxExploreWelcomeDays).default(DEFAULT_HOME_TEMPLATES.exploreWelcomeAfterDays),
   exploreLines: z.array(z.object({ module: z.enum(["ride", "eat", "buy", "work", "learn"]), text: z.string().trim().min(1).max(120) })).min(1).max(30).default(DEFAULT_HOME_TEMPLATES.exploreLines),
 }).superRefine((config, ctx) => {
   for (const key of ["templates", "eligibleShortcuts", "preferredShortcuts"] as const) {

@@ -140,8 +140,8 @@ guestRoutes.post("/guest/checkout", async (c) => {
     const secret = d.createAccount && d.password ? d.password : crypto.randomUUID() + crypto.randomUUID();
     accountCreated = d.createAccount;
     await db.execute({
-      sql: `INSERT INTO users (id, phone, email, name, password_hash, role, password_set_at)
-            VALUES (?, ?, ?, ?, ?, 'customer', ${accountCreated ? "datetime('now')" : "NULL"})`,
+      sql: `INSERT INTO users (id, phone, email, name, password_hash, role, password_set_at, last_login_at)
+            VALUES (?, ?, ?, ?, ?, 'customer', ${accountCreated ? "datetime('now')" : "NULL"}, ${accountCreated ? "datetime('now')" : "NULL"})`,
       args: [userId, phone, emailTaken ? null : d.email ?? null, d.name, await bcrypt.hash(secret, 10)],
     });
     await ensureAccountCode(userId);
@@ -247,7 +247,7 @@ guestRoutes.post("/guest/track/:code/account", async (c) => {
   const hash = await bcrypt.hash(parsed.data.password, 10);
   // Never overwrite an already-set password (e.g. set via password reset) or claim a suspended account.
   const claimed = await db.execute({
-    sql: "UPDATE users SET password_hash = ?, password_set_at = datetime('now'), sessions_valid_from = datetime('now') WHERE id = ? AND password_set_at IS NULL AND status = 'active'",
+    sql: "UPDATE users SET password_hash = ?, password_set_at = datetime('now'), last_login_at = datetime('now'), sessions_valid_from = datetime('now') WHERE id = ? AND password_set_at IS NULL AND status = 'active'",
     args: [hash, String(row.user_id)],
   });
   if (!claimed.rowsAffected) {
