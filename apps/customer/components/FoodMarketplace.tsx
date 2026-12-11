@@ -2,7 +2,7 @@
 
 import { FOOD_BUSINESS_TYPES, foodBusinessLabel, type FoodBusinessType, type Restaurant } from "@peebee/shared";
 import { demoRestaurantPhotoPath } from "@peebee/shared/demo-food";
-import { ArrowLeft, ArrowRight, ChefHat, Citrus, CookingPot, Croissant, Search, ShieldCheck, SlidersHorizontal, UtensilsCrossed } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChefHat, Citrus, Coffee, CookingPot, Croissant, Search, ShieldCheck, SlidersHorizontal, UtensilsCrossed } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
@@ -97,6 +97,10 @@ export function FoodMarketplace(props: FoodMarketplaceProps) {
                 </Link>
               );
             })}
+            <Link href="/cafes">
+              <span><Coffee size={23} strokeWidth={1.5} /></span>
+              <strong>Cafes</strong>
+            </Link>
           </div>
         </>
       ) : (
