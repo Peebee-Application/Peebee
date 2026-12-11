@@ -163,28 +163,17 @@ function BusinessRow({ b }: { b: Restaurant }) {
 }
 
 /** Compact venue row matching the Buy home nearby cards. */
-function NearbyBusinessRow({ b, distanceKm }: { b: Restaurant; distanceKm: number | null }) {
+function NearbyBusinessRow({ b, distanceKm, icon: Icon = Store }: { b: Restaurant; distanceKm: number | null; icon?: LucideIcon }) {
   const cover = useCover(b);
   const details = b.cuisine?.trim() || b.description?.trim();
   return (
     <Link href={`/restaurants/${encodeURIComponent(b.id)}`} className="fsh-nearby">
-      <span className="fsh-nearby__img">{cover ? <img src={cover} alt="" loading="lazy" /> : <Store size={25} aria-hidden="true" />}</span>
+      <span className="fsh-nearby__img">{cover ? <img src={cover} alt="" loading="lazy" /> : <Icon size={25} aria-hidden="true" />}</span>
       <span className="fsh-nearby__body">
         <b>{b.name}</b>
         <span className="fsh-nearby__meta"><span className={b.is_open ? "is-open" : "is-closed"}>{b.is_open ? "Open" : "Closed"}</span>{distanceKm != null && <> · {formatDistanceKm(distanceKm)}</>}</span>
         {details && <span className="fsh-nearby__sub">{details}</span>}
       </span>
-    </Link>
-  );
-}
-
-function Stall({ b }: { b: Restaurant }) {
-  const cover = useCover(b);
-  return (
-    <Link href={`/restaurants/${b.id}`} className="fsh-stall">
-      <span className="fsh-stall__av">{cover ? <img src={cover} alt="" loading="lazy" /> : <ChefHat size={24} aria-hidden="true" />}</span>
-      <span className="min-w-0 flex-1"><b className="fsh-1">{b.name}</b>{b.cuisine && <small className="fsh-muted fsh-1">{b.cuisine}</small>}<small className={b.is_open ? "fsh-gold" : "fsh-muted"}>{b.is_open ? "Open now" : "Closed"}</small></span>
-      <ChevronRight size={18} className="fsh-muted shrink-0" aria-hidden="true" />
     </Link>
   );
 }
@@ -298,10 +287,10 @@ export function FoodSubHome({ type }: { type: FoodSubHomeType }) {
   const list = (title: string) => shown.length > 0 && (
     <Section id="fsh-all-places" title={title} aside={`${shown.length} ${shown.length === 1 ? "place" : "places"}`}><div className="fsh-list">{shown.map((b) => <BusinessRow key={b.id} b={b} />)}</div></Section>
   );
-  const nearby = shown.filter((b) => !!b.is_open)
+  const rankedPlaces = shown
     .map((b) => ({ b, distanceKm: b.lat != null && b.lng != null ? haversineKm(lat, lng, Number(b.lat), Number(b.lng)) : null }))
     .sort((a, b) => (a.distanceKm ?? Number.POSITIVE_INFINITY) - (b.distanceKm ?? Number.POSITIVE_INFINITY))
-    .slice(0, 3);
+  const nearby = rankedPlaces.filter(({ b }) => !!b.is_open).slice(0, 3);
   const nearbySection = nearby.length > 0 && (
     <Section title="Open near you" aside={<Link href="#fsh-all-places" className="fsh-see-all">See all <ChevronRight size={14} aria-hidden="true" /></Link>}>
       <div className="fsh-nearby-list">{nearby.map(({ b, distanceKm }) => <NearbyBusinessRow key={b.id} b={b} distanceKm={distanceKm} />)}</div>
@@ -384,7 +373,8 @@ export function FoodSubHome({ type }: { type: FoodSubHomeType }) {
     body = <>
       {openCount > 0 && <p className="fsh-ticker" role="status"><Flame size={16} aria-hidden="true" />{openCount} {openCount === 1 ? "stall is" : "stalls are"} open now</p>}
       {openFilterBar}
-      {shown.length > 0 && <Section title="Stalls" aside={`${shown.length} ${shown.length === 1 ? "stall" : "stalls"}`}><div className="fsh-list">{shown.map((b) => <Stall key={b.id} b={b} />)}</div></Section>}
+      {nearbySection}
+      {rankedPlaces.length > 0 && <Section id="fsh-all-places" title="Stalls" aside={`${rankedPlaces.length} ${rankedPlaces.length === 1 ? "stall" : "stalls"}`}><div className="fsh-list">{rankedPlaces.map(({ b, distanceKm }) => <NearbyBusinessRow key={b.id} b={b} distanceKm={distanceKm} icon={ChefHat} />)}</div></Section>}
       {quick.length > 0 && <Section title="Quick bites" aside="Ready in 15 min or less"><Grid dishes={quick.slice(0, 6)} /></Section>}
       <Link href="/juices" className="fsh-combo"><span className="fsh-combo__ic"><Link2 size={18} aria-hidden="true" /></span><span><b>Add a juice</b><small className="fsh-muted">Combine baskets from two places into one delivery</small></span><ChevronRight size={18} className="fsh-muted" aria-hidden="true" /></Link>
       {cheap.length > 0 && <Section title="Under UGX 10,000"><Rail dishes={cheap.slice(0, 8)} label="Dishes under UGX 10,000" /></Section>}
