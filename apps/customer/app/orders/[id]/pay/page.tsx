@@ -17,7 +17,7 @@ import { formatUgx } from "../../../../lib/order-display";
 import { useLivePolling } from "../../../../lib/use-live-polling";
 import { useNetworkStatus } from "../../../../lib/use-network-status";
 import { useRegisterOrderNavContext } from "../../../../lib/order-nav-context";
-import { useRegisterNavPrimaryAction, useRegisterNavBack } from "../../../../lib/nav-primary-action";
+import { goBackOr, useRegisterNavPrimaryAction, useRegisterNavBack } from "../../../../lib/nav-primary-action";
 import { payReturnKey } from "../../../../lib/taxipress-draft";
 
 /** Where to go once this order is paid (or on Back): a flow that sent the customer here (TaxiPress) can ask to come back. */
@@ -224,7 +224,7 @@ export default function PaymentPage() {
   // The final pay step is the bottom nav's gold right capsule (both themes),
   // wired to the same pay() with the same disabled rules.
   // Pay step: nav Back returns to the order.
-  useRegisterNavBack(true, () => router.push(afterPay(id, ticketId.current)));
+  useRegisterNavBack(true, () => goBackOr(router, afterPay(id, ticketId.current)));
   useRegisterNavPrimaryAction({
     tone: "gold",
     confirmation: !waitingForRider,

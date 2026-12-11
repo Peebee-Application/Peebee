@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../../../../../lib/api";
-import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../../../../lib/nav-primary-action";
+import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../../../../lib/nav-primary-action";
 import { taxipressOptions, useTaxipress } from "../../../../../../lib/taxipress";
 import { clearDraft, clock, emptyDraft, readDraft, saveDraft, seatsFor, setPayReturn, ugx, type TaxipressDraft } from "../../../../../../lib/taxipress-draft";
 
@@ -87,7 +87,7 @@ export default function OptionsPage() {
     }
   }
 
-  useRegisterNavBack(true, () => router.push(`/ride/taxipress/book/${routeId}`));
+  useRegisterNavBack(true, () => goBackOr(router, `/ride/taxipress/book/${routeId}`));
   // v5 sticky bar: Back + one action. Continue once an option is chosen, otherwise Skip (never the module nav).
   useRegisterNavPrimaryAction(chosen ? {
     tone: "gold",

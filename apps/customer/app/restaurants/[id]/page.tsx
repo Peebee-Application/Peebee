@@ -31,7 +31,7 @@ import { CART_REVEAL_MS, findAddedLine, type RevealLine } from "../../../lib/dis
 import { useAuth } from "../../../lib/auth-context";
 import { api, errorMessage } from "../../../lib/api";
 import { NavAction } from "../../../components/NavAction";
-import { useRegisterNavPrimaryAction, useRegisterNavBack } from "../../../lib/nav-primary-action";
+import { goBackOr, useRegisterNavPrimaryAction, useRegisterNavBack } from "../../../lib/nav-primary-action";
 import { useTranslate } from "../../../lib/i18n";
 import { formatUgx } from "../../../lib/order-display";
 import { DeliveryLines, ItemsBreakdown } from "../../../components/OrderBreakdown";
@@ -1260,7 +1260,7 @@ export default function RestaurantPage() {
   // Checkout step: nav Back returns to the menu (the place picker has its own Back).
   // Checkout goes back to the menu step; the full menu goes back to the venue's page; the venue's page goes back to its cluster home.
   // (A dish screen registers its own back.)
-  useRegisterNavBack(!!restaurant && !itemId, onCheckoutStep ? backToMenu : viewMenu ? () => router.replace(`/restaurants/${id}`, { scroll: false }) : () => router.push(venueClusterHref(restaurant?.business_type)));
+  useRegisterNavBack(!!restaurant && !itemId, onCheckoutStep ? backToMenu : viewMenu ? () => router.replace(`/restaurants/${id}`, { scroll: false }) : () => goBackOr(router, venueClusterHref(restaurant?.business_type)));
   useRegisterNavPrimaryAction(
     !restaurant || !menu || itemId || cart.length === 0
       ? null

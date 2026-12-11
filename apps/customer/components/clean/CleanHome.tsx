@@ -10,7 +10,7 @@ import {
   categoryPrice, CLEAN_BOOK, CLEAN_TILES, cleanBookHref, cleanDays, slotPillLabel, tilePriceLabel,
   type CleanCategoryId, type CleanSlot,
 } from "../../lib/clean-home";
-import { useRegisterNavBack } from "../../lib/nav-primary-action";
+import { goBackOr, useRegisterNavBack } from "../../lib/nav-primary-action";
 import { toLocalInput, workFailure, type WorkFailure } from "../work/work-utils";
 import { Notice, UnavailablePanel } from "../work/WorkUI";
 import { PlaceFlow } from "../PlaceFlow";
@@ -42,7 +42,7 @@ const EMPTY_PLACE: PickedPlace = { locationId: null, address: "", area: "" };
  */
 export function CleanHome() {
   const router = useRouter();
-  useRegisterNavBack(true, () => router.push("/services"));
+  useRegisterNavBack(true, () => goBackOr(router, "/services"));
   const [catalog, setCatalog] = useState<CatalogState>({ kind: "loading" });
   const [place, setPlace] = useState<PickedPlace>(EMPTY_PLACE);
   const [slot, setSlot] = useState<CleanSlot | null>(null);
