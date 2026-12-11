@@ -552,7 +552,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
     async login(input: { identifier: string; password: string; role?: "customer" | "rider" | "admin" }) {
       const role = input.role ?? "customer";
-      const result = await request<{ token: string; user: AuthUser; profileRequired?: "customer" | "rider" }>("/v1/auth/login", {
+      const result = await request<{ token: string; user: AuthUser; profileRequired?: "customer" | "rider"; showExploreWelcome?: boolean }>("/v1/auth/login", {
         method: "POST",
         body: JSON.stringify({ ...input, role }),
       });
@@ -580,7 +580,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
     /** Sign in/up with Google — `idToken` is the credential Google Identity Services hands the client. */
     async googleAuth(idToken: string, role: "customer" | "rider" = "customer") {
-      const result = await request<{ token: string; user: AuthUser; riderStatus?: "pending_verification"; profileRequired?: "customer" | "rider" }>("/v1/auth/google", {
+      const result = await request<{ token: string; user: AuthUser; riderStatus?: "pending_verification"; profileRequired?: "customer" | "rider"; showExploreWelcome?: boolean }>("/v1/auth/google", {
         method: "POST",
         body: JSON.stringify({ idToken, role }),
       });

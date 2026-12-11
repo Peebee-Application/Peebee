@@ -1,5 +1,6 @@
 "use client";
 
+import { isUserVerified } from "@peebee/shared";
 import type { LucideIcon } from "lucide-react";
 import {
   Bike,
@@ -32,7 +33,10 @@ import {
 import localFont from "next/font/local";
 import { BrandLogo } from "../BrandLogo";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { useAuth } from "../../lib/auth-context";
+import { clearExploreWelcome, hasPendingExploreWelcome } from "../../lib/explore-welcome";
 import { useHomeMenu } from "../../lib/home-menu";
 import {
   SCREENSAVER_MODULES,
@@ -195,8 +199,13 @@ function useSlides(): Slide[] {
 
 export function HomeLaunch({ children, startClosed = false }: { children: React.ReactNode; startClosed?: boolean }) {
   const slides = useSlides();
+  const { user } = useAuth();
   const [closed, setClosed] = useState(launch.closed || startClosed);
   useEffect(() => subscribeLaunch(() => setClosed(launch.closed)), []);
+  useEffect(() => {
+    if (!user || !isUserVerified(user) || !hasPendingExploreWelcome(user.id)) return;
+    openHomeScreensaver();
+  }, [user?.id, user?.emailVerifiedAt, user?.phoneVerifiedAt]);
   const show = !closed && slides.length > 0;
   return (
     <>
@@ -206,12 +215,31 @@ export function HomeLaunch({ children, startClosed = false }: { children: React.
           slides={slides}
           onClose={() => {
             launch = { ...launch, closed: true };
+            if (user) clearExploreWelcome(user.id);
             setClosed(true);
           }}
         />
       )}
     </>
   );
+}
+
+/** Shows the same full Explore experience after registration or a long absence, wherever auth returns the customer. */
+export function ExploreWelcomeExperience() {
+  const pathname = usePathname();
+  const { user } = useAuth();
+  const slides = useSlides();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (pathname === "/" || pathname === "/login" || pathname === "/forgot-password" || pathname === "/verify" || !user || !hasPendingExploreWelcome(user.id)) {
+      setOpen(false);
+      return;
+    }
+    openHomeScreensaver();
+    setOpen(true);
+  }, [pathname, user?.id, user?.emailVerifiedAt, user?.phoneVerifiedAt]);
+  if (!open || !user || slides.length === 0) return null;
+  return <HomeScreensaver key={user.id} slides={slides} onClose={() => { clearExploreWelcome(user.id); setOpen(false); }} />;
 }
 
 function ExploreTypewriter({ lines, timing, onIndexChange }: { lines: string[]; timing: HomeTemplatesSettings; onIndexChange: (index: number) => void }) {

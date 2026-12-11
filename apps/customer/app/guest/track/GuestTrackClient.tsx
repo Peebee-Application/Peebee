@@ -56,7 +56,7 @@ export function GuestTrackClient() {
     setAccountError(null);
     try {
       const res = await api.guestCreateAccount(track.trackingCode, phone, password);
-      setSession(res.token, res.user);
+      setSession(res.token, res.user, true);
       router.push("/track");
     } catch (err) {
       setAccountError(errorMessage(err));

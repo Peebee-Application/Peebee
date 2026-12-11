@@ -27,6 +27,7 @@ import { activateGoogleAgent } from "../onboarding/access.js";
 import { addPeebeeRole, hasPeebeeRole, type PeebeeRole } from "./roles.js";
 import { hasTable } from "../lib/schema.js";
 import { normalizePhone } from "../lib/validation.js";
+import { getHomeTemplatesSettings } from "../settings/home-templates.js";
 
 export const authRoutes = new Hono();
 // OAuth client IDs are public configuration; signing keys and provider secrets are never exposed.
@@ -39,6 +40,14 @@ const IP_LIMITS = {
   register: { limit: 5, windowSeconds: 60 },
   reset: { limit: 10, windowSeconds: 60 },
 } as const;
+
+function loginWasLongAgo(lastLoginAt: unknown, createdAt: unknown, afterDays: number): boolean {
+  const value = typeof lastLoginAt === "string" && lastLoginAt ? lastLoginAt : createdAt;
+  if (typeof value !== "string" || !value) return true;
+  const normalized = value.endsWith("Z") ? value : `${value.replace(" ", "T")}Z`;
+  const timestamp = Date.parse(normalized);
+  return !Number.isFinite(timestamp) || Date.now() - timestamp >= afterDays * 86_400_000;
+}
 
 async function ipLimited(c: Parameters<typeof clientIp>[0], bucket: keyof typeof IP_LIMITS) {
   const { limit, windowSeconds } = IP_LIMITS[bucket];
@@ -126,8 +135,8 @@ authRoutes.post("/register", async (c) => {
   const id = crypto.randomUUID();
   const passwordHash = await bcrypt.hash(password, 10);
   await db.execute({
-    sql: `INSERT INTO users (id, phone, email, name, password_hash, role, password_set_at)
-          VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`,
+    sql: `INSERT INTO users (id, phone, email, name, password_hash, role, password_set_at, last_login_at)
+          VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
     args: [id, phone ?? null, email ?? null, name, passwordHash, role],
   });
   await addPeebeeRole(id, role);
@@ -218,11 +227,14 @@ authRoutes.post("/login", async (c) => {
 
   await clearFailures(accountKey);
 
+  const homeTemplates = await getHomeTemplatesSettings();
+  const showExploreWelcome = loginWasLongAgo(row.last_login_at, row.created_at, homeTemplates.exploreWelcomeAfterDays);
+  await db.execute({ sql: "UPDATE users SET last_login_at = datetime('now') WHERE id = ?", args: [row.id] });
+
   if (row.role === "admin") {
     // Staff logins are what the activity log exists to answer questions
     // about — recorded here rather than in requireAuth so a login shows up
     // even though it's the one request that doesn't have a token yet.
-    await db.execute({ sql: "UPDATE users SET last_login_at = datetime('now') WHERE id = ?", args: [row.id] });
     await logActivity({
       actor: { sub: row.id, name: row.name, adminRole: isAdminRole(row.admin_role) ? row.admin_role : null },
       action: "auth.login",
@@ -238,6 +250,7 @@ authRoutes.post("/login", async (c) => {
   return c.json({
     token,
     user: toAuthUser(row, activeRole),
+    showExploreWelcome,
     ...(!hasRequestedRole ? { profileRequired: requestedRole as Exclude<PeebeeRole, "admin"> } : {}),
   });
 });
@@ -368,10 +381,14 @@ authRoutes.post("/google", async (c) => {
 
   if (app === 'sales') await activateGoogleAgent(row!.id);
   const activeRole = row!.role === role || await hasPeebeeRole(row!.id, role) ? role : row!.role;
+  const homeTemplates = await getHomeTemplatesSettings();
+  const showExploreWelcome = isNewUser || loginWasLongAgo(row!.last_login_at, row!.created_at, homeTemplates.exploreWelcomeAfterDays);
+  await db.execute({ sql: "UPDATE users SET last_login_at = datetime('now') WHERE id = ?", args: [row!.id] });
   const token = await signToken({ sub: row!.id, role: activeRole, phone: row!.phone });
   return c.json({
     token,
     user: toAuthUser(row!, activeRole),
+    showExploreWelcome,
     ...(row!.role !== role && activeRole !== role ? { profileRequired: role } : {}),
     ...(isNewUser && role === "rider" ? { riderStatus: "pending_verification" as const } : {}),
   });

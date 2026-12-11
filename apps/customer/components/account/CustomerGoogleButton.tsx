@@ -67,7 +67,7 @@ export function CustomerGoogleButton({
         setBusy(true);
         try {
           const res = await api.googleAuth(response.credential, "customer");
-          setSession(res.token, res.user);
+          setSession(res.token, res.user, res.showExploreWelcome ?? false);
           onSignedIn?.();
         } catch (err) {
           show(classifyAuthError(err));
