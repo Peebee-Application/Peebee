@@ -47,10 +47,6 @@
 .fsh-again { margin-top: 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border-radius: 20px; background: var(--fsh-surf); border: 1px solid var(--fsh-line); box-shadow: var(--shadow-card); }
 .fsh-again > span:first-child { min-width: 0; display: flex; flex-direction: column; } .fsh-again small { font-size: 12px; } .fsh-again b { font-size: 15px; }
 .fsh-goldbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 15px; border-radius: 14px; background: rgb(var(--color-gold)); color: #0a0a0a; font-size: 13.5px; font-weight: 800; }
-.fsh-stall { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 10px; border-radius: 20px; background: var(--fsh-surf); border: 1px solid var(--fsh-line); }
-.fsh-stall__av { width: 58px; height: 58px; flex: none; border-radius: 50%; overflow: hidden; display: grid; place-items: center; box-shadow: 0 0 0 3px var(--fsh-gold); background: rgb(var(--surface-muted)); color: var(--fsh-gold); }
-.fsh-stall__av img { width: 100%; height: 100%; object-fit: cover; }
-.fsh-stall b { font-size: 15px; } .fsh-stall small { display: block; font-size: 12px; }
 .fsh-ticker { margin: 14px 0 0; display: flex; align-items: center; gap: 8px; padding: 11px 13px; border-radius: 16px; background: rgb(var(--surface-muted)); font-size: 13px; font-weight: 700; }
 .fsh-ticker svg { color: var(--fsh-gold); }
 .fsh-combo { margin-top: 20px; display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 20px; background: linear-gradient(135deg, #1a1508, #0a0a0a); color: #f5e7b5; border: 1px solid #3a2f10; }

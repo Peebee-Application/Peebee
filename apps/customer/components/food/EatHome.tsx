@@ -1,19 +1,30 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- demo and authenticated blob photos are rendered directly. */
 
-import type { FoodNearbyItem } from "@peebee/shared";
-import { demoFoodPhotoPath } from "@peebee/shared/demo-food";
-import { Beef, Clock, CloudOff, CupSoda, Drumstick, EggFried, LayoutGrid, LocateFixed, MapPin, Navigation, Pizza, Plus, SlidersHorizontal, Soup, UtensilsCrossed, Wheat, type LucideIcon } from "lucide-react";
+import { haversineKm, type FoodNearbyItem, type Restaurant } from "@peebee/shared";
+import { demoFoodPhotoPath, demoRestaurantPhotoPath } from "@peebee/shared/demo-food";
+import { Beef, ChefHat, Clock, CloudOff, Coffee, Croissant, CupSoda, Drumstick, EggFried, LayoutGrid, LocateFixed, MapPin, Navigation, Pizza, Plus, SlidersHorizontal, Soup, Store, UtensilsCrossed, Wheat, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { api, errorMessage } from "../../lib/api";
 import { EAT_CHIPS, EAT_RADII, type EatChipId, dishHref, eatSections, kmLabel, railIndex, ugx } from "../../lib/eat-home";
-import { getStoredCustomerCoordinates, setCachedCustomerCoordinates } from "../../lib/location";
+import { formatDistanceKm, getStoredCustomerCoordinates, setCachedCustomerCoordinates } from "../../lib/location";
 import { DeliveryDistanceSheet } from "./DeliveryDistanceSheet";
 import { CartPushProvider } from "../cart-push/CartPushReveal";
 import { menuItemForNearby, useFoodQuickAdd } from "../../lib/use-food-quick-add";
 
 const CHIP_ICONS: Record<EatChipId, LucideIcon> = { all: LayoutGrid, rolex: EggFried, pilau: Soup, burger: Beef, pizza: Pizza, chicken: Drumstick, juice: CupSoda, chapati: Wheat };
+
+const CAFE_MATCH = /cafe|café|coffee/i;
+const EAT_VENUE_CATEGORIES: { id: string; label: string; href: string; matches: (venue: Restaurant) => boolean; icon: LucideIcon }[] = [
+  { id: "restaurant", label: "Restaurants", href: "/restaurants", icon: UtensilsCrossed, matches: (venue) => (venue.business_type ?? "restaurant") === "restaurant" && !CAFE_MATCH.test(`${venue.name} ${venue.cuisine ?? ""} ${venue.description ?? ""}`) },
+  { id: "kitchen", label: "Kitchens", href: "/kitchens", icon: ChefHat, matches: (venue) => venue.business_type === "kitchen" },
+  { id: "street_food", label: "Street food", href: "/streetfood", icon: UtensilsCrossed, matches: (venue) => venue.business_type === "street_food" },
+  { id: "bakery", label: "Bakeries", href: "/bakeries", icon: Croissant, matches: (venue) => venue.business_type === "bakery" },
+  { id: "cafe", label: "Cafes", href: "/cafes", icon: Coffee, matches: (venue) => (venue.business_type ?? "restaurant") === "restaurant" && CAFE_MATCH.test(`${venue.name} ${venue.cuisine ?? ""} ${venue.description ?? ""}`) },
+  { id: "juices", label: "Juice bars", href: "/juices", icon: CupSoda, matches: (venue) => venue.business_type === "juices" },
+];
 
 function useNearbyPhoto(item: FoodNearbyItem | undefined) {
   const demo = item ? demoFoodPhotoPath(item.id) : null;
@@ -70,6 +81,63 @@ function Photo({ src }: { src: string | null }) {
 function NearbyCartThumb({ item }: { item: FoodNearbyItem | undefined }) {
   const photo = useNearbyPhoto(item);
   return photo ? <img src={photo} alt="" decoding="async" /> : null;
+}
+
+function useVenuePhoto(venue: Restaurant) {
+  const demo = venue.is_demo ? demoRestaurantPhotoPath(venue.id) ?? null : null;
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (demo || !venue.cover_key) return;
+    let live = true, objectUrl: string | null = null;
+    api.restaurantCoverBlob(venue.id).then((blob) => {
+      if (!live || !blob.type.startsWith("image/")) return;
+      objectUrl = URL.createObjectURL(blob);
+      setUrl(objectUrl);
+    }).catch(() => {});
+    return () => { live = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [venue.id, venue.cover_key, demo]);
+  return demo ?? (venue.cover_key ? url : null);
+}
+
+function VenueMiniCard({ venue, distanceKm }: { venue: Restaurant; distanceKm: number | null }) {
+  const photo = useVenuePhoto(venue);
+  const Icon = venue.business_type === "street_food" || venue.business_type === "kitchen" ? ChefHat : Store;
+  return (
+    <Link className="eh-venue-card" href={`/restaurants/${encodeURIComponent(venue.id)}`}>
+      <span className="eh-venue-photo">{photo ? <img src={photo} alt="" loading="lazy" decoding="async" /> : <Icon aria-hidden="true" />}</span>
+      <span className="eh-venue-copy">
+        <b>{venue.name}</b>
+        <span className="eh-venue-meta"><span className={venue.is_open ? "is-open" : "is-closed"}>{venue.is_open ? "Open" : "Closed"}</span>{distanceKm != null && <> · {formatDistanceKm(distanceKm)}</>}</span>
+        <span className="eh-venue-sub">{venue.cuisine?.trim() || venue.description?.trim() || "View menu"}</span>
+      </span>
+    </Link>
+  );
+}
+
+function VenueCarousel({ slides }: { slides: { id: string; label: string; href: string; icon: LucideIcon; venues: { venue: Restaurant; distanceKm: number | null }[] }[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(0);
+  const onScroll = () => {
+    const track = ref.current;
+    if (track) setActive(Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / track.clientWidth))));
+  };
+  return (
+    <section className="eh-venue-section" aria-label="Food places near you">
+      <div className="eh-sec"><h2>Near you</h2><small>Swipe categories</small></div>
+      <div className="eh-venue-track" ref={ref} onScroll={onScroll} role="region" aria-roledescription="carousel" aria-label="Nearby food categories">
+        {slides.map((slide) => {
+          const Icon = slide.icon;
+          return (
+            <section key={slide.id} className="eh-venue-slide" aria-roledescription="slide" aria-label={slide.label}>
+              <div className="eh-venue-heading"><span><Icon aria-hidden="true" /><b>{slide.label}</b></span><Link href={slide.href}>See all <span aria-hidden="true">›</span></Link></div>
+              <div className="eh-venue-grid">{slide.venues.map(({ venue, distanceKm }) => <VenueMiniCard key={venue.id} venue={venue} distanceKm={distanceKm} />)}</div>
+            </section>
+          );
+        })}
+      </div>
+      {slides.length > 1 && <div className="eh-venue-dots" role="group" aria-label="Choose food category slide">{slides.map((slide, index) => <button key={slide.id} type="button" aria-label={`${slide.label}${index === active ? ", current slide" : ""}`} aria-current={index === active ? "true" : undefined} onClick={() => ref.current?.children[index]?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "start" })} />)}</div>}
+    </section>
+  );
 }
 
 type EatQuickCtx = { add: (item: FoodNearbyItem) => void; countFor: (restaurantId: string, itemId: string) => number };
@@ -160,6 +228,7 @@ export function EatHome() {
   const [distanceOpen, setDistanceOpen] = useState(false);
   const [rates, setRates] = useState<{ ratePerKm: number; minimum: number } | null>(null);
   const [result, setResult] = useState<{ items: FoodNearbyItem[]; located: boolean; paused?: boolean } | null>(null);
+  const [venues, setVenues] = useState<Restaurant[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [slide, setSlide] = useState(0);
@@ -171,6 +240,12 @@ export function EatHome() {
     return () => { live = false; };
   }, []);
   const closeDistance = useCallback(() => setDistanceOpen(false), []);
+
+  useEffect(() => {
+    let live = true;
+    api.listRestaurants().then((res) => { if (live) setVenues(res.restaurants); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
 
   useEffect(() => { const t = setTimeout(() => setTerm(query.trim()), 300); return () => clearTimeout(t); }, [query]);
 
@@ -188,6 +263,17 @@ export function EatHome() {
   const located = !!result?.located;
   const items = result?.items ?? [];
   const { slider, best, more } = eatSections(items, (i) => !!demoFoodPhotoPath(i.id) || !!i.photoKey);
+  const latitude = coords?.lat;
+  const longitude = coords?.lng;
+  const hasCoordinates = latitude != null && longitude != null;
+  const venueSlides = useMemo(() => EAT_VENUE_CATEGORIES.flatMap((category) => {
+    const categoryVenues = venues.filter((venue) => category.matches(venue) && !!venue.is_open)
+      .map((venue) => ({ venue, distanceKm: hasCoordinates && venue.lat != null && venue.lng != null ? haversineKm(latitude, longitude, Number(venue.lat), Number(venue.lng)) : null }))
+      .filter(({ venue, distanceKm }) => (!hasCoordinates || (distanceKm != null && distanceKm <= radiusKm)) && (!term || `${venue.name} ${venue.cuisine ?? ""} ${venue.description ?? ""}`.toLowerCase().includes(term.toLowerCase())))
+      .sort((a, b) => (a.distanceKm ?? Number.POSITIVE_INFINITY) - (b.distanceKm ?? Number.POSITIVE_INFINITY))
+      .slice(0, 4);
+    return categoryVenues.length ? [{ ...category, venues: categoryVenues }] : [];
+  }), [venues, latitude, longitude, hasCoordinates, radiusKm, term]);
   const within = `Within ${radiusKm} km`;
   const tryAgain = () => { setError(null); setResult(null); setRetry((n) => n + 1); };
   const pickChip = (id: EatChipId) => { setChip(id); setQuery(""); setTerm(""); setSlide(0); };
@@ -249,6 +335,7 @@ export function EatHome() {
           <button type="button" onClick={locate}>Use my location</button>
         </div>
       )}
+      {!result?.paused && venueSlides.length > 0 && <VenueCarousel slides={venueSlides} />}
       {result?.paused && <div role="status" className="eh-state"><span className="eh-state-ic"><UtensilsCrossed aria-hidden="true" /></span><b>Food ordering is paused</b><p>The platform has paused food orders for now.</p></div>}
       {error && (
         <div role="alert" className="eh-state">
