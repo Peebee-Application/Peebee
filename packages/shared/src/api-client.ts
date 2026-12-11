@@ -494,10 +494,10 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     throw new ApiError(428,'security_retry_required','Start this action again to complete security verification.');
   }
 
-  async function activateRequestedProfile<T extends { token: string; user: AuthUser; riderStatus?: "pending_verification"; profileRequired?: "customer" | "rider" }>(
+  async function activateRequestedProfile<T extends { token: string; user: AuthUser; riderStatus?: "pending_verification"; profileRequired?: "customer" | "rider"; showExploreWelcome?: boolean }>(
     result: T,
     role: "customer" | "rider" | "admin",
-  ) {
+  ): Promise<{ token: string; user: AuthUser; riderStatus?: "pending_verification"; showExploreWelcome?: boolean }> {
     if (!result.profileRequired) return result;
     const profile = result.profileRequired;
     const copy = profile === "rider"
@@ -507,11 +507,12 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     if (!accepted) {
       throw new ApiError(409, "profile_required", `A ${profile} profile is needed to continue in this app.`);
     }
-    return request<{ token: string; user: AuthUser; riderStatus?: "pending_verification" }>("/v1/auth/profiles/activate", {
+    const activated = await request<{ token: string; user: AuthUser; riderStatus?: "pending_verification" }>("/v1/auth/profiles/activate", {
       method: "POST",
       headers: { Authorization: `Bearer ${result.token}` },
       body: JSON.stringify({ role, consent: true }),
     });
+    return { ...activated, showExploreWelcome: result.showExploreWelcome };
   }
 
   return {
