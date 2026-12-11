@@ -1,5 +1,6 @@
 "use client";
 
+import { LearnThumb } from "@peebee/shared/learn-thumb";
 import { EDUCATION_STREAMS, type EducationStream, type StudioSchool } from "@peebee/shared";
 import { ArrowRight, CheckCircle2, Circle, Eye, MessageSquare, Plus, Radio, School as SchoolIcon, Sparkles } from "lucide-react";
 import Link from "next/link";
@@ -196,6 +197,7 @@ export default function HomePage() {
           <div className="space-y-3">
             {streamSchools.slice(0, 4).map((school) => (
               <Link key={school.id} href={`/schools/${school.id}`} className={`${cardCls} block space-y-2 p-4`}>
+                <LearnThumb src={api.learnArtUrl("school", school.id)} className="rounded-xl" />
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="min-w-0 truncate text-xl font-bold text-ink">{school.name}</h3>
                   {school.status === "suspended" && <Chip tone="gold">Suspended</Chip>}

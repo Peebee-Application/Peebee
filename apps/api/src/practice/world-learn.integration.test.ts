@@ -21,6 +21,19 @@ test("Learn cluster: a practising learner and teacher find every Learn module po
     assert.ok(await n("SELECT COUNT(*) n FROM edu_courses WHERE price_ugx > 0") >= 3);
   });
 
+  await t.test("every practice course, lesson and school has publicly loadable generated artwork", async () => {
+    for (const [kind, table] of [["course", "edu_courses"], ["lesson", "edu_lessons"], ["school", "edu_schools"]] as const) {
+      const rows = (await db.execute(`SELECT id FROM ${table}`)).rows;
+      assert.ok(rows.length > 0);
+      for (const row of rows) {
+        // img requests cannot send the practising learner's Authorization header.
+        const res = await call("", `/education/art/${kind}/${row.id}`);
+        assert.equal(res.status, 200, `${kind} ${row.id}`);
+        assert.match(await res.text(), /data:image\/webp;base64,/, `${kind} ${row.id}`);
+      }
+    }
+  });
+
   await t.test("my learning: enrolments, certificate, badges, invoices", async () => {
     const enrol = await json<{ enrollments: unknown[] }>(await call(learner.token, "/education/learn/enrollments"));
     assert.ok(enrol.enrollments.length >= 3);

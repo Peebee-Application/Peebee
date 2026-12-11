@@ -4,6 +4,8 @@ import type {
   LearningPublication,
   learningCreatorMethods,
 } from "./learn-creator.js";
+import { LearnThumb } from "./LearnThumb.js";
+import { learnThemeArtUrl } from "./learn-artwork.js";
 import { LearningResourceView } from "./LearningResourceView.js";
 type Api = ReturnType<typeof learningCreatorMethods> & { baseUrl: string };
 const card =
@@ -121,6 +123,7 @@ export function LearningStudy({
     );
   return (
     <div className="space-y-5 text-ink">
+      <LearnThumb src={learnThemeArtUrl(publication.title)} className="rounded-2xl" />
       <header className={`${card} space-y-3`}>
         <p className="text-xs uppercase tracking-wider text-gold">
           Peebee Learn · {publication.kind} · version {publication.version}
@@ -280,6 +283,7 @@ export function LearningStudy({
         </nav>
         {publication.hasAccess && lesson ? (
           <article className={`${card} space-y-5`}>
+            <LearnThumb src={learnThemeArtUrl(publication.title)} className="rounded-xl" />
             <div>
               <p className="text-xs text-ink-500">
                 About {lesson.minutes} minutes

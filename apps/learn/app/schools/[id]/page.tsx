@@ -1,5 +1,6 @@
 "use client";
 
+import { LearnThumb } from "@peebee/shared/learn-thumb";
 import type { EducationStream, StudioClass, StudioSchool } from "@peebee/shared";
 import { Layers, Pencil, Plus, Receipt, Ticket, Trash2 } from "lucide-react";
 import Link from "next/link";
@@ -223,6 +224,7 @@ export default function SchoolPage() {
                   {list.map((cls) => (
                     <li key={cls.id}>
                       <Link href={`/classes/${cls.id}`} className={`${cardCls} block space-y-2 p-4 transition hover:border-gold/50 hover:shadow-[var(--shadow-card-hover)]`}>
+                        <LearnThumb src={api.learnArtUrl("stream", cls.stream)} className="rounded-xl" />
                         <div className="flex items-start justify-between gap-2">
                           <h5 className="min-w-0 text-lg font-semibold text-ink">{cls.name}</h5>
                           <Chip tone={cls.kind === "masterclass" ? "gold" : "muted"}>{cls.kind === "masterclass" ? "Masterclass" : "Class"}</Chip>
