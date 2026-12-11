@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- blob/demo photos, same as the restaurant page */
 
-import { FOOD_BUSINESS_TYPES, foodBusinessLabel, type FoodBusinessType, type MenuItem, type MenuItemBadge, type Restaurant, type RestaurantMenu } from "@peebee/shared";
+import { FOOD_BUSINESS_TYPES, foodBusinessLabel, haversineKm, type FoodBusinessType, type MenuItem, type MenuItemBadge, type Restaurant, type RestaurantMenu } from "@peebee/shared";
 import { demoFoodPhotoPath, demoRestaurantPhotoPath } from "@peebee/shared/demo-food";
 import { BadgeCheck, Beef, CakeSlice, ChefHat, ChevronLeft, ChevronRight, Clock, Coffee, Croissant, CupSoda, Drumstick, EggFried, Fish, Flame, IceCreamCone, LayoutGrid, Leaf, Link2, Lock, Pizza, RotateCcw, Salad, Sandwich, ShieldCheck, ShoppingBag, Snowflake, Soup, Store, Tag, Timer, UtensilsCrossed, Wheat, Sparkles, type LucideIcon } from "lucide-react";
 import Link from "next/link";
@@ -16,6 +16,7 @@ import { goBackOr, useRegisterNavBack } from "../../lib/nav-primary-action";
 import { menuItemPricing } from "../../lib/product-pricing";
 import { CartPushProvider } from "../cart-push/CartPushReveal";
 import { useFoodQuickAdd } from "../../lib/use-food-quick-add";
+import { formatDistanceKm, useCustomerLocation } from "../../lib/location";
 import { businessTypeOf, collectDishes, cuisineTags, dishesUnder, featuredDishes, hoursLabel, matchesQuery, menuSections, quickDishes, type SubHomeDish } from "../../lib/food-subhome";
 
 const BADGE: Record<MenuItemBadge, string> = { trending: "Popular", new: "New", sale: "Offer" };
@@ -139,8 +140,8 @@ function Grid({ dishes }: { dishes: SubHomeDish[] }) {
   return <div className="grid grid-cols-2 gap-3">{dishes.map((d) => <GeneralCard key={d.item.id} d={d} />)}</div>;
 }
 
-function Section({ title, aside, children }: { title: string; aside?: React.ReactNode; children: React.ReactNode }) {
-  return <section className="fsh-sec"><div className="fsh-hd"><h2>{title}</h2>{aside && <span className="fsh-aside">{aside}</span>}</div>{children}</section>;
+function Section({ title, aside, children, id }: { title: string; aside?: React.ReactNode; children: React.ReactNode; id?: string }) {
+  return <section id={id} className="fsh-sec"><div className="fsh-hd"><h2>{title}</h2>{aside && <span className="fsh-aside">{aside}</span>}</div>{children}</section>;
 }
 
 /** Wide business row: cover, open state, type, name, cuisine, published hours. */
@@ -157,6 +158,22 @@ function BusinessRow({ b }: { b: Restaurant }) {
         {hours && <span className="fsh-meta"><Clock size={12} aria-hidden="true" />{hours}</span>}
       </span>
       <ChevronRight size={18} className="fsh-muted shrink-0" aria-hidden="true" />
+    </Link>
+  );
+}
+
+/** Compact venue row matching the Buy home nearby cards. */
+function NearbyBusinessRow({ b, distanceKm }: { b: Restaurant; distanceKm: number | null }) {
+  const cover = useCover(b);
+  const details = b.cuisine?.trim() || b.description?.trim();
+  return (
+    <Link href={`/restaurants/${encodeURIComponent(b.id)}`} className="fsh-nearby">
+      <span className="fsh-nearby__img">{cover ? <img src={cover} alt="" loading="lazy" /> : <Store size={25} aria-hidden="true" />}</span>
+      <span className="fsh-nearby__body">
+        <b>{b.name}</b>
+        <span className="fsh-nearby__meta"><span className={b.is_open ? "is-open" : "is-closed"}>{b.is_open ? "Open" : "Closed"}</span>{distanceKm != null && <> · {formatDistanceKm(distanceKm)}</>}</span>
+        {details && <span className="fsh-nearby__sub">{details}</span>}
+      </span>
     </Link>
   );
 }
@@ -200,8 +217,9 @@ export function cuisineIcon(label: string): LucideIcon {
   return CUISINE_ICONS.find(([re]) => re.test(label))?.[1] ?? UtensilsCrossed;
 }
 
-const COPY: Record<FoodBusinessType, { eyebrow: string; title: string; search: string }> = {
+const COPY: Record<FoodBusinessType | "cafe", { eyebrow: string; title: string; search: string }> = {
   restaurant: { eyebrow: "Sit-down favourites, delivered", title: "Restaurants", search: "Search restaurants…" },
+  cafe: { eyebrow: "Coffee, brunch and a little treat", title: "Cafes", search: "Search cafes…" },
   kitchen: { eyebrow: "Home kitchens", title: "Craving home cooking?", search: "Search dishes…" },
   bakery: { eyebrow: "Fresh from the oven", title: "Bakeries", search: "Search bakes…" },
   street_food: { eyebrow: "Hot off the pan", title: "Street food", search: "Search street food…" },
@@ -216,9 +234,13 @@ const MOODS: Mood[] = [
   { key: "sale", label: "Offers", Icon: Tag, test: (d) => d.item.badge === "sale" },
 ];
 
-export function FoodSubHome({ type }: { type: FoodBusinessType }) {
+type FoodSubHomeType = FoodBusinessType | "cafe";
+const CAFE_MATCH = /cafe|café|coffee/i;
+
+export function FoodSubHome({ type }: { type: FoodSubHomeType }) {
   const router = useRouter();
   useRegisterNavBack(true, () => goBackOr(router, "/food"));
+  const { lat, lng } = useCustomerLocation();
   const quick = useFoodQuickAdd();
   const quickValue = useMemo<QuickAddCtx>(() => ({
     add: (d) => quick.add({ restaurantId: d.restaurant.id, restaurantName: d.restaurant.name }, d.item),
@@ -243,7 +265,9 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
     return () => { live = false; };
   }, [attempt]);
 
-  const businesses = useMemo(() => (all ?? []).filter((b) => businessTypeOf(b) === type), [all, type]);
+  const businesses = useMemo(() => (all ?? []).filter((b) => type === "cafe"
+    ? businessTypeOf(b) === "restaurant" && CAFE_MATCH.test(`${b.name} ${b.cuisine ?? ""} ${b.description ?? ""}`)
+    : businessTypeOf(b) === type), [all, type]);
 
   useEffect(() => {
     let live = true;
@@ -272,7 +296,16 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   const loading = !error && all === null;
 
   const list = (title: string) => shown.length > 0 && (
-    <Section title={title} aside={`${shown.length} ${shown.length === 1 ? "place" : "places"}`}><div className="fsh-list">{shown.map((b) => <BusinessRow key={b.id} b={b} />)}</div></Section>
+    <Section id="fsh-all-places" title={title} aside={`${shown.length} ${shown.length === 1 ? "place" : "places"}`}><div className="fsh-list">{shown.map((b) => <BusinessRow key={b.id} b={b} />)}</div></Section>
+  );
+  const nearby = shown.filter((b) => !!b.is_open)
+    .map((b) => ({ b, distanceKm: b.lat != null && b.lng != null ? haversineKm(lat, lng, Number(b.lat), Number(b.lng)) : null }))
+    .sort((a, b) => (a.distanceKm ?? Number.POSITIVE_INFINITY) - (b.distanceKm ?? Number.POSITIVE_INFINITY))
+    .slice(0, 3);
+  const nearbySection = nearby.length > 0 && (
+    <Section title="Open near you" aside={<Link href="#fsh-all-places" className="fsh-see-all">See all <ChevronRight size={14} aria-hidden="true" /></Link>}>
+      <div className="fsh-nearby-list">{nearby.map(({ b, distanceKm }) => <NearbyBusinessRow key={b.id} b={b} distanceKm={distanceKm} />)}</div>
+    </Section>
   );
 
   const renderFilterSearch = (tabs: FilterTabOption[], activeId: string, onSelect: (id: string) => void, ariaLabel: string) => (
@@ -297,7 +330,7 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   const openFilterBar = renderFilterSearch(openTabs, openOnly ? "open" : "all", (id) => setOpenOnly(id === "open"), "Availability");
 
   let body: React.ReactNode = null;
-  if (type === "restaurant") {
+  if (type === "restaurant" || type === "cafe") {
     const tags = cuisineTags(businesses);
     const tabs: FilterTabOption[] = [
       { id: "__all", label: "All", icon: <LayoutGrid aria-hidden="true" /> },
@@ -311,9 +344,10 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
         else if (id === "__open") { setTag(null); setOpenOnly(true); }
         else { setOpenOnly(false); setTag(tag === id ? null : id); }
       }, "Cuisine")}
+      {nearbySection}
       {featured.length > 0 && <Section title="Tonight's table" aside="Chef-picked"><Rail dishes={featured.slice(0, 8)} label="Featured dishes" /></Section>}
       {earlier && <Link href={`/restaurants/${earlier.restaurantId}`} className="fsh-again"><span><small className="fsh-gold">Order again</small><b className="fsh-1">{earlier.restaurantName || "Your earlier order"}</b><small className="fsh-muted">Saved {formatCartDate(earlier.updatedAt)} · {earlier.count} item{earlier.count === 1 ? "" : "s"}</small></span><span className="fsh-goldbtn"><RotateCcw size={15} aria-hidden="true" />Reorder</span></Link>}
-      {list("All restaurants")}
+      {list(type === "cafe" ? "All cafes" : "All restaurants")}
     </>;
   } else if (type === "kitchen") {
     const moods = MOODS.filter((m) => dishesAll.some(m.test));
@@ -330,6 +364,7 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
         else if (id === "__open") { setMood(null); setOpenOnly(true); }
         else { setOpenOnly(false); setMood(mood === id ? null : id); }
       }, "Filter dishes")}
+      {nearbySection}
       {picked.length > 0 && <Section title="On the menu" aside={`${picked.length} dish${picked.length === 1 ? "" : "es"} · ${new Set(picked.map((d) => d.restaurant.id)).size} kitchens`}><Grid dishes={picked.slice(0, 8)} /></Section>}
       {list("All kitchens")}
     </>;
@@ -337,6 +372,7 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
     const sections = menuSections(businesses.filter((b) => shownIds.has(b.id)), menus);
     body = <>
       {openFilterBar}
+      {nearbySection}
       {sections.length > 0 && <Section title="Shop by bake"><div className={`fsh-bento n${sections.length}`}>{sections.map((s) => <SectionTile key={s.name} name={s.name} restaurantId={s.restaurantId} item={s.item} />)}</div></Section>}
       {openCart && <Link href={`/restaurants/${openCart.restaurantId}`} className="fsh-again"><span><small className="fsh-gold">Saved cart</small><b className="fsh-1">{openCart.restaurantName || "Bakery cart"}</b><small className="fsh-muted">{openCart.count} item{openCart.count === 1 ? "" : "s"} · not ordered yet</small></span><span className="fsh-goldbtn"><ShoppingBag size={15} aria-hidden="true" />Open</span></Link>}
       {featured.length > 0 && <Section title="Baker's picks"><Rail dishes={featured.slice(0, 8)} label="Featured bakes" /></Section>}
@@ -355,6 +391,7 @@ export function FoodSubHome({ type }: { type: FoodBusinessType }) {
     </>;
   } else {
     body = <>
+      {nearbySection}
       <div className="fsh-seal"><b><ShieldCheck size={18} aria-hidden="true" />Spill-Proof &amp; Freshness Guarantee</b><p>Drinks are freshly prepared and sealed in specialized spill-proof packaging to maintain optimal temperature and freshness during transit.</p><ul><li><Snowflake size={13} aria-hidden="true" />Kept cold</li><li><Lock size={13} aria-hidden="true" />Sealed</li><li><Leaf size={13} aria-hidden="true" />Fresh</li></ul></div>
       {openFilterBar}
       {featured.length > 0 && <Section title="Featured drinks" aside={`${featured.length} drinks`}><Rail dishes={featured.slice(0, 8)} label="Featured drinks" /></Section>}

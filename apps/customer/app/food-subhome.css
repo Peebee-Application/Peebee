@@ -34,6 +34,16 @@
 .fsh-shop__body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .fsh-shop__body small { font-size: 11px; } .fsh-shop__body b { font-size: 15px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fsh-meta { margin-top: 6px; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--fsh-muted); }
+.fsh-nearby-list { display: flex; flex-direction: column; gap: 10px; }
+.fsh-nearby { display: flex; align-items: center; gap: 10px; min-height: 92px; padding: 9px; border-radius: 24px; background: var(--fsh-surf); border: 1px solid var(--fsh-line); box-shadow: var(--shadow-card); }
+.fsh-nearby__img { width: 72px; height: 72px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 18px; background: rgb(var(--surface-muted)); color: var(--fsh-gold); }
+.fsh-nearby__img img { width: 100%; height: 100%; object-fit: cover; }
+.fsh-nearby__body { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; }
+.fsh-nearby__body b { overflow: hidden; color: rgb(var(--color-ink)); font-size: 14px; font-weight: 800; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.fsh-nearby__meta, .fsh-nearby__sub { overflow: hidden; color: var(--fsh-muted); font-size: 11.5px; font-weight: 650; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.fsh-nearby__meta .is-open { color: rgb(var(--color-green)); font-weight: 800; }
+.fsh-nearby__meta .is-closed { font-weight: 800; }
+.fsh-see-all { display: inline-flex; align-items: center; gap: 2px; }
 .fsh-again { margin-top: 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border-radius: 20px; background: var(--fsh-surf); border: 1px solid var(--fsh-line); box-shadow: var(--shadow-card); }
 .fsh-again > span:first-child { min-width: 0; display: flex; flex-direction: column; } .fsh-again small { font-size: 12px; } .fsh-again b { font-size: 15px; }
 .fsh-goldbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 15px; border-radius: 14px; background: rgb(var(--color-gold)); color: #0a0a0a; font-size: 13.5px; font-weight: 800; }
