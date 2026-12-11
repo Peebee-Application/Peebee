@@ -13,7 +13,7 @@ import { KIND_LABEL, whenLabel } from "../../../../../../components/learn/kinds"
 import { QuizRunner } from "../../../../../../components/learn/QuizRunner";
 import { SlideDeck } from "../../../../../../components/learn/SlideDeck";
 import { api, errorMessage } from "../../../../../../lib/api";
-import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../../../../lib/nav-primary-action";
+import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../../../../lib/nav-primary-action";
 
 function Media({ lesson, onEnded }: { lesson: LearnerLessonDetail; onEnded: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -140,7 +140,7 @@ export default function LessonPage() {
   // Left circle in main BottomNav steps to previous lesson or back to the course syllabus.
   useRegisterNavBack(
     true,
-    () => router.push(prev ? href(prev.id) : `/learn/course/${id}`),
+    () => goBackOr(router, prev ? href(prev.id) : `/learn/course/${id}`),
     10,
   );
 

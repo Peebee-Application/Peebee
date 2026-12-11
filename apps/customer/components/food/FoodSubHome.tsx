@@ -12,7 +12,7 @@ import { api, errorMessage } from "../../lib/api";
 import { cartOwnerId, formatCartDate } from "../../lib/cart";
 import { listFoodCarts, listFoodEarlierCarts } from "../../lib/food-carts";
 import { FOOD_CART_EVENT } from "../../lib/venue-home";
-import { useRegisterNavBack } from "../../lib/nav-primary-action";
+import { goBackOr, useRegisterNavBack } from "../../lib/nav-primary-action";
 import { menuItemPricing } from "../../lib/product-pricing";
 import { CartPushProvider } from "../cart-push/CartPushReveal";
 import { useFoodQuickAdd } from "../../lib/use-food-quick-add";
@@ -218,7 +218,7 @@ const MOODS: Mood[] = [
 
 export function FoodSubHome({ type }: { type: FoodBusinessType }) {
   const router = useRouter();
-  useRegisterNavBack(true, () => router.push("/food"));
+  useRegisterNavBack(true, () => goBackOr(router, "/food"));
   const quick = useFoodQuickAdd();
   const quickValue = useMemo<QuickAddCtx>(() => ({
     add: (d) => quick.add({ restaurantId: d.restaurant.id, restaurantName: d.restaurant.name }, d.item),

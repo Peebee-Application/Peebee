@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../../../lib/api";
-import { useRegisterNavBack } from "../../../../lib/nav-primary-action";
+import { goBackOr, useRegisterNavBack } from "../../../../lib/nav-primary-action";
 import { ordinal } from "../../../../lib/taxipress-draft";
 
 const PAY: Record<TaxipressBooking["paymentStatus"], string> = { unpaid: "Payment due", paid: "Paid", pay_driver: "Pay the driver", cancelled: "Cancelled" };
@@ -18,7 +18,7 @@ export default function MyTicketsPage() {
   const [tab, setTab] = useState<"active" | "past">("active");
   const [error, setError] = useState("");
   const [codeText, setCodeText] = useState("");
-  useRegisterNavBack(true, () => router.push("/ride/taxipress"));
+  useRegisterNavBack(true, () => goBackOr(router, "/ride/taxipress"));
 
   useEffect(() => {
     let live = true;

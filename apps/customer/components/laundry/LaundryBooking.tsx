@@ -13,7 +13,7 @@ import {
   clearLaundryBookingDraft, markLaundryBuyReturn, readLaundryBookingDraft, saveLaundryBookingDraft, takeLaundryBagJustBought,
   type LaundryBookingDraft,
 } from "../../lib/laundry-booking-draft";
-import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
+import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
 import { buildDaySlots, dayKey, slotOpen as isWhenSlotOpen, slotWhenLabel, whenDays } from "../../lib/when-slots";
 import { MobileNumberPicker } from "../MobileNumberPicker";
 import { BottomDrawer } from "../BottomDrawer";
@@ -269,7 +269,7 @@ export function LaundryBooking() {
   const prev = () => {
     if (sheet) { setSheet(null); return; }
     const i = STEPS.indexOf(step);
-    if (i <= 0) router.push("/services/laundry");
+    if (i <= 0) goBackOr(router, "/services/laundry");
     else go(STEPS[i - 1]);
   };
   useRegisterNavBack(true, prev);

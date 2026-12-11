@@ -7,7 +7,7 @@ import { DriverAvatar } from "../../../../../components/taxipress/DriverAvatar";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { api, errorMessage } from "../../../../../lib/api";
-import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../../../lib/nav-primary-action";
+import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../../../lib/nav-primary-action";
 import { taxipressOptions, useTaxipress } from "../../../../../lib/taxipress";
 import { clock, emptyDraft, minutesFromNow, readDraft, saveDraft, seatsFor, ugx, type TaxipressDraft } from "../../../../../lib/taxipress-draft";
 
@@ -129,7 +129,7 @@ function BookLine() {
     </div>
   ) : null;
 
-  useRegisterNavBack(true, () => router.push("/ride/taxipress"));
+  useRegisterNavBack(true, () => goBackOr(router, "/ride/taxipress"));
   useRegisterNavPrimaryAction({
     tone: "gold",
     icon: Ticket,

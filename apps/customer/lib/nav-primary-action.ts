@@ -186,16 +186,65 @@ export function useRegisterNavBack(active: boolean, onBack: () => void, priority
   }, [active, priority]);
 }
 
-/* In-app history: lets "Back" use router.back() only when the previous
-   screen is inside the app; otherwise it goes to the module's parent route. */
-let inAppNavigations = 0;
-export function noteInAppNavigation() {
-  inAppNavigations += 1;
+/* The bottom nav follows the route trail it has actually shown. Back handlers
+   often push their parent route, which leaves the child in browser history and
+   can otherwise create a parent/child loop on the next Back tap. */
+let routeTrail: string[] = [];
+let currentRoute: string | null = null;
+let backFromRoute: string | null = null;
+let backResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function noteInAppNavigation(pathname: string) {
+  if (currentRoute === null) {
+    currentRoute = pathname;
+    routeTrail = pathname === "/" ? ["/"] : ["/", pathname];
+    return;
+  }
+  if (pathname === currentRoute) return;
+
+  if (backFromRoute === currentRoute) {
+    const previousIndex = routeTrail.lastIndexOf(pathname);
+    if (previousIndex >= 0) routeTrail = routeTrail.slice(0, previousIndex + 1);
+    else {
+      routeTrail.pop();
+      routeTrail.push(pathname);
+    }
+    backFromRoute = null;
+    if (backResetTimer) clearTimeout(backResetTimer);
+    backResetTimer = null;
+  } else {
+    routeTrail.push(pathname);
+  }
+  currentRoute = pathname;
 }
-export function hasInAppHistory() {
-  return inAppNavigations > 1;
+
+export function markInAppBack() {
+  backFromRoute = currentRoute;
+  if (backResetTimer) clearTimeout(backResetTimer);
+  backResetTimer = setTimeout(() => { backFromRoute = null; backResetTimer = null; }, 3000);
 }
-export function goBackOr(router: { back: () => void; push: (href: string) => void }, fallback: string) {
-  if (hasInAppHistory()) router.back();
-  else router.push(fallback);
+
+export function resetInAppNavigation(pathname = "/") {
+  routeTrail = [pathname];
+  currentRoute = pathname;
+  backFromRoute = null;
+  if (backResetTimer) clearTimeout(backResetTimer);
+  backResetTimer = null;
+}
+
+export function goBackOr(router: { replace: (href: string) => void }, fallback: string) {
+  backFromRoute = null;
+  if (backResetTimer) clearTimeout(backResetTimer);
+  backResetTimer = null;
+  if (routeTrail.length > 1) {
+    routeTrail.pop();
+    const previous = routeTrail[routeTrail.length - 1]!;
+    currentRoute = previous;
+    router.replace(previous);
+    return;
+  }
+  if (currentRoute !== fallback) {
+    resetInAppNavigation(fallback);
+    router.replace(fallback);
+  }
 }

@@ -5,7 +5,7 @@ import { Star, Ticket, User } from "lucide-react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { api, errorMessage } from "../../../../../lib/api";
-import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../../../lib/nav-primary-action";
+import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../../../lib/nav-primary-action";
 import { clock, journey, ordinal, ugx } from "../../../../../lib/taxipress-draft";
 import { useTaxipress } from "../../../../../lib/taxipress";
 
@@ -30,7 +30,7 @@ function TaxiProfile() {
 
   const routeId = profile?.route.id ?? routeParam;
   const fare = taxipress.routes.find((r) => r.id === routeId)?.farePerSeat;
-  useRegisterNavBack(true, () => router.push(routeId ? `/ride/taxipress/book/${routeId}` : "/ride/taxipress"));
+  useRegisterNavBack(true, () => goBackOr(router, routeId ? `/ride/taxipress/book/${routeId}` : "/ride/taxipress"));
   useRegisterNavPrimaryAction(profile?.bookable ? {
     tone: "gold",
     icon: Ticket,

@@ -26,7 +26,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const gated = <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate>;
   const { user } = useAuth();
   // Lets the nav's Back use router.back() only when there is an in-app screen to return to.
-  useEffect(() => { noteInAppNavigation(); }, [pathname]);
+  useEffect(() => { noteInAppNavigation(pathname); }, [pathname]);
   const navigationOverlayOpen = useSyncExternalStore(subscribeToNavigationOverlay, isNavigationOverlayOpen, () => false);
   const foodBusinessId=/^\/restaurants\/([^/]+)(?:\/items\/[^/]+)?$/.exec(pathname)?.[1];
   const isFoodDetail=/^\/restaurants\/[^/]+\/items\/[^/]+$/.test(pathname);
