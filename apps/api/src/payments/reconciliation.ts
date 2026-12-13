@@ -9,6 +9,7 @@ import { creditWallet } from "../wallet/service.js";
 import { activateMerchantAllocationsForFundedOrder } from "../merchants/service.js";
 import { BUNDLE_CHILD_PROVIDER, finishBundleChildren } from "../orders/bundle-funding.js";
 import { checkPaymentStatus, type DbPaymentStatus } from "./service.js";
+import { scheduleReceipt } from "../receipts/dispatcher.js";
 
 type Row = Record<string, unknown>;
 
@@ -288,6 +289,8 @@ export async function reconcilePayment(paymentId: string, actorId: string, opts:
       }
     }
     await finishBundleChildren(paymentId, "failed", actorId);
+    // A time-out means the customer never approved the prompt: an abandoned checkout, not a declined payment.
+    if (payment.type === "collection") scheduleReceipt("order_payment", paymentId, timedOut ? "abandoned" : "unsuccessful");
     return status;
   }
 
@@ -317,6 +320,7 @@ export async function reconcilePayment(paymentId: string, actorId: string, opts:
     await activateMerchantAllocationsForFundedOrder(String(payment.order_id));
     await finishBundleChildren(paymentId, "successful", actorId);
     void notifyGuest(String(payment.order_id), "paid");
+    scheduleReceipt("order_payment", paymentId, "successful");
   }
   if (op) await finishProviderOperation(String(op.id), "successful");
   return status;

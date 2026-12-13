@@ -17,6 +17,7 @@ import { applyDepositBonus } from "../offers/deposit-bonus.js";
 import { planTopupFor } from "../offers/topup.js";
 import { checkPaymentStatus } from "../payments/service.js";
 import { creditWallet } from "./service.js";
+import { scheduleReceipt } from "../receipts/dispatcher.js";
 
 type Row = Record<string, unknown>;
 export type TopupResult = "pending" | "failed" | "successful";
@@ -48,7 +49,8 @@ export async function settleCustomerTopup(topup: Row): Promise<TopupResult> {
     return "pending";
   }
   if (result === "failed") {
-    await db.execute({ sql: "UPDATE wallet_topups SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [id] });
+    const failed = await db.execute({ sql: "UPDATE wallet_topups SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [id] });
+    if ((failed.rowsAffected ?? 0) > 0) scheduleReceipt("wallet_topup", id, "unsuccessful");
     return "failed";
   }
 
@@ -77,6 +79,7 @@ export async function settleCustomerTopup(topup: Row): Promise<TopupResult> {
       if (plan.feeCover > 0) await grantCredit({ userId, amount: plan.feeCover, kind: "fee_cover", env, topupId: id, expiryDays: 0, campaign: "fee_cover", note: "Fee on your top-up covered by Peebee" });
     }
     await applyDepositBonus({ userId, topupId: id, amount: Number(topup.amount), env });
+    scheduleReceipt("wallet_topup", id, "successful");
   }
   return "successful";
 }
@@ -92,7 +95,8 @@ export async function settleRiderTopup(topup: Row): Promise<TopupResult> {
     return "pending";
   }
   if (result === "failed") {
-    await db.execute({ sql: "UPDATE rider_wallet_topups SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [id] });
+    const failed = await db.execute({ sql: "UPDATE rider_wallet_topups SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [id] });
+    if ((failed.rowsAffected ?? 0) > 0) scheduleReceipt("rider_wallet_topup", id, "unsuccessful");
     return "failed";
   }
   const updated = await db.execute({
@@ -105,6 +109,7 @@ export async function settleRiderTopup(topup: Row): Promise<TopupResult> {
       sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} + ?, updated_at = datetime('now') WHERE user_id = ?`,
       args: [Number(topup.amount), String(topup.rider_id)],
     });
+    scheduleReceipt("rider_wallet_topup", id, "successful");
   }
   return "successful";
 }
