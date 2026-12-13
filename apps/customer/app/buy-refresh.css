@@ -5,7 +5,8 @@
    bleed into the pane edges while scrolling, and every slide rests centred with P either side. */
 .buy-home {
   --buy-hero-inset: 16px;
-  --buy-hero-radius: calc(var(--radius-card) - var(--buy-hero-inset));
+  /* Founder: the slide's corner curve matches the search / filter bar (.filter-search, 20px). */
+  --buy-hero-radius: 20px;
   padding-top: var(--buy-hero-inset);
 }
 .buy-home > .buy-hero { margin-top: 0; }
