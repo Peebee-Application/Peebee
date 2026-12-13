@@ -5,6 +5,8 @@ import {isUserVerified,type AuthUser} from '@peebee/shared';
 import {api,TOKEN_KEY} from '../../lib/api';
 import {PROVIDER_TYPES} from '@peebee/shared/provider-workspaces';
 import {useRouter} from 'next/navigation';
+import {BackLink, ProviderShell} from '../components/ProviderShell';
+import {SkeletonRows} from '../components/ui';
 function returnToRegistration() {
   const service = new URLSearchParams(window.location.search).get('service');
   return PROVIDER_TYPES.some(provider => provider.key === service) ? `/onboarding?service=${service}` : '/';
@@ -33,7 +35,13 @@ export default function VerifyPage(){
       window.removeEventListener('focus', checkAccount);
     };
   }, [router]);
-  if(!user)return <main className="provider-bridge"><p role={error?'alert':'status'}>{error||'Loading your account…'}</p></main>;
-  return <AccountVerification api={api} user={user} updateUser={()=>router.replace(returnToRegistration())}
-    logout={()=>{void api.logout().finally(()=>{localStorage.removeItem(TOKEN_KEY);router.replace('/login');});}}/>;
+  return <ProviderShell context="Verification" active="verify">
+    <main id="main" className="pv-main pv-narrow pv-bridge">
+      <BackLink>Your services</BackLink>
+      <h1 className="pv-title">Verification</h1>
+      {!user ? (error ? <p role="alert" className="pv-alert">{error}</p> : <SkeletonRows rows={2} label="Loading your account" />)
+        : <div className="pv-embed"><AccountVerification api={api} user={user} updateUser={()=>router.replace(returnToRegistration())}
+          logout={()=>{void api.logout().finally(()=>{localStorage.removeItem(TOKEN_KEY);router.replace('/login');});}}/></div>}
+    </main>
+  </ProviderShell>;
 }

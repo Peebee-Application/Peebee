@@ -1,36 +1,65 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { ArrowRight, ChevronDown, ChevronRight, CircleHelp, Clapperboard, FileText, LayoutGrid, LogOut, Plus, RefreshCw, Search, ShieldCheck, UserRound, X } from "lucide-react";
 import { PROVIDER_TYPES, type ProviderDirectory, type ProviderType } from "@peebee/shared/provider-workspaces";
-import { ApiError, api, TOKEN_KEY } from "../lib/api";
 import { AccountLogin } from "@peebee/shared/account-login";
 import { AccountGoogleButton } from "@peebee/shared/account-google";
-import { ProviderHeader } from "@peebee/shared/provider-host";
-import Link from "next/link";
-import Image from "next/image";
-import { Bike, Building2, CarFront, Clapperboard, Fuel, GraduationCap, LayoutGrid, Search, ShoppingBag, Stethoscope, UserRound, Utensils } from "lucide-react";
-import { endServerPractice, discardPracticeSession, PRACTICE_MODE_STORAGE_KEY } from "@peebee/shared";
+import { endServerPractice, discardPracticeSession, isUserVerified, PRACTICE_MODE_STORAGE_KEY, type AuthUser } from "@peebee/shared";
 import { prepareProviderIdentity, clearProviderStudioSession } from "@peebee/shared/provider-path";
+import { ApiError, api, TOKEN_KEY } from "../lib/api";
+import { ProviderShell } from "./components/ProviderShell";
+import { SERVICE_META, SERVICE_ORDER, accountsFor, definitionOf, initials, isProviderType, membershipLabel, serviceTone, statusChip, workspaceHref } from "./components/services";
+import { SkeletonRows, SkeletonTiles, StatusChip, StatusDot } from "./components/ui";
 
-type User = { id: string; name: string; role: string };
-const SERVICE_PHOTOS: Partial<Record<ProviderType, string>> = { merchant:"buy", food:"eat", rider:"ride", work:"hive", learn:"learn" };
+type Tab = "services" | "account";
+type View = { service: ProviderType | null; tab: Tab };
 
-const SERVICE_ICONS = {merchant:ShoppingBag, food:Utensils, rider:Bike, car:CarFront, work:Building2, learn:GraduationCap, gas:Fuel, pharmacy:Stethoscope, studio:Clapperboard};
-
-type Tab = "services" | "workspace" | "account";
+function readView(): View {
+  const query = new URLSearchParams(window.location.search);
+  const service = query.get("service");
+  return { service: isProviderType(service) ? service : null, tab: query.get("tab") === "account" ? "account" : "services" };
+}
+function viewUrl(view: View) {
+  const query = new URLSearchParams(window.location.search);
+  query.delete("service"); query.delete("tab");
+  if (view.service) query.set("service", view.service);
+  if (view.tab === "account") query.set("tab", "account");
+  const search = query.toString();
+  return window.location.pathname + (search ? "?" + search : "");
+}
+function greeting() {
+  const hour = new Date().getHours();
+  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+}
 
 export default function ProviderHome() {
   const [token, setToken] = useState<string | null>(null);
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [directory, setDirectory] = useState<ProviderDirectory | null>(null);
   const [ready, setReady] = useState(false);
-  const [selected, setSelected] = useState<ProviderType | null>(null);
-  const [tab, setTab] = useState<Tab>("services");
+  const [view, setView] = useState<View>({ service: null, tab: "services" });
   const [query, setQuery] = useState("");
   const [linkedOnly, setLinkedOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const epoch = useRef(0);
+
+  // The selected service and tab live in the URL so reloads, links and Back work.
+  useEffect(() => {
+    const sync = () => setView(readView());
+    queueMicrotask(sync);
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  const navigate = useCallback((next: View, replace = false) => {
+    const url = viewUrl(next);
+    if (replace) window.history.replaceState(null, "", url); else window.history.pushState(null, "", url);
+    setView(next);
+  }, []);
+  const openService = useCallback((key: ProviderType) => navigate({ service: key, tab: "services" }), [navigate]);
+  const closeService = useCallback(() => navigate({ service: null, tab: view.tab }), [navigate, view.tab]);
 
   const invalidateRequests = useCallback(() => { ++epoch.current; }, []);
   const clearSession = useCallback(() => {
@@ -46,7 +75,9 @@ export default function ProviderHome() {
     sessionStorage.removeItem('peebee_merchant_selected');
     sessionStorage.removeItem('peebee_provider_zone');
     for (const key of Object.keys(sessionStorage)) if (key.startsWith('peebee_gas_')) sessionStorage.removeItem(key);
-    setToken(null); setUser(null); setDirectory(null); setSelected(null); setTab("services");
+    setToken(null); setUser(null); setDirectory(null);
+    window.history.replaceState(null, "", window.location.pathname);
+    setView({ service: null, tab: "services" });
     setBusy(false);
   }, []);
 
@@ -54,10 +85,7 @@ export default function ProviderHome() {
     const current = ++epoch.current;
     setBusy(true); setError("");
     try {
-      const [me, data] = await Promise.all([
-        api.me(),
-        api.providerAccounts(),
-      ]);
+      const [me, data] = await Promise.all([api.me(), api.providerAccounts()]);
       if (current !== epoch.current) return;
       if (localStorage.getItem('peebee_provider_user_id') === me.user.id) endServerPractice();
       else discardPracticeSession();
@@ -101,13 +129,12 @@ export default function ProviderHome() {
     await acceptSession(result);
   }, [acceptSession]);
 
-  const provider = PROVIDER_TYPES.find(type => type.key === selected);
-  const accounts = directory?.accounts.filter(account => account.type === selected) ?? [];
-
-  const visibleServices = PROVIDER_TYPES.filter(type => {
-    const matches = type.name.toLowerCase().includes(query.trim().toLowerCase()) || directory?.accounts.some(account => account.type === type.key && account.name.toLowerCase().includes(query.trim().toLowerCase()));
-    return matches && (!linkedOnly || directory?.accounts.some(account => account.type === type.key));
-  });
+  const signOut = async () => {
+    setBusy(true);
+    try { await api.logout(); clearSession(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not sign out."); }
+    finally { setBusy(false); }
+  };
 
   if (ready && !token) return <AccountLogin title="Your work, connected."
     description="One account for every service you provide on Peebee."
@@ -115,59 +142,169 @@ export default function ProviderHome() {
     register={async input => acceptSession(await api.register({...input, role: "customer"}))}
     renderGoogle={onNotice => <AccountGoogleButton signIn={googleSignIn} variant="pill" onNotice={onNotice} />} />;
 
-  const workspaceDetails = directory && provider ? <>
-          <div className="account-list">{accounts.map(account => <article key={`${account.id}:${account.membership}`} className="account-card">
-            <h2>{account.name}</h2><p>{account.membership} · {account.status.replaceAll("_", " ")}</p>
-            {directory.providerEnabled && directory.enabled[provider.key] && <a className="primary" href={`/${provider.key}?providerAccount=${encodeURIComponent(account.id)}&providerMembership=${encodeURIComponent(account.membership)}`}>Open workspace</a>}
-          </article>)}</div>
-          {!accounts.length && <p>{directory.discovery[provider.key] === "separate_login" ? "Fuel stations use a station code and PIN. Open the station workspace to connect your outlet." : directory.discovery[provider.key] === "upgrade_pending" ? "Account lookup is being upgraded. You can check your account in its workspace." : provider.key === "studio" ? "Open Creator Studio to set up your channel." : "No linked account was found for this service. Open its workspace to complete your provider setup."}</p>}
-          <div className="notice"><h2>Your service requirements</h2><p>{provider.key === "studio" ? "Use your existing Peebee identity to open a channel. Withdrawals follow the creator verification and payout rules in Admin." : "Each service keeps its own application, documents and approval. Your status in another service does not approve this account."}</p></div>
-          {directory.providerEnabled && directory.enabled[provider.key] ? <div className="provider-directory-actions"><a className="primary" href={`/onboarding?service=${provider.key}`}>Registration steps</a><a href={`/${provider.key}`}>Open service home</a></div> : <p className="notice">This service is currently unavailable. Availability is managed by Peebee Admin.</p>}
-  </> : null;
+  const loaded = !!directory && !!user;
+  const selected = loaded ? view.service : null;
+  const context = selected ? SERVICE_META[selected].label : view.tab === "account" ? "Account" : "Your services";
+  const linkedTypes = SERVICE_ORDER.filter(key => accountsFor(directory, key).length > 0);
+  const allLinked = directory?.accounts ?? [];
+  const approvedCount = allLinked.filter(account => statusChip(account.status).tone === "approved").length;
+  const needle = query.trim().toLowerCase();
+  const visible = SERVICE_ORDER.filter(key => {
+    const meta = SERVICE_META[key];
+    const definition = definitionOf(key);
+    const matches = !needle || meta.label.toLowerCase().includes(needle) || definition.name.toLowerCase().includes(needle) || meta.blurb.toLowerCase().includes(needle)
+      || accountsFor(directory, key).some(account => account.name.toLowerCase().includes(needle));
+    return matches && (!linkedOnly || accountsFor(directory, key).length > 0);
+  });
 
-  return <div className="app provider-host">
-    <ProviderHeader force service={selected ?? undefined} />
-    <main id="main">
-      {error && <div role="alert" className="notice">{error} {token && <button disabled={busy} onClick={() => void load(token)}>Try again</button>}</div>}
-      {!ready ? <p role="status">Loading…</p> : !directory || !user ? <section><h1>Your provider accounts</h1><p role="status">{busy ? "Loading your services…" : "Your accounts could not be loaded. Please try again."}</p><button onClick={() => { clearSession(); setBusy(false); }}>Sign out</button></section>
-        : (tab === "services" || tab === "workspace") ? <div className="provider-directory-layout"><section className={tab === "workspace" ? "provider-directory-behind-detail" : ""}>
-          <div className="provider-directory-intro"><p className="eyebrow">PEEBEE PROVIDER</p><h1>Your services</h1>
-          <p className="muted">Choose a service to continue. You can use more than one with the same Peebee identity.</p></div>
-          {!directory.providerEnabled && <p className="notice">The Provider app is awaiting activation by Peebee Admin.</p>}
-          <div className="provider-directory-controls"><Link className="provider-action" href="/onboarding">Become a provider</Link>
-            <label className="field-box provider-search"><Search size={18} aria-hidden /><input type="search" aria-label="Search services or accounts" placeholder="Search services or accounts" value={query} onChange={event => setQuery(event.target.value)} /></label>
-            <div className="provider-filters" aria-label="Filter workspaces"><button type="button" aria-pressed={!linkedOnly} onClick={() => setLinkedOnly(false)}>All services</button><button type="button" aria-pressed={linkedOnly} onClick={() => setLinkedOnly(true)}>Linked accounts</button></div>
-          </div>
-          {visibleServices.length === 0 && <p role="status">{query ? "No matching services or accounts." : "You have no linked accounts yet."}</p>}
-          <div className="service-grid">{visibleServices.map(type => {
-            const Icon = SERVICE_ICONS[type.key];
-            const mine = directory.accounts.filter(account => account.type === type.key);
-            return <button className="service" key={type.key} aria-pressed={selected === type.key} onClick={() => { setSelected(type.key); setTab("workspace"); }}>
-              <span className="provider-service-cover">
-                {SERVICE_PHOTOS[type.key] && <Image src={`/photos/hero-${SERVICE_PHOTOS[type.key]}.webp`} alt="" fill sizes="(min-width: 1100px) 300px, 50vw" />}
-                <span className="provider-service-icon"><Icon size={21} aria-hidden /></span>
-              </span>
-              <span className="provider-service-copy">
-              <span className="service-name">{type.name}<span aria-hidden="true">↗</span></span>
-              <span className="muted">{type.description}</span>
-              <span className="service-status">{!directory.enabled[type.key] ? "Currently unavailable" : mine.length ? `${mine.length} linked ${mine.length === 1 ? "account" : "accounts"}` : directory.discovery[type.key] === "separate_login" ? "Station sign-in" : directory.discovery[type.key] === "upgrade_pending" ? "Account lookup unavailable" : "Get started"}</span>
-              </span>
+  return <ProviderShell context={context} active={selected ?? (view.tab === "account" ? "account" : "home")} directory={directory} user={user} onOpenService={openService}
+    className={selected ? "pv-has-detail" : undefined}>
+    <main id="main" className="pv-main">
+      {error && <div role="alert" className="pv-alert"><span>{error}</span>{token && <button type="button" className="pv-text-button" disabled={busy} onClick={() => void load(token)}>Try again</button>}</div>}
+      {!ready || (!loaded && busy) ? <div className="pv-stack"><div className="pv-greeting"><span className="pv-skel pv-skel--title" /><span className="pv-skel pv-skel--short" /></div><SkeletonRows rows={3} label="Loading your services" /><SkeletonTiles /></div>
+      : !loaded ? <section className="pv-stack pv-empty">
+          <h1 className="pv-title">Your provider accounts</h1>
+          <p className="pv-muted">Your accounts could not be loaded. Please try again.</p>
+          <div className="pv-actions">{token && <button type="button" className="pv-button pv-button--primary" onClick={() => void load(token)}>Try again</button>}<button type="button" className="pv-button" onClick={() => { clearSession(); }}>Sign out</button></div>
+        </section>
+      : view.tab === "account" && !selected ? <AccountView user={user!} directory={directory!} busy={busy} onRefresh={() => token && void load(token)} onSignOut={() => void signOut()} onOpen={openService} />
+      : <>
+        <div className={`pv-stack${selected ? " pv-behind-detail" : ""}`}>
+          <section className="pv-greeting" aria-labelledby="pv-greeting-title">
+            <h1 id="pv-greeting-title" className="pv-title">{greeting()}, {user!.name.split(" ")[0]}</h1>
+            <p className="pv-summary">{allLinked.length
+              ? <><StatusDot tone={approvedCount ? "approved" : "pending"} />{allLinked.length} linked {allLinked.length === 1 ? "workspace" : "workspaces"}<span aria-hidden> · </span>{approvedCount ? `${approvedCount} approved` : "Awaiting approval"}</>
+              : <>Choose a service below to get started.</>}</p>
+          </section>
+          {!directory!.providerEnabled && <p className="pv-alert">The Provider app is awaiting activation by Peebee Admin.</p>}
+          {linkedTypes.length > 0 && <section aria-labelledby="pv-yours">
+            <div className="pv-section-head"><h2 id="pv-yours" className="pv-label">Your workspaces</h2></div>
+            <div className="pv-card pv-rows">{allLinked.slice().sort((a, b) => SERVICE_ORDER.indexOf(a.type) - SERVICE_ORDER.indexOf(b.type)).map(account => {
+              const meta = SERVICE_META[account.type]; const Icon = meta.icon; const chip = statusChip(account.status);
+              return <button type="button" key={`${account.type}:${account.id}:${account.membership}`} className="pv-row" onClick={() => openService(account.type)}>
+                <span className="pv-well"><Icon size={20} aria-hidden /></span>
+                <span className="pv-row-text"><strong>{account.name}</strong><small>{meta.label} · {membershipLabel(account.membership)}</small></span>
+                <StatusChip {...chip} /><ChevronRight size={18} aria-hidden className="pv-chevron" />
+              </button>;
+            })}</div>
+          </section>}
+          <section aria-labelledby="pv-all">
+            <div className="filter-row">
+              <label className="field-box pv-search"><Search size={18} aria-hidden /><input type="search" aria-label="Search services or accounts" placeholder="Search services…" value={query} onChange={event => setQuery(event.target.value)} /></label>
+              <div className="filter-bar pv-filter" aria-label="Filter services">
+                <button type="button" aria-pressed={!linkedOnly} onClick={() => setLinkedOnly(false)}>All</button>
+                <button type="button" aria-pressed={linkedOnly} onClick={() => setLinkedOnly(true)}>Linked</button>
+              </div>
+            </div>
+            <div className="pv-section-head"><h2 id="pv-all" className="pv-label">All services</h2><span className="pv-count">{visible.length} {visible.length === 1 ? "service" : "services"}</span></div>
+            {visible.length === 0 ? <p className="pv-card pv-empty-card" role="status">{needle ? "No matching services or accounts." : "You have no linked accounts yet."}</p>
+            : <div className="pv-tiles">{visible.map(key => {
+              const meta = SERVICE_META[key]; const Icon = meta.icon; const tone = serviceTone(directory, key);
+              const enabled = directory!.enabled[key];
+              return <button type="button" key={key} className={`pv-tile${key === "studio" ? " pv-tile--wide" : ""}`} aria-pressed={selected === key} onClick={() => openService(key)}>
+                <span className="pv-well"><Icon size={20} aria-hidden /></span>
+                <span className="pv-tile-text"><strong>{meta.label}<StatusDot tone={enabled ? tone : "muted"} label={!enabled ? "Unavailable" : tone === "approved" ? "Approved" : tone === "pending" ? "Pending review" : undefined} /></strong><small>{enabled ? meta.blurb : "Currently unavailable"}</small></span>
+                {key === "studio" && <span className="pv-tile-cta">Open<ChevronRight size={16} aria-hidden /></span>}
+              </button>;
+            })}</div>}
+            <Link className="pv-become" href="/onboarding"><Plus size={18} aria-hidden /><span><strong>Become a provider</strong><small>Register for another service with this account</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
+          </section>
+        </div>
+        {selected && <WorkspaceDetail key={selected} service={selected} directory={directory!} onClose={closeService} onOpen={openService} />}
+      </>}
+    </main>
+    {loaded && <nav aria-label="Provider navigation" className="pv-tabbar"><div className="pv-tabbar-inner">
+      <button type="button" aria-current={view.tab === "services" ? "page" : undefined} onClick={() => navigate({ service: null, tab: "services" })}><LayoutGrid size={20} aria-hidden /><span>Services</span></button>
+      <Link href="/studio"><Clapperboard size={20} aria-hidden /><span>Studio</span></Link>
+      <button type="button" aria-current={view.tab === "account" ? "page" : undefined} onClick={() => navigate({ service: null, tab: "account" })}><UserRound size={20} aria-hidden /><span>Account</span></button>
+    </div></nav>}
+  </ProviderShell>;
+}
+
+function WorkspaceDetail({ service, directory, onClose, onOpen }: { service: ProviderType; directory: ProviderDirectory; onClose: () => void; onOpen: (key: ProviderType) => void }) {
+  const meta = SERVICE_META[service]; const Icon = meta.icon; const definition = definitionOf(service);
+  const accounts = accountsFor(directory, service);
+  const [choice, setChoice] = useState(0);
+  const [showRequirements, setShowRequirements] = useState(false);
+  const available = directory.providerEnabled && directory.enabled[service];
+  const chosen = accounts[Math.min(choice, accounts.length - 1)];
+  const others = SERVICE_ORDER.filter(key => key !== service && accountsFor(directory, key).length > 0);
+  const jump = others.length ? others : SERVICE_ORDER.filter(key => key !== service).slice(0, 4);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    panel.current?.focus({ preventScroll: true });
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const emptyCopy = directory.discovery[service] === "separate_login" ? "Fuel stations use a station code and PIN. Open the station workspace to connect your outlet."
+    : directory.discovery[service] === "upgrade_pending" ? "Account lookup is being upgraded. You can check your account in its workspace."
+    : service === "studio" ? "Open Creator Studio to set up your channel."
+    : "No linked account was found for this service. Open its workspace to complete your provider setup.";
+
+  return <div className="pv-detail-layer" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="pv-detail" role="dialog" aria-modal="false" aria-labelledby="pv-detail-title" tabIndex={-1} ref={panel}>
+      <span className="pv-grabber" aria-hidden />
+      <nav className="pv-crumbs" aria-label="Breadcrumb"><button type="button" onClick={onClose}>Services</button><ChevronRight size={14} aria-hidden /><span aria-current="page">{meta.label}</span></nav>
+      <div className="pv-detail-head">
+        <span className="pv-well pv-well--lg"><Icon size={24} aria-hidden /></span>
+        <div><h2 id="pv-detail-title" className="pv-title pv-title--detail">{definition.name}</h2><p className="pv-muted">{accounts.length ? `${accounts.length} linked ${accounts.length === 1 ? "workspace" : "workspaces"}` : definition.description}</p></div>
+        <button type="button" className="pv-icon-button pv-detail-close" aria-label="Close" onClick={onClose}><X size={18} aria-hidden /></button>
+      </div>
+      {!available ? <p className="pv-alert">This service is currently unavailable. Availability is managed by Peebee Admin.</p> : <>
+        {accounts.length > 0 ? <>
+          <p className="pv-label" id="pv-choose">Choose a workspace</p>
+          <div className="pv-choices" role="radiogroup" aria-labelledby="pv-choose">{accounts.map((account, index) => {
+            const chip = statusChip(account.status);
+            return <button type="button" role="radio" aria-checked={chosen === account} key={`${account.id}:${account.membership}`} className="pv-choice" onClick={() => setChoice(index)}>
+              <span className="pv-avatar pv-avatar--square" aria-hidden>{initials(account.name)}</span>
+              <span className="pv-row-text"><strong>{account.name}</strong><small>{membershipLabel(account.membership)}</small></span>
+              <StatusChip {...chip} />
             </button>;
           })}</div>
-        </section>{provider && tab === "workspace" && <section className="provider-workspace-detail" aria-label={provider.name}>
-          <p className="eyebrow">YOUR WORKSPACE</p><h1>{provider.name}</h1><p className="muted">{provider.description}</p>
-          {workspaceDetails}
-        </section>}</div> : <section><p className="eyebrow">PEEBEE ACCOUNT</p><h1>{user.name}</h1>
-          <p className="muted">Your provider accounts share your Peebee identity. Each business or service keeps its own membership and approval.</p>
-          <p><Link href="/verify">Verify email or phone</Link></p>
-          <button disabled={busy || !token} onClick={() => { if (token) void load(token); }}>Refresh linked accounts</button>
-          <button className="text-button" disabled={busy} onClick={async () => { setBusy(true); try { await api.logout(); clearSession(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not sign out."); } finally { setBusy(false); } }}>Sign out</button>
-        </section>}
-    </main>
-    {token && user && <nav aria-label="Provider navigation" className="customer-nav"><div className="customer-nav-capsule">
-      <button aria-current={tab === "services" ? "page" : undefined} onClick={() => setTab("services")}><LayoutGrid size={18} aria-hidden />Services</button>
-      {provider && <button aria-current={tab === "workspace" ? "page" : undefined} onClick={() => setTab("workspace")}>{provider.name}</button>}
-      <button aria-current={tab === "account" ? "page" : undefined} onClick={() => setTab("account")}><UserRound size={18} aria-hidden />Account</button>
-    </div></nav>}
+          {chosen && <a className="pv-button pv-button--ink pv-button--block" href={workspaceHref(service, chosen)}>Open workspace<ArrowRight size={18} aria-hidden /></a>}
+          <a className="pv-button pv-button--quiet pv-button--block" href={`/onboarding?service=${service}`}><Plus size={17} aria-hidden />{meta.addLabel}</a>
+        </> : <>
+          <p className="pv-card pv-empty-card">{emptyCopy}</p>
+          <a className="pv-button pv-button--ink pv-button--block" href={`/${service}`}>Open {meta.label.toLowerCase()} workspace<ArrowRight size={18} aria-hidden /></a>
+          <a className="pv-button pv-button--quiet pv-button--block" href={`/onboarding?service=${service}`}>Registration steps</a>
+        </>}
+        <div className="pv-disclosure">
+          <button type="button" aria-expanded={showRequirements} aria-controls="pv-req" onClick={() => setShowRequirements(value => !value)}><FileText size={18} aria-hidden /><span>Registration requirements</span><ChevronDown size={18} aria-hidden className="pv-disclosure-icon" /></button>
+          {showRequirements && <div id="pv-req" className="pv-disclosure-body"><p>{service === "studio" ? "Use your existing Peebee identity to open a channel. Withdrawals follow the creator verification and payout rules in Admin." : "Each service keeps its own application, documents and approval. Your status in another service does not approve this account."}</p><a href={`/onboarding?service=${service}`}>View registration steps</a></div>}
+        </div>
+      </>}
+      {jump.length > 0 && <div className="pv-jump"><span>Jump to</span><div className="pv-pills">{jump.map(key => { const other = SERVICE_META[key]; const OtherIcon = other.icon; return <button type="button" key={key} className="pv-pill" onClick={() => onOpen(key)}><OtherIcon size={16} aria-hidden />{other.label}</button>; })}</div></div>}
+    </section>
+  </div>;
+}
+
+function AccountView({ user, directory, busy, onRefresh, onSignOut, onOpen }: { user: AuthUser; directory: ProviderDirectory; busy: boolean; onRefresh: () => void; onSignOut: () => void; onOpen: (key: ProviderType) => void }) {
+  const verified = isUserVerified(user);
+  const linked = SERVICE_ORDER.filter(key => accountsFor(directory, key).length > 0);
+  return <div className="pv-stack pv-narrow">
+    <h1 className="pv-title">Account</h1>
+    {/* Never show phone numbers on provider profiles. */}
+    <section className="pv-card pv-profile">
+      <span className="pv-avatar pv-avatar--lg" aria-hidden>{initials(user.name)}</span>
+      <div><h2>{user.name}</h2><p className="pv-muted">One Peebee identity for every service you provide.</p></div>
+    </section>
+    <Link href="/verify" className={`pv-card pv-verify${verified ? " is-verified" : ""}`}>
+      <span className="pv-well"><ShieldCheck size={22} aria-hidden /></span>
+      <span className="pv-row-text"><strong>Verification</strong><small>{verified ? "Your email or phone is verified." : "Verify your email or phone to register for services."}</small></span>
+      <StatusChip label={verified ? "Verified" : "Action needed"} tone={verified ? "approved" : "pending"} /><ChevronRight size={18} aria-hidden className="pv-chevron" />
+    </Link>
+    <section aria-labelledby="pv-linked">
+      <h2 id="pv-linked" className="pv-label">Linked services</h2>
+      {linked.length ? <div className="pv-card pv-rows">{linked.map(key => {
+        const meta = SERVICE_META[key]; const Icon = meta.icon; const count = accountsFor(directory, key).length;
+        return <button type="button" key={key} className="pv-row" onClick={() => onOpen(key)}><span className="pv-well"><Icon size={20} aria-hidden /></span><span className="pv-row-text"><strong>{meta.label}</strong><small>{count} {count === 1 ? "workspace" : "workspaces"}</small></span><StatusDot tone={serviceTone(directory, key)} /><ChevronRight size={18} aria-hidden className="pv-chevron" /></button>;
+      })}</div> : <p className="pv-card pv-empty-card">No linked services yet. <Link href="/onboarding">Become a provider</Link></p>}
+    </section>
+    <div className="pv-card pv-rows">
+      <Link href="/help" className="pv-row"><span className="pv-well"><CircleHelp size={20} aria-hidden /></span><span className="pv-row-text"><strong>Help &amp; support</strong></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
+      <button type="button" className="pv-row" disabled={busy} onClick={onRefresh}><span className="pv-well"><RefreshCw size={20} aria-hidden /></span><span className="pv-row-text"><strong>Refresh linked accounts</strong></span></button>
+      <button type="button" className="pv-row" disabled={busy} onClick={onSignOut}><span className="pv-well"><LogOut size={20} aria-hidden /></span><span className="pv-row-text"><strong>Sign out</strong></span></button>
+    </div>
   </div>;
 }

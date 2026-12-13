@@ -5,7 +5,9 @@ import { usePathname } from "next/navigation";
 import { Clapperboard, HandCoins, HeartHandshake, Home, ListVideo, PlusCircle, UserRound, Users } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { createApiClient, friendlyErrorMessage, type ChannelsPublicConfig } from "@peebee/shared";
-import { ProviderHeader, ProviderZone } from "@peebee/shared/provider-host";
+import { ProviderZone } from "@peebee/shared/provider-host";
+import { ProviderShell } from "../components/ProviderShell";
+import { SkeletonRows } from "../components/ui";
 import { clearProviderStudioSession, PROVIDER_STUDIO_TOKEN_KEY, PROVIDER_STUDIO_USER_KEY } from "@peebee/shared/provider-path";
 import { StudioRuntimeProvider } from "@peebee/shared/creator-studio/runtime";
 import { compressImage } from "@peebee/shared/creator-studio/image-compress";
@@ -71,11 +73,10 @@ function StudioShell({children}: {children: ReactNode}) {
     ...(config?.causes?.enabled ? [{href:"/studio/causes", label:"Causes", icon:HeartHandshake}] : []),
     {href:"/studio/profile", label:"Profile", icon:UserRound},
   ];
-  return <>
-    <ProviderHeader service="studio" force />
-    <main className="creator-provider-content">
-      {error ? <div role="alert"><p>{error}</p><button type="button" onClick={() => {setError("");setRetry(n => n + 1);}}>Try again</button></div>
-        : !config ? <p role="status">Loading Creator Studio…</p>
+  return <ProviderShell context="Creator Studio" active="studio" className="pv-studio">
+    <main id="main" className="creator-provider-content">
+      {error ? <div role="alert" className="pv-alert"><span>{error}</span><button type="button" className="pv-text-button" onClick={() => {setError("");setRetry(n => n + 1);}}>Try again</button></div>
+        : !config ? <SkeletonRows rows={3} label="Loading Creator Studio" />
         : !config.enabled ? <p role="status">Creator Studio is currently unavailable.</p>
         : <StudioRuntimeProvider value={{api, userName:sessionStorage.getItem(PROVIDER_STUDIO_USER_KEY) ?? "", provider:true, uploadPicture:uploadMedia, uploadAudio:uploadMedia, uploadKycDocument, uploadToProvider}}>
             {children}
@@ -91,7 +92,7 @@ function StudioShell({children}: {children: ReactNode}) {
         })}
       </div>
     </nav>}
-  </>;
+  </ProviderShell>;
 }
 
 export default function StudioLayout({children}: {children: ReactNode}) {
