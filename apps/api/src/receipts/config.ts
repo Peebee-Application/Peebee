@@ -1,5 +1,6 @@
 import { getSetting, setSetting } from "../lib/settings.js";
 import type { ReceiptStatus } from "./template.js";
+import { DEFAULT_ADDONS_CONFIG, normalizeAddonsConfig, type AddonsConfig } from "./addons.js";
 
 /** Admin → Settings → Transaction receipts. Stored as one JSON setting (transaction_receipts). */
 export type ReceiptConfig = {
@@ -16,6 +17,12 @@ export type ReceiptConfig = {
   lookbackHours: number;
   /** Send receipts for sandbox (test) transactions too. */
   includeSandbox: boolean;
+  /** Item, product, course and campaign pictures in the email. */
+  images: boolean;
+  /** A static route map on ride and delivery receipts (needs a Google, Mapbox or MapTiler key; otherwise a route card). */
+  routeMap: boolean;
+  /** Upsells, cross-sells, discounts and special offers inside receipts. */
+  addons: AddonsConfig;
 };
 
 /** Pending is off by default: most mobile-money prompts settle within a minute, and a pending email right before the
@@ -30,6 +37,9 @@ export const DEFAULT_RECEIPT_CONFIG: ReceiptConfig = {
   abandonAfterMinutes: 60,
   lookbackHours: 6,
   includeSandbox: false,
+  images: true,
+  routeMap: true,
+  addons: DEFAULT_ADDONS_CONFIG,
 };
 
 const clampInt = (v: unknown, min: number, max: number, fallback: number) => {
@@ -51,6 +61,9 @@ export function normalizeReceiptConfig(raw: unknown): ReceiptConfig {
     abandonAfterMinutes: Math.max(pendingAfterMinutes + 1, clampInt(src.abandonAfterMinutes, 2, 10080, DEFAULT_RECEIPT_CONFIG.abandonAfterMinutes)),
     lookbackHours: clampInt(src.lookbackHours, 1, 72, DEFAULT_RECEIPT_CONFIG.lookbackHours),
     includeSandbox: bool("includeSandbox"),
+    images: bool("images"),
+    routeMap: bool("routeMap"),
+    addons: normalizeAddonsConfig(src.addons),
   };
 }
 
@@ -62,8 +75,9 @@ export async function getReceiptConfig(): Promise<ReceiptConfig> {
   }
 }
 
-export async function saveReceiptConfig(patch: Partial<ReceiptConfig>): Promise<ReceiptConfig> {
-  const next = normalizeReceiptConfig({ ...(await getReceiptConfig()), ...patch });
+export async function saveReceiptConfig(patch: Partial<Omit<ReceiptConfig, "addons">> & { addons?: Partial<AddonsConfig> }): Promise<ReceiptConfig> {
+  const current = await getReceiptConfig();
+  const next = normalizeReceiptConfig({ ...current, ...patch, addons: { ...current.addons, ...(patch.addons ?? {}) } });
   await setSetting("transaction_receipts", JSON.stringify(next));
   return next;
 }

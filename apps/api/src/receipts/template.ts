@@ -6,7 +6,23 @@
 export type ReceiptStatus = "successful" | "pending" | "abandoned" | "unsuccessful";
 export const RECEIPT_STATUSES: ReceiptStatus[] = ["successful", "pending", "abandoned", "unsuccessful"];
 
-export type ReceiptLine = { label: string; amount?: number; value?: string };
+import type { ReceiptAddon } from "./addons.js";
+
+export type ReceiptLine = { label: string; amount?: number; value?: string; imageUrl?: string | null };
+export type ReceiptRoute = { pickup: string; dropoff: string; distanceKm?: number | null; mapUrl?: string | null };
+export type ReceiptImage = { url: string; alt: string };
+
+/** Absolute https URL for an image or link, or null. Relative paths resolve against peebee.online (or the given base). */
+export function absoluteUrl(raw: unknown, base = "https://peebee.online"): string | null {
+  if (typeof raw !== "string") return null;
+  const u = raw.trim();
+  if (!u || /["'<>\s]/.test(u)) return null;
+  if (/^https:\/\//i.test(u)) return u;
+  if (/^http:\/\//i.test(u)) return "https://" + u.slice(7);
+  if (u.startsWith("//")) return "https:" + u;
+  if (u.startsWith("/")) return base.replace(/\/$/, "") + u;
+  return null;
+}
 
 export type ReceiptInput = {
   status: ReceiptStatus;
@@ -20,6 +36,12 @@ export type ReceiptInput = {
   at: string | Date;
   lines?: ReceiptLine[];
   sandbox?: boolean;
+  /** The main picture: the dish, product, course, campaign or channel. */
+  hero?: ReceiptImage | null;
+  /** Rides and deliveries: pickup to drop-off, with a static map when one is available. */
+  route?: ReceiptRoute | null;
+  /** Dynamic addons (upsells, cross-sells, discounts, special offers), already filtered for this receipt. */
+  addons?: ReceiptAddon[];
 };
 
 const INK = "#0A0A0A";
@@ -92,8 +114,47 @@ export function renderReceipt(input: ReceiptInput): { subject: string; html: str
   const lines = (input.lines ?? []).filter((l) => l.label);
   const lineValue = (l: ReceiptLine) => (l.amount != null ? formatUgx(l.amount, currency) : l.value ?? "");
 
+  const hero = input.hero ? absoluteUrl(input.hero.url) : null;
+  const route = input.route && (input.route.pickup || input.route.dropoff) ? input.route : null;
+  const mapUrl = route ? absoluteUrl(route.mapUrl) : null;
+  const addons = (input.addons ?? []).filter((a) => a.title);
+  const img = (url: string, alt: string, w: number, h: number, radius: number) =>
+    '<img src="' + escapeHtml(url) + '" alt="' + escapeHtml(alt) + '" width="' + w + '" height="' + h + '" style="display:block;width:' + w + 'px;max-width:100%;height:' + h + 'px;border:0;outline:none;border-radius:' + radius + 'px;object-fit:cover;background:' + CREAM + ';">';
+  const heroHtml = hero ? '<div style="margin:0 0 20px;">' + img(hero, input.hero!.alt || input.module, 510, 220, 12) + '</div>' : "";
+  const routeHtml = !route ? "" :
+    '<div style="margin:0 0 20px;border:1px solid ' + FAINT + ';border-radius:12px;overflow:hidden;background:' + CREAM + ';">' +
+    (mapUrl ? img(mapUrl, "Route from " + route.pickup + " to " + route.dropoff, 510, 238, 0) : "") +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:12px 14px;">' +
+    '<tr><td width="18" style="vertical-align:top;padding:4px 0;"><span style="display:inline-block;width:10px;height:10px;border-radius:5px;background:' + INK + ';"></span></td><td style="font-size:14px;color:' + INK + ';padding:2px 0;"><span style="color:' + MUTED + ';font-size:12px;">Pickup</span><br>' + escapeHtml(route.pickup || "Pickup point") + '</td></tr>' +
+    '<tr><td width="18" style="vertical-align:top;padding:4px 0;"><span style="display:inline-block;width:10px;height:10px;border-radius:5px;background:' + GOLD + ';"></span></td><td style="font-size:14px;color:' + INK + ';padding:2px 0;"><span style="color:' + MUTED + ';font-size:12px;">Drop-off</span><br>' + escapeHtml(route.dropoff || "Drop-off point") + '</td></tr>' +
+    (route.distanceKm && route.distanceKm > 0 ? '<tr><td></td><td style="font-size:12px;color:' + MUTED + ';padding-top:4px;">' + route.distanceKm.toFixed(1) + ' km</td></tr>' : "") +
+    '</table></div>';
+  const ADDON_LABEL: Record<string, string> = { upsell: "Recommended", cross_sell: "You might also like", discount: "Discount", special_offer: "Special offer" };
+  const addonsHtml = !addons.length ? "" :
+    '<tr><td style="background:' + SURFACE + ';padding:4px 24px 8px;border-left:1px solid ' + FAINT + ';border-right:1px solid ' + FAINT + ';">' +
+    '<p style="margin:12px 0 10px;font-size:13px;font-weight:700;letter-spacing:0.4px;text-transform:uppercase;color:' + MUTED + ';">For you</p>' +
+    addons.map((a) => {
+      const pic = absoluteUrl(a.imageUrl);
+      const cta = a.ctaLabel ? absoluteUrl(a.ctaUrl) : null;
+      return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 10px;background:' + CREAM + ';border:1px solid ' + FAINT + ';border-radius:12px;"><tr>' +
+        (pic ? '<td width="80" style="padding:12px 0 12px 12px;vertical-align:top;">' + img(pic, a.title, 68, 68, 10) + '</td>' : "") +
+        '<td style="padding:12px 14px;vertical-align:top;">' +
+        '<span style="display:inline-block;font-size:11px;font-weight:700;letter-spacing:0.4px;text-transform:uppercase;color:' + GOLD + ';">' + escapeHtml(ADDON_LABEL[a.type] ?? "Offer") + '</span>' +
+        '<p style="margin:2px 0 4px;font-size:15px;font-weight:700;color:' + INK + ';">' + escapeHtml(a.title) + '</p>' +
+        (a.body ? '<p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:' + INK + ';">' + escapeHtml(a.body) + '</p>' : "") +
+        (a.promoCode ? '<p style="margin:0 0 8px;font-size:13px;color:' + INK + ';">Use code <span style="display:inline-block;padding:3px 8px;border:1px dashed ' + GOLD + ';border-radius:6px;background:' + SURFACE + ';font-weight:800;letter-spacing:1px;">' + escapeHtml(a.promoCode) + '</span></p>' : "") +
+        (cta ? '<a href="' + escapeHtml(cta) + '" style="display:inline-block;padding:8px 14px;border-radius:999px;background:' + INK + ';color:' + CREAM + ';font-size:13px;font-weight:700;text-decoration:none;">' + escapeHtml(a.ctaLabel!) + '</a>' : "") +
+        '</td></tr></table>';
+    }).join("") + '</td></tr>';
+
   const row = (k: string, v: string, strong = false) =>
     `<tr><td style="padding:8px 0;color:${MUTED};font-size:14px;">${escapeHtml(k)}</td><td style="padding:8px 0;text-align:right;color:${INK};font-size:14px;${strong ? "font-weight:700;" : ""}">${escapeHtml(v)}</td></tr>`;
+
+  const lineRow = (l: ReceiptLine) => {
+    const pic = absoluteUrl(l.imageUrl);
+    if (!pic) return row(l.label, lineValue(l));
+    return '<tr><td style="padding:8px 0;color:' + INK + ';font-size:14px;"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="56" style="vertical-align:middle;">' + img(pic, l.label, 44, 44, 8) + '</td><td style="vertical-align:middle;font-size:14px;color:' + INK + ';">' + escapeHtml(l.label) + '</td></tr></table></td><td style="padding:8px 0;text-align:right;color:' + INK + ';font-size:14px;vertical-align:middle;">' + escapeHtml(lineValue(l)) + '</td></tr>';
+  };
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(subject)}</title></head>
 <body style="margin:0;padding:0;background:${CREAM};font-family:Roboto,Helvetica,Arial,sans-serif;color:${INK};">
@@ -106,16 +167,19 @@ export function renderReceipt(input: ReceiptInput): { subject: string; html: str
   </tr></table>
 </td></tr>
 <tr><td style="background:${SURFACE};padding:28px 24px 8px;border-left:1px solid ${FAINT};border-right:1px solid ${FAINT};">
+  ${heroHtml}
   <span style="display:inline-block;padding:6px 12px;border-radius:999px;background:${copy.pillBg};color:${copy.pillFg};font-size:12px;font-weight:700;letter-spacing:0.4px;text-transform:uppercase;border:1px solid ${FAINT};">${copy.pill}</span>
   <h1 style="margin:16px 0 4px;font-size:24px;line-height:1.25;color:${INK};">${escapeHtml(copy.heading)}</h1>
   <p style="margin:0 0 16px;font-size:36px;font-weight:800;color:${INK};">${escapeHtml(amount)}</p>
   <p style="margin:0 0 4px;font-size:15px;line-height:1.6;">${escapeHtml(greeting)}</p>
   <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:${INK};">${escapeHtml(copy.message)}</p>
+  ${routeHtml}
   ${input.sandbox ? `<p style="margin:0 0 16px;padding:10px 12px;border-radius:10px;background:${CREAM};font-size:13px;">Sandbox test transaction. No real money moved.</p>` : ""}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid ${FAINT};">${details.map(([k, v]) => row(k, v)).join("")}</table>
-  ${lines.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid ${FAINT};margin-top:8px;">${lines.map((l) => row(l.label, lineValue(l))).join("")}</table>` : ""}
+  ${lines.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid ${FAINT};margin-top:8px;">${lines.map((l) => lineRow(l)).join("")}</table>` : ""}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:2px solid ${INK};margin-top:8px;">${row("Total", amount, true)}</table>
 </td></tr>
+${addonsHtml}
 <tr><td style="background:${SURFACE};padding:8px 24px 28px;border:1px solid ${FAINT};border-top:0;border-radius:0 0 16px 16px;">
   <p style="margin:12px 0 0;font-size:13px;line-height:1.6;color:${MUTED};">Questions about this transaction? Reply from the Help section in the Peebee app and quote reference <strong style="color:${INK};">${escapeHtml(input.reference)}</strong>.</p>
 </td></tr>
@@ -134,8 +198,14 @@ export function renderReceipt(input: ReceiptInput): { subject: string; html: str
     "",
     `Amount: ${amount}`,
     ...details.map(([k, v]) => `${k}: ${v}`),
+    ...(route ? ["", "Pickup: " + (route.pickup || "Pickup point"), "Drop-off: " + (route.dropoff || "Drop-off point"), ...(route.distanceKm && route.distanceKm > 0 ? ["Distance: " + route.distanceKm.toFixed(1) + " km"] : [])] : []),
     ...(lines.length ? ["", ...lines.map((l) => `${l.label}: ${lineValue(l)}`)] : []),
     `Total: ${amount}`,
+    ...(addons.length ? ["", "For you", ...addons.flatMap((a) => [
+      "- " + a.title + (a.body ? ": " + a.body : ""),
+      ...(a.promoCode ? ["  Code: " + a.promoCode] : []),
+      ...(a.ctaLabel && absoluteUrl(a.ctaUrl) ? ["  " + a.ctaLabel + ": " + absoluteUrl(a.ctaUrl)] : []),
+    ])] : []),
     "",
     `Questions? Use Help in the Peebee app and quote reference ${input.reference}.`,
     "Peebee · peebee.online",

@@ -19,7 +19,9 @@ import { hasTable } from "../lib/schema.js";
 import { isD1Overloaded } from "../lib/d1-load.js";
 import { keepAliveAfterResponse } from "../wallet/alerts.js";
 import { getReceiptConfig, receiptStatusOn, type ReceiptConfig } from "./config.js";
-import { parseDbTime, renderReceipt, type ReceiptLine, type ReceiptStatus } from "./template.js";
+import { parseDbTime, renderReceipt, type ReceiptImage, type ReceiptLine, type ReceiptRoute, type ReceiptStatus } from "./template.js";
+import { resolveAddons } from "./addons.js";
+import { absoluteImageUrl, routeMapUrl, signedImageUrl } from "./visuals.js";
 
 type Row = Record<string, unknown>;
 
@@ -41,6 +43,10 @@ export type ReceiptRecord = {
   updatedAt: string;
   failureCode?: string | null;
   lines?: ReceiptLine[];
+  hero?: ReceiptImage | null;
+  route?: ReceiptRoute | null;
+  /** The raw source row, for enrichment (item pictures, route). */
+  meta?: Row;
 };
 
 type Source = {
@@ -114,6 +120,7 @@ function base(type: string, row: Row, extra: Partial<ReceiptRecord> & { module: 
     createdAt: str(row.created_at),
     updatedAt: str(row.updated_at || row.created_at),
     failureCode: strOrNull(row.failure_code),
+    meta: row,
     ...extra,
   };
 }
@@ -130,7 +137,8 @@ export const SOURCES: Source[] = [
     sql: `SELECT p.id, o.customer_id AS user_id, COALESCE(u.email, g.email) AS email, COALESCE(u.name, g.name) AS name, p.amount,
             p.status AS raw_status, o.type AS order_type, o.is_ride, o.restaurant_id, o.laundry_job_id, o.id AS reference,
             CASE WHEN p.provider = 'wallet' THEN 'wallet' ELSE COALESCE(p.network, p.provider) END AS method,
-            o.environment, p.created_at, p.updated_at, o.delivery_fee, o.destination_area,
+            o.environment, p.created_at, p.updated_at, o.delivery_fee, o.destination_area, o.list_id, o.store_id,
+            o.pickup_lat, o.pickup_lng, o.destination_lat, o.destination_lng, o.pickup_address, o.pickup_area, o.destination_address, o.distance_km,
             (SELECT po.failure_code FROM provider_operations po WHERE po.business_id = p.id ORDER BY po.created_at DESC LIMIT 1) AS failure_code
           FROM payments p JOIN orders o ON o.id = p.order_id LEFT JOIN users u ON u.id = o.customer_id
           LEFT JOIN guest_orders g ON g.order_id = o.id
@@ -178,7 +186,7 @@ export const SOURCES: Source[] = [
     stampExpr: "sp.updated_at",
     sql: `SELECT sp.id, NULL AS user_id, b.customer_email AS email, b.customer_name AS name, sp.amount_ugx AS amount, sp.status AS raw_status,
             COALESCE(b.booking_code, b.id) AS reference, COALESCE(sp.rail, sp.provider) AS method, sp.environment, sp.created_at, sp.updated_at,
-            sp.kind, b.scheduled_date, b.scheduled_time
+            sp.kind, b.scheduled_date, b.scheduled_time, b.service_id, b.business_id
           FROM service_payments sp JOIN service_bookings b ON b.id = sp.booking_id WHERE sp.kind != 'refund' AND {where}`,
     toRecord: (row) => base("service_payment", row, {
       module: "Services booking",
@@ -215,7 +223,7 @@ export const SOURCES: Source[] = [
     idExpr: "pc.id",
     stampExpr: "pc.updated_at",
     sql: `SELECT pc.id, pc.user_id, u.email, u.name, pc.amount, pc.status AS raw_status, COALESCE(pc.reference, pc.id) AS reference, pc.method,
-            pc.environment, pc.created_at, pc.updated_at, pc.tier, pc.billing_cycle, pc.list_price, pc.credit, pc.failure
+            pc.environment, pc.created_at, pc.updated_at, pc.tier, pc.billing_cycle, pc.list_price, pc.credit, pc.failure, pc.store_id
           FROM plan_checkouts pc JOIN users u ON u.id = pc.user_id WHERE pc.amount > 0 AND {where}`,
     toRecord: (row) => {
       const lines: ReceiptLine[] = [];
@@ -239,7 +247,7 @@ export const SOURCES: Source[] = [
     stampExpr: "d.updated_at",
     sql: `SELECT d.id, d.donor_id AS user_id, u.email, COALESCE(u.name, d.donor_name) AS name, (d.amount_ugx + COALESCE(d.tip_ugx, 0) + COALESCE(d.fee_ugx, 0)) AS amount,
             d.amount_ugx AS gift, d.tip_ugx, d.fee_ugx, d.status AS raw_status, COALESCE(d.code, d.id) AS reference, COALESCE(d.method, d.provider) AS method,
-            d.environment, d.created_at, d.updated_at
+            d.environment, d.created_at, d.updated_at, d.cause_id
           FROM donations d LEFT JOIN users u ON u.id = d.donor_id WHERE {where}`,
     toRecord: (row) => {
       const lines: ReceiptLine[] = [{ label: "Donation", amount: num(row.gift) }];
@@ -256,7 +264,7 @@ export const SOURCES: Source[] = [
     idExpr: "(cs.id || ':' || COALESCE(cs.renewals, 0))",
     stampExpr: "cs.updated_at",
     sql: `SELECT (cs.id || ':' || COALESCE(cs.renewals, 0)) AS id, cs.user_id, u.email, u.name, cs.price_ugx AS amount, cs.status AS raw_status,
-            cs.id AS reference, NULL AS method, cs.environment, cs.created_at, cs.updated_at, cs.period_days, cs.current_period_end
+            cs.id AS reference, NULL AS method, cs.environment, cs.created_at, cs.updated_at, cs.period_days, cs.current_period_end, cs.channel_id
           FROM channel_subscriptions cs JOIN users u ON u.id = cs.user_id WHERE cs.price_ugx > 0 AND {where}`,
     toRecord: (row) => base("channel_subscription", row, {
       module: "Channels", title: "Channel subscription",
@@ -281,7 +289,7 @@ export const SOURCES: Source[] = [
     idExpr: "ep.id",
     stampExpr: "ep.created_at",
     sql: `SELECT ep.id, ep.buyer_id AS user_id, u.email, u.name, ep.price_ugx AS amount, ep.status AS raw_status, ep.id AS reference,
-            CASE WHEN ep.wallet_source IS NOT NULL THEN 'wallet' ELSE NULL END AS method, ep.environment, ep.created_at, ep.created_at AS updated_at
+            CASE WHEN ep.wallet_source IS NOT NULL THEN 'wallet' ELSE NULL END AS method, ep.environment, ep.created_at, ep.created_at AS updated_at, ep.course_id
           FROM edu_creator_purchases ep JOIN users u ON u.id = ep.buyer_id WHERE ep.price_ugx > 0 AND {where}`,
     toRecord: (row) => base("learn_purchase", row, { module: "Peebee Learn", title: "Course purchase" }),
     status: successOnly(["settled", "refunded"]),
@@ -346,6 +354,98 @@ export async function loadReceiptRecord(type: string, id: string): Promise<Recei
 
 export type DispatchOutcome = "sent" | "duplicate" | "disabled" | "not_ready" | "no_email" | "no_provider" | "superseded" | "sandbox" | "failed" | "no_status";
 
+const one = async (sql: string, args: (string | number | null)[]): Promise<Row | undefined> => {
+  try { return (await db.execute({ sql, args })).rows[0] as Row | undefined; } catch { return undefined; }
+};
+const pt = (lat: unknown, lng: unknown) => ({ lat: Number(lat), lng: Number(lng) });
+const hasCoords = (lat: unknown, lng: unknown) => lat != null && lng != null && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+
+/**
+ * Pictures and route for one receipt: dish and product photos on order lines, the course cover, the service,
+ * campaign, channel or store picture, and the ride or delivery route. Best effort: a missing table, column or image
+ * just leaves the picture out.
+ */
+export async function enrichRecord(record: ReceiptRecord, opts: { images: boolean; routeMap: boolean }): Promise<ReceiptRecord> {
+  const m = record.meta ?? {};
+  try {
+    if (record.sourceType === "order_payment") {
+      const isRoute = record.module === "Ride" || record.module === "Delivery";
+      if (isRoute) {
+        const pickup = str(m.pickup_address || m.pickup_area);
+        const dropoff = str(m.destination_address || m.destination_area);
+        if (pickup || dropoff) {
+          const mapUrl = opts.routeMap && hasCoords(m.pickup_lat, m.pickup_lng) && hasCoords(m.destination_lat, m.destination_lng)
+            ? await routeMapUrl(pt(m.pickup_lat, m.pickup_lng), pt(m.destination_lat, m.destination_lng)) : null;
+          record.route = { pickup, dropoff, distanceKm: m.distance_km != null ? num(m.distance_km) : null, mapUrl };
+          record.lines = (record.lines ?? []).filter((l) => l.label !== "Destination");
+        }
+      }
+      if (m.list_id && record.module !== "Ride") {
+        let items: Row[] = [];
+        try {
+          items = (await db.execute({
+            sql: `SELECT li.name, li.quantity, li.unit_price, li.source_menu_item_id, mi.photo_key, sp.image_url
+                  FROM list_items li LEFT JOIN menu_items mi ON mi.id = li.source_menu_item_id LEFT JOIN store_products sp ON sp.id = li.source_product_id
+                  WHERE li.list_id = ? ORDER BY li.created_at LIMIT 8`,
+            args: [str(m.list_id)],
+          })).rows as Row[];
+        } catch { items = []; }
+        const itemLines: ReceiptLine[] = [];
+        for (const it of items) {
+          const qty = Math.max(1, num(it.quantity) || 1);
+          const image = !opts.images ? null
+            : it.photo_key && it.source_menu_item_id ? await signedImageUrl("menu_item", str(it.source_menu_item_id))
+            : absoluteImageUrl(it.image_url);
+          itemLines.push({ label: `${qty} × ${str(it.name) || "Item"}`, ...(num(it.unit_price) > 0 ? { amount: num(it.unit_price) * qty } : { value: "" }), imageUrl: image });
+        }
+        if (itemLines.length) record.lines = [...itemLines, ...(record.lines ?? [])];
+        if (opts.images) {
+          const first = itemLines.find((l) => l.imageUrl);
+          if (first?.imageUrl) record.hero = { url: first.imageUrl, alt: first.label.replace(/^\d+ × /, "") };
+          else if (m.restaurant_id) {
+            const r = await one("SELECT name, cover_key, logo_key FROM restaurants WHERE id = ?", [str(m.restaurant_id)]);
+            if (r && (r.cover_key || r.logo_key)) record.hero = { url: await signedImageUrl("restaurant_cover", str(m.restaurant_id)), alt: str(r.name) || "Restaurant" };
+          } else if (m.store_id) {
+            const st = await one("SELECT name, banner_url, logo_url FROM stores WHERE id = ?", [str(m.store_id)]);
+            const url = absoluteImageUrl(st?.banner_url) ?? absoluteImageUrl(st?.logo_url);
+            if (url) record.hero = { url, alt: str(st?.name) || "Store" };
+          }
+        }
+      }
+      return record;
+    }
+    if (!opts.images) return record;
+    if (record.sourceType === "learn_purchase" && m.course_id) {
+      const c = await one("SELECT title, cover_key FROM edu_courses WHERE id = ?", [str(m.course_id)]);
+      if (c?.title) record.title = str(c.title);
+      if (c?.cover_key) record.hero = { url: await signedImageUrl("edu_course", str(m.course_id)), alt: str(c.title) || "Course" };
+    } else if (record.sourceType === "service_payment") {
+      const o = await one("SELECT title, image_url FROM service_offerings WHERE id = ?", [str(m.service_id)]);
+      const b = o?.image_url ? undefined : await one("SELECT name, logo_url, banner_url FROM service_businesses WHERE id = ?", [str(m.business_id)]);
+      if (o?.title) record.title = str(o.title);
+      const url = absoluteImageUrl(o?.image_url) ?? absoluteImageUrl(b?.banner_url) ?? absoluteImageUrl(b?.logo_url);
+      if (url) record.hero = { url, alt: str(o?.title) || "Service" };
+    } else if (record.sourceType === "donation" && m.cause_id) {
+      const c = await one("SELECT title, cover_url FROM causes WHERE id = ?", [str(m.cause_id)]);
+      if (c?.title) record.title = str(c.title);
+      const url = absoluteImageUrl(c?.cover_url);
+      if (url) record.hero = { url, alt: str(c?.title) || "Campaign" };
+    } else if (record.sourceType === "channel_subscription" && m.channel_id) {
+      const c = await one("SELECT display_name, banner_url, avatar_url FROM channels WHERE id = ?", [str(m.channel_id)]);
+      if (c?.display_name) record.title = `${str(c.display_name)} subscription`;
+      const url = absoluteImageUrl(c?.banner_url) ?? absoluteImageUrl(c?.avatar_url);
+      if (url) record.hero = { url, alt: str(c?.display_name) || "Channel" };
+    } else if (record.sourceType === "plan_checkout" && m.store_id) {
+      const st = await one("SELECT name, banner_url, logo_url FROM stores WHERE id = ?", [str(m.store_id)]);
+      const url = absoluteImageUrl(st?.banner_url) ?? absoluteImageUrl(st?.logo_url);
+      if (url) record.hero = { url, alt: str(st?.name) || "Store" };
+    }
+  } catch (err) {
+    console.warn("receipt enrichment skipped", err);
+  }
+  return record;
+}
+
 let htmlSendCount = 0;
 /** Tests read how many emails actually went out. */
 export function receiptSendCountForTests(): number { return htmlSendCount; }
@@ -377,7 +477,10 @@ export async function dispatchReceipt(record: ReceiptRecord, status: ReceiptStat
     });
     if ((claim.rowsAffected ?? 0) === 0) return "duplicate";
     if (!email) return "no_email";
+    await enrichRecord(record, { images: config.images, routeMap: config.routeMap });
+    const addons = resolveAddons(config.addons, { module: record.module, status });
     const { subject, html, text } = renderReceipt({
+      hero: config.images ? record.hero : null, route: record.route, addons,
       status, amount: record.amount, reference: record.reference, module: record.module, title: record.title, customerName: record.name,
       method: record.method, at: status === "successful" || status === "unsuccessful" ? record.updatedAt || record.createdAt : record.createdAt,
       lines: record.lines, sandbox: record.environment === "sandbox",

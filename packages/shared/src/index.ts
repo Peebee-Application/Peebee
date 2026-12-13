@@ -15,7 +15,7 @@ export type { PaymentRail as PaymentRailValue } from "./payment-rail.js";
 export { createApiClient, ApiError, friendlyErrorMessage } from "./api-client.js";
 export type { ApiValidationIssue, PharmacyPrescription, PharmacyQuoteItem, FoodNearbyItem, FoodSignatureDish, PracticeWorldStatus, PracticeWorldCounts, CardInput, PaymentNextAction, PaymentOptions, CardContinueInput } from "./api-client.js";
 export type { CreateApiClientOptions, ApiClient } from "./api-client.js";
-export type { TransactionReceiptConfig, TransactionReceiptStatus, TransactionReceiptsOverview } from "./api-client.js";
+export type { TransactionReceiptConfig, TransactionReceiptStatus, TransactionReceiptsOverview, TransactionReceiptAddons, TransactionReceiptAddonItem, TransactionReceiptAddonType } from "./api-client.js";
 export { CallEngine } from "./call-engine.js";
 export type { CallEngineState, CallEnginePhase, CallEngineOptions } from "./call-engine.js";
 export { isRiderProfileComplete, isUserVerified, isProSubscriptionCurrent, MATCHING_MODE_LABELS, MATCHING_MODE_DESCRIPTIONS, GEMINI_TTS_VOICES, DEFAULT_GEMINI_VOICE } from "./domain.js";

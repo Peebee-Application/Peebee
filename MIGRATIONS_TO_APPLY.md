@@ -17,6 +17,7 @@ options on in Admin → Settings → Commerce options. The code keeps working wi
 | `apps/api/src/db/migrations/0149_demo_accounts.sql` | Test accounts that live only in the sandbox and practice: `users.is_demo`. A marked account is left out of live matching and live lists and stays available in the sandbox and in practice. Nothing changes until an account is marked (see below); without the migration, accounts are told apart by id prefix only |
 | `apps/api/src/db/migrations/0150_support_chat.sql` | Website support chat: chats and messages for the AI assistant and the hand-over to the support team (Admin → Support chat). Until it is applied the website chat keeps its built-in demo replies and the inbox shows "migration pending" |
 | `apps/api/src/db/migrations/0160_product_options.sql` | Product options: a third option per product, swatch colours and images for option values, and per-variant barcode and order. Until it is applied merchants can build products with up to two options and swatch colours come from named colours only |
+| `apps/api/src/db/migrations/0193_transaction_receipts.sql` | Automated transaction receipts (Admin → Settings → Transaction receipts): the once-per-status receipt log plus small updated_at indexes for the receipt sweep. Until applied, no receipt email is sent and every payment, order and subscription flow works exactly as before |
 
 After applying 0149, mark the hand-made test accounts (check the list first, then run it):
 
@@ -67,4 +68,3 @@ the Admin → Commerce options page — an option whose migration is missing is 
 
 Known shared numbers (`0012`, `0013`, `0042`, `0043`, `0090`, `0107`, `0132`) pre-date this list and are already
 applied; do not rename them. `src/db/migrations.test.ts` stops any new number being reused.
-| `apps/api/src/db/migrations/0193_transaction_receipts.sql` | Automated transaction receipts (Admin → Settings → Transaction receipts): the once-per-status receipt log plus small updated_at indexes for the receipt sweep. Until applied, no receipt email is sent and every payment, order and subscription flow works exactly as before |

@@ -8,6 +8,10 @@ import { DEFAULT_RECEIPT_CONFIG, normalizeReceiptConfig, receiptStatusOn, saveRe
 import { flushReceipts, loadReceiptRecord, orderModuleLabel, RECEIPT_SOURCE_TYPES, receiptFor, scheduleReceipt, sweepReceipts } from "./dispatcher.js";
 import { formatEat, formatUgx, RECEIPT_STATUSES, renderReceipt } from "./template.js";
 import { settleCustomerTopup } from "../wallet/topup-settle.js";
+import app from "../app.js";
+import { normalizeAddonsConfig, resolveAddons } from "./addons.js";
+import { absoluteUrl } from "./template.js";
+import { buildRouteMapUrl, encodePolyline, signedImageUrl, verifyImageSignature } from "./visuals.js";
 
 type Sent = { to: string; subject: string; html: string; text: string };
 
@@ -189,4 +193,176 @@ test("every receipt source query runs against the real schema", async () => {
   await setup();
   assert.ok(RECEIPT_SOURCE_TYPES.length >= 14);
   for (const type of RECEIPT_SOURCE_TYPES) assert.equal(await loadReceiptRecord(type, "missing"), null, type);
+});
+
+
+// ---- Visuals and dynamic addons ----
+
+test("route snapshot URLs for Google, Mapbox and MapTiler; none without a key or coordinates", () => {
+  const a = { lat: 0.3136, lng: 32.5811 };
+  const b = { lat: 0.3476, lng: 32.6177 };
+  const g = buildRouteMapUrl("google", "GKEY", a, b)!;
+  assert.match(g, /^https:\/\/maps\.googleapis\.com\/maps\/api\/staticmap\?/);
+  assert.match(g, /key=GKEY/);
+  assert.match(decodeURIComponent(g), /label:A\|0\.31360,32\.58110/);
+  assert.match(decodeURIComponent(g), /label:B\|0\.34760,32\.61770/);
+  assert.match(decodeURIComponent(g), /path=color:0xC9A227ff\|weight:5/);
+  const m = buildRouteMapUrl("mapbox", "pk.MB", a, b)!;
+  assert.match(m, /^https:\/\/api\.mapbox\.com\/styles\/v1\/mapbox\/streets-v12\/static\/path-5\+C9A227/);
+  assert.match(m, /pin-s-a\+0A0A0A\(32\.58110,0\.31360\)/);
+  assert.match(m, /access_token=pk\.MB/);
+  assert.match(buildRouteMapUrl("maptiler", "MT", a, b)!, /^https:\/\/api\.maptiler\.com\/maps\/streets-v2\/static\/auto\//);
+  assert.equal(buildRouteMapUrl("streetmaps", "x", a, b), null);
+  assert.equal(buildRouteMapUrl("google", undefined, a, b), null);
+  assert.equal(buildRouteMapUrl("google", "k", { lat: 0, lng: 0 }, b), null);
+  assert.equal(encodePolyline([{ lat: 38.5, lng: -120.2 }, { lat: 40.7, lng: -120.95 }, { lat: 43.252, lng: -126.453 }]), "_p~iF~ps|U_ulLnnqC_mqNvxq`@");
+});
+
+test("image URLs are absolute https, relative paths resolve against peebee.online", () => {
+  assert.equal(absoluteUrl("https://cdn.x/a.jpg"), "https://cdn.x/a.jpg");
+  assert.equal(absoluteUrl("http://cdn.x/a.jpg"), "https://cdn.x/a.jpg");
+  assert.equal(absoluteUrl("//cdn.x/a.jpg"), "https://cdn.x/a.jpg");
+  assert.equal(absoluteUrl("/media/a.jpg"), "https://peebee.online/media/a.jpg");
+  assert.equal(absoluteUrl("/a.jpg", "https://api.peebee.online/"), "https://api.peebee.online/a.jpg");
+  for (const bad of ["", "data:image/png;base64,x", "javascript:alert(1)", "a.jpg", 'https://x/"onerror=', null, 42]) assert.equal(absoluteUrl(bad), null, String(bad));
+});
+
+test("template renders hero, line thumbnails, route card and addons in HTML and text", () => {
+  const r = renderReceipt({
+    status: "successful", amount: 20000, reference: "R1", module: "Food", at: new Date(),
+    hero: { url: "/img/rolex.jpg", alt: "Rolex" },
+    lines: [{ label: "1 × Rolex", amount: 12000, imageUrl: "https://cdn.x/rolex.jpg" }, { label: "No picture", amount: 1, imageUrl: "nope" }],
+    route: { pickup: "Kampala Road", dropoff: "Ntinda", distanceKm: 6.2, mapUrl: null },
+    addons: [{ type: "discount", title: "10% off your next order", body: "This week only", promoCode: "PEEBEE10", ctaLabel: "Shop now", ctaUrl: "/shop", imageUrl: "/img/offer.jpg" }],
+  });
+  assert.match(r.html, /<img src="https:\/\/peebee\.online\/img\/rolex\.jpg" alt="Rolex" width="510" height="220" style="[^"]*border-radius:12px;object-fit:cover;/);
+  assert.match(r.html, /<img src="https:\/\/cdn\.x\/rolex\.jpg" alt="1 × Rolex" width="44" height="44"/);
+  assert.ok(!r.html.includes('src="nope"'));
+  assert.match(r.html, /Pickup<\/span><br>Kampala Road/);
+  assert.match(r.html, /6\.2 km/);
+  assert.match(r.html, /For you/);
+  assert.match(r.html, /PEEBEE10/);
+  assert.match(r.html, /href="https:\/\/peebee\.online\/shop"/);
+  assert.match(r.text, /Pickup: Kampala Road/);
+  assert.match(r.text, /For you\n- 10% off your next order: This week only\n  Code: PEEBEE10\n  Shop now: https:\/\/peebee\.online\/shop/);
+  const plain = renderReceipt({ status: "successful", amount: 1, reference: "x", module: "Food", at: new Date() });
+  assert.ok(!plain.html.includes("<img"), "no pictures when there are none");
+  assert.ok(!plain.html.includes("For you"));
+});
+
+test("addon toggles, module and status targeting, smart suggestions and the cap", () => {
+  const items = [
+    { id: "a", type: "discount", title: "Food 10% off", body: "", promoCode: "food10", ctaLabel: "", ctaUrl: "", imageUrl: "", module: "Food", status: "successful", enabled: true },
+    { id: "b", type: "special_offer", title: "Come back", body: "", promoCode: "", ctaLabel: "Finish", ctaUrl: "/", imageUrl: "", module: "all", status: "abandoned", enabled: true },
+    { id: "c", type: "upsell", title: "Big basket", body: "", promoCode: "", ctaLabel: "", ctaUrl: "", imageUrl: "", module: "Shopping", status: "all", enabled: true },
+    { id: "d", type: "cross_sell", title: "Disabled one", body: "", promoCode: "", ctaLabel: "", ctaUrl: "", imageUrl: "", module: "all", status: "all", enabled: false },
+  ];
+  const cfg = normalizeAddonsConfig({ enabled: true, smartSuggestions: false, items });
+  assert.equal(cfg.items[0].promoCode, "FOOD10");
+  assert.deepEqual(resolveAddons(cfg, { module: "Food", status: "successful" }).map((a) => a.title), ["Food 10% off"]);
+  assert.deepEqual(resolveAddons(cfg, { module: "Food", status: "abandoned" }).map((a) => a.title), ["Come back"]);
+  assert.deepEqual(resolveAddons(cfg, { module: "Shopping", status: "pending" }).map((a) => a.title), ["Big basket"]);
+  assert.deepEqual(resolveAddons({ ...cfg, discounts: false }, { module: "Food", status: "successful" }), []);
+  assert.deepEqual(resolveAddons({ ...cfg, specialOffers: false }, { module: "Ride", status: "abandoned" }), []);
+  assert.deepEqual(resolveAddons({ ...cfg, upsells: false }, { module: "Shopping", status: "successful" }), []);
+  assert.deepEqual(resolveAddons({ ...cfg, enabled: false }, { module: "Food", status: "successful" }), [], "master switch");
+  const smart = resolveAddons({ ...cfg, smartSuggestions: true }, { module: "Ride", status: "successful" });
+  assert.deepEqual(smart.map((a) => a.title), ["Hungry after the trip?"]);
+  assert.deepEqual(resolveAddons({ ...cfg, smartSuggestions: true }, { module: "Ride", status: "unsuccessful" }), [], "smart suggestions only on successful receipts");
+  assert.equal(resolveAddons({ ...cfg, smartSuggestions: true, maxPerEmail: 1 }, { module: "Food", status: "successful" }).length, 1);
+  assert.equal(normalizeAddonsConfig(null).enabled, false, "addons are off by default");
+});
+
+async function addOrder(client: Awaited<ReturnType<typeof freshDatabase>>, opts: { id: string; isRide?: number; type?: string; restaurant?: string | null; coords?: boolean }) {
+  await client.execute({ sql: "INSERT INTO lists (id, customer_id, title) VALUES (?, 'cust', 'List')", args: ["l_" + opts.id] });
+  await client.execute({
+    sql: "INSERT INTO orders (id, list_id, customer_id, stage, type, is_ride, restaurant_id, environment, pickup_address, destination_address, pickup_lat, pickup_lng, destination_lat, destination_lng, distance_km) VALUES (?, ?, 'cust', 'Shop', ?, ?, ?, 'live', 'Kampala Road', 'Ntinda', ?, ?, ?, ?, 6.2)",
+    args: [opts.id, "l_" + opts.id, opts.type ?? "shopping", opts.isRide ?? 0, opts.restaurant ?? null, opts.coords ? 0.3136 : null, opts.coords ? 32.5811 : null, opts.coords ? 0.3476 : null, opts.coords ? 32.6177 : null],
+  });
+  await client.execute({ sql: "INSERT INTO payments (id, order_id, type, provider, amount, currency, status) VALUES (?, ?, 'collection', 'wallet', 20000, 'UGX', 'successful')", args: ["p_" + opts.id, opts.id] });
+}
+
+test("ride receipts carry the route map when a static-map key is set, and a route card otherwise", async (t) => {
+  const { client, sent } = await setup();
+  await addOrder(client, { id: "ride1", isRide: 1, type: "parcel", coords: true });
+  assert.equal(await receiptFor("order_payment", "p_ride1"), "sent");
+  assert.ok(!sent[0].html.includes("api.mapbox.com"), "streetmaps has no static images");
+  assert.match(sent[0].html, /Pickup<\/span><br>Kampala Road/);
+  assert.match(sent[0].html, /Drop-off<\/span><br>Ntinda/);
+  process.env.MAPBOX_ACCESS_TOKEN = "pk.test";
+  t.after(() => { delete process.env.MAPBOX_ACCESS_TOKEN; });
+  await setSetting("maps_active_provider", "mapbox");
+  invalidateSettingsCache();
+  await addOrder(client, { id: "ride2", isRide: 1, type: "parcel", coords: true });
+  assert.equal(await receiptFor("order_payment", "p_ride2"), "sent");
+  assert.match(sent[1].html, /<img src="https:\/\/api\.mapbox\.com\/styles\/v1\/mapbox\/streets-v12\/static\/[^"]*access_token=pk\.test" alt="Route from Kampala Road to Ntinda"/);
+  await saveReceiptConfig({ routeMap: false });
+  await addOrder(client, { id: "ride3", isRide: 1, type: "parcel", coords: true });
+  assert.equal(await receiptFor("order_payment", "p_ride3"), "sent");
+  assert.ok(!sent[2].html.includes("api.mapbox.com"), "route map switch");
+});
+
+test("food and shopping receipts show item pictures; learn and give show their cover", async () => {
+  const { client, sent } = await setup();
+  await client.execute("PRAGMA foreign_keys = OFF");
+  await client.execute("INSERT INTO restaurants (id, owner_id, name, status, cover_key) VALUES ('r1', 'cust', 'Mama Rolex', 'active', 'covers/r1.jpg')");
+  await client.execute("INSERT INTO menu_items (id, restaurant_id, name, price, photo_key) VALUES ('mi1', 'r1', 'Rolex', 12000, 'menu/mi1.jpg')");
+  await addOrder(client, { id: "food1", restaurant: "r1" });
+  await client.execute("INSERT INTO list_items (id, list_id, name, quantity, unit_price, source_menu_item_id) VALUES ('li1', 'l_food1', 'Rolex', 1, 12000, 'mi1')");
+  assert.equal(await receiptFor("order_payment", "p_food1"), "sent");
+  assert.match(sent[0].subject, /Food/);
+  assert.match(sent[0].html, /src="https:\/\/api\.peebee\.online\/v1\/receipt-images\/menu_item\/mi1\/[0-9a-f]{32}" alt="1 × Rolex" width="44"/);
+  assert.match(sent[0].html, /alt="Rolex" width="510" height="220"/, "the dish is the main picture");
+
+  await client.execute("INSERT INTO store_products (id, store_id, title, slug, price, image_url) VALUES ('sp1', 'st1', 'Fresh milk', 'fresh-milk', 3500, '/products/milk.jpg')");
+  await addOrder(client, { id: "shop1" });
+  await client.execute("INSERT INTO list_items (id, list_id, name, quantity, unit_price, source_product_id) VALUES ('li2', 'l_shop1', 'Fresh milk', 2, 3500, 'sp1')");
+  assert.equal(await receiptFor("order_payment", "p_shop1"), "sent");
+  assert.match(sent[1].html, /src="https:\/\/peebee\.online\/products\/milk\.jpg" alt="2 × Fresh milk"/);
+  assert.match(sent[1].html, /UGX 7,000/);
+
+  await client.execute("INSERT INTO edu_courses (id, school_id, class_id, stream, title, cover_key) VALUES ('c1', 's1', 'k1', 'skills', 'Intro to Python', 'covers/c1.jpg')");
+  await client.execute("INSERT INTO edu_creator_purchases (id, course_id, publication_id, buyer_id, enrollment_id, beneficiary_type, beneficiary_id, price_ugx, commission_ugx, environment, status, request_id) VALUES ('ep1', 'c1', 'pub1', 'cust', 'en1', 'user', 'cust', 25000, 0, 'live', 'settled', 'rq1')");
+  assert.equal(await receiptFor("learn_purchase", "ep1"), "sent");
+  assert.match(sent[2].html, /receipt-images\/edu_course\/c1\/[0-9a-f]{32}" alt="Intro to Python" width="510"/);
+  assert.match(sent[2].html, /Intro to Python/);
+
+  await client.execute("INSERT INTO causes (id, channel_id, owner_id, slug, title, story, cover_url, goal_ugx, ends_at, status, environment) VALUES ('ca1', 'ch1', 'cust', 'water', 'Clean water', 'Story', '/causes/water.jpg', 1000000, '2027-01-01', 'live', 'live')");
+  await client.execute("INSERT INTO donations (id, cause_id, code, donor_id, amount_ugx, method, status, environment) VALUES ('d1', 'ca1', 'DN1', 'cust', 10000, 'wallet', 'successful', 'live')");
+  assert.equal(await receiptFor("donation", "d1"), "sent");
+  assert.match(sent[3].html, /src="https:\/\/peebee\.online\/causes\/water\.jpg" alt="Clean water"/);
+
+  await saveReceiptConfig({ images: false });
+  await addOrder(client, { id: "food2", restaurant: "r1" });
+  await client.execute("INSERT INTO list_items (id, list_id, name, quantity, unit_price, source_menu_item_id) VALUES ('li3', 'l_food2', 'Rolex', 1, 12000, 'mi1')");
+  assert.equal(await receiptFor("order_payment", "p_food2"), "sent");
+  assert.ok(!sent[4].html.includes("<img"), "pictures switch");
+});
+
+test("signed receipt images verify, and the public route refuses a bad signature", async () => {
+  await setup();
+  const url = await signedImageUrl("menu_item", "mi1");
+  const sig = url.split("/").pop()!;
+  assert.equal(await verifyImageSignature("menu_item", "mi1", sig), true);
+  assert.equal(await verifyImageSignature("menu_item", "mi2", sig), false);
+  assert.equal(await verifyImageSignature("users", "mi1", sig), false);
+  const res = await app.fetch(new Request("https://api.peebee.online/v1/receipt-images/menu_item/mi1/" + "0".repeat(32)), {}, { waitUntil() {}, passThroughOnException() {} } as never);
+  assert.equal(res.status, 404);
+});
+
+test("dispatched receipts include matching dynamic addons only when switched on", async () => {
+  const { client, sent } = await setup();
+  await addTopup(client, "ad1", "successful");
+  assert.equal(await receiptFor("wallet_topup", "ad1"), "sent");
+  assert.ok(!sent[0].html.includes("For you"), "addons are off by default");
+  await saveReceiptConfig({ addons: { enabled: true, smartSuggestions: false, items: [
+    { id: "x", type: "discount", title: "Top-up bonus", body: "Get 5% extra", promoCode: "BONUS5", ctaLabel: "Top up", ctaUrl: "/wallet", imageUrl: "", module: "Wallet top-up", status: "successful", enabled: true },
+    { id: "y", type: "special_offer", title: "Food deal", body: "", promoCode: "", ctaLabel: "", ctaUrl: "", imageUrl: "", module: "Food", status: "all", enabled: true },
+  ] } });
+  await addTopup(client, "ad2", "successful");
+  assert.equal(await receiptFor("wallet_topup", "ad2"), "sent");
+  assert.match(sent[1].html, /Top-up bonus/);
+  assert.match(sent[1].html, /BONUS5/);
+  assert.ok(!sent[1].html.includes("Food deal"), "module targeting");
+  assert.match(sent[1].text, /Code: BONUS5/);
 });
