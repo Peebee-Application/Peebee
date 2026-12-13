@@ -1,0 +1,396 @@
+/* Customer app chrome, copied verbatim from apps/customer (customer-chrome.css, header-wordmark.css and the
+   .customer-nav-* / .customer-header rules in globals.css). Keep in step with the customer app. */
+:root { --radius-card: 24px; --border-faint-on-dark: rgba(247, 243, 238, 0.12); --shadow-float-capsule: 0 12px 32px -4px rgba(10, 10, 10, 0.12), 0 4px 12px rgba(10, 10, 10, 0.06); --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1); }
+/* header-wordmark.css */
+.peebee-header-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.peebee-header-brand > img {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+.peebee-header-brand-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.peebee-header-brand-name {
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 24px;
+  white-space: nowrap;
+}
+.peebee-header-brand-name > sup {
+  margin-inline-start: 4px;
+  font-size: 10px;
+  line-height: 0;
+  color: rgb(var(--color-gold));
+}
+.peebee-header-brand-detail {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 14px;
+}
+.peebee-header-brand-detail > svg {
+  flex: none;
+  color: rgb(var(--color-gold));
+}
+.peebee-header-brand-detail > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* globals.css: header + nav */
+.customer-nav-content-clearance { padding-bottom: var(--customer-nav-content-gap, calc(87px + env(safe-area-inset-bottom))); }
+.customer-header { background: rgb(var(--color-black-700)); color: white; border-bottom: 1px solid rgb(255 255 255 / .08); }
+.customer-nav-shell { --nav-slots: 4; height: 78px; padding: 6px; border-radius: 26px; background: rgb(var(--color-black-900)); box-shadow: var(--shadow-float-capsule); }
+.customer-nav-anchor { width: 62px; flex: 0 0 62px; padding-right: 5px; }
+.customer-nav-anchor-button { display: flex; width: 100%; height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 5px; border-radius: 20px; color: rgb(var(--color-white, 255 255 255)); }
+.customer-nav-anchor-button svg { width: 26px; height: 26px; }
+.customer-nav-anchor-button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 10px; font-weight: 800; letter-spacing: .04em; }
+.customer-nav-anchor-button:hover { background: rgb(255 255 255 / .1); }
+.customer-nav-menu-track { flex: 1; min-width: 0; border-radius: 20px; background: rgb(var(--color-gold)); overflow: hidden; }
+.customer-nav-items { position: relative; display: flex; width: 100%; height: 100%; padding: 0; margin: 0; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: none; scroll-snap-type: x proximity; }
+.customer-nav-items::-webkit-scrollbar { display: none; }
+.customer-nav-items > li { flex: 0 0 calc(100% / min(var(--nav-count), var(--nav-slots))); min-width: 0; scroll-snap-align: start; padding: 3px 0; }
+.customer-nav-item { display: flex; position: relative; width: 100%; height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 4px 2px; border-radius: 18px; color: rgb(var(--color-ink-gold)); transition: background 200ms ease, transform 200ms ease; }
+.customer-nav-item svg { width: 26px; height: 26px; stroke-width: 2.5; flex-shrink: 0; transition: transform 220ms ease; }
+.customer-nav-item > span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; font-weight: 900; }
+.customer-nav-menu-track:has(.is-active) { background: color-mix(in srgb, rgb(var(--color-gold)) 78%, rgb(var(--color-black-900))); }
+.customer-nav-item:hover { background: rgb(var(--color-cream) / .15); }
+.customer-nav-item.is-active { background: rgb(var(--color-gold-400)); transform: scaleY(1.09); }
+.customer-nav-item.is-active svg { stroke-width: 2.7; transform: scale(1.13); }
+.customer-nav-item:disabled { opacity: .42; cursor: not-allowed; }
+.customer-nav-action, .customer-nav-confirm { position: relative; display: flex; align-items: center; flex: 1; min-width: 0; height: 100%; border-radius: 20px; background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); overflow: hidden; }
+.customer-nav-action { justify-content: space-between; gap: 12px; padding: 0 16px 0 20px; text-align: left; }
+.customer-nav-action-main { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1; }
+.customer-nav-action-main > svg { height: 21px; width: 21px; flex-shrink: 0; }
+.customer-nav-action-label { display: block; min-width: 0; }
+.customer-nav-action strong, .customer-nav-confirm strong { display: block; font-size: 17px; font-weight: 800; letter-spacing: -.018em; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.customer-nav-action-meta, .customer-nav-confirm small { display: block; font-size: 13px; font-weight: 700; line-height: 1.15; margin-top: 2px; color: rgb(var(--color-ink-gold) / .76); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.customer-nav-action-arrow { flex-shrink: 0; width: 34px; height: 34px; border-radius: 12px; background: rgb(var(--color-ink-gold) / .10); display: flex; align-items: center; justify-content: center; transition: transform 180ms ease; }
+.customer-nav-action-arrow svg { width: 18px; height: 18px; stroke-width: 2.5; }
+.customer-nav-action:active:not(:disabled) .customer-nav-action-arrow { transform: translateX(2px); }
+.customer-nav-action:disabled, .customer-nav-confirm:disabled { opacity: .5; cursor: not-allowed; }
+.customer-nav-confirm { justify-content: flex-start; touch-action: pan-y; user-select: none; padding-left: 68px; }
+.customer-nav-confirm-label { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 16px 0 68px; text-align: left; }
+.customer-nav-confirm-progress { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 62px 0 18px; white-space: nowrap; text-align: left; }
+.customer-nav-confirm[data-processing] { opacity: 1; cursor: wait; }
+.customer-nav-confirm[data-processing] .customer-nav-confirm-thumb { cursor: wait; }
+.customer-nav-confirm-thumb .customer-nav-confirm-spinner { position: absolute; inset: 3px; width: 42px; height: 42px; stroke-width: 1.5; }
+.customer-nav-confirm-thumb > svg:first-child { width: 24px; height: 24px; }
+.customer-nav-confirm-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: 54px; display: flex; align-items: center; justify-content: center; border-radius: 17px; background: rgb(250 248 239); color: rgb(var(--color-ink-gold)); cursor: grab; }
+.customer-nav-confirm-thumb svg { height: 30px; width: 30px; }
+.customer-nav-shell button:focus-visible, .customer-nav-shell a:focus-visible { outline: 2px solid rgb(250 248 239); outline-offset: -3px; }
+.customer-nav-items { animation: customer-nav-change 180ms ease-out both; }
+@keyframes customer-nav-change { from { opacity: .65; transform: translateX(5px); } to { opacity: 1; transform: translateX(0); } }
+.customer-nav-swap { animation: customer-nav-swap-in 260ms cubic-bezier(.2,.8,.2,1) both; }
+@keyframes customer-nav-swap-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@media (min-width: 420px) { .customer-nav-shell { --nav-slots: 5; } }
+@media (min-width: 768px) { .customer-nav-shell { --nav-slots: 6; } }
+@media (max-width: 359px) { .customer-nav-anchor { width: 52px; flex-basis: 52px; } .customer-nav-action { gap: 8px; padding: 0 12px 0 14px; } .customer-nav-action strong, .customer-nav-confirm strong { font-size: 15px; } .customer-nav-action-meta, .customer-nav-confirm small { font-size: 12px; } .customer-nav-action-arrow { width: 30px; height: 30px; border-radius: 10px; } }
+@media (prefers-reduced-motion: reduce) { .customer-nav-items, .customer-nav-swap { animation: none; } .customer-nav-item, .customer-nav-item svg, .customer-nav-action-arrow { transition: none; } }
+.customer-nav-scrim {
+  /* Light mode: a bright white frosted fade. Dark mode: a dark tint. */
+  --scrim-tint: 255 255 255;
+  --scrim-strength: .78;
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 39;
+  height: calc(var(--customer-nav-content-gap, calc(87px + env(safe-area-inset-bottom))) + 28px);
+  pointer-events: none;
+  background: linear-gradient(to top,
+    rgb(var(--scrim-tint) / var(--scrim-strength)) 0%,
+    rgb(var(--scrim-tint) / calc(var(--scrim-strength) * .55)) 40%,
+    rgb(var(--scrim-tint) / 0) 100%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 30%, rgb(0 0 0 / .5) 65%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 0%, #000 30%, rgb(0 0 0 / .5) 65%, transparent 100%);
+}
+:root[data-theme="dark"] .customer-nav-scrim { --scrim-tint: 0 0 0; --scrim-strength: .6; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .customer-nav-scrim { --scrim-tint: 0 0 0; --scrim-strength: .6; }
+}
+/* customer-chrome.css */
+:root:has(.customer-chrome) {
+  --customer-chrome-base: color-mix(in srgb, rgb(var(--color-black-700)) 65%, rgb(var(--color-ink-gold)));
+  --customer-chrome-header-height: calc(64px + env(safe-area-inset-top));
+  --customer-side-width: min(280px, 80vw);
+  overflow: hidden;
+  background: var(--customer-chrome-base) !important;
+}
+:root:has(.customer-chrome)::before {
+  content: "";
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 100vw;
+  height: 100dvh;
+  pointer-events: none;
+  background: radial-gradient(ellipse min(240px, 58vw) min(225px, 32vh) at 43% 6%, rgb(var(--color-gold) / .24), transparent 75%)
+    var(--customer-chrome-base);
+}
+:root:has(.customer-chrome) body,
+:root:has(.customer-chrome) .app-stage {
+  background: transparent !important;
+}
+:root:has(.customer-chrome).customer-drawer-stage body::before { content: none; }
+:root:has(.customer-chrome) .app-stage[data-lock="true"] { border-radius: 0; box-shadow: none; }
+
+.customer-chrome {
+  position: relative;
+  height: 100dvh;
+  overflow: clip;
+}
+.customer-chrome-surface {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: var(--customer-chrome-header-height) minmax(0, 1fr);
+  height: 100%;
+  transition: transform 350ms var(--ease-out-expo);
+}
+.customer-chrome[data-side-open="true"] .customer-chrome-surface {
+  transform: translateX(var(--customer-side-width));
+}
+html:has(.customer-chrome) .customer-chrome .customer-header {
+  padding-top: env(safe-area-inset-top);
+  background: transparent !important;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  transform: none;
+  opacity: 1;
+}
+.customer-chrome .customer-header > div:first-child {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 8px;
+  min-height: 0;
+  height: 64px;
+  padding-block: 0;
+}
+.customer-chrome .customer-header > div > a {
+  min-width: 0;
+  max-width: 100%;
+}
+.customer-sidebar-toggle,
+.customer-side-drawer-heading button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 50%;
+}
+.customer-chrome .customer-content-shell {
+  position: relative;
+  width: min(calc(100% - 12px), 32rem);
+  min-height: 0;
+  margin: 0 auto 6px;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background-color: rgb(var(--color-cream));
+}
+.customer-chrome .customer-content-pane {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  border-radius: inherit;
+  background-color: rgb(var(--color-cream));
+}
+.customer-chrome-content { position: relative; }
+.customer-chrome .customer-nav-scrim { display: none; }
+:root.customer-drawer-stage .customer-chrome .customer-content-shell {
+  width: min(calc(100% - 12px), 32rem);
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  transform: none;
+}
+:root.customer-drawer-stage .customer-chrome .customer-content-pane {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  border-radius: inherit;
+  transform: none;
+}
+
+/* Scroll-exit blur & fade behind sticky top filter bars and the floating bottom
+   navigation bar. Sits above regular scrolling content (z-index: 4) and below
+   sticky bars (z-index: 5+), bottom nav (z-index: 40), and drawers. */
+.customer-pane-edge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+.customer-pane-edge--fixed {
+  position: fixed;
+  z-index: 30;
+}
+.customer-pane-edge--top {
+  top: 0;
+  height: 85px;
+  background: linear-gradient(
+    to bottom,
+    rgb(var(--color-cream) / 0.96) 0%,
+    rgb(var(--color-cream) / 0.82) 32%,
+    rgb(var(--color-cream) / 0.42) 70%,
+    rgb(var(--color-cream) / 0) 100%
+  );
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
+}
+.customer-pane-edge--bottom {
+  bottom: 0;
+  height: calc(var(--customer-nav-content-gap, calc(87px + env(safe-area-inset-bottom))) + 14px);
+  background: linear-gradient(
+    to top,
+    rgb(var(--color-cream) / 0.96) 0%,
+    rgb(var(--color-cream) / 0.72) 48%,
+    rgb(var(--color-cream) / 0) 100%
+  );
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  mask-image: linear-gradient(to top, #000 0%, #000 34%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 34%, transparent 100%);
+}
+.customer-content-shell[data-edge-top="true"] > .customer-pane-edge--top,
+.customer-pane-edge--top[data-active="true"] {
+  opacity: 1;
+}
+.customer-chrome[data-nav="true"] .customer-content-shell[data-edge-bottom="true"] > .customer-pane-edge--bottom,
+.customer-pane-edge--bottom[data-has-nav="true"][data-active="true"] {
+  opacity: 1;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .customer-pane-edge--top {
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+  .customer-pane-edge--bottom {
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .customer-pane-edge { transition: none; }
+}
+.customer-chrome .customer-drawer {
+  top: calc(var(--customer-chrome-header-height) + 8px);
+  box-shadow: none;
+}
+.customer-chrome[data-nav="false"] .customer-drawer.is-section {
+  bottom: calc(8px + env(safe-area-inset-bottom));
+}
+
+.customer-side-drawer {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--customer-side-width);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: calc(8px + env(safe-area-inset-top)) 14px calc(12px + env(safe-area-inset-bottom));
+  color: rgb(var(--color-white, 255 255 255));
+  background: transparent;
+  visibility: hidden;
+  transition: visibility 0s 350ms;
+}
+.customer-chrome[data-side-open="true"] .customer-side-drawer {
+  visibility: visible;
+  transition-delay: 0s;
+}
+.customer-side-drawer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 8px 10px;
+  border-bottom: 1px solid var(--border-faint-on-dark);
+  font-size: 20px;
+}
+.customer-side-drawer nav { display: grid; gap: 3px; padding-top: 10px; }
+.customer-side-drawer a {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 10px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.customer-side-drawer a[aria-current="page"],
+.customer-side-drawer a:hover,
+.customer-side-drawer button:hover {
+  background: rgb(var(--color-gold) / .12);
+}
+.customer-side-drawer :is(a, button):focus-visible {
+  outline: 2px solid rgb(var(--color-gold));
+  outline-offset: -2px;
+}
+.customer-side-dismiss {
+  position: absolute;
+  inset: 0 0 0 var(--customer-side-width);
+  z-index: 2;
+}
+
+:root:has(.customer-chrome) .chat-drawer {
+  --color-ink: 245 245 245;
+  --color-ink-500: 170 170 170;
+  --color-ink-900: 245 245 245;
+  --surface-card: 30 30 30;
+  --surface-muted: 39 39 39;
+  --surface-input: 36 36 36;
+  --border-faint: var(--border-faint-on-dark);
+  color-scheme: dark;
+  background: transparent;
+}
+
+@media (max-width: 360px) {
+  .customer-chrome .customer-header > div:first-child { padding-inline: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .customer-chrome-surface, .customer-side-drawer, .customer-chrome .customer-drawer { transition: none; }
+}
+
+/* Short pages should not scroll when their content already fits above the floating bottom nav.
+   The scrolling sheet (.customer-content-pane) already reserves the nav clearance at its bottom,
+   so page wrappers inside it must not add that clearance a second time, and must not size
+   themselves to the full viewport (the sheet is the viewport minus the header). */
+.customer-content-pane.customer-nav-content-clearance :is(
+  .ln-page,
+  .lp-body,
+  .cl-home,
+  .hp,
+  .pb-24,
+  .pb-28,
+  .pb-32,
+  .pb-36,
+  .pb-40
+) {
+  padding-bottom: 24px;
+}
+.customer-content-pane.customer-nav-content-clearance .pb-\[var\(--customer-nav-content-gap\,calc\(87px\+env\(safe-area-inset-bottom\)\)\)\] {
+  padding-bottom: 24px;
+}
+.customer-content-pane :is(.min-h-screen, .min-h-dvh, .min-h-svh, .min-h-lvh) {
+  min-height: 0;
+}
+.customer-content-pane :is(.wallet-root.w-canvas) {
+  min-height: 0;
+}

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ChevronDown, ChevronRight, CircleHelp, Clapperboard, FileText, LayoutGrid, LogOut, Plus, RefreshCw, Search, ShieldCheck, UserRound, X } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight, CircleHelp, FileText, LogOut, Plus, RefreshCw, Search, ShieldCheck, X } from "lucide-react";
 import { PROVIDER_TYPES, type ProviderDirectory, type ProviderType } from "@peebee/shared/provider-workspaces";
 import { AccountLogin } from "@peebee/shared/account-login";
 import { AccountGoogleButton } from "@peebee/shared/account-google";
@@ -158,6 +158,7 @@ export default function ProviderHome() {
   });
 
   return <ProviderShell context={context} active={selected ?? (view.tab === "account" ? "account" : "home")} directory={directory} user={user} onOpenService={openService}
+    onTab={tab => navigate({ service: null, tab })} cta={!selected && view.tab === "services"}
     className={selected ? "pv-has-detail" : undefined}>
     <main id="main" className="pv-main">
       {error && <div role="alert" className="pv-alert"><span>{error}</span>{token && <button type="button" className="pv-text-button" disabled={busy} onClick={() => void load(token)}>Try again</button>}</div>}
@@ -190,7 +191,7 @@ export default function ProviderHome() {
           </section>}
           <section aria-labelledby="pv-all">
             <div className="filter-row">
-              <label className="field-box pv-search"><Search size={18} aria-hidden /><input type="search" aria-label="Search services or accounts" placeholder="Search services…" value={query} onChange={event => setQuery(event.target.value)} /></label>
+              <label className="field-box pv-search"><Search size={18} aria-hidden /><input type="search" aria-label="Search services or accounts" placeholder="Search" value={query} onChange={event => setQuery(event.target.value)} /></label>
               <div className="filter-bar pv-filter" aria-label="Filter services">
                 <button type="button" aria-pressed={!linkedOnly} onClick={() => setLinkedOnly(false)}>All</button>
                 <button type="button" aria-pressed={linkedOnly} onClick={() => setLinkedOnly(true)}>Linked</button>
@@ -213,11 +214,6 @@ export default function ProviderHome() {
         {selected && <WorkspaceDetail key={selected} service={selected} directory={directory!} onClose={closeService} onOpen={openService} />}
       </>}
     </main>
-    {loaded && <nav aria-label="Provider navigation" className="pv-tabbar"><div className="pv-tabbar-inner">
-      <button type="button" aria-current={view.tab === "services" ? "page" : undefined} onClick={() => navigate({ service: null, tab: "services" })}><LayoutGrid size={20} aria-hidden /><span>Services</span></button>
-      <Link href="/studio"><Clapperboard size={20} aria-hidden /><span>Studio</span></Link>
-      <button type="button" aria-current={view.tab === "account" ? "page" : undefined} onClick={() => navigate({ service: null, tab: "account" })}><UserRound size={20} aria-hidden /><span>Account</span></button>
-    </div></nav>}
   </ProviderShell>;
 }
 

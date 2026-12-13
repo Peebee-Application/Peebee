@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Clapperboard, HandCoins, HeartHandshake, Home, ListVideo, PlusCircle, UserRound, Users } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -73,7 +72,7 @@ function StudioShell({children}: {children: ReactNode}) {
     ...(config?.causes?.enabled ? [{href:"/studio/causes", label:"Causes", icon:HeartHandshake}] : []),
     {href:"/studio/profile", label:"Profile", icon:UserRound},
   ];
-  return <ProviderShell context="Creator Studio" active="studio" className="pv-studio">
+  return <ProviderShell context="Creator Studio" active="studio" className="pv-studio" navItems={config?.enabled ? tabs.map(({href, label, icon}) => ({href, label, icon, active: pathname === href || href === "/studio/money" && pathname === "/studio/withdraw"})) : undefined}>
     <main id="main" className="creator-provider-content">
       {error ? <div role="alert" className="pv-alert"><span>{error}</span><button type="button" className="pv-text-button" onClick={() => {setError("");setRetry(n => n + 1);}}>Try again</button></div>
         : !config ? <SkeletonRows rows={3} label="Loading Creator Studio" />
@@ -82,16 +81,6 @@ function StudioShell({children}: {children: ReactNode}) {
             {children}
           </StudioRuntimeProvider>}
     </main>
-    {config?.enabled && <nav className="creator-provider-nav" aria-label="Creator Studio">
-      <div className="customer-nav-capsule">
-        {tabs.map(({href, label, icon:Icon}) => {
-          const active = pathname === href || href === "/studio/money" && pathname === "/studio/withdraw";
-          return <Link key={href} href={href} className={`customer-nav-item${active ? " is-active" : ""}`} aria-current={active ? "page" : undefined}>
-            <Icon size={21} aria-hidden /><span>{label}</span>
-          </Link>;
-        })}
-      </div>
-    </nav>}
   </ProviderShell>;
 }
 
