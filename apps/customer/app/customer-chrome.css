@@ -243,3 +243,30 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
 @media (prefers-reduced-motion: reduce) {
   .customer-chrome-surface, .customer-side-drawer, .customer-chrome .customer-drawer { transition: none; }
 }
+
+/* Short pages should not scroll when their content already fits above the floating bottom nav.
+   The scrolling sheet (.customer-content-pane) already reserves the nav clearance at its bottom,
+   so page wrappers inside it must not add that clearance a second time, and must not size
+   themselves to the full viewport (the sheet is the viewport minus the header). */
+.customer-content-pane.customer-nav-content-clearance :is(
+  .ln-page,
+  .lp-body,
+  .cl-home,
+  .hp,
+  .pb-24,
+  .pb-28,
+  .pb-32,
+  .pb-36,
+  .pb-40
+) {
+  padding-bottom: 24px;
+}
+.customer-content-pane.customer-nav-content-clearance .pb-\[var\(--customer-nav-content-gap\,calc\(87px\+env\(safe-area-inset-bottom\)\)\)\] {
+  padding-bottom: 24px;
+}
+.customer-content-pane :is(.min-h-screen, .min-h-dvh, .min-h-svh, .min-h-lvh) {
+  min-height: 0;
+}
+.customer-content-pane :is(.wallet-root.w-canvas) {
+  min-height: 0;
+}
