@@ -4,7 +4,7 @@
    radius minus P: the two curves stay concentric. The track runs the full pane width so slides
    bleed into the pane edges while scrolling, and every slide rests centred with P either side. */
 .buy-home {
-  --buy-hero-inset: 12px;
+  --buy-hero-inset: 16px;
   --buy-hero-radius: calc(var(--radius-card) - var(--buy-hero-inset));
   padding-top: var(--buy-hero-inset);
 }
