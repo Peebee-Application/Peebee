@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ChevronDown, ChevronRight, CircleHelp, FileText, LogOut, Plus, RefreshCw, Search, ShieldCheck, X } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight, CircleHelp, FileText, LogOut, Plus, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { PROVIDER_TYPES, type ProviderDirectory, type ProviderType } from "@peebee/shared/provider-workspaces";
 import { AccountLogin } from "@peebee/shared/account-login";
 import { AccountGoogleButton } from "@peebee/shared/account-google";
@@ -10,6 +10,7 @@ import { endServerPractice, discardPracticeSession, isUserVerified, PRACTICE_MOD
 import { prepareProviderIdentity, clearProviderStudioSession } from "@peebee/shared/provider-path";
 import { ApiError, api, TOKEN_KEY } from "../lib/api";
 import { ProviderShell } from "./components/ProviderShell";
+import { FilterSearchBar } from "./components/FilterSearchBar";
 import { SERVICE_META, SERVICE_ORDER, accountsFor, definitionOf, initials, isProviderType, membershipLabel, serviceTone, statusChip, workspaceHref } from "./components/services";
 import { SkeletonRows, SkeletonTiles, StatusChip, StatusDot } from "./components/ui";
 
@@ -190,13 +191,16 @@ export default function ProviderHome() {
             })}</div>
           </section>}
           <section aria-labelledby="pv-all">
-            <div className="filter-row">
-              <label className="field-box pv-search"><Search size={18} aria-hidden /><input type="search" aria-label="Search services or accounts" placeholder="Search" value={query} onChange={event => setQuery(event.target.value)} /></label>
-              <div className="filter-bar pv-filter" aria-label="Filter services">
-                <button type="button" aria-pressed={!linkedOnly} onClick={() => setLinkedOnly(false)}>All</button>
-                <button type="button" aria-pressed={linkedOnly} onClick={() => setLinkedOnly(true)}>Linked</button>
-              </div>
-            </div>
+            <FilterSearchBar
+              tabs={[{ id: "all", label: "All" }, { id: "linked", label: "Linked" }]}
+              activeId={linkedOnly ? "linked" : "all"}
+              onSelect={id => setLinkedOnly(id === "linked")}
+              query={query}
+              onQueryChange={setQuery}
+              placeholder="Search services or accounts"
+              searchAriaLabel="Search services or accounts"
+              ariaLabel="Filter services"
+            />
             <div className="pv-section-head"><h2 id="pv-all" className="pv-label">All services</h2><span className="pv-count">{visible.length} {visible.length === 1 ? "service" : "services"}</span></div>
             {visible.length === 0 ? <p className="pv-card pv-empty-card" role="status">{needle ? "No matching services or accounts." : "You have no linked accounts yet."}</p>
             : <div className="pv-tiles">{visible.map(key => {
