@@ -1,5 +1,5 @@
 "use client";
-import { Suspense } from "react";
+import { Suspense, useCallback } from "react";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { LearningStudy } from "@peebee/shared/learning-study";
 import { homeFont } from "../../../../components/home/home-font";
@@ -11,11 +11,17 @@ function Study() {
   const { id } = useParams<{ id: string }>(),
     params = useSearchParams(),
     { user, ready } = useAuth();
+  // Native Learn courses have no creator publication; open them in the course player.
+  const openNativeCourse = useCallback(
+    () => router.replace(id ? `/learn/course/${encodeURIComponent(id)}` : "/learn"),
+    [id, router],
+  );
   if (!ready) return <p className="text-sm text-ink-500">Opening course…</p>;
   return (
     <LearningStudy
       api={api}
       courseId={id}
+      onPublicationMissing={openNativeCourse}
       inviteToken={params.get("invite") || undefined}
       signedIn={!!user}
       onSignIn={() => {
