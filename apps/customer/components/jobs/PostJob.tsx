@@ -16,6 +16,7 @@ import { parsePlan, planSentence } from "../../lib/hire-home";
 import { BusyButton, Chip, cardClass, FailureNote, Field, JobsPage, primaryBtn, secondaryBtn, Spinner, Unavailable } from "./JobsUI";
 import { EMPLOYMENT, fieldClass, formatUgx, JOB_TYPE, jobsFailure, newKey, type JobsFailure } from "./jobs-utils";
 import { useJobsConfig } from "./useJobsConfig";
+import { Select } from "@peebee/shared/select";
 
 const PAYMENT: Record<TalentPaymentMode, { label: string; blurb: string }> = {
   escrow: { label: "Pay through Peebee (protected)", blurb: "We hold your money and release it when you confirm the work is done. Safest for both sides." },
@@ -152,10 +153,10 @@ export function PostJob() {
       {step === 1 ? (
         <section className="space-y-4">
           <Field label="Kind of work">
-            <select value={categoryId} onChange={(e) => chooseCategory(e.target.value)} className={fieldClass}>
+            <Select sizing="stretch" value={categoryId} onValueChange={(v) => chooseCategory(v)} className={fieldClass}>
               <option value="">Choose…</option>
               {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            </Select>
           </Field>
           <Field label="Title"><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder={effectiveType === "hiring" ? "e.g. Shop assistant" : "e.g. Experienced painter for 2-bedroom flat"} className={fieldClass} /></Field>
           {roleGuide && roleGuide.scopeChips.length > 0 ? (
@@ -275,7 +276,7 @@ export function PostJob() {
 
           {effectiveType === "hiring" ? (
             <>
-              <Field label="Type of role"><select value={employment} onChange={(e) => setEmployment(e.target.value as NonNullable<TalentJobInput["employmentType"]>)} className={fieldClass}>{Object.entries(EMPLOYMENT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+              <Field label="Type of role"><Select sizing="stretch" value={employment} onValueChange={(v) => setEmployment(v as NonNullable<TalentJobInput["employmentType"]>)} className={fieldClass}>{Object.entries(EMPLOYMENT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
               <Field label="Pay offered (UGX, optional)" hint="Per month, or leave blank to agree later"><input inputMode="numeric" value={budget} onChange={(e) => setBudget(e.target.value.replace(/\D/g, ""))} className={fieldClass} /></Field>
             </>
           ) : (

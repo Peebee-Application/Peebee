@@ -9,6 +9,7 @@ import { useCalls } from "../lib/calls-context";
 import { useChatDrawer } from "../lib/chat-drawer";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../lib/nav-primary-action";
 import { BrandHeader } from "./BrandHeader";
+import { Select } from "@peebee/shared/select";
 
 const reasons = ["Ask for an update", "I’m outside", "Please check my order"];
 export function OrderFollowUp({ order, itemCount, enabled = true }: { order: OrderRow; itemCount: number; enabled?: boolean }) {
@@ -104,7 +105,7 @@ export function OrderFollowUp({ order, itemCount, enabled = true }: { order: Ord
           return <label key={`${p.role}:${p.userId}`} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 font-bold ${selected?.userId === p.userId ? "border-gold bg-gold/40" : "border-[var(--border-faint)]"}`}><Icon className="h-6 w-6 shrink-0" aria-hidden /><span className="flex-1">{p.label} · {p.name}</span><input type="radio" name="follow-up-recipient" value={p.userId} checked={selected?.userId === p.userId} onChange={() => setSelectedId(p.userId)} className="h-5 w-5 accent-ink" /></label>;
         })}</fieldset>
         {!parties.length && <p role="status" className="py-4 text-sm">No delivery contact is assigned yet.</p>}
-        <label className="mb-5 mt-6 block space-y-2 text-sm font-bold"><span>Reason</span><select className="min-h-11 w-full rounded-xl px-3 font-normal" value={reason} onChange={(e) => setReason(e.target.value)}>{reasons.map((r) => <option key={r}>{r}</option>)}</select></label>
+        <label className="mb-5 mt-6 block space-y-2 text-sm font-bold"><span>Reason</span><Select sizing="stretch" className="min-h-11 w-full rounded-xl border border-[var(--border-faint)] px-3 font-normal" value={reason} onValueChange={(v) => setReason(v)}>{reasons.map((r) => <option key={r}>{r}</option>)}</Select></label>
         <div className="flex gap-2"><button type="button" disabled={!selected} onClick={() => { if (selected) { setOpen(false); startCall({ calleeId: selected.userId, orderId: order.id, restaurantId: selected.restaurantId }); } }} className="follow-up-secondary"><Phone aria-hidden />Voice call</button><button type="button" disabled={!selected} onClick={message} className="follow-up-secondary"><MessageCircle aria-hidden />Message</button></div>
         {error && <p role="alert" className="mt-4 text-sm">{error}</p>}
         {(!available || !settings.enabled) && <p role="status" className="mt-4 text-sm">Follow-up calls are not available yet.</p>}

@@ -1,6 +1,7 @@
 "use client";
 
 import * as SelectPrimitive from "@radix-ui/react-select";
+import { createPortal } from "react-dom";
 import { Children, Fragment, isValidElement, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 
 type OptionProps = { value?: string | number; children?: ReactNode; disabled?: boolean; label?: string };
@@ -42,6 +43,7 @@ function Chevron({ up = false }: { up?: boolean }) {
  * typeahead, focus restoration and native form participation via Radix. */
 export function Select({ children, value, defaultValue, onValueChange, name, required, form, disabled, displayValue, sizing = "content", className = "", ...triggerProps }: SelectProps) {
   const options = optionsFrom(children);
+  const title = typeof triggerProps["aria-label"] === "string" ? triggerProps["aria-label"] : undefined;
   const [localValue, setLocalValue] = useState(() => String(defaultValue ?? options[0]?.value ?? ""));
   const [open, setOpen] = useState(false);
   const [invalid, setInvalid] = useState(false);
@@ -72,20 +74,12 @@ export function Select({ children, value, defaultValue, onValueChange, name, req
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
         <SelectPrimitive.Content className="peebee-select-menu" position="popper" sideOffset={6} collisionPadding={12} align="start">
+          {title && <div className="peebee-select-title" aria-hidden="true">{title}</div>}
           <SelectPrimitive.ScrollUpButton className="peebee-select-scroll"><Chevron up /></SelectPrimitive.ScrollUpButton>
           <SelectPrimitive.Viewport className="peebee-select-options">
             {options.map((option) => (
-              <SelectPrimitive.Item key={option.value} value={option.value || emptyMenuValue} disabled={option.disabled} aria-selected={option.value === selected} className="peebee-select-option">
+              <SelectPrimitive.Item key={option.value} value={option.value || emptyMenuValue} disabled={option.disabled} aria-selected={option.value === selected} data-selected={option.value === selected || undefined} className="peebee-select-option">
                 <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
-                <span className="peebee-select-check-ring" aria-hidden="true">
-                  {(option.value === "" && selected === "") ? (
-                    <span className="peebee-select-check-dot" />
-                  ) : (
-                    <SelectPrimitive.ItemIndicator className="peebee-select-check-dot-wrapper">
-                      <span className="peebee-select-check-dot" />
-                    </SelectPrimitive.ItemIndicator>
-                  )}
-                </span>
               </SelectPrimitive.Item>
             ))}
           </SelectPrimitive.Viewport>
@@ -93,6 +87,7 @@ export function Select({ children, value, defaultValue, onValueChange, name, req
         </SelectPrimitive.Content>
       </SelectPrimitive.Portal>
     </SelectPrimitive.Root>
+    {open && createPortal(<div className="peebee-select-scrim" aria-hidden="true" />, document.body)}
     </span>
   );
 }

@@ -11,6 +11,7 @@ import { workerPhotoSrc } from "../../lib/hire-home";
 import { Chip, cardClass, EmptyState, FailureNote, Field, JobsPage, Rating, Spinner, Unavailable } from "./JobsUI";
 import { fieldClass, formatUgx, jobsFailure, RATE_TYPE, type JobsFailure } from "./jobs-utils";
 import { useJobsConfig } from "./useJobsConfig";
+import { Select } from "@peebee/shared/select";
 
 export function WorkerCard({ w, forJob }: { w: TalentWorker; forJob?: string | null }) {
   const photo = workerPhotoSrc(w);
@@ -158,12 +159,12 @@ export function FindWorkers() {
           <div className={`${cardClass} space-y-3`}>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Best rated from">
-                <select value={minRating} onChange={(e) => setMinRating(e.target.value)} className={fieldClass}>
+                <Select sizing="stretch" value={minRating} onValueChange={(v) => setMinRating(v)} className={fieldClass}>
                   <option value="">Any</option>
                   <option value="3">3 stars</option>
                   <option value="4">4 stars</option>
                   <option value="4.5">4.5 stars</option>
-                </select>
+                </Select>
               </Field>
               <Field label="Rate up to (UGX)">
                 <input inputMode="numeric" value={maxRate} onChange={(e) => setMaxRate(e.target.value.replace(/\D/g, ""))} placeholder="Any" className={fieldClass} />
@@ -178,12 +179,12 @@ export function FindWorkers() {
         ) : null}
         <div className="flex items-center justify-between">
           <p className="text-xs text-ink-500">{workers ? `${total} ${total === 1 ? "person" : "people"}` : ""}</p>
-          <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort" className="rounded-xl border border-[var(--border-faint)] px-3 py-2 text-xs font-semibold">
+          <Select value={sort} onValueChange={(v) => setSort(v as typeof sort)} aria-label="Sort" className="rounded-xl border border-[var(--border-faint)] px-3 py-2 text-xs font-semibold">
             <option value="best">Best match</option>
             <option value="rating">Top rated</option>
             <option value="nearest" disabled={!coords}>Nearest</option>
             <option value="rate_low">Lowest rate</option>
-          </select>
+          </Select>
         </div>
       </form>
 

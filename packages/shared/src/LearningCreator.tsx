@@ -16,6 +16,7 @@ import { LearnThumb } from "./LearnThumb.js";
 import { learnThemeArtUrl } from "./learn-artwork.js";
 import { LearningEarnings } from "./LearningEarnings.js";
 import { LearningResourceView } from "./LearningResourceView.js";
+import { Select } from "@peebee/shared/select";
 
 type Api = ReturnType<typeof learningCreatorMethods> & { baseUrl: string };
 const card =
@@ -377,14 +378,14 @@ export function LearningCreator({
             />
             <label className="block text-xs font-semibold">
               What are you creating?
-              <select
+              <Select sizing="stretch"
                 className={field}
                 value={kind}
-                onChange={(e) => setKind(e.target.value as "course" | "path")}
+                onValueChange={(v) => setKind(v as "course" | "path")}
               >
                 <option value="course">Complete course</option>
                 <option value="path">Learning path</option>
-              </select>
+              </Select>
             </label>
             <button
               className={primary}
@@ -865,17 +866,17 @@ export function LearningCreator({
                               />
                               <label className="block text-xs">
                                 Correct answer
-                                <select
+                                <Select sizing="stretch"
                                   className={field}
                                   value={q.correctIndex}
-                                  onChange={(e) =>
+                                  onValueChange={(v) =>
                                     updateLesson(mi, li, {
                                       questions: l.questions.map((qq, i) =>
                                         i === qi
                                           ? {
                                               ...qq,
                                               correctIndex: Number(
-                                                e.target.value,
+                                                v,
                                               ),
                                             }
                                           : qq,
@@ -888,20 +889,20 @@ export function LearningCreator({
                                       {v || `Option ${i + 1}`}
                                     </option>
                                   ))}
-                                </select>
+                                </Select>
                               </label>
                               <label className="block text-xs">
                                 Objective
-                                <select
+                                <Select sizing="stretch"
                                   className={field}
                                   value={q.objectiveId}
-                                  onChange={(e) =>
+                                  onValueChange={(v) =>
                                     updateLesson(mi, li, {
                                       questions: l.questions.map((qq, i) =>
                                         i === qi
                                           ? {
                                               ...qq,
-                                              objectiveId: e.target.value,
+                                              objectiveId: v,
                                             }
                                           : qq,
                                       ),
@@ -913,7 +914,7 @@ export function LearningCreator({
                                       {o.title}
                                     </option>
                                   ))}
-                                </select>
+                                </Select>
                               </label>
                               <Field
                                 label="Explanation (shown after answering)"
@@ -1140,13 +1141,12 @@ export function LearningCreator({
                 </p>
                 <label className="block text-xs">
                   Visibility
-                  <select
+                  <Select sizing="stretch"
                     className={field}
                     value={draft.visibility}
-                    onChange={(e) =>
+                    onValueChange={(v) =>
                       update({
-                        visibility: e.target
-                          .value as LearningDraft["visibility"],
+                        visibility: v as LearningDraft["visibility"],
                       })
                     }
                   >
@@ -1154,7 +1154,7 @@ export function LearningCreator({
                     <option value="invite">Invited learners</option>
                     <option value="unlisted">Unlisted link</option>
                     <option value="public">Public discovery</option>
-                  </select>
+                  </Select>
                 </label>
                 <label className="block text-xs">
                   Price (UGX; 0 is free)
@@ -1466,16 +1466,16 @@ function ResourceEditor({
           )}
           <label className="block text-xs">
             Resource type
-            <select
+            <Select sizing="stretch"
               value={r.kind}
               className={field}
-              onChange={(e) =>
+              onValueChange={(v) =>
                 onChange(
                   resources.map((rr, ri) =>
                     ri === i
                       ? {
                           ...rr,
-                          kind: e.target.value as LearningResource["kind"],
+                          kind: v as LearningResource["kind"],
                         }
                       : rr,
                   ),
@@ -1495,7 +1495,7 @@ function ResourceEditor({
                   {kind}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <Field
             label="Transcript or extracted notes for the tutor (include real source/page labels)"
@@ -1633,10 +1633,10 @@ function InviteForm({
       {cohorts.length > 0 && (
         <label className="block text-xs font-semibold">
           Intake for this invitation
-          <select
+          <Select sizing="stretch"
             className={field}
             value={cohortId}
-            onChange={(e) => setCohortId(e.target.value)}
+            onValueChange={(v) => setCohortId(v)}
           >
             <option value="">Choose a start date</option>
             {cohorts.map((h) => (
@@ -1644,7 +1644,7 @@ function InviteForm({
                 {h.name} · {h.startsAt.slice(0, 10)}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       )}
       <button

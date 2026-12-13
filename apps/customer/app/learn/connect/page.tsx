@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { homeFont } from "../../../components/home/home-font";
 import { FilterSearchBar, FilterSearchDock } from "../../../components/learn/FilterSearchBar";
 import { api, errorMessage } from "../../../lib/api";
+import { Select } from "@peebee/shared/select";
 
 const MAX_CHARS = 1500;
 
@@ -89,26 +90,26 @@ function Composer({ courses, initialCourse, onPosted, onCancel }: { courses: Con
         <label className="block space-y-1 text-xs font-semibold text-ink-500">
           Course
           <div className="field-box ln-field !min-h-[48px]">
-            <select value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+            <Select sizing="stretch" aria-label="Course" value={courseId} onValueChange={(v) => setCourseId(v)}>
               {courses.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.title}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </label>
         <label className="block space-y-1 text-xs font-semibold text-ink-500">
           Lesson (optional)
           <div className="field-box ln-field !min-h-[48px]">
-            <select value={lessonId} onChange={(e) => setLessonId(e.target.value)}>
+            <Select sizing="stretch" aria-label="Lesson" value={lessonId} onValueChange={(v) => setLessonId(v)}>
               <option value="">Whole course</option>
               {lessons.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.title}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </label>
       </div>

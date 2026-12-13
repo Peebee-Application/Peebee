@@ -7,6 +7,7 @@ import type {
 import { LearnThumb } from "./LearnThumb.js";
 import { learnThemeArtUrl } from "./learn-artwork.js";
 import { LearningResourceView } from "./LearningResourceView.js";
+import { Select } from "@peebee/shared/select";
 type Api = ReturnType<typeof learningCreatorMethods> & { baseUrl: string };
 const card =
   "rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 sm:p-5";
@@ -192,10 +193,10 @@ export function LearningStudy({
           {(publication.cohorts || []).length > 0 && (
             <label className="block space-y-1 text-xs font-semibold">
               Choose your intake
-              <select
+              <Select sizing="stretch"
                 className={field}
                 value={cohortId}
-                onChange={(e) => setCohortId(e.target.value)}
+                onValueChange={(v) => setCohortId(v)}
               >
                 <option value="">Choose a start date</option>
                 {publication.cohorts!.map((h) => (
@@ -204,7 +205,7 @@ export function LearningStudy({
                     {h.seatsLeft === null ? "" : ` · ${h.seatsLeft} seats left`}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           )}
           <button

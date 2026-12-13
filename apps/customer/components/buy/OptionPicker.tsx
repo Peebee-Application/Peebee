@@ -1,6 +1,7 @@
 "use client";
 
 import { isValueAvailable, type ProductOption, type Selection, type VariantLike } from "@peebee/shared";
+import { Select } from "@peebee/shared/select";
 
 /**
  * Colour swatches, size buttons or a dropdown for each option of a product, depending on how the admin set the option
@@ -25,9 +26,9 @@ export function OptionPicker({
           <div key={option.key} className="buy-opt">
             <p id={labelId} className="buy-opt__label">{option.name}<b>{chosen}</b></p>
             {option.display === "dropdown" ? (
-              <select aria-labelledby={labelId} className="buy-opt__select" value={chosen} onChange={(e) => onSelect(option.key, e.target.value)}>
+              <Select sizing="stretch" aria-labelledby={labelId} className="buy-opt__select" value={chosen} onValueChange={(v) => onSelect(option.key, v)}>
                 {option.values.map((v) => <option key={v.value} value={v.value}>{v.value}</option>)}
-              </select>
+              </Select>
             ) : (
               <div role="radiogroup" aria-labelledby={labelId} className="buy-opt__row">
                 {option.values.map((v) => {

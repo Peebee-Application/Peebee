@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, CheckCircle2, ClipboardCheck, Clock, GraduationCap,
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { Select } from "@peebee/shared/select";
 
 const LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -139,12 +140,12 @@ function Question({ q, value, onChange }: { q: ServedQuestion; value: QuizAnswer
             <div key={i} className="ln-card !gap-2 !p-4">
               <p className="text-sm font-bold text-ink">{l}</p>
               <div className="field-box ln-field !min-h-[48px]">
-                <select
+                <Select sizing="stretch"
                   value={picks[i] ?? -1}
                   aria-label={`Partner for ${l}`}
-                  onChange={(e) => {
+                  onValueChange={(v) => {
                     const next = [...picks];
-                    next[i] = Number(e.target.value);
+                    next[i] = Number(v);
                     onChange(next);
                   }}
                 >
@@ -154,7 +155,7 @@ function Question({ q, value, onChange }: { q: ServedQuestion; value: QuizAnswer
                       {r}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
           ))}

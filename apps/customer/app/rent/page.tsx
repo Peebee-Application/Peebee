@@ -13,6 +13,7 @@ import { RentalVehicleGallery } from "../../components/RentalVehicleGallery";
 import { RentalCarDetails } from "../../components/RentalCarDetails";
 import { loadSelfDriveRoute } from "../../lib/selfdrive-route";
 import { InspectionWalkaroundModal } from "../../components/InspectionWalkaroundModal";
+import { Select } from "@peebee/shared/select";
 
 const ugx = (n: number | null) => `UGX ${Number(n ?? 0).toLocaleString("en-UG")}`;
 const field = "w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold";
@@ -344,7 +345,7 @@ export default function RentPage() {
               <label className="block space-y-1 text-xs font-semibold text-ink-500">National Identification Number (NIN)<input required value={nin} onChange={(e) => setNin(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 14))} maxLength={14} minLength={14} autoComplete="off" placeholder="14-character NIN" className={field} /></label>
               <label className="block space-y-1 text-xs font-semibold text-ink-500">Current residential address<input required minLength={5} maxLength={250} value={residentialAddress} onChange={(e) => setResidentialAddress(e.target.value)} placeholder="Area, street or village, house number or landmark" className={field} /></label>
               <label className="block space-y-1 text-xs font-semibold text-ink-500">Scanned National ID (photo or PDF)<input required type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setNationalIdFile(e.target.files?.[0] ?? null)} className={field} /></label>
-              <label className="block space-y-1 text-xs font-semibold text-ink-500">Proof of residence<select value={residenceMethod} onChange={(e) => setResidenceMethod(e.target.value as SelfDriveResidenceMethod)} className={field}><option value="rent_and_landlord_letter">Recent rent receipt + landlord/landlady letter</option><option value="bill">Utility or service bill in my name</option></select></label>
+              <label className="block space-y-1 text-xs font-semibold text-ink-500">Proof of residence<Select sizing="stretch" value={residenceMethod} onValueChange={(v) => setResidenceMethod(v as SelfDriveResidenceMethod)} className={field}><option value="rent_and_landlord_letter">Recent rent receipt + landlord/landlady letter</option><option value="bill">Utility or service bill in my name</option></Select></label>
               {residenceMethod === "rent_and_landlord_letter" ? <>
                 <p className="text-xs text-ink-500">The letter should confirm that you are a tenant and state the tenancy period.</p>
                 <label className="block space-y-1 text-xs font-semibold text-ink-500">Recent rent payment receipt<input required type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setRentReceiptFile(e.target.files?.[0] ?? null)} className={field} /></label>
