@@ -1,8 +1,25 @@
 /* Approved Buy refresh: the Home page's photographic heroes and simple cards. */
-.buy-home { padding-top: 16px; }
+/* Hero slider. The rounded content pane (.customer-content-shell, --radius-card) frames it, so the
+   slide sits a uniform inset P from the pane's top, left and right and its radius is the pane's
+   radius minus P: the two curves stay concentric. The track runs the full pane width so slides
+   bleed into the pane edges while scrolling, and every slide rests centred with P either side. */
+.buy-home {
+  --buy-hero-inset: 12px;
+  --buy-hero-radius: calc(var(--radius-card) - var(--buy-hero-inset));
+  padding-top: var(--buy-hero-inset);
+}
 .buy-home > .buy-hero { margin-top: 0; }
-.buy-home .buy-hero:not(.buy-hero--empty) { margin-inline: 0; width: 100%; }
-.buy-home .buy-hero__track { padding-inline: 0; scroll-padding-inline: 0; }
+.buy-home .buy-hero:not(.buy-hero--empty) { margin-inline: calc(-1 * var(--buy-gutter)); width: calc(100% + 2 * var(--buy-gutter)); }
+.buy-home .buy-hero--empty { margin-inline: calc(var(--buy-hero-inset) - var(--buy-gutter)); border-radius: var(--buy-hero-radius); }
+.buy-home .buy-hero__track {
+  --buy-hero-gap: var(--buy-hero-inset);
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-inline: var(--buy-hero-inset);
+  scroll-padding-inline: 0;
+}
+/* 100% of the track's content box, which already excludes the P padding either side. */
+.buy-home .buy-hero__slide { flex: 0 0 100%; scroll-snap-align: center; }
 .buy-home .buy-hero__slide,
 .buy-collection .shop-hero__slide {
   position: relative;
@@ -11,7 +28,7 @@
   min-height: 196px;
   background: rgb(var(--color-black-900));
   color: white;
-  border-radius: 28px;
+  border-radius: var(--buy-hero-radius, 28px);
 }
 .buy-home .buy-hero__media,
 .buy-collection .shop-hero__media { position: absolute; inset: 0; min-height: 0; height: 100%; width: 100%; z-index: -2; }
