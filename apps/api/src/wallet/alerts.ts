@@ -78,6 +78,13 @@ export function withMoneyAlertWait<T>(waitUntil: (promise: Promise<unknown>) => 
   return alertWait.run({ waitUntil }, run);
 }
 
+/** Keeps any best-effort follow-up (such as a receipt email) alive after the response on a Worker. */
+export function keepAliveAfterResponse(task: Promise<unknown>): void {
+  const slot = alertWait.getStore();
+  if (slot) slot.waitUntil(task);
+  else void task;
+}
+
 let deliveryOverride: ((input: MoneyMove) => Promise<void>) | null = null;
 /** Test seam. A throwing stand-in must not fail the transfer. */
 export function setMoneyAlertDeliveryForTests(fn: typeof deliveryOverride): void {

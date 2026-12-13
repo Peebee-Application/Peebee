@@ -969,6 +969,8 @@ const DEFAULTS = {
   services_platform_max_services: "50",
   services_platform_disallow_aggregator_intangibles: "1",
   services_platform_virtual_enabled: "1",
+  /** Automated transaction receipts: JSON, Admin → Settings → Transaction receipts. See ../receipts/config.ts. */
+  transaction_receipts: JSON.stringify({ enabled: true, successful: true, pending: false, abandoned: true, unsuccessful: true, pendingAfterMinutes: 5, abandonAfterMinutes: 60, lookbackHours: 6, includeSandbox: false }),
 } as const;
 
 export type SettingKey = keyof typeof DEFAULTS;
