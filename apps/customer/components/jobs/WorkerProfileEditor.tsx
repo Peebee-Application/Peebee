@@ -8,6 +8,7 @@ import { api } from "../../lib/api";
 import { BusyButton, Chip, cardClass, FailureNote, Field, JobsPage, Notice, primaryBtn, secondaryBtn, Spinner, Unavailable } from "./JobsUI";
 import { fieldClass, formatUgx, jobsFailure, RATE_TYPE, type JobsFailure } from "./jobs-utils";
 import { useJobsConfig } from "./useJobsConfig";
+import { Select } from "@peebee/shared/select";
 
 const csv = (s: string, max: number) => s.split(",").map((x) => x.trim()).filter(Boolean).slice(0, max);
 
@@ -125,7 +126,7 @@ function Editor({ config, me, reload }: { config: TalentConfig; me: TalentMe; re
           <Field label="Years of experience"><input inputMode="numeric" value={years} onChange={(e) => setYears(e.target.value.replace(/\D/g, ""))} className={fieldClass} /></Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Your rate"><select value={rateType} onChange={(e) => setRateType(e.target.value as TalentProfileInput["rateType"])} className={fieldClass}>{Object.entries(RATE_TYPE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+          <Field label="Your rate"><Select sizing="stretch" value={rateType} onValueChange={(v) => setRateType(v as TalentProfileInput["rateType"])} className={fieldClass}>{Object.entries(RATE_TYPE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
           <Field label="Amount (UGX)"><input inputMode="numeric" disabled={rateType === "negotiable"} value={rate} onChange={(e) => setRate(e.target.value.replace(/\D/g, ""))} className={fieldClass} /></Field>
         </div>
         <FailureNote failure={failure} />

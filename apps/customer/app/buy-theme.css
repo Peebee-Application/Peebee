@@ -667,7 +667,7 @@ img.buy-fade[data-loaded] { opacity: 1; }
 .buy-opt__label { margin-bottom: 6px; font-size: 11px; font-weight: 700; color: rgb(var(--color-ink-500)); }
 .buy-opt__label b { margin-left: 6px; font-weight: 800; color: rgb(var(--color-ink)); }
 .buy-opt__row { display: flex; flex-wrap: wrap; gap: 8px; }
-.buy-opt__select { width: 100%; min-height: 40px; border-radius: 14px; font-size: 13px; font-weight: 700; }
+.buy-opt__select { width: 100%; min-height: 40px; border-radius: 14px; border: 1px solid var(--border-faint); padding: 0 12px; font-size: 13px; font-weight: 700; }
 .buy-swatch { position: relative; width: 32px; height: 32px; border-radius: 999px; padding: 0; background: transparent; border: 0; }
 .buy-swatch > span { position: absolute; inset: 4px; border-radius: 999px; background: var(--sw); box-shadow: inset 0 0 0 1px rgb(var(--color-ink) / .18); }
 .buy-swatch.is-on { box-shadow: inset 0 0 0 2px rgb(var(--color-gold)); }

@@ -18,6 +18,7 @@ import { useTranslate, type TranslationKey } from "../../lib/i18n";
 import { useNetworkStatus } from "../../lib/use-network-status";
 import { backspace, commitExpr, emptyExpr, evalWhole, exprAmount, pressDigit, pressOp, type Expr, type Op } from "../../lib/wallet-calc";
 import { CreditSection } from "./CreditSection";
+import { Select } from "@peebee/shared/select";
 
 type Tab = WalletTab;
 type Sheet = null | "more" | "send" | "request" | "topup" | "cashout" | "move" | "rewards" | "tx" | "settings" | "contact" | "new" | "from" | "payreq";
@@ -790,8 +791,8 @@ export function WalletScreen() {
       </SheetFrame>}
 
       {sheet === "move" && <SheetFrame title={t("wallet_move")} onClose={() => setSheet(null)}>
-        <label className="mb-2 block text-xs font-bold text-ink-500">{t("wallet_from")}<select className="mt-1 w-full rounded-2xl" value={moveFrom} onChange={(e) => setMoveFrom(e.target.value)}>{wallets.map((w) => <option key={w.id} value={w.id} disabled={!!w.frozen}>{accountLabel(w.name, w.isPrimary, t)}</option>)}</select></label>
-        <label className="mb-2 block text-xs font-bold text-ink-500">{t("wallet_to")}<select className="mt-1 w-full rounded-2xl" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>{wallets.filter((w) => w.id !== moveFrom).map((w) => <option key={w.id} value={w.id}>{accountLabel(w.name, w.isPrimary, t)}</option>)}</select></label>
+        <label className="mb-2 block text-xs font-bold text-ink-500">{t("wallet_from")}<Select sizing="stretch" className="mt-1 w-full rounded-2xl border border-[var(--border-faint)] px-3" value={moveFrom} onValueChange={(v) => setMoveFrom(v)}>{wallets.map((w) => <option key={w.id} value={w.id} disabled={!!w.frozen}>{accountLabel(w.name, w.isPrimary, t)}</option>)}</Select></label>
+        <label className="mb-2 block text-xs font-bold text-ink-500">{t("wallet_to")}<Select sizing="stretch" className="mt-1 w-full rounded-2xl border border-[var(--border-faint)] px-3" value={moveTo} onValueChange={(v) => setMoveTo(v)}>{wallets.filter((w) => w.id !== moveFrom).map((w) => <option key={w.id} value={w.id}>{accountLabel(w.name, w.isPrimary, t)}</option>)}</Select></label>
         <input inputMode="numeric" aria-label={t("wallet_move")} value={moveAmount} onChange={(e) => setMoveAmount(e.target.value.replace(/[^\d]/g, ""))} className="mb-2 w-full rounded-2xl" />
         {formError && <p className="mb-2 text-sm text-danger-ink" role="alert">{formError}</p>}
         <button type="button" className="w-pill w-pill-send h-14 w-full" disabled={busy} onClick={async () => { setBusy(true); setFormError(null); try { await api.transferBetweenWallets({ fromWalletId: moveFrom, toWalletId: moveTo, amount: Number(moveAmount), idempotencyKey: newKey() }); setSheet(null); await load(true); } catch (err) { setFormError(explain(err, t)); } finally { setBusy(false); } }}>{t("wallet_move")}</button>
@@ -1118,7 +1119,7 @@ function RequestForm({ t, wallets, intoId, setIntoId, amount, setAmount, error, 
     <button type="button" className="text-sm font-bold text-gold" onClick={async () => { setLocalError(null); try { setWho(await api.lookupRecipient(q.trim())); } catch (err) { setLocalError(explain(err, t)); } }}>{t("wallet_checking")}</button>
     {who && <p className="text-sm font-bold text-green">{who.name} · {who.maskedPhone}</p>}
     <input inputMode="numeric" aria-label={t("wallet_request")} value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ""))} className="w-full rounded-2xl" placeholder="UGX" />
-    <label className="block text-xs font-bold text-ink-500">{t("wallet_into_account")}<select className="mt-1 w-full rounded-2xl" value={intoId} onChange={(e) => setIntoId(e.target.value)}>{wallets.map((w) => <option key={w.id} value={w.id}>{accountLabel(w.name, w.isPrimary, t)}</option>)}</select></label>
+    <label className="block text-xs font-bold text-ink-500">{t("wallet_into_account")}<Select sizing="stretch" className="mt-1 w-full rounded-2xl border border-[var(--border-faint)] px-3" value={intoId} onValueChange={(v) => setIntoId(v)}>{wallets.map((w) => <option key={w.id} value={w.id}>{accountLabel(w.name, w.isPrimary, t)}</option>)}</Select></label>
     {(error || localError) && <p className="text-sm text-danger-ink" role="alert">{error || localError}</p>}
     <button type="button" disabled={busy || !who || !Number(amount)} className="w-pill w-pill-send h-14 w-full disabled:opacity-40" onClick={() => who && void onCreate(who)}>{t("wallet_request")}</button>
     <h3 className="pt-2 text-sm font-extrabold">{t("wallet_transactions")}</h3>

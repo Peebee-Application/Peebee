@@ -11,6 +11,7 @@ import {
 } from "@peebee/shared";
 import { BookmarkPlus, Car, Check, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { Select } from "@peebee/shared/select";
 
 const SAVED_VEHICLES_KEY = "peebee.work.savedVehicles.v1";
 
@@ -176,9 +177,9 @@ export function VehiclePicker({
       <div className="grid grid-cols-2 gap-2.5">
         <label className="block space-y-1 text-xs">
           <span className="font-semibold text-ink-500">Make</span>
-          <select
+          <Select sizing="stretch"
             value={value ? selectedMake : ""}
-            onChange={(e) => update({ make: e.target.value })}
+            onValueChange={(v) => update({ make: v })}
             className="min-h-11 w-full rounded-2xl border border-[var(--border-faint)] px-3 text-sm text-ink"
           >
             {!value ? <option value="">Choose make…</option> : null}
@@ -187,14 +188,14 @@ export function VehiclePicker({
                 {c.make}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
 
         <label className="block space-y-1 text-xs">
           <span className="font-semibold text-ink-500">Model</span>
-          <select
+          <Select sizing="stretch"
             value={value?.model ?? ""}
-            onChange={(e) => update({ make: selectedMake, model: e.target.value })}
+            onValueChange={(v) => update({ make: selectedMake, model: v })}
             className="min-h-11 w-full rounded-2xl border border-[var(--border-faint)] px-3 text-sm text-ink"
           >
             {!value ? <option value="">Choose model…</option> : null}
@@ -203,7 +204,7 @@ export function VehiclePicker({
                 {m}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
 
@@ -212,9 +213,9 @@ export function VehiclePicker({
           <div className="grid grid-cols-2 gap-2.5">
             <label className="block space-y-1 text-xs">
               <span className="font-semibold text-ink-500">Year range</span>
-              <select
+              <Select sizing="stretch"
                 value={value.year}
-                onChange={(e) => update({ year: e.target.value })}
+                onValueChange={(v) => update({ year: v })}
                 className="min-h-11 w-full rounded-2xl border border-[var(--border-faint)] px-3 text-sm text-ink"
               >
                 {WORK_VEHICLE_YEARS.map((yr) => (
@@ -222,14 +223,14 @@ export function VehiclePicker({
                     {yr}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
 
             <label className="block space-y-1 text-xs">
               <span className="font-semibold text-ink-500">Fuel</span>
-              <select
+              <Select sizing="stretch"
                 value={value.fuel}
-                onChange={(e) => update({ fuel: e.target.value as WorkVehicleSpec["fuel"] })}
+                onValueChange={(v) => update({ fuel: v as WorkVehicleSpec["fuel"] })}
                 className="min-h-11 w-full rounded-2xl border border-[var(--border-faint)] px-3 text-sm text-ink"
               >
                 <option value="petrol">Petrol</option>
@@ -237,7 +238,7 @@ export function VehiclePicker({
                 <option value="hybrid">Hybrid</option>
                 <option value="electric">Electric (EV)</option>
                 <option value="not_sure">Not sure</option>
-              </select>
+              </Select>
             </label>
           </div>
 

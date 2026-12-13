@@ -10,6 +10,7 @@ import { api } from "../../lib/api";
 import { Badge, Chip, cardClass, EmptyState, FailureNote, JobsPage, Spinner, Unavailable } from "./JobsUI";
 import { budgetLabel, EMPLOYMENT, formatWorkDate, JOB_TYPE, jobsFailure, type JobsFailure } from "./jobs-utils";
 import { useJobsConfig } from "./useJobsConfig";
+import { Select } from "@peebee/shared/select";
 
 export function JobCard({ job, showStatus }: { job: TalentJob; showStatus?: boolean }) {
   const mine = typeof job.myApplication === "string" ? job.myApplication : job.myApplication?.status;
@@ -144,11 +145,11 @@ export function FindJobs() {
         <div className="flex flex-wrap items-center gap-2">
           <Chip on={Boolean(coords)} onClick={coords ? () => setCoords(null) : locate}><span className="inline-flex items-center gap-1"><LocateFixed className="h-3.5 w-3.5" aria-hidden />{coords ? "Near me" : "Use my location"}</span></Chip>
           <Chip on={remote} onClick={() => setRemote(!remote)}>Remote only</Chip>
-          <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort" className="ml-auto rounded-xl border border-[var(--border-faint)] px-3 py-2 text-xs font-semibold">
+          <Select value={sort} onValueChange={(v) => setSort(v as typeof sort)} aria-label="Sort" className="ml-auto rounded-xl border border-[var(--border-faint)] px-3 py-2 text-xs font-semibold">
             <option value="newest">Newest</option>
             <option value="budget">Highest pay</option>
             <option value="nearest" disabled={!coords}>Nearest</option>
-          </select>
+          </Select>
         </div>
       </form>
 

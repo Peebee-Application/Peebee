@@ -11,6 +11,7 @@ import { VideoPicker } from "./VideoPicker.js";
 import { useStudio, StudioLink } from "./runtime.js";
 import { friendlyErrorMessage as errorMessage } from "../api-client.js";
 import { ugx } from "./format.js";
+import { Select } from "@peebee/shared/select";
 
 const TYPE_META: Record<PostType, { label: string; icon: typeof Film }> = {
   video: { label: "Video", icon: Film }, image: { label: "Picture", icon: ImageIcon }, carousel: { label: "Carousel", icon: Images },
@@ -245,7 +246,7 @@ export default function NewPostPage() {
             tiers.length === 0
               ? <Notice tone="info">Create a membership tier first. <StudioLink href="/studio/members" className="font-bold underline">Set up memberships</StudioLink></Notice>
               : <label className="block text-xs font-bold text-ink-500">Lowest tier that can watch
-                  <span className="field-box border border-[var(--border-faint)] mt-1 flex items-center rounded-2xl px-4"><select value={minTier} onChange={(e) => setMinTier(e.target.value)} className="h-12 w-full text-base font-normal text-ink outline-none"><option value="">Any member</option>{tiers.map((t) => <option key={t.id} value={t.id}>{t.name} · {ugx(t.priceUgx)}</option>)}</select></span>
+                  <span className="field-box border border-[var(--border-faint)] mt-1 flex items-center rounded-2xl px-4"><Select sizing="stretch" value={minTier} onValueChange={(v) => setMinTier(v)} className="h-12 w-full text-base font-normal text-ink outline-none"><option value="">Any member</option>{tiers.map((t) => <option key={t.id} value={t.id}>{t.name} · {ugx(t.priceUgx)}</option>)}</Select></span>
                 </label>
           )}
           {access !== "free" && type === "video" && (money?.maxPreviewSeconds ?? 0) > 0 && (

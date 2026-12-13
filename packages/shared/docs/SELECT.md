@@ -33,4 +33,4 @@ also receive baseline padding; compound fields retain their uniform fill.
 Menus portal outside cards/drawers, avoid viewport edges and scroll long lists.
 Radix manages touch interaction, keyboard/typeahead navigation, Escape/outside
 dismissal and focus restoration. Keep field fills uniform using `field-box` for
-compound controls. Avoid introducing visible native `<select>` controls.
+compound controls. Selection is shown with a gold tint, bold ink and a gold accent bar (no radios or checkmarks). On phones (≤640px) the menu is a bottom sheet over a scrim, titled by the trigger's `aria-label`. Avoid introducing visible native `<select>` controls.
