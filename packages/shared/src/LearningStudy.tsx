@@ -23,12 +23,17 @@ export function LearningStudy({
   inviteToken,
   signedIn = true,
   onSignIn,
+  onPublicationMissing,
 }: {
   api: Api;
   courseId: string;
   inviteToken?: string;
   signedIn?: boolean;
   onSignIn?: () => void;
+  /** Called when this course has no creator publication (for example a native
+   * Learn course opened through /learn/study/:id), so the host can show its
+   * own course page instead of the "publication wasn't found" error. */
+  onPublicationMissing?: () => void;
 }) {
   const [publication, setPublication] = useState<LearningPublication | null>(
       null,
@@ -72,15 +77,30 @@ export function LearningStudy({
       try {
         if (inviteToken && signedIn)
           await api.acceptLearningInvite(inviteToken);
-        if (active) await load();
       } catch (e) {
         if (active) setError(message(e));
+        return;
+      }
+      try {
+        if (active) await load();
+      } catch (e) {
+        if (!active) return;
+        const status = (e as { status?: number } | null)?.status;
+        if (
+          status === 404 &&
+          onPublicationMissing &&
+          message(e).includes("That publication wasn't found.")
+        ) {
+          onPublicationMissing();
+          return;
+        }
+        setError(message(e));
       }
     })();
     return () => {
       active = false;
     };
-  }, [api, inviteToken, load, signedIn]);
+  }, [api, inviteToken, load, onPublicationMissing, signedIn]);
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError("");
