@@ -26,6 +26,8 @@ import { customerWithdrawalAdminRoutes, customerWithdrawalRoutes } from "./walle
 import { applyRounding } from "./costing/config.js";
 import { costingAdminRoutes } from "./costing/admin-routes.js";
 import { offersAdminRoutes } from "./offers/admin-routes.js";
+import { receiptsAdminRoutes } from "./receipts/admin-routes.js";
+import { receiptImageRoutes } from "./receipts/receipt-image-routes.js";
 import { offersRoutes } from "./offers/routes.js";
 import { authRoutes } from "./auth/routes.js";
 import { locationRoutes } from "./locations/routes.js";
@@ -337,6 +339,8 @@ app.use("/v1/*", async (_c, next) => {
 // before the authenticated routers mounted on the shared /v1 prefix.
 app.route("/v1/forecast-guest", financialGuestRoutes);
 app.route("/v1", appUpdatesRoutes);
+// Signed, public receipt-email images (email clients load images without a session).
+app.route("/v1", receiptImageRoutes);
 app.route("/v1/security", securityRoutes);
 app.route("/v1/auth", authRoutes);
 app.route("/v1", onboardingRoutes);
@@ -430,6 +434,7 @@ app.route("/v1", offersRoutes);
 app.route("/v1", customerWithdrawalRoutes);
 app.route("/v1", customerWithdrawalAdminRoutes);
 app.route("/v1", offersAdminRoutes);
+app.route("/v1", receiptsAdminRoutes);
 app.route("/v1", costingAdminRoutes);
 app.route("/v1", walletsRoutes);
 app.route("/v1", providerWorkspaceRoutes);

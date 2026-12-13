@@ -1,4 +1,5 @@
 import type { DbStatement } from "../db/client.js";
+import { scheduleReceipt } from "../receipts/dispatcher.js";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { getOptions } from "../lib/option-settings.js";
@@ -120,6 +121,7 @@ export async function pollPayment(paymentId: string): Promise<"pending" | "succe
   if (state === "failed") {
     const failed = await db.execute({ sql: "UPDATE service_payments SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [paymentId] });
     if (failed.rowsAffected && p.kind === "refund") await undoRefundDebit(p);
+    if (failed.rowsAffected && p.kind !== "refund") scheduleReceipt("service_payment", paymentId, "unsuccessful");
     return "failed";
   }
   return "pending";
@@ -133,6 +135,7 @@ export async function pollPayment(paymentId: string): Promise<"pending" | "succe
 export async function settlePayment(paymentId: string): Promise<void> {
   const claim = await db.execute({ sql: "UPDATE service_payments SET status = 'successful', updated_at = datetime('now') WHERE id = ? AND status = 'pending' AND kind != 'refund'", args: [paymentId] });
   if (!claim.rowsAffected) return;
+  scheduleReceipt("service_payment", paymentId, "successful");
   const p = (await db.execute({ sql: "SELECT * FROM service_payments WHERE id = ?", args: [paymentId] })).rows[0] as Row;
   const environment = String(p.environment) as PlatformEnvironment;
   const amount = Number(p.amount_ugx);

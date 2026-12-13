@@ -1,4 +1,5 @@
 import { providerReturnUrl } from "../providers/scope.js";
+import { scheduleReceipt } from "../receipts/dispatcher.js";
 /**
  * Verified plan checkout: Plans → Review → Pay → Verify → Done.
  *
@@ -244,6 +245,7 @@ async function setStatus(id: string, status: string, extra: Record<string, unkno
     sql: `UPDATE plan_checkouts SET status = ?, ${keys.map((k) => `${k} = ?`).join(", ")}${keys.length ? ", " : ""}updated_at = datetime('now') WHERE id = ?`,
     args: [status, ...keys.map((k) => extra[k] as string | number | null), id],
   });
+  if (status === "failed" || status === "cancelled" || status === "applied" || status === "paying") scheduleReceipt("plan_checkout", id);
 }
 
 /** Claims a checkout for activation so a screen poll, the sweep and a retry can never switch the plan twice. */
@@ -291,6 +293,8 @@ async function activate(row: Row): Promise<Row> {
   if (!result.ok) {
     const viaTopup = Boolean(row.topup_id) && result.error === "insufficient_wallet";
     await setStatus(id, "failed", { failure: viaTopup ? "short_after_fees" : result.error });
+  } else {
+    scheduleReceipt("plan_checkout", id, "successful");
   }
   return (await loadCheckout(id, String(row.store_id)))!;
 }

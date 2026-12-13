@@ -403,6 +403,35 @@ export type CardContinueInput =
   | { card: CardInput; authorization: { mode: "pin"; pin: string } | { mode: "avs"; address: string; city: string; state: string; country: string; zipcode: string }; returnUrl?: string };
 
 export type TaxipressBookingInput = { queueId: string; seatHoldId?: string; seats?: number; payment?: "app" | "cash"; adults?: number; children?: number; childSeats?: number; luggage?: Partial<Record<TaxipressLuggageType, number>>; assistance?: TaxipressAssistance | null; language?: TaxipressLanguage | null; forSomeoneElse?: boolean; travellerName?: string | null; travellerPhone?: string | null; emergencyPhone?: string | null; openTicket?: boolean };
+/** Admin → Settings → Transaction receipts (apps/api/src/receipts). */
+export type TransactionReceiptStatus = "successful" | "pending" | "abandoned" | "unsuccessful";
+export type TransactionReceiptAddonType = "upsell" | "cross_sell" | "discount" | "special_offer";
+export type TransactionReceiptAddonItem = {
+  id: string; type: TransactionReceiptAddonType; title: string; body: string; promoCode: string; ctaLabel: string; ctaUrl: string;
+  imageUrl: string; module: string; status: TransactionReceiptStatus | "all"; enabled: boolean;
+};
+export type TransactionReceiptAddons = {
+  enabled: boolean; upsells: boolean; discounts: boolean; specialOffers: boolean; smartSuggestions: boolean; maxPerEmail: number;
+  items: TransactionReceiptAddonItem[];
+};
+export type TransactionReceiptConfig = {
+  enabled: boolean; successful: boolean; pending: boolean; abandoned: boolean; unsuccessful: boolean;
+  pendingAfterMinutes: number; abandonAfterMinutes: number; lookbackHours: number; includeSandbox: boolean;
+  images: boolean; routeMap: boolean; addons: TransactionReceiptAddons;
+};
+export type TransactionReceiptsOverview = {
+  config: TransactionReceiptConfig;
+  defaults: TransactionReceiptConfig;
+  ready: boolean;
+  emailReady: boolean;
+  migration: string;
+  sources: string[];
+  modules: string[];
+  testModules: string[];
+  recent: Array<{ sourceType: string; sourceId: string; status: TransactionReceiptStatus; email: string | null; amount: number; module: string | null; reference: string | null; outcome: string; error: string | null; createdAt: string }>;
+  counts: Array<{ status: TransactionReceiptStatus; outcome: string; count: number }>;
+};
+
 export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, rawSettings }: CreateApiClientOptions) {
   const root = baseUrl.replace(/\/$/, "");
   const f = fetchImpl ?? fetch;
@@ -2125,6 +2154,15 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
     async adminDeleteEmailKey(id: string) {
       return request<EmailKeysOverview>(`/v1/admin/email-keys/${id}`, { method: "DELETE" });
+    },
+    async adminTransactionReceipts() {
+      return request<TransactionReceiptsOverview>("/v1/admin/receipts");
+    },
+    async adminSetTransactionReceipts(config: Partial<Omit<TransactionReceiptConfig, "addons">> & { addons?: Partial<TransactionReceiptAddons> }) {
+      return request<TransactionReceiptsOverview>("/v1/admin/receipts/config", { method: "PUT", body: JSON.stringify(config) });
+    },
+    async adminSendTestReceipt(status: TransactionReceiptStatus, email?: string, module?: string) {
+      return request<{ ok: true; to: string | null; module: string; images: boolean; routeMap: boolean; addons: number }>("/v1/admin/receipts/test", { method: "POST", body: JSON.stringify({ status, ...(email ? { email } : {}), ...(module ? { module } : {}) }) });
     },
 
     // People a customer books rides for — see apps/api/src/passengers/routes.ts.
