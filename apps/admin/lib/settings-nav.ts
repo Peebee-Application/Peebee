@@ -10,6 +10,7 @@ import {
   Mic,
   Map as MapIcon,
   KeyRound,
+  Mail,
   PiggyBank,
   Power,
   Phone,
@@ -169,6 +170,13 @@ export const SETTINGS_LINKS: SettingsLink[] = [
     description: "Rider directions, live journey location and time estimates.",
     icon: Compass,
     show: (role) => hasPermission(role, "payments.manage") || hasPermission(role, "settings.manage"),
+  },
+  {
+    href: "/settings/transaction-receipts",
+    label: "Transaction receipts",
+    description: "Automated Peebee receipt emails: successful, pending, abandoned, unsuccessful.",
+    icon: Mail,
+    show: (role) => hasPermission(role, "payments.manage"),
   },
   {
     href: "/settings/customer-wallet",

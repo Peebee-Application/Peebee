@@ -67,3 +67,4 @@ the Admin → Commerce options page — an option whose migration is missing is 
 
 Known shared numbers (`0012`, `0013`, `0042`, `0043`, `0090`, `0107`, `0132`) pre-date this list and are already
 applied; do not rename them. `src/db/migrations.test.ts` stops any new number being reused.
+| `apps/api/src/db/migrations/0193_transaction_receipts.sql` | Automated transaction receipts (Admin → Settings → Transaction receipts): the once-per-status receipt log plus small updated_at indexes for the receipt sweep. Until applied, no receipt email is sent and every payment, order and subscription flow works exactly as before |

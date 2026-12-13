@@ -3,6 +3,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity, Banknote, Briefcase, Bus, Car, Clapperboard, ClipboardList, Compass, CreditCard, FlaskConical, GraduationCap, Home, KeyRound, Languages,
   Calculator, Gift, LayoutDashboard, MapPin, MessageCircle, Mic, Package, Phone, PiggyBank, Power, Route, Ruler, ShieldCheck, Smartphone, Sparkles, Store, Trophy, User, UserRound, Users, UsersRound, Video, Wallet, Waypoints,
+  Mail,
 } from "lucide-react";
 
 export type NavItem = {
@@ -90,6 +91,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/settings/monetization", label: "Monetization", icon: Banknote, hint: "Commissions, fees, Pro", visible: can("payments.manage"), keywords: "commission subscription pro" },
       { href: "/settings/merchant-payments", label: "Merchant payments", icon: Store, hint: "Custody gate", visible: can("merchant_finance.manage") },
       { href: "/refund-reconciliation", label: "Refund reconciliation", icon: ClipboardList, hint: "Historical digital refunds and payment evidence", visible: can("merchant_finance.manage") },
+      { href: "/settings/transaction-receipts", label: "Transaction receipts", icon: Mail, hint: "Automated receipt emails", keywords: "receipt email invoice successful pending abandoned unsuccessful failed", visible: can("payments.manage") },
       { href: "/settings/customer-wallet", label: "Customer wallet", icon: Wallet, hint: "Caps, accounts, requests", visible: can("payments.manage") },
       { href: "/settings/rider-wallet", label: "Rider wallet", icon: Wallet, hint: "Minimum reserve", visible: can("payments.manage") },
       { href: "/settings/stage-savings", label: "Stage savings", icon: PiggyBank, hint: "Cycles and loans", visible: can("payments.manage") },

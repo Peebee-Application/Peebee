@@ -26,6 +26,7 @@ import { customerWithdrawalAdminRoutes, customerWithdrawalRoutes } from "./walle
 import { applyRounding } from "./costing/config.js";
 import { costingAdminRoutes } from "./costing/admin-routes.js";
 import { offersAdminRoutes } from "./offers/admin-routes.js";
+import { receiptsAdminRoutes } from "./receipts/admin-routes.js";
 import { offersRoutes } from "./offers/routes.js";
 import { authRoutes } from "./auth/routes.js";
 import { locationRoutes } from "./locations/routes.js";
@@ -430,6 +431,7 @@ app.route("/v1", offersRoutes);
 app.route("/v1", customerWithdrawalRoutes);
 app.route("/v1", customerWithdrawalAdminRoutes);
 app.route("/v1", offersAdminRoutes);
+app.route("/v1", receiptsAdminRoutes);
 app.route("/v1", costingAdminRoutes);
 app.route("/v1", walletsRoutes);
 app.route("/v1", providerWorkspaceRoutes);
