@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeftRight, ArrowRight, ChevronLeft, ChevronRight, CircleHelp, Clapperboard, Home, LayoutGrid, Menu, Plus, ShieldCheck, UserRound, X, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, ChevronLeft, ChevronRight, CircleHelp, Clapperboard, Home, LayoutGrid, Menu, Plus, Settings, ShieldCheck, UserRound, X, type LucideIcon } from "lucide-react";
 import type { ProviderAccount, ProviderDirectory, ProviderType } from "@peebee/shared/provider-workspaces";
 import { PROVIDER_WORKSPACE_KEY } from "@peebee/shared/provider-path";
 import { api, TOKEN_KEY } from "../../lib/api";
+import { watchSystemTheme } from "../../lib/theme";
 import { SERVICE_META, SERVICE_ORDER, accountsFor, initials, serviceTone, statusChip, workspaceHref } from "./services";
 import { StatusDot } from "./ui";
 import "./chrome.css";
@@ -17,7 +18,7 @@ import "./chrome.css";
 // customer components are wired to customer-only stores (cart, chat, locations, order polling).
 
 export type ShellUser = { name: string; emailVerifiedAt?: string | null; phoneVerifiedAt?: string | null };
-export type ShellActive = ProviderType | "home" | "verify" | "help" | "onboarding" | "account";
+export type ShellActive = ProviderType | "home" | "verify" | "help" | "onboarding" | "account" | "settings";
 export type ShellNavItem = { href: string; label: string; icon: LucideIcon; active: boolean };
 
 type Props = {
@@ -73,6 +74,8 @@ function goBackOr(router: ReturnType<typeof useRouter>, fallback: string) {
 export function ProviderShell({ context, active, directory: given, user: givenUser, onOpenService, onTab, navItems, cta = false, children, className }: Props) {
   const { directory, user } = useShellData(given, givenUser);
   const router = useRouter();
+  // System appearance follows the device's prefers-color-scheme while the app is open.
+  useEffect(() => watchSystemTheme(), []);
   const [switching, setSwitching] = useState(false);
   const [sideOpen, setSideOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
@@ -137,7 +140,7 @@ export function ProviderShell({ context, active, directory: given, user: givenUs
     : !verified ? { title: "Finish setup", meta: "Verify your email or phone", href: "/verify", plain: false }
     : { title: "Become a provider", meta: "Register for a service", href: "/onboarding", plain: false };
 
-  const subPage = active === "verify" || active === "help" || active === "onboarding";
+  const subPage = active === "verify" || active === "help" || active === "onboarding" || active === "settings";
   const defaultItems: ShellNavItem[] = [
     { href: "/", label: "Services", icon: LayoutGrid, active: active === "home" || (!!active && SERVICE_ORDER.includes(active as ProviderType) && active !== "studio") },
     { href: "/studio", label: "Studio", icon: Clapperboard, active: active === "studio" },
@@ -173,6 +176,7 @@ export function ProviderShell({ context, active, directory: given, user: givenUs
           <li><Link className="pv-rail-item" href="/studio" aria-current={active === "studio" ? "page" : undefined} onClick={() => setSideOpen(false)}><Clapperboard size={20} aria-hidden /><span>Studio</span></Link></li>
           <li><Link className="pv-rail-item" href="/verify" aria-current={active === "verify" ? "page" : undefined} onClick={() => setSideOpen(false)}><ShieldCheck size={20} aria-hidden /><span>Verification</span></Link></li>
           <li><Link className="pv-rail-item" href="/help" aria-current={active === "help" ? "page" : undefined} onClick={() => setSideOpen(false)}><CircleHelp size={20} aria-hidden /><span>Help</span></Link></li>
+          <li><Link className="pv-rail-item" href="/settings" aria-current={active === "settings" ? "page" : undefined} onClick={() => setSideOpen(false)}><Settings size={20} aria-hidden /><span>Settings</span></Link></li>
           <li><Link className="pv-rail-item" href="/onboarding" aria-current={active === "onboarding" ? "page" : undefined} onClick={() => setSideOpen(false)}><Plus size={20} aria-hidden /><span>Become a provider</span></Link></li>
         </ul>
         {/* Profiles never show phone numbers. */}

@@ -238,3 +238,38 @@
 .pv-shell .filter-search { --color-cream-100: 241 238 228; --surface-input: 255 255 255; --filter-selected-surface: 255 255 255; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pv-shell .filter-search { --color-cream-100: 26 26 26; --surface-input: 36 36 36; --filter-selected-surface: 39 39 39; } }
 :root[data-theme="dark"] .pv-shell .filter-search { --color-cream-100: 26 26 26; --surface-input: 36 36 36; --filter-selected-surface: 39 39 39; }
+
+/* Settings (/settings): the customer app's Settings look — grouped cards and select-card choices
+   (apps/customer/app/globals.css .home-card / .select-card), drawn with Provider's pv tokens. */
+.pv-settings { display: grid; gap: 20px; align-content: start; padding-top: 24px; }
+.pv-settings .page-title { font-family: var(--font-page-title), Roboto, sans-serif; font-weight: 750; letter-spacing: -.025em; }
+.pv-set-card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--border-faint); border-radius: 24px; background: rgb(var(--surface-card)); box-shadow: var(--shadow-card); }
+.pv-set-heading { margin: 0; font-size: 14px; font-weight: 650; color: rgb(var(--ink)); }
+.pv-set-grid { display: grid; gap: 8px; }
+.pv-set-grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pv-set-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pv-select-card { position: relative; display: flex; min-width: 0; min-height: 68px; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px; border: 0; border-radius: 18px; background: rgb(var(--surface-muted)); color: rgb(var(--ink)); text-align: center; transition: box-shadow .2s, background-color .2s, transform .15s; }
+.pv-select-card--center { min-height: 52px; }
+.pv-select-card:active { transform: scale(.97); }
+.pv-select-card[aria-pressed="true"] { background: rgb(var(--surface-card)); box-shadow: 0 0 0 2px rgb(var(--color-gold)), 0 8px 20px -8px rgb(var(--color-gold) / .7); }
+.pv-select-card__icon { flex-shrink: 0; color: rgb(var(--ink-muted)); }
+.pv-select-card[aria-pressed="true"] .pv-select-card__icon { color: #a8851a; }
+.pv-select-card:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; box-shadow: none; }
+.pv-select-card__title { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; line-height: 1.25; }
+.pv-select-card--center .pv-select-card__title { font-size: 14px; }
+.pv-set-hint { display: block; margin: 0; color: rgb(var(--ink-muted)); font-size: 12px; }
+.pv-set-notify { display: flex; align-items: flex-start; gap: 12px; }
+.pv-set-notify-icon { display: grid; flex-shrink: 0; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: rgb(var(--color-gold) / .15); color: rgb(var(--color-gold)); }
+.pv-set-notify-text { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.pv-set-notify-title { font-size: 14px; font-weight: 700; }
+.pv-set-error { margin: 0; color: rgb(var(--ink)); font-size: 12.5px; }
+.pv-set-enable { width: 100%; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: rgb(var(--color-gold)); color: #0A0A0A; font-size: 14px; font-weight: 700; }
+.pv-set-signout { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 0 18px; border: 1px solid var(--border-faint); border-radius: 20px; background: rgb(var(--surface-card)); box-shadow: var(--shadow-card); color: rgb(var(--ink)); font-size: 14px; font-weight: 650; text-align: start; }
+.pv-set-signout svg { color: rgb(var(--ink-muted)); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pv-select-card[aria-pressed="true"] { background: #221d10; }
+  :root:not([data-theme="light"]) .pv-select-card[aria-pressed="true"] .pv-select-card__icon { color: rgb(var(--color-gold-400)); }
+}
+:root[data-theme="dark"] .pv-select-card[aria-pressed="true"] { background: #221d10; }
+:root[data-theme="dark"] .pv-select-card[aria-pressed="true"] .pv-select-card__icon { color: rgb(var(--color-gold-400)); }
+@media (prefers-reduced-motion: reduce) { .pv-select-card { transition: none; } }
