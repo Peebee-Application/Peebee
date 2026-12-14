@@ -108,7 +108,12 @@ export function ProfileCard({ user, profile, onChanged }: { user: AuthUser; prof
   </section>;
 }
 
-const EDITABLE_LABELS: Record<string, string> = { displayName: "Trading name", legalName: "Registered name" };
+const EDITABLE_LABELS: Record<string, string> = {
+  displayName: "Trading name", legalName: "Registered name",
+  name: "Business name", cuisine: "Cuisine", description: "Description", address: "Address",
+};
+/** Editable fields that may be left empty. */
+const OPTIONAL_FIELDS = new Set(["cuisine", "description", "address"]);
 
 function AccountDetails({ type, account, onChanged }: { type: ProviderType; account: ProviderProfileAccount; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
@@ -121,6 +126,10 @@ function AccountDetails({ type, account, onChanged }: { type: ProviderType; acco
     try {
       // Each section edits through the endpoint that owns it. Merchant: PATCH /v1/merchants/:id (owners, managers, finance).
       if (type === "merchant") await api.updateMerchant(account.id, { displayName: values.displayName?.trim(), legalName: values.legalName?.trim() });
+      // Food: PATCH /v1/restaurants/me with this business selected by the X-Provider headers (owner only).
+      if (type === "food") await api.updateProviderRestaurant(account.id, {
+        name: values.name?.trim(), cuisine: values.cuisine?.trim() ?? "", description: values.description?.trim() ?? "", address: values.address?.trim() ?? "",
+      });
       setEditing(false); onChanged();
     } catch (cause) { setError(message(cause)); } finally { setBusy(false); }
   }
@@ -131,7 +140,7 @@ function AccountDetails({ type, account, onChanged }: { type: ProviderType; acco
     </div>
     {!editing ? <dl className="pv-facts">{account.fields.map(field => <div key={field.key}><dt>{field.label}</dt><dd>{field.value}</dd></div>)}</dl>
       : <form className="pv-profile-form" onSubmit={save}>
-        {Object.keys(account.editable ?? {}).map(key => <label key={key} className="pv-field"><span>{EDITABLE_LABELS[key] ?? key}</span><input value={values[key] ?? ""} onChange={event => setValues(current => ({ ...current, [key]: event.target.value }))} required minLength={2} /></label>)}
+        {Object.keys(account.editable ?? {}).map(key => <label key={key} className="pv-field"><span>{EDITABLE_LABELS[key] ?? key}</span><input value={values[key] ?? ""} onChange={event => setValues(current => ({ ...current, [key]: event.target.value }))} required={!OPTIONAL_FIELDS.has(key)} minLength={OPTIONAL_FIELDS.has(key) ? undefined : 2} /></label>)}
         {error && <p role="alert" className="pv-alert">{error}</p>}
         <div className="pv-actions"><button className="pv-button pv-button--primary" disabled={busy}>Save details</button><button type="button" className="pv-button pv-button--quiet" onClick={() => { setEditing(false); setValues(account.editable ?? {}); }}><X size={16} aria-hidden />Cancel</button></div>
       </form>}

@@ -32,24 +32,24 @@ export default function RestaurantChatThreadsPage() {
   useLivePolling(load, 6000, [load]);
 
   return (
-    <div className="space-y-5 px-4 pb-6 pt-4">
-      <h1 className="text-3xl font-black text-ink">Chat</h1>
+    <div className="pz-page pz-narrow">
+      <header className="pz-head"><div><p className="pz-kicker">Customers</p><h1 className="pz-title">Chat</h1></div></header>
 
-      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="pv-alert !m-0">{error}</p>}
 
       {threads.length === 0 && !error && (
         <div className="home-card flex flex-col items-center gap-2 py-10 text-center"><MessageCircle className="h-12 w-12 text-ink-500" aria-hidden /><p className="text-lg font-bold text-ink-500">No messages yet</p></div>
       )}
 
-      <ul className="space-y-2">
+      <ul className="food-thread-list">
         {threads.map((t) => (
           <li key={t.customer_id}>
             <Link
               href={`/chat/${t.customer_id}`}
-              className="home-card flex min-h-20 items-center gap-3 !rounded-2xl !px-3 !py-3"
+              className="home-card flex min-h-20 items-center gap-3 !rounded-3xl !px-4 !py-3"
             >
               <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gold/15 text-gold">
-                <MessageCircle className="h-7 w-7" strokeWidth={1.75} aria-hidden />
+                <span className="text-lg font-bold" aria-hidden>{t.customer_name.trim().charAt(0).toUpperCase() || "?"}</span>
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-xl font-bold text-ink">{t.customer_name}</span>

@@ -1719,6 +1719,14 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         body: JSON.stringify(input),
       });
     },
+    /** Provider Account edits one food business by id: the workspace headers pick it, whatever zone is open. */
+    async updateProviderRestaurant(restaurantId: string, input: Partial<{ name: string; description: string; cuisine: string; address: string }>) {
+      return request<{ restaurant: Restaurant }>("/v1/restaurants/me", {
+        method: "PATCH",
+        headers: { "X-Provider-Service": "food", "X-Provider-Account": restaurantId },
+        body: JSON.stringify(input),
+      });
+    },
     async merchantBalance(merchantId: string) {
       return request<{ balance: MerchantBalance; currency: "UGX"; environment: PlatformEnvironment; personalWalletActive?: boolean; personalWalletActivationAvailable?: boolean; providerWalletTransfersEnabled?: boolean; canMoveToPersonal?: boolean }>(
         `/v1/merchants/${merchantId}/balance`,

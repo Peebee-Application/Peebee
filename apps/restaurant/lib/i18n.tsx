@@ -18,6 +18,7 @@ const STRINGS: Record<string, { en: string; lg: string }> = {
   nav_active: { en: "Active", lg: "Ebikola" },
   nav_chat: { en: "Chat", lg: "Emboozi" },
   nav_wallet: { en: "Wallet", lg: "Ensawo" },
+  nav_payments: { en: "Payments", lg: "Okusasula" },
   nav_account: { en: "Account", lg: "Akawunti" },
   account_title: { en: "Account", lg: "Akawunti" },
   appearance_title: { en: "Appearance", lg: "Endabika" },

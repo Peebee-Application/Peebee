@@ -24,6 +24,14 @@ const nextConfig: NextConfig = {
       ...(config.resolve.extensionAlias ?? {}),
       ".js": [".ts", ".tsx", ".js"],
     };
+    // Inside Peebee Provider the workspace keeps Provider's cream canvas; the storefront colour scenes
+    // (blue page tint, glass blobs) only belong to the standalone food app.
+    if (process.env.NEXT_PUBLIC_PROVIDER_SERVICE) {
+      config.resolve.alias = {
+        ...(config.resolve.alias ?? {}),
+        "@peebee/shared/colour-scenes.css$": `${process.cwd()}/app/hosted-no-scenes.css`,
+      };
+    }
     return config;
   },
 };

@@ -14,102 +14,113 @@
   }
 }
 
+/* Peebee brand tokens: cream canvas, white cards, ink text, gold for primary actions and selection, green for approval. */
 :root {
   color-scheme: light;
-  /* Palette — stored as "R G B" triples (no commas, no rgb() wrapper) so
-     Tailwind's rgb(var(--x) / <alpha-value>) pattern in tailwind.config.ts
-     can apply opacity modifiers (bg-gold/10 etc.) to a themeable value. */
+  --cream: 247 243 238;
+  --color-cream: 247 243 238;
+  --color-cream-50: 247 243 238;
+  --color-cream-100: 238 232 222;
+  --ink: 10 10 10;
+  --color-ink: 10 10 10;
+  --ink-muted: 92 102 112;
+  --color-ink-500: 92 102 112;
+  --color-ink-900: 10 10 10;
+  --color-ink-gold: 10 10 10;
+  --gold: 201 162 39;
   --color-gold: 201 162 39;
   --color-gold-400: 224 185 61;
   --color-gold-500: 201 162 39;
-  --color-black: 10 10 10;
-  --color-black-700: 26 26 26;
-  --color-black-900: 10 10 10;
-  --color-ink: 10 10 10;
-  --color-ink-500: 92 102 112;
-  --color-ink-900: 10 10 10;
-  /* Text on top of solid gold (buttons, badges). Gold never changes
-     between themes, so this must not either — unlike --color-ink, which
-     flips light/dark and would produce near-white text on gold. */
-  --color-ink-gold: 10 10 10;
-  --color-green: 27 122 78;
-  --color-green-400: 47 168 106;
-  --color-green-600: 27 122 78;
-  --color-cream: 255 255 255;
-  --color-cream-50: 255 255 255;
-  --color-cream-100: 245 245 245;
+  --navy: 48 48 48;
   --color-navy: 48 48 48;
   --color-navy-400: 68 68 68;
   --color-navy-700: 32 32 32;
-  /* Card surface — separate from --color-cream (the page background) so
-     dark mode can give cards visible elevation against a darker page. */
+  --green: 27 122 78;
+  --color-green: 27 122 78;
+  --color-green-400: 47 168 106;
+  --color-green-600: 27 122 78;
+  --color-black: 10 10 10;
+  --color-black-700: 26 26 26;
+  --color-black-900: 10 10 10;
+  --surface: 255 255 255;
   --surface-card: 255 255 255;
-  /* Muted chip/pill surface (item badges, qty/unit inputs, total bars) —
-     a step down from --surface-card, not the page background itself. */
-  --surface-muted: 242 242 242;
-  /* Text input fill. In light mode this is just white (browser default,
-     unchanged); in dark mode it overrides the browser's native dark
-     form-control fill (a flat gray from `color-scheme: dark`) with a
-     charcoal that matches the page. */
-  --surface-input: 255 255 255;
-  /* Surface tokens (SURFACE-TOKENS.md) */
-  --radius-card: 24px;
-  --border-faint: rgba(10, 10, 10, 0.08);
+  --surface-muted: 240 235 227;
+  --surface-input: 238 232 222;
+  --border-faint: rgba(10, 10, 10, 0.07);
+  --shadow-card: 0 1px 2px rgb(10 10 10 / .04), 0 6px 20px rgb(10 10 10 / .05);
+  --shadow-float: 0 12px 40px rgb(10 10 10 / .14);
+  --frost: 247 243 238;
+  --pv-radius-card: 22px;
+  --pv-rail: 264px;
+  --pv-focus: 0 0 0 3px rgb(var(--color-gold) / .45);
+  --customer-nav-content-gap: calc(96px + env(safe-area-inset-bottom));
   --border-faint-on-dark: rgba(247, 243, 238, 0.12);
-  --shadow-card: 0 4px 16px rgba(10, 10, 10, 0.06), 0 1px 2px rgba(10, 10, 10, 0.04);
-  --shadow-card-hover: 0 12px 28px rgba(10, 10, 10, 0.10), 0 4px 8px rgba(10, 10, 10, 0.06);
+  --radius-card: 24px;
   --pad-card: 30px;
+  --shadow-card-hover: 0 12px 28px rgba(10, 10, 10, 0.10), 0 4px 8px rgba(10, 10, 10, 0.06);
   --transition-raise: 200ms ease;
-  --customer-nav-content-gap: calc(88px + env(safe-area-inset-bottom));
 }
-
-/* Dark mode — sharp charcoal as the page background, gold stays the constant
-   accent. Applies both to an explicit toggle (data-theme="dark") and,
-   absent one, to the OS preference. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --color-black: 0 0 0;
-    --color-black-700: 26 26 26;
-    --color-black-900: 0 0 0;
-    --color-ink: 245 245 245;
-    --color-ink-500: 170 170 170;
-    --color-ink-900: 245 245 245;
-    --color-green: 47 168 106;
-    --color-green-400: 62 196 128;
-    --color-cream: 14 14 14;
-    --color-cream-50: 14 14 14;
-    --color-cream-100: 26 26 26;
-    --color-navy: 220 220 220;
-    --color-navy-400: 230 230 230;
-    --color-navy-700: 200 200 200;
-    --surface-card: 30 30 30;
-    --surface-muted: 39 39 39;
-    --surface-input: 36 36 36;
-    --border-faint: rgba(247, 243, 238, 0.1);
-  }
-}
-
-:root[data-theme="dark"] {
   color-scheme: dark;
-  --color-black: 0 0 0;
-  --color-black-700: 26 26 26;
-  --color-black-900: 0 0 0;
-  --color-ink: 245 245 245;
-  --color-ink-500: 170 170 170;
-  --color-ink-900: 245 245 245;
-  --color-green: 47 168 106;
-  --color-green-400: 62 196 128;
+  --cream: 14 14 14;
   --color-cream: 14 14 14;
   --color-cream-50: 14 14 14;
-  --color-cream-100: 26 26 26;
+  --color-cream-100: 32 32 32;
+  --ink: 245 245 245;
+  --color-ink: 245 245 245;
+  --ink-muted: 170 170 170;
+  --color-ink-500: 170 170 170;
+  --color-ink-900: 245 245 245;
+  --navy: 220 220 220;
   --color-navy: 220 220 220;
   --color-navy-400: 230 230 230;
   --color-navy-700: 200 200 200;
-  --surface-card: 30 30 30;
-  --surface-muted: 39 39 39;
+  --green: 47 168 106;
+  --color-green: 47 168 106;
+  --color-green-400: 62 196 128;
+  --color-black: 0 0 0;
+  --color-black-700: 26 26 26;
+  --color-black-900: 0 0 0;
+  --surface: 30 30 30;
+  --surface-card: 26 26 26;
+  --surface-muted: 36 36 36;
   --surface-input: 36 36 36;
-  --border-faint: rgba(247, 243, 238, 0.1);
+  --border-faint: rgba(247, 243, 238, 0.09);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-float: 0 12px 40px rgb(0 0 0 / .5);
+  --frost: 14 14 14;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --cream: 14 14 14;
+  --color-cream: 14 14 14;
+  --color-cream-50: 14 14 14;
+  --color-cream-100: 32 32 32;
+  --ink: 245 245 245;
+  --color-ink: 245 245 245;
+  --ink-muted: 170 170 170;
+  --color-ink-500: 170 170 170;
+  --color-ink-900: 245 245 245;
+  --navy: 220 220 220;
+  --color-navy: 220 220 220;
+  --color-navy-400: 230 230 230;
+  --color-navy-700: 200 200 200;
+  --green: 47 168 106;
+  --color-green: 47 168 106;
+  --color-green-400: 62 196 128;
+  --color-black: 0 0 0;
+  --color-black-700: 26 26 26;
+  --color-black-900: 0 0 0;
+  --surface: 30 30 30;
+  --surface-card: 26 26 26;
+  --surface-muted: 36 36 36;
+  --surface-input: 36 36 36;
+  --border-faint: rgba(247, 243, 238, 0.09);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-float: 0 12px 40px rgb(0 0 0 / .5);
+  --frost: 14 14 14;
 }
 
 html {
@@ -358,34 +369,34 @@ select {
   padding-bottom: var(--customer-nav-content-gap, calc(88px + env(safe-area-inset-bottom)));
 }
 
-.customer-nav-capsule {
+.restaurant-nav-capsule {
   background: linear-gradient(135deg, rgb(var(--color-black-700, 26 26 26)), rgb(var(--color-black-900, 10 10 10)));
   border: 1px solid rgb(255 255 255 / .14);
   box-shadow: 0 12px 32px rgb(0 0 0 / .35);
 }
 
-:root[data-theme="dark"] .customer-nav-capsule {
+:root[data-theme="dark"] .restaurant-nav-capsule {
   background: #000;
   border-color: rgb(255 255 255 / .16);
 }
 
-.customer-nav-item {
+.restaurant-nav-item {
   color: rgb(255 255 255 / .7);
   transition: all 180ms ease;
 }
 
-.customer-nav-item:hover {
+.restaurant-nav-item:hover {
   color: white;
   background: rgb(255 255 255 / .08);
 }
 
-.customer-nav-item.is-active {
+.restaurant-nav-item.is-active {
   color: rgb(var(--color-ink-gold, 10 10 10));
   background: rgb(var(--color-gold, 201 162 39));
   font-weight: 700;
 }
 
-.customer-nav-item.is-active .customer-nav-indicator {
+.restaurant-nav-item.is-active .restaurant-nav-indicator {
   background: rgb(var(--color-ink-gold, 10 10 10));
 }
 
@@ -428,3 +439,27 @@ select {
   :root:not([data-theme="light"]) .select-card:has(input:checked) .select-card__icon { color: rgb(var(--color-gold-400)); }
 }
 @media (prefers-reduced-motion: reduce) { .select-card { transition: none; } }
+
+/* ---- Food inside Peebee Provider: page pieces the shared zone kit doesn't cover. ---- */
+.food-order-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.food-order-stats > div { display: grid; gap: 2px; padding: 14px; border-radius: 18px; background: rgb(var(--surface-card)); box-shadow: var(--shadow-card); }
+.food-order-stats span { color: rgb(var(--color-ink-500)); font-size: 13px; font-weight: 600; }
+.food-order-stats strong { font-size: 22px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.food-order-stats > .food-order-stats-wide { grid-column: 1 / -1; background: #0A0A0A; color: #fff; }
+.food-order-stats > .food-order-stats-wide span { color: rgb(255 255 255 / .68); }
+@media (min-width: 900px) {
+  .pv-zone .pz-master .food-order-card.is-selected { box-shadow: 0 0 0 2px rgb(var(--color-gold)), var(--shadow-card); }
+}
+.food-dish-grid { display: grid; gap: 12px; }
+@media (min-width: 900px) { .pv-zone .food-dish-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; } }
+@media (min-width: 1100px) { .pv-zone .food-dish-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.food-thread-list { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+@media (min-width: 900px) { .pv-zone .food-thread-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.food-switch { display: inline-flex; flex: none; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px 0 12px; border-radius: 999px; font-size: 15px; font-weight: 700; }
+.food-switch-track { display: flex; width: 48px; height: 28px; padding: 2px; border-radius: 999px; background: rgb(var(--surface-muted)); transition: background .2s; }
+.food-switch-track > span { width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .2); transition: transform .2s; }
+.food-switch[aria-checked="true"] .food-switch-track { background: rgb(var(--color-gold)); }
+.food-switch[aria-checked="true"] .food-switch-track > span { transform: translateX(20px); }
+.food-switch:disabled { opacity: .6; }
+@media (min-width: 600px) { .pv-zone .food-type-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.pv-zone .food-type-choices .pv-row-text small { white-space: normal; overflow: visible; text-overflow: clip; }

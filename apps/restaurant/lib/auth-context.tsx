@@ -29,7 +29,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [ready, setReady] = useState(false);
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
-  const [restaurantReady, setRestaurantReady] = useState(false);
+  // Which signed-in account the restaurant below was loaded for. Ready only once it matches the current account,
+  // so a screen never acts on the empty state from before the stored session was read.
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -48,7 +50,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshRestaurant = useCallback(async () => {
     if (!user || user.role !== "customer") {
       setRestaurant(null);
-      setRestaurantReady(true);
+      setLoadedFor(user ? user.id : "signed-out");
       return;
     }
     try {
@@ -57,12 +59,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) setRestaurant(null);
     } finally {
-      setRestaurantReady(true);
+      setLoadedFor(user.id);
     }
   }, [user]);
+  const restaurantReady = ready && loadedFor === (user ? user.id : "signed-out");
 
   useEffect(() => {
-    setRestaurantReady(false);
     void refreshRestaurant();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
