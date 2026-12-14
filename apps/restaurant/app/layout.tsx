@@ -3,8 +3,13 @@ import { ProviderZone } from "@peebee/shared/provider-host";
 import "@peebee/shared/provider-host.css";
 import '@peebee/shared/auth.css';
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
+// Header, drawer, gold-track nav and switch sheet shared with the Provider root app.
+import "@peebee/shared/provider-chrome.css";
 import Script from "next/script";
 import "./globals.css";
+// Inside Peebee Provider, Food's screens follow the Provider design (Roboto, cream canvas, field-box fields, page kit).
+import "@peebee/shared/provider-zone-content.css";
 import "@peebee/shared/colour-scenes.css";
 import { AppShell } from "../components/AppShell";
 import { CallOverlay } from "../components/CallOverlay";
@@ -15,6 +20,12 @@ import { AuthProvider } from "../lib/auth-context";
 import { CallsProvider } from "../lib/calls-context";
 import { LanguageProvider } from "../lib/i18n";
 import { DataRefresh } from "@peebee/shared/data-refresh";
+
+// The customer app's Roboto variable font, the same one the Provider app uses for every heading (--font-page-title).
+const roboto = localFont({ src: "../../customer/lib/fonts/roboto/Roboto.ttf", weight: "100 900", style: "normal", display: "swap", variable: "--font-page-title" });
+
+// Inside Peebee Provider, Food follows Provider's Appearance setting (System / Light / Dark).
+const PROVIDER_THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem("peebee-provider-theme");var d=p==="dark"||(p!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",d?"dark":"light");}catch(e){}})();`;
 
 // Runs before paint so there's no flash of the wrong theme — reads the
 // user's saved choice, falling back to their OS preference.
@@ -53,10 +64,9 @@ export const metadata: Metadata = {
   },
 };
 
-export const viewport: Viewport = {
-  themeColor: "#000000",
-  viewportFit: "cover",
-};
+export const viewport: Viewport = providerHosted
+  ? { themeColor: [{ media: "(prefers-color-scheme: light)", color: "#F7F3EE" }, { media: "(prefers-color-scheme: dark)", color: "#0E0E0E" }], viewportFit: "cover" }
+  : { themeColor: "#000000", viewportFit: "cover" };
 
 export default function RootLayout({
   children,
@@ -64,10 +74,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={roboto.variable} suppressHydrationWarning>
       <body className="min-h-dvh bg-cream text-ink">
         <Script id="theme-init" strategy="beforeInteractive">
-          {THEME_INIT_SCRIPT}
+          {providerHosted ? PROVIDER_THEME_INIT_SCRIPT : THEME_INIT_SCRIPT}
         </Script>
         <ServiceWorkerRegister />
         <OfflineBanner />

@@ -12,11 +12,12 @@ import {
   ChevronRight,
   FolderOpen,
   Plus,
-  Search,
   Settings2,
   UtensilsCrossed, Star } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FilterSearchBar } from "../../components/FilterSearchBar";
+import { PageLoading } from "../../components/PageLoading";
 import { MenuItemEditor } from "../../components/MenuItemEditor";
 import { MenuPhoto } from "../../components/MenuPhoto";
 import { SignatureDishes, signatureList } from "../../components/SignatureDishes";
@@ -371,9 +372,9 @@ export default function MenuPage() {
     }));
 
   return (
-    <div className="space-y-5 px-4 pb-8 pt-4">
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="min-w-0 flex-1 truncate text-2xl font-extrabold">Menu</h1>
+    <div className="pz-page">
+      <header className="pz-head">
+        <h1 className="pz-title min-w-0 flex-1 truncate">Menu</h1>
         <button
           type="button"
           disabled={!menu}
@@ -426,11 +427,7 @@ export default function MenuPage() {
           </button>
         </div>
       )}
-      {!menu && !error && (
-        <p role="status" className="py-10 text-center text-sm text-ink-500">
-          Loading your menu…
-        </p>
-      )}
+      {!menu && !error && <PageLoading label="Loading your menu…" inline />}
       {menu && !items.length && (
         <section className="space-y-4 rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-6">
           <UtensilsCrossed className="text-gold" size={32} />
@@ -459,21 +456,15 @@ export default function MenuPage() {
       )}
       {menu && items.length > 0 && (
         <>
-          <div className="field-box flex min-h-14 items-center gap-2 rounded-2xl px-4 text-lg">
-            <Search size={22} className="shrink-0 text-ink-500" />
-            <input
-              aria-label="Search your dishes"
-              placeholder="Find a dish…"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              className="min-w-0 flex-1 border-0 outline-none"
-            />
-          </div>
-          <div
-            className="filter-bar flex gap-2 overflow-x-auto pb-1"
-            aria-label="Filter menu sections"
-          >
-            {[
+          <FilterSearchBar
+            ariaLabel="Filter menu sections"
+            searchAriaLabel="Search your dishes"
+            placeholder="Find a dish…"
+            query={query}
+            onQueryChange={setQuery}
+            activeId={selectedSection}
+            onSelect={setSelectedSection}
+            tabs={[
               { id: "all", name: "All dishes", count: items.length },
               { id: "signature", name: "Signature", count: signatureList(items).length },
               ...sections
@@ -485,18 +476,8 @@ export default function MenuPage() {
                   name: section.name,
                   count: section.items.length,
                 })),
-            ].map((section) => (
-              <button
-                key={section.id}
-                type="button"
-                aria-pressed={selectedSection === section.id}
-                onClick={() => setSelectedSection(section.id)}
-                className={`min-h-12 shrink-0 rounded-full border px-5 text-base font-bold ${selectedSection === section.id ? "border-gold bg-gold/15 text-ink" : "border-[var(--border-faint)] text-ink-500"}`}
-              >
-                {section.name} · {section.count}
-              </button>
-            ))}
-          </div>
+            ].map((section) => ({ id: section.id, label: `${section.name} · ${section.count}` }))}
+          />
           {!query && (selectedSection === "all" || selectedSection === "signature") && (
             <SignatureDishes items={items} onChanged={async (message) => { await load(); setNotice(message); }} />
           )}
@@ -506,7 +487,7 @@ export default function MenuPage() {
                 <h2 className="text-lg font-extrabold text-ink-500">
                   {section.name}
                 </h2>
-                <div className="space-y-3">
+                <div className="food-dish-grid">
                   {section.items.map((item) => (
                     <DishRow
                       key={item.id}

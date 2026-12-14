@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OpenStatusCard } from "../components/OpenStatusCard";
+import { PageLoading } from "../components/PageLoading";
 import { TabBar } from "../components/TabBar";
 import { useAuth } from "../lib/auth-context";
 import { api, errorMessage } from "../lib/api";
@@ -41,15 +42,28 @@ function orderTime(value: string) {
 function OrderCard({
   order,
   history,
+  selected = false,
+  onSelect,
+  detail = false,
 }: {
   order: FoodSellerOrder;
   history: boolean;
+  selected?: boolean;
+  onSelect?: () => void;
+  /** The desktop detail panel: always expanded. */
+  detail?: boolean;
 }) {
   const awaiting = order.stage === "Create" || order.stage === "Match";
   const count = order.items.reduce((sum, item) => sum + item.quantity, 0);
   return (
-    <article className="home-card space-y-3 !rounded-3xl !p-4">
-      <div className="flex items-start justify-between gap-3">
+    <article
+      className={`home-card food-order-card space-y-3 !rounded-3xl !p-4${selected ? " is-selected" : ""}`}
+      data-selected={selected || undefined}
+    >
+      <div
+        className={`flex items-start justify-between gap-3${onSelect ? " cursor-pointer" : ""}`}
+        onClick={onSelect}
+      >
         <div className="min-w-0">
           <h2 className="truncate text-xl font-extrabold">{order.customerName}</h2>
           <p className="text-base text-ink-500" title={order.id}>
@@ -65,7 +79,7 @@ function OrderCard({
           <Clock className="h-5 w-5 shrink-0" aria-hidden /> Do not prepare yet: waiting for confirmation.
         </p>
       )}
-      <details open={!history && !awaiting}>
+      <details open={detail || (!history && !awaiting)}>
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 text-lg font-bold">
           <span>{count} item{count === 1 ? "" : "s"}</span>
           <span className="flex items-center gap-2">
@@ -110,6 +124,7 @@ function OrdersInbox() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updated, setUpdated] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const request = useRef(0);
   const inFlight = useRef(false);
   const latestFeed = useRef(feed);
@@ -183,8 +198,14 @@ function OrdersInbox() {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [view, load]);
+  const orders = feed?.orders ?? [];
+  const selected = orders.find((order) => order.id === selectedId) ?? orders[0] ?? null;
+  const awaitingCount = orders.filter((order) => order.stage === "Create" || order.stage === "Match").length;
+  const withRider = orders.filter((order) => order.riderName).length;
+  const value = orders.reduce((sum, order) => sum + (order.itemsTotal ?? 0), 0);
   return (
-    <section className="space-y-4" aria-label="Food orders">
+    <>
+    <section className="pz-col" aria-label="Food orders">
       <TabBar
         label="Orders"
         active={view}
@@ -217,11 +238,7 @@ function OrdersInbox() {
           Orders could not refresh. {error} Use Refresh to try again.
         </p>
       )}
-      {!feed && busy && (
-        <p role="status" className="py-8 text-center text-sm text-ink-500">
-          Loading your orders…
-        </p>
-      )}
+      {!feed && busy && <PageLoading label="Loading your orders…" inline />}
       {feed && !feed.orders.length && (
         <div className="home-card flex flex-col items-center gap-2 py-10 text-center">
           <ClipboardList size={48} className="text-ink-500" aria-hidden />
@@ -231,7 +248,13 @@ function OrdersInbox() {
         </div>
       )}
       {feed?.orders.map((order) => (
-        <OrderCard key={order.id} order={order} history={view === "history"} />
+        <OrderCard
+          key={order.id}
+          order={order}
+          history={view === "history"}
+          selected={selected?.id === order.id}
+          onSelect={() => setSelectedId(order.id)}
+        />
       ))}
       {feed?.nextCursor && (
         <button
@@ -244,6 +267,21 @@ function OrdersInbox() {
         </button>
       )}
     </section>
+    {/* Desktop and wide tablets: a summary and the selected order beside the list. */}
+    <aside className="pz-detail" aria-label="Selected order">
+      <div className="food-order-stats" role="group" aria-label={view === "active" ? "Active orders" : "Order history"}>
+        <div><span>{view === "active" ? "Active" : "Shown"}</span><strong>{view === "active" ? (feed?.counts.active ?? orders.length) : orders.length}</strong></div>
+        <div><span>Waiting</span><strong>{awaitingCount}</strong></div>
+        <div><span>With rider</span><strong>{withRider}</strong></div>
+        <div className="food-order-stats-wide"><span>Order value</span><strong>{money(value)}</strong></div>
+      </div>
+      {selected ? (
+        <OrderCard order={selected} history={view === "history"} detail />
+      ) : (
+        <div className="home-card p-6 text-center text-base text-ink-500">Select an order to see its items.</div>
+      )}
+    </aside>
+    </>
   );
 }
 
@@ -253,19 +291,14 @@ export default function HomePage() {
   useEffect(() => {
     if (restaurantReady && !restaurant) router.replace("/account");
   }, [restaurantReady, restaurant, router]);
-  if (!restaurantReady)
-    return (
-      <p className="p-8 text-center text-sm text-ink-500">
-        Loading your food business…
-      </p>
-    );
+  if (!restaurantReady) return <PageLoading label="Loading your food business…" />;
   if (!restaurant) return null;
   return (
-    <div className="space-y-4 px-4 pb-8 pt-4">
-      <header className="flex items-center gap-3">
+    <div className="pz-page pz-master">
+      <header className="pz-head">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-base text-ink-500">{restaurant.name}</p>
-          <h1 className="text-3xl font-black leading-tight">Orders</h1>
+          <p className="pz-kicker truncate">{restaurant.name}</p>
+          <h1 className="pz-title">Orders</h1>
         </div>
         <Link
           href="/payments"
@@ -296,7 +329,7 @@ export default function HomePage() {
       {restaurant.status !== "active" ? (
         <section
           role="status"
-          className="rounded-2xl border border-[var(--border-faint)] p-4"
+          className="pz-full home-card p-4"
         >
           <h2 className="text-sm font-bold">
             {restaurant.status === "pending_approval"

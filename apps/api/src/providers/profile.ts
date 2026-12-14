@@ -1,5 +1,6 @@
 import type { ProviderType } from "@peebee/shared/provider-workspaces";
 import type { ProviderProfile, ProviderProfileAccount, ProviderProfileSection } from "@peebee/shared/provider-profile";
+import { foodBusinessLabel } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { tablesExist } from "../lib/schema.js";
 
@@ -48,11 +49,37 @@ const merchant: Builder = async (userId, environment) => {
   });
 };
 
+const hhmm = (value: unknown) => text(value).slice(0, 5);
+
+/** Food details come from the food business registration (Food onboarding). Never phone numbers. */
+const food: Builder = async (userId, environment) => {
+  if (!(await tablesExist(["restaurants"]))) return [];
+  // SELECT * keeps older databases working where business_type or the hours columns are not there yet.
+  const result = await db.execute({ sql: "SELECT * FROM restaurants WHERE owner_id = ? AND environment = ? ORDER BY rowid", args: [userId, environment] });
+  return result.rows.map(row => {
+    const hours = row.open_time && row.close_time ? `${hhmm(row.open_time)}–${hhmm(row.close_time)}` : "";
+    const fields = [
+      { key: "name", label: "Business name", value: text(row.name) },
+      { key: "businessType", label: "Type", value: row.business_type == null ? "" : foodBusinessLabel(String(row.business_type)) },
+      { key: "cuisine", label: "Cuisine", value: text(row.cuisine) },
+      { key: "description", label: "Description", value: text(row.description) },
+      { key: "location", label: "Location", value: text(row.address) },
+      { key: "hours", label: "Hours", value: hours },
+      { key: "open", label: "Taking orders", value: text(row.status) === "active" ? (Number(row.is_open) ? "Open" : "Closed") : "" },
+    ].filter(field => field.value);
+    return {
+      id: String(row.id), name: text(row.name), status: text(row.status), membership: "owner", fields,
+      // Saved through PATCH /v1/restaurants/me with this business selected (X-Provider-Service: food).
+      editable: { name: text(row.name), cuisine: text(row.cuisine), description: text(row.description), address: text(row.address) },
+    };
+  });
+};
+
 /**
  * Each zone adds one builder here to layer its onboarding details on the Provider profile.
- * Food, Work, Learn, Car, Rider, Pharmacy and Fuel plug in the same way in their own rounds.
+ * Work, Learn, Car, Rider, Pharmacy and Fuel plug in the same way in their own rounds.
  */
-export const PROFILE_SECTIONS: Partial<Record<ProviderType, Builder>> = { merchant };
+export const PROFILE_SECTIONS: Partial<Record<ProviderType, Builder>> = { merchant, food };
 
 export async function providerProfile(userId: string, environment: "live" | "sandbox"): Promise<ProviderProfile | null> {
   const row = (await db.execute({

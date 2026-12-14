@@ -53,6 +53,7 @@
     "./provider-nav": "./src/ProviderNav.tsx",
     "./provider-zone-shell": "./src/ProviderZoneShell.tsx",
     "./provider-host.css": "./provider-host.css",
+    "./provider-zone-content.css": "./provider-zone-content.css",
     "./provider-chrome.css": "./provider-chrome.css",
     "./account-recovery": "./src/AccountRecovery.tsx",
     "./account-verification": "./src/AccountVerification.tsx",

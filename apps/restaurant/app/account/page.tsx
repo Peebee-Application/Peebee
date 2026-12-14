@@ -4,7 +4,9 @@ import Link from "next/link";
 
 import { FOOD_BUSINESS_TYPES, type FoodBusinessType } from "@peebee/shared";
 import type { Restaurant } from "@peebee/shared";
-import { Building2, LogOut, MapPin, Palette, Settings, Store, User, LifeBuoy, ChevronRight } from "lucide-react";
+import { foodBusinessLabel } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ArrowLeft, Building2, LogOut, MapPin, Palette, Settings, Store, User, LifeBuoy, ChevronRight, Clock, GraduationCap, Pencil } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { AppearanceSettings } from "../../components/AppearanceSettings";
@@ -19,6 +21,7 @@ import { Accordion } from "../../components/Accordion";
 import { TabBar } from "../../components/TabBar";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
+import { PageLoading } from "../../components/PageLoading";
 
 const LocationMapPicker = dynamic(
   () => import("../../components/LocationMapPicker").then((m) => m.LocationMapPicker),
@@ -54,6 +57,12 @@ function Field({
   );
 }
 
+
+function initials(name?: string | null) {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
+}
+
 const STATUS_LABEL: Record<Restaurant["status"], string> = {
   pending_approval: "Pending approval",
   active: "Active",
@@ -61,7 +70,7 @@ const STATUS_LABEL: Record<Restaurant["status"], string> = {
 };
 
 export default function AccountPage() {
-  const { user, restaurant: authRestaurant, refreshRestaurant, logout } = useAuth();
+  const { user, restaurant: authRestaurant, restaurantReady, refreshRestaurant, logout } = useAuth();
   const [restaurant, setRestaurant] = useState<Restaurant | null>(authRestaurant);
 
   const [businessType, setBusinessType] = useState<FoodBusinessType | "">("");
@@ -87,6 +96,11 @@ export default function AccountPage() {
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // The business can arrive from auth after this screen mounts; fill the form from it so Save updates, never re-applies.
+  useEffect(() => {
+    if (authRestaurant && !restaurant) applyRestaurant(authRestaurant);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authRestaurant]);
 
   function applyRestaurant(r: Restaurant) {
     setRestaurant(r);
@@ -146,6 +160,147 @@ export default function AccountPage() {
     }
   }
 
+
+  // Inside Peebee Provider: the person's name, photo and email live on the one Provider profile (never a phone).
+  // This screen links there, and keeps only the food business: its details, hours, pickup pin, photos and style.
+  if (providerHosted) {
+    if (!restaurantReady || (authRestaurant && !restaurant)) return <PageLoading label="Loading your food business…" />;
+    const timeField = "min-h-12 w-full rounded-2xl px-4 text-base";
+    const businessFields = (
+      <>
+        <fieldset className="pz-full">
+          <legend className="mb-3 text-base font-bold">What kind of food business do you run?</legend>
+          <div className="pv-choices food-type-choices" role="radiogroup" aria-label="Food business type">
+            {FOOD_BUSINESS_TYPES.map(type => (
+              <button key={type.value} type="button" role="radio" aria-checked={businessType === type.value} className="pv-choice !items-start"
+                onClick={() => setBusinessType(type.value)}>
+                <span className="pv-row-text"><strong>{type.label}</strong><small>{type.description}</small></span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <label className="pz-field">Business name<input required value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Kampala Kitchen" /></label>
+        <label className="pz-field">Cuisine<input value={cuisine} onChange={e => setCuisine(e.target.value)} placeholder="e.g. Ugandan, fast food, pizza" /></label>
+        <label className="pz-field pz-full">Description<input value={description} onChange={e => setDescription(e.target.value)} placeholder="A short line about your food business" /></label>
+        <label className="pz-field">Address<input value={address} onChange={e => setAddress(e.target.value)} placeholder="Street, area" /></label>
+        <div className="pz-field">
+          <span>Pickup location</span>
+          <button type="button" onClick={() => setShowMap(true)} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-gold px-4 text-base font-bold text-gold">
+            <MapPin className="h-4 w-4" strokeWidth={2} aria-hidden />
+            {coords ? "Change pickup pin" : "Set pickup pin"}
+          </button>
+          {coords && <small>Pinned at {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}: where a rider collects orders.</small>}
+        </div>
+        <div className="pz-field pz-full">
+          <span>Scheduled hours (optional)</span>
+          <div className="flex items-center gap-2">
+            <input type="time" aria-label="Opens at" value={openTime} onChange={e => setOpenTime(e.target.value)} className={timeField} />
+            <span className="text-sm text-ink-500">to</span>
+            <input type="time" aria-label="Closes at" value={closeTime} onChange={e => setCloseTime(e.target.value)} className={timeField} />
+          </div>
+          <small>Opens and closes automatically at these times (Uganda time). A manual change lasts until the next scheduled time. Leave both empty for manual control.</small>
+        </div>
+        {error && <p role="alert" className="pv-alert !m-0">{error}</p>}
+        {saved && <p role="status" className="text-sm font-semibold text-green">Saved.</p>}
+        <button type="submit" disabled={busy || !name.trim() || !businessType} className="pz-full min-h-14 w-full rounded-full bg-gold px-4 text-lg font-bold text-ink-gold disabled:opacity-60">
+          {busy ? "Saving…" : restaurant ? "Save changes" : "Register food business"}
+        </button>
+      </>
+    );
+    const mapPicker = showMap && (
+      <LocationMapPicker
+        initial={coords ?? undefined}
+        onCancel={() => setShowMap(false)}
+        onConfirm={(loc) => {
+          setCoords({ lat: loc.lat, lng: loc.lng });
+          setAddress(loc.address ?? `${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}`);
+          setShowMap(false);
+        }}
+      />
+    );
+    const profileCard = (
+      /* eslint-disable-next-line @next/next/no-html-link-for-pages -- Provider root is a full navigation out of the zone. */
+      <a href="/?tab=account" className="pv-card pv-row" data-testid="provider-profile-link">
+        <span className="pv-avatar pv-avatar--lg" aria-hidden>{initials(user?.name)}</span>
+        <span className="pv-row-text"><strong>{user?.name ?? "Your Peebee profile"}</strong>{user?.email && <small>{user.email}</small>}<small>Name, photo and sign-in are managed in Provider</small></span>
+        <ChevronRight size={18} aria-hidden className="pv-chevron" />
+      </a>
+    );
+
+    if (!restaurant) {
+      // Registration: who is applying comes from the Provider profile; only the food business is asked for.
+      return (
+        <div className="pz-page pz-narrow">
+          <a href="/onboarding?service=food" className="inline-flex min-h-11 items-center gap-2 text-base font-bold text-ink-500"><ArrowLeft className="h-5 w-5" aria-hidden />Services</a>
+          <header className="pz-head"><div><p className="pz-kicker">Food on Peebee</p><h1 className="pz-title">Register your food business</h1></div></header>
+          <section aria-labelledby="food-applying-as" className="grid gap-2">
+            <h2 id="food-applying-as" className="pv-label">Applying as</h2>
+            {profileCard}
+          </section>
+          <form onSubmit={submit} className="home-card pz-form pz-form-columns">{businessFields}</form>
+          {mapPicker}
+        </div>
+      );
+    }
+
+    const refreshPhotos = async () => { const res = await api.myRestaurant(); setRestaurant(res.restaurant); await refreshRestaurant(); };
+    const typeLabel = foodBusinessLabel(restaurant.business_type);
+    const hours = restaurant.open_time && restaurant.close_time ? `${restaurant.open_time.slice(0, 5)}–${restaurant.close_time.slice(0, 5)}` : "Manual open and close";
+    return (
+      <div className="pz-page pz-dash" data-testid="food-account">
+        <header className="pz-head"><div><p className="pz-kicker">{restaurant.name}</p><h1 className="pz-title">Account</h1></div></header>
+        <div className="pz-col">
+          <section aria-labelledby="food-profile" className="grid gap-2">
+            <h2 id="food-profile" className="pv-label">Provider profile</h2>
+            {profileCard}
+          </section>
+          <section aria-labelledby="food-details" className="grid gap-2">
+            <h2 id="food-details" className="pv-label">Food business</h2>
+            <div className="pv-card pv-rows">
+              <div className="pv-row">
+                <span className="pv-well"><Store size={20} aria-hidden /></span>
+                <span className="pv-row-text"><strong>{restaurant.name}</strong><small>{[typeLabel, restaurant.cuisine].filter(Boolean).join(" · ")}</small></span>
+              </div>
+              <div className="pv-row">
+                <span className="pv-well"><Clock size={20} aria-hidden /></span>
+                <span className="pv-row-text"><strong>{STATUS_LABEL[restaurant.status]}</strong><small>{hours}</small></span>
+                {restaurant.status === "active" && (
+                  <button type="button" role="switch" aria-checked={!!restaurant.is_open} aria-label={`${restaurant.name} accepting new orders`} disabled={busy}
+                    onClick={() => void toggleOpen(!restaurant.is_open)} className="food-switch">
+                    <span>{restaurant.is_open ? "Open" : "Closed"}</span><span aria-hidden className="food-switch-track"><span /></span>
+                  </button>
+                )}
+              </div>
+              {restaurant.status === "pending_approval" && <p className="pv-row text-sm text-ink-500">An admin needs to approve your food business before customers can see it.</p>}
+              {restaurant.status === "suspended" && <p className="pv-row text-sm text-ink-500">Contact support if you think this is a mistake.</p>}
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Provider root profile. */}
+              <a href="/?tab=account#food" className="pv-row"><span className="pv-well"><Pencil size={18} aria-hidden /></span><span className="pv-row-text"><strong>Food details on your profile</strong><small>Name, cuisine and address also show on Provider</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></a>
+            </div>
+          </section>
+          <Accordion title="Photos and style" icon={Palette}>
+            <CoverEditor restaurant={restaurant} onSaved={refreshPhotos} />
+            <VenueBackgroundEditor restaurant={restaurant} onSaved={refreshPhotos} />
+            <LogoEditor restaurant={restaurant} onSaved={refreshPhotos} />
+            <BusinessStyleEditor restaurant={restaurant} onSaved={refreshPhotos} />
+          </Accordion>
+          <nav aria-label="Food account" className="pv-tiles">
+            <Link href="/help" className="pv-tile"><span className="pv-well"><LifeBuoy size={20} aria-hidden /></span><span className="pv-tile-text"><strong>Help &amp; support</strong><small>Chat with us</small></span></Link>
+            <Link href="/practice" className="pv-tile"><span className="pv-well"><GraduationCap size={20} aria-hidden /></span><span className="pv-tile-text"><strong>Practice</strong><small>Learn without real orders</small></span></Link>
+          </nav>
+          <LanguageSettings />
+          <a href="/settings" className="pv-card pv-row" data-testid="provider-settings-link"><span className="pv-well"><Settings size={20} aria-hidden /></span><span className="pv-row-text"><strong>Settings</strong><small>Appearance, password, notifications and sign out</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></a>
+        </div>
+        <section aria-labelledby="food-edit" className="pz-col">
+          <form onSubmit={submit} className="home-card pz-form pz-form-columns">
+            <h2 id="food-edit" className="pz-full text-xl font-bold">Business details</h2>
+            {businessFields}
+          </form>
+        </section>
+        {mapPicker}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5 px-4 pb-6 pt-4">
       <h1 className="text-3xl font-black text-ink">Account</h1>
@@ -156,7 +311,8 @@ export default function AccountPage() {
         </span>
         <span>
           <span className="block text-xl font-bold text-ink">{user?.name ?? "—"}</span>
-          <span className="block text-base text-ink-500">{user?.phone ?? user?.email}</span>
+          {/* Profiles never show phone numbers. */}
+          {user?.email && <span className="block text-base text-ink-500">{user.email}</span>}
         </span>
       </section>
 

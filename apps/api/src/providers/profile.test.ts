@@ -45,3 +45,38 @@ test("provider profile layers merchant onboarding details on the identity withou
     assert.equal(await providerProfile("nobody", "live"), null);
   } finally { client.close(); resetSchemaCache(); }
 });
+
+test("provider profile layers food business details, editable by the owner, without phone numbers", async () => {
+  const client = createClient({ url: "file::memory:" });
+  setD1Binding({ prepare(sql: string) {
+    let args: unknown[] = [];
+    return { bind(...values: unknown[]) { args = values; return this; }, async all() {
+      const result = await client.execute({ sql, args: args as InArgs });
+      return { results: result.rows, success: true, meta: { changes: result.rowsAffected, last_row_id: 0 } };
+    } };
+  } } as unknown as D1Database);
+  resetSchemaCache();
+  try {
+    await client.executeMultiple(`
+      CREATE TABLE users (id TEXT, name TEXT, email TEXT, phone TEXT, email_verified_at TEXT, phone_verified_at TEXT, profile_photo_key TEXT);
+      CREATE TABLE restaurants (id TEXT, owner_id TEXT, name TEXT, description TEXT, cuisine TEXT, phone TEXT, address TEXT, status TEXT, is_open INTEGER, open_time TEXT, close_time TEXT, business_type TEXT, environment TEXT);
+      INSERT INTO users VALUES ('sarah','Sarah N','s@example.com','+256700000000',NULL,NULL,NULL);
+      INSERT INTO restaurants VALUES
+        ('r1','sarah','Bistro 256','Wood-fired pizza','Ugandan · Pizza','+256711111111','Plot 24 Kampala Road','active',1,'08:00:00','22:00:00','restaurant','live'),
+        ('r2','sarah','Practice Kitchen',NULL,NULL,'+256722222222',NULL,'active',0,NULL,NULL,'kitchen','sandbox'),
+        ('r3','someone','Other',NULL,NULL,NULL,NULL,'active',1,NULL,NULL,'restaurant','live');
+    `);
+    const profile = await providerProfile("sarah", "live");
+    assert.ok(profile);
+    const section = profile.sections.find(entry => entry.type === "food");
+    assert.ok(section, "food details join the profile");
+    assert.equal(section.accounts.length, 1, "sandbox and other people's businesses stay out");
+    const [bistro] = section.accounts;
+    assert.deepEqual(Object.fromEntries(bistro.fields.map(field => [field.key, field.value])), {
+      name: "Bistro 256", businessType: "Restaurants", cuisine: "Ugandan · Pizza", description: "Wood-fired pizza", location: "Plot 24 Kampala Road", hours: "08:00–22:00", open: "Open",
+    });
+    assert.deepEqual(bistro.editable, { name: "Bistro 256", cuisine: "Ugandan · Pizza", description: "Wood-fired pizza", address: "Plot 24 Kampala Road" });
+    assert.equal(bistro.membership, "owner");
+    assert.ok(!JSON.stringify(profile).includes("+256"), "profiles never carry phone numbers");
+  } finally { client.close(); resetSchemaCache(); }
+});
