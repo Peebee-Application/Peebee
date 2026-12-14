@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ChevronDown, ChevronRight, CircleHelp, FileText, LogOut, Plus, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight, CircleHelp, FileText, LogOut, Plus, Settings, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { PROVIDER_TYPES, type ProviderDirectory, type ProviderType } from "@peebee/shared/provider-workspaces";
 import { AccountLogin } from "@peebee/shared/account-login";
 import { AccountGoogleButton } from "@peebee/shared/account-google";
 import { endServerPractice, discardPracticeSession, isUserVerified, PRACTICE_MODE_STORAGE_KEY, type AuthUser } from "@peebee/shared";
-import { prepareProviderIdentity, clearProviderStudioSession } from "@peebee/shared/provider-path";
+import { prepareProviderIdentity } from "@peebee/shared/provider-path";
+import { clearProviderSession } from "../lib/session";
 import { ApiError, api, TOKEN_KEY } from "../lib/api";
 import { ProviderShell } from "./components/ProviderShell";
 import { FilterSearchBar } from "./components/FilterSearchBar";
@@ -65,17 +66,7 @@ export default function ProviderHome() {
   const invalidateRequests = useCallback(() => { ++epoch.current; }, []);
   const clearSession = useCallback(() => {
     ++epoch.current;
-    discardPracticeSession();
-    localStorage.removeItem(TOKEN_KEY);
-    for (const name of ['merchant','restaurant','rider','partner','work','learn','pharmacy','gas']) {
-      for (const key of Object.keys(localStorage)) if (key.startsWith(`peebee_${name}_`)) localStorage.removeItem(key);
-    }
-    clearProviderStudioSession();
-    sessionStorage.removeItem('peebee_provider_workspace');
-    sessionStorage.removeItem('peebee_partner_mode');
-    sessionStorage.removeItem('peebee_merchant_selected');
-    sessionStorage.removeItem('peebee_provider_zone');
-    for (const key of Object.keys(sessionStorage)) if (key.startsWith('peebee_gas_')) sessionStorage.removeItem(key);
+    clearProviderSession();
     setToken(null); setUser(null); setDirectory(null);
     window.history.replaceState(null, "", window.location.pathname);
     setView({ service: null, tab: "services" });
@@ -119,7 +110,7 @@ export default function ProviderHome() {
     setToken(result.token);
     const next = new URLSearchParams(window.location.search).get("next");
     const destination = next?.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? new URL(next, window.location.origin) : null;
-    if (destination?.origin === window.location.origin && (destination.pathname === "/onboarding" || PROVIDER_TYPES.some(type => destination.pathname.split("/")[1] === type.key))) {
+    if (destination?.origin === window.location.origin && (destination.pathname === "/onboarding" || destination.pathname === "/settings" || PROVIDER_TYPES.some(type => destination.pathname.split("/")[1] === type.key))) {
       window.location.assign(destination.href);
       return;
     }
@@ -303,6 +294,7 @@ function AccountView({ user, directory, busy, onRefresh, onSignOut, onOpen }: { 
     </section>
     <div className="pv-card pv-rows">
       <Link href="/help" className="pv-row"><span className="pv-well"><CircleHelp size={20} aria-hidden /></span><span className="pv-row-text"><strong>Help &amp; support</strong></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
+      <Link href="/settings" className="pv-row"><span className="pv-well"><Settings size={20} aria-hidden /></span><span className="pv-row-text"><strong>Settings</strong><small>Appearance, language and notifications</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
       <button type="button" className="pv-row" disabled={busy} onClick={onRefresh}><span className="pv-well"><RefreshCw size={20} aria-hidden /></span><span className="pv-row-text"><strong>Refresh linked accounts</strong></span></button>
       <button type="button" className="pv-row" disabled={busy} onClick={onSignOut}><span className="pv-well"><LogOut size={20} aria-hidden /></span><span className="pv-row-text"><strong>Sign out</strong></span></button>
     </div>
