@@ -10,7 +10,7 @@ import { PROVIDER_WORKSPACE_KEY } from "@peebee/shared/provider-path";
 import { api, TOKEN_KEY } from "../../lib/api";
 import { watchSystemTheme } from "../../lib/theme";
 import { GoldTrack } from "@peebee/shared/provider-nav";
-import { SERVICE_META, SERVICE_ORDER, accountsFor, initials, serviceTone, statusChip, workspaceHref } from "./services";
+import { SERVICE_META, SERVICE_ORDER, accountsFor, activatedServices, initials, serviceTone, statusChip, workspaceHref } from "./services";
 import { StatusDot } from "./ui";
 
 // The header, side drawer and bottom navigation below follow the customer app's chrome
@@ -80,8 +80,8 @@ export function ProviderShell({ context, active, directory: given, user: givenUs
   const pane = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
-  const linked = SERVICE_ORDER.filter(key => accountsFor(directory, key).length > 0);
-  const others = SERVICE_ORDER.filter(key => !linked.includes(key) && key !== "studio");
+  // The sidebar lists only the zones this person has activated (a business or registration, pending included).
+  const linked = activatedServices(directory, active && SERVICE_ORDER.includes(active as ProviderType) ? active as ProviderType : undefined) ?? [];
 
   function closeSide() { setSideOpen(false); requestAnimationFrame(() => opener.current?.focus()); }
   function open(key: ProviderType) {
@@ -165,8 +165,6 @@ export function ProviderShell({ context, active, directory: given, user: givenUs
           <li><button type="button" className="pv-rail-item" aria-current={active === "home" ? "page" : undefined} onClick={() => tab("services")}><LayoutGrid size={20} aria-hidden /><span>Services</span></button></li>
         </ul>
         {linked.length > 0 && <><p className="pv-label">Your workspaces</p><ul>{linked.map(sideLink)}</ul></>}
-        <p className="pv-label">{linked.length ? "Other services" : "Services"}</p>
-        <ul>{others.map(sideLink)}</ul>
       </nav>
       <div className="pv-rail-foot">
         <ul>
@@ -267,8 +265,8 @@ function SwitchSheet({ linked, directory, active, onClose, onOpen }: { linked: P
             <StatusDot tone={serviceTone(directory, key)} /><ChevronRight size={18} aria-hidden className="pv-chevron" />
           </button>;
         })}</div></>}
-      <p className="pv-label">{linked.length ? "Jump to" : "Services"}</p>
-      <div className="pv-pills">{rest.map(key => { const meta = SERVICE_META[key]; const Icon = meta.icon; return <button type="button" key={key} className="pv-pill" onClick={() => onOpen(key)}><Icon size={16} aria-hidden />{meta.label}</button>; })}</div>
+      {/* Nothing linked yet: the switch sheet offers the way to add a service instead of listing zones they never signed up for. */}
+      {linked.length === 0 && <a className="pv-button pv-button--block" href="/onboarding"><Plus size={17} aria-hidden />Become a provider</a>}
       <div className="pv-sheet-links"><Link href="/verify">Verification</Link><Link href="/help">Help</Link></div>
     </div>
   </div>;
