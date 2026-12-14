@@ -5,7 +5,8 @@ import {
   workCategoryLabel,
   type WorkProviderIdType,
 } from "@peebee/shared";
-import { ChevronRight, LifeBuoy, LogOut, MapPin, ShieldCheck, UserRound, Wrench } from "lucide-react";
+import { Briefcase, Building2, ChevronRight, LifeBuoy, LogOut, MapPin, Pencil, Settings, ShieldCheck, Star, UserRound, Wrench } from "lucide-react";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { Banner, CardHead, Field, IconCircle } from "../../components/ui/WorkUI";
 import { IdDocumentPicker } from "../../components/ui/IdDocumentPicker";
 import Link from "next/link";
@@ -32,6 +33,70 @@ export default function AccountPage() {
   if (!user) return null;
 
   const verificationStatus = provider?.verificationStatus ?? "unsubmitted";
+
+  // Inside Peebee Provider: name, photo and email live on the one Provider profile (never a phone number). This screen
+  // links there and keeps only the Work account: its details, field and services, zones and verification.
+  if (providerHosted) {
+    const personInitials = (user.name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
+    return (
+      <div className="wk-screen pz-page pz-dash" data-testid="work-account">
+        <header className="pz-head"><div><p className="pz-kicker">{provider?.companyName || provider?.displayName || "Work"}</p><h1 className="pz-title">Account</h1></div></header>
+        <div className="pz-col">
+          <section aria-labelledby="wk-profile" className="grid gap-2">
+            <h2 id="wk-profile" className="pv-label">Provider profile</h2>
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Provider root is a full navigation out of the zone. */}
+            <a href="/?tab=account" className="pv-card pv-row" data-testid="provider-profile-link">
+              <span className="pv-avatar pv-avatar--lg" aria-hidden>{personInitials}</span>
+              <span className="pv-row-text"><strong>{user.name}</strong>{user.email && <small>{user.email}</small>}<small>Name, photo and sign-in are managed in Provider</small></span>
+              <ChevronRight size={18} aria-hidden className="pv-chevron" />
+            </a>
+          </section>
+          {provider && (
+            <section aria-labelledby="wk-business" className="grid gap-2">
+              <h2 id="wk-business" className="pv-label">Work account</h2>
+              <div className="pv-card pv-rows">
+                <div className="pv-row">
+                  <span className="pv-well">{provider.kind === "company" ? <Building2 size={20} aria-hidden /> : <UserRound size={20} aria-hidden />}</span>
+                  <span className="pv-row-text"><strong>{provider.companyName || provider.displayName}</strong><small>{[provider.kind === "company" ? "Company" : "Individual", provider.primaryField ? workCategoryLabel(provider.primaryField) : null].filter(Boolean).join(" · ")}</small></span>
+                  <span className={`wk-status ${verificationStatus === "verified" ? "good" : verificationStatus === "rejected" ? "bad" : ""}`}>{VERIFICATION_LABEL[verificationStatus] ?? verificationStatus}</span>
+                </div>
+                <div className="pv-row">
+                  <span className="pv-well"><Star size={20} aria-hidden /></span>
+                  <span className="pv-row-text"><strong>{provider.rating != null ? `★ ${provider.rating.toFixed(1)} · ${provider.ratingCount} reviews` : "No reviews yet"}</strong><small>{provider.jobsCompleted} jobs completed · {provider.status}</small></span>
+                </div>
+                {provider.workingZones && provider.workingZones.length > 0 && (
+                  <div className="pv-row">
+                    <span className="pv-well"><MapPin size={20} aria-hidden /></span>
+                    <span className="pv-row-text"><strong>{provider.baseArea || "Working zones"}</strong><small>{provider.workingZones.join(", ")}{provider.serviceRadiusKm ? ` · ${provider.serviceRadiusKm} km` : ""}</small></span>
+                  </div>
+                )}
+                {isOwner && (
+                  // eslint-disable-next-line @next/next/no-html-link-for-pages -- Provider root profile.
+                  <a href="/?tab=account#work" className="pv-row"><span className="pv-well"><Pencil size={18} aria-hidden /></span><span className="pv-row-text"><strong>Work details on your profile</strong><small>Business name, bio and base area also show on Provider</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></a>
+                )}
+              </div>
+            </section>
+          )}
+          {provider && !isOwner && (
+            <section className="wk-card">
+              <p className="wk-sh-title">Company services</p>
+              <div className="wk-chips">{provider.services.map((s) => <span key={s.id} className="wk-chip sm is-on">{s.name}</span>)}</div>
+            </section>
+          )}
+          <nav aria-label="Work account" className="pv-tiles">
+            <Link href="/help" className="pv-tile"><span className="pv-well"><LifeBuoy size={20} aria-hidden /></span><span className="pv-tile-text"><strong>Help &amp; support</strong><small>Chat with us</small></span></Link>
+            <Link href="/hire" className="pv-tile"><span className="pv-well"><Briefcase size={20} aria-hidden /></span><span className="pv-tile-text"><strong>Peebee Hire</strong><small>Your CV for hiring</small></span></Link>
+          </nav>
+          <a href="/settings" className="pv-card pv-row" data-testid="provider-settings-link"><span className="pv-well"><Settings size={20} aria-hidden /></span><span className="pv-row-text"><strong>Settings</strong><small>Appearance, password, notifications and sign out</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></a>
+        </div>
+        {provider && isOwner && (
+          <div className="pz-col">
+            <OwnerSettings key={provider.id} provider={provider} refreshProvider={refreshProvider} hosted />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const name = provider?.companyName || provider?.displayName || user.name;
   const initials = (name || "?")
@@ -116,9 +181,12 @@ export default function AccountPage() {
 function OwnerSettings({
   provider,
   refreshProvider,
+  hosted = false,
 }: {
   provider: NonNullable<ReturnType<typeof useAuth>["provider"]>;
   refreshProvider: () => Promise<void>;
+  /** Inside Provider: the person's name comes from the Provider profile and phone numbers are never asked for. */
+  hosted?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("profile");
   const [catalogue, setCatalogue] = useState<PickerService[]>([]);
@@ -184,7 +252,7 @@ function OwnerSettings({
       {
         displayName: displayName.trim(),
         ...(provider?.kind === "company" && companyName.trim() ? { companyName: companyName.trim() } : {}),
-        ...(phone.trim() ? { phone: phone.trim() } : {}),
+        ...(!hosted && phone.trim() ? { phone: phone.trim() } : {}),
         bio: bio.trim(),
         ...(Number.isFinite(exp) ? { experienceYears: exp } : {}),
       },
@@ -264,8 +332,9 @@ function OwnerSettings({
       {savedMsg && <Banner tone="ok">{savedMsg}</Banner>}
 
       {tab === "profile" && (
-        <form onSubmit={saveProfile} className="wk-card" style={{ gap: 12 }}>
-          <Field label={provider.kind === "company" ? "Contact person" : "Your full name"}>
+        <form onSubmit={saveProfile} className={`wk-card${hosted ? " wk-form-columns" : ""}`} style={{ gap: 12 }}>
+          {hosted && <p className="wk-cap pz-full">Your name comes from your Provider profile. These are the details customers see on Work.</p>}
+          {!hosted && <Field label={provider.kind === "company" ? "Contact person" : "Your full name"}>
             <input
               required
               minLength={2}
@@ -273,7 +342,7 @@ function OwnerSettings({
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
             />
-          </Field>
+          </Field>}
 
           {provider.kind === "company" && (
             <Field label="Company name">
@@ -287,9 +356,9 @@ function OwnerSettings({
             </Field>
           )}
 
-          <Field label="Work phone">
+          {!hosted && <Field label="Work phone">
             <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-          </Field>
+          </Field>}
           <Field label="Years of experience">
             <input
               type="number"

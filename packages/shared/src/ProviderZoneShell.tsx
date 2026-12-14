@@ -54,7 +54,8 @@ export function ProviderZoneShell({ service, context, items, homeHref = "/", nav
   const pane = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const linked = SERVICE_ORDER.filter(key => accountsFor(directory, key).length > 0);
-  const others = SERVICE_ORDER.filter(key => !linked.includes(key));
+  // Studio has its own place in the rail footer, so it is not listed again among the services.
+  const others = SERVICE_ORDER.filter(key => !linked.includes(key) && key !== "studio");
   // The zone's home is handled by the black anchor (and the top of the desktop rail); the gold track holds the rest.
   const onHome = items.some(item => item.href === homeHref && item.active);
   const sections = items.filter(item => item.href !== homeHref);

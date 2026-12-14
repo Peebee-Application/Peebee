@@ -95,7 +95,7 @@ export default function MerchantPaymentConfirmationPage() {
             )}
           </section>
         ) : (
-          <section className="home-card hidden p-6 text-base text-ink-500 min-[900px]:block">
+          <section className="home-card hidden p-6 text-base text-ink-500 min-[768px]:block">
             Enter the code the rider shows you. The amount and outlet appear here before you confirm.
           </section>
         )}

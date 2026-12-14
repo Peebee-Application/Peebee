@@ -1,0 +1,75 @@
+/*
+ * Work inside Peebee Provider (provider.peebee.online/work). Loaded after work-ui.css and the shared
+ * provider-zone-content.css. Everything is scoped to .pv-zone (ProviderZoneShell), so work.peebee.online on its own
+ * keeps its look. Work's screens keep their wk-* building blocks; here they take Provider's tokens and design.
+ */
+
+/* Work's own near-cream page tint gives way to Provider's cream canvas. */
+:root[data-theme="light"]:has(.pv-zone):has(.wk-screen) { --color-cream: 247 243 238; }
+
+.pv-zone {
+  --wk-muted: rgb(var(--surface-muted));
+  --wk-input: rgb(var(--surface-input));
+  --wk-bd: var(--border-faint);
+  --wk-field-bd: transparent;
+  --wk-shadow: var(--shadow-card);
+  --wk-selbg: rgb(var(--color-gold) / .09);
+}
+.pv-zone .wk-screen { gap: 18px; padding-top: 0; }
+.pv-zone .wk-h1 { font-weight: 750; letter-spacing: -.025em; }
+.pv-zone .wk-card, .pv-zone .wk-empty, .pv-zone .wk-online, .pv-zone .wk-list, .pv-zone .wk-cat { border-radius: var(--pv-radius-card, 22px); }
+.pv-zone :is(.wk-price, .wk-online, .wk-btn, .wk-act, .wk-tile b, .wk-ban.gold b) { font-weight: 750; }
+
+/* Fields: one solid fill edge to edge, no outline until focus (field-box). */
+.pv-zone .wk-field, .pv-zone .wk-field.field-box, .pv-zone .wk-select { border-color: transparent; }
+.pv-zone .wk-field:focus-within { border-color: transparent; box-shadow: 0 0 0 3px rgb(var(--color-gold) / .45); }
+
+/* Choice cards: a gold ring when chosen, never a checkmark or radio dot. */
+.pv-zone :is(.wk-tick, .wk-check, .wk-radio) { display: none; }
+.pv-zone .wk-tile[aria-pressed="true"], .pv-zone .wk-cat.is-on { border: 1.5px solid rgb(var(--color-gold)); box-shadow: 0 0 0 3px rgb(var(--color-gold) / .14); }
+.pv-zone .wk-svc[aria-pressed="true"], .pv-zone .wk-opt[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px rgb(var(--color-gold)); }
+.pv-zone .wk-opt[aria-pressed="true"] { background: rgb(var(--color-gold) / .09); }
+
+/* The pinned action bar sits beside the desktop rail, like the page. */
+@media (min-width: 1100px) {
+  .pv-zone .wk-actionbar { left: var(--pv-rail, 264px); }
+}
+
+/* Work page pieces. */
+.wk-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.wk-stats > div { display: grid; gap: 2px; padding: 14px; border-radius: 18px; background: rgb(var(--surface-card)); box-shadow: var(--shadow-card); }
+.wk-stats span { color: rgb(var(--color-ink-500)); font-size: 13px; font-weight: 600; }
+.wk-stats strong { font-size: 22px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.wk-stats > .wk-stats-wide { grid-column: 1 / -1; background: #0A0A0A; color: #fff; }
+.wk-stats > .wk-stats-wide span { color: rgb(255 255 255 / .68); }
+.wk-mini-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.wk-mini-list a { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 18px; background: rgb(var(--surface-card)); box-shadow: var(--shadow-card); }
+.wk-mini-list strong { display: block; font-size: 15.5px; font-weight: 700; }
+.wk-mini-list small { display: block; color: rgb(var(--color-ink-500)); font-size: 13.5px; }
+.wk-job-grid { display: grid; gap: 14px; }
+.wk-job-card.is-selected { box-shadow: 0 0 0 2px rgb(var(--color-gold)), var(--shadow-card); }
+@media (min-width: 768px) {
+  .pv-zone .wk-form-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
+  .pv-zone .wk-form-columns > :is(.pz-full, .wk-field.ta, button, .wk-ban) { grid-column: 1 / -1; }
+}
+@media (min-width: 1100px) {
+  .pv-zone .wk-job-grid.is-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+.wk-team-list { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+@media (min-width: 1100px) { .pv-zone .wk-team-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Job detail: the job summary sits beside the actions, chat and photos from 768px. */
+.wk-job-aside, .wk-job-main { display: grid; gap: 18px; align-content: start; min-width: 0; }
+@media (min-width: 768px) {
+  .pv-zone .wk-job-detail { display: grid; grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.15fr); gap: 20px; align-items: start; }
+  .pv-zone .wk-job-detail .wk-job-aside { position: sticky; top: 16px; }
+}
+@media (min-width: 1100px) { .pv-zone .wk-job-detail { grid-template-columns: minmax(340px, 0.8fr) minmax(0, 1.2fr); gap: 28px; } }
+
+/* Hire (CV builder) inside Provider: wider on tablets and desktop, and its bottom bar clears the rail. */
+@media (min-width: 768px) {
+  .pv-zone .cv-page, .pv-zone .cv-foot > div { max-width: 44rem; }
+}
+@media (min-width: 1100px) {
+  .pv-zone .cv-foot { left: var(--pv-rail, 264px); }
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { providerHosted } from "@peebee/shared/provider-path";
 import {
   DEFAULT_TRADE_BLUEPRINTS,
   formatVehicleSpec,
@@ -171,7 +172,8 @@ export default function JobPage() {
   const hasTags = job.boosted || (job.urgentBonusUgx ?? 0) > 0 || job.calloutGuaranteed;
 
   return (
-    <div className="wk-screen" style={{ gap: 18 }}>
+    <div className={providerHosted ? "wk-screen pz-page wk-job-detail" : "wk-screen"} style={providerHosted ? undefined : { gap: 18 }}>
+      <div className="wk-job-aside">
       <div className="wk-stack" style={{ gap: 10 }}>
         <Link href="/jobs" className="wk-backlink">
           <ChevronLeft className="h-5 w-5" aria-hidden /> Jobs
@@ -241,11 +243,13 @@ export default function JobPage() {
         {job.customer && (
           <p className="flex flex-wrap items-center gap-1.5">
             <b>Customer: </b>{job.customer.name}
-            {job.customer.phone && <a href={`tel:${job.customer.phone}`} className="ml-1 inline-flex min-h-[36px] items-center gap-1 font-extrabold wk-gold-text"><Phone className="h-4 w-4" aria-hidden />{job.customer.phone}</a>}
+            {job.customer.phone && <a href={`tel:${job.customer.phone}`} className="ml-1 inline-flex min-h-[36px] items-center gap-1 font-extrabold wk-gold-text"><Phone className="h-4 w-4" aria-hidden />{providerHosted ? "Call customer" : job.customer.phone}</a>}
           </p>
         )}
         {job.disputeReason && <p style={{ color: "var(--wk-danger)" }}><b style={{ color: "inherit" }}>Reported problem: </b>{job.disputeReason}</p>}
       </section>
+      </div>
+      <div className="wk-job-main">
 
       {fix ? (
         <section className="wk-card" aria-label="Customer technical brief">
@@ -712,6 +716,7 @@ export default function JobPage() {
           </button>
         </ActionBar>
       ) : null}
+      </div>
     </div>
   );
 }

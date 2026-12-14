@@ -224,7 +224,7 @@
 .wk-act { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 20px; background: #C9A227; color: #0a0a0a; padding: 0 14px; font-size: 18px; font-weight: 800; text-align: center; line-height: 1.15; transition: transform .15s, opacity .15s; }
 .wk-act:disabled { opacity: .5; }
 .wk-act:active:not(:disabled) { transform: scale(.98); }
-body.wk-has-actionbar .customer-nav { display: none; }
+body.wk-has-actionbar :is(.customer-nav, .work-nav) { display: none; }
 
 @media (max-width: 374px) {
   .wk-h1 { font-size: 27px; }

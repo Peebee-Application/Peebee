@@ -14,94 +14,117 @@
   }
 }
 
+/* Peebee brand tokens: cream canvas, white cards, ink text, gold for primary actions and selection, green for approval. */
 :root {
   color-scheme: light;
-  /* Palette — stored as "R G B" triples so Tailwind can apply opacity modifiers */
-  --color-gold: 201 162 39;
-  --color-gold-400: 224 185 61;
-  --color-gold-500: 201 162 39;
-  --color-black: 10 10 10;
-  --color-black-700: 26 26 26;
-  --color-black-900: 10 10 10;
+  --cream: 247 243 238;
+  --color-cream: 247 243 238;
+  --color-cream-50: 247 243 238;
+  --color-cream-100: 238 232 222;
+  --ink: 10 10 10;
   --color-ink: 10 10 10;
+  --ink-muted: 92 102 112;
   --color-ink-500: 92 102 112;
   --color-ink-900: 10 10 10;
   --color-ink-gold: 10 10 10;
-  --color-green: 27 122 78;
-  --color-green-400: 47 168 106;
-  --color-green-600: 27 122 78;
-  --color-cream: 255 255 255;
-  --color-cream-50: 255 255 255;
-  --color-cream-100: 245 245 245;
+  --gold: 201 162 39;
+  --color-gold: 201 162 39;
+  --color-gold-400: 224 185 61;
+  --color-gold-500: 201 162 39;
+  --navy: 48 48 48;
   --color-navy: 48 48 48;
   --color-navy-400: 68 68 68;
   --color-navy-700: 32 32 32;
-
-  /* Surfaces */
+  --green: 27 122 78;
+  --color-green: 27 122 78;
+  --color-green-400: 47 168 106;
+  --color-green-600: 27 122 78;
+  --color-black: 10 10 10;
+  --color-black-700: 26 26 26;
+  --color-black-900: 10 10 10;
+  --surface: 255 255 255;
   --surface-card: 255 255 255;
-  --surface-muted: 242 242 242;
-  --surface-input: 255 255 255;
-
-  /* Geometry & Elevation */
-  --radius-card: 24px;
-  --radius-drawer: 28px;
-  --radius-capsule: 9999px;
-  --border-faint: rgba(10, 10, 10, 0.08);
-  --border-faint-on-dark: rgba(247, 243, 238, 0.12);
-  --shadow-card: 0 4px 16px rgba(10, 10, 10, 0.06), 0 1px 2px rgba(10, 10, 10, 0.04);
-  --shadow-card-hover: 0 12px 28px rgba(10, 10, 10, 0.10), 0 4px 8px rgba(10, 10, 10, 0.06);
+  --surface-muted: 240 235 227;
+  --surface-input: 238 232 222;
+  --border-faint: rgba(10, 10, 10, 0.07);
+  --shadow-card: 0 1px 2px rgb(10 10 10 / .04), 0 6px 20px rgb(10 10 10 / .05);
+  --shadow-float: 0 12px 40px rgb(10 10 10 / .14);
+  --frost: 247 243 238;
+  --pv-radius-card: 22px;
+  --pv-rail: 264px;
+  --pv-focus: 0 0 0 3px rgb(var(--color-gold) / .45);
+  --customer-nav-content-gap: calc(88px + env(safe-area-inset-bottom));
   --shadow-float-capsule: 0 12px 32px -4px rgba(10, 10, 10, 0.12), 0 4px 12px rgba(10, 10, 10, 0.06);
   --shadow-glow-gold: 0 6px 20px -2px rgba(201, 162, 39, 0.40);
-  --pad-card: 24px;
+  --radius-drawer: 28px;
+  --radius-capsule: 9999px;
+  --border-faint-on-dark: rgba(247, 243, 238, 0.12);
+  --radius-card: 24px;
+  --pad-card: 30px;
+  --shadow-card-hover: 0 12px 28px rgba(10, 10, 10, 0.10), 0 4px 8px rgba(10, 10, 10, 0.06);
   --transition-raise: 200ms ease;
-
-  --customer-nav-content-gap: calc(88px + env(safe-area-inset-bottom));
 }
-
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --color-black: 0 0 0;
-    --color-black-700: 26 26 26;
-    --color-black-900: 0 0 0;
-    --color-ink: 245 245 245;
-    --color-ink-500: 170 170 170;
-    --color-ink-900: 245 245 245;
-    --color-green: 47 168 106;
-    --color-green-400: 62 196 128;
-    --color-cream: 14 14 14;
-    --color-cream-50: 14 14 14;
-    --color-cream-100: 26 26 26;
-    --color-navy: 220 220 220;
-    --color-navy-400: 230 230 230;
-    --color-navy-700: 200 200 200;
-    --surface-card: 30 30 30;
-    --surface-muted: 39 39 39;
-    --surface-input: 36 36 36;
-    --border-faint: rgba(247, 243, 238, 0.1);
-  }
-}
-
-:root[data-theme="dark"] {
   color-scheme: dark;
-  --color-black: 0 0 0;
-  --color-black-700: 26 26 26;
-  --color-black-900: 0 0 0;
-  --color-ink: 245 245 245;
-  --color-ink-500: 170 170 170;
-  --color-ink-900: 245 245 245;
-  --color-green: 47 168 106;
-  --color-green-400: 62 196 128;
+  --cream: 14 14 14;
   --color-cream: 14 14 14;
   --color-cream-50: 14 14 14;
-  --color-cream-100: 26 26 26;
+  --color-cream-100: 32 32 32;
+  --ink: 245 245 245;
+  --color-ink: 245 245 245;
+  --ink-muted: 170 170 170;
+  --color-ink-500: 170 170 170;
+  --color-ink-900: 245 245 245;
+  --navy: 220 220 220;
   --color-navy: 220 220 220;
   --color-navy-400: 230 230 230;
   --color-navy-700: 200 200 200;
-  --surface-card: 30 30 30;
-  --surface-muted: 39 39 39;
+  --green: 47 168 106;
+  --color-green: 47 168 106;
+  --color-green-400: 62 196 128;
+  --color-black: 0 0 0;
+  --color-black-700: 26 26 26;
+  --color-black-900: 0 0 0;
+  --surface: 30 30 30;
+  --surface-card: 26 26 26;
+  --surface-muted: 36 36 36;
   --surface-input: 36 36 36;
-  --border-faint: rgba(247, 243, 238, 0.1);
+  --border-faint: rgba(247, 243, 238, 0.09);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-float: 0 12px 40px rgb(0 0 0 / .5);
+  --frost: 14 14 14;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --cream: 14 14 14;
+  --color-cream: 14 14 14;
+  --color-cream-50: 14 14 14;
+  --color-cream-100: 32 32 32;
+  --ink: 245 245 245;
+  --color-ink: 245 245 245;
+  --ink-muted: 170 170 170;
+  --color-ink-500: 170 170 170;
+  --color-ink-900: 245 245 245;
+  --navy: 220 220 220;
+  --color-navy: 220 220 220;
+  --color-navy-400: 230 230 230;
+  --color-navy-700: 200 200 200;
+  --green: 47 168 106;
+  --color-green: 47 168 106;
+  --color-green-400: 62 196 128;
+  --color-black: 0 0 0;
+  --color-black-700: 26 26 26;
+  --color-black-900: 0 0 0;
+  --surface: 30 30 30;
+  --surface-card: 26 26 26;
+  --surface-muted: 36 36 36;
+  --surface-input: 36 36 36;
+  --border-faint: rgba(247, 243, 238, 0.09);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-float: 0 12px 40px rgb(0 0 0 / .5);
+  --frost: 14 14 14;
 }
 
 html {
@@ -151,20 +174,20 @@ select {
 }
 
 /* Customer-style Brand Header */
-.customer-header {
+.work-header {
   background: rgb(var(--color-black-700));
   color: white;
   border-bottom: 1px solid rgb(255 255 255 / .08);
 }
 
-.customer-header-toggle {
+.work-header-toggle {
   color: white;
   border: 1px solid rgb(255 255 255 / .18);
   background: rgb(255 255 255 / .06);
   transition: background 180ms ease;
 }
 
-.customer-header-toggle:hover {
+.work-header-toggle:hover {
   background: rgb(255 255 255 / .12);
 }
 
@@ -219,19 +242,19 @@ select {
 }
 
 /* In dark mode, customer header switches to the iconic Peebee gold brand header */
-:root[data-theme="dark"] .customer-header {
+:root[data-theme="dark"] .work-header {
   background: rgb(var(--color-gold));
   color: #111;
   border-bottom-color: rgb(0 0 0 / .14);
 }
 
-:root[data-theme="dark"] .customer-header-toggle {
+:root[data-theme="dark"] .work-header-toggle {
   color: #111;
   border: 1px solid rgb(0 0 0 / .18);
   background: rgb(0 0 0 / .05);
 }
 
-:root[data-theme="dark"] .customer-header-toggle:hover {
+:root[data-theme="dark"] .work-header-toggle:hover {
   background: rgb(0 0 0 / .1);
 }
 
@@ -275,44 +298,44 @@ select {
 }
 
 /* Customer Floating Bottom Navigation Capsule */
-.customer-nav-content-clearance {
+.work-nav-content-clearance {
   padding-bottom: var(--customer-nav-content-gap);
 }
 
-.customer-nav-capsule {
+.work-nav-capsule {
   background: linear-gradient(135deg, rgb(var(--color-black-700)), rgb(var(--color-black-900)));
   border: 1px solid rgb(255 255 255 / .14);
   box-shadow: 0 12px 32px rgb(0 0 0 / .35);
 }
 
-:root[data-theme="dark"] .customer-nav-capsule {
+:root[data-theme="dark"] .work-nav-capsule {
   background: #000;
   border-color: rgb(255 255 255 / .16);
 }
 
-.customer-nav-item {
+.work-nav-item {
   color: rgb(255 255 255 / .7);
   transition: all 180ms ease;
 }
 
-.customer-nav-item:hover {
+.work-nav-item:hover {
   color: white;
   background: rgb(255 255 255 / .08);
 }
 
-.customer-nav-item.is-active {
+.work-nav-item.is-active {
   color: rgb(var(--color-ink-gold));
   background: rgb(var(--color-gold));
   font-weight: 700;
 }
 
-.customer-nav-item.is-active .customer-nav-indicator {
+.work-nav-item.is-active .work-nav-indicator {
   background: rgb(var(--color-ink-gold));
 }
 
 @media (prefers-reduced-motion: reduce) {
   .customer-profile-reveal,
-  .customer-header svg {
+  .work-header svg {
     transition: none;
   }
 }

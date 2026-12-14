@@ -9,6 +9,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { Banner, Field, IconCircle } from "../components/ui/WorkUI";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { estimatedEarnings, parseDbTime, ugx, whenLabel } from "../lib/format";
 
 const PARTS_LABEL: Record<string, string> = {
@@ -115,7 +116,13 @@ export default function HomePage() {
   const shown = showAll ? list : list.slice(0, 6);
 
   return (
-    <div className="wk-screen" style={{ gap: 18 }}>
+    <div className={providerHosted ? "wk-screen pz-page pz-master" : "wk-screen"} style={providerHosted ? undefined : { gap: 18 }}>
+      {providerHosted && (
+        <header className="pz-head">
+          <div><p className="pz-kicker">{provider.companyName || provider.displayName}</p><h1 className="pz-title">Home</h1></div>
+        </header>
+      )}
+      <div className="pz-col">
       {provider.status !== "approved" && (
         <div className="wk-card" style={{ flexDirection: "row", alignItems: "flex-start", gap: 14 }}>
           <IconCircle><Clock className="h-[22px] w-[22px]" aria-hidden /></IconCircle>
@@ -197,6 +204,35 @@ export default function HomePage() {
       )}
       {list.length > 6 && !showAll && (
         <button type="button" onClick={() => setShowAll(true)} className="wk-btn">Show all {list.length}</button>
+      )}
+      </div>
+      {/* Tablets and desktop inside Provider: a summary and your jobs in hand beside the feed. */}
+      {providerHosted && (
+        <aside className="pz-detail" aria-label="Your work today">
+          <div className="wk-stats">
+            <div><span>Rating</span><strong>{provider.rating != null ? `★ ${provider.rating.toFixed(1)}` : "New"}</strong></div>
+            <div><span>Jobs done</span><strong>{provider.jobsCompleted}</strong></div>
+            <div><span>Open near you</span><strong>{open.length}</strong></div>
+            <div><span>In hand</span><strong>{active.length}</strong></div>
+            <div className="wk-stats-wide"><span>Status</span><strong>{provider.online ? "Online, taking jobs" : "Offline"}</strong></div>
+          </div>
+          <section className="grid gap-2" aria-labelledby="wk-in-hand">
+            <h2 id="wk-in-hand" className="pv-label">Your jobs</h2>
+            {active.length ? (
+              <ul className="wk-mini-list">
+                {active.slice(0, 5).map((j) => (
+                  <li key={j.id}>
+                    <Link href={`/jobs/${j.id}`}>
+                      <span className="min-w-0 flex-1"><strong className="truncate">{j.service.name}</strong><small className="truncate">{j.area || j.address} · {whenLabel(j.scheduledFor)}</small></span>
+                      <StatusBadge status={j.status} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="wk-empty">No jobs in hand yet.</p>}
+            {isOwner && <Link href="/earnings" className="wk-link">See earnings →</Link>}
+          </section>
+        </aside>
       )}
     </div>
   );

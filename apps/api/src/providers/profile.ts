@@ -1,6 +1,6 @@
 import type { ProviderType } from "@peebee/shared/provider-workspaces";
 import type { ProviderProfile, ProviderProfileAccount, ProviderProfileSection } from "@peebee/shared/provider-profile";
-import { foodBusinessLabel } from "@peebee/shared";
+import { foodBusinessLabel, workCategoryLabel } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { tablesExist } from "../lib/schema.js";
 
@@ -75,11 +75,54 @@ const food: Builder = async (userId, environment) => {
   });
 };
 
+/** Work details come from the Work provider registration (Work onboarding). Never phone numbers. */
+const work: Builder = async (userId, environment) => {
+  if (!(await tablesExist(["work_providers", "work_provider_members"]))) return [];
+  const withServices = await tablesExist(["work_provider_services", "work_services"]);
+  // SELECT p.* keeps older databases working where the onboarding columns (primary field, zones…) are not there yet.
+  const result = await db.execute({
+    sql: `SELECT p.*, CASE WHEN p.user_id = ? THEN 'owner' ELSE 'staff' END AS membership${withServices
+      ? ", (SELECT GROUP_CONCAT(s.name, ', ') FROM work_provider_services ps JOIN work_services s ON s.id = ps.service_id WHERE ps.provider_id = p.id) AS service_names"
+      : ""}
+      FROM work_providers p WHERE p.environment = ? AND (p.user_id = ? OR EXISTS
+        (SELECT 1 FROM work_provider_members pm WHERE pm.provider_id = p.id AND pm.user_id = ? AND pm.status = 'active'))
+      ORDER BY p.rowid`,
+    args: [userId, environment, userId, userId],
+  });
+  return result.rows.map(row => {
+    const membership = text(row.membership);
+    const company = text(row.kind) === "company";
+    const name = (company && text(row.company_name)) || text(row.display_name);
+    let zones: string[] = [];
+    try { zones = JSON.parse(text(row.working_zones) || "[]"); } catch { zones = []; }
+    const ratingCount = Number(row.rating_count ?? 0);
+    const fields = [
+      { key: "name", label: "Business name", value: name },
+      { key: "kind", label: "Account type", value: company ? "Company" : "Individual" },
+      { key: "primaryField", label: "Main field", value: row.primary_field == null ? "" : workCategoryLabel(String(row.primary_field)) },
+      { key: "services", label: "Services", value: text(row.service_names) },
+      { key: "bio", label: "About", value: text(row.bio) },
+      { key: "baseArea", label: "Based in", value: text(row.base_area) },
+      { key: "zones", label: "Working zones", value: Array.isArray(zones) ? zones.map(text).filter(Boolean).join(", ") : "" },
+      { key: "rating", label: "Rating", value: ratingCount ? `${(Number(row.rating_sum ?? 0) / ratingCount).toFixed(1)} (${ratingCount} reviews)` : "" },
+      { key: "jobs", label: "Jobs completed", value: Number(row.jobs_completed ?? 0) ? String(row.jobs_completed) : "" },
+      { key: "verification", label: "Identity check", value: row.verification_status == null ? "" : label(row.verification_status) },
+    ].filter(field => field.value);
+    return {
+      id: String(row.id), name, status: text(row.status), membership, fields,
+      // Saved through PUT /v1/work/provider/me with this account selected (X-Provider-Service: work). Owners only.
+      ...(membership === "owner" ? { editable: {
+        displayName: text(row.display_name), ...(company ? { companyName: text(row.company_name) } : {}), bio: text(row.bio), baseArea: text(row.base_area),
+      } } : {}),
+    };
+  });
+};
+
 /**
  * Each zone adds one builder here to layer its onboarding details on the Provider profile.
- * Work, Learn, Car, Rider, Pharmacy and Fuel plug in the same way in their own rounds.
+ * Learn, Car, Rider, Pharmacy and Fuel plug in the same way in their own rounds.
  */
-export const PROFILE_SECTIONS: Partial<Record<ProviderType, Builder>> = { merchant, food };
+export const PROFILE_SECTIONS: Partial<Record<ProviderType, Builder>> = { merchant, food, work };
 
 export async function providerProfile(userId: string, environment: "live" | "sandbox"): Promise<ProviderProfile | null> {
   const row = (await db.execute({

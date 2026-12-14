@@ -4,6 +4,7 @@ import { Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { ugx } from "../../lib/format";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 type Earnings = Awaited<ReturnType<typeof api.workEarnings>>;
 
@@ -41,29 +42,44 @@ export default function EarningsPage() {
     finally { setPersonalWalletActivating(false); }
   }
 
+  const field = "min-h-14 w-full rounded-2xl px-4 text-lg";
+  const big = "min-h-14 w-full rounded-full bg-gold px-4 text-lg font-bold text-ink-gold disabled:opacity-50";
+  const wallet = data && (data.workWalletReady ? (
+    <section className="pz-balance" aria-label="Work wallet">
+      <p className="pz-balance-label">Work wallet</p>
+      <p className="pz-balance-amount">{ugx(data.workWalletBalance)}</p>
+      <p className="pz-balance-meta">Confirmed customer payments for your provider profile. Your personal Peebee wallet stays separate.</p>
+    </section>
+  ) : <p className="home-card p-5 text-sm text-ink-500">Work-wallet separation is pending migration 0175. Until it is applied, provider earnings continue to use the existing personal wallet balance.</p>);
+  const move = data && data.workWalletReady && (!data.personalWalletActive && data.personalWalletActivationAvailable || data.personalWalletActive && data.providerWalletTransfersEnabled) && (
+    <section className="home-card space-y-3 p-5">
+      <h2 className="text-lg font-bold">Move to personal wallet</h2>
+      {data.personalWalletActive
+        ? <div className="space-y-2"><input aria-label="Amount to move to personal wallet in UGX" inputMode="numeric" value={transferAmount} onChange={(e) => { setTransferAmount(e.target.value.replace(/\D/g, "")); setTransferMessage(""); }} placeholder="Amount in UGX" className={field} />{transferMessage && <p role="status" className="text-sm font-semibold text-green">{transferMessage}</p>}<button type="button" disabled={transferBusy || !transferAmount || Number(transferAmount) > data.workWalletBalance} onClick={() => void moveToPersonalWallet()} className={big}>{transferBusy ? "Moving funds…" : "Move to personal wallet"}</button></div>
+        : <div className="space-y-2"><p className="text-sm text-ink-500">Activate a personal wallet on this Peebee identity when you want to move work funds into your personal balance.</p><button type="button" disabled={personalWalletActivating} onClick={() => void activatePersonalWallet()} className={big}>{personalWalletActivating ? "Activating…" : "Activate personal wallet"}</button></div>}
+    </section>
+  );
+
   return (
-    <div className="space-y-4">
-      <h1 className="flex items-center gap-2 text-2xl font-black text-ink"><Wallet className="h-7 w-7 text-gold" aria-hidden /> Earnings</h1>
-      {error && <div className="rounded-2xl bg-red-500/10 p-3 text-base font-bold text-red-600" role="alert">{error}</div>}
+    <div className={providerHosted ? "pz-page pz-split" : "space-y-4"}>
+      {providerHosted
+        ? <header className="pz-head"><div><p className="pz-kicker">Your work</p><h1 className="pz-title">Earnings</h1></div></header>
+        : <h1 className="flex items-center gap-2 text-2xl font-black text-ink"><Wallet className="h-7 w-7 text-gold" aria-hidden /> Earnings</h1>}
+      {error && <div className="pv-alert pz-full !m-0" role="alert">{error}</div>}
+      {!data && !error && <div role="status" className="pz-full grid gap-3"><span className="sr-only">Loading earnings…</span>{[0, 1].map((n) => <div key={n} aria-hidden className="h-28 animate-pulse rounded-3xl bg-[rgb(var(--surface-muted))]" />)}</div>}
       {data && (
         <>
-          <div className="home-card space-y-1 p-5">
-            <p className="text-base font-bold text-ink-500">Paid</p>
-            <p className="text-4xl font-black tabular-nums text-ink">{ugx(data.paidUgx)}</p>
-            <p className="text-base font-medium text-ink-500">{data.paidJobs} paid {data.paidJobs === 1 ? "job" : "jobs"}</p>
+          <div className="pz-side pz-col">{wallet}{move}</div>
+          <div className="pz-col">
+            <div className="wk-stats">
+              <div className="wk-stats-wide"><span>Paid · {data.paidJobs} {data.paidJobs === 1 ? "job" : "jobs"}</span><strong>{ugx(data.paidUgx)}</strong></div>
+              <div><span>Coming up</span><strong>{ugx(data.upcomingUgx)}</strong></div>
+              <div><span>Booked or waiting</span><strong>{data.upcomingJobs} {data.upcomingJobs === 1 ? "job" : "jobs"}</strong></div>
+              <div><span>Jobs completed</span><strong>{data.jobsCompleted}</strong></div>
+              <div><span>Average paid job</span><strong>{data.paidJobs ? ugx(data.paidUgx / data.paidJobs) : "—"}</strong></div>
+            </div>
+            <p className="text-base text-ink-500">Paid earnings reflect jobs the customer confirmed.</p>
           </div>
-          <div className="home-card space-y-1 p-5">
-            <p className="text-base font-bold text-ink-500">Coming up</p>
-            <p className="text-3xl font-black tabular-nums text-ink">{ugx(data.upcomingUgx)}</p>
-            <p className="text-base font-medium text-ink-500">{data.upcomingJobs} {data.upcomingJobs === 1 ? "job" : "jobs"} booked or waiting</p>
-          </div>
-          {data.workWalletReady ? <div className="home-card space-y-3 p-5">
-            <div><p className="text-base font-bold text-ink-500">Work wallet</p><p className="text-3xl font-black tabular-nums text-ink">{ugx(data.workWalletBalance)}</p><p className="text-sm text-ink-500">Customer payments confirmed for your provider profile are held here. Your personal Peebee wallet stays separate.</p></div>
-            {(!data.personalWalletActive && data.personalWalletActivationAvailable || data.personalWalletActive && data.providerWalletTransfersEnabled) && (data.personalWalletActive
-              ? <div className="space-y-2"><input aria-label="Amount to move to personal wallet in UGX" inputMode="numeric" value={transferAmount} onChange={(e) => { setTransferAmount(e.target.value.replace(/\D/g, "")); setTransferMessage(""); }} placeholder="Amount in UGX" className="min-h-12 w-full rounded-xl border border-[var(--border-faint)] px-3 text-base" />{transferMessage && <p role="status" className="text-sm font-semibold text-green">{transferMessage}</p>}<button type="button" disabled={transferBusy || !transferAmount || Number(transferAmount) > data.workWalletBalance} onClick={() => void moveToPersonalWallet()} className="min-h-12 w-full rounded-full bg-gold px-4 font-bold text-ink-gold disabled:opacity-50">{transferBusy ? "Moving funds…" : "Move to personal wallet"}</button></div>
-              : <div className="space-y-2"><p className="rounded-xl bg-[rgb(var(--surface-muted))] p-3 text-sm text-ink-500">Activate a personal wallet on this Peebee identity when you want to move work funds into your personal balance.</p><button type="button" disabled={personalWalletActivating} onClick={() => void activatePersonalWallet()} className="min-h-12 w-full rounded-full bg-gold px-4 font-bold text-ink-gold disabled:opacity-50">{personalWalletActivating ? "Activating…" : "Activate personal wallet"}</button></div>)}
-          </div> : <p className="home-card text-sm text-ink-500">Work-wallet separation is pending migration 0175. Until it is applied, provider earnings continue to use the existing personal wallet balance.</p>}
-          <p className="text-lg text-ink-500">Paid earnings reflect jobs the customer confirmed.</p>
         </>
       )}
     </div>

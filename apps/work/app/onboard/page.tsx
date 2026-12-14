@@ -16,6 +16,7 @@ import { ProviderServicesPicker } from "../../components/ProviderServicesPicker"
 import { WorkingZonesEditor } from "../../components/WorkingZonesEditor";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 const STEPS = [
   { id: 1, label: "Profile" },
@@ -37,7 +38,8 @@ export default function OnboardPage() {
   const [kind, setKind] = useState<"individual" | "company">("individual");
   const [displayName, setDisplayName] = useState(user?.name ?? "");
   const [companyName, setCompanyName] = useState("");
-  const [phone, setPhone] = useState(user?.phone ?? "");
+  // Inside Provider phone numbers are never asked for; the name comes from the Provider profile.
+  const [phone, setPhone] = useState(providerHosted ? "" : user?.phone ?? "");
   const [experienceYears, setExperienceYears] = useState("");
   const [bio, setBio] = useState("");
 
@@ -193,7 +195,10 @@ export default function OnboardPage() {
   const errField = error ? errorField : null;
 
   return (
-    <form onSubmit={submit} className="wk-screen">
+    <form onSubmit={submit} className={providerHosted ? "wk-screen pz-page pz-narrow" : "wk-screen"}>
+      {providerHosted && (
+        <a href="/onboarding?service=work" className="wk-link" data-testid="work-onboard-back">← All services</a>
+      )}
       <div>
         <p className="wk-eyebrow">
           Step {step} of {STEPS.length} · {STEPS[step - 1].label}
@@ -260,7 +265,7 @@ export default function OnboardPage() {
                     aria-pressed={kind === k.id}
                     className="wk-tile"
                   >
-                    {kind === k.id && (
+                    {kind === k.id && !providerHosted && (
                       <span className="wk-tick" aria-hidden>
                         <Check className="h-[15px] w-[15px]" strokeWidth={3.2} />
                       </span>
@@ -277,7 +282,13 @@ export default function OnboardPage() {
 
           <section className="wk-stack">
             <h2 className="wk-lbl">{kind === "company" ? "About your company" : "About you"}</h2>
-            <Field label={kind === "company" ? "Contact person" : "Your full name"} error={errField === "displayName"}>
+            {providerHosted && user?.name && (
+              <div className="pv-card pv-row" data-testid="work-applying-as">
+                <span className="pv-avatar" aria-hidden>{user.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("")}</span>
+                <span className="pv-row-text"><small>Applying as</small><strong>{user.name}</strong>{user.email && <small>{user.email}</small>}</span>
+              </div>
+            )}
+            {(!providerHosted || !user?.name) && <Field label={kind === "company" ? "Contact person" : "Your full name"} error={errField === "displayName"}>
               <input
                 required
                 minLength={2}
@@ -287,7 +298,7 @@ export default function OnboardPage() {
                 placeholder="e.g. Samuel Mukasa"
                 aria-invalid={errField === "displayName" || undefined}
               />
-            </Field>
+            </Field>}
 
             {kind === "company" && (
               <Field label="Registered company / business name" error={errField === "companyName"}>
@@ -303,7 +314,7 @@ export default function OnboardPage() {
               </Field>
             )}
 
-            <Field label="Work phone number" error={errField === "phone"}>
+            {!providerHosted && <Field label="Work phone number" error={errField === "phone"}>
               <input
                 type="tel"
                 value={phone ?? ""}
@@ -311,7 +322,7 @@ export default function OnboardPage() {
                 placeholder="+256 7XX XXX XXX"
                 aria-invalid={errField === "phone" || undefined}
               />
-            </Field>
+            </Field>}
 
             <Field label="Years of experience">
               <input

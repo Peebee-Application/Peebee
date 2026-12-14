@@ -32,7 +32,7 @@ html:has(.pv-zone) body { font-family: var(--font-page-title), Roboto, system-ui
 .pv-zone .pv-choice input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
 .pv-zone .pv-choice:has(input:focus-visible) { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
 
-/* ---- Page kit: one column on phones; a wider sheet on tablets (700–1099px); splits from 900px; Provider widths on desktop. ---- */
+/* ---- Page kit: one column on phones; a wider sheet on tablets (700–1099px); side panels and splits from 768px; Provider widths on desktop. ---- */
 .pz-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; padding: 18px 16px 24px; }
 .pz-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; }
 .pz-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -58,7 +58,7 @@ html:has(.pv-zone) body { font-family: var(--font-page-title), Roboto, system-ui
   .pv-zone.customer-chrome .customer-header > div:first-child { max-width: 980px; }
   .pv-zone .pz-page { padding: 24px 24px 32px; }
 }
-@media (min-width: 900px) {
+@media (min-width: 768px) {
   /* Side column + main panel (wallet, payments). */
   .pv-zone .pz-split { grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); align-items: start; column-gap: 24px; }
   .pv-zone .pz-split > .pz-side { position: sticky; top: 16px; }
