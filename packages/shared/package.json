@@ -50,6 +50,7 @@
     "./provider-path": "./src/provider-path.ts",
     "./provider-profile": "./src/provider-profile.ts",
     "./provider-services": "./src/provider-services.ts",
+    "./provider-nav": "./src/ProviderNav.tsx",
     "./provider-zone-shell": "./src/ProviderZoneShell.tsx",
     "./provider-host.css": "./provider-host.css",
     "./provider-chrome.css": "./provider-chrome.css",

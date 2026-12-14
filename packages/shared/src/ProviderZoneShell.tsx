@@ -1,20 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeftRight, ChevronLeft, ChevronRight, CircleHelp, Clapperboard, LayoutGrid, Menu, Plus, Settings, ShieldCheck, X, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, CircleHelp, Clapperboard, Home, LayoutGrid, Menu, Plus, Settings, ShieldCheck, X, type LucideIcon } from "lucide-react";
 import type { ProviderDirectory, ProviderType } from "./provider-workspaces.js";
 import { SERVICE_META, SERVICE_ORDER, accountsFor, initials, serviceTone, workspaceHref } from "./provider-services.js";
 import { useProviderWorkspace } from "./ProviderHost.js";
+import { GoldTrack } from "./ProviderNav.js";
 
 /**
  * The Provider app's chrome for a hosted provider zone: the same dark header, side drawer, switch sheet, floating
  * bottom navigation and desktop rail as apps/provider/app/components/ProviderShell.tsx (styles in
  * @peebee/shared/provider-chrome.css), so moving between Provider and a zone feels like one app.
  *
- * - The zone's own sections sit in the gold track (and in the drawer, which is the rail on desktop).
- * - The black anchor goes back to the Provider hub on the zone's home, and Back on deeper screens.
+ * - The zone's own sections sit in the gold track (and in the drawer, which is the rail on desktop). The gold track
+ *   shows four at a time, the fourth cut off when there are more, and moves the selected section to the first slot.
+ * - The black anchor is a toggle: "Home" (the zone's home) on any other screen, and on the zone's home it becomes
+ *   "Provider" and opens the Provider hub. On the desktop rail the same toggle sits at the top.
  * - Links into the Provider root (hub, Account, Settings, other services) are full navigations so zone
  *   stores and watchers never leak between services.
  */
@@ -24,9 +26,10 @@ type Props = {
   service: ProviderType;
   /** Short context under the wordmark, such as the open business. Defaults to the service name. */
   context?: string;
+  /** The zone's sections, including its home (the item whose href is `homeHref`, which the anchor handles). */
   items: ZoneNavItem[];
-  /** Zone path to go back to. When set, the anchor shows Back instead of Provider home. */
-  back?: string | null;
+  /** The zone's home path. Defaults to "/". */
+  homeHref?: string;
   /** Hide the floating bottom navigation (full-screen flows that carry their own bottom bar). */
   nav?: boolean;
   children: ReactNode;
@@ -38,8 +41,7 @@ function StatusDot({ tone }: { tone: string }) {
   return <span className={`pv-dot pv-dot--${tone}`} aria-hidden />;
 }
 
-export function ProviderZoneShell({ service, context, items, back = null, nav = true, children }: Props) {
-  const router = useRouter();
+export function ProviderZoneShell({ service, context, items, homeHref = "/", nav = true, children }: Props) {
   const workspace = useProviderWorkspace();
   const directory = workspace?.directory ?? null;
   const user = workspace?.user ?? null;
@@ -53,12 +55,11 @@ export function ProviderZoneShell({ service, context, items, back = null, nav = 
   const shellRef = useRef<HTMLDivElement>(null);
   const linked = SERVICE_ORDER.filter(key => accountsFor(directory, key).length > 0);
   const others = SERVICE_ORDER.filter(key => !linked.includes(key));
+  // The zone's home is handled by the black anchor (and the top of the desktop rail); the gold track holds the rest.
+  const onHome = items.some(item => item.href === homeHref && item.active);
+  const sections = items.filter(item => item.href !== homeHref);
 
   function closeSide() { setSideOpen(false); requestAnimationFrame(() => opener.current?.focus()); }
-  function goBack() {
-    const idx = (window.history.state as { idx?: number } | null)?.idx;
-    if (typeof idx === "number" && idx > 0) router.back(); else router.push(back ?? "/");
-  }
 
   // Provider's Appearance setting (System / Light / Dark) applies inside the zone too; System follows the device live.
   useEffect(() => {
@@ -128,10 +129,17 @@ export function ProviderZoneShell({ service, context, items, back = null, nav = 
         <button ref={closer} type="button" aria-label="Close sidebar" onClick={closeSide}><X size={22} aria-hidden /></button>
       </div>
       <nav aria-label="Provider destinations" className="pv-rail-scroll">
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <ul><li><a className="pv-rail-item" href="/"><LayoutGrid size={20} aria-hidden /><span>Provider home</span></a></li></ul>
-        {items.length > 0 && <p className="pv-label">{meta.label}</p>}
-        {items.length > 0 && <ul>{items.map(item => { const Icon = item.icon; return <li key={item.href}><Link className="pv-rail-item" href={item.href} aria-current={item.active ? "page" : undefined} onClick={() => setSideOpen(false)}><Icon size={20} aria-hidden /><span>{item.label}</span></Link></li>; })}</ul>}
+        {/* Desktop rail: the same Home / Provider toggle as the bottom bar's black button. On the drawer a Provider link stays too. */}
+        <ul>
+          <li>{onHome
+            // eslint-disable-next-line @next/next/no-html-link-for-pages
+            ? <a className="pv-rail-item" href="/" onClick={() => setSideOpen(false)}><LayoutGrid size={20} aria-hidden /><span>Provider</span></a>
+            : <Link className="pv-rail-item" href={homeHref} onClick={() => setSideOpen(false)}><Home size={20} aria-hidden /><span>Home</span></Link>}</li>
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          {!onHome && <li className="pv-rail-drawer-only"><a className="pv-rail-item" href="/"><LayoutGrid size={20} aria-hidden /><span>Provider home</span></a></li>}
+        </ul>
+        {sections.length > 0 && <p className="pv-label">{meta.label}</p>}
+        {sections.length > 0 && <ul>{sections.map(item => { const Icon = item.icon; return <li key={item.href}><Link className="pv-rail-item" href={item.href} aria-current={item.active ? "page" : undefined} onClick={() => setSideOpen(false)}><Icon size={20} aria-hidden /><span>{item.label}</span></Link></li>; })}</ul>}
         {linked.length > 0 && <><p className="pv-label">Your workspaces</p><ul>{linked.map(serviceLink)}</ul></>}
         <p className="pv-label">{linked.length ? "Other services" : "Services"}</p>
         <ul>{others.map(serviceLink)}</ul>
@@ -191,19 +199,14 @@ export function ProviderZoneShell({ service, context, items, back = null, nav = 
         <div className="mx-auto flex max-w-[640px] flex-col items-center gap-2">
           <div className="customer-nav-shell pointer-events-auto flex w-full items-stretch">
             <div className="customer-nav-anchor">
-              {back
-                ? <button type="button" aria-label="Back" className="customer-nav-anchor-button" onClick={goBack}><ChevronLeft aria-hidden /></button>
+              {onHome
+                // A full navigation keeps zone stores and watchers from leaking into the hub.
                 // eslint-disable-next-line @next/next/no-html-link-for-pages
-                : <a href="/" aria-label="Provider home" className="customer-nav-anchor-button"><LayoutGrid aria-hidden /><span>Provider</span></a>}
+                ? <a href="/" aria-label="Provider hub" className="customer-nav-anchor-button"><LayoutGrid aria-hidden /><span>Provider</span></a>
+                : <Link href={homeHref} aria-label={`${meta.label} home`} className="customer-nav-anchor-button"><Home aria-hidden /><span>Home</span></Link>}
             </div>
-            <div className="customer-nav-menu-track customer-nav-swap" style={{ "--nav-count": Math.max(1, items.length) } as CSSProperties}>
-              <ul className="customer-nav-items" aria-label={`${meta.label} menu`} ref={node => { node?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ inline: "center", block: "nearest" }); }}>
-                {items.map(item => {
-                  const Icon = item.icon;
-                  return <li key={item.href}><Link href={item.href} aria-current={item.active ? "page" : undefined} className={`customer-nav-item ${item.active ? "is-active" : ""}`}><Icon strokeWidth={item.active ? 2.4 : 1.8} aria-hidden /><span>{item.label}</span></Link></li>;
-                })}
-              </ul>
-            </div>
+            <GoldTrack items={sections} label={`${meta.label} menu`}
+              renderItem={(item, className, content) => <Link href={item.href} aria-current={item.active ? "page" : undefined} className={className}>{content}</Link>} />
           </div>
         </div>
       </nav>}

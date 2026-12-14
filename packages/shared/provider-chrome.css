@@ -538,3 +538,10 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
   .pv-title { font-size: 34px; }
 }
 @media (prefers-reduced-motion: reduce) { .pv-skel { animation: none; } .pv-tile { transition: none; } }
+
+/* Bottom nav: four items visible in the gold track; with more, the fourth is cut off to hint at a swipe (ProviderNav.tsx). */
+.customer-nav-items--rotating > li { flex-basis: calc(100% / var(--nav-visible, 4)); }
+.customer-nav-items--rotating { scroll-snap-type: x proximity; scroll-padding-inline-start: 0; }
+.customer-nav-anchor-button { text-decoration: none; }
+/* The drawer keeps a Provider link; on the desktop rail the toggle at the top already covers it. */
+@media (min-width: 1100px) { .pv-rail-drawer-only { display: none; } }
