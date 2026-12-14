@@ -269,6 +269,16 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     assert.equal((await premature.json() as { error: string }).error, "pickups_incomplete");
     assert.equal((await post(`/orders/${orders[0].id}/confirm-pickup`, boda, {})).status, 200);
     assert.equal((await post(`/orders/${orders[0].id}/deliver`, boda, {})).status, 409, "the second pickup is still outstanding");
+    const delay = await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "delay", detail: "The store needs more time" });
+    assert.equal(delay.status, 201);
+    const { issueId } = await delay.json() as { issueId: string };
+    assert.equal((await post(`/orders/${orders[1].id}/confirm-pickup`, boda, {})).status, 409);
+    assert.equal((await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "delay", detail: "Still delayed" })).status, 409);
+    assert.equal((await post(`/orders/${orders[1].id}/bundle-issue/${issueId}/resolved`, boda, {})).status, 409, "the rider cannot close a delay while the customer is deciding");
+    assert.equal((await post(`/orders/${orders[0].id}/bundle-issue/${issueId}/wait`, shopper, {})).status, 200);
+    assert.equal((await post(`/orders/${orders[0].id}/bundle-issue/${issueId}/wait`, shopper, {})).status, 409);
+    assert.equal((await post(`/orders/${orders[1].id}/confirm-pickup`, boda, {})).status, 409, "the store is still delayed after the customer chooses to wait");
+    assert.equal((await post(`/orders/${orders[1].id}/bundle-issue/${issueId}/resolved`, boda, {})).status, 200);
     const delayedItem = (await client.execute({ sql: "SELECT li.name FROM list_items li JOIN orders o ON o.list_id=li.list_id WHERE o.id=? LIMIT 1", args: [orders[1].id] })).rows[0];
     const missingItem = await post(`/orders/${orders[1].id}/substitutions`, boda, { originalName: String(delayedItem.name), substituteName: "Not available", priceDelta: 0 });
     assert.equal(missingItem.status, 201);

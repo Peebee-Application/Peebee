@@ -1427,6 +1427,15 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async confirmBundlePickup(orderId: string) {
       return request<{ ok: boolean }>(`/v1/orders/${orderId}/confirm-pickup`, { method: "POST" });
     },
+    async reportBundleIssue(orderId: string, kind: "delay" | "unavailable", detail: string) {
+      return request<{ issueId: string }>(`/v1/orders/${orderId}/bundle-issue`, { method: "POST", body: JSON.stringify({ kind, detail }) });
+    },
+    async waitForBundleIssue(orderId: string, issueId: string) {
+      return request<{ ok: boolean }>(`/v1/orders/${orderId}/bundle-issue/${issueId}/wait`, { method: "POST" });
+    },
+    async resolveBundleDelay(orderId: string, issueId: string) {
+      return request<{ ok: boolean }>(`/v1/orders/${orderId}/bundle-issue/${issueId}/resolved`, { method: "POST" });
+    },
     async deliverOrder(orderId: string, etaMinutes?: number) {
       return request<{ order: OrderRow }>(`/v1/orders/${orderId}/deliver`, {
         method: "POST",

@@ -45,6 +45,8 @@ export default function JobDetailPage() {
   const [draftSubstitute, setDraftSubstitute] = useState("");
   const [draftPriceDelta, setDraftPriceDelta] = useState("0");
   const [pendingEdits, setPendingEdits] = useState<Record<string, PendingEdit>>({});
+  const [bundleIssueKind, setBundleIssueKind] = useState<"delay" | "unavailable">("delay");
+  const [bundleIssueDetail, setBundleIssueDetail] = useState("");
   const [showFeeForm, setShowFeeForm] = useState(false);
   const [feeDraft, setFeeDraft] = useState("");
   const [feeReason, setFeeReason] = useState("");
@@ -760,6 +762,24 @@ export default function JobDetailPage() {
               </li>
             ))}
           </ol>
+          {detail.bundleStops!.some((stop) => stop.id === order.id && stop.collected !== undefined) && ["Shop", "Approve", "Substitute"].includes(order.stage) && (
+            <div className="mt-4 space-y-2">
+              {(detail.bundleIssues ?? []).filter((issue) => issue.order_id === order.id).map((issue) => (
+                <div key={issue.id} className="space-y-2 text-sm">
+                  <p>{issue.detail} · {issue.status === "waiting" ? "Customer chose to wait" : "Waiting for customer"}</p>
+                  {issue.kind === "delay" && issue.status === "waiting" && <button type="button" disabled={busy} onClick={() => void run(() => api.resolveBundleDelay(order.id, issue.id))} className="font-bold text-gold underline">The store is ready</button>}
+                </div>
+              ))}
+              {!(detail.bundleIssues ?? []).some((issue) => issue.order_id === order.id) && <>
+                <label className="block text-sm font-semibold" htmlFor="bundle-issue-kind">Report a pickup problem</label>
+                <select id="bundle-issue-kind" value={bundleIssueKind} onChange={e => setBundleIssueKind(e.target.value as typeof bundleIssueKind)} className="w-full rounded-xl px-3 py-2">
+                  <option value="delay">Store delayed</option><option value="unavailable">Item unavailable</option>
+                </select>
+                <textarea value={bundleIssueDetail} onChange={e => setBundleIssueDetail(e.target.value)} maxLength={300} aria-label="Pickup problem details" placeholder="Explain what happened" className="w-full rounded-xl px-3 py-2" />
+                <button type="button" disabled={busy || !bundleIssueDetail.trim()} onClick={() => void run(async () => { await api.reportBundleIssue(order.id, bundleIssueKind, bundleIssueDetail); setBundleIssueDetail(""); })} className="font-bold text-gold underline">Tell the customer</button>
+              </>}
+            </div>
+          )}
         </section>
       )}
 

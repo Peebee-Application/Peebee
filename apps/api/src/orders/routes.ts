@@ -884,6 +884,9 @@ orderRoutes.get("/orders/:id", async (c) => {
   }
 
   const bundlesAvailable = await hasColumn("orders", "delivery_bundle_id");
+  const bundleIssues = order.delivery_bundle_id && await hasTable("bundle_delivery_issues")
+    ? (await db.execute({ sql: "SELECT id, order_id, kind, detail, status, created_at FROM bundle_delivery_issues WHERE bundle_id=? AND status IN ('pending','waiting') ORDER BY created_at", args: [String(order.delivery_bundle_id)] })).rows
+    : [];
   const [items, events, substitutions, payments, rating, feeProposals, bundleStops] = await Promise.all([
     db.execute({ sql: "SELECT * FROM list_items WHERE list_id = ?", args: [order.list_id as string] }),
     db.execute({ sql: "SELECT * FROM order_events WHERE order_id = ? ORDER BY created_at ASC", args: [id] }),
@@ -910,6 +913,7 @@ orderRoutes.get("/orders/:id", async (c) => {
     rating: rating.rows[0] ?? null,
     feeProposals: feeProposals.rows,
     bundleStops: bundleStops.rows,
+    bundleIssues,
     timeFees: await getOrderTimeFees(order, { customerInitiated: true }),
     relay: await relayView(order, user.sub),
     ...(await rideExtrasFor(order, order.customer_id === user.sub)),
@@ -3130,6 +3134,55 @@ orderRoutes.post("/orders/:id/location", async (c) => {
 
 const deliverSchema = z.object({ etaMinutes: z.number().int().positive().optional() });
 
+orderRoutes.post("/orders/:id/bundle-issue", requireRole("rider"), async (c) => {
+  if (!(await hasTable("bundle_delivery_issues"))) return c.json({ error: "issue_unavailable" }, 503);
+  const id = c.req.param("id")!;
+  const order = await getOrder(id);
+  if (!order) return c.json({ error: "not_found" }, 404);
+  try { assertRider(order, c.get("user").sub); }
+  catch (error) { if (error instanceof HttpError) return c.json({ error: error.message }, error.status); throw error; }
+  if (!order.delivery_bundle_id || !["Shop", "Approve", "Substitute"].includes(String(order.stage))) return c.json({ error: "invalid_stage" }, 409);
+  const parsed = z.object({ kind: z.enum(["delay", "unavailable"]), detail: z.string().trim().min(1).max(300) }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const issueId = newId("issue");
+  let created: number[];
+  try { created = await executeBatch([{ sql: `INSERT INTO bundle_delivery_issues(id,order_id,bundle_id,rider_id,kind,detail)
+    SELECT ?,id,delivery_bundle_id,rider_id,?,? FROM orders WHERE id=? AND rider_id=? AND stage IN ('Shop','Approve','Substitute')
+    AND NOT EXISTS (SELECT 1 FROM bundle_delivery_issues WHERE order_id=orders.id AND status IN ('pending','waiting'))`, args: [issueId, parsed.data.kind, parsed.data.detail, id, c.get("user").sub] }, requireChangedRow,
+    { sql: "DELETE FROM bundle_pickup_confirmations WHERE order_id=?", args: [id] }]); }
+  catch (error) {
+    const open = await db.execute({ sql: "SELECT 1 FROM bundle_delivery_issues WHERE order_id=? AND status IN ('pending','waiting')", args: [id] });
+    if (open.rows.length) return c.json({ error: "issue_exists", message: "This pickup already has an unresolved issue." }, 409);
+    throw error;
+  }
+  if (!created[0]) return c.json({ error: "issue_exists" }, 409);
+  await notifyUser(String(order.customer_id), { title: parsed.data.kind === "delay" ? "A store is delayed" : "An item is unavailable", body: `${order.pickup_area ?? "A store"}: ${parsed.data.detail}`, url: `/orders/${id}`, tag: `bundle-issue-${id}` }).catch(() => {});
+  return c.json({ issueId }, 201);
+});
+
+orderRoutes.post("/orders/:id/bundle-issue/:issueId/wait", requireRole("customer"), async (c) => {
+  if (!(await hasTable("bundle_delivery_issues"))) return c.json({ error: "issue_unavailable" }, 503);
+  const order = await getOrder(c.req.param("id")!);
+  if (!order) return c.json({ error: "not_found" }, 404);
+  try { assertCustomer(order, c.get("user").sub); }
+  catch (error) { if (error instanceof HttpError) return c.json({ error: error.message }, error.status); throw error; }
+  const updated = await db.execute({ sql: "UPDATE bundle_delivery_issues SET status='waiting',updated_at=datetime('now') WHERE id=? AND bundle_id=? AND kind='delay' AND status='pending'", args: [c.req.param("issueId")!, String(order.delivery_bundle_id)] });
+  if (!updated.rowsAffected) return c.json({ error: "issue_changed" }, 409);
+  if (order.rider_id) await notifyUser(String(order.rider_id), { title: "Customer chose to wait", body: "The customer wants the combined delivery together.", url: `/jobs/${order.id}`, tag: `bundle-wait-${order.id}` }).catch(() => {});
+  return c.json({ ok: true });
+});
+
+orderRoutes.post("/orders/:id/bundle-issue/:issueId/resolved", requireRole("rider"), async (c) => {
+  if (!(await hasTable("bundle_delivery_issues"))) return c.json({ error: "issue_unavailable" }, 503);
+  const order = await getOrder(c.req.param("id")!);
+  if (!order) return c.json({ error: "not_found" }, 404);
+  try { assertRider(order, c.get("user").sub); }
+  catch (error) { if (error instanceof HttpError) return c.json({ error: error.message }, error.status); throw error; }
+  const updated = await db.execute({ sql: "UPDATE bundle_delivery_issues SET status='resolved',updated_at=datetime('now') WHERE id=? AND order_id=? AND rider_id=? AND kind='delay' AND status='waiting'", args: [c.req.param("issueId")!, String(order.id), c.get("user").sub] });
+  if (!updated.rowsAffected) return c.json({ error: "issue_changed" }, 409);
+  return c.json({ ok: true });
+});
+
 orderRoutes.post("/orders/:id/confirm-pickup", requireRole("rider"), async (c) => {
   if (!(await hasTable("bundle_pickup_confirmations"))) return c.json({ error: "pickup_unavailable" }, 503);
   const id = c.req.param("id")!;
@@ -3140,11 +3193,13 @@ orderRoutes.post("/orders/:id/confirm-pickup", requireRole("rider"), async (c) =
   if (!order.delivery_bundle_id || !["Shop", "Approve"].includes(String(order.stage))) {
     return c.json({ error: "invalid_stage", message: "This pickup cannot be confirmed yet." }, 409);
   }
+  if (await hasTable("bundle_delivery_issues") && (await db.execute({ sql: "SELECT 1 FROM bundle_delivery_issues WHERE order_id=? AND status IN ('pending','waiting')", args: [id] })).rows.length) return c.json({ error: "issue_pending", message: "Resolve the pickup issue before confirming collection." }, 409);
   const pending = await db.execute({ sql: "SELECT 1 FROM substitutions WHERE order_id=? AND status='pending' UNION ALL SELECT 1 FROM fee_proposals WHERE order_id=? AND status='pending' LIMIT 1", args: [id, id] });
   if (pending.rows.length) return c.json({ error: "approval_required", message: "Wait for the customer to resolve changes before confirming pickup." }, 409);
   try { await assertListPurchasesReadyForDelivery(id); }
   catch (error) { return c.json({ error: "list_purchase_incomplete", message: error instanceof Error ? error.message : "Merchant purchases are incomplete." }, 409); }
-  const result = await db.execute({ sql: `INSERT INTO bundle_pickup_confirmations(order_id,rider_id) SELECT id,rider_id FROM orders WHERE id=? AND rider_id=? AND stage IN ('Shop','Approve') AND NOT EXISTS (SELECT 1 FROM substitutions WHERE order_id=orders.id AND status='pending') AND NOT EXISTS (SELECT 1 FROM fee_proposals WHERE order_id=orders.id AND status='pending') ON CONFLICT(order_id) DO UPDATE SET rider_id=excluded.rider_id,collected_at=datetime('now')`, args: [id, c.get("user").sub] });
+  const issueGuard = await hasTable("bundle_delivery_issues") ? "AND NOT EXISTS (SELECT 1 FROM bundle_delivery_issues WHERE order_id=orders.id AND status IN ('pending','waiting'))" : "";
+  const result = await db.execute({ sql: `INSERT INTO bundle_pickup_confirmations(order_id,rider_id) SELECT id,rider_id FROM orders WHERE id=? AND rider_id=? AND stage IN ('Shop','Approve') AND NOT EXISTS (SELECT 1 FROM substitutions WHERE order_id=orders.id AND status='pending') AND NOT EXISTS (SELECT 1 FROM fee_proposals WHERE order_id=orders.id AND status='pending') ${issueGuard} ON CONFLICT(order_id) DO UPDATE SET rider_id=excluded.rider_id,collected_at=datetime('now')`, args: [id, c.get("user").sub] });
   if (!result.rowsAffected) return c.json({ error: "order_changed", message: "This pickup changed. Refresh and try again." }, 409);
   return c.json({ ok: true });
 });

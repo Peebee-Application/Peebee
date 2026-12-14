@@ -840,6 +840,9 @@ export type DeliverySettings = {
   shoppingDeliveryFee: number;
   maxOrderValue: number;
   deliveryDefaultEtaMinutes: number;
+  bundleShortfallPolicy: "platform" | "customer_approval" | "support";
+  bundleNoResponseAction: "return_store" | "approved_holding" | "support";
+  bundleResponseMinutes: number;
   conciergePriceChanges: "before_funding" | "within_funded_amount";
   shoppingUnits?: import("./shopping-units.js").ShoppingUnitSettings;
   shoppingFeatures?: import("./shopping-features.js").ShoppingFeatureSettings;
@@ -2210,6 +2213,7 @@ export type OrderDetail = {
   rating: OrderRating | null;
   feeProposals: FeeProposal[];
   bundleStops?: Array<{ id: string; stage: string; pickup_address: string | null; pickup_lat: number | null; pickup_lng: number | null; restaurant_name: string | null; outlet_name: string | null; collected?: number }>;
+  bundleIssues?: Array<{ id: string; order_id: string; kind: "delay" | "unavailable"; detail: string; status: "pending" | "waiting"; created_at: string }>;
   /** Set when the parcel is relayed boda -> matatu -> boda. */
   relay?: import("./relay.js").OrderRelay | null;
   /** Multi-stop rides (0104). */

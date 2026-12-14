@@ -15,6 +15,9 @@ export default function DeliveryPricingPage() {
   const [shoppingDeliveryFee, setShoppingDeliveryFee] = useState("");
   const [maxOrderValue, setMaxOrderValue] = useState("");
   const [defaultEta, setDefaultEta] = useState("");
+  const [shortfallPolicy, setShortfallPolicy] = useState<"platform" | "customer_approval" | "support">("platform");
+  const [noResponseAction, setNoResponseAction] = useState<"return_store" | "approved_holding" | "support">("return_store");
+  const [responseMinutes, setResponseMinutes] = useState("10");
   const [priceChanges, setPriceChanges] = useState<"before_funding" | "within_funded_amount">("within_funded_amount");
   const [rideRatePerKm, setRideRatePerKm] = useState("");
   const [rideMinimumFare, setRideMinimumFare] = useState("");
@@ -37,6 +40,9 @@ export default function DeliveryPricingPage() {
         setShoppingDeliveryFee(String(settings.shoppingDeliveryFee));
         setMaxOrderValue(String(settings.maxOrderValue));
         setDefaultEta(String(settings.deliveryDefaultEtaMinutes));
+        setShortfallPolicy(settings.bundleShortfallPolicy ?? "platform");
+        setNoResponseAction(settings.bundleNoResponseAction ?? "return_store");
+        setResponseMinutes(String(settings.bundleResponseMinutes ?? 10));
         setPriceChanges(settings.conciergePriceChanges);
         setRideRatePerKm(String(settings.rideRatePerKm));
         setRideMinimumFare(String(settings.rideMinimumFare));
@@ -74,6 +80,9 @@ export default function DeliveryPricingPage() {
         shoppingDeliveryFee: Number(shoppingDeliveryFee),
         maxOrderValue: Number(maxOrderValue),
         deliveryDefaultEtaMinutes: Number(defaultEta),
+        bundleShortfallPolicy: shortfallPolicy,
+        bundleNoResponseAction: noResponseAction,
+        bundleResponseMinutes: Number(responseMinutes),
         conciergePriceChanges: priceChanges,
         rideRatePerKm: Number(rideRatePerKm),
         rideMinimumFare: Number(rideMinimumFare),
@@ -88,6 +97,9 @@ export default function DeliveryPricingPage() {
       setShoppingDeliveryFee(String(res.settings.shoppingDeliveryFee));
       setMaxOrderValue(String(res.settings.maxOrderValue));
       setDefaultEta(String(res.settings.deliveryDefaultEtaMinutes));
+      setShortfallPolicy(res.settings.bundleShortfallPolicy);
+      setNoResponseAction(res.settings.bundleNoResponseAction);
+      setResponseMinutes(String(res.settings.bundleResponseMinutes));
       setPriceChanges(res.settings.conciergePriceChanges);
       setRideRatePerKm(String(res.settings.rideRatePerKm));
       setRideMinimumFare(String(res.settings.rideMinimumFare));
@@ -107,6 +119,30 @@ export default function DeliveryPricingPage() {
   return (
     <SettingsPageShell title="Delivery pricing" loading={loading}>
       <form onSubmit={onSubmit} className="space-y-5">
+        <section className="home-card space-y-3">
+          <h2 className="font-semibold text-ink">Combined delivery delays</h2>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-ink-500" htmlFor="bundle-response-minutes">Customer response time (minutes)</label>
+            <input id="bundle-response-minutes" type="number" min={1} max={1440} required value={responseMinutes} onChange={e => setResponseMinutes(e.target.value)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-ink-500" htmlFor="bundle-no-response">When the customer does not respond</label>
+            <Select id="bundle-no-response" value={noResponseAction} onValueChange={value => setNoResponseAction(value as typeof noResponseAction)}>
+              <option value="return_store">Arrange return to the original store</option>
+              <option value="approved_holding">Arrange an approved holding location</option>
+              <option value="support">Escalate to support</option>
+            </Select>
+            <p className="text-xs text-ink-500">The rider keeps custody until the receiving location confirms the handoff.</p>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-ink-500" htmlFor="bundle-shortfall">Delivery funding shortfall</label>
+            <Select id="bundle-shortfall" value={shortfallPolicy} onValueChange={value => setShortfallPolicy(value as typeof shortfallPolicy)}>
+              <option value="platform">Peebee covers the shortfall</option>
+              <option value="customer_approval">Request customer approval</option>
+              <option value="support">Escalate to support</option>
+            </Select>
+          </div>
+        </section>
         <section className="home-card space-y-3">
           <h2 className="font-semibold text-ink">Concierge safeguards</h2>
           <div className="space-y-1">
