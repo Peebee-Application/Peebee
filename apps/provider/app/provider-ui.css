@@ -137,3 +137,12 @@
 .pv-service-account > .pv-row { min-height: 60px; }
 .pv-service-actions { padding: 12px 16px 0; }
 .pv-service-actions .pv-button { min-height: 42px; font-size: 14px; }
+
+/* Provider Account: the person, then every business (Merchant store, Food business, Work business / Independent worker). */
+.pv-account { width: 100%; }
+@media (min-width: 1100px) { .pv-main:has(.pv-account) { max-width: 1040px; } }
+.pv-business-grid { display: grid; gap: 12px; }
+.pv-business { display: grid; align-content: start; padding-bottom: 16px; }
+.pv-business-head { min-height: 64px; }
+.pv-business .pv-facts { padding-inline: 16px; }
+.pv-business-actions { padding: 4px 16px 0; flex-wrap: wrap; }

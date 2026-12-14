@@ -7,6 +7,8 @@ import {
 } from "@peebee/shared";
 import { Briefcase, Building2, ChevronRight, LifeBuoy, LogOut, MapPin, Pencil, Settings, ShieldCheck, Star, UserRound, Wrench } from "lucide-react";
 import { providerHosted } from "@peebee/shared/provider-path";
+import { RedirectToHubAccount } from "@peebee/shared/provider-zone-shell";
+import { usePathname } from "next/navigation";
 import { Banner, CardHead, Field, IconCircle } from "../../components/ui/WorkUI";
 import { IdDocumentPicker } from "../../components/ui/IdDocumentPicker";
 import Link from "next/link";
@@ -27,7 +29,13 @@ const VERIFICATION_LABEL: Record<string, string> = {
   unsubmitted: "Not submitted",
 };
 
+/** Account lives only on the Provider hub; inside Provider this screen is the Work Business settings at /business. */
 export default function AccountPage() {
+  const pathname = usePathname();
+  return providerHosted && pathname !== "/business" ? <RedirectToHubAccount /> : <AccountScreen />;
+}
+
+function AccountScreen() {
   const { user, provider, logout, refreshProvider, isOwner } = useAuth();
 
   if (!user) return null;
@@ -37,27 +45,17 @@ export default function AccountPage() {
   // Inside Peebee Provider: name, photo and email live on the one Provider profile (never a phone number). This screen
   // links there and keeps only the Work account: its details, field and services, zones and verification.
   if (providerHosted) {
-    const personInitials = (user.name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
     return (
       <div className="wk-screen pz-page pz-dash" data-testid="work-account">
-        <header className="pz-head"><div><p className="pz-kicker">{provider?.companyName || provider?.displayName || "Work"}</p><h1 className="pz-title">Account</h1></div></header>
+        <header className="pz-head"><div><p className="pz-kicker">{provider?.companyName || provider?.displayName || "Work"}</p><h1 className="pz-title">Business settings</h1></div></header>
         <div className="pz-col">
-          <section aria-labelledby="wk-profile" className="grid gap-2">
-            <h2 id="wk-profile" className="pv-label">Provider profile</h2>
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Provider root is a full navigation out of the zone. */}
-            <a href="/?tab=account" className="pv-card pv-row" data-testid="provider-profile-link">
-              <span className="pv-avatar pv-avatar--lg" aria-hidden>{personInitials}</span>
-              <span className="pv-row-text"><strong>{user.name}</strong>{user.email && <small>{user.email}</small>}<small>Name, photo and sign-in are managed in Provider</small></span>
-              <ChevronRight size={18} aria-hidden className="pv-chevron" />
-            </a>
-          </section>
           {provider && (
             <section aria-labelledby="wk-business" className="grid gap-2">
-              <h2 id="wk-business" className="pv-label">Work account</h2>
+              <h2 id="wk-business" className="pv-label">Work business</h2>
               <div className="pv-card pv-rows">
                 <div className="pv-row">
                   <span className="pv-well">{provider.kind === "company" ? <Building2 size={20} aria-hidden /> : <UserRound size={20} aria-hidden />}</span>
-                  <span className="pv-row-text"><strong>{provider.companyName || provider.displayName}</strong><small>{[provider.kind === "company" ? "Company" : "Individual", provider.primaryField ? workCategoryLabel(provider.primaryField) : null].filter(Boolean).join(" · ")}</small></span>
+                  <span className="pv-row-text"><strong>{provider.companyName || provider.displayName}</strong><small>{[provider.kind === "company" ? "Company" : "Independent worker", provider.primaryField ? workCategoryLabel(provider.primaryField) : null].filter(Boolean).join(" · ")}</small></span>
                   <span className={`pv-badge ${verificationStatus === "verified" ? "pv-badge--green" : verificationStatus === "rejected" ? "pv-badge--red" : "pv-badge--gold"}`}>{VERIFICATION_LABEL[verificationStatus] ?? verificationStatus}</span>
                 </div>
                 <div className="pv-row">
@@ -83,11 +81,10 @@ export default function AccountPage() {
               <div className="pv-pills">{provider.services.map((s) => <span key={s.id} className="pv-pill pv-pill--sm is-on">{s.name}</span>)}</div>
             </section>
           )}
-          <nav aria-label="Work account" className="pv-tiles">
+          <nav aria-label="Work business" className="pv-tiles">
             <Link href="/help" className="pv-tile"><span className="pv-well"><LifeBuoy size={20} aria-hidden /></span><span className="pv-tile-text"><strong>Help &amp; support</strong><small>Chat with us</small></span></Link>
             <Link href="/hire" className="pv-tile"><span className="pv-well"><Briefcase size={20} aria-hidden /></span><span className="pv-tile-text"><strong>Peebee Hire</strong><small>Your CV for hiring</small></span></Link>
           </nav>
-          <a href="/settings" className="pv-card pv-row" data-testid="provider-settings-link"><span className="pv-well"><Settings size={20} aria-hidden /></span><span className="pv-row-text"><strong>Settings</strong><small>Appearance, password, notifications and sign out</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></a>
         </div>
         {provider && isOwner && (
           <div className="pz-col">

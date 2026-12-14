@@ -453,6 +453,12 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
   .pv-shell.customer-chrome .customer-header > div:first-child { max-width: 1100px; grid-template-columns: minmax(0, 1fr) auto; }
   .pv-shell.customer-chrome .customer-content-shell { width: min(calc(100% - 24px), 1100px); margin-bottom: 12px; }
   .pv-shell.customer-chrome .customer-content-pane.customer-nav-content-clearance { padding-bottom: 0; }
+  /* Desktop: the logo lives at the top of the rail, so the top header goes and the content rises to the top. */
+  .pv-shell.customer-chrome .customer-chrome-surface { grid-template-rows: minmax(0, 1fr); }
+  .pv-shell.customer-chrome .customer-header { display: none; }
+  .pv-shell.customer-chrome .customer-content-shell { margin-top: 16px; margin-bottom: 16px; }
+  .pv-switch-service { display: none !important; }
+  .pv-rail-brand { padding: 6px 4px 6px 6px; }
   .pv-sheet-layer { align-items: center; }
   .pv-sheet { border-radius: 28px; }
 }
@@ -472,3 +478,10 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
 .customer-nav-anchor-button { text-decoration: none; }
 /* The drawer keeps a Provider link; on the desktop rail the toggle at the top already covers it. */
 @media (min-width: 1100px) { .pv-rail-drawer-only { display: none; } }
+
+/* Rail / drawer brand: the Peebee logo with "Provider" under it. */
+.pv-rail-brand { display: flex; align-items: center; gap: 10px; min-width: 0; color: #fff; text-decoration: none; }
+.pv-rail-brand img { width: 44px; height: 44px; flex-shrink: 0; }
+.pv-rail-brand span { display: grid; line-height: 1.05; }
+.pv-rail-brand strong { font-size: 22px; font-weight: 750; letter-spacing: -.025em; }
+.pv-rail-brand small { margin-top: 3px; color: rgb(var(--color-gold)); font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }

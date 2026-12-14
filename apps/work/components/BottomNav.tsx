@@ -18,7 +18,8 @@ export function useWorkTabs() {
     { href: "/jobs", label: "Jobs", icon: Briefcase, module: "hive.work" },
     ...(isOwner ? [{ href: "/earnings", label: "Earnings", icon: Wallet }] : []),
     ...(isOwner && provider?.kind === "company" ? [{ href: "/team", label: "Team", icon: Users }] : []),
-    { href: "/account", label: "Account", icon: UserRound },
+    // Inside Peebee Provider, Account lives only on the Provider hub; the Work editors are at /business.
+    ...(providerHosted ? [] : [{ href: "/account", label: "Account", icon: UserRound }]),
     // Inside Provider the gold track also carries Help, so it scrolls like the other zones.
     ...(providerHosted ? [{ href: "/help", label: "Help", icon: LifeBuoy }] : []),
   ], moduleOn).map(({ href, label, icon }) => ({ href, label, icon }));

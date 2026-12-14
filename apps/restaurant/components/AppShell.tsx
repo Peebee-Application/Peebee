@@ -9,6 +9,9 @@ import { BusinessTheme } from "@peebee/shared/business-theme";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { ProviderZoneShell } from "@peebee/shared/provider-zone-shell";
 import { useAuth } from "../lib/auth-context";
+import { useMemo } from "react";
+import type { AvailabilityAdapter } from "@peebee/shared/provider-ui";
+import { api } from "../lib/api";
 import { AuthGate } from "./AuthGate";
 import { BottomNav, isTabActive, useFoodTabs } from "./BottomNav";
 import { BrandHeader } from "./BrandHeader";
@@ -27,8 +30,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
  * toggle) and desktop rail. Its own colour scene stays on the customer storefront; the workspace keeps Provider's cream.
  */
 function HostedShell({ children }: { children: React.ReactNode }) {
-  const { restaurant, restaurantReady } = useAuth();
+  const { restaurant, restaurantReady, refreshRestaurant } = useAuth();
   const pathname = usePathname();
+  // The shared Online / Offline toggle: Online means the food business is open for new orders (restaurant is_open).
+  const availability = useMemo<AvailabilityAdapter | null>(() => restaurant ? {
+    online: !!restaurant.is_open,
+    setOnline: async (next) => { await api.updateRestaurant({ isOpen: next }); await refreshRestaurant(); },
+    lockedReason: restaurant.status !== "active" ? "You can go online once Peebee approves your food business." : null,
+    offlineNote: `Customers can't order from ${restaurant.name} right now. Your other tabs still work.`,
+  } : null, [restaurant, refreshRestaurant]);
   const moduleOn = useModules();
   const tabs = useFoodTabs();
   if (isAuthPath(pathname)) return <AuthGate>{children}</AuthGate>;
@@ -39,7 +49,7 @@ function HostedShell({ children }: { children: React.ReactNode }) {
   const items = onboarding ? [] : tabs.map(tab => ({ ...tab, active: isTabActive(tab.href, pathname) }));
   return (
     <ProviderZoneShell service="food" context={restaurant && !onboarding ? `Food · ${restaurant.name}` : "Food"}
-      items={items} nav={!onboarding && !chatThread}>
+      items={items} nav={!onboarding && !chatThread} availability={onboarding ? null : availability}>
       <AuthGate>
         <PracticeModeGuard role="restaurant" pathname={pathname} />
         {!onboarding && <PracticeModePrompt role="restaurant" />}

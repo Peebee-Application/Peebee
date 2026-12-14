@@ -292,3 +292,48 @@ export function FilterSearchBar({
     </div>
   );
 }
+
+
+/* ---------- Availability (online / offline) ---------- */
+/**
+ * Every provider zone plugs its own availability into the one toggle in the Provider header through this adapter:
+ * Merchant (store accepting orders), Food (restaurant open), Work (provider online), and next Rider, Car/Partner,
+ * Pharmacy and Gas. The toggle always reads "Online" / "Offline" and sits in the same place in every zone.
+ */
+export type AvailabilityAdapter = {
+  /** Current state; null while it is still loading. */
+  online: boolean | null;
+  /** Saves the new state through the zone's own endpoint and refreshes the zone's data. */
+  setOnline: (next: boolean) => Promise<void>;
+  /** When set, the toggle is locked and this explains why (not approved yet, no permission, no store yet…). */
+  lockedReason?: string | null;
+  /** What being offline means in this zone, shown in the offline note. */
+  offlineNote?: ReactNode;
+};
+
+/** State for the shared toggle: busy while saving, and the last error message. */
+export function useAvailabilityControl(adapter?: AvailabilityAdapter | null) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const toggle = useCallback(async (next: boolean) => {
+    if (!adapter || busy || adapter.lockedReason) return;
+    setBusy(true); setError("");
+    try { await adapter.setOnline(next); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not change your availability. Please try again."); }
+    finally { setBusy(false); }
+  }, [adapter, busy]);
+  return { busy, error, toggle, clearError: () => setError("") };
+}
+
+export function AvailabilityToggle({ online, busy, lockedReason, onToggle, className }: { online: boolean | null; busy?: boolean; lockedReason?: string | null; onToggle: (next: boolean) => void; className?: string }) {
+  const on = online === true;
+  const label = online === null ? "Checking…" : on ? "Online" : "Offline";
+  return <button type="button" role="switch" aria-checked={on} aria-busy={busy || undefined}
+    aria-label={online === null ? "Checking availability" : on ? "Online, available for orders and jobs. Turn off to go offline" : "Offline. Turn on to go online"}
+    title={lockedReason ?? undefined} disabled={busy || online === null || !!lockedReason}
+    onClick={() => onToggle(!on)} className={cx("pv-availability", on && "is-on", className)}>
+    <span className="pv-availability-dot" aria-hidden />
+    <span className="pv-availability-label">{busy ? (on ? "Going offline…" : "Going online…") : label}</span>
+    <span className={cx("pv-toggle", on && "is-on")} aria-hidden />
+  </button>;
+}

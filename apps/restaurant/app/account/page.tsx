@@ -6,6 +6,8 @@ import { FOOD_BUSINESS_TYPES, type FoodBusinessType } from "@peebee/shared";
 import type { Restaurant } from "@peebee/shared";
 import { foodBusinessLabel } from "@peebee/shared";
 import { providerHosted } from "@peebee/shared/provider-path";
+import { RedirectToHubAccount } from "@peebee/shared/provider-zone-shell";
+import { usePathname } from "next/navigation";
 import { ArrowLeft, Building2, LogOut, MapPin, Palette, Settings, Store, User, LifeBuoy, ChevronRight, Clock, GraduationCap, Pencil } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
@@ -69,7 +71,13 @@ const STATUS_LABEL: Record<Restaurant["status"], string> = {
   suspended: "Suspended",
 };
 
+/** Account lives only on the Provider hub; inside Provider this screen is the zone's Business settings at /business. */
 export default function AccountPage() {
+  const pathname = usePathname();
+  return providerHosted && pathname !== "/business" ? <RedirectToHubAccount /> : <AccountScreen />;
+}
+
+function AccountScreen() {
   const { user, restaurant: authRestaurant, restaurantReady, refreshRestaurant, logout } = useAuth();
   const [restaurant, setRestaurant] = useState<Restaurant | null>(authRestaurant);
 
@@ -248,12 +256,8 @@ export default function AccountPage() {
     const hours = restaurant.open_time && restaurant.close_time ? `${restaurant.open_time.slice(0, 5)}–${restaurant.close_time.slice(0, 5)}` : "Manual open and close";
     return (
       <div className="pz-page pz-dash" data-testid="food-account">
-        <header className="pz-head"><div><p className="pz-kicker">{restaurant.name}</p><h1 className="pz-title">Account</h1></div></header>
+        <header className="pz-head"><div><p className="pz-kicker">{restaurant.name}</p><h1 className="pz-title">Business settings</h1></div></header>
         <div className="pz-col">
-          <section aria-labelledby="food-profile" className="grid gap-2">
-            <h2 id="food-profile" className="pv-label">Provider profile</h2>
-            {profileCard}
-          </section>
           <section aria-labelledby="food-details" className="grid gap-2">
             <h2 id="food-details" className="pv-label">Food business</h2>
             <div className="pv-card pv-rows">
@@ -264,10 +268,7 @@ export default function AccountPage() {
               <div className="pv-row">
                 <span className="pv-well"><Clock size={20} aria-hidden /></span>
                 <span className="pv-row-text"><strong>{STATUS_LABEL[restaurant.status]}</strong><small>{hours}</small></span>
-                {restaurant.status === "active" && (
-                  <span className="pv-toggle-row"><span className="pv-row-trail">{restaurant.is_open ? "Open" : "Closed"}</span><button type="button" role="switch" aria-checked={!!restaurant.is_open} aria-label={`${restaurant.name} accepting new orders`} disabled={busy}
-                    onClick={() => void toggleOpen(!restaurant.is_open)} className="pv-toggle" /></span>
-                )}
+                {restaurant.status === "active" && <span className={`pv-badge ${restaurant.is_open ? "pv-badge--green" : "pv-badge--neutral"}`}>{restaurant.is_open ? "Online" : "Offline"}</span>}
               </div>
               {restaurant.status === "pending_approval" && <p className="pv-row text-sm text-ink-500">An admin needs to approve your food business before customers can see it.</p>}
               {restaurant.status === "suspended" && <p className="pv-row text-sm text-ink-500">Contact support if you think this is a mistake.</p>}
@@ -281,12 +282,11 @@ export default function AccountPage() {
             <LogoEditor restaurant={restaurant} onSaved={refreshPhotos} />
             <BusinessStyleEditor restaurant={restaurant} onSaved={refreshPhotos} />
           </Accordion>
-          <nav aria-label="Food account" className="pv-tiles">
+          <nav aria-label="Food business" className="pv-tiles">
             <Link href="/help" className="pv-tile"><span className="pv-well"><LifeBuoy size={20} aria-hidden /></span><span className="pv-tile-text"><strong>Help &amp; support</strong><small>Chat with us</small></span></Link>
             <Link href="/practice" className="pv-tile"><span className="pv-well"><GraduationCap size={20} aria-hidden /></span><span className="pv-tile-text"><strong>Practice</strong><small>Learn without real orders</small></span></Link>
           </nav>
           <LanguageSettings />
-          <a href="/settings" className="pv-card pv-row" data-testid="provider-settings-link"><span className="pv-well"><Settings size={20} aria-hidden /></span><span className="pv-row-text"><strong>Settings</strong><small>Appearance, password, notifications and sign out</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></a>
         </div>
         <section aria-labelledby="food-edit" className="pz-col">
           <form onSubmit={submit} className="home-card pz-form pz-form-columns">

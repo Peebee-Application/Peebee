@@ -7,7 +7,9 @@ import { useModules } from "../lib/modules";
 
 import { isUserVerified } from "@peebee/shared";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
+import type { AvailabilityAdapter } from "@peebee/shared/provider-ui";
+import { api } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { ProviderZoneShell } from "@peebee/shared/provider-zone-shell";
@@ -26,7 +28,22 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const moduleOn = useModules();
   const router = useRouter();
-  const { user, provider, ready } = useAuth();
+  const { user, provider, ready, canWork, isOwner, refreshProvider } = useAuth();
+  // The shared Online / Offline toggle: Online means this Work account takes new jobs (work provider online).
+  const availability = useMemo<AvailabilityAdapter | null>(() => provider ? {
+    online: !!provider.online,
+    setOnline: async (next) => {
+      let coords: { lat?: number; lng?: number } = {};
+      if (next && typeof navigator !== "undefined" && navigator.geolocation) {
+        coords = await new Promise((resolve) => navigator.geolocation.getCurrentPosition(
+          (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }), () => resolve({}), { timeout: 6000, maximumAge: 60000 }));
+      }
+      await api.workProviderUpdate({ online: next, ...coords });
+      await refreshProvider();
+    },
+    lockedReason: !isOwner ? "Only the account owner can change this." : !canWork ? "You can go online once Peebee approves your account." : null,
+    offlineNote: "You won't get new jobs until you go online.",
+  } : null, [provider, canWork, isOwner, refreshProvider]);
   const isPublic = PUBLIC_PAGES.includes(pathname);
   const isUngated = UNGATED_PAGES.includes(pathname);
   const verified = isUserVerified(user);
@@ -45,7 +62,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     } else if (pathname === "/verify") router.replace(provider ? "/" : "/onboard");
     else if (isPublic) router.replace(provider ? "/" : "/onboard");
     // Hire sign-up (/hire) is its own application: it doesn't need a Clean / Fix provider account first.
-    else if (!provider && pathname !== "/onboard" && pathname !== "/account" && !isHire) router.replace("/onboard");
+    else if (!provider && pathname !== "/onboard" && pathname !== "/account" && pathname !== "/business" && !isHire) router.replace("/onboard");
     else if (provider && pathname === "/onboard") router.replace("/");
   }, [ready, user, verified, provider, pathname, isPublic, isUngated, isHire, router]);
 
@@ -63,7 +80,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     // desktop rail. Before a Work account exists (onboarding) there is no section menu; Hire draws its own bottom bar.
     const items = provider ? tabs.map((tab) => ({ ...tab, active: isTabActive(tab.href, pathname) })) : [];
     return (
-      <ProviderZoneShell service="work" context={provider ? `Work · ${provider.companyName || provider.displayName}` : "Work"} items={items} nav={showNav}>
+      <ProviderZoneShell service="work" context={provider ? `Work · ${provider.companyName || provider.displayName}` : "Work"} items={items} nav={showNav} availability={availability}>
         <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate>
       </ProviderZoneShell>
     );

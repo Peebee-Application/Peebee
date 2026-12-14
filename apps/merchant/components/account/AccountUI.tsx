@@ -1,5 +1,6 @@
 "use client";
 
+import { providerHosted } from "@peebee/shared/provider-path";
 import type { AuthUser, Merchant, MerchantMember } from "@peebee/shared";
 import { BadgeCheck, Briefcase, Check, ChevronRight, CircleAlert, Clock, Crown, Landmark, Lock, Pencil, ScanLine, Shield, type LucideIcon } from "lucide-react";
 import Link from "next/link";
@@ -24,7 +25,7 @@ export function AccountFrame({ children, testId, layout = "narrow" }: { children
 }
 
 /** Back to the previous screen (the phone's Back does the same); falls back to a parent page when opened directly. */
-export function useBack(fallback = "/account") {
+export function useBack(fallback = providerHosted ? "/business" : "/account") {
   const router = useRouter();
   return () => {
     const idx = (window.history.state as { idx?: number; __NA?: boolean } | null)?.idx;

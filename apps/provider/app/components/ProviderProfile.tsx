@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Camera, ChevronRight, KeyRound, Pencil, X } from "lucide-react";
+import { Camera, ChevronRight, KeyRound, Pencil, Settings2, X } from "lucide-react";
 import type { AuthUser } from "@peebee/shared";
 import type { ProviderProfile, ProviderProfileAccount } from "@peebee/shared/provider-profile";
 import type { ProviderType } from "@peebee/shared/provider-workspaces";
@@ -118,11 +118,21 @@ const SECTION_LABELS: Partial<Record<ProviderType, Record<string, string>>> = { 
 /** Editable fields that may be left empty. */
 const OPTIONAL_FIELDS = new Set(["cuisine", "description", "address", "bio", "baseArea"]);
 
-function AccountDetails({ type, account, onChanged }: { type: ProviderType; account: ProviderProfileAccount; onChanged: () => void }) {
+/** What kind of business this is, in the owner's words: Merchant store, Food business, Work business or Independent worker. */
+export function businessKind(type: ProviderType, account: ProviderProfileAccount) {
+  if (type === "work") return account.fields.find(field => field.key === "kind")?.value === "Company" ? "Work business" : "Independent worker";
+  if (type === "merchant") return "Merchant store";
+  if (type === "food") return "Food business";
+  return `${SERVICE_META[type].label} business`;
+}
+
+function BusinessCard({ type, account, onChanged }: { type: ProviderType; account: ProviderProfileAccount; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
   const [values, setValues] = useState<Record<string, string>>(account.editable ?? {});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const meta = SERVICE_META[type]; const Icon = meta.icon;
+  const facts = account.fields.filter(field => field.value && field.key !== "kind").slice(0, 5);
   async function save(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true); setError("");
@@ -141,36 +151,41 @@ function AccountDetails({ type, account, onChanged }: { type: ProviderType; acco
       setEditing(false); onChanged();
     } catch (cause) { setError(message(cause)); } finally { setBusy(false); }
   }
-  return <article className="pv-card pv-service-account">
-    <div className="pv-row">
-      <span className="pv-row-text"><strong>{account.name}</strong><small>{membershipLabel(account.membership)}</small></span>
+  const ref = { type, id: account.id, name: account.name, status: account.status, membership: account.membership };
+  return <article id={`${type}-${account.id}`} className="pv-card pv-business" aria-label={`${businessKind(type, account)}: ${account.name}`}>
+    <div className="pv-row pv-business-head">
+      <span className="pv-well pv-well--gold"><Icon size={20} aria-hidden /></span>
+      <span className="pv-row-text"><strong>{account.name}</strong><small>{businessKind(type, account)} · {membershipLabel(account.membership)}</small></span>
       <StatusChip {...statusChip(account.status)} />
     </div>
-    {!editing ? <dl className="pv-facts">{account.fields.map(field => <div key={field.key}><dt>{field.label}</dt><dd>{field.value}</dd></div>)}</dl>
+    {!editing ? <dl className="pv-facts">{facts.map(field => <div key={field.key}><dt>{field.label}</dt><dd>{field.value}</dd></div>)}</dl>
       : <form className="pv-profile-form" onSubmit={save}>
         {Object.keys(account.editable ?? {}).map(key => <label key={key} className="pv-field"><span>{SECTION_LABELS[type]?.[key] ?? EDITABLE_LABELS[key] ?? key}</span><input value={values[key] ?? ""} onChange={event => setValues(current => ({ ...current, [key]: event.target.value }))} required={!OPTIONAL_FIELDS.has(key)} minLength={OPTIONAL_FIELDS.has(key) ? undefined : 2} /></label>)}
         {error && <p role="alert" className="pv-alert">{error}</p>}
         <div className="pv-actions"><button className="pv-button pv-button--primary" disabled={busy}>Save details</button><button type="button" className="pv-button pv-button--quiet" onClick={() => { setEditing(false); setValues(account.editable ?? {}); }}><X size={16} aria-hidden />Cancel</button></div>
       </form>}
-    {!editing && <div className="pv-actions pv-service-actions">
-      {account.editable && <button type="button" className="pv-button" onClick={() => setEditing(true)}><Pencil size={16} aria-hidden />Edit details</button>}
-      <a className="pv-button" href={workspaceHref(type, { type, id: account.id, name: account.name, status: account.status, membership: account.membership })}>Open workspace<ChevronRight size={16} aria-hidden /></a>
+    {!editing && <div className="pv-actions pv-business-actions">
+      {/* Opens the zone's Business settings (hours, photos and style, team, verification…) with this business selected. */}
+      <a className="pv-button pv-button--primary pv-button--sm" href={workspaceHref(type, ref, "/business")}><Settings2 size={16} aria-hidden />Manage business</a>
+      {account.editable && <button type="button" className="pv-button pv-button--sm" onClick={() => setEditing(true)}><Pencil size={16} aria-hidden />Edit details</button>}
+      <a className="pv-button pv-button--ghost pv-button--sm" href={workspaceHref(type, ref)}>Open<ChevronRight size={16} aria-hidden /></a>
     </div>}
   </article>;
 }
 
-/** Service details collected at onboarding, layered on top of the Provider profile (Merchant first). */
-export function ServiceSections({ profile, onChanged }: { profile: ProviderProfile | null; onChanged: () => void }) {
+/** Every business on this Provider profile, grouped by service (Merchant first), each with its own Manage action. */
+export function BusinessSections({ profile, onChanged }: { profile: ProviderProfile | null; onChanged: () => void }) {
   useEffect(() => {
     if (!profile || !window.location.hash) return;
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "start" });
   }, [profile]);
-  if (!profile?.sections.length) return null;
+  if (!profile) return <div className="pv-card pv-card--pad"><div className="pv-skeleton-row" /><div className="pv-skeleton-row" /></div>;
+  if (!profile.sections.length) return <p className="pv-card pv-empty-card">No businesses yet. <a className="pv-link" href="/onboarding">Become a provider</a></p>;
   return <>{profile.sections.map(section => {
     const meta = SERVICE_META[section.type]; const Icon = meta.icon;
     return <section key={section.type} id={section.type} aria-labelledby={`pv-section-${section.type}`} className="pv-service-section">
-      <h2 id={`pv-section-${section.type}`} className="pv-label pv-label--icon"><Icon size={14} aria-hidden />{meta.label} details</h2>
-      {section.accounts.map(account => <AccountDetails key={account.id + account.membership} type={section.type} account={account} onChanged={onChanged} />)}
+      <h3 id={`pv-section-${section.type}`} className="pv-label pv-label--icon"><Icon size={14} aria-hidden />{meta.label}</h3>
+      <div className="pv-business-grid">{section.accounts.map(account => <BusinessCard key={account.id + account.membership} type={section.type} account={account} onChanged={onChanged} />)}</div>
     </section>;
   })}</>;
 }

@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OpenStatusCard } from "../components/OpenStatusCard";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { PageLoading } from "../components/PageLoading";
 import { TabBar } from "../components/TabBar";
 import { useAuth } from "../lib/auth-context";
@@ -289,7 +290,7 @@ export default function HomePage() {
   const { restaurant, restaurantReady, refreshRestaurant } = useAuth();
   const router = useRouter();
   useEffect(() => {
-    if (restaurantReady && !restaurant) router.replace("/account");
+    if (restaurantReady && !restaurant) router.replace(providerHosted ? "/business" : "/account");
   }, [restaurantReady, restaurant, router]);
   if (!restaurantReady) return <PageLoading label="Loading your food business…" />;
   if (!restaurant) return null;
@@ -307,7 +308,8 @@ export default function HomePage() {
         >
           <ShieldCheck className="h-6 w-6" aria-hidden />
         </Link>
-        {restaurant.status === "active" ? (
+        {/* Inside Peebee Provider the shared Online / Offline toggle in the header replaces this switch. */}
+        {providerHosted ? null : restaurant.status === "active" ? (
           <OpenStatusCard
             compact
             restaurant={restaurant}

@@ -21,6 +21,8 @@ import { ProviderZoneShell } from "@peebee/shared/provider-zone-shell";
 import { ServiceBanner } from "./ServiceBanner";
 import { PracticeModeBanner, PracticeModeGuard, PracticeModePrompt } from "./PracticeMode";
 import { usePracticeModeActive } from "@peebee/shared/practice-ui";
+import type { AvailabilityAdapter } from "@peebee/shared/provider-ui";
+import { useMerchantPlan } from "../lib/merchant-plan-context";
 
 /** Inside Peebee Provider, Merchant uses the Provider app's header, drawer, gold-track navigation and desktop rail. */
 function HostedShell({ children }: { children: React.ReactNode }) {
@@ -33,12 +35,21 @@ function HostedFrame({ children }: { children: React.ReactNode }) {
   const moduleOn = useModules();
   const { merchant, user } = useAuth();
   const tabs = useMerchantTabs();
+  const { storeOpen, setStoreOpen } = useMerchantPlan();
+  // The shared Online / Offline toggle: Online means the store accepts new orders (stores.is_open).
+  const canEdit = merchant?.member_role === "owner" || merchant?.member_role === "manager";
+  const availability: AvailabilityAdapter | null = merchant ? {
+    online: storeOpen === undefined ? false : storeOpen,
+    setOnline: setStoreOpen,
+    lockedReason: storeOpen === undefined ? "Set up your store first to take orders." : !canEdit ? "Only owners and managers can change this." : null,
+    offlineNote: `${merchant.display_name} is closed to new orders. Payments and your other tabs still work.`,
+  } : null;
   if (pathname === "/activate" || pathname === "/login" || pathname === "/forgot-password") return <AuthGate>{children}</AuthGate>;
   const onboarding = pathname === "/apply";
   const items = onboarding ? [] : tabs.map(tab => ({ href: tab.href, label: tab.label, icon: tab.icon, active: isTabActive(tab.href, pathname) }));
   return (
     <ProviderZoneShell service="merchant" context={merchant?.display_name && !onboarding ? `Merchant · ${merchant.display_name}` : "Merchant"}
-      items={items} nav={!onboarding && !isFullScreenFlow(pathname)}>
+      items={items} nav={!onboarding && !isFullScreenFlow(pathname)} availability={onboarding ? null : availability}>
       <AuthGate>
         <AttentionReceiver api={api} accountId={user?.id ?? null} />
         <>

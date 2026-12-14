@@ -147,16 +147,20 @@ export default function SettingsPage() {
   };
 
   return <ProviderShell context="Settings" active="settings">
-    <main id="main" className="pv-main pv-narrow pv-settings">
+    {/* Desktop: two equal columns (look and language | notifications and sign out). */}
+    <main id="main" className="pv-main pv-settings">
       <h1 className="pv-title page-title">Settings</h1>
-      <AppearanceSettings />
-      <LanguageSettings />
-      <NotificationSettings />
-      {error && <p role="alert" className="pv-alert">{error}</p>}
-      <button type="button" className="pv-set-signout" disabled={busy || !signedIn} onClick={() => void signOut()}>
-        <LogOut size={20} strokeWidth={1.75} aria-hidden />
-        <span>{busy ? "Signing out…" : "Sign out"}</span>
-      </button>
+      <div className="pv-cols-2">
+        <div className="pv-col"><AppearanceSettings /><LanguageSettings /></div>
+        <div className="pv-col">
+          <NotificationSettings />
+          {error && <p role="alert" className="pv-alert">{error}</p>}
+          <button type="button" className="pv-set-signout" disabled={busy || !signedIn} onClick={() => void signOut()}>
+            <LogOut size={20} strokeWidth={1.75} aria-hidden />
+            <span>{busy ? "Signing out…" : "Sign out"}</span>
+          </button>
+        </div>
+      </div>
     </main>
   </ProviderShell>;
 }

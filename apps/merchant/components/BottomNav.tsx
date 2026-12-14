@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useAuth } from "../lib/auth-context";
 import { filterByModule, useModules } from "../lib/modules";
 import { useMerchantPlan } from "../lib/merchant-plan-context";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 // The first four are the bar; on a phone the rest sit under More.
 const tabs = [
@@ -27,7 +28,8 @@ export function useMerchantTabs() {
   const { merchant } = useAuth();
   const moduleOn = useModules();
   const { plan } = useMerchantPlan();
-  return filterByModule(tabs.filter(tab => (tab.href !== "/services" || plan?.pages?.services === true)
+  // Inside Peebee Provider, Account lives only on the Provider hub; the business editors are at /business.
+  return filterByModule(tabs.filter(tab => !(providerHosted && tab.href === "/account")).filter(tab => (tab.href !== "/services" || plan?.pages?.services === true)
     && (tab.href !== "/outlets" || plan?.pages?.outlets === true)
     && (tab.href !== "/wallet" || merchant?.member_role !== "cashier")), moduleOn);
 }

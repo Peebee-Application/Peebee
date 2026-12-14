@@ -7,6 +7,23 @@ import type { ProviderDirectory, ProviderType } from "./provider-workspaces.js";
 import { SERVICE_META, SERVICE_ORDER, accountsFor, initials, serviceTone, workspaceHref } from "./provider-services.js";
 import { useProviderWorkspace } from "./ProviderHost.js";
 import { GoldTrack } from "./ProviderNav.js";
+import { AvailabilityToggle, Button, InfoBox, SkeletonRows, useAvailabilityControl, type AvailabilityAdapter } from "./ProviderUI.js";
+
+/** Account lives only on the Provider hub: a zone's old /account URL sends people to Provider Account. */
+export function RedirectToHubAccount() {
+  useEffect(() => { window.location.replace("/?tab=account"); }, []);
+  return <div className="pv-main"><SkeletonRows rows={3} label="Opening your Provider account…" /></div>;
+}
+
+/** The rail's brand block: the Peebee logo with "Provider" under it (desktop rail and the mobile drawer). */
+export function RailBrand() {
+  // eslint-disable-next-line @next/next/no-html-link-for-pages
+  return <a href="/" className="pv-rail-brand" aria-label="Peebee Provider home">
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img src="/brand/peebee-logo-dark.svg?v=logo-6" width={44} height={44} alt="" />
+    <span><strong>Peebee</strong><small>Provider</small></span>
+  </a>;
+}
 
 /**
  * The Provider app's chrome for a hosted provider zone: the same dark header, side drawer, switch sheet, floating
@@ -32,6 +49,8 @@ type Props = {
   homeHref?: string;
   /** Hide the floating bottom navigation (full-screen flows that carry their own bottom bar). */
   nav?: boolean;
+  /** The zone's online / offline state, shown as the one shared toggle in the header (desktop: top of the content). */
+  availability?: AvailabilityAdapter | null;
   children: ReactNode;
 };
 
@@ -41,7 +60,9 @@ function StatusDot({ tone }: { tone: string }) {
   return <span className={`pv-dot pv-dot--${tone}`} aria-hidden />;
 }
 
-export function ProviderZoneShell({ service, context, items, homeHref = "/", nav = true, children }: Props) {
+export function ProviderZoneShell({ service, context, items, homeHref = "/", nav = true, availability, children }: Props) {
+  const control = useAvailabilityControl(availability);
+  const toggle = availability ? <AvailabilityToggle online={availability.online} busy={control.busy} lockedReason={availability.lockedReason} onToggle={next => void control.toggle(next)} /> : null;
   const workspace = useProviderWorkspace();
   const directory = workspace?.directory ?? null;
   const user = workspace?.user ?? null;
@@ -126,7 +147,7 @@ export function ProviderZoneShell({ service, context, items, homeHref = "/", nav
     <a className="pv-skip" href="#main">Skip to content</a>
     <aside id="customer-side-drawer" className="customer-side-drawer pv-rail" role={sideOpen ? "dialog" : undefined} aria-modal={sideOpen || undefined} aria-label="Provider menu">
       <div className="customer-side-drawer-heading">
-        <strong>Peebee <span className="pv-rail-tag">Provider</span></strong>
+        <RailBrand />
         <button ref={closer} type="button" aria-label="Close sidebar" onClick={closeSide}><X size={22} aria-hidden /></button>
       </div>
       <nav aria-label="Provider destinations" className="pv-rail-scroll">
@@ -182,7 +203,8 @@ export function ProviderZoneShell({ service, context, items, homeHref = "/", nav
             </span>
           </a>
           <div className="flex shrink-0 items-center gap-1">
-            <button type="button" aria-label="Switch service" aria-haspopup="dialog" onClick={() => setSwitching(true)} className="customer-header-toggle relative flex h-11 w-11 items-center justify-center rounded-full">
+            {toggle}
+            <button type="button" aria-label="Switch service" aria-haspopup="dialog" onClick={() => setSwitching(true)} className="pv-switch-service customer-header-toggle relative flex h-11 w-11 items-center justify-center rounded-full">
               <ArrowLeftRight size={22} aria-hidden />
             </button>
           </div>
@@ -191,7 +213,16 @@ export function ProviderZoneShell({ service, context, items, homeHref = "/", nav
 
       <div ref={shellRef} className="customer-content-shell" data-edge-top="false" data-edge-bottom="false">
         <div ref={pane} id="main" className="customer-content-pane customer-nav-content-clearance" onScroll={syncEdges}>
-          <div className="customer-chrome-content pv-zone-content">{children}</div>
+          <div className="customer-chrome-content pv-zone-content">
+            {/* Desktop: the header is hidden, so the context and the availability toggle sit at the top of the content. */}
+            <div className="pv-deskbar"><span className="pv-deskbar-context"><strong>{meta.label}</strong>{context && context !== meta.label ? ` · ${context.replace(new RegExp(`^${meta.label} · `), "")}` : ""}</span>{toggle}</div>
+            {control.error && <InfoBox tone="error" className="pv-availability-note" action={<Button size="sm" onClick={control.clearError}>Dismiss</Button>}>{control.error}</InfoBox>}
+            {availability && availability.online === false && <InfoBox tone="note" className="pv-availability-note" title="You are offline"
+              action={availability.lockedReason ? undefined : <Button size="sm" variant="primary" disabled={control.busy} onClick={() => void control.toggle(true)}>Go online</Button>}>
+              {availability.lockedReason ?? availability.offlineNote}
+            </InfoBox>}
+            {children}
+          </div>
         </div>
         <div className="customer-pane-edge customer-pane-edge--bottom" aria-hidden="true" />
       </div>

@@ -54,7 +54,7 @@ export default function HomePage() {
     load();
     const t = setInterval(load, 20000);
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, provider?.online]);
 
   if (!provider) return null;
 
@@ -133,7 +133,8 @@ export default function HomePage() {
         </div>
       )}
 
-      {isOwner && (
+      {/* Inside Peebee Provider the shared Online / Offline toggle in the header replaces this button. */}
+      {isOwner && !providerHosted && (
         <button
           type="button"
           onClick={toggleOnline}

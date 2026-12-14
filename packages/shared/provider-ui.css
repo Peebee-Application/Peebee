@@ -308,3 +308,69 @@ a.pv-card:hover, button.pv-card:hover, .pv-card--interactive:hover { box-shadow:
   .pv-skel { animation: none; }
   .pv-button, .pv-tile, .pv-pill, .pv-toggle, .pv-toggle::after, .pv-choice, .pv-select-card, .select-card, .pv-card { transition: none; }
 }
+
+
+/* ---- Availability toggle: one Online / Offline switch, same place in every zone (ProviderZoneShell) ---- */
+.pv-availability { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 4px 4px 12px; border: 1px solid var(--border-faint); border-radius: 999px; background: rgb(var(--surface-card)); color: rgb(var(--color-ink)); font: inherit; font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer; transition: background-color .2s ease, border-color .2s ease; }
+.pv-availability:hover:not(:disabled) { border-color: rgb(var(--color-gold) / .6); }
+.pv-availability:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
+.pv-availability:disabled { cursor: default; }
+.pv-availability:disabled .pv-toggle, .pv-availability:disabled .pv-availability-label { opacity: .55; }
+.pv-availability-dot { width: 8px; height: 8px; flex-shrink: 0; border-radius: 999px; background: rgb(var(--color-ink-500)); }
+.pv-availability.is-on { border-color: rgb(var(--color-green) / .45); background: rgb(var(--color-green) / .1); }
+.pv-availability.is-on .pv-availability-dot { background: rgb(var(--color-green)); box-shadow: 0 0 0 3px rgb(var(--color-green) / .25); }
+.pv-availability .pv-toggle { width: 44px; height: 28px; cursor: inherit; }
+.pv-availability .pv-toggle::after { top: 4px; left: 4px; width: 20px; height: 20px; }
+.pv-availability .pv-toggle.is-on::after { transform: translateX(16px); }
+.pv-availability .pv-toggle.is-on { background: rgb(var(--color-green)); }
+/* On the dark Provider header. */
+.customer-header .pv-availability { border-color: rgb(255 255 255 / .18); background: rgb(255 255 255 / .08); color: #fff; }
+.customer-header .pv-availability .pv-availability-dot { background: rgb(255 255 255 / .55); }
+.customer-header .pv-availability.is-on { border-color: rgb(47 168 106 / .6); background: rgb(47 168 106 / .2); }
+.customer-header .pv-availability.is-on .pv-availability-dot { background: rgb(47 168 106); }
+.customer-header .pv-availability .pv-toggle:not(.is-on) { background: rgb(255 255 255 / .25); }
+@media (max-width: 479px) {
+  .customer-header .pv-availability { gap: 6px; min-height: 36px; padding: 3px 3px 3px 10px; font-size: 13px; }
+  .customer-header .pv-availability-dot { display: none; }
+  .customer-header .pv-availability .pv-toggle { width: 38px; height: 24px; }
+  .customer-header .pv-availability .pv-toggle::after { top: 3px; left: 3px; width: 18px; height: 18px; }
+  .customer-header .pv-availability .pv-toggle.is-on::after { transform: translateX(14px); }
+  .pv-zone .customer-header .peebee-header-brand-copy { min-width: 0; overflow: hidden; }
+  .pv-zone .customer-header .peebee-header-brand-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-width: 360px) { .customer-header .pv-availability-label { display: none; } }
+.pv-availability-note { margin: 12px 16px 0; }
+@media (min-width: 768px) { .pv-availability-note { margin: 16px 24px 0; } }
+
+/* ---- Desktop page layouts (≥1100px). Mobile and tablet stay one column. Pick per screen:
+   pv-cols-2 (two equal columns), pv-cols-main-side (main + narrower side), pv-cols-3 (three columns),
+   pv-row-then-cols (full-width first child, then two columns). Children with .pv-span-all stretch across. ---- */
+.pv-cols-2, .pv-cols-main-side, .pv-cols-3, .pv-row-then-cols { display: grid; gap: 16px; align-items: start; min-width: 0; }
+.pv-cols-2 > *, .pv-cols-main-side > *, .pv-cols-3 > *, .pv-row-then-cols > * { min-width: 0; }
+.pv-col { display: grid; gap: 16px; align-content: start; min-width: 0; }
+@media (min-width: 768px) { .pv-cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1100px) {
+  .pv-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  .pv-cols-main-side { grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: 24px; }
+  .pv-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .pv-row-then-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  .pv-row-then-cols > :first-child { grid-column: 1 / -1; }
+  :is(.pv-cols-2, .pv-cols-main-side, .pv-cols-3, .pv-row-then-cols) > .pv-span-all { grid-column: 1 / -1; }
+  /* Tiles inside a column keep two per row. */
+  :is(.pv-cols-2, .pv-row-then-cols, .pv-cols-main-side) .pv-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---- Desktop top bar inside the content pane: the zone's context and the availability toggle (header is hidden ≥1100px) ---- */
+.pv-deskbar { display: none; }
+@media (min-width: 1100px) {
+  .pv-deskbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; padding: 10px clamp(20px, 3vw, 40px); border-bottom: 1px solid var(--border-faint); background: rgb(var(--color-cream) / .92); backdrop-filter: blur(10px); }
+  .pv-deskbar-context { min-width: 0; overflow: hidden; color: rgb(var(--color-ink-500)); font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .pv-deskbar-context strong { color: rgb(var(--color-ink)); font-weight: 700; }
+}
+
+/* A full-width on/off line (label + switch), e.g. a dish's "Available to order". Selection never uses a checkmark. */
+.pv-switch-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; margin-top: 12px; padding: 8px 10px 8px 16px; border: 1px solid var(--border-faint); border-radius: var(--radius-md); background: rgb(var(--surface-muted)); color: rgb(var(--color-ink-500)); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.pv-switch-line.is-on { background: rgb(var(--color-green) / .1); border-color: rgb(var(--color-green) / .35); color: rgb(var(--color-ink)); }
+.pv-switch-line.is-on .pv-toggle { background: rgb(var(--color-green)); }
+.pv-switch-line:disabled { opacity: .55; cursor: default; }
+.pv-switch-line:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }

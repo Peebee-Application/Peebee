@@ -1,5 +1,6 @@
 "use client";
 
+import { providerHosted } from "@peebee/shared/provider-path";
 import type { MerchantBalance, MerchantPaymentSummary } from "@peebee/shared";
 import { AlertCircle, ArrowDownToLine, Briefcase, Building2, ChevronRight, CreditCard, History, ShieldCheck, Store, Truck } from "lucide-react";
 import Link from "next/link";
@@ -56,7 +57,7 @@ export default function DashboardPage() {
     </header>
     {error && <p role="alert" className="pv-alert">{error}</p>}
     {merchant.environment === "sandbox" && <p className="pv-note">Test mode · no real money moves</p>}
-    {merchant.status !== "active" && <Link href="/account" className="pv-card pv-row"><span className="pv-well"><AlertCircle size={22} aria-hidden /></span><span className="pv-row-text"><strong>Application {merchant.status.replaceAll("_", " ")}</strong><small>Complete verification</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>}
+    {merchant.status !== "active" && <Link href={providerHosted ? "/business" : "/account"} className="pv-card pv-row"><span className="pv-well"><AlertCircle size={22} aria-hidden /></span><span className="pv-row-text"><strong>Application {merchant.status.replaceAll("_", " ")}</strong><small>Complete verification</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>}
 
     {!cashier ? <section className="pv-balance mx-left" aria-label="Balance">
       <p className="pv-balance-label">Available to settle</p>

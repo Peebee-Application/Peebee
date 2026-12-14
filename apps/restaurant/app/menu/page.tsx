@@ -1,5 +1,7 @@
 "use client";
 
+import { providerHosted } from "@peebee/shared/provider-path";
+
 import {
   ApiError,
   type MenuCategory,
@@ -8,7 +10,6 @@ import {
 } from "@peebee/shared";
 import {
   Camera,
-  Check,
   ChevronRight,
   FolderOpen,
   Plus,
@@ -273,9 +274,10 @@ function DishRow({
         aria-label={`${item.name} available to order`}
         onClick={onToggle}
         disabled={busy}
-        className={`mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl text-lg font-bold disabled:opacity-50 ${item.available ? "bg-green/15 text-green" : "bg-[rgb(var(--surface-muted))] text-ink-500"}`}
+        className={`pv-switch-line${item.available ? " is-on" : ""}`}
       >
-        {busy ? "Updating…" : item.available ? (<><Check className="h-6 w-6" aria-hidden />Available</>) : "Sold out"}
+        <span>{busy ? "Updating…" : item.available ? "Available to order" : "Sold out"}</span>
+        <span aria-hidden className={`pv-toggle${item.available ? " is-on" : ""}`} />
       </button>
     </article>
   );
@@ -316,7 +318,7 @@ export default function MenuPage() {
       );
     } catch (err) {
       if (err instanceof ApiError && err.status === 404)
-        router.replace("/account");
+        router.replace(providerHosted ? "/business" : "/account");
       else setError(errorMessage(err));
     }
   }, [router]);
