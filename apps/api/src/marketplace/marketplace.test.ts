@@ -11,6 +11,7 @@ import { resetSchemaCache } from "../lib/schema.js";
 import { signToken } from "../auth/jwt.js";
 import { invalidateSettingsCache } from "../lib/settings.js";
 import { allowDemoCatalog, freshDatabase } from "../test-support/db.js";
+import { sweepBundleIssues } from "../orders/bundle-issues.js";
 
 function bindDatabase(client: Client) {
   const prepare = (sql: string) => ({
@@ -272,6 +273,19 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     const delay = await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "delay", detail: "The store needs more time" });
     assert.equal(delay.status, 201);
     const { issueId } = await delay.json() as { issueId: string };
+    const firstStoreId = String((await client.execute({ sql: "SELECT store_id FROM orders WHERE id=?", args: [orders[0].id] })).rows[0].store_id);
+    await client.execute("INSERT INTO users (id,phone,name,password_hash,role) VALUES ('store-owner','store-owner','Store owner','hash','customer')");
+    await client.execute("INSERT INTO merchants (id,legal_name,display_name,status) VALUES ('custody-merchant','Store','Store','active')");
+    await client.execute("INSERT INTO merchant_members (merchant_id,user_id,role) VALUES ('custody-merchant','store-owner','owner')");
+    await client.execute({ sql: "UPDATE stores SET merchant_id='custody-merchant' WHERE id=?", args: [firstStoreId] });
+    const storeOwner = await signToken({ sub: "store-owner", role: "customer" });
+    const returnRequest = await post(`/orders/${orders[0].id}/bundle-return`, boda, {});
+    assert.equal(returnRequest.status, 201);
+    const returnHandoff = await returnRequest.json() as { id: string; code: string };
+    assert.equal((await post(`/merchants/me/bundle-returns/${returnHandoff.id}/receive`, shopper, { code: returnHandoff.code })).status, 409, "only the original store can receive the return");
+    assert.equal((await post(`/merchants/me/bundle-returns/${returnHandoff.id}/receive`, storeOwner, { code: "xxxx" })).status, 409);
+    assert.equal((await post(`/merchants/me/bundle-returns/${returnHandoff.id}/receive`, storeOwner, { code: returnHandoff.code })).status, 200);
+    assert.equal((await client.execute({ sql: "SELECT COUNT(*) AS n FROM bundle_pickup_confirmations WHERE order_id=?", args: [orders[0].id] })).rows[0].n, 0, "custody leaves the rider only after the store confirms receipt");
     assert.equal((await post(`/orders/${orders[1].id}/confirm-pickup`, boda, {})).status, 409);
     assert.equal((await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "delay", detail: "Still delayed" })).status, 409);
     assert.equal((await post(`/orders/${orders[1].id}/bundle-issue/${issueId}/resolved`, boda, {})).status, 409, "the rider cannot close a delay while the customer is deciding");
@@ -279,7 +293,27 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     assert.equal((await post(`/orders/${orders[0].id}/bundle-issue/${issueId}/wait`, shopper, {})).status, 409);
     assert.equal((await post(`/orders/${orders[1].id}/confirm-pickup`, boda, {})).status, 409, "the store is still delayed after the customer chooses to wait");
     assert.equal((await post(`/orders/${orders[1].id}/bundle-issue/${issueId}/resolved`, boda, {})).status, 200);
-    const delayedItem = (await client.execute({ sql: "SELECT li.name FROM list_items li JOIN orders o ON o.list_id=li.list_id WHERE o.id=? LIMIT 1", args: [orders[1].id] })).rows[0];
+    assert.equal((await post(`/orders/${orders[0].id}/confirm-pickup`, boda, {})).status, 200, "the returned item can be collected again");
+    assert.equal((await post(`/merchants/me/bundle-returns/${returnHandoff.id}/receive`, storeOwner, { code: returnHandoff.code })).status, 409, "retrying a return cannot remove a later pickup confirmation");
+    assert.equal((await client.execute({ sql: "SELECT COUNT(*) AS n FROM bundle_pickup_confirmations WHERE order_id=?", args: [orders[0].id] })).rows[0].n, 1);
+    const unanswered = await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "delay", detail: "Awaiting the store" });
+    assert.equal(unanswered.status, 201);
+    const unansweredId = (await unanswered.json() as { issueId: string }).issueId;
+    await client.execute({ sql: "UPDATE bundle_delivery_issues SET created_at=datetime('now','-1 day') WHERE id=?", args: [unansweredId] });
+    assert.equal(await sweepBundleIssues(), 1);
+    assert.equal((await client.execute({ sql: "SELECT no_response_action FROM bundle_delivery_issues WHERE id=?", args: [unansweredId] })).rows[0].no_response_action, "return_store");
+    assert.equal(await sweepBundleIssues(), 0, "the timeout action is recorded only once");
+    assert.equal((await post(`/orders/${orders[0].id}/bundle-issue/${unansweredId}/wait`, shopper, {})).status, 409);
+    await client.execute({ sql: "UPDATE bundle_delivery_issues SET status='resolved' WHERE id=?", args: [unansweredId] });
+    const delayedItem = (await client.execute({ sql: "SELECT li.id,li.name,li.quantity FROM list_items li JOIN orders o ON o.list_id=li.list_id WHERE o.id=? LIMIT 1", args: [orders[1].id] })).rows[0];
+    assert.equal((await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "unavailable", detail: "Out of stock" })).status, 400);
+    assert.equal((await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "unavailable", detail: "Out of stock", itemId: String(delayedItem.id), quantity: Number(delayedItem.quantity) + 1 })).status, 400);
+    const unavailable = await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "unavailable", detail: "Out of stock", itemId: String(delayedItem.id), quantity: 1 });
+    assert.equal(unavailable.status, 201);
+    const unavailableId = (await unavailable.json() as { issueId: string }).issueId;
+    const issueRow = (await client.execute({ sql: "SELECT item_id,unavailable_quantity FROM bundle_delivery_issues WHERE id=?", args: [unavailableId] })).rows[0];
+    assert.deepEqual([issueRow.item_id, issueRow.unavailable_quantity], [delayedItem.id, 1]);
+    await client.execute({ sql: "UPDATE bundle_delivery_issues SET status='resolved' WHERE id=?", args: [unavailableId] });
     const missingItem = await post(`/orders/${orders[1].id}/substitutions`, boda, { originalName: String(delayedItem.name), substituteName: "Not available", priceDelta: 0 });
     assert.equal(missingItem.status, 201);
     const { substitution } = await missingItem.json() as { substitution: string };

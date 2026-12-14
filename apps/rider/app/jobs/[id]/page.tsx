@@ -47,6 +47,9 @@ export default function JobDetailPage() {
   const [pendingEdits, setPendingEdits] = useState<Record<string, PendingEdit>>({});
   const [bundleIssueKind, setBundleIssueKind] = useState<"delay" | "unavailable">("delay");
   const [bundleIssueDetail, setBundleIssueDetail] = useState("");
+  const [bundleIssueItem, setBundleIssueItem] = useState("");
+  const [bundleIssueQuantity, setBundleIssueQuantity] = useState("1");
+  const [bundleReturnCode, setBundleReturnCode] = useState<string | null>(null);
   const [showFeeForm, setShowFeeForm] = useState(false);
   const [feeDraft, setFeeDraft] = useState("");
   const [feeReason, setFeeReason] = useState("");
@@ -762,11 +765,18 @@ export default function JobDetailPage() {
               </li>
             ))}
           </ol>
+          {!!(detail.bundleIssues?.length) && detail.bundleStops!.some((stop) => stop.id === order.id && !!stop.collected) && <div className="mt-3 space-y-2">
+            <p className="text-sm">Return this pickup to its store when directed by support. Keep it with you until the store confirms receipt.</p>
+            {bundleReturnCode ? <p className="font-bold">Store handoff code {bundleReturnCode}</p> : <button type="button" disabled={busy} onClick={() => void run(async () => { const result = await api.requestBundleReturn(order.id); setBundleReturnCode(result.code); })} className="font-bold text-gold underline">Prepare store return</button>}
+          </div>}
           {detail.bundleStops!.some((stop) => stop.id === order.id && stop.collected !== undefined) && ["Shop", "Approve", "Substitute"].includes(order.stage) && (
             <div className="mt-4 space-y-2">
               {(detail.bundleIssues ?? []).filter((issue) => issue.order_id === order.id).map((issue) => (
                 <div key={issue.id} className="space-y-2 text-sm">
-                  <p>{issue.detail} · {issue.status === "waiting" ? "Customer chose to wait" : "Waiting for customer"}</p>
+                  <p>{issue.detail} · {issue.status === "waiting" ? "Customer chose to wait" : issue.no_response_action ? "Customer response window ended" : "Waiting for customer"}</p>
+                  {issue.no_response_action === "return_store" && <p>Arrange returns to the original stores. Keep each item until the store confirms receipt.</p>}
+                  {issue.no_response_action === "approved_holding" && <p>Contact support to arrange an approved holding location. Keep each item until receipt is confirmed.</p>}
+                  {issue.no_response_action === "support" && <p>Contact support. Keep custody of collected items until a handoff is confirmed.</p>}
                   {issue.kind === "delay" && issue.status === "waiting" && <button type="button" disabled={busy} onClick={() => void run(() => api.resolveBundleDelay(order.id, issue.id))} className="font-bold text-gold underline">The store is ready</button>}
                 </div>
               ))}
@@ -775,8 +785,17 @@ export default function JobDetailPage() {
                 <select id="bundle-issue-kind" value={bundleIssueKind} onChange={e => setBundleIssueKind(e.target.value as typeof bundleIssueKind)} className="w-full rounded-xl px-3 py-2">
                   <option value="delay">Store delayed</option><option value="unavailable">Item unavailable</option>
                 </select>
+                {bundleIssueKind === "unavailable" && <>
+                  <label className="block text-sm font-semibold" htmlFor="bundle-issue-item">Unavailable item</label>
+                  <select id="bundle-issue-item" value={bundleIssueItem} onChange={e => setBundleIssueItem(e.target.value)} className="w-full rounded-xl px-3 py-2">
+                    <option value="">Choose an item</option>
+                    {items.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.quantity}</option>)}
+                  </select>
+                  <label className="block text-sm font-semibold" htmlFor="bundle-issue-quantity">Unavailable quantity</label>
+                  <input id="bundle-issue-quantity" type="number" min={1} max={items.find((item) => item.id === bundleIssueItem)?.quantity ?? 1} value={bundleIssueQuantity} onChange={e => setBundleIssueQuantity(e.target.value)} className="w-full rounded-xl px-3 py-2" />
+                </>}
                 <textarea value={bundleIssueDetail} onChange={e => setBundleIssueDetail(e.target.value)} maxLength={300} aria-label="Pickup problem details" placeholder="Explain what happened" className="w-full rounded-xl px-3 py-2" />
-                <button type="button" disabled={busy || !bundleIssueDetail.trim()} onClick={() => void run(async () => { await api.reportBundleIssue(order.id, bundleIssueKind, bundleIssueDetail); setBundleIssueDetail(""); })} className="font-bold text-gold underline">Tell the customer</button>
+                <button type="button" disabled={busy || !bundleIssueDetail.trim() || (bundleIssueKind === "unavailable" && !bundleIssueItem)} onClick={() => void run(async () => { await api.reportBundleIssue(order.id, bundleIssueKind, bundleIssueDetail, bundleIssueKind === "unavailable" ? bundleIssueItem : undefined, bundleIssueKind === "unavailable" ? Number(bundleIssueQuantity) : undefined); setBundleIssueDetail(""); })} className="font-bold text-gold underline">Tell the customer</button>
               </>}
             </div>
           )}

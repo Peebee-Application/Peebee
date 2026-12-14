@@ -743,7 +743,8 @@ export default function OrderDetailPage() {
         <section key={issue.id} className="home-card space-y-2" aria-label="Pickup update">
           <h2 className="font-bold text-ink">{issue.kind === "delay" ? "A store is delayed" : "An item is unavailable"}</h2>
           <p className="text-sm text-ink-500">{detail.bundleStops?.find((stop) => stop.id === issue.order_id)?.restaurant_name ?? "Store"}: {issue.detail}</p>
-          {issue.status === "waiting" ? <p className="text-sm">You chose to wait for this store.</p> : issue.kind === "delay" && <button type="button" disabled={busy} onClick={() => void run(() => api.waitForBundleIssue(orderId, issue.id))} className="font-bold text-gold underline">Wait for all items</button>}
+          {issue.item_name && <p className="text-sm">{issue.unavailable_quantity} × {issue.item_name}</p>}
+          {issue.status === "waiting" ? <p className="text-sm">You chose to wait for this store.</p> : issue.no_response_action ? <p className="text-sm">The response window has ended. Contact support about your delivery.</p> : issue.kind === "delay" && <button type="button" disabled={busy} onClick={() => void run(() => api.waitForBundleIssue(orderId, issue.id))} className="font-bold text-gold underline">Wait for all items</button>}
         </section>
       ))}
       {order.stage === "Cancelled" ? <OrderTimeline order={order} events={detail.events} statusLabel={stageLabel(order.stage, order.type)} /> : <DeliveryProgress stage={order.stage} preparationLabel={order.type === "parcel" ? "Collecting" : order.restaurant_id ? "Preparing" : "Shopping"} />}

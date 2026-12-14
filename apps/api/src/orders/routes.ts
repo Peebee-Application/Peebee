@@ -885,7 +885,7 @@ orderRoutes.get("/orders/:id", async (c) => {
 
   const bundlesAvailable = await hasColumn("orders", "delivery_bundle_id");
   const bundleIssues = order.delivery_bundle_id && await hasTable("bundle_delivery_issues")
-    ? (await db.execute({ sql: "SELECT id, order_id, kind, detail, status, created_at FROM bundle_delivery_issues WHERE bundle_id=? AND status IN ('pending','waiting') ORDER BY created_at", args: [String(order.delivery_bundle_id)] })).rows
+    ? (await db.execute({ sql: "SELECT i.id, i.order_id, i.kind, i.item_id, li.name AS item_name, i.unavailable_quantity, i.detail, i.status, i.no_response_action, i.created_at FROM bundle_delivery_issues i JOIN orders issue_order ON issue_order.id=i.order_id LEFT JOIN list_items li ON li.id=i.item_id WHERE i.bundle_id=? AND issue_order.customer_id=? AND issue_order.environment=? AND i.status IN ('pending','waiting') ORDER BY i.created_at", args: [String(order.delivery_bundle_id), String(order.customer_id), String(order.environment)] })).rows
     : [];
   const [items, events, substitutions, payments, rating, feeProposals, bundleStops] = await Promise.all([
     db.execute({ sql: "SELECT * FROM list_items WHERE list_id = ?", args: [order.list_id as string] }),
@@ -3134,6 +3134,61 @@ orderRoutes.post("/orders/:id/location", async (c) => {
 
 const deliverSchema = z.object({ etaMinutes: z.number().int().positive().optional() });
 
+orderRoutes.post("/orders/:id/bundle-return", requireRole("rider"), async (c) => {
+  if (!(await hasTable("bundle_custody_returns"))) return c.json({ error: "return_unavailable" }, 503);
+  const order = await getOrder(c.req.param("id")!);
+  if (!order) return c.json({ error: "not_found" }, 404);
+  try { assertRider(order, c.get("user").sub); }
+  catch (error) { if (error instanceof HttpError) return c.json({ error: error.message }, error.status); throw error; }
+  if (!order.delivery_bundle_id || !order.store_id) return c.json({ error: "return_unavailable", message: "Contact support to arrange this return." }, 409);
+  const open = (await db.execute({ sql: "SELECT id,code FROM bundle_custody_returns WHERE order_id=? AND rider_id=? AND status='requested'", args: [String(order.id), c.get("user").sub] })).rows[0];
+  if (open) return c.json({ id: open.id, code: open.code });
+  const id = newId("return"), code = newPin();
+  let created;
+  try { created = await db.execute({ sql: `INSERT INTO bundle_custody_returns(id,order_id,issue_id,rider_id,code)
+    SELECT ?,o.id,i.id,o.rider_id,? FROM orders o JOIN bundle_pickup_confirmations p ON p.order_id=o.id AND p.rider_id=o.rider_id
+    JOIN bundle_delivery_issues i ON i.bundle_id=o.delivery_bundle_id AND i.status IN ('pending','waiting')
+    JOIN orders affected ON affected.id=i.order_id AND affected.customer_id=o.customer_id AND affected.environment=o.environment
+    WHERE o.id=? AND o.rider_id=? AND o.stage IN ('Shop','Approve','Substitute')
+    AND NOT EXISTS (SELECT 1 FROM bundle_custody_returns r WHERE r.order_id=o.id AND r.status='requested') ORDER BY i.created_at LIMIT 1`, args: [id, code, String(order.id), c.get("user").sub] }); }
+  catch (error) {
+    const existing = (await db.execute({ sql: "SELECT id,code FROM bundle_custody_returns WHERE order_id=? AND rider_id=? AND status='requested'", args: [String(order.id), c.get("user").sub] })).rows[0];
+    if (existing) return c.json({ id: existing.id, code: existing.code });
+    throw error;
+  }
+  if (!created.rowsAffected) {
+    const existing = (await db.execute({ sql: "SELECT id,code FROM bundle_custody_returns WHERE order_id=? AND rider_id=? AND status='requested'", args: [String(order.id), c.get("user").sub] })).rows[0];
+    if (existing) return c.json({ id: existing.id, code: existing.code });
+    return c.json({ error: "return_unavailable", message: "The pickup or issue changed. Refresh and contact support." }, 409);
+  }
+  return c.json({ id, code }, 201);
+});
+
+orderRoutes.get("/merchants/me/bundle-returns", async (c) => {
+  if (!(await hasTable("bundle_custody_returns")) || !(await hasColumn("orders", "store_id")) || !(await hasTable("stores")) || !(await hasTable("merchant_members"))) return c.json({ returns: [] });
+  const rows = await db.execute({ sql: `SELECT r.id,r.order_id,r.created_at,o.pickup_area
+    FROM bundle_custody_returns r JOIN orders o ON o.id=r.order_id JOIN stores s ON s.id=o.store_id
+    JOIN merchant_members m ON m.merchant_id=s.merchant_id AND m.user_id=? AND m.status='active' AND (m.role!='cashier' OR (s.outlet_id IS NOT NULL AND m.outlet_id=s.outlet_id))
+    WHERE r.status='requested' AND o.environment=? ORDER BY r.created_at`, args: [c.get("user").sub, await getPlatformEnvironment()] });
+  return c.json({ returns: rows.rows });
+});
+
+orderRoutes.post("/merchants/me/bundle-returns/:returnId/receive", async (c) => {
+  if (!(await hasTable("bundle_custody_returns")) || !(await hasColumn("orders", "store_id")) || !(await hasTable("stores")) || !(await hasTable("merchant_members"))) return c.json({ error: "return_unavailable" }, 503);
+  const parsed = z.object({ code: z.string().length(4) }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
+  const user = c.get("user").sub;
+  const limit = await consume(`bundle-return:${user}`, 10, 60);
+  if (!limit.allowed) return tooManyRequests(c, limit, "Too many attempts. Try again shortly.");
+  const returnId = c.req.param("returnId")!;
+  const changed = await executeBatch([{ sql: `UPDATE bundle_custody_returns SET status='received',received_by=?,received_at=datetime('now')
+    WHERE id=? AND code=? AND status='requested' AND EXISTS (SELECT 1 FROM orders o JOIN stores s ON s.id=o.store_id JOIN merchant_members m ON m.merchant_id=s.merchant_id
+      WHERE o.id=bundle_custody_returns.order_id AND o.rider_id=bundle_custody_returns.rider_id AND EXISTS (SELECT 1 FROM bundle_pickup_confirmations p WHERE p.order_id=o.id AND p.rider_id=o.rider_id) AND o.environment=? AND m.user_id=? AND m.status='active' AND (m.role!='cashier' OR (s.outlet_id IS NOT NULL AND m.outlet_id=s.outlet_id)))`, args: [user, returnId, parsed.data.code, await getPlatformEnvironment(), user] },
+    { sql: `DELETE FROM bundle_pickup_confirmations WHERE changes()=1 AND order_id=(SELECT order_id FROM bundle_custody_returns WHERE id=? AND status='received' AND received_by=?) AND rider_id=(SELECT rider_id FROM bundle_custody_returns WHERE id=?)`, args: [returnId, user, returnId] }]);
+  if (!changed[0]) return c.json({ error: "return_not_found", message: "The return or handoff code is not valid." }, 409);
+  return c.json({ ok: true });
+});
+
 orderRoutes.post("/orders/:id/bundle-issue", requireRole("rider"), async (c) => {
   if (!(await hasTable("bundle_delivery_issues"))) return c.json({ error: "issue_unavailable" }, 503);
   const id = c.req.param("id")!;
@@ -3142,13 +3197,18 @@ orderRoutes.post("/orders/:id/bundle-issue", requireRole("rider"), async (c) => 
   try { assertRider(order, c.get("user").sub); }
   catch (error) { if (error instanceof HttpError) return c.json({ error: error.message }, error.status); throw error; }
   if (!order.delivery_bundle_id || !["Shop", "Approve", "Substitute"].includes(String(order.stage))) return c.json({ error: "invalid_stage" }, 409);
-  const parsed = z.object({ kind: z.enum(["delay", "unavailable"]), detail: z.string().trim().min(1).max(300) }).safeParse(await c.req.json().catch(() => ({})));
+  const parsed = z.object({ kind: z.enum(["delay", "unavailable"]), detail: z.string().trim().min(1).max(300), itemId: z.string().min(1).optional(), quantity: z.number().int().positive().optional() }).refine((value) => value.kind !== "unavailable" || (!!value.itemId && !!value.quantity), { message: "Choose the unavailable item and quantity." }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  if (parsed.data.kind === "unavailable") {
+    const item = await db.execute({ sql: "SELECT 1 FROM list_items WHERE id=? AND list_id=? AND quantity>=?", args: [parsed.data.itemId!, String(order.list_id), parsed.data.quantity!] });
+    if (!item.rows.length) return c.json({ error: "invalid_item", message: "Choose an item and quantity from this pickup." }, 400);
+  }
   const issueId = newId("issue");
   let created: number[];
-  try { created = await executeBatch([{ sql: `INSERT INTO bundle_delivery_issues(id,order_id,bundle_id,rider_id,kind,detail)
-    SELECT ?,id,delivery_bundle_id,rider_id,?,? FROM orders WHERE id=? AND rider_id=? AND stage IN ('Shop','Approve','Substitute')
-    AND NOT EXISTS (SELECT 1 FROM bundle_delivery_issues WHERE order_id=orders.id AND status IN ('pending','waiting'))`, args: [issueId, parsed.data.kind, parsed.data.detail, id, c.get("user").sub] }, requireChangedRow,
+  try { created = await executeBatch([{ sql: `INSERT INTO bundle_delivery_issues(id,order_id,bundle_id,rider_id,kind,detail,item_id,unavailable_quantity)
+    SELECT ?,id,delivery_bundle_id,rider_id,?,?,?,? FROM orders WHERE id=? AND rider_id=? AND stage IN ('Shop','Approve','Substitute')
+    AND (? IS NULL OR EXISTS (SELECT 1 FROM list_items li WHERE li.id=? AND li.list_id=orders.list_id AND li.quantity>=?))
+    AND NOT EXISTS (SELECT 1 FROM bundle_delivery_issues WHERE order_id=orders.id AND status IN ('pending','waiting'))`, args: [issueId, parsed.data.kind, parsed.data.detail, parsed.data.itemId ?? null, parsed.data.quantity ?? null, id, c.get("user").sub, parsed.data.itemId ?? null, parsed.data.itemId ?? null, parsed.data.quantity ?? null] }, requireChangedRow,
     { sql: "DELETE FROM bundle_pickup_confirmations WHERE order_id=?", args: [id] }]); }
   catch (error) {
     const open = await db.execute({ sql: "SELECT 1 FROM bundle_delivery_issues WHERE order_id=? AND status IN ('pending','waiting')", args: [id] });
@@ -3166,7 +3226,7 @@ orderRoutes.post("/orders/:id/bundle-issue/:issueId/wait", requireRole("customer
   if (!order) return c.json({ error: "not_found" }, 404);
   try { assertCustomer(order, c.get("user").sub); }
   catch (error) { if (error instanceof HttpError) return c.json({ error: error.message }, error.status); throw error; }
-  const updated = await db.execute({ sql: "UPDATE bundle_delivery_issues SET status='waiting',updated_at=datetime('now') WHERE id=? AND bundle_id=? AND kind='delay' AND status='pending'", args: [c.req.param("issueId")!, String(order.delivery_bundle_id)] });
+  const updated = await db.execute({ sql: "UPDATE bundle_delivery_issues SET status='waiting',updated_at=datetime('now') WHERE id=? AND bundle_id=? AND kind='delay' AND status='pending' AND no_response_action IS NULL AND EXISTS (SELECT 1 FROM orders o WHERE o.id=bundle_delivery_issues.order_id AND o.customer_id=? AND o.environment=?)", args: [c.req.param("issueId")!, String(order.delivery_bundle_id), String(order.customer_id), String(order.environment)] });
   if (!updated.rowsAffected) return c.json({ error: "issue_changed" }, 409);
   if (order.rider_id) await notifyUser(String(order.rider_id), { title: "Customer chose to wait", body: "The customer wants the combined delivery together.", url: `/jobs/${order.id}`, tag: `bundle-wait-${order.id}` }).catch(() => {});
   return c.json({ ok: true });

@@ -1427,14 +1427,23 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async confirmBundlePickup(orderId: string) {
       return request<{ ok: boolean }>(`/v1/orders/${orderId}/confirm-pickup`, { method: "POST" });
     },
-    async reportBundleIssue(orderId: string, kind: "delay" | "unavailable", detail: string) {
-      return request<{ issueId: string }>(`/v1/orders/${orderId}/bundle-issue`, { method: "POST", body: JSON.stringify({ kind, detail }) });
+    async reportBundleIssue(orderId: string, kind: "delay" | "unavailable", detail: string, itemId?: string, quantity?: number) {
+      return request<{ issueId: string }>(`/v1/orders/${orderId}/bundle-issue`, { method: "POST", body: JSON.stringify({ kind, detail, itemId, quantity }) });
     },
     async waitForBundleIssue(orderId: string, issueId: string) {
       return request<{ ok: boolean }>(`/v1/orders/${orderId}/bundle-issue/${issueId}/wait`, { method: "POST" });
     },
     async resolveBundleDelay(orderId: string, issueId: string) {
       return request<{ ok: boolean }>(`/v1/orders/${orderId}/bundle-issue/${issueId}/resolved`, { method: "POST" });
+    },
+    async requestBundleReturn(orderId: string) {
+      return request<{ id: string; code: string }>(`/v1/orders/${orderId}/bundle-return`, { method: "POST" });
+    },
+    async listBundleReturns() {
+      return request<{ returns: Array<{ id: string; order_id: string; pickup_area: string | null; created_at: string }> }>("/v1/merchants/me/bundle-returns");
+    },
+    async receiveBundleReturn(returnId: string, code: string) {
+      return request<{ ok: boolean }>(`/v1/merchants/me/bundle-returns/${returnId}/receive`, { method: "POST", body: JSON.stringify({ code }) });
     },
     async deliverOrder(orderId: string, etaMinutes?: number) {
       return request<{ order: OrderRow }>(`/v1/orders/${orderId}/deliver`, {
