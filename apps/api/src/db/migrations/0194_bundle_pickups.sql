@@ -74,3 +74,13 @@ CREATE TABLE IF NOT EXISTS bundle_return_payments (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_bundle_separate ON bundle_resolutions(separate_order);
+
+CREATE TABLE IF NOT EXISTS bundle_wait_payments (
+  bundle_id TEXT NOT NULL REFERENCES orders(id),
+  rider_id TEXT NOT NULL REFERENCES users(id),
+  minutes INTEGER NOT NULL CHECK(minutes>0),
+  amount INTEGER NOT NULL CHECK(amount>0),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY(bundle_id,rider_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bundle_wait_due ON bundle_delivery_issues(status,kind,bundle_id,rider_id);

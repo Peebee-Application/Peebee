@@ -156,6 +156,7 @@ export default function DeliveryPricingPage() {
       <form onSubmit={onSubmit} className="space-y-5">
         <section className="home-card space-y-3">
           <h2 className="font-semibold text-ink">Combined delivery delays</h2>
+          <p className="text-xs text-ink-500">Peebee pays for each confirmed store return after a timeout. Waiting pay is capped at the response window and paid after a confirmed return or a completed delivery. The original fare stays available for delivery.</p>
           <label className="block text-xs font-semibold text-ink-500">Waiting pay per minute (UGX)
             <input type="number" min={0} max={1000000} required value={bundleWaitRate} onChange={e=>setBundleWaitRate(e.target.value)} className="block w-full rounded-xl px-3 py-2.5 text-[15px]" />
           </label>
@@ -176,7 +177,7 @@ export default function DeliveryPricingPage() {
             <p className="text-xs text-ink-500">The rider keeps custody until the receiving location confirms the handoff.</p>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-ink-500" htmlFor="bundle-shortfall">Delivery funding shortfall</label>
+            <label className="text-xs font-semibold text-ink-500" htmlFor="bundle-shortfall">Separate delivery funding shortfall</label>
             <Select id="bundle-shortfall" value={shortfallPolicy} onValueChange={value => setShortfallPolicy(value as typeof shortfallPolicy)}>
               <option value="platform">Peebee covers the shortfall</option>
               <option value="customer_approval">Request customer approval</option>

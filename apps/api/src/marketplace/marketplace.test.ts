@@ -277,6 +277,7 @@ for (const scenario of ["together","refund","separate","approval","support","par
       assert.equal(report.status,201);
       const reportedId=(await report.json() as {issueId:string}).issueId;
       const url='/orders/'+ready.id+'/bundle-issue/'+reportedId+'/decision';
+      if(scenario==="refund") await client.execute({sql:"UPDATE bundle_delivery_issues SET created_at=datetime('now','-3 minutes') WHERE id=?",args:[reportedId]});
       const amount=split?0:partial?5000:affected.estimated_total-affected.delivery_fee;
       const body={decision:split?"separate":"refund",amount,charge:0};
       if(scenario==="support"){
@@ -334,6 +335,11 @@ for (const scenario of ["together","refund","separate","approval","support","par
       }
       const payout=Number((await client.execute("SELECT SUM(wallet_balance) AS wallet_balance FROM riders WHERE user_id IN ('boda','second')")).rows[0].wallet_balance);
       assert.equal(payout,quote.total-amount+(split?quote.deliveryFee:0));
+      if(scenario==="refund"){
+        await sweepBundleIssues();
+        await sweepBundleIssues();
+        assert.equal((await client.execute("SELECT wallet_balance FROM riders WHERE user_id='boda'")).rows[0].wallet_balance,payout+300,"waiting paid once on top of the protected fare");
+      }
       assert.equal((await client.execute("SELECT COALESCE(SUM(e.amount),0) n FROM ledger_entries e JOIN ledger_accounts a ON a.id=e.account_id WHERE a.purpose='bundle_delivery_reserve'")).rows[0].n,0);
       assert.equal((await client.execute("SELECT COUNT(*) n FROM (SELECT transaction_id FROM ledger_entries GROUP BY transaction_id HAVING SUM(amount)!=0)")).rows[0].n,0);
       return;

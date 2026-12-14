@@ -3283,12 +3283,13 @@ orderRoutes.post("/orders/:id/bundle-issue", requireRole("rider"), async (c) => 
     AND (? IS NULL OR EXISTS (SELECT 1 FROM list_items li WHERE li.id=? AND li.list_id=orders.list_id AND li.quantity>=?))
     AND NOT EXISTS (SELECT 1 FROM bundle_delivery_issues WHERE bundle_id=orders.delivery_bundle_id AND status!='resolved')
     AND NOT EXISTS (SELECT 1 FROM bundle_pickup_confirmations WHERE order_id=orders.id)
-    AND NOT EXISTS (SELECT 1 FROM bundle_delivery_issues WHERE order_id=orders.id AND status IN ('pending','waiting'))`, args: [issueId, parsed.data.kind, parsed.data.detail, parsed.data.itemId ?? null, parsed.data.quantity ?? null, id, c.get("user").sub, parsed.data.itemId ?? null, parsed.data.itemId ?? null, parsed.data.quantity ?? null] }, requireChangedRow,
-    { sql: "DELETE FROM bundle_pickup_confirmations WHERE order_id=?", args: [id] }]); }
+    AND NOT EXISTS(SELECT 1 FROM orders b WHERE b.delivery_bundle_id=orders.delivery_bundle_id AND b.stage NOT IN ('Shop','Substitute','Approve','Cancelled'))`, args: [issueId, parsed.data.kind, parsed.data.detail, parsed.data.itemId ?? null, parsed.data.quantity ?? null, id, c.get("user").sub, parsed.data.itemId ?? null, parsed.data.itemId ?? null, parsed.data.quantity ?? null] }, requireChangedRow,
+    ]); }
   catch (error) {
     const open = await db.execute({ sql: "SELECT 1 FROM bundle_delivery_issues WHERE bundle_id=? AND status IN ('pending','waiting')", args: [String(order.delivery_bundle_id)] });
     if ((await db.execute({sql:"SELECT 1 FROM bundle_pickup_confirmations WHERE order_id=?",args:[id]})).rows.length) return c.json({error:"already_collected"},409);
     if (open.rows.length) return c.json({ error: "issue_exists", message: "This pickup already has an unresolved issue." }, 409);
+    if (String(error).includes("abort_atomic_write")) return c.json({error:"pickup_changed"},409);
     throw error;
   }
   if (!created[0]) return c.json({ error: "issue_exists" }, 409);
