@@ -267,7 +267,6 @@ function WorkspaceDetail({ service, directory, onClose, onOpen }: { service: Pro
           {showRequirements && <div id="pv-req" className="pv-disclosure-body"><p>{service === "studio" ? "Use your existing Peebee identity to open a channel. Withdrawals follow the creator verification and payout rules in Admin." : "Each service keeps its own application, documents and approval. Your status in another service does not approve this account."}</p><a href={`/onboarding?service=${service}`}>View registration steps</a></div>}
         </div>
       </>}
-      {jump.length > 0 && <div className="pv-jump"><span>Jump to</span><div className="pv-pills">{jump.map(key => { const other = SERVICE_META[key]; const OtherIcon = other.icon; return <button type="button" key={key} className="pv-pill" onClick={() => onOpen(key)}><OtherIcon size={16} aria-hidden />{other.label}</button>; })}</div></div>}
     </section>
   </div>;
 }

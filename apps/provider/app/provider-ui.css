@@ -34,8 +34,6 @@
 .pv-disclosure-body { padding: 0 16px 16px; color: rgb(var(--ink-muted)); font-size: 14px; }
 .pv-disclosure-body p { margin: 0 0 10px; }
 .pv-disclosure-body a { color: rgb(var(--ink)); font-weight: 650; }
-.pv-jump { display: flex; align-items: center; gap: 12px; padding-top: 14px; border-top: 1px solid var(--border-faint); }
-.pv-jump > span { flex-shrink: 0; color: rgb(var(--ink-muted)); font-size: 14px; }
 
 /* Account */
 .pv-profile { display: flex; align-items: center; gap: 16px; padding: 20px; }

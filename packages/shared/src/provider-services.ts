@@ -64,3 +64,19 @@ export function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : parts[0]?.[1] ?? "")).toUpperCase() || "P";
 }
+
+/** A zone that is still being connected is listed, but a rejected or removed registration no longer counts as activated. */
+const INACTIVE_STATUSES = new Set(["rejected", "revoked", "removed", "deleted", "closed"]);
+
+/**
+ * The services a signed-in person has activated: zones where they have a business or a registration, including ones
+ * that are pending or under review. Studio is a hub entry, not a zone. Returns null while the directory is still
+ * loading, so the sidebar can show nothing rather than every zone and then hide some.
+ */
+export function activatedServices(directory: ProviderDirectory | null | undefined, current?: ProviderType): ProviderType[] | null {
+  if (!directory) return null;
+  const active = new Set(directory.accounts.filter(account => !INACTIVE_STATUSES.has(String(account.status).toLowerCase())).map(account => account.type));
+  // The zone that is open is always listed, even before its registration exists.
+  if (current && current !== "studio") active.add(current);
+  return SERVICE_ORDER.filter(key => key !== "studio" && active.has(key));
+}
