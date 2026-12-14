@@ -750,13 +750,13 @@ export default function JobDetailPage() {
 
       {(detail.bundleStops?.length ?? 0) > 1 && (
         <section className="rounded-2xl border border-gold/25 bg-gold/10 p-4" aria-label="Combined delivery pickups">
-          <h2 className="font-bold text-ink">Combined delivery · collect from {detail.bundleStops!.length} restaurants</h2>
+          <h2 className="font-bold text-ink">Combined delivery · collect from {detail.bundleStops!.length} locations</h2>
           <p className="mt-1 text-sm text-ink-500">Pick up every order below before delivering. They are paid and delivered together.</p>
           <ol className="mt-3 space-y-2">
             {detail.bundleStops!.map((stop, index) => (
               <li key={stop.id} className="flex items-center justify-between gap-3 text-sm">
                 <span><span className="font-bold">{index + 1}. {stop.restaurant_name ?? stop.outlet_name ?? "Shopping pickup"}</span>{stop.pickup_address && <span className="block text-xs text-ink-500">{stop.pickup_address}</span>}</span>
-                {stop.id === order.id ? <span className="text-xs font-semibold text-gold">This order</span> : <Link className="shrink-0 font-bold text-gold underline" href={`/jobs/${stop.id}`}>Open stop</Link>}
+                {stop.collected ? <span className="text-xs font-semibold text-gold">Collected</span> : stop.id === order.id && stop.collected !== undefined ? <button type="button" disabled={busy} onClick={() => void run(() => api.confirmBundlePickup(stop.id))} className="shrink-0 font-bold text-gold underline">Confirm pickup</button> : stop.id === order.id ? <span className="text-xs font-semibold text-gold">This order</span> : <Link className="shrink-0 font-bold text-gold underline" href={`/jobs/${stop.id}`}>Open stop</Link>}
               </li>
             ))}
           </ol>

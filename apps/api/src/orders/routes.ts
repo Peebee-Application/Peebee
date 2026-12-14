@@ -895,7 +895,7 @@ orderRoutes.get("/orders/:id", async (c) => {
       args: [id],
     }),
     bundlesAvailable && order.delivery_bundle_id
-      ? db.execute({ sql: `SELECT o.id,o.stage,o.pickup_address,o.pickup_lat,o.pickup_lng,COALESCE(r.name,o.pickup_area) AS restaurant_name,mo.name AS outlet_name
+      ? db.execute({ sql: `SELECT o.id,o.stage,o.pickup_address,o.pickup_lat,o.pickup_lng,COALESCE(r.name,o.pickup_area) AS restaurant_name,mo.name AS outlet_name${await hasTable("bundle_pickup_confirmations") ? ", EXISTS(SELECT 1 FROM bundle_pickup_confirmations pc WHERE pc.order_id=o.id AND pc.rider_id=o.rider_id) AS collected" : ""}
                           FROM orders o LEFT JOIN restaurants r ON r.id=o.restaurant_id LEFT JOIN merchant_outlets mo ON mo.id=r.outlet_id
                           WHERE o.delivery_bundle_id=? ORDER BY CASE WHEN o.id=? THEN 0 ELSE 1 END,o.created_at,o.id`, args: [String(order.delivery_bundle_id), id] })
       : Promise.resolve({ rows: [] }),
@@ -3130,6 +3130,25 @@ orderRoutes.post("/orders/:id/location", async (c) => {
 
 const deliverSchema = z.object({ etaMinutes: z.number().int().positive().optional() });
 
+orderRoutes.post("/orders/:id/confirm-pickup", requireRole("rider"), async (c) => {
+  if (!(await hasTable("bundle_pickup_confirmations"))) return c.json({ error: "pickup_unavailable" }, 503);
+  const id = c.req.param("id")!;
+  const order = await getOrder(id);
+  if (!order) return c.json({ error: "not_found" }, 404);
+  try { assertRider(order, c.get("user").sub); }
+  catch (error) { if (error instanceof HttpError) return c.json({ error: error.message }, error.status); throw error; }
+  if (!order.delivery_bundle_id || !["Shop", "Approve"].includes(String(order.stage))) {
+    return c.json({ error: "invalid_stage", message: "This pickup cannot be confirmed yet." }, 409);
+  }
+  const pending = await db.execute({ sql: "SELECT 1 FROM substitutions WHERE order_id=? AND status='pending' UNION ALL SELECT 1 FROM fee_proposals WHERE order_id=? AND status='pending' LIMIT 1", args: [id, id] });
+  if (pending.rows.length) return c.json({ error: "approval_required", message: "Wait for the customer to resolve changes before confirming pickup." }, 409);
+  try { await assertListPurchasesReadyForDelivery(id); }
+  catch (error) { return c.json({ error: "list_purchase_incomplete", message: error instanceof Error ? error.message : "Merchant purchases are incomplete." }, 409); }
+  const result = await db.execute({ sql: `INSERT INTO bundle_pickup_confirmations(order_id,rider_id) SELECT id,rider_id FROM orders WHERE id=? AND rider_id=? AND stage IN ('Shop','Approve') AND NOT EXISTS (SELECT 1 FROM substitutions WHERE order_id=orders.id AND status='pending') AND NOT EXISTS (SELECT 1 FROM fee_proposals WHERE order_id=orders.id AND status='pending') ON CONFLICT(order_id) DO UPDATE SET rider_id=excluded.rider_id,collected_at=datetime('now')`, args: [id, c.get("user").sub] });
+  if (!result.rowsAffected) return c.json({ error: "order_changed", message: "This pickup changed. Refresh and try again." }, 409);
+  return c.json({ ok: true });
+});
+
 orderRoutes.post("/orders/:id/deliver", async (c) => {
   const id = c.req.param("id");
   const user = c.get("user");
@@ -3147,6 +3166,12 @@ orderRoutes.post("/orders/:id/deliver", async (c) => {
 
   const parsed = deliverSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+
+  const pickupGate = !!order.delivery_bundle_id && await hasTable("bundle_pickup_confirmations");
+  if (pickupGate) {
+    const missing = await db.execute({ sql: `SELECT 1 FROM orders o WHERE o.delivery_bundle_id=? AND o.stage!='Cancelled' AND (NOT EXISTS (SELECT 1 FROM bundle_pickup_confirmations p WHERE p.order_id=o.id AND p.rider_id=o.rider_id) OR EXISTS (SELECT 1 FROM substitutions s WHERE s.order_id=o.id AND s.status='pending') OR EXISTS (SELECT 1 FROM fee_proposals f WHERE f.order_id=o.id AND f.status='pending')) LIMIT 1`, args: [String(order.delivery_bundle_id)] });
+    if (missing.rows.length) return c.json({ error: "pickups_incomplete", message: "Confirm every pickup before starting delivery." }, 409);
+  }
 
   if (order.type === "shopping") {
     const pending = await db.execute({ sql: "SELECT 1 FROM substitutions WHERE order_id=? AND status='pending' UNION ALL SELECT 1 FROM fee_proposals WHERE order_id=? AND status='pending' LIMIT 1", args: [id, id] });
@@ -3184,7 +3209,7 @@ orderRoutes.post("/orders/:id/deliver", async (c) => {
 
   const pin = (order.pin_code as string | null) ?? newPin();
   const departed = await db.execute({
-    sql: "UPDATE orders SET stage = 'Deliver', eta_minutes = ?, pin_code = ?, rider_departed_at = ?, updated_at = datetime('now') WHERE id = ? AND rider_id = ? AND stage = ? AND (type != 'shopping' OR (NOT EXISTS (SELECT 1 FROM substitutions WHERE order_id=orders.id AND status='pending') AND NOT EXISTS (SELECT 1 FROM fee_proposals WHERE order_id=orders.id AND status='pending')))",
+    sql: `UPDATE orders SET stage = 'Deliver', eta_minutes = ?, pin_code = ?, rider_departed_at = ?, updated_at = datetime('now') WHERE id = ? AND rider_id = ? AND stage = ? AND (type != 'shopping' OR (NOT EXISTS (SELECT 1 FROM substitutions WHERE order_id=orders.id AND status='pending') AND NOT EXISTS (SELECT 1 FROM fee_proposals WHERE order_id=orders.id AND status='pending'))) ${pickupGate ? "AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.delivery_bundle_id=orders.delivery_bundle_id AND o.stage!='Cancelled' AND (NOT EXISTS (SELECT 1 FROM bundle_pickup_confirmations p WHERE p.order_id=o.id AND p.rider_id=o.rider_id) OR EXISTS (SELECT 1 FROM substitutions s WHERE s.order_id=o.id AND s.status='pending') OR EXISTS (SELECT 1 FROM fee_proposals f WHERE f.order_id=o.id AND f.status='pending')))" : ""}`,
     args: [parsed.data.etaMinutes ?? order.eta_minutes ?? (await getDeliverySettings()).deliveryDefaultEtaMinutes, pin, new Date().toISOString(), id, user.sub, String(order.stage)] as InArgs,
   });
   if (!departed.rowsAffected) return c.json({ error: "invalid_stage", message: "This journey has changed. Refresh the order." }, 409);

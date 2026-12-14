@@ -263,6 +263,28 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     const stages = (await client.execute("SELECT stage, rider_id FROM orders ORDER BY created_at")).rows;
     assert.deepEqual(stages.map((row) => [row.stage, row.rider_id]), [["Shop", "boda"], ["Shop", "boda"]], "one rider, one payment for both stores");
     assert.equal(Number((await client.execute("SELECT wallet_balance FROM users WHERE id = 'shopper'")).rows[0].wallet_balance), 1000000 - quote.total);
+
+    const premature = await post(`/orders/${orders[0].id}/deliver`, boda, {});
+    assert.equal(premature.status, 409, "a delivery cannot start before its pickups are confirmed");
+    assert.equal((await premature.json() as { error: string }).error, "pickups_incomplete");
+    assert.equal((await post(`/orders/${orders[0].id}/confirm-pickup`, boda, {})).status, 200);
+    assert.equal((await post(`/orders/${orders[0].id}/deliver`, boda, {})).status, 409, "the second pickup is still outstanding");
+    const delayedItem = (await client.execute({ sql: "SELECT li.name FROM list_items li JOIN orders o ON o.list_id=li.list_id WHERE o.id=? LIMIT 1", args: [orders[1].id] })).rows[0];
+    const missingItem = await post(`/orders/${orders[1].id}/substitutions`, boda, { originalName: String(delayedItem.name), substituteName: "Not available", priceDelta: 0 });
+    assert.equal(missingItem.status, 201);
+    const { substitution } = await missingItem.json() as { substitution: string };
+    assert.equal((await post(`/orders/${orders[1].id}/confirm-pickup`, boda, {})).status, 409, "an unresolved unavailable item blocks its pickup");
+    assert.equal((await post(`/orders/${orders[0].id}/deliver`, boda, {})).status, 409, "an unresolved item blocks the combined delivery");
+    assert.equal((await post(`/orders/${orders[1].id}/substitutions/${substitution}/decision`, shopper, { approve: true })).status, 200);
+    assert.equal((await post(`/orders/${orders[1].id}/confirm-pickup`, boda, {})).status, 200);
+    const changedAfterPickup = await post(`/orders/${orders[0].id}/substitutions`, boda, { originalName: "Item", substituteName: "Replacement", priceDelta: 0 });
+    assert.equal(changedAfterPickup.status, 201);
+    assert.equal((await post(`/orders/${orders[0].id}/deliver`, boda, {})).status, 409, "a new unresolved change blocks the whole delivery");
+    const laterSubstitution = await changedAfterPickup.json() as { substitution: string };
+    assert.equal((await post(`/orders/${orders[0].id}/substitutions/${laterSubstitution.substitution}/decision`, shopper, { approve: true })).status, 200);
+    assert.equal((await post(`/orders/${orders[0].id}/deliver`, boda, {})).status, 409, "the changed pickup must be confirmed again");
+    assert.equal((await post(`/orders/${orders[0].id}/confirm-pickup`, boda, {})).status, 200);
+    assert.equal((await post(`/orders/${orders[0].id}/deliver`, boda, {})).status, 200);
   } finally {
     process.env.JWT_SECRET = previousSecret;
     client.close();

@@ -1424,6 +1424,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         body: JSON.stringify({ approve }),
       });
     },
+    async confirmBundlePickup(orderId: string) {
+      return request<{ ok: boolean }>(`/v1/orders/${orderId}/confirm-pickup`, { method: "POST" });
+    },
     async deliverOrder(orderId: string, etaMinutes?: number) {
       return request<{ order: OrderRow }>(`/v1/orders/${orderId}/deliver`, {
         method: "POST",

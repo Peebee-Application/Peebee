@@ -2209,7 +2209,7 @@ export type OrderDetail = {
   payments: Payment[];
   rating: OrderRating | null;
   feeProposals: FeeProposal[];
-  bundleStops?: Array<{ id: string; stage: string; pickup_address: string | null; pickup_lat: number | null; pickup_lng: number | null; restaurant_name: string | null; outlet_name: string | null }>;
+  bundleStops?: Array<{ id: string; stage: string; pickup_address: string | null; pickup_lat: number | null; pickup_lng: number | null; restaurant_name: string | null; outlet_name: string | null; collected?: number }>;
   /** Set when the parcel is relayed boda -> matatu -> boda. */
   relay?: import("./relay.js").OrderRelay | null;
   /** Multi-stop rides (0104). */

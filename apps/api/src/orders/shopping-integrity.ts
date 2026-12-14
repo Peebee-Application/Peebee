@@ -81,6 +81,7 @@ export async function proposeShoppingSubstitutions(order: Row, changes: { itemId
   try {
     await executeBatch([
       { sql: "UPDATE orders SET stage='Substitute',updated_at=datetime('now') WHERE id=? AND rider_id=? AND stage IN ('Shop','Substitute')", args: [String(order.id), actorId] }, requireChangedRow,
+      ...(await hasTable("bundle_pickup_confirmations") ? [{ sql: "DELETE FROM bundle_pickup_confirmations WHERE order_id=?", args: [String(order.id)] }] : []),
       ...changes.map((change, i) => ({
         sql: `INSERT INTO substitutions(id,order_id,item_id,original_name,substitute_name,price_delta${batchId ? ",batch_id" : ""}) VALUES(?,?,?,?,?,?${batchId ? ",?" : ""})`,
         args: [ids[i], String(order.id), change.itemId ?? null, change.originalName, change.substituteName, change.priceDelta, ...(batchId ? [batchId] : [])],
