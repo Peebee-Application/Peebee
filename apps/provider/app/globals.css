@@ -7,105 +7,28 @@
 /* Peebee brand tokens: cream canvas, white cards, ink text, gold for primary actions and selection, green for approval. */
 :root {
   color-scheme: light;
-  --cream: 247 243 238;
-  --color-cream: 247 243 238;
-  --color-cream-50: 247 243 238;
-  --color-cream-100: 238 232 222;
-  --ink: 10 10 10;
-  --color-ink: 10 10 10;
-  --ink-muted: 92 102 112;
-  --color-ink-500: 92 102 112;
-  --color-ink-900: 10 10 10;
-  --color-ink-gold: 10 10 10;
-  --gold: 201 162 39;
-  --color-gold: 201 162 39;
-  --color-gold-400: 224 185 61;
-  --color-gold-500: 201 162 39;
   --navy: 48 48 48;
   --color-navy: 48 48 48;
   --color-navy-400: 68 68 68;
   --color-navy-700: 32 32 32;
-  --green: 27 122 78;
-  --color-green: 27 122 78;
-  --color-green-400: 47 168 106;
-  --color-green-600: 27 122 78;
-  --color-black: 10 10 10;
-  --color-black-700: 26 26 26;
-  --color-black-900: 10 10 10;
-  --surface: 255 255 255;
-  --surface-card: 255 255 255;
-  --surface-muted: 240 235 227;
-  --surface-input: 238 232 222;
-  --border-faint: rgba(10, 10, 10, 0.07);
-  --shadow-card: 0 1px 2px rgb(10 10 10 / .04), 0 6px 20px rgb(10 10 10 / .05);
-  --shadow-float: 0 12px 40px rgb(10 10 10 / .14);
-  --frost: 247 243 238;
-  --pv-radius-card: 22px;
   --pv-rail: 264px;
-  --pv-focus: 0 0 0 3px rgb(var(--color-gold) / .45);
   --customer-nav-content-gap: calc(96px + env(safe-area-inset-bottom));
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
   color-scheme: dark;
-  --cream: 14 14 14;
-  --color-cream: 14 14 14;
-  --color-cream-50: 14 14 14;
-  --color-cream-100: 32 32 32;
-  --ink: 245 245 245;
-  --color-ink: 245 245 245;
-  --ink-muted: 170 170 170;
-  --color-ink-500: 170 170 170;
-  --color-ink-900: 245 245 245;
   --navy: 220 220 220;
   --color-navy: 220 220 220;
   --color-navy-400: 230 230 230;
   --color-navy-700: 200 200 200;
-  --green: 47 168 106;
-  --color-green: 47 168 106;
-  --color-green-400: 62 196 128;
-  --color-black: 0 0 0;
-  --color-black-700: 26 26 26;
-  --color-black-900: 0 0 0;
-  --surface: 30 30 30;
-  --surface-card: 26 26 26;
-  --surface-muted: 36 36 36;
-  --surface-input: 36 36 36;
-  --border-faint: rgba(247, 243, 238, 0.09);
-  --shadow-card: 0 1px 2px rgb(0 0 0 / .3);
-  --shadow-float: 0 12px 40px rgb(0 0 0 / .5);
-  --frost: 14 14 14;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --cream: 14 14 14;
-  --color-cream: 14 14 14;
-  --color-cream-50: 14 14 14;
-  --color-cream-100: 32 32 32;
-  --ink: 245 245 245;
-  --color-ink: 245 245 245;
-  --ink-muted: 170 170 170;
-  --color-ink-500: 170 170 170;
-  --color-ink-900: 245 245 245;
   --navy: 220 220 220;
   --color-navy: 220 220 220;
   --color-navy-400: 230 230 230;
   --color-navy-700: 200 200 200;
-  --green: 47 168 106;
-  --color-green: 47 168 106;
-  --color-green-400: 62 196 128;
-  --color-black: 0 0 0;
-  --color-black-700: 26 26 26;
-  --color-black-900: 0 0 0;
-  --surface: 30 30 30;
-  --surface-card: 26 26 26;
-  --surface-muted: 36 36 36;
-  --surface-input: 36 36 36;
-  --border-faint: rgba(247, 243, 238, 0.09);
-  --shadow-card: 0 1px 2px rgb(0 0 0 / .3);
-  --shadow-float: 0 12px 40px rgb(0 0 0 / .5);
-  --frost: 14 14 14;
 }
 
 * { box-sizing: border-box; }

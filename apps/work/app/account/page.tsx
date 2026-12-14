@@ -58,7 +58,7 @@ export default function AccountPage() {
                 <div className="pv-row">
                   <span className="pv-well">{provider.kind === "company" ? <Building2 size={20} aria-hidden /> : <UserRound size={20} aria-hidden />}</span>
                   <span className="pv-row-text"><strong>{provider.companyName || provider.displayName}</strong><small>{[provider.kind === "company" ? "Company" : "Individual", provider.primaryField ? workCategoryLabel(provider.primaryField) : null].filter(Boolean).join(" · ")}</small></span>
-                  <span className={`wk-status ${verificationStatus === "verified" ? "good" : verificationStatus === "rejected" ? "bad" : ""}`}>{VERIFICATION_LABEL[verificationStatus] ?? verificationStatus}</span>
+                  <span className={`pv-badge ${verificationStatus === "verified" ? "pv-badge--green" : verificationStatus === "rejected" ? "pv-badge--red" : "pv-badge--gold"}`}>{VERIFICATION_LABEL[verificationStatus] ?? verificationStatus}</span>
                 </div>
                 <div className="pv-row">
                   <span className="pv-well"><Star size={20} aria-hidden /></span>
@@ -78,9 +78,9 @@ export default function AccountPage() {
             </section>
           )}
           {provider && !isOwner && (
-            <section className="wk-card">
+            <section className="pv-card pv-card--pad pv-card--stack">
               <p className="wk-sh-title">Company services</p>
-              <div className="wk-chips">{provider.services.map((s) => <span key={s.id} className="wk-chip sm is-on">{s.name}</span>)}</div>
+              <div className="pv-pills">{provider.services.map((s) => <span key={s.id} className="pv-pill pv-pill--sm is-on">{s.name}</span>)}</div>
             </section>
           )}
           <nav aria-label="Work account" className="pv-tiles">
@@ -110,17 +110,17 @@ export default function AccountPage() {
     <div className="wk-screen">
       <div className="wk-title-row">
         <IconCircle><UserRound className="h-[22px] w-[22px]" aria-hidden /></IconCircle>
-        <h1 className="wk-h1" style={{ marginTop: 0, fontSize: 28 }}>Account &amp; Settings</h1>
+        <h1 className="pv-title" style={{ marginTop: 0, fontSize: 28 }}>Account &amp; Settings</h1>
       </div>
 
-      <section className="wk-card" style={{ gap: 12 }}>
+      <section className="pv-card pv-card--pad pv-card--stack" style={{ gap: 12 }}>
         <div className="flex items-center gap-3.5">
           <span className="wk-avatar" aria-hidden>{initials}</span>
           <div className="min-w-0 flex-1">
             <p className="text-[21px] font-[750] leading-tight tracking-tight" style={{ overflowWrap: "anywhere" }}>{name}</p>
             <p className="mt-0.5 text-[15.5px] font-medium" style={{ color: "var(--wk-ink5)" }}>{user.phone || user.email}</p>
             {provider && (
-              <span className={`wk-status mt-2 ${verificationStatus === "verified" ? "good" : verificationStatus === "rejected" ? "bad" : ""}`}>
+              <span className={`pv-badge mt-2 ${verificationStatus === "verified" ? "pv-badge--green" : verificationStatus === "rejected" ? "pv-badge--red" : "pv-badge--gold"}`}>
                 {VERIFICATION_LABEL[verificationStatus] ?? verificationStatus}
               </span>
             )}
@@ -144,14 +144,14 @@ export default function AccountPage() {
       )}
 
       {provider && !isOwner && (
-        <section className="wk-card">
+        <section className="pv-card pv-card--pad pv-card--stack">
           <div className="wk-row">
             <IconCircle small><Wrench className="h-5 w-5" aria-hidden /></IconCircle>
             <p className="wk-sh-title">Company services</p>
           </div>
-          <div className="wk-chips">
+          <div className="pv-pills">
             {provider.services.map((s) => (
-              <span key={s.id} className="wk-chip sm is-on">
+              <span key={s.id} className="pv-pill pv-pill--sm is-on">
                 {s.name}
               </span>
             ))}
@@ -165,12 +165,12 @@ export default function AccountPage() {
         </section>
       )}
 
-      <Link href="/help" className="wk-card" style={{ flexDirection: "row", alignItems: "center", minHeight: 76, padding: "14px 18px" }}>
+      <Link href="/help" className="pv-card pv-card--pad pv-card--stack" style={{ flexDirection: "row", alignItems: "center", minHeight: 76, padding: "14px 18px" }}>
         <IconCircle small><LifeBuoy className="h-5 w-5" strokeWidth={1.9} aria-hidden /></IconCircle>
         <span className="flex-1 text-[19px] font-bold">Help &amp; support</span>
         <ChevronRight className="h-5 w-5 shrink-0" style={{ color: "var(--wk-ink5)" }} strokeWidth={1.9} aria-hidden />
       </Link>
-      <button type="button" onClick={logout} className="wk-btn">
+      <button type="button" onClick={logout} className="pv-button pv-button--block">
         <LogOut className="h-5 w-5" aria-hidden />
         Sign out
       </button>
@@ -309,7 +309,7 @@ function OwnerSettings({
 
   return (
     <div className="wk-stack" style={{ gap: 22 }}>
-      <div className="wk-seg grid2" role="tablist" aria-label="Settings sections">
+      <div className="filter-bar pv-tabs pv-tabs--grid" role="tablist" aria-label="Settings sections">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -332,7 +332,7 @@ function OwnerSettings({
       {savedMsg && <Banner tone="ok">{savedMsg}</Banner>}
 
       {tab === "profile" && (
-        <form onSubmit={saveProfile} className={`wk-card${hosted ? " wk-form-columns" : ""}`} style={{ gap: 12 }}>
+        <form onSubmit={saveProfile} className={`pv-card pv-card--pad pv-card--stack${hosted ? " wk-form-columns" : ""}`} style={{ gap: 12 }}>
           {hosted && <p className="wk-cap pz-full">Your name comes from your Provider profile. These are the details customers see on Work.</p>}
           {!hosted && <Field label={provider.kind === "company" ? "Contact person" : "Your full name"}>
             <input
@@ -380,7 +380,7 @@ function OwnerSettings({
             />
           </Field>
 
-          <button type="submit" disabled={busy} className="wk-btn primary">
+          <button type="submit" disabled={busy} className="pv-button pv-button--primary pv-button--block">
             {busy ? "Saving…" : "Save profile"}
           </button>
         </form>
@@ -404,7 +404,7 @@ function OwnerSettings({
             type="button"
             disabled={busy || serviceIds.length === 0}
             onClick={() => saveServices()}
-            className="wk-btn primary"
+            className="pv-button pv-button--primary pv-button--block"
           >
             {busy ? "Saving…" : "Save field & services"}
           </button>
@@ -424,7 +424,7 @@ function OwnerSettings({
             onRadiusChange={setServiceRadiusKm}
             onCoordsChange={(lat, lng) => setCoords({ lat, lng })}
           />
-          <button type="button" disabled={busy} onClick={() => saveZones()} className="wk-btn primary">
+          <button type="button" disabled={busy} onClick={() => saveZones()} className="pv-button pv-button--primary pv-button--block">
             {busy ? "Saving…" : "Save working zones"}
           </button>
         </div>
@@ -432,7 +432,7 @@ function OwnerSettings({
 
       {tab === "verification" && (
         <form onSubmit={saveVerification} className="wk-stack" style={{ gap: 22 }}>
-          <section className="wk-card">
+          <section className="pv-card pv-card--pad pv-card--stack">
             <CardHead
               icon={<ShieldCheck className="h-5 w-5" aria-hidden />}
               title={`Status: ${VERIFICATION_LABEL[verificationStatus] ?? verificationStatus}`}
@@ -464,7 +464,7 @@ function OwnerSettings({
             </Field>
           </div>
 
-          <button type="submit" disabled={busy} className="wk-btn primary">
+          <button type="submit" disabled={busy} className="pv-button pv-button--primary pv-button--block">
             {busy ? "Saving…" : "Save verification details"}
           </button>
         </form>

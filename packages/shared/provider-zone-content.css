@@ -1,7 +1,7 @@
 /*
  * Inside Peebee Provider, a zone's own screens follow the Provider app's design. Import after the zone's globals.css,
  * next to provider-chrome.css (header, drawer, nav and rail). Shared by the zones that sit in ProviderZoneShell:
- * Food first; Merchant still carries the same rules in its own globals.css from before this file existed.
+ * Merchant, Food and Work. Elements (buttons, cards, fields...) come from provider-ui.css.
  *
  * Tokens come from the zone's globals (cream canvas, surfaces, ink, gold, green). Headings use Roboto (--font-page-title).
  */
@@ -13,47 +13,48 @@ html:has(.pv-zone) body { font-family: var(--font-page-title), Roboto, system-ui
 .pv-zone-content :is(h2, h3) { letter-spacing: -.015em; }
 /* One calm weight for emphasis, as in Provider: 900 reads loud next to Provider's 750 headings. */
 .pv-zone-content :is(.font-black, .font-extrabold) { font-weight: 750; }
-/* Cards: white on the cream canvas, faint border, Provider's soft shadow. */
-.pv-zone-content .home-card { border-radius: var(--pv-radius-card, 22px); background: rgb(var(--surface-card)); box-shadow: var(--shadow-card); }
-/* Fields: one solid colour edge to edge (field-box). Compound fields put .field-box on the wrapper. */
-.pv-zone-content :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="color"], [type="submit"], [type="button"]), textarea, select) { border-color: transparent; background-color: rgb(var(--surface-input)); }
-.pv-zone-content :is(input, textarea, select):focus-visible { border-color: transparent; box-shadow: 0 0 0 3px rgb(var(--color-gold) / .45); outline: none; }
-.pv-zone-content .field-box { background: rgb(var(--surface-input)); }
-.pv-zone-content .field-box :is(input, textarea, select) { background: transparent; box-shadow: none; }
+/* Cards, fields and choices inside zones take the kit's look (provider-ui.css): legacy markup that has not moved to
+   pv-* classes yet is mapped here so it still matches. */
+.pv-zone-content .home-card { border: 1px solid var(--border-faint); border-radius: var(--radius-card); background: rgb(var(--surface-card)); box-shadow: var(--shadow-card); }
+.pv-zone-content :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="color"], [type="submit"], [type="button"]), textarea, select):not(.filter-search-input, .field-box *, .pv-field-box *) { border: 1px solid var(--border-faint); background-color: rgb(var(--surface-input)); color: rgb(var(--color-ink)); }
+.pv-zone-content :is(input, textarea, select):not(.filter-search-input, .field-box *, .pv-field-box *):focus { outline: none; border-color: rgb(var(--color-gold)); box-shadow: 0 0 0 3px rgb(var(--color-gold) / .18); }
+.pv-zone-content .field-box { border: 1px solid var(--border-faint); background: rgb(var(--surface-input)); }
+.pv-zone-content .field-box:focus-within { border-color: rgb(var(--color-gold)); box-shadow: 0 0 0 3px rgb(var(--color-gold) / .18); }
+.pv-zone-content .field-box :is(input, textarea, select) { border: 0; background: transparent; box-shadow: none; }
 .pv-zone-content .min-h-dvh { min-height: 0; }
 /* The legacy zone banner and workspace overview belong to the old header; ProviderZoneShell replaces both. */
 .pv-zone .provider-workspace-overview { display: none; }
-/* Selected options: a gold ring, never a checkmark. */
-.pv-zone-content [role="radio"][aria-checked="true"], .pv-zone-content [aria-pressed="true"].pv-choice { box-shadow: 0 0 0 2px rgb(var(--color-gold)); }
 :root[data-theme] .pv-zone .customer-header { color: #fff; border-bottom-color: transparent; }
-.pv-zone .pv-choices { display: grid; gap: 10px; }
-.pv-zone .pv-choice { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border: 1.5px solid var(--border-faint); border-radius: 20px; background: rgb(var(--surface-card)); text-align: start; cursor: pointer; }
-.pv-zone .pv-choice:is([aria-checked="true"], :has(input:checked)) { border-color: rgb(var(--color-gold)); background: rgb(var(--color-gold) / .09); box-shadow: 0 0 0 3px rgb(var(--color-gold) / .14); }
-.pv-zone .pv-choice input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
-.pv-zone .pv-choice:has(input:focus-visible) { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
 
-/* ---- Page kit: one column on phones; a wider sheet on tablets (700–1099px); side panels and splits from 768px; Provider widths on desktop. ---- */
+/* ---- Legacy utility bridge -------------------------------------------------------------------------------------
+   Older Merchant and Food screens still style some elements with Tailwind utilities. Inside Provider those elements are
+   drawn with the kit's values (provider-ui.css) so they match the migrated screens: capsule buttons, one card radius,
+   the kit's info boxes and badges. New code uses pv-* classes or @peebee/shared/provider-ui directly. */
+.pv-zone-content :is(button, a)[class*="bg-gold"]:not([class*="bg-gold/"], [role="tab"], [role="switch"], .pv-button, .pv-pill, .select-card) {
+  border-radius: var(--radius-capsule); background-color: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); font-weight: 700;
+  transition: background-color .16s ease, box-shadow .16s ease, transform .12s ease;
+}
+.pv-zone-content :is(button, a)[class*="bg-gold"][class*="w-full"]:not([class*="bg-gold/"], [role="tab"], .pv-button) { min-height: 48px; }
+.pv-zone-content :is(button, a)[class*="bg-gold"]:not([class*="bg-gold/"], [role="tab"], [role="switch"], .pv-button, .pv-pill, .select-card):hover:not(:disabled) { background-color: rgb(var(--color-gold-400)); box-shadow: var(--shadow-glow-gold); }
+.pv-zone-content :is(button, a)[class*="bg-gold"]:disabled { opacity: .5; box-shadow: none; cursor: not-allowed; }
+.pv-zone-content :is(button, a)[class*="bg-gold/1"]:not([role="tab"], .pv-pill), .pv-zone-content :is(button, a)[class*="bg-gold/2"]:not([role="tab"], .pv-pill) { border-radius: var(--radius-capsule); background-color: rgb(var(--color-gold) / .15); color: rgb(var(--color-ink)); font-weight: 700; }
+.pv-zone-content :is(button, a)[class*="bg-gold/1"]:not([role="tab"], .pv-pill):hover, .pv-zone-content :is(button, a)[class*="bg-gold/2"]:not([role="tab"], .pv-pill):hover { background-color: rgb(var(--color-gold) / .25); }
+.pv-zone-content :is(button, a):is([class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-lg"])[class*="border"]:not([role="tab"], .pv-button, .pv-pill, .select-card, .pv-choice, [class*="bg-gold"], [class*="w-11"], [class*="w-10"], [class*="w-12"]) { border-radius: var(--radius-capsule); font-weight: 700; }
+.pv-zone-content :is(div, section, article, li, form):is(.rounded-2xl, .rounded-3xl, [class*="rounded-[2"])[class*="border"]:not(.pv-field-box, .field-box, .pv-info, .filter-bar) { border-radius: var(--radius-card); border-color: var(--border-faint); }
+.pv-zone-content :is(div, p, section)[class*="bg-red-"]:is([class*="bg-red-50"], [class*="/10"], [class*="/40"]) { border: 1px solid rgb(var(--color-danger) / .4); border-radius: var(--radius-md); background: rgb(var(--color-danger) / .1); color: rgb(var(--color-ink)); }
+.pv-zone-content :is(div, p, section)[class*="bg-gold/10"]:not(button, a) { border-radius: var(--radius-md); }
+.pv-zone-content span.rounded-full:is([class*="text-xs"], [class*="text-[10px]"], [class*="text-[11px]"]):is([class*="bg-"]):not([class*="h-"], [class*="w-"]) { display: inline-flex; align-items: center; min-height: 24px; padding-inline: 10px; font-size: 12.5px; font-weight: 700; }
+.pv-zone-content .filter-bar[class*="rounded-2xl"] { border-radius: 20px; background: rgb(var(--color-cream-100)); padding: 5px; }
+
+/* ---- Page kit: one column on phones; a wider sheet on tablets (768–1099px); side panels and splits from 768px; Provider widths on desktop. ---- */
 .pz-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; padding: 18px 16px 24px; }
 .pz-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; }
-.pz-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.pz-head > :first-child { min-width: 0; flex: 1; }
-.pz-title { margin: 0; font-size: 30px; font-weight: 750; letter-spacing: -.025em; line-height: 1.15; }
-.pz-kicker { margin: 0 0 2px; color: rgb(var(--ink-muted, var(--color-ink-500))); font-size: 14px; font-weight: 600; }
 .pz-detail { display: none; }
 .pz-form { display: grid; gap: 14px; padding: 20px; }
 .pz-form-group { display: grid; gap: 14px; align-content: start; min-width: 0; }
 .pz-form-head { display: flex; align-items: center; gap: 12px; padding-top: 4px; }
-.pz-field { display: grid; gap: 6px; font-size: 14px; font-weight: 650; }
-.pz-field small { color: rgb(var(--ink-muted, var(--color-ink-500))); font-size: 12.5px; font-weight: 500; }
-.pz-field :is(input, select, textarea) { min-height: 48px; width: 100%; border: 0; border-radius: 16px; padding: 12px 16px; background: rgb(var(--surface-input)); font-size: 15px; font-weight: 500; color: inherit; }
-.pz-field textarea { min-height: 96px; }
-.pz-balance { display: grid; gap: 4px; padding: 20px; border-radius: var(--pv-radius-card, 22px); background: #0A0A0A; color: #fff; }
-.pz-balance-label { margin: 0; color: rgb(255 255 255 / .68); font-size: 14px; }
-.pz-balance-amount { margin: 0 0 2px; font-size: 34px; font-weight: 750; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
-.pz-balance-meta { margin: 0; color: rgb(255 255 255 / .68); font-size: 14px; font-variant-numeric: tabular-nums; }
-:root[data-theme="dark"] .pz-balance { border: 1px solid var(--border-faint); }
 /* Wider layouts only inside the Provider shell; a standalone zone app keeps its phone-width column. */
-@media (min-width: 700px) and (max-width: 1099px) {
+@media (min-width: 768px) and (max-width: 1099px) {
   .pv-zone.customer-chrome .customer-content-shell { width: min(calc(100% - 24px), 980px); }
   .pv-zone.customer-chrome .customer-header > div:first-child { max-width: 980px; }
   .pv-zone .pz-page { padding: 24px 24px 32px; }
@@ -77,7 +78,6 @@ html:has(.pv-zone) body { font-family: var(--font-page-title), Roboto, system-ui
 @media (min-width: 1100px) {
   .pv-zone .pz-page { max-width: 1120px; margin-inline: auto; padding: 28px clamp(20px, 3vw, 40px) 40px; }
   .pv-zone .pz-page.pz-narrow { max-width: 780px; }
-  .pv-zone .pz-title { font-size: 34px; }
   .pv-zone .pv-main { max-width: 1100px; }
   .pv-zone .pv-main.pv-narrow { max-width: 760px; }
 }

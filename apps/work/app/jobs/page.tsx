@@ -64,14 +64,14 @@ export default function JobsPage() {
         {jobs === null && !error && (
           <div role="status" className="grid gap-3"><span className="sr-only">Loading jobs…</span>{[0, 1, 2].map((n) => <div key={n} aria-hidden className="h-24 animate-pulse rounded-3xl bg-[rgb(var(--surface-muted))]" />)}</div>
         )}
-        {jobs && shownJobs.length === 0 && <p className="wk-empty">{jobs.length ? "No jobs match." : "No jobs yet"}</p>}
+        {jobs && shownJobs.length === 0 && <p className="pv-card pv-empty-state">{jobs.length ? "No jobs match." : "No jobs yet"}</p>}
         {visible.map((j) => (
           <Link key={j.id} href={`/jobs/${j.id}`}
             onClick={(event) => {
               // Wide screens show the job beside the list first; a second click opens it.
               if (providerHosted && window.matchMedia("(min-width: 768px)").matches && selected?.id !== j.id) { event.preventDefault(); setSelectedId(j.id); }
             }}
-            className={`home-card wk-job-card flex items-start justify-between gap-3 !p-4 transition active:scale-[0.99]${providerHosted && selected?.id === j.id ? " is-selected" : ""}`}>
+            className={`home-card wk-job-card flex items-start justify-between gap-3 !p-4 transition active:scale-[0.99]${providerHosted && selected?.id === j.id ? " pv-card--selected" : ""}`}>
             <div className="min-w-0 space-y-1">
               <p className="truncate text-xl font-black text-ink">{j.service.name}</p>
               <p className="truncate text-base font-medium text-ink-500">{j.area || j.address}</p>
@@ -87,7 +87,7 @@ export default function JobsPage() {
       {providerHosted && (
         <aside className="pz-detail" aria-label="Selected job">
           {selected ? (
-            <section className="wk-card">
+            <section className="pv-card pv-card--pad pv-card--stack">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0"><p className="pz-kicker">#{selected.id.slice(-6).toUpperCase()}</p><h2 className="text-xl font-bold">{selected.service.name}</h2></div>
                 <StatusBadge status={selected.status} />
@@ -98,9 +98,9 @@ export default function JobsPage() {
               <div className="wk-total"><span>You earn about</span><b>{ugx(estimatedEarnings(selected))}</b></div>
               {selected.customer && <p className="wk-dl"><b>Customer:</b> {selected.customer.name}</p>}
               {selected.workerName && <p className="wk-dl"><b>Assigned to:</b> {selected.workerName}</p>}
-              <Link href={`/jobs/${selected.id}`} className="wk-btn primary">Open job</Link>
+              <Link href={`/jobs/${selected.id}`} className="pv-button pv-button--primary pv-button--block">Open job</Link>
             </section>
-          ) : <p className="wk-empty">Select a job to see it here.</p>}
+          ) : <p className="pv-card pv-empty-state">Select a job to see it here.</p>}
         </aside>
       )}
     </div>

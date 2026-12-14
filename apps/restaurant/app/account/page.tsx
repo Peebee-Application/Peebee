@@ -265,10 +265,8 @@ export default function AccountPage() {
                 <span className="pv-well"><Clock size={20} aria-hidden /></span>
                 <span className="pv-row-text"><strong>{STATUS_LABEL[restaurant.status]}</strong><small>{hours}</small></span>
                 {restaurant.status === "active" && (
-                  <button type="button" role="switch" aria-checked={!!restaurant.is_open} aria-label={`${restaurant.name} accepting new orders`} disabled={busy}
-                    onClick={() => void toggleOpen(!restaurant.is_open)} className="food-switch">
-                    <span>{restaurant.is_open ? "Open" : "Closed"}</span><span aria-hidden className="food-switch-track"><span /></span>
-                  </button>
+                  <span className="pv-toggle-row"><span className="pv-row-trail">{restaurant.is_open ? "Open" : "Closed"}</span><button type="button" role="switch" aria-checked={!!restaurant.is_open} aria-label={`${restaurant.name} accepting new orders`} disabled={busy}
+                    onClick={() => void toggleOpen(!restaurant.is_open)} className="pv-toggle" /></span>
                 )}
               </div>
               {restaurant.status === "pending_approval" && <p className="pv-row text-sm text-ink-500">An admin needs to approve your food business before customers can see it.</p>}

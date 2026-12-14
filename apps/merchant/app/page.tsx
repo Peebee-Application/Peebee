@@ -58,12 +58,12 @@ export default function DashboardPage() {
     {merchant.environment === "sandbox" && <p className="pv-note">Test mode · no real money moves</p>}
     {merchant.status !== "active" && <Link href="/account" className="pv-card pv-row"><span className="pv-well"><AlertCircle size={22} aria-hidden /></span><span className="pv-row-text"><strong>Application {merchant.status.replaceAll("_", " ")}</strong><small>Complete verification</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>}
 
-    {!cashier ? <section className="mx-balance mx-left" aria-label="Balance">
-      <p className="mx-balance-label">Available to settle</p>
-      <p className="mx-balance-amount">{ugx(balance?.available ?? 0)}</p>
-      <p className="mx-balance-meta">Held {ugx(balance?.held ?? 0)} · Settling {ugx(balance?.settling ?? 0)}</p>
+    {!cashier ? <section className="pv-balance mx-left" aria-label="Balance">
+      <p className="pv-balance-label">Available to settle</p>
+      <p className="pv-balance-amount">{ugx(balance?.available ?? 0)}</p>
+      <p className="pv-balance-meta">Held {ugx(balance?.held ?? 0)} · Settling {ugx(balance?.settling ?? 0)}</p>
       <Link href="/wallet" className="pv-button pv-button--primary pv-button--block"><ArrowDownToLine size={18} aria-hidden />Withdraw</Link>
-    </section> : <section className="mx-balance mx-left"><p className="mx-balance-label">Cashier</p><p className="mx-balance-title">Confirm payments for your outlet</p></section>}
+    </section> : <section className="pv-balance mx-left"><p className="pv-balance-label">Cashier</p><p className="pv-balance-title">Confirm payments for your outlet</p></section>}
 
     {pending.length > 0 && <Link href="/payments" className="pv-card pv-row mx-left"><span className="pv-well"><ShieldCheck size={22} aria-hidden /></span><span className="pv-row-text"><strong>{pending.length} payment{pending.length === 1 ? "" : "s"} to confirm</strong><small>Tap to review</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>}
 

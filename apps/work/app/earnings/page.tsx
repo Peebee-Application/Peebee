@@ -45,10 +45,10 @@ export default function EarningsPage() {
   const field = "min-h-14 w-full rounded-2xl px-4 text-lg";
   const big = "min-h-14 w-full rounded-full bg-gold px-4 text-lg font-bold text-ink-gold disabled:opacity-50";
   const wallet = data && (data.workWalletReady ? (
-    <section className="pz-balance" aria-label="Work wallet">
-      <p className="pz-balance-label">Work wallet</p>
-      <p className="pz-balance-amount">{ugx(data.workWalletBalance)}</p>
-      <p className="pz-balance-meta">Confirmed customer payments for your provider profile. Your personal Peebee wallet stays separate.</p>
+    <section className="pv-balance" aria-label="Work wallet">
+      <p className="pv-balance-label">Work wallet</p>
+      <p className="pv-balance-amount">{ugx(data.workWalletBalance)}</p>
+      <p className="pv-balance-meta">Confirmed customer payments for your provider profile. Your personal Peebee wallet stays separate.</p>
     </section>
   ) : <p className="home-card p-5 text-sm text-ink-500">Work-wallet separation is pending migration 0175. Until it is applied, provider earnings continue to use the existing personal wallet balance.</p>);
   const move = data && data.workWalletReady && (!data.personalWalletActive && data.personalWalletActivationAvailable || data.personalWalletActive && data.providerWalletTransfersEnabled) && (
@@ -71,12 +71,12 @@ export default function EarningsPage() {
         <>
           <div className="pz-side pz-col">{wallet}{move}</div>
           <div className="pz-col">
-            <div className="wk-stats">
-              <div className="wk-stats-wide"><span>Paid · {data.paidJobs} {data.paidJobs === 1 ? "job" : "jobs"}</span><strong>{ugx(data.paidUgx)}</strong></div>
-              <div><span>Coming up</span><strong>{ugx(data.upcomingUgx)}</strong></div>
-              <div><span>Booked or waiting</span><strong>{data.upcomingJobs} {data.upcomingJobs === 1 ? "job" : "jobs"}</strong></div>
-              <div><span>Jobs completed</span><strong>{data.jobsCompleted}</strong></div>
-              <div><span>Average paid job</span><strong>{data.paidJobs ? ugx(data.paidUgx / data.paidJobs) : "—"}</strong></div>
+            <div className="pv-stats">
+              <div className="pv-stat pv-stat--wide pv-stat--ink"><span>Paid · {data.paidJobs} {data.paidJobs === 1 ? "job" : "jobs"}</span><strong>{ugx(data.paidUgx)}</strong></div>
+              <div className="pv-stat"><span>Coming up</span><strong>{ugx(data.upcomingUgx)}</strong></div>
+              <div className="pv-stat"><span>Booked or waiting</span><strong>{data.upcomingJobs} {data.upcomingJobs === 1 ? "job" : "jobs"}</strong></div>
+              <div className="pv-stat"><span>Jobs completed</span><strong>{data.jobsCompleted}</strong></div>
+              <div className="pv-stat"><span>Average paid job</span><strong>{data.paidJobs ? ugx(data.paidUgx / data.paidJobs) : "—"}</strong></div>
             </div>
             <p className="text-base text-ink-500">Paid earnings reflect jobs the customer confirmed.</p>
           </div>

@@ -17,7 +17,7 @@ export default function TeamPage() {
   const load = useCallback(() => api.workStaff().then((r) => setStaff(r.staff)).catch((e) => setError(errorMessage(e))), []);
   useEffect(() => { if (isOwner) load(); }, [isOwner, load]);
 
-  if (!provider || provider.kind !== "company" || !isOwner) return <p className="wk-empty m-4">Teams are for company accounts.</p>;
+  if (!provider || provider.kind !== "company" || !isOwner) return <p className="pv-card pv-empty-state m-4">Teams are for company accounts.</p>;
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
