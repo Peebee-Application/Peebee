@@ -1,12 +1,16 @@
+@import "../../../packages/shared/filter-bar.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Peebee brand tokens: cream canvas, white cards, ink text, gold for primary actions and selection, green for approval. */
 :root {
   color-scheme: light;
-  --cream: 255 255 255;
-  --color-cream: 255 255 255;
-  --color-cream-50: 255 255 255;
-  --color-cream-100: 245 245 245;
+  --cream: 247 243 238;
+  --color-cream: 247 243 238;
+  --color-cream-50: 247 243 238;
+  --color-cream-100: 238 232 222;
   --ink: 10 10 10;
   --color-ink: 10 10 10;
   --ink-muted: 92 102 112;
@@ -30,87 +34,24 @@
   --color-black-900: 10 10 10;
   --surface: 255 255 255;
   --surface-card: 255 255 255;
-  --surface-muted: 242 242 242;
-  --surface-input: 255 255 255;
-  --border-faint: rgba(10, 10, 10, 0.08);
-  --customer-nav-content-gap: calc(88px + env(safe-area-inset-bottom));
+  --surface-muted: 240 235 227;
+  --surface-input: 238 232 222;
+  --border-faint: rgba(10, 10, 10, 0.07);
+  --shadow-card: 0 1px 2px rgb(10 10 10 / .04), 0 6px 20px rgb(10 10 10 / .05);
+  --shadow-float: 0 12px 40px rgb(10 10 10 / .14);
+  --frost: 247 243 238;
+  --pv-radius-card: 22px;
+  --pv-rail: 264px;
+  --pv-focus: 0 0 0 3px rgb(var(--color-gold) / .45);
+  --customer-nav-content-gap: calc(96px + env(safe-area-inset-bottom));
 }
-* { box-sizing: border-box; }
-body { margin: 0; background: rgb(var(--cream)); color: rgb(var(--ink)); line-height: 1.55; }
-button, input { font: inherit; }
-button, a { -webkit-tap-highlight-color: transparent; }
-button { cursor: pointer; }
-button:disabled { cursor: wait; opacity: .6; }
-a { color: inherit; }
-button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid rgb(var(--gold)); outline-offset: 4px; }
-.app > header { position: sticky; top: 0; z-index: 2; display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: max(18px, env(safe-area-inset-top)) 20px 18px; background: rgb(var(--cream)); border-bottom: 1px solid rgb(var(--ink) / .1); }
-.brand { font-size: 26px; font-weight: 800; letter-spacing: -1.5px; text-decoration: none; white-space: nowrap; }
-.brand span { display: block; font-size: 11px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; }
-.switch { border: 0; background: rgb(var(--surface-muted)); padding: 12px; border-radius: 24px; font-size: 13px; }
-.app > main { max-width: 920px; margin: auto; padding: 34px 20px calc(110px + env(safe-area-inset-bottom)); }
-h1 { margin: 12px 0 20px; font-size: clamp(32px, 7vw, 52px); line-height: 1.06; letter-spacing: -1.8px; }
-h2 { font-size: 18px; margin: 0 0 10px; }
-p { line-height: 1.6; }
-.eyebrow { color: rgb(var(--ink) / .65); font-size: 11px; font-weight: 700; letter-spacing: 1.8px; }
-.muted { color: rgb(var(--ink) / .65); line-height: 1.6; }
-.small { font-size: 13px; }
-.service-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 28px; }
-.service { display: flex; flex-direction: column; gap: 12px; text-align: left; background: rgb(var(--surface-muted)); color: inherit; border: 2px solid transparent; border-radius: 20px; padding: 20px; }
-.service[aria-pressed="true"] { border-color: rgb(var(--gold)); }
-.service-name { display: flex; justify-content: space-between; gap: 10px; font-size: 18px; font-weight: 700; }
-.service-status { margin-top: auto; font-size: 12px; font-weight: 700; }
-.auth { max-width: 420px; margin: auto; }
-form { display: grid; gap: 18px; margin-top: 30px; }
-label { display: grid; gap: 8px; font-size: 14px; font-weight: 600; }
-input { width: 100%; background: rgb(var(--surface-input)); color: inherit; border: 0; border-radius: 14px; padding: 16px; }
-.primary { display: block; border: 0; border-radius: 16px; background: rgb(var(--gold)); color: rgb(var(--ink)); padding: 17px 20px; font-weight: 700; text-align: center; text-decoration: none; }
-.text-button { display: block; border: 0; background: transparent; color: inherit; padding: 18px 0; text-decoration: underline; }
-.notice { background: rgb(var(--surface-muted)); border-radius: 16px; padding: 18px; margin: 20px 0; }
-.notice p { margin-bottom: 0; }
-.account-list { display: grid; gap: 12px; margin-top: 28px; }
-.account-card { border: 1px solid rgb(var(--ink) / .15); border-radius: 18px; padding: 20px; }
-.account-card p { margin-bottom: 0; text-transform: capitalize; }
-nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; gap: 6px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: rgb(var(--cream)); border-top: 1px solid rgb(var(--ink) / .1); }
-nav button { max-width: 220px; min-height: 48px; flex: 1; border: 0; border-radius: 14px; background: transparent; color: inherit; font-size: 13px; }
-nav button[aria-current="page"] { background: rgb(var(--gold)); font-weight: 700; }
-.app nav > div { display:flex; max-width:660px; width:100%; padding:6px; }
-@media (max-width: 420px) { .service { padding: 16px; } .service-name { font-size: 16px; } .service .muted { font-size: 13px; } }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --cream: 14 14 14;
-    --color-cream: 14 14 14;
-    --color-cream-50: 14 14 14;
-    --color-cream-100: 26 26 26;
-    --ink: 245 245 245;
-    --color-ink: 245 245 245;
-    --ink-muted: 170 170 170;
-    --color-ink-500: 170 170 170;
-    --color-ink-900: 245 245 245;
-    --navy: 220 220 220;
-    --color-navy: 220 220 220;
-    --color-navy-400: 230 230 230;
-    --color-navy-700: 200 200 200;
-    --green: 47 168 106;
-    --color-green: 47 168 106;
-    --color-green-400: 62 196 128;
-    --color-black: 0 0 0;
-    --color-black-700: 26 26 26;
-    --color-black-900: 0 0 0;
-    --surface: 30 30 30;
-    --surface-card: 30 30 30;
-    --surface-muted: 39 39 39;
-    --surface-input: 36 36 36;
-    --border-faint: rgba(247, 243, 238, 0.1);
-  }
-}
-
-:root[data-theme="dark"] {
   color-scheme: dark;
   --cream: 14 14 14;
   --color-cream: 14 14 14;
   --color-cream-50: 14 14 14;
-  --color-cream-100: 26 26 26;
+  --color-cream-100: 32 32 32;
   --ink: 245 245 245;
   --color-ink: 245 245 245;
   --ink-muted: 170 170 170;
@@ -127,14 +68,70 @@ nav button[aria-current="page"] { background: rgb(var(--gold)); font-weight: 700
   --color-black-700: 26 26 26;
   --color-black-900: 0 0 0;
   --surface: 30 30 30;
-  --surface-card: 30 30 30;
-  --surface-muted: 39 39 39;
+  --surface-card: 26 26 26;
+  --surface-muted: 36 36 36;
   --surface-input: 36 36 36;
-  --border-faint: rgba(247, 243, 238, 0.1);
+  --border-faint: rgba(247, 243, 238, 0.09);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-float: 0 12px 40px rgb(0 0 0 / .5);
+  --frost: 14 14 14;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --cream: 14 14 14;
+  --color-cream: 14 14 14;
+  --color-cream-50: 14 14 14;
+  --color-cream-100: 32 32 32;
+  --ink: 245 245 245;
+  --color-ink: 245 245 245;
+  --ink-muted: 170 170 170;
+  --color-ink-500: 170 170 170;
+  --color-ink-900: 245 245 245;
+  --navy: 220 220 220;
+  --color-navy: 220 220 220;
+  --color-navy-400: 230 230 230;
+  --color-navy-700: 200 200 200;
+  --green: 47 168 106;
+  --color-green: 47 168 106;
+  --color-green-400: 62 196 128;
+  --color-black: 0 0 0;
+  --color-black-700: 26 26 26;
+  --color-black-900: 0 0 0;
+  --surface: 30 30 30;
+  --surface-card: 26 26 26;
+  --surface-muted: 36 36 36;
+  --surface-input: 36 36 36;
+  --border-faint: rgba(247, 243, 238, 0.09);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-float: 0 12px 40px rgb(0 0 0 / .5);
+  --frost: 14 14 14;
 }
 
-.creator-provider-content { max-width: 760px; margin-inline: auto; padding: 18px 16px calc(100px + env(safe-area-inset-bottom)); }
-.creator-provider-content .page-title { font-size: 1.65rem; font-weight: 800; letter-spacing: -.02em; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+/* Same family as the customer app: Roboto (variable 100–900) via --font-page-title. */
+body { margin: 0; min-height: 100dvh; background: rgb(var(--cream)); color: rgb(var(--ink)); font-family: var(--font-page-title), Roboto, system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.5; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+a { color: inherit; }
+h1, h2, h3 { font-family: var(--font-page-title), Roboto, system-ui, sans-serif; }
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible { outline: none; box-shadow: var(--pv-focus); }
+
+/* Single fill, edge to edge (AGENTS.md UI rules). Compound fields put .field-box on the wrapper. */
+input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"])), textarea, select { background: rgb(var(--surface-input)); border: 0; border-radius: 999px; padding: 13px 18px; width: 100%; }
+textarea { border-radius: 18px; }
+.field-box { background: rgb(var(--surface-input)); border-radius: 999px; }
+.field-box :is(input, textarea, select) { background: transparent; border-radius: 0; padding-inline: 0; }
+.field-box:focus-within { box-shadow: var(--pv-focus); }
+.field-box :is(input, textarea, select):focus-visible { box-shadow: none; }
+
+/* Creator Studio inside the provider shell */
+.creator-provider-content { max-width: 760px; margin-inline: auto; padding: 18px 16px calc(110px + env(safe-area-inset-bottom)); }
+.creator-provider-content .page-title { font-family: var(--font-page-title), Roboto, sans-serif; font-size: 30px; font-weight: 750; letter-spacing: -.025em; line-height: 1.15; }
+@media (max-width: 374px) { .creator-provider-content .page-title { font-size: 28px; } }
 .creator-provider-content .field-box { background: rgb(var(--surface-input)); }
 .creator-provider-content .field-box :is(input, textarea, select) { background: transparent; }
 .creator-provider-content input:is([type="checkbox"], [type="radio"]) { width: revert-layer; padding: 0; }
