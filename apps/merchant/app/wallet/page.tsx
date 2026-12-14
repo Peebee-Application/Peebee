@@ -85,10 +85,11 @@ export default function WalletPage() {
 
   const input = "min-h-14 w-full rounded-xl border border-[var(--border-faint)] px-4 text-lg";
   const big = "min-h-14 w-full rounded-full bg-gold text-lg font-bold text-ink-gold disabled:opacity-50";
-  if (!maySettle) return <div className="space-y-4 px-4 pb-6 pt-5"><h1 className="text-3xl font-black">Wallet</h1><p className="home-card text-lg">Only the business owner or finance team can see balances and withdraw.</p></div>;
-  if (error || !balance) return <div className="space-y-4 px-4 pb-6 pt-5"><h1 className="text-3xl font-black">Wallet</h1><p role="status" className="text-lg">{error || "Loading balances…"}</p>{error && <button className="min-h-14 rounded-full border border-gold px-6 text-lg font-bold" onClick={() => void load().catch(cause => setError(errorMessage(cause)))}>Try again</button>}</div>;
-  return <div className="space-y-4 px-4 pb-6 pt-5">
-    <header><h1 className="text-3xl font-black">Wallet</h1></header>
+  if (!maySettle) return <div className="mx-page pv-narrow"><h1 className="mx-page-title">Wallet</h1><p className="home-card text-lg">Only the business owner or finance team can see balances and withdraw.</p></div>;
+  if (error || !balance) return <div className="mx-page"><h1 className="mx-page-title">Wallet</h1><p role="status" className="text-lg">{error || "Loading balances…"}</p>{error && <button className="min-h-14 rounded-full border border-gold px-6 text-lg font-bold" onClick={() => void load().catch(cause => setError(errorMessage(cause)))}>Try again</button>}</div>;
+  return <div className="mx-page mx-page--split">
+    <header><h1>Wallet</h1></header>
+    <div className="mx-col mx-side">
     <section className="rounded-[24px] border border-white/10 bg-black-900 p-5 text-center text-white dark:bg-black-900" aria-label="Balance">
       <WalletCards className="mx-auto h-8 w-8 text-gold" aria-hidden />
       <p className="mt-1 text-4xl font-black tabular-nums">{ugx(balance?.available ?? 0)}</p>
@@ -106,6 +107,8 @@ export default function WalletPage() {
     </section>}
     {settlement && <section className="home-card flex items-center gap-3">{settlement.status === "successful" ? <CheckCircle2 className="h-7 w-7 text-green" /> : <Loader2 className="h-7 w-7 animate-spin text-gold" />}<div><p className="text-lg font-bold capitalize">Withdrawal {settlement.status}</p><p className="text-base text-ink-500">Do not retry a pending transfer.</p></div></section>}
 
+    </div>
+    <div className="mx-col">
     <TabBar label="Wallet" active={tab} onChange={setTab} tabs={[{ id: "withdraw", label: "Withdraw", icon: ArrowDownToLine }, { id: "history", label: "History", icon: History, count: history.length }]} />
 
     {tab === "withdraw" && (!verified
@@ -130,5 +133,6 @@ export default function WalletPage() {
       {history.slice(0, 10).map((item) => <div key={item.id} className="flex items-center justify-between gap-3 border-t border-[var(--border-faint)] pt-3 first:border-0 first:pt-0"><span><span className="block text-lg font-semibold capitalize">{item.mode ?? "withdrawal"}</span><span className="block text-base text-ink-500">{item.status}</span></span><strong className="text-lg tabular-nums">{ugx(item.amount)}</strong></div>)}
       {history.length === 0 && <p className="py-4 text-center text-lg text-ink-500">Nothing yet</p>}
     </section>}
+    </div>
   </div>;
 }

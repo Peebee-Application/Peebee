@@ -1,7 +1,8 @@
 "use client";
 
-import { BadgeCheck, Camera, Check, Eye, EyeOff, ImageOff, KeyRound, Lock, Mail, Phone, UserRound } from "lucide-react";
-import { useRef, useState } from "react";
+import { BadgeCheck, Camera, Check, Eye, EyeOff, ImageOff, KeyRound, Lock, Mail, UserRound } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { AccountFrame, Avatar, ErrorNote, GRow, Group, RolePill, readFlash, setFlash, useBack, useUserPhoto } from "../../../components/account/AccountUI";
 import { BottomSheet } from "../../../components/store/BottomSheet";
 import { PageHeader, fieldCls, labelCls } from "../../../components/store/StoreUI";
@@ -22,6 +23,17 @@ function SaveButton({ busy, label = "Save", testId, form, disabled = false }: { 
 }
 
 export default function ProfilePage() {
+  // Inside Peebee Provider the one Provider profile owns name, photo, email and password.
+  if (providerHosted) return <ProviderProfileRedirect />;
+  return <StandaloneProfile />;
+}
+
+function ProviderProfileRedirect() {
+  useEffect(() => { window.location.replace("/?tab=account"); }, []);
+  return <div className="pv-main pv-narrow"><p role="status" className="pv-card pv-empty-card">Opening your Provider profile…</p></div>;
+}
+
+function StandaloneProfile() {
   const { user, merchant, updateUser, setSession } = useAuth();
   const back = useBack("/account");
   const [photoVersion, setPhotoVersion] = useState(0);
@@ -98,7 +110,6 @@ export default function ProfilePage() {
 
       <Group testId="profile-details">
         <GRow icon={UserRound} label="Name" value={user.name} trail="edit" onClick={() => { setName(user.name); setSheetError(""); setSheet("name"); }} testId="profile-edit-name" />
-        {user.phone && <GRow icon={Phone} label="Phone" value={<>{user.phone}{user.phoneVerifiedAt && verified}</>} trail="lock" testId="profile-phone" />}
         {user.email && <GRow icon={Mail} label="Email" value={<span className="break-all">{user.email}{user.emailVerifiedAt && verified}</span>} trail="lock" testId="profile-email" />}
       </Group>
       <Group>

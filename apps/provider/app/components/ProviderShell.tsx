@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeftRight, ArrowRight, ChevronLeft, ChevronRight, CircleHelp, Clapperboard, Home, LayoutGrid, Menu, Plus, Settings, ShieldCheck, UserRound, X, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, ChevronRight, CircleHelp, Clapperboard, Home, LayoutGrid, Menu, Plus, Settings, ShieldCheck, UserRound, X, type LucideIcon } from "lucide-react";
 import type { ProviderAccount, ProviderDirectory, ProviderType } from "@peebee/shared/provider-workspaces";
 import { PROVIDER_WORKSPACE_KEY } from "@peebee/shared/provider-path";
 import { api, TOKEN_KEY } from "../../lib/api";
 import { watchSystemTheme } from "../../lib/theme";
+import { GoldTrack } from "@peebee/shared/provider-nav";
 import { SERVICE_META, SERVICE_ORDER, accountsFor, initials, serviceTone, statusChip, workspaceHref } from "./services";
 import { StatusDot } from "./ui";
-import "./chrome.css";
 
 // The header, side drawer and bottom navigation below follow the customer app's chrome
 // (apps/customer/components/{CustomerChrome,BrandHeader,BottomNav,NavAction}.tsx) class for class, so the
@@ -65,10 +65,6 @@ function pickWorkspace(directory: ProviderDirectory | null): ProviderAccount | n
     if (match) return match;
   } catch { /* fall through to the default */ }
   return usable.find(account => statusChip(account.status).tone === "approved") ?? usable[0] ?? null;
-}
-
-function goBackOr(router: ReturnType<typeof useRouter>, fallback: string) {
-  if (window.history.length > 1) router.back(); else router.push(fallback);
 }
 
 export function ProviderShell({ context, active, directory: given, user: givenUser, onOpenService, onTab, navItems, cta = false, children, className }: Props) {
@@ -140,14 +136,14 @@ export function ProviderShell({ context, active, directory: given, user: givenUs
     : !verified ? { title: "Finish setup", meta: "Verify your email or phone", href: "/verify", plain: false }
     : { title: "Become a provider", meta: "Register for a service", href: "/onboarding", plain: false };
 
-  const subPage = active === "verify" || active === "help" || active === "onboarding" || active === "settings";
   const defaultItems: ShellNavItem[] = [
     { href: "/", label: "Services", icon: LayoutGrid, active: active === "home" || (!!active && SERVICE_ORDER.includes(active as ProviderType) && active !== "studio") },
     { href: "/studio", label: "Studio", icon: Clapperboard, active: active === "studio" },
     { href: "/?tab=account", label: "Account", icon: UserRound, active: active === "account" },
   ];
-  const items = navItems ?? defaultItems;
-  const homeActive = active === "home";
+  // The black button is the hub's Home (no level above), so the gold track holds the other sections.
+  const items = (navItems ?? defaultItems).filter(item => item.href !== "/");
+  const homeActive = active === "home" || (!!active && SERVICE_ORDER.includes(active as ProviderType) && active !== "studio");
 
   const sideLink = (key: ProviderType) => {
     const meta = SERVICE_META[key]; const Icon = meta.icon; const count = accountsFor(directory, key).length;
@@ -226,9 +222,7 @@ export function ProviderShell({ context, active, directory: given, user: givenUs
         <div className="mx-auto flex max-w-[640px] flex-col items-center gap-2">
           <div className="customer-nav-shell pointer-events-auto flex w-full items-stretch">
             <div className="customer-nav-anchor">
-              {subPage
-                ? <button type="button" aria-label="Back" className="customer-nav-anchor-button" onClick={() => goBackOr(router, "/")}><ChevronLeft aria-hidden /></button>
-                : <button type="button" aria-label="Home" aria-current={homeActive ? "page" : undefined} className="customer-nav-anchor-button" onClick={() => tab("services")}><Home aria-hidden /><span>Home</span></button>}
+              <button type="button" aria-label="Home" aria-current={homeActive ? "page" : undefined} className="customer-nav-anchor-button" onClick={() => tab("services")}><Home aria-hidden /><span>Home</span></button>
             </div>
             {ctaState ? <a href={ctaState.href} className="customer-nav-action customer-nav-swap" aria-label={`${ctaState.title}, ${ctaState.meta}`}>
                 <span className="customer-nav-action-main">
@@ -236,19 +230,10 @@ export function ProviderShell({ context, active, directory: given, user: givenUs
                 </span>
                 <span className="customer-nav-action-arrow" aria-hidden><ArrowRight /></span>
               </a>
-              : <div key={navItems ? "studio" : "links"} className="customer-nav-menu-track customer-nav-swap" style={{ "--nav-count": Math.max(1, items.length) } as CSSProperties}>
-                <ul className="customer-nav-items" aria-label="Main menu" ref={node => { node?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ inline: "center", block: "nearest" }); }}>
-                  {items.map(item => {
-                    const Icon = item.icon;
-                    const content = <><Icon strokeWidth={item.active ? 2.4 : 1.8} aria-hidden /><span>{item.label}</span></>;
-                    const className = `customer-nav-item ${item.active ? "is-active" : ""}`;
-                    const inPlace = onTab && (item.href === "/" || item.href === "/?tab=account");
-                    return <li key={item.href}>{inPlace
-                      ? <button type="button" aria-current={item.active ? "page" : undefined} className={className} onClick={() => tab(item.href === "/" ? "services" : "account")}>{content}</button>
-                      : <Link href={item.href} aria-current={item.active ? "page" : undefined} className={className}>{content}</Link>}</li>;
-                  })}
-                </ul>
-              </div>}
+              : <GoldTrack key={navItems ? "studio" : "links"} items={items} label="Main menu"
+                renderItem={(item, className, content) => onTab && item.href === "/?tab=account"
+                  ? <button type="button" aria-current={item.active ? "page" : undefined} className={className} onClick={() => tab("account")}>{content}</button>
+                  : <Link href={item.href} aria-current={item.active ? "page" : undefined} className={className}>{content}</Link>} />}
           </div>
         </div>
       </nav>

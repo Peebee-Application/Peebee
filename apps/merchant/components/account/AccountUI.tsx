@@ -13,9 +13,10 @@ import { StoreGlow, card } from "../store/StoreUI";
  * glow, grouped rows, toggles, role pills, avatars and big option cards for sheets.
  */
 
-export function AccountFrame({ children, testId }: { children: ReactNode; testId?: string }) {
+/** layout on desktop: "narrow" for settings, "wide" for two-column forms, "grid" for card lists that flow in two columns. */
+export function AccountFrame({ children, testId, layout = "narrow" }: { children: ReactNode; testId?: string; layout?: "narrow" | "wide" | "grid" }) {
   return (
-    <div className="relative mx-auto max-w-xl space-y-4 overflow-x-clip px-4 pb-24 pt-4" data-testid={testId}>
+    <div className={`mx-frame mx-frame--${layout} relative mx-auto max-w-xl space-y-4 overflow-x-clip px-4 pb-24 pt-4`} data-testid={testId}>
       <StoreGlow />
       <div className="relative space-y-4">{children}</div>
     </div>

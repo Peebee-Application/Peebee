@@ -22,8 +22,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (pathname === "/activate") return <>{children}</>;
   if (!ready) return null;
-  if (user && merchantLoadError) return <main className="mx-auto max-w-lg space-y-4 p-5"><h1 className="text-xl font-bold">Business account unavailable</h1><p role="alert">{merchantLoadError}</p><button type="button" className="min-h-11 rounded-full border border-gold px-4 font-bold" onClick={() => void refreshMerchants().catch(() => undefined)}>Retry loading account</button></main>;
-  if (user && !merchantsReady) return <p role="status" className="p-5 text-sm text-ink-500">Loading your business account…</p>;
+  if (user && merchantLoadError) return <div className="pv-main pv-narrow pv-stack"><h1 className="pv-title">Business account unavailable</h1><p role="alert" className="pv-alert">{merchantLoadError}</p><button type="button" className="pv-button pv-button--primary" onClick={() => void refreshMerchants().catch(() => undefined)}>Retry loading account</button></div>;
+  if (user && !merchantsReady) return <div className="pv-main pv-stack"><span className="pv-skel pv-skel--title" aria-hidden /><div className="pv-card pv-skeleton-card" role="status" aria-label="Loading your business account">{[0, 1, 2].map(row => <div className="pv-skeleton-row" key={row}><span className="pv-skel pv-skel--icon" /><span className="pv-skel-lines"><span className="pv-skel pv-skel--line" /><span className="pv-skel pv-skel--short" /></span></div>)}</div></div>;
   if (!user && !isLogin) return null;
   if (user && isLogin) return null;
   return <>{children}</>;

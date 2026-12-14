@@ -546,6 +546,8 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
 
   return {
     providerAccounts: () => request<import('./provider-workspaces.js').ProviderDirectory>('/v1/providers/accounts'),
+    /** The one Provider profile: identity (never a phone number) plus each service's onboarding details. */
+    providerProfile: () => request<import('./provider-profile.js').ProviderProfile>('/v1/providers/profile'),
     providerSession: (role: 'customer' | 'rider') => request<{token: string; user: AuthUser}>('/v1/providers/session', {method: 'POST', body: JSON.stringify({role})}),
     providerFuelSession: (accountId: string, kind:'manager'|'attendant') => request<{token:string; kind:'manager'|'attendant'; outletId:string}>('/v1/providers/fuel/session',{method:'POST',body:JSON.stringify({accountId,kind})}),
     providerConnectFuel: (fuelToken:string) => request<{ok:true}>('/v1/providers/fuel/connect',{method:'POST',body:JSON.stringify({fuelToken,consent:true})}),

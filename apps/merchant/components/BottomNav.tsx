@@ -18,31 +18,38 @@ const tabs = [
   { href: "/account", label: "Account", icon: UserRound },
 ];
 
-export function BottomNav() {
-  const pathname = usePathname();
+/** Step-by-step flows use the whole screen; their own bar sits at the bottom. */
+export const isFullScreenFlow = (pathname: string) => pathname.startsWith("/store/plans/checkout") || pathname.startsWith("/store/items/new");
+export const isTabActive = (href: string, pathname: string) => href === "/" ? pathname === "/" : pathname.startsWith(href);
+
+/** Merchant's sections this person may open: the bottom bar standalone, the gold track and rail inside Provider. */
+export function useMerchantTabs() {
   const { merchant } = useAuth();
   const moduleOn = useModules();
   const { plan } = useMerchantPlan();
+  return filterByModule(tabs.filter(tab => (tab.href !== "/services" || plan?.pages?.services === true)
+    && (tab.href !== "/outlets" || plan?.pages?.outlets === true)
+    && (tab.href !== "/wallet" || merchant?.member_role !== "cashier")), moduleOn);
+}
+
+export function BottomNav() {
+  const pathname = usePathname();
+  const visibleTabs = useMerchantTabs();
 
   if (pathname === "/login" || pathname === "/apply" || pathname === "/activate") return null;
-  // Step-by-step flows use the whole screen; their own bar sits at the bottom.
-  if (pathname.startsWith("/store/plans/checkout") || pathname.startsWith("/store/items/new")) return null;
+  if (isFullScreenFlow(pathname)) return null;
 
-  const visibleTabs =
-    filterByModule(tabs.filter(tab => (tab.href !== "/services" || plan?.pages?.services === true)
-      && (tab.href !== "/outlets" || plan?.pages?.outlets === true)
-      && (tab.href !== "/wallet" || merchant?.member_role !== "cashier")), moduleOn);
   const overflow = visibleTabs.length > 5;
 
   return (
     <nav
       aria-label="Bottom Navigation"
-      className="customer-nav fixed inset-x-0 bottom-3 z-40 px-3 pointer-events-none pb-[env(safe-area-inset-bottom)]"
+      className="merchant-nav fixed inset-x-0 bottom-3 z-40 px-3 pointer-events-none pb-[env(safe-area-inset-bottom)]"
     >
       <div className="mx-auto flex max-w-lg items-center justify-center">
-        <ul className="customer-nav-capsule pointer-events-auto flex w-full items-stretch justify-around rounded-[24px] p-1.5 gap-1">
+        <ul className="merchant-nav-capsule pointer-events-auto flex w-full items-stretch justify-around rounded-[24px] p-1.5 gap-1">
           {visibleTabs.map((tab, index) => {
-            const active = tab.href === "/" ? pathname === "/" : pathname.startsWith(tab.href);
+            const active = isTabActive(tab.href, pathname);
             const Icon = tab.icon;
 
             return (
@@ -50,7 +57,7 @@ export function BottomNav() {
                 <Link
                   href={tab.href}
                   aria-current={active ? "page" : undefined}
-                  className={`customer-nav-item relative flex h-[62px] flex-col items-center justify-center gap-1 rounded-[18px] px-1 py-1 text-xs font-bold transition-all duration-200 active:scale-95 ${
+                  className={`merchant-nav-item relative flex h-[62px] flex-col items-center justify-center gap-1 rounded-[18px] px-1 py-1 text-xs font-bold transition-all duration-200 active:scale-95 ${
                     active ? "is-active" : ""
                   }`}
                 >
@@ -58,7 +65,7 @@ export function BottomNav() {
                   <span className="leading-none truncate max-w-[72px]">{tab.label}</span>
                   {active && (
                     <span
-                      className="customer-nav-indicator absolute bottom-1.5 h-1 w-3.5 rounded-full"
+                      className="merchant-nav-indicator absolute bottom-1.5 h-1 w-3.5 rounded-full"
                       aria-hidden
                     />
                   )}
@@ -68,7 +75,7 @@ export function BottomNav() {
           })}
           {overflow && <li className="min-w-0 flex-1 sm:hidden">
             <details className="relative">
-              <summary className="customer-nav-item flex h-[62px] cursor-pointer list-none flex-col items-center justify-center gap-1 rounded-[18px] text-xs font-bold" aria-label="More merchant pages">
+              <summary className="merchant-nav-item flex h-[62px] cursor-pointer list-none flex-col items-center justify-center gap-1 rounded-[18px] text-xs font-bold" aria-label="More merchant pages">
                 <MoreHorizontal className="h-6 w-6" aria-hidden /><span>More</span>
               </summary>
               <ul className="absolute bottom-full right-0 mb-3 min-w-52 space-y-1 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-2 shadow-xl">

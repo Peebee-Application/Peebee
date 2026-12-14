@@ -44,37 +44,45 @@ export default function DashboardPage() {
     ],
     moduleOn,
   );
-  return <div className="space-y-4 px-4 pb-6 pt-5">
-    <header>
-      <h1 className="text-3xl font-black leading-tight text-ink">{merchant.display_name}</h1>
-      {merchant.merchant_code && <p className="mt-1 font-mono text-base text-ink-500">Code · {merchant.merchant_code}</p>}
+  const statusTone = merchant.status === "active" ? "approved" : merchant.status === "suspended" || merchant.status === "rejected" ? "muted" : "pending";
+  const tileSub: Record<string, string> = { "/payments": "Confirm & track", "/store": "Products & orders", "/services": "Bookings", "/outlets": "Pay codes", "/deliveries": "Send & track", "/activity": "Money in & out" };
+  return <div className="pv-main pv-stack mx-home" data-testid="merchant-home">
+    <header className="pv-greeting">
+      <h1 className="pv-title">{merchant.display_name}</h1>
+      <p className="pv-summary">
+        <span className={`pv-chip pv-chip--${statusTone}`}><span className="pv-dot" aria-hidden />{merchant.status === "active" ? "Active" : merchant.status.replaceAll("_", " ")}</span>
+        {merchant.merchant_code && <span>Code {merchant.merchant_code}</span>}
+      </p>
     </header>
-    {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-    {merchant.status !== "active" && <Link href="/account" className="home-card flex items-center gap-3 border-l-4 border-l-gold"><AlertCircle className="h-7 w-7 shrink-0 text-gold" aria-hidden /><span className="min-w-0 flex-1"><span className="block text-lg font-bold">Application {merchant.status.replaceAll("_", " ")}</span><span className="block text-base text-ink-500">Complete verification</span></span><ChevronRight className="h-6 w-6 text-ink-500" aria-hidden /></Link>}
-    {merchant.environment === "sandbox" && <p className="rounded-full bg-sky-50 px-4 py-2 text-center text-base font-bold text-sky-900 dark:bg-sky-950/40 dark:text-sky-100">Test mode · no real money moves</p>}
+    {error && <p role="alert" className="pv-alert">{error}</p>}
+    {merchant.environment === "sandbox" && <p className="pv-note">Test mode · no real money moves</p>}
+    {merchant.status !== "active" && <Link href="/account" className="pv-card pv-row"><span className="pv-well"><AlertCircle size={22} aria-hidden /></span><span className="pv-row-text"><strong>Application {merchant.status.replaceAll("_", " ")}</strong><small>Complete verification</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>}
 
-    {!cashier ? <section className="rounded-[24px] border border-white/10 bg-black-900 p-5 text-white shadow-lg dark:bg-black-900" aria-label="Balance">
-      <p className="text-base text-white/70">Available to settle</p>
-      <p className="mt-1 text-4xl font-black tabular-nums">{ugx(balance?.available ?? 0)}</p>
-      <p className="mt-2 text-base text-white/70">Held {ugx(balance?.held ?? 0)} · Settling {ugx(balance?.settling ?? 0)}</p>
-      <Link href="/wallet" className="mt-4 flex min-h-14 items-center justify-center gap-2 rounded-full bg-gold text-lg font-bold text-ink-gold"><ArrowDownToLine className="h-6 w-6" aria-hidden />Withdraw</Link>
-    </section> : <section className="rounded-[24px] border border-white/10 bg-black-900 p-5 text-white dark:bg-black-900"><p className="text-base text-white/70">Cashier</p><p className="mt-1 text-2xl font-black">Confirm payments for your outlet</p></section>}
+    {!cashier ? <section className="mx-balance mx-left" aria-label="Balance">
+      <p className="mx-balance-label">Available to settle</p>
+      <p className="mx-balance-amount">{ugx(balance?.available ?? 0)}</p>
+      <p className="mx-balance-meta">Held {ugx(balance?.held ?? 0)} · Settling {ugx(balance?.settling ?? 0)}</p>
+      <Link href="/wallet" className="pv-button pv-button--primary pv-button--block"><ArrowDownToLine size={18} aria-hidden />Withdraw</Link>
+    </section> : <section className="mx-balance mx-left"><p className="mx-balance-label">Cashier</p><p className="mx-balance-title">Confirm payments for your outlet</p></section>}
 
-    {pending.length > 0 && <Link href="/payments" className="home-card flex items-center gap-3 border-l-4 border-l-gold"><span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gold/15 text-gold"><ShieldCheck className="h-7 w-7" aria-hidden /></span><span className="min-w-0 flex-1 text-lg font-bold">{pending.length} payment{pending.length === 1 ? "" : "s"} to confirm</span><ChevronRight className="h-6 w-6 text-ink-500" aria-hidden /></Link>}
+    {pending.length > 0 && <Link href="/payments" className="pv-card pv-row mx-left"><span className="pv-well"><ShieldCheck size={22} aria-hidden /></span><span className="pv-row-text"><strong>{pending.length} payment{pending.length === 1 ? "" : "s"} to confirm</strong><small>Tap to review</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>}
 
-    <nav aria-label="Business" className="grid grid-cols-2 gap-3">
-      {tiles.map(({ href, label, icon: Icon }) => (
-        <Link key={href} href={href} className="home-card flex min-h-24 flex-col items-center justify-center gap-2 !p-3 text-center">
-          <Icon className="h-8 w-8 text-gold" aria-hidden />
-          <span className="text-lg font-bold text-ink">{label}</span>
-        </Link>
-      ))}
-    </nav>
+    <section aria-labelledby="mx-business" className="mx-right">
+      <h2 id="mx-business" className="pv-label">Your business</h2>
+      <nav aria-label="Business" className="pv-tiles">
+        {tiles.map(({ href, label, icon: Icon }) => (
+          <Link key={href} href={href} className="pv-tile">
+            <span className="pv-well"><Icon size={20} aria-hidden /></span>
+            <span className="pv-tile-text"><strong>{label}</strong><small>{tileSub[href] ?? ""}</small></span>
+          </Link>
+        ))}
+      </nav>
+    </section>
 
-    <section className="home-card space-y-3" aria-label="Recent sales">
-      <div className="flex items-center justify-between"><h2 className="text-xl font-bold">Recent sales</h2>{payments.length > 0 && <Link href="/payments" className="min-h-11 px-2 text-base font-bold leading-[2.75rem] text-gold">See all</Link>}</div>
-      {payments.slice(0, 3).map((payment) => <div key={payment.id} className="flex items-center justify-between gap-3 border-t border-[var(--border-faint)] pt-3"><span className="min-w-0"><span className="block truncate text-lg font-semibold">{payment.outlet_name}</span><span className="block truncate text-base text-ink-500">{payment.status.replaceAll("_", " ")}</span></span><strong className="shrink-0 text-lg tabular-nums">{ugx(payment.amount)}</strong></div>)}
-      {payments.length === 0 && <p className="py-2 text-center text-lg text-ink-500">No sales yet</p>}
+    <section aria-labelledby="mx-sales" className="mx-left">
+      <div className="pv-section-head"><h2 id="mx-sales" className="pv-label">Recent sales</h2>{payments.length > 0 && <Link href="/payments" className="pv-link">See all</Link>}</div>
+      {payments.length === 0 ? <p className="pv-card pv-empty-card">No sales yet. Payments show here as soon as customers pay.</p>
+        : <div className="pv-card pv-rows">{payments.slice(0, 3).map((payment) => <div key={payment.id} className="pv-row"><span className="pv-row-text"><strong>{payment.outlet_name}</strong><small>{payment.status.replaceAll("_", " ")}</small></span><strong className="mx-amount">{ugx(payment.amount)}</strong></div>)}</div>}
     </section>
   </div>;
 }

@@ -1,21 +1,29 @@
 "use client";
 
 import { Select } from "@peebee/shared/select";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 import type { MerchantCategory } from "@peebee/shared";
-import { LocateFixed, Store } from "lucide-react";
+import { ArrowLeft, ChevronRight, LocateFixed, MapPin, Store } from "lucide-react";
 import { useEffect, useState } from "react";
+import { initials } from "../../components/account/AccountUI";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 
+/**
+ * Merchant onboarding: the only place Merchant asks for its own details (business names, category, first outlet and
+ * its location). Name, photo and email already live on the Provider profile, so they are shown, never asked for
+ * again; the account's phone prefills the business phone. Once submitted, these details appear as the Merchant
+ * section of the Provider profile.
+ */
 export default function ApplyPage() {
-  const { refreshMerchants, logout } = useAuth();
+  const { user, refreshMerchants, logout } = useAuth();
   const [categories, setCategories] = useState<MerchantCategory[]>([]);
   const [legalName, setLegalName] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [outletName, setOutletName] = useState("");
   const [categoryId, setCategoryId] = useState("");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(() => user?.phone ?? "");
   const [address, setAddress] = useState("");
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -44,18 +52,43 @@ export default function ApplyPage() {
     } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(false); }
   }
 
-  return <div className="space-y-5 px-4 py-6"><header className="text-center"><Store className="mx-auto h-9 w-9 text-gold"/><h1 className="mt-2 text-2xl font-black text-navy">Register your business</h1><p className="text-sm text-ink-500">The first rollout is for formal retailers with smartphones.</p></header>
-    <form onSubmit={submit} className="home-card space-y-3">
-      <input required value={legalName} onChange={(e) => setLegalName(e.target.value)} placeholder="Registered legal name" className="min-h-12 w-full rounded-xl border border-[var(--border-faint)] px-3"/>
-      <input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Trading name customers know" className="min-h-12 w-full rounded-xl border border-[var(--border-faint)] px-3"/>
-      <Select aria-label="Business category" required value={categoryId} onValueChange={(value) => setCategoryId(value)} className="min-h-12 w-full rounded-xl border border-[var(--border-faint)] px-3"><option value="">Business category</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</Select>
-      <input required value={outletName} onChange={(e) => setOutletName(e.target.value)} placeholder="First outlet name" className="min-h-12 w-full rounded-xl border border-[var(--border-faint)] px-3"/>
-      <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Business phone" className="min-h-12 w-full rounded-xl border border-[var(--border-faint)] px-3"/>
-      <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Outlet address" className="min-h-12 w-full rounded-xl border border-[var(--border-faint)] px-3"/>
-      <button type="button" onClick={captureLocation} disabled={busy} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-gold font-bold text-gold"><LocateFixed className="h-4 w-4"/>{location ? `Location captured (${location.lat.toFixed(4)}, ${location.lng.toFixed(4)})` : "Capture outlet location"}</button>
-      {error && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-      <button disabled={busy || !location} className="min-h-12 w-full rounded-full bg-gold font-bold text-ink-gold disabled:opacity-50">{busy ? "Submitting…" : "Submit for review"}</button>
+  return <div className="pv-main pv-narrow pv-stack mx-apply" data-testid="merchant-apply">
+    <header className="pv-greeting">
+      <p className="pv-label">Become a provider · Merchant</p>
+      <h1 className="pv-title">Register your business</h1>
+      <p className="pv-muted">Tell us about your business. Peebee reviews every application before you can take payments.</p>
+    </header>
+
+    {user && <section aria-labelledby="mx-applying">
+      <h2 id="mx-applying" className="pv-label">Applying as</h2>
+      {/* From the Provider profile; profiles never show phone numbers. */}
+      <a href={providerHosted ? "/?tab=account" : "#"} className="pv-card pv-row" aria-disabled={!providerHosted || undefined}>
+        <span className="pv-avatar pv-avatar--lg" aria-hidden>{initials(user.name)}</span>
+        <span className="pv-row-text"><strong>{user.name}</strong><small>{user.email ?? "Your Peebee account"}</small><small>From your Provider profile</small></span>
+        {providerHosted && <ChevronRight size={18} aria-hidden className="pv-chevron" />}
+      </a>
+    </section>}
+
+    <form onSubmit={submit} className="pv-card mx-form mx-form-columns" aria-labelledby="mx-business-title">
+      <div className="mx-form-group">
+      <div className="mx-form-head"><span className="pv-well"><Store size={20} aria-hidden /></span><h2 id="mx-business-title" className="pv-h2">Business details</h2></div>
+      <label className="mx-field"><span>Registered legal name</span><input required value={legalName} onChange={(e) => setLegalName(e.target.value)} placeholder="As on your registration" autoComplete="organization" /></label>
+      <label className="mx-field"><span>Trading name</span><input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="The name customers know" /></label>
+      <div className="mx-field"><span id="mx-category">Business category</span><Select aria-labelledby="mx-category" required value={categoryId} onValueChange={(value) => setCategoryId(value)}><option value="">Choose a category</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</Select></div>
+      </div>
+
+      <div className="mx-form-group">
+      <div className="mx-form-head"><span className="pv-well"><MapPin size={20} aria-hidden /></span><h2 className="pv-h2">First outlet</h2></div>
+      <label className="mx-field"><span>Outlet name</span><input required value={outletName} onChange={(e) => setOutletName(e.target.value)} placeholder="For example, Kampala Road" /></label>
+      <label className="mx-field"><span>Outlet address</span><input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, building or landmark" autoComplete="street-address" /></label>
+      <label className="mx-field"><span>Business phone</span><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Customers and Peebee can call this" inputMode="tel" autoComplete="tel" />{user?.phone && <small>Prefilled from your Peebee account. Change it if the business uses another number.</small>}</label>
+      <button type="button" onClick={captureLocation} disabled={busy} className="pv-button pv-button--block" aria-pressed={location ? true : undefined}><LocateFixed size={18} aria-hidden />{location ? `Location captured (${location.lat.toFixed(4)}, ${location.lng.toFixed(4)})` : "Capture outlet location"}</button>
+      </div>
+      {error && <p role="alert" className="pv-alert mx-full">{error}</p>}
+      <button disabled={busy || !location} className="pv-button pv-button--primary pv-button--block mx-full">{busy ? "Submitting…" : "Submit for review"}</button>
     </form>
-    <button type="button" onClick={logout} className="w-full text-sm font-semibold text-ink-500">Use another account</button>
+    {providerHosted
+      ? <a href="/onboarding?service=merchant" className="pv-back"><ArrowLeft size={16} aria-hidden />Back to Become a provider</a>
+      : <button type="button" onClick={logout} className="pv-text-button">Use another account</button>}
   </div>;
 }

@@ -92,7 +92,7 @@ export default function TeamPage() {
   };
 
   return (
-    <AccountFrame testId="team">
+    <AccountFrame testId="team" layout="grid">
       <PageHeader title="Team" count={loaded ? shown.length : undefined} onBack={back} backLabel="Back" />
       <ErrorNote message={error} />
       {owner && (

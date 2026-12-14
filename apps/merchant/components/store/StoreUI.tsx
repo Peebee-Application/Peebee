@@ -105,7 +105,7 @@ export function BigRow({ icon: Icon, title, sub, trailing, onClick, href, testId
 /** Decorative gold glow behind the Store screens (main app style). */
 export function StoreGlow() {
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 -z-0 overflow-hidden">
+    <div aria-hidden className="mx-glow pointer-events-none absolute inset-0 -z-0 overflow-hidden">
       <div className="absolute -right-32 top-4 h-[340px] w-[340px] rounded-full bg-[radial-gradient(circle,rgb(var(--gold)/0.2),transparent_68%)]" />
       <div className="absolute -left-40 top-[520px] h-[340px] w-[340px] rounded-full bg-[radial-gradient(circle,rgb(var(--gold)/0.11),transparent_70%)]" />
     </div>

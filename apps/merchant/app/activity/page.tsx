@@ -17,8 +17,8 @@ export default function ActivityPage() {
   const [tab, setTab] = useState<"transactions" | "disputes">("transactions");
   const [limit, setLimit] = useState(10);
   useEffect(() => { if (!merchant) return; Promise.all([api.merchantTransactions(merchant.id), api.merchantDisputes(merchant.id)]).then(([t, d]) => { setTransactions(t.transactions); setDisputes(d.disputes); }).catch((cause) => setError(errorMessage(cause))); }, [merchant]);
-  return <div className="space-y-4 px-4 pb-6 pt-5">
-    <header><h1 className="text-3xl font-black">Ledger</h1></header>
+  return <div className="mx-page mx-ledger">
+    <header><h1>Ledger</h1></header>
     {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
     <TabBar label="Ledger" active={tab} onChange={setTab} tabs={[{ id: "transactions", label: "Money", icon: History }, { id: "disputes", label: "Disputes", icon: ShieldAlert, count: disputes.length }]} />
     {tab === "transactions" && <section className="home-card space-y-3" role="tabpanel" aria-label="Money">

@@ -14,6 +14,7 @@ import { ProviderShell } from "./components/ProviderShell";
 import { FilterSearchBar } from "./components/FilterSearchBar";
 import { SERVICE_META, SERVICE_ORDER, accountsFor, definitionOf, initials, isProviderType, membershipLabel, serviceTone, statusChip, workspaceHref } from "./components/services";
 import { SkeletonRows, SkeletonTiles, StatusChip, StatusDot } from "./components/ui";
+import { ProfileCard, ServiceSections, useProviderProfile } from "./components/ProviderProfile";
 
 type Tab = "services" | "account";
 type View = { service: ProviderType | null; tab: Tab };
@@ -273,13 +274,13 @@ function WorkspaceDetail({ service, directory, onClose, onOpen }: { service: Pro
 function AccountView({ user, directory, busy, onRefresh, onSignOut, onOpen }: { user: AuthUser; directory: ProviderDirectory; busy: boolean; onRefresh: () => void; onSignOut: () => void; onOpen: (key: ProviderType) => void }) {
   const verified = isUserVerified(user);
   const linked = SERVICE_ORDER.filter(key => accountsFor(directory, key).length > 0);
+  const { profile, error: profileError, reload } = useProviderProfile();
   return <div className="pv-stack pv-narrow">
     <h1 className="pv-title">Account</h1>
-    {/* Never show phone numbers on provider profiles. */}
-    <section className="pv-card pv-profile">
-      <span className="pv-avatar pv-avatar--lg" aria-hidden>{initials(user.name)}</span>
-      <div><h2>{user.name}</h2><p className="pv-muted">One Peebee identity for every service you provide.</p></div>
-    </section>
+    {/* The one Provider profile: general details, then each service's onboarding details on top. Never phone numbers. */}
+    <ProfileCard user={user} profile={profile} onChanged={reload} />
+    {profileError && <p role="alert" className="pv-alert">{profileError}</p>}
+    <ServiceSections profile={profile} onChanged={reload} />
     <Link href="/verify" className={`pv-card pv-verify${verified ? " is-verified" : ""}`}>
       <span className="pv-well"><ShieldCheck size={22} aria-hidden /></span>
       <span className="pv-row-text"><strong>Verification</strong><small>{verified ? "Your email or phone is verified." : "Verify your email or phone to register for services."}</small></span>
