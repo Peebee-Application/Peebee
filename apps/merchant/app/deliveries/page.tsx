@@ -12,6 +12,9 @@ const errorBox = "rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/
 
 export default function DeliveriesPage() {
   const [orders, setOrders] = useState<RelayMerchantOrder[] | null>(null);
+  const [returns, setReturns] = useState<Array<{ id: string; order_id: string; pickup_area: string | null; created_at: string }>>([]);
+  const [returnCodes, setReturnCodes] = useState<Record<string, string>>({});
+  const [receiving, setReceiving] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [track, setTrack] = useState<RelayTrack | null>(null);
   const [trackError, setTrackError] = useState("");
@@ -23,6 +26,7 @@ export default function DeliveriesPage() {
     setLoading(true);
     try {
       setOrders((await api.listMerchantRelayOrders()).orders);
+      setReturns((await api.listBundleReturns()).returns);
       setError("");
     } catch (err) {
       setError(errorMessage(err));
@@ -82,6 +86,17 @@ export default function DeliveriesPage() {
       </header>
 
       {error && <p className={errorBox}>{error}</p>}
+      {returns.map((item) => <section key={item.id} className="home-card space-y-3">
+        <h2 className="font-bold text-ink">Pickup returning to {item.pickup_area ?? "your store"}</h2>
+        <p className="text-sm text-ink-500">Receive the goods and return any money the rider paid for them. Then enter the rider&apos;s code to confirm receipt.</p>
+        <input inputMode="numeric" maxLength={4} aria-label="Rider handoff code" value={returnCodes[item.id] ?? ""} onChange={e => setReturnCodes((codes) => ({ ...codes, [item.id]: e.target.value.replace(/\D/g, "") }))} className="w-full rounded-xl px-3 py-2" />
+        <button type="button" disabled={receiving !== null || (returnCodes[item.id] ?? "").length !== 4} onClick={async () => {
+          setReceiving(item.id);
+          try { await api.receiveBundleReturn(item.id, returnCodes[item.id]); await load(); }
+          catch (err) { setError(errorMessage(err)); }
+          finally { setReceiving(null); }
+        }} className="font-bold text-gold underline">Confirm return</button>
+      </section>)}
       {orders && orders.length === 0 && <div className="home-card flex flex-col items-center gap-2 py-10 text-center"><Truck className="h-12 w-12 text-ink-500" aria-hidden /><p className="text-lg font-bold text-ink-500">No deliveries yet</p></div>}
 
       {orders?.map((o) => {

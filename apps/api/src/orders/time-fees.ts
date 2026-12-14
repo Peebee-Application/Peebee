@@ -43,11 +43,15 @@ export async function getOrderTimeFees(order: Row, opts: { customerInitiated?: b
     db.execute({ sql: "SELECT id, kind, amount, note FROM order_time_fees WHERE order_id = ? ORDER BY created_at", args: [String(order.id)] }),
     db.execute({ sql: `SELECT 1 FROM payments WHERE order_id = ? AND ((status = 'pending' AND ${opts.customerInitiated && order.stage === "Fund" ? "type != 'collection'" : "1 = 1"}) OR (type IN ('refund', 'disbursement') AND status = 'successful')) LIMIT 1`, args: [String(order.id)] }),
   ]);
+  const protectedBundle=order.delivery_bundle_id && await hasTable("bundle_resolutions") && (await db.execute({sql:`SELECT 1 FROM orders b
+    WHERE b.delivery_bundle_id=? AND (EXISTS(SELECT 1 FROM bundle_pickup_confirmations p WHERE p.order_id=b.id)
+    OR EXISTS(SELECT 1 FROM bundle_delivery_issues i WHERE i.order_id=b.id AND i.status!='resolved')
+    OR EXISTS(SELECT 1 FROM bundle_resolutions r WHERE r.funded_order=b.id OR r.separate_order=b.id)) LIMIT 1`,args:[String(order.delivery_bundle_id)]})).rows.length>0;
   const wait = waitingDue(order);
   const start = order.rider_arrived_at ? String(order.rider_arrived_at) : null;
   return {
     ...policy,
-    canCancel: cancellationEligible(order) && payments.rows.length === 0,
+    canCancel: !protectedBundle && cancellationEligible(order) && payments.rows.length === 0,
     // One charge on cancellation, never stack two fees for the same wait.
     cancellationDue: Math.max(order.rider_departed_at ? policy.cancellationFee : 0, wait),
     waitingStartedAt: start,
@@ -199,11 +203,13 @@ export async function cancelCustomerOrder(
       },
     ];
   });
+  const custodyGuard=order.delivery_bundle_id && await hasTable("bundle_resolutions") ? `AND NOT EXISTS (SELECT 1 FROM orders b WHERE b.delivery_bundle_id=orders.delivery_bundle_id AND
+    (EXISTS(SELECT 1 FROM bundle_pickup_confirmations p WHERE p.order_id=b.id) OR EXISTS(SELECT 1 FROM bundle_delivery_issues i WHERE i.order_id=b.id AND i.status!='resolved') OR EXISTS(SELECT 1 FROM bundle_resolutions r WHERE r.funded_order=b.id OR r.separate_order=b.id)))` : "";
   const cashRefundAmount = "MAX(0, (SELECT amount FROM payments WHERE id = ?) - ?)";
   const changes = await executeBatch([
     {
       sql: `UPDATE orders SET stage = 'Cancelled', waiting_closed_at = COALESCE(waiting_closed_at, ?), time_action_token = ?, updated_at = datetime('now')
-            WHERE id = ? AND stage = ? AND rider_id IS ? AND rider_departed_at IS ? AND rider_arrived_at IS ?
+            WHERE id = ? AND stage = ? AND rider_id IS ? AND rider_departed_at IS ? AND rider_arrived_at IS ? ${custodyGuard}
             AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ? AND (status = 'pending' OR (type IN ('refund','disbursement') AND status = 'successful')))`,
       args: [new Date().toISOString(), token, id, String(order.stage), order.rider_id ?? null, order.rider_departed_at ?? null, order.rider_arrived_at ?? null, id],
     },

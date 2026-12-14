@@ -15,6 +15,12 @@ export default function DeliveryPricingPage() {
   const [shoppingDeliveryFee, setShoppingDeliveryFee] = useState("");
   const [maxOrderValue, setMaxOrderValue] = useState("");
   const [defaultEta, setDefaultEta] = useState("");
+  const [shortfallPolicy, setShortfallPolicy] = useState<"platform" | "customer_approval" | "support">("platform");
+  const [noResponseAction, setNoResponseAction] = useState<"return_store" | "approved_holding" | "support">("return_store");
+  const [bundleReturnFee,setBundleReturnFee] = useState("2000");
+  const [bundleWaitRate,setBundleWaitRate] = useState("100");
+  const [responseMinutes, setResponseMinutes] = useState("10");
+  const [discountRefundPolicy, setDiscountRefundPolicy] = useState<"proportional" | "item_discount" | "support">("proportional");
   const [priceChanges, setPriceChanges] = useState<"before_funding" | "within_funded_amount">("within_funded_amount");
   const [rideRatePerKm, setRideRatePerKm] = useState("");
   const [rideMinimumFare, setRideMinimumFare] = useState("");
@@ -26,6 +32,15 @@ export default function DeliveryPricingPage() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reviews,setReviews]=useState<Awaited<ReturnType<typeof api.listPickupReviews>>["issues"]>([]);
+  const refreshReviews=()=>api.listPickupReviews().then(r=>setReviews(r.issues)).catch(err=>setError(errorMessage(err)));
+  useEffect(()=>{void refreshReviews();},[]);
+  async function review(id:string,action:Parameters<typeof api.reviewPickup>[1]){
+    setBusy(true);
+    try{await api.reviewPickup(id,action);await refreshReviews();}
+    catch(err){setError(errorMessage(err));}
+    finally{setBusy(false);}
+  }
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
@@ -37,6 +52,12 @@ export default function DeliveryPricingPage() {
         setShoppingDeliveryFee(String(settings.shoppingDeliveryFee));
         setMaxOrderValue(String(settings.maxOrderValue));
         setDefaultEta(String(settings.deliveryDefaultEtaMinutes));
+        setShortfallPolicy(settings.bundleShortfallPolicy ?? "platform");
+        setNoResponseAction(settings.bundleNoResponseAction ?? "return_store");
+        setBundleReturnFee(String(settings.bundleReturnFee ?? 2000));
+        setBundleWaitRate(String(settings.bundleWaitRate ?? 100));
+        setResponseMinutes(String(settings.bundleResponseMinutes ?? 10));
+        setDiscountRefundPolicy(settings.bundleDiscountRefundPolicy ?? "proportional");
         setPriceChanges(settings.conciergePriceChanges);
         setRideRatePerKm(String(settings.rideRatePerKm));
         setRideMinimumFare(String(settings.rideMinimumFare));
@@ -74,6 +95,12 @@ export default function DeliveryPricingPage() {
         shoppingDeliveryFee: Number(shoppingDeliveryFee),
         maxOrderValue: Number(maxOrderValue),
         deliveryDefaultEtaMinutes: Number(defaultEta),
+        bundleShortfallPolicy: shortfallPolicy,
+        bundleNoResponseAction: noResponseAction,
+        bundleReturnFee: Number(bundleReturnFee),
+        bundleWaitRate: Number(bundleWaitRate),
+        bundleResponseMinutes: Number(responseMinutes),
+        bundleDiscountRefundPolicy: discountRefundPolicy,
         conciergePriceChanges: priceChanges,
         rideRatePerKm: Number(rideRatePerKm),
         rideMinimumFare: Number(rideMinimumFare),
@@ -88,6 +115,12 @@ export default function DeliveryPricingPage() {
       setShoppingDeliveryFee(String(res.settings.shoppingDeliveryFee));
       setMaxOrderValue(String(res.settings.maxOrderValue));
       setDefaultEta(String(res.settings.deliveryDefaultEtaMinutes));
+      setShortfallPolicy(res.settings.bundleShortfallPolicy);
+      setNoResponseAction(res.settings.bundleNoResponseAction);
+      setBundleReturnFee(String(res.settings.bundleReturnFee));
+      setBundleWaitRate(String(res.settings.bundleWaitRate));
+      setResponseMinutes(String(res.settings.bundleResponseMinutes));
+      setDiscountRefundPolicy(res.settings.bundleDiscountRefundPolicy);
       setPriceChanges(res.settings.conciergePriceChanges);
       setRideRatePerKm(String(res.settings.rideRatePerKm));
       setRideMinimumFare(String(res.settings.rideMinimumFare));
@@ -106,7 +139,61 @@ export default function DeliveryPricingPage() {
 
   return (
     <SettingsPageShell title="Delivery pricing" loading={loading}>
+      <section className="home-card mb-4 space-y-3">
+        <h2 className="font-semibold text-ink">Open pickup issues · {reviews.length}</h2>
+        <button type="button" onClick={()=>void refreshReviews()} className="font-bold text-gold underline">Refresh</button>
+        {reviews.map(issue=><div key={issue.id} className="space-y-2 border-t border-[var(--border-faint)] py-3 text-sm">
+          <p className="font-semibold">{issue.pickup_area} · {issue.order_id}</p>
+          <p>{issue.detail} · {issue.no_response_action??"Customer decision"}</p>
+          {["support","approved_holding"].includes(issue.no_response_action??"") && <button disabled={busy} onClick={()=>void review(issue.id,"return_store")} className="block text-gold underline">Direct rider back to original stores</button>}
+          {issue.kind==="delay" && shortfallPolicy==="support" && !issue.funding_approved_by && <button disabled={busy} onClick={()=>void review(issue.id,"platform")} className="block text-gold underline">Allow Peebee to cover a separate trip</button>}
+          {discountRefundPolicy==="support" && !issue.refund_review && <><button disabled={busy} onClick={()=>void review(issue.id,"proportional")} className="block text-gold underline">Approve proportional refund calculation</button>
+          <button disabled={busy} onClick={()=>void review(issue.id,"item_discount")} className="block text-gold underline">Approve item discount calculation</button></>}
+          {issue.funding_approved_by && <p>Peebee funding approved</p>}
+          {issue.refund_review && <p>Refund reviewed · {issue.refund_review}</p>}
+        </div>)}
+      </section>
       <form onSubmit={onSubmit} className="space-y-5">
+        <section className="home-card space-y-3">
+          <h2 className="font-semibold text-ink">Combined delivery delays</h2>
+          <p className="text-xs text-ink-500">Peebee pays for each confirmed store return after a timeout. Waiting pay is capped at the response window and paid after a confirmed return or a completed delivery. The original fare stays available for delivery.</p>
+          <label className="block text-xs font-semibold text-ink-500">Waiting pay per minute (UGX)
+            <input type="number" min={0} max={1000000} required value={bundleWaitRate} onChange={e=>setBundleWaitRate(e.target.value)} className="block w-full rounded-xl px-3 py-2.5 text-[15px]" />
+          </label>
+          <label className="block text-xs font-semibold text-ink-500">Collection and return pay (UGX)
+            <input type="number" min={0} max={1000000} required value={bundleReturnFee} onChange={e=>setBundleReturnFee(e.target.value)} className="block w-full rounded-xl px-3 py-2.5 text-[15px]" />
+          </label>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-ink-500" htmlFor="bundle-response-minutes">Customer response time (minutes)</label>
+            <input id="bundle-response-minutes" type="number" min={1} max={1440} required value={responseMinutes} onChange={e => setResponseMinutes(e.target.value)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-ink-500" htmlFor="bundle-no-response">When the customer does not respond</label>
+            <Select id="bundle-no-response" value={noResponseAction} onValueChange={value => setNoResponseAction(value as typeof noResponseAction)}>
+              <option value="return_store">Arrange return to the original store</option>
+              <option value="approved_holding">Arrange an approved holding location</option>
+              <option value="support">Escalate to support</option>
+            </Select>
+            <p className="text-xs text-ink-500">The rider keeps custody until the receiving location confirms the handoff.</p>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-ink-500" htmlFor="bundle-shortfall">Separate delivery funding shortfall</label>
+            <Select id="bundle-shortfall" value={shortfallPolicy} onValueChange={value => setShortfallPolicy(value as typeof shortfallPolicy)}>
+              <option value="platform">Peebee covers the shortfall</option>
+              <option value="customer_approval">Request customer approval</option>
+              <option value="support">Escalate to support</option>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-ink-500" htmlFor="bundle-discount-refund">Discounted item refunds</label>
+            <Select id="bundle-discount-refund" value={discountRefundPolicy} onValueChange={value => setDiscountRefundPolicy(value as typeof discountRefundPolicy)}>
+              <option value="proportional">Share the store discount proportionally</option>
+              <option value="item_discount">Use the item's specific discount</option>
+              <option value="support">Send discounted refunds to support</option>
+            </Select>
+            <p className="text-xs text-ink-500">Older orders without item-level discount records require support review when using specific item discounts.</p>
+          </div>
+        </section>
         <section className="home-card space-y-3">
           <h2 className="font-semibold text-ink">Concierge safeguards</h2>
           <div className="space-y-1">

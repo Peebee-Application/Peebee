@@ -81,6 +81,7 @@ export async function proposeShoppingSubstitutions(order: Row, changes: { itemId
   try {
     await executeBatch([
       { sql: "UPDATE orders SET stage='Substitute',updated_at=datetime('now') WHERE id=? AND rider_id=? AND stage IN ('Shop','Substitute')", args: [String(order.id), actorId] }, requireChangedRow,
+      ...(await hasTable("bundle_pickup_confirmations") ? [{ sql: "UPDATE bundle_pickup_confirmations SET valid=0 WHERE order_id=?", args: [String(order.id)] }] : []),
       ...changes.map((change, i) => ({
         sql: `INSERT INTO substitutions(id,order_id,item_id,original_name,substitute_name,price_delta${batchId ? ",batch_id" : ""}) VALUES(?,?,?,?,?,?${batchId ? ",?" : ""})`,
         args: [ids[i], String(order.id), change.itemId ?? null, change.originalName, change.substituteName, change.priceDelta, ...(batchId ? [batchId] : [])],
@@ -113,40 +114,7 @@ export async function settleLegacyShopping(order: Row, input: { actorId: string;
     { sql: `UPDATE riders SET ${balance}=${balance}+?,updated_at=datetime('now') WHERE user_id=?`, args: [input.payout, String(order.rider_id)] },
     requireChangedRow,
   ];
-  if (input.refund > 0) {
-    const sources = (await db.execute({ sql: "SELECT user_id,wallet_id,amount FROM wallet_ledger WHERE order_id=? AND type='order_payment' AND environment=?", args: [id, env] })).rows;
-    const creditSources = await hasTable("credit_ledger") ? (await db.execute({ sql: `SELECT l.id,l.user_id,l.partner_id,l.campaign,l.expires_at,SUM(-c.amount) AS spent FROM credit_ledger c JOIN credit_lots l ON l.id=c.lot_id WHERE c.order_id=? AND c.type='spend' AND c.environment=? GROUP BY l.id`, args: [id, env] })).rows : [];
-    // Return credit as restricted credit first; never turn promotion balances into cash.
-    let left = input.refund;
-    for (const source of creditSources) {
-      const amount = Math.min(left, Number(source.spent));
-      if (amount <= 0) continue;
-      const creditBalance = env === "sandbox" ? "credit_balance_sandbox" : "credit_balance";
-      const lot = newId("clot");
-      statements.push(
-        { sql: "INSERT INTO credit_lots(id,user_id,amount,remaining,source,partner_id,campaign,environment,expires_at) VALUES(?,?,?,?,'refund',?,?,?,?)", args: [lot, source.user_id, amount, amount, source.partner_id ?? null, source.campaign ?? null, env, source.expires_at ?? null] },
-        { sql: `UPDATE users SET ${creditBalance}=${creditBalance}+? WHERE id=?`, args: [amount, source.user_id] }, requireChangedRow,
-        { sql: `INSERT INTO credit_ledger(id,user_id,type,amount,balance_after,lot_id,order_id,note,environment) SELECT ?,id,'refund',?,${creditBalance},?,?,'Unused shopping budget',? FROM users WHERE id=?`, args: [newId("cl"), amount, lot, id, env, source.user_id] },
-      );
-      refundPostings.push({ ownerType: "customer", ownerId: String(source.user_id), purpose: "credit_payable", environment: env, amount });
-      left -= amount;
-    }
-    const owners = new Set(sources.map(source => `${source.user_id}:${source.wallet_id ?? "primary"}`));
-    if (owners.size > 1) throw new ShoppingConflict("Multiple paying wallets require support to reconcile this refund.");
-    if (left > 0) {
-      const source = sources[0], owner = String(source?.user_id ?? order.customer_id), wallet = source?.wallet_id;
-      const cashPaid = sources.reduce((sum, source) => sum - Number(source.amount), 0);
-      if (sources.length && cashPaid < left) throw new ShoppingConflict("The unused amount exceeds the paying wallet's cash contribution. Contact support.");
-      const col = wallet ? (env === "sandbox" ? "balance_sandbox" : "balance") : balance;
-      const table = wallet ? "wallets" : "users", where = wallet ? "id=? AND owner_id=?" : "id=?", who = wallet ? [String(wallet), owner] : [owner];
-      statements.push(
-        { sql: `UPDATE ${table} SET ${col}=${col}+?,updated_at=datetime('now') WHERE ${where}`, args: [left, ...who] }, requireChangedRow,
-        { sql: `INSERT INTO wallet_ledger(id,user_id,type,amount,balance_after,order_id,note,actor_id,environment,wallet_id) SELECT ?,?,'refund',?,${col},?,'Unused shopping budget',?,?,? FROM ${table} WHERE ${where}`, args: [newId("wl"), owner, left, id, input.actorId, env, wallet ?? null, ...who] },
-      );
-      refundPostings.push({ ownerType: "customer", ownerId: owner, purpose: "wallet_payable", environment: env, amount: left });
-    }
-    statements.push({ sql: "INSERT INTO payments(id,order_id,type,provider,amount,currency,status) VALUES(?,?,'refund','wallet',?,'UGX','successful')", args: [newId("refund"), id, input.refund] });
-  }
+  await appendShoppingRefund(order, input, statements, refundPostings);
   statements.push(
     { sql: "UPDATE lists SET status='delivered',updated_at=datetime('now') WHERE id=?", args: [String(order.list_id)] },
     { sql: "DELETE FROM rider_order_locks WHERE order_id=?", args: [id] },
@@ -170,5 +138,48 @@ export async function settleLegacyShopping(order: Row, input: { actorId: string;
     const fresh = (await db.execute({ sql: "SELECT stage FROM orders WHERE id=?", args: [id] })).rows[0];
     if (fresh?.stage === "Settle") return false;
     throw error;
+  }
+}
+
+/** The caller reserves the refundable amount in the same batch as these writes. */
+export async function appendShoppingRefund(order: Row, input: {actorId:string; refund:number}, statements:DbStatement[], refundPostings:LedgerPosting[]) {
+  const id = String(order.id), env = order.environment === "sandbox" ? "sandbox" : "live";
+  const balance = env === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+  if (input.refund > 0) {
+    const sources = (await db.execute({ sql: "SELECT user_id,wallet_id,amount FROM wallet_ledger WHERE order_id=? AND type='order_payment' AND environment=?", args: [id, env] })).rows;
+    const creditSources = await hasTable("credit_ledger") ? (await db.execute({ sql: `SELECT l.id,l.user_id,l.partner_id,l.campaign,l.expires_at,SUM(-c.amount) AS spent FROM credit_ledger c JOIN credit_lots l ON l.id=c.lot_id WHERE c.order_id=? AND c.type='spend' AND c.environment=? GROUP BY l.id ORDER BY l.id`, args: [id, env] })).rows : [];
+    // Return credit as restricted credit first; never turn promotion balances into cash.
+    let left = input.refund;
+    let returned = creditSources.length ? Number((await db.execute({sql: "SELECT COALESCE(SUM(amount),0) AS n FROM credit_ledger WHERE order_id=? AND type='refund' AND environment=?", args:[id,env]})).rows[0].n) : 0;
+    for (const source of creditSources) {
+      const spent = Number(source.spent);
+      const amount = Math.min(left, spent - returned);
+      returned = Math.max(0, returned - spent);
+      if (amount <= 0) continue;
+      const creditBalance = env === "sandbox" ? "credit_balance_sandbox" : "credit_balance";
+      const lot = newId("clot");
+      statements.push(
+        { sql: "INSERT INTO credit_lots(id,user_id,amount,remaining,source,partner_id,campaign,environment,expires_at) VALUES(?,?,?,?,'refund',?,?,?,?)", args: [lot, source.user_id, amount, amount, source.partner_id ?? null, source.campaign ?? null, env, source.expires_at ?? null] },
+        { sql: `UPDATE users SET ${creditBalance}=${creditBalance}+? WHERE id=?`, args: [amount, source.user_id] }, requireChangedRow,
+        { sql: `INSERT INTO credit_ledger(id,user_id,type,amount,balance_after,lot_id,order_id,note,environment) SELECT ?,id,'refund',?,${creditBalance},?,?,'Shopping refund',? FROM users WHERE id=?`, args: [newId("cl"), amount, lot, id, env, source.user_id] },
+      );
+      refundPostings.push({ ownerType: "customer", ownerId: String(source.user_id), purpose: "credit_payable", environment: env, amount });
+      left -= amount;
+    }
+    const owners = new Set(sources.map(source => `${source.user_id}:${source.wallet_id ?? "primary"}`));
+    if (owners.size > 1) throw new ShoppingConflict("Multiple paying wallets require support to reconcile this refund.");
+    if (left > 0) {
+      const source = sources[0], owner = String(source?.user_id ?? order.customer_id), wallet = source?.wallet_id;
+      const cashPaid = sources.reduce((sum, source) => sum - Number(source.amount), 0);
+      if (sources.length && cashPaid < left) throw new ShoppingConflict("The unused amount exceeds the paying wallet's cash contribution. Contact support.");
+      const col = wallet ? (env === "sandbox" ? "balance_sandbox" : "balance") : balance;
+      const table = wallet ? "wallets" : "users", where = wallet ? "id=? AND owner_id=?" : "id=?", who = wallet ? [String(wallet), owner] : [owner];
+      statements.push(
+        { sql: `UPDATE ${table} SET ${col}=${col}+?,updated_at=datetime('now') WHERE ${where}`, args: [left, ...who] }, requireChangedRow,
+        { sql: `INSERT INTO wallet_ledger(id,user_id,type,amount,balance_after,order_id,note,actor_id,environment,wallet_id) SELECT ?,?,'refund',?,${col},?,'Shopping refund',?,?,? FROM ${table} WHERE ${where}`, args: [newId("wl"), owner, left, id, input.actorId, env, wallet ?? null, ...who] },
+      );
+      refundPostings.push({ ownerType: "customer", ownerId: owner, purpose: "wallet_payable", environment: env, amount: left });
+    }
+    statements.push({ sql: "INSERT INTO payments(id,order_id,type,provider,amount,currency,status) VALUES(?,?,'refund','wallet',?,'UGX','successful')", args: [newId("refund"), id, input.refund] });
   }
 }
