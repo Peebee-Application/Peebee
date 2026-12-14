@@ -55,8 +55,9 @@ export function serviceTone(directory: ProviderDirectory | null | undefined, key
   return tones.includes("approved") ? "approved" : tones.includes("pending") ? "pending" : "muted";
 }
 
-export function workspaceHref(key: ProviderType, account: ProviderAccount) {
-  return `/${key}?providerAccount=${encodeURIComponent(account.id)}&providerMembership=${encodeURIComponent(account.membership)}`;
+/** Opens a zone with this account selected; `path` is a page inside the zone, such as "/business". */
+export function workspaceHref(key: ProviderType, account: ProviderAccount, path = "") {
+  return `/${key}${path}?providerAccount=${encodeURIComponent(account.id)}&providerMembership=${encodeURIComponent(account.membership)}`;
 }
 
 export function initials(name: string) {

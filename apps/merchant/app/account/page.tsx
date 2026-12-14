@@ -2,7 +2,8 @@
 
 import type { MerchantMember } from "@peebee/shared";
 import { ArrowLeftRight, Building2, ChevronRight, FileText, LifeBuoy, LogOut, Settings, ShieldCheck, Store as StoreIcon, UserRound, Users } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { RedirectToHubAccount } from "@peebee/shared/provider-zone-shell";
 import { useEffect, useState } from "react";
 import { AccountFrame, Avatar, ErrorNote, KYC_META, Pill, RolePill, kycState, useUserPhoto } from "../../components/account/AccountUI";
 import { BottomSheet } from "../../components/store/BottomSheet";
@@ -21,8 +22,10 @@ const TONE: Record<string, string> = {
   none: "bg-white/15 text-white",
 };
 
+/** Account lives only on the Provider hub; inside Provider this screen is Merchant's Business settings at /business. */
 export default function AccountPage() {
-  return providerHosted ? <HostedAccount /> : <StandaloneAccount />;
+  const pathname = usePathname();
+  return providerHosted ? (pathname === "/business" ? <HostedAccount /> : <RedirectToHubAccount />) : <StandaloneAccount />;
 }
 
 function StandaloneAccount() {

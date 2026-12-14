@@ -76,7 +76,7 @@ export function WorkingZonesEditor({
 
   return (
     <div className="wk-stack" style={{ gap: 22 }}>
-      <div className="wk-card">
+      <div className="pv-card pv-card--pad pv-card--stack">
         <CardHead
           icon={<MapPin className="h-5 w-5" aria-hidden />}
           title="Base area & GPS pin"
@@ -94,7 +94,7 @@ export function WorkingZonesEditor({
         </Field>
 
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" disabled={locating} onClick={locateMe} className="wk-btn sm auto">
+          <button type="button" disabled={locating} onClick={locateMe} className="pv-button pv-button--block auto">
             <LocateFixed className="h-[19px] w-[19px]" strokeWidth={2.2} style={{ color: "var(--wk-goldtext)" }} aria-hidden />
             {locating ? "Pinning location…" : pinned ? "Update GPS pin" : "Use my current location"}
           </button>
@@ -108,17 +108,17 @@ export function WorkingZonesEditor({
         {locError && <p className="text-sm font-bold" style={{ color: "var(--wk-danger)" }} role="alert">{locError}</p>}
       </div>
 
-      <div className="wk-card">
+      <div className="pv-card pv-card--pad pv-card--stack">
         <CardHead
           icon={<Route className="h-5 w-5" aria-hidden />}
           title="Service radius"
           caption="How far from your base you are willing to travel for jobs."
         />
-        <div className="wk-chips">
+        <div className="pv-pills">
           {WORK_RADIUS_OPTIONS.map((km) => {
             const on = serviceRadiusKm === km;
             return (
-              <button key={km} type="button" aria-pressed={on} onClick={() => onRadiusChange(km)} className={`wk-chip ${on ? "fill" : ""}`}>
+              <button key={km} type="button" aria-pressed={on} onClick={() => onRadiusChange(km)} className={`pv-pill ${on ? "fill" : ""}`}>
                 {km} km
               </button>
             );
@@ -126,7 +126,7 @@ export function WorkingZonesEditor({
         </div>
       </div>
 
-      <div className="wk-card">
+      <div className="pv-card pv-card--pad pv-card--stack">
         <div className="wk-sh">
           <h3>Working zones</h3>
           <span className="wk-count" aria-live="polite">{workingZones.length} / 15 selected</span>
@@ -134,9 +134,9 @@ export function WorkingZonesEditor({
         <p className="wk-cap">Pick all neighbourhoods or towns where you actively accept work.</p>
 
         {workingZones.length > 0 && (
-          <div className="wk-chips">
+          <div className="pv-pills">
             {workingZones.map((zone) => (
-              <button key={zone} type="button" onClick={() => toggleZone(zone)} className="wk-chip sm fill" aria-label={`Remove ${zone}`}>
+              <button key={zone} type="button" onClick={() => toggleZone(zone)} className="pv-pill pv-pill--sm fill" aria-label={`Remove ${zone}`}>
                 {zone}
                 <X className="h-3.5 w-3.5 opacity-80" strokeWidth={3} aria-hidden />
               </button>
@@ -144,7 +144,7 @@ export function WorkingZonesEditor({
           </div>
         )}
 
-        <div className="wk-field field-box sm" style={{ padding: "6px 8px 6px 16px" }}>
+        <div className="pv-field-box">
           <input
             value={customZone}
             onChange={(e) => setCustomZone(e.target.value)}
@@ -171,11 +171,11 @@ export function WorkingZonesEditor({
           </button>
         </div>
 
-        <div className="wk-chips" style={{ gap: 7 }}>
+        <div className="pv-pills" style={{ gap: 7 }}>
           {UGANDA_WORK_ZONES.map((zone) => {
             const on = workingZones.includes(zone);
             return (
-              <button key={zone} type="button" aria-pressed={on} onClick={() => toggleZone(zone)} className="wk-chip sm">
+              <button key={zone} type="button" aria-pressed={on} onClick={() => toggleZone(zone)} className="pv-pill pv-pill--sm">
                 {on && <Check className="h-4 w-4 wk-gold-text" strokeWidth={2.8} aria-hidden />}
                 {zone}
               </button>

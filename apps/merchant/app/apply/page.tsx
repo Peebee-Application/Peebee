@@ -72,16 +72,16 @@ export default function ApplyPage() {
     <form onSubmit={submit} className="pv-card mx-form mx-form-columns" aria-labelledby="mx-business-title">
       <div className="mx-form-group">
       <div className="mx-form-head"><span className="pv-well"><Store size={20} aria-hidden /></span><h2 id="mx-business-title" className="pv-h2">Business details</h2></div>
-      <label className="mx-field"><span>Registered legal name</span><input required value={legalName} onChange={(e) => setLegalName(e.target.value)} placeholder="As on your registration" autoComplete="organization" /></label>
-      <label className="mx-field"><span>Trading name</span><input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="The name customers know" /></label>
-      <div className="mx-field"><span id="mx-category">Business category</span><Select aria-labelledby="mx-category" required value={categoryId} onValueChange={(value) => setCategoryId(value)}><option value="">Choose a category</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</Select></div>
+      <label className="pv-field"><span>Registered legal name</span><input required value={legalName} onChange={(e) => setLegalName(e.target.value)} placeholder="As on your registration" autoComplete="organization" /></label>
+      <label className="pv-field"><span>Trading name</span><input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="The name customers know" /></label>
+      <div className="pv-field"><span id="mx-category">Business category</span><Select aria-labelledby="mx-category" required value={categoryId} onValueChange={(value) => setCategoryId(value)}><option value="">Choose a category</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</Select></div>
       </div>
 
       <div className="mx-form-group">
       <div className="mx-form-head"><span className="pv-well"><MapPin size={20} aria-hidden /></span><h2 className="pv-h2">First outlet</h2></div>
-      <label className="mx-field"><span>Outlet name</span><input required value={outletName} onChange={(e) => setOutletName(e.target.value)} placeholder="For example, Kampala Road" /></label>
-      <label className="mx-field"><span>Outlet address</span><input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, building or landmark" autoComplete="street-address" /></label>
-      <label className="mx-field"><span>Business phone</span><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Customers and Peebee can call this" inputMode="tel" autoComplete="tel" />{user?.phone && <small>Prefilled from your Peebee account. Change it if the business uses another number.</small>}</label>
+      <label className="pv-field"><span>Outlet name</span><input required value={outletName} onChange={(e) => setOutletName(e.target.value)} placeholder="For example, Kampala Road" /></label>
+      <label className="pv-field"><span>Outlet address</span><input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, building or landmark" autoComplete="street-address" /></label>
+      <label className="pv-field"><span>Business phone</span><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Customers and Peebee can call this" inputMode="tel" autoComplete="tel" />{user?.phone && <small>Prefilled from your Peebee account. Change it if the business uses another number.</small>}</label>
       <button type="button" onClick={captureLocation} disabled={busy} className="pv-button pv-button--block" aria-pressed={location ? true : undefined}><LocateFixed size={18} aria-hidden />{location ? `Location captured (${location.lat.toFixed(4)}, ${location.lng.toFixed(4)})` : "Capture outlet location"}</button>
       </div>
       {error && <p role="alert" className="pv-alert mx-full">{error}</p>}

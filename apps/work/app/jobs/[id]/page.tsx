@@ -1,5 +1,6 @@
 "use client";
 
+import { providerHosted } from "@peebee/shared/provider-path";
 import {
   DEFAULT_TRADE_BLUEPRINTS,
   formatVehicleSpec,
@@ -118,10 +119,10 @@ export default function JobPage() {
     }
   }
 
-  if (!job) return error ? <Banner tone="err">{error}</Banner> : <p className="wk-empty">Loading…</p>;
+  if (!job) return error ? <Banner tone="err">{error}</Banner> : <p className="pv-card pv-empty-state">Loading…</p>;
 
   const owner = role === "owner";
-  const btn = "wk-btn primary";
+  const btn = "pv-button pv-button--primary pv-button--block";
   const validLines = lines.filter((l) => l.label.trim().length > 0 && l.qty > 0 && l.unitUgx >= 0);
   const itemisedTotal = sumQuoteItems(validLines);
   const quoteNum = quoteMode === "itemised" ? itemisedTotal : Number(quote);
@@ -171,27 +172,28 @@ export default function JobPage() {
   const hasTags = job.boosted || (job.urgentBonusUgx ?? 0) > 0 || job.calloutGuaranteed;
 
   return (
-    <div className="wk-screen" style={{ gap: 18 }}>
+    <div className={providerHosted ? "wk-screen pz-page wk-job-detail" : "wk-screen"} style={providerHosted ? undefined : { gap: 18 }}>
+      <div className="wk-job-aside">
       <div className="wk-stack" style={{ gap: 10 }}>
-        <Link href="/jobs" className="wk-backlink">
+        <Link href="/jobs" className="pv-back">
           <ChevronLeft className="h-5 w-5" aria-hidden /> Jobs
         </Link>
         {hasTags ? (
           <div className="flex flex-wrap items-center gap-1.5">
             {job.boosted ? (
-              <span className="wk-tag">
+              <span className="pv-badge pv-badge--solid">
                 <Rocket className="h-3.5 w-3.5" aria-hidden />
                 {job.boostTier === "wide_invite" ? "Wide-Net Priority" : "Priority"}
               </span>
             ) : null}
             {(job.urgentBonusUgx ?? 0) > 0 ? (
-              <span className="wk-tag outline">
+              <span className="pv-badge pv-badge--gold">
                 <Flame className="h-3.5 w-3.5" aria-hidden />
                 +{ugx(job.urgentBonusUgx ?? 0)} express bonus
               </span>
             ) : null}
             {job.calloutGuaranteed ? (
-              <span className="wk-tag outline">
+              <span className="pv-badge pv-badge--gold">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
                 Call-out Protected
               </span>
@@ -199,7 +201,7 @@ export default function JobPage() {
           </div>
         ) : null}
         <div className="flex items-start justify-between gap-2">
-          <h1 className="wk-h1 min-w-0" style={{ marginTop: 0, fontSize: 28 }}>
+          <h1 className="pv-title min-w-0" style={{ marginTop: 0, fontSize: 28 }}>
             {fix?.subserviceName ? `${job.service.name}: ${fix.subserviceName}` : `${job.service.name}${job.quantity > 1 ? ` × ${job.quantity}` : ""}`}
           </h1>
           <div className="flex shrink-0 items-center gap-1.5 pt-1">
@@ -209,7 +211,7 @@ export default function JobPage() {
                 aria-pressed={Boolean(job.savedByMe)}
                 aria-label={job.savedByMe ? "Unsave job" : "Save job"}
                 onClick={() => void run(() => api.workToggleSavedJob(job.id))}
-                className="wk-iconbtn"
+                className="pv-icon-button"
               >
                 <Bookmark className="h-[18px] w-[18px]" aria-hidden />
               </button>
@@ -221,7 +223,7 @@ export default function JobPage() {
 
       {error && <Banner tone="err">{error}</Banner>}
 
-      <section className="wk-card wk-dl" style={{ gap: 8 }}>
+      <section className="pv-card pv-card--pad pv-card--stack wk-dl" style={{ gap: 8 }}>
         {job.address ? (
           <p><b>Where: </b>{job.address}{job.area && job.area !== job.address ? ` (${job.area})` : ""}</p>
         ) : (
@@ -241,17 +243,19 @@ export default function JobPage() {
         {job.customer && (
           <p className="flex flex-wrap items-center gap-1.5">
             <b>Customer: </b>{job.customer.name}
-            {job.customer.phone && <a href={`tel:${job.customer.phone}`} className="ml-1 inline-flex min-h-[36px] items-center gap-1 font-extrabold wk-gold-text"><Phone className="h-4 w-4" aria-hidden />{job.customer.phone}</a>}
+            {job.customer.phone && <a href={`tel:${job.customer.phone}`} className="ml-1 inline-flex min-h-[36px] items-center gap-1 font-extrabold wk-gold-text"><Phone className="h-4 w-4" aria-hidden />{providerHosted ? "Call customer" : job.customer.phone}</a>}
           </p>
         )}
         {job.disputeReason && <p style={{ color: "var(--wk-danger)" }}><b style={{ color: "inherit" }}>Reported problem: </b>{job.disputeReason}</p>}
       </section>
+      </div>
+      <div className="wk-job-main">
 
       {fix ? (
-        <section className="wk-card" aria-label="Customer technical brief">
+        <section className="pv-card pv-card--pad pv-card--stack" aria-label="Customer technical brief">
           <div className="wk-sh">
             <h2 className="wk-sh-title">Technical brief</h2>
-            {fix.subserviceGroup === "roadside" ? <span className="wk-tag ink">Urgent Roadside</span> : null}
+            {fix.subserviceGroup === "roadside" ? <span className="pv-badge pv-badge--ink">Urgent Roadside</span> : null}
           </div>
 
           {vehicleText ? (
@@ -307,7 +311,7 @@ export default function JobPage() {
       ) : null}
 
       {owner && staff.length > 0 && ["assigned", "booked"].includes(job.status) && (
-        <section className="wk-card">
+        <section className="pv-card pv-card--pad pv-card--stack">
           <Field label="Assign to a team member">
             <select defaultValue="" disabled={busy} onChange={(e) => e.target.value && run(() => api.workAssignWorker(job.id, e.target.value))}>
               <option value="" disabled>Choose…</option>
@@ -321,11 +325,11 @@ export default function JobPage() {
 
       {showComposer && (
         <>
-          <section className="wk-card">
+          <section className="pv-card pv-card--pad pv-card--stack">
             {job.status === "open" && job.expiresAt ? <QuoteClock expiresAt={job.expiresAt} now={now} /> : null}
             {job.quotesFull ? <p className="text-[17px] font-bold" role="status">Quotes are full.</p> : null}
 
-            <div className="wk-seg" role="tablist" aria-label="Quote style">
+            <div className="filter-bar pv-tabs" role="tablist" aria-label="Quote style">
               <button type="button" role="tab" aria-selected={quoteMode === "itemised"} onClick={() => setQuoteMode("itemised")}>
                 Itemised (Wins 2× more)
               </button>
@@ -340,7 +344,7 @@ export default function JobPage() {
                   {lines.map((line, idx) => (
                     <div key={idx} className="wk-line">
                       <div className="wk-line-top">
-                        <label className="wk-select">
+                        <label className="pv-field-box wk-select">
                           <select
                             value={line.kind}
                             onChange={(e) => setLines(lines.map((l, i) => (i === idx ? { ...l, kind: e.target.value as WorkQuoteItemKind } : l)))}
@@ -372,7 +376,7 @@ export default function JobPage() {
                         />
                       </Field>
                       <div className="wk-inline">
-                        <label className="wk-field field-box">
+                        <label className="pv-field">
                           <span>Qty</span>
                           <input
                             inputMode="numeric"
@@ -381,7 +385,7 @@ export default function JobPage() {
                             aria-label="Quantity"
                           />
                         </label>
-                        <label className="wk-field field-box">
+                        <label className="pv-field">
                           <span>UGX</span>
                           <input
                             inputMode="numeric"
@@ -397,17 +401,17 @@ export default function JobPage() {
                   <button
                     type="button"
                     onClick={() => setLines([...lines, { label: "", kind: "parts", qty: 1, unitUgx: 0 }])}
-                    className="wk-link"
+                    className="pv-link"
                   >
                     <Plus className="h-5 w-5" strokeWidth={2.8} aria-hidden /> Add parts or labour line
                   </button>
                 </div>
 
                 <div className="wk-stack" style={{ gap: 8 }}>
-                  <p className="wk-lbl">What&apos;s included</p>
-                  <div className="wk-chips">
+                  <p className="pv-label">What&apos;s included</p>
+                  <div className="pv-pills">
                     {INCLUDE_CHIPS.map((c) => (
-                      <button key={c} type="button" aria-pressed={includes.includes(c)} onClick={() => toggleChip(includes, setIncludes, c)} className="wk-chip sm">
+                      <button key={c} type="button" aria-pressed={includes.includes(c)} onClick={() => toggleChip(includes, setIncludes, c)} className="pv-pill pv-pill--sm">
                         {c}
                       </button>
                     ))}
@@ -415,10 +419,10 @@ export default function JobPage() {
                 </div>
 
                 <div className="wk-stack" style={{ gap: 8 }}>
-                  <p className="wk-lbl">Exclusions (if any)</p>
-                  <div className="wk-chips">
+                  <p className="pv-label">Exclusions (if any)</p>
+                  <div className="pv-pills">
                     {EXCLUDE_CHIPS.map((c) => (
-                      <button key={c} type="button" aria-pressed={excludes.includes(c)} onClick={() => toggleChip(excludes, setExcludes, c)} className="wk-chip sm">
+                      <button key={c} type="button" aria-pressed={excludes.includes(c)} onClick={() => toggleChip(excludes, setExcludes, c)} className="pv-pill pv-pill--sm">
                         {c}
                       </button>
                     ))}
@@ -426,10 +430,10 @@ export default function JobPage() {
                 </div>
 
                 <div className="wk-stack" style={{ gap: 8 }}>
-                  <p className="wk-lbl">Workmanship warranty</p>
-                  <div className="wk-chips">
+                  <p className="pv-label">Workmanship warranty</p>
+                  <div className="pv-pills">
                     {WARRANTY_OPTIONS.map((w) => (
-                      <button key={w} type="button" aria-pressed={warrantyDays === w} onClick={() => setWarrantyDays(w)} className={`wk-chip sm ${warrantyDays === w ? "fill" : ""}`}>
+                      <button key={w} type="button" aria-pressed={warrantyDays === w} onClick={() => setWarrantyDays(w)} className={`pv-pill pv-pill--sm ${warrantyDays === w ? "fill" : ""}`}>
                         {w === 0 ? "No warranty" : `${w} days`}
                       </button>
                     ))}
@@ -462,7 +466,7 @@ export default function JobPage() {
       )}
 
       {owner && job.status === "open" && (questions.length > 0 || job.myOffer) ? (
-        <section className="wk-card" aria-label="Customer quote questions">
+        <section className="pv-card pv-card--pad pv-card--stack" aria-label="Customer quote questions">
           <CardHead icon={<MessageSquare className="h-5 w-5" aria-hidden />} title="Pre-booking Q&A" />
           {questions.length === 0 ? (
             <p className="wk-cap">If the customer asks a question about your quote before booking, it will appear here.</p>
@@ -485,8 +489,7 @@ export default function JobPage() {
                 setQaReply("");
                 void run(() => api.workReplyOfferQuestion(job.id, body));
               }}
-              className="wk-field field-box sm"
-              style={{ padding: "6px 8px 6px 16px" }}
+              className="pv-field-box"
             >
               <input
                 value={qaReply}
@@ -505,7 +508,7 @@ export default function JobPage() {
       ) : null}
 
       {job.status === "booked" && flags?.trackingEnabled && !job.arrivedAt && !laundry && (
-        <button type="button" disabled={busy} onClick={() => run(() => api.workArrived(job.id))} className="wk-btn">I&apos;ve arrived</button>
+        <button type="button" disabled={busy} onClick={() => run(() => api.workArrived(job.id))} className="pv-button pv-button--block">I&apos;ve arrived</button>
       )}
       {job.status === "booked" && job.arrivedAt && <Banner tone="good">Arrived. The customer knows.</Banner>}
       {job.status === "booked" && !laundry && <button type="button" disabled={busy} onClick={() => run(() => api.workStartJob(job.id))} className={btn}>Start job</button>}
@@ -513,7 +516,7 @@ export default function JobPage() {
       {laundry && <LaundryStages job={job} busy={busy} btn={btn} run={run} />}
 
       {revisions.length > 0 && !laundry ? (
-        <section className="wk-card" aria-label="Scope revisions">
+        <section className="pv-card pv-card--pad pv-card--stack" aria-label="Scope revisions">
           <h2 className="wk-sh-title">Additional work (v2)</h2>
           {revisions.map((r) => (
             <div key={r.id} className="wk-line" style={{ gap: 6 }}>
@@ -532,9 +535,9 @@ export default function JobPage() {
       {showFinish && (
         <>
           {!hasPendingRevision ? (
-            <section className="wk-card">
+            <section className="pv-card pv-card--pad pv-card--stack">
               {!showRevForm ? (
-                <button type="button" onClick={() => setShowRevForm(true)} className="wk-link">
+                <button type="button" onClick={() => setShowRevForm(true)} className="pv-link">
                   <Plus className="h-5 w-5" strokeWidth={2.8} aria-hidden /> Discovered extra parts/work? Propose v2
                 </button>
               ) : (
@@ -552,7 +555,7 @@ export default function JobPage() {
                   </Field>
                   {revLines.map((rl, idx) => (
                     <div key={idx} className="wk-line">
-                      <label className="wk-select" style={{ alignSelf: "flex-start" }}>
+                      <label className="pv-field-box wk-select" style={{ alignSelf: "flex-start" }}>
                         <select
                           value={rl.kind}
                           onChange={(e) => setRevLines(revLines.map((x, i) => (i === idx ? { ...x, kind: e.target.value as WorkQuoteItemKind } : x)))}
@@ -572,7 +575,7 @@ export default function JobPage() {
                         />
                       </Field>
                       <div className="wk-inline" style={{ gridTemplateColumns: "1fr" }}>
-                        <label className="wk-field field-box">
+                        <label className="pv-field">
                           <span>UGX</span>
                           <input
                             inputMode="numeric"
@@ -586,7 +589,7 @@ export default function JobPage() {
                     </div>
                   ))}
                   <div className="wk-sh">
-                    <button type="button" onClick={() => setRevLines([...revLines, { label: "", kind: "parts", qty: 1, unitUgx: 0 }])} className="wk-link" style={{ fontSize: 15 }}>
+                    <button type="button" onClick={() => setRevLines([...revLines, { label: "", kind: "parts", qty: 1, unitUgx: 0 }])} className="pv-link" style={{ fontSize: 15 }}>
                       + Add line
                     </button>
                     <b className="text-[16px] wk-gold-text">Extra: {ugx(sumQuoteItems(revLines))}</b>
@@ -603,11 +606,11 @@ export default function JobPage() {
                         setRevLines([{ label: "", kind: "parts", qty: 1, unitUgx: 0 }]);
                       })
                     }
-                    className="wk-btn primary sm"
+                    className="pv-button pv-button--primary pv-button--block sm"
                   >
                     Send v2 for approval
                   </button>
-                  <button type="button" onClick={() => setShowRevForm(false)} className="wk-btn sm">
+                  <button type="button" onClick={() => setShowRevForm(false)} className="pv-button pv-button--block">
                     Cancel
                   </button>
                 </div>
@@ -615,7 +618,7 @@ export default function JobPage() {
             </section>
           ) : null}
 
-          <section className="wk-card">
+          <section className="pv-card pv-card--pad pv-card--stack">
             <h2 className="wk-sh-title">Completion checklist</h2>
             <div className="wk-stack" style={{ gap: 8 }}>
               {tradeChecklist.map((item) => {
@@ -626,7 +629,7 @@ export default function JobPage() {
                     type="button"
                     aria-pressed={on}
                     onClick={() => setCheckedItems(on ? checkedItems.filter((x) => x !== item) : [...checkedItems, item])}
-                    className="wk-svc"
+                    className="select-card wk-svc"
                     style={{ alignItems: "center" }}
                   >
                     <b style={{ fontSize: 15.5 }}>{item}</b>
@@ -652,7 +655,7 @@ export default function JobPage() {
             </Field>
           </section>
           {finishCodeNeeded && (
-            <section className="wk-card">
+            <section className="pv-card pv-card--pad pv-card--stack">
               <Field label="Finish code from the customer">
                 <input inputMode="numeric" autoComplete="one-time-code" maxLength={4} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 4))} className="wk-code" aria-label="Finish code" />
               </Field>
@@ -687,7 +690,7 @@ export default function JobPage() {
               await load();
             }
           }}
-          className="wk-btn danger"
+          className="pv-button pv-button--danger pv-button--block"
         >
           Cancel job
         </button>
@@ -712,6 +715,7 @@ export default function JobPage() {
           </button>
         </ActionBar>
       ) : null}
+      </div>
     </div>
   );
 }
@@ -743,7 +747,7 @@ function VoiceNote({ jobId }: { jobId: string }) {
     return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
   }, [jobId]);
   return (
-    <section className="wk-card">
+    <section className="pv-card pv-card--pad pv-card--stack">
       <h2 className="wk-sh-title">Voice note</h2>
       {error ? <p className="text-base font-bold text-red-600" role="alert">{error}</p> : null}
       {src ? <audio controls src={src} className="w-full" /> : !error ? <p className="text-base text-ink-500">Loading the voice note…</p> : null}

@@ -5,7 +5,10 @@ import {
   workCategoryLabel,
   type WorkProviderIdType,
 } from "@peebee/shared";
-import { ChevronRight, LifeBuoy, LogOut, MapPin, ShieldCheck, UserRound, Wrench } from "lucide-react";
+import { Briefcase, Building2, ChevronRight, LifeBuoy, LogOut, MapPin, Pencil, Settings, ShieldCheck, Star, UserRound, Wrench } from "lucide-react";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { RedirectToHubAccount } from "@peebee/shared/provider-zone-shell";
+import { usePathname } from "next/navigation";
 import { Banner, CardHead, Field, IconCircle } from "../../components/ui/WorkUI";
 import { IdDocumentPicker } from "../../components/ui/IdDocumentPicker";
 import Link from "next/link";
@@ -26,12 +29,71 @@ const VERIFICATION_LABEL: Record<string, string> = {
   unsubmitted: "Not submitted",
 };
 
+/** Account lives only on the Provider hub; inside Provider this screen is the Work Business settings at /business. */
 export default function AccountPage() {
+  const pathname = usePathname();
+  return providerHosted && pathname !== "/business" ? <RedirectToHubAccount /> : <AccountScreen />;
+}
+
+function AccountScreen() {
   const { user, provider, logout, refreshProvider, isOwner } = useAuth();
 
   if (!user) return null;
 
   const verificationStatus = provider?.verificationStatus ?? "unsubmitted";
+
+  // Inside Peebee Provider: name, photo and email live on the one Provider profile (never a phone number). This screen
+  // links there and keeps only the Work account: its details, field and services, zones and verification.
+  if (providerHosted) {
+    return (
+      <div className="wk-screen pz-page pz-dash" data-testid="work-account">
+        <header className="pz-head"><div><p className="pz-kicker">{provider?.companyName || provider?.displayName || "Work"}</p><h1 className="pz-title">Business settings</h1></div></header>
+        <div className="pz-col">
+          {provider && (
+            <section aria-labelledby="wk-business" className="grid gap-2">
+              <h2 id="wk-business" className="pv-label">Work business</h2>
+              <div className="pv-card pv-rows">
+                <div className="pv-row">
+                  <span className="pv-well">{provider.kind === "company" ? <Building2 size={20} aria-hidden /> : <UserRound size={20} aria-hidden />}</span>
+                  <span className="pv-row-text"><strong>{provider.companyName || provider.displayName}</strong><small>{[provider.kind === "company" ? "Company" : "Independent worker", provider.primaryField ? workCategoryLabel(provider.primaryField) : null].filter(Boolean).join(" · ")}</small></span>
+                  <span className={`pv-badge ${verificationStatus === "verified" ? "pv-badge--green" : verificationStatus === "rejected" ? "pv-badge--red" : "pv-badge--gold"}`}>{VERIFICATION_LABEL[verificationStatus] ?? verificationStatus}</span>
+                </div>
+                <div className="pv-row">
+                  <span className="pv-well"><Star size={20} aria-hidden /></span>
+                  <span className="pv-row-text"><strong>{provider.rating != null ? `★ ${provider.rating.toFixed(1)} · ${provider.ratingCount} reviews` : "No reviews yet"}</strong><small>{provider.jobsCompleted} jobs completed · {provider.status}</small></span>
+                </div>
+                {provider.workingZones && provider.workingZones.length > 0 && (
+                  <div className="pv-row">
+                    <span className="pv-well"><MapPin size={20} aria-hidden /></span>
+                    <span className="pv-row-text"><strong>{provider.baseArea || "Working zones"}</strong><small>{provider.workingZones.join(", ")}{provider.serviceRadiusKm ? ` · ${provider.serviceRadiusKm} km` : ""}</small></span>
+                  </div>
+                )}
+                {isOwner && (
+                  // eslint-disable-next-line @next/next/no-html-link-for-pages -- Provider root profile.
+                  <a href="/?tab=account#work" className="pv-row"><span className="pv-well"><Pencil size={18} aria-hidden /></span><span className="pv-row-text"><strong>Work details on your profile</strong><small>Business name, bio and base area also show on Provider</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></a>
+                )}
+              </div>
+            </section>
+          )}
+          {provider && !isOwner && (
+            <section className="pv-card pv-card--pad pv-card--stack">
+              <p className="wk-sh-title">Company services</p>
+              <div className="pv-pills">{provider.services.map((s) => <span key={s.id} className="pv-pill pv-pill--sm is-on">{s.name}</span>)}</div>
+            </section>
+          )}
+          <nav aria-label="Work business" className="pv-tiles">
+            <Link href="/help" className="pv-tile"><span className="pv-well"><LifeBuoy size={20} aria-hidden /></span><span className="pv-tile-text"><strong>Help &amp; support</strong><small>Chat with us</small></span></Link>
+            <Link href="/hire" className="pv-tile"><span className="pv-well"><Briefcase size={20} aria-hidden /></span><span className="pv-tile-text"><strong>Peebee Hire</strong><small>Your CV for hiring</small></span></Link>
+          </nav>
+        </div>
+        {provider && isOwner && (
+          <div className="pz-col">
+            <OwnerSettings key={provider.id} provider={provider} refreshProvider={refreshProvider} hosted />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const name = provider?.companyName || provider?.displayName || user.name;
   const initials = (name || "?")
@@ -45,17 +107,17 @@ export default function AccountPage() {
     <div className="wk-screen">
       <div className="wk-title-row">
         <IconCircle><UserRound className="h-[22px] w-[22px]" aria-hidden /></IconCircle>
-        <h1 className="wk-h1" style={{ marginTop: 0, fontSize: 28 }}>Account &amp; Settings</h1>
+        <h1 className="pv-title" style={{ marginTop: 0, fontSize: 28 }}>Account &amp; Settings</h1>
       </div>
 
-      <section className="wk-card" style={{ gap: 12 }}>
+      <section className="pv-card pv-card--pad pv-card--stack" style={{ gap: 12 }}>
         <div className="flex items-center gap-3.5">
           <span className="wk-avatar" aria-hidden>{initials}</span>
           <div className="min-w-0 flex-1">
             <p className="text-[21px] font-[750] leading-tight tracking-tight" style={{ overflowWrap: "anywhere" }}>{name}</p>
             <p className="mt-0.5 text-[15.5px] font-medium" style={{ color: "var(--wk-ink5)" }}>{user.phone || user.email}</p>
             {provider && (
-              <span className={`wk-status mt-2 ${verificationStatus === "verified" ? "good" : verificationStatus === "rejected" ? "bad" : ""}`}>
+              <span className={`pv-badge mt-2 ${verificationStatus === "verified" ? "pv-badge--green" : verificationStatus === "rejected" ? "pv-badge--red" : "pv-badge--gold"}`}>
                 {VERIFICATION_LABEL[verificationStatus] ?? verificationStatus}
               </span>
             )}
@@ -79,14 +141,14 @@ export default function AccountPage() {
       )}
 
       {provider && !isOwner && (
-        <section className="wk-card">
+        <section className="pv-card pv-card--pad pv-card--stack">
           <div className="wk-row">
             <IconCircle small><Wrench className="h-5 w-5" aria-hidden /></IconCircle>
             <p className="wk-sh-title">Company services</p>
           </div>
-          <div className="wk-chips">
+          <div className="pv-pills">
             {provider.services.map((s) => (
-              <span key={s.id} className="wk-chip sm is-on">
+              <span key={s.id} className="pv-pill pv-pill--sm is-on">
                 {s.name}
               </span>
             ))}
@@ -100,12 +162,12 @@ export default function AccountPage() {
         </section>
       )}
 
-      <Link href="/help" className="wk-card" style={{ flexDirection: "row", alignItems: "center", minHeight: 76, padding: "14px 18px" }}>
+      <Link href="/help" className="pv-card pv-card--pad pv-card--stack" style={{ flexDirection: "row", alignItems: "center", minHeight: 76, padding: "14px 18px" }}>
         <IconCircle small><LifeBuoy className="h-5 w-5" strokeWidth={1.9} aria-hidden /></IconCircle>
         <span className="flex-1 text-[19px] font-bold">Help &amp; support</span>
         <ChevronRight className="h-5 w-5 shrink-0" style={{ color: "var(--wk-ink5)" }} strokeWidth={1.9} aria-hidden />
       </Link>
-      <button type="button" onClick={logout} className="wk-btn">
+      <button type="button" onClick={logout} className="pv-button pv-button--block">
         <LogOut className="h-5 w-5" aria-hidden />
         Sign out
       </button>
@@ -116,9 +178,12 @@ export default function AccountPage() {
 function OwnerSettings({
   provider,
   refreshProvider,
+  hosted = false,
 }: {
   provider: NonNullable<ReturnType<typeof useAuth>["provider"]>;
   refreshProvider: () => Promise<void>;
+  /** Inside Provider: the person's name comes from the Provider profile and phone numbers are never asked for. */
+  hosted?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("profile");
   const [catalogue, setCatalogue] = useState<PickerService[]>([]);
@@ -184,7 +249,7 @@ function OwnerSettings({
       {
         displayName: displayName.trim(),
         ...(provider?.kind === "company" && companyName.trim() ? { companyName: companyName.trim() } : {}),
-        ...(phone.trim() ? { phone: phone.trim() } : {}),
+        ...(!hosted && phone.trim() ? { phone: phone.trim() } : {}),
         bio: bio.trim(),
         ...(Number.isFinite(exp) ? { experienceYears: exp } : {}),
       },
@@ -241,7 +306,7 @@ function OwnerSettings({
 
   return (
     <div className="wk-stack" style={{ gap: 22 }}>
-      <div className="wk-seg grid2" role="tablist" aria-label="Settings sections">
+      <div className="filter-bar pv-tabs pv-tabs--grid" role="tablist" aria-label="Settings sections">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -264,8 +329,9 @@ function OwnerSettings({
       {savedMsg && <Banner tone="ok">{savedMsg}</Banner>}
 
       {tab === "profile" && (
-        <form onSubmit={saveProfile} className="wk-card" style={{ gap: 12 }}>
-          <Field label={provider.kind === "company" ? "Contact person" : "Your full name"}>
+        <form onSubmit={saveProfile} className={`pv-card pv-card--pad pv-card--stack${hosted ? " wk-form-columns" : ""}`} style={{ gap: 12 }}>
+          {hosted && <p className="wk-cap pz-full">Your name comes from your Provider profile. These are the details customers see on Work.</p>}
+          {!hosted && <Field label={provider.kind === "company" ? "Contact person" : "Your full name"}>
             <input
               required
               minLength={2}
@@ -273,7 +339,7 @@ function OwnerSettings({
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
             />
-          </Field>
+          </Field>}
 
           {provider.kind === "company" && (
             <Field label="Company name">
@@ -287,9 +353,9 @@ function OwnerSettings({
             </Field>
           )}
 
-          <Field label="Work phone">
+          {!hosted && <Field label="Work phone">
             <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-          </Field>
+          </Field>}
           <Field label="Years of experience">
             <input
               type="number"
@@ -311,7 +377,7 @@ function OwnerSettings({
             />
           </Field>
 
-          <button type="submit" disabled={busy} className="wk-btn primary">
+          <button type="submit" disabled={busy} className="pv-button pv-button--primary pv-button--block">
             {busy ? "Saving…" : "Save profile"}
           </button>
         </form>
@@ -335,7 +401,7 @@ function OwnerSettings({
             type="button"
             disabled={busy || serviceIds.length === 0}
             onClick={() => saveServices()}
-            className="wk-btn primary"
+            className="pv-button pv-button--primary pv-button--block"
           >
             {busy ? "Saving…" : "Save field & services"}
           </button>
@@ -355,7 +421,7 @@ function OwnerSettings({
             onRadiusChange={setServiceRadiusKm}
             onCoordsChange={(lat, lng) => setCoords({ lat, lng })}
           />
-          <button type="button" disabled={busy} onClick={() => saveZones()} className="wk-btn primary">
+          <button type="button" disabled={busy} onClick={() => saveZones()} className="pv-button pv-button--primary pv-button--block">
             {busy ? "Saving…" : "Save working zones"}
           </button>
         </div>
@@ -363,7 +429,7 @@ function OwnerSettings({
 
       {tab === "verification" && (
         <form onSubmit={saveVerification} className="wk-stack" style={{ gap: 22 }}>
-          <section className="wk-card">
+          <section className="pv-card pv-card--pad pv-card--stack">
             <CardHead
               icon={<ShieldCheck className="h-5 w-5" aria-hidden />}
               title={`Status: ${VERIFICATION_LABEL[verificationStatus] ?? verificationStatus}`}
@@ -395,7 +461,7 @@ function OwnerSettings({
             </Field>
           </div>
 
-          <button type="submit" disabled={busy} className="wk-btn primary">
+          <button type="submit" disabled={busy} className="pv-button pv-button--primary pv-button--block">
             {busy ? "Saving…" : "Save verification details"}
           </button>
         </form>

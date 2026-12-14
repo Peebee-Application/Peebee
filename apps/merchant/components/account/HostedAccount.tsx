@@ -2,11 +2,11 @@
 
 /* eslint-disable @next/next/no-html-link-for-pages -- Provider root pages are full navigations out of the zone. */
 import type { MerchantMember } from "@peebee/shared";
-import { ArrowLeftRight, Building2, ChevronRight, FileText, GraduationCap, LifeBuoy, Pencil, Settings, ShieldCheck, Store as StoreIcon, Users } from "lucide-react";
+import { ArrowLeftRight, Building2, ChevronRight, FileText, GraduationCap, LifeBuoy, Pencil, ShieldCheck, Store as StoreIcon, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BottomSheet } from "../store/BottomSheet";
-import { KYC_META, kycState, initials, useUserPhoto } from "./AccountUI";
+import { KYC_META, kycState } from "./AccountUI";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useModules } from "../../lib/modules";
@@ -16,15 +16,14 @@ const roleLabel = (role?: string) => role ? role[0].toUpperCase() + role.slice(1
 const KYC_TONE = { ok: "approved", wait: "pending", bad: "muted", none: "muted" } as const;
 
 /**
- * Merchant's Account inside Peebee Provider. Name, photo and email belong to the one Provider profile, so this
+ * Merchant's Business settings inside Peebee Provider (/business; Account itself lives only on the Provider hub). Name, photo and email belong to the one Provider profile, so this
  * screen reads them and links to Provider Account to change them; it never asks for them again. Business details
  * from the merchant application are edited in the Merchant section of that same Provider profile.
  */
 export function HostedAccount() {
-  const { user, merchant, merchants, selectMerchant } = useAuth();
+  const { merchant, merchants, selectMerchant } = useAuth();
   const moduleOn = useModules();
   const { plan } = useMerchantPlan();
-  const photo = useUserPhoto(user);
   const [members, setMembers] = useState<MerchantMember[]>([]);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState("");
@@ -49,24 +48,11 @@ export function HostedAccount() {
   ];
 
   return <div className="pv-main pv-stack mx-home mx-account" data-testid="account-home">
-    <h1 className="pv-title">Account</h1>
+    <header className="pv-page-head"><div><p className="pv-kicker">{merchant.display_name}</p><h1 className="pv-title">Business settings</h1></div></header>
     {error && <p role="alert" className="pv-alert">{error}</p>}
 
-    <section aria-labelledby="mx-profile" className="mx-left">
-      <h2 id="mx-profile" className="pv-label">Provider profile</h2>
-      {/* Profiles never show phone numbers. */}
-      <a href="/?tab=account" className="pv-card pv-row mx-profile-row" data-testid="provider-profile-link">
-        {photo
-          // eslint-disable-next-line @next/next/no-img-element
-          ? <img src={photo} alt="" className="pv-avatar pv-avatar--lg mx-avatar-photo" />
-          : <span className="pv-avatar pv-avatar--lg" aria-hidden>{initials(user?.name)}</span>}
-        <span className="pv-row-text"><strong data-testid="account-name">{user?.name}</strong><small>{user?.email ?? "Your Peebee identity"}</small><small>Name, photo and sign-in are managed in Provider</small></span>
-        <ChevronRight size={18} aria-hidden className="pv-chevron" />
-      </a>
-    </section>
-
     <section aria-labelledby="mx-business-details" className="mx-left">
-      <h2 id="mx-business-details" className="pv-label">Merchant details</h2>
+      <h2 id="mx-business-details" className="pv-label">Merchant store</h2>
       <div className="pv-card pv-rows" data-testid="account-hero">
         <div className="pv-row">
           <span className="pv-well"><StoreIcon size={20} aria-hidden /></span>
@@ -82,11 +68,10 @@ export function HostedAccount() {
       </div>
     </section>
 
-    <nav aria-label="Merchant account" className="pv-tiles mx-right" data-testid="account-tiles">
+    <nav aria-label="Merchant business" className="pv-tiles mx-right" data-testid="account-tiles">
       {tiles.map(({ href, icon: Icon, title, sub }) => <Link key={href} href={href} className="pv-tile"><span className="pv-well"><Icon size={20} aria-hidden /></span><span className="pv-tile-text"><strong>{title}</strong><small>{sub}</small></span></Link>)}
     </nav>
 
-    <a href="/settings" className="pv-card pv-row mx-left" data-testid="provider-settings-link"><span className="pv-well"><Settings size={20} aria-hidden /></span><span className="pv-row-text"><strong>Settings</strong><small>Appearance, language, notifications and sign out</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></a>
 
     {switching && (
       <BottomSheet title="Switch business" subtitle="Pick one" onClose={() => setSwitching(false)} testId="switch-sheet">

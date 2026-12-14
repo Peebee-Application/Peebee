@@ -85,8 +85,8 @@ export default function WalletPage() {
 
   const input = "min-h-14 w-full rounded-xl border border-[var(--border-faint)] px-4 text-lg";
   const big = "min-h-14 w-full rounded-full bg-gold text-lg font-bold text-ink-gold disabled:opacity-50";
-  if (!maySettle) return <div className="mx-page pv-narrow"><h1 className="mx-page-title">Wallet</h1><p className="home-card text-lg">Only the business owner or finance team can see balances and withdraw.</p></div>;
-  if (error || !balance) return <div className="mx-page"><h1 className="mx-page-title">Wallet</h1><p role="status" className="text-lg">{error || "Loading balances…"}</p>{error && <button className="min-h-14 rounded-full border border-gold px-6 text-lg font-bold" onClick={() => void load().catch(cause => setError(errorMessage(cause)))}>Try again</button>}</div>;
+  if (!maySettle) return <div className="mx-page pv-narrow"><h1 className="pv-title">Wallet</h1><p className="home-card text-lg">Only the business owner or finance team can see balances and withdraw.</p></div>;
+  if (error || !balance) return <div className="mx-page"><h1 className="pv-title">Wallet</h1><p role="status" className="text-lg">{error || "Loading balances…"}</p>{error && <button className="min-h-14 rounded-full border border-gold px-6 text-lg font-bold" onClick={() => void load().catch(cause => setError(errorMessage(cause)))}>Try again</button>}</div>;
   return <div className="mx-page mx-page--split">
     <header><h1>Wallet</h1></header>
     <div className="mx-col mx-side">

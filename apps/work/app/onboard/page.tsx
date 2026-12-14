@@ -16,6 +16,7 @@ import { ProviderServicesPicker } from "../../components/ProviderServicesPicker"
 import { WorkingZonesEditor } from "../../components/WorkingZonesEditor";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 const STEPS = [
   { id: 1, label: "Profile" },
@@ -37,7 +38,8 @@ export default function OnboardPage() {
   const [kind, setKind] = useState<"individual" | "company">("individual");
   const [displayName, setDisplayName] = useState(user?.name ?? "");
   const [companyName, setCompanyName] = useState("");
-  const [phone, setPhone] = useState(user?.phone ?? "");
+  // Inside Provider phone numbers are never asked for; the name comes from the Provider profile.
+  const [phone, setPhone] = useState(providerHosted ? "" : user?.phone ?? "");
   const [experienceYears, setExperienceYears] = useState("");
   const [bio, setBio] = useState("");
 
@@ -193,12 +195,15 @@ export default function OnboardPage() {
   const errField = error ? errorField : null;
 
   return (
-    <form onSubmit={submit} className="wk-screen">
+    <form onSubmit={submit} className={providerHosted ? "wk-screen pz-page pz-narrow" : "wk-screen"}>
+      {providerHosted && (
+        <a href="/onboarding?service=work" className="pv-link" data-testid="work-onboard-back">← All services</a>
+      )}
       <div>
-        <p className="wk-eyebrow">
+        <p className="pv-label">
           Step {step} of {STEPS.length} · {STEPS[step - 1].label}
         </p>
-        <h1 className="wk-h1">
+        <h1 className="pv-title">
           {step === 1
             ? "Set up your provider profile"
             : step === 2
@@ -207,7 +212,7 @@ export default function OnboardPage() {
                 ? "Set your working zones"
                 : "Verify your identity"}
         </h1>
-        <p className="wk-sub">
+        <p className="pv-muted">
           {step === 1
             ? "Choose whether you work independently or as a company. You can update these details in Settings anytime."
             : step === 2
@@ -235,7 +240,7 @@ export default function OnboardPage() {
       {step === 1 && (
         <>
           <section className="wk-stack">
-            <h2 className="wk-lbl">Account type</h2>
+            <h2 className="pv-label">Account type</h2>
             <div className="wk-tiles">
               {([
                 {
@@ -258,13 +263,8 @@ export default function OnboardPage() {
                     type="button"
                     onClick={() => switchKind(k.id)}
                     aria-pressed={kind === k.id}
-                    className="wk-tile"
+                    className="select-card wk-tile"
                   >
-                    {kind === k.id && (
-                      <span className="wk-tick" aria-hidden>
-                        <Check className="h-[15px] w-[15px]" strokeWidth={3.2} />
-                      </span>
-                    )}
                     <span className="wk-tile-ic" aria-hidden>
                       <k.icon className="h-[22px] w-[22px]" />
                     </span>
@@ -276,8 +276,14 @@ export default function OnboardPage() {
           </section>
 
           <section className="wk-stack">
-            <h2 className="wk-lbl">{kind === "company" ? "About your company" : "About you"}</h2>
-            <Field label={kind === "company" ? "Contact person" : "Your full name"} error={errField === "displayName"}>
+            <h2 className="pv-label">{kind === "company" ? "About your company" : "About you"}</h2>
+            {providerHosted && user?.name && (
+              <div className="pv-card pv-row" data-testid="work-applying-as">
+                <span className="pv-avatar" aria-hidden>{user.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("")}</span>
+                <span className="pv-row-text"><small>Applying as</small><strong>{user.name}</strong>{user.email && <small>{user.email}</small>}</span>
+              </div>
+            )}
+            {(!providerHosted || !user?.name) && <Field label={kind === "company" ? "Contact person" : "Your full name"} error={errField === "displayName"}>
               <input
                 required
                 minLength={2}
@@ -287,7 +293,7 @@ export default function OnboardPage() {
                 placeholder="e.g. Samuel Mukasa"
                 aria-invalid={errField === "displayName" || undefined}
               />
-            </Field>
+            </Field>}
 
             {kind === "company" && (
               <Field label="Registered company / business name" error={errField === "companyName"}>
@@ -303,7 +309,7 @@ export default function OnboardPage() {
               </Field>
             )}
 
-            <Field label="Work phone number" error={errField === "phone"}>
+            {!providerHosted && <Field label="Work phone number" error={errField === "phone"}>
               <input
                 type="tel"
                 value={phone ?? ""}
@@ -311,7 +317,7 @@ export default function OnboardPage() {
                 placeholder="+256 7XX XXX XXX"
                 aria-invalid={errField === "phone" || undefined}
               />
-            </Field>
+            </Field>}
 
             <Field label="Years of experience">
               <input
@@ -341,7 +347,7 @@ export default function OnboardPage() {
       {step === 2 && (
         <div className="wk-stack">
           {services.length === 0 && !loadError ? (
-            <p className="wk-empty">Loading services…</p>
+            <p className="pv-card pv-empty-state">Loading services…</p>
           ) : (
             <ProviderServicesPicker
               kind={kind}
@@ -377,7 +383,7 @@ export default function OnboardPage() {
 
       {step === 4 && (
         <>
-          <section className="wk-card">
+          <section className="pv-card pv-card--pad pv-card--stack">
             <CardHead
               icon={<ShieldCheck className="h-5 w-5" aria-hidden />}
               title="Identity & trade verification"
@@ -410,8 +416,8 @@ export default function OnboardPage() {
             </Field>
           </div>
 
-          <section className="wk-card" style={{ gap: 10 }}>
-            <p className="wk-lbl">Review summary</p>
+          <section className="pv-card pv-card--pad pv-card--stack" style={{ gap: 10 }}>
+            <p className="pv-label">Review summary</p>
             <div className="wk-sum-row">
               <span>Account</span>
               <b>{kind === "company" ? `${companyName.trim()} (Company)` : `${displayName.trim()} (Individual)`}</b>

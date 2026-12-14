@@ -29,23 +29,23 @@ export function ActionBar({ onBack, backDisabled, children }: { onBack?: () => v
   );
 }
 
-/** Solid one-fill field with a small label on top (field-box). */
-export function Field({ label, error, textarea, className = "", children }: { label: ReactNode; error?: boolean; textarea?: boolean; className?: string; children: ReactNode }) {
+/** The kit's field (label above, one solid box): packages/shared/provider-ui.css .pv-field. */
+export function Field({ label, error, className = "", children }: { label: ReactNode; error?: boolean; textarea?: boolean; className?: string; children: ReactNode }) {
   return (
-    <label className={`wk-field field-box ${textarea ? "ta" : ""} ${error ? "is-error" : ""} ${className}`}>
-      <span className="wk-field-t">
-        <span>{label}</span>
-        {children}
-      </span>
+    <label className={`pv-field ${className}`} data-invalid={error || undefined}>
+      <span>{label}</span>
+      {children}
     </label>
   );
 }
 
+/** The kit's info box (.pv-info): error, note or success. */
 export function Banner({ tone, children, role }: { tone: "err" | "ok" | "good"; children: ReactNode; role?: "alert" | "status" }) {
   const Icon = tone === "err" ? CircleAlert : CircleCheck;
+  const kit = tone === "err" ? "error" : tone === "good" ? "success" : "note";
   return (
-    <div className={`wk-ban ${tone}`} role={role ?? (tone === "err" ? "alert" : "status")}>
-      <Icon className="h-[22px] w-[22px]" strokeWidth={2.2} aria-hidden />
+    <div className={`pv-info pv-info--${kit}`} role={role ?? (tone === "err" ? "alert" : "status")}>
+      <Icon aria-hidden />
       <span>{children}</span>
     </div>
   );
@@ -59,7 +59,7 @@ export function IconCircle({ children, small }: { children: ReactNode; small?: b
 /** Card heading: icon circle, title and an optional caption. */
 export function CardHead({ icon, title, caption, aside }: { icon?: ReactNode; title: ReactNode; caption?: ReactNode; aside?: ReactNode }) {
   return (
-    <div className="wk-card-head">
+    <div className="wk-card-head pv-card-head">
       {icon ? <IconCircle small>{icon}</IconCircle> : null}
       <div className="min-w-0 flex-1">
         <h3>{title}</h3>

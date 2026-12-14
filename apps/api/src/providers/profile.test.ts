@@ -80,3 +80,56 @@ test("provider profile layers food business details, editable by the owner, with
     assert.ok(!JSON.stringify(profile).includes("+256"), "profiles never carry phone numbers");
   } finally { client.close(); resetSchemaCache(); }
 });
+
+test("provider profile layers work provider details, editable by the owner only, without phone numbers", async () => {
+  const client = createClient({ url: "file::memory:" });
+  setD1Binding({ prepare(sql: string) {
+    let args: unknown[] = [];
+    return { bind(...values: unknown[]) { args = values; return this; }, async all() {
+      const result = await client.execute({ sql, args: args as InArgs });
+      return { results: result.rows, success: true, meta: { changes: result.rowsAffected, last_row_id: 0 } };
+    } };
+  } } as unknown as D1Database);
+  resetSchemaCache();
+  try {
+    await client.executeMultiple(`
+      CREATE TABLE users (id TEXT, name TEXT, email TEXT, phone TEXT, email_verified_at TEXT, phone_verified_at TEXT, profile_photo_key TEXT);
+      CREATE TABLE work_providers (id TEXT, user_id TEXT, kind TEXT, display_name TEXT, company_name TEXT, phone TEXT, bio TEXT, status TEXT,
+        rating_sum INTEGER, rating_count INTEGER, jobs_completed INTEGER, environment TEXT, primary_field TEXT, working_zones TEXT, base_area TEXT, verification_status TEXT);
+      CREATE TABLE work_provider_members (provider_id TEXT, user_id TEXT, role TEXT, status TEXT);
+      CREATE TABLE work_services (id TEXT, type TEXT, category TEXT, name TEXT);
+      CREATE TABLE work_provider_services (provider_id TEXT, service_id TEXT);
+      INSERT INTO users VALUES ('sarah','Sarah N','s@example.com','+256700000000',NULL,NULL,NULL),('peter','Peter O','p@example.com','+256733333333',NULL,NULL,NULL);
+      INSERT INTO work_providers VALUES
+        ('w1','sarah','company','Sarah N','Sparkle Cleaners','+256711111111','Home and office cleaning','approved',24,5,142,'live','cleaning','["Kololo","Ntinda"]','Ntinda','verified'),
+        ('w2','sarah','individual','Practice',NULL,'+256722222222','','pending',0,0,0,'sandbox',NULL,'[]',NULL,'unsubmitted');
+      INSERT INTO work_provider_members VALUES ('w1','sarah','owner','active'),('w1','peter','staff','active');
+      INSERT INTO work_services VALUES ('s1','work','cleaning','Deep clean'),('s2','work','cleaning','Regular clean');
+      INSERT INTO work_provider_services VALUES ('w1','s1'),('w1','s2');
+    `);
+    const profile = await providerProfile("sarah", "live");
+    assert.ok(profile);
+    const section = profile.sections.find(entry => entry.type === "work");
+    assert.ok(section, "work details join the profile");
+    assert.equal(section.accounts.length, 1, "sandbox work accounts stay out of the live profile");
+    const [sparkle] = section.accounts;
+    const fields = Object.fromEntries(sparkle.fields.map(field => [field.key, field.value]));
+    assert.equal(fields.name, "Sparkle Cleaners");
+    assert.equal(fields.kind, "Company");
+    assert.ok(fields.primaryField, "main field is labelled");
+    assert.deepEqual(fields.services.split(", ").sort(), ["Deep clean", "Regular clean"]);
+    assert.equal(fields.zones, "Kololo, Ntinda");
+    assert.equal(fields.baseArea, "Ntinda");
+    assert.equal(fields.rating, "4.8 (5 reviews)");
+    assert.equal(fields.jobs, "142");
+    assert.equal(fields.verification, "Verified");
+    assert.deepEqual(sparkle.editable, { displayName: "Sarah N", companyName: "Sparkle Cleaners", bio: "Home and office cleaning", baseArea: "Ntinda" });
+    assert.equal(sparkle.membership, "owner");
+    assert.ok(!JSON.stringify(profile).includes("+256"), "profiles never carry phone numbers");
+
+    const staff = await providerProfile("peter", "live");
+    const staffAccount = staff?.sections.find(entry => entry.type === "work")?.accounts[0];
+    assert.equal(staffAccount?.membership, "staff");
+    assert.equal(staffAccount?.editable, undefined, "staff cannot edit the company's details");
+  } finally { client.close(); resetSchemaCache(); }
+});
