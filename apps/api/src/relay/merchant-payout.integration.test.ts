@@ -57,6 +57,20 @@ test("relay payouts on a merchant-funded store order move through the ledger and
       ],
     });
     const order = (await client.execute("SELECT * FROM orders WHERE id = 'ord'")).rows[0] as Record<string, unknown>;
+    await client.execute(`CREATE TRIGGER fail_first_rider_payout BEFORE UPDATE OF wallet_balance ON riders
+      WHEN OLD.user_id='first' BEGIN SELECT RAISE(ABORT, 'simulated wallet failure'); END`);
+    await assert.rejects(() => settleRelayPayouts(order, 9000, "last"));
+    assert.equal((await client.execute("SELECT paid_at FROM order_relay_legs WHERE id='leg1'")).rows[0].paid_at, null, "a failed credit does not mark the leg paid");
+    assert.equal((await client.execute("SELECT wallet_balance FROM riders WHERE user_id='first'")).rows[0].wallet_balance, 0);
+    assert.equal(await ledgerBalance({ ownerType: "order", ownerId: "ord", purpose: "settlement_escrow", environment: "live" }), 9000);
+    await client.execute("DROP TRIGGER fail_first_rider_payout");
+    await client.execute(`CREATE TRIGGER fail_operator_payout BEFORE INSERT ON provider_wallet_ledger
+      WHEN NEW.reference_type='relay_leg' BEGIN SELECT RAISE(ABORT, 'simulated operator wallet failure'); END`);
+    await assert.rejects(() => settleRelayPayouts(order, 9000, "last"));
+    assert.equal((await client.execute("SELECT paid_at FROM order_relay_legs WHERE id='leg2'")).rows[0].paid_at, null, "a failed operator credit does not mark the leg paid");
+    assert.equal(Number((await client.execute("SELECT balance FROM provider_wallets WHERE provider_type='relay' AND provider_id='op' AND environment='live'")).rows[0].balance), 0);
+    assert.equal(await ledgerBalance({ ownerType: "order", ownerId: "ord", purpose: "settlement_escrow", environment: "live" }), 7000, "only the successful rider payout leaves escrow");
+    await client.execute("DROP TRIGGER fail_operator_payout");
     assert.equal(await settleRelayPayouts(order, 9000, "last"), true);
 
     const riders = Object.fromEntries((await client.execute("SELECT user_id, wallet_balance FROM riders")).rows.map((r) => [r.user_id, Number(r.wallet_balance)]));
@@ -66,6 +80,23 @@ test("relay payouts on a merchant-funded store order move through the ledger and
     assert.equal(await ledgerBalance({ ownerType: "rider", ownerId: "first", purpose: "earnings_available", environment: "live" }), 2000);
     assert.equal(await ledgerBalance({ ownerType: "provider", ownerId: "op", purpose: "relay_work_wallet", environment: "live" }), 5000);
     assert.equal(await ledgerBalance({ ownerType: "customer", ownerId: "op", purpose: "wallet_payable", environment: "live" }), 0);
+
+    await client.execute(`INSERT INTO orders (id,list_id,customer_id,rider_id,stage,type,payment_rail,estimated_total,delivery_fee,environment)
+      VALUES ('legacy','list','customer','last','Handover','parcel','escrow',9000,9000,'live')`);
+    for (const [leg, kind, fee, provider] of [[1, "boda", 2000, "first"], [2, "matatu", 5000, "op"], [3, "boda", 2000, "last"]] as const) {
+      await client.execute({ sql: "INSERT INTO order_relay_legs (id,order_id,leg,kind,route_id,fee,provider_id,status) VALUES (?,'legacy',?,?,'r',?,?,'in_transit')", args: [`legacy-leg${leg}`, leg, kind, fee, provider] });
+    }
+    const legacy = (await client.execute("SELECT * FROM orders WHERE id='legacy'")).rows[0] as Record<string, unknown>;
+    await client.execute(`CREATE TRIGGER fail_legacy_rider_payout BEFORE UPDATE OF wallet_balance ON riders
+      WHEN OLD.user_id='first' BEGIN SELECT RAISE(ABORT, 'simulated wallet failure'); END`);
+    await assert.rejects(() => settleRelayPayouts(legacy, 9000, "last"));
+    assert.equal((await client.execute("SELECT paid_at FROM order_relay_legs WHERE id='legacy-leg1'")).rows[0].paid_at, null);
+    await client.execute("DROP TRIGGER fail_legacy_rider_payout");
+    assert.equal(await settleRelayPayouts(legacy, 9000, "last"), true);
+    assert.equal(await settleRelayPayouts(legacy, 9000, "last"), true);
+    const legacyRiders = Object.fromEntries((await client.execute("SELECT user_id,wallet_balance FROM riders")).rows.map((r) => [r.user_id, Number(r.wallet_balance)]));
+    const legacyOperator = Number((await client.execute("SELECT balance FROM provider_wallets WHERE provider_type='relay' AND provider_id='op' AND environment='live'")).rows[0].balance);
+    assert.deepEqual([legacyRiders.first, legacyOperator, legacyRiders.last], [4000, 10000, 4000], "retry pays each provider once");
   } finally {
     client.close();
   }

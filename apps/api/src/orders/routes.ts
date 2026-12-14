@@ -1950,10 +1950,13 @@ orderRoutes.post("/orders/:id/cancel", async (c) => {
     return c.json({ error: "invalid_stage", message: `Cannot cancel from stage ${order.stage}` }, 409);
   }
 
-  await db.execute({
-    sql: "INSERT OR IGNORE INTO order_rider_exclusions (order_id, rider_id) VALUES (?, ?)",
-    args: [id, user.sub],
-  });
+  const custodyCheck = !!order.delivery_bundle_id && await hasTable("bundle_pickup_confirmations");
+  if (custodyCheck) {
+    const held = await db.execute({ sql: `SELECT 1 FROM bundle_pickup_confirmations p JOIN orders o ON o.id=p.order_id
+      WHERE o.delivery_bundle_id=? AND o.customer_id=? AND o.environment=? AND p.rider_id=? AND o.stage NOT IN ('Cancelled','Settle') LIMIT 1`,
+      args: [String(order.delivery_bundle_id), String(order.customer_id), String(order.environment), user.sub] });
+    if (held.rows.length) return c.json({ error: "custody_pending", message: "A collected item is still in your custody. Arrange a confirmed handoff before leaving this delivery." }, 409);
+  }
 
   // Money already collected? Skip back to "Match" (needs a new rider only) —
   // rewinding all the way to "Create" would re-expose the funding step and
@@ -1976,7 +1979,16 @@ orderRoutes.post("/orders/:id/cancel", async (c) => {
 
   if (order.stage === "Arrived") await closeWaiting(order, user.sub);
 
-  await touchOrder(id, { rider_id: null, stage: nextStage, matched_out_of_range: 0, rider_departed_at: null, rider_arrived_at: null, waiting_closed_at: null });
+  if (custodyCheck) {
+    const released = await db.execute({ sql: `UPDATE orders SET rider_id=NULL,stage=?,matched_out_of_range=0,rider_departed_at=NULL,rider_arrived_at=NULL,waiting_closed_at=NULL,updated_at=datetime('now')
+      WHERE id=? AND rider_id=? AND stage=? AND NOT EXISTS (SELECT 1 FROM bundle_pickup_confirmations p JOIN orders o ON o.id=p.order_id
+        WHERE o.delivery_bundle_id=? AND o.customer_id=? AND o.environment=? AND p.rider_id=? AND o.stage NOT IN ('Cancelled','Settle'))`,
+      args: [nextStage, id, user.sub, String(order.stage), String(order.delivery_bundle_id), String(order.customer_id), String(order.environment), user.sub] });
+    if (!released.rowsAffected) return c.json({ error: "custody_pending", message: "The delivery changed or a collected item is still in your custody. Refresh and arrange a confirmed handoff." }, 409);
+  } else {
+    await touchOrder(id, { rider_id: null, stage: nextStage, matched_out_of_range: 0, rider_departed_at: null, rider_arrived_at: null, waiting_closed_at: null });
+  }
+  await db.execute({ sql: "INSERT OR IGNORE INTO order_rider_exclusions (order_id, rider_id) VALUES (?, ?)", args: [id, user.sub] });
   await db.execute({ sql: "DELETE FROM rider_order_locks WHERE rider_id = ? AND order_id = ?", args: [user.sub, id] });
   await logEvent(id, nextStage, "Rider cancelled — order returned to the job pool", user.sub);
 
@@ -3184,8 +3196,14 @@ orderRoutes.post("/merchants/me/bundle-returns/:returnId/receive", async (c) => 
   const changed = await executeBatch([{ sql: `UPDATE bundle_custody_returns SET status='received',received_by=?,received_at=datetime('now')
     WHERE id=? AND code=? AND status='requested' AND EXISTS (SELECT 1 FROM orders o JOIN stores s ON s.id=o.store_id JOIN merchant_members m ON m.merchant_id=s.merchant_id
       WHERE o.id=bundle_custody_returns.order_id AND o.rider_id=bundle_custody_returns.rider_id AND EXISTS (SELECT 1 FROM bundle_pickup_confirmations p WHERE p.order_id=o.id AND p.rider_id=o.rider_id) AND o.environment=? AND m.user_id=? AND m.status='active' AND (m.role!='cashier' OR (s.outlet_id IS NOT NULL AND m.outlet_id=s.outlet_id)))`, args: [user, returnId, parsed.data.code, await getPlatformEnvironment(), user] },
-    { sql: `DELETE FROM bundle_pickup_confirmations WHERE changes()=1 AND order_id=(SELECT order_id FROM bundle_custody_returns WHERE id=? AND status='received' AND received_by=?) AND rider_id=(SELECT rider_id FROM bundle_custody_returns WHERE id=?)`, args: [returnId, user, returnId] }]);
+    { sql: `DELETE FROM bundle_pickup_confirmations WHERE changes()=1 AND order_id=(SELECT order_id FROM bundle_custody_returns WHERE id=? AND status='received' AND received_by=?) AND rider_id=(SELECT rider_id FROM bundle_custody_returns WHERE id=?)`, args: [returnId, user, returnId] },
+    { sql: `INSERT INTO order_events(id,order_id,stage,note,actor_id) SELECT ?,order_id,'Shop','Store confirmed the item was returned',? FROM bundle_custody_returns WHERE id=? AND status='received' AND received_by=? AND changes()=1`, args: [newId("evt"), user, returnId, user] }]);
   if (!changed[0]) return c.json({ error: "return_not_found", message: "The return or handoff code is not valid." }, 409);
+  const returned = (await db.execute({ sql: `SELECT r.order_id,r.rider_id,o.customer_id,o.pickup_area FROM bundle_custody_returns r JOIN orders o ON o.id=r.order_id WHERE r.id=?`, args: [returnId] })).rows[0];
+  if (returned) await Promise.allSettled([
+    notifyUser(String(returned.rider_id), { title: "Store confirmed return", body: `The item was received at ${returned.pickup_area ?? "the store"}.`, url: `/jobs/${returned.order_id}`, tag: `bundle-return-${returnId}` }),
+    notifyUser(String(returned.customer_id), { title: "Item returned to the store", body: `The rider returned an item to ${returned.pickup_area ?? "the store"}.`, url: `/orders/${returned.order_id}`, tag: `bundle-return-${returnId}` }),
+  ]);
   return c.json({ ok: true });
 });
 

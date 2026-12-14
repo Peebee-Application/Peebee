@@ -269,6 +269,10 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     assert.equal(premature.status, 409, "a delivery cannot start before its pickups are confirmed");
     assert.equal((await premature.json() as { error: string }).error, "pickups_incomplete");
     assert.equal((await post(`/orders/${orders[0].id}/confirm-pickup`, boda, {})).status, 200);
+    const heldCancellation = await post(`/orders/${orders[1].id}/cancel`, boda, {});
+    assert.equal(heldCancellation.status, 409);
+    assert.equal((await heldCancellation.json() as { error: string }).error, "custody_pending", "the rider cannot abandon the bundle while holding another store's item");
+    assert.equal((await client.execute({ sql: "SELECT COUNT(*) AS n FROM order_rider_exclusions WHERE order_id=? AND rider_id='boda'", args: [orders[1].id] })).rows[0].n, 0, "a blocked cancellation does not exclude the current rider");
     assert.equal((await post(`/orders/${orders[0].id}/deliver`, boda, {})).status, 409, "the second pickup is still outstanding");
     const delay = await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "delay", detail: "The store needs more time" });
     assert.equal(delay.status, 201);
@@ -296,6 +300,7 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     assert.equal((await post(`/orders/${orders[0].id}/confirm-pickup`, boda, {})).status, 200, "the returned item can be collected again");
     assert.equal((await post(`/merchants/me/bundle-returns/${returnHandoff.id}/receive`, storeOwner, { code: returnHandoff.code })).status, 409, "retrying a return cannot remove a later pickup confirmation");
     assert.equal((await client.execute({ sql: "SELECT COUNT(*) AS n FROM bundle_pickup_confirmations WHERE order_id=?", args: [orders[0].id] })).rows[0].n, 1);
+    assert.equal((await client.execute({ sql: "SELECT COUNT(*) AS n FROM order_events WHERE order_id=? AND note='Store confirmed the item was returned'", args: [orders[0].id] })).rows[0].n, 1);
     const unanswered = await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "delay", detail: "Awaiting the store" });
     assert.equal(unanswered.status, 201);
     const unansweredId = (await unanswered.json() as { issueId: string }).issueId;

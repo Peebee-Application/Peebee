@@ -12,7 +12,7 @@ import { randomInt } from "../lib/random.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { getDeliverySettings, getPlatformEnvironment } from "../lib/settings.js";
 import { notifyUser } from "../lib/webpush.js";
-import { creditProviderWorkWallet, ensureProviderWorkWallet } from "../wallet/provider-work-wallet.js";
+import { ensureProviderWorkWallet } from "../wallet/provider-work-wallet.js";
 import { ledgerBalance, postLedgerTransaction } from "../ledger/service.js";
 import { getRelaySettings } from "./settings.js";
 import { beyondRiderRange, riderRangeKm } from "../orders/matching.js";
@@ -524,19 +524,23 @@ function shareOf(pool: number, legs: Row[], leg: number): number {
 /** Pays one leg once. A boda leg goes to the rider's wallet, the matatu leg to the operator's.
  * On a merchant-funded store order the money moves through the ledger from the order's escrow. */
 async function payLeg(order: Row, leg: Row, amount: number, actorId: string): Promise<number> {
-  const marked = await db.execute({
-    sql: "UPDATE order_relay_legs SET paid_amount = ?, paid_at = datetime('now') WHERE id = ? AND paid_at IS NULL",
-    args: [amount, String(leg.id)],
-  });
-  if (!marked.rowsAffected || amount <= 0 || !leg.provider_id) return marked.rowsAffected ? amount : 0;
+  if (leg.paid_at) return Number(leg.paid_amount ?? 0);
+  if (amount > 0 && !leg.provider_id) throw new Error("Relay leg has no provider to pay");
   const environment = order.environment === "sandbox" ? "sandbox" : "live";
   const providerId = String(leg.provider_id);
-  if (order.funds_model === MERCHANT_MODEL) {
-    const isBoda = leg.kind === "boda";
-    const relayWalletReady = !isBoda && await hasTable("provider_wallets");
-    if (relayWalletReady) await ensureProviderWorkWallet("relay", providerId, environment);
-    const relayWalletStatements = isBoda
-      ? [{ sql: `UPDATE riders SET ${environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance"} = ${environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance"} + ?, updated_at = datetime('now') WHERE user_id = ?`, args: [amount, providerId] }]
+  const isBoda = leg.kind === "boda";
+  const relayWalletReady = !isBoda && amount > 0 && await hasTable("provider_wallets");
+  if (relayWalletReady) await ensureProviderWorkWallet("relay", providerId, environment);
+  const mark = { sql: "UPDATE order_relay_legs SET paid_amount = ?, paid_at = datetime('now') WHERE id = ? AND paid_at IS NULL", args: [amount, String(leg.id)] };
+  if (amount <= 0) {
+    await db.execute(mark);
+    return 0;
+  }
+  const relayWalletStatements = isBoda
+      ? [
+          { sql: `UPDATE riders SET ${environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance"} = ${environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance"} + ?, updated_at = datetime('now') WHERE user_id = ?`, args: [amount, providerId] },
+          requireChangedRow,
+        ]
       : relayWalletReady
         ? [
             { sql: "UPDATE provider_wallets SET balance=balance+?, updated_at=datetime('now') WHERE provider_type='relay' AND provider_id=? AND environment=?", args: [amount, providerId, environment] },
@@ -554,47 +558,36 @@ async function payLeg(order: Row, leg: Row, amount: number, actorId: string): Pr
             requireChangedRow,
             { sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, order_id, note, actor_id, environment) SELECT ?, id, 'adjustment', ?, ${environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance"}, ?, 'Relay parcel carried by matatu', ?, ? FROM users WHERE id = ?`, args: [newId("wl"), amount, String(order.id), userActor(actorId), environment, providerId] },
           ];
-    await postLedgerTransaction({
-      kind: "relay_leg_paid",
-      idempotencyKey: `relay-leg:${String(leg.id)}`,
-      environment,
-      referenceType: "order",
-      referenceId: String(order.id),
-      actorId: userActor(actorId),
-      postings: [
-        { ownerType: "order", ownerId: String(order.id), purpose: "settlement_escrow", environment, amount: -amount },
-        isBoda
-          ? { ownerType: "rider", ownerId: providerId, purpose: "earnings_available", environment, amount }
-          : relayWalletReady
-            ? { ownerType: "provider", ownerId: providerId, purpose: "relay_work_wallet", environment, amount }
-            : { ownerType: "customer", ownerId: providerId, purpose: "wallet_payable", environment, amount },
-      ],
-      additionalStatements: relayWalletStatements,
-    });
+  try {
+    if (order.funds_model === MERCHANT_MODEL) {
+      const result = await postLedgerTransaction({
+        kind: "relay_leg_paid",
+        idempotencyKey: `relay-leg:${String(leg.id)}`,
+        environment,
+        referenceType: "order",
+        referenceId: String(order.id),
+        actorId: userActor(actorId),
+        postings: [
+          { ownerType: "order", ownerId: String(order.id), purpose: "settlement_escrow", environment, amount: -amount },
+          isBoda
+            ? { ownerType: "rider", ownerId: providerId, purpose: "earnings_available", environment, amount }
+            : relayWalletReady
+              ? { ownerType: "provider", ownerId: providerId, purpose: "relay_work_wallet", environment, amount }
+              : { ownerType: "customer", ownerId: providerId, purpose: "wallet_payable", environment, amount },
+        ],
+        additionalStatements: [mark, requireChangedRow, ...relayWalletStatements],
+      });
+      if (!result.duplicate) return amount;
+      const existing = (await db.execute({ sql: "SELECT paid_amount FROM order_relay_legs WHERE id=?", args: [String(leg.id)] })).rows[0];
+      return Number(existing?.paid_amount ?? 0);
+    }
+    await executeBatch([mark, requireChangedRow, ...relayWalletStatements]);
     return amount;
+  } catch (error) {
+    const current = (await db.execute({ sql: "SELECT paid_at,paid_amount FROM order_relay_legs WHERE id=?", args: [String(leg.id)] })).rows[0];
+    if (current?.paid_at) return Number(current.paid_amount ?? 0);
+    throw error;
   }
-  if (leg.kind === "boda") {
-    const column = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
-    await db.execute({
-      sql: `UPDATE riders SET ${column} = ${column} + ?, updated_at = datetime('now') WHERE user_id = ?`,
-      args: [amount, providerId],
-    });
-  } else {
-    await creditProviderWorkWallet({
-      providerType: "relay",
-      providerId,
-      amount,
-      environment,
-      kind: "earning",
-      referenceType: "relay_leg",
-      referenceId: String(leg.id),
-      idempotencyKey: `relay-leg:${String(leg.id)}`,
-      actorId: userActor(actorId),
-      note: "Relay parcel carried by matatu",
-      legacyUserId: providerId,
-    });
-  }
-  return amount;
 }
 
 async function payLegAtHandoff(orderId: string, legNumber: number, actorId: string): Promise<void> {
