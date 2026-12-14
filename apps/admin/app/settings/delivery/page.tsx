@@ -18,6 +18,7 @@ export default function DeliveryPricingPage() {
   const [shortfallPolicy, setShortfallPolicy] = useState<"platform" | "customer_approval" | "support">("platform");
   const [noResponseAction, setNoResponseAction] = useState<"return_store" | "approved_holding" | "support">("return_store");
   const [responseMinutes, setResponseMinutes] = useState("10");
+  const [discountRefundPolicy, setDiscountRefundPolicy] = useState<"proportional" | "item_discount" | "support">("proportional");
   const [priceChanges, setPriceChanges] = useState<"before_funding" | "within_funded_amount">("within_funded_amount");
   const [rideRatePerKm, setRideRatePerKm] = useState("");
   const [rideMinimumFare, setRideMinimumFare] = useState("");
@@ -43,6 +44,7 @@ export default function DeliveryPricingPage() {
         setShortfallPolicy(settings.bundleShortfallPolicy ?? "platform");
         setNoResponseAction(settings.bundleNoResponseAction ?? "return_store");
         setResponseMinutes(String(settings.bundleResponseMinutes ?? 10));
+        setDiscountRefundPolicy(settings.bundleDiscountRefundPolicy ?? "proportional");
         setPriceChanges(settings.conciergePriceChanges);
         setRideRatePerKm(String(settings.rideRatePerKm));
         setRideMinimumFare(String(settings.rideMinimumFare));
@@ -83,6 +85,7 @@ export default function DeliveryPricingPage() {
         bundleShortfallPolicy: shortfallPolicy,
         bundleNoResponseAction: noResponseAction,
         bundleResponseMinutes: Number(responseMinutes),
+        bundleDiscountRefundPolicy: discountRefundPolicy,
         conciergePriceChanges: priceChanges,
         rideRatePerKm: Number(rideRatePerKm),
         rideMinimumFare: Number(rideMinimumFare),
@@ -100,6 +103,7 @@ export default function DeliveryPricingPage() {
       setShortfallPolicy(res.settings.bundleShortfallPolicy);
       setNoResponseAction(res.settings.bundleNoResponseAction);
       setResponseMinutes(String(res.settings.bundleResponseMinutes));
+      setDiscountRefundPolicy(res.settings.bundleDiscountRefundPolicy);
       setPriceChanges(res.settings.conciergePriceChanges);
       setRideRatePerKm(String(res.settings.rideRatePerKm));
       setRideMinimumFare(String(res.settings.rideMinimumFare));
@@ -141,6 +145,15 @@ export default function DeliveryPricingPage() {
               <option value="customer_approval">Request customer approval</option>
               <option value="support">Escalate to support</option>
             </Select>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-ink-500" htmlFor="bundle-discount-refund">Discounted item refunds</label>
+            <Select id="bundle-discount-refund" value={discountRefundPolicy} onValueChange={value => setDiscountRefundPolicy(value as typeof discountRefundPolicy)}>
+              <option value="proportional">Share the store discount proportionally</option>
+              <option value="item_discount">Use the item's specific discount</option>
+              <option value="support">Send discounted refunds to support</option>
+            </Select>
+            <p className="text-xs text-ink-500">Older orders without item-level discount records require support review when using specific item discounts.</p>
           </div>
         </section>
         <section className="home-card space-y-3">

@@ -509,6 +509,7 @@ const updateSchema = z.object({
   bundleShortfallPolicy: z.enum(["platform", "customer_approval", "support"]).optional(),
   bundleNoResponseAction: z.enum(["return_store", "approved_holding", "support"]).optional(),
   bundleResponseMinutes: z.number().int().min(1).max(1440).optional(),
+  bundleDiscountRefundPolicy: z.enum(["proportional", "item_discount", "support"]).optional(),
   conciergePriceChanges: z.enum(["before_funding", "within_funded_amount"]).optional(),
   shoppingUnits: shoppingUnitSettingsSchema.optional(),
   shoppingFeatures: shoppingFeaturesSchema.optional(),
@@ -889,6 +890,7 @@ settingsRoutes.put(
     if (parsed.data.bundleShortfallPolicy != null) await setSetting("bundle_shortfall_policy", parsed.data.bundleShortfallPolicy);
     if (parsed.data.bundleNoResponseAction != null) await setSetting("bundle_no_response_action", parsed.data.bundleNoResponseAction);
     if (parsed.data.bundleResponseMinutes != null) await setSetting("bundle_response_minutes", String(parsed.data.bundleResponseMinutes));
+    if (parsed.data.bundleDiscountRefundPolicy != null) await setSetting("bundle_discount_refund_policy", parsed.data.bundleDiscountRefundPolicy);
     if (parsed.data.conciergePriceChanges != null) await setSetting("concierge_price_changes", parsed.data.conciergePriceChanges);
 
     if (parsed.data.timeFees) await setSetting("time_fees", JSON.stringify(parsed.data.timeFees));

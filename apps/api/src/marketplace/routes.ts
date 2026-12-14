@@ -19,6 +19,7 @@ import { getRelaySettings } from "../relay/settings.js";
 
 import { digitalLmsRoutes } from "./digital-lms.js";
 import { priceCheckoutItems } from "./pricing.js";
+import { allocateItemDiscounts } from "./item-discounts.js";
 import { VariationError, getProductVariationSettings, variationsSchema, withOptions, writeProductVariations } from "./variations.js";
 import { demoCatalogAllowed, findPublicStore, isStoreUnavailable, toPublicProduct, toPublicStore, withPracticeStorePhotos } from "./public.js";
 import { checkDomain, normalizeHostname, verifyRecordName, verifyRecordValue } from "../lib/domains.js";
@@ -4123,6 +4124,7 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
   const supportsStoreId = (await hasColumn("orders", "store_id")) && (await hasTable("stores"));
   // Migration 0189: remember which product each line came from, for verified product reviews.
   const tracksProducts = await hasColumn("list_items", "source_product_id");
+  const tracksItemDiscounts = await hasTable("bundle_item_discount_allocations");
 
   for (const [stopIndex, stop] of stops.entries()) {
     const listId = newId("list");
@@ -4131,11 +4133,14 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
       args: [listId, user.sub, `${stop.storeName} Order`, environment],
     });
 
+    const itemIds: string[] = [];
     for (const it of stop.items) {
       const itemName = it.variantTitle ? `${it.title} (${it.variantTitle})` : it.title;
+      const itemId = newId("item");
+      itemIds.push(itemId);
       await db.execute(tracksProducts
-        ? { sql: "INSERT INTO list_items (id, list_id, name, quantity, unit_price, source_product_id) VALUES (?, ?, ?, ?, ?, ?)", args: [newId("item"), listId, itemName, it.quantity, it.price, it.productId] }
-        : { sql: "INSERT INTO list_items (id, list_id, name, quantity, unit_price) VALUES (?, ?, ?, ?, ?)", args: [newId("item"), listId, itemName, it.quantity, it.price] });
+        ? { sql: "INSERT INTO list_items (id, list_id, name, quantity, unit_price, source_product_id) VALUES (?, ?, ?, ?, ?, ?)", args: [itemId, listId, itemName, it.quantity, it.price, it.productId] }
+        : { sql: "INSERT INTO list_items (id, list_id, name, quantity, unit_price) VALUES (?, ?, ?, ?, ?)", args: [itemId, listId, itemName, it.quantity, it.price] });
     }
 
     const orderId = newId("ord");
@@ -4144,7 +4149,7 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
     const storeArgs = supportsStoreId ? [stop.storeId] : [];
 
     // The total is the items plus this stop's share of the delivery fee, which is what the customer pays.
-    await db.execute({
+    const orderStatements: DbStatement[] = [{
       sql: `INSERT INTO orders (
               id, list_id, customer_id, stage, type, payment_rail, estimated_total, delivery_fee,
               pickup_area, pickup_address, pickup_lat, pickup_lng,
@@ -4174,12 +4179,21 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
         environment,
         ...storeArgs,
       ],
-    });
-
-    await db.execute({
+    }, {
       sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, ?, ?, ?)",
       args: [newId("evt"), orderId, stage, `Order placed from ${stop.storeName}`, user.sub],
-    });
+    }];
+
+    if (tracksItemDiscounts) {
+      const discount = promoEval.discountByStore.get(stop.storeId) ?? 0;
+      const kind = promoEval.appliedDiscount?.storeId === stop.storeId ? promoEval.appliedDiscount.kind : undefined;
+      const allocations = allocateItemDiscounts(stop.items, discount, kind);
+      orderStatements.push(...allocations.map((allocation, index) => ({
+        sql: "INSERT INTO bundle_item_discount_allocations(item_id,order_id,quantity,unit_price,gross_amount,proportional_discount,specific_discount,specific_free_units) VALUES (?,?,?,?,?,?,?,?)",
+        args: [itemIds[index], orderId, stop.items[index].quantity, stop.items[index].price, allocation.gross, allocation.proportional, allocation.specific, allocation.freeUnits],
+      })));
+    }
+    await executeBatch(orderStatements);
 
     await snapshotTimeFees(orderId, stop.deliveryFee);
     if (relay) {

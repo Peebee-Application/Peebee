@@ -843,6 +843,7 @@ export type DeliverySettings = {
   bundleShortfallPolicy: "platform" | "customer_approval" | "support";
   bundleNoResponseAction: "return_store" | "approved_holding" | "support";
   bundleResponseMinutes: number;
+  bundleDiscountRefundPolicy: "proportional" | "item_discount" | "support";
   conciergePriceChanges: "before_funding" | "within_funded_amount";
   shoppingUnits?: import("./shopping-units.js").ShoppingUnitSettings;
   shoppingFeatures?: import("./shopping-features.js").ShoppingFeatureSettings;

@@ -253,6 +253,8 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     const { orders } = (await res.json()) as { orders: { id: string; estimated_total: number; delivery_fee: number; delivery_bundle_id: string }[] };
     assert.equal(orders.length, 2);
     assert.ok(orders.every((order) => order.delivery_bundle_id === orders[0].id), "both stores are one delivery");
+    const savedAllocations = (await client.execute("SELECT gross_amount,proportional_discount,specific_discount FROM bundle_item_discount_allocations ORDER BY gross_amount")).rows;
+    assert.deepEqual(savedAllocations.map((row) => [row.gross_amount, row.proportional_discount, row.specific_discount]), [[5000, 0, 0], [185000, 0, 0]]);
     // Pickups are visited in the order that makes the trip shortest, not the cart's order.
     assert.deepEqual(orders.map((order) => order.estimated_total - order.delivery_fee).sort((x, y) => x - y), [5000, 185000], "items are not reduced by the delivery fee");
     assert.equal(orders.reduce((sum, order) => sum + order.estimated_total, 0), quote.total, "the orders charge exactly the quote");
@@ -310,7 +312,7 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     assert.equal(await sweepBundleIssues(), 0, "the timeout action is recorded only once");
     assert.equal((await post(`/orders/${orders[0].id}/bundle-issue/${unansweredId}/wait`, shopper, {})).status, 409);
     await client.execute({ sql: "UPDATE bundle_delivery_issues SET status='resolved' WHERE id=?", args: [unansweredId] });
-    const delayedItem = (await client.execute({ sql: "SELECT li.id,li.name,li.quantity FROM list_items li JOIN orders o ON o.list_id=li.list_id WHERE o.id=? LIMIT 1", args: [orders[1].id] })).rows[0];
+    const delayedItem = (await client.execute({ sql: "SELECT li.id,li.name,li.quantity,li.unit_price FROM list_items li JOIN orders o ON o.list_id=li.list_id WHERE o.id=? LIMIT 1", args: [orders[1].id] })).rows[0];
     assert.equal((await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "unavailable", detail: "Out of stock" })).status, 400);
     assert.equal((await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "unavailable", detail: "Out of stock", itemId: String(delayedItem.id), quantity: Number(delayedItem.quantity) + 1 })).status, 400);
     const unavailable = await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "unavailable", detail: "Out of stock", itemId: String(delayedItem.id), quantity: 1 });
@@ -318,6 +320,11 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     const unavailableId = (await unavailable.json() as { issueId: string }).issueId;
     const issueRow = (await client.execute({ sql: "SELECT item_id,unavailable_quantity FROM bundle_delivery_issues WHERE id=?", args: [unavailableId] })).rows[0];
     assert.deepEqual([issueRow.item_id, issueRow.unavailable_quantity], [delayedItem.id, 1]);
+    const quoteResponse = await app.request(`/v1/orders/${orders[0].id}/bundle-issue/${unavailableId}/refund-quote`, { headers: { Authorization: `Bearer ${shopper}` } });
+    assert.equal(quoteResponse.status, 200);
+    assert.deepEqual(await quoteResponse.json(), { amount: delayedItem.unit_price });
+    const riderQuote = await app.request(`/v1/orders/${orders[0].id}/bundle-issue/${unavailableId}/refund-quote`, { headers: { Authorization: `Bearer ${boda}` } });
+    assert.equal(riderQuote.status, 403);
     await client.execute({ sql: "UPDATE bundle_delivery_issues SET status='resolved' WHERE id=?", args: [unavailableId] });
     const missingItem = await post(`/orders/${orders[1].id}/substitutions`, boda, { originalName: String(delayedItem.name), substituteName: "Not available", priceDelta: 0 });
     assert.equal(missingItem.status, 201);
@@ -334,6 +341,16 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     assert.equal((await post(`/orders/${orders[0].id}/deliver`, boda, {})).status, 409, "the changed pickup must be confirmed again");
     assert.equal((await post(`/orders/${orders[0].id}/confirm-pickup`, boda, {})).status, 200);
     assert.equal((await post(`/orders/${orders[0].id}/deliver`, boda, {})).status, 200);
+
+    await client.execute("INSERT INTO store_discounts(id,store_id,code,title,kind,is_automatic) VALUES ('bogo-test','store_demo_fresh_mart','BOGO','Buy one get one','bogo',1)");
+    const discounted = await post("/marketplace/checkout", shopper, {
+      items: [items[0], { productId: "prod_rice_5kg", storeId: "store_demo_fresh_mart", title: "Rice", price: 28000, quantity: 1 }],
+      paymentRail: "escrow", destinationArea: "Kololo", ...destination,
+    });
+    assert.equal(discounted.status, 201, await discounted.clone().text());
+    const discountedOrder = (await discounted.json() as { order: { id: string } }).order;
+    const discounts = (await client.execute({ sql: "SELECT gross_amount,proportional_discount,specific_discount FROM bundle_item_discount_allocations WHERE order_id=? ORDER BY gross_amount", args: [discountedOrder.id] })).rows;
+    assert.deepEqual(discounts.map((row) => [row.gross_amount, row.proportional_discount, row.specific_discount]), [[5000, 757, 5000], [28000, 4243, 0]]);
   } finally {
     process.env.JWT_SECRET = previousSecret;
     client.close();

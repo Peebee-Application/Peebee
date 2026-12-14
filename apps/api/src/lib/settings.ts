@@ -10,6 +10,7 @@ const DEFAULTS = {
   bundle_shortfall_policy: "platform",
   bundle_no_response_action: "return_store",
   bundle_response_minutes: "10",
+  bundle_discount_refund_policy: "proportional",
   client_read_timeout_seconds: String(DEFAULT_CLIENT_READ_TIMEOUT_SECONDS),
   security_policy: "{}",
   customer_tools: "{}",
@@ -1469,6 +1470,7 @@ export async function getDeliverySettings(): Promise<{
   bundleShortfallPolicy: "platform" | "customer_approval" | "support";
   bundleNoResponseAction: "return_store" | "approved_holding" | "support";
   bundleResponseMinutes: number;
+  bundleDiscountRefundPolicy: "proportional" | "item_discount" | "support";
   maxOrderValue: number;
   deliveryDefaultEtaMinutes: number;
   conciergePriceChanges: "before_funding" | "within_funded_amount";
@@ -1493,15 +1495,17 @@ export async function getDeliverySettings(): Promise<{
     getSetting("ride_for_other_distance_m"),
   ]);
   const visibility = Number(await getSetting("rider_visibility_range_km"));
-  const [shortfallPolicy, noResponseAction, responseMinutes] = await Promise.all([
+  const [shortfallPolicy, noResponseAction, responseMinutes, discountRefundPolicy] = await Promise.all([
     getSetting("bundle_shortfall_policy"),
     getSetting("bundle_no_response_action"),
     getSetting("bundle_response_minutes"),
+    getSetting("bundle_discount_refund_policy"),
   ]);
   return {
     bundleShortfallPolicy: shortfallPolicy === "customer_approval" || shortfallPolicy === "support" ? shortfallPolicy : "platform",
     bundleNoResponseAction: noResponseAction === "approved_holding" || noResponseAction === "support" ? noResponseAction : "return_store",
     bundleResponseMinutes: Math.max(1, Number(responseMinutes) || 10),
+    bundleDiscountRefundPolicy: discountRefundPolicy === "item_discount" || discountRefundPolicy === "support" ? discountRefundPolicy : "proportional",
     maxOrderValue: await getMaxOrderValue(),
     deliveryDefaultEtaMinutes: Number(await getSetting("delivery_default_eta_minutes")) || Number(DEFAULTS.delivery_default_eta_minutes),
     conciergePriceChanges: (await getSetting("concierge_price_changes")) === "before_funding" ? "before_funding" : "within_funded_amount",

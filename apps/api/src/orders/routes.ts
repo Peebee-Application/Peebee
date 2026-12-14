@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { InArgs } from "@libsql/client";
 import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { decideShoppingSubstitutions, isConcierge, orderTotal, proposeShoppingSubstitutions, settleLegacyShopping, shoppingFunding, ShoppingConflict, validateShoppingTotal } from "./shopping-integrity.js";
+import { bundleRefundQuote } from "./bundle-refund-quote.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { haversineKm } from "../lib/geo.js";
 import { newId, newPin, newShareToken } from "../lib/ids.js";
@@ -3145,6 +3146,34 @@ orderRoutes.post("/orders/:id/location", async (c) => {
 });
 
 const deliverSchema = z.object({ etaMinutes: z.number().int().positive().optional() });
+
+orderRoutes.get("/orders/:id/bundle-issue/:issueId/refund-quote", requireRole("customer"), async (c) => {
+  if (!(await hasTable("bundle_delivery_issues"))) return c.json({ error: "issue_unavailable" }, 503);
+  const order = await getOrder(c.req.param("id")!);
+  if (!order) return c.json({ error: "not_found" }, 404);
+  try { assertCustomer(order, c.get("user").sub); }
+  catch (error) { if (error instanceof HttpError) return c.json({ error: error.message }, error.status); throw error; }
+  const issue = (await db.execute({ sql: `SELECT i.*,o.list_id,o.estimated_total,o.final_total,o.delivery_fee FROM bundle_delivery_issues i
+    JOIN orders o ON o.id=i.order_id WHERE i.id=? AND i.bundle_id=? AND o.customer_id=? AND o.environment=? AND i.status IN ('pending','waiting')`,
+    args: [c.req.param("issueId")!, String(order.delivery_bundle_id), String(order.customer_id), String(order.environment)] })).rows[0];
+  if (!issue) return c.json({ error: "issue_changed" }, 409);
+  if (issue.final_total != null && Number(issue.final_total) !== Number(issue.estimated_total)) return c.json({ support: true, reason: "The order total changed and needs review." });
+  const snapshots = await hasTable("bundle_item_discount_allocations");
+  const items = (await db.execute({ sql: `SELECT li.id,li.unit_price,li.quantity${snapshots ? ",a.quantity AS saved_quantity,a.unit_price AS saved_price,a.proportional_discount,a.specific_discount,a.specific_free_units" : ""}
+    FROM list_items li ${snapshots ? "LEFT JOIN bundle_item_discount_allocations a ON a.item_id=li.id AND a.order_id=?" : ""}
+    WHERE li.list_id=? ORDER BY li.created_at,li.id`, args: snapshots ? [String(issue.order_id), String(issue.list_id)] : [String(issue.list_id)] })).rows;
+  if (items.some((item) => item.unit_price == null && item.saved_price == null)) return c.json({ support: true, reason: "The order's item prices need review." });
+  const { bundleDiscountRefundPolicy } = await getDeliverySettings();
+  return c.json(bundleRefundQuote({
+    items: items.map((item) => ({ id: String(item.id), unitPrice: Number(item.saved_price ?? item.unit_price), quantity: Number(item.saved_quantity ?? item.quantity),
+      proportionalDiscount: item.proportional_discount == null ? undefined : Number(item.proportional_discount),
+      specificDiscount: item.specific_discount == null ? undefined : Number(item.specific_discount),
+      specificFreeUnits: item.specific_free_units == null ? undefined : Number(item.specific_free_units) })),
+    merchandiseTotal: Number(issue.estimated_total ?? 0) - Number(issue.delivery_fee ?? 0),
+    policy: bundleDiscountRefundPolicy,
+    ...(issue.kind === "unavailable" ? { itemId: String(issue.item_id), quantity: Number(issue.unavailable_quantity) } : {}),
+  }));
+});
 
 orderRoutes.post("/orders/:id/bundle-return", requireRole("rider"), async (c) => {
   if (!(await hasTable("bundle_custody_returns"))) return c.json({ error: "return_unavailable" }, 503);

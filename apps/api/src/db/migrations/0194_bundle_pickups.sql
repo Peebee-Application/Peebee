@@ -34,3 +34,16 @@ CREATE TABLE IF NOT EXISTS bundle_custody_returns (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bundle_custody_active ON bundle_custody_returns(order_id) WHERE status = 'requested';
+
+-- Preserve the checkout-time allocation even if a promotion changes later.
+CREATE TABLE IF NOT EXISTS bundle_item_discount_allocations (
+  item_id TEXT PRIMARY KEY REFERENCES list_items(id),
+  order_id TEXT NOT NULL REFERENCES orders(id),
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  unit_price INTEGER NOT NULL CHECK (unit_price >= 0),
+  gross_amount INTEGER NOT NULL CHECK (gross_amount >= 0),
+  proportional_discount INTEGER NOT NULL CHECK (proportional_discount >= 0 AND proportional_discount <= gross_amount),
+  specific_discount INTEGER NOT NULL CHECK (specific_discount >= 0 AND specific_discount <= gross_amount),
+  specific_free_units INTEGER NOT NULL DEFAULT 0 CHECK (specific_free_units >= 0 AND specific_free_units <= quantity)
+);
+CREATE INDEX IF NOT EXISTS idx_bundle_item_discounts_order ON bundle_item_discount_allocations(order_id);
