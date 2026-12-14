@@ -60,8 +60,9 @@ export default function PaymentsPage() {
 
   const waiting = payments.filter((payment) => payment.status === "awaiting_confirmation");
   const shown = tab === "confirm" ? waiting : payments;
-  return <div className="space-y-4 px-4 pb-6 pt-5">
-    <header><h1 className="text-3xl font-black">Payments</h1></header>
+  return <div className="mx-page mx-page--split">
+    <header><h1>Payments</h1></header>
+    <div className="mx-col mx-side">
     {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
     <form onSubmit={lookup} className="home-card space-y-3">
       <div className="flex gap-2">
@@ -73,12 +74,15 @@ export default function PaymentsPage() {
     {scanning && <QrScanner title="Scan the rider's payment QR" placeholder="LP-… or mpay_…" onScan={onScan} onClose={closeScanner} />}
     {selected && <section className="home-card space-y-4" aria-live="polite">{selected.items && <ul className="space-y-4">{selected.items.map(item=><li key={item.list_item_id} className="flex justify-between gap-3 text-lg"><span>{item.quantity} × {item.name}</span><strong>{ugx(item.amount)}</strong></li>)}</ul>}<div><p className="text-base text-ink-500">Confirm amount</p><p className="text-4xl font-black tabular-nums">{ugx(selected.amount)}</p><p className="text-base text-ink-500">{selected.outlet_name}</p>{selected.status === "awaiting_confirmation" && selected.purchase_code && <p className="text-base text-ink-500">Funds remain pending until the customer confirms receipt.</p>}</div>{selected.status === "awaiting_confirmation" ? <button disabled={busy} onClick={confirm} className="min-h-16 w-full rounded-full bg-gold text-xl font-extrabold text-ink-gold">Confirm</button> : <p className={`flex items-center gap-2 rounded-xl p-4 text-lg font-bold ${selected.status === "held" ? "bg-gold/10 text-gold" : "bg-green/10 text-green"}`}><CheckCircle2 className="h-6 w-6" aria-hidden />{selected.delivery_pending ? "Pending customer receipt" : selected.status.replaceAll("_", " ")}</p>}</section>}
 
+    </div>
+    <div className="mx-col">
     <TabBar label="Payments" active={tab} onChange={setTab} tabs={[{ id: "confirm", label: "To confirm", icon: Clock, count: waiting.length }, { id: "history", label: "History", icon: History }]} />
     <section className="home-card space-y-3" role="tabpanel" aria-label={tab === "confirm" ? "To confirm" : "History"}>
       {shown.slice(0, 10).map((payment) => <div key={payment.id} className="border-t border-[var(--border-faint)] pt-3 first:border-0 first:pt-0"><div className="flex items-center justify-between gap-3"><span className="min-w-0"><span className="block truncate text-lg font-semibold">{payment.outlet_name}</span><span className="block truncate text-base text-ink-500">{payment.rider_name} · {payment.delivery_pending ? "Pending customer receipt" : payment.status.replaceAll("_", " ")}</span></span><strong className="shrink-0 text-lg tabular-nums">{ugx(payment.amount)}</strong></div>{merchant?.member_role !== "cashier" && ["awaiting_confirmation", "held"].includes(payment.status) && <button type="button" onClick={() => setDisputing(payment)} className="mt-2 flex min-h-11 items-center gap-1 text-base font-bold text-red-600"><ShieldAlert className="h-5 w-5" aria-hidden />Dispute</button>}</div>)}
       {shown.length === 0 && <p className="py-4 text-center text-lg text-ink-500">{tab === "confirm" ? "Nothing to confirm" : "No payments yet"}</p>}
       {shown.length > 10 && <p className="text-center text-base text-ink-500">Latest 10 of {shown.length}</p>}
     </section>
+    </div>
     {disputing && <div className="fixed inset-0 z-50 flex items-end bg-black/50 p-4"><section className="mx-auto w-full max-w-xl rounded-[24px] bg-[rgb(var(--surface))] p-5"><h2 className="text-xl font-bold">Dispute {ugx(disputing.amount)}</h2><p className="mt-1 text-base text-ink-500">Say what is different. Peebee keeps the evidence for review.</p><textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={4} placeholder="At least 10 characters" aria-label="Reason" className="mt-3 w-full rounded-xl border border-[var(--border-faint)] p-3 text-lg" /><div className="mt-3 flex gap-2"><button onClick={() => setDisputing(null)} className="min-h-14 flex-1 rounded-full border border-[var(--border-faint)] text-lg font-bold">Cancel</button><button disabled={busy || reason.trim().length < 10} onClick={dispute} className="min-h-14 flex-[2] rounded-full bg-gold text-lg font-bold text-ink-gold disabled:opacity-50">Submit</button></div></section></div>}
   </div>;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import type { MerchantMember } from "@peebee/shared";
-import { ArrowLeftRight, Building2, Check, ChevronRight, FileText, LifeBuoy, LogOut, Settings, ShieldCheck, Store as StoreIcon, UserRound, Users } from "lucide-react";
+import { ArrowLeftRight, Building2, ChevronRight, FileText, LifeBuoy, LogOut, Settings, ShieldCheck, Store as StoreIcon, UserRound, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AccountFrame, Avatar, ErrorNote, KYC_META, Pill, RolePill, kycState, useUserPhoto } from "../../components/account/AccountUI";
@@ -11,6 +11,8 @@ import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useModules } from "../../lib/modules";
 import { useMerchantPlan } from "../../lib/merchant-plan-context";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { HostedAccount } from "../../components/account/HostedAccount";
 
 const TONE: Record<string, string> = {
   wait: "bg-gold/25 text-gold",
@@ -20,6 +22,10 @@ const TONE: Record<string, string> = {
 };
 
 export default function AccountPage() {
+  return providerHosted ? <HostedAccount /> : <StandaloneAccount />;
+}
+
+function StandaloneAccount() {
   const { user, merchant, merchants, selectMerchant, logout } = useAuth();
   const router = useRouter();
   const moduleOn = useModules();
@@ -109,7 +115,6 @@ export default function AccountPage() {
                   <span className="grid h-14 w-14 shrink-0 place-items-center rounded-[16px] bg-gold/15 text-[#8a6d0b] dark:text-gold"><StoreIcon className="h-7 w-7" /></span>
                   <span className="min-w-0 flex-1"><span className="block break-words text-[20px] font-black leading-tight text-ink">{m.display_name}</span>
                     {m.member_role && <span className="block text-[16px] font-semibold capitalize text-ink-500">{m.member_role}</span>}</span>
-                  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-[12px] border-[3px] ${on ? "border-gold bg-gold text-ink-gold" : "border-[var(--border-faint)]"}`}>{on && <Check className="h-6 w-6" strokeWidth={3.2} />}</span>
                 </button>
               );
             })}

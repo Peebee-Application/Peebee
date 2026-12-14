@@ -59,7 +59,7 @@ export default function DeliveriesPage() {
   }, [openId, loadTrack]);
 
   return (
-    <div className="space-y-4 px-4 pb-6 pt-5">
+    <div className="mx-page mx-page--master">
       <header className="flex items-center gap-3">
         <Link
           href="/"
@@ -69,7 +69,7 @@ export default function DeliveriesPage() {
           <ArrowLeft className="h-6 w-6" />
         </Link>
         <div className="min-w-0 flex-1">
-          <h1 className="text-3xl font-black text-ink">Deliveries</h1>
+          <h1 className="text-ink">Deliveries</h1>
         </div>
         <button
           type="button"
@@ -105,7 +105,7 @@ export default function DeliveriesPage() {
               {open ? <ChevronDown className="h-6 w-6 shrink-0 text-ink-500" /> : <ChevronRight className="h-6 w-6 shrink-0 text-ink-500" />}
             </button>
             {open && (
-              <div className="border-t border-[var(--border-faint)] pt-3">
+              <div className="mx-inline-detail border-t border-[var(--border-faint)] pt-3">
                 {trackError && <p className={errorBox}>{trackError}</p>}
                 {!shown && !trackError && <p className="text-sm text-ink-500">Loading…</p>}
                 {shown && (
@@ -123,6 +123,23 @@ export default function DeliveriesPage() {
           </article>
         );
       })}
+
+      {/* Tablet and desktop: the open delivery's tracking sits beside the list. */}
+      {orders && orders.length > 0 && <aside className="mx-detail-panel home-card" aria-label="Delivery tracking">
+        {(() => {
+          const open = orders?.find((o) => o.id === openId);
+          if (!open) return <p className="text-base text-ink-500">Choose a delivery to see where it is.</p>;
+          const shown = track?.order.id === open.id ? track : null;
+          return <>
+            <h2 className="text-xl font-bold text-ink">{open.customer_name ?? "Customer"}{open.destination_area ? ` · ${open.destination_area}` : ""}</h2>
+            <p className="text-sm text-ink-500">{open.store_name} · {open.stage} · {formatWhen(open.created_at)}</p>
+            {trackError && <p className={errorBox}>{trackError}</p>}
+            {!shown && !trackError && <p className="text-sm text-ink-500">Loading…</p>}
+            {shown && heldAtStation(shown.relay) && <p className="flex items-center gap-2 text-sm font-semibold text-gold"><Fuel className="h-4 w-4 shrink-0" aria-hidden /> Held at {shown.relay.station?.name ?? "the station"}</p>}
+            {shown && <RelayTimeline track={shown} />}
+          </>;
+        })()}
+      </aside>}
     </div>
   );
 }

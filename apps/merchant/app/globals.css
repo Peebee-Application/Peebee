@@ -14,12 +14,13 @@
   }
 }
 
+/* Peebee brand tokens: cream canvas, white cards, ink text, gold for primary actions and selection, green for approval. */
 :root {
   color-scheme: light;
-  --cream: 255 255 255;
-  --color-cream: 255 255 255;
-  --color-cream-50: 255 255 255;
-  --color-cream-100: 245 245 245;
+  --cream: 247 243 238;
+  --color-cream: 247 243 238;
+  --color-cream-50: 247 243 238;
+  --color-cream-100: 238 232 222;
   --ink: 10 10 10;
   --color-ink: 10 10 10;
   --ink-muted: 92 102 112;
@@ -43,48 +44,24 @@
   --color-black-900: 10 10 10;
   --surface: 255 255 255;
   --surface-card: 255 255 255;
-  --surface-muted: 242 242 242;
-  --surface-input: 255 255 255;
-  --border-faint: rgba(10, 10, 10, 0.08);
-  --customer-nav-content-gap: calc(88px + env(safe-area-inset-bottom));
+  --surface-muted: 240 235 227;
+  --surface-input: 238 232 222;
+  --border-faint: rgba(10, 10, 10, 0.07);
+  --shadow-card: 0 1px 2px rgb(10 10 10 / .04), 0 6px 20px rgb(10 10 10 / .05);
+  --shadow-float: 0 12px 40px rgb(10 10 10 / .14);
+  --frost: 247 243 238;
+  --pv-radius-card: 22px;
+  --pv-rail: 264px;
+  --pv-focus: 0 0 0 3px rgb(var(--color-gold) / .45);
+  --customer-nav-content-gap: calc(96px + env(safe-area-inset-bottom));
 }
-
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --cream: 14 14 14;
-    --color-cream: 14 14 14;
-    --color-cream-50: 14 14 14;
-    --color-cream-100: 26 26 26;
-    --ink: 245 245 245;
-    --color-ink: 245 245 245;
-    --ink-muted: 170 170 170;
-    --color-ink-500: 170 170 170;
-    --color-ink-900: 245 245 245;
-    --navy: 220 220 220;
-    --color-navy: 220 220 220;
-    --color-navy-400: 230 230 230;
-    --color-navy-700: 200 200 200;
-    --green: 47 168 106;
-    --color-green: 47 168 106;
-    --color-green-400: 62 196 128;
-    --color-black: 0 0 0;
-    --color-black-700: 26 26 26;
-    --color-black-900: 0 0 0;
-    --surface: 30 30 30;
-    --surface-card: 30 30 30;
-    --surface-muted: 39 39 39;
-    --surface-input: 36 36 36;
-    --border-faint: rgba(247, 243, 238, 0.1);
-  }
-}
-
-:root[data-theme="dark"] {
   color-scheme: dark;
   --cream: 14 14 14;
   --color-cream: 14 14 14;
   --color-cream-50: 14 14 14;
-  --color-cream-100: 26 26 26;
+  --color-cream-100: 32 32 32;
   --ink: 245 245 245;
   --color-ink: 245 245 245;
   --ink-muted: 170 170 170;
@@ -101,10 +78,44 @@
   --color-black-700: 26 26 26;
   --color-black-900: 0 0 0;
   --surface: 30 30 30;
-  --surface-card: 30 30 30;
-  --surface-muted: 39 39 39;
+  --surface-card: 26 26 26;
+  --surface-muted: 36 36 36;
   --surface-input: 36 36 36;
-  --border-faint: rgba(247, 243, 238, 0.1);
+  --border-faint: rgba(247, 243, 238, 0.09);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-float: 0 12px 40px rgb(0 0 0 / .5);
+  --frost: 14 14 14;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --cream: 14 14 14;
+  --color-cream: 14 14 14;
+  --color-cream-50: 14 14 14;
+  --color-cream-100: 32 32 32;
+  --ink: 245 245 245;
+  --color-ink: 245 245 245;
+  --ink-muted: 170 170 170;
+  --color-ink-500: 170 170 170;
+  --color-ink-900: 245 245 245;
+  --navy: 220 220 220;
+  --color-navy: 220 220 220;
+  --color-navy-400: 230 230 230;
+  --color-navy-700: 200 200 200;
+  --green: 47 168 106;
+  --color-green: 47 168 106;
+  --color-green-400: 62 196 128;
+  --color-black: 0 0 0;
+  --color-black-700: 26 26 26;
+  --color-black-900: 0 0 0;
+  --surface: 30 30 30;
+  --surface-card: 26 26 26;
+  --surface-muted: 36 36 36;
+  --surface-input: 36 36 36;
+  --border-faint: rgba(247, 243, 238, 0.09);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-float: 0 12px 40px rgb(0 0 0 / .5);
+  --frost: 14 14 14;
 }
 
 html { font-size: 17px; }
@@ -125,39 +136,39 @@ input, select, textarea { background: rgb(var(--surface-input)); }
   border-bottom-color: rgb(0 0 0 / .14);
 }
 
-/* Customer Floating Bottom Navigation Capsule */
+/* Standalone merchant.peebee.online floating bottom bar (inside Provider the shared customer-nav chrome is used) */
 .customer-nav-content-clearance {
   padding-bottom: var(--customer-nav-content-gap, calc(88px + env(safe-area-inset-bottom)));
 }
 
-.customer-nav-capsule {
+.merchant-nav-capsule {
   background: linear-gradient(135deg, rgb(var(--color-black-700, 26 26 26)), rgb(var(--color-black-900, 10 10 10)));
   border: 1px solid rgb(255 255 255 / .14);
   box-shadow: 0 12px 32px rgb(0 0 0 / .35);
 }
 
-:root[data-theme="dark"] .customer-nav-capsule {
+:root[data-theme="dark"] .merchant-nav-capsule {
   background: #000;
   border-color: rgb(255 255 255 / .16);
 }
 
-.customer-nav-item {
+.merchant-nav-item {
   color: rgb(255 255 255 / .7);
   transition: all 180ms ease;
 }
 
-.customer-nav-item:hover {
+.merchant-nav-item:hover {
   color: white;
   background: rgb(255 255 255 / .08);
 }
 
-.customer-nav-item.is-active {
+.merchant-nav-item.is-active {
   color: rgb(var(--color-ink-gold, 10 10 10));
   background: rgb(var(--color-gold, 201 162 39));
   font-weight: 700;
 }
 
-.customer-nav-item.is-active .customer-nav-indicator {
+.merchant-nav-item.is-active .merchant-nav-indicator {
   background: rgb(var(--color-ink-gold, 10 10 10));
 }
 
@@ -202,3 +213,127 @@ input, select, textarea { background: rgb(var(--surface-input)); }
   :root:not([data-theme="light"]) .select-card:has(input:checked) .select-card__icon { color: rgb(var(--color-gold-400)); }
 }
 @media (prefers-reduced-motion: reduce) { .select-card { transition: none; } }
+
+/* ---- Inside Peebee Provider: Merchant follows the Provider app's design (provider-chrome.css + these rules). ---- */
+html:has(.pv-zone) { font-size: 16px; }
+body { font-family: var(--font-page-title), Roboto, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+.pv-zone-content { min-height: 100%; color: rgb(var(--ink)); }
+.pv-zone-content :is(h1, h2, h3) { font-family: var(--font-page-title), Roboto, system-ui, sans-serif; }
+.pv-zone-content h1 { font-weight: 750; letter-spacing: -.025em; }
+.pv-zone-content :is(h2, h3) { letter-spacing: -.015em; }
+/* One calm weight for emphasis, as in Provider: 900 reads loud next to Provider's 750 headings. */
+.pv-zone-content :is(.font-black, .font-extrabold) { font-weight: 750; }
+/* Cards: white on the cream canvas, faint border, Provider's soft shadow. */
+.pv-zone-content .home-card { border-radius: var(--pv-radius-card); background: rgb(var(--surface-card)); box-shadow: var(--shadow-card); }
+/* Fields: one solid colour edge to edge (field-box). Compound fields put .field-box on the wrapper. */
+.pv-zone-content :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="color"], [type="submit"], [type="button"]), textarea, select) { border-color: transparent; background-color: rgb(var(--surface-input)); }
+.pv-zone-content :is(input, textarea, select):focus-visible { border-color: transparent; box-shadow: 0 0 0 3px rgb(var(--color-gold) / .45); outline: none; }
+.pv-zone-content .field-box { background: rgb(var(--surface-input)); }
+.pv-zone-content .field-box :is(input, textarea, select) { background: transparent; box-shadow: none; }
+/* The old full-height page glows and page-level bottom padding: the Provider sheet already handles both. */
+.pv-zone-content .min-h-dvh { min-height: 0; }
+.pv-zone .provider-workspace-overview { display: none; }
+/* Merchant's own page shell gets Provider's widths: one column on phones, a roomy page on desktop. */
+@media (min-width: 1100px) {
+  .pv-zone-content > * { max-width: 1040px; margin-inline: auto; }
+}
+/* Selected options: a gold ring, never a checkmark. */
+.pv-zone-content [role="radio"][aria-checked="true"], .pv-zone-content [aria-pressed="true"].pv-choice { box-shadow: 0 0 0 2px rgb(var(--color-gold)); }
+/* Merchant's standalone dark header turns gold; inside Provider the header stays on the dark chrome with white text. */
+:root[data-theme] .pv-zone .customer-header { color: #fff; border-bottom-color: transparent; }
+
+/* Merchant pieces drawn in Provider's language (pv-* classes come from @peebee/shared/provider-chrome.css). */
+.mx-balance { display: grid; gap: 4px; padding: 20px; border-radius: var(--pv-radius-card, 22px); background: rgb(var(--color-black-900, 10 10 10)); color: #fff; box-shadow: var(--shadow-card); }
+.mx-balance-label { margin: 0; color: rgb(255 255 255 / .68); font-size: 14px; }
+.mx-balance-amount { margin: 0 0 2px; font-size: 34px; font-weight: 750; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+.mx-balance-title { margin: 0; font-size: 22px; font-weight: 750; letter-spacing: -.015em; }
+.mx-balance-meta { margin: 0 0 14px; color: rgb(255 255 255 / .68); font-size: 14px; font-variant-numeric: tabular-nums; }
+.mx-balance .pv-button { border: 0; }
+.mx-amount { flex-shrink: 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+:root[data-theme="dark"] .mx-balance { border: 1px solid var(--border-faint); }
+.mx-profile-row { padding-block: 14px; }
+.mx-avatar-photo { object-fit: cover; }
+.mx-chips { flex-wrap: wrap; gap: 8px; min-height: 52px; }
+.pv-zone .pv-choices { display: grid; gap: 10px; }
+.pv-zone .pv-choice { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border: 1.5px solid var(--border-faint); border-radius: 20px; background: rgb(var(--surface-card)); text-align: start; }
+.pv-zone .pv-choice[aria-checked="true"] { border-color: rgb(var(--color-gold)); background: rgb(var(--color-gold) / .09); box-shadow: 0 0 0 3px rgb(var(--color-gold) / .12); }
+.mx-form { display: grid; gap: 14px; padding: 20px; }
+.mx-form-head { display: flex; align-items: center; gap: 12px; padding-top: 4px; }
+.mx-field { display: grid; gap: 6px; font-size: 14px; font-weight: 650; }
+.mx-field small { color: rgb(var(--ink-muted)); font-size: 12.5px; font-weight: 500; }
+.mx-field :is(input, select, button[role="combobox"]) { min-height: 48px; border: 0; border-radius: 999px; padding: 12px 18px; background: rgb(var(--surface-input)); font-size: 15px; font-weight: 500; width: 100%; }
+.mx-apply .pv-button[aria-pressed="true"] { border-color: rgb(var(--color-gold)); box-shadow: 0 0 0 2px rgb(var(--color-gold)); }
+/* Provider's canvas is calm cream: the old page glows read as boxes on it. */
+.pv-zone .mx-glow { display: none; }
+
+/* ---- Merchant layouts: phone (one column), tablet (700px+, wider sheet, splits from 900px) and desktop (1100px+, Provider rail). ---- */
+.mx-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; padding: 18px 16px 24px; }
+.mx-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; }
+.mx-page > header h1, .mx-page-title { margin: 0; font-size: 30px; font-weight: 750; letter-spacing: -.025em; line-height: 1.15; }
+.mx-detail-panel { display: none; }
+@media (min-width: 700px) and (max-width: 1099px) {
+  /* Tablet: the content sheet uses the width instead of the 32rem phone column. */
+  .pv-zone.customer-chrome .customer-content-shell { width: min(calc(100% - 24px), 980px); }
+  .pv-zone.customer-chrome .customer-header > div:first-child { max-width: 980px; }
+  .pv-zone .pv-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mx-page { padding: 24px 24px 32px; }
+}
+@media (min-width: 900px) {
+  .mx-page--split { grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); align-items: start; column-gap: 24px; }
+  .mx-page--split > header, .mx-page--split > .mx-full { grid-column: 1 / -1; }
+  .mx-page--split > .mx-side { position: sticky; top: 16px; }
+  .mx-page--dash { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; column-gap: 24px; }
+  .mx-page--dash > header, .mx-page--dash > .mx-full { grid-column: 1 / -1; }
+  .mx-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .mx-cards > .mx-full { grid-column: 1 / -1; }
+  /* Lists with a side detail panel: the open item's detail shows beside the list instead of inside it. */
+  .mx-page--master { grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); align-items: start; column-gap: 24px; }
+  .mx-page--master > header, .mx-page--master > .mx-full { grid-column: 1 / -1; }
+  .mx-page--master .mx-inline-detail { display: none; }
+  .mx-page--master .mx-detail-panel { display: grid; gap: 12px; position: sticky; top: 16px; grid-column: 2; grid-row: 2 / span 40; }
+  .mx-form-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; align-items: start; }
+  .mx-form-columns > .mx-full { grid-column: 1 / -1; }
+  .mx-apply.pv-narrow { max-width: 960px; }
+}
+@media (min-width: 1100px) {
+  .mx-page { max-width: 1100px; margin-inline: auto; padding: 28px clamp(20px, 3vw, 40px) 40px; }
+  .mx-page > header h1, .mx-page-title { font-size: 34px; }
+  .pv-zone .pv-main { max-width: 1100px; }
+  .pv-zone .pv-main.pv-narrow { max-width: 760px; }
+  .pv-zone .pv-main.pv-wide { max-width: 1100px; }
+  .pv-zone .pv-tiles { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  /* AccountFrame screens (outlets, team, verification, settings): a roomy centred page; card lists flow in two columns. */
+  .pv-zone-content .mx-frame { max-width: 1040px; }
+  .pv-zone-content .mx-frame--narrow { max-width: 760px; }
+  .pv-zone-content .mx-frame--grid > .relative { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .pv-zone-content .mx-frame--grid > .relative > * { margin: 0 !important; }
+  .pv-zone-content .mx-frame--grid > .relative > :is(:first-child, .mx-full, [role="alert"], h2, h3, p, section, button[data-testid^="add-"]) { grid-column: 1 / -1; }
+  /* Store hub: storefront card and Add item on the left, sections on the right. */
+  .pv-zone-content [data-testid="store-page"], .pv-zone-content [data-testid="store-create"] { max-width: 1040px; }
+  .pv-zone-content [data-testid="store-home"] { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px 24px; align-items: start; }
+  .pv-zone-content [data-testid="store-home"] > * { margin: 0 !important; grid-column: 1; }
+  .pv-zone-content [data-testid="store-home"] > .grid { grid-column: 2; grid-row: 1 / span 3; padding-top: 0; }
+  .pv-zone-content .max-w-4xl { max-width: 1040px; }
+}
+@media (min-width: 900px) {
+  .mx-ledger > [role="tablist"] { max-width: 460px; }
+  .mx-ledger > [role="tabpanel"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; row-gap: 12px; }
+  .mx-ledger > [role="tabpanel"] > * { margin: 0 !important; }
+  .mx-ledger > [role="tabpanel"] > :is(div:nth-child(2)) { border-top: 0; padding-top: 0; }
+  .mx-ledger > [role="tabpanel"] > :is(p, button) { grid-column: 1 / -1; }
+}
+@media (min-width: 900px) {
+  .mx-page--master > :not(header):not(.mx-detail-panel):not(.mx-full) { grid-column: 1; }
+  .mx-page--master > header > a[aria-label="Back to overview"] { display: none; }
+}
+.mx-form-group { display: grid; gap: 14px; align-content: start; min-width: 0; }
+@media (min-width: 900px) {
+  /* Dashboards (Home, Account): money and activity on the left, workspace tiles on the right. */
+  .pv-zone .mx-home { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-auto-flow: row dense; gap: 18px 28px; align-items: start; }
+  .pv-zone .mx-home > * { grid-column: 1 / -1; margin: 0; }
+  .pv-zone .mx-home > .mx-left { grid-column: 1; }
+  .pv-zone .mx-home > .mx-right { grid-column: 2; grid-row: span 4; }
+  .pv-zone .mx-home > .mx-right .pv-tiles, .pv-zone .mx-home > .pv-tiles.mx-right { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pv-zone .mx-account { max-width: 1040px; }
+  .mx-form-columns > .pv-button, .mx-form-columns > .pv-alert { grid-column: 1 / -1; }
+}

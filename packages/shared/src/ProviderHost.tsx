@@ -3,7 +3,7 @@ import { ArrowLeftRight, LayoutGrid } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { usePathname } from "next/navigation";
 import { createApiClient, ApiError } from './api-client.js';
-import { PROVIDER_TYPES, resolveProviderAccount, type ProviderAccount, type ProviderType } from './provider-workspaces.js';
+import { PROVIDER_TYPES, resolveProviderAccount, type ProviderAccount, type ProviderDirectory, type ProviderType } from './provider-workspaces.js';
 import { providerHosted, PROVIDER_TOKEN_KEY, PROVIDER_WORKSPACE_KEY, prepareProviderIdentity, providerFuelStorage, PROVIDER_STUDIO_TOKEN_KEY, PROVIDER_STUDIO_USER_KEY } from './provider-path.js';
 import { ProviderInstall } from './ProviderInstall.js';
 import { endServerPractice, discardPracticeSession } from './practice-server.js';
@@ -13,7 +13,11 @@ const storageNames: Record<ProviderType, string> = {merchant:'merchant', food:'r
 const baseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:10000';
 const identity = createApiClient({baseUrl, getToken: () => typeof window === 'undefined' ? null : localStorage.getItem(PROVIDER_TOKEN_KEY)});
 
-const WorkspaceAccount = createContext<{ account?: ProviderAccount } | null>(null);
+export type ProviderZoneUser = { id: string; name: string; email?: string | null; emailVerifiedAt?: string | null; phoneVerifiedAt?: string | null; hasProfilePhoto?: boolean };
+const WorkspaceAccount = createContext<{ account?: ProviderAccount; directory?: ProviderDirectory; user?: ProviderZoneUser } | null>(null);
+
+/** The workspace, Provider directory and Provider identity a hosted zone opened with (null when not hosted). */
+export function useProviderWorkspace() { return useContext(WorkspaceAccount); }
 
 const WORKSPACE_ART: Partial<Record<ProviderType, string>> = {
   merchant: "buy", food: "eat", rider: "ride", car: "ride", work: "hive", learn: "learn",
@@ -74,6 +78,8 @@ export function ProviderZone({service, children, force = false}: {service: Provi
   const hosted = providerHosted || force;
   const [ready, setReady] = useState(!hosted);
   const [account, setAccount] = useState<ProviderAccount>();
+  const [directoryState, setDirectoryState] = useState<ProviderDirectory>();
+  const [identityUser, setIdentityUser] = useState<ProviderZoneUser>();
   const [error, setError] = useState('');
   const [needsProfile, setNeedsProfile] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -113,6 +119,8 @@ export function ProviderZone({service, children, force = false}: {service: Provi
         if (service === 'pharmacy' && selected?.status === 'pending_business_activation') throw new Error('Your pharmacy licence is approved. Activate the merchant business and its linked online store to open Pharmacy.');
         if (service === 'pharmacy' && (!selected || selected.status !== 'approved')) throw new Error('Pharmacy access requires a licensed, approved pharmacy and an owner or manager membership. Complete your merchant business details, then contact Peebee support for pharmacy approval.');
         setAccount(selected);
+        setDirectoryState(directory);
+        setIdentityUser(me.user);
         workspace = selected ? {type: service, id: selected.id, membership: selected.membership} : null;
         if (workspace) sessionStorage.setItem(PROVIDER_WORKSPACE_KEY, JSON.stringify(workspace));
         else sessionStorage.removeItem(PROVIDER_WORKSPACE_KEY);
@@ -177,5 +185,5 @@ export function ProviderZone({service, children, force = false}: {service: Provi
     {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
     <p><a href="/">Choose another service</a></p>
   </main></div>;
-  return <WorkspaceAccount.Provider value={{ account }}><div className="provider-host provider-workspace">{!force && <ProviderInstall />}{children}</div></WorkspaceAccount.Provider>;
+  return <WorkspaceAccount.Provider value={{ account, directory: directoryState, user: identityUser }}><div className="provider-host provider-workspace">{!force && <ProviderInstall />}{children}</div></WorkspaceAccount.Provider>;
 }

@@ -3,6 +3,9 @@ import { ProviderZone } from "@peebee/shared/provider-host";
 import "@peebee/shared/provider-host.css";
 import '@peebee/shared/auth.css';
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
+// Header, drawer, gold-track nav and switch sheet shared with the Provider root app.
+import "@peebee/shared/provider-chrome.css";
 import Script from "next/script";
 import { AppShell } from "../components/AppShell";
 import { InstallPrompt } from "../components/InstallPrompt";
@@ -10,6 +13,12 @@ import { ServiceWorkerRegister } from "../components/ServiceWorkerRegister";
 import { AuthProvider } from "../lib/auth-context";
 import "./globals.css";
 import { DataRefresh } from "@peebee/shared/data-refresh";
+
+// The customer app's Roboto variable font, the same one the Provider app uses for every heading (--font-page-title).
+const roboto = localFont({ src: "../../customer/lib/fonts/roboto/Roboto.ttf", weight: "100 900", style: "normal", display: "swap", variable: "--font-page-title" });
+
+// Inside Peebee Provider, Merchant follows Provider's Appearance setting (System / Light / Dark).
+const PROVIDER_THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem("peebee-provider-theme");var d=p==="dark"||(p!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",d?"dark":"light");}catch(e){}})();`;
 
 const THEME_INIT_SCRIPT = `
 (function () {
@@ -41,14 +50,16 @@ export const metadata: Metadata = {
   },
   appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: providerHosted ? "Peebee Provider" : "Peebee Merchant" },
 };
-export const viewport: Viewport = { themeColor: "#000000", viewportFit: "cover" };
+export const viewport: Viewport = providerHosted
+  ? { themeColor: [{ media: "(prefers-color-scheme: light)", color: "#F7F3EE" }, { media: "(prefers-color-scheme: dark)", color: "#0E0E0E" }], viewportFit: "cover" }
+  : { themeColor: "#000000", viewportFit: "cover" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={roboto.variable} suppressHydrationWarning>
       <body className="min-h-dvh bg-cream text-ink">
         <Script id="theme-init" strategy="beforeInteractive">
-          {THEME_INIT_SCRIPT}
+          {providerHosted ? PROVIDER_THEME_INIT_SCRIPT : THEME_INIT_SCRIPT}
         </Script>
         <ServiceWorkerRegister />
         <ProviderZone service="merchant"><AuthProvider><AppShell><DataRefresh>{children}</DataRefresh></AppShell></AuthProvider></ProviderZone>

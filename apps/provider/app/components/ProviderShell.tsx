@@ -10,7 +10,6 @@ import { api, TOKEN_KEY } from "../../lib/api";
 import { watchSystemTheme } from "../../lib/theme";
 import { SERVICE_META, SERVICE_ORDER, accountsFor, initials, serviceTone, statusChip, workspaceHref } from "./services";
 import { StatusDot } from "./ui";
-import "./chrome.css";
 
 // The header, side drawer and bottom navigation below follow the customer app's chrome
 // (apps/customer/components/{CustomerChrome,BrandHeader,BottomNav,NavAction}.tsx) class for class, so the

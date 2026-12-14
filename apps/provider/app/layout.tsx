@@ -4,6 +4,8 @@ import type { Metadata, Viewport } from "next";
 import "@peebee/shared/account-auth.css";
 import "@peebee/shared/provider-host.css";
 import "./globals.css";
+// Header, drawer, bottom nav and switch sheet shared with every provider zone; before page styles.
+import "@peebee/shared/provider-chrome.css";
 import "./provider-ui.css";
 import { THEME_INIT_SCRIPT } from "../lib/theme";
 

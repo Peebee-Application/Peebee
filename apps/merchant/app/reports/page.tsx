@@ -77,7 +77,7 @@ export default function FinancialReportsPage() {
     const csv=[["Source","Time (UTC)","Reference","Category","Amount UGX (sources not additive)","POS recorded cost UGX","Status","Digital buyer amount UGX","Digital platform fee UGX"],...rows].map(row=>row.map(cell).join(",")).join("\r\n");
     const url=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download=`merchant-statement-${report.scope.environment}-${filters.from}-${filters.to}-page-${report.page}.csv`;a.click();URL.revokeObjectURL(url);
   }
-  return <div className="mx-auto max-w-6xl space-y-4 px-4 pb-24 pt-5">
+  return <div className="mx-page mx-auto max-w-6xl space-y-4 pb-24">
     <header><h1 className="text-3xl font-black">Statements</h1></header>
     {error&&<p role="alert" className="rounded-xl bg-red-50 p-4 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}{notice&&<p role="status" className="rounded-xl bg-green/10 p-4 text-base text-green">{notice}</p>}
     <Accordion title="Period" icon={SlidersHorizontal} summary={`${filters.from.slice(5)} → ${filters.to.slice(5)}`}>

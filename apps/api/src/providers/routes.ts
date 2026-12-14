@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { requireAuth } from "../auth/middleware.js";
 import { getPlatformEnvironment, getSetting } from "../lib/settings.js";
 import { providerDirectory } from "./directory.js";
+import { providerProfile } from "./profile.js";
 import { isModuleOn } from "@peebee/shared";
 import { PROVIDER_TYPES, type ProviderType } from "@peebee/shared/provider-workspaces";
 import { getModuleSettings } from "../lib/modules.js";
@@ -38,6 +39,14 @@ providerWorkspaceRoutes.get("/providers/accounts", requireAuth, async (c) => {
   ])) as Record<ProviderType, boolean>;
   return c.json({ ...directory, enabled,
     providerEnabled: await getSetting("provider_app_enabled") === "1" });
+});
+
+/** The one Provider profile: identity plus each service's onboarding details. Read-only; edits use the owning endpoints. */
+providerWorkspaceRoutes.get("/providers/profile", requireAuth, async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const profile = await providerProfile(c.get("user").sub, await getPlatformEnvironment());
+  if (!profile) return c.json({ error: "not_found" }, 404);
+  return c.json(profile);
 });
 
 providerWorkspaceRoutes.post('/providers/fuel/session', requireAuth, async c=>{

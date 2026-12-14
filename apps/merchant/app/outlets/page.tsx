@@ -38,7 +38,7 @@ export default function OutletsPage() {
 
   const canManage = merchant?.member_role !== "cashier";
   return (
-    <AccountFrame testId="outlets">
+    <AccountFrame testId="outlets" layout="grid">
       <PageHeader title="Outlets" count={loaded ? outlets.length : undefined} onBack={back} backLabel="Back" />
       <ErrorNote message={error} />
       {canManage && (

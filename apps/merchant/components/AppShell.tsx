@@ -15,12 +15,53 @@ import { useResolvedTheme } from "../lib/theme";
 import { AuthGate } from "./AuthGate";
 import { StorePlanGate } from "./StorePlanGate";
 import { MerchantPlanProvider } from "../lib/merchant-plan-context";
-import { BottomNav } from "./BottomNav";
+import { BottomNav, isFullScreenFlow, isTabActive, useMerchantTabs } from "./BottomNav";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ProviderZoneShell } from "@peebee/shared/provider-zone-shell";
 import { ServiceBanner } from "./ServiceBanner";
 import { PracticeModeBanner, PracticeModeGuard, PracticeModePrompt } from "./PracticeMode";
 import { usePracticeModeActive } from "@peebee/shared/practice-ui";
 
+/** Where Back goes from a screen that is not one of Merchant's sections (null on a section: the anchor then opens the Provider hub). */
+function backTarget(pathname: string, tabs: { href: string }[]) {
+  if (tabs.some(tab => tab.href === pathname)) return null;
+  const parts = pathname.split("/").filter(Boolean);
+  return parts.length > 1 ? "/" + parts[0] : "/";
+}
+
+/** Inside Peebee Provider, Merchant uses the Provider app's header, drawer, gold-track navigation and desktop rail. */
+function HostedShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const moduleOn = useModules();
+  const { merchant, user } = useAuth();
+  const tabs = useMerchantTabs();
+  if (pathname === "/activate" || pathname === "/login" || pathname === "/forgot-password") return <AuthGate>{children}</AuthGate>;
+  const onboarding = pathname === "/apply";
+  const items = onboarding ? [] : tabs.map(tab => ({ href: tab.href, label: tab.label, icon: tab.icon, active: isTabActive(tab.href, pathname) }));
+  return (
+    <ProviderZoneShell service="merchant" context={merchant?.display_name && !onboarding ? `Merchant · ${merchant.display_name}` : "Merchant"}
+      items={items} back={onboarding ? null : backTarget(pathname, tabs)} nav={!onboarding && !isFullScreenFlow(pathname)}>
+      <AuthGate>
+        <AttentionReceiver api={api} accountId={user?.id ?? null} />
+        <MerchantPlanProvider>
+          <PracticeModeGuard role="merchant" pathname={pathname} />
+          {!onboarding && <PracticeModePrompt role="merchant" />}
+          {!onboarding && <PracticeModeBanner role="merchant" />}
+          {!onboarding && <ServiceBanner />}
+          <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}><StorePlanGate pathname={pathname}>{children}</StorePlanGate></ModuleRouteGate>
+        </MerchantPlanProvider>
+      </AuthGate>
+    </ProviderZoneShell>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
+  if (providerHosted) return <HostedShell>{children}</HostedShell>;
+  return <StandaloneShell>{children}</StandaloneShell>;
+}
+
+/** merchant.peebee.online on its own keeps its original header and bottom bar. */
+function StandaloneShell({ children }: { children: React.ReactNode }) {
   // Practice is shown by the shared blue border + tab, so the sandbox "Demo" chip is hidden while practising.
   const practiceActive = usePracticeModeActive();
   const pathname = usePathname();

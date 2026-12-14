@@ -109,7 +109,7 @@ export default function VerificationPage() {
   }
 
   return (
-    <AccountFrame testId="verification">
+    <AccountFrame testId="verification" layout="wide">
       <PageHeader title="Verification" onBack={back} backLabel="Back" />
 
       <section className={`relative flex flex-col gap-[18px] overflow-hidden rounded-[30px] border-[1.5px] ${hero.border} bg-[#0a0a0a] p-5 text-white`} data-testid={`kyc-${state}`}>
@@ -123,6 +123,8 @@ export default function VerificationPage() {
 
       {sent && state === "review" && <p className="flex items-center gap-2.5 rounded-[18px] bg-green-600/12 px-4 py-3 text-[17px] font-black text-green-700 dark:text-green-300" role="status" data-testid="kyc-sent"><Check className="h-6 w-6" strokeWidth={3} /> Sent for review</p>}
 
+      <div className="mx-cards">
+      <div className="space-y-4">
       <SectionLabel>Details</SectionLabel>
       <div className={`${card} space-y-4 p-4`}>
         <div>
@@ -135,6 +137,8 @@ export default function VerificationPage() {
         </div>
       </div>
 
+      </div>
+      <div className="space-y-4">
       <SectionLabel>Photos</SectionLabel>
       <div className="grid grid-cols-2 gap-3">
         {DOCS.map((d) => {
@@ -173,6 +177,8 @@ export default function VerificationPage() {
             </div>
           );
         })}
+      </div>
+      </div>
       </div>
 
       <ErrorNote message={error} />
