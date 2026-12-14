@@ -46,7 +46,7 @@ export function OpenStatusCard({
         disabled={busy}
         className={
           compact
-            ? `flex min-h-14 items-center gap-2 rounded-full border px-4 text-base font-bold disabled:opacity-60 ${isOpen ? "border-gold bg-gold/15 text-ink" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink-500"}`
+            ? "pv-toggle-row min-h-12 border-0 bg-transparent text-base font-bold disabled:opacity-60"
             : `flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl text-base font-extrabold transition-colors disabled:opacity-60 ${isOpen ? "bg-green/15 text-green" : "bg-red-50 text-red-600"}`
         }
       >
@@ -60,16 +60,7 @@ export function OpenStatusCard({
             : isOpen
               ? "OPEN — tap to close"
               : "CLOSED — tap to open"}
-        {compact && (
-          <span
-            aria-hidden
-            className={`flex h-7 w-12 items-center rounded-full p-0.5 ${isOpen ? "bg-gold" : "bg-[rgb(var(--surface-card))]"}`}
-          >
-            <span
-              className={`h-6 w-6 rounded-full bg-cream shadow-sm motion-safe:transition-transform ${isOpen ? "translate-x-5" : "translate-x-0"}`}
-            />
-          </span>
-        )}
+        {compact && <span aria-hidden className={`pv-toggle${isOpen ? " is-on" : ""}`} />}
       </button>
 
       {compact && !isOpen && (

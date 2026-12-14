@@ -5,6 +5,7 @@ import { Trash2, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 export default function TeamPage() {
   const { provider, isOwner } = useAuth();
@@ -16,7 +17,7 @@ export default function TeamPage() {
   const load = useCallback(() => api.workStaff().then((r) => setStaff(r.staff)).catch((e) => setError(errorMessage(e))), []);
   useEffect(() => { if (isOwner) load(); }, [isOwner, load]);
 
-  if (provider?.kind !== "company" || !isOwner) return <p className="text-base font-medium text-ink-500">Teams are for company accounts.</p>;
+  if (!provider || provider.kind !== "company" || !isOwner) return <p className="pv-card pv-empty-state m-4">Teams are for company accounts.</p>;
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
@@ -43,33 +44,44 @@ export default function TeamPage() {
     }
   }
 
+  const members = staff.filter((m) => m.status === "active");
   return (
-    <div className="space-y-4">
-      <h1 className="flex items-center gap-2 text-2xl font-black text-ink"><Users className="h-7 w-7 text-gold" aria-hidden /> Team</h1>
-      <p className="text-base font-medium text-ink-500">Staff see only the jobs you assign. Payouts go to you.</p>
-      {error && <div className="rounded-2xl bg-red-500/10 p-3 text-base font-bold text-red-600" role="alert">{error}</div>}
-
-      <form onSubmit={add} className="home-card space-y-3 p-4">
-        <label className="block space-y-1">
-          <span className="text-base font-bold text-ink-500">Phone or email</span>
-          <input required value={identifier} onChange={(e) => setIdentifier(e.target.value)} className="w-full text-lg font-medium text-ink outline-none" />
-        </label>
-        <button type="submit" disabled={busy} className="w-full min-h-14 rounded-2xl bg-gold text-lg font-black text-ink-gold transition active:scale-[0.98] disabled:opacity-50">Add team member</button>
-      </form>
-
-      {staff.filter((m) => m.status === "active").map((m) => (
-        <div key={m.user_id} className="home-card flex items-center justify-between gap-3 p-4">
-          <div className="min-w-0">
-            <p className="truncate text-lg font-black text-ink">{m.name}</p>
-            <p className="text-base font-medium text-ink-500">{m.role === "owner" ? "Owner" : m.phone || "Staff"}</p>
-          </div>
-          {m.role !== "owner" && (
-            <button type="button" aria-label={`Remove ${m.name}`} onClick={() => remove(m.user_id)} className="flex h-14 w-14 items-center justify-center rounded-full text-red-600 transition active:scale-90">
-              <Trash2 className="h-6 w-6" aria-hidden />
-            </button>
-          )}
-        </div>
-      ))}
+    <div className={providerHosted ? "pz-page pz-split" : "space-y-4"}>
+      {providerHosted
+        ? <header className="pz-head"><div><p className="pz-kicker">{provider.companyName || provider.displayName}</p><h1 className="pz-title">Team</h1></div></header>
+        : <h1 className="flex items-center gap-2 text-2xl font-black text-ink"><Users className="h-7 w-7 text-gold" aria-hidden /> Team</h1>}
+      {error && <div className="pv-alert pz-full !m-0" role="alert">{error}</div>}
+      <div className="pz-side pz-col">
+        <form onSubmit={add} className="home-card space-y-3 p-5">
+          <h2 className="text-lg font-bold">Add a team member</h2>
+          <p className="text-sm text-ink-500">Staff see only the jobs you assign. Payouts go to you.</p>
+          <label className="block space-y-1">
+            <span className="text-sm font-semibold text-ink-500">Their Peebee sign-in (phone or email)</span>
+            <input required value={identifier} onChange={(e) => setIdentifier(e.target.value)} className="min-h-14 w-full rounded-2xl px-4 text-lg" />
+          </label>
+          <button type="submit" disabled={busy} className="min-h-14 w-full rounded-full bg-gold text-lg font-bold text-ink-gold transition active:scale-[0.98] disabled:opacity-50">Add team member</button>
+        </form>
+      </div>
+      <div className="pz-col">
+        <p className="pv-label">{members.length} {members.length === 1 ? "person" : "people"}</p>
+        <ul className="wk-team-list">
+          {members.map((m) => (
+            <li key={m.user_id} className="home-card flex items-center justify-between gap-3 !p-4">
+              <span className="pv-avatar" aria-hidden>{m.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?"}</span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-lg font-bold text-ink">{m.name}</p>
+                {/* Team members are shown by name and role only, never by phone number. */}
+                <p className="text-sm font-medium text-ink-500">{m.role === "owner" ? "Owner" : "Staff"}</p>
+              </div>
+              {m.role !== "owner" && (
+                <button type="button" aria-label={`Remove ${m.name}`} onClick={() => remove(m.user_id)} className="flex h-12 w-12 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))] text-ink-500 transition active:scale-90">
+                  <Trash2 className="h-5 w-5" aria-hidden />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }

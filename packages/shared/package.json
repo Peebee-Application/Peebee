@@ -76,7 +76,9 @@
     "./creator-studio/useLiveFeed": "./src/creator-studio/useLiveFeed.ts",
     "./creator-studio/video-upload": "./src/creator-studio/video-upload.ts",
     "./creator-studio/Withdraw": "./src/creator-studio/Withdraw.tsx",
-    "./creator-studio/runtime": "./src/creator-studio/runtime.tsx"
+    "./creator-studio/runtime": "./src/creator-studio/runtime.tsx",
+    "./provider-ui.css": "./provider-ui.css",
+    "./provider-ui": "./src/ProviderUI.tsx"
   },
   "scripts": {
     "lint": "tsc --noEmit",

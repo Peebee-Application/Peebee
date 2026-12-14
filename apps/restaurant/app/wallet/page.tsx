@@ -175,11 +175,11 @@ export default function MerchantWalletPage() {
       <header className="pz-head"><div><p className="pz-kicker">{restaurant.name}</p><h1 className="pz-title">Wallet</h1></div></header>
       {error && <div role="alert" className="pv-alert pz-full !m-0 !justify-start"><AlertTriangle className="h-5 w-5 shrink-0 text-gold" aria-hidden />{error}</div>}
       <div className="pz-side pz-col">
-        <section className="pz-balance" aria-label="Balance">
+        <section className="pv-balance" aria-label="Balance">
           <WalletCards className="h-7 w-7 text-gold" aria-hidden />
-          <p className="pz-balance-label">Available</p>
-          <p className="pz-balance-amount">{ugx(balance?.available ?? 0)}</p>
-          <p className="pz-balance-meta">Held {ugx(balance?.held ?? 0)} · Settling {ugx(balance?.settling ?? 0)}</p>
+          <p className="pv-balance-label">Available</p>
+          <p className="pv-balance-amount">{ugx(balance?.available ?? 0)}</p>
+          <p className="pv-balance-meta">Held {ugx(balance?.held ?? 0)} · Settling {ugx(balance?.settling ?? 0)}</p>
         </section>
         {canMoveToPersonal && ((!personalWalletActive && personalWalletActivationAvailable) || (personalWalletActive && providerTransfersEnabled)) && <section className="home-card space-y-3 p-5">
           <div><h2 className="text-lg font-bold">Move to personal wallet</h2><p className="mt-1 text-sm text-ink-500">Restaurant earnings stay in the merchant wallet. Only available funds can move; held and settling amounts remain here.</p></div>

@@ -11,7 +11,7 @@ import { endServerPractice, isServerPractice, type PracticeSessionResult, type S
 import type { TaxipressAssistance, TaxipressLanguage, TaxipressLuggageType, TaxipressTaxiProfile, TaxipressAdminQueueEntry, TaxipressAdminRoute, TaxipressBoardingResult, TaxipressBooking, TaxipressConfig, TaxipressDriverView, TaxipressLineEntry, TaxipressOutcome, TaxipressQueueView, TaxipressRelayRoute, TaxipressReport, TaxipressSettings, TaxipressTaxi, PublicTaxipressTicket, TaxipressSendResult } from "./taxipress.js";
 import type { BagTrip, RelayAdminOrder, RelayRouteStage, RelayMerchantOrder, RelayOpenLeg, RelayOperator, RelayOperatorParcels, RelayOperatorWallet, RelayQuote, RelayRoute, RelaySettings, RelayStation, RelayStationParcels, RelayTrack } from "./relay.js";
 import type { AdminRole } from "./permissions.js";
-import { workMethods } from "./work-client.js";
+import { workMethods, type WorkProviderProfile } from "./work-client.js";
 import { workAdminMethods } from "./work-admin-client.js";
 import { talentMethods } from "./talent-client.js";
 import { talentAdminMethods } from "./talent-admin-client.js";
@@ -1745,6 +1745,14 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       return request<{ restaurant: Restaurant }>("/v1/restaurants/me", {
         method: "PATCH",
         headers: { "X-Provider-Service": "food", "X-Provider-Account": restaurantId },
+        body: JSON.stringify(input),
+      });
+    },
+    /** Provider Account edits the Work account by id: the workspace headers pick it, whatever zone is open. */
+    async updateProviderWork(providerId: string, input: Partial<{ displayName: string; companyName: string; bio: string; baseArea: string }>) {
+      return request<{ provider: WorkProviderProfile }>("/v1/work/provider/me", {
+        method: "PUT",
+        headers: { "X-Provider-Service": "work", "X-Provider-Account": providerId },
         body: JSON.stringify(input),
       });
     },

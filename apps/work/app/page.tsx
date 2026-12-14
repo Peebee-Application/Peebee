@@ -9,6 +9,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { Banner, Field, IconCircle } from "../components/ui/WorkUI";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { estimatedEarnings, parseDbTime, ugx, whenLabel } from "../lib/format";
 
 const PARTS_LABEL: Record<string, string> = {
@@ -53,7 +54,7 @@ export default function HomePage() {
     load();
     const t = setInterval(load, 20000);
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, provider?.online]);
 
   if (!provider) return null;
 
@@ -115,9 +116,15 @@ export default function HomePage() {
   const shown = showAll ? list : list.slice(0, 6);
 
   return (
-    <div className="wk-screen" style={{ gap: 18 }}>
+    <div className={providerHosted ? "wk-screen pz-page pz-master" : "wk-screen"} style={providerHosted ? undefined : { gap: 18 }}>
+      {providerHosted && (
+        <header className="pz-head">
+          <div><p className="pz-kicker">{provider.companyName || provider.displayName}</p><h1 className="pz-title">Home</h1></div>
+        </header>
+      )}
+      <div className="pz-col">
       {provider.status !== "approved" && (
-        <div className="wk-card" style={{ flexDirection: "row", alignItems: "flex-start", gap: 14 }}>
+        <div className="pv-card pv-card--pad pv-card--stack" style={{ flexDirection: "row", alignItems: "flex-start", gap: 14 }}>
           <IconCircle><Clock className="h-[22px] w-[22px]" aria-hidden /></IconCircle>
           <div className="min-w-0">
             <p className="text-[24px] font-bold leading-tight tracking-tight">{provider.status === "pending" ? "Waiting for approval" : provider.status === "suspended" ? "Account suspended" : "Not approved"}</p>
@@ -126,7 +133,8 @@ export default function HomePage() {
         </div>
       )}
 
-      {isOwner && (
+      {/* Inside Peebee Provider the shared Online / Offline toggle in the header replaces this button. */}
+      {isOwner && !providerHosted && (
         <button
           type="button"
           onClick={toggleOnline}
@@ -140,7 +148,7 @@ export default function HomePage() {
       )}
 
       {notices.map((n) => (
-        <Link key={n.id} href={n.jobId ? `/jobs/${n.jobId}` : "/jobs"} onClick={() => void api.workReadNotice(n.id)} className="wk-ban gold" role="status">
+        <Link key={n.id} href={n.jobId ? `/jobs/${n.jobId}` : "/jobs"} onClick={() => void api.workReadNotice(n.id)} className="pv-info pv-info--note" role="status">
           <b>{n.title}</b>
           <span>{n.body}</span>
         </Link>
@@ -150,7 +158,7 @@ export default function HomePage() {
       {notice && <Banner tone="good">{notice}</Banner>}
 
       {canOpen && (
-        <div className="wk-seg" role="tablist" aria-label="Jobs">
+        <div className="filter-bar pv-tabs" role="tablist" aria-label="Jobs">
           {([
             { id: "open", label: "Open", icon: Briefcase, count: open.length },
             { id: "saved", label: "Saved", icon: Bookmark, count: saved.length },
@@ -170,16 +178,16 @@ export default function HomePage() {
         </div>
       )}
 
-      {view === "open" && !provider.online && <p className="wk-empty">Go online to see jobs.</p>}
-      {view === "open" && provider.online && open.length === 0 && <p className="wk-empty">No jobs right now.</p>}
-      {view === "saved" && saved.length === 0 && <p className="wk-empty">Bookmark open jobs to review or quote later.</p>}
-      {view === "mine" && active.length === 0 && <p className="wk-empty">No jobs yet.</p>}
+      {view === "open" && !provider.online && <p className="pv-card pv-empty-state">Go online to see jobs.</p>}
+      {view === "open" && provider.online && open.length === 0 && <p className="pv-card pv-empty-state">No jobs right now.</p>}
+      {view === "saved" && saved.length === 0 && <p className="pv-card pv-empty-state">Bookmark open jobs to review or quote later.</p>}
+      {view === "mine" && active.length === 0 && <p className="pv-card pv-empty-state">No jobs yet.</p>}
 
       {shown.map((j) =>
         view === "mine" ? (
           <JobCard key={j.id} job={j} />
         ) : (
-          <div key={j.id} className="wk-card">
+          <div key={j.id} className="pv-card pv-card--pad pv-card--stack">
             <JobSummary job={j} onToggleSaved={() => void toggleSaved(j.id)} />
             {needsFixQuote(j) ? <QuoteCountdown job={j} /> : null}
             {needsFixQuote(j) ? <JobPhotos jobId={j.id} canAdd={false} /> : null}
@@ -187,7 +195,7 @@ export default function HomePage() {
             {j.myOffer ? (
               <div className="wk-stack" style={{ gap: 4 }}>
                 <p className="text-[17px] font-extrabold wk-gold-text">Offer sent{j.myOffer.price_ugx ? ` · ${ugx(j.myOffer.price_ugx)}` : ""}. Waiting.</p>
-                <Link href={`/jobs/${j.id}`} className="wk-link" style={{ fontSize: 15, minHeight: 36, textDecoration: "underline" }}>Open &amp; Q&amp;A</Link>
+                <Link href={`/jobs/${j.id}`} className="pv-link" style={{ fontSize: 15, minHeight: 36, textDecoration: "underline" }}>Open &amp; Q&amp;A</Link>
               </div>
             ) : (
               <OpenJobAction job={j} busy={busyId === j.id} onAccept={(price, eta) => accept(j, price, eta)} />
@@ -196,7 +204,36 @@ export default function HomePage() {
         ),
       )}
       {list.length > 6 && !showAll && (
-        <button type="button" onClick={() => setShowAll(true)} className="wk-btn">Show all {list.length}</button>
+        <button type="button" onClick={() => setShowAll(true)} className="pv-button pv-button--block">Show all {list.length}</button>
+      )}
+      </div>
+      {/* Tablets and desktop inside Provider: a summary and your jobs in hand beside the feed. */}
+      {providerHosted && (
+        <aside className="pz-detail" aria-label="Your work today">
+          <div className="pv-stats">
+            <div className="pv-stat"><span>Rating</span><strong>{provider.rating != null ? `★ ${provider.rating.toFixed(1)}` : "New"}</strong></div>
+            <div className="pv-stat"><span>Jobs done</span><strong>{provider.jobsCompleted}</strong></div>
+            <div className="pv-stat"><span>Open near you</span><strong>{open.length}</strong></div>
+            <div className="pv-stat"><span>In hand</span><strong>{active.length}</strong></div>
+            <div className="pv-stat pv-stat--wide pv-stat--ink"><span>Status</span><strong>{provider.online ? "Online, taking jobs" : "Offline"}</strong></div>
+          </div>
+          <section className="grid gap-2" aria-labelledby="wk-in-hand">
+            <h2 id="wk-in-hand" className="pv-section-title">Your jobs</h2>
+            {active.length ? (
+              <ul className="pv-rows pv-card">
+                {active.slice(0, 5).map((j) => (
+                  <li key={j.id}>
+                    <Link href={'/jobs/' + j.id} className="pv-row">
+                      <span className="pv-row-text"><strong>{j.service.name}</strong><small>{j.area || j.address} · {whenLabel(j.scheduledFor)}</small></span>
+                      <StatusBadge status={j.status} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="pv-card pv-empty-state">No jobs in hand yet.</p>}
+            {isOwner && <Link href="/earnings" className="pv-link">See earnings →</Link>}
+          </section>
+        </aside>
       )}
     </div>
   );
@@ -211,24 +248,24 @@ function JobSummary({ job, onToggleSaved }: { job: WorkJob; onToggleSaved?: () =
       {hasTags ? (
         <div className="flex flex-wrap items-center gap-1.5">
           {job.boosted ? (
-            <span className="wk-tag">
+            <span className="pv-badge pv-badge--solid">
               <Rocket className="h-3.5 w-3.5" aria-hidden />
               {job.boostTier === "wide_invite" ? "Wide-Net Priority" : "Priority"}
             </span>
           ) : null}
           {(job.urgentBonusUgx ?? 0) > 0 ? (
-            <span className="wk-tag outline">
+            <span className="pv-badge pv-badge--gold">
               <Flame className="h-3.5 w-3.5" aria-hidden />
               +{ugx(job.urgentBonusUgx ?? 0)} express bonus
             </span>
           ) : null}
           {job.calloutGuaranteed ? (
-            <span className="wk-tag outline">
+            <span className="pv-badge pv-badge--gold">
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
               Call-out Protected
             </span>
           ) : null}
-          {fix?.subserviceGroup === "roadside" ? <span className="wk-tag ink">Roadside Rescue</span> : null}
+          {fix?.subserviceGroup === "roadside" ? <span className="pv-badge pv-badge--ink">Roadside Rescue</span> : null}
         </div>
       ) : null}
 
@@ -245,7 +282,7 @@ function JobSummary({ job, onToggleSaved }: { job: WorkJob; onToggleSaved?: () =
               aria-pressed={Boolean(job.savedByMe)}
               aria-label={job.savedByMe ? "Remove from saved jobs" : "Save job"}
               onClick={onToggleSaved}
-              className="wk-iconbtn"
+              className="pv-icon-button"
             >
               <Bookmark className="h-[18px] w-[18px]" aria-hidden />
             </button>
@@ -256,19 +293,19 @@ function JobSummary({ job, onToggleSaved }: { job: WorkJob; onToggleSaved?: () =
 
       {fix ? (
         (vehicleText || (fix.partsPolicy && PARTS_LABEL[fix.partsPolicy]) || fix.answers.length > 0) ? (
-          <div className="wk-chips">
+          <div className="pv-pills">
             {vehicleText ? (
-              <span className="wk-chip sm">
+              <span className="pv-pill pv-pill--sm">
                 <Car className="h-4 w-4 wk-gold-text" aria-hidden /> {vehicleText}
               </span>
             ) : null}
             {fix.partsPolicy && PARTS_LABEL[fix.partsPolicy] ? (
-              <span className="wk-chip sm">
+              <span className="pv-pill pv-pill--sm">
                 <Wrench className="h-4 w-4 wk-gold-text" aria-hidden /> {PARTS_LABEL[fix.partsPolicy]}
               </span>
             ) : null}
             {fix.answers.slice(0, 3).map((a) => (
-              <span key={`${a.question}-${a.answer}`} className="wk-chip sm">
+              <span key={`${a.question}-${a.answer}`} className="pv-pill pv-pill--sm">
                 {a.answer}
               </span>
             ))}
@@ -329,7 +366,7 @@ function OpenJobAction({ job, busy, onAccept }: { job: WorkJob; busy: boolean; o
   const floor = job.minQuoteUgx ?? 1;
   if (!needsFixQuote(job)) {
     return (
-      <button type="button" onClick={() => onAccept()} disabled={busy} className="wk-btn primary">
+      <button type="button" onClick={() => onAccept()} disabled={busy} className="pv-button pv-button--primary pv-button--block">
         {busy ? "Please wait…" : job.matchingMode === "broadcast" ? "Accept" : "Send offer"}
       </button>
     );
@@ -342,10 +379,10 @@ function OpenJobAction({ job, busy, onAccept }: { job: WorkJob; busy: boolean; o
       <Field label="Minutes until you arrive (optional)">
         <input inputMode="numeric" value={eta} onChange={(e) => setEta(e.target.value.replace(/\D/g, ""))} aria-label="Minutes until you arrive" />
       </Field>
-      <button type="button" onClick={() => onAccept(amount, etaMinutes || undefined)} disabled={busy || amount < floor || !!job.quotesFull} className="wk-btn primary">
+      <button type="button" onClick={() => onAccept(amount, etaMinutes || undefined)} disabled={busy || amount < floor || !!job.quotesFull} className="pv-button pv-button--primary pv-button--block">
         {busy ? "Please wait…" : job.quotesFull ? "Quotes are full" : "Send quick quote"}
       </button>
-      <Link href={`/jobs/${job.id}`} className="wk-btn sm">
+      <Link href={`/jobs/${job.id}`} className="pv-button pv-button--block">
         Itemise parts &amp; labour →
       </Link>
     </div>
@@ -354,7 +391,7 @@ function OpenJobAction({ job, busy, onAccept }: { job: WorkJob; busy: boolean; o
 
 function JobCard({ job }: { job: WorkJob }) {
   return (
-    <Link href={`/jobs/${job.id}`} className="wk-card transition active:scale-[0.99] motion-reduce:transform-none">
+    <Link href={`/jobs/${job.id}`} className="pv-card pv-card--pad pv-card--stack transition active:scale-[0.99] motion-reduce:transform-none">
       <JobSummary job={job} />
     </Link>
   );

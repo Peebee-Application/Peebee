@@ -23,7 +23,8 @@ export function useFoodTabs() {
   const t = useTranslate();
   const moduleOn = useModules();
   // Inside Provider there is room in the scrolling gold track for rider payments as its own section.
-  const all = providerHosted ? [...tabs.slice(0, 3), { href: "/payments", labelKey: "nav_payments" as TranslationKey, icon: ShieldCheck }, ...tabs.slice(3)] : tabs;
+  // Inside Peebee Provider, Account lives only on the Provider hub; the business editors are at /business.
+  const all = providerHosted ? [...tabs.slice(0, 3), { href: "/payments", labelKey: "nav_payments" as TranslationKey, icon: ShieldCheck }, ...tabs.slice(3)].filter(tab => tab.href !== "/account") : tabs;
   return filterByModule(all, moduleOn).map(tab => ({ href: tab.href, label: t(tab.labelKey), icon: tab.icon }));
 }
 

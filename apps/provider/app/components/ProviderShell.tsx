@@ -1,5 +1,6 @@
 "use client";
 
+import { RailBrand } from "@peebee/shared/provider-zone-shell";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -156,7 +157,7 @@ export function ProviderShell({ context, active, directory: given, user: givenUs
     <a className="pv-skip" href="#main">Skip to content</a>
     <aside id="customer-side-drawer" className="customer-side-drawer pv-rail" role={sideOpen ? "dialog" : undefined} aria-modal={sideOpen || undefined} aria-label="Provider menu">
       <div className="customer-side-drawer-heading">
-        <strong>Peebee <span className="pv-rail-tag">Provider</span></strong>
+        <RailBrand />
         <button ref={closer} type="button" aria-label="Close sidebar" onClick={closeSide}><X size={22} aria-hidden /></button>
       </div>
       <nav aria-label="Provider destinations" className="pv-rail-scroll">
@@ -203,7 +204,7 @@ export function ProviderShell({ context, active, directory: given, user: givenUs
             </span>
           </a>
           <div className="flex shrink-0 items-center gap-1">
-            <button type="button" aria-label="Switch service" aria-haspopup="dialog" onClick={() => setSwitching(true)} className="customer-header-toggle relative flex h-11 w-11 items-center justify-center rounded-full">
+            <button type="button" aria-label="Switch service" aria-haspopup="dialog" onClick={() => setSwitching(true)} className="pv-switch-service customer-header-toggle relative flex h-11 w-11 items-center justify-center rounded-full">
               <ArrowLeftRight size={22} aria-hidden />
             </button>
           </div>

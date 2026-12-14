@@ -125,7 +125,7 @@ export function ProviderServicesPicker({
 
   return (
     <div className="wk-stack" style={{ gap: 22 }}>
-      <div className="wk-card">
+      <div className="pv-card pv-card--pad pv-card--stack">
         <div className="wk-sh" style={{ alignItems: "flex-start" }}>
           <p className="wk-sh-title">
             {kind === "individual" ? "Dedicated field & categories" : "Company service lines"}
@@ -145,7 +145,7 @@ export function ProviderServicesPicker({
         {activeCategories.length > 0 && (
           <div className="wk-stack" style={{ gap: 8 }}>
             <p className="text-sm font-bold" style={{ color: "var(--wk-ink5)" }}>Tap a selected category to set it as your primary field:</p>
-            <div className="wk-chips">
+            <div className="pv-pills">
               {activeCategories.map((catKey) => {
                 const isPrimary = (primaryField || activeCategories[0]) === catKey;
                 return (
@@ -154,7 +154,7 @@ export function ProviderServicesPicker({
                     type="button"
                     onClick={() => setPrimary(catKey)}
                     aria-pressed={isPrimary}
-                    className={`wk-chip sm ${isPrimary ? "fill" : ""}`}
+                    className={`pv-pill pv-pill--sm ${isPrimary ? "fill" : ""}`}
                   >
                     {isPrimary && <Star className="h-3.5 w-3.5 fill-current" aria-hidden />}
                     {workCategoryLabel(catKey)}
@@ -168,7 +168,7 @@ export function ProviderServicesPicker({
       </div>
 
       {capMessage && (
-        <div className="wk-ban warn" role={capWarning ? "alert" : "status"}>
+        <div className="pv-info pv-info--note flex-col" role={capWarning ? "alert" : "status"}>
           <div className="flex gap-2.5">
             <TriangleAlert className="h-[22px] w-[22px] shrink-0" strokeWidth={2.2} aria-hidden />
             <span>{capMessage}</span>
@@ -180,7 +180,7 @@ export function ProviderServicesPicker({
                 setCapWarning(null);
                 onSwitchToCompany();
               }}
-              className="wk-btn primary sm auto"
+              className="pv-button pv-button--primary pv-button--block sm auto"
               style={{ minHeight: 44, fontSize: 15 }}
             >
               <Building2 className="h-[18px] w-[18px]" strokeWidth={2.4} aria-hidden />
@@ -191,7 +191,7 @@ export function ProviderServicesPicker({
       )}
 
       {availableTracks.length > 1 && (
-        <div className="wk-seg" role="tablist" aria-label="Service tracks">
+        <div className="filter-bar pv-tabs" role="tablist" aria-label="Service tracks">
           {availableTracks.map((track) => {
             const countInTrack = services.filter((s) => s.type === track && selectedSet.has(s.id)).length;
             return (
@@ -238,13 +238,7 @@ export function ProviderServicesPicker({
                     <p>{s.description || hint || s.name}</p>
                   </div>
                   <span>
-                    {on ? (
-                      <span className="wk-check on"><Check className="h-[15px] w-[15px]" strokeWidth={3.4} aria-hidden /></span>
-                    ) : isLocked ? (
-                      <Lock className="h-5 w-5" aria-label="Locked" />
-                    ) : (
-                      <span className="wk-check" aria-hidden />
-                    )}
+                    {isLocked && !on ? <Lock className="h-5 w-5" aria-label="Locked" /> : null}
                   </span>
                 </button>
               </div>
@@ -289,7 +283,7 @@ export function ProviderServicesPicker({
                     <button
                       type="button"
                       onClick={() => selectAllInCategory(key, items)}
-                      className="wk-link"
+                      className="pv-link"
                       style={{ fontSize: 14.5, minHeight: 36 }}
                     >
                       {selectedInCat === items.length ? "Clear category" : "Select all"}
@@ -298,7 +292,7 @@ export function ProviderServicesPicker({
                   {items.map((s) => {
                     const on = selectedSet.has(s.id);
                     return (
-                      <button key={s.id} type="button" aria-pressed={on} onClick={() => toggleService(s)} className="wk-svc">
+                      <button key={s.id} type="button" aria-pressed={on} onClick={() => toggleService(s)} className="select-card wk-svc">
                         <div className="min-w-0">
                           <b>{s.name}</b>
                           {s.description && <small>{s.description}</small>}

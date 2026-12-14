@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OpenStatusCard } from "../components/OpenStatusCard";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { PageLoading } from "../components/PageLoading";
 import { TabBar } from "../components/TabBar";
 import { useAuth } from "../lib/auth-context";
@@ -57,7 +58,7 @@ function OrderCard({
   const count = order.items.reduce((sum, item) => sum + item.quantity, 0);
   return (
     <article
-      className={`home-card food-order-card space-y-3 !rounded-3xl !p-4${selected ? " is-selected" : ""}`}
+      className={`home-card food-order-card space-y-3 !p-4${selected ? " is-selected" : ""}`}
       data-selected={selected || undefined}
     >
       <div
@@ -70,12 +71,12 @@ function OrderCard({
             #{order.id.slice(-6).toUpperCase()} · {orderTime(order.createdAt)}
           </p>
         </div>
-        <span className="max-w-[45%] shrink-0 rounded-xl bg-gold/15 px-3 py-2 text-right text-base font-bold">
+        <span className="pv-badge pv-badge--gold max-w-[45%] whitespace-normal py-1 text-right leading-tight">
           {foodOrderStatus(order.stage)}
         </span>
       </div>
       {awaiting && (
-        <p className="flex items-center gap-2 rounded-xl bg-[rgb(var(--surface-muted))] p-3 text-base text-ink-500">
+        <p className="pv-info pv-info--neutral">
           <Clock className="h-5 w-5 shrink-0" aria-hidden /> Do not prepare yet: waiting for confirmation.
         </p>
       )}
@@ -224,7 +225,7 @@ function OrdersInbox() {
           type="button"
           disabled={busy}
           onClick={() => void load()}
-          className="flex min-h-12 items-center gap-2 text-base font-bold text-gold disabled:opacity-50"
+          className="pv-button pv-button--quiet pv-button--sm"
         >
           <RefreshCw size={20} className={busy ? "animate-spin" : ""} />
           Refresh
@@ -233,7 +234,7 @@ function OrdersInbox() {
       {error && (
         <p
           role="alert"
-          className="rounded-2xl border border-[var(--border-faint)] p-3 text-sm"
+          className="pv-info pv-info--error"
         >
           Orders could not refresh. {error} Use Refresh to try again.
         </p>
@@ -269,11 +270,11 @@ function OrdersInbox() {
     </section>
     {/* Desktop and wide tablets: a summary and the selected order beside the list. */}
     <aside className="pz-detail" aria-label="Selected order">
-      <div className="food-order-stats" role="group" aria-label={view === "active" ? "Active orders" : "Order history"}>
-        <div><span>{view === "active" ? "Active" : "Shown"}</span><strong>{view === "active" ? (feed?.counts.active ?? orders.length) : orders.length}</strong></div>
-        <div><span>Waiting</span><strong>{awaitingCount}</strong></div>
-        <div><span>With rider</span><strong>{withRider}</strong></div>
-        <div className="food-order-stats-wide"><span>Order value</span><strong>{money(value)}</strong></div>
+      <div className="pv-stats pv-stats--3" role="group" aria-label={view === "active" ? "Active orders" : "Order history"}>
+        <div className="pv-stat"><span>{view === "active" ? "Active" : "Shown"}</span><strong>{view === "active" ? (feed?.counts.active ?? orders.length) : orders.length}</strong></div>
+        <div className="pv-stat"><span>Waiting</span><strong>{awaitingCount}</strong></div>
+        <div className="pv-stat"><span>With rider</span><strong>{withRider}</strong></div>
+        <div className="pv-stat pv-stat--wide pv-stat--ink"><span>Order value</span><strong>{money(value)}</strong></div>
       </div>
       {selected ? (
         <OrderCard order={selected} history={view === "history"} detail />
@@ -289,7 +290,7 @@ export default function HomePage() {
   const { restaurant, restaurantReady, refreshRestaurant } = useAuth();
   const router = useRouter();
   useEffect(() => {
-    if (restaurantReady && !restaurant) router.replace("/account");
+    if (restaurantReady && !restaurant) router.replace(providerHosted ? "/business" : "/account");
   }, [restaurantReady, restaurant, router]);
   if (!restaurantReady) return <PageLoading label="Loading your food business…" />;
   if (!restaurant) return null;
@@ -307,7 +308,8 @@ export default function HomePage() {
         >
           <ShieldCheck className="h-6 w-6" aria-hidden />
         </Link>
-        {restaurant.status === "active" ? (
+        {/* Inside Peebee Provider the shared Online / Offline toggle in the header replaces this switch. */}
+        {providerHosted ? null : restaurant.status === "active" ? (
           <OpenStatusCard
             compact
             restaurant={restaurant}

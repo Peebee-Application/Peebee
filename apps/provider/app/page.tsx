@@ -14,7 +14,7 @@ import { ProviderShell } from "./components/ProviderShell";
 import { FilterSearchBar } from "./components/FilterSearchBar";
 import { SERVICE_META, SERVICE_ORDER, accountsFor, definitionOf, initials, isProviderType, membershipLabel, serviceTone, statusChip, workspaceHref } from "./components/services";
 import { SkeletonRows, SkeletonTiles, StatusChip, StatusDot } from "./components/ui";
-import { ProfileCard, ServiceSections, useProviderProfile } from "./components/ProviderProfile";
+import { ProfileCard, BusinessSections, useProviderProfile } from "./components/ProviderProfile";
 
 type Tab = "services" | "account";
 type View = { service: ProviderType | null; tab: Tab };
@@ -163,14 +163,15 @@ export default function ProviderHome() {
         </section>
       : view.tab === "account" && !selected ? <AccountView user={user!} directory={directory!} busy={busy} onRefresh={() => token && void load(token)} onSignOut={() => void signOut()} onOpen={openService} />
       : <>
-        <div className={`pv-stack${selected ? " pv-behind-detail" : ""}`}>
+        {/* Desktop: the greeting across the top, then Your workspaces beside All services. */}
+        <div className={`pv-stack pv-row-then-cols${selected ? " pv-behind-detail" : ""}`}>
           <section className="pv-greeting" aria-labelledby="pv-greeting-title">
             <h1 id="pv-greeting-title" className="pv-title">{greeting()}, {user!.name.split(" ")[0]}</h1>
             <p className="pv-summary">{allLinked.length
               ? <><StatusDot tone={approvedCount ? "approved" : "pending"} />{allLinked.length} linked {allLinked.length === 1 ? "workspace" : "workspaces"}<span aria-hidden> · </span>{approvedCount ? `${approvedCount} approved` : "Awaiting approval"}</>
               : <>Choose a service below to get started.</>}</p>
           </section>
-          {!directory!.providerEnabled && <p className="pv-alert">The Provider app is awaiting activation by Peebee Admin.</p>}
+          {!directory!.providerEnabled && <p className="pv-alert pv-span-all">The Provider app is awaiting activation by Peebee Admin.</p>}
           {linkedTypes.length > 0 && <section aria-labelledby="pv-yours">
             <div className="pv-section-head"><h2 id="pv-yours" className="pv-label">Your workspaces</h2></div>
             <div className="pv-card pv-rows">{allLinked.slice().sort((a, b) => SERVICE_ORDER.indexOf(a.type) - SERVICE_ORDER.indexOf(b.type)).map(account => {
@@ -182,7 +183,7 @@ export default function ProviderHome() {
               </button>;
             })}</div>
           </section>}
-          <section aria-labelledby="pv-all">
+          <section aria-labelledby="pv-all" className={linkedTypes.length ? undefined : "pv-span-all"}>
             <FilterSearchBar
               tabs={[{ id: "all", label: "All" }, { id: "linked", label: "Linked" }]}
               activeId={linkedOnly ? "linked" : "all"}
@@ -271,33 +272,35 @@ function WorkspaceDetail({ service, directory, onClose, onOpen }: { service: Pro
   </div>;
 }
 
-function AccountView({ user, directory, busy, onRefresh, onSignOut, onOpen }: { user: AuthUser; directory: ProviderDirectory; busy: boolean; onRefresh: () => void; onSignOut: () => void; onOpen: (key: ProviderType) => void }) {
+function AccountView({ user, directory, busy, onRefresh, onSignOut }: { user: AuthUser; directory: ProviderDirectory; busy: boolean; onRefresh: () => void; onSignOut: () => void; onOpen: (key: ProviderType) => void }) {
   const verified = isUserVerified(user);
-  const linked = SERVICE_ORDER.filter(key => accountsFor(directory, key).length > 0);
   const { profile, error: profileError, reload } = useProviderProfile();
-  return <div className="pv-stack pv-narrow">
-    <h1 className="pv-title">Account</h1>
-    {/* The one Provider profile: general details, then each service's onboarding details on top. Never phone numbers. */}
+  const count = profile ? profile.sections.reduce((total, section) => total + section.accounts.length, 0) : directory.accounts.length;
+  // Account lives only here: the person (name and photo, never a phone number), then every business they run.
+  // Desktop: the profile across the top, then the businesses (main) beside verification and settings (side).
+  return <div className="pv-stack pv-account">
+    <header className="pv-page-head"><div><p className="pv-kicker">Peebee Provider</p><h1 className="pv-title">Account</h1></div></header>
     <ProfileCard user={user} profile={profile} onChanged={reload} />
     {profileError && <p role="alert" className="pv-alert">{profileError}</p>}
-    <ServiceSections profile={profile} onChanged={reload} />
-    <Link href="/verify" className={`pv-card pv-verify${verified ? " is-verified" : ""}`}>
-      <span className="pv-well"><ShieldCheck size={22} aria-hidden /></span>
-      <span className="pv-row-text"><strong>Verification</strong><small>{verified ? "Your email or phone is verified." : "Verify your email or phone to register for services."}</small></span>
-      <StatusChip label={verified ? "Verified" : "Action needed"} tone={verified ? "approved" : "pending"} /><ChevronRight size={18} aria-hidden className="pv-chevron" />
-    </Link>
-    <section aria-labelledby="pv-linked">
-      <h2 id="pv-linked" className="pv-label">Linked services</h2>
-      {linked.length ? <div className="pv-card pv-rows">{linked.map(key => {
-        const meta = SERVICE_META[key]; const Icon = meta.icon; const count = accountsFor(directory, key).length;
-        return <button type="button" key={key} className="pv-row" onClick={() => onOpen(key)}><span className="pv-well"><Icon size={20} aria-hidden /></span><span className="pv-row-text"><strong>{meta.label}</strong><small>{count} {count === 1 ? "workspace" : "workspaces"}</small></span><StatusDot tone={serviceTone(directory, key)} /><ChevronRight size={18} aria-hidden className="pv-chevron" /></button>;
-      })}</div> : <p className="pv-card pv-empty-card">No linked services yet. <Link href="/onboarding">Become a provider</Link></p>}
-    </section>
-    <div className="pv-card pv-rows">
-      <Link href="/help" className="pv-row"><span className="pv-well"><CircleHelp size={20} aria-hidden /></span><span className="pv-row-text"><strong>Help &amp; support</strong></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
-      <Link href="/settings" className="pv-row"><span className="pv-well"><Settings size={20} aria-hidden /></span><span className="pv-row-text"><strong>Settings</strong><small>Appearance, language and notifications</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
-      <button type="button" className="pv-row" disabled={busy} onClick={onRefresh}><span className="pv-well"><RefreshCw size={20} aria-hidden /></span><span className="pv-row-text"><strong>Refresh linked accounts</strong></span></button>
-      <button type="button" className="pv-row" disabled={busy} onClick={onSignOut}><span className="pv-well"><LogOut size={20} aria-hidden /></span><span className="pv-row-text"><strong>Sign out</strong></span></button>
+    <div className="pv-cols-main-side">
+      <section aria-labelledby="pv-businesses" className="pv-col">
+        <div className="pv-section-head"><h2 id="pv-businesses" className="pv-section-title">Your businesses</h2><span className="pv-muted">{count} {count === 1 ? "business" : "businesses"}</span></div>
+        <BusinessSections profile={profile} onChanged={reload} />
+        <Link className="pv-card pv-row" href="/onboarding"><span className="pv-well"><Plus size={20} aria-hidden /></span><span className="pv-row-text"><strong>Add a business</strong><small>Register for another service with this account</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
+      </section>
+      <aside aria-label="Account settings" className="pv-col">
+        <Link href="/verify" className={`pv-card pv-verify${verified ? " is-verified" : ""}`}>
+          <span className="pv-well"><ShieldCheck size={22} aria-hidden /></span>
+          <span className="pv-row-text"><strong>Verification</strong><small>{verified ? "Your email or phone is verified." : "Verify your email or phone to register for services."}</small></span>
+          <StatusChip label={verified ? "Verified" : "Action needed"} tone={verified ? "approved" : "pending"} /><ChevronRight size={18} aria-hidden className="pv-chevron" />
+        </Link>
+        <div className="pv-card pv-rows">
+          <Link href="/settings" className="pv-row"><span className="pv-well"><Settings size={20} aria-hidden /></span><span className="pv-row-text"><strong>Settings</strong><small>Appearance, language and notifications</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
+          <Link href="/help" className="pv-row"><span className="pv-well"><CircleHelp size={20} aria-hidden /></span><span className="pv-row-text"><strong>Help &amp; support</strong></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
+          <button type="button" className="pv-row" disabled={busy} onClick={onRefresh}><span className="pv-well"><RefreshCw size={20} aria-hidden /></span><span className="pv-row-text"><strong>Refresh businesses</strong></span></button>
+          <button type="button" className="pv-row" disabled={busy} onClick={onSignOut}><span className="pv-well"><LogOut size={20} aria-hidden /></span><span className="pv-row-text"><strong>Sign out</strong></span></button>
+        </div>
+      </aside>
     </div>
   </div>;
 }
