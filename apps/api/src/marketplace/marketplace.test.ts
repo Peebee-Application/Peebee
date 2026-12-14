@@ -323,6 +323,10 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     const quoteResponse = await app.request(`/v1/orders/${orders[0].id}/bundle-issue/${unavailableId}/refund-quote`, { headers: { Authorization: `Bearer ${shopper}` } });
     assert.equal(quoteResponse.status, 200);
     assert.deepEqual(await quoteResponse.json(), { amount: delayedItem.unit_price });
+    await client.execute({ sql: "UPDATE list_items SET quantity=quantity+1 WHERE id=?", args: [String(delayedItem.id)] });
+    const changedQuote = await app.request(`/v1/orders/${orders[0].id}/bundle-issue/${unavailableId}/refund-quote`, { headers: { Authorization: `Bearer ${shopper}` } });
+    assert.equal((await changedQuote.json() as { support?: boolean }).support, true, "changed items require review before quoting a refund");
+    await client.execute({ sql: "UPDATE list_items SET quantity=quantity-1 WHERE id=?", args: [String(delayedItem.id)] });
     const riderQuote = await app.request(`/v1/orders/${orders[0].id}/bundle-issue/${unavailableId}/refund-quote`, { headers: { Authorization: `Bearer ${boda}` } });
     assert.equal(riderQuote.status, 403);
     await client.execute({ sql: "UPDATE bundle_delivery_issues SET status='resolved' WHERE id=?", args: [unavailableId] });

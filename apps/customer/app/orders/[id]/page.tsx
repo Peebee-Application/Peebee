@@ -344,6 +344,7 @@ export default function OrderDetailPage() {
   const [cancelConfirm, setCancelConfirm] = useState<"cancel" | "delete" | null>(null);
   const [waitingNoticeOpen, setWaitingNoticeOpen] = useState(false);
   const [waitingNoticeSeenKey, setWaitingNoticeSeenKey] = useState<string | null>(null);
+  const [issueQuotes, setIssueQuotes] = useState<Record<string, { amount: number } | { support: true; reason: string }>>({});
   const { markUpdated, label: staleLabel } = useFreshness();
   const matching = useRef(false);
   // Set once the customer cancels a still-searching ride from the search screen: stops this page's polling and
@@ -407,6 +408,16 @@ export default function OrderDetailPage() {
   }, [orderId, markUpdated]);
 
   useLivePolling(() => void load().catch(() => {}), 4000, [load]);
+
+  const issueQuoteKey = (detail?.bundleIssues ?? []).filter((issue) => issue.status === "pending" && !issue.no_response_action).map((issue) => issue.id).sort().join(",");
+  useEffect(() => {
+    if (!issueQuoteKey) { setIssueQuotes({}); return; }
+    let active = true;
+    const ids = issueQuoteKey.split(",");
+    Promise.allSettled(ids.map(async (id) => [id, await api.bundleIssueRefundQuote(orderId, id)] as const))
+      .then((quotes) => { if (active) setIssueQuotes(Object.fromEntries(quotes.flatMap((quote) => quote.status === "fulfilled" ? [quote.value] : []))); });
+    return () => { active = false; };
+  }, [orderId, issueQuoteKey]);
 
   // The money breakdown (items, delivery and its legs) for the whole delivery: fetched again only
   // when something it depends on changes, not on every poll. Older servers have none: the page
@@ -739,14 +750,21 @@ export default function OrderDetailPage() {
         </section>
       )}
 
-      {(detail.bundleIssues ?? []).map((issue) => (
+      {(detail.bundleIssues ?? []).map((issue) => {
+        const quote = issueQuotes[issue.id];
+        return (
         <section key={issue.id} className="home-card space-y-2" aria-label="Pickup update">
           <h2 className="font-bold text-ink">{issue.kind === "delay" ? "A store is delayed" : "An item is unavailable"}</h2>
           <p className="text-sm text-ink-500">{detail.bundleStops?.find((stop) => stop.id === issue.order_id)?.restaurant_name ?? "Store"}: {issue.detail}</p>
           {issue.item_name && <p className="text-sm">{issue.unavailable_quantity} × {issue.item_name}</p>}
+          {issue.status === "pending" && !issue.no_response_action && quote && (
+            "amount" in quote
+              ? <p className="text-sm">Merchandise refund estimate UGX {quote.amount.toLocaleString("en-UG")}</p>
+              : <p className="text-sm">{quote.reason}</p>
+          )}
           {issue.status === "waiting" ? <p className="text-sm">You chose to wait for this store.</p> : issue.no_response_action ? <p className="text-sm">The response window has ended. Contact support about your delivery.</p> : issue.kind === "delay" && <button type="button" disabled={busy} onClick={() => void run(() => api.waitForBundleIssue(orderId, issue.id))} className="font-bold text-gold underline">Wait for all items</button>}
         </section>
-      ))}
+      ); })}
       {order.stage === "Cancelled" ? <OrderTimeline order={order} events={detail.events} statusLabel={stageLabel(order.stage, order.type)} /> : <DeliveryProgress stage={order.stage} preparationLabel={order.type === "parcel" ? "Collecting" : order.restaurant_id ? "Preparing" : "Shopping"} />}
 
       {detail.relay && detail.relay.legs.length > 0 && <RelayTimeline relay={detail.relay} />}

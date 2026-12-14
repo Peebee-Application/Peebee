@@ -3163,6 +3163,9 @@ orderRoutes.get("/orders/:id/bundle-issue/:issueId/refund-quote", requireRole("c
     FROM list_items li ${snapshots ? "LEFT JOIN bundle_item_discount_allocations a ON a.item_id=li.id AND a.order_id=?" : ""}
     WHERE li.list_id=? ORDER BY li.created_at,li.id`, args: snapshots ? [String(issue.order_id), String(issue.list_id)] : [String(issue.list_id)] })).rows;
   if (items.some((item) => item.unit_price == null && item.saved_price == null)) return c.json({ support: true, reason: "The order's item prices need review." });
+  if (items.some((item) => item.saved_quantity != null && (Number(item.saved_quantity) !== Number(item.quantity) || Number(item.saved_price) !== Number(item.unit_price)))) {
+    return c.json({ support: true, reason: "The order's items changed after checkout and need review." });
+  }
   const { bundleDiscountRefundPolicy } = await getDeliverySettings();
   return c.json(bundleRefundQuote({
     items: items.map((item) => ({ id: String(item.id), unitPrice: Number(item.saved_price ?? item.unit_price), quantity: Number(item.saved_quantity ?? item.quantity),

@@ -1433,6 +1433,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async waitForBundleIssue(orderId: string, issueId: string) {
       return request<{ ok: boolean }>(`/v1/orders/${orderId}/bundle-issue/${issueId}/wait`, { method: "POST" });
     },
+    async bundleIssueRefundQuote(orderId: string, issueId: string) {
+      return request<{ amount: number } | { support: true; reason: string }>(`/v1/orders/${orderId}/bundle-issue/${issueId}/refund-quote`);
+    },
     async resolveBundleDelay(orderId: string, issueId: string) {
       return request<{ ok: boolean }>(`/v1/orders/${orderId}/bundle-issue/${issueId}/resolved`, { method: "POST" });
     },
