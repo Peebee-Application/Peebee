@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowLeftRight, ChevronRight, CircleHelp, Clapperboard, Home, LayoutGrid, Menu, Plus, Settings, ShieldCheck, X, type LucideIcon } from "lucide-react";
 import type { ProviderDirectory, ProviderType } from "./provider-workspaces.js";
-import { SERVICE_META, SERVICE_ORDER, accountsFor, initials, serviceTone, workspaceHref } from "./provider-services.js";
+import { SERVICE_META, SERVICE_ORDER, accountsFor, activatedServices, initials, serviceTone, workspaceHref } from "./provider-services.js";
 import { useProviderWorkspace } from "./ProviderHost.js";
 import { GoldTrack } from "./ProviderNav.js";
 import { AvailabilityToggle, Button, InfoBox, SkeletonRows, useAvailabilityControl, type AvailabilityAdapter } from "./ProviderUI.js";
@@ -74,9 +74,8 @@ export function ProviderZoneShell({ service, context, items, homeHref = "/", nav
   const navRef = useRef<HTMLElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
-  const linked = SERVICE_ORDER.filter(key => accountsFor(directory, key).length > 0);
-  // Studio has its own place in the rail footer, so it is not listed again among the services.
-  const others = SERVICE_ORDER.filter(key => !linked.includes(key) && key !== "studio");
+  // The sidebar lists only the zones this person has activated (a business or registration, pending included).
+  const linked = activatedServices(directory, service) ?? [];
   // The zone's home is handled by the black anchor (and the top of the desktop rail); the gold track holds the rest.
   const onHome = items.some(item => item.href === homeHref && item.active);
   const sections = items.filter(item => item.href !== homeHref);
@@ -163,8 +162,6 @@ export function ProviderZoneShell({ service, context, items, homeHref = "/", nav
         {sections.length > 0 && <p className="pv-label">{meta.label}</p>}
         {sections.length > 0 && <ul>{sections.map(item => { const Icon = item.icon; return <li key={item.href}><Link className="pv-rail-item" href={item.href} aria-current={item.active ? "page" : undefined} onClick={() => setSideOpen(false)}><Icon size={20} aria-hidden /><span>{item.label}</span></Link></li>; })}</ul>}
         {linked.length > 0 && <><p className="pv-label">Your workspaces</p><ul>{linked.map(serviceLink)}</ul></>}
-        <p className="pv-label">{linked.length ? "Other services" : "Services"}</p>
-        <ul>{others.map(serviceLink)}</ul>
       </nav>
       <div className="pv-rail-foot">
         {/* eslint-disable @next/next/no-html-link-for-pages */}
@@ -258,7 +255,6 @@ function SwitchSheet({ service, linked, directory, onClose }: { service: Provide
     return () => { document.removeEventListener("keydown", onKey); previous?.focus(); };
   }, [onClose]);
   const open = (key: ProviderType) => { if (key === service) onClose(); else window.location.assign(`/?service=${key}`); };
-  const rest = SERVICE_ORDER.filter(key => !linked.includes(key));
   return <div className="pv-sheet-layer" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="pv-sheet" role="dialog" aria-modal="true" aria-labelledby="pv-switch-title" tabIndex={-1} ref={panel}>
       <span className="pv-grabber" aria-hidden />
@@ -272,8 +268,6 @@ function SwitchSheet({ service, linked, directory, onClose }: { service: Provide
             <StatusDot tone={serviceTone(directory, key)} /><ChevronRight size={18} aria-hidden className="pv-chevron" />
           </button>;
         })}</div></>}
-      <p className="pv-label">{linked.length ? "Jump to" : "Services"}</p>
-      <div className="pv-pills">{rest.map(key => { const item = SERVICE_META[key]; const Icon = item.icon; return <button type="button" key={key} className="pv-pill" onClick={() => open(key)}><Icon size={16} aria-hidden />{item.label}</button>; })}</div>
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       <div className="pv-sheet-links"><a href="/">Provider home</a><a href="/?tab=account">Provider profile</a><a href="/help">Help</a></div>
     </div>

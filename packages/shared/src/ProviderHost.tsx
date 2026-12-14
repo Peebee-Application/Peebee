@@ -169,6 +169,9 @@ export function ProviderZone({service, children, force = false}: {service: Provi
     return () => { active = false; window.removeEventListener('storage', sessionChanged); };
   }, [service, retry, hosted]);
   if (!hosted) return <>{children}</>;
+  // While the zone checks the session and scopes the workspace, show nothing: navigation goes straight to the target page.
+  // The full screen appears only when the person has to act (a profile to add, or an error to retry).
+  if (!ready && !error && !needsProfile) return <div className="provider-host" aria-busy="true" />;
   if (!ready) return <div className="provider-host"><ProviderHeader service={service}/><main className="provider-bridge">
     <h1>{needsProfile ? 'Add a provider profile' : error ? 'Workspace unavailable' : 'Opening your workspace…'}</h1>
     {error && <p role="alert">{error}</p>}
