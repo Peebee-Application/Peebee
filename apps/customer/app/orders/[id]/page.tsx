@@ -344,7 +344,7 @@ export default function OrderDetailPage() {
   const [cancelConfirm, setCancelConfirm] = useState<"cancel" | "delete" | null>(null);
   const [waitingNoticeOpen, setWaitingNoticeOpen] = useState(false);
   const [waitingNoticeSeenKey, setWaitingNoticeSeenKey] = useState<string | null>(null);
-  const [issueQuotes, setIssueQuotes] = useState<Record<string, { amount: number } | { support: true; reason: string }>>({});
+  const [issueQuotes, setIssueQuotes] = useState<Record<string, { amount: number; separateCharge?:number|null } | { support: true; reason: string }>>({});
   const { markUpdated, label: staleLabel } = useFreshness();
   const matching = useRef(false);
   // Set once the customer cancels a still-searching ride from the search screen: stops this page's polling and
@@ -409,7 +409,8 @@ export default function OrderDetailPage() {
 
   useLivePolling(() => void load().catch(() => {}), 4000, [load]);
 
-  const issueQuoteKey = (detail?.bundleIssues ?? []).filter((issue) => issue.status === "pending" && !issue.no_response_action).map((issue) => issue.id).sort().join(",");
+  const issueReviewKey=detail?.bundleIssues?.map(i=>i.updated_at).join(",");
+  const issueQuoteKey = (detail?.bundleIssues ?? []).filter((issue) => !issue.no_response_action || (issue.no_response_action==="return_store" && !detail?.order.rider_id)).map((issue) => issue.id).sort().join(",");
   useEffect(() => {
     if (!issueQuoteKey) { setIssueQuotes({}); return; }
     let active = true;
@@ -417,7 +418,7 @@ export default function OrderDetailPage() {
     Promise.allSettled(ids.map(async (id) => [id, await api.bundleIssueRefundQuote(orderId, id)] as const))
       .then((quotes) => { if (active) setIssueQuotes(Object.fromEntries(quotes.flatMap((quote) => quote.status === "fulfilled" ? [quote.value] : []))); });
     return () => { active = false; };
-  }, [orderId, issueQuoteKey]);
+  }, [orderId, issueQuoteKey, issueReviewKey]);
 
   // The money breakdown (items, delivery and its legs) for the whole delivery: fetched again only
   // when something it depends on changes, not on every poll. Older servers have none: the page
@@ -757,12 +758,23 @@ export default function OrderDetailPage() {
           <h2 className="font-bold text-ink">{issue.kind === "delay" ? "A store is delayed" : "An item is unavailable"}</h2>
           <p className="text-sm text-ink-500">{detail.bundleStops?.find((stop) => stop.id === issue.order_id)?.restaurant_name ?? "Store"}: {issue.detail}</p>
           {issue.item_name && <p className="text-sm">{issue.unavailable_quantity} × {issue.item_name}</p>}
-          {issue.status === "pending" && !issue.no_response_action && quote && (
+          {(!issue.no_response_action || (issue.no_response_action==="return_store" && !order.rider_id)) && quote && (
             "amount" in quote
-              ? <p className="text-sm">Merchandise refund estimate UGX {quote.amount.toLocaleString("en-UG")}</p>
+              ? <>
+                <p className="text-sm">Merchandise refund to the paying wallet · UGX {quote.amount.toLocaleString("en-UG")}. Delivery fees stay with the trip.</p>
+                <button type="button" disabled={busy} className="w-full rounded-xl bg-gold px-3 py-3 font-bold text-ink" onClick={() => void run(async () => {
+                  const result = await api.decideBundleIssue(orderId,issue.id,"refund",quote.amount,0);
+                  if(result.next!==orderId) router.replace("/orders/"+result.next);
+                })}>Deliver remaining items now · Cancel and refund {issue.kind==="delay"?"this store":"unavailable quantity"}</button>
+                {issue.kind==="delay" && (quote.separateCharge==null ? <p className="text-sm">Contact support for separate delivery.</p> :
+                  <button type="button" disabled={busy} className="block font-bold text-gold underline" onClick={() => void run(async () => {
+                    const result=await api.decideBundleIssue(orderId,issue.id,"separate",0,quote.separateCharge!);
+                    if(result.next!==orderId) router.replace("/orders/"+result.next);
+                  })}>Send this store separately · {quote.separateCharge ? "Approve UGX "+quote.separateCharge.toLocaleString("en-UG")+" from my main wallet" : "No extra charge"}</button>)}
+              </>
               : <p className="text-sm">{quote.reason}</p>
           )}
-          {issue.status === "waiting" ? <p className="text-sm">You chose to wait for this store.</p> : issue.no_response_action ? <p className="text-sm">The response window has ended. Contact support about your delivery.</p> : issue.kind === "delay" && <button type="button" disabled={busy} onClick={() => void run(() => api.waitForBundleIssue(orderId, issue.id))} className="font-bold text-gold underline">Wait for all items</button>}
+          {issue.status === "waiting" ? <p className="text-sm">You chose to wait for this store.</p> : issue.no_response_action==="return_store" ? (order.rider_id ? <p className="text-sm">The rider must return collected goods to the original stores. You can resume once custody is confirmed.</p> : <><p className="text-sm">Pickup paused. Your delivery payment is protected.</p>{issue.kind==="delay" && <button type="button" disabled={busy} className="font-bold text-gold underline" onClick={()=>void run(()=>api.resumeBundleIssue(orderId,issue.id))}>Request another rider for all items</button>}</>) : issue.no_response_action ? <p className="text-sm">The response window has ended. Contact support about your delivery.</p> : issue.kind === "delay" && <button type="button" disabled={busy} onClick={() => void run(() => api.waitForBundleIssue(orderId, issue.id))} className="font-bold text-gold underline">Wait for all items</button>}
         </section>
       ); })}
       {order.stage === "Cancelled" ? <OrderTimeline order={order} events={detail.events} statusLabel={stageLabel(order.stage, order.type)} /> : <DeliveryProgress stage={order.stage} preparationLabel={order.type === "parcel" ? "Collecting" : order.restaurant_id ? "Preparing" : "Shopping"} />}

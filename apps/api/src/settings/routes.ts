@@ -1,3 +1,5 @@
+import { hasTable } from "../lib/schema.js";
+import { notifyUser } from "../lib/webpush.js";
 import {getCustomerTools,customerToolsSchema} from '../account-tools/settings.js';
 import { attentionSettingsSchema, getAttentionSettings } from "../orders/attention.js";
 import { invalidateSettingsCache } from "../lib/settings.js";
@@ -104,6 +106,35 @@ import { verificationAvailable } from "../account/number-verification.js";
 import { getStreamImportsConfig, streamImportsSchema } from "../stream-imports/settings.js";
 
 export const settingsRoutes = new Hono();
+
+settingsRoutes.get("/admin/settings/bundle-issues",requireAuth,requireRole("admin"),requirePermission("settings.manage"),async c=>{
+  if(!await hasTable("bundle_resolutions")) return c.json({issues:[]});
+  const result=await db.execute({sql:`SELECT i.id,i.order_id,i.kind,i.detail,i.no_response_action,i.refund_review,
+    i.funding_approved_by,o.pickup_area,o.rider_id FROM bundle_delivery_issues i JOIN orders o ON o.id=i.order_id
+    WHERE i.status!='resolved' AND o.environment=? ORDER BY i.created_at LIMIT 100`,args:[await getPlatformEnvironment()]});
+  return c.json({issues:result.rows});
+});
+
+settingsRoutes.post("/admin/settings/bundle-issues/:id",requireAuth,requireRole("admin"),requirePermission("settings.manage"),async c=>{
+  if(!await hasTable("bundle_resolutions")) return c.json({error:"unavailable"},503);
+  const parsed=z.object({action:z.enum(["return_store","platform","proportional","item_discount"])}).safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success) return c.json({error:"invalid_action"},400);
+  const actor=c.get("user"),id=c.req.param("id")!,action=parsed.data.action;
+  if(action!=="return_store" && !hasPermission(actor.adminRole,"payments.manage")) return c.json({error:"forbidden"},403);
+  const row=(await db.execute({sql:`SELECT i.*,o.customer_id FROM bundle_delivery_issues i JOIN orders o ON o.id=i.order_id
+    WHERE i.id=? AND i.status!='resolved' AND o.environment=?`,args:[id,await getPlatformEnvironment()]})).rows[0];
+  if(!row || (action==="return_store" && !["support","approved_holding"].includes(String(row.no_response_action)))) return c.json({error:"changed"},409);
+  const field=action==="return_store"?"no_response_action='return_store'":action==="platform"?"funding_approved_by=?":"refund_review=?";
+  const value=action==="return_store"?[]:[action==="platform"?actor.sub:action];
+  const updated=await db.execute({sql:`UPDATE bundle_delivery_issues SET ${field},reviewed_by=?,updated_at=datetime('now')
+    WHERE id=? AND status!='resolved' AND no_response_action IS ?`,args:[...value,actor.sub,id,row.no_response_action]});
+  if(!updated.rowsAffected) return c.json({error:"changed"},409);
+  await logActivity({actor,action:"bundle.review",entityType:"order",entityId:String(row.order_id),summary:"Reviewed delivery issue "+id+" · "+action,before:row,after:{action}});
+  const returning=action==="return_store";
+  await notifyUser(String(returning?row.rider_id:row.customer_id),{title:"Pickup reviewed",body:returning?"Return collected items to their original stores. Keep custody until confirmed.":"Review the updated delivery choices for this order.",url:(returning?"/jobs/":"/orders/")+row.order_id,tag:id}).catch(()=>{});
+  return c.json({ok:true});
+});
+
 
 settingsRoutes.get("/admin/settings/stream-imports", requireAuth, requireRole("admin"), requirePermission("settings.manage"), async c => c.json({ config: await getStreamImportsConfig() }));
 settingsRoutes.put("/admin/settings/stream-imports", requireAuth, requireRole("admin"), requirePermission("settings.manage"), async c => {
@@ -508,6 +539,8 @@ const updateSchema = z.object({
   deliveryDefaultEtaMinutes: z.number().int().min(1).max(1440).optional(),
   bundleShortfallPolicy: z.enum(["platform", "customer_approval", "support"]).optional(),
   bundleNoResponseAction: z.enum(["return_store", "approved_holding", "support"]).optional(),
+  bundleReturnFee: z.number().int().min(0).max(1000000).optional(),
+  bundleWaitRate: z.number().int().min(0).max(1000000).optional(),
   bundleResponseMinutes: z.number().int().min(1).max(1440).optional(),
   bundleDiscountRefundPolicy: z.enum(["proportional", "item_discount", "support"]).optional(),
   conciergePriceChanges: z.enum(["before_funding", "within_funded_amount"]).optional(),
@@ -889,6 +922,8 @@ settingsRoutes.put(
     if (parsed.data.deliveryDefaultEtaMinutes != null) await setSetting("delivery_default_eta_minutes", String(parsed.data.deliveryDefaultEtaMinutes));
     if (parsed.data.bundleShortfallPolicy != null) await setSetting("bundle_shortfall_policy", parsed.data.bundleShortfallPolicy);
     if (parsed.data.bundleNoResponseAction != null) await setSetting("bundle_no_response_action", parsed.data.bundleNoResponseAction);
+    if (parsed.data.bundleReturnFee != null) await setSetting("bundle_return_fee", String(parsed.data.bundleReturnFee));
+    if (parsed.data.bundleWaitRate != null) await setSetting("bundle_wait_rate", String(parsed.data.bundleWaitRate));
     if (parsed.data.bundleResponseMinutes != null) await setSetting("bundle_response_minutes", String(parsed.data.bundleResponseMinutes));
     if (parsed.data.bundleDiscountRefundPolicy != null) await setSetting("bundle_discount_refund_policy", parsed.data.bundleDiscountRefundPolicy);
     if (parsed.data.conciergePriceChanges != null) await setSetting("concierge_price_changes", parsed.data.conciergePriceChanges);

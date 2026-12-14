@@ -1,4 +1,5 @@
-import { db, executeBatch, requireChangedRow } from "../db/client.js";
+import { postLedgerTransaction } from "../ledger/service.js";
+import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasTable } from "../lib/schema.js";
 import { getDeliverySettings, getPlatformEnvironment } from "../lib/settings.js";
@@ -40,5 +41,57 @@ export async function sweepBundleIssues(): Promise<number> {
       notifyUser(String(issue.customer_id), { title: "Your delivery needs attention", body: "The response window has ended. Contact support about your delivery.", url: `/orders/${issue.order_id}`, tag: `bundle-timeout-${issue.id}` }),
     ]);
   }
+  await finishBundleReturns();
   return count;
+}
+
+/** Retryable independently of the merchant's receipt. Never release a rider still holding goods. */
+export async function finishBundleReturns() {
+  if(!await hasTable("bundle_return_payments")) return;
+  const environment=await getPlatformEnvironment();
+  const settings=await getDeliverySettings();
+  const due=await db.execute({sql:`SELECT i.id,i.bundle_id,i.rider_id,i.order_id,o.customer_id,
+      COUNT(DISTINCT r.order_id) AS returned,
+      MAX(0,CAST((unixepoch(i.updated_at)-unixepoch(i.created_at))/60 AS INTEGER)) AS minutes
+    FROM bundle_delivery_issues i JOIN orders o ON o.id=i.order_id
+    LEFT JOIN bundle_custody_returns r ON r.issue_id=i.id AND r.status='received' AND r.rider_id=i.rider_id
+    WHERE i.status='pending' AND i.no_response_action='return_store' AND o.environment=? AND o.rider_id=i.rider_id
+      AND o.stage IN ('Shop','Approve','Substitute')
+      AND NOT EXISTS(SELECT 1 FROM bundle_return_payments p WHERE p.issue_id=i.id)
+      AND NOT EXISTS(SELECT 1 FROM bundle_pickup_confirmations p JOIN orders b ON b.id=p.order_id WHERE b.delivery_bundle_id=i.bundle_id)
+    GROUP BY i.id ORDER BY returned DESC LIMIT 50`,args:[environment]});
+  for(const row of due.rows){
+    const issue=String(row.id), bundle=String(row.bundle_id), rider=String(row.rider_id);
+    const minutes=Math.min(settings.bundleResponseMinutes,Number(row.minutes));
+    // A rider's own report alone is never proof of a paid collection.
+    const amount=Number(row.returned)>0 ? settings.bundleReturnFee*Number(row.returned)+minutes*settings.bundleWaitRate : 0;
+    const balance=environment==="sandbox"?"wallet_balance_sandbox":"wallet_balance";
+    const statements:DbStatement[]=[
+      {sql:`INSERT INTO bundle_return_payments(issue_id,rider_id,amount,minutes)
+       SELECT id,rider_id,?,? FROM bundle_delivery_issues WHERE id=? AND rider_id=? AND status='pending' AND no_response_action='return_store'
+       AND NOT EXISTS(SELECT 1 FROM bundle_pickup_confirmations p JOIN orders b ON b.id=p.order_id WHERE b.delivery_bundle_id=?)
+       AND NOT EXISTS(SELECT 1 FROM orders b WHERE b.delivery_bundle_id=? AND b.stage!='Cancelled' AND (b.rider_id IS NOT ? OR b.stage NOT IN ('Shop','Approve','Substitute')))
+       AND (SELECT COUNT(DISTINCT order_id) FROM bundle_custody_returns WHERE issue_id=? AND status='received')=?`,
+        args:[amount,minutes,issue,rider,bundle,bundle,rider,issue,row.returned]},requireChangedRow,
+      {sql:`UPDATE orders SET rider_id=NULL,rider_lat=NULL,rider_lng=NULL,pin_code=NULL,updated_at=datetime('now')
+        WHERE delivery_bundle_id=? AND environment=? AND rider_id=? AND stage IN ('Shop','Approve','Substitute')`,args:[bundle,environment,rider]},
+      {sql:"SELECT CASE WHEN changes()>0 THEN 1 ELSE json_extract('{}','abort_release') END"},
+      {sql:"DELETE FROM rider_order_locks WHERE rider_id=? AND order_id IN (SELECT id FROM orders WHERE delivery_bundle_id=?)",args:[rider,bundle]},
+      {sql:"UPDATE chat_messages SET rider_id=NULL WHERE order_id IN (SELECT id FROM orders WHERE delivery_bundle_id=?)",args:[bundle]},
+      {sql:"INSERT INTO order_events(id,order_id,stage,note,actor_id) VALUES(?,?,'Shop',?,NULL)",args:[newId("evt"),bundle,`Pickup paused. Rider released after custody cleared. UGX ${amount} return compensation.`]},
+    ];
+    try {
+      if(amount){
+        statements.push({sql:`UPDATE riders SET ${balance}=${balance}+?,updated_at=datetime('now') WHERE user_id=?`,args:[amount,rider]},requireChangedRow);
+        const result=await postLedgerTransaction({kind:"bundle_return",idempotencyKey:"return:"+issue,environment,referenceType:"order",referenceId:bundle,
+          postings:[{ownerType:"platform",ownerId:"peebee",purpose:"bundle_return_expense",environment,amount:-amount},
+            {ownerType:"rider",ownerId:rider,purpose:"earnings_available",environment,amount}],additionalStatements:statements});
+        if(result.duplicate) continue;
+      }else await executeBatch(statements);
+      await Promise.allSettled([
+        notifyUser(rider,{title:"Pickup closed",body:amount?`UGX ${amount} for collection, return and waiting was added to your wallet.`:"You can take another job.",url:"/jobs",tag:issue}),
+        notifyUser(String(row.customer_id),{title:"Pickup paused",body:"Choose how to resume your order. Your original delivery payment is protected.",url:"/orders/"+bundle,tag:issue}),
+      ]);
+    }catch(error){console.error("Return settlement pending retry",issue,error);}
+  }
 }

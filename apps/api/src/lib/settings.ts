@@ -9,6 +9,8 @@ import { inPractice } from "../db/practice-context.js";
 const DEFAULTS = {
   bundle_shortfall_policy: "platform",
   bundle_no_response_action: "return_store",
+  bundle_return_fee: "2000",
+  bundle_wait_rate: "100",
   bundle_response_minutes: "10",
   bundle_discount_refund_policy: "proportional",
   client_read_timeout_seconds: String(DEFAULT_CLIENT_READ_TIMEOUT_SECONDS),
@@ -1469,6 +1471,8 @@ export async function setPlatformEnvironment(env: PlatformEnvironment): Promise<
 export async function getDeliverySettings(): Promise<{
   bundleShortfallPolicy: "platform" | "customer_approval" | "support";
   bundleNoResponseAction: "return_store" | "approved_holding" | "support";
+  bundleReturnFee: number;
+  bundleWaitRate: number;
   bundleResponseMinutes: number;
   bundleDiscountRefundPolicy: "proportional" | "item_discount" | "support";
   maxOrderValue: number;
@@ -1495,7 +1499,9 @@ export async function getDeliverySettings(): Promise<{
     getSetting("ride_for_other_distance_m"),
   ]);
   const visibility = Number(await getSetting("rider_visibility_range_km"));
-  const [shortfallPolicy, noResponseAction, responseMinutes, discountRefundPolicy] = await Promise.all([
+  const [bundleReturnFee, bundleWaitRate, shortfallPolicy, noResponseAction, responseMinutes, discountRefundPolicy] = await Promise.all([
+    getSetting("bundle_return_fee"),
+    getSetting("bundle_wait_rate"),
     getSetting("bundle_shortfall_policy"),
     getSetting("bundle_no_response_action"),
     getSetting("bundle_response_minutes"),
@@ -1504,6 +1510,8 @@ export async function getDeliverySettings(): Promise<{
   return {
     bundleShortfallPolicy: shortfallPolicy === "customer_approval" || shortfallPolicy === "support" ? shortfallPolicy : "platform",
     bundleNoResponseAction: noResponseAction === "approved_holding" || noResponseAction === "support" ? noResponseAction : "return_store",
+    bundleReturnFee: Math.max(0,Number(bundleReturnFee)),
+    bundleWaitRate: Math.max(0,Number(bundleWaitRate)),
     bundleResponseMinutes: Math.max(1, Number(responseMinutes) || 10),
     bundleDiscountRefundPolicy: discountRefundPolicy === "item_discount" || discountRefundPolicy === "support" ? discountRefundPolicy : "proportional",
     maxOrderValue: await getMaxOrderValue(),

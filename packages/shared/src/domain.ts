@@ -842,6 +842,8 @@ export type DeliverySettings = {
   deliveryDefaultEtaMinutes: number;
   bundleShortfallPolicy: "platform" | "customer_approval" | "support";
   bundleNoResponseAction: "return_store" | "approved_holding" | "support";
+  bundleReturnFee: number;
+  bundleWaitRate: number;
   bundleResponseMinutes: number;
   bundleDiscountRefundPolicy: "proportional" | "item_discount" | "support";
   conciergePriceChanges: "before_funding" | "within_funded_amount";
@@ -2214,7 +2216,8 @@ export type OrderDetail = {
   rating: OrderRating | null;
   feeProposals: FeeProposal[];
   bundleStops?: Array<{ id: string; stage: string; pickup_address: string | null; pickup_lat: number | null; pickup_lng: number | null; restaurant_name: string | null; outlet_name: string | null; collected?: number }>;
-  bundleIssues?: Array<{ id: string; order_id: string; kind: "delay" | "unavailable"; item_id: string | null; item_name: string | null; unavailable_quantity: number | null; detail: string; status: "pending" | "waiting"; no_response_action: "return_store" | "approved_holding" | "support" | null; created_at: string }>;
+  protectedFare?: number;
+  bundleIssues?: Array<{ id: string; updated_at?:string; order_id: string; kind: "delay" | "unavailable"; item_id: string | null; item_name: string | null; unavailable_quantity: number | null; detail: string; status: "pending" | "waiting"; no_response_action: "return_store" | "approved_holding" | "support" | null; created_at: string }>;
   /** Set when the parcel is relayed boda -> matatu -> boda. */
   relay?: import("./relay.js").OrderRelay | null;
   /** Multi-stop rides (0104). */

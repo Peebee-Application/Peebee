@@ -88,7 +88,7 @@ export default function DeliveriesPage() {
       {error && <p className={errorBox}>{error}</p>}
       {returns.map((item) => <section key={item.id} className="home-card space-y-3">
         <h2 className="font-bold text-ink">Pickup returning to {item.pickup_area ?? "your store"}</h2>
-        <p className="text-sm text-ink-500">When the rider hands the item back, enter the rider&apos;s code to confirm receipt.</p>
+        <p className="text-sm text-ink-500">Receive the goods and return any money the rider paid for them. Then enter the rider&apos;s code to confirm receipt.</p>
         <input inputMode="numeric" maxLength={4} aria-label="Rider handoff code" value={returnCodes[item.id] ?? ""} onChange={e => setReturnCodes((codes) => ({ ...codes, [item.id]: e.target.value.replace(/\D/g, "") }))} className="w-full rounded-xl px-3 py-2" />
         <button type="button" disabled={receiving !== null || (returnCodes[item.id] ?? "").length !== 4} onClick={async () => {
           setReceiving(item.id);

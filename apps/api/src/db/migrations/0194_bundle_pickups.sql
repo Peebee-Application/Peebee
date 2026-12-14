@@ -2,6 +2,7 @@
 CREATE TABLE IF NOT EXISTS bundle_pickup_confirmations (
   order_id TEXT PRIMARY KEY REFERENCES orders(id),
   rider_id TEXT NOT NULL REFERENCES users(id),
+  valid INTEGER NOT NULL DEFAULT 1,
   collected_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -11,9 +12,12 @@ CREATE TABLE IF NOT EXISTS bundle_delivery_issues (
   bundle_id TEXT NOT NULL REFERENCES orders(id),
   rider_id TEXT NOT NULL REFERENCES users(id),
   kind TEXT NOT NULL CHECK (kind IN ('delay', 'unavailable')),
-  item_id TEXT REFERENCES list_items(id),
+  item_id TEXT, -- immutable reference, even after removing a cancelled line
   unavailable_quantity INTEGER CHECK (unavailable_quantity IS NULL OR unavailable_quantity > 0),
   detail TEXT NOT NULL,
+  funding_approved_by TEXT REFERENCES users(id),
+  refund_review TEXT CHECK(refund_review IN ('proportional','item_discount')),
+  reviewed_by TEXT REFERENCES users(id),
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'waiting', 'resolved')),
   no_response_action TEXT CHECK (no_response_action IS NULL OR no_response_action IN ('return_store', 'approved_holding', 'support')),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -47,3 +51,26 @@ CREATE TABLE IF NOT EXISTS bundle_item_discount_allocations (
   specific_free_units INTEGER NOT NULL DEFAULT 0 CHECK (specific_free_units >= 0 AND specific_free_units <= quantity)
 );
 CREATE INDEX IF NOT EXISTS idx_bundle_item_discounts_order ON bundle_item_discount_allocations(order_id);
+
+CREATE TABLE IF NOT EXISTS bundle_resolutions (
+  issue_id TEXT PRIMARY KEY REFERENCES bundle_delivery_issues(id),
+  decision TEXT NOT NULL CHECK(decision IN ('refund','separate')),
+  refund INTEGER NOT NULL CHECK(refund>=0),
+  funded_order TEXT REFERENCES orders(id),
+  reserve INTEGER NOT NULL CHECK(reserve>=0),
+  separate_order TEXT REFERENCES orders(id),
+  separate_reserve INTEGER NOT NULL DEFAULT 0 CHECK(separate_reserve>=0),
+  customer_charge INTEGER NOT NULL CHECK(customer_charge>=0),
+  actor_id TEXT NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_bundle_reserve ON bundle_resolutions(funded_order);
+
+CREATE TABLE IF NOT EXISTS bundle_return_payments (
+  issue_id TEXT PRIMARY KEY REFERENCES bundle_delivery_issues(id),
+  rider_id TEXT NOT NULL REFERENCES users(id),
+  amount INTEGER NOT NULL CHECK(amount>=0),
+  minutes INTEGER NOT NULL CHECK(minutes>=0),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_bundle_separate ON bundle_resolutions(separate_order);

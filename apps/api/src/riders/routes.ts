@@ -381,9 +381,10 @@ riderRoutes.get("/riders/jobs/available", requireAuth, requireRole("rider"), asy
   const laundryBagsSql = (await hasColumn("orders", "laundry_job_id"))
     ? ", (SELECT COALESCE(SUM(count), 0) FROM laundry_order_lines WHERE job_id = o.laundry_job_id AND kind = 'package') AS laundry_bag_count"
     : "";
+  const reserveField=await hasTable("bundle_resolutions") ? ",(SELECT COALESCE(SUM(CASE WHEN br.funded_order=o.id THEN br.reserve ELSE br.separate_reserve END),0) FROM bundle_resolutions br WHERE br.funded_order=o.id OR br.separate_order=o.id) AS extra_fare" : "";
   const [res, appliedRes] = await Promise.all([
     db.execute({
-      sql: `SELECT o.*, u.name as customer_name, r.name as restaurant_name, ${storeFields} ${bundleCount}${laundryBagsSql} FROM orders o
+      sql: `SELECT o.*, u.name as customer_name, r.name as restaurant_name, ${storeFields} ${bundleCount}${laundryBagsSql}${reserveField} FROM orders o
             LEFT JOIN users u ON u.id = o.customer_id
             LEFT JOIN restaurants r ON r.id = o.restaurant_id
             ${storeJoin}
@@ -426,7 +427,7 @@ riderRoutes.get("/riders/jobs/available", requireAuth, requireRole("rider"), asy
       const visibleRadiusKm = currentVisibilityRadiusKm(order.updated_at as string);
       const visible = (distanceKm == null || visibleRadiusKm == null || distanceKm <= visibleRadiusKm) && !beyondRiderRange(distanceKm, rangeKm);
       return {
-        job: toOpenJob(order, {
+        job: toOpenJob(order.extra_fare ? {...order, delivery_fee:Number(order.delivery_fee)+Number(order.extra_fare),estimated_total:Number(order.estimated_total)+Number(order.extra_fare)} : order, {
           distanceKm: distanceKm != null ? Math.round(distanceKm * 10) / 10 : null,
           outOfServiceRange: distanceKm != null && distanceKm > serviceRangeKm,
           applied: appliedOrderIds.has(order.id as string),

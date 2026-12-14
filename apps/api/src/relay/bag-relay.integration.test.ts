@@ -143,20 +143,30 @@ test("a bag's delivery is the rider's whole road trip, and a long one offers a r
       assert.equal(legs.filter((l) => l.order_id !== orders[0].id).every((l) => Number(l.fee) === 0), true, "only the first pickup carries the fees");
     });
 
+    const finishDoor=async(id:string)=>{
+      const customerView=await json<{order:{pin_code:string}}>(call("shopper","/orders/"+id));
+      const handover=await call("shopper","/orders/"+id+"/handover",{pin:customerView.order.pin_code});
+      assert.equal(handover.status,200,await handover.text());
+      const settled=await call("last","/orders/"+id+"/settle",{});
+      assert.equal(settled.status,200,await settled.text());
+    };
     await t.test("one code moves the whole bag through every handoff", async () => {
       const total = orders.reduce((sum, order) => sum + order.estimated_total, 0);
       await client.execute("UPDATE orders SET matching_mode = 'first_to_claim', updated_at = datetime('now', '-1 hour')");
       const claim = await call("first", `/orders/${orders[0].id}/claim`, {});
       assert.equal(claim.status, 200, await claim.clone().text());
       assert.equal((await call("shopper", `/orders/${orders[0].id}/fund`, { paymentMethod: "wallet", useWallet: true, acceptedAmount: total })).status, 200);
-      // Skip the shop purchase details: the rider has every store's goods.
-      await client.execute("UPDATE orders SET stage = 'Shop' WHERE stage IN ('Fund', 'Match')");
       const leadCode = (await json<{ relay: { legs: Array<{ handoffCode?: string }> } }>(call("first", `/orders/${orders[0].id}`))).relay.legs[0].handoffCode!;
-
-      // Not before the rider has every store's order.
-      await client.execute({ sql: "UPDATE orders SET stage = 'Deliver' WHERE id = ?", args: [orders[0].id] });
+      for(const stop of orders.slice(0,-1)){
+        assert.equal((await call("first",`/orders/${stop.id}/confirm-pickup`,{})).status,200);
+      }
+      assert.equal((await call("first",`/orders/${orders[0].id}/deliver`,{})).status,409);
+      assert.equal((await call("first",`/orders/${orders[2].id}/confirm-pickup`,{})).status,200);
+      assert.equal((await call("first",`/orders/${orders[0].id}/deliver`,{})).status,200);
       assert.equal((await call("op", "/relay/operator/receive", { code: leadCode })).status, 409);
-      await client.execute("UPDATE orders SET stage = 'Deliver'");
+      for(const stop of orders.slice(1)){
+        assert.equal((await call("first",`/orders/${stop.id}/deliver`,{})).status,200);
+      }
       assert.equal((await call("op", "/relay/operator/receive", { code: leadCode })).status, 200);
       const afterBoard = (await client.execute("SELECT leg, status FROM order_relay_legs WHERE leg IN (1, 2) ORDER BY leg")).rows;
       assert.ok(afterBoard.filter((l) => Number(l.leg) === 1).every((l) => l.status === "done"), "all three handed to the matatu");
@@ -174,6 +184,9 @@ test("a bag's delivery is the rider's whole road trip, and a long one offers a r
       assert.equal((await call("last", `/relay/legs/${open.legs[0].id}/collect`, { code: leadLeg.handoff_code })).status, 200);
       const final = (await client.execute("SELECT leg, status FROM order_relay_legs WHERE leg IN (2, 3)")).rows;
       assert.ok(final.every((l) => (Number(l.leg) === 2 ? l.status === "done" : l.status === "in_transit")), "the last rider has the whole bag");
+      for (const order of orders) await finishDoor(order.id);
+      const goods=orders.reduce((sum,o)=>sum+o.estimated_total-o.delivery_fee,0);
+      assert.ok(Number((await client.execute("SELECT wallet_balance FROM riders WHERE user_id='first'")).rows[0].wallet_balance)>=goods,"first rider recovers all purchases");
     });
 
     await t.test("the pay screen's breakdown: items, subtotal, the relay legs and fees add up to what is charged", async () => {
@@ -262,7 +275,25 @@ test("a bag's delivery is the rider's whole road trip, and a long one offers a r
         assert.equal(claim.status, 200, await claim.clone().text());
         assert.deepEqual(await stagesOf(ids), ["Shop/first", "Shop/first"], "the rider takes the whole bag and both go straight to Shop");
         assert.equal((await client.execute({ sql: "SELECT COUNT(*) AS n FROM payments WHERE order_id IN (?, ?)", args: ids })).rows[0].n, 2, "no second charge");
-        await client.execute({ sql: "UPDATE orders SET stage = 'Settle' WHERE id IN (?, ?)", args: ids });
+        const report=await json<{issueId:string}>(call("first",`/orders/${ids[0]}/bundle-issue`,{kind:"delay",detail:"Store closed"}));
+        const amount=bag[0].estimated_total-bag[0].delivery_fee;
+        const refund=await call("shopper",`/orders/${ids[1]}/bundle-issue/${report.issueId}/decision`,{decision:"refund",amount,charge:0});
+        assert.equal(refund.status,200,await refund.text());
+        assert.deepEqual(await stagesOf(ids),["Cancelled/-","Shop/first"]);
+        assert.equal((await client.execute({sql:"SELECT SUM(fee) n FROM order_relay_legs WHERE order_id=?",args:[ids[1]]})).rows[0].n,bag[0].delivery_fee);
+        assert.equal((await call("first",`/orders/${ids[1]}/confirm-pickup`,{})).status,200);
+        assert.equal((await call("first",`/orders/${ids[1]}/deliver`,{})).status,200);
+        const code=(await json<{relay:{legs:{handoffCode:string}[]}}>(call("first",`/orders/${ids[1]}`))).relay.legs[0].handoffCode;
+        assert.equal((await call("op","/relay/operator/receive",{code})).status,200);
+        const jobs=await json<{legs:{order_id:string;id:string}[]}>(call("last","/relay/legs/open"));
+        assert.ok(jobs.legs.some(l=>l.order_id===ids[1]));
+        assert.ok(!jobs.legs.some(l=>l.order_id===ids[0]));
+        const last=jobs.legs.find(l=>l.order_id===ids[1])!;
+        const carrying=(await json<{carrying:{order_id:string;id:string;handoff_code:string}[]}>(call("op","/relay/operator/parcels"))).carrying.find(l=>l.order_id===ids[1])!;
+        assert.equal((await call("op","/relay/operator/legs/"+carrying.id+"/arrived",{})).status,200);
+        assert.equal((await call("last","/relay/legs/"+last.id+"/claim",{})).status,200);
+        assert.equal((await call("last","/relay/legs/"+last.id+"/collect",{code:carrying.handoff_code})).status,200);
+        await finishDoor(ids[1]);
       } finally {
         await client.execute("DELETE FROM settings WHERE key = 'payments_demo_mode'");
       }

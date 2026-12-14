@@ -77,7 +77,7 @@ type SweepJob = { name: string; lane: SweepLane; run: () => Promise<void> };
  * cohorts, so each still runs within eight minutes, one at a time. */
 function heartbeatJobs(worldOn: boolean, sandboxOn: boolean): SweepJob[] {
   const jobs: SweepJob[] = [
-    { name: "Combined delivery issue sweep", lane: "rotating", run: () => runOrBackoff("Combined delivery issue sweep failed:", () => sweepBundleIssues()) },
+    { name: "Combined delivery issue sweep", lane: "every", run: () => runOrBackoff("Combined delivery issue sweep failed:", () => sweepBundleIssues()) },
     { name: "Provider reconciliation sweep", lane: "every", run: () => runOrBackoff("Provider reconciliation sweep failed:", () => sweepProviderOperations(), (result) => console.log("Provider reconciliation sweep:", JSON.stringify(result))) },
     { name: "Wallet top-up sweep", lane: "every", run: () => runOrBackoff("Wallet top-up sweep failed:", () => sweepPendingTopups(), (result) => { const row = result as { checked: number }; if (row.checked > 0) console.log("Wallet top-up sweep:", JSON.stringify(result)); }) },
     { name: "Stuck funding release sweep", lane: "every", run: () => runOrBackoff("Stuck funding release sweep failed:", () => sweepStuckFunding(), (result) => console.log("Stuck funding release sweep:", JSON.stringify(result))) },

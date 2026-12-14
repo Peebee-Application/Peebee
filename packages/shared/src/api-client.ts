@@ -1433,8 +1433,14 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async waitForBundleIssue(orderId: string, issueId: string) {
       return request<{ ok: boolean }>(`/v1/orders/${orderId}/bundle-issue/${issueId}/wait`, { method: "POST" });
     },
+    async resumeBundleIssue(orderId:string,issueId:string){
+      return request<{ok:boolean}>(`/v1/orders/${orderId}/bundle-issue/${issueId}/resume`,{method:"POST"});
+    },
+    async decideBundleIssue(orderId:string,issueId:string,decision:"refund"|"separate",amount:number,charge:number) {
+      return request<{ok:boolean;next:string;splitOrder:string|null}>(`/v1/orders/${orderId}/bundle-issue/${issueId}/decision`,{method:"POST",body:JSON.stringify({decision,amount,charge})});
+    },
     async bundleIssueRefundQuote(orderId: string, issueId: string) {
-      return request<{ amount: number } | { support: true; reason: string }>(`/v1/orders/${orderId}/bundle-issue/${issueId}/refund-quote`);
+      return request<{ amount: number; separateCharge?: number|null } | { support: true; reason: string }>(`/v1/orders/${orderId}/bundle-issue/${issueId}/refund-quote`);
     },
     async resolveBundleDelay(orderId: string, issueId: string) {
       return request<{ ok: boolean }>(`/v1/orders/${orderId}/bundle-issue/${issueId}/resolved`, { method: "POST" });
@@ -2498,6 +2504,12 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
 
     // Delivery pricing settings (rate per km, service range) — public read, admin write.
+    async listPickupReviews(){
+      return request<{issues:Array<{id:string;order_id:string;kind:string;detail:string;pickup_area:string;no_response_action:string|null;funding_approved_by:string|null;refund_review:string|null}>}>("/v1/admin/settings/bundle-issues");
+    },
+    async reviewPickup(id:string,action:"platform"|"return_store"|"proportional"|"item_discount"){
+      return request<{ok:boolean}>("/v1/admin/settings/bundle-issues/"+id,{method:"POST",body:JSON.stringify({action})});
+    },
     async getSettings() {
       const res = await request<{ settings: DeliverySettings }>("/v1/settings");
       const available = res.settings.modules?.available;

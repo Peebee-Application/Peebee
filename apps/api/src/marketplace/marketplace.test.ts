@@ -213,7 +213,7 @@ test("marketplace checkout: links orders to delivery system and alerts boda ride
 });
 
 
-test("marketplace checkout: a bag from several stores is one delivery, priced exactly and paid once", async () => {
+for (const scenario of ["together","refund","separate","approval","support","partial","return"]) test("marketplace checkout: a bag from several stores is one delivery, priced exactly and paid once "+scenario, async () => {
   resetSchemaCache();
   const client = createClient({ url: "file::memory:" });
   const migrations = existsSync(join(process.cwd(), "apps/api/src/db/migrations")) ? join(process.cwd(), "apps/api/src/db/migrations") : join(process.cwd(), "src/db/migrations");
@@ -238,15 +238,16 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
       { productId: "prod_avocados_pack", storeId: "store_demo_fresh_mart", title: "Hass Avocados (Pack of 3)", price: 5000, quantity: 1 },
       { productId: "prod_retro_high_top", storeId: "store_demo_sneaker_hub", title: "Air Retro", price: 185000, quantity: 1 },
     ];
+    if(scenario==="partial") items[0].quantity=2;
     const destination = { destinationLat: 0.3476, destinationLng: 32.5825 };
 
     const quote = (await (await post("/marketplace/checkout/quote", shopper, { items, ...destination })).json()) as {
       itemsTotal: number; deliveryFee: number; total: number; stores: { deliveryFee: number }[];
     };
-    assert.equal(quote.itemsTotal, 190000);
+    assert.equal(quote.itemsTotal, scenario==="partial"?195000:190000);
     assert.ok(quote.deliveryFee >= 2000);
     assert.equal(quote.stores.reduce((sum, store) => sum + store.deliveryFee, 0), quote.deliveryFee);
-    assert.equal(quote.total, 190000 + quote.deliveryFee);
+    assert.equal(quote.total, quote.itemsTotal + quote.deliveryFee);
 
     const res = await post("/marketplace/checkout", shopper, { items, paymentRail: "escrow", destinationArea: "Kololo", ...destination });
     assert.equal(res.status, 201);
@@ -254,9 +255,9 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     assert.equal(orders.length, 2);
     assert.ok(orders.every((order) => order.delivery_bundle_id === orders[0].id), "both stores are one delivery");
     const savedAllocations = (await client.execute("SELECT gross_amount,proportional_discount,specific_discount FROM bundle_item_discount_allocations ORDER BY gross_amount")).rows;
-    assert.deepEqual(savedAllocations.map((row) => [row.gross_amount, row.proportional_discount, row.specific_discount]), [[5000, 0, 0], [185000, 0, 0]]);
+    assert.deepEqual(savedAllocations.map((row) => [row.gross_amount, row.proportional_discount, row.specific_discount]), [[scenario==="partial"?10000:5000, 0, 0], [185000, 0, 0]]);
     // Pickups are visited in the order that makes the trip shortest, not the cart's order.
-    assert.deepEqual(orders.map((order) => order.estimated_total - order.delivery_fee).sort((x, y) => x - y), [5000, 185000], "items are not reduced by the delivery fee");
+    assert.deepEqual(orders.map((order) => order.estimated_total - order.delivery_fee).sort((x, y) => x - y), [scenario==="partial"?10000:5000, 185000], "items are not reduced by the delivery fee");
     assert.equal(orders.reduce((sum, order) => sum + order.estimated_total, 0), quote.total, "the orders charge exactly the quote");
 
     await client.execute("UPDATE orders SET matching_mode = 'first_to_claim', updated_at = datetime('now', '-1 hour')");
@@ -267,6 +268,76 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     assert.deepEqual(stages.map((row) => [row.stage, row.rider_id]), [["Shop", "boda"], ["Shop", "boda"]], "one rider, one payment for both stores");
     assert.equal(Number((await client.execute("SELECT wallet_balance FROM users WHERE id = 'shopper'")).rows[0].wallet_balance), 1000000 - quote.total);
 
+    if(scenario!=="together" && scenario!=="return"){
+      const partial=scenario==="partial", split=["separate","approval","support"].includes(scenario);
+      const affected=partial?orders.find(o=>o.estimated_total-o.delivery_fee===10000)!:orders[0];
+      const ready=orders.find(o=>o!==affected)!;
+      const line=(await client.execute({sql:"SELECT li.id FROM list_items li JOIN orders o ON o.list_id=li.list_id WHERE o.id=?",args:[affected.id]})).rows[0];
+      const report=await post('/orders/'+affected.id+'/bundle-issue',boda,partial?{kind:"unavailable",detail:"One left",itemId:line.id,quantity:1}:{kind:"delay",detail:"Not ready"});
+      assert.equal(report.status,201);
+      const reportedId=(await report.json() as {issueId:string}).issueId;
+      const url='/orders/'+ready.id+'/bundle-issue/'+reportedId+'/decision';
+      const amount=split?0:partial?5000:affected.estimated_total-affected.delivery_fee;
+      const body={decision:split?"separate":"refund",amount,charge:0};
+      if(scenario==="support"){
+        await client.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('bundle_shortfall_policy','support')");
+        await client.execute("INSERT INTO users(id,phone,name,password_hash,role,admin_role) VALUES('staff','staff','Staff','hash','admin','super_admin')");
+        const staff=await signToken({sub:"staff",role:"admin"});
+        assert.equal((await post(url,shopper,body)).status,409);
+        const review="/admin/settings/bundle-issues/"+reportedId;
+        assert.equal((await post(review,shopper,{action:"platform"})).status,403);
+        const result=await post(review,staff,{action:"platform"});
+        assert.equal(result.status,200,await result.text());
+      }
+      if(scenario==="approval"){
+        await client.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('bundle_shortfall_policy','customer_approval')");
+        assert.equal((await post(url,shopper,body)).status,409);
+        body.charge=quote.deliveryFee;
+      }
+      if(!split){
+        await client.execute("CREATE TRIGGER fail_refund BEFORE INSERT ON wallet_ledger WHEN NEW.type='refund' BEGIN SELECT RAISE(ABORT,'test refund failure'); END");
+        assert.equal((await post(url,shopper,body)).status,409);
+        assert.equal((await client.execute("SELECT wallet_balance FROM users WHERE id='shopper'")).rows[0].wallet_balance,1000000-quote.total);
+        await client.execute("DROP TRIGGER fail_refund");
+      }
+      const decision=await post(url,shopper,body);
+      assert.equal(decision.status,200,await decision.text());
+      assert.equal((await post(url,shopper,body)).status,409);
+      assert.equal((await client.execute("SELECT wallet_balance FROM users WHERE id='shopper'")).rows[0].wallet_balance,1000000-quote.total+amount-body.charge);
+      assert.equal((await post('/orders/'+ready.id+'/confirm-pickup',boda,{})).status,200);
+      if(partial){
+        assert.equal((await post('/orders/'+ready.id+'/deliver',boda,{})).status,409);
+        assert.equal((await post('/orders/'+affected.id+'/confirm-pickup',boda,{})).status,200);
+      }
+      const second=await signToken({sub:"second",role:"rider"});
+      if(split){
+        await client.execute("INSERT INTO users(id,phone,name,password_hash,role) VALUES('second','second','Second rider','hash','rider')");
+        await client.execute("INSERT INTO riders(user_id,verified,is_online,stage_lat,stage_lng) VALUES('second',1,1,0.3353,32.5857)");
+        await client.execute({sql:"UPDATE orders SET updated_at=datetime('now','-1 hour') WHERE id=?",args:[affected.id]});
+        const feed=await app.request("/v1/riders/jobs/available",{headers:{Authorization:"Bearer "+second}});
+        assert.equal(feed.status,200);
+        const job=(await feed.json() as any).jobs.find((j:any)=>j.id===affected.id);
+        assert.equal(job?.delivery_fee,quote.deliveryFee,"second rider sees the protected fare");
+        const claim=await post('/orders/'+affected.id+'/claim',second,{});
+        assert.equal(claim.status,200,await claim.text());
+        assert.equal((await post('/orders/'+affected.id+'/confirm-pickup',second,{})).status,200);
+      }
+      for(const stop of [ready,...(partial||split?[affected]:[])]){
+        const path='/orders/'+stop.id;
+        const courier=split&&stop===affected?second:boda;
+        const depart=await post(path+'/deliver',courier,{});
+        assert.equal(depart.status,200,await depart.text());
+        const pin=(await client.execute({sql:"SELECT pin_code FROM orders WHERE id=?",args:[stop.id]})).rows[0].pin_code;
+        assert.equal((await post(path+'/handover',shopper,{pin})).status,200);
+        const settle=await post(path+'/settle',courier,{});
+        assert.equal(settle.status,200,await settle.text());
+      }
+      const payout=Number((await client.execute("SELECT SUM(wallet_balance) AS wallet_balance FROM riders WHERE user_id IN ('boda','second')")).rows[0].wallet_balance);
+      assert.equal(payout,quote.total-amount+(split?quote.deliveryFee:0));
+      assert.equal((await client.execute("SELECT COALESCE(SUM(e.amount),0) n FROM ledger_entries e JOIN ledger_accounts a ON a.id=e.account_id WHERE a.purpose='bundle_delivery_reserve'")).rows[0].n,0);
+      assert.equal((await client.execute("SELECT COUNT(*) n FROM (SELECT transaction_id FROM ledger_entries GROUP BY transaction_id HAVING SUM(amount)!=0)")).rows[0].n,0);
+      return;
+    }
     const premature = await post(`/orders/${orders[0].id}/deliver`, boda, {});
     assert.equal(premature.status, 409, "a delivery cannot start before its pickups are confirmed");
     assert.equal((await premature.json() as { error: string }).error, "pickups_incomplete");
@@ -311,6 +382,21 @@ test("marketplace checkout: a bag from several stores is one delivery, priced ex
     assert.equal((await client.execute({ sql: "SELECT no_response_action FROM bundle_delivery_issues WHERE id=?", args: [unansweredId] })).rows[0].no_response_action, "return_store");
     assert.equal(await sweepBundleIssues(), 0, "the timeout action is recorded only once");
     assert.equal((await post(`/orders/${orders[0].id}/bundle-issue/${unansweredId}/wait`, shopper, {})).status, 409);
+    if(scenario==="return"){
+      const handoff=await (await post('/orders/'+orders[0].id+'/bundle-return',boda,{})).json() as any;
+      await client.execute("CREATE TRIGGER fail_return BEFORE UPDATE OF wallet_balance ON riders BEGIN SELECT RAISE(ABORT,'test return failure'); END");
+      assert.equal((await post('/merchants/me/bundle-returns/'+handoff.id+'/receive',storeOwner,{code:handoff.code})).status,200);
+      assert.equal((await client.execute("SELECT COUNT(*) n FROM bundle_return_payments")).rows[0].n,0);
+      await client.execute("DROP TRIGGER fail_return");
+      await sweepBundleIssues();
+      await sweepBundleIssues();
+      assert.equal((await client.execute("SELECT wallet_balance FROM riders WHERE user_id='boda'")).rows[0].wallet_balance,3000);
+      assert.equal((await client.execute("SELECT COUNT(*) n FROM orders WHERE rider_id IS NOT NULL")).rows[0].n,0);
+      assert.equal((await client.execute("SELECT wallet_balance FROM users WHERE id='shopper'")).rows[0].wallet_balance,1000000-quote.total);
+      assert.equal((await post('/orders/'+orders[0].id+'/bundle-issue/'+unansweredId+'/resume',shopper,{})).status,200);
+      assert.equal((await client.execute("SELECT COUNT(*) n FROM orders WHERE stage='Match'")).rows[0].n,2);
+      return;
+    }
     await client.execute({ sql: "UPDATE bundle_delivery_issues SET status='resolved' WHERE id=?", args: [unansweredId] });
     const delayedItem = (await client.execute({ sql: "SELECT li.id,li.name,li.quantity,li.unit_price FROM list_items li JOIN orders o ON o.list_id=li.list_id WHERE o.id=? LIMIT 1", args: [orders[1].id] })).rows[0];
     assert.equal((await post(`/orders/${orders[1].id}/bundle-issue`, boda, { kind: "unavailable", detail: "Out of stock" })).status, 400);

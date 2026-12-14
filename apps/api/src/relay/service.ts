@@ -1,3 +1,4 @@
+import { reservedFare, releaseLegacyReserve } from "../orders/bundle-resolution.js";
 import { visibleHere } from "../practice/people.js";
 import { primeDemoAccounts, ridersForThisWorld } from "../practice/people.js";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -493,15 +494,16 @@ const userActor = (actorId: string): string | undefined => (actorId.includes(":"
  * fee less commission, as settle works it out. */
 export async function relayPayoutPool(order: Row): Promise<number> {
   const orderId = String(order.id);
+  const reserve = order.store_id ? await reservedFare(orderId) : 0;
   const fees = (await db.execute({ sql: "SELECT * FROM order_fees WHERE order_id = ?", args: [orderId] })).rows[0] as Row | undefined;
   if (order.funds_model === MERCHANT_MODEL) {
-    return Math.max(0, Number(order.delivery_fee ?? 0) - Number(fees?.delivery_commission ?? 0) - Number(fees?.processing_fee_rider ?? 0));
+    return Math.max(0, Number(order.delivery_fee ?? 0) + reserve - Number(fees?.delivery_commission ?? 0) - Number(fees?.processing_fee_rider ?? 0));
   }
   const collected = await db.execute({
-    sql: "SELECT COALESCE(SUM(amount), 0) AS collected FROM payments WHERE order_id = ? AND type = 'collection' AND status = 'successful'",
+    sql: "SELECT COALESCE(SUM(CASE WHEN type='refund' THEN -amount ELSE amount END), 0) AS collected FROM payments WHERE order_id = ? AND type IN ('collection','refund') AND status = 'successful'",
     args: [orderId],
   });
-  const released = Number((collected.rows[0] as Row)?.collected ?? 0);
+  const released = reserve + Number((collected.rows[0] as Row)?.collected ?? 0);
   if (!fees) return released;
   const serviceFee = Number(fees.service_fee) || 0;
   const processingFeeCustomer = Number(fees.processing_fee_customer) || 0;
@@ -519,6 +521,14 @@ function shareOf(pool: number, legs: Row[], leg: number): number {
   const row = legs.find((r) => Number(r.leg) === leg);
   if (!row || total <= 0) return 0;
   return Math.floor((pool * Number(row.fee)) / total);
+}
+
+/** A rider who bought merchandise advances its cost. Only the delivery part
+ * belongs in the revenue split between transport providers. */
+function relayLegShare(order:Row,pool:number,legs:Row[],leg:number) {
+  const goods = order.store_id && order.funds_model!==MERCHANT_MODEL
+    ? Math.min(pool,Math.max(0,Number(order.final_total??order.estimated_total)-Number(order.delivery_fee))) : 0;
+  return (leg===1 ? goods : 0)+shareOf(pool-goods,legs,leg);
 }
 
 /** Pays one leg once. A boda leg goes to the rider's wallet, the matatu leg to the operator's.
@@ -550,13 +560,13 @@ async function payLeg(order: Row, leg: Row, amount: number, actorId: string): Pr
                     (id, provider_type, provider_id, environment, kind, amount, balance_after, reference_type, reference_id, idempotency_key, actor_id, note)
                     SELECT ?, 'relay', ?, ?, 'earning', ?, balance, 'relay_leg', ?, ?, ?, 'Relay parcel carried by matatu'
                     FROM provider_wallets WHERE provider_type='relay' AND provider_id=? AND environment=?`,
-              args: [newId("pwl"), providerId, environment, amount, String(leg.id), `relay-leg:${String(leg.id)}`, userActor(actorId), providerId, environment],
+              args: [newId("pwl"), providerId, environment, amount, String(leg.id), `relay-leg:${String(leg.id)}`, userActor(actorId) ?? null, providerId, environment],
             },
           ]
         : [
             { sql: `UPDATE users SET ${environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance"} = ${environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance"} + ?, updated_at = datetime('now') WHERE id = ?`, args: [amount, providerId] },
             requireChangedRow,
-            { sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, order_id, note, actor_id, environment) SELECT ?, id, 'adjustment', ?, ${environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance"}, ?, 'Relay parcel carried by matatu', ?, ? FROM users WHERE id = ?`, args: [newId("wl"), amount, String(order.id), userActor(actorId), environment, providerId] },
+            { sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, order_id, note, actor_id, environment) SELECT ?, id, 'adjustment', ?, ${environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance"}, ?, 'Relay parcel carried by matatu', ?, ? FROM users WHERE id = ?`, args: [newId("wl"), amount, String(order.id), userActor(actorId) ?? null, environment, providerId] },
           ];
   try {
     if (order.funds_model === MERCHANT_MODEL) {
@@ -596,7 +606,7 @@ async function payLegAtHandoff(orderId: string, legNumber: number, actorId: stri
   const legs = boughtLegs(await relayLegs(String(order.id)), await relayRow(String(order.id)));
   const leg = legs.find((row) => Number(row.leg) === legNumber);
   if (!leg) return;
-  await payLeg(order, leg, shareOf(await relayPayoutPool(order), legs, legNumber), actorId);
+  await payLeg(order, leg, relayLegShare(order,await relayPayoutPool(order), legs, legNumber), actorId);
 }
 
 /** At settle: pays any leg not paid at its handoff, then the last rider (if
@@ -611,7 +621,7 @@ export async function settleRelayPayouts(order: Row, pool: number, actorId: stri
   let paid = 0;
   for (const leg of legs.filter((row) => Number(row.leg) < 3)) {
     // Without a last leg, the matatu leg takes what's left so the pool is paid out exactly.
-    const share = !last && Number(leg.leg) === 2 ? Math.max(0, pool - paid) : shareOf(pool, legs, Number(leg.leg));
+    const share = !last && Number(leg.leg) === 2 ? Math.max(0, pool - paid) : relayLegShare(order,pool, legs, Number(leg.leg));
     paid += leg.paid_at ? Number(leg.paid_amount ?? 0) : await payLeg(order, leg, share, actorId);
   }
   if (last) {
@@ -619,6 +629,7 @@ export async function settleRelayPayouts(order: Row, pool: number, actorId: stri
     await db.execute({ sql: "UPDATE order_relay_legs SET status = 'done', handed_over_at = datetime('now') WHERE id = ?", args: [String(last.id)] });
   }
   if (order.funds_model === MERCHANT_MODEL) await closeMerchantEscrow(order, actorId);
+  else if(order.store_id) await releaseLegacyReserve(order,await reservedFare(String(order.id)));
   return true;
 }
 
