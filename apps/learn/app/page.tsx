@@ -113,7 +113,7 @@ function HostedHome() {
                     <div className="ln-stack p-4">
                       <div className="flex items-start justify-between gap-2">
                         <h3 className="min-w-0 truncate text-lg font-bold text-ink">{school.name}</h3>
-                        {school.status === "suspended" ? <Badge tone="red">Suspended</Badge> : school.acceptingStudents === false ? <Badge tone="gold">Paused</Badge> : null}
+                        {school.status === "suspended" ? <Badge tone="red">Suspended</Badge> : school.acceptingEnrolment === false ? <Badge tone="gold">Enrolment closed</Badge> : null}
                       </div>
                       <p className="text-ink-500">{plural(school.classCount, "class", "classes")} · {plural(school.courseCount, "course")} · {plural(school.lessonCount, "lesson")}</p>
                     </div>

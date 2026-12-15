@@ -43,7 +43,7 @@ async function ready(c: Parameters<typeof fail>[0]) {
 }
 
 async function schoolById(id: string): Promise<Row | null> {
-  return one("SELECT id, owner_id, name, status FROM edu_schools WHERE id = ?", [id]);
+  return one("SELECT * FROM edu_schools WHERE id = ?", [id]);
 }
 
 async function quota(c: Parameters<typeof tooManyRequests>[0], userId: string, perHour: number) {
@@ -82,6 +82,8 @@ schoolChatRoutes.get("/schools/:id", async (c) => {
   return c.json({
     ok: true,
     schoolName: school.name,
+    // Offline (Provider Online / Offline toggle, migration 0196): the school isn't available to chat right now. Messages can still be left.
+    availableToChat: school.available_online == null || Number(school.available_online) === 1,
     schoolOwnerId: school.owner_id,
     callsEnabled: g.callsEnabled,
     maxMessageChars: g.maxMessageChars,

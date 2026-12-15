@@ -93,7 +93,7 @@ function HostedSchools() {
                   <h3 className="truncate text-lg font-bold text-ink">{school.name}</h3>
                   <p className="truncate text-ink-500">{school.tagline || school.location || "No description yet"}</p>
                 </div>
-                {school.status === "suspended" ? <Badge tone="red">Suspended</Badge> : school.acceptingStudents === false ? <Badge tone="gold">Paused</Badge> : null}
+                {school.status === "suspended" ? <Badge tone="red">Suspended</Badge> : school.acceptingEnrolment === false ? <Badge tone="gold">Enrolment closed</Badge> : null}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {EDUCATION_STREAMS.filter((s) => school.streams.includes(s.id)).map((s) => <Badge key={s.id}>{STREAM_UI[s.id].title}</Badge>)}

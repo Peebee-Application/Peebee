@@ -5,8 +5,8 @@ import { usePathname } from "next/navigation";
 import { useCallback } from "react";
 import { GraduationCap, Pencil } from "lucide-react";
 import type { StudioSchool } from "@peebee/shared";
-import { Badge, ButtonLink, Card, EmptyState, ListRow, ListRows, PageHeader, SectionTitle } from "@peebee/shared/provider-ui";
-import { api } from "../../lib/api";
+import { Badge, ButtonLink, Card, EmptyState, InfoBox, ListRow, ListRows, PageHeader, SectionTitle, Toggle } from "@peebee/shared/provider-ui";
+import { api, errorMessage } from "../../lib/api";
 import { plural } from "../../lib/streams";
 
 
@@ -38,6 +38,23 @@ function LearnBusinessSettings() {
   useEffect(() => { load(); }, [load]);
   const [practice, setPractice] = useState(false);
   useEffect(() => { setPractice(isPracticeMode()); }, []);
+  // "Accepting enrolment" is separate from the Online / Offline toggle in the header.
+  const [enrolReady, setEnrolReady] = useState(true);
+  const [enrolBusy, setEnrolBusy] = useState<string | null>(null);
+  const [enrolError, setEnrolError] = useState<string | null>(null);
+  useEffect(() => { api.studioEnrolment().then((r) => setEnrolReady(r.ready)).catch(() => undefined); }, []);
+  async function setEnrolment(school: StudioSchool, accepting: boolean) {
+    setEnrolBusy(school.id);
+    setEnrolError(null);
+    try {
+      await api.studioSetEnrolment(accepting, school.id);
+      setSchools((list) => list?.map((x) => (x.id === school.id ? { ...x, acceptingEnrolment: accepting } : x)) ?? list);
+    } catch (err) {
+      setEnrolError(errorMessage(err));
+    } finally {
+      setEnrolBusy(null);
+    }
+  }
 
   return (
     <div className="pz-page">
@@ -60,7 +77,7 @@ function LearnBusinessSettings() {
                   icon={<GraduationCap />}
                   title={school.name}
                   subtitle={[KIND_LABEL[school.kind] ?? school.kind, plural(school.classCount, "class", "classes"), plural(school.courseCount, "course")].join(" · ")}
-                  trailing={school.status === "suspended" ? <Badge tone="red">Suspended</Badge> : school.acceptingStudents === false ? <Badge tone="gold">Paused</Badge> : <Badge tone="green">Accepting</Badge>}
+                  trailing={school.status === "suspended" ? <Badge tone="red">Suspended</Badge> : school.acceptingEnrolment === false ? <Badge tone="gold">Enrolment closed</Badge> : <Badge tone="green">Accepting enrolment</Badge>}
                   chevron
                 />
               ))}
@@ -68,6 +85,26 @@ function LearnBusinessSettings() {
           )}
         </div>
         <div className="pv-col">
+          {schools !== null && schools.length > 0 && (
+            <>
+              <SectionTitle title="Accepting enrolment" />
+              <ListRows>
+                {schools.map((school) => {
+                  const on = school.acceptingEnrolment !== false;
+                  return (
+                    <div key={school.id} className="pv-row">
+                      <span className="pv-well"><GraduationCap size={20} aria-hidden /></span>
+                      <span className="pv-row-text"><strong>{school.name}</strong><small>{school.status === "suspended" ? "Suspended by Peebee" : on ? "New students can enrol" : "New enrolments are closed"}</small></span>
+                      <Toggle checked={on} disabled={school.status === "suspended" || enrolBusy === school.id || (!enrolReady && !on)} onChange={(next) => void setEnrolment(school, next)} label={'Accepting enrolment for ' + school.name} />
+                    </div>
+                  );
+                })}
+              </ListRows>
+              <p className="text-ink-500" style={{ fontSize: 14 }}>Separate from Online / Offline. Current students keep their courses either way.</p>
+              {!enrolReady && <InfoBox tone="note">Closing enrolment isn&apos;t available yet.</InfoBox>}
+              {enrolError && <InfoBox tone="error">{enrolError}</InfoBox>}
+            </>
+          )}
           <SectionTitle title="Profile" />
           <ListRows>
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Provider root profile. */}

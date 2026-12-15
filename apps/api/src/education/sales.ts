@@ -123,11 +123,11 @@ export async function offersForCourse(courseId: string, schoolId: string): Promi
 
 export const salesLearnRoutes = new Hono();
 
-/** True when the school paused new students (Provider Online / Offline toggle, migration 0195; missing column = accepting). */
+/** True when the school switched off "Accepting enrolment" (migration 0196; missing column = accepting). Online / offline does not affect this. */
 async function schoolPausedForNewStudents(schoolId: string): Promise<boolean> {
-  if (!(await hasColumn("edu_schools", "accepting_students"))) return false;
-  const row = await one("SELECT accepting_students FROM edu_schools WHERE id = ?", [schoolId]);
-  return row != null && Number(row.accepting_students) === 0;
+  if (!(await hasColumn("edu_schools", "accepting_enrolment"))) return false;
+  const row = await one("SELECT accepting_enrolment FROM edu_schools WHERE id = ?", [schoolId]);
+  return row != null && Number(row.accepting_enrolment) === 0;
 }
 
 const notReady = (c: Parameters<typeof fail>[0]) => fail(c, { status: 503, error: "upgrade_pending", message: "This isn't available yet. Try again shortly." });

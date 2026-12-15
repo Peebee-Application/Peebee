@@ -428,8 +428,9 @@ const schoolShape = (r: Row): StudioSchool => ({
   contactEmail: String(r.contact_email ?? ""),
   contactPhone: String(r.contact_phone ?? ""),
   status: r.status === "suspended" ? "suspended" : "active",
-  // Owner-controlled "accepting new students" (migration 0195). Before it is applied every school is accepting.
-  acceptingStudents: r.accepting_students == null ? true : Number(r.accepting_students) === 1,
+  // Owner-controlled switches (migration 0196). Missing columns mean online and accepting.
+  availableOnline: r.available_online == null ? true : Number(r.available_online) === 1,
+  acceptingEnrolment: r.accepting_enrolment == null ? true : Number(r.accepting_enrolment) === 1,
   createdAt: String(r.created_at),
   classCount: Number(r.class_count ?? 0),
   courseCount: Number(r.course_count ?? 0),
@@ -585,29 +586,77 @@ studioRoutes.post("/schools", async (c) => {
   return c.json({ ok: true, school: await loadSchool(id) }, 201);
 });
 
-/** The Learn availability toggle (shared Provider Online / Offline): the signed-in educator's schools take new students or not. */
-const acceptingReady = () => hasColumn("edu_schools", "accepting_students");
+/** The Learn availability toggle (shared Provider Online / Offline): whether the educator is available for interaction
+ *  (chat and live lessons). It never affects enrolment or pre-recorded courses. */
+const onlineReady = () => hasColumn("edu_schools", "available_online");
+/** The separate "Accepting enrolment" switch: whether the educator's schools take new students. */
+const enrolmentReady = () => hasColumn("edu_schools", "accepting_enrolment");
+
+async function availabilityState(userId: string) {
+  const onlineCol = await onlineReady();
+  const enrolCol = await enrolmentReady();
+  const rows = (await db.execute({
+    sql: "SELECT id, name, status" + (onlineCol ? ", available_online" : "") + (enrolCol ? ", accepting_enrolment" : "") + " FROM edu_schools WHERE owner_id = ? ORDER BY created_at DESC",
+    args: [userId],
+  })).rows as Row[];
+  const on = (v: unknown) => v == null || Number(v) === 1;
+  return {
+    online: rows.some((r) => r.status !== "suspended" && on(r.available_online)),
+    acceptingEnrolment: rows.some((r) => r.status !== "suspended" && on(r.accepting_enrolment)),
+    schools: rows.length,
+    ready: onlineCol && enrolCol,
+    schoolList: rows.map((r) => ({ id: String(r.id), name: String(r.name), status: r.status === "suspended" ? "suspended" : "active", acceptingEnrolment: on(r.accepting_enrolment) })),
+  };
+}
 
 studioRoutes.get("/availability", async (c) => {
   const g = await gate(c);
   if (isResponse(g)) return g;
-  const ready = await acceptingReady();
-  const rows = (await db.execute({ sql: "SELECT status" + (ready ? ", accepting_students" : "") + " FROM edu_schools WHERE owner_id = ?", args: [g.userId] })).rows as Row[];
-  const accepting = rows.some((r) => r.status !== "suspended" && (r.accepting_students == null || Number(r.accepting_students) === 1));
-  return c.json({ ok: true, accepting, schools: rows.length, ready });
+  const { schoolList, ...state } = await availabilityState(g.userId);
+  return c.json({ ok: true, ...state });
 });
 
 studioRoutes.put("/availability", async (c) => {
   const g = await gate(c);
   if (isResponse(g)) return g;
-  const parsed = await body(c, z.object({ accepting: z.boolean() }));
+  const parsed = await body(c, z.object({ online: z.boolean() }));
   if (!parsed.ok) return parsed.res;
-  if (!(await acceptingReady())) {
-    if (parsed.data.accepting) return c.json({ ok: true, accepting: true, schools: 0, ready: false });
-    return fail(c, { status: 503, error: "migration_pending", message: "Pausing new students isn't available yet." });
+  if (!(await onlineReady())) {
+    if (parsed.data.online) return c.json({ ok: true, online: true, schools: 0, ready: false });
+    return fail(c, { status: 503, error: "migration_pending", message: "Going offline isn't available yet." });
   }
-  const res = await db.execute({ sql: "UPDATE edu_schools SET accepting_students = ?, updated_at = datetime('now') WHERE owner_id = ?", args: [parsed.data.accepting ? 1 : 0, g.userId] });
-  return c.json({ ok: true, accepting: parsed.data.accepting, schools: res.rowsAffected ?? 0, ready: true });
+  await db.execute({ sql: "UPDATE edu_schools SET available_online = ?, updated_at = datetime('now') WHERE owner_id = ?", args: [parsed.data.online ? 1 : 0, g.userId] });
+  const { schoolList, ...state } = await availabilityState(g.userId);
+  return c.json({ ok: true, ...state });
+});
+
+/** Accepting enrolment, per school or for every school the educator owns. Independent of online / offline. */
+studioRoutes.get("/enrolment", async (c) => {
+  const g = await gate(c);
+  if (isResponse(g)) return g;
+  const { schoolList, ...state } = await availabilityState(g.userId);
+  return c.json({ ok: true, acceptingEnrolment: state.acceptingEnrolment, schools: schoolList, ready: await enrolmentReady() });
+});
+
+studioRoutes.put("/enrolment", async (c) => {
+  const g = await gate(c);
+  if (isResponse(g)) return g;
+  const parsed = await body(c, z.object({ accepting: z.boolean(), schoolId: z.string().min(1).max(80).optional() }));
+  if (!parsed.ok) return parsed.res;
+  if (!(await enrolmentReady())) {
+    if (parsed.data.accepting) return c.json({ ok: true, acceptingEnrolment: true, ready: false });
+    return fail(c, { status: 503, error: "migration_pending", message: "Changing enrolment isn't available yet." });
+  }
+  const d = parsed.data;
+  if (d.schoolId) {
+    const school = await ownedSchool(g.userId, d.schoolId);
+    if (!school) return notFound(c, "school");
+    await db.execute({ sql: "UPDATE edu_schools SET accepting_enrolment = ?, updated_at = datetime('now') WHERE id = ? AND owner_id = ?", args: [d.accepting ? 1 : 0, d.schoolId, g.userId] });
+  } else {
+    await db.execute({ sql: "UPDATE edu_schools SET accepting_enrolment = ?, updated_at = datetime('now') WHERE owner_id = ?", args: [d.accepting ? 1 : 0, g.userId] });
+  }
+  const { schoolList, ...state } = await availabilityState(g.userId);
+  return c.json({ ok: true, acceptingEnrolment: state.acceptingEnrolment, schools: schoolList, ready: true });
 });
 
 studioRoutes.patch("/schools/:id", async (c) => {
@@ -616,9 +665,9 @@ studioRoutes.patch("/schools/:id", async (c) => {
   const school = await ownedSchool(g.userId, c.req.param("id"));
   if (!school) return notFound(c, "school");
   if (school.status === "suspended") return suspended(c);
-  const parsed = await body(c, patchSchema(schoolBody.extend({ acceptingStudents: z.boolean() })));
+  const parsed = await body(c, patchSchema(schoolBody));
   if (!parsed.ok) return parsed.res;
-  const d = parsed.data as Partial<z.infer<typeof schoolBody>> & { acceptingStudents?: boolean };
+  const d = parsed.data as Partial<z.infer<typeof schoolBody>>;
 
   if (d.streams) {
     const closed = d.streams.filter((s) => !g.settings.streams.includes(s as never));
@@ -645,7 +694,6 @@ studioRoutes.patch("/schools/:id", async (c) => {
   if (d.badge !== undefined) put("badge", d.badge);
   if (d.contactEmail !== undefined) put("contact_email", d.contactEmail);
   if (d.contactPhone !== undefined) put("contact_phone", d.contactPhone);
-  if (d.acceptingStudents !== undefined && (await acceptingReady())) put("accepting_students", d.acceptingStudents ? 1 : 0);
   if (sets.length) {
     await db.execute({ sql: `UPDATE edu_schools SET ${sets.join(", ")}, updated_at = datetime('now') WHERE id = ? AND owner_id = ?`, args: [...args, school.id, g.userId] as never });
   }

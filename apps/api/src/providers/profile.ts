@@ -125,13 +125,14 @@ const STREAM_LABELS: Record<string, string> = {
 /** Learn details come from the educator's schools (Learn Studio onboarding: create a school). Never phone numbers. */
 const learn: Builder = async (userId) => {
   if (!(await tablesExist(["edu_schools"]))) return [];
-  // SELECT * keeps older databases working where later columns (accepting_students, is_demo) are not there yet.
+  // SELECT * keeps older databases working where later columns (available_online, accepting_enrolment, is_demo) are not there yet.
   const result = await db.execute({ sql: "SELECT * FROM edu_schools WHERE owner_id = ? ORDER BY created_at DESC", args: [userId] });
   return result.rows.map(row => {
     const kind = text(row.kind);
     const kindLabel = ({ school: "School", academy: "Academy or institute", college: "College or university", training_centre: "Training centre", independent_tutor: "Independent tutor" } as Record<string, string>)[kind] ?? label(kind);
     const streams = text(row.streams).split(",").map(s => s.trim()).filter(Boolean).map(s => STREAM_LABELS[s] ?? label(s)).join(", ");
-    const accepting = row.accepting_students == null || Number(row.accepting_students) === 1;
+    const accepting = row.accepting_enrolment == null || Number(row.accepting_enrolment) === 1;
+    const online = row.available_online == null || Number(row.available_online) === 1;
     const fields = [
       { key: "name", label: "School name", value: text(row.name) },
       { key: "kind", label: "Type", value: kind },
@@ -142,7 +143,8 @@ const learn: Builder = async (userId) => {
       { key: "location", label: "Location", value: text(row.location) },
       { key: "motto", label: "Motto", value: text(row.motto) },
       { key: "contactEmail", label: "Contact email", value: text(row.contact_email) },
-      { key: "accepting", label: "New students", value: text(row.status) === "suspended" ? "" : accepting ? "Accepting" : "Paused" },
+      { key: "availability", label: "Available for chat and live", value: text(row.status) === "suspended" ? "" : online ? "Online" : "Offline" },
+      { key: "accepting", label: "Accepting enrolment", value: text(row.status) === "suspended" ? "" : accepting ? "Yes" : "No" },
     ].filter(field => field.value);
     return {
       id: String(row.id), name: text(row.name), status: text(row.status), membership: "owner", fields,

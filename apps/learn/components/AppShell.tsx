@@ -27,9 +27,9 @@ const UNGATED_PAGES = ["/verify/confirmed"];
 // other Peebee app), so they skip the app header and page padding.
 const AUTH_SCENE_PAGES = [...PUBLIC_PAGES, "/verify", ...UNGATED_PAGES];
 
-type Availability = { accepting: boolean; schools: number; ready: boolean };
+type Availability = { online: boolean; acceptingEnrolment: boolean; schools: number; ready: boolean };
 
-/** Learn's adapter for the shared Online / Offline toggle: Online means the educator's schools take new students. */
+/** Learn's adapter for the shared Online / Offline toggle: Online means the educator is available for chat and live lessons. */
 function useLearnAvailability(enabled: boolean): AvailabilityAdapter | null {
   const [state, setState] = useState<Availability | null>(null);
   const [failed, setFailed] = useState(false);
@@ -49,13 +49,13 @@ function useLearnAvailability(enabled: boolean): AvailabilityAdapter | null {
     if (!enabled || (!state && !failed)) return null;
     if (!state) return { online: null, setOnline: async () => { await load(); } };
     return {
-      online: state.accepting,
+      online: state.online,
       setOnline: async (next) => {
         await api.studioSetAvailability(next);
         await load();
       },
-      lockedReason: state.schools === 0 ? "Create a school to choose whether you take new students." : null,
-      offlineNote: "Your schools are hidden from new learners and new enrolments are paused. Current students keep their access.",
+      lockedReason: state.schools === 0 ? "Create a school to set whether you are available for chat and live lessons." : null,
+      offlineNote: "Learners see you as unavailable for chat, and live lessons can't be started. Pre-recorded courses keep selling and playing, and enrolment follows your Accepting enrolment switch.",
     };
   }, [enabled, state, failed, load]);
 }
