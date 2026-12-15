@@ -30,6 +30,11 @@ const DEFAULTS = {
   modules_offline_display: "hide",
   /** Why a module is off and what people see instead: {"ride.car": {"reason": "coming_soon", "returnAt": "2026-12-01"}}. See ./modules.ts. */
   modules_notices: "{}",
+  /** Maintenance mode for the public website (peebee.online, www): {"enabled", "message", "eta", "bypassHash"}.
+   * Admin → Settings → Website maintenance. Only the website Worker reads it. See ../website-maintenance. */
+  website_maintenance: JSON.stringify({ enabled: false, message: "", eta: null, bypassHash: "" }),
+  /** "1" while "We're back" emails are still owed after maintenance ended; the background sweep clears it. */
+  website_maintenance_notify_pending: "0",
   /** Over-the-air updates for the mobile apps: the master switch, whether a newly published version goes live by itself,
    * and each app's published versions with the one phones get. See ../app-updates. */
   app_updates_enabled: "1",
