@@ -33,6 +33,7 @@ import { sweepActivationMessages } from "./onboarding/service.js";
 import { d1BackoffActive, isD1Overloaded, noteD1Overload, runOrBackoff, runSweepChain, selectSweepLane, type SweepLane } from "./lib/d1-load.js";
 import { sweepServicePayments } from "./services-platform/payments.js";
 import { sweepReceipts } from "./receipts/dispatcher.js";
+import { sweepWebsiteNotify } from "./website-maintenance/notify.js";
 import { sweepFoodHours } from "./restaurants/hours.js";
 import { sweepSandboxCar } from "./car/sandbox-demo.js";
 import { sweepSandboxRelay } from "./relay/sandbox-demo.js";
@@ -87,6 +88,8 @@ function heartbeatJobs(worldOn: boolean, sandboxOn: boolean): SweepJob[] {
     { name: "Service payment sweep", lane: "rotating", run: () => runOrBackoff("Service payment sweep failed:", () => sweepServicePayments()) },
     { name: "Activation message retry", lane: "rotating", run: () => runOrBackoff("Activation message retry failed", () => sweepActivationMessages()) },
     { name: "Transaction receipt sweep", lane: "rotating", run: () => runOrBackoff("Transaction receipt sweep failed:", () => sweepReceipts(), (result) => { const row = result as { sent: number }; if (row.sent > 0) console.log("Transaction receipt sweep:", JSON.stringify(result)); }) },
+    // Finishes the "We're back" emails after website maintenance ends. Reads only cached settings while none are owed.
+    { name: "Website back-online emails", lane: "rotating", run: () => runOrBackoff("Website back-online emails failed:", () => sweepWebsiteNotify(), (result) => { const row = result as { sent: number; failed: number }; if (row.sent > 0 || row.failed > 0) console.log("Website back-online emails:", JSON.stringify(result)); }) },
     { name: "Plan checkout sweep", lane: "rotating", run: () => runOrBackoff("Plan checkout sweep failed:", () => sweepPlanCheckouts(), (result) => { const row = result as { checked: number }; if (row.checked > 0) console.log("Plan checkout sweep:", JSON.stringify(result)); }) },
     { name: "Stage savings escalation sweep", lane: "rotating", run: () => runOrBackoff("Stage savings escalation sweep failed:", () => sweepStageEscalations(), (result) => console.log("Stage savings escalation sweep:", JSON.stringify(result))) },
     { name: "Stage savings fines sweep", lane: "rotating", run: () => runOrBackoff("Stage savings fines sweep failed:", () => sweepStageFines(), (result) => console.log("Stage savings fines sweep:", JSON.stringify(result))) },

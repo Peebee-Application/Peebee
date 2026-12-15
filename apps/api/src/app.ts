@@ -6,6 +6,7 @@ import { attentionRoutes } from "./orders/attention.js";
 import { Hono } from "hono";
 import { withMoneyAlertWait } from "./wallet/alerts.js";
 import { publicReceiptRoutes } from "./public/receipts.js";
+import { websiteMaintenanceRoutes } from "./website-maintenance/routes.js";
 import { publicShareRoutes } from "./public/share-routes.js";
 import { onboardingRoutes } from "./onboarding/routes.js";
 import { cors } from "hono/cors";
@@ -361,6 +362,8 @@ app.route("/v1/gas", gasRoutes);
 // Public, sign-in-free data for shared links; before the order routes' catch-all sign-in.
 app.route("/v1", publicShareRoutes);
 app.route("/v1", publicReceiptRoutes);
+// Website maintenance: public status and "notify me" sign-up (no session), plus its guarded admin page.
+app.route("/v1", websiteMaintenanceRoutes);
 app.use("/v1/merchants/me/*", requireAuth, merchantStorePlanGuard);
 app.route("/v1", marketplaceRoutes);
 app.route("/v1", productExtrasRoutes);
