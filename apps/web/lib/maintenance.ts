@@ -196,24 +196,25 @@ export function renderMaintenancePage(input: { status: MaintenanceStatus; api: s
   body { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px;
     background: rgb(var(--color-cream)); color: rgb(var(--color-ink));
     font-family: Inter, Roboto, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; line-height: 1.55; }
-  main { width: 100%; max-width: 520px; }
+  main { width: 100%; max-width: 980px; }
   .card { background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); border-radius: var(--radius-card);
-    box-shadow: var(--shadow-card); padding: var(--pad-card); }
-  .logo { display: block; width: 72px; height: 72px; margin: 0 0 20px; }
+    box-shadow: var(--shadow-card); padding: var(--pad-card);
+    display: grid; grid-template-columns: 1.05fr 1fr; gap: 40px; align-items: center; }
+  .logo { display: block; width: 60px; height: 60px; margin: 0 0 18px; }
   .pill { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .04em;
     text-transform: uppercase; background: rgb(var(--color-gold) / .14); color: rgb(var(--color-ink)); border: 1px solid rgb(var(--color-gold) / .4); }
-  h1 { margin: 14px 0 8px; font-size: 30px; line-height: 1.2; font-weight: 750; letter-spacing: -.01em; }
+  h1 { margin: 14px 0 8px; font-size: 34px; line-height: 1.2; font-weight: 750; letter-spacing: -.01em; }
   p { margin: 0 0 14px; font-size: 16px; }
   .muted { color: rgb(var(--color-ink-500)); }
   .eta { font-weight: 600; }
-  form { margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--border-faint); }
+  form { padding-left: 40px; border-left: 1px solid var(--border-faint); }
   h2 { margin: 0 0 6px; font-size: 18px; font-weight: 700; }
-  label { display: block; margin: 14px 0 6px; font-size: 14px; font-weight: 600; }
+  label { display: block; margin: 12px 0 6px; font-size: 14px; font-weight: 600; }
   label span { font-weight: 400; color: rgb(var(--color-ink-500)); }
   input { width: 100%; font: inherit; font-size: 16px; padding: 12px 14px; border-radius: 14px; border: 1px solid transparent;
     background: rgb(var(--surface-input)); color: rgb(var(--color-ink)); outline: none; }
   input:focus { border-color: rgb(var(--color-gold)); }
-  button { margin-top: 18px; width: 100%; font: inherit; font-size: 16px; font-weight: 700; padding: 13px 18px; border: 0; border-radius: 999px;
+  button { margin-top: 16px; width: 100%; font: inherit; font-size: 16px; font-weight: 700; padding: 13px 18px; border: 0; border-radius: 999px;
     background: rgb(var(--color-gold)); color: #0A0A0A; cursor: pointer; }
   button:hover { background: rgb(var(--color-gold-400)); }
   button[disabled] { opacity: .6; cursor: progress; }
@@ -222,6 +223,18 @@ export function renderMaintenancePage(input: { status: MaintenanceStatus; api: s
   .notice[data-tone="ok"] { color: rgb(var(--color-green)); }
   .notice[data-tone="error"] { color: #B42318; }
   .notice:empty { display: none; }
+  .intro p:last-child { margin-bottom: 0; }
+  @media (max-width: 760px) {
+    .card { grid-template-columns: 1fr; gap: 0; }
+    form { padding-left: 0; border-left: 0; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border-faint); }
+    h1 { font-size: 28px; }
+  }
+  @media (max-height: 640px) and (min-width: 761px) {
+    body { padding: 12px 16px; }
+    .card { --pad-card: 22px; }
+    .logo { width: 44px; height: 44px; margin-bottom: 10px; }
+    label { margin-top: 8px; }
+  }
   footer { margin-top: 18px; text-align: center; font-size: 13px; }
   footer strong { color: rgb(var(--color-gold)); }
 </style>
@@ -229,6 +242,7 @@ export function renderMaintenancePage(input: { status: MaintenanceStatus; api: s
 <body>
 <main>
   <div class="card">
+    <section class="intro">
     <picture>
       <source srcset="/brand/peebee-logo-dark.svg" media="(prefers-color-scheme: dark)">
       <img class="logo" src="/brand/peebee-logo-light.svg" alt="Peebee" width="72" height="72">
@@ -237,6 +251,7 @@ export function renderMaintenancePage(input: { status: MaintenanceStatus; api: s
     <h1>We'll be back shortly</h1>
     <p>${escapeHtml(message)}</p>
     ${eta ? `<p class="eta">Expected back by ${escapeHtml(eta)}.</p>` : ""}
+    </section>
     <form id="notify" method="post" action="${escapeHtml(action)}" novalidate>
       <h2>Notify me when it's back</h2>
       <p class="muted">Leave your email and we'll send you one message when the site is open again.</p>
@@ -260,7 +275,7 @@ export function renderMaintenancePage(input: { status: MaintenanceStatus; api: s
     event.preventDefault();
     var button = form.querySelector("button");
     var data = { email: form.email.value, phone: form.phone.value, website: form.website.value };
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())) {
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(data.email.trim())) {
       notice.dataset.tone = "error";
       notice.textContent = "Please enter a valid email address.";
       form.email.focus();

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isExempt, loadStatus, maintenanceResponse, resetMaintenanceMemo, retryAfterSeconds, sha256Hex, type MaintenanceStatus, type StatusDeps } from "./maintenance";
+import { isExempt, loadStatus, maintenanceResponse, renderMaintenancePage, resetMaintenanceMemo, retryAfterSeconds, sha256Hex, type MaintenanceStatus, type StatusDeps } from "./maintenance";
 
 const ON: MaintenanceStatus = { enabled: true, message: "Upgrading <the> shop", eta: "2026-12-16T06:00:00.000Z", bypassHash: "" };
 
@@ -106,4 +106,15 @@ test("Retry-After follows the stated return time, within bounds", () => {
   assert.equal(retryAfterSeconds("2026-12-15T06:00:10Z", now), 60);
   assert.equal(retryAfterSeconds("2026-12-20T06:00:00Z", now), 86400);
   assert.equal(retryAfterSeconds("2026-12-14T06:00:00Z", now), 3600);
+});
+
+test("rendered email check accepts addresses containing the letter s", () => {
+  const html = renderMaintenancePage({ status: { enabled: true, message: "", eta: null, bypassHash: "" } as MaintenanceStatus, api: "https://api.example", nonce: "n" });
+  const src = html.match(/if \(!(\/\^.*\$\/)\.test\(data\.email/)?.[1];
+  assert.ok(src, "email check present");
+  const re = new Function(`return ${src}`)() as RegExp;
+  assert.ok(re.test("xristoinno@gmail.com"));
+  assert.ok(re.test("sales@shop.co.ug"));
+  assert.ok(!re.test("not an email"));
+  assert.ok(!re.test("a@b"));
 });
