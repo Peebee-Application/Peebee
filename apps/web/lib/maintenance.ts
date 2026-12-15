@@ -199,8 +199,10 @@ export function renderMaintenancePage(input: { status: MaintenanceStatus; api: s
   main { width: 100%; max-width: 980px; }
   .card { background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); border-radius: var(--radius-card);
     box-shadow: var(--shadow-card); padding: var(--pad-card);
-    display: grid; grid-template-columns: 1.05fr 1fr; gap: 40px; align-items: center; }
-  .logo { display: block; width: 60px; height: 60px; margin: 0 0 18px; }
+    display: grid; grid-template-columns: 1.05fr 1fr; column-gap: 40px; row-gap: 24px; align-items: start; }
+  .top { grid-column: 1 / -1; display: flex; align-items: center; gap: 18px; padding-bottom: 22px; border-bottom: 1px solid var(--border-faint); }
+  .top h1 { margin: 6px 0 0; }
+  .logo { display: block; width: 60px; height: 60px; margin: 0; flex: none; }
   .pill { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .04em;
     text-transform: uppercase; background: rgb(var(--color-gold) / .14); color: rgb(var(--color-ink)); border: 1px solid rgb(var(--color-gold) / .4); }
   h1 { margin: 14px 0 8px; font-size: 34px; line-height: 1.2; font-weight: 750; letter-spacing: -.01em; }
@@ -225,14 +227,16 @@ export function renderMaintenancePage(input: { status: MaintenanceStatus; api: s
   .notice:empty { display: none; }
   .intro p:last-child { margin-bottom: 0; }
   @media (max-width: 760px) {
-    .card { grid-template-columns: 1fr; gap: 0; }
+    .card { grid-template-columns: 1fr; row-gap: 18px; }
+    .top { gap: 14px; padding-bottom: 18px; }
     form { padding-left: 0; border-left: 0; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border-faint); }
     h1 { font-size: 28px; }
   }
   @media (max-height: 640px) and (min-width: 761px) {
     body { padding: 12px 16px; }
     .card { --pad-card: 22px; }
-    .logo { width: 44px; height: 44px; margin-bottom: 10px; }
+    .logo { width: 44px; height: 44px; }
+    .top { padding-bottom: 14px; }
     label { margin-top: 8px; }
   }
   footer { margin-top: 18px; text-align: center; font-size: 13px; }
@@ -242,13 +246,17 @@ export function renderMaintenancePage(input: { status: MaintenanceStatus; api: s
 <body>
 <main>
   <div class="card">
-    <section class="intro">
+    <header class="top">
     <picture>
       <source srcset="/brand/peebee-logo-dark.svg" media="(prefers-color-scheme: dark)">
-      <img class="logo" src="/brand/peebee-logo-light.svg" alt="Peebee" width="72" height="72">
+      <img class="logo" src="/brand/peebee-logo-light.svg" alt="Peebee" width="60" height="60">
     </picture>
+    <div>
     <span class="pill">Down for maintenance</span>
     <h1>We'll be back shortly</h1>
+    </div>
+    </header>
+    <section class="intro">
     <p>${escapeHtml(message)}</p>
     ${eta ? `<p class="eta">Expected back by ${escapeHtml(eta)}.</p>` : ""}
     </section>
