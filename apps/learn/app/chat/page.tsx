@@ -4,7 +4,7 @@ import type { StudioSchoolChatThread } from "@peebee/shared";
 import { MessageSquare, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { EmptyState, Skeleton, cardCls } from "../../components/ui";
+import { EmptyState, Notice, Skeleton, cardCls } from "../../components/ui";
 import { api } from "../../lib/api";
 import { providerHosted } from "@peebee/shared/provider-path";
 
@@ -20,6 +20,13 @@ function when(iso: string) {
 export default function ChatPage() {
   const [threads, setThreads] = useState<StudioSchoolChatThread[] | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  // Inside Peebee Provider, Online / Offline sets whether learners see the educator as available to chat (migration 0196).
+  const [offline, setOffline] = useState(false);
+
+  useEffect(() => {
+    if (!providerHosted) return;
+    api.studioAvailability().then((a) => setOffline(a.schools > 0 && a.online === false)).catch(() => setOffline(false));
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -51,6 +58,9 @@ export default function ChatPage() {
       {providerHosted ? <header className="pz-head"><div><p className="pz-kicker">Learn</p><h1 className="pz-title">Chat</h1></div></header> : <h1 className="flex items-center gap-2 text-2xl font-black text-ink">
         <MessageSquare className="h-7 w-7 text-gold" aria-hidden /> Chat
       </h1>}
+      {providerHosted && offline && (
+        <Notice tone="info">You're offline, so learners see you as unavailable to chat. Messages they send still arrive here.</Notice>
+      )}
       {threads === null ? (
         <Skeleton className="h-24" />
       ) : unavailable && threads.length === 0 ? (

@@ -30,6 +30,8 @@ export default function ClassroomPage() {
   const [courseId, setCourseId] = useState("");
   const [screenId, setScreenId] = useState("");
   const [autoCues, setAutoCues] = useState(true);
+  // Inside Peebee Provider, Online / Offline says whether the educator is available for live lessons (migration 0196).
+  const [offline, setOffline] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -48,6 +50,11 @@ export default function ClassroomPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!providerHosted) return;
+    api.studioAvailability().then((a) => setOffline(a.schools > 0 && a.online === false)).catch(() => setOffline(false));
+  }, []);
 
   // The courses of the chosen school, across its classes.
   useEffect(() => {
@@ -124,16 +131,20 @@ export default function ClassroomPage() {
       {providerHosted && (
         <div className="ln-stack">
           {!starting && (
-            <Button className="w-full" onClick={() => setStarting(true)} disabled={schools.length === 0 || !settings.liveEnabled}>
+            <Button className="w-full" onClick={() => setStarting(true)} disabled={schools.length === 0 || !settings.liveEnabled || offline}>
               <Play className="h-6 w-6" aria-hidden /> Start a class
             </Button>
           )}
+          {offline && <Notice tone="info">You're offline, so live classes can't be started. Go online to start one. Pre-recorded courses aren't affected.</Notice>}
           <LinkButton href="/screens" variant="secondary" className="w-full">
             <Monitor className="h-6 w-6" aria-hidden /> Screens <ProChip status={pro} />
           </LinkButton>
         </div>
       )}
-      {starting && (
+      {starting && offline && providerHosted && (
+        <Notice tone="info">You're offline, so live classes can't be started. Go online to start one.</Notice>
+      )}
+      {starting && !(offline && providerHosted) && (
         <form onSubmit={start} className={`${cardCls} space-y-4 p-4 sm:p-5`}>
           <h3 className="text-base font-semibold text-ink">Start a class</h3>
           <div className="grid gap-3 sm:grid-cols-2">
