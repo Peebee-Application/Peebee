@@ -124,6 +124,7 @@ export function businessKind(type: ProviderType, account: ProviderProfileAccount
   if (type === "work") return account.fields.find(field => field.key === "kind")?.value === "Company" ? "Work business" : "Independent worker";
   if (type === "merchant") return "Merchant store";
   if (type === "food") return "Food business";
+  if (type === "car") return account.fields.find(field => field.key === "kind")?.value || "Car partner";
   if (type === "learn") {
     const kind = account.fields.find(field => field.key === "kind")?.value;
     return kind === "independent_tutor" ? "Independent tutor" : kind === "academy" ? "Academy" : kind === "college" ? "College" : kind === "training_centre" ? "Training centre" : "Learn school";
