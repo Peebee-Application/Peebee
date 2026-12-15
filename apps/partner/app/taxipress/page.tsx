@@ -8,6 +8,8 @@ import { Accordion } from "../../components/Accordion";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QrScanner } from "../../components/QrScanner";
 import { api, errorMessage } from "../../lib/api";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { InfoBox, PageHeader } from "@peebee/shared/provider-ui";
 
 const REFRESH_MS = 10_000;
 const LOCATION_MS = 30_000;
@@ -67,8 +69,8 @@ export default function TaxipressPage() {
   }, [status]);
 
   return (
-    <div className="space-y-5 px-4 py-5">
-      <header className="flex items-center gap-3">
+    <div className={providerHosted ? "pz-page pc-taxipress" : "space-y-5 px-4 py-5"}>
+      {providerHosted ? <PageHeader kicker="Car · Taxipress" title="Taxipress" /> : <header className="flex items-center gap-3">
         <Link href="/" aria-label="Back to home" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface))] text-ink">
           <ArrowLeft className="h-4 w-4" />
         </Link>
@@ -76,9 +78,10 @@ export default function TaxipressPage() {
           <h1 className="text-2xl font-black text-ink">Taxipress</h1>
           <p className="truncate text-lg text-ink-500">{view?.taxi ? `${view.taxi.plate} · ${view.taxi.seats} seats` : "Seats on your taxi, booked in the app"}</p>
         </div>
-      </header>
+      </header>}
 
-      {error && <p className={errorBox}>{error}</p>}
+      {providerHosted && view?.taxi && <p className="pc-landing-lead">{view.taxi.plate} · {view.taxi.seats} seats</p>}
+      {error && (providerHosted ? <InfoBox tone="error">{error}</InfoBox> : <p className={errorBox}>{error}</p>)}
 
       {!view ? null : !view.ready ? (
         <p className="home-card text-lg text-ink-500">Taxipress isn&apos;t set up yet.</p>

@@ -72,3 +72,24 @@ html:has(.pv-zone)[data-theme="dark"] { --color-cream: 14 14 14; --color-cream-5
 .pc-fuel-pin { display: grid; gap: 4px; justify-items: center; text-align: center; }
 .pc-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: rgb(var(--color-ink-500)); list-style: decimal; }
 @media (min-width: 768px) { .pv-zone .pc-fuel-products { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Taxipress and Parcels inside Provider: legacy controls take the kit's buttons, fields and chips. */
+.pv-zone-content .pc-taxipress :is(button, a).rounded-full.bg-gold,
+.pv-zone-content .pc-relay :is(button, a).rounded-full.bg-gold,
+.pv-zone-content .pc-taxipress button.bg-gold.rounded-xl,
+.pv-zone-content .pc-relay button.bg-gold.rounded-xl { background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold, 20 20 20)); border-radius: 999px; font-weight: 700; box-shadow: none; }
+.pv-zone-content .pc-taxipress button.rounded-full.border,
+.pv-zone-content .pc-relay button.rounded-full.border { border-radius: 999px; background: rgb(var(--surface-card)); }
+.pv-zone-content :is(.pc-taxipress, .pc-relay) input:not([type="checkbox"]):not([type="radio"]) { border-radius: 14px; }
+.pv-zone-content :is(.pc-taxipress, .pc-relay) a[href^="tel:"] { display: none; }
+/* Desktop: the stage board on the left, passengers and the line beside it. */
+@media (min-width: 1100px) {
+  .pv-zone .pc-taxipress > div.space-y-4 { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+  .pv-zone .pc-taxipress > div.space-y-4 > :first-child { grid-row: span 3; }
+}
+@media (min-width: 768px) {
+  .pv-zone .pc-taxipress form.home-card, .pv-zone .pc-taxipress > section.home-card, .pv-zone .pc-taxipress > p.home-card { max-width: 720px; }
+}
+/* Seat-layout and direction choices: gold ring, not a gold fill. */
+.pv-zone-content :is(.pc-taxipress, .pc-relay) button[aria-pressed] { border-radius: 14px; box-shadow: inset 0 0 0 1px var(--border-faint); background: rgb(var(--surface-muted)); color: rgb(var(--color-ink)); }
+.pv-zone-content :is(.pc-taxipress, .pc-relay) button[aria-pressed="true"] { background: rgb(var(--surface-card)); box-shadow: inset 0 0 0 2px rgb(var(--color-gold)); }

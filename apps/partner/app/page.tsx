@@ -41,6 +41,7 @@ function CarLanding() {
   const [last, setLast] = useState<string | null>(null);
   const [jobs, setJobs] = useState<number | null>(null);
   const [ownerRequests, setOwnerRequests] = useState<number | null>(null);
+  const [dealRequests, setDealRequests] = useState<number | null>(null);
   const [rentals, setRentals] = useState<number | null>(null);
   const [taxi, setTaxi] = useState<{ status: string; line: boolean } | null | undefined>(undefined);
   const [relay, setRelay] = useState<string | null | undefined>(undefined);
@@ -60,7 +61,7 @@ function CarLanding() {
   useEffect(() => {
     if (!meReady || !me) return;
     if (driverOk && me.online) api.carDriverJobs().then((r) => setJobs(r.jobs.length)).catch(() => {});
-    if (driverOk) api.dealsMy().then((r) => setOwnerRequests(r.requests.filter((q) => q.status === "pending").length)).catch(() => {});
+    if (driverOk) api.dealsMy().then((r) => setDealRequests(r.requests.filter((q) => q.status === "pending").length)).catch(() => {});
     if (ownerOk) {
       api.carOwnerRides().then((r) => setOwnerRequests((n) => (n ?? 0) + r.rides.filter((x) => x.status === "requested").length)).catch(() => {});
       api.ownerRentals().then((r) => setRentals(r.rentals.filter((x) => x.status === "requested").length)).catch(() => {});
@@ -95,7 +96,7 @@ function CarLanding() {
   }
   if (driverOk || driver !== "none") {
     arms.push({ id: "find-car", href: "/find-car", mode: "driver", title: "Find a car", purpose: "Cars owners offer to drivers, and your requests.", icon: Search,
-      status: driverOk ? count(ownerRequests, "request pending", "requests pending") : null });
+      status: driverOk ? count(dealRequests, "request pending", "requests pending") : null });
   }
   arms.push({ id: "fuel", href: "/fuel", title: "Fuel", purpose: "Fuel vouchers and partner stations.", icon: Fuel });
   arms.push({
