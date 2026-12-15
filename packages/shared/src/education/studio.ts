@@ -260,6 +260,8 @@ export interface StudioSchool {
   contactEmail: string;
   contactPhone: string;
   status: SchoolStatus;
+  /** Whether the school takes new students (the Provider Online / Offline toggle). Missing before migration 0195 means true. */
+  acceptingStudents?: boolean;
   createdAt: string;
   classCount: number;
   courseCount: number;

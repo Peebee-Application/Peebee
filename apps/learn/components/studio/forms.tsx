@@ -1,4 +1,5 @@
 "use client";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 import {
   EDUCATION_STREAMS,
@@ -169,9 +170,12 @@ export function SchoolForm({
         <Field label="Contact email (optional)" htmlFor={`${id}-email`}>
           <input id={`${id}-email`} type="email" maxLength={120} value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} className={controlCls} />
         </Field>
+        {/* Inside Peebee Provider no phone numbers are asked for or shown. */}
+        {!providerHosted && (
         <Field label="Contact phone (optional)" htmlFor={`${id}-phone`}>
           <input id={`${id}-phone`} inputMode="tel" maxLength={40} value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} className={controlCls} />
         </Field>
+        )}
       </div>
       <Field label="About (optional)" htmlFor={`${id}-bio`}>
         <textarea id={`${id}-bio`} rows={3} maxLength={2000} value={bio} onChange={(e) => setBio(e.target.value)} className={controlCls} placeholder="Tell parents and learners who you are and how you teach" />

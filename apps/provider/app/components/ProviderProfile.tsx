@@ -112,17 +112,22 @@ const EDITABLE_LABELS: Record<string, string> = {
   displayName: "Trading name", legalName: "Registered name",
   name: "Business name", cuisine: "Cuisine", description: "Description", address: "Address",
   companyName: "Company name", bio: "About", baseArea: "Based in",
+  tagline: "Tagline", location: "Location",
 };
 /** Labels that read differently in one section. */
-const SECTION_LABELS: Partial<Record<ProviderType, Record<string, string>>> = { work: { displayName: "Name on Work" } };
+const SECTION_LABELS: Partial<Record<ProviderType, Record<string, string>>> = { work: { displayName: "Name on Work" }, learn: { name: "School name" } };
 /** Editable fields that may be left empty. */
-const OPTIONAL_FIELDS = new Set(["cuisine", "description", "address", "bio", "baseArea"]);
+const OPTIONAL_FIELDS = new Set(["cuisine", "description", "address", "bio", "baseArea", "tagline", "location"]);
 
 /** What kind of business this is, in the owner's words: Merchant store, Food business, Work business or Independent worker. */
 export function businessKind(type: ProviderType, account: ProviderProfileAccount) {
   if (type === "work") return account.fields.find(field => field.key === "kind")?.value === "Company" ? "Work business" : "Independent worker";
   if (type === "merchant") return "Merchant store";
   if (type === "food") return "Food business";
+  if (type === "learn") {
+    const kind = account.fields.find(field => field.key === "kind")?.value;
+    return kind === "independent_tutor" ? "Independent tutor" : kind === "academy" ? "Academy" : kind === "college" ? "College" : kind === "training_centre" ? "Training centre" : "Learn school";
+  }
   return `${SERVICE_META[type].label} business`;
 }
 
@@ -147,6 +152,10 @@ function BusinessCard({ type, account, onChanged }: { type: ProviderType; accoun
       if (type === "work") await api.updateProviderWork(account.id, {
         displayName: values.displayName?.trim(), ...(values.companyName !== undefined ? { companyName: values.companyName.trim() } : {}),
         bio: values.bio?.trim() ?? "", baseArea: values.baseArea?.trim() ?? "",
+      });
+      // Learn: PATCH /v1/education/studio/schools/:id (owner only). Never a phone number.
+      if (type === "learn") await api.studioUpdateSchool(account.id, {
+        name: values.name?.trim(), tagline: values.tagline?.trim() ?? "", bio: values.bio?.trim() ?? "", location: values.location?.trim() ?? "",
       });
       setEditing(false); onChanged();
     } catch (cause) { setError(message(cause)); } finally { setBusy(false); }

@@ -392,6 +392,13 @@ export function educationMethods(request: RequestFn) {
     async studioSchools() {
       return request<{ ok: true; schools: StudioSchool[] }>("/v1/education/studio/schools");
     },
+    /** Learn availability (Provider Online / Offline toggle): whether the educator's schools take new students. */
+    async studioAvailability() {
+      return request<{ ok: true; accepting: boolean; schools: number; ready: boolean }>("/v1/education/studio/availability");
+    },
+    async studioSetAvailability(accepting: boolean) {
+      return request<{ ok: true; accepting: boolean; schools: number; ready: boolean }>("/v1/education/studio/availability", { method: "PUT", body: JSON.stringify({ accepting }) });
+    },
     async studioSchool(id: string) {
       return request<{ ok: true; school: StudioSchool }>(`/v1/education/studio/schools/${encodeURIComponent(id)}`);
     },

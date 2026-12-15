@@ -637,6 +637,10 @@ learnRoutes.post("/courses/:id/enroll", async (c) => {
     if (creator) return fail(c, { status: 409, error: "creator_checkout", message: "Open this course's learning page to accept an invitation, enroll or review its current purchase offer." });
   }
   if (school.owner_id === user.sub) return fail(c, { status: 400, error: "own_course", message: "This is your own course. You can already open it." });
+  // The school's owner paused new students (Provider Online / Offline toggle, migration 0195).
+  if (school.accepting_students != null && Number(school.accepting_students) === 0) {
+    return fail(c, { status: 409, error: "not_accepting", message: "This school isn't taking new students right now." });
+  }
 
   if (settings.prerequisitesEnabled) {
     const rules = await courseRules(String(course.id));
