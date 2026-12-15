@@ -260,7 +260,7 @@ export function renderMaintenancePage(input: { status: MaintenanceStatus; api: s
     event.preventDefault();
     var button = form.querySelector("button");
     var data = { email: form.email.value, phone: form.phone.value, website: form.website.value };
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())) {
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(data.email.trim())) {
       notice.dataset.tone = "error";
       notice.textContent = "Please enter a valid email address.";
       form.email.focus();
