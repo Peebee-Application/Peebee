@@ -90,7 +90,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <AuthGate>
         <ProviderZoneShell service="car" context={mode === "driver" ? "Car · Driver" : "Car · Owner"} items={items} availability={availability}>
           <ServiceBanner />
-          <ModeSwitch />
+          {/* The landing lists both roles' arms, so the Driver / Owner switch only appears on inner screens. */}
+          {pathname !== "/" && <ModeSwitch />}
           <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate>
         </ProviderZoneShell>
       </AuthGate>

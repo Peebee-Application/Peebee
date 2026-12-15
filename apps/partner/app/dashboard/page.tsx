@@ -25,7 +25,7 @@ export default function HomePage() {
   const { me, meReady, mode } = useAuth();
   if (!meReady) return null;
   return (
-    <div className="space-y-4 px-4 py-5">
+    <div className={providerHosted ? undefined : "space-y-4 px-4 py-5"}>
       {mode === "driver" ? <DriverHome /> : <OwnerHome />}
       {me && !me.vehicles.length && mode === "owner" && me.ownerStatus === "approved" && null}
     </div>
