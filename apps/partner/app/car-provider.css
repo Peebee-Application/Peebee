@@ -64,3 +64,11 @@ html:has(.pv-zone)[data-theme="dark"] { --color-cream: 14 14 14; --color-cream-5
 .pc-find-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 @media (min-width: 1100px) { .pv-zone .pc-find-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .pc-find-card .pv-button { margin-top: auto; }
+
+/* Fuel, Taxipress, Parcels: kit tabs and layout pieces. */
+.pc-fuel-tabs, .pc-arm-tabs { display: flex; }
+.pc-fuel-products { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pc-fuel-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.pc-fuel-pin { display: grid; gap: 4px; justify-items: center; text-align: center; }
+.pc-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: rgb(var(--color-ink-500)); list-style: decimal; }
+@media (min-width: 768px) { .pv-zone .pc-fuel-products { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
