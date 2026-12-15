@@ -54,6 +54,7 @@ html:has(.pv-zone)[data-theme="dark"] { --color-cream: 14 14 14; --color-cream-5
 .pc-arms { gap: 10px; }
 .pc-arms .pc-arm { align-items: flex-start; text-align: left; cursor: pointer; }
 .pc-arms .pc-arm .pv-well { flex: none; }
+.pc-arms .pc-arm .pv-row-text small { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .pc-arm-status { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .pc-arm--quiet { background: transparent; box-shadow: inset 0 0 0 1px var(--border-faint); }
 .pc-landing-foot { margin-top: 4px; }
