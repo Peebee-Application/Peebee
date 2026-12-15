@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, ChevronDown, ChevronRight, CircleHelp, FileText, LogOut, Plus, Settings, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { PROVIDER_TYPES, type ProviderDirectory, type ProviderType } from "@peebee/shared/provider-workspaces";
 import { AccountLogin } from "@peebee/shared/account-login";
+import { PasskeyLogin } from "./components/PasskeyLogin";
 import { AccountGoogleButton } from "@peebee/shared/account-google";
 import { endServerPractice, discardPracticeSession, isUserVerified, PRACTICE_MODE_STORAGE_KEY, type AuthUser } from "@peebee/shared";
 import { prepareProviderIdentity } from "@peebee/shared/provider-path";
@@ -111,7 +112,7 @@ export default function ProviderHome() {
     setToken(result.token);
     const next = new URLSearchParams(window.location.search).get("next");
     const destination = next?.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? new URL(next, window.location.origin) : null;
-    if (destination?.origin === window.location.origin && (destination.pathname === "/onboarding" || destination.pathname === "/settings" || PROVIDER_TYPES.some(type => destination.pathname.split("/")[1] === type.key))) {
+    if (destination?.origin === window.location.origin && (destination.pathname === "/onboarding" || destination.pathname === "/identity" || destination.pathname === "/settings" || PROVIDER_TYPES.some(type => destination.pathname.split("/")[1] === type.key))) {
       window.location.assign(destination.href);
       return;
     }
@@ -133,7 +134,7 @@ export default function ProviderHome() {
     description="One account for every service you provide on Peebee."
     login={async (identifier, password) => acceptSession(await api.providerLogin(identifier, password))}
     register={async input => acceptSession(await api.register({...input, role: "customer"}))}
-    renderGoogle={onNotice => <AccountGoogleButton signIn={googleSignIn} variant="pill" onNotice={onNotice} />} />;
+    renderGoogle={onNotice => <><PasskeyLogin accept={acceptSession} /><AccountGoogleButton signIn={googleSignIn} variant="pill" onNotice={onNotice} /></>} />;
 
   const loaded = !!directory && !!user;
   const selected = loaded ? view.service : null;
@@ -294,6 +295,7 @@ function AccountView({ user, directory, busy, onRefresh, onSignOut }: { user: Au
           <StatusChip label={verified ? "Verified" : "Action needed"} tone={verified ? "approved" : "pending"} /><ChevronRight size={18} aria-hidden className="pv-chevron" />
         </Link>
         <div className="pv-card pv-rows">
+          <a href="/identity" className="pv-row"><span className="pv-well"><ShieldCheck size={20} aria-hidden /></span><span className="pv-row-text"><strong>Provider identity</strong><small>ID, live selfie and passkeys</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></a>
           <Link href="/settings" className="pv-row"><span className="pv-well"><Settings size={20} aria-hidden /></span><span className="pv-row-text"><strong>Settings</strong><small>Appearance, language and notifications</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
           <Link href="/help" className="pv-row"><span className="pv-well"><CircleHelp size={20} aria-hidden /></span><span className="pv-row-text"><strong>Help &amp; support</strong></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
           <button type="button" className="pv-row" disabled={busy} onClick={onRefresh}><span className="pv-well"><RefreshCw size={20} aria-hidden /></span><span className="pv-row-text"><strong>Refresh businesses</strong></span></button>

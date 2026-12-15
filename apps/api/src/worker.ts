@@ -1,3 +1,4 @@
+import { cleanIdentity } from "./identity/routes.js";
 import app from "./app.js";
 import { setAiBinding, type AiBinding } from "./ai/binding.js";
 import { setD1Binding, type D1Database } from "./db/client.js";
@@ -83,6 +84,7 @@ function heartbeatJobs(worldOn: boolean, sandboxOn: boolean): SweepJob[] {
     { name: "Wallet top-up sweep", lane: "every", run: () => runOrBackoff("Wallet top-up sweep failed:", () => sweepPendingTopups(), (result) => { const row = result as { checked: number }; if (row.checked > 0) console.log("Wallet top-up sweep:", JSON.stringify(result)); }) },
     { name: "Stuck funding release sweep", lane: "every", run: () => runOrBackoff("Stuck funding release sweep failed:", () => sweepStuckFunding(), (result) => console.log("Stuck funding release sweep:", JSON.stringify(result))) },
     { name: "Unpaid assignment release sweep", lane: "every", run: () => runOrBackoff("Unpaid assignment release sweep failed:", () => sweepUnpaidAssignments(), (result) => console.log("Unpaid assignment release sweep:", JSON.stringify(result))) },
+    { name: "Provider identity retention", lane: "rotating", run: () => runOrBackoff("Identity cleanup failed", cleanIdentity) },
     { name: "Learning job recovery", lane: "rotating", run: () => runOrBackoff("Learning job recovery failed", () => sweepLearningJobs()) },
     { name: "Food hours sweep", lane: "rotating", run: () => runOrBackoff("Food hours sweep failed:", () => sweepFoodHours()) },
     { name: "Service payment sweep", lane: "rotating", run: () => runOrBackoff("Service payment sweep failed:", () => sweepServicePayments()) },
