@@ -8,6 +8,8 @@ import { ActiveRide } from "../../components/ActiveRide";
 import { PlaceSearch, type FoundPlace } from "../../components/PlaceSearch";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { PageHeader } from "@peebee/shared/provider-ui";
 
 const ugx = (n: number) => `UGX ${Number(n).toLocaleString("en-UG")}`;
 const field = "min-h-12 w-full rounded-xl border border-[var(--border-faint)] px-3";
@@ -86,7 +88,8 @@ export default function TripsPage() {
   }
 
   return (
-    <div className="space-y-5 px-4 py-5">
+    <div className={providerHosted ? "pz-page pc-trips" : "space-y-5 px-4 py-5"}>
+      {providerHosted && <PageHeader kicker="Car · Driver" title="Trips" />}
       <TabBar label="Carpool" active={tab} onChange={setTab} tabs={[{ id: "trips", label: "My trips", icon: Bus, count: trips.length }, { id: "publish", label: "Publish", icon: Plus }]} />
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
       {notice && <p className="text-lg font-medium text-green">{notice}</p>}
