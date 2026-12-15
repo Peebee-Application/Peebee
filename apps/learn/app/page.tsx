@@ -11,6 +11,8 @@ import { api, errorMessage } from "../lib/api";
 import { LearningCreatorLink } from "@peebee/shared/learning-creator-link";
 import { useLearnAuth } from "../lib/auth-context";
 import { STREAM_UI, plural } from "../lib/streams";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { Badge, ButtonLink, Card, EmptyState as KitEmptyState, FilterSearchBar, InfoBox, ListRow, ListRows, PageHeader, SectionTitle, SkeletonCards, Stat, Stats } from "@peebee/shared/provider-ui";
 
 function greeting() {
   const hour = new Date().getHours();
@@ -19,6 +21,144 @@ function greeting() {
 
 
 export default function HomePage() {
+  return providerHosted ? <HostedHome /> : <StandaloneHome />;
+}
+
+/**
+ * Learn home inside Peebee Provider. Desktop: pv-cols-main-side — the next step, the stream filter and the educator's
+ * schools in the main column; studio numbers, setup checklist and tools in the side column. Tablet and phone stack.
+ */
+function HostedHome() {
+  const { user, activeStream, setActiveStream } = useLearnAuth();
+  const [schools, setSchools] = useState<StudioSchool[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setSchools((await api.studioSchools()).schools);
+    } catch (err) {
+      setSchools([]);
+      setError(errorMessage(err));
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const totals = useMemo(() => {
+    const list = schools ?? [];
+    return {
+      schools: list.length,
+      classes: list.reduce((n, s) => n + s.classCount, 0),
+      courses: list.reduce((n, s) => n + s.courseCount, 0),
+      published: list.reduce((n, s) => n + s.publishedCourseCount, 0),
+      lessons: list.reduce((n, s) => n + s.lessonCount, 0),
+    };
+  }, [schools]);
+  const q = query.trim().toLowerCase();
+  const streamSchools = (schools ?? []).filter((s) => s.streams.includes(activeStream) && (!q || s.name.toLowerCase().includes(q)));
+  const firstName = user?.name.split(" ")[0] ?? "there";
+  const first = schools?.[0];
+  const steps = [
+    { done: totals.schools > 0, label: "Create your school", hint: "Name it and choose who you teach", href: "/schools?new=1" },
+    { done: totals.classes > 0, label: "Add a class or masterclass", hint: "Pick the level and the syllabus", href: first ? '/schools/' + first.id + '?new=1' : "/schools?new=1" },
+    { done: totals.courses > 0, label: "Create a course", hint: "A subject taught in that class", href: first ? '/schools/' + first.id : "/schools" },
+    { done: totals.lessons > 0, label: "Add modules and lessons", hint: "Build the syllabus, lesson by lesson", href: first ? '/schools/' + first.id : "/schools" },
+    { done: totals.published > 0, label: "Publish", hint: "Make the course visible to learners", href: first ? '/schools/' + first.id : "/schools" },
+  ];
+  const next = steps.find((s) => !s.done);
+  const doneCount = steps.filter((s) => s.done).length;
+
+  return (
+    <div className="pz-page">
+      <PageHeader kicker={greeting() + ", " + firstName} title="Learn" actions={<ButtonLink href="/classroom" variant="primary"><Radio className="h-5 w-5" aria-hidden /> Host a live class</ButtonLink>} />
+      <LearningCreatorLink api={api} href="/create" label="AI-assisted course authoring" />
+      {error && <InfoBox tone="error" action={<button type="button" className="pv-button pv-button--sm" onClick={() => void load()}>Try again</button>}>{error}</InfoBox>}
+
+      <div className="pv-cols-main-side">
+        <div className="pv-col">
+          {schools !== null && next && (
+            <Card className="pv-card--stack">
+              <p className="pv-kicker">Next step · {doneCount}/{steps.length}</p>
+              <h2 className="text-xl font-bold text-ink">{totals.schools === 0 ? "Create your school" : next.label}</h2>
+              <p className="text-ink-500">{next.hint}</p>
+              <div className="pv-actions"><ButtonLink href={next.href} variant="primary">{totals.schools === 0 ? <><Plus className="h-5 w-5" aria-hidden /> Create your school</> : <>{next.label} <ArrowRight className="h-5 w-5" aria-hidden /></>}</ButtonLink></div>
+            </Card>
+          )}
+          <SectionTitle title="Your schools" action={<Link href="/schools" className="pv-link">See all</Link>} />
+          {/* One filter-search bar: the learning streams as tabs, plus search by school name. */}
+          <FilterSearchBar
+            tabs={EDUCATION_STREAMS.map((stream) => ({ id: stream.id, label: STREAM_UI[stream.id].title }))}
+            activeId={activeStream}
+            onSelect={(id) => setActiveStream(id as EducationStream)}
+            query={query}
+            onQueryChange={setQuery}
+            placeholder="Search schools"
+            ariaLabel="Learning streams"
+          />
+          <p className="text-ink-500">{STREAM_UI[activeStream].audience}</p>
+          {schools === null ? (
+            <SkeletonCards count={2} />
+          ) : streamSchools.length === 0 ? (
+            <KitEmptyState icon={<SchoolIcon />} title={totals.schools === 0 ? "No school yet" : q ? "No schools match" : 'None teach ' + STREAM_UI[activeStream].title}
+              action={totals.schools === 0 || !q ? <ButtonLink href="/schools?new=1" variant="primary"><Plus className="h-5 w-5" aria-hidden /> Create a school</ButtonLink> : undefined}>
+              {totals.schools === 0 ? "Takes about a minute." : q ? "Try another name or stream." : "Add it to a school or start a new one."}
+            </KitEmptyState>
+          ) : (
+            <ul className="ln-schools">
+              {streamSchools.slice(0, 6).map((school) => (
+                <li key={school.id}>
+                  <Link href={'/schools/' + school.id} className="pv-card block overflow-hidden">
+                    <LearnThumb src={api.learnArtUrl("school", school.id)} />
+                    <div className="ln-stack p-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="min-w-0 truncate text-lg font-bold text-ink">{school.name}</h3>
+                        {school.status === "suspended" ? <Badge tone="red">Suspended</Badge> : school.acceptingEnrolment === false ? <Badge tone="gold">Enrolment closed</Badge> : null}
+                      </div>
+                      <p className="text-ink-500">{plural(school.classCount, "class", "classes")} · {plural(school.courseCount, "course")} · {plural(school.lessonCount, "lesson")}</p>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="pv-col">
+          <SectionTitle title="Studio at a glance" />
+          <Stats>
+            <Stat label="Schools" value={schools === null ? "–" : totals.schools} />
+            <Stat label="Classes" value={schools === null ? "–" : totals.classes} />
+            <Stat label="Live courses" value={schools === null ? "–" : totals.published + "/" + totals.courses} />
+            <Stat label="Lessons" value={schools === null ? "–" : totals.lessons} />
+          </Stats>
+          {schools !== null && next && (
+            <>
+              <SectionTitle title="Get your first course live" />
+              <ListRows>
+                {steps.map((step) => (
+                  <ListRow key={step.label} href={step.href}
+                    icon={step.done ? <CheckCircle2 className="text-green" aria-label="Done" /> : <Circle aria-label="To do" />}
+                    title={step.label} subtitle={step.hint}
+                    trailing={step === next ? <Badge tone="gold">Next</Badge> : undefined} chevron={!step.done} />
+                ))}
+              </ListRows>
+            </>
+          )}
+          <SectionTitle title="Tools" />
+          <ListRows>
+            <ListRow href="/classroom" icon={<Radio />} title="Live classes" subtitle="Host a class with a join code" chevron />
+            <ListRow href="/chat" icon={<MessageSquare />} title="Chat" subtitle="Messages from learners and parents" chevron />
+            <ListRow href="/streams" icon={<Eye />} title="Preview" subtitle="See what learners see" chevron />
+            <ListRow href="/business" icon={<Sparkles />} title="Business settings" subtitle="Your schools and sandbox" chevron />
+          </ListRows>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StandaloneHome() {
   const { user, activeStream, setActiveStream } = useLearnAuth();
   const [schools, setSchools] = useState<StudioSchool[] | null>(null);
   const [error, setError] = useState<string | null>(null);

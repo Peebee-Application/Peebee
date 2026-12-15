@@ -4,8 +4,9 @@ import type { StudioSchoolChatThread } from "@peebee/shared";
 import { MessageSquare, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { EmptyState, Skeleton, cardCls } from "../../components/ui";
+import { EmptyState, Notice, Skeleton, cardCls } from "../../components/ui";
 import { api } from "../../lib/api";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 const POLL_MS = 15000;
 
@@ -19,6 +20,13 @@ function when(iso: string) {
 export default function ChatPage() {
   const [threads, setThreads] = useState<StudioSchoolChatThread[] | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  // Inside Peebee Provider, Online / Offline sets whether learners see the educator as available to chat (migration 0196).
+  const [offline, setOffline] = useState(false);
+
+  useEffect(() => {
+    if (!providerHosted) return;
+    api.studioAvailability().then((a) => setOffline(a.schools > 0 && a.online === false)).catch(() => setOffline(false));
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -46,10 +54,13 @@ export default function ChatPage() {
   }, []);
 
   return (
-    <div className="space-y-4 pb-6">
-      <h1 className="flex items-center gap-2 text-2xl font-black text-ink">
+    <div className={providerHosted ? "pz-page" : "space-y-4 pb-6"}>
+      {providerHosted ? <header className="pz-head"><div><p className="pz-kicker">Learn</p><h1 className="pz-title">Chat</h1></div></header> : <h1 className="flex items-center gap-2 text-2xl font-black text-ink">
         <MessageSquare className="h-7 w-7 text-gold" aria-hidden /> Chat
-      </h1>
+      </h1>}
+      {providerHosted && offline && (
+        <Notice tone="info">You're offline, so learners see you as unavailable to chat. Messages they send still arrive here.</Notice>
+      )}
       {threads === null ? (
         <Skeleton className="h-24" />
       ) : unavailable && threads.length === 0 ? (
@@ -57,7 +68,7 @@ export default function ChatPage() {
       ) : threads.length === 0 ? (
         <EmptyState icon={MessageSquare} title="No messages yet" body="Learners, parents and others can message your school from the Peebee app. Their messages appear here." />
       ) : (
-        <ul className="space-y-2">
+        <ul className={providerHosted ? "ln-threads" : "space-y-2"}>
           {threads.map((t) => (
             <li key={`${t.schoolId}-${t.customerId}`}>
               <Link href={`/chat/${encodeURIComponent(t.schoolId)}/${encodeURIComponent(t.customerId)}`} className={`${cardCls} flex min-h-20 items-center gap-3 p-3`}>

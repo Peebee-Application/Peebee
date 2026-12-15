@@ -10,6 +10,7 @@ import { api, errorMessage } from "../../lib/api";
 import { ProChip, ProUpgrade } from "../../components/ProNotice";
 import { useTvAccess } from "../../lib/pro";
 import { useStudioSettings } from "../../lib/studio-config";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 export default function ClassroomPage() {
   const router = useRouter();
@@ -29,6 +30,8 @@ export default function ClassroomPage() {
   const [courseId, setCourseId] = useState("");
   const [screenId, setScreenId] = useState("");
   const [autoCues, setAutoCues] = useState(true);
+  // Inside Peebee Provider, Online / Offline says whether the educator is available for live lessons (migration 0196).
+  const [offline, setOffline] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -47,6 +50,11 @@ export default function ClassroomPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!providerHosted) return;
+    api.studioAvailability().then((a) => setOffline(a.schools > 0 && a.online === false)).catch(() => setOffline(false));
+  }, []);
 
   // The courses of the chosen school, across its classes.
   useEffect(() => {
@@ -91,19 +99,22 @@ export default function ClassroomPage() {
   const freeScreens = devices.filter((d) => !d.sessionId);
 
   return (
-    <div className="space-y-5 pb-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-2xl font-black text-ink"><Radio className="h-7 w-7 text-gold" aria-hidden /> Live</h1>
+    <div className={providerHosted ? "pz-page" : "space-y-5 pb-6"}>
+      {/* Inside Peebee Provider: pv-cols-main-side — sessions in the main column; starting a class and screens beside them. */}
+      <header className={providerHosted ? "pz-head" : "flex flex-wrap items-end justify-between gap-3"}>
+        {providerHosted ? <div><p className="pz-kicker">Learn</p><h1 className="pz-title">Live</h1></div> : <h1 className="flex items-center gap-2 text-2xl font-black text-ink"><Radio className="h-7 w-7 text-gold" aria-hidden /> Live</h1>}
+        {!providerHosted && (
         <div className="flex w-full flex-wrap gap-2">
-          <LinkButton href="/screens" variant="secondary">
-            <Monitor className="h-6 w-6" aria-hidden /> Screens <ProChip status={pro} />
-          </LinkButton>
-          {!starting && (
-            <Button className="flex-1" onClick={() => setStarting(true)} disabled={schools.length === 0 || !settings.liveEnabled}>
-              <Play className="h-6 w-6" aria-hidden /> Start a class
-            </Button>
-          )}
-        </div>
+            <LinkButton href="/screens" variant="secondary">
+              <Monitor className="h-6 w-6" aria-hidden /> Screens <ProChip status={pro} />
+            </LinkButton>
+            {!starting && (
+              <Button className="flex-1" onClick={() => setStarting(true)} disabled={schools.length === 0 || !settings.liveEnabled}>
+                <Play className="h-6 w-6" aria-hidden /> Start a class
+              </Button>
+            )}
+          </div>
+        )}
       </header>
 
       {pro && <ProUpgrade status={pro} />}
@@ -115,7 +126,25 @@ export default function ClassroomPage() {
         </Notice>
       )}
 
-      {starting && (
+      <div className={providerHosted ? "pv-cols-main-side ln-live" : "contents"}>
+      <div className={providerHosted ? "pv-col ln-aside" : "contents"}>
+      {providerHosted && (
+        <div className="ln-stack">
+          {!starting && (
+            <Button className="w-full" onClick={() => setStarting(true)} disabled={schools.length === 0 || !settings.liveEnabled || offline}>
+              <Play className="h-6 w-6" aria-hidden /> Start a class
+            </Button>
+          )}
+          {offline && <Notice tone="info">You're offline, so live classes can't be started. Go online to start one. Pre-recorded courses aren't affected.</Notice>}
+          <LinkButton href="/screens" variant="secondary" className="w-full">
+            <Monitor className="h-6 w-6" aria-hidden /> Screens <ProChip status={pro} />
+          </LinkButton>
+        </div>
+      )}
+      {starting && offline && providerHosted && (
+        <Notice tone="info">You're offline, so live classes can't be started. Go online to start one.</Notice>
+      )}
+      {starting && !(offline && providerHosted) && (
         <form onSubmit={start} className={`${cardCls} space-y-4 p-4 sm:p-5`}>
           <h3 className="text-base font-semibold text-ink">Start a class</h3>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -171,6 +200,8 @@ export default function ClassroomPage() {
         </form>
       )}
 
+      </div>
+      <div className={providerHosted ? "pv-col ln-main" : "contents"}>
       {sessions === null ? (
         <Skeleton className="h-28" />
       ) : sessions.length === 0 ? (
@@ -216,6 +247,8 @@ export default function ClassroomPage() {
           )}
         </>
       )}
+      </div>
+      </div>
     </div>
   );
 }

@@ -363,7 +363,7 @@ export function educationMethods(request: RequestFn) {
     // School messages (learner or parent side, and teacher side). Calls reuse /v1/calls with a schoolId.
     // ----------------------------------------------------
     async schoolChat(schoolId: string) {
-      return request<{ ok: true; schoolName: string; schoolOwnerId: string } & SchoolChatConversation>(`/v1/education/messages/schools/${encodeURIComponent(schoolId)}`);
+      return request<{ ok: true; schoolName: string; schoolOwnerId: string; availableToChat?: boolean } & SchoolChatConversation>(`/v1/education/messages/schools/${encodeURIComponent(schoolId)}`);
     },
     async sendSchoolChat(schoolId: string, body: string) {
       return request<{ ok: true; id: string }>(`/v1/education/messages/schools/${encodeURIComponent(schoolId)}`, { method: "POST", body: JSON.stringify({ body }) });
@@ -391,6 +391,20 @@ export function educationMethods(request: RequestFn) {
     },
     async studioSchools() {
       return request<{ ok: true; schools: StudioSchool[] }>("/v1/education/studio/schools");
+    },
+    /** Learn availability (Provider Online / Offline toggle): whether the educator is available for chat and live lessons. */
+    async studioAvailability() {
+      return request<{ ok: true; online: boolean; acceptingEnrolment: boolean; schools: number; ready: boolean }>("/v1/education/studio/availability");
+    },
+    async studioSetAvailability(online: boolean) {
+      return request<{ ok: true; online: boolean; acceptingEnrolment: boolean; schools: number; ready: boolean }>("/v1/education/studio/availability", { method: "PUT", body: JSON.stringify({ online }) });
+    },
+    /** Learn "Accepting enrolment": separate from online / offline. */
+    async studioEnrolment() {
+      return request<{ ok: true; acceptingEnrolment: boolean; schools: { id: string; name: string; status: string; acceptingEnrolment: boolean }[]; ready: boolean }>("/v1/education/studio/enrolment");
+    },
+    async studioSetEnrolment(accepting: boolean, schoolId?: string) {
+      return request<{ ok: true; acceptingEnrolment: boolean; schools: { id: string; name: string; status: string; acceptingEnrolment: boolean }[]; ready: boolean }>("/v1/education/studio/enrolment", { method: "PUT", body: JSON.stringify({ accepting, ...(schoolId ? { schoolId } : {}) }) });
     },
     async studioSchool(id: string) {
       return request<{ ok: true; school: StudioSchool }>(`/v1/education/studio/schools/${encodeURIComponent(id)}`);

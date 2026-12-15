@@ -702,6 +702,10 @@ classroomRoutes.post("/sessions", async (c) => {
   const school = schoolId ? await one("SELECT * FROM edu_schools WHERE id = ? AND owner_id = ?", [schoolId, user.sub]) : null;
   if (!school) return notFound(c, "school");
   if (school.status === "suspended") return fail(c, { status: 403, error: "school_suspended", message: "This school has been suspended." });
+  // Offline (shared Provider Online / Offline toggle, migration 0196): the educator isn't available for live lessons.
+  if (school.available_online != null && Number(school.available_online) === 0) {
+    return fail(c, { status: 409, error: "offline", message: "You're offline. Go online to start a live class." });
+  }
 
   let deviceId: string | null = null;
   if (d.screenDeviceId) {

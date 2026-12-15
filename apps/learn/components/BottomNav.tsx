@@ -1,6 +1,7 @@
 "use client";
 
-import { GraduationCap, Home, MessageSquare, UserRound, Video } from "lucide-react";
+import { GraduationCap, Home, LifeBuoy, MessageSquare, UserRound, Video } from "lucide-react";
+import { providerHosted } from "@peebee/shared/provider-path";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -26,26 +27,36 @@ function useUnreadMessages(): boolean {
   return unread;
 }
 
-export function BottomNav() {
-  const pathname = usePathname();
+/** Learn's sections. Inside Peebee Provider, Account lives only on the Provider hub and Help joins the gold track. */
+export function useLearnTabs() {
   const moduleOn = useModules();
   const unread = useUnreadMessages();
-
-  const tabs = filterByModule([
+  return filterByModule([
     { href: "/", label: "Home", icon: Home },
     { href: "/schools", label: "Schools", icon: GraduationCap },
     { href: "/classroom", label: "Live", icon: Video, module: "learn.live" },
-    { href: "/chat", label: "Chat", icon: MessageSquare },
-    { href: "/account", label: "Account", icon: UserRound },
-  ], moduleOn);
+    { href: "/chat", label: "Chat", icon: MessageSquare, badge: unread },
+    ...(providerHosted ? [{ href: "/help", label: "Help", icon: LifeBuoy }] : [{ href: "/account", label: "Account", icon: UserRound }]),
+  ], moduleOn).map(({ href, label, icon, badge }) => ({ href, label, icon, ...(badge ? { badge } : {}) }));
+}
+
+export function isTabActive(href: string, pathname: string) {
+  const owned = href === "/schools" && ["/classes", "/courses", "/business"].some((p) => pathname.startsWith(p));
+  return href === "/" ? pathname === "/" : owned || pathname.startsWith(href);
+}
+
+/** learn.peebee.online on its own keeps this bottom bar. */
+export function BottomNav() {
+  const pathname = usePathname();
+  const tabs = useLearnTabs();
+  const unread = tabs.some((t) => t.href === "/chat" && t.badge);
 
   return (
     <nav aria-label="Primary navigation" className="customer-nav fixed inset-x-0 bottom-3 z-40 px-3 pointer-events-none pb-[env(safe-area-inset-bottom)]">
       <div className="mx-auto flex max-w-lg items-center justify-center">
         <ul className="customer-nav-capsule pointer-events-auto flex w-full items-stretch justify-around gap-1 rounded-[24px] p-1.5">
           {tabs.map((tab) => {
-            const owned = tab.href === "/schools" && (pathname.startsWith("/classes") || pathname.startsWith("/courses"));
-            const active = tab.href === "/" ? pathname === "/" : owned || pathname.startsWith(tab.href);
+            const active = isTabActive(tab.href, pathname);
             const Icon = tab.icon;
             return (
               <li key={tab.href} className="flex-1">

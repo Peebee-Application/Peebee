@@ -10,9 +10,13 @@ import { PracticeModeFrame, usePracticeModeActive } from "@peebee/shared/practic
 import { FlaskConical } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { AvailabilityAdapter } from "@peebee/shared/provider-ui";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ProviderZoneShell } from "@peebee/shared/provider-zone-shell";
+import { api } from "../lib/api";
 import { useLearnAuth } from "../lib/auth-context";
-import { BottomNav } from "./BottomNav";
+import { BottomNav, isTabActive, useLearnTabs } from "./BottomNav";
 import { BrandLogo } from "./BrandLogo";
 
 const PUBLIC_PAGES = ["/login", "/signup", "/forgot-password"];
@@ -22,6 +26,39 @@ const UNGATED_PAGES = ["/verify/confirmed"];
 // Full-screen account screens drawn by the shared AuthScene (same as every
 // other Peebee app), so they skip the app header and page padding.
 const AUTH_SCENE_PAGES = [...PUBLIC_PAGES, "/verify", ...UNGATED_PAGES];
+
+type Availability = { online: boolean; acceptingEnrolment: boolean; schools: number; ready: boolean };
+
+/** Learn's adapter for the shared Online / Offline toggle: Online means the educator is available for chat and live lessons. */
+function useLearnAvailability(enabled: boolean): AvailabilityAdapter | null {
+  const [state, setState] = useState<Availability | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      setState(await api.studioAvailability());
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, []);
+  useEffect(() => {
+    if (!enabled) return;
+    void load();
+  }, [enabled, load]);
+  return useMemo<AvailabilityAdapter | null>(() => {
+    if (!enabled || (!state && !failed)) return null;
+    if (!state) return { online: null, setOnline: async () => { await load(); } };
+    return {
+      online: state.online,
+      setOnline: async (next) => {
+        await api.studioSetAvailability(next);
+        await load();
+      },
+      lockedReason: state.schools === 0 ? "Create a school to set whether you are available for chat and live lessons." : null,
+      offlineNote: "Learners see you as unavailable for chat, and live lessons can't be started. Pre-recorded courses keep selling and playing, and enrolment follows your Accepting enrolment switch.",
+    };
+  }, [enabled, state, failed, load]);
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -33,6 +70,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isUngated = UNGATED_PAGES.includes(pathname);
   const verified = isUserVerified(user);
   const isMeetingRoom = pathname.startsWith("/live/") && pathname !== "/live";
+  const tabs = useLearnTabs();
+  const availability = useLearnAvailability(providerHosted && !!user && verified);
 
   // Signed out → sign in. Signed in but phone/email not confirmed yet → verify
   // it (same identity check as the other Peebee apps).
@@ -56,6 +95,18 @@ export function AppShell({ children }: { children: ReactNode }) {
     exitPracticeMode("learner");
     window.location.reload();
   };
+
+  if (providerHosted) {
+    // Inside Peebee Provider: the Provider header, drawer, gold-track navigation (black Home / Provider toggle) and
+    // desktop rail, with the shared Online / Offline toggle. Account lives only on the Provider hub.
+    const items = tabs.map(({ href, label, icon }) => ({ href, label, icon, active: isTabActive(href, pathname) }));
+    return (
+      <ProviderZoneShell service="learn" context="Learn · Educator Studio" items={items} nav={!isMeetingRoom} availability={availability}>
+        <PracticeModeFrame onExit={handleExitPractice} label="Educator Sandbox" />
+        <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate>
+      </ProviderZoneShell>
+    );
+  }
 
   return (
     <div className="min-h-dvh bg-cream text-ink">

@@ -13,6 +13,7 @@ import { api, errorMessage } from "../../../lib/api";
 import { useLearnAuth } from "../../../lib/auth-context";
 import { useStudioSettings } from "../../../lib/studio-config";
 import { STREAM_UI, plural } from "../../../lib/streams";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 export default function SchoolPage() {
   const { id } = useParams<{ id: string }>();
@@ -95,6 +96,9 @@ export default function SchoolPage() {
   }
 
   if (classes === null) return <Skeleton className="h-64" />;
+  // Inside Peebee Provider: pv-cols-main-side — classes and masterclasses in the main column; the school summary,
+  // its actions, notices and forms in the side column (from 1100px). Phone and tablet stack summary first.
+  const hosted = providerHosted;
   if (!school) {
     return (
       <div className="space-y-4">
@@ -105,8 +109,10 @@ export default function SchoolPage() {
   }
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className={hosted ? "pz-page" : "space-y-5 pb-6"}>
       <Crumbs items={[{ label: "Schools", href: "/schools" }, { label: school.name }]} />
+      <div className={hosted ? "pv-cols-main-side ln-school-detail" : "contents"}>
+      <div className={hosted ? "pv-col ln-aside" : "contents"}>
 
       <header className={`${cardCls} space-y-3 p-4 sm:p-5`}>
         <CoverPicker kind="school" id={school.id} maxMb={settings.maxCoverMb} disabled={!canBuild} />
@@ -183,6 +189,8 @@ export default function SchoolPage() {
         />
       )}
 
+      </div>
+      <div className={hosted ? "pv-col ln-main" : "contents"}>
       <section aria-labelledby="classes-heading" className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h3 id="classes-heading" className="text-base font-semibold text-ink">
@@ -257,6 +265,8 @@ export default function SchoolPage() {
           </Button>
         </section>
       )}
+      </div>
+      </div>
     </div>
   );
 }

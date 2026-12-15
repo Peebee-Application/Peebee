@@ -4,7 +4,7 @@ import type { LearnSettings } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
-import { hasTable } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { creditWallet } from "../wallet/service.js";
 import { chargeAndPayOut } from "./payments.js";
@@ -123,6 +123,13 @@ export async function offersForCourse(courseId: string, schoolId: string): Promi
 
 export const salesLearnRoutes = new Hono();
 
+/** True when the school switched off "Accepting enrolment" (migration 0196; missing column = accepting). Online / offline does not affect this. */
+async function schoolPausedForNewStudents(schoolId: string): Promise<boolean> {
+  if (!(await hasColumn("edu_schools", "accepting_enrolment"))) return false;
+  const row = await one("SELECT accepting_enrolment FROM edu_schools WHERE id = ?", [schoolId]);
+  return row != null && Number(row.accepting_enrolment) === 0;
+}
+
 const notReady = (c: Parameters<typeof fail>[0]) => fail(c, { status: 503, error: "upgrade_pending", message: "This isn't available yet. Try again shortly." });
 
 salesLearnRoutes.post("/courses/:id/quote", async (c) => {
@@ -160,6 +167,7 @@ salesLearnRoutes.post("/bundles/:id/buy", async (c) => {
 
   const bundle = await one("SELECT b.*, s.owner_id, s.status AS school_status FROM edu_bundles b JOIN edu_schools s ON s.id = b.school_id WHERE b.id = ? AND b.status = 'published'", [c.req.param("id")]);
   if (!bundle || bundle.school_status !== "active") return notFound(c, "bundle");
+  if (await schoolPausedForNewStudents(String(bundle.school_id))) return fail(c, { status: 409, error: "not_accepting", message: "This school isn't taking new students right now." });
   if (bundle.owner_id === user.sub) return fail(c, { status: 400, error: "own_bundle", message: "This is your own bundle." });
   const price = Number(bundle.price_ugx);
   if (price > 0 && !settings.paidCoursesEnabled) return fail(c, { status: 503, error: "paid_courses_off", message: "Paid courses aren't available right now." });
@@ -195,6 +203,7 @@ salesLearnRoutes.post("/plans/:id/subscribe", async (c) => {
 
   const plan = await one("SELECT p.*, s.owner_id, s.status AS school_status FROM edu_plans p JOIN edu_schools s ON s.id = p.school_id WHERE p.id = ? AND p.status = 'published'", [c.req.param("id")]);
   if (!plan || plan.school_status !== "active") return notFound(c, "pass");
+  if (await schoolPausedForNewStudents(String(plan.school_id))) return fail(c, { status: 409, error: "not_accepting", message: "This school isn't taking new students right now." });
   if (plan.owner_id === user.sub) return fail(c, { status: 400, error: "own_plan", message: "This is your own school." });
   const price = Number(plan.price_ugx);
   if (price > 0 && !settings.paidCoursesEnabled) return fail(c, { status: 503, error: "paid_courses_off", message: "Paid courses aren't available right now." });
