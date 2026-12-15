@@ -2510,6 +2510,13 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async reviewPickup(id:string,action:"platform"|"return_store"|"proportional"|"item_discount"){
       return request<{ok:boolean}>("/v1/admin/settings/bundle-issues/"+id,{method:"POST",body:JSON.stringify({action})});
     },
+    getProviderIdentity: (sandbox=false) => request<{
+      settings: Record<string, string | boolean | number | string[]>;
+      ready: boolean; world: string; configured: {veriff:boolean;aws:boolean}; cost:number;
+      checks: {id:string;user_id:string;name:string;kind:string;vendor:string;state:string;reason:string|null;flag:string|null;created_at:number}[];
+    }>("/v1/admin/settings/provider-identity"+(sandbox?"?sandbox=1":"")),
+    saveProviderIdentity: (settings: Record<string,unknown>) => request<{ok:boolean}>("/v1/admin/settings/provider-identity",{method:"PUT",body:JSON.stringify(settings)}),
+    reviewProviderIdentity: (id:string,action:string,note:string,sandbox=false) => request<{ok:boolean}>("/v1/admin/settings/provider-identity/"+encodeURIComponent(id)+(sandbox?"?sandbox=1":""),{method:"POST",body:JSON.stringify({action,note})}),
     async getSettings() {
       const res = await request<{ settings: DeliverySettings }>("/v1/settings");
       const available = res.settings.modules?.available;

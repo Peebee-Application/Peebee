@@ -1,3 +1,5 @@
+import { gate, policy } from "../identity/policy.js";
+import { db } from "../db/client.js";
 import { executeBatch } from "../db/client.js";
 import { hasColumn } from "../lib/schema.js";
 
@@ -8,6 +10,11 @@ export const PAID_ESCROW = "orders.payment_rail = 'escrow' AND EXISTS (SELECT 1 
 export async function assignAvailableRider(
   orderId: string, riderId: string, nextStage: string, outOfRange: boolean, environment: string,
 ): Promise<boolean> {
+  const identity = await policy();
+  if ((identity.enabled && identity.mandatory) || (identity.sandbox && identity.sandboxMandatory)) {
+    const amount = identity.highValue ? (await db.execute({sql:"SELECT COALESCE(final_total,estimated_total) amount FROM orders WHERE id=?",args:[orderId]})).rows[0]?.amount : 0;
+    if (await gate(riderId, "rider", false, Number(amount), environment === "sandbox" ? "sandbox" : "live")) return false;
+  }
   const clearLocation = await hasColumn("orders", "rider_location_updated_at")
     ? ", rider_lat = NULL, rider_lng = NULL, rider_location_updated_at = NULL" : "";
   const changes = await executeBatch([

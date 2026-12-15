@@ -1,3 +1,11 @@
+import { gate, blocked, policy } from "../identity/policy.js";
+import { hasColumn as identityColumn } from "../lib/schema.js";
+async function gasCheck(table: "fuel_station_managers" | "fuel_pump_attendants", id: string) {
+  const p = await policy();
+  if (!(p.enabled && p.mandatory) && !(p.sandbox && p.sandboxMandatory)) return false;
+  const owner = await identityColumn(table,"user_id") ? (await db.execute({sql:"SELECT user_id FROM "+table+" WHERE id=?",args:[id]})).rows[0]?.user_id : null;
+  return gate(String(owner ?? ""), "gas", true);
+}
 import bcrypt from "bcryptjs";
 import type { Context, Next } from "hono";
 import { SignJWT, jwtVerify } from "jose";
@@ -108,6 +116,7 @@ export async function requireAttendant(c: Context, next: Next) {
   if (!row || row.outlet_id !== token.outletId || row.status === "suspended" || row.commission_status !== "approved") {
     return unauthorized(c);
   }
+  if (c.req.path.endsWith("/toggle-duty") && (await c.req.json().catch(() => null))?.onDuty && await gasCheck("fuel_pump_attendants", row.id)) return blocked(c);
   c.set("gasActor", { kind: "attendant", id: row.id, outletId: row.outlet_id, name: row.full_name });
   await next();
 }
@@ -122,6 +131,7 @@ export async function requireManager(c: Context, next: Next) {
   });
   const row = res.rows[0] as unknown as { id: string; outlet_id: string; full_name: string; status: string } | undefined;
   if (!row || row.outlet_id !== token.outletId || row.status !== "active") return unauthorized(c);
+  if (c.req.method !== "GET" && /\/(prices|commission|payout-accounts|withdrawals)$/.test(c.req.path) && await gasCheck("fuel_station_managers", row.id)) return blocked(c);
   c.set("gasActor", { kind: "manager", id: row.id, outletId: row.outlet_id, name: row.full_name });
   await next();
 }

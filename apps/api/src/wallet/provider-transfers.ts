@@ -1,3 +1,4 @@
+import { gate, blocked } from "../identity/policy.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
@@ -276,6 +277,8 @@ providerTransferRoutes.post("/wallet/provider-transfers", requireAuth, async (c)
   }
 
   const environment = await getPlatformEnvironment();
+  const service = ({relay:"rider",taxipress:"rider",education:"learn",service:"work",talent:"work"} as Record<string,string>)[parsed.data.providerType] ?? parsed.data.providerType;
+  if (await gate(user.sub, service, true)) return blocked(c);
   const source = await findProviderSource(user.sub, parsed.data.providerType, parsed.data.providerId, environment);
   if (!source) return c.json({ error: "provider_wallet_access_denied", message: "You do not have permission to move funds from that provider wallet." }, 403);
   if (source.providerType === "merchant" && (await getSetting("merchant_withdrawals_frozen")) === "1") {
