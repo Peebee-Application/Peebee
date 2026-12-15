@@ -3,6 +3,8 @@ import { ProviderZone } from "@peebee/shared/provider-host";
 import "@peebee/shared/provider-host.css";
 import '@peebee/shared/auth.css';
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
+import "@peebee/shared/provider-chrome.css";
 import Script from "next/script";
 import { AppShell } from "../components/AppShell";
 import { CallOverlay } from "../components/CallOverlay";
@@ -11,8 +13,16 @@ import { ServiceWorkerRegister } from "../components/ServiceWorkerRegister";
 import { AuthProvider } from "../lib/auth-context";
 import { CallsProvider } from "../lib/calls-context";
 import "./globals.css";
+import "@peebee/shared/provider-zone-content.css";
+import "./car-provider.css";
 import { DataRefresh } from "@peebee/shared/data-refresh";
 import { ServerPracticeFrame } from "@peebee/shared/practice-ui";
+
+// Roboto, the Provider heading font.
+const roboto = localFont({ src: "../../customer/lib/fonts/roboto/Roboto.ttf", weight: "100 900", style: "normal", display: "swap", variable: "--font-page-title" });
+
+// Inside Peebee Provider, Car follows Provider Appearance.
+const PROVIDER_THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem("peebee-provider-theme");var d=p==="dark"||(p!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",d?"dark":"light");}catch(e){}})();`;
 
 const THEME_INIT_SCRIPT = `
 (function () {
@@ -48,10 +58,10 @@ export const viewport: Viewport = { themeColor: "#000000", viewportFit: "cover" 
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={providerHosted ? roboto.variable : undefined} suppressHydrationWarning>
       <body className="min-h-dvh bg-cream text-ink">
         <Script id="theme-init" strategy="beforeInteractive">
-          {THEME_INIT_SCRIPT}
+          {providerHosted ? PROVIDER_THEME_INIT_SCRIPT : THEME_INIT_SCRIPT}
         </Script>
         <ServiceWorkerRegister />
         <ServerPracticeFrame />

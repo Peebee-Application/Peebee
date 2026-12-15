@@ -8,11 +8,71 @@ import { useModules } from "../lib/modules";
 import { BrandLogo } from "./BrandLogo";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useMemo } from "react";
+import type { AvailabilityAdapter } from "@peebee/shared/provider-ui";
+import { Tabs } from "@peebee/shared/provider-ui";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ProviderZoneShell } from "@peebee/shared/provider-zone-shell";
 import { useAuth } from "../lib/auth-context";
-import { useResolvedTheme } from "../lib/theme";
+import { api } from "../lib/api";
 import { AuthGate } from "./AuthGate";
-import { BottomNav } from "./BottomNav";
+import { BottomNav, isTabActive, useCarTabs } from "./BottomNav";
 import { ServiceBanner } from "./ServiceBanner";
+import { useResolvedTheme } from "../lib/theme";
+
+function currentPosition(): Promise<{ lat: number; lng: number } | undefined> {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(undefined);
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => resolve(undefined),
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
+  });
+}
+
+/** Car's adapter for the shared Online / Offline toggle: the driver's car_driver_state.online, the same state as the
+ *  "Go online" button on the driver Home. Online means the driver gets ride requests and can take rides. It does not
+ *  change self-drive listings (each car's Listed / Paused switch) or which cars are offered to drivers. */
+function useCarAvailability(): AvailabilityAdapter | null {
+  const { user, me, meReady, refreshMe } = useAuth();
+  return useMemo<AvailabilityAdapter | null>(() => {
+    if (!providerHosted || !user || !meReady) return null;
+    if (!me) return { online: null, setOnline: async () => { await refreshMe(); } };
+    const driver = me.driverStatus === "approved";
+    const hasCar = me.assignedVehicles.length > 0;
+    return {
+      online: driver ? me.online : false,
+      setOnline: async (next) => {
+        const position = next ? await currentPosition() : undefined;
+        await api.carDriverOnline(next, position);
+        await refreshMe();
+        window.dispatchEvent(new Event("peebee-car-availability"));
+      },
+      lockedReason: !driver
+        ? me.ownerStatus === "approved" || me.ownerStatus === "pending"
+          ? "Online / Offline is for drivers taking ride requests. Your self-drive listings and cars offered to drivers keep their own switches in Business settings."
+          : "Get approved as a driver to go online for ride requests."
+        : !hasCar
+          ? "No approved car is assigned to you yet, so you can't go online."
+          : null,
+      offlineNote: "You're offline, so you won't get new ride requests. Self-drive bookings for your listed cars and rides already under way aren't affected.",
+    };
+  }, [user, me, meReady, refreshMe]);
+}
+
+/** Driver / Owner switch, which the standalone header carries; inside Provider it sits at the top of the content. */
+function ModeSwitch() {
+  const { mode, setMode, me } = useAuth();
+  if (!me) return null;
+  const both = me.ownerStatus !== "none" && me.driverStatus !== "none";
+  if (!both) return null;
+  return (
+    <div className="pc-mode">
+      <Tabs ariaLabel="Switch between driver and owner" activeId={mode} onSelect={(v) => setMode(v === "owner" ? "owner" : "driver")} tabs={[{ id: "driver", label: "Driver" }, { id: "owner", label: "Owner" }]} />
+    </div>
+  );
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -21,6 +81,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const activeTheme = useResolvedTheme();
   const isDarkMode = activeTheme === "dark";
   const bare = pathname === "/login";
+  const tabs = useCarTabs();
+  const availability = useCarAvailability();
+
+  if (providerHosted && !bare) {
+    const items = tabs.map(({ href, label, icon }) => ({ href, label, icon, active: isTabActive(href, pathname) }));
+    return (
+      <AuthGate>
+        <ProviderZoneShell service="car" context={mode === "driver" ? "Car · Driver" : "Car · Owner"} items={items} availability={availability}>
+          <ServiceBanner />
+          <ModeSwitch />
+          <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate>
+        </ProviderZoneShell>
+      </AuthGate>
+    );
+  }
 
   return (
     <AuthGate>
