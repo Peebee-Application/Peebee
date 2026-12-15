@@ -189,7 +189,34 @@ const car: Builder = async (userId) => {
  to layer its onboarding details on the Provider profile.
  * Learn, Car, Rider, Pharmacy and Fuel plug in the same way in their own rounds.
  */
-export const PROFILE_SECTIONS: Partial<Record<ProviderType, Builder>> = { merchant, food, work, learn, car };
+/** Rider details come from the rider record (rider onboarding). Never phone numbers (momo, alt, emergency, chairman contact). */
+const rider: Builder = async (userId) => {
+  if (!(await tablesExist(["riders"]))) return [];
+  // SELECT * keeps older databases working where later columns are not there yet.
+  const row = (await db.execute({ sql: "SELECT * FROM riders WHERE user_id = ?", args: [userId] })).rows[0];
+  if (!row) return [];
+  const name = [text(row.first_name), text(row.last_name)].filter(Boolean).join(" ") || "Independent worker";
+  const stage = [text(row.stage_name), text(row.stage_address)].filter(Boolean).join(", ");
+  const rating = row.rating == null ? "" : Number(row.rating).toFixed(1);
+  const subscription = text(row.pro_status) || text(row.subscription_status);
+  const fields = [
+    { key: "name", label: "Rider name", value: name },
+    { key: "kind", label: "Account type", value: "Independent worker" },
+    { key: "riderCode", label: "Rider code", value: text(row.rider_code) },
+    { key: "vehicle", label: "Vehicle", value: text(row.vehicle_info) },
+    { key: "area", label: "Area", value: text(row.area) },
+    { key: "stage", label: "Stage", value: stage },
+    { key: "home", label: "Home", value: text(row.home_address) },
+    { key: "bio", label: "About", value: text(row.bio) },
+    { key: "rating", label: "Rating", value: rating },
+    { key: "verification", label: "Verification", value: Number(row.verified) === 1 ? "Verified" : "Not verified yet" },
+    { key: "availability", label: "Available for jobs", value: Number(row.is_online) === 1 ? "Online" : "Offline" },
+    { key: "subscription", label: "Subscription", value: subscription ? label(subscription) : "" },
+  ].filter(field => field.value);
+  return [{ id: String(userId), name, status: Number(row.verified) === 1 ? "approved" : "pending", membership: "owner", fields }];
+};
+
+export const PROFILE_SECTIONS: Partial<Record<ProviderType, Builder>> = { merchant, food, work, learn, car, rider };
 
 export async function providerProfile(userId: string, environment: "live" | "sandbox"): Promise<ProviderProfile | null> {
   const row = (await db.execute({

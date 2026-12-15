@@ -1,4 +1,5 @@
 "use client";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 import { ApiError, observeNotificationSnapshot } from "@peebee/shared";
 
@@ -119,7 +120,7 @@ export default function JobsHomePage() {
   // an empty jobs list they can't actually do anything with yet.
   const ready = isRiderProfileComplete(rider) && !!rider?.verified && subscriptionOk;
   useEffect(() => {
-    if (loaded && !ready) router.replace("/account");
+    if (loaded && !ready) router.replace(providerHosted ? "/business" : "/account");
   }, [loaded, ready, router]);
 
   async function toggleOnline() {

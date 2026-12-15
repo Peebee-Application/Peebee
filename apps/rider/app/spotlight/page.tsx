@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, errorMessage, getStoredToken } from "../../lib/api";
 import { compressImage } from "../../lib/image-compress";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000").replace(/\/$/, "");
 
@@ -61,7 +62,7 @@ export default function DriverSpotlightPost() {
 
   if (enabled === null) return <div className="p-8 text-center text-sm text-ink-500" aria-busy="true">Loading…</div>;
   if (!enabled) {
-    return <div className="space-y-3 px-6 py-16 text-center"><Megaphone className="mx-auto h-10 w-10 text-gold" aria-hidden /><h1 className="text-lg font-bold text-ink">Spotlight is not open for drivers yet</h1><Link href="/account" className="inline-block rounded-full bg-gold px-6 py-3 text-sm font-bold text-ink-gold">Back to account</Link></div>;
+    return <div className="space-y-3 px-6 py-16 text-center"><Megaphone className="mx-auto h-10 w-10 text-gold" aria-hidden /><h1 className="text-lg font-bold text-ink">Spotlight is not open for drivers yet</h1><Link href={providerHosted ? "/business" : "/account"} className="inline-block rounded-full bg-gold px-6 py-3 text-sm font-bold text-ink-gold">Back to account</Link></div>;
   }
   return (
     <form onSubmit={post} className="space-y-4 px-4 pb-24 pt-4">

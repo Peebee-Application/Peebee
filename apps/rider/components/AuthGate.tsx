@@ -4,11 +4,12 @@ import { isRiderProfileComplete, isUserVerified } from "@peebee/shared";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useAuth } from "../lib/auth-context";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 const PUBLIC_PATHS = ["/login", "/forgot-password"];
 // Always reachable for a signed-in rider even before they're fully set up —
 // otherwise they could never reach the screens that get them there.
-const ALWAYS_ALLOWED_PATHS = ["/account", "/verify"];
+const ALWAYS_ALLOWED_PATHS = ["/account", "/business", "/verify"];
 // Reachable no matter the auth state at all — this is where the emailed
 // "Verify Email Address" link redirects to, and the person clicking it may
 // be signed out here (different device/browser than where they signed up).
@@ -38,7 +39,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     if (user && isPublic) router.replace("/");
     if (user && needsVerification) router.replace("/verify");
     if (verifiedButOnVerifyPage) router.replace("/");
-    if (user && needsProfile) router.replace("/account");
+    if (user && needsProfile) router.replace(providerHosted ? "/business" : "/account");
   }, [isUngated, ready, user, isPublic, needsVerification, verifiedButOnVerifyPage, needsProfile, router]);
 
   if (isUngated) return <>{children}</>;

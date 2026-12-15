@@ -26,6 +26,7 @@ import { useAuth } from "../../../lib/auth-context";
 import { useTranslate } from "../../../lib/i18n";
 import { formatUgx } from "../../../lib/order-display";
 import { useLivePolling } from "../../../lib/use-live-polling";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 type PendingEdit = { originalName: string; substituteName: string; priceDelta: number };
 
@@ -807,7 +808,7 @@ export default function JobDetailPage() {
       {lugandaAudioEnabled && items.length > 0 && (
         lugandaAudioRequiresPro && !isProSubscriptionCurrent(rider) ? (
           <Link
-            href="/account#rider-pro"
+            href={providerHosted ? "/business#rider-pro" : "/account#rider-pro"}
             className="flex items-center gap-2 rounded-full border border-gold bg-gold/10 px-4 py-2 text-sm font-bold text-ink"
           >
             <Crown className="h-4 w-4 text-gold" strokeWidth={2} aria-hidden />

@@ -122,6 +122,7 @@ const OPTIONAL_FIELDS = new Set(["cuisine", "description", "address", "bio", "ba
 /** What kind of business this is, in the owner's words: Merchant store, Food business, Work business or Independent worker. */
 export function businessKind(type: ProviderType, account: ProviderProfileAccount) {
   if (type === "work") return account.fields.find(field => field.key === "kind")?.value === "Company" ? "Work business" : "Independent worker";
+  if (type === "rider") return "Independent worker";
   if (type === "merchant") return "Merchant store";
   if (type === "food") return "Food business";
   if (type === "car") return account.fields.find(field => field.key === "kind")?.value || "Car partner";

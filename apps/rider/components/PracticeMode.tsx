@@ -14,6 +14,7 @@ import { FlaskConical } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PracticeModeFrame, PracticePromptDialog } from "@peebee/shared/practice-ui";
 import { api } from "../lib/api";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 const ROLE_LABELS: Record<PracticeRole, string> = {
   customer: "customer", rider: "rider", restaurant: "restaurant", merchant: "merchant", gas: "fuel attendant", learner: "learner",
@@ -37,14 +38,14 @@ export function PracticeModeGuard({ role, pathname }: { role: PracticeRole; path
   useEffect(() => {
     if (!isPracticeMode()) return;
     if (pathname === "/practice") { window.location.replace(providerPath(practiceStartPath(role))); return; }
-    api.getSettings().then(({ settings }) => { if (!settings.practiceModeEnabled) { exitPracticeMode(role); window.location.replace(providerPath("/account")); } }).catch(() => undefined);
+    api.getSettings().then(({ settings }) => { if (!settings.practiceModeEnabled) { exitPracticeMode(role); window.location.replace(providerPath(providerHosted ? "/business" : "/account")); } }).catch(() => undefined);
   }, [pathname, role]);
   return null;
 }
 
 /** Blue screen border + "Practice mode" tab (shared); its X leaves practice. */
 export function PracticeModeBanner({ role }: { role: PracticeRole }) {
-  async function exit() { const completed = isPracticeJourneyComplete(role); exitPracticeMode(role); if (completed) await api.completePractice(role).catch(() => undefined); window.location.replace(providerPath("/account")); }
+  async function exit() { const completed = isPracticeJourneyComplete(role); exitPracticeMode(role); if (completed) await api.completePractice(role).catch(() => undefined); window.location.replace(providerPath(providerHosted ? "/business" : "/account")); }
   return <PracticeModeFrame onExit={exit} />;
 }
 

@@ -1,0 +1,16 @@
+/*
+ * Rider inside Peebee Provider (provider.peebee.online/rider). Loaded after Rider's globals.css and the shared
+ * provider-zone-content.css. Everything is scoped to html:has(.pv-zone) / .pv-zone, so rider.peebee.online keeps its look.
+ */
+html:has(.pv-zone) { --color-cream: 247 243 238; --color-cream-50: 247 243 238; --color-cream-100: 241 238 228; --cream: 247 243 238; }
+html:has(.pv-zone)[data-theme="dark"] { --color-cream: 14 14 14; --color-cream-50: 14 14 14; --color-cream-100: 26 26 26; --cream: 14 14 14; }
+@media (prefers-color-scheme: dark) {
+  html:has(.pv-zone):not([data-theme="light"]) { --color-cream: 14 14 14; --color-cream-50: 14 14 14; --color-cream-100: 26 26 26; --cream: 14 14 14; }
+}
+
+/* Legacy Rider cards (home-card) take the kit card. */
+.pv-zone-content .home-card { background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); border-radius: 20px; box-shadow: var(--shadow-card); padding: 16px; }
+.pv-zone-content :is(button, a)[class*="min-h-14"], .pv-zone-content :is(button, a)[class*="min-h-16"] { min-height: 48px; font-size: 16px; }
+.pv-zone-content h1 { font-size: 28px; line-height: 1.15; }
+
+.pr-stack { display: grid; gap: 14px; align-content: start; min-width: 0; }

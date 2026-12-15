@@ -1,7 +1,8 @@
 "use client";
 
 import { observeNotificationSnapshot } from "@peebee/shared";
-import { Briefcase, MessageCircle, PiggyBank, User, Wallet } from "lucide-react";
+import { Briefcase, Fuel, LifeBuoy, MessageCircle, PiggyBank, Settings, User, Wallet } from "lucide-react";
+import { providerHosted } from "@peebee/shared/provider-path";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -21,6 +22,31 @@ const BASE_TABS: { href: string; labelKey: TranslationKey; icon: LucideIcon }[] 
 ];
 
 const UNREAD_POLL_MS = 15000;
+
+/** Rider's sections inside Peebee Provider: Account lives only on the Provider hub, Help joins the gold track. */
+export function useRiderTabs() {
+  const t = useTranslate();
+  const [showSavingsTab, setShowSavingsTab] = useState(false);
+  useEffect(() => {
+    if (!providerHosted) return;
+    api.getSettings().then(({ settings }) => setShowSavingsTab(settings.vslaFeaturePlacement === "bottom_nav_tab")).catch(() => {});
+  }, []);
+  const tabs: Tab[] = [
+    { href: "/", label: t("nav_jobs"), icon: Briefcase },
+    { href: "/chat", label: t("nav_chat"), icon: MessageCircle },
+    { href: "/wallet", label: t("nav_wallet"), icon: Wallet },
+  ];
+  if (showSavingsTab) tabs.push({ href: "/savings", label: "RSLA", icon: PiggyBank });
+  tabs.push({ href: "/fuel", label: "Fuel", icon: Fuel });
+  tabs.push({ href: "/business", label: "Business", icon: Settings });
+  tabs.push({ href: "/help", label: "Help", icon: LifeBuoy });
+  return tabs;
+}
+
+export function isRiderTabActive(href: string, pathname: string) {
+  if (href === "/") return pathname === "/" || pathname.startsWith("/jobs") || pathname.startsWith("/active");
+  return pathname.startsWith(href);
+}
 
 export function BottomNav() {
   const pathname = usePathname();

@@ -4,6 +4,7 @@ import { Loader2, Pause, Volume2 } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { api } from "../lib/api";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 type Status = "idle" | "loading" | "playing" | "error";
 
@@ -58,7 +59,7 @@ export function LugandaListPlayer({ orderId }: { orderId: string }) {
         )}
         {status === "error" ? "Couldn't load Luganda audio" : status === "playing" ? "Playing…" : "Listen in Luganda"}
       </button>
-      <Link href="/account#luganda-voice" className="text-xs font-semibold text-ink-500 underline">
+      <Link href={providerHosted ? "/business#luganda-voice" : "/account#luganda-voice"} className="text-xs font-semibold text-ink-500 underline">
         Change voice
       </Link>
     </div>
