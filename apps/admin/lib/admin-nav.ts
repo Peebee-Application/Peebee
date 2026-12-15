@@ -42,6 +42,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/orders", label: "Orders", icon: Package, hint: "Parcels, shopping, rides, food" },
       { href: "/support-chat", label: "Support chat", icon: MessageCircle, hint: "Website chat: AI assistant and your team", keywords: "live chat helpdesk customers inbox ai agent handoff", visible: can("chat.view_support") },
       { href: "/settings/services", label: "Services", icon: Power, hint: "Every module, on or off in Live and in Practice", keywords: "pause enable modules clusters features live practice" },
+      { href: "/settings/website-maintenance", label: "Website maintenance", icon: Power, hint: "Maintenance page on peebee.online", keywords: "maintenance website offline down notify back peebee.online", visible: can("settings.manage") },
       { href: "/settings/app-updates", label: "App updates", icon: Smartphone, hint: "Send fixes to the Android app without a new APK", keywords: "android apk ota over the air update version rollback mobile capacitor", visible: can("settings.manage") },
       { href: "/practice", label: "Practice", icon: FlaskConical, hint: "The simulated world for every app", keywords: "demo sandbox sample data training simulate", visible: can("settings.manage") },
       {

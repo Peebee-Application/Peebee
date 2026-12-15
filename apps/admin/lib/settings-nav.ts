@@ -71,6 +71,13 @@ export const SETTINGS_LINKS: SettingsLink[] = [
     icon: Power,
   },
   {
+    href: "/settings/website-maintenance",
+    label: "Website maintenance",
+    description: "Put peebee.online into maintenance, with a \"notify me when it's back\" email list.",
+    icon: Power,
+    show: (role) => hasPermission(role, "settings.manage"),
+  },
+  {
     href: "/settings/app-updates",
     label: "App updates",
     description: "Send fixes to the Android app without a new APK: see the published versions, choose the live one, roll back.",
