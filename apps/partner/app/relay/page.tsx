@@ -11,7 +11,7 @@ import { QrScanner } from "../../components/QrScanner";
 import { RelayTimeline } from "../../components/RelayTimeline";
 import { api, errorMessage } from "../../lib/api";
 import { providerHosted } from "@peebee/shared/provider-path";
-import { InfoBox, PageHeader } from "@peebee/shared/provider-ui";
+import { Badge, Button, Card, EmptyState, Field, IconButton, InfoBox, ListRow, ListRows, PageHeader, SectionTitle } from "@peebee/shared/provider-ui";
 import { useCalls } from "../../lib/calls-context";
 
 const ugx = (n: number) => `UGX ${Number(n).toLocaleString("en-UG")}`;
@@ -117,7 +117,20 @@ export default function RelayPage() {
 
       {!loaded ? null : operator?.status === "approved" ? (
         <>
-          {relayWallet?.personalWalletActivationAvailable && (!relayWallet.personalWalletActive || relayWallet.providerWalletTransfersEnabled) && <section className="home-card space-y-3">
+          {relayWallet?.personalWalletActivationAvailable && (!relayWallet.personalWalletActive || relayWallet.providerWalletTransfersEnabled) && providerHosted && <Card className="pv-card--stack pc-arm-form">
+            <div>
+              <p className="text-lg font-bold text-ink">Matatu work wallet</p>
+              <p className="text-ink-500">Parcel earnings stay separate from your optional personal wallet.</p>
+              <p className="mt-2 text-2xl font-black tabular-nums text-ink">{ugx(relayWallet.balance)}</p>
+              {walletNotice && <InfoBox tone="success" className="mt-2">{walletNotice}</InfoBox>}
+            </div>
+            {!relayWallet.personalWalletActive
+              ? <Button variant="primary" block disabled={walletBusy} onClick={() => void activatePersonalWallet()}>{walletBusy ? "Activating…" : "Activate personal wallet"}</Button>
+              : relayWallet.providerWalletTransfersEnabled
+                ? <form onSubmit={moveToPersonalWallet} className="pc-stack" style={{ gap: 8 }}><Field label="Amount to move (UGX)"><input required inputMode="numeric" value={transferAmount} onChange={(e) => setTransferAmount(e.target.value.replace(/\D/g, ""))} placeholder={"Available: " + ugx(relayWallet.balance)} /></Field><Button type="submit" variant="primary" block disabled={walletBusy || !transferAmount || Number(transferAmount) > relayWallet.balance}>{walletBusy ? "Moving funds…" : "Move to personal wallet"}</Button></form>
+                : <p className="text-ink-500">Transfers to your personal wallet are temporarily unavailable.</p>}
+          </Card>}
+          {relayWallet?.personalWalletActivationAvailable && (!relayWallet.personalWalletActive || relayWallet.providerWalletTransfersEnabled) && !providerHosted && <section className="home-card space-y-3">
             <div>
               <h2 className="text-xl font-bold">Matatu work wallet</h2>
               <p className="mt-1 text-base text-ink-500">Parcel earnings stay separate from your optional personal wallet.</p>
@@ -133,7 +146,7 @@ export default function RelayPage() {
           <OperatorBoard />
         </>
       ) : operator?.status === "pending" ? (
-        <section className="home-card space-y-1">
+        providerHosted ? <Card className="pv-card--stack"><div><Badge tone="gold" dot>Waiting for approval</Badge></div><p className="text-ink-500">{operator.vehicle_plate} · {operator.route_code ?? operator.route_name ?? "Route"}. We&apos;ll notify you once you&apos;re approved.</p></Card> : <section className="home-card space-y-1">
           <h2 className="flex items-center gap-2 font-bold text-ink">
             <Clock className="h-4 w-4 text-gold" /> Waiting for approval
           </h2>
@@ -142,12 +155,12 @@ export default function RelayPage() {
           </p>
         </section>
       ) : operator?.status === "suspended" ? (
-        <section className="home-card space-y-1">
+        providerHosted ? <InfoBox tone="error" title="Account suspended">You can&apos;t carry relay parcels right now. Contact Peebee support.</InfoBox> : <section className="home-card space-y-1">
           <h2 className="font-bold text-ink">Account suspended</h2>
           <p className="text-lg text-ink-500">You can&apos;t carry relay parcels right now. Contact Peebee support.</p>
         </section>
       ) : !enabled ? (
-        <section className="home-card">
+        providerHosted ? <EmptyState icon={<Package />} title="Relay parcels aren&apos;t available yet" /> : <section className="home-card">
           <p className="text-lg text-ink-500">Relay parcels aren&apos;t available yet.</p>
         </section>
       ) : (
@@ -183,10 +196,38 @@ function ApplyForm({ routes, onDone }: { routes: RouteOption[]; onDone: () => Pr
   }
 
   if (!routes.length) {
+    if (providerHosted) return <EmptyState icon={<Package />} title="No matatu routes are open yet" />;
     return (
       <section className="home-card">
         <p className="text-lg text-ink-500">No matatu routes are open yet.</p>
       </section>
+    );
+  }
+
+  if (providerHosted) {
+    return (
+      <Card className="pv-card--stack pc-arm-form">
+        <form onSubmit={submit} className="pc-stack">
+          <div>
+            <p className="text-lg font-bold text-ink">Carry parcels on your matatu</p>
+            <p className="text-ink-500">Riders bring parcels to your stage. You carry them and get paid per parcel.</p>
+          </div>
+          <Field label="Route">
+            <Select value={routeId} onValueChange={setRouteId} aria-label="Route" className="w-full">
+              <option value="">Choose your route…</option>
+              {routes.map((r) => <option key={r.id} value={r.id}>{(r.route_code ? r.route_code + " · " : "") + r.stage_a_name + " – " + r.stage_b_name}</option>)}
+            </Select>
+          </Field>
+          <Field label="Number plate">
+            <input value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} placeholder="e.g. UAX 123K" autoCapitalize="characters" className="font-mono font-bold" />
+          </Field>
+          <Field label="Phone (optional)">
+            <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Number riders can call" />
+          </Field>
+          {error && <InfoBox tone="error">{error}</InfoBox>}
+          <Button type="submit" variant="primary" block disabled={busy}>{busy ? "Sending…" : "Apply"}</Button>
+        </form>
+      </Card>
     );
   }
 
@@ -270,6 +311,9 @@ function OperatorBoard() {
       <div className={providerHosted ? "pc-stack" : "contents"}>
 
       <section className="space-y-3">
+        {providerHosted ? (
+          <SectionTitle title="On board" action={<span className="flex items-center gap-2">{data && <Badge tone="neutral">{data.carrying.length}</Badge>}<IconButton label="Refresh" onClick={() => void load()}><RotateCcw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden /></IconButton></span>} />
+        ) : (
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-black text-ink">On board</h2>
           <button
@@ -281,12 +325,21 @@ function OperatorBoard() {
             <RotateCcw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
-        {data && data.carrying.length === 0 && <p className="home-card text-lg text-ink-500">None on board</p>}
+        )}
+        {data && data.carrying.length === 0 && (providerHosted ? <EmptyState icon={<Package />} title="None on board">Parcels you receive from riders show up here.</EmptyState> : <p className="home-card text-lg text-ink-500">None on board</p>)}
         {data?.carrying.map((leg) => <CarryingCard key={leg.id} leg={leg} onChange={load} />)}
         {carryingIds.length > 0 && <p className="text-base text-ink-500">Your location is shared while this page is open.</p>}
       </section>
 
-      {data && data.incoming.length > 0 && (
+      {providerHosted && data && data.incoming.length > 0 && (
+        <>
+          <SectionTitle title="Coming to you" action={<Badge tone="neutral">{data.incoming.length}</Badge>} />
+          <ListRows>
+            {data.incoming.map((p) => <ListRow key={p.order_id} icon={<Package />} title={"To " + p.stage_name} subtitle={p.rider_name ? "Rider: " + p.rider_name : "Finding a rider"} />)}
+          </ListRows>
+        </>
+      )}
+      {!providerHosted && data && data.incoming.length > 0 && (
         <Accordion title="Coming to you" icon={Package} summary={data.incoming.length}>
           {data.incoming.map((p) => (
             <div key={p.order_id} className="flex items-center justify-between gap-3 border-t border-[var(--border-faint)] pt-3 text-lg first:border-t-0 first:pt-0">
@@ -300,7 +353,20 @@ function OperatorBoard() {
         </Accordion>
       )}
 
-      {data && data.recent.length > 0 && (
+      {providerHosted && data && data.recent.length > 0 && (
+        <>
+          <SectionTitle title="Recent" action={<Badge tone="neutral">{data.recent.length}</Badge>} />
+          <ListRows>
+            {data.recent.slice(0, 8).map((r) => (
+              <li key={r.id} className="pv-row">
+                <span className="pv-row-text"><strong>{r.direction ? r.direction + " · " : ""}{r.from_name} → {r.to_name}</strong><small>{formatWhen(r.handed_over_at)}</small></span>
+                {r.paid_amount != null ? <strong className="tabular-nums">{ugx(r.paid_amount)}</strong> : <Badge tone="gold">Pending</Badge>}
+              </li>
+            ))}
+          </ListRows>
+        </>
+      )}
+      {!providerHosted && data && data.recent.length > 0 && (
         <Accordion title="Recent" icon={RotateCcw} summary={data.recent.length}>
           {data.recent.slice(0, 8).map((r) => (
             <div key={r.id} className="flex items-center justify-between gap-3 border-t border-[var(--border-faint)] pt-3 text-lg first:border-t-0 first:pt-0">
@@ -363,6 +429,24 @@ function ReceiveCard({ onReceived }: { onReceived: () => Promise<void> }) {
   );
   const closeScanner = useCallback(() => setScanning(false), []);
 
+  if (providerHosted) {
+    return (
+      <Card className="pv-card--stack">
+        <div>
+          <p className="text-lg font-bold text-ink">Receive parcel</p>
+          <p className="text-ink-500">Scan the rider&apos;s QR or type their code.</p>
+        </div>
+        <form onSubmit={(e) => { e.preventDefault(); void receive(code); }} className="pc-code-row">
+          <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" aria-label="Rider's code" className="pv-input text-center font-mono font-bold tracking-[0.3em]" />
+          <Button type="submit" variant="primary" disabled={busy || code.length !== 6}>{busy ? "…" : "Receive"}</Button>
+        </form>
+        <Button variant="outline" block onClick={() => setScanning(true)}><QrCode aria-hidden /> Scan QR</Button>
+        {message && <InfoBox tone={message.ok ? "success" : "error"}>{message.text}</InfoBox>}
+        {scanning && <QrScanner title="Scan rider's QR" onScan={onScan} onClose={closeScanner} />}
+      </Card>
+    );
+  }
+
   return (
     <section className="home-card space-y-3">
       <div>
@@ -422,6 +506,45 @@ function CarryingCard({ leg, onChange }: { leg: RelayOperatorParcels["carrying"]
   }
 
   const spaced = leg.handoff_code.replace(/^(\d{3})(\d{3})$/, "$1 $2");
+
+  if (providerHosted) {
+    return (
+      <Card className="pv-card--stack">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 font-bold text-ink">
+            <Bus className="h-4 w-4 shrink-0 text-gold" aria-hidden />
+            {leg.direction && <span className="shrink-0">{leg.direction}</span>}
+            <span>{leg.from_name}</span>
+            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-ink-500" aria-hidden />
+            <span>{leg.to_name}</span>
+          </div>
+          <Badge tone={arrived ? "green" : "gold"} dot>{arrived ? "Arrived" : "On board"}</Badge>
+        </div>
+        <p className="text-ink-500">
+          Last rider: {leg.last_rider_name ?? "not yet assigned"}
+          {leg.last_mile_status ? " · " + statusLabel[leg.last_mile_status] : ""}
+        </p>
+        {leg.meet_stage_name ? (
+          <MeetCustomer leg={leg} onChange={onChange} onMissed={setMissedStation} />
+        ) : (
+          <div className="flex flex-col items-center gap-2 text-center">
+            <span className="text-sm font-bold uppercase tracking-wider text-ink-500">Handoff code</span>
+            <span className="font-mono text-4xl font-black tracking-widest text-ink">{spaced}</span>
+            <QrCodeImage value={leg.handoff_code} size={168} label="Handoff QR code" />
+            <span className="text-ink-500">Show this code to the rider or pump attendant at {leg.to_name}.</span>
+          </div>
+        )}
+        {missedStation && <InfoBox tone="success">Leave it at {missedStation} instead.</InfoBox>}
+        {error && <InfoBox tone="error">{error}</InfoBox>}
+        {arrived ? (
+          <InfoBox tone="success">Arrived at {leg.to_name} — {leg.meet_stage_name ? "waiting for the customer." : "waiting for the rider."}</InfoBox>
+        ) : (
+          <Button variant="primary" block onClick={markArrived} disabled={busy}>{busy ? "Please wait…" : "Arrived at " + leg.to_name}</Button>
+        )}
+        <FollowParcel orderId={leg.order_id} />
+      </Card>
+    );
+  }
 
   return (
     <article className="home-card space-y-4">
@@ -528,6 +651,36 @@ function MeetCustomer({ leg, onChange, onMissed }: { leg: RelayOperatorParcels["
     [handover],
   );
   const closeScanner = useCallback(() => setScanning(false), []);
+
+  if (providerHosted) {
+    return (
+      <div className="pc-stack" style={{ gap: 10 }}>
+        <div className="pc-inset">
+          <p className="flex items-center gap-2 font-bold text-ink"><MapPin className="h-4 w-4 shrink-0 text-gold" aria-hidden /> Customer meets you at {leg.meet_stage_name}</p>
+          <p className="truncate text-ink-500">{leg.customer_name ?? "Customer"}</p>
+        </div>
+        {leg.customer_id && <Button variant="outline" block onClick={() => startCall({ calleeId: leg.customer_id!, orderId: leg.order_id })}><PhoneCall aria-hidden /> Call in app</Button>}
+        <form onSubmit={(e) => { e.preventDefault(); void handover(code); }} className="pc-code-row">
+          <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" aria-label="Customer's code" className="pv-input text-center font-mono font-bold tracking-[0.3em]" />
+          <Button type="submit" variant="primary" disabled={busy || code.length !== 6}>{busy ? "…" : "Hand to customer"}</Button>
+        </form>
+        <Button variant="outline" block onClick={() => setScanning(true)}><QrCode aria-hidden /> Scan QR</Button>
+        {confirmMissed ? (
+          <InfoBox tone="note" title="Customer not here?">
+            <p>The parcel goes on to the petrol station.</p>
+            <div className="mt-2 flex gap-2">
+              <Button variant="outline" className="flex-1" onClick={() => setConfirmMissed(false)} disabled={busy}>Cancel</Button>
+              <Button variant="primary" className="flex-1" onClick={missed} disabled={busy}>{busy ? "Please wait…" : "Confirm"}</Button>
+            </div>
+          </InfoBox>
+        ) : (
+          <Button variant="outline" block onClick={() => setConfirmMissed(true)} disabled={busy}>Customer not here</Button>
+        )}
+        {message && <InfoBox tone={message.ok ? "success" : "error"}>{message.text}</InfoBox>}
+        {scanning && <QrScanner title="Scan customer's QR" onScan={onScan} onClose={closeScanner} />}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">
@@ -640,6 +793,24 @@ function FollowParcel({ orderId }: { orderId: string }) {
       window.clearInterval(timer);
     };
   }, [open, orderId]);
+
+  if (providerHosted) {
+    return (
+      <div className="border-t border-[var(--border-faint)] pt-3">
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="pv-link flex w-full items-center justify-between">
+          Follow
+          {open ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
+        </button>
+        {open && (
+          <div className="pt-3">
+            {error && <InfoBox tone="error">{error}</InfoBox>}
+            {!track && !error && <p className="text-ink-500">Loading…</p>}
+            {track && <RelayTimeline track={track} />}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="border-t border-[var(--border-faint)] pt-3">
