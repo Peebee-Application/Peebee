@@ -99,3 +99,6 @@ html:has(.pv-zone)[data-theme="dark"] { --color-cream: 14 14 14; --color-cream-5
   .pv-zone .pc-relay-board { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1.6fr); gap: 20px; align-items: start; }
   .pv-zone .pc-relay > form.home-card, .pv-zone .pc-relay > section.home-card { max-width: 720px; }
 }
+/* Parcels on phones: the code field may shrink so the Receive button stays inside the card. */
+.pv-zone .pc-relay form.flex > input { width: 0; min-width: 0; flex: 1 1 0; }
+.pv-zone .pc-relay article > div.flex { flex-wrap: wrap; }
