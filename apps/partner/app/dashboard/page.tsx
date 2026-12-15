@@ -103,7 +103,7 @@ function DriverHome() {
   if (providerHosted) {
     return (
       <div className="pz-page">
-        <PageHeader kicker="Car · Driver" title="Home" />
+        <PageHeader kicker="Car · Driver" title="Driving" />
         <div className="pv-cols-main-side">
           <div className="pv-col">
             <CarPracticeDemo mode="driver" />
@@ -260,7 +260,7 @@ function OwnerHome() {
   if (providerHosted) {
     return (
       <div className="pz-page">
-        <PageHeader kicker="Car · Owner" title="Home" />
+        <PageHeader kicker="Car · Owner" title="Overview" />
         <div className="pv-cols-main-side">
           <div className="pv-col">
             <CarPracticeDemo mode="owner" />
