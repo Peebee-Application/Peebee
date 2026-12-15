@@ -7,6 +7,8 @@ import { MapPin, Power, Route } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { PageHeader } from "@peebee/shared/provider-ui";
 import { useAuth } from "../../lib/auth-context";
 
 const ugx = (n: number) => `UGX ${Number(n).toLocaleString("en-UG")}`;
@@ -48,8 +50,8 @@ export default function JobsPage() {
     return <p className="px-4 py-5 text-lg text-ink-500">Switch to Driver to see ride requests.</p>;
   }
   return (
-    <div className="space-y-4 px-4 py-5">
-      <h1 className="flex items-center gap-2 text-2xl font-black text-ink"><Route className="h-7 w-7 text-gold" aria-hidden /> Requests</h1>
+    <div className={providerHosted ? "pz-page pc-jobs" : "space-y-4 px-4 py-5"}>
+      {providerHosted ? <PageHeader kicker="Car · Driver" title="Requests" /> : <h1 className="flex items-center gap-2 text-2xl font-black text-ink"><Route className="h-7 w-7 text-gold" aria-hidden /> Requests</h1>}
       {!me?.online && (
         <Link href="/" className="home-card flex min-h-16 items-center gap-3 text-xl font-bold text-gold">
           <Power className="h-6 w-6" aria-hidden /> You&apos;re offline. Go online
