@@ -38,7 +38,7 @@ function CarBusinessSettings() {
     api.ownerRentals().then((r) => setRentals(r.vehicles)).catch(() => setRentals([]));
     api.dealsOwner().then(setDeals).catch(() => setDeals({ vehicles: [], requests: [] }));
   }, [owner]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { const t = window.setTimeout(load, 0); return () => window.clearTimeout(t); }, [load]);
 
   async function setListed(v: OwnerRentalVehicle, active: boolean) {
     if (v.daily_price == null) return;
