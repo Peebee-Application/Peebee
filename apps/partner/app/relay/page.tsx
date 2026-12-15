@@ -10,6 +10,8 @@ import { QrCodeImage } from "../../components/QrCodeImage";
 import { QrScanner } from "../../components/QrScanner";
 import { RelayTimeline } from "../../components/RelayTimeline";
 import { api, errorMessage } from "../../lib/api";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { InfoBox, PageHeader } from "@peebee/shared/provider-ui";
 import { useCalls } from "../../lib/calls-context";
 
 const ugx = (n: number) => `UGX ${Number(n).toLocaleString("en-UG")}`;
@@ -93,8 +95,8 @@ export default function RelayPage() {
   }
 
   return (
-    <div className="space-y-5 px-4 py-5">
-      <header className="flex items-center gap-3">
+    <div className={providerHosted ? "pz-page pc-relay" : "space-y-5 px-4 py-5"}>
+      {providerHosted ? <PageHeader kicker="Car · Parcels" title="Parcels" /> : <header className="flex items-center gap-3">
         <Link
           href="/"
           aria-label="Back to home"
@@ -108,9 +110,10 @@ export default function RelayPage() {
             {operator?.status === "approved" ? `${operator.vehicle_plate} · ${operator.route_code ?? operator.route_name ?? "Your route"}` : "Carry parcels on your matatu"}
           </p>
         </div>
-      </header>
+      </header>}
+      {providerHosted && <p className="pc-landing-lead">{operator?.status === "approved" ? operator.vehicle_plate + " · " + (operator.route_code ?? operator.route_name ?? "Your route") : "Carry parcels on your matatu"}</p>}
 
-      {error && <p className={errorBox}>{error}</p>}
+      {error && (providerHosted ? <InfoBox tone="error">{error}</InfoBox> : <p className={errorBox}>{error}</p>)}
 
       {!loaded ? null : operator?.status === "approved" ? (
         <>
@@ -259,9 +262,12 @@ function OperatorBoard() {
   useShareLocation(carryingIds);
 
   return (
-    <>
-      {error && <p className={errorBox}>{error}</p>}
+    <div className={providerHosted ? "pc-relay-board" : "contents"}>
+      <div className={providerHosted ? "pc-stack" : "contents"}>
+      {error && (providerHosted ? <InfoBox tone="error">{error}</InfoBox> : <p className={errorBox}>{error}</p>)}
       <ReceiveCard onReceived={load} />
+      </div>
+      <div className={providerHosted ? "pc-stack" : "contents"}>
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">
@@ -310,7 +316,8 @@ function OperatorBoard() {
           ))}
         </Accordion>
       )}
-    </>
+      </div>
+    </div>
   );
 }
 
