@@ -102,3 +102,18 @@ html:has(.pv-zone)[data-theme="dark"] { --color-cream: 14 14 14; --color-cream-5
 /* Parcels on phones: the code field may shrink so the Receive button stays inside the card. */
 .pv-zone .pc-relay form.flex > input { width: 0; min-width: 0; flex: 1 1 0; }
 .pv-zone .pc-relay article > div.flex { flex-wrap: wrap; }
+
+/* Taxipress and Parcels rebuilt on the kit. */
+.pc-choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pc-choice-list { display: grid; gap: 10px; }
+.pc-arm-form { max-width: 720px; }
+.pc-seatbar { margin-top: 6px; height: 8px; overflow: hidden; border-radius: 999px; background: rgb(var(--surface-muted)); }
+.pc-seatbar > span { display: block; height: 100%; border-radius: 999px; background: rgb(var(--color-gold)); }
+.pc-stepper { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border-radius: 16px; background: rgb(var(--surface-muted)); }
+.pc-inset { padding: 12px; border-radius: 16px; background: rgb(var(--surface-muted)); }
+.pc-code-row { display: flex; gap: 8px; align-items: center; }
+.pc-code-row > input { flex: 1 1 0; width: 0; min-width: 0; }
+.pc-passenger-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.pc-pos { width: 40px; height: 40px; font-weight: 700; }
+.pc-departure { display: grid; gap: 8px; padding-bottom: 12px; }
+.pc-departure .pv-button { margin: 0 16px; width: auto; }

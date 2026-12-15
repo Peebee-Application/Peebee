@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { QrScanner } from "../../components/QrScanner";
 import { api, errorMessage } from "../../lib/api";
 import { providerHosted } from "@peebee/shared/provider-path";
-import { InfoBox, PageHeader } from "@peebee/shared/provider-ui";
+import { Badge, Button, Card, ChoiceCard, EmptyState, Field, IconButton, InfoBox, ListRow, ListRows, PageHeader, SectionTitle, Stat, Stats } from "@peebee/shared/provider-ui";
 
 const REFRESH_MS = 10_000;
 const LOCATION_MS = 30_000;
@@ -29,6 +29,7 @@ function currentPosition(): Promise<{ lat: number; lng: number } | null> {
   });
 }
 
+const ugx = (n: number) => "UGX " + Number(n ?? 0).toLocaleString("en-UG");
 const ordinal = (n: number) => (n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`);
 
 export default function TaxipressPage() {
@@ -84,18 +85,18 @@ export default function TaxipressPage() {
       {error && (providerHosted ? <InfoBox tone="error">{error}</InfoBox> : <p className={errorBox}>{error}</p>)}
 
       {!view ? null : !view.ready ? (
-        <p className="home-card text-lg text-ink-500">Taxipress isn&apos;t set up yet.</p>
+        providerHosted ? <EmptyState icon={<Bus />} title="Taxipress isn&apos;t set up yet" /> : <p className="home-card text-lg text-ink-500">Taxipress isn&apos;t set up yet.</p>
       ) : !view.taxi ? (
         <Apply view={view} onDone={load} />
       ) : view.taxi.status === "pending" ? (
-        <section className="home-card space-y-1">
+        providerHosted ? <Card className="pv-card--stack"><div><Badge tone="gold" dot>Waiting for approval</Badge></div><p className="text-ink-500">Peebee is checking {view.taxi.plate}. You will be able to join the line once it is approved.</p></Card> : <section className="home-card space-y-1">
           <h2 className="font-bold text-ink">Waiting for approval</h2>
           <p className="text-lg text-ink-500">Peebee is checking {view.taxi.plate}. You will be able to join the line once it is approved.</p>
         </section>
       ) : view.taxi.status === "suspended" ? (
-        <p className="home-card text-lg text-ink-500">Your taxi is suspended. Contact Peebee support.</p>
+        providerHosted ? <InfoBox tone="error" title="Taxi suspended">Your taxi is suspended. Contact Peebee support.</InfoBox> : <p className="home-card text-lg text-ink-500">Your taxi is suspended. Contact Peebee support.</p>
       ) : !view.taxi.passengersEnabled ? (
-        <p className="home-card text-lg text-ink-500">Your taxi isn&apos;t set up to take passengers yet. It can still carry parcels.</p>
+        providerHosted ? <InfoBox tone="neutral" title="Passengers not set up">Your taxi isn&apos;t set up to take passengers yet. It can still carry parcels.</InfoBox> : <p className="home-card text-lg text-ink-500">Your taxi isn&apos;t set up to take passengers yet. It can still carry parcels.</p>
       ) : (
         <Board view={view} onChange={load} />
       )}
@@ -124,7 +125,38 @@ function Apply({ view, onDone }: { view: TaxipressDriverView; onDone: () => Prom
     }
   }
 
-  if (view.applyRoutes.length === 0) return <p className="home-card text-lg text-ink-500">No Taxipress route is open for taxis yet.</p>;
+  if (view.applyRoutes.length === 0) return providerHosted ? <EmptyState icon={<Bus />} title="No Taxipress route is open for taxis yet" /> : <p className="home-card text-lg text-ink-500">No Taxipress route is open for taxis yet.</p>;
+
+  if (providerHosted) {
+    return (
+      <Card className="pv-card--stack pc-arm-form">
+        <form onSubmit={submit} className="pc-stack">
+          <div>
+            <p className="text-lg font-bold text-ink">Register your taxi</p>
+            <p className="text-ink-500">Register once. When Peebee approves it you can join the line and take seats, and carry relay parcels.</p>
+          </div>
+          <Field label="Route">
+            <Select value={routeId} onValueChange={setRouteId} aria-label="Route" sizing="stretch" className="w-full">
+              <option value="">Choose your route</option>
+              {view.applyRoutes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </Select>
+          </Field>
+          <Field label="Number plate">
+            <input value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} placeholder="e.g. UAX 123K" autoCapitalize="characters" className="font-mono font-bold" />
+          </Field>
+          <Field label="Seats for passengers">
+            <div className="pc-choice-grid" role="radiogroup" aria-label="Seats for passengers">
+              {(["14", "18"] as const).map((n) => (
+                <ChoiceCard key={n} role="radio" selected={layout === n} icon={<Bus aria-hidden />} title={n + " seats"} onSelect={() => setLayout(n)} />
+              ))}
+            </div>
+          </Field>
+          {error && <InfoBox tone="error">{error}</InfoBox>}
+          <Button type="submit" variant="primary" block disabled={busy || !routeId || plate.trim().length < 3}>{busy ? "Sending…" : "Apply"}</Button>
+        </form>
+      </Card>
+    );
+  }
 
   return (
     <form onSubmit={submit} className="home-card space-y-4">
@@ -190,6 +222,57 @@ function Board({ view, onChange }: { view: TaxipressDriverView; onChange: () => 
 
   if (!entry) {
     const chosen = view.routes.find((r) => r.id === routeId) ?? view.routes[0];
+    const when = (d: Record<string, unknown>) => new Date(String(d.departsAt).replace(" ", "T") + (String(d.departsAt).endsWith("Z") ? "" : "Z")).toLocaleString("en-UG", { timeZone: "Africa/Kampala", dateStyle: "medium", timeStyle: "short" });
+    if (providerHosted) {
+      return (
+        <div className="pv-cols-main-side">
+          <div className="pv-col">
+            <Card className="pv-card--stack">
+              {!view.enabled && <InfoBox tone="neutral">Taxipress isn&apos;t running right now.</InfoBox>}
+              {view.owingBlocked && <InfoBox tone="error">You owe Peebee too much to join the line. Top up your wallet first.</InfoBox>}
+              {view.routes.length === 0 ? (
+                <EmptyState icon={<Bus />} title="No route is running for your taxi right now" />
+              ) : (
+                <>
+                  <div>
+                    <p className="text-lg font-bold text-ink">Join the line</p>
+                    <p className="text-ink-500">Join the line at your stage. Passengers can then book seats on your taxi.</p>
+                  </div>
+                  <div className="pc-choice-list" role="radiogroup" aria-label="Direction">
+                    {view.routes.map((r) => (
+                      <ChoiceCard key={r.id} role="radio" selected={chosen?.id === r.id} icon={<Bus aria-hidden />} title={r.fromName + " → " + r.toName} onSelect={() => setRouteId(r.id)} />
+                    ))}
+                  </div>
+                  {error && <InfoBox tone="error">{error}</InfoBox>}
+                  <Button variant="primary" block disabled={busy || !view.enabled || !chosen} onClick={() => run(async () => { const at = await currentPosition(); await api.taxipressJoinLine({ routeId: chosen!.id, ...(at ?? {}) }); })}>
+                    {busy ? "Joining…" : "Join the line at " + (chosen?.fromName ?? "the stage")}
+                  </Button>
+                </>
+              )}
+            </Card>
+          </div>
+          {futureDepartures.length > 0 && (
+            <div className="pv-col">
+              <SectionTitle title="Your scheduled departures" />
+              <ListRows>
+                {futureDepartures.map((d) => (
+                  <li key={String(d.id)} className="pc-departure">
+                    <div className="pv-row">
+                      <span className="pv-row-text">
+                        <strong>{d.direction === "a_to_b" ? String(d.stage_a_name) + " → " + String(d.stage_b_name) : String(d.stage_b_name) + " → " + String(d.stage_a_name)}</strong>
+                        <small>{when(d)} · {Number(d.seatsReserved)}/{Number(d.capacity)} seats reserved{d.service_class === "vip" ? " · 13-seat Highroof" : ""}</small>
+                      </span>
+                      {d.service_class === "vip" && <Badge tone="gold">Taxibee VIP</Badge>}
+                    </div>
+                    <Button variant="primary" block disabled={busy} onClick={() => run(async () => { const at = await currentPosition(); await api.taxipressCheckInDeparture(String(d.id), at ?? {}); })}>{busy ? "Checking in…" : "Check in at stage"}</Button>
+                  </li>
+                ))}
+              </ListRows>
+            </div>
+          )}
+        </div>
+      );
+    }
     return (
       <section className="home-card space-y-4">
         {!view.enabled && <p className="text-lg text-ink-500">Taxipress isn&apos;t running right now.</p>}
@@ -225,6 +308,156 @@ function Board({ view, onChange }: { view: TaxipressDriverView; onChange: () => 
   const route = view.routes.find((r) => r.id === entry.taxipressRouteId);
   const onRoad = entry.status === "on_road";
   const front = entry.position === 1;
+
+  if (providerHosted) {
+    const stage = onRoad ? { tone: "green" as const, text: "On the road" } : entry.status === "boarding" ? { tone: "gold" as const, text: "Boarding now" } : front ? { tone: "green" as const, text: "You're next" } : { tone: "neutral" as const, text: ordinal(entry.position ?? 0) + " in the line" };
+    const live = view.bookings.filter((b) => b.status === "booked" || b.status === "boarded");
+    const showParty = live.some((b) => b.adults != null);
+    return (
+      <div className="pv-cols-main-side">
+        <div className="pv-col">
+          <Card className="pv-card--stack">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-bold uppercase tracking-wide text-ink-500">{route ? route.fromName + " → " + route.toName : "Your route"}</p>
+                <h2 className="text-xl font-bold text-ink">{stage.text}</h2>
+              </div>
+              <Badge tone={stage.tone} dot>{onRoad ? "On road" : entry.status === "boarding" ? "Boarding" : "In line"}</Badge>
+            </div>
+            <div>
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="font-bold text-ink">{entry.seatsTaken} of {entry.seatsTotal} seats booked</p>
+                <p className="text-ink-500">{entry.fullyBooked ? "Fully booked" : entry.seatsLeft + " free"}</p>
+              </div>
+              <div className="pc-seatbar" role="presentation"><span style={{ width: Math.min(100, Math.round((entry.seatsTaken / Math.max(1, entry.seatsTotal)) * 100)) + "%" }} /></div>
+            </div>
+            {showParty && (
+              <Stats>
+                <Stat label="Adults" value={live.reduce((n, b) => n + (b.adults ?? b.seats), 0)} />
+                <Stat label="Children" value={live.reduce((n, b) => n + (b.children ?? 0), 0)} />
+                <Stat label="Bags" value={live.reduce((n, b) => n + (b.bags ?? 0), 0)} />
+                <Stat label="Sold at the stage" value={entry.walkUpSeats} />
+              </Stats>
+            )}
+            {!onRoad && (
+              <div className="pc-stepper">
+                <div className="min-w-0">
+                  <p className="font-bold text-ink">Seats sold at the stage</p>
+                  <p className="text-sm text-ink-500">Paid you directly.</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <IconButton label="One fewer walk-up seat" disabled={busy || entry.walkUpSeats <= 0} onClick={() => run(() => api.taxipressWalkUp(-1))}><Minus aria-hidden /></IconButton>
+                  <span className="w-6 text-center font-bold text-ink" aria-live="polite">{entry.walkUpSeats}</span>
+                  <IconButton label="One more walk-up seat" disabled={busy || entry.fullyBooked} onClick={() => run(() => api.taxipressWalkUp(1))}><Plus aria-hidden /></IconButton>
+                </div>
+              </div>
+            )}
+            {!!view.walkUpSeatNumbers?.length && (
+              <div className="pc-stack" style={{ gap: 8 }}>
+                <p className="font-bold text-ink">Stage seats: {view.walkUpSeatNumbers.join(", ")}</p>
+                {!onRoad && (
+                  <>
+                    <p className="text-sm text-ink-500">Seat stage passengers at these numbers. The minus button releases the last listed seat, or choose a seat below.</p>
+                    <div className="flex flex-wrap gap-2">{view.walkUpSeatNumbers.map((seat) => <Button key={seat} variant="outline" size="sm" disabled={busy} onClick={() => run(() => api.taxipressWalkUp(-1, seat))}>Release {seat}</Button>)}</div>
+                  </>
+                )}
+              </div>
+            )}
+            {error && <InfoBox tone="error">{error}</InfoBox>}
+            {entry.status === "in_line" && (
+              <>
+                <Button variant="primary" block disabled={busy || !front} onClick={() => run(() => api.taxipressStartBoarding())}>Boarding now</Button>
+                {!front && <p className="text-ink-500">Start when you reach the front.</p>}
+              </>
+            )}
+            {entry.status === "boarding" && (
+              <div className="pc-inset pc-stack" style={{ gap: 8 }}>
+                <div>
+                  <p className="font-bold text-ink">Confirm a passenger</p>
+                  <p className="text-sm text-ink-500">Ticket code or QR.</p>
+                </div>
+                <form className="pc-code-row" onSubmit={(e) => { e.preventDefault(); void run(async () => { setBoarded(await api.taxipressBoard(ticket)); setTicket(""); }); }}>
+                  <input value={ticket} onChange={(e) => setTicket(e.target.value.toUpperCase())} placeholder="TXP-ABC123" autoCapitalize="characters" aria-label="Ticket code" className="pv-input font-mono font-bold" />
+                  <Button type="submit" variant="primary" disabled={busy || ticket.trim().length < 6}>Confirm</Button>
+                  <IconButton label="Scan a ticket" disabled={busy} onClick={() => setScanning(true)}><QrCode aria-hidden /></IconButton>
+                </form>
+                {boarded && (
+                  <InfoBox tone="success">
+                    {boarded.passengerName ?? "Passenger"} is on board ({boarded.seats} seat{boarded.seats === 1 ? "" : "s"}).{" "}
+                    {boarded.paymentMethod === "cash"
+                      ? "Cash: you keep " + ugx(boarded.driverAmount) + "; " + ugx(boarded.takenFromDriver) + " commission came out of your wallet" + (boarded.driverBalance != null && boarded.driverBalance < 0 ? " (you owe " + ugx(-boarded.driverBalance) + ")" : "") + "."
+                      : ugx(boarded.driverAmount) + " was added to your wallet."}
+                  </InfoBox>
+                )}
+              </div>
+            )}
+            {entry.status === "boarding" && (
+              <>
+                <Button variant="primary" block disabled={busy || !view.canGoOnRoad} onClick={() => run(() => api.taxipressGoOnRoad())}>On road</Button>
+                {!view.canGoOnRoad && view.onRoadReason && <p className="text-ink-500">{view.onRoadReason}</p>}
+              </>
+            )}
+            {onRoad && <Button variant="primary" block disabled={busy} onClick={() => run(() => api.taxipressArrive())}>Arrived</Button>}
+            {!onRoad && <Button variant="outline" block disabled={busy} onClick={() => run(() => api.taxipressLeaveLine())}>Leave the line</Button>}
+          </Card>
+        </div>
+        <div className="pv-col">
+          <SectionTitle title="Passengers" action={view.bookings.length ? <Badge tone="neutral">{view.bookings.length}</Badge> : undefined} />
+          {view.bookings.length === 0 ? <EmptyState icon={<Bus />} title="No passengers booked yet" /> : (
+            <ListRows>
+              {view.bookings.map((b) => {
+                const onBoard = b.status === "boarded" || b.status === "completed";
+                const adults = b.adults ?? b.seats;
+                const extra = (b.children ?? 0) + (b.bags ?? 0) > 0 ? " · " + adults + " adult" + (adults === 1 ? "" : "s") + (b.children ? ", " + b.children + " child" + (b.children === 1 ? "" : "ren") : "") + (b.bags ? " · " + b.bags + " bag" + (b.bags === 1 ? "" : "s") : "") : "";
+                return (
+                  <li key={b.id} className="pv-row pc-passenger">
+                    <span className="pv-row-text">
+                      <strong>{(b.travellerName ?? b.passengerName ?? "Passenger") + " · " + b.seats + " seat" + (b.seats === 1 ? "" : "s")}</strong>
+                      <small>{b.seatNumbers?.length ? "Seats: " + b.seatNumbers.join(", ") : ""}{extra}</small>
+                    </span>
+                    <span className="pc-passenger-side">
+                      <Badge tone={onBoard ? "green" : b.paymentStatus === "paid" ? "green" : b.paymentStatus === "pay_driver" ? "gold" : "neutral"}>
+                        {onBoard ? "On board" : b.paymentStatus === "paid" ? "Paid" : b.paymentStatus === "pay_driver" ? "Collect " + ugx(b.amount) : "Payment due"}
+                      </Badge>
+                      {b.status === "booked" && noShowOpen && <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => api.taxipressNoShow(b.id))}>No-show</Button>}
+                    </span>
+                  </li>
+                );
+              })}
+            </ListRows>
+          )}
+          {!onRoad && view.line.length > 0 && (
+            <>
+              <SectionTitle title="The line" action={<Badge tone="neutral">{view.line.length}</Badge>} />
+              <ListRows>
+                {view.line.map((e) => {
+                  const mine = e.id === entry.id;
+                  return (
+                    <ListRow
+                      key={e.id}
+                      selected={mine}
+                      leading={<span className="pv-well pc-pos">{e.position ?? "–"}</span>}
+                      title={e.plate + (mine ? " (you)" : "")}
+                      subtitle={(e.status === "boarding" ? "Boarding now" : "In line") + " · " + e.seatsTaken + "/" + e.seatsTotal + " seats"}
+                      trailing={mine ? <Badge tone="ink">You</Badge> : undefined}
+                    />
+                  );
+                })}
+              </ListRows>
+            </>
+          )}
+        </div>
+        {scanning && (
+          <QrScanner
+            title="Scan passenger's ticket"
+            placeholder="Ticket code"
+            onScan={(value) => { setScanning(false); void run(async () => { setBoarded(await api.taxipressBoard(value)); }); }}
+            onClose={() => setScanning(false)}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
