@@ -1,371 +1,167 @@
 "use client";
 
-import { Select } from "@peebee/shared/select";
-
-import type { CarDriverActive, CarOwnerRides } from "@peebee/shared";
-import { Bus, CarFront, Clock, Fuel, Package, Power, Search, Users, Wallet } from "lucide-react";
+import { Bus, CarFront, Fuel, KeyRound, LayoutGrid, Package, Route, Search, Settings, Users, WalletCards } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import { Accordion } from "../components/Accordion";
-import { ActiveRide } from "../components/ActiveRide";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { Badge, PageHeader, SectionTitle } from "@peebee/shared/provider-ui";
 import { ApplyCard } from "../components/ApplyCard";
 import { KycCard } from "../components/KycCard";
-import { DriverConnections } from "../components/DriverConnections";
-import { OwnerDealsPanel } from "../components/OwnerDeals";
 import { CarPracticeDemo } from "../components/CarPracticeDemo";
-import { api, errorMessage } from "../lib/api";
+import DashboardPage from "./dashboard/page";
+import { api } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
-import { providerHosted } from "@peebee/shared/provider-path";
-import { Badge, Card, InfoBox, ListRow, ListRows, PageHeader, SectionTitle, Stat, Stats } from "@peebee/shared/provider-ui";
+import { filterByModule, useModules } from "../lib/modules";
+import { LAST_ARM_KEY } from "../lib/car-arms";
 
-const ugx = (n: number) => `UGX ${Number(n).toLocaleString("en-UG")}`;
+type ArmStatus = { tone: "gold" | "green" | "red" | "neutral"; text: string };
+type Arm = {
+  id: string;
+  href: string;
+  title: string;
+  purpose: string;
+  icon: LucideIcon;
+  /** Which Car mode the arm opens in, so its screen shows the right data. */
+  mode?: "driver" | "owner";
+  module?: string;
+  status?: ArmStatus | null;
+  /** A role the person hasn't applied for yet: shown quietly, leading to the application. */
+  quiet?: boolean;
+};
 
-export default function HomePage() {
-  const { me, meReady, mode } = useAuth();
+const roleStatus = (s: string): ArmStatus | null =>
+  s === "pending" ? { tone: "gold", text: "Pending review" } : s === "rejected" ? { tone: "red", text: "Not approved" } : s === "suspended" ? { tone: "red", text: "Paused" } : null;
+
+function CarLanding() {
+  const { me, meReady, setMode } = useAuth();
+  const moduleOn = useModules();
+  const router = useRouter();
+  const [last, setLast] = useState<string | null>(null);
+  const [jobs, setJobs] = useState<number | null>(null);
+  const [ownerRequests, setOwnerRequests] = useState<number | null>(null);
+  const [dealRequests, setDealRequests] = useState<number | null>(null);
+  const [rentals, setRentals] = useState<number | null>(null);
+  const [taxi, setTaxi] = useState<{ status: string; line: boolean } | null | undefined>(undefined);
+  const [relay, setRelay] = useState<string | null | undefined>(undefined);
+
+  const driver = me?.driverStatus ?? "none";
+  const owner = me?.ownerStatus ?? "none";
+  const driverOk = driver === "approved";
+  const ownerOk = owner === "approved";
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try { setLast(localStorage.getItem(LAST_ARM_KEY)); } catch { /* storage blocked */ }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!meReady || !me) return;
+    if (driverOk && me.online) api.carDriverJobs().then((r) => setJobs(r.jobs.length)).catch(() => {});
+    if (driverOk) api.dealsMy().then((r) => setDealRequests(r.requests.filter((q) => q.status === "pending").length)).catch(() => {});
+    if (ownerOk) {
+      api.carOwnerRides().then((r) => setOwnerRequests((n) => (n ?? 0) + r.rides.filter((x) => x.status === "requested").length)).catch(() => {});
+      api.ownerRentals().then((r) => setRentals(r.rentals.filter((x) => x.status === "requested").length)).catch(() => {});
+    }
+    api.getTaxipressTaxiMe().then((v) => setTaxi(v.taxi ? { status: v.taxi.status, line: !!v.entry } : null)).catch(() => setTaxi(null));
+    api.getRelayOperatorMe().then((r) => setRelay(r.operator?.status ?? null)).catch(() => setRelay(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meReady, driverOk, ownerOk, me?.online]);
+
   if (!meReady) return null;
+
+  const driverRole: ArmStatus | null = driverOk ? null : roleStatus(driver);
+  const ownerRole: ArmStatus | null = ownerOk ? null : roleStatus(owner);
+  const count = (n: number | null, one: string, many: string): ArmStatus | null => (n ? { tone: "gold", text: n + " " + (n === 1 ? one : many) } : null);
+
+  const arms: Arm[] = [];
+  if (driverOk) {
+    arms.push({ id: "driving", href: "/dashboard", mode: "driver", title: "Driving", purpose: "Your car, today's rides and driver tools.", icon: LayoutGrid,
+      status: { tone: me?.online ? "green" : "neutral", text: me?.online ? "Online" : "Offline" } });
+    arms.push({ id: "jobs", href: "/jobs", mode: "driver", module: "ride.car", title: "Ride requests", purpose: "Jobs near you that you can take.", icon: Search,
+      status: me?.online ? count(jobs, "request", "requests") ?? { tone: "green", text: "Online" } : { tone: "neutral", text: "Offline" } });
+    arms.push({ id: "trips", href: "/trips", mode: "driver", module: "ride.car", title: "Trips", purpose: "Rides you have done and trips coming up.", icon: Route });
+  } else {
+    arms.push({ id: "apply-driver", href: "/dashboard", mode: "driver", title: driver === "none" ? "Apply to drive" : "Driving", purpose: driver === "none" ? "Take ride requests and earn with a car." : "Your driver application.", icon: LayoutGrid, status: driverRole, quiet: driver === "none" });
+  }
+  if (ownerOk) {
+    arms.push({ id: "owner", href: "/dashboard", mode: "owner", title: "My cars overview", purpose: "Rides on your cars, your drivers and deals.", icon: CarFront, status: count(ownerRequests, "waiting", "waiting") });
+    arms.push({ id: "vehicles", href: "/vehicles", mode: "owner", module: "ride.car", title: "Vehicles", purpose: "Add cars, photos and offer them to drivers.", icon: CarFront });
+    arms.push({ id: "rentals", href: "/rentals", mode: "owner", module: "ride.car.selfdrive", title: "Self-drive rentals", purpose: "Bookings for cars customers drive themselves.", icon: KeyRound, status: count(rentals, "booking request", "booking requests") });
+  } else {
+    arms.push({ id: "apply-owner", href: "/dashboard", mode: "owner", title: owner === "none" ? "Apply as a car owner" : "Car owner", purpose: owner === "none" ? "List your cars for drivers or self-drive." : "Your owner application.", icon: CarFront, status: ownerRole, quiet: owner === "none" });
+  }
+  if (driverOk || driver !== "none") {
+    arms.push({ id: "find-car", href: "/find-car", mode: "driver", title: "Find a car", purpose: "Cars owners offer to drivers, and your requests.", icon: Search,
+      status: driverOk ? count(dealRequests, "request pending", "requests pending") : null });
+  }
+  arms.push({ id: "fuel", href: "/fuel", title: "Fuel", purpose: "Fuel vouchers and partner stations.", icon: Fuel });
+  arms.push({
+    id: "taxipress", href: "/taxipress", module: "ride.taxipress", title: taxi === null ? "Apply for Taxipress" : "Taxipress", purpose: "Sell seats on your taxi from the stage line.", icon: Bus,
+    quiet: taxi === null,
+    status: taxi?.status === "approved" ? (taxi.line ? { tone: "green", text: "In the line" } : null) : taxi?.status === "pending" ? { tone: "gold", text: "Pending review" } : taxi?.status === "suspended" ? { tone: "red", text: "Suspended" } : null,
+  });
+  arms.push({
+    id: "relay", href: "/relay", module: "deliver.relay", title: relay === null ? "Apply for parcels" : "Parcels", purpose: "Carry relay parcels between stages.", icon: Package,
+    quiet: relay === null,
+    status: relay === "pending" ? { tone: "gold", text: "Pending review" } : relay === "suspended" ? { tone: "red", text: "Suspended" } : null,
+  });
+  arms.push({ id: "earnings", href: "/wallet", title: "Earnings", purpose: "What you earned and withdrawals.", icon: WalletCards });
+  if (ownerOk || driverOk) arms.push({ id: "business", href: "/business", title: "Business settings", purpose: "Self-drive listings and cars offered to drivers.", icon: Settings });
+
+  const shown = filterByModule(arms, moduleOn);
+  const open = shown.filter((a) => !a.quiet);
+  const quiet = shown.filter((a) => a.quiet);
+
+  const choose = (arm: Arm) => {
+    try { localStorage.setItem(LAST_ARM_KEY, arm.id); } catch { /* storage blocked */ }
+    if (arm.mode) setMode(arm.mode);
+    router.push(arm.href);
+  };
+
+  const card = (arm: Arm) => {
+    const Icon = arm.icon;
+    const selected = last === arm.id;
+    return (
+      <button key={arm.id} type="button" onClick={() => choose(arm)} className={"pv-choice pc-arm" + (arm.quiet ? " pc-arm--quiet" : "") + (selected ? " is-on" : "")} aria-current={selected ? "true" : undefined}>
+        <span className="pv-well"><Icon aria-hidden /></span>
+        <span className="pv-row-text">
+          <strong>{arm.title}</strong>
+          <small>{arm.purpose}</small>
+          {(arm.status || selected) && (
+            <span className="pc-arm-status">
+              {arm.status && <Badge tone={arm.status.tone} dot>{arm.status.text}</Badge>}
+              {selected && <Badge tone="ink">Last opened</Badge>}
+            </span>
+          )}
+        </span>
+      </button>
+    );
+  };
+
+  const name = [driverOk ? "driver" : null, ownerOk ? "owner" : null].filter(Boolean).join(" and ");
   return (
-    <div className="space-y-4 px-4 py-5">
-      {mode === "driver" ? <DriverHome /> : <OwnerHome />}
-      {me && !me.vehicles.length && mode === "owner" && me.ownerStatus === "approved" && null}
+    <div className="pz-page pc-landing">
+      <PageHeader kicker="Car" title="Where do you want to go?" />
+      <p className="pc-landing-lead">{name ? "You're set up as a " + name + ". Pick a part of Car to open." : "Pick a part of Car to open, or apply to drive or list a car."}</p>
+      {me && (driver === "none" && owner === "none") && <><CarPracticeDemo mode="driver" /><ApplyCard mode="driver" /><KycCard mode="driver" /></>}
+      <div className="pv-cols-3 pc-arms">{open.map(card)}</div>
+      {quiet.length > 0 && (
+        <>
+          <SectionTitle title="More you can do" />
+          <div className="pv-cols-3 pc-arms">{quiet.map(card)}</div>
+        </>
+      )}
+      <p className="pc-landing-foot"><Link href="/help" className="pv-link">Need help with Car?</Link></p>
     </div>
   );
 }
 
-
-function Tile({ href, icon: Icon, label }: { href: string; icon: LucideIcon; label: string }) {
-  return (
-    <Link href={href} className="home-card flex min-h-24 flex-col items-center justify-center gap-2 !p-3 text-center active:scale-[0.98]">
-      <Icon className="h-8 w-8 text-gold" aria-hidden />
-      <span className="text-lg font-bold text-ink">{label}</span>
-    </Link>
-  );
-}
-
-function Earned({ label, amount }: { label: string; amount: number }) {
-  return (
-    <section className="home-card !bg-black-700 text-white dark:!bg-black">
-      <p className="text-base text-white/70">{label}</p>
-      <p className="text-4xl font-black tabular-nums">{ugx(amount)}</p>
-    </section>
-  );
-}
-
-function DriverHome() {
-  const { me, refreshMe } = useAuth();
-  const [data, setData] = useState<CarDriverActive | null>(null);
-  const [vehicleChoice, setVehicleChoice] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(() => {
-    api.carDriverActive().then(setData).catch((err) => setError(errorMessage(err)));
-  }, []);
-  useEffect(() => {
-    if (me?.driverStatus !== "approved") return;
-    load();
-    const timer = window.setInterval(load, 8000);
-    return () => window.clearInterval(timer);
-  }, [load, me?.driverStatus]);
-
-  if (me?.driverStatus !== "approved") {
-    return (
-      <>
-        <CarPracticeDemo mode="driver" />
-        <ApplyCard mode="driver" />
-        <KycCard mode="driver" />
-        {me?.driverStatus === "pending" && me.needsVehicle && (
-          <p className="home-card text-base text-ink-500">You told us you don&apos;t have a car. Once you&apos;re approved you can ask owners to drive theirs, or Peebee can assign you one.</p>
-        )}
-        {me?.driverStatus === "pending" && !me.needsVehicle && (
-          <Link href="/vehicles" className="home-card flex min-h-16 items-center gap-3 text-xl font-bold text-ink"><CarFront className="h-7 w-7 text-gold" aria-hidden /> Add your car</Link>
-        )}
-      </>
-    );
-  }
-
-  async function toggle() {
-    if (!me) return;
-    setBusy(true);
-    setError("");
-    try {
-      const position = me.online ? undefined : await currentPosition();
-      await api.carDriverOnline(!me.online, position, vehicleChoice || undefined);
-      await refreshMe();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const vehicle = me.assignedVehicles[0];
-  if (providerHosted) {
-    return (
-      <div className="pz-page">
-        <PageHeader kicker="Car · Driver" title="Home" />
-        <div className="pv-cols-main-side">
-          <div className="pv-col">
-            <CarPracticeDemo mode="driver" />
-            <KycCard mode="driver" />
-            {error && <InfoBox tone="error">{error}</InfoBox>}
-            {data?.active && <ActiveRide ride={data.active} onChange={load} />}
-            {!data?.active && (
-              <Card className="pv-card--stack">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="flex items-center gap-2 text-lg font-bold text-ink"><CarFront className="h-6 w-6 text-gold" aria-hidden />{vehicle ? vehicle.plate + " · " + vehicle.category_name : "No car yet"}</p>
-                  <Badge tone={me.online ? "green" : "neutral"} dot>{me.online ? "Online" : "Offline"}</Badge>
-                </div>
-                <p className="text-ink-500">{me.online ? "You're online for ride requests. Use the Online / Offline switch at the top to stop." : "Go online with the Online / Offline switch at the top to get ride requests."}</p>
-                {!me.online && me.assignedVehicles.length > 1 && (
-                  <Select value={vehicleChoice} onValueChange={(value) => setVehicleChoice(value)} aria-label="Which car" className="min-h-12 w-full">
-                    <option value="">Which car?</option>
-                    {me.assignedVehicles.map((v) => <option key={v.id} value={v.id}>{v.plate} · {v.category_name}</option>)}
-                  </Select>
-                )}
-                {me.online && <Link href="/jobs" className="pv-button pv-button--primary"><Search className="h-5 w-5" aria-hidden /> Ride requests</Link>}
-              </Card>
-            )}
-            {data && data.recent.length > 0 && (
-              <>
-                <SectionTitle title="Recent rides" />
-                <ListRows>
-                  {data.recent.slice(0, 6).map((r) => (
-                    <div key={r.order_id} className="pv-row"><span className="pv-row-text"><strong>{r.destination_address ?? "Ride"}</strong></span><strong className="tabular-nums">{ugx(r.driver_amount)}</strong></div>
-                  ))}
-                </ListRows>
-              </>
-            )}
-            <DriverConnections />
-          </div>
-          <div className="pv-col">
-            <Stats><Stat label="Earned" value={ugx(data?.totalEarned ?? 0)} wide ink /></Stats>
-            <SectionTitle title="Tools" />
-            <ListRows>
-              <ListRow href="/jobs" icon={<Search />} title="Ride requests" subtitle="Jobs near you" chevron />
-              <ListRow href="/fuel" icon={<Fuel />} title="Fuel" chevron />
-              <ListRow href="/taxipress" icon={<Bus />} title="Taxipress" chevron />
-              <ListRow href="/relay" icon={<Package />} title="Parcels" chevron />
-              <ListRow href="/find-car" icon={<CarFront />} title={vehicle ? "Other car" : "Find a car"} chevron />
-              <ListRow href="/vehicles" icon={<CarFront />} title="My cars" chevron />
-              <ListRow href="/business" icon={<Wallet />} title="Business settings" subtitle="Listings, cars offered to drivers" chevron />
-            </ListRows>
-          </div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <>
-      <CarPracticeDemo mode="driver" />
-      <KycCard mode="driver" />
-      {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-      {data?.active && <ActiveRide ride={data.active} onChange={load} />}
-
-      {!data?.active && (
-        <section className="home-card space-y-4 text-center">
-          <p className="flex items-center justify-center gap-2 text-xl font-bold text-ink">
-            <CarFront className="h-6 w-6 text-gold" aria-hidden />
-            {vehicle ? `${vehicle.plate} · ${vehicle.category_name}` : "No car yet"}
-          </p>
-          {!me.online && me.assignedVehicles.length > 1 && (
-            <Select value={vehicleChoice} onValueChange={(value) => setVehicleChoice(value)} aria-label="Which car" className="min-h-14 w-full rounded-xl border border-[var(--border-faint)] px-3 text-lg">
-              <option value="">Which car?</option>
-              {me.assignedVehicles.map((v) => <option key={v.id} value={v.id}>{v.plate} · {v.category_name}</option>)}
-            </Select>
-          )}
-          <button
-            disabled={busy || !vehicle}
-            onClick={toggle}
-            className={`flex min-h-20 w-full items-center justify-center gap-3 rounded-full text-2xl font-extrabold disabled:opacity-50 ${me.online ? "bg-green/15 text-green" : "bg-gold text-ink-gold shadow-[0_6px_16px_rgba(201,162,39,0.35)]"}`}
-          >
-            <Power className="h-7 w-7" aria-hidden />
-            {busy ? "Please wait…" : me.online ? "Online · tap to stop" : "Go online"}
-          </button>
-          {me.online && (
-            <Link href="/jobs" className="flex min-h-14 items-center justify-center gap-2 text-xl font-bold text-gold">
-              <Search className="h-6 w-6" aria-hidden /> Ride requests
-            </Link>
-          )}
-        </section>
-      )}
-
-      <Earned label="Earned" amount={data?.totalEarned ?? 0} />
-
-      <div className="grid grid-cols-2 gap-3">
-        <Tile href="/fuel" icon={Fuel} label="Fuel" />
-        <Tile href="/taxipress" icon={Bus} label="Taxipress" />
-        <Tile href="/relay" icon={Package} label="Parcels" />
-        <Tile href="/find-car" icon={Search} label={vehicle ? "Other car" : "Find a car"} />
-      </div>
-      <Link href="/vehicles" className="home-card flex min-h-16 items-center gap-3 text-xl font-bold text-ink">
-        <CarFront className="h-7 w-7 text-gold" aria-hidden /> My cars
-      </Link>
-
-      <DriverConnections />
-
-      {data && data.recent.length > 0 && (
-        <Accordion title="Recent rides" icon={Clock} summary={data.recent.length}>
-          <div className="divide-y divide-[var(--border-faint)]">
-            {data.recent.slice(0, 5).map((r) => (
-              <div key={r.order_id} className="flex items-center justify-between gap-3 py-3">
-                <span className="min-w-0 flex-1 truncate text-lg text-ink">{r.destination_address ?? "Ride"}</span>
-                <strong className="shrink-0 text-lg tabular-nums">{ugx(r.driver_amount)}</strong>
-              </div>
-            ))}
-          </div>
-        </Accordion>
-      )}
-    </>
-  );
-}
-
-function currentPosition(): Promise<{ lat: number; lng: number } | undefined> {
-  return new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve(undefined);
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      () => resolve(undefined),
-      { enableHighAccuracy: true, timeout: 8000 },
-    );
-  });
-}
-
-function OwnerHome() {
-  const { me } = useAuth();
-  const [data, setData] = useState<CarOwnerRides | null>(null);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (me?.ownerStatus !== "approved") return;
-    const load = () => api.carOwnerRides().then(setData).catch((err) => setError(errorMessage(err)));
-    void load();
-    const timer = window.setInterval(load, 10000);
-    return () => window.clearInterval(timer);
-  }, [me?.ownerStatus]);
-
-  if (me?.ownerStatus !== "approved") {
-    return (
-      <>
-        <CarPracticeDemo mode="owner" />
-        <ApplyCard mode="owner" />
-        <KycCard mode="owner" />
-        {me?.ownerStatus === "pending" && <Link href="/vehicles" className="home-card flex min-h-16 items-center gap-3 text-xl font-bold text-ink"><CarFront className="h-7 w-7 text-gold" aria-hidden /> Add your car</Link>}
-      </>
-    );
-  }
-
-  const live = data?.rides.filter((r) => r.status === "requested") ?? [];
-  const past = data?.rides.filter((r) => r.status !== "requested") ?? [];
-  if (providerHosted) {
-    return (
-      <div className="pz-page">
-        <PageHeader kicker="Car · Owner" title="Home" />
-        <div className="pv-cols-main-side">
-          <div className="pv-col">
-            <CarPracticeDemo mode="owner" />
-            <KycCard mode="owner" />
-            {error && <InfoBox tone="error">{error}</InfoBox>}
-            <SectionTitle title="Rides now" />
-            {live.length === 0 ? <Card><p className="text-ink-500">None right now</p></Card> : (
-              <ListRows>
-                {live.map((r) => (
-                  <div key={r.id} className="pv-row"><span className="pv-row-text"><strong>{r.plate ?? "Waiting for a driver"} · {r.stage}</strong><small>{r.driver_name ? r.driver_name + " · " : ""}{r.pickup_address ?? "—"} → {r.destination_address ?? "—"}</small></span></div>
-                ))}
-              </ListRows>
-            )}
-            <OwnerDealsPanel />
-            {past.length > 0 && (
-              <>
-                <SectionTitle title="Past rides" />
-                <ListRows>
-                  {past.slice(0, 8).map((r) => (
-                    <div key={r.id} className="pv-row"><span className="pv-row-text"><strong>{r.plate} · {r.destination_address ?? "Ride"}</strong><small>{r.driver_name ? r.driver_name + " " + ugx(r.driver_amount ?? 0) + " · " : ""}Peebee {ugx(r.platform_amount ?? 0)}</small></span><strong className="tabular-nums">{ugx(r.owner_amount ?? 0)}</strong></div>
-                  ))}
-                </ListRows>
-              </>
-            )}
-          </div>
-          <div className="pv-col">
-            <Stats>
-              <Stat label={"Earned · " + me.vehicles.length + (me.vehicles.length === 1 ? " car" : " cars")} value={ugx(data?.totalEarned ?? 0)} wide ink />
-            </Stats>
-            {data?.drivers && data.drivers.length > 0 && (
-              <>
-                <SectionTitle title="Drivers" />
-                <ListRows>
-                  {data.drivers.map((d) => (
-                    <div key={d.driverId} className="pv-row"><span className="pv-row-text"><strong>{d.name}</strong><small>{d.rides} ride{d.rides === 1 ? "" : "s"} · you {ugx(d.ownerEarned)}</small></span><strong className="tabular-nums">{ugx(d.driverEarned)}</strong></div>
-                  ))}
-                </ListRows>
-              </>
-            )}
-            <SectionTitle title="Manage" />
-            <ListRows>
-              <ListRow href="/vehicles" icon={<CarFront />} title="My cars" chevron />
-              <ListRow href="/rentals" icon={<Clock />} title="Rentals" subtitle="Self-drive bookings and listings" chevron />
-              <ListRow href="/fuel" icon={<Fuel />} title="Fuel" chevron />
-              <ListRow href="/business" icon={<Wallet />} title="Business settings" subtitle="Listings, cars offered to drivers" chevron />
-            </ListRows>
-          </div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <>
-      <CarPracticeDemo mode="owner" />
-      <KycCard mode="owner" />
-      {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-      <Earned label={`Earned · ${me.vehicles.length} car${me.vehicles.length === 1 ? "" : "s"}`} amount={data?.totalEarned ?? 0} />
-
-      <div className="grid grid-cols-2 gap-3">
-        <Tile href="/vehicles" icon={CarFront} label="My cars" />
-        <Tile href="/fuel" icon={Fuel} label="Fuel" />
-      </div>
-
-      <OwnerDealsPanel />
-
-      <Accordion title="Rides now" icon={Search} summary={live.length} defaultOpen={live.length > 0}>
-        {live.length === 0 && <p className="py-2 text-lg text-ink-500">None right now</p>}
-        <div className="divide-y divide-[var(--border-faint)]">
-          {live.map((r) => (
-            <div key={r.id} className="py-3">
-              <p className="text-lg font-bold text-ink">{r.plate ?? "Waiting for a driver"} · {r.stage}</p>
-              <p className="text-base text-ink-500">{r.driver_name ? `${r.driver_name} · ` : ""}{r.pickup_address ?? "—"} → {r.destination_address ?? "—"}</p>
-            </div>
-          ))}
-        </div>
-      </Accordion>
-
-      {data?.drivers && data.drivers.length > 0 && (
-        <Accordion title="Drivers" icon={Users} summary={data.drivers.length}>
-          <div className="divide-y divide-[var(--border-faint)]">
-            {data.drivers.map((d) => (
-              <div key={d.driverId} className="flex items-center justify-between gap-3 py-3">
-                <span className="min-w-0"><span className="block truncate text-lg font-bold text-ink">{d.name}</span><span className="text-base text-ink-500">{d.rides} ride{d.rides === 1 ? "" : "s"} · you {ugx(d.ownerEarned)}</span></span>
-                <strong className="shrink-0 text-lg tabular-nums">{ugx(d.driverEarned)}</strong>
-              </div>
-            ))}
-          </div>
-        </Accordion>
-      )}
-
-      {past.length > 0 && (
-        <Accordion title="Past rides" icon={Clock} summary={past.length}>
-          <div className="divide-y divide-[var(--border-faint)]">
-            {past.slice(0, 8).map((r) => (
-              <div key={r.id} className="py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="min-w-0 flex-1 truncate text-lg text-ink">{r.plate} · {r.destination_address ?? "Ride"}</span>
-                  <strong className="shrink-0 text-lg tabular-nums">{ugx(r.owner_amount ?? 0)}</strong>
-                </div>
-                <p className="text-base text-ink-500">{r.driver_name ? `${r.driver_name} ${ugx(r.driver_amount ?? 0)} · ` : ""}Peebee {ugx(r.platform_amount ?? 0)}</p>
-              </div>
-            ))}
-          </div>
-        </Accordion>
-      )}
-    </>
-  );
+/** Inside Peebee Provider, Car opens on its landing page. partner.peebee.online on its own keeps the driver/owner Home. */
+export default function CarHomePage() {
+  if (!providerHosted) return <DashboardPage />;
+  return <CarLanding />;
 }
