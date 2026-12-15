@@ -295,7 +295,7 @@ function AccountView({ user, directory, busy, onRefresh, onSignOut }: { user: Au
           <StatusChip label={verified ? "Verified" : "Action needed"} tone={verified ? "approved" : "pending"} /><ChevronRight size={18} aria-hidden className="pv-chevron" />
         </Link>
         <div className="pv-card pv-rows">
-          <Link href="/identity" className="pv-row"><span className="pv-well"><ShieldCheck size={20} aria-hidden /></span><span className="pv-row-text"><strong>Provider identity</strong><small>ID, live selfie and passkeys</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
+          <a href="/identity" className="pv-row"><span className="pv-well"><ShieldCheck size={20} aria-hidden /></span><span className="pv-row-text"><strong>Provider identity</strong><small>ID, live selfie and passkeys</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></a>
           <Link href="/settings" className="pv-row"><span className="pv-well"><Settings size={20} aria-hidden /></span><span className="pv-row-text"><strong>Settings</strong><small>Appearance, language and notifications</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
           <Link href="/help" className="pv-row"><span className="pv-well"><CircleHelp size={20} aria-hidden /></span><span className="pv-row-text"><strong>Help &amp; support</strong></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
           <button type="button" className="pv-row" disabled={busy} onClick={onRefresh}><span className="pv-well"><RefreshCw size={20} aria-hidden /></span><span className="pv-row-text"><strong>Refresh businesses</strong></span></button>
