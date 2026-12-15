@@ -7,15 +7,15 @@ import { Bus, CarFront, Clock, Fuel, Package, Power, Search, Users, Wallet } fro
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Accordion } from "../components/Accordion";
-import { ActiveRide } from "../components/ActiveRide";
-import { ApplyCard } from "../components/ApplyCard";
-import { KycCard } from "../components/KycCard";
-import { DriverConnections } from "../components/DriverConnections";
-import { OwnerDealsPanel } from "../components/OwnerDeals";
-import { CarPracticeDemo } from "../components/CarPracticeDemo";
-import { api, errorMessage } from "../lib/api";
-import { useAuth } from "../lib/auth-context";
+import { Accordion } from "../../components/Accordion";
+import { ActiveRide } from "../../components/ActiveRide";
+import { ApplyCard } from "../../components/ApplyCard";
+import { KycCard } from "../../components/KycCard";
+import { DriverConnections } from "../../components/DriverConnections";
+import { OwnerDealsPanel } from "../../components/OwnerDeals";
+import { CarPracticeDemo } from "../../components/CarPracticeDemo";
+import { api, errorMessage } from "../../lib/api";
+import { useAuth } from "../../lib/auth-context";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { Badge, Card, InfoBox, ListRow, ListRows, PageHeader, SectionTitle, Stat, Stats } from "@peebee/shared/provider-ui";
 
