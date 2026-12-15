@@ -12,6 +12,8 @@ import { TabBar } from "../../components/TabBar";
 import { AuthImage } from "../../components/AuthImage";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { PageHeader } from "@peebee/shared/provider-ui";
 import { compressImage } from "../../lib/image-compress";
 import { TermsEditor } from "../../components/TermsEditor";
 
@@ -247,7 +249,8 @@ export default function VehiclesPage() {
   const step2Ok = Boolean(seatCapacity && lastServiceDate);
   const pill = (on: boolean) => `min-h-12 rounded-full px-4 text-base font-bold ${on ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`;
   return (
-    <div className="space-y-4 px-4 py-5">
+    <div className={providerHosted ? "pz-page pc-vehicles" : "space-y-4 px-4 py-5"}>
+      {providerHosted && <PageHeader kicker="Car · Owner" title="Vehicles" />}
       <TabBar label="Vehicles" active={tab} onChange={setTab} tabs={[{ id: "cars", label: "My cars", icon: CarFront, count: me.vehicles.length }, { id: "add", label: "Add a car", icon: Plus }]} />
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
       {tab === "cars" && me.ownerStatus !== "approved" && <p className="text-base text-ink-500">Your owner profile is being checked.</p>}

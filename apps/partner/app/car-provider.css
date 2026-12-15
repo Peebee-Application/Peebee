@@ -1,0 +1,50 @@
+/*
+ * Car inside Peebee Provider (provider.peebee.online/car). Loaded after Car's globals.css and the shared
+ * provider-zone-content.css. Everything is scoped to html:has(.pv-zone) / .pv-zone, so partner.peebee.online keeps its look.
+ */
+html:has(.pv-zone) { --color-cream: 247 243 238; --color-cream-50: 247 243 238; --color-cream-100: 241 238 228; --cream: 247 243 238; }
+html:has(.pv-zone)[data-theme="dark"] { --color-cream: 14 14 14; --color-cream-50: 14 14 14; --color-cream-100: 26 26 26; --cream: 14 14 14; }
+@media (prefers-color-scheme: dark) {
+  html:has(.pv-zone):not([data-theme="light"]) { --color-cream: 14 14 14; --color-cream-50: 14 14 14; --color-cream-100: 26 26 26; --cream: 14 14 14; }
+}
+
+/* Legacy Car cards (home-card) take the kit card. */
+.pv-zone-content .home-card { background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); border-radius: 20px; box-shadow: var(--shadow-card); padding: 16px; }
+.pv-zone-content :is(button, a)[class*="min-h-14"], .pv-zone-content :is(button, a)[class*="min-h-16"] { min-height: 48px; font-size: 16px; }
+.pv-zone-content h1 { font-size: 28px; line-height: 1.15; }
+
+/* ---- Car page pieces (layout only) ---- */
+.pc-mode { margin: 12px 16px 0; }
+@media (min-width: 768px) { .pc-mode { margin: 16px 24px 0; } }
+.pc-stack { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.pc-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pc-cards { display: grid; gap: 14px; list-style: none; margin: 0; padding: 0; }
+@media (min-width: 768px) {
+  .pv-zone .pc-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pv-zone .pc-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+@media (min-width: 1100px) {
+  .pv-zone .pc-cards.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Requests and Rentals: cards side by side on tablet and desktop instead of one stretched column. */
+@media (min-width: 768px) {
+  .pv-zone .pc-jobs, .pv-zone .pc-rentals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+  .pv-zone .pc-jobs > :not(section.home-card), .pv-zone .pc-rentals > :not(section.home-card) { grid-column: 1 / -1; }
+}
+@media (min-width: 1100px) {
+  .pv-zone .pc-jobs, .pv-zone .pc-rentals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Vehicles and Trips: cards side by side on tablet and desktop. */
+@media (min-width: 768px) {
+  .pv-zone .pc-vehicles, .pv-zone .pc-trips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+  .pv-zone .pc-vehicles > :not(section.home-card), .pv-zone .pc-trips > :not(section.home-card) { grid-column: 1 / -1; }
+}
+@media (min-width: 1100px) {
+  .pv-zone .pc-vehicles, .pv-zone .pc-trips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* Earnings: a form-like screen; keep it a readable width on desktop instead of one stretched column. */
+@media (min-width: 1100px) {
+  .pv-zone .pc-wallet { max-width: 760px; }
+}

@@ -154,12 +154,42 @@ const learn: Builder = async (userId) => {
   });
 };
 
+/** Car details come from the Car partner record (owner / driver applications), vehicles and the driver's online state. Never phone numbers. */
+const car: Builder = async (userId) => {
+  if (!(await tablesExist(["car_partners"]))) return [];
+  const partner = (await db.execute({ sql: "SELECT * FROM car_partners WHERE user_id = ?", args: [userId] })).rows[0];
+  if (!partner) return [];
+  const owner = text(partner.owner_status) || "none";
+  const driver = text(partner.driver_status) || "none";
+  if (owner === "none" && driver === "none") return [];
+  const hasVehicles = await tablesExist(["vehicles"]);
+  const vehicles = hasVehicles ? (await db.execute({ sql: "SELECT plate, make, model, status FROM vehicles WHERE owner_id = ? ORDER BY created_at DESC", args: [userId] })).rows : [];
+  const state = (await tablesExist(["car_driver_state"])) ? (await db.execute({ sql: "SELECT online FROM car_driver_state WHERE driver_id = ?", args: [userId] })).rows[0] : undefined;
+  const listings = (await tablesExist(["rental_listings", "vehicles"]))
+    ? (await db.execute({ sql: "SELECT COUNT(*) AS n FROM rental_listings l JOIN vehicles v ON v.id = l.vehicle_id WHERE v.owner_id = ? AND l.active = 1", args: [userId] })).rows[0]
+    : undefined;
+  const role = owner !== "none" && driver !== "none" ? "Owner and driver" : owner !== "none" ? "Car owner" : "Car driver";
+  const status = owner === "approved" || driver === "approved" ? "approved" : owner === "pending" || driver === "pending" ? "pending" : owner === "rejected" || driver === "rejected" ? "rejected" : "pending";
+  const cars = vehicles.map(v => [text(v.make), text(v.model)].filter(Boolean).join(" ") || text(v.plate)).join(", ");
+  const fields = [
+    { key: "kind", label: "Type", value: role },
+    { key: "role", label: "Role", value: role },
+    { key: "owner", label: "Owner", value: label(owner === "none" ? "not applied" : owner) },
+    { key: "driver", label: "Driver", value: label(driver === "none" ? "not applied" : driver) },
+    { key: "cars", label: "Cars", value: vehicles.length ? String(vehicles.length) + (cars ? " · " + cars : "") : "" },
+    { key: "availability", label: "Available for ride requests", value: driver === "approved" ? (state && Number(state.online) === 1 ? "Online" : "Offline") : "" },
+    { key: "listings", label: "Self-drive listings", value: owner === "approved" ? String(Number(listings?.n ?? 0)) + " listed" : "" },
+  ].filter(field => field.value);
+  const name = role;
+  return [{ id: String(userId), name, status, membership: "owner", fields }];
+};
+
 /**
  * Each zone adds one builder here
  to layer its onboarding details on the Provider profile.
  * Learn, Car, Rider, Pharmacy and Fuel plug in the same way in their own rounds.
  */
-export const PROFILE_SECTIONS: Partial<Record<ProviderType, Builder>> = { merchant, food, work, learn };
+export const PROFILE_SECTIONS: Partial<Record<ProviderType, Builder>> = { merchant, food, work, learn, car };
 
 export async function providerProfile(userId: string, environment: "live" | "sandbox"): Promise<ProviderProfile | null> {
   const row = (await db.execute({

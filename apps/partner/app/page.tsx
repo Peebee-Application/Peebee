@@ -16,6 +16,8 @@ import { OwnerDealsPanel } from "../components/OwnerDeals";
 import { CarPracticeDemo } from "../components/CarPracticeDemo";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { Badge, Card, InfoBox, ListRow, ListRows, PageHeader, SectionTitle, Stat, Stats } from "@peebee/shared/provider-ui";
 
 const ugx = (n: number) => `UGX ${Number(n).toLocaleString("en-UG")}`;
 
@@ -98,6 +100,61 @@ function DriverHome() {
   }
 
   const vehicle = me.assignedVehicles[0];
+  if (providerHosted) {
+    return (
+      <div className="pz-page">
+        <PageHeader kicker="Car · Driver" title="Home" />
+        <div className="pv-cols-main-side">
+          <div className="pv-col">
+            <CarPracticeDemo mode="driver" />
+            <KycCard mode="driver" />
+            {error && <InfoBox tone="error">{error}</InfoBox>}
+            {data?.active && <ActiveRide ride={data.active} onChange={load} />}
+            {!data?.active && (
+              <Card className="pv-card--stack">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="flex items-center gap-2 text-lg font-bold text-ink"><CarFront className="h-6 w-6 text-gold" aria-hidden />{vehicle ? vehicle.plate + " · " + vehicle.category_name : "No car yet"}</p>
+                  <Badge tone={me.online ? "green" : "neutral"} dot>{me.online ? "Online" : "Offline"}</Badge>
+                </div>
+                <p className="text-ink-500">{me.online ? "You're online for ride requests. Use the Online / Offline switch at the top to stop." : "Go online with the Online / Offline switch at the top to get ride requests."}</p>
+                {!me.online && me.assignedVehicles.length > 1 && (
+                  <Select value={vehicleChoice} onValueChange={(value) => setVehicleChoice(value)} aria-label="Which car" className="min-h-12 w-full">
+                    <option value="">Which car?</option>
+                    {me.assignedVehicles.map((v) => <option key={v.id} value={v.id}>{v.plate} · {v.category_name}</option>)}
+                  </Select>
+                )}
+                {me.online && <Link href="/jobs" className="pv-button pv-button--primary"><Search className="h-5 w-5" aria-hidden /> Ride requests</Link>}
+              </Card>
+            )}
+            {data && data.recent.length > 0 && (
+              <>
+                <SectionTitle title="Recent rides" />
+                <ListRows>
+                  {data.recent.slice(0, 6).map((r) => (
+                    <div key={r.order_id} className="pv-row"><span className="pv-row-text"><strong>{r.destination_address ?? "Ride"}</strong></span><strong className="tabular-nums">{ugx(r.driver_amount)}</strong></div>
+                  ))}
+                </ListRows>
+              </>
+            )}
+            <DriverConnections />
+          </div>
+          <div className="pv-col">
+            <Stats><Stat label="Earned" value={ugx(data?.totalEarned ?? 0)} wide ink /></Stats>
+            <SectionTitle title="Tools" />
+            <ListRows>
+              <ListRow href="/jobs" icon={<Search />} title="Ride requests" subtitle="Jobs near you" chevron />
+              <ListRow href="/fuel" icon={<Fuel />} title="Fuel" chevron />
+              <ListRow href="/taxipress" icon={<Bus />} title="Taxipress" chevron />
+              <ListRow href="/relay" icon={<Package />} title="Parcels" chevron />
+              <ListRow href="/find-car" icon={<CarFront />} title={vehicle ? "Other car" : "Find a car"} chevron />
+              <ListRow href="/vehicles" icon={<CarFront />} title="My cars" chevron />
+              <ListRow href="/business" icon={<Wallet />} title="Business settings" subtitle="Listings, cars offered to drivers" chevron />
+            </ListRows>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <>
       <CarPracticeDemo mode="driver" />
@@ -200,6 +257,61 @@ function OwnerHome() {
 
   const live = data?.rides.filter((r) => r.status === "requested") ?? [];
   const past = data?.rides.filter((r) => r.status !== "requested") ?? [];
+  if (providerHosted) {
+    return (
+      <div className="pz-page">
+        <PageHeader kicker="Car · Owner" title="Home" />
+        <div className="pv-cols-main-side">
+          <div className="pv-col">
+            <CarPracticeDemo mode="owner" />
+            <KycCard mode="owner" />
+            {error && <InfoBox tone="error">{error}</InfoBox>}
+            <SectionTitle title="Rides now" />
+            {live.length === 0 ? <Card><p className="text-ink-500">None right now</p></Card> : (
+              <ListRows>
+                {live.map((r) => (
+                  <div key={r.id} className="pv-row"><span className="pv-row-text"><strong>{r.plate ?? "Waiting for a driver"} · {r.stage}</strong><small>{r.driver_name ? r.driver_name + " · " : ""}{r.pickup_address ?? "—"} → {r.destination_address ?? "—"}</small></span></div>
+                ))}
+              </ListRows>
+            )}
+            <OwnerDealsPanel />
+            {past.length > 0 && (
+              <>
+                <SectionTitle title="Past rides" />
+                <ListRows>
+                  {past.slice(0, 8).map((r) => (
+                    <div key={r.id} className="pv-row"><span className="pv-row-text"><strong>{r.plate} · {r.destination_address ?? "Ride"}</strong><small>{r.driver_name ? r.driver_name + " " + ugx(r.driver_amount ?? 0) + " · " : ""}Peebee {ugx(r.platform_amount ?? 0)}</small></span><strong className="tabular-nums">{ugx(r.owner_amount ?? 0)}</strong></div>
+                  ))}
+                </ListRows>
+              </>
+            )}
+          </div>
+          <div className="pv-col">
+            <Stats>
+              <Stat label={"Earned · " + me.vehicles.length + (me.vehicles.length === 1 ? " car" : " cars")} value={ugx(data?.totalEarned ?? 0)} wide ink />
+            </Stats>
+            {data?.drivers && data.drivers.length > 0 && (
+              <>
+                <SectionTitle title="Drivers" />
+                <ListRows>
+                  {data.drivers.map((d) => (
+                    <div key={d.driverId} className="pv-row"><span className="pv-row-text"><strong>{d.name}</strong><small>{d.rides} ride{d.rides === 1 ? "" : "s"} · you {ugx(d.ownerEarned)}</small></span><strong className="tabular-nums">{ugx(d.driverEarned)}</strong></div>
+                  ))}
+                </ListRows>
+              </>
+            )}
+            <SectionTitle title="Manage" />
+            <ListRows>
+              <ListRow href="/vehicles" icon={<CarFront />} title="My cars" chevron />
+              <ListRow href="/rentals" icon={<Clock />} title="Rentals" subtitle="Self-drive bookings and listings" chevron />
+              <ListRow href="/fuel" icon={<Fuel />} title="Fuel" chevron />
+              <ListRow href="/business" icon={<Wallet />} title="Business settings" subtitle="Listings, cars offered to drivers" chevron />
+            </ListRows>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <>
       <CarPracticeDemo mode="owner" />
