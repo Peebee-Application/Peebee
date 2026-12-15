@@ -1,3 +1,4 @@
+import { protectAction } from "../identity/policy.js";
 import { enforceAccountSecurity } from "../security/enforce.js";
 import { observeSession } from "../account-tools/sessions.js";
 import type { Context, Next } from "hono";
@@ -297,6 +298,8 @@ export async function requireAuth(c: Context, next: Next) {
     if (denied) return denied;
     c.set("securityChecked", true);
   }
+  const deniedAction = await protectAction(c);
+  if (deniedAction) return deniedAction;
   await observeSession(c, payload);
   await next();
 }

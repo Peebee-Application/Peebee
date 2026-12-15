@@ -1,3 +1,5 @@
+import {identityKey,policySchema,policy as identityPolicy,ready as identityReady,now as identityNow} from "../identity/policy.js";
+import {configured as identityVendors} from "../identity/vendors.js";
 import { hasTable } from "../lib/schema.js";
 import { notifyUser } from "../lib/webpush.js";
 import {getCustomerTools,customerToolsSchema} from '../account-tools/settings.js';
@@ -17,7 +19,7 @@ import { getWorkSettings, setWorkSettings, WORK_MATCHING_MODES, WORK_PRICING_MOD
 import { hasPermission, requirePermission, requireSuperAdmin } from "../admin/permissions.js";
 import { financialAccessKey } from "../admin/financial-access.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
-import { db } from "../db/client.js";
+import { db, executeBatch } from "../db/client.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { getModuleSettings, setModuleFlags, unknownModuleKeys } from "../lib/modules.js";
 import {
@@ -106,6 +108,47 @@ import { verificationAvailable } from "../account/number-verification.js";
 import { getStreamImportsConfig, streamImportsSchema } from "../stream-imports/settings.js";
 
 export const settingsRoutes = new Hono();
+
+const identityPath="/admin/settings/provider-identity";
+settingsRoutes.get(identityPath,requireAuth,requireRole("admin"),requirePermission("settings.manage"),async c=>{
+ const ready=await identityReady(),world=c.req.query("sandbox")==="1"?"sandbox":await getPlatformEnvironment();
+ const checks=ready?(await db.execute({sql:`SELECT s.id,s.user_id,u.name,s.kind,s.vendor,s.state,s.reason,s.created_at,f.reason flag
+ FROM provider_checks s JOIN users u ON u.id=s.user_id LEFT JOIN provider_identity_flags f ON f.user_id=s.user_id AND f.environment=s.environment
+ WHERE s.environment=? ORDER BY s.state='review' DESC,s.created_at DESC LIMIT 100`,args:[world]})).rows:[];
+ const cost=ready?(await db.execute({sql:"SELECT sum(cost_micros) total FROM provider_checks WHERE environment=?",args:[world]})).rows[0]?.total:0;
+ return c.json({ready,world,checks,cost:Number(cost??0)/1e6,configured:identityVendors(),settings:await identityPolicy()});
+});
+settingsRoutes.put(identityPath,requireAuth,requireRole("admin"),requireSuperAdmin(),async c=>{
+ const parsed=policySchema.safeParse(await c.req.json().catch(()=>null));
+ if(!parsed.success)return c.json({error:"invalid",message:parsed.error.issues.map(i=>i.path.join(".")+" "+i.message).join(", ")},400);
+ const p=parsed.data,before=await identityPolicy(),vendors=identityVendors();
+ if(p.sandboxMandatory&&(!p.sandbox||!p.categories.length)||p.mandatory&&(!p.enabled||!p.categories.length)||p.retentionDays<p.renewDays||p.consentText!==before.consentText&&p.consentVersion===before.consentVersion)
+ return c.json({error:"invalid",message:"Check rollout, categories and retention. Update the consent version when changing the notice."},400);
+ if((p.enabled||p.passkeys)&&!await identityReady()||p.enabled&&(!vendors.veriff||p.vendor==="hybrid"&&!vendors.aws))
+ return c.json({error:"not_ready",message:"Apply the migration and configure the required live credentials first."},409);
+ await setRawSetting(identityKey,JSON.stringify(p));
+ await logActivity({actor:c.get("user"),action:"identity.policy",entityType:"settings",entityId:identityKey,summary:"Changed provider identity policy",before,after:p});
+ return c.json({ok:true});
+});
+settingsRoutes.post(identityPath+"/:id",requireAuth,requireRole("admin"),requireSuperAdmin(),async c=>{
+ const input=z.object({action:z.enum(["approve","decline","recheck"]),note:z.string().trim().min(5).max(500)}).safeParse(await c.req.json().catch(()=>null));
+ if(!input.success||!await identityReady())return c.json({error:"invalid"},400);
+ const actor=c.get("user"),world=c.req.query("sandbox")==="1"?"sandbox":await getPlatformEnvironment(),id=c.req.param("id")!,{action,note}=input.data;
+ const row=(await db.execute({sql:"SELECT user_id,state,kind,vendor,attempt_id,consent_version FROM provider_checks WHERE id=? AND environment=?",args:[id,world]})).rows[0];
+ if(!row||row.user_id===actor.sub)return c.json({error:"forbidden"},403);
+ const user=String(row.user_id),t=identityNow();
+ if(action==="recheck"){
+ await executeBatch([{sql:"UPDATE provider_checks SET state='expired' WHERE user_id=? AND environment=? AND state IN ('starting','pending','review')",args:[user,world]},
+ {sql:"INSERT OR REPLACE INTO provider_identity_flags(user_id,environment,reason,created_at) VALUES(?,?,'staff',?)",args:[user,world,t]}]);
+ }else{
+ if(row.state!=="review"||action==="approve"&&(row.consent_version!==(await identityPolicy()).consentVersion||row.vendor==="veriff"&&!row.attempt_id))return c.json({error:"check_changed"},409);
+ const changed=await executeBatch([{sql:"UPDATE provider_checks SET state=?,reviewed_by=?,reviewed_at=?,review_note=? WHERE id=? AND state='review'",args:[action==="approve"?"approved":"declined",actor.sub,t,note,id]},
+ {sql:"DELETE FROM provider_identity_flags WHERE changes()=1 AND user_id=? AND environment=? AND ?='approve'",args:[user,world,action]}]);
+ if(!changed[0])return c.json({error:"check_changed"},409);
+ }
+ await logActivity({actor,action:"identity."+action,entityType:"provider_check",entityId:id,summary:"Provider identity "+action,after:{note,world,user}});
+ return c.json({ok:true});
+});
 
 settingsRoutes.get("/admin/settings/bundle-issues",requireAuth,requireRole("admin"),requirePermission("settings.manage"),async c=>{
   if(!await hasTable("bundle_resolutions")) return c.json({issues:[]});
