@@ -137,7 +137,12 @@ function BusinessCard({ type, account, onChanged }: { type: ProviderType; accoun
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const meta = SERVICE_META[type]; const Icon = meta.icon;
-  const facts = account.fields.filter(field => field.value && field.key !== "kind").slice(0, 5);
+  const shown = account.fields.filter(field => field.value && field.key !== "kind");
+  // Learn: always show both switches (Available for chat and live, Accepting enrolment), even when the school filled every detail.
+  const learnSwitches = type === "learn" ? shown.filter(field => field.key === "availability" || field.key === "accepting") : [];
+  const facts = learnSwitches.length
+    ? [...shown.filter(field => !learnSwitches.includes(field)).slice(0, Math.max(0, 5 - learnSwitches.length)), ...learnSwitches]
+    : shown.slice(0, 5);
   async function save(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true); setError("");
