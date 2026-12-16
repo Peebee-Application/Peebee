@@ -79,7 +79,8 @@ import { SPACE_PAGES, selectedMenuScroll } from "../lib/nav-layout";
 import { useOrderNavContext } from "../lib/order-nav-context";
 import { useFoodVenueNavType } from "../lib/food-venue-nav-context";
 import { NavAction } from "./NavAction";
-import { goBackOr, markInAppBack, resetInAppNavigation, useNavBack, useNavPrimaryAction } from "../lib/nav-primary-action";
+import { markInAppBack, resetInAppNavigation, useNavBack, useNavPrimaryAction } from "../lib/nav-primary-action";
+import { goUpFromModule, writeModuleTrail } from "../lib/nav-up";
 
 type MenuGroup = "original" | "ride" | "shopping" | "food" | "hive" | "learn" | "spotlight" | "spaces" | "clarion" | "wallet";
 type MenuItem = { id: string; label: string; /** The Services module that shows or hides this button. */ module?: string; /** A second name that swaps with `label`. */ alt?: { label: string; seconds: number }; icon: LucideIcon; href?: string; group?: Exclude<MenuGroup, "original" | "spotlight" | "wallet">; disabled?: boolean; /** Its module is off and Admin chose to grey it out: the button stays, inactive. */ offline?: boolean; /** A Spotlight filter this button switches on. */ spotlight?: SpotlightFilter };
@@ -257,10 +258,14 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
   const walletTab = useSyncExternalStore(subscribeWalletTab, getWalletTab, () => "central" as WalletTab);
   // Flow-owned Back handles registered steps. Other Back taps return one
   // browser-history entry, with Home as the fallback when there is no history.
+  // Screens that don't own a step Back go up the module hierarchy: a screen
+  // inside a module returns to that module's home; a module home returns to
+  // the module visited before it, or to Home.
+  const orderGroup = resolvedOrder?.group ?? null;
   const backAction = navBack ?? (menuGroup !== "original" && menuGroup !== "spotlight" || rightMode !== "links" || onWallet
-    ? () => goBackOr(router, "/")
+    ? () => goUpFromModule(router, pathname, orderGroup)
     : null);
-  const backLongPress = useLongPress(() => { resetInAppNavigation("/"); router.push("/"); });
+  const backLongPress = useLongPress(() => { resetInAppNavigation("/"); writeModuleTrail([]); router.push("/"); });
   const onHomeScreen = pathname === "/" && menuGroup === "original";
 
   const moduleOn = useModules();

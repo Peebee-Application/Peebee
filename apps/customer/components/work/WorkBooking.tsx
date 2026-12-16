@@ -18,7 +18,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { CLEAN_TILES, readBookPrefill } from "../../lib/clean-home";
 import { schedulePresets } from "../../lib/hive-home";
-import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { goUpFromModule } from "../../lib/nav-up";
 import { BookingLocationTimePrompt } from "../places/BookingLocationTimePrompt";
 import { BookingDateTimePicker } from "../places/BookingDateTimePicker";
 import { PlaceFlow } from "../PlaceFlow";
@@ -62,7 +63,7 @@ export function WorkBooking({ type }: { type: WorkServiceType }) {
   const router = useRouter();
   // Inside a Hive flow the nav's Home button becomes Back to the Hive map.
   const backHref = type === "clean" ? "/services/clean" : "/services";
-  useRegisterNavBack(true, () => goBackOr(router, backHref));
+  useRegisterNavBack(true, () => goUpFromModule(router, window.location.pathname));
   const [state, setState] = useState<LoadState>({ kind: "loading" });
 
   const load = useCallback(() => {

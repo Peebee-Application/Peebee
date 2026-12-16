@@ -11,7 +11,8 @@ import {
   rateParts, workerHref, type HireFilters, type HirePlan, type HireProgress,
 } from "../../lib/hire-home";
 import { getStoredCustomerCoordinates } from "../../lib/location";
-import { goBackOr, useRegisterNavBack } from "../../lib/nav-primary-action";
+import { useRegisterNavBack } from "../../lib/nav-primary-action";
+import { goUpFromModule } from "../../lib/nav-up";
 import { jobsFailure, type JobsFailure } from "../jobs/jobs-utils";
 import { Unavailable } from "../jobs/JobsUI";
 import { useJobsConfig } from "../jobs/useJobsConfig";
@@ -35,7 +36,7 @@ function kindLabel(f: HireFilters, categoryLabel: (id: string) => string): strin
  */
 export function HireHome() {
   const router = useRouter();
-  useRegisterNavBack(true, () => goBackOr(router, "/services"));
+  useRegisterNavBack(true, () => goUpFromModule(router, window.location.pathname));
   const { config, failure: configFailure } = useJobsConfig({ needMe: false });
 
   // Dates survive a trip to a profile and back. The pill text differs between server and phone, hence suppressHydrationWarning on it.

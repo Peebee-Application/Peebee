@@ -18,7 +18,7 @@ import { useVenueScene } from "../../../lib/use-venue-scene";
 import "../../../components/eat-venue/venue-menu-blur.css";
 import { VenuePageHome } from "../../../components/eat-venue/VenuePageHome";
 import { CartPushProvider, triggerCartPushReveal } from "../../../components/cart-push/CartPushReveal";
-import { pickVenueDishes, venueClusterHref, venueTagline } from "../../../lib/venue-page";
+import { pickVenueDishes, venueTagline } from "../../../lib/venue-page";
 import { useRegisterFoodVenueNavType } from "../../../lib/food-venue-nav-context";
 import { useRisingPaper, usePrefersReducedMotion } from "../../../components/food/useRisingPaper";
 import { useDishPaperFit } from "../../../components/food/useDishPaperFit";
@@ -31,7 +31,8 @@ import { CART_REVEAL_MS, findAddedLine, type RevealLine } from "../../../lib/dis
 import { useAuth } from "../../../lib/auth-context";
 import { api, errorMessage } from "../../../lib/api";
 import { NavAction } from "../../../components/NavAction";
-import { goBackOr, useRegisterNavPrimaryAction, useRegisterNavBack } from "../../../lib/nav-primary-action";
+import { useRegisterNavPrimaryAction, useRegisterNavBack } from "../../../lib/nav-primary-action";
+import { goUpFromModule } from "../../../lib/nav-up";
 import { useTranslate } from "../../../lib/i18n";
 import { formatUgx } from "../../../lib/order-display";
 import { DeliveryLines, ItemsBreakdown } from "../../../components/OrderBreakdown";
@@ -1260,7 +1261,7 @@ export default function RestaurantPage() {
   // Checkout step: nav Back returns to the menu (the place picker has its own Back).
   // Checkout goes back to the menu step; the full menu goes back to the venue's page; the venue's page goes back to its cluster home.
   // (A dish screen registers its own back.)
-  useRegisterNavBack(!!restaurant && !itemId, onCheckoutStep ? backToMenu : viewMenu ? () => router.replace(`/restaurants/${id}`, { scroll: false }) : () => goBackOr(router, venueClusterHref(restaurant?.business_type)));
+  useRegisterNavBack(!!restaurant && !itemId, onCheckoutStep ? backToMenu : viewMenu ? () => router.replace(`/restaurants/${id}`, { scroll: false }) : () => goUpFromModule(router, window.location.pathname));
   useRegisterNavPrimaryAction(
     !restaurant || !menu || itemId || cart.length === 0
       ? null

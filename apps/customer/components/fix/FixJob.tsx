@@ -30,7 +30,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
-import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { goUpFromModule } from "../../lib/nav-up";
 import { WorkChat } from "../work/WorkChat";
 import { WorkPhotos } from "../work/WorkPhotos";
 import { WorkTopUp } from "../work/WorkTopUp";
@@ -66,7 +67,7 @@ export function FixJob({ detail, settings, onChanged }: { detail: Detail; settin
   const nonce = useRef(0);
   const router = useRouter();
 
-  useRegisterNavBack(true, () => goBackOr(router, "/services/fix"));
+  useRegisterNavBack(true, () => goUpFromModule(router, window.location.pathname));
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     const apply = () => setReduce(mq.matches);

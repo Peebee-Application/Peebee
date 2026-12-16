@@ -61,7 +61,8 @@ import {
   type FixDraft,
 } from "../../lib/fix-flow";
 import { compressImage } from "../../lib/image-compress";
-import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { goUpFromModule } from "../../lib/nav-up";
 import { loadPlaces, type Place } from "../../lib/places";
 import { useVoiceNoteMaxSeconds } from "../../lib/useVoiceNoteMaxSeconds";
 import { slotWhenLabel } from "../../lib/when-slots";
@@ -460,7 +461,7 @@ function FixWizard({ trade, config, initialSubId }: { trade: FixTrade; config: C
 
   function goBack() {
     if (draft.step > 1) patch({ step: (draft.step - 1) as 1 | 2 });
-    else goBackOr(router, "/services/fix");
+    else goUpFromModule(router, window.location.pathname);
   }
   useRegisterNavBack(true, goBack);
 

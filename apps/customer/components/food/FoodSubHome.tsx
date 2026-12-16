@@ -12,7 +12,8 @@ import { api, errorMessage } from "../../lib/api";
 import { cartOwnerId, formatCartDate } from "../../lib/cart";
 import { listFoodCarts, listFoodEarlierCarts } from "../../lib/food-carts";
 import { FOOD_CART_EVENT } from "../../lib/venue-home";
-import { goBackOr, useRegisterNavBack } from "../../lib/nav-primary-action";
+import { useRegisterNavBack } from "../../lib/nav-primary-action";
+import { goUpFromModule } from "../../lib/nav-up";
 import { menuItemPricing } from "../../lib/product-pricing";
 import { CartPushProvider } from "../cart-push/CartPushReveal";
 import { useFoodQuickAdd } from "../../lib/use-food-quick-add";
@@ -228,7 +229,7 @@ const CAFE_MATCH = /cafe|café|coffee/i;
 
 export function FoodSubHome({ type }: { type: FoodSubHomeType }) {
   const router = useRouter();
-  useRegisterNavBack(true, () => goBackOr(router, "/food"));
+  useRegisterNavBack(true, () => goUpFromModule(router, window.location.pathname));
   const { lat, lng } = useCustomerLocation();
   const quick = useFoodQuickAdd();
   const quickValue = useMemo<QuickAddCtx>(() => ({
