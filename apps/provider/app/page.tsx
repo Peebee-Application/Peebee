@@ -15,6 +15,7 @@ import { ProviderShell } from "./components/ProviderShell";
 import { FilterSearchBar } from "./components/FilterSearchBar";
 import { SERVICE_META, SERVICE_ORDER, accountsFor, definitionOf, initials, isProviderType, membershipLabel, serviceTone, statusChip, workspaceHref } from "./components/services";
 import { SkeletonRows, SkeletonTiles, StatusChip, StatusDot } from "./components/ui";
+import { businessSections } from "../lib/business-sections";
 import { ProfileCard, BusinessSections, useProviderProfile } from "./components/ProviderProfile";
 
 type Tab = "services" | "account";
@@ -275,7 +276,7 @@ function WorkspaceDetail({ service, directory, onClose, onOpen }: { service: Pro
 function AccountView({ user, directory, busy, onRefresh, onSignOut }: { user: AuthUser; directory: ProviderDirectory; busy: boolean; onRefresh: () => void; onSignOut: () => void; onOpen: (key: ProviderType) => void }) {
   const verified = isUserVerified(user);
   const { profile, error: profileError, reload } = useProviderProfile();
-  const count = profile ? profile.sections.reduce((total, section) => total + section.accounts.length, 0) : directory.accounts.length;
+  const count = profile ? businessSections(profile, directory).reduce((total, section) => total + section.accounts.length, 0) : directory.accounts.length;
   // Account lives only here: the person (name and photo, never a phone number), then every business they run.
   // Desktop: the profile across the top, then the businesses (main) beside verification and settings (side).
   return <div className="pv-stack pv-account">

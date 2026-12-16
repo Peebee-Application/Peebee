@@ -218,7 +218,7 @@ export function ProviderShell({ context, active, directory: given, user: givenUs
 
       <div aria-hidden className="customer-nav-scrim" />
       <nav ref={navRef} id="customer-primary-navigation" aria-label="Primary navigation" className="customer-nav fixed inset-x-0 bottom-3 z-40 px-3 pointer-events-none pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto flex max-w-[640px] flex-col items-center gap-2">
+        <div className={`mx-auto flex flex-col items-center gap-2${ctaState ? " max-w-[640px]" : ""}`}>
           <div className="customer-nav-shell pointer-events-auto flex w-full items-stretch">
             <div className="customer-nav-anchor">
               <button type="button" aria-label="Home" aria-current={homeActive ? "page" : undefined} className="customer-nav-anchor-button" onClick={() => tab("services")}><Home aria-hidden /><span>Home</span></button>

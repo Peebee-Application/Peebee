@@ -32,7 +32,7 @@ export function RailBrand() {
  * @peebee/shared/provider-chrome.css), so moving between Provider and a zone feels like one app.
  *
  * - The zone's own sections sit in the gold track (and in the drawer, which is the rail on desktop). The gold track
- *   shows four at a time, the fourth cut off when there are more, and moves the selected section to the first slot.
+ *   fits its sections, scrolls on narrow screens and moves the selected section to the first slot.
  * - The black anchor is a toggle: "Home" (the zone's home) on any other screen, and on the zone's home it becomes
  *   "Provider" and opens the Provider hub. On the desktop rail the same toggle sits at the top.
  * - Links into the Provider root (hub, Account, Settings, other services) are full navigations so zone
@@ -226,7 +226,7 @@ export function ProviderZoneShell({ service, context, items, homeHref = "/", nav
       </div>
 
       {nav && <nav ref={navRef} id="customer-primary-navigation" aria-label="Primary navigation" className="customer-nav fixed inset-x-0 bottom-3 z-40 px-3 pointer-events-none pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto flex max-w-[640px] flex-col items-center gap-2">
+        <div className="mx-auto flex flex-col items-center gap-2">
           <div className="customer-nav-shell pointer-events-auto flex w-full items-stretch">
             <div className="customer-nav-anchor">
               {onHome
