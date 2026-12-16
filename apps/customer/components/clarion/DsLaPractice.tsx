@@ -1,18 +1,28 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element */
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
-import { ChevronRight, LockKeyhole, Plus } from "lucide-react";
-import { useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
-import { applyAction, canShareOut, loanDue, loanLimit, ME, newGroup, PRACTICE_FRIENDS, previewShareOut, ugx, type DsLaAction, type DsLaGroup, type Role } from "../../lib/dsla-practice";
+import { Coins, Plus, UsersRound } from "lucide-react";
+import { useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { applyAction, canShareOut, loanDue, loanLimit, ME, MEMBER_FACES, newGroup, PRACTICE_FRIENDS, previewShareOut, ugx, type DsLaAction, type DsLaGroup, type Role } from "../../lib/dsla-practice";
+import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { AvatarStack, CircleCard } from "./ClarionCards";
 
-const card = "space-y-3 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 shadow-sm";
-const primary = "min-h-11 rounded-full bg-gold px-4 py-2 text-sm font-bold text-ink-gold disabled:opacity-60";
-const secondary = "min-h-11 rounded-full border border-[var(--border-faint)] px-4 py-2 text-sm font-semibold text-ink";
-const field = "block min-h-11 w-full rounded-xl border border-[var(--border-faint)] px-3 text-sm text-ink";
+export function circleCardProps(g: DsLaGroup) {
+  return { name: g.name, cover: g.cover, members: g.members.length, faces: g.members.map(name => MEMBER_FACES[name] ?? name), saved: g.balance, meets: g.meets };
+}
 
-export function DsLaPractice({ groups, setGroups }: { groups: DsLaGroup[]; setGroups: Dispatch<SetStateAction<DsLaGroup[]>> }) {
-  const [id, setId] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+const card = "clr-panel space-y-3";
+const primary = "clr-btn clr-btn--gold";
+const secondary = "clr-btn";
+const field = "clr-field";
+
+export function DsLaPractice({ groups, setGroups, query = "", initialId, initialCreating }: {
+  groups: DsLaGroup[]; setGroups: Dispatch<SetStateAction<DsLaGroup[]>>; query?: string; initialId?: string; initialCreating?: boolean;
+}) {
+  const [id, setId] = useState<string | null>(initialId ?? null);
+  const [creating, setCreating] = useState(!!initialCreating);
+  const form = useRef<HTMLFormElement>(null);
   const group = groups.find(item => item.id === id);
 
   function create(event: FormEvent<HTMLFormElement>) {
@@ -20,57 +30,54 @@ export function DsLaPractice({ groups, setGroups }: { groups: DsLaGroup[]; setGr
     const fields = new FormData(event.currentTarget);
     const name = String(fields.get("name") ?? "").trim();
     if (!name) return;
-    const next = newGroup(crypto.randomUUID(), name, {
+    const next = { ...newGroup(crypto.randomUUID(), name, {
       sharePrice: Number(fields.get("price")), months: Number(fields.get("months")),
       loanMultiple: Number(fields.get("multiple")), interest: Number(fields.get("interest")),
-    });
+    }), cover: "/clarion/circle-new.webp", updateImage: "/clarion/update-circle-new.webp" };
     setGroups(current => [...current, next]);
     setCreating(false);
     setId(next.id);
   }
 
+  useRegisterNavBack(creating, () => setCreating(false), 5);
+  useRegisterNavPrimaryAction(creating
+    ? { tone: "gold", label: "Create circle", icon: Plus, onClick: () => form.current?.requestSubmit() }
+    : group ? null : { tone: "gold", label: "Start a Circle", icon: Plus, onClick: () => setCreating(true) }, 1);
+
   if (creating) return (
-    <form onSubmit={create} className={card}>
-      <h2 className="font-bold text-ink">Set up a practice circle</h2>
-      <label className="block space-y-1 text-sm font-semibold text-ink">Group name<input className={field} required maxLength={45} name="name" defaultValue="Friends &amp; Neighbours Circle" /></label>
-      <div className="grid grid-cols-2 gap-3">
-        <Choice name="price" label="Share price" options={[[5000, "UGX 5,000"], [10000, "UGX 10,000"]]} />
-        <Choice name="months" label="Cycle length" options={[[9, "9 months"], [12, "12 months"]]} />
-        <Choice name="multiple" label="Loan cap" options={[[2, "2× savings"], [3, "3× savings"]]} />
-        <Choice name="interest" label="Cycle loan interest" options={[[0, "0%"], [5, "5%"], [10, "10%"]]} />
-      </div>
-      <p className="text-sm text-ink-500">You’re the founding admin. Once members join, you can appoint other admins.</p>
-      <div className="flex flex-wrap gap-2"><button type="submit" className={primary}>Create private circle</button><button type="button" className={secondary} onClick={() => setCreating(false)}>Cancel</button></div>
+    <form ref={form} onSubmit={create} className={card} aria-label="New circle">
+      <h2 className="clr-h2">New circle</h2>
+      <label className="block space-y-2 text-sm font-semibold text-ink">Circle name<input className={field} required maxLength={45} name="name" defaultValue="Friends &amp; Neighbours Circle" /></label>
+      <Choice name="price" label="Share price" options={[[5000, "UGX 5,000"], [10000, "UGX 10,000"]]} />
+      <Choice name="months" label="Cycle length" options={[[9, "9 months"], [12, "12 months"]]} />
+      <Choice name="multiple" label="Loan cap" options={[[2, "2× savings"], [3, "3× savings"]]} />
+      <Choice name="interest" label="Loan interest" options={[[0, "0%"], [5, "5%"], [10, "10%"]]} />
     </form>
   );
 
   if (group) return <GroupView key={group.id} group={group} back={() => setId(null)} act={(role, action) => setGroups(current => current.map(item => item.id === group.id ? applyAction(item, role, action) : item))} />;
 
+  const mine = groups.filter(g => g.members.includes(ME) && g.name.toLowerCase().includes(query.trim().toLowerCase()));
   return (
-    <section className="space-y-3" aria-labelledby="private-dslas">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="private-dslas" className="font-bold text-ink">My private circles</h2>
-        <button type="button" className={`inline-flex items-center gap-1 ${primary}`} onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Start a circle</button>
-      </div>
-      <p className="text-sm text-ink-500">Every circle is a Digital Saving and Loan Association (DSLA), run by its members and joined by invitation only. There’s no public directory or join button.</p>
-      <ul className="space-y-3">
-        {groups.filter(g => g.members.includes(ME)).map(g => (
-          <li key={g.id}><button type="button" onClick={() => setId(g.id)} className={`${card} flex w-full items-center gap-3 !space-y-0 text-left`}>
-            <LockKeyhole size={20} className="shrink-0 text-ink" aria-hidden />
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-bold text-ink">{g.name}</span>
-              <span className="block text-xs text-ink-500">{g.members.length} members · Invite only</span>
-            </span>
-            <ChevronRight size={18} className="shrink-0 text-ink-500" aria-hidden />
-          </button></li>
-        ))}
-      </ul>
-    </section>
+    <ul className="clr-list" aria-label="My circles">
+      {mine.map(g => <li key={g.id}><CircleCard {...circleCardProps(g)} onOpen={() => setId(g.id)} /></li>)}
+      {!mine.length && <li className="clr-empty">No matches</li>}
+    </ul>
   );
 }
 
+/** Equal-width option tiles; the selected tile gets the gold border. */
 function Choice({ name, label, options }: { name: string; label: string; options: [number, string][] }) {
-  return <label className="block space-y-1 text-sm font-semibold text-ink">{label}<select name={name} className={field}>{options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>;
+  const [value, setValue] = useState(options[0][0]);
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-semibold text-ink">{label}</legend>
+      <input type="hidden" name={name} value={value} />
+      <div className="clr-amounts" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+        {options.map(([option, text]) => <button key={option} type="button" aria-pressed={option === value} onClick={() => setValue(option)}>{text}</button>)}
+      </div>
+    </fieldset>
+  );
 }
 
 function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void; act: (role: Role, action: DsLaAction) => void }) {
@@ -84,26 +91,50 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
   const loanAmount = g.rules.sharePrice * 2;
   const active = g.phase === "open";
   const allowed = canShareOut(g);
+  const canBuy = !admin && active && !g.pendingShares;
+
+  useRegisterNavBack(true, back, 5);
+  useRegisterNavPrimaryAction(canBuy ? {
+    tone: "gold", label: "Buy shares", detail: ugx(shares * g.rules.sharePrice), icon: Coins,
+    onClick: () => review({ type: "payment", name: g.name, purpose: "Circle share purchase", description: `${shares} ${shares === 1 ? "share" : "shares"} at ${ugx(g.rules.sharePrice)} each · Cycle ${g.cycle}`, amount: shares * g.rules.sharePrice, onConfirm: () => send({ type: "buy-shares", shares }) }),
+  } : admin ? { tone: "gold", label: "Member view", icon: UsersRound, onClick: () => { setRole("member"); setPreview(false); } }
+    : { tone: "gold", label: g.pendingShares ? "Shares pending" : "Cycle closed", icon: Coins, disabled: true, onClick: () => {} }, 1);
 
   return (
     <section aria-label="Private circle" className="space-y-4">
-      <button type="button" className="min-h-11 text-sm font-semibold text-ink underline" onClick={back}>Back to my circles</button>
-      <div className={card}>
-        <h2 className="text-lg font-bold text-ink">{g.name}</h2>
-        <p className="text-sm text-ink-500">{g.members.length} members · Invite only · Cycle {g.cycle}: {g.phase === "open" ? "Open" : g.phase === "ended" ? "Ended" : "Shared out"}</p>
-        <p className="text-sm text-ink-500">{g.rules.months} months · {ugx(g.rules.sharePrice)} per share · Loan cap {g.rules.loanMultiple}× savings · {g.rules.interest}% example interest</p>
-        <div role="group" aria-label="Practice role" className="filter-bar">
-          <button type="button" aria-pressed={!admin} onClick={() => { setRole("member"); setPreview(false); }}>Member view</button>
-          {g.admins.includes(ME) && <button type="button" aria-pressed={admin} onClick={() => setRole("admin")}>Simulate admin view</button>}
-        </div>
+      <div className="clr-detail-cover clr-detail-cover--circle">
+        <img src={g.cover ?? "/clarion/circle-katabi.webp"} alt="" />
+        <span className="clr-circle-shade" />
+        <span className="clr-detail-cover-copy"><b>{g.name}</b><span>{g.members.length} members · Invite only · Cycle {g.cycle}: {g.phase === "open" ? "Open" : g.phase === "ended" ? "Ended" : "Shared out"}</span></span>
       </div>
+      <div className="clr-tiles">
+        <div><small>Group balance</small><b>{ugx(g.balance)}</b></div>
+        <div><small>Your shares</small><b>{g.holdings[ME] ?? 0}</b></div>
+        <div><small>Share price</small><b>{ugx(g.rules.sharePrice)}</b></div>
+        <div><small>Loan interest</small><b>{g.rules.interest}%</b></div>
+      </div>
+      {g.admins.includes(ME) && (
+        <div role="group" aria-label="View as" className="filter-bar">
+          <button type="button" aria-pressed={!admin} onClick={() => { setRole("member"); setPreview(false); }}>Member view</button>
+          <button type="button" aria-pressed={admin} onClick={() => setRole("admin")}>Admin view</button>
+        </div>
+      )}
+
+      {canBuy && (
+        <section className={card} aria-label="Buy shares">
+          <h3 className="clr-h3">Shares this meeting</h3>
+          <div className="clr-amounts" role="group" aria-label="Shares to buy this meeting">
+            {[1, 2, 3].map(n => <button type="button" key={n} aria-pressed={n === shares} onClick={() => setShares(n)}>{n} {n === 1 ? "share" : "shares"}</button>)}
+          </div>
+        </section>
+      )}
 
       <section className={card} aria-label="Members and invitations">
-        <h3 className="font-bold text-ink">Members and invitations</h3>
-        <p className="text-sm text-ink-500">Any member can invite. The invitee is not a member until an admin approves.</p>
-        <ul className="space-y-2 text-sm text-ink">
-          {g.members.map(name => <li key={name} className="flex flex-wrap items-center justify-between gap-2"><span>{name}{g.admins.includes(name) ? " · Admin" : " · Member"}</span>
-            {admin && !g.admins.includes(name) && <button className={secondary} type="button" onClick={() => send({ type: "appoint-admin", name })}>Make {name} an admin</button>}
+        <div className="flex items-center justify-between gap-3"><h3 className="clr-h3">Members</h3><AvatarStack people={g.members.map(name => MEMBER_FACES[name] ?? name)} count={g.members.length} size="sm" /></div>
+        <ul className="clr-member-list">
+          {g.members.map(name => <li key={name}>
+            <span className="clr-member"><AvatarStack people={[MEMBER_FACES[name] ?? name]} size="sm" /><span>{name}</span><small>{g.admins.includes(name) ? "Admin" : "Member"}</small></span>
+            {admin && !g.admins.includes(name) && <button className={secondary} type="button" onClick={() => send({ type: "appoint-admin", name })}>Make admin</button>}
           </li>)}
         </ul>
         <div className="flex flex-wrap gap-2">
@@ -112,56 +143,46 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
           )}
         </div>
         {g.invites.map(name => (
-          <div key={name} className="space-y-2 rounded-xl bg-[rgb(var(--surface-muted))] p-3 text-sm text-ink">
+          <div key={name} className="clr-inset space-y-2">
             <p role="status">{name} · Awaiting admin approval</p>
             {admin && <div className="flex flex-wrap gap-2">
-              <button type="button" className={primary} onClick={() => send({ type: "approve-invite", name })}>Approve {name}’s invite</button>
-              <button type="button" className={secondary} onClick={() => send({ type: "decline-invite", name })}>Decline {name}’s invite</button>
+              <button type="button" className={primary} onClick={() => send({ type: "approve-invite", name })}>Approve {name}</button>
+              <button type="button" className={secondary} onClick={() => send({ type: "decline-invite", name })}>Decline</button>
             </div>}
           </div>
         ))}
       </section>
 
       <section className={card} aria-label="Group wallet and loans">
-        <h3 className="font-bold text-ink">Practice group wallet</h3>
-        <p className="text-sm text-ink">Group balance: {ugx(g.balance)} · Your confirmed shares: {g.holdings[ME] ?? 0}</p>
-        <p className="text-sm text-ink-500">This is a simulated ledger, not a payment account. Only confirmed entries change the balance.</p>
-        {!admin && active && !g.pendingShares && <>
-          <div className="filter-bar" role="group" aria-label="Shares to buy this meeting">
-            {[1, 2, 3].map(n => <button type="button" key={n} aria-pressed={n === shares} onClick={() => setShares(n)}>{n} {n === 1 ? "share" : "shares"}</button>)}
-          </div>
-          <button type="button" className={primary} onClick={() => review({ type: "payment", name: g.name, purpose: "Circle share purchase", description: `${shares} ${shares === 1 ? "share" : "shares"} at ${ugx(g.rules.sharePrice)} each · Cycle ${g.cycle}`, amount: shares * g.rules.sharePrice, onConfirm: () => send({ type: "buy-shares", shares }) })}>Pay for shares: {ugx(shares * g.rules.sharePrice)}</button>
-        </>}
+        <h3 className="clr-h3">Loans</h3>
         {g.pendingShares > 0 && <>
           <p role="status" className="text-sm text-ink">Share purchase awaiting confirmation: {ugx(g.pendingShares * g.rules.sharePrice)}</p>
           {admin && <button type="button" className={primary} onClick={() => send({ type: "confirm-shares" })}>Confirm share purchase</button>}
         </>}
-        <div className="space-y-2 border-t border-[var(--border-faint)] pt-3">
-          <p className="text-sm font-bold text-ink">Loans</p>
-          {active && <p className="text-sm text-ink-500">Available to request: {ugx(loanLimit(g))}</p>}
-          {!admin && active && (!loan || loan.state === "settled") && <button type="button" disabled={loanAmount > loanLimit(g)} className={primary} onClick={() => send({ type: "request-loan", amount: loanAmount })}>Request {ugx(loanAmount)} practice loan</button>}
-          {loan && <p role="status" className="text-sm text-ink">{({ requested: "Loan awaiting approval", approved: "Loan approved · Not yet released", issued: "Loan released", "repayment-pending": "Repayment awaiting confirmation", settled: "Loan repaid" })[loan.state]}: {ugx(loan.state === "repayment-pending" || loan.state === "settled" ? loanDue(loan.amount, g.rules) : loan.amount)}</p>}
-          {admin && loan?.state === "requested" && <button type="button" className={primary} onClick={() => send({ type: "approve-loan" })}>Approve practice loan</button>}
-          {admin && (loan?.state === "requested" || loan?.state === "approved") && <button type="button" className={secondary} onClick={() => send({ type: "decline-loan" })}>Decline practice loan</button>}
-          {admin && loan?.state === "approved" && <button type="button" className={primary} onClick={() => send({ type: "issue-loan" })}>Confirm loan release</button>}
-          {!admin && loan?.state === "issued" && <button type="button" className={secondary} onClick={() => review({ type: "payment", name: g.name, purpose: "Circle loan repayment", description: `Principal ${ugx(loan.amount)} plus ${ugx(loanDue(loan.amount, g.rules) - loan.amount)} interest`, amount: loanDue(loan.amount, g.rules), onConfirm: () => send({ type: "record-repayment" }) })}>Repay loan: {ugx(loanDue(loan.amount, g.rules))}</button>}
-          {admin && loan?.state === "repayment-pending" && <button type="button" className={primary} onClick={() => send({ type: "confirm-repayment" })}>Confirm repayment</button>}
-        </div>
-        {!!g.ledger.length && <ol aria-label="Confirmed ledger entries" className="space-y-1 border-t border-[var(--border-faint)] pt-3 text-sm text-ink-500">{g.ledger.map((entry, i) => <li key={i}>{entry}</li>)}</ol>}
+        {active && <p className="text-sm text-ink-500">Available to request: <b className="text-ink">{ugx(loanLimit(g))}</b></p>}
+        {!admin && active && (!loan || loan.state === "settled") && <button type="button" disabled={loanAmount > loanLimit(g)} className={secondary} onClick={() => send({ type: "request-loan", amount: loanAmount })}>Request {ugx(loanAmount)}</button>}
+        {loan && <p role="status" className="text-sm text-ink">{({ requested: "Loan awaiting approval", approved: "Loan approved · Not yet released", issued: "Loan released", "repayment-pending": "Repayment awaiting confirmation", settled: "Loan repaid" })[loan.state]}: {ugx(loan.state === "repayment-pending" || loan.state === "settled" ? loanDue(loan.amount, g.rules) : loan.amount)}</p>}
+        {admin && loan?.state === "requested" && <button type="button" className={primary} onClick={() => send({ type: "approve-loan" })}>Approve loan</button>}
+        {admin && (loan?.state === "requested" || loan?.state === "approved") && <button type="button" className={secondary} onClick={() => send({ type: "decline-loan" })}>Decline loan</button>}
+        {admin && loan?.state === "approved" && <button type="button" className={primary} onClick={() => send({ type: "issue-loan" })}>Confirm loan release</button>}
+        {!admin && loan?.state === "issued" && <button type="button" className={secondary} onClick={() => review({ type: "payment", name: g.name, purpose: "Circle loan repayment", description: `Principal ${ugx(loan.amount)} plus ${ugx(loanDue(loan.amount, g.rules) - loan.amount)} interest`, amount: loanDue(loan.amount, g.rules), onConfirm: () => send({ type: "record-repayment" }) })}>Repay loan: {ugx(loanDue(loan.amount, g.rules))}</button>}
+        {admin && loan?.state === "repayment-pending" && <button type="button" className={primary} onClick={() => send({ type: "confirm-repayment" })}>Confirm repayment</button>}
+        <div className="clr-update"><img className="clr-update-img" src={g.updateImage ?? "/clarion/update-circle-new.webp"} alt="" loading="lazy" /><div><b>Latest update</b><p>{g.ledger[g.ledger.length - 1] ?? "Cycle " + g.cycle + " is open."}</p></div></div>
+      {!!g.ledger.length && <ol aria-label="Confirmed ledger entries" className="space-y-1 border-t border-[var(--border-faint)] pt-3 text-sm text-ink-500">{g.ledger.map((entry, i) => <li key={i}>{entry}</li>)}</ol>}
       </section>
 
       <section className={card} aria-label="Cycle share-out">
-        <h3 className="font-bold text-ink">Cycle and share-out</h3>
-        <p className="text-sm text-ink-500">At cycle end, confirmed savings and earned interest are shared in proportion to members’ shares.</p>
-        {admin && active && <button type="button" className={secondary} disabled={!Object.values(g.holdings).some(count => count > 0) || loan?.state === "requested" || loan?.state === "approved"} onClick={() => send({ type: "end-cycle" })}>Simulate cycle end</button>}
+        <h3 className="clr-h3">Cycle and share-out</h3>
+        <p className="text-sm text-ink-500">{g.rules.months} months · Loan cap {g.rules.loanMultiple}× savings</p>
+        {admin && active && <button type="button" className={secondary} disabled={!Object.values(g.holdings).some(count => count > 0) || loan?.state === "requested" || loan?.state === "approved"} onClick={() => send({ type: "end-cycle" })}>End cycle</button>}
         {g.phase === "ended" && !allowed && <p role="status" className="text-sm text-ink">Resolve pending shares and loans before sharing out.</p>}
         {admin && allowed && !preview && <button type="button" className={secondary} onClick={() => setPreview(true)}>Preview share-out</button>}
         {admin && allowed && preview && <>
-          <ul className="space-y-1 text-sm text-ink">{previewShareOut(g).map(row => <li key={row.name}>{row.name} · {row.shares} shares · {ugx(row.amount)}</li>)}</ul>
-          <button type="button" className={primary} onClick={() => { send({ type: "share-out" }); setPreview(false); }}>Confirm practice share-out</button>
+          <ul className="space-y-1 text-sm text-ink">{previewShareOut(g).map(row => <li key={row.name} className="flex justify-between gap-3"><span>{row.name} · {row.shares} shares</span><b>{ugx(row.amount)}</b></li>)}</ul>
+          <button type="button" className={primary} onClick={() => { send({ type: "share-out" }); setPreview(false); }}>Confirm share-out</button>
         </>}
         {g.history.map(item => <p key={item.cycle} className="text-sm text-ink">Cycle {item.cycle} shared out: {ugx(item.total)}</p>)}
-        {admin && g.phase === "shared" && <button type="button" className={primary} onClick={() => send({ type: "start-cycle" })}>Start next practice cycle</button>}
+        {admin && g.phase === "shared" && <button type="button" className={primary} onClick={() => send({ type: "start-cycle" })}>Start next cycle</button>}
       </section>
     </section>
   );
