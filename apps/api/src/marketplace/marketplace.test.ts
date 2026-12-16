@@ -229,6 +229,13 @@ for (const scenario of ["together","refund","separate","approval","support","par
     await client.execute("INSERT INTO personal_wallets (user_id) VALUES ('shopper')");
     await client.execute("INSERT INTO riders (user_id, verified, is_online, stage_lat, stage_lng) VALUES ('boda', 1, 1, 0.3353, 32.5857)");
     await client.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('delivery_rate_per_km', '1000'), ('minimum_delivery_fee', '2000')");
+    // The rider balance assertions measure settlement and explicit bundle waiting pay,
+    // not the separate incentives (such as the time-of-day peak boost).
+    await client.execute({
+      sql: "INSERT OR REPLACE INTO settings (key, value) VALUES ('incentives_config', ?)",
+      args: [JSON.stringify({ enabled: false })],
+    });
+    invalidateSettingsCache();
     const shopper = await signToken({ sub: "shopper", role: "customer" });
     const boda = await signToken({ sub: "boda", role: "rider" });
     const post = (path: string, token: string, body: object) => app.request(`/v1${path}`, {
