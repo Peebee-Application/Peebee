@@ -545,6 +545,16 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
   }
 
   return {
+    pharmacyStores: () => request<{ stores: Array<{ id:string; name:string; business:string; store:string; approval:string|null; review:string|null; feedback:string|null }> }>("/v1/pharmacy/applications"),
+    submitPharmacyLicence: (body:FormData) => request<{ok:true}>("/v1/pharmacy/applications",{method:"POST",body}),
+    pharmacyReviewQueue: () => request<{ applications: Array<{id:string; name:string; address:string; business:string; licence_number:string; submitted_at:string}> }>("/v1/pharmacy/admin/applications"),
+    reviewPharmacyLicence: (id:string, decision:"approved"|"returned", feedback?:string) =>
+      request<{ok:true}>("/v1/pharmacy/admin/applications/"+encodeURIComponent(id), {method:"POST", body:JSON.stringify({decision,feedback})}),
+    async pharmacyLicencePhoto(id:string) {
+      const response = await f(root+"/v1/pharmacy/admin/applications/"+encodeURIComponent(id)+"/photo", {headers:authHeaders(),cache:"no-store"});
+      if (!response.ok) throw new Error("Could not load the licence photo.");
+      return response.blob();
+    },
     providerAccounts: () => request<import('./provider-workspaces.js').ProviderDirectory>('/v1/providers/accounts'),
     /** The one Provider profile: identity (never a phone number) plus each service's onboarding details. */
     providerProfile: () => request<import('./provider-profile.js').ProviderProfile>('/v1/providers/profile'),

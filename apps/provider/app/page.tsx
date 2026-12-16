@@ -235,7 +235,7 @@ function WorkspaceDetail({ service, directory, onClose, onOpen }: { service: Pro
   const emptyCopy = directory.discovery[service] === "separate_login" ? "Fuel stations use a station code and PIN. Open the station workspace to connect your outlet."
     : directory.discovery[service] === "upgrade_pending" ? "Account lookup is being upgraded. You can check your account in its workspace."
     : service === "studio" ? "Open Creator Studio to set up your channel."
-    : "No linked account was found for this service. Open its workspace to complete your provider setup.";
+    : "Register your business or explore the service in practice mode.";
 
   return <div className="pv-detail-layer" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="pv-detail" role="dialog" aria-modal="false" aria-labelledby="pv-detail-title" tabIndex={-1} ref={panel}>
@@ -261,8 +261,7 @@ function WorkspaceDetail({ service, directory, onClose, onOpen }: { service: Pro
           <a className="pv-button pv-button--quiet pv-button--block" href={`/onboarding?service=${service}`}><Plus size={17} aria-hidden />{meta.addLabel}</a>
         </> : <>
           <p className="pv-card pv-empty-card">{emptyCopy}</p>
-          <a className="pv-button pv-button--ink pv-button--block" href={`/${service}`}>Open {meta.label.toLowerCase()} workspace<ArrowRight size={18} aria-hidden /></a>
-          <a className="pv-button pv-button--quiet pv-button--block" href={`/onboarding?service=${service}`}>Registration steps</a>
+          <a className="pv-button pv-button--ink pv-button--block" href={`/onboarding?service=${service}`}>Get started<ArrowRight size={18} aria-hidden /></a>
         </>}
         <div className="pv-disclosure">
           <button type="button" aria-expanded={showRequirements} aria-controls="pv-req" onClick={() => setShowRequirements(value => !value)}><FileText size={18} aria-hidden /><span>Registration requirements</span><ChevronDown size={18} aria-hidden className="pv-disclosure-icon" /></button>

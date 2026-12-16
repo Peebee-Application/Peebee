@@ -17,6 +17,7 @@ import { Segments } from "../../components/people/Segments";
 import { TabBar } from "../../components/TabBar";
 import { PersonCard } from "../../components/PersonPreview";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PharmacyReviews } from "./PharmacyReviews";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 
@@ -364,6 +365,7 @@ function MerchantsTab() {
 
   return (
     <div className="space-y-3">
+      {canManage && <PharmacyReviews />}
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-ink-500">
           {filtered.length} merchant{filtered.length === 1 ? "" : "s"}

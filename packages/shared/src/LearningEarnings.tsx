@@ -45,9 +45,9 @@ export function LearningEarnings({ api }: { api: Api }) {
             {r.environment} · {r.status} · Receipt {r.id}
           </p>
           <p>
-            Sale: UGX {r.price_ugx.toLocaleString()} · Commission: UGX{" "}
-            {r.commission_ugx.toLocaleString()} · Payout: UGX{" "}
-            {(r.price_ugx - r.commission_ugx).toLocaleString()}
+            Sale: <span className="text-green">UGX {r.price_ugx.toLocaleString()}</span> · Commission: UGX{" "}
+            {r.commission_ugx.toLocaleString()} · Payout: <span className="text-red-600">UGX{" "}
+            {(r.price_ugx - r.commission_ugx).toLocaleString()}</span>
           </p>
           {r.status === "settled" &&
             (selected === r.id ? (

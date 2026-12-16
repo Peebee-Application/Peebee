@@ -89,7 +89,7 @@ export default function MoneyPage() {
           <Button disabled={busy !== null || rewards.points < rewards.minCashoutPoints || !!rewards.nextCashoutAt} onClick={() => run("cash", async () => { const r = await api.cashOutRewards(); return `${r.points.toLocaleString()} points became ${ugx(r.paidUgx)}${r.scalePercent < 100 ? ` (${r.scalePercent}% of full value this month)` : ""}.`; })} className="w-full">
             {busy === "cash" ? "Working…" : rewards.points < rewards.minCashoutPoints ? `Cash out at ${rewards.minCashoutPoints.toLocaleString()} points` : "Turn points into money"}
           </Button>
-          {rewards.history.length > 0 && <ul className="space-y-1 text-xs text-ink-500">{rewards.history.slice(0, 5).map((h) => <li key={h.id}>{new Date(h.createdAt.replace(" ", "T") + "Z").toLocaleDateString()}: {h.points.toLocaleString()} points → {ugx(h.paidUgx)}</li>)}</ul>}
+          {rewards.history.length > 0 && <ul className="space-y-1 text-xs text-ink-500">{rewards.history.slice(0, 5).map((h) => <li key={h.id}>{new Date(h.createdAt.replace(" ", "T") + "Z").toLocaleDateString()}: {h.points.toLocaleString()} points → <span className="text-red-600">{ugx(h.paidUgx)}</span></li>)}</ul>}
         </Card>
       )}
 

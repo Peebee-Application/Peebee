@@ -51,7 +51,7 @@ export default function PharmacyLicensePage() {
 
     setLogs([newEntry, ...logs]);
     setNewTemp("");
-    setLogNotice("Temperature logged to NDA digital audit register!");
+    setLogNotice("Sample recorded for this session only.");
     setTimeout(() => setLogNotice(null), 3000);
   };
 
@@ -86,20 +86,11 @@ export default function PharmacyLicensePage() {
           </div>
 
           <span className="rounded-full bg-green-600/15 px-2.5 py-1 text-sm font-black text-green-600">
-            Active · 2026
+            Peebee approved
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-2 pt-2 border-t border-[var(--border-faint)] text-base">
-          <div className="rounded-2xl bg-[rgb(var(--surface-muted))] p-2.5">
-            <span className="text-sm font-bold text-ink-500">Classification</span>
-            <p className="font-bold text-ink mt-0.5">Class B Community Pharmacy</p>
-          </div>
-          <div className="rounded-2xl bg-[rgb(var(--surface-muted))] p-2.5">
-            <span className="text-sm font-bold text-ink-500">Inspection Status</span>
-            <p className="font-bold text-green-600 mt-0.5">Passed & Compliant</p>
-          </div>
-        </div>
+        <p className="text-base text-ink-500">{pharmacy?.name} · Peebee approval covers access to this workspace. Check the original certificate for validity and inspection details.</p>
       </section>
 
       {/* Supervising pharmacist Practicing Certificate */}
@@ -109,7 +100,7 @@ export default function PharmacyLicensePage() {
             <UserCheck className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="text-base font-black text-ink">Supervising pharmacist</h3>
+            <h3 className="text-base font-black text-ink">Signed-in team member</h3>
             <p className="text-base font-bold text-gold">{pharmacist?.name}</p>
           </div>
         </div>
@@ -125,7 +116,7 @@ export default function PharmacyLicensePage() {
           </div>
           <div className="flex flex-col">
             <span className="text-ink-500">Valid</span>
-            <strong className="text-green-600">Through 31 December 2026</strong>
+            <strong className="text-ink">Not verified</strong>
           </div>
         </div>
       </section>
@@ -138,7 +129,7 @@ export default function PharmacyLicensePage() {
               <Thermometer className="h-4 w-4" />
             </span>
             <div>
-              <h3 className="text-base font-black text-ink">Fridge log</h3>
+              <h3 className="text-base font-black text-ink">Fridge log · Sample</h3>
               <p className="text-sm text-ink-500">Target 2°C – 8°C</p>
             </div>
           </div>

@@ -115,9 +115,17 @@ export function ProviderZone({service, children, force = false}: {service: Provi
         const requestedId = query.get('providerAccount');
         const requestedRole = query.get('providerMembership');
         const selected = resolveProviderAccount(directory.accounts,service,workspace,requestedId,requestedRole);
-        if ((requestedId || workspace?.type === service) && !selected) throw new Error('You no longer have access to this provider account. Choose another account.');
-        if (service === 'pharmacy' && selected?.status === 'pending_business_activation') throw new Error('Your pharmacy licence is approved. Activate the merchant business and its linked online store to open Pharmacy.');
-        if (service === 'pharmacy' && (!selected || selected.status !== 'approved')) throw new Error('Pharmacy access requires a licensed, approved pharmacy and an owner or manager membership. Complete your merchant business details, then contact Peebee support for pharmacy approval.');
+        const stale = (requestedId || workspace?.type === service) && !selected;
+        const root = window.location.pathname.replace(/\/+$/, '') === '/' + service;
+        const pending = !selected || /^(pending|draft|incomplete|submitted|in_review|awaiting|rejected|revoked|suspended|returned)/.test(selected.status);
+        // Registration destinations may be the workspace root (Car and Studio).
+        // Only the introduction is skippable. Pharmacy always requires a real approval.
+        if (stale || (service === 'pharmacy' && selected?.status !== 'approved') ||
+            (root && pending && !continuePractice && query.get('setup') !== '1')) {
+          if (stale) sessionStorage.removeItem(PROVIDER_WORKSPACE_KEY);
+          window.location.replace('/onboarding?service=' + service);
+          return;
+        }
         setAccount(selected);
         setDirectoryState(directory);
         setIdentityUser(me.user);
@@ -173,7 +181,7 @@ export function ProviderZone({service, children, force = false}: {service: Provi
   // The full screen appears only when the person has to act (a profile to add, or an error to retry).
   if (!ready && !error && !needsProfile) return <div className="provider-host" aria-busy="true" />;
   if (!ready) return <div className="provider-host"><ProviderHeader service={service}/><main className="provider-bridge">
-    <h1>{needsProfile ? 'Add a provider profile' : error ? 'Workspace unavailable' : 'Opening your workspace…'}</h1>
+    <h1>{needsProfile ? 'Add a provider profile' : error ? 'We couldn’t open this service' : 'Opening your workspace…'}</h1>
     {error && <p role="alert">{error}</p>}
     {needsProfile && <><p>This adds a {service === 'rider' ? 'rider' : 'business'} profile to your existing identity. You must complete this service’s own documents and approval before working.</p>
       <p><a href={`/verify?service=${service}`}>Verify your email or phone</a></p>

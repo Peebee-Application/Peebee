@@ -185,7 +185,7 @@ export default function WalletPage() {
             {wallet.history.slice(0, 10).map((w) => (
               <div key={w.id} className="flex items-center justify-between gap-3 py-3">
                 <span><span className="block text-lg font-bold capitalize text-ink">{w.status}</span><span className="text-base text-ink-500">{w.created_at}</span></span>
-                <strong className="text-xl tabular-nums">{ugx(w.amount)}</strong>
+                <strong className="text-xl tabular-nums text-red-600">-{ugx(w.amount)}</strong>
               </div>
             ))}
           </section>
