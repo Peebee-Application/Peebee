@@ -72,6 +72,26 @@ try {
   const reset = await page.evaluate(async () => (await window.__peebeePracticeSession.respond(`${location.origin}/v1/locations`)).json());
   assert.equal(reset.locations.some((place) => place.label === "Session-only place"), false);
 
+  await open("/clarion");
+  await page.getByRole("heading", { name: "PB Clarion", exact: true }).waitFor();
+  const project = page.locator('a[href^="/give/"]').first();
+  await project.waitFor();
+  const destination = await project.getAttribute("href");
+  assert.match(destination, /^\/give\/[^/]+$/);
+  await page.getByRole("button", { name: "Campaigns", exact: true }).click();
+  await page.getByRole("heading", { name: "Campaigns", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Organizations", exact: true }).click();
+  await page.getByRole("heading", { name: "Organizations & movements", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  assert.equal(await project.getAttribute("href"), destination);
+  await page.getByRole("button", { name: "Open sidebar" }).click();
+  await page.getByRole("link", { name: "PB Clarion", exact: true }).waitFor();
+  await assertIsolated("Clarion");
+  await open("/give");
+  await page.getByRole("heading", { name: "PB Clarion", exact: true }).waitFor();
+  assert.equal(await project.getAttribute("href"), destination);
+  await assertIsolated("legacy Give home");
+
   const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {
     await open(route); await assertIsolated(route);
