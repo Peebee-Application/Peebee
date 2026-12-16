@@ -4,7 +4,11 @@ import { z } from "zod";
 import { logActivity } from "../admin/activity.js";
 import { requirePermission } from "../admin/permissions.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
-import { db } from "../db/client.js";
+import { isModuleOn } from "@peebee/shared";
+import { getModuleSettings } from "../lib/modules.js";
+import { inPractice } from "../db/practice-context.js";
+import { getSetting } from "../lib/settings.js";
+import { db, executeBatch } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { consume } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
@@ -397,4 +401,127 @@ pharmacyRoutes.post("/admin/pharmacies/:storeId/revoke", requirePermission("merc
     entityType: "store", entityId: storeId, ip: c.req.header("cf-connecting-ip") ?? null,
   });
   return c.json({ ok: true });
+});
+
+// Applications are separate from approvals. A pending record must never grant prescription access.
+const eligibleStore = `FROM stores s JOIN merchants m ON m.id=s.merchant_id
+  JOIN merchant_members mm ON mm.merchant_id=m.id
+  LEFT JOIN pharmacy_approvals pa ON pa.store_id=s.id
+  WHERE mm.user_id=? AND mm.status='active' AND mm.role IN ('owner','manager')
+    AND m.environment=? AND s.environment=m.environment`;
+
+for (const path of ["/applications", "/admin/applications", "/admin/applications/*"]) {
+  pharmacyRoutes.use(path, async (c, next) => {
+    c.header("Cache-Control", "private, no-store");
+    if (inPractice() || await getSetting("provider_app_enabled") !== "1" ||
+        !isModuleOn("buy.pharmacy", "live", (await getModuleSettings()).available)) {
+      return c.json({ error: "disabled", message: "Pharmacy applications are unavailable." }, 403);
+    }
+    if (!await hasTable("pharmacy_applications")) {
+      return c.json({ error: "upgrade_pending", message: "Licence submission is being upgraded. Please try again later." }, 503);
+    }
+    await next();
+  });
+}
+
+pharmacyRoutes.get("/applications", async (c) => {
+  const stores = await db.execute({
+    sql: `SELECT s.id, s.name, m.status AS business, s.status AS store, pa.status AS approval,
+      (SELECT a.status FROM pharmacy_applications a WHERE a.store_id=s.id ORDER BY a.rowid DESC LIMIT 1) AS review,
+      (SELECT a.feedback FROM pharmacy_applications a WHERE a.store_id=s.id ORDER BY a.rowid DESC LIMIT 1) AS feedback
+      ${eligibleStore} ORDER BY s.name`,
+    args: [c.get("user").sub, await getPlatformEnvironment()],
+  });
+  return c.json({ stores: stores.rows });
+});
+
+pharmacyRoutes.post("/applications", async (c) => {
+  const user = c.get("user");
+  const environment = await getPlatformEnvironment();
+  const form = await c.req.formData().catch(() => null);
+  const file = form?.get("file");
+  const input = z.object({ storeId: z.string().min(1), licenceNumber: z.string().trim().min(4).max(60) })
+    .safeParse({ storeId: form?.get("storeId"), licenceNumber: form?.get("licenceNumber") });
+  if (!input.success || !(file instanceof File)) return c.json({error:"invalid", message:"Choose a store and include the licence number and photo."},400);
+  const { storeId, licenceNumber } = input.data;
+  const allowed = eligibleStore + ` AND s.id=? AND coalesce(pa.status,'') <> 'approved'
+    AND EXISTS (SELECT 1 FROM users WHERE id=mm.user_id AND (email_verified_at IS NOT NULL OR phone_verified_at IS NOT NULL))`;
+  const args = [user.sub, environment, storeId];
+  if (!(await db.execute({sql:"SELECT s.id " + allowed, args})).rows.length) {
+    return c.json({error:"forbidden", message:"Use a verified owner or manager account for a store awaiting approval."},403);
+  }
+  const { maxImageMb, submissionsPerHour } = await getPharmacySettings();
+  if (file.size > maxImageMb * 1024 * 1024) return c.json({error:"too_large",message:`Use a photo up to ${maxImageMb} MB.`},400);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const detected = imageExtension(bytes);
+  if (!detected) return c.json({error:"invalid_photo",message:"Choose a JPEG, PNG or WebP photo."},400);
+  if (!(await consume("pharmacy-application:" + user.sub, submissionsPerHour, 3600)).allowed) {
+    return c.json({error:"rate_limit",message:"Please wait before submitting another licence."},429);
+  }
+  const id = crypto.randomUUID();
+  const key = "private/pharmacy-licences/" + crypto.randomUUID() + "." + detected.ext;
+  const bucket = getR2Bucket();
+  await bucket.put(key, bytes, {httpMetadata:{contentType:detected.type}});
+  const result = await db.execute({
+    sql: `INSERT OR IGNORE INTO pharmacy_applications(id,store_id,applicant_id,licence_number,image_key)
+      SELECT ?,s.id,mm.user_id,?,? ${allowed}`,
+    args: [id,licenceNumber,key,...args],
+  });
+  if (!result.rowsAffected) {
+    await bucket.delete(key);
+    return c.json({error:"conflict",message:"The store status changed or a review is pending. Refresh your status."},409);
+  }
+  await logActivity({actor:user,action:"pharmacy.apply",entityType:"store",entityId:storeId,summary:"Submitted pharmacy licence for review"});
+  return c.json({ ok:true },201);
+});
+
+const pending = `FROM pharmacy_applications a JOIN stores s ON s.id=a.store_id
+  JOIN merchants m ON m.id=s.merchant_id WHERE a.status='pending' AND m.environment=? AND s.environment=m.environment`;
+
+pharmacyRoutes.get("/admin/applications", requirePermission("merchants.manage"), async (c) => {
+  const result = await db.execute({
+    sql: `SELECT a.id, s.name, m.display_name AS business, s.address, a.licence_number, a.submitted_at ${pending} ORDER BY a.submitted_at`,
+    args:[await getPlatformEnvironment()],
+  });
+  return c.json({ applications:result.rows });
+});
+
+pharmacyRoutes.get("/admin/applications/:id/photo", requirePermission("merchants.manage"), async c => {
+  const row = (await db.execute({sql:`SELECT a.image_key ${pending} AND a.id=?`,args:[await getPlatformEnvironment(),c.req.param("id")!]})).rows[0];
+  if (!row) return c.notFound();
+  const photo = await getR2Bucket().get(String(row.image_key));
+  if (!photo) return c.notFound();
+  await logActivity({actor:c.get("user"),action:"pharmacy.licence_view",entityType:"application",entityId:c.req.param("id"),summary:"Viewed pharmacy licence"});
+  return new Response(photo.body,{headers:{...uploadResponseHeaders(photo.httpMetadata?.contentType,"image/jpeg"),"Cache-Control":"private, no-store"}});
+});
+
+pharmacyRoutes.post("/admin/applications/:id", requirePermission("merchants.manage"), async c => {
+  const parsed = z.discriminatedUnion("decision",[
+    z.object({decision:z.literal("approved")}),
+    z.object({decision:z.literal("returned"),feedback:z.string().trim().min(1).max(500)}),
+  ]).safeParse(await c.req.json().catch(()=>null));
+  if (!parsed.success) return c.json({error:"invalid",message:"Enter a reason when returning a licence."},400);
+  const user = c.get("user");
+  const id = c.req.param("id");
+  const { decision } = parsed.data;
+  const args = [await getPlatformEnvironment(),id,user.sub];
+  const condition = pending + " AND a.id=? AND a.applicant_id<>? AND NOT EXISTS (SELECT 1 FROM merchant_members mm WHERE mm.merchant_id=m.id AND mm.user_id=? AND mm.status='active')";
+  args.push(user.sub);
+  const writes = [];
+  if (decision === "approved") writes.push({
+    sql: `INSERT INTO pharmacy_approvals(store_id,licence_number,status,approved_by)
+      SELECT a.store_id,a.licence_number,'approved',? ${condition}
+      ON CONFLICT(store_id) DO UPDATE SET licence_number=excluded.licence_number,status='approved',
+      approved_by=excluded.approved_by,approved_at=datetime('now'),updated_at=datetime('now')`,
+    args:[user.sub,...args],
+  });
+  writes.push({
+    sql:`UPDATE pharmacy_applications SET status=?,feedback=?,reviewed_by=?,reviewed_at=datetime('now')
+      WHERE id IN (SELECT a.id ${condition})`,
+    args:[decision, parsed.data.decision==="returned"?parsed.data.feedback:null,user.sub,...args],
+  });
+  const changed = await executeBatch(writes);
+  if (!changed[0]) return c.json({error:"conflict",message:"No eligible pending application. Ask an independent reviewer or refresh."},409);
+  await logActivity({actor:user,action:"pharmacy."+decision,entityType:"application",entityId:id,summary:"Pharmacy application "+decision});
+  return c.json({ok:true});
 });

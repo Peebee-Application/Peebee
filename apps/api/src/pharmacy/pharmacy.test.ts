@@ -283,3 +283,40 @@ test("pharmacy: only staff approve pharmacies, and approval controls who receive
   assert.equal((await call("/pharmacist/prescriptions", { token: vine })).status, 403);
   assert.equal((await submit(customer, VINE)).status, 404);
 });
+
+test("a licence application stays private and cannot open Pharmacy before independent approval", async () => {
+  const { client, call, customer, other, admin } = await setup();
+  await setSetting("provider_app_enabled","1");
+  await setSetting("platform_environment","live");
+  await client.execute("UPDATE users SET phone_verified_at=datetime('now') WHERE id='cust_a'");
+  await client.execute({sql:"INSERT INTO merchant_members (merchant_id,user_id,role,status) VALUES (?, 'cust_a','owner','active')", args:[SHOP+"-merchant"]});
+  const send = (token: string) => {
+    const form = new FormData();
+    form.set("storeId",SHOP);
+    form.set("licenceNumber","NDA/TEST/222");
+    form.set("file",new File([JPEG() as unknown as BlobPart],"photo.jpg",{type:"image/jpeg"}));
+    return call("/applications",{token,form});
+  };
+  assert.equal((await send(other)).status,403);
+  assert.equal((await send(customer)).status,201);
+  assert.equal((await send(customer)).status,409);
+  assert.equal((await call("/me",{token:customer})).status,403);
+  const queue = async () => (await call("/admin/applications",{token:admin})).json.applications[0].id;
+  const path = "/admin/applications/"+await queue();
+  assert.equal((await call(path+"/photo",{token:other})).status,403);
+  assert.equal((await call(path+"/photo",{token:admin})).status,200);
+  assert.equal((await call(path,{token:customer,body:{decision:"approved"}})).status,403);
+  assert.equal((await call(path,{token:admin,body:{decision:"returned",feedback:"Retake photo"}})).status,200);
+  assert.equal((await call("/applications",{token:customer})).json.stores[0].feedback,"Retake photo");
+  assert.equal((await send(customer)).status,201);
+  const approve = (id:string) => call(id,{token:admin,body:{decision:"approved"}});
+  assert.equal((await approve(path)).status,409);
+  assert.equal((await approve("/admin/applications/"+await queue())).status,200);
+  assert.equal((await call("/me",{token:customer})).status,200);
+  assert.equal((await send(customer)).status,403);
+  await client.execute("DROP TABLE pharmacy_applications");
+  resetSchemaCache();
+  assert.equal((await call("/applications",{token:customer})).status,503);
+  assert.equal((await call("/me",{token:customer})).status,200);
+  client.close();
+});
