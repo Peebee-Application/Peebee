@@ -1,197 +1,234 @@
 "use client";
 
-import { Check, ChevronRight, FlaskConical, MapPin, Plus, UsersRound } from "lucide-react";
-import { useState, type Dispatch, type SetStateAction } from "react";
+/* eslint-disable @next/next/no-img-element */
+import { CalendarClock, HandHeart, MapPin, Plus, Send, UsersRound } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { CLARION_SECTIONS, type ClarionSection } from "../../lib/clarion-nav";
-import { useClarionPracticeReview } from "./ClarionPracticeReview";
-import { DsLaPractice } from "./DsLaPractice";
 import { initialGroups, type DsLaGroup } from "../../lib/dsla-practice";
+import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { BottomDrawer } from "../BottomDrawer";
+import { AvatarStack, CampaignCard, CircleCard, GoldBar, GroupCard, PetitionCard, ProjectCard } from "./ClarionCards";
+import { useClarionPracticeReview } from "./ClarionPracticeReview";
+import { circleCardProps, DsLaPractice } from "./DsLaPractice";
 import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, type DemoAction, type DemoListing } from "./clarion-practice-data";
 
 const AMOUNTS = [5_000, 10_000, 25_000];
 const money = (amount: number) => `UGX ${amount.toLocaleString("en-UG")}`;
-const templateLabel = { projects: "project", campaigns: "campaign", petitions: "petition", groups: "group" };
+const noun = { projects: "project", campaigns: "campaign", petitions: "petition", groups: "group", dsla: "circle" } as const;
 type Responses = Partial<Record<string, Partial<Record<DemoAction, number>>>>;
+type Pending = { section: ClarionSection; open?: string; create?: boolean } | null;
 
-const card = "rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 shadow-sm";
-const chip = "rounded-full bg-[rgb(var(--surface-muted))] px-3 py-1 text-xs font-semibold text-ink";
-const primary = "min-h-11 rounded-full bg-gold px-4 py-2 text-sm font-bold text-ink-gold";
-const secondary = "min-h-11 rounded-full border border-[var(--border-faint)] px-4 py-2 text-sm font-semibold text-ink";
+const matches = (query: string, ...fields: (string | undefined)[]) => {
+  const q = query.trim().toLowerCase();
+  return !q || fields.some(field => field?.toLowerCase().includes(q));
+};
 
-function ListingProgress({ listing, response }: { listing: DemoListing; response?: Responses[string] }) {
-  const supporters = listing.supporters + Number(Boolean(response && Object.keys(response).length));
-  if (listing.goal !== undefined) {
-    const raised = (listing.raised ?? 0) + (response?.give ?? 0);
-    const value = Math.min(100, Math.round((raised / listing.goal) * 100));
-    return (
-      <div className="space-y-2">
-        <p className="text-sm text-ink"><strong>{money(raised)}</strong> <span className="text-ink-500">of {money(listing.goal)}</span></p>
-        <div role="progressbar" aria-label="Practice funding progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} className="h-2 overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]">
-          <div className="h-full rounded-full bg-gold" style={{ width: `${value}%` }} />
-        </div>
-      </div>
-    );
+export function ListingCard({ listing, onOpen, signed }: { listing: DemoListing; onOpen: () => void; signed?: boolean }) {
+  switch (listing.section) {
+    case "campaigns": return <CampaignCard item={listing} onOpen={onOpen} />;
+    case "projects": return <ProjectCard item={listing} onOpen={onOpen} />;
+    case "petitions": return <PetitionCard item={listing} onOpen={onOpen} signed={signed} />;
+    case "groups": return <GroupCard item={listing} onOpen={onOpen} />;
   }
-  return <p className="flex items-center gap-2 text-sm text-ink-500"><UsersRound size={16} aria-hidden />{supporters} {listing.section === "groups" ? "members" : listing.actions.includes("sign") ? "signatures" : "supporters"}</p>;
 }
 
-export function ClarionPractice({ section }: { section: ClarionSection }) {
+export function ClarionPractice({ section, onHome, query }: { section: ClarionSection; onHome: boolean; query: string }) {
+  const router = useRouter();
   const [responses, setResponses] = useState<Responses>({});
   const [published, setPublished] = useState<DemoListing[]>([]);
   const [groups, setGroups] = useState<DsLaGroup[]>(initialGroups);
+  const [pending, setPending] = useState<Pending>(null);
+  const [startSheet, setStartSheet] = useState(false);
+
+  function go(next: Pending) {
+    setPending(next);
+    setStartSheet(false);
+    if (next) router.push(CLARION_SECTIONS.find(item => item.id === next.section)!.href);
+  }
+
+  useRegisterNavPrimaryAction(onHome ? { tone: "gold", label: "Start", icon: Plus, onClick: () => setStartSheet(true) } : null);
+
+  // Forget a pending open/create once the person moves to another section.
+  if (pending && !onHome && pending.section !== section) setPending(null);
+  const take = pending && pending.section === section && !onHome ? pending : null;
   return (
     <>
-      <div className="flex items-start gap-3 rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-ink">
-        <FlaskConical size={20} className="mt-0.5 shrink-0" aria-hidden />
-        <div>
-          <p className="text-sm font-bold">Clarion Practice</p>
-          <p className="mt-0.5 text-sm text-ink-500">These examples are fictional. No money moves and nothing is sent. Changes reset when you reload.</p>
+      {onHome ? (
+        <ClarionPracticeHome {...{ query, responses, published, groups }} open={(s, id) => go({ section: s, open: id })} />
+      ) : section === "dsla" ? (
+        <DsLaPractice key={`dsla-${take?.open ?? ""}-${take?.create ? 1 : 0}`} groups={groups} setGroups={setGroups} query={query} initialId={take?.open} initialCreating={take?.create} />
+      ) : (
+        <PracticeSection key={`${section}-${take?.open ?? ""}-${take?.create ? 1 : 0}`} {...{ section, responses, setResponses, published, setPublished, query }} initialOpen={take?.open} initialCreating={take?.create} />
+      )}
+      <BottomDrawer isOpen={startSheet} onClose={() => setStartSheet(false)} title="Start">
+        <div className="clr-start-grid">
+          {CLARION_SECTIONS.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" onClick={() => go({ section: id, create: true })}>
+              <span className="ph-icon-chip"><Icon size={24} strokeWidth={2} aria-hidden /></span>
+              <span>{noun[id] === "circle" ? "Circle" : label.replace(/s$/, "")}</span>
+            </button>
+          ))}
         </div>
-      </div>
-      {section === "dsla"
-        ? <DsLaPractice groups={groups} setGroups={setGroups} />
-        : <PracticeSection key={section} {...{ section, responses, setResponses, published, setPublished }} />}
+      </BottomDrawer>
     </>
   );
 }
 
-function PracticeSection({ section, responses, setResponses, published, setPublished }: {
+function SectionHeading({ id, children }: { id: ClarionSection; children: ReactNode }) {
+  const { href, icon: Icon } = CLARION_SECTIONS.find(item => item.id === id)!;
+  return <div className="clr-sec"><h2><Icon aria-hidden />{children}</h2><Link href={href}>See all <span aria-hidden>›</span></Link></div>;
+}
+
+function ClarionPracticeHome({ query, responses, published, groups, open }: { query: string; responses: Responses; published: DemoListing[]; groups: DsLaGroup[]; open: (section: ClarionSection, id: string) => void }) {
+  const listings = [...published, ...DEMO_LISTINGS].filter(item => matches(query, item.title, item.area, item.tag));
+  const circles = groups.filter(g => matches(query, g.name));
+  return (
+    <div className="clr-home">
+      {CLARION_SECTIONS.map(({ id, label }) => {
+        if (id === "dsla") return circles.length ? (
+          <section key={id} aria-label={label}>
+            <SectionHeading id={id}>{label}</SectionHeading>
+            <div className="clr-rail clr-rail--wide">{circles.map(g => <CircleCard key={g.id} {...circleCardProps(g)} onOpen={() => open("dsla", g.id)} />)}</div>
+          </section>
+        ) : null;
+        const items = listings.filter(item => item.section === id);
+        if (!items.length) return null;
+        return (
+          <section key={id} aria-label={label}>
+            <SectionHeading id={id}>{label}</SectionHeading>
+            <div className={`clr-rail ${id === "petitions" ? "clr-rail--wide" : ""}`}>{items.map(item => <ListingCard key={item.id} listing={item} signed={!!responses[item.id]?.sign} onOpen={() => open(id, item.id)} />)}</div>
+          </section>
+        );
+      })}
+      {!listings.length && !circles.length && <p className="clr-empty">No matches</p>}
+    </div>
+  );
+}
+
+function PracticeSection({ section, responses, setResponses, published, setPublished, query, initialOpen, initialCreating }: {
   section: Exclude<ClarionSection, "dsla">;
   responses: Responses;
   setResponses: Dispatch<SetStateAction<Responses>>;
   published: DemoListing[];
   setPublished: Dispatch<SetStateAction<DemoListing[]>>;
+  query: string;
+  initialOpen?: string;
+  initialCreating?: boolean;
 }) {
   const review = useClarionPracticeReview();
-  const [opened, setOpened] = useState<DemoListing | null>(null);
+  const all = [...published, ...DEMO_LISTINGS];
+  const [opened, setOpened] = useState<DemoListing | null>(() => all.find(item => item.id === initialOpen) ?? null);
   const [action, setAction] = useState<DemoAction | null>(null);
   const [amount, setAmount] = useState(10_000);
   const [feedback, setFeedback] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [template, setTemplate] = useState<DemoListing | null>(null);
+  const [creating, setCreating] = useState(!!initialCreating);
+  const templates = DEMO_TEMPLATES.filter(option => option.section === section && !published.some(listing => listing.id === option.id));
+  const template = templates[0] ?? null;
 
-  function browse() {
-    setOpened(null); setAction(null); setFeedback(""); setCreating(false); setTemplate(null);
-  }
+  function browse() { setOpened(null); setAction(null); setFeedback(""); setCreating(false); }
+  function open(listing: DemoListing) { setOpened(listing); setAction(null); setAmount(10_000); setFeedback(""); window.scrollTo?.({ top: 0 }); }
 
-  function open(listing: DemoListing) {
-    setOpened(listing); setAction(null); setAmount(10_000); setFeedback("");
-  }
-
-  function complete() {
-    if (!opened || !action || responses[opened.id]?.[action]) return;
-    setResponses(current => {
-      if (current[opened.id]?.[action]) return current;
-      return { ...current, [opened.id]: { ...current[opened.id], [action]: action === "give" ? amount : 1 } };
-    });
-    setFeedback(DEMO_ACTIONS[action].done);
+  function record(kind: DemoAction, value: number) {
+    if (!opened) return;
+    const id = opened.id;
+    setResponses(current => current[id]?.[kind] ? current : { ...current, [id]: { ...current[id], [kind]: value } });
+    setFeedback(DEMO_ACTIONS[kind].done);
     setAction(null);
   }
 
-  function confirm() {
-    if (!opened || !action || responses[opened.id]?.[action]) return;
-    if (action === "give" || action === "paid") {
-      review({
-        type: "payment", name: opened.title,
-        purpose: action === "paid" ? "First month of practice membership" : opened.section === "campaigns" ? "Campaign support" : "Project donation",
-        amount: action === "paid" ? 10_000 : amount,
-        onConfirm: complete,
-      });
-    } else if (action === "sign") {
-      review({ type: "signature", name: opened.title, description: opened.summary, onConfirm: complete });
-    } else complete();
+  function run(kind: DemoAction) {
+    if (!opened || responses[opened.id]?.[kind]) return;
+    setFeedback("");
+    if (kind === "give") {
+      if (action !== "give") { setAction("give"); return; }
+      review({ type: "payment", name: opened.title, purpose: opened.section === "campaigns" ? "Campaign donation" : "Project donation", amount, onConfirm: () => record("give", amount) });
+    } else if (kind === "paid") {
+      review({ type: "payment", name: opened.title, purpose: "First month of membership", amount: opened.fee ?? 10_000, onConfirm: () => record("paid", 1) });
+    } else if (kind === "sign") {
+      review({ type: "signature", name: opened.title, description: opened.summary, onConfirm: () => record("sign", 1) });
+    } else record(kind, 1);
   }
 
   function publish() {
-    if (!template || published.some(listing => listing.id === template.id)) return;
-    const candidate = template;
-    setPublished(current => current.some(listing => listing.id === candidate.id) ? current : [...current, candidate]);
-    browse();
-    open(candidate);
-    setFeedback("Sample published in Practice only.");
+    if (!template) return;
+    setPublished(current => current.some(listing => listing.id === template.id) ? current : [template, ...current]);
+    setCreating(false);
+    open(template);
+    setFeedback("Published.");
   }
 
-  const templates = DEMO_TEMPLATES.filter(option => option.section === section && !published.some(listing => listing.id === option.id));
-  const listings = [...published, ...DEMO_LISTINGS].filter(listing => listing.section === section);
-  const { icon: Icon, label } = CLARION_SECTIONS.find(item => item.id === section)!;
+  const pendingActions = opened ? opened.actions.filter(kind => !responses[opened.id]?.[kind]) : [];
+  const main = action ?? pendingActions[0] ?? null;
+  const done = opened && !main ? DEMO_ACTIONS[opened.actions[0]].selected : null;
 
+  useRegisterNavBack(!!opened || creating, browse, 5);
+  useRegisterNavPrimaryAction(
+    creating ? { tone: "gold", label: "Publish", sublabel: template ? `New ${noun[section]}` : undefined, icon: Send, disabled: !template, onClick: publish }
+      : opened ? main ? {
+        tone: "gold",
+        label: main === "give" && action === "give" ? "Continue" : main === "paid" ? "Join" : DEMO_ACTIONS[main].label,
+        detail: main === "give" && action === "give" ? money(amount) : main === "paid" ? `${money(opened.fee ?? 10_000)} / month` : undefined,
+        icon: main === "give" ? HandHeart : main === "join" || main === "paid" ? UsersRound : main === "rsvp" ? CalendarClock : undefined,
+        onClick: () => run(main),
+      } : { tone: "gold", label: done ?? "Done", disabled: true, onClick: () => {} }
+      : { tone: "gold", label: `Start a ${noun[section]}`, icon: Plus, onClick: () => setCreating(true) },
+    1,
+  );
+
+  if (creating) return (
+    <section className="clr-create" aria-label={`New ${noun[section]}`}>
+      <h2 className="clr-h2">New {noun[section]}</h2>
+      {template ? <ListingCard listing={template} onOpen={() => {}} /> : <p className="clr-empty">Already published</p>}
+    </section>
+  );
+
+  if (opened) return <ListingDetail listing={opened} responses={responses[opened.id]} action={action} amount={amount} setAmount={setAmount} feedback={feedback}
+    secondary={pendingActions.filter(kind => kind !== main)} run={run} />;
+
+  const listings = all.filter(listing => listing.section === section && matches(query, listing.title, listing.area, listing.tag));
   return (
-    <>
-      {creating ? (
-        <section className={`${card} space-y-3`} aria-labelledby="sample-create-title">
-          <h2 id="sample-create-title" className="font-bold text-ink">Create a sample listing</h2>
-          <p className="text-sm text-ink-500">Choose an example to preview it as the organizer. Nothing becomes public.</p>
-          {template ? (
-            <>
-              <p className="text-base font-bold text-ink">{template.title}</p>
-              <p className="text-sm text-ink-500">{template.summary}</p>
-              <button type="button" className={primary} onClick={publish}>Publish practice sample</button>
-              <button type="button" className={`${secondary} ml-2`} onClick={() => setTemplate(null)}>Change example</button>
-            </>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {templates.map(option => <button key={option.id} type="button" className={secondary} onClick={() => setTemplate(option)}>Sample {templateLabel[option.section]}</button>)}
-            </div>
-          )}
-          <button type="button" className="block py-2 text-sm font-semibold text-ink underline" onClick={() => browse()}>Back to examples</button>
-        </section>
-      ) : opened ? (
-        <section className={`${card} space-y-4`} aria-labelledby="practice-listing-title">
-          <button type="button" className="py-2 text-sm font-semibold text-ink underline" onClick={() => browse()}>Back to examples</button>
-          <div>
-            <span className={chip}>{opened.tag}</span>
-            <h2 id="practice-listing-title" className="mt-2 text-xl font-bold text-ink">{opened.title}</h2>
-            <p className="mt-1 flex items-center gap-1.5 text-sm text-ink-500"><MapPin size={15} aria-hidden />{opened.area} · {opened.organizer}</p>
-          </div>
-          <ListingProgress listing={opened} response={responses[opened.id]} />
-          <p className="text-sm leading-relaxed text-ink">{opened.summary}</p>
-          <div className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3 text-sm text-ink">
-            <p className="mb-1 font-bold">Organizer update</p><p>{opened.update}</p>
-          </div>
-          {feedback && <p role="status" className="flex items-center gap-2 text-sm font-bold text-ink"><Check size={18} aria-hidden />{feedback}</p>}
-          {action ? (
-            <div className="space-y-3 rounded-2xl border border-[var(--border-faint)] p-3" aria-label="Practice confirmation">
-              {action === "give" ? (
-                <div className="filter-bar" role="group" aria-label="Example amount">
-                  {AMOUNTS.map(value => <button key={value} type="button" aria-pressed={value === amount} onClick={() => setAmount(value)}>{money(value)}</button>)}
-                </div>
-              ) : <p className="text-sm text-ink-500">{action === "paid" ? "Example dues: UGX 10,000 per month. No payment or subscription is created." : "This uses a fictional participant. No name, contact details or invitation is sent."}</p>}
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={primary} onClick={confirm}>{action === "give" || action === "paid" ? "Continue to checkout" : action === "sign" ? "Review signature" : DEMO_ACTIONS[action].confirm}</button>
-                <button type="button" className={secondary} onClick={() => setAction(null)}>Cancel</button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {opened.actions.map(kind => responses[opened.id]?.[kind]
-                ? <span key={kind} className={`inline-flex items-center gap-1 ${chip}`}><Check size={14} aria-hidden />{DEMO_ACTIONS[kind].selected}</span>
-                : <button type="button" key={kind} className={primary} onClick={() => { setFeedback(""); setAction(kind); }}>{kind === "give" && opened.section === "campaigns" ? "Support with a contribution" : DEMO_ACTIONS[kind].label}</button>
-              )}
-            </div>
-          )}
-        </section>
-      ) : (
-        <section className="space-y-3" aria-labelledby="practice-clarion-section">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="practice-clarion-section" className="flex items-center gap-2 font-bold text-ink"><Icon size={18} aria-hidden />{label} to try</h2>
-            {templates.length > 0 && <button type="button" className={`inline-flex items-center gap-1 ${secondary}`} onClick={() => setCreating(true)}><Plus size={16} aria-hidden />Create a sample</button>}
-          </div>
-          <ul className="space-y-3">
-            {listings.map(listing => (
-              <li key={listing.id}>
-                <button type="button" className={`w-full text-left transition-transform active:scale-[.99] ${card}`} onClick={() => open(listing)}>
-                  <span className="flex items-start justify-between gap-2">
-                    <span><span className={chip}>{listing.tag}</span><span className="mt-2 block text-base font-bold text-ink">{listing.title}</span></span>
-                    <ChevronRight size={18} className="mt-1 shrink-0 text-ink-500" aria-hidden />
-                  </span>
-                  <span className="my-2 block text-sm text-ink-500">{listing.area} · {listing.summary}</span>
-                  <span className="block text-xs font-semibold text-ink">{listing.actions.map(kind => kind === "give" && listing.section === "campaigns" ? "Support with a contribution" : DEMO_ACTIONS[kind].label).join(" · ")}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
+    <ul className="clr-list" aria-label={CLARION_SECTIONS.find(item => item.id === section)!.label}>
+      {listings.map(listing => <li key={listing.id}><ListingCard listing={listing} signed={!!responses[listing.id]?.sign} onOpen={() => open(listing)} /></li>)}
+      {!listings.length && <li className="clr-empty">No matches</li>}
+    </ul>
+  );
+}
+
+function ListingDetail({ listing, responses, action, amount, setAmount, feedback, secondary, run }: {
+  listing: DemoListing; responses?: Responses[string]; action: DemoAction | null; amount: number; setAmount: (value: number) => void;
+  feedback: string; secondary: DemoAction[]; run: (kind: DemoAction) => void;
+}) {
+  const raised = (listing.raised ?? 0) + (responses?.give ?? 0);
+  const supporters = listing.supporters + Number(Boolean(responses && Object.keys(responses).length));
+  const value = listing.goal ? Math.min(100, Math.round((raised / listing.goal) * 100)) : listing.target ? Math.min(100, Math.round((supporters / listing.target) * 100)) : 0;
+  return (
+    <article className="clr-detail" aria-labelledby="clr-detail-title">
+      <div className="clr-detail-cover"><img src={listing.image} alt="" />{listing.tag && <span className="clr-glass-chip">{listing.tag}</span>}{listing.stage && <span className="clr-stage clr-stage--detail"><span>{listing.stage}</span></span>}</div>
+      <h2 id="clr-detail-title" className="clr-detail-title">{listing.title}</h2>
+      <p className="clr-meta"><MapPin aria-hidden />{listing.area} · {listing.organizer}</p>
+      <div className="clr-stat">
+        {listing.goal ? <>
+          <p className="clr-stat-big"><b>{money(raised)}</b><span>of {money(listing.goal)}</span></p>
+          <GoldBar value={value} label="Funding progress" />
+          <p className="clr-stat-row"><span><UsersRound aria-hidden />{supporters} supporters</span>{listing.daysLeft !== undefined && <span><CalendarClock aria-hidden />{listing.daysLeft} days left</span>}</p>
+        </> : listing.target ? <>
+          <p className="clr-stat-big"><b>{supporters.toLocaleString("en-UG")}</b><span>of {listing.target.toLocaleString("en-UG")} signatures</span></p>
+          <GoldBar value={value} label="Signatures" />
+        </> : <p className="clr-stat-row clr-stat-row--group"><AvatarStack people={listing.people} count={supporters} /><span><b>{supporters}</b> members</span></p>}
+      </div>
+      <p className="clr-summary">{listing.summary}</p>
+      <div className="clr-update"><b>Latest update</b><p>{listing.update}</p></div>
+      {action === "give" && (
+        <div className="clr-amounts" role="group" aria-label="Amount">
+          {AMOUNTS.map(option => <button key={option} type="button" aria-pressed={option === amount} onClick={() => setAmount(option)}>{money(option)}</button>)}
+        </div>
       )}
-    </>
+      {feedback && <p role="status" className="clr-feedback">{feedback}</p>}
+      {secondary.length > 0 && !action && (
+        <div className="clr-secondary">{secondary.map(kind => <button key={kind} type="button" onClick={() => run(kind)}>{DEMO_ACTIONS[kind].label}</button>)}</div>
+      )}
+    </article>
   );
 }

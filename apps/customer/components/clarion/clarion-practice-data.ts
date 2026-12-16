@@ -10,85 +10,138 @@ export type DemoListing = {
   summary: string;
   update: string;
   actions: readonly DemoAction[];
+  /** Cover photo shown on cards and the detail screen. */
+  image: string;
   raised?: number;
   goal?: number;
+  /** Petitions: signatures needed. */
+  target?: number;
+  /** Projects: current delivery stage, e.g. "Drilling". */
+  stage?: string;
+  /** Projects: stage position, e.g. [2, 4]. */
+  step?: readonly [number, number];
+  daysLeft?: number;
+  /** Groups with paid membership: monthly dues in UGX. */
+  fee?: number;
+  /** Faces for the avatar stack. */
+  people?: readonly string[];
   supporters: number;
+};
+
+const face = (name: string) => `/practice-people/${name}.webp`;
+const FACES = {
+  grace: face("grace-atim"), joseph: face("joseph-mugisha"), agnes: face("agnes-tendo"), brian: face("brian-lubwama"),
+  maria: face("maria-nakitende"), peter: face("peter-kato"), joan: face("joan-akello"), isaac: face("isaac-wamala"),
+  betty: face("betty-nalwoga"), moses: face("moses-okello"), dorothy: face("dorothy-nankya"), hassan: face("hassan-mukasa"),
 };
 
 export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
-    id: "borehole", section: "projects", tag: "Clean water", title: "A borehole for Katabi",
-    organizer: "Katabi Water Circle", area: "Katabi, Wakiso", raised: 2_450_000, goal: 6_000_000, supporters: 43,
-    summary: "Help a practice neighbourhood fund a borehole and make clean water easier to reach.",
-    update: "The sample site survey is complete. The next milestone is drilling and a water-quality check.",
-    actions: ["give"],
+    id: "cleanup", section: "campaigns", tag: "Environment", title: "Clean up Kigungu beach",
+    organizer: "Lakeshore Neighbours", area: "Kigungu, Entebbe", raised: 920_000, goal: 1_500_000, supporters: 64, daysLeft: 9,
+    image: "/clarion/lakeshore-cleanup.webp", people: [FACES.grace, FACES.peter, FACES.joan],
+    summary: "Gloves, sacks and a skip for a Saturday sweep of the beach by the landing site.",
+    update: "Saturday 20 December, 7 a.m. at Kigungu landing site. Gloves and water provided.",
+    actions: ["give", "volunteer", "rsvp"],
   },
   {
-    id: "outreach", section: "projects", tag: "Community outreach", title: "School kits for 60 learners",
-    organizer: "Hope Outreach Team", area: "Entebbe", raised: 480_000, goal: 1_200_000, supporters: 16,
-    summary: "A fictional church outreach is putting together notebooks, pencils and school bags.",
-    update: "The sample team has packed 24 kits. The next milestone is a weekend packing session.",
+    id: "nets", section: "campaigns", tag: "Health", title: "Mosquito nets for Kigungu families",
+    organizer: "Kigungu Health Volunteers", area: "Kigungu, Entebbe", raised: 2_150_000, goal: 3_000_000, supporters: 118, daysLeft: 14,
+    image: "/clarion/nets.webp", people: [FACES.betty, FACES.moses, FACES.agnes],
+    summary: "Every UGX 15,000 puts a treated net over a child’s bed.",
+    update: "180 nets handed out so far. The next distribution is on 4 January.",
     actions: ["give", "volunteer"],
   },
   {
-    id: "library", section: "petitions", tag: "Petition", title: "Saturday hours for the library",
-    organizer: "Reading Together", area: "Entebbe", supporters: 78,
-    summary: "Add a practice signature to show interest in a Saturday reading session for children and families.",
-    update: "The sample organizers will share the final support count with the library coordinator.",
+    id: "borehole", section: "projects", tag: "Clean water", title: "A borehole for Katabi",
+    organizer: "Katabi Water Committee", area: "Katabi, Wakiso", raised: 2_450_000, goal: 6_000_000, supporters: 43,
+    stage: "Drilling", step: [2, 4], daysLeft: 30, image: "/clarion/borehole.webp", people: [FACES.joseph, FACES.dorothy, FACES.hassan],
+    summary: "A new borehole so 300 households no longer walk 2 km for water.",
+    update: "The site survey is complete. Drilling and a water-quality test come next.",
+    actions: ["give"],
+  },
+  {
+    id: "outreach", section: "projects", tag: "Education", title: "School kits for 60 learners",
+    organizer: "St. John’s Outreach Team", area: "Nakiwogo, Entebbe", raised: 480_000, goal: 1_200_000, supporters: 16,
+    stage: "Packing", step: [3, 4], daysLeft: 21, image: "/clarion/school-kits.webp", people: [FACES.maria, FACES.isaac],
+    summary: "Books, pencils and a school bag for every learner at Nakiwogo Primary.",
+    update: "24 kits are packed. Packing day is this Saturday at the church hall.",
+    actions: ["give", "volunteer"],
+  },
+  {
+    id: "library", section: "petitions", tag: "Education", title: "Open the library on Saturdays",
+    organizer: "Reading Together Entebbe", area: "Entebbe Municipality", supporters: 78, target: 150,
+    image: "/clarion/library.webp", people: [FACES.joan, FACES.brian, FACES.betty],
+    summary: "Ask the Municipal Council to open the public library on Saturdays for children.",
+    update: "Signatures go to the Town Clerk on 15 January.",
     actions: ["sign"],
   },
   {
-    id: "cleanup", section: "campaigns", tag: "Community action", title: "Clean up the lakeshore",
-    organizer: "Lakeshore Neighbours", area: "Entebbe", supporters: 24,
-    summary: "Try reserving a spot on the planning call or signing up for the cleanup crew.",
-    update: "The sample planning call is on Friday at 6 p.m. No real invitation will be sent.",
-    actions: ["rsvp", "volunteer", "give"],
+    id: "streetlights", section: "petitions", tag: "Safety", title: "Streetlights on Nakiwogo Road",
+    organizer: "Nakiwogo Residents", area: "Nakiwogo, Entebbe", supporters: 212, target: 500,
+    image: "/clarion/streetlights.webp", people: [FACES.moses, FACES.grace, FACES.peter],
+    summary: "Working streetlights from the boda stage to the landing site.",
+    update: "The council roads committee meets in February.",
+    actions: ["sign"],
   },
   {
-    id: "garden", section: "groups", tag: "Free membership", title: "Entebbe Community Growers",
-    organizer: "Community Growers", area: "Entebbe", supporters: 36,
-    summary: "Join a fictional group that shares seedlings and runs hands-on gardening sessions.",
-    update: "Sample members meet monthly and take turns caring for the demonstration garden.",
+    id: "garden", section: "groups", tag: "Free", title: "Entebbe Community Growers",
+    organizer: "Community Growers", area: "Kitoro, Entebbe", supporters: 36,
+    image: "/clarion/garden.webp", people: [FACES.agnes, FACES.joseph, FACES.dorothy, FACES.brian],
+    summary: "Share seedlings and tend the Kitoro garden together.",
+    update: "Next garden day: Saturday at 9 a.m.",
     actions: ["join"],
   },
   {
-    id: "makers", section: "groups", tag: "Paid membership demo", title: "Entebbe Skills Circle",
+    id: "makers", section: "groups", tag: "UGX 10,000 / month", title: "Entebbe Skills Circle", fee: 10_000,
     organizer: "Skills Circle", area: "Entebbe", supporters: 52,
-    summary: "Try how joining a skills group with example monthly dues would look. There is no billing.",
-    update: "The sample membership includes a monthly workshop and a peer learning session.",
+    image: "/clarion/skills.webp", people: [FACES.maria, FACES.betty, FACES.isaac, FACES.joan],
+    summary: "Monthly tailoring and craft workshops with peer mentors.",
+    update: "December workshop: kitenge bags, Saturday at 2 p.m.",
     actions: ["paid"],
+  },
+  {
+    id: "runners", section: "groups", tag: "Free", title: "Lakeside Morning Runners",
+    organizer: "Lakeside Runners", area: "Entebbe", supporters: 87,
+    image: "/clarion/runners.webp", people: [FACES.peter, FACES.hassan, FACES.grace, FACES.moses],
+    summary: "5 km along the lake road, Tuesdays and Saturdays at 6 a.m.",
+    update: "Saturday’s route starts at the Botanical Gardens gate.",
+    actions: ["join"],
   },
 ];
 
 export const DEMO_TEMPLATES: readonly DemoListing[] = [
   {
     id: "demo-created-project", section: "projects", tag: "Education", title: "A reading corner for our classroom",
-    organizer: "You · Practice organizer", area: "Entebbe", supporters: 0, raised: 0, goal: 500_000,
-    summary: "Collect example contributions for books and shelves in a fictional classroom.",
-    update: "This sample was published only in this Practice session.",
-    actions: ["give"],
+    organizer: "You", area: "Entebbe", supporters: 0, raised: 0, goal: 500_000, stage: "Planning", step: [1, 4], daysLeft: 30,
+    image: "/clarion/library.webp", summary: "Books and shelves for a reading corner at Kitoro Primary.",
+    update: "Just published.", actions: ["give"],
   },
   {
-    id: "demo-created-campaign", section: "campaigns", tag: "Community action", title: "Neighbourhood tree-planting day",
-    organizer: "You · Practice organizer", area: "Entebbe", supporters: 0,
-    summary: "Recruit practice volunteers to plant and water shade trees in a fictional neighbourhood.",
-    update: "This sample was published only in this Practice session.",
-    actions: ["volunteer"],
+    id: "demo-created-campaign", section: "campaigns", tag: "Environment", title: "Neighbourhood tree-planting day",
+    organizer: "You", area: "Entebbe", supporters: 0, raised: 0, goal: 400_000, daysLeft: 30,
+    image: "/clarion/trees.webp", summary: "Plant and water 100 shade trees along our road.",
+    update: "Just published.", actions: ["volunteer", "give"],
   },
   {
-    id: "demo-created-petition", section: "petitions", tag: "Petition", title: "Start a weekend reading club",
-    organizer: "You · Practice organizer", area: "Entebbe", supporters: 0,
-    summary: "Collect practice signatures from families interested in a weekly reading club.",
-    update: "This sample was published only in this Practice session.",
-    actions: ["sign"],
+    id: "demo-created-petition", section: "petitions", tag: "Safety", title: "A zebra crossing by Kitoro Primary",
+    organizer: "You", area: "Kitoro, Entebbe", supporters: 0, target: 300,
+    image: "/clarion/streetlights.webp", summary: "A safe crossing for children on the school road.",
+    update: "Just published.", actions: ["sign"],
+  },
+  {
+    id: "demo-created-group", section: "groups", tag: "Free", title: "Entebbe Book Club",
+    organizer: "You", area: "Entebbe", supporters: 0,
+    image: "/clarion/library.webp", summary: "One book a month, one evening to talk about it.",
+    update: "Just published.", actions: ["join"],
   },
 ];
 
 export const DEMO_ACTIONS = {
-  give: { label: "Try a donation", confirm: "Confirm practice donation", done: "Practice donation complete.", selected: "Donated in Practice" },
-  sign: { label: "Sign the petition", confirm: "Confirm practice signature", done: "Practice signature added.", selected: "Signed in Practice" },
-  volunteer: { label: "Volunteer", confirm: "Confirm practice sign-up", done: "Practice volunteer sign-up saved.", selected: "Volunteered in Practice" },
-  rsvp: { label: "RSVP to the call", confirm: "Confirm practice RSVP", done: "Practice RSVP saved.", selected: "RSVP saved in Practice" },
-  join: { label: "Join for free", confirm: "Confirm practice membership", done: "Practice membership active.", selected: "Joined in Practice" },
-  paid: { label: "Try paid membership", confirm: "Confirm practice paid membership", done: "Practice paid membership active. No charge was made.", selected: "Joined in Practice" },
+  give: { label: "Donate", confirm: "Donate", done: "Thank you for your donation.", selected: "Donated" },
+  sign: { label: "Sign petition", confirm: "Sign petition", done: "Signature added.", selected: "Signed" },
+  volunteer: { label: "Volunteer", confirm: "Volunteer", done: "You’re on the crew.", selected: "Volunteering" },
+  rsvp: { label: "RSVP", confirm: "RSVP", done: "RSVP saved.", selected: "Going" },
+  join: { label: "Join group", confirm: "Join group", done: "Welcome to the group.", selected: "Member" },
+  paid: { label: "Join", confirm: "Join", done: "Membership active.", selected: "Member" },
 } satisfies Record<DemoAction, { label: string; confirm: string; done: string; selected: string }>;

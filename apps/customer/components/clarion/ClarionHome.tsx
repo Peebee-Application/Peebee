@@ -1,15 +1,18 @@
 "use client";
 
 import type { CauseView } from "@peebee/shared";
-import { ArrowUpRight, HandHeart } from "lucide-react";
+import { ArrowUpRight, HandHeart, LayoutGrid, Plus } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../../lib/api";
 import { useChannelsConfig } from "../../lib/channels";
 import { CLARION_SECTIONS, clarionSectionForPath, type ClarionSection } from "../../lib/clarion-nav";
+import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { CauseCard } from "../channels/CauseCard";
+import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
+import { ProjectCard } from "./ClarionCards";
 import { ClarionPractice } from "./ClarionPractice";
 import { ClarionPracticeReviewProvider } from "./ClarionPracticeReview";
 
@@ -19,80 +22,114 @@ type Projects = { status: "loading" | "unavailable" } | { status: "ready"; cause
 // from the live catalogue, including during the first render.
 const subscribePracticeDocument = () => () => {};
 
-const emptyCopy = {
-  campaigns: "Rally neighbours around a community goal. Live campaigns, pledges and volunteer sign-ups aren’t available yet.",
-  groups: "Find clubs, associations and other membership communities. Group pages and memberships aren’t available yet.",
-  petitions: "Show support for a community proposal. Live petitions and signature collection aren’t available yet.",
-  dsla: "A Circle is a Digital Saving and Loan Association (DSLA): a private, invitation-only group where members buy shares, lend to each other and share out the fund at the end of a cycle. Try a sample in Practice Mode. Live invitations and wallet transactions aren’t available yet.",
-} satisfies Record<Exclude<ClarionSection, "projects">, string>;
+const TABS = [
+  { id: "all", label: "All", icon: <LayoutGrid aria-hidden /> },
+  ...CLARION_SECTIONS.map(({ id, label, icon: Icon }) => ({ id, label, icon: <Icon aria-hidden /> })),
+];
 
 export function ClarionHome() {
   const pathname = usePathname();
+  const router = useRouter();
   const section = clarionSectionForPath(pathname);
   const onHome = pathname === "/clarion" || pathname === "/clarion/";
   const title = onHome ? "Clarion" : CLARION_SECTIONS.find(item => item.id === section)!.label;
   const practice = useSyncExternalStore<boolean | null>(subscribePracticeDocument, isCustomerUiPractice, () => null);
+  const [query, setQuery] = useState("");
+  // Keep the selected section tab in view inside the scrolling tab track.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const tab = document.querySelector<HTMLElement>(".clr .filter-search-tab.is-on");
+      const track = tab?.parentElement;
+      if (!tab || !track) return;
+      const left = tab.getBoundingClientRect().left - track.getBoundingClientRect().left + track.scrollLeft;
+      track.scrollTo({ left: Math.max(0, left - 8), behavior: "smooth" });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [pathname, practice]);
+
   const introduction = (
     <>
-      <h1 className="page-title">{title}</h1>
-      {onHome && (
-        <nav aria-label="Explore Clarion" className="grid grid-cols-3 gap-3 min-[420px]:grid-cols-5">
-          {CLARION_SECTIONS.map(({ id, label, href, icon: Icon }) => (
-            <Link key={id} href={href} className="service-shortcut relative isolate flex min-w-0 flex-col items-center gap-1.5 transition-transform active:scale-95">
-              <span className="service-glass relative z-[1] flex aspect-square w-full max-w-20 items-center justify-center rounded-2xl text-ink">
-                <Icon size={26} strokeWidth={1.75} aria-hidden />
-              </span>
-              <span className="relative z-[2] text-center text-xs font-semibold text-ink">{label}</span>
-            </Link>
-          ))}
-        </nav>
-      )}
+      <div className="clr-titlerow"><h1 className="page-title">{title}</h1></div>
+      <FilterSearchDock className="mt-4">
+        <FilterSearchBar
+          tabs={TABS}
+          activeId={onHome ? "all" : section}
+          onSelect={id => router.push(id === "all" ? "/clarion" : CLARION_SECTIONS.find(item => item.id === id)!.href)}
+          query={query}
+          onQueryChange={setQuery}
+          maxLength={60}
+          placeholder="Search Clarion"
+          ariaLabel="Clarion sections"
+          searchAriaLabel="Search Clarion"
+        />
+      </FilterSearchDock>
     </>
   );
   return (
-    <div className="space-y-5 px-5 pb-8 pt-6">
+    <div className="clr">
       {practice ? (
-        <ClarionPracticeReviewProvider>{introduction}<ClarionPractice section={section} /></ClarionPracticeReviewProvider>
+        <ClarionPracticeReviewProvider>{introduction}<ClarionPractice section={section} onHome={onHome} query={query} /></ClarionPracticeReviewProvider>
       ) : (
-        <>{introduction}{practice === null ? null : section === "projects" ? <ClarionProjects /> : <ClarionEmptySection section={section} />}</>
+        <>{introduction}{practice === null ? null : <ClarionLive section={section} onHome={onHome} query={query} />}</>
       )}
     </div>
   );
 }
 
-// Keep the legacy directory’s title and project list without the Clarion Practice UI.
+// Keep the legacy directory’s title and project list without the Clarion layout.
 export function ClarionLiveHome() {
-  return <div className="space-y-5 px-5 pb-8 pt-6"><h1 className="page-title">Give</h1><ClarionProjects /></div>;
+  return <div className="space-y-5 px-5 pb-8 pt-6"><h1 className="page-title">Give</h1><LegacyProjects /></div>;
 }
 
-function ClarionEmptySection({ section }: { section: Exclude<ClarionSection, "projects"> }) {
-  const { icon: Icon } = CLARION_SECTIONS.find(item => item.id === section)!;
-  return (
-    <div className="flex items-center gap-3 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4">
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[rgb(var(--surface-muted))] text-ink"><Icon size={22} strokeWidth={1.75} aria-hidden /></span>
-      <p className="text-sm leading-relaxed text-ink-500">{emptyCopy[section]}</p>
-    </div>
-  );
-}
-
-function ClarionProjects() {
-  const { config } = useChannelsConfig();
+function useLiveProjects() {
   const [projects, setProjects] = useState<Projects>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-
   useEffect(() => {
     let active = true;
     void api.publicCauses().then(
-      ({ causes }) => {
-        if (active) setProjects({ status: "ready", causes: causes.filter(cause => cause.status === "live") });
-      },
-      () => {
-        if (active) setProjects({ status: "unavailable" });
-      },
+      ({ causes }) => { if (active) setProjects({ status: "ready", causes: causes.filter(cause => cause.status === "live") }); },
+      () => { if (active) setProjects({ status: "unavailable" }); },
     );
     return () => { active = false; };
   }, [attempt]);
+  return { projects, retry: () => { setProjects({ status: "loading" }); setAttempt(current => current + 1); } };
+}
 
+const causeCard = (cause: CauseView) => ({
+  id: cause.id, title: cause.title, image: cause.coverUrl ?? "/clarion/school-kits.webp", organizer: cause.channel?.displayName ?? cause.beneficiary ?? undefined,
+  raised: cause.raisedUgx, goal: cause.goalUgx, supporters: cause.donorCount, daysLeft: cause.daysLeft, stage: "Fundraising",
+});
+
+function ClarionLive({ section, onHome, query }: { section: ClarionSection; onHome: boolean; query: string }) {
+  const router = useRouter();
+  const { config } = useChannelsConfig();
+  const { projects, retry } = useLiveProjects();
+  const canStart = !!(config?.enabled && config.causes?.enabled);
+  useRegisterNavPrimaryAction(canStart
+    ? { tone: "gold", label: "Start a fundraiser", icon: Plus, onClick: () => router.push("/studio/causes") }
+    : { tone: "gold", label: "Give", icon: HandHeart, onClick: () => router.push("/give") });
+
+  if (!onHome && section !== "projects") {
+    const { icon: Icon } = CLARION_SECTIONS.find(item => item.id === section)!;
+    return <p className="clr-empty clr-empty--card"><span className="ph-icon-chip"><Icon size={24} aria-hidden /></span>Coming soon</p>;
+  }
+  const q = query.trim().toLowerCase();
+  const causes = projects.status === "ready" ? projects.causes.filter(cause => !q || cause.title.toLowerCase().includes(q)) : [];
+  return (
+    <section aria-label="Projects" className={onHome ? "clr-home" : undefined}>
+      {onHome && <div className="clr-sec"><h2><HandHeart aria-hidden />Projects</h2><Link href="/clarion/projects">See all <span aria-hidden>›</span></Link></div>}
+      {projects.status === "loading" && <p role="status" className="clr-empty">Loading…</p>}
+      {projects.status === "unavailable" && <p className="clr-empty"><span role="status">Projects couldn’t load.</span> <button type="button" className="font-semibold underline" onClick={retry}>Try again</button></p>}
+      {projects.status === "ready" && (causes.length
+        ? <ul className={onHome ? "clr-rail" : "clr-list"}>{causes.map(cause => <li key={cause.id}><ProjectCard item={causeCard(cause)} href={`/give/${cause.slug}`} /></li>)}</ul>
+        : <p className="clr-empty">No projects right now</p>)}
+    </section>
+  );
+}
+
+function LegacyProjects() {
+  const { config } = useChannelsConfig();
+  const { projects, retry } = useLiveProjects();
   return (
     <section aria-labelledby="clarion-projects" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -104,22 +141,10 @@ function ClarionProjects() {
         )}
       </div>
       {projects.status === "loading" && <p role="status" className="text-sm text-ink-500">Loading projects…</p>}
-      {projects.status === "unavailable" && (
-        <div className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm text-ink">
-          <p role="status">Projects couldn’t load right now.</p>
-          <button type="button" className="mt-2 font-semibold underline" onClick={() => {
-            setProjects({ status: "loading" });
-            setAttempt(current => current + 1);
-          }}>Try again</button>
-        </div>
-      )}
-      {projects.status === "ready" && (projects.causes.length > 0 ? (
-        <ul className="space-y-3">
-          {projects.causes.map(cause => <li key={cause.id}><CauseCard cause={cause} /></li>)}
-        </ul>
-      ) : (
-        <p className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm text-ink-500">No projects are accepting donations right now.</p>
-      ))}
+      {projects.status === "unavailable" && <div className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm text-ink"><p role="status">Projects couldn’t load right now.</p><button type="button" className="mt-2 font-semibold underline" onClick={retry}>Try again</button></div>}
+      {projects.status === "ready" && (projects.causes.length > 0
+        ? <ul className="space-y-3">{projects.causes.map(cause => <li key={cause.id}><CauseCard cause={cause} /></li>)}</ul>
+        : <p className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm text-ink-500">No projects are accepting donations right now.</p>)}
     </section>
   );
 }
