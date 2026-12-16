@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { ArrowLeftRight, ChevronRight, CircleHelp, Clapperboard, Home, LayoutGrid, Menu, Plus, Settings, ShieldCheck, X, type LucideIcon } from "lucide-react";
 import type { ProviderDirectory, ProviderType } from "./provider-workspaces.js";
 import { SERVICE_META, SERVICE_ORDER, accountsFor, activatedServices, initials, serviceTone, workspaceHref } from "./provider-services.js";
+import { providerPath } from "./provider-path.js";
 import { useProviderWorkspace } from "./ProviderHost.js";
 import { GoldTrack } from "./ProviderNav.js";
 import { AvailabilityToggle, Button, InfoBox, SkeletonRows, useAvailabilityControl, type AvailabilityAdapter } from "./ProviderUI.js";
@@ -20,7 +21,7 @@ export function RailBrand() {
   // eslint-disable-next-line @next/next/no-html-link-for-pages
   return <a href="/" className="pv-rail-brand" aria-label="Peebee Provider home">
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src="/brand/peebee-logo-dark.svg?v=logo-6" width={44} height={44} alt="" />
+    <img src={providerPath("/brand/peebee-logo-dark.svg?v=logo-6")} width={44} height={44} alt="" />
     <span><strong>Peebee</strong><small>Provider</small></span>
   </a>;
 }
@@ -166,7 +167,7 @@ export function ProviderZoneShell({ service, context, items, homeHref = "/", nav
       <div className="pv-rail-foot">
         {/* eslint-disable @next/next/no-html-link-for-pages */}
         <ul>
-          <li><a className="pv-rail-item" href="/studio"><Clapperboard size={20} aria-hidden /><span>Studio</span></a></li>
+          {service !== "studio" && directory?.enabled.studio && <li><a className="pv-rail-item" href="/studio"><Clapperboard size={20} aria-hidden /><span>Studio</span></a></li>}
           <li><a className="pv-rail-item" href="/verify"><ShieldCheck size={20} aria-hidden /><span>Verification</span></a></li>
           <li><a className="pv-rail-item" href="/help"><CircleHelp size={20} aria-hidden /><span>Help</span></a></li>
           <li><a className="pv-rail-item" href="/settings"><Settings size={20} aria-hidden /><span>Settings</span></a></li>
@@ -192,7 +193,7 @@ export function ProviderZoneShell({ service, context, items, homeHref = "/", nav
           <a href="/" aria-label="Peebee Provider home" className="min-w-0 flex shrink-0 items-start gap-1">
             <span className="peebee-header-brand">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/brand/peebee-logo-dark.svg?v=logo-6" width={40} height={40} alt="" />
+              <img src={providerPath("/brand/peebee-logo-dark.svg?v=logo-6")} width={40} height={40} alt="" />
               <span className="peebee-header-brand-copy">
                 <span className="peebee-header-brand-name">Peebee</span>
                 <span className="peebee-header-brand-detail"><span>{context ?? meta.label}</span></span>

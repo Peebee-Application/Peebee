@@ -22,7 +22,7 @@ const BASE_TABS: { href: string; labelKey: TranslationKey; icon: LucideIcon }[] 
 
 const UNREAD_POLL_MS = 15000;
 
-export function BottomNav() {
+export function useRiderNav() {
   const pathname = usePathname();
   const jobActionActive = useJobActionActive();
   const [hasUnread, setHasUnread] = useState(false);
@@ -62,15 +62,17 @@ export function BottomNav() {
       .catch(() => {});
   }, [isHidden]);
 
-  if (isHidden || jobActionActive) {
-    return null;
-  }
-
   const tabs: Tab[] = BASE_TABS.map((tab) => ({ href: tab.href, label: t(tab.labelKey), icon: tab.icon }));
   if (showSavingsTab) {
     tabs.splice(3, 0, { href: "/savings", label: "RSLA", icon: PiggyBank });
   }
 
+  return { pathname, tabs, hasUnread, hidden: isHidden || jobActionActive };
+}
+
+export function BottomNav() {
+  const { pathname, tabs, hasUnread, hidden } = useRiderNav();
+  if (hidden) return null;
   return (
     <nav
       aria-label="Bottom Navigation"

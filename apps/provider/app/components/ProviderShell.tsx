@@ -143,7 +143,7 @@ export function ProviderShell({ context, active, directory: given, user: givenUs
     { href: "/?tab=account", label: "Account", icon: UserRound, active: active === "account" },
   ];
   // The black button is the hub's Home (no level above), so the gold track holds the other sections.
-  const items = (navItems ?? defaultItems).filter(item => item.href !== "/");
+  const items = (navItems ?? defaultItems).filter(item => item.href !== "/" && (item.href !== "/studio" || directory?.enabled.studio));
   const homeActive = active === "home" || (!!active && SERVICE_ORDER.includes(active as ProviderType) && active !== "studio");
 
   const sideLink = (key: ProviderType) => {
@@ -168,7 +168,7 @@ export function ProviderShell({ context, active, directory: given, user: givenUs
       </nav>
       <div className="pv-rail-foot">
         <ul>
-          <li><Link className="pv-rail-item" href="/studio" aria-current={active === "studio" ? "page" : undefined} onClick={() => setSideOpen(false)}><Clapperboard size={20} aria-hidden /><span>Studio</span></Link></li>
+          {directory?.enabled.studio && <li><Link className="pv-rail-item" href="/studio" aria-current={active === "studio" ? "page" : undefined} onClick={() => setSideOpen(false)}><Clapperboard size={20} aria-hidden /><span>Studio</span></Link></li>}
           <li><Link className="pv-rail-item" href="/verify" aria-current={active === "verify" ? "page" : undefined} onClick={() => setSideOpen(false)}><ShieldCheck size={20} aria-hidden /><span>Verification</span></Link></li>
           <li><Link className="pv-rail-item" href="/help" aria-current={active === "help" ? "page" : undefined} onClick={() => setSideOpen(false)}><CircleHelp size={20} aria-hidden /><span>Help</span></Link></li>
           <li><Link className="pv-rail-item" href="/settings" aria-current={active === "settings" ? "page" : undefined} onClick={() => setSideOpen(false)}><Settings size={20} aria-hidden /><span>Settings</span></Link></li>

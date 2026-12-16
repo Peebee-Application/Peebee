@@ -1,4 +1,5 @@
 "use client";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 import { isPracticeMode, isProSubscriptionCurrent, type MerchantPayment, type OrderDetail } from "@peebee/shared";
 import { codeFromScan } from "@peebee/shared/qr";
@@ -807,7 +808,7 @@ export default function JobDetailPage() {
       {lugandaAudioEnabled && items.length > 0 && (
         lugandaAudioRequiresPro && !isProSubscriptionCurrent(rider) ? (
           <Link
-            href="/account#rider-pro"
+            href={providerHosted ? "/business#rider-pro" : "/account#rider-pro"}
             className="flex items-center gap-2 rounded-full border border-gold bg-gold/10 px-4 py-2 text-sm font-bold text-ink"
           >
             <Crown className="h-4 w-4 text-gold" strokeWidth={2} aria-hidden />

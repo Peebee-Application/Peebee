@@ -285,7 +285,7 @@ function AccountView({ user, directory, busy, onRefresh, onSignOut }: { user: Au
     <div className="pv-cols-main-side">
       <section aria-labelledby="pv-businesses" className="pv-col">
         <div className="pv-section-head"><h2 id="pv-businesses" className="pv-section-title">Your businesses</h2><span className="pv-muted">{count} {count === 1 ? "business" : "businesses"}</span></div>
-        <BusinessSections profile={profile} onChanged={reload} />
+        <BusinessSections directory={directory} profile={profile} onChanged={reload} />
         <Link className="pv-card pv-row" href="/onboarding"><span className="pv-well"><Plus size={20} aria-hidden /></span><span className="pv-row-text"><strong>Add a business</strong><small>Register for another service with this account</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
       </section>
       <aside aria-label="Account settings" className="pv-col">

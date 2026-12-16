@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useAuth } from "../lib/auth-context";
 import { filterByModule, useModules } from "../lib/modules";
 
-const BASE_TABS = [
+export const BASE_TABS = [
   { href: "/", label: "Pump", icon: Fuel, module: "buy.gas" },
   { href: "/parcels", label: "Parcels", icon: Package, module: "deliver.relay" },
   { href: "/manager", label: "Manager", icon: Briefcase },

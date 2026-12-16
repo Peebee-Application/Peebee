@@ -1,4 +1,5 @@
 "use client";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 import type {
   FuelPumpAttendant,
@@ -465,7 +466,7 @@ export default function StationManagerPage() {
               <p className="text-lg font-bold text-ink">No attendants</p>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className={providerHosted ? "pz-col pz-cards" : "space-y-3"}>
               {(showAllStaff ? filteredAttendants : filteredAttendants.slice(0, 6)).map((att) => {
                 const isPending = att.commission_status === "pending";
                 const isSuspended = att.commission_status === "suspended" || att.status === "suspended";

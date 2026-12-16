@@ -5,7 +5,9 @@ import '@peebee/shared/auth.css';
 import localFont from "next/font/local";
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
+import "@peebee/shared/provider-chrome.css";
 import "./globals.css";
+import "@peebee/shared/provider-zone-content.css";
 import { AppShell } from "../components/AppShell";
 import { CallOverlay } from "../components/CallOverlay";
 import { JobAvailabilityWatcher } from "../components/JobAvailabilityWatcher";
@@ -22,6 +24,8 @@ const jobFont = localFont({ src: "../../customer/lib/fonts/roboto/Roboto.ttf", v
 
 // Runs before paint so there's no flash of the wrong theme — reads the
 // user's saved choice, falling back to their OS preference.
+const roboto = localFont({ src: "../../customer/lib/fonts/roboto/Roboto.ttf", weight: "100 900", style: "normal", display: "swap", variable: "--font-page-title" });
+const PROVIDER_THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem("peebee-provider-theme");var d=p==="dark"||(p!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",d?"dark":"light");}catch(e){}})();`;
 const THEME_INIT_SCRIPT = `
 (function () {
   try {
@@ -58,7 +62,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#000000",
+  themeColor: providerHosted ? [{ media: "(prefers-color-scheme: light)", color: "#F7F3EE" }, { media: "(prefers-color-scheme: dark)", color: "#0E0E0E" }] : "#000000",
   viewportFit: "cover",
 };
 
@@ -68,10 +72,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={providerHosted ? roboto.variable : undefined} suppressHydrationWarning>
       <body className={`${jobFont.variable} min-h-dvh bg-cream text-ink`}>
         <Script id="theme-init" strategy="beforeInteractive">
-          {THEME_INIT_SCRIPT}
+          {providerHosted ? PROVIDER_THEME_INIT_SCRIPT : THEME_INIT_SCRIPT}
         </Script>
         <ServiceWorkerRegister />
         <OfflineBanner />

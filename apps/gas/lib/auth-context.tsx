@@ -1,5 +1,5 @@
 "use client";
-import { providerFuelStorage } from "@peebee/shared/provider-path";
+import { providerHosted, providerFuelStorage } from "@peebee/shared/provider-path";
 
 import type {
   FuelStationOutlet,
@@ -284,6 +284,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleDuty = useCallback(async (onDuty: boolean) => {
+    // Hosted availability reports errors in the shared header. Keep the prior state on failure.
+    if (providerHosted) await api.gasToggleDuty(onDuty);
     setAttendant((prev) => {
       if (!prev) return null;
       const updated = { ...prev, on_duty: onDuty };
@@ -291,6 +293,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return updated;
     });
 
+    if (providerHosted) return;
     try {
       await api.gasToggleDuty(onDuty);
     } catch {}

@@ -1,5 +1,6 @@
 "use client";
 
+import { providerHosted } from "@peebee/shared/provider-path";
 import { ApiError, observeNotificationSnapshot } from "@peebee/shared";
 
 import type { AvailableJob, OrderRow, RelayOpenLeg, Rider } from "@peebee/shared";
@@ -110,6 +111,12 @@ export default function JobsHomePage() {
   }
 
   useLivePolling(load, 6000, [load]);
+  useEffect(() => {
+    if (!providerHosted) return;
+    const refresh = () => { void load(); };
+    window.addEventListener("peebee-rider-availability", refresh);
+    return () => window.removeEventListener("peebee-rider-availability", refresh);
+  }, [load]);
 
   // This screen is the landing page once (and only once) a rider is fully
   // set up: profile complete, admin-verified, and (if the admin requires
@@ -119,7 +126,7 @@ export default function JobsHomePage() {
   // an empty jobs list they can't actually do anything with yet.
   const ready = isRiderProfileComplete(rider) && !!rider?.verified && subscriptionOk;
   useEffect(() => {
-    if (loaded && !ready) router.replace("/account");
+    if (loaded && !ready) router.replace(providerHosted ? "/business" : "/account");
   }, [loaded, ready, router]);
 
   async function toggleOnline() {
@@ -262,10 +269,10 @@ export default function JobsHomePage() {
   const bigButton = "flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl px-4 text-lg font-bold disabled:opacity-60";
 
   return (
-    <div className="space-y-3 px-5 pb-6 pt-4">
+    <div className={providerHosted ? "pz-col" : "space-y-3 px-5 pb-6 pt-4"}>
       <header className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
-        <h1 className="min-w-0 break-words text-2xl font-extrabold leading-tight tracking-tight text-ink">
+        <h1 className={providerHosted ? "pv-title" : "min-w-0 break-words text-2xl font-extrabold leading-tight tracking-tight text-ink"}>
           {t("home_hi")}
           {user?.name ? `, ${user.name.trim().split(/\s+/)[0]}` : ""}
         </h1>
@@ -274,7 +281,7 @@ export default function JobsHomePage() {
           {t(refreshing ? "home_refreshing" : "home_refresh")}
         </button>
         </div>
-        <div className="flex items-center gap-4">
+        {!providerHosted && <div className="flex items-center gap-4">
         <Link href="/fuel" aria-label="Peebee Gas" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gold/15 text-gold">
           <Fuel className="h-6 w-6" aria-hidden />
         </Link>
@@ -294,7 +301,7 @@ export default function JobsHomePage() {
             <span className="h-6 w-6 rounded-full bg-white" />
           </span>
         </button>
-        </div>
+        </div>}
       </header>
 
       {activeOrders.length > 0 && tab === "jobs" && <Link href={`/jobs/${activeOrders[0].id}`} className="home-card flex min-h-16 items-center justify-between gap-3 !p-4"><span><strong className="block text-lg">Continue your active job</strong><span className="text-base text-ink-500">{jobTitle(activeOrders[0])} · {stageLabel(activeOrders[0].stage, activeOrders[0].type, !!activeOrders[0].is_ride)}</span></span><ChevronRight className="h-6 w-6 shrink-0" aria-hidden /></Link>}
@@ -322,7 +329,7 @@ export default function JobsHomePage() {
 
       {tab === "jobs" && (
         <section className="space-y-3" role="tabpanel" aria-label={t("home_available_jobs")}>
-          {!riderOnline ? (
+          {!riderOnline && providerHosted ? null : !riderOnline ? (
             <div className="home-card flex flex-col items-center gap-3 py-8 text-center">
               <Power className="h-12 w-12 text-ink-500" aria-hidden />
               <p className="text-lg font-bold text-ink">{t("home_go_online")}</p>
@@ -424,6 +431,7 @@ export default function JobsHomePage() {
                 </p>
               )}
 
+              <div className={providerHosted ? "pz-col pz-cards" : "contents"}>
               {pageJobs.map((job) => {
                 const fee = job.delivery_fee ?? job.final_total ?? job.estimated_total;
                 const biddable = !!job.bidding && job.matching_mode !== "first_to_claim" && !job.applied && !job.fareOffer;
@@ -504,6 +512,7 @@ export default function JobsHomePage() {
                 );
               })}
 
+              </div>
               {pageCount > 1 && (
                 <nav aria-label="Pages" className="flex items-center justify-between gap-3">
                   <button type="button" onClick={() => setPage(pageNow - 1)} disabled={pageNow === 0} aria-label="Previous" className="flex h-14 w-14 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))] text-ink disabled:opacity-30">
