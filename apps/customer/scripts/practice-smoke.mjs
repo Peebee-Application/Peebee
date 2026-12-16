@@ -72,8 +72,35 @@ try {
   const reset = await page.evaluate(async () => (await window.__peebeePracticeSession.respond(`${location.origin}/v1/locations`)).json());
   assert.equal(reset.locations.some((place) => place.label === "Session-only place"), false);
 
-  await open("/clarion");
-  await page.getByRole("heading", { name: "PB Clarion", exact: true }).waitFor();
+  const dock = page.getByRole("navigation", { name: "Primary navigation", exact: true });
+  const clarion = dock.getByRole("button", { name: "Clarion home and submenu", exact: true });
+  // The dedicated entry should be immediately visible on a compact phone, not
+  // hidden behind a swipe or only reachable from the sidebar.
+  await page.setViewportSize({ width: 320, height: 800 });
+  await clarion.waitFor();
+  assert.ok(await clarion.evaluate(button => {
+    const row = button.closest("ul").getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    return rect.left >= row.left - 1 && rect.right <= row.right + 1;
+  }), "Clarion should be visible on the Home dock at 320 px");
+  await clarion.click();
+  await page.waitForURL(url => url.pathname === "/clarion");
+  await page.getByRole("heading", { name: "Clarion", exact: true }).waitFor();
+  const submenu = dock.getByRole("list", { name: "Clarion menu" });
+  const names = await submenu.getByRole("link").allTextContents();
+  assert.deepEqual(names, ["Campaigns", "Projects", "Groups", "Petitions"]);
+  assert.ok(await submenu.getByRole("link").evaluateAll(links => links.every(link => {
+    const label = link.querySelector("span");
+    return label.scrollWidth <= label.clientWidth + 1;
+  })), "Clarion dock labels should fit at 320 px");
+  async function selectClarion(label, path = label.toLowerCase()) {
+    const link = submenu.getByRole("link", { name: label, exact: true });
+    await link.click();
+    await page.waitForURL(url => url.pathname === `/clarion/${path}`);
+    await page.getByRole("heading", { name: label, exact: true }).waitFor();
+    assert.equal(await link.getAttribute("aria-current"), "page");
+    assert.equal(new URL(page.url()).searchParams.get("practice"), "ui");
+  }
   await page.getByText("Clarion Practice", { exact: true }).waitFor();
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
   await page.getByRole("button", { name: "Try a donation", exact: true }).click();
@@ -82,13 +109,14 @@ try {
   await page.getByText("Practice donation complete.", { exact: true }).waitFor();
   await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
 
-  await page.getByRole("button", { name: "Campaigns", exact: true }).click();
+  await selectClarion("Petitions");
   await page.getByRole("button", { name: /Saturday hours for the library/ }).click();
   await page.getByRole("button", { name: "Sign the petition", exact: true }).click();
   await page.getByRole("button", { name: "Confirm practice signature", exact: true }).click();
   await page.getByText("79 signatures", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Sign the petition", exact: true }).count(), 0);
-  await page.getByRole("button", { name: "Back to examples", exact: true }).click();
+  await selectClarion("Campaigns");
+  assert.equal(await page.getByRole("button", { name: /Saturday hours for the library/ }).count(), 0);
   await page.getByRole("button", { name: /Clean up the lakeshore/ }).click();
   await page.getByRole("button", { name: "RSVP to the call", exact: true }).click();
   await page.getByRole("button", { name: "Confirm practice RSVP", exact: true }).click();
@@ -97,7 +125,7 @@ try {
   await page.getByRole("button", { name: "Confirm practice sign-up", exact: true }).click();
   await page.getByText("Practice volunteer sign-up saved.", { exact: true }).waitFor();
 
-  await page.getByRole("button", { name: "Organizations", exact: true }).click();
+  await selectClarion("Groups");
   await page.getByRole("button", { name: /Entebbe Community Growers/ }).click();
   await page.getByRole("button", { name: "Join for free", exact: true }).click();
   await page.getByRole("button", { name: "Confirm practice membership", exact: true }).click();
@@ -108,7 +136,10 @@ try {
   await page.getByRole("button", { name: "Confirm practice paid membership", exact: true }).click();
   await page.getByText("Practice paid membership active. No charge was made.", { exact: true }).waitFor();
 
-  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await selectClarion("Projects");
+  await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
+  await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Back to examples", exact: true }).click();
   await page.getByRole("button", { name: "Create a sample", exact: true }).click();
   await page.getByRole("button", { name: "Sample project", exact: true }).click();
   await page.getByRole("button", { name: "Publish practice sample", exact: true }).click();
@@ -119,7 +150,7 @@ try {
   const demoWrites = await page.evaluate(() => window.__peebeePracticeSession.requests.filter(request => request.method !== "GET"));
   assert.deepEqual(demoWrites, [], "Clarion Practice must not even call simulated write endpoints");
   await page.getByRole("button", { name: "Open sidebar" }).click();
-  await page.getByRole("link", { name: "PB Clarion", exact: true }).waitFor();
+  await page.getByRole("link", { name: "Clarion", exact: true }).waitFor();
   await assertIsolated("Clarion actions");
 
   await open("/clarion");
@@ -129,13 +160,14 @@ try {
   await page.getByText("UGX 2,450,000", { exact: true }).waitFor();
   await assertIsolated("Clarion reload");
   await open("/give");
-  await page.getByRole("heading", { name: "PB Clarion", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Give", exact: true }).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
   const project = page.locator('a[href^="/give/"]').first();
   await project.waitFor();
   assert.match(await project.getAttribute("href"), /^\/give\/[^/]+$/);
   await assertIsolated("legacy Give home");
 
-  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
+  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {
     await open(route); await assertIsolated(route);
     const failed = await page.evaluate(() => window.__peebeePracticeSession.requests.filter((request) => request.status >= 400));

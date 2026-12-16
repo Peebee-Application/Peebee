@@ -107,7 +107,7 @@ export function CustomerChrome({ children, navigation, hasNav }: { children: Rea
     ...(isEnabled("buy.food") ? [{ href: "/food", label: menu.clusters.food.label, Icon: UtensilsCrossed }] : []),
     ...(isEnabled("learn") ? [{ href: "/learn", label: menu.clusters.learn.label, Icon: BookOpen }] : []),
     ...(isEnabled("hive") ? [{ href: "/services", label: menu.clusters.hive.label, Icon: BriefcaseBusiness }] : []),
-    { href: "/clarion", label: "PB Clarion", Icon: Megaphone },
+    { href: "/clarion", label: "Clarion", Icon: Megaphone },
     ...(menu.navigation.spacesEnabled ? [{ href: "/spaces", label: menu.navigation.spacesLabel, Icon: Building2 }] : []),
     { href: "/wallet", label: "Wallet", Icon: Wallet },
     { href: "/notifications", label: "Notifications", Icon: Bell },

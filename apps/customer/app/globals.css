@@ -1476,6 +1476,10 @@ select:is(:focus, :focus-visible) {
 @keyframes customer-nav-change { from { opacity: .65; transform: translateX(5px); } to { opacity: 1; transform: translateX(0); } }
 .customer-nav-swap { animation: customer-nav-swap-in 260ms cubic-bezier(.2,.8,.2,1) both; }
 @keyframes customer-nav-swap-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@media (max-width: 374px) {
+  .customer-nav-shell[data-menu="clarion"] .customer-nav-anchor { width: 50px; flex-basis: 50px; }
+  .customer-nav-shell[data-menu="clarion"] .customer-nav-item > span { font-size: 10px; }
+}
 @media (min-width: 420px) { .customer-nav-shell { --nav-slots: 5; } }
 @media (min-width: 768px) { .customer-nav-shell { --nav-slots: 6; } }
 @media (max-width: 359px) { .customer-nav-anchor { width: 52px; flex-basis: 52px; } .customer-nav-action { gap: 8px; padding: 0 12px 0 14px; } .customer-nav-action strong, .customer-nav-confirm strong { font-size: 15px; } .customer-nav-action-meta, .customer-nav-confirm small { font-size: 12px; } .customer-nav-action-arrow { width: 30px; height: 30px; border-radius: 10px; } }
@@ -1640,866 +1644,463 @@ select:is(:focus, :focus-visible) {
 }
 
 
-/* Header drawer v6: ink stage, floating drawer, and pushed-down page.
-   All of this is scoped to :root.customer-drawer-stage (set only while the
-   drawer is open, and held through the close motion). Closed pages keep the
-   pre-#503 header and surfaces unchanged. */
-:root.customer-drawer-stage,
-:root.customer-drawer-stage body {
-  --header-h: 4rem;
-  --stage-ink: #0a0a0a;
-  --stage-card: #faf7f0;
-  --stage-card-border: transparent;
-  --drawer-tabs-h: 72px;
-  --stage-ease: cubic-bezier(.2, .8, .2, 1);
-  background-color: #0a0a0a !important;
-}
-:root.customer-drawer-stage:has(.customer-header .ph-header-location) { --header-h: 80px; }
-:root[data-theme="dark"].customer-drawer-stage {
-  --stage-card: #1c1c1e;
-  --stage-card-border: rgba(255, 255, 255, 0.08);
-}
-:root.customer-drawer-stage body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  background: radial-gradient(ellipse 80% 45% at 100% 0%, rgba(212, 165, 42, 0.28), transparent 58%);
-}
-:root.customer-drawer-stage .customer-header,
-:root.customer-drawer-stage .customer-header.ph-header,
-:root.customer-drawer-stage .customer-header.is-menu-open,
-:root.customer-drawer-stage .customer-header.is-section-open {
-  background: transparent !important;
-  color: #fff !important;
-  border: 0 !important;
-  border-radius: 0;
-  overflow: visible;
-  box-shadow: none;
-}
-:root.customer-drawer-stage .customer-header-toggle {
-  color: #fff !important;
-  border-color: transparent !important;
-}
-:root.customer-drawer-stage .customer-header-toggle:hover {
-  background: rgb(255 255 255 / .08);
-}
-:root.customer-drawer-stage .customer-header-dot {
-  background: rgb(var(--color-gold));
-  box-shadow: 0 0 0 2px var(--stage-ink);
-}
-:root.customer-drawer-stage {
-  overflow-anchor: none;
-  overflow: hidden;
-}
-:root.customer-drawer-stage body { overflow-anchor: none; overflow: hidden; }
+/* Header drawer v6: ink stage, flo…12114 tokens truncated…ernalStore, type CSSProperties } from "react";
+import { WALLET_TABS, getWalletTab, setWalletTab, subscribeWalletTab, walletTabHref, type WalletTab } from "../lib/wallet-tab";
+import type { LucideIcon } from "lucide-react";
+import { api } from "../lib/api";
+import { useAuth } from "../lib/auth-context";
+import { useTranslate } from "../lib/i18n";
+import { orderTitle, stageLabel } from "../lib/order-display";
+import { useHireAvailability, useHomeMenu, type HireAvailability } from "../lib/home-menu";
+import { useSpecialCarServices, type SpecialCarServices } from "../lib/special-car";
+import { useTaxipress } from "../lib/taxipress";
+import { useLivePolling } from "../lib/use-live-polling";
+import { useLongPress } from "../lib/use-long-press";
+import { BottomDrawer } from "./BottomDrawer";
+import { CartDrawer } from "./CartDrawer";
+import { useCart } from "../lib/cart";
+import { filterByModule, useModules } from "../lib/modules";
+import { SPOTLIGHT_FILTERS, setSpotlightFilter, useSpotlightFilter, type SpotlightFilter } from "../lib/spotlight-filter";
+import { CLARION_SECTIONS, clarionSectionForPath } from "../lib/clarion-nav";
+import { SPACE_PAGES, selectedMenuScroll } from "../lib/nav-layout";
+import { useOrderNavContext } from "../lib/order-nav-context";
+import { useFoodVenueNavType } from "../lib/food-venue-nav-context";
+import { NavAction } from "./NavAction";
+import { goBackOr, markInAppBack, resetInAppNavigation, useNavBack, useNavPrimaryAction } from "../lib/nav-primary-action";
 
-/* 2/3 open: the current page keeps its normal full-width look and only
-   translates down beneath the drawer. Close is the reverse motion.
-   Only the drawer itself is a floating rounded container. */
-:root.customer-drawer-stage main {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  background-color: rgb(var(--color-cream));
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  overflow: visible;
-  transform: translateY(0);
-  transition: transform 320ms var(--stage-ease);
-}
-/* Keep the nav fixed so it stays on the ink stage in expanded mode.
-   Only translate it (still position: fixed) while the 2/3 drawer is open. */
-:root.customer-drawer-stage .customer-nav,
-:root.customer-drawer-stage .customer-nav-scrim {
-  transform: translateY(0);
-  transition: transform 320ms var(--stage-ease);
-}
-:root.customer-drawer-stage.customer-menu-open main,
-:root.customer-drawer-stage.customer-menu-open .customer-nav,
-:root.customer-drawer-stage.customer-menu-open .customer-nav-scrim {
-  transform: translateY(calc(66.667dvh - var(--header-h)));
-}
-/* Expanded: the ink stage is the only surface around the floating
-   container. Hide the page so it cannot peek below or beside the drawer. */
-:root.customer-drawer-expanded main {
-  visibility: hidden;
-  pointer-events: none;
-}
-/* The install banner is z-60 and would sit on top of the drawer. */
-:root.customer-drawer-stage [class*="bottom-20"][class*="z-[60]"] {
-  display: none !important;
-}
+type MenuGroup = "original" | "ride" | "shopping" | "food" | "hive" | "learn" | "spotlight" | "spaces" | "clarion" | "wallet";
+type MenuItem = { id: string; label: string; /** The Services module that shows or hides this button. */ module?: string; /** A second name that swaps with `label`. */ alt?: { label: string; seconds: number }; icon: LucideIcon; href?: string; group?: Exclude<MenuGroup, "original" | "spotlight" | "wallet">; disabled?: boolean; /** Its module is off and Admin chose to grey it out: the button stays, inactive. */ offline?: boolean; /** A Spotlight filter this button switches on. */ spotlight?: SpotlightFilter };
 
-.customer-drawer {
-  position: fixed;
-  z-index: 36;
-  top: calc(var(--header-h, 4rem) + 8px);
-  left: 50%;
-  width: calc(100% - 40px);
-  max-width: 32rem;
-  display: flex;
-  flex-direction: column;
-  background: var(--stage-card, #faf7f0);
-  border: 1px solid var(--stage-card-border, transparent);
-  border-radius: 28px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32);
-  color: rgb(var(--color-ink));
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(-50%) translateY(-16px);
-  overflow: hidden;
-  transition: transform 320ms var(--stage-ease, cubic-bezier(.2, .8, .2, 1)), opacity 220ms ease, bottom 320ms var(--stage-ease, cubic-bezier(.2, .8, .2, 1));
-}
-html[data-theme="dark"] .customer-drawer {
-  background: #1c1c1e;
-  border-color: rgba(255, 255, 255, 0.08);
-}
-.customer-drawer.is-menu,
-.customer-drawer.is-section {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateX(-50%) translateY(0);
-}
-.customer-drawer.is-menu { bottom: 33.333%; }
-.customer-drawer.is-section {
-  /* Sit just above the fixed nav pill (~128px in the v6 mockups). */
-  bottom: max(108px, calc(var(--customer-nav-content-gap, 108px) - 7px));
-  overflow: hidden;
-  border-radius: 28px;
+// Service clusters open their home page and contextual submenu.
+// The names come from the admin's home menu setting; these are the buttons' icons and where they lead.
+const originalMenu = (menu: HomeMenuSettings): MenuItem[] => [
+  { id: "ride", label: menu.clusters.ride.label, icon: Route, group: "ride", module: "ride" },
+  { id: "shopping", label: menu.clusters.shopping.label, icon: ShoppingBag, group: "shopping", module: "buy" },
+  { id: "food", label: menu.clusters.food.label, icon: UtensilsCrossed, group: "food", module: "buy.food" },
+  { id: "clarion", label: "Clarion", icon: Megaphone, group: "clarion" },
+  { id: "learn", label: menu.clusters.learn.label, icon: BookOpen, group: "learn", module: "learn" },
+  { id: "hive", label: menu.clusters.hive.label, module: "hive", icon: BriefcaseBusiness, group: "hive" },
+  ...(menu.navigation.spacesEnabled ? [{ id: "spaces", label: menu.navigation.spacesLabel, icon: Building2, group: "spaces" as const }] : []),
+];
+
+const HIVE_ITEM: Record<HiveShortcutId, { icon: LucideIcon; href: string }> = {
+  clean: { icon: Sparkles, href: "/services/clean" },
+  laundry: { icon: WashingMachine, href: "/services/laundry" },
+  fix: { icon: Wrench, href: "/services/fix" },
+  // Optional extra shortcut (off by default): the people search, opened on everyday trades.
+  workers: { icon: HardHat, href: "/services/hire/workers?segment=informal" },
+  hire: { icon: Briefcase, href: "/services/hire" },
+};
+
+/** Hive's row of shortcuts: the admin's names and order, with any switched off left out. */
+const hiveItems = (menu: HomeMenuSettings, hire: HireAvailability): MenuItem[] =>
+  menu.hive.shortcuts.filter((s) => s.enabled && (s.id === "workers" ? hire.workers : s.id === "hire" ? hire.hire : true)).map((s) => ({ id: s.id, label: s.label, icon: HIVE_ITEM[s.id].icon, href: HIVE_ITEM[s.id].href, module: s.id === "workers" || s.id === "hire" ? "hive.hire" : "hive.work" }));
+
+/** Ride's shortcuts, in the order Peebee shows them. Luxury and Ambulance appear once there is an approved vehicle of that kind. */
+const rideItems = (special: SpecialCarServices, taxipress: boolean): MenuItem[] => [
+  { id: "boda", label: "Boda", icon: Bike, href: "/ride/boda", module: "ride.boda" },
+  { id: "car", label: "Car", icon: Car, href: "/ride/car", module: "ride.car" },
+  ...(taxipress ? [{ id: "taxipress", label: "Taxi", icon: Bus, href: "/ride/taxipress", module: "ride.taxipress" }] : []),
+  { id: "rideshare", label: "Share", icon: UsersRound, href: "/carpool", module: "ride.car.carpool" },
+  { id: "selfdrive", label: "Drive", icon: CarFront, href: "/rent", module: "ride.car.selfdrive" },
+  { id: "move", label: "Move", icon: Truck, href: "/ride/move", module: "ride.move" },
+  ...(special.luxury ? [{ id: "luxury", label: "VIP", icon: Crown, href: "/ride/luxury", module: "ride.luxury" }] : []),
+  { id: "parcel", label: "Parcel", icon: Package, href: "/deliver/parcel", module: "deliver.parcel" },
+  ...(special.ambulance ? [{ id: "ambulance", label: "Ambulance", icon: Ambulance, href: "/ride/ambulance", module: "ride.ambulance" }] : []),
+];
+
+const staticSubmenuItems: Record<"shopping" | "food", MenuItem[]> = {
+  shopping: [
+    { id: "shoplist", label: "List", icon: ListChecks, href: "/shoplist", module: "buy.shopping" },
+    { id: "markets", label: "Groceries", icon: ShoppingBasket, href: "/groceries", module: "buy.shopping" },
+    { id: "stores", label: "Stores", icon: Store, href: "/stores", module: "buy.marketplace" },
+    { id: "pharmacy", label: "Pharma", icon: Pill, href: "/pharmacy", module: "buy.pharmacy" },
+    // Past orders. /orders itself is the shopping lists, so those stay under List.
+    { id: "orders", label: "Orders", icon: Receipt, href: "/orders/history" },
+  ],
+  food: [
+    { id: "restaurant", label: "Restaurants", icon: UtensilsCrossed, href: "/restaurants" },
+    { id: "kitchen", label: "Kitchens", icon: CookingPot, href: "/kitchens" },
+    { id: "street_food", label: "Street", icon: ChefHat, href: "/streetfood" },
+    { id: "bakery", label: "Bakeries", icon: Croissant, href: "/bakeries" },
+    { id: "juices", label: "Juices", icon: Citrus, href: "/juices" },
+  ],
+};
+
+/** Spotlight's row: the feed's filters, in place of the Home menu while the person is in Spotlight. */
+const SPOTLIGHT_ICON: Record<SpotlightFilter, LucideIcon> = { foryou: Flame, following: Heart, creators: Clapperboard, market: Store, learn: GraduationCap, other: Compass };
+const spotlightItems = (menu: HomeMenuSettings): MenuItem[] => SPOTLIGHT_FILTERS.map((f) => ({ id: `sp-${f.id}`, label: f.id === "foryou" ? menu.navigation.exploreLabel : f.label, icon: SPOTLIGHT_ICON[f.id], href: "/spotlight", spotlight: f.id }));
+const SPACE_ICONS = [BedDouble, Home, Building2, Warehouse, KeyRound];
+const spaceItems: MenuItem[] = SPACE_PAGES.map((p, i) => ({ id: p.id, label: p.label, icon: SPACE_ICONS[i], href: `/spaces/${p.id}` }));
+
+/** Learn's row. Levels (Sprouts, Basics, Academy, Campus, Skills) are chosen on Discover. */
+const learnItems: MenuItem[] = [
+  { id: "discover", label: "Discover", icon: Compass, href: "/learn" },
+  { id: "classroom", label: "Classroom", icon: GraduationCap, href: "/learn/classroom", module: "learn" },
+  { id: "studies", label: "Studies", icon: BookOpen, href: "/learn/studies", module: "learn" },
+  { id: "review", label: "Review", icon: Receipt, href: "/learn/review", module: "learn" },
+  { id: "connect", label: "Connect", icon: MessagesSquare, href: "/learn/connect" },
+];
+
+/** Which Learn item a page belongs to. Course and certificate pages sit under My Class. */
+function learnItemForPath(pathname: string): string | null {
+  if (pathname === "/learn") return "discover";
+  if (pathname === "/learn/classroom" || pathname === "/learn/my" || pathname.startsWith("/learn/course/") || pathname.startsWith("/learn/live")) return "classroom";
+  if (pathname === "/learn/studies" || pathname.startsWith("/learn/study/")) return "studies";
+  if (pathname === "/learn/review" || pathname.startsWith("/learn/certificates")) return "review";
+  if (pathname === "/learn/connect" || pathname.startsWith("/learn/connect/")) return "connect";
+  return null;
 }
 
-.customer-drawer-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-  min-height: var(--drawer-tabs-h, 72px);
-  padding: 10px 12px 8px;
-  align-items: stretch;
-  flex-shrink: 0;
-}
-.customer-drawer-tab {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 56px;
-  border-radius: 16px;
-  padding: 6px 2px;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.15;
-  color: rgb(var(--color-ink-500));
-  background: transparent;
-  border: 1px solid transparent;
-}
-.customer-drawer-tab.is-on {
-  color: rgb(var(--color-ink));
-  background: rgb(var(--color-gold) / 0.18);
-  border-color: rgb(var(--color-gold) / 0.7);
-}
-.customer-drawer-tab-icon { position: relative; display: inline-flex; }
-.customer-drawer-badge {
-  position: absolute;
-  top: -7px;
-  right: -9px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: rgb(var(--color-gold));
-  color: #111;
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 18px;
-  text-align: center;
-  box-shadow: 0 0 0 2px var(--stage-card, #faf7f0);
-}
-.customer-drawer-preview,
-.customer-drawer-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 4px 16px 20px;
-}
-.customer-preview { display: flex; flex-direction: column; gap: 12px; }
-.customer-preview-kicker { font-size: 13px; font-weight: 600; color: rgb(var(--color-ink-500)); }
-.customer-preview-balance { font-size: 28px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; color: rgb(var(--color-ink)); }
-.customer-preview-muted { font-size: 12px; font-weight: 500; color: rgb(var(--color-ink-500)); }
-.customer-preview-wallet-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-.customer-preview-topup {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: rgb(var(--color-gold));
-  color: rgb(var(--color-ink-gold));
-  font-size: 13px;
-  font-weight: 800;
-}
-.customer-preview-details { font-size: 13px; font-weight: 800; color: rgb(var(--color-gold)); }
-.customer-preview-tx { padding-top: 8px; border-top: 1px solid var(--border-faint); }
-.customer-preview-tx-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 14px; font-weight: 650; color: rgb(var(--color-ink)); }
-.customer-preview-identity { display: flex; align-items: center; gap: 12px; }
-.customer-preview-avatar {
-  display: flex;
-  height: 48px;
-  width: 48px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: rgb(var(--color-gold));
-  color: #111;
-  font-size: 20px;
-  font-weight: 800;
-}
-.customer-preview-row {
-  display: flex;
-  min-height: 48px;
-  width: 100%;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 16px;
-  background: rgb(var(--surface-muted));
-  color: rgb(var(--color-ink));
-  font-size: 14px;
-  font-weight: 650;
-}
-.customer-preview-list { display: flex; flex-direction: column; gap: 8px; }
-.customer-preview-note { display: flex; align-items: flex-start; gap: 8px; }
-.customer-preview-dot {
-  margin-top: 7px;
-  height: 8px;
-  width: 8px;
-  flex-shrink: 0;
-  border-radius: 999px;
-  background: rgb(var(--color-gold));
-}
-.customer-preview-seg {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-  gap: 8px;
-}
-.customer-preview-seg button {
-  min-height: 42px;
-  border-radius: 14px;
-  border: 1px solid var(--border-faint);
-  background: rgb(var(--surface-muted));
-  color: rgb(var(--color-ink));
-  font-size: 13px;
-  font-weight: 700;
-}
-.customer-preview-seg button.is-on {
-  background: rgb(var(--color-gold) / 0.2);
-  border-color: rgb(var(--color-gold) / 0.7);
-}
-:root[data-theme="dark"] .customer-preview-seg button {
-  background: rgb(255 255 255 / .06);
-  border-color: rgba(255, 255, 255, 0.08);
-}
-:root[data-theme="dark"] .customer-preview-seg button.is-on {
-  background: rgb(var(--color-gold) / 0.2);
-  border-color: rgb(var(--color-gold) / 0.7);
-}
-.customer-drawer-open {
-  display: flex;
-  min-height: 56px;
-  width: 100%;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 4px;
-  border-radius: 999px;
-  border: 1.5px solid rgb(var(--color-gold));
-  background: transparent;
-  color: rgb(var(--color-gold));
-  font-size: 15px;
-  font-weight: 800;
-}
-.customer-drawer a:focus-visible,
-.customer-drawer button:focus-visible {
-  outline: 2px solid rgb(var(--color-gold));
-  outline-offset: 2px;
+function groupForPath(pathname: string): MenuGroup {
+  if (pathname === "/wallet" || pathname.startsWith("/wallet/")) return "wallet";
+  if (pathname === "/clarion" || pathname.startsWith("/clarion/")) return "clarion";
+  if (pathname === "/spaces" || pathname.startsWith("/spaces/")) return "spaces";
+  if (["/food", "/restaurants", "/kitchens", "/streetfood", "/juices", "/bakeries"].some((path) => pathname === path || pathname.startsWith(`${path}/`))) return "food";
+  if (pathname === "/ride" || pathname === "/rent" || pathname === "/carpool" || pathname.startsWith("/ride/") || pathname === "/move") return "ride";
+  // Parcel is part of Ride now (Send is no longer its own button).
+  if (pathname === "/deliver" || pathname.startsWith("/deliver/")) return "ride";
+  if (pathname === "/spotlight" || pathname.startsWith("/spotlight/")) return "spotlight";
+  if (["/shopping", "/shoplist", "/groceries", "/stores", "/store", "/pharmacy"].some((path) => pathname === path || pathname.startsWith(`${path}/`)) || pathname.startsWith("/orders")) return "shopping";
+  if (pathname === "/learn" || pathname.startsWith("/learn/")) return "learn";
+  if (["/services", "/service"].some((path) => pathname === path || pathname.startsWith(`${path}/`))) return "hive";
+  return "original";
 }
 
-
-.customer-drawer-title {
-  margin: 2px 0 12px;
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  color: rgb(var(--color-ink));
-}
-.customer-drawer-hero {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 6px;
-  padding: 8px 8px 16px;
-}
-.customer-drawer-hero-name {
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  color: rgb(var(--color-ink));
-}
-.customer-drawer-hero-meta,
-.customer-drawer-hero-id {
-  font-size: 14px;
-  font-weight: 600;
-  color: rgb(var(--color-ink-500));
-}
-.customer-drawer-hero-id {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
-}
-.customer-drawer-edit {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-  min-height: 44px;
-  padding: 0 4px;
-  font-size: 14px;
-  font-weight: 700;
-  color: rgb(var(--color-gold));
-  background: transparent;
-}
-.customer-drawer-logout {
-  display: flex;
-  min-height: 56px;
-  width: 100%;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 8px;
-  border-radius: 999px;
-  border: 1px solid var(--border-faint);
-  background: transparent;
-  color: rgb(var(--color-ink));
-  font-size: 15px;
-  font-weight: 800;
-}
-.customer-drawer-row {
-  display: flex;
-  min-height: 56px;
-  width: 100%;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: 18px;
-  background: rgb(var(--surface-card));
-  color: rgb(var(--color-ink));
-  text-align: left;
-}
-:root[data-theme="dark"] .customer-drawer-row {
-  background: rgb(var(--surface-card));
-}
-.customer-drawer-row-label { font-size: 15px; font-weight: 700; color: rgb(var(--color-ink)); }
-.customer-drawer-row-sub { font-size: 12px; font-weight: 500; color: rgb(var(--color-ink-500)); }
-.customer-drawer-stack { display: flex; flex-direction: column; gap: 8px; }
-.customer-drawer .home-card { border-radius: 20px; }
-.customer-preview-note-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.customer-preview-unread {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: rgb(var(--color-gold) / 0.18);
-  color: rgb(var(--color-ink));
-  font-size: 13px;
-  font-weight: 800;
-}
-.customer-preview-mark {
-  font-size: 13px;
-  font-weight: 800;
-  color: rgb(var(--color-gold));
-  background: transparent;
+function itemForPath(pathname: string): string | null {
+    if (groupForPath(pathname) === "clarion") return clarionSectionForPath(pathname);
+    if (pathname.startsWith("/spaces/")) return pathname.split("/")[2] ?? null;
+    else if (pathname === "/restaurants" || pathname.startsWith("/restaurants/")) return "restaurant";
+    else if (pathname === "/kitchens" || pathname.startsWith("/kitchens/")) return "kitchen";
+    else if (pathname === "/food/street" || pathname === "/streetfood" || pathname.startsWith("/streetfood/")) return "street_food";
+    else if (pathname === "/juices" || pathname.startsWith("/juices/")) return "juices";
+    else if (pathname === "/bakeries" || pathname.startsWith("/bakeries/")) return "bakery";
+    else if (pathname === "/ride/boda") return "boda";
+    else if (pathname === "/ride/luxury") return "luxury";
+    else if (pathname === "/ride/ambulance") return "ambulance";
+    else if (pathname.startsWith("/ride/taxipress")) return "taxipress";
+    else if (pathname === "/ride/car") return "car";
+    else if (pathname === "/carpool") return "rideshare";
+    else if (pathname === "/rent") return "selfdrive";
+    else if (pathname === "/ride/move" || pathname === "/move") return "move";
+    else if (pathname === "/orders/history" || pathname.startsWith("/orders/history/")) return "orders";
+    else if (pathname === "/shoplist" || pathname.startsWith("/orders")) return "shoplist";
+    else if (pathname === "/groceries" || pathname.startsWith("/groceries/")) return "markets";
+    else if (pathname === "/stores" || pathname.startsWith("/store/")) return "stores";
+    else if (pathname === "/pharmacy" || pathname.startsWith("/pharmacy/")) return "pharmacy";
+    else if (pathname === "/spotlight") return null;
+    else if (pathname === "/services/laundry" || pathname.startsWith("/services/laundry/")) return "laundry";
+    else if (pathname === "/services/clean" || pathname.startsWith("/services/clean/")) return "clean";
+    else if (pathname === "/services/fix" || pathname.startsWith("/services/fix/")) return "fix";
+    else if (pathname === "/services/hire/workers" || pathname.startsWith("/services/hire/workers/")) return "workers";
+    else if (pathname === "/service" || pathname === "/services/hire" || pathname.startsWith("/services/hire/")) return "hire";
+    else if (pathname === "/learn" || pathname.startsWith("/learn/")) return learnItemForPath(pathname);
+    else if (pathname === "/services/learn") return null;
+    else if (pathname === "/deliver" || pathname.startsWith("/deliver/")) return "parcel";
+    else return null;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :root.customer-drawer-stage main,
-  :root.customer-drawer-stage .customer-nav,
-  :root.customer-drawer-stage .customer-nav-scrim,
-  .customer-drawer,
-  .customer-header svg { transition: none !important; }
-}
+const ACTIVE_ORDER_POLL_MS = 10000;
 
-/* A combined delivery lists each restaurant's items under its name, split by a faint line. */
-.restaurant-cart-group__name {
-  margin: 0 0 0.5rem;
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: rgb(var(--color-ink-500));
-}
-.restaurant-cart-group__divider {
-  margin: 0.85rem 0;
-  border: 0;
-  border-top: 1px solid var(--border-faint);
-  opacity: 0.7;
-}
+export function BottomNav({ overlay = false }: { overlay?: boolean }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { user } = useAuth();
+  const navRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
+  const [activeOrder, setActiveOrder] = useState<OrderRow | null>(null);
+  const [trackerDrawerOpen, setTrackerDrawerOpen] = useState(false);
+  const orderContext = useOrderNavContext();
+  const resolvedOrder = orderContext?.path === pathname ? orderContext : null;
+  const loadingOrder = /^\/orders\/[^/]+(?:\/pay)?$/.test(pathname) && pathname !== "/orders/history" && pathname !== "/orders/new" && !resolvedOrder;
+  const menuGroup = resolvedOrder?.group ?? (loadingOrder ? "original" : groupForPath(pathname));
+  const selectedItem = resolvedOrder?.group === "ride" || loadingOrder ? null : itemForPath(pathname);
+  const t = useTranslate();
+  const homeMenu = useHomeMenu();
+  const special = useSpecialCarServices();
+  const taxipress = useTaxipress();
+  const hireAvailability = useHireAvailability();
+  const { totalQuantity: cartCount, total: cartTotal } = useCart();
+  const primaryAction = useNavPrimaryAction();
+  // A cart/checkout or a flow step is open: Home becomes a one-step Back.
+  const navBack = useNavBack();
+  const [cartOpen, setCartOpen] = useState(false);
+  const spotlightFilter = useSpotlightFilter();
 
-/* ------------------------------------------------------------------ */
-/* Ride home ("Live Canvas"): live map + bottom sheet + fare board.     */
-/* Bright in light mode; the darker treatment only applies in dark.     */
-/* ------------------------------------------------------------------ */
-.ride-home {
-  --ride-red: 217 45 32;
-  height: calc(100dvh - 4rem);
-  /* The sheet handles the nav clearance itself; cancel <main>'s padding so the page never scrolls. */
-  margin-bottom: calc(-1 * var(--customer-nav-content-gap, calc(87px + env(safe-area-inset-bottom))));
-}
-.ride-map-placeholder {
-  background-color: #eceee9;
-  background-image:
-    radial-gradient(60% 50% at 50% 38%, rgb(var(--color-gold) / .16), transparent 70%),
-    linear-gradient(rgb(10 10 10 / .045) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(10 10 10 / .045) 1px, transparent 1px);
-  background-size: auto, 28px 28px, 28px 28px;
-}
-.ride-sheet {
-  background: rgb(var(--surface-card));
-  border-top-left-radius: 28px;
-  border-top-right-radius: 28px;
-  border-top: 1px solid var(--border-faint);
-  box-shadow: 0 -12px 40px -14px rgb(10 10 10 / .24);
-  transition: height .34s cubic-bezier(.2, .8, .2, 1);
-}
-.ride-where { background: rgb(var(--surface-muted)); background: color-mix(in srgb, rgb(var(--surface-muted)) 95%, rgb(var(--color-ink))); }
-.ride-when-btn { background: rgb(var(--surface-card)); box-shadow: 0 1px 2px rgb(10 10 10 / .08); }
-.ride-chip {
-  display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 999px;
-  border: 1px solid var(--border-faint); background: rgb(var(--surface-card)); color: rgb(var(--color-ink));
-  font-size: 13px; font-weight: 700; white-space: nowrap;
-}
-.ride-chip.is-on { background: rgb(var(--color-gold)); border-color: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); }
-.ride-place {
-  display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 12px 6px 6px; border-radius: 15px;
-  border: 1px solid var(--border-faint); background: rgb(var(--surface-card));
-}
-.ride-place__icon { display: flex; height: 32px; width: 32px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 10px; background: rgb(var(--surface-muted)); color: rgb(var(--color-ink)); }
-.ride-place.is-on { border-color: rgb(var(--color-gold)); }
-.ride-place.is-hot { border-color: rgb(var(--color-gold) / .55); background: linear-gradient(135deg, #fff6d8, #f7e3a3); }
-.ride-place.is-hot .ride-place__icon, .ride-place.is-upcoming .ride-place__icon { background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); }
-.ride-mode {
-  position: relative; display: flex; height: 96px; width: 92px; flex-direction: column; justify-content: space-between;
-  border-radius: 18px; background: rgb(var(--surface-muted)); padding: 10px; text-align: left; color: rgb(var(--color-ink));
-  transition: box-shadow .2s, background-color .2s, transform .15s;
-}
-.ride-mode:active { transform: scale(.97); }
-.ride-mode.is-on { background: rgb(var(--surface-card)); box-shadow: 0 0 0 2px rgb(var(--color-gold)), 0 8px 20px -8px rgb(var(--color-gold) / .7); }
-.ride-mode.is-on .ride-mode__icon { color: #a8851a; }
-.ride-mode:focus-visible, .ride-place:focus-visible, .ride-chip:focus-visible, .ride-board__row:focus-within { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
-.ride-amb { background: #fef3f2; border: 1px solid rgb(var(--ride-red) / .22); color: rgb(var(--ride-red)); }
-.ride-amb__icon { background: rgb(var(--ride-red) / .12); color: rgb(var(--ride-red)); }
-.ride-hold { background: rgb(var(--ride-red)); box-shadow: 0 6px 16px -6px rgb(var(--ride-red) / .6); -webkit-touch-callout: none; }
-.ride-hold__bar { position: absolute; inset: auto 0 0 0; height: 3px; background: rgb(255 255 255 / .7); transform: scaleX(0); transform-origin: left; }
-.ride-hold.is-holding .ride-hold__bar { transform: scaleX(1); transition: transform var(--hold-ms, 1.2s) linear; }
-.ride-trip-card { background: rgb(var(--surface-card)); border: 1px solid rgb(var(--color-gold) / .38); box-shadow: var(--shadow-float-capsule); }
-.ride-trip-card::before { content: ""; position: absolute; inset: 0 62% 0 0; background: linear-gradient(90deg, rgb(var(--color-gold) / .2), transparent); pointer-events: none; }
-.ride-trip-card__avatar { background: linear-gradient(135deg, #6b4f2a, #2d2215); color: #f3d77a; border: 2px solid rgb(var(--color-gold)); }
-.ride-trip-card__btn { display: flex; height: 38px; width: 38px; align-items: center; justify-content: center; border-radius: 12px; background: rgb(var(--surface-muted)); color: rgb(var(--color-ink)); }
-.ride-trip-card__track { background: rgb(var(--surface-muted)); }
-.ride-gold-fill { background: linear-gradient(90deg, #f3d77a, #c9a227); transition: width .6s ease; }
-.ride-route-card { background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); box-shadow: 0 1px 2px rgb(10 10 10 / .04), 0 8px 24px -10px rgb(10 10 10 / .14); }
-.ride-pill { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 8px; border-radius: 8px; background: rgb(var(--surface-muted)); }
-.ride-board { background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); box-shadow: 0 1px 2px rgb(10 10 10 / .04), 0 8px 24px -10px rgb(10 10 10 / .14); }
-.ride-board__row + .ride-board__row { border-top: 1px solid var(--border-faint); }
-.ride-board__row { transition: background-color .2s; }
-.ride-board__row.is-on { background: linear-gradient(135deg, #fff6d8, #f9ebbb); box-shadow: inset 3px 0 0 rgb(var(--color-gold)); }
-.ride-board__row.is-blocked { cursor: not-allowed; opacity: .55; }
-.ride-tile { background: rgb(var(--color-gold) / .14); color: #a8851a; }
-.ride-badge { flex-shrink: 0; border-radius: 6px; background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); padding: 2px 6px; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
-.ride-link-tile { border: 1px solid var(--border-faint); background: rgb(var(--surface-card)); color: rgb(var(--color-ink)); }
-.ride-skeleton { background: linear-gradient(90deg, rgb(var(--surface-muted)), rgb(var(--color-ink-500) / .14), rgb(var(--surface-muted))); background-size: 200% 100%; animation: ride-shimmer 1.2s linear infinite; }
-@keyframes ride-shimmer { to { background-position: -200% 0; } }
-.ride-live-dot { box-shadow: 0 0 0 4px rgb(var(--color-green) / .2); animation: ride-pulse 2s ease-in-out infinite; }
-@keyframes ride-pulse { 50% { box-shadow: 0 0 0 7px rgb(var(--color-green) / .08); } }
+  // Right-hand capsule mode:
+  //  - "action": a page-provided primary action (the /cart page's Checkout), gold.
+  //  - "cart":   shopping screens with something in the shared bag get one
+  //              "View cart" button instead of the links (no floating bars).
+  //  - "links":  the normal menu.
+  const inShopping = menuGroup === "shopping";
+  //  A page-provided action wins (it is only registered while that page is
+  //  mounted): /cart's gold Checkout, or a restaurant's own cart on food routes,
+  //  which never mixes with the shopping cart.
+  const rightMode: "action" | "cart" | "links" =
+    primaryAction ? "action" : cartCount > 0 && inShopping ? "cart" : "links";
 
-:root[data-theme="dark"] .ride-map-placeholder {
-  background-color: #141414;
-  background-image: radial-gradient(60% 50% at 50% 38%, rgb(var(--color-gold) / .12), transparent 70%), linear-gradient(rgb(255 255 255 / .04) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / .04) 1px, transparent 1px);
-}
-:root[data-theme="dark"] .ride-sheet { background: #161616; border-top-color: rgb(255 255 255 / .07); box-shadow: 0 -12px 40px -10px rgb(0 0 0 / .8); }
-:root[data-theme="dark"] .ride-place.is-hot { background: linear-gradient(135deg, rgb(var(--color-gold) / .24), rgb(var(--color-gold) / .1)); }
-:root[data-theme="dark"] .ride-mode.is-on { background: #221d10; }
-:root[data-theme="dark"] .ride-mode.is-on .ride-mode__icon, :root[data-theme="dark"] .ride-tile { color: rgb(var(--color-gold-400)); }
-:root[data-theme="dark"] .ride-amb { background: rgb(var(--ride-red) / .14); color: #ff8a80; }
-:root[data-theme="dark"] .ride-amb__icon { color: #ff8a80; }
-:root[data-theme="dark"] .ride-trip-card { background: #1c1c1c; }
-:root[data-theme="dark"] .ride-board__row.is-on { background: linear-gradient(135deg, rgb(var(--color-gold) / .22), rgb(var(--color-gold) / .08)); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .ride-map-placeholder {
-    background-color: #141414;
-    background-image: radial-gradient(60% 50% at 50% 38%, rgb(var(--color-gold) / .12), transparent 70%), linear-gradient(rgb(255 255 255 / .04) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / .04) 1px, transparent 1px);
-  }
-  :root:not([data-theme="light"]) .ride-sheet { background: #161616; border-top-color: rgb(255 255 255 / .07); box-shadow: 0 -12px 40px -10px rgb(0 0 0 / .8); }
-  :root:not([data-theme="light"]) .ride-place.is-hot { background: linear-gradient(135deg, rgb(var(--color-gold) / .24), rgb(var(--color-gold) / .1)); }
-  :root:not([data-theme="light"]) .ride-mode.is-on { background: #221d10; }
-  :root:not([data-theme="light"]) .ride-mode.is-on .ride-mode__icon, :root:not([data-theme="light"]) .ride-tile { color: rgb(var(--color-gold-400)); }
-  :root:not([data-theme="light"]) .ride-amb { background: rgb(var(--ride-red) / .14); color: #ff8a80; }
-  :root:not([data-theme="light"]) .ride-amb__icon { color: #ff8a80; }
-  :root:not([data-theme="light"]) .ride-trip-card { background: #1c1c1c; }
-  :root:not([data-theme="light"]) .ride-board__row.is-on { background: linear-gradient(135deg, rgb(var(--color-gold) / .22), rgb(var(--color-gold) / .08)); }
-}
-/* Multi-stop rides */
-.ride-stop-row { background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); }
-.ride-stop-chip { background: rgb(var(--surface-muted)); color: rgb(var(--color-ink)); }
-.ride-stop-chip.is-here { background: rgb(var(--color-gold) / .2); box-shadow: inset 0 0 0 1px rgb(var(--color-gold) / .6); }
-.ride-stop-chip.is-done { color: rgb(var(--color-ink-500)); }
-.ride-stop-chip__n { display: inline-flex; min-width: 18px; height: 18px; align-items: center; justify-content: center; border-radius: 9999px; background: rgb(10 10 10); color: #e8c55a; font-size: 10px; font-weight: 800; }
-.ride-stop-chip.is-done .ride-stop-chip__n, .ride-stop-chip__n.is-done { background: rgb(var(--color-green)); color: #fff; }
-.ride-icon-btn { display: flex; height: 36px; width: 36px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 10px; background: rgb(var(--surface-muted)); color: rgb(var(--color-ink)); }
-.ride-icon-btn:disabled { opacity: .35; }
-.ride-icon-btn:focus-visible, .ride-add-stop:focus-visible, .ride-switch:focus-visible, .ride-accept-btn:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
-.ride-add-stop { border: 1.5px dashed rgb(var(--color-gold) / .55); background: rgb(var(--color-gold) / .06); }
-/* Name your fare */
-.ride-nyf { background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); box-shadow: 0 1px 2px rgb(10 10 10 / .04), 0 8px 24px -10px rgb(10 10 10 / .14); }
-.ride-nyf.is-on { border-color: rgb(var(--color-gold) / .6); }
-.ride-switch { background: rgb(var(--color-ink-500) / .3); transition: background-color .2s; }
-.ride-switch.is-on { background: rgb(var(--color-gold)); }
-.ride-switch__knob { left: 4px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .2s; }
-.ride-switch.is-on .ride-switch__knob { transform: translateX(20px); }
-.ride-nyf__tone.is-low { background: rgb(var(--surface-muted)); color: rgb(var(--color-ink-500)); }
-.ride-nyf__tone.is-fair { background: rgb(var(--color-gold) / .18); color: #8a6c12; }
-.ride-nyf__tone.is-quick { background: rgb(var(--color-green) / .14); color: rgb(var(--color-green)); }
-.ride-nyf__quote { background: rgb(var(--color-ink)); border-radius: 1px; transform: translateX(-1px); }
-.ride-range { -webkit-appearance: none; appearance: none; height: 28px; background: transparent; }
-.ride-range::-webkit-slider-runnable-track { height: 8px; border-radius: 9999px; background: linear-gradient(90deg, #c9a227 0, #f3d77a var(--fill, 50%), rgb(var(--surface-muted)) var(--fill, 50%)); }
-.ride-range::-moz-range-track { height: 8px; border-radius: 9999px; background: linear-gradient(90deg, #c9a227 0, #f3d77a var(--fill, 50%), rgb(var(--surface-muted)) var(--fill, 50%)); }
-.ride-range::-webkit-slider-thumb { -webkit-appearance: none; height: 26px; width: 26px; margin-top: -9px; border-radius: 9999px; background: #0a0a0a; border: 3px solid #f3d77a; box-shadow: 0 2px 6px rgb(0 0 0 / .3); }
-.ride-range::-moz-range-thumb { height: 20px; width: 20px; border-radius: 9999px; background: #0a0a0a; border: 3px solid #f3d77a; }
-.ride-range:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 4px; border-radius: 9999px; }
-.ride-offer-live { background: rgb(var(--surface-card)); border: 1px solid rgb(var(--color-gold) / .45); box-shadow: var(--shadow-float-capsule); }
-.ride-offer-live .ride-live-dot { box-shadow: 0 0 0 4px rgb(var(--color-gold) / .25); }
-.ride-counter { background: rgb(var(--surface-muted)); }
-.ride-accept-btn { background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); }
-:root[data-theme="dark"] .ride-stop-row, :root[data-theme="dark"] .ride-nyf, :root[data-theme="dark"] .ride-offer-live { background: #1c1c1c; }
-:root[data-theme="dark"] .ride-stop-chip__n { background: rgb(var(--color-gold)); color: #0a0a0a; }
-:root[data-theme="dark"] .ride-stop-chip.is-done .ride-stop-chip__n, :root[data-theme="dark"] .ride-stop-chip__n.is-done { background: rgb(var(--color-green)); color: #fff; }
-:root[data-theme="dark"] .ride-nyf__tone.is-fair { color: rgb(var(--color-gold-400)); }
-:root[data-theme="dark"] .ride-nyf__quote { background: #f3d77a; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .ride-stop-row, :root:not([data-theme="light"]) .ride-nyf, :root:not([data-theme="light"]) .ride-offer-live { background: #1c1c1c; }
-  :root:not([data-theme="light"]) .ride-stop-chip__n { background: rgb(var(--color-gold)); color: #0a0a0a; }
-  :root:not([data-theme="light"]) .ride-stop-chip.is-done .ride-stop-chip__n, :root:not([data-theme="light"]) .ride-stop-chip__n.is-done { background: rgb(var(--color-green)); color: #fff; }
-  :root:not([data-theme="light"]) .ride-nyf__tone.is-fair { color: rgb(var(--color-gold-400)); }
-  :root:not([data-theme="light"]) .ride-nyf__quote { background: #f3d77a; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ride-sheet, .ride-mode, .ride-board__row, .ride-gold-fill, .ride-switch, .ride-switch__knob { transition: none; }
-  .ride-skeleton, .ride-live-dot { animation: none; }
-  .ride-hold.is-holding .ride-hold__bar { transition: none; transform: scaleX(1); opacity: .45; }
-}
 
-/* ------------------------------------------------------------------ */
-/* Chat drawer: the app (.app-stage) slides left leaving a slice at the left edge; chat eases up from under it. */
-/* ------------------------------------------------------------------ */
-/* How much of the app stays showing while chat is open; chat content takes the rest. The chat background itself runs full width, behind the app slice, so its rounded edge never shows another colour. */
-:root { --chat-peek: 20%; }
-/* The chat background: a little grayer than the page. Grayer ivory in light mode, a mid charcoal in dark mode. */
-:root { --chat-bg: 238 236 228; --chat-blob: .22; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --chat-bg: 38 38 38; --chat-blob: .16; } }
-:root[data-theme="dark"] { --chat-bg: 38 38 38; --chat-blob: .16; }
-.app-stage {
-  background-color: rgb(var(--color-cream));
-  transition: transform 420ms var(--ease-out-expo), border-radius 420ms var(--ease-out-expo), box-shadow 420ms var(--ease-out-expo);
-}
-/* Ink stage: the chat-drawer app shell must not paint cream over the uniform ink — only while the drawer is open. */
-:root.customer-drawer-stage .app-stage {
-  background-color: #0a0a0a;
-}
-/* Pinned to the viewport at the page's scroll offset, so fixed and sticky parts stay where they were. */
-.app-stage[data-lock="true"] { position: fixed; inset: 0; overflow: hidden; z-index: 60; }
-.app-stage[data-lock="true"] .app-stage__inner { margin-top: calc(var(--stage-scroll, 0px) * -1); }
-.app-stage[data-shown="true"] {
-  transform: translateX(calc(-100% + var(--chat-peek)));
-  border-radius: 0 28px 28px 0;
-  box-shadow: 10px 0 36px -8px rgb(0 0 0 / .35);
-}
-.chat-drawer {
-  position: fixed; inset: 0; padding-left: var(--chat-peek); z-index: 50; display: flex; flex-direction: column; transform-origin: right center;
-  background-color: rgb(var(--chat-bg)); color: rgb(var(--color-ink));
-  /* A faint golden blob of light in the top right corner. */
-  background-image: radial-gradient(75% 38% at 92% 4%, rgb(var(--color-gold) / var(--chat-blob)), transparent 72%);
-  visibility: hidden; opacity: .5; transform: scale(.92);
-  transition: transform 420ms var(--ease-out-expo), opacity 320ms ease-out, visibility 0s linear 420ms;
-}
-.chat-drawer[data-shown="true"] { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
-.chat-drawer__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px 6px 16px; }
-.chat-drawer__close { background: rgb(var(--surface-muted)); }
-.chat-drawer__close:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
-.chat-drawer__body { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom, 0px); }
-/* A conversation opens full width, over the list, with the same slide and zoom. */
-.app-stage[data-wide="true"] { transform: translateX(-100%); border-radius: 0; box-shadow: none; }
-.chat-drawer--full { inset: 0; padding-left: 0; z-index: 65; }
-/* The conversation screens set the page colour on their own outer box; inside the drawer it takes the chat colour. */
-.chat-drawer .bg-cream { background-color: transparent; }
-/* A tap target over the part of the app that stays showing. */
-.chat-drawer__slice { position: fixed; inset: 0 auto 0 0; width: var(--chat-peek); z-index: 70; background: transparent; border: 0; pointer-events: none; }
-.chat-drawer__slice[data-shown="true"] { pointer-events: auto; }
-@media (prefers-reduced-motion: reduce) {
-  .app-stage, .chat-drawer { transition: none; }
-  .chat-drawer { transform: none; }
-}
+  const onWallet = menuGroup === "wallet";
+  const walletTab = useSyncExternalStore(subscribeWalletTab, getWalletTab, () => "central" as WalletTab);
+  // Flow-owned Back handles registered steps. Other Back taps return one
+  // browser-history entry, with Home as the fallback when there is no history.
+  const backAction = navBack ?? (menuGroup !== "original" && menuGroup !== "spotlight" || rightMode !== "links" || onWallet
+    ? () => goBackOr(router, "/")
+    : null);
+  const backLongPress = useLongPress(() => { resetInAppNavigation("/"); router.push("/"); });
+  const onHomeScreen = pathname === "/" && menuGroup === "original";
 
-/* The Work / Hire label in the bottom menu: the new name eases in from just below. */
-.customer-nav-label-swap { animation: customer-nav-label-in 320ms var(--ease-out-expo) both; }
-@keyframes customer-nav-label-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .customer-nav-label-swap { animation: none; } }
+  const moduleOn = useModules();
+  // A button whose module is switched off in Admin → Services is left out of every row, or kept greyed out (Admin chooses).
+  const menuItems: MenuItem[] = filterByModule(
+    menuGroup === "original" ? originalMenu(homeMenu)
+    : menuGroup === "ride" ? rideItems(special, taxipress.enabled)
+    : menuGroup === "hive" ? hiveItems(homeMenu, hireAvailability)
+    : menuGroup === "learn" ? learnItems
+    : menuGroup === "clarion" ? [...CLARION_SECTIONS]
+    : menuGroup === "spotlight" ? spotlightItems(homeMenu)
+    : menuGroup === "spaces" ? (homeMenu.navigation.spacesEnabled ? spaceItems : [])
+    : menuGroup === "wallet" ? []
+    : staticSubmenuItems[menuGroup], moduleOn);
+  // Ride can grow to eight; past five the row scrolls sideways instead of squeezing the names.
+  // Hire's people search lives under /services/hire/workers; with the separate Work shortcut off, it belongs to Hire.
+  const workersShown = homeMenu.hive.shortcuts.some((s) => s.id === "workers" && s.enabled) && hireAvailability.workers;
+  // A venue page is always /restaurants/:id, so its own type (bakery, juices…) picks the Eat dock tab.
+  const venueType = useFoodVenueNavType();
+  const selectedKey = menuGroup === "spotlight" ? `sp-${spotlightFilter}` : selectedItem === "workers" && !workersShown ? "hire" : menuGroup === "food" && venueType ? venueType : selectedItem;
+  const itemSignature = menuItems.map((item) => item.id).join(",");
+  useEffect(() => {
+    const menu = menuRef.current;
+    if (!menu || (rightMode !== "links" && !onWallet)) return;
+    const align = () => {
+      const active = menu.querySelector<HTMLElement>('[aria-current="page"]');
+      const itemLeft = active ? active.getBoundingClientRect().left - menu.getBoundingClientRect().left + menu.scrollLeft : 0;
+      const left = active ? selectedMenuScroll(itemLeft, active.offsetWidth, menu.clientWidth, menu.scrollWidth, window.matchMedia("(min-width: 420px)").matches) : 0;
+      menu.scrollTo({ left, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    };
+    align();
+    const resize = new ResizeObserver(align);
+    resize.observe(menu);
+    return () => resize.disconnect();
+  }, [selectedKey, menuGroup, rightMode, itemSignature, onWallet, walletTab]);
 
-/* ---- Selectable cards: one look everywhere --------------------------------------------------------------------
-   Normal: a grey card. Selected: a white card with a golden border and a soft golden glow, and a gold icon. Dark mode:
-   a warm dark card with the same golden border and glow. It reads whichever selected signal the markup already has
-   (.is-on, aria-pressed, aria-checked, or a checked radio inside), so no card needs extra state.
-   Text never wraps or overlaps: titles and descriptions stay on one line and shorten with an ellipsis. */
-.select-card {
-  position: relative; display: flex; min-width: 0; flex-direction: column; justify-content: space-between; gap: 6px;
-  border: 0; border-radius: 18px; padding: 12px; text-align: left; color: rgb(var(--color-ink));
-  background: rgb(var(--surface-muted)); cursor: pointer;
-  transition: box-shadow .2s, background-color .2s, transform .15s;
-}
-.select-card:active:not(:disabled) { transform: scale(.97); }
-.select-card:is(.is-on, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]),
-.select-card:has(input:checked) {
-  background: rgb(var(--surface-card));
-  box-shadow: 0 0 0 2px rgb(var(--color-gold)), 0 8px 20px -8px rgb(var(--color-gold) / .7);
-}
-.select-card__icon { flex-shrink: 0; }
-.select-card:is(.is-on, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) .select-card__icon,
-.select-card:has(input:checked) .select-card__icon { color: #a8851a; }
-.select-card:focus-visible, .select-card:has(input:focus-visible) { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
-.select-card:is(:disabled, [aria-disabled="true"]) { opacity: .45; cursor: not-allowed; }
-.select-card input[type="radio"], .select-card input[type="checkbox"] { position: absolute; opacity: 0; pointer-events: none; }
-.select-card__title, .select-card__sub { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.select-card__title { font-weight: 700; line-height: 1.25; text-align: inherit; }
-.select-card__sub { text-align: inherit; }
-.select-card__sub { font-size: .8125rem; line-height: 1.25; color: rgb(var(--color-ink-500)); }
-:root[data-theme="dark"] .select-card:is(.is-on, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]),
-:root[data-theme="dark"] .select-card:has(input:checked) { background: #221d10; }
-:root[data-theme="dark"] .select-card:is(.is-on, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) .select-card__icon,
-:root[data-theme="dark"] .select-card:has(input:checked) .select-card__icon { color: rgb(var(--color-gold-400)); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .select-card:is(.is-on, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]),
-  :root:not([data-theme="light"]) .select-card:has(input:checked) { background: #221d10; }
-  :root:not([data-theme="light"]) .select-card:is(.is-on, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) .select-card__icon,
-  :root:not([data-theme="light"]) .select-card:has(input:checked) .select-card__icon { color: rgb(var(--color-gold-400)); }
-}
-@media (prefers-reduced-motion: reduce) { .select-card { transition: none; } }
 
-/* Voice note card play button: black with a gold icon, gold in dark mode. */
-.voice-note-play { background: #0a0a0a; color: rgb(var(--color-gold)); transition: transform .15s ease; }
-.voice-note-play:active { transform: scale(.95); }
-:root[data-theme="dark"] .voice-note-play { background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .voice-note-play { background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); } }
-@media (prefers-reduced-motion: reduce) { .voice-note-play, .voice-note-card button { transition: none; } }
 
-/* The follow-up sheet owns its bottom call action in the modal top layer. */
-.follow-up-dialog { position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; color: rgb(var(--color-ink)); overflow: hidden; }
-.follow-up-dialog::backdrop { background: rgb(0 0 0 / .4); }
-.follow-up-sheet { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 32rem; max-height: 85dvh; min-height: 60dvh; overflow-y: auto; background: rgb(var(--color-cream)); border-radius: 1.75rem 1.75rem 0 0; padding: 1.25rem 1.25rem calc(7rem + env(safe-area-inset-bottom)); }
-.follow-up-secondary { display: flex; flex: 1; align-items: center; justify-content: center; gap: .5rem; min-height: 2.75rem; border: 1px solid var(--border-faint); border-radius: .75rem; font-size: .875rem; font-weight: 700; }
-.follow-up-secondary svg { width: 1.25rem; height: 1.25rem; }
-.follow-up-secondary:disabled { opacity: .4; }
-.follow-up-footer { position: absolute; bottom: calc(.75rem + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .5rem; width: calc(100% - 1.5rem); max-width: 30.5rem; min-height: 4.25rem; padding: .375rem; border-radius: 2rem; background: #000; color: #fff; }
-.follow-up-footer > button:first-child { display: grid; place-items: center; width: 3rem; min-height: 3.5rem; flex-shrink: 0; }
-.follow-up-footer > button:last-child { display: flex; flex: 1; align-items: center; justify-content: center; gap: 1rem; min-height: 3.5rem; border-radius: 1.625rem; background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); letter-spacing: .08em; font-size: 1rem; }
-.follow-up-footer > button:last-child:disabled { opacity: .5; }
-.follow-up-footer svg { width: 1.75rem; height: 1.75rem; stroke-width: 2.25; }
+  useLivePolling(
+    () => {
+      if (!user) return;
+        const scope = `${user.id}:${isPracticeMode()?"practice":"live"}`;
+      api
+        .getActiveOrder()
+        .then((res) => {
+          const order = res.activeOrder;
+          // Stage updates are silent; arrival and deliberate follow-up calls own the beep.
+          setActiveOrder(order);
+            publishActiveOrder(scope, order);
+        })
+        .catch(() => setActiveOrder(null));
+    },
+    ACTIVE_ORDER_POLL_MS,
+    [user],
+  );
 
-/* Approved ride matching layout; brand header and nav capsule retain their own styles. */
-.ride-search { display: flex; flex-direction: column; gap: 32px; padding: 32px 20px 24px; }
-.ride-search-heading h1 { font-size: 30px; line-height: 1.2; font-weight: 750; overflow-wrap: anywhere; }
-.ride-search-heading > p { margin-top: 12px; color: rgb(var(--color-ink-500)); font-size: 17px; }
-.ride-search-glass { background: linear-gradient(135deg, rgb(255 255 255 / .045), transparent 70%), rgb(var(--color-black-700)); color: white; border: 1px solid var(--border-faint-on-dark); border-radius: 28px; box-shadow: inset 0 1px 0 rgb(255 255 255 / .04), 0 8px 24px rgb(var(--color-black) / .08); backdrop-filter: blur(12px); }
-.ride-search-status { display: flex; min-height: 200px; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 28px 24px; text-align: center; }
-.ride-search-signal { position: relative; display: flex; width: 72px; height: 72px; align-items: center; justify-content: center; border-radius: 24px; background: rgb(255 255 255 / .04); color: rgb(var(--color-gold)); }
-.ride-search-signal > svg { width: 36px; height: 36px; stroke-width: 1.8; }
-.ride-search-signal > .ride-search-orbit { position: absolute; width: 96px; height: 96px; stroke-width: 1; opacity: .65; }
-.ride-search-status h2 { font-size: 22px; font-weight: 700; }
-.ride-search-status > p { font-size: 17px; color: rgb(255 255 255 / .65); }
-.ride-search-route { padding: 28px 24px; }
-.ride-search-place { position: relative; display: flex; align-items: flex-start; gap: 24px; }
-.ride-search-place + .ride-search-place { padding-top: 36px; }
-.ride-search-place:not(:last-child)::after { content: ""; position: absolute; left: 11px; top: 32px; bottom: -24px; width: 2px; background: rgb(255 255 255 / .2); }
-.ride-search-place > svg { width: 24px; height: 24px; margin-top: 5px; flex-shrink: 0; color: rgb(var(--color-gold)); }
-.ride-search-pickup { fill: rgb(var(--color-gold)); }
-.ride-search-place > div { min-width: 0; }
-.ride-search-place p { font-size: 15px; text-transform: uppercase; color: rgb(255 255 255 / .6); margin-bottom: 8px; }
-.ride-search-place h2 { font-size: 22px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
-.ride-search-place span { display: block; margin-top: 8px; font-size: 17px; color: rgb(255 255 255 / .7); overflow-wrap: anywhere; }
-.ride-search-error { font-size: 17px; color: rgb(var(--color-ink)); }
-.ride-search .ride-trip-card { background: rgb(var(--surface-card)); border-color: var(--border-faint); padding: 24px; }
-.ride-search .ride-trip-card::before { display: none; }
-.ride-search .ride-trip-card :is(button, a) { min-height: 56px; font-size: 17px; }
-.ride-search .ride-trip-card > div > span > span:first-child { font-size: 18px; }
-@media (max-width: 374px) { .ride-search-heading h1 { font-size: 28px; } .ride-search-route { padding: 24px 20px; } .ride-search-place { gap: 16px; } }
+  // Skip the floating badge where it would repeat what's already on screen:
+  // the active order's own tracking page, and Home (which has the Active
+  // order card — the chip just sat on top of it while scrolling).
+  const isOnActiveOrderPage = activeOrder ? pathname === `/orders/${activeOrder.id}` : false;
+  // The Ride home shows an active ride in its own live-trip card, so the chip would repeat it.
+  const isRideHomeWithRide = pathname === "/ride" && !!activeOrder?.is_ride;
+  const showActiveDeliveryBadge = !overlay && !!activeOrder && !isOnActiveOrderPage && !pathname.startsWith("/orders/") && pathname !== "/" && !isRideHomeWithRide;
 
-/* Rows inside the receipt: charcoal-family surfaces on the charcoal paper (dark, including Practice). */
-.menu-item-detail-card .menu-item-deck__pill,
-.menu-item-detail-card .menu-item-deck__size-switch button,
-.menu-item-detail-card .menu-item-deck__qty {
-  background: rgb(var(--dish-row-rgb));
-  border: 1px solid var(--dish-row-border);
-  color: rgb(var(--dish-paper-ink));
-}
-.menu-item-detail-card .menu-item-deck__pill[data-selected="true"],
-.menu-item-detail-card .menu-item-deck__size-switch button[data-selected="true"] {
-  border-color: rgb(var(--color-gold));
-  background: rgb(var(--color-gold) / .15);
-}
-.menu-item-detail-card .menu-item-deck__title { color: rgb(var(--dish-paper-ink)); }
-.menu-item-detail-card .menu-item-deck__qty button.glass-panel { background: rgb(var(--dish-paper-rgb)); color: rgb(var(--dish-paper-ink)); }
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
 
-.menu-item-detail-card { -webkit-user-select: none; user-select: none; }
-/* The photo stage can be nudged down so a width-capped photo stays centred in the room a short paper frees up. */
-.menu-item-detail-page:not([data-expanded="true"]) .menu-item-deck { margin-top: var(--dish-stage-nudge, 0px); transition: margin-top 560ms var(--dish-ease); }
-/* Dish receipt: name + price, one compact line per option group, Quantity; the details wait below, only a sliver peeks above the nav bar. */
-.menu-item-detail-card .menu-item-deck__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 12px;
-}
-.menu-item-detail-card .menu-item-deck__head .menu-item-deck__title { flex: 1 1 auto; min-width: 0; }
-.menu-item-detail-card .menu-item-deck__price {
-  flex: 0 0 auto;
-  margin-left: auto;
-  color: rgb(var(--color-gold));
-  font-size: 16px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.dish-lines { margin-top: 8px; }
-.dish-line {
-  display: flex;
-  min-height: 50px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border-bottom: 1px solid rgb(var(--dish-paper-ink) / .08);
-}
-.dish-line__label { min-width: 0; color: rgb(var(--dish-paper-ink)); font-size: 16px; font-weight: 700; }
-.dish-line__pill {
-  position: relative;
-  display: inline-flex;
-  height: 40px;
-  max-width: 62%;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 6px;
-  padding: 0 10px 0 16px;
-  border: 1px solid var(--dish-row-border);
-  border-radius: 999px;
-  background: rgb(var(--dish-row-rgb));
-  color: rgb(var(--dish-paper-ink));
-  font-size: 15px;
-  font-weight: 700;
-  white-space: nowrap;
-  transition: border-color 160ms ease, background-color 160ms ease;
-}
-.dish-line__pill > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.dish-line__pill > svg { flex: 0 0 auto; color: rgb(var(--color-ink-500)); transition: transform 160ms ease; }
-.dish-line__pill::before { position: absolute; inset: -3px -4px; content: ""; }
-.dish-line__pill[data-empty="true"] { border-color: rgb(var(--color-gold) / .6); color: rgb(var(--color-gold)); }
-.dish-line__pill[data-empty="true"] > svg { color: rgb(var(--color-gold)); }
-.dish-line__pill[data-open="true"] { border-color: rgb(var(--color-gold)); background: rgb(var(--color-gold) / .14); color: rgb(var(--dish-paper-ink)); }
-.dish-line__pill[data-open="true"] > svg { color: rgb(var(--dish-paper-ink)); transform: rotate(180deg); }
-.menu-item-detail-card .menu-item-deck__qty { margin-top: 12px; min-height: 60px; padding: 6px 8px 6px 16px; }
-.menu-item-detail-card .menu-item-deck__qty > span { font-size: 15px; }
-.menu-item-detail-card .menu-item-deck__qty button { width: 44px; height: 44px; }
-.menu-item-detail-card .menu-item-deck__details {
-  margin-top: 14px;
-  padding-top: 0;
-  border-top: 1px dashed rgb(var(--dish-paper-ink) / .18);
-}
-.menu-item-detail-card .menu-item-deck__details .menu-item-deck__desc { margin-top: 0; font-size: 15px; line-height: 1.5; }
+    // Keep the content clearance tied to the rendered footer, including its
+    // optional active-order chip and the device's safe-area inset.
+    const updateClearance = () => {
+      const gap = Math.ceil(window.innerHeight - nav.getBoundingClientRect().top + 15);
+      document.documentElement.style.setProperty("--customer-nav-content-gap", `${gap}px`);
+    };
 
-/* Mini dropdown: drawn above the paper (never clipped by the zigzag), a small floating rounded menu. */
-.dish-menu-backdrop { position: absolute; z-index: 5; inset: 0; background: transparent; touch-action: none; }
-.dish-menu {
-  position: absolute;
-  z-index: 7;
-  min-width: 212px;
-  max-width: calc(100% - 40px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 6px;
-  border: 1px solid var(--dish-row-border);
-  border-radius: 18px;
-  background: rgb(var(--dish-paper-rgb));
-  color: rgb(var(--dish-paper-ink));
-  box-shadow: 0 16px 34px -8px rgb(0 0 0 / .34), 0 2px 6px rgb(0 0 0 / .1);
-  transform-origin: top right;
-  animation: dish-menu-in 150ms cubic-bezier(.2, .8, .2, 1) both;
-  touch-action: pan-y;
+    updateClearance();
+    const observer = new ResizeObserver(updateClearance);
+    observer.observe(nav);
+    window.addEventListener("resize", updateClearance);
+    window.visualViewport?.addEventListener("resize", updateClearance);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateClearance);
+      window.visualViewport?.removeEventListener("resize", updateClearance);
+      document.documentElement.style.removeProperty("--customer-nav-content-gap");
+    };
+  }, [showActiveDeliveryBadge]);
+
+  return (
+    <>
+      {/* Glass scrim behind the nav: darkest + most blurred at the screen's
+          bottom edge, fading to fully clear just above the nav buttons. */}
+      <div aria-hidden className="customer-nav-scrim" />
+      <nav ref={navRef} id="customer-primary-navigation" aria-label="Primary navigation" className={`customer-nav fixed inset-x-0 bottom-3 z-40 px-3 pointer-events-none pb-[env(safe-area-inset-bottom)] ${overlay ? "customer-nav-overlay" : ""}`}>
+        <div className="mx-auto flex max-w-[640px] flex-col items-center gap-2">
+          {/* Active Delivery Floating Capsule Chip */}
+          {showActiveDeliveryBadge && (
+            <button
+              type="button"
+              onClick={() => setTrackerDrawerOpen(true)}
+              className="pointer-events-auto flex items-center gap-2 rounded-full glass-panel border border-gold/30 px-3.5 py-1.5 shadow-[var(--shadow-float-capsule)] animate-drawer-in active:scale-95 transition-transform"
+            >
+              <span className="flex h-2 w-2 rounded-full bg-green animate-pulse" />
+              <ShoppingBag className="h-3.5 w-3.5 text-gold" strokeWidth={2.2} />
+              <span className="text-xs font-bold text-ink truncate max-w-[170px]">
+                {stageLabel(activeOrder.stage, activeOrder.type)}
+              </span>
+              {activeOrder.pin_code && (
+                <span className="rounded-full bg-gold/15 px-2 py-0.5 text-[10px] font-bold text-ink tracking-wider">
+                  {t("nav_tracker_pin_label", { pin: activeOrder.pin_code })}
+                </span>
+              )}
+              <ChevronRight className="h-3.5 w-3.5 text-ink-500" />
+            </button>
+          )}
+
+          <div className="customer-nav-shell pointer-events-auto flex w-full items-stretch" data-menu={menuGroup}>
+            <div className="customer-nav-anchor">
+              <button type="button" aria-label={onWallet ? "Back" : backAction ? primaryAction?.confirmation ? "Cancel confirmation" : "Back" : onHomeScreen ? homeMenu.navigation.streamLabel : "Home"}
+                onClick={backAction ? () => { if (navBack) markInAppBack(); backAction(); } : () => router.push(onHomeScreen ? "/spotlight" : "/")}
+                {...(backAction ? backLongPress : {})}
+                className="customer-nav-anchor-button">
+                {backAction ? primaryAction?.confirmation ? <X aria-hidden /> : <ChevronLeft aria-hidden /> : onHomeScreen ? <Flame aria-hidden /> : <Home aria-hidden />}
+                {!onWallet && !backAction && <span>{onHomeScreen ? homeMenu.navigation.streamLabel : t("nav_home")}</span>}
+              </button>
+            </div>
+            {rightMode === "action" && primaryAction ? <NavAction action={primaryAction} />
+            : onWallet ? (
+              <div className="customer-nav-menu-track customer-nav-swap" style={{ "--nav-count": WALLET_TABS.length } as CSSProperties}>
+                <ul
+                  ref={menuRef}
+                  role="tablist"
+                  aria-label={t("wallet_title")}
+                  className="customer-nav-items"
+                  onKeyDown={(event) => {
+                    const order = WALLET_TABS;
+                    const index = Math.max(0, order.indexOf(walletTab));
+                    const next = event.key === "ArrowRight" || event.key === "ArrowDown" ? order[(index + 1) % order.length]
+                      : event.key === "ArrowLeft" || event.key === "ArrowUp" ? order[(index - 1 + order.length) % order.length]
+                      : event.key === "Home" ? order[0]
+                      : event.key === "End" ? order[order.length - 1]
+                      : null;
+                    if (!next) return;
+                    event.preventDefault();
+                    if (next === "give") {
+                      router.push("/give");
+                      return;
+                    }
+                    setWalletTab(next);
+                    router.replace(walletTabHref(next));
+                    event.currentTarget.querySelector<HTMLButtonElement>(`#wallet-tab-${next}`)?.focus();
+                  }}
+                >
+                  {([
+                    ["central", t("wallet_central"), LayoutDashboard],
+                    ["topup", t("wallet_top_up"), Plus],
+                    ["send", t("send"), Send],
+                    ["give", t("wallet_give_tab"), HandHeart],
+                    ["accounts", t("wallet_accounts"), Wallet],
+                    ["transactions", t("wallet_transactions"), ReceiptText],
+                    ["recipients", t("wallet_recipients"), UsersRound],
+                  ] as const).map(([id, label, Icon]) => {
+                    const active = walletTab === id;
+                    return (
+                      <li key={id}>
+                        <button
+                          id={`wallet-tab-${id}`}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          aria-current={active ? "page" : undefined}
+                          tabIndex={active ? 0 : -1}
+                          onClick={() => {
+                            if (id === "give") {
+                              router.push("/give");
+                              return;
+                            }
+                            setWalletTab(id);
+                            router.replace(walletTabHref(id));
+                          }}
+                          className={`customer-nav-item ${active ? "is-active" : ""}`}
+                        >
+                          <Icon aria-hidden />
+                          <span>{label}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )
+              : rightMode === "cart" ? <NavAction action={{ tone: "cart", label: "Cart", sublabel: `${cartCount} item${cartCount === 1 ? "" : "s"}`, detail: `UGX ${cartTotal.toLocaleString()}`, count: cartCount, onClick: () => setCartOpen(true) }} />
+              : <div key="nav-links" className="customer-nav-menu-track customer-nav-swap" style={{ "--nav-count": Math.max(1, menuItems.length) } as CSSProperties}>
+                <ul ref={menuRef} key={menuGroup} className="customer-nav-items" aria-label={menuGroup === "original" ? "Main menu" : `${menuGroup === "spotlight" ? "Stream" : menuGroup === "hive" ? "Work" : menuGroup === "clarion" ? "Clarion" : menuGroup} menu`}>
+                  {menuItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = item.id === selectedKey;
+                    const content = <><Icon strokeWidth={active ? 2.4 : 1.8} aria-hidden /><span>{item.label}</span></>;
+                    const className = `customer-nav-item ${active ? "is-active" : ""}`;
+                    return <li key={item.id}>
+                      {item.offline || item.disabled ? <button type="button" disabled aria-label={`${item.label}, currently unavailable`} className={className}>{content}</button>
+                        : item.group ? <button type="button" aria-label={`${item.label} home and submenu`} onClick={() => router.push(({ ride: "/ride", shopping: "/shopping", food: "/food", hive: "/services", learn: "/learn", spaces: "/spaces", clarion: "/clarion" })[item.group!])} className={className}>{content}</button>
+                        : <Link href={item.href!} onClick={() => { if (item.spotlight) setSpotlightFilter(item.spotlight); }} aria-current={active ? "page" : undefined} className={className}>{content}</Link>}
+                    </li>;
+                  })}
+                </ul>
+              </div>}
+          </div>
+        </div>
+      </nav>
+
+      {/* Shared shopping cart, opened from the nav's cart button. */}
+      <CartDrawer isOpen={cartOpen} onClose={() => setCartOpen(false)} />
+
+      {/* Mini Tracker Bottom Sheet for Active Delivery */}
+      {activeOrder && (
+        <BottomDrawer
+          isOpen={trackerDrawerOpen}
+          onClose={() => setTrackerDrawerOpen(false)}
+          title={t("nav_tracker_title")}
+        >
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-ink-500">
+                  {activeOrder.type === "parcel" ? t("nav_tracker_parcel") : t("nav_tracker_shopping")}
+                </span>
+                <span className="rounded-full bg-green/15 px-2.5 py-0.5 text-xs font-bold text-green">
+                  {stageLabel(activeOrder.stage, activeOrder.type)}
+                </span>
+              </div>
+              <h3 className="text-base font-bold text-ink">{orderTitle(activeOrder)}</h3>
+              {activeOrder.pin_code && (
+                <div className="rounded-xl bg-gold/10 p-3 text-center">
+                  <p className="text-xs font-semibold uppercase text-ink-500">{t("nav_tracker_handover_pin")}</p>
+                  <p className="text-2xl font-bold tracking-[0.25em] text-ink">{activeOrder.pin_code}</p>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setTrackerDrawerOpen(false);
+                router.push(`/orders/${activeOrder.id}`);
+              }}
+              className="min-h-12 w-full rounded-full bg-gold px-4 text-sm font-bold text-ink-gold shadow-[var(--shadow-glow-gold)] active:scale-95 transition-transform"
+            >
+              {t("nav_tracker_open_full")}
+            </button>
+          </div>
+        </BottomDrawer>
+      )}
+    </>
+  );
 }
-.dish-menu:not([data-placed]) { visibility: hidden; top: 0; left: 0; }
-.dish-menu[data-dir="up"] { transform-origin: bottom right; }
-.dish-menu[data-columns="2"] { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-width: 0; }
-@keyframes dish-menu-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
-.dish-menu__option {
-  display: flex;
-  min-height: 44px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border-radius: 12px;
-  padding: 0 12px;
-  color: rgb(var(--dish-paper-ink));
-  font-size: 16px;
-  font-weight: 650;
-  text-align: left;
-  white-space: nowrap;
-}
-.dish-menu__option[data-selected="true"] { background: rgb(var(--color-gold) / .18); }
-.dish-menu__price { margin-left: auto; color: rgb(var(--color-ink-500)); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.dish-menu__option[data-selected="true"] .dish-menu__price { color: rgb(var(--dish-paper-ink)); }
-.dish-menu__toggle {
-  position: relative;
-  flex: 0 0 auto;
-  width: 40px;
-  height: 24px;
-  border-radius: 999px;
-  background: rgb(var(--dish-paper-ink) / .16);
-  transition: background-color 160ms ease;
-}
-.dish-menu__toggle::after {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  background: #fff;
-  box-shadow: 0 1px 3px rgb(0 0 0 / .25);
-  transition: transform 160ms ease;
-  content: "";
-}
-.dish-menu__option[data-selected="true"] .dish-menu__toggle { background: rgb(var(--color-gold)); }
-.dish-menu__option[data-selected="true"] .dish-menu__toggle::after { transform: translateX(16px); }
-/* Grid menu: name on top, price and toggle underneath, so even long names have room. */
-.dish-menu[data-columns="2"] .dish-menu__option { display: grid; min-height: 56px; grid-template-columns: 1fr auto; grid-template-rows: auto auto; align-content: center; gap: 1px 8px; padding: 6px 12px; white-space: normal; }
-.dish-menu[data-columns="2"] .dish-menu__name { grid-column: 1 / -1; overflow-wrap: break-word; line-height: 1.15; }
-.dish-menu[data-columns="2"] .dish-menu__price { grid-column: 1; grid-row: 2; margin-left: 0; }
-.dish-menu[data-columns="2"] .dish-menu__toggle { grid-column: 2; grid-row: 2; justify-self: end; }
-@media (prefers-reduced-motion: reduce) { .dish-menu { animation: none; } .dish-line__pill > svg, .dish-menu__toggle, .dish-menu__toggle::after { transition: none; } }
