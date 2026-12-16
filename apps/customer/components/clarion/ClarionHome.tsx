@@ -14,6 +14,8 @@ import { CauseCard } from "../channels/CauseCard";
 import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { ProjectCard } from "./ClarionCards";
 import { ClarionPractice } from "./ClarionPractice";
+import { CAMPAIGN_MINE, CAMPAIGN_NEW, campaignScreenForPath, ClarionCampaignCreate, ClarionManageCampaign, ClarionMyCampaigns } from "./ClarionCampaigns";
+import { ChevronRight, Megaphone } from "lucide-react";
 import { ClarionPracticeReviewProvider } from "./ClarionPracticeReview";
 
 type Projects = { status: "loading" | "unavailable" } | { status: "ready"; causes: CauseView[] };
@@ -56,10 +58,11 @@ export function ClarionHome() {
     return () => timers.forEach(timer => window.clearTimeout(timer));
   }, [pathname, practice]);
 
+  const workspace = campaignScreenForPath(pathname);
   const introduction = (
     <>
-      <div className="clr-titlerow"><h1 className="page-title">{title}</h1></div>
-      <FilterSearchDock className="mt-4">
+      <div className="clr-titlerow"><h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1></div>
+      {!workspace && <FilterSearchDock className="mt-4">
         <FilterSearchBar
           tabs={TABS}
           activeId={onHome ? "all" : section}
@@ -71,12 +74,16 @@ export function ClarionHome() {
           ariaLabel="Clarion sections"
           searchAriaLabel="Search Clarion"
         />
-      </FilterSearchDock>
+      </FilterSearchDock>}
     </>
   );
   return (
     <div className="clr">
-      {practice ? (
+      {workspace ? (
+        <>{introduction}
+          {workspace.kind === "new" ? <ClarionCampaignCreate /> : workspace.kind === "mine" ? <ClarionMyCampaigns /> : <ClarionManageCampaign key={workspace.id} id={workspace.id} />}
+        </>
+      ) : practice ? (
         <ClarionPracticeReviewProvider>{introduction}<ClarionPractice section={section} onHome={onHome} query={query} /></ClarionPracticeReviewProvider>
       ) : (
         <>{introduction}{practice === null ? null : <ClarionLive section={section} onHome={onHome} query={query} />}</>
@@ -114,10 +121,13 @@ function ClarionLive({ section, onHome, query }: { section: ClarionSection; onHo
   const { config } = useChannelsConfig();
   const { projects, retry } = useLiveProjects();
   const canStart = !!(config?.enabled && config.causes?.enabled);
-  useRegisterNavPrimaryAction(canStart
-    ? { tone: "gold", label: "Start a fundraiser", icon: Plus, onClick: () => router.push("/studio/causes") }
-    : { tone: "gold", label: "Give", icon: HandHeart, onClick: () => router.push("/give") });
+  // Starting a campaign stays in the Clarion workspace; it no longer opens the studio.
+  const campaignsTab = !onHome && section === "campaigns";
+  useRegisterNavPrimaryAction(canStart && (onHome || campaignsTab || section === "projects")
+    ? { tone: "gold", label: campaignsTab || onHome ? "Start a Campaign" : "Start a fundraiser", icon: Plus, onClick: () => router.push(CAMPAIGN_NEW) }
+    : canStart ? null : { tone: "gold", label: "Give", icon: HandHeart, onClick: () => router.push("/give") });
 
+  if (campaignsTab) return <ClarionLiveCampaigns />;
   if (!onHome && section !== "projects") {
     const { icon: Icon } = CLARION_SECTIONS.find(item => item.id === section)!;
     return <p className="clr-empty clr-empty--card"><span className="ph-icon-chip"><Icon size={24} aria-hidden /></span>Coming soon</p>;
@@ -136,6 +146,24 @@ function ClarionLive({ section, onHome, query }: { section: ClarionSection; onHo
   );
 }
 
+/** Live Campaigns tab: the public campaigns, plus a way into the person's own campaigns. */
+function ClarionLiveCampaigns() {
+  const { projects, retry } = useLiveProjects();
+  const causes = projects.status === "ready" ? projects.causes : [];
+  return (
+    <section aria-label="Campaigns">
+      <Link href={CAMPAIGN_MINE} className="clr-mine-link"><span><Megaphone size={20} aria-hidden style={{ display: "inline", verticalAlign: "-4px", marginRight: 8 }} />My campaigns</span><ChevronRight size={18} aria-hidden /></Link>
+      <div style={{ marginTop: 16 }}>
+        {projects.status === "loading" && <p role="status" className="clr-empty">Loading…</p>}
+        {projects.status === "unavailable" && <p className="clr-empty"><span role="status">Campaigns couldn’t load.</span> <button type="button" className="font-semibold underline" onClick={retry}>Try again</button></p>}
+        {projects.status === "ready" && (causes.length
+          ? <ul className="clr-list">{causes.map(cause => <li key={cause.id}><ProjectCard item={causeCard(cause)} href={`/give/${cause.slug}`} /></li>)}</ul>
+          : <p className="clr-empty">No campaigns right now</p>)}
+      </div>
+    </section>
+  );
+}
+
 function LegacyProjects() {
   const { config } = useChannelsConfig();
   const { projects, retry } = useLiveProjects();
@@ -144,7 +172,7 @@ function LegacyProjects() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="clarion-projects" className="flex items-center gap-2 font-bold text-ink"><HandHeart size={18} aria-hidden /> Community projects</h2>
         {config?.enabled && config.causes?.enabled && (
-          <Link href="/studio/causes" className="inline-flex min-h-11 items-center gap-1 rounded-full bg-[rgb(var(--surface-muted))] px-4 text-sm font-semibold text-ink">
+          <Link href={CAMPAIGN_NEW} className="inline-flex min-h-11 items-center gap-1 rounded-full bg-[rgb(var(--surface-muted))] px-4 text-sm font-semibold text-ink">
             Start a fundraiser <ArrowUpRight size={15} aria-hidden />
           </Link>
         )}
