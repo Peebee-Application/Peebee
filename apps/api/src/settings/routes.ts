@@ -100,6 +100,7 @@ import { clearCredential, credentialLengthError, PROVIDER_CREDENTIAL_FIELDS, sav
 import { paymentsIntegrationStatus } from "../payments/service.js";
 import { getShoppingUnitSettings, shoppingUnitSettingsSchema } from "./shopping-units.js";
 import { getHomeMenuSettings, homeMenuSchema } from "./home-menu.js";
+import { getStaySettings, staySettingsSchema } from "../stay/settings.js";
 import { getShoppingFeatureSettings, setShoppingFeatureSettings, shoppingFeaturesSchema } from "./shopping-features.js";
 import { getProductVariationSettings, productVariationsSchema, setProductVariationSettings } from "./product-variations.js";
 import { getHomeTemplatesSettings, homeTemplatesSchema } from "./home-templates.js";
@@ -284,6 +285,7 @@ export async function fullSettings() {
     shoppingFeatures: await getShoppingFeatureSettings(),
     productVariations: await getProductVariationSettings(),
     homeMenu: await getHomeMenuSettings(),
+    stay: await getStaySettings(),
     homeTemplates: await getHomeTemplatesSettings(),
     rideTracking: await getRideTrackingSettings(),
     timeFees: await getTimeFeeSettings(),
@@ -591,6 +593,7 @@ const updateSchema = z.object({
   shoppingFeatures: shoppingFeaturesSchema.optional(),
   productVariations: productVariationsSchema.optional(),
   homeMenu: homeMenuSchema.optional(),
+  stay: staySettingsSchema.optional(),
   homeTemplates: homeTemplatesSchema.optional(),
   rideTracking: rideTrackingSchema.optional(),
   rideRatePerKm: z.number().positive().max(1_000_000).optional(),
@@ -976,6 +979,7 @@ settingsRoutes.put(
     if (parsed.data.shoppingFeatures) await setShoppingFeatureSettings(parsed.data.shoppingFeatures);
     if (parsed.data.productVariations) await setProductVariationSettings(parsed.data.productVariations);
     if (parsed.data.homeMenu) await setSetting("home_menu_config", JSON.stringify(parsed.data.homeMenu));
+    if (parsed.data.stay) await setSetting("stay_config", JSON.stringify(parsed.data.stay));
     if (parsed.data.homeTemplates) await setSetting("home_templates_config", JSON.stringify(parsed.data.homeTemplates));
     if (parsed.data.rideTracking) await setSetting("ride_tracking", JSON.stringify(parsed.data.rideTracking));
     if (parsed.data.jobExpiry) await setJobExpirySettings(parsed.data.jobExpiry);
