@@ -1476,8 +1476,14 @@ select:is(:focus, :focus-visible) {
 @keyframes customer-nav-change { from { opacity: .65; transform: translateX(5px); } to { opacity: 1; transform: translateX(0); } }
 .customer-nav-swap { animation: customer-nav-swap-in 260ms cubic-bezier(.2,.8,.2,1) both; }
 @keyframes customer-nav-swap-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+/* Five Clarion shortcuts fit without swiping. Give the longest label a wider slot. */
+.customer-nav-shell[data-menu="clarion"] .customer-nav-items {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, .9fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+.customer-nav-shell[data-menu="clarion"] .customer-nav-item { padding-inline: 0; }
 @media (max-width: 374px) {
-  .customer-nav-shell[data-menu="clarion"] .customer-nav-anchor { width: 50px; flex-basis: 50px; }
+  .customer-nav-shell[data-menu="clarion"] .customer-nav-anchor { width: 44px; flex-basis: 44px; }
   .customer-nav-shell[data-menu="clarion"] .customer-nav-item > span { font-size: 10px; }
 }
 @media (min-width: 420px) { .customer-nav-shell { --nav-slots: 5; } }

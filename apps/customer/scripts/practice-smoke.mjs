@@ -91,7 +91,9 @@ try {
   assert.deepEqual(names, ["Campaigns", "Projects", "Groups", "Petitions", "Savings"]);
   assert.ok(await submenu.getByRole("link").evaluateAll(links => links.every(link => {
     const label = link.querySelector("span");
-    return label.scrollWidth <= label.clientWidth + 1;
+    const menu = link.closest("ul").getBoundingClientRect();
+    const rect = link.getBoundingClientRect();
+    return label.scrollWidth <= label.clientWidth + 1 && rect.left >= menu.left - 1 && rect.right <= menu.right + 1;
   })), "Clarion dock labels should fit at 320 px");
   async function selectClarion(label, heading = label) {
     const link = submenu.getByRole("link", { name: label, exact: true });
