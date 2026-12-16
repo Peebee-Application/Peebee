@@ -89,12 +89,23 @@ try {
   const submenu = dock.getByRole("list", { name: "Clarion menu" });
   const names = await submenu.getByRole("link").allTextContents();
   assert.deepEqual(names, ["Campaigns", "Projects", "Groups", "Petitions", "Savings"]);
-  assert.ok(await submenu.getByRole("link").evaluateAll(links => links.every(link => {
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const dockLayout = await submenu.getByRole("link").evaluateAll(links => links.map(link => {
     const label = link.querySelector("span");
     const menu = link.closest("ul").getBoundingClientRect();
     const rect = link.getBoundingClientRect();
-    return label.scrollWidth <= label.clientWidth + 1 && rect.left >= menu.left - 1 && rect.right <= menu.right + 1;
-  })), "Clarion dock labels should fit at 320 px");
+    const text = label.getBoundingClientRect();
+    return {
+      name: label.textContent,
+      textFits: label.scrollWidth <= label.clientWidth + 1 && text.left >= rect.left - 1 && text.right <= rect.right + 1,
+      fullyVisible: rect.left >= menu.left - 1 && rect.right <= menu.right + 1,
+      labelWidth: text.width,
+      slotWidth: rect.width,
+      menuWidth: menu.width,
+    };
+  }));
+  assert.ok(dockLayout.every(item => item.textFits && item.fullyVisible),
+    `Clarion dock labels should fit at 320 px: ${JSON.stringify(dockLayout)}`);
   async function selectClarion(label, heading = label) {
     const link = submenu.getByRole("link", { name: label, exact: true });
     await link.click();
