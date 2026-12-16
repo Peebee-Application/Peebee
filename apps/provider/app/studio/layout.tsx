@@ -1,11 +1,12 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { Clapperboard, HandCoins, HeartHandshake, Home, ListVideo, PlusCircle, UserRound, Users } from "lucide-react";
+import { Clapperboard, HandCoins, HeartHandshake, Home, ListVideo, PlusCircle, Radio, UserRound, Users } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { createApiClient, friendlyErrorMessage, type ChannelsPublicConfig } from "@peebee/shared";
 import { ProviderZone } from "@peebee/shared/provider-host";
-import { ProviderShell } from "../components/ProviderShell";
+import { ProviderZoneShell } from "@peebee/shared/provider-zone-shell";
+import "@peebee/shared/provider-zone-content.css";
 import { SkeletonRows } from "../components/ui";
 import { clearProviderStudioSession, PROVIDER_STUDIO_TOKEN_KEY, PROVIDER_STUDIO_USER_KEY } from "@peebee/shared/provider-path";
 import { StudioRuntimeProvider } from "@peebee/shared/creator-studio/runtime";
@@ -66,22 +67,23 @@ function StudioShell({children}: {children: ReactNode}) {
     {href:"/studio", label:"Home", icon:Home},
     {href:"/studio/new", label:"Create", icon:PlusCircle},
     {href:"/studio/posts", label:"Posts", icon:ListVideo},
+    ...(config?.live?.enabled ? [{href:"/studio/live",label:"Go live",icon:Radio}] : []),
     ...(config?.live?.broadcastsEnabled || config?.live?.premieresEnabled ? [{href:"/studio/broadcast", label:"Broadcast", icon:Clapperboard}] : []),
     ...(config?.monetization?.enabled || config?.rewards?.enabled || config?.causes?.enabled || config?.kyc?.withdrawalsEnabled ? [{href:"/studio/money", label:"Money", icon:HandCoins}] : []),
     ...(config?.monetization?.enabled && config.monetization.memberships ? [{href:"/studio/members", label:"Members", icon:Users}] : []),
     ...(config?.causes?.enabled ? [{href:"/studio/causes", label:"Causes", icon:HeartHandshake}] : []),
-    {href:"/studio/profile", label:"Profile", icon:UserRound},
+    {href:"/studio/profile", label:"Channel", icon:UserRound},
   ];
-  return <ProviderShell context="Creator Studio" active="studio" className="pv-studio" navItems={config?.enabled ? tabs.map(({href, label, icon}) => ({href, label, icon, active: pathname === href || href === "/studio/money" && pathname === "/studio/withdraw"})) : undefined}>
-    <main id="main" className="creator-provider-content">
+  return <ProviderZoneShell service="studio" homeHref="/studio" items={(config?.enabled ? tabs : tabs.slice(0, 1)).map(({href, label, icon}) => ({href, label, icon, active: pathname === href || href === "/studio/money" && pathname === "/studio/withdraw" || href === "/studio/live" && pathname.startsWith("/studio/live/")}))}>
+    <div className="pv-studio"><main className={pathname === "/studio" ? "creator-provider-content pv-studio-home" : "creator-provider-content"}>
       {error ? <div role="alert" className="pv-alert"><span>{error}</span><button type="button" className="pv-text-button" onClick={() => {setError("");setRetry(n => n + 1);}}>Try again</button></div>
         : !config ? <SkeletonRows rows={3} label="Loading Creator Studio" />
         : !config.enabled ? <p role="status">Creator Studio is currently unavailable.</p>
         : <StudioRuntimeProvider value={{api, userName:sessionStorage.getItem(PROVIDER_STUDIO_USER_KEY) ?? "", provider:true, uploadPicture:uploadMedia, uploadAudio:uploadMedia, uploadKycDocument, uploadToProvider}}>
             {children}
           </StudioRuntimeProvider>}
-    </main>
-  </ProviderShell>;
+    </main></div>
+  </ProviderZoneShell>;
 }
 
 export default function StudioLayout({children}: {children: ReactNode}) {

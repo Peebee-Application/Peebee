@@ -15,6 +15,7 @@ import { ProviderShell } from "./components/ProviderShell";
 import { FilterSearchBar } from "./components/FilterSearchBar";
 import { SERVICE_META, SERVICE_ORDER, accountsFor, definitionOf, initials, isProviderType, membershipLabel, serviceTone, statusChip, workspaceHref } from "./components/services";
 import { SkeletonRows, SkeletonTiles, StatusChip, StatusDot } from "./components/ui";
+import { businessSections } from "../lib/business-sections";
 import { ProfileCard, BusinessSections, useProviderProfile } from "./components/ProviderProfile";
 
 type Tab = "services" | "account";
@@ -275,7 +276,7 @@ function WorkspaceDetail({ service, directory, onClose, onOpen }: { service: Pro
 function AccountView({ user, directory, busy, onRefresh, onSignOut }: { user: AuthUser; directory: ProviderDirectory; busy: boolean; onRefresh: () => void; onSignOut: () => void; onOpen: (key: ProviderType) => void }) {
   const verified = isUserVerified(user);
   const { profile, error: profileError, reload } = useProviderProfile();
-  const count = profile ? profile.sections.reduce((total, section) => total + section.accounts.length, 0) : directory.accounts.length;
+  const count = profile ? businessSections(profile, directory).reduce((total, section) => total + section.accounts.length, 0) : directory.accounts.length;
   // Account lives only here: the person (name and photo, never a phone number), then every business they run.
   // Desktop: the profile across the top, then the businesses (main) beside verification and settings (side).
   return <div className="pv-stack pv-account">
@@ -285,7 +286,7 @@ function AccountView({ user, directory, busy, onRefresh, onSignOut }: { user: Au
     <div className="pv-cols-main-side">
       <section aria-labelledby="pv-businesses" className="pv-col">
         <div className="pv-section-head"><h2 id="pv-businesses" className="pv-section-title">Your businesses</h2><span className="pv-muted">{count} {count === 1 ? "business" : "businesses"}</span></div>
-        <BusinessSections profile={profile} onChanged={reload} />
+        <BusinessSections directory={directory} profile={profile} onChanged={reload} />
         <Link className="pv-card pv-row" href="/onboarding"><span className="pv-well"><Plus size={20} aria-hidden /></span><span className="pv-row-text"><strong>Add a business</strong><small>Register for another service with this account</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
       </section>
       <aside aria-label="Account settings" className="pv-col">

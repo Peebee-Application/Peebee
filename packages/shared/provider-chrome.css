@@ -472,8 +472,20 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
   .pv-main.pv-narrow { max-width: 720px; }
 }
 
-/* Bottom nav: four items visible in the gold track; with more, the fourth is cut off to hint at a swipe (ProviderNav.tsx). */
-.customer-nav-items--rotating > li { flex-basis: calc(100% / var(--nav-visible, 4)); }
+/* Each Provider destination gets one standard slot. The single action sizes to its label. */
+.pv-shell .customer-nav-shell {
+  --pv-nav-slot: 80px;
+  width: max-content;
+  max-width: 100%;
+}
+.pv-shell .customer-nav-action { flex: 0 1 auto; }
+.pv-shell .customer-nav-menu-track {
+  flex: 0 1 auto;
+  width: calc(var(--nav-count) * var(--pv-nav-slot));
+}
+.pv-shell .customer-nav-items--rotating > li {
+  flex-basis: min(var(--pv-nav-slot), calc(100% / var(--nav-visible, 4)));
+}
 .customer-nav-items--rotating { scroll-snap-type: x proximity; scroll-padding-inline-start: 0; }
 .customer-nav-anchor-button { text-decoration: none; }
 /* The drawer keeps a Provider link; on the desktop rail the toggle at the top already covers it. */

@@ -1,4 +1,5 @@
 "use client";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { providerPath } from "@peebee/shared/provider-path";
 
 
@@ -125,7 +126,7 @@ export default function SavingsIndexPage() {
               </span>
               {needsPro ? (
                 <Link
-                  href="/account#rider-pro"
+                  href={providerHosted ? "/business#rider-pro" : "/account#rider-pro"}
                   className="shrink-0 rounded-full border border-gold px-4 py-2 text-xs font-bold text-ink"
                 >
                   Requires Pro
@@ -147,7 +148,7 @@ export default function SavingsIndexPage() {
 
       {needsPro && (stages?.length ?? 0) === 0 && (
         <Link
-          href="/account#rider-pro"
+          href={providerHosted ? "/business#rider-pro" : "/account#rider-pro"}
           className="flex items-center justify-center gap-2 rounded-full border border-gold bg-gold/10 py-3 text-sm font-bold text-ink"
         >
           <Crown className="h-4 w-4 text-gold" strokeWidth={2} aria-hidden />

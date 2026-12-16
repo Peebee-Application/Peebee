@@ -10,7 +10,7 @@ import { useStudio, StudioLink } from "./runtime.js";
 import { compactNumber, ugx } from "./format.js";
 
 export default function StudioHome() {
-  const { api } = useStudio();
+  const { api, provider } = useStudio();
   const { channel, config, loading, error, reload } = useMyChannel();
   const [earnings, setEarnings] = useState<{ availableUgx: number; members: number } | null>(null);
   const [counts, setCounts] = useState<{ review: number; drafts: number; scheduled: number }>({ review: 0, drafts: 0, scheduled: 0 });
@@ -26,7 +26,8 @@ export default function StudioHome() {
   if (!channel) return config ? <OpenChannel config={config} onOpened={reload} /> : null;
 
   return (
-    <div className="space-y-4">
+    <div className={provider ? "pz-col pz-dash" : "space-y-4"}>
+      <div className={provider ? "pz-col" : "contents"}>
       <Card>
         <div className="flex items-center gap-4">
           <Avatar name={channel.displayName} url={channel.avatarUrl} size={64} />
@@ -46,6 +47,8 @@ export default function StudioHome() {
       {channel.status === "suspended" && <Notice tone="error">Your channel is suspended. Contact support for help.</Notice>}
       {counts.review > 0 && <Notice tone="info">{counts.review} post{counts.review === 1 ? " is" : "s are"} waiting for review before showing.</Notice>}
 
+      </div>
+      <div className={provider ? "pz-col" : "contents"}>
       <StudioLink href="/studio/new" className="flex items-center gap-3 rounded-[28px] bg-gold p-5 text-ink-gold shadow-sm"><PlusCircle className="h-7 w-7" aria-hidden /><span><span className="block text-base font-extrabold">Create a post</span><span className="text-xs opacity-80">Video, pictures, a carousel, text or a poll</span></span></StudioLink>
       {(config?.live?.broadcastsEnabled || config?.live?.premieresEnabled) && <StudioLink href="/studio/broadcast" className="flex items-center gap-3 rounded-[28px] bg-[rgb(var(--surface-card))] p-5 shadow-sm"><Tv className="h-7 w-7 text-gold" aria-hidden /><span><span className="block text-base font-extrabold text-ink">Broadcasts and premieres</span><span className="text-xs text-ink-500">Air your videos at a set time, with everyone watching together</span></span></StudioLink>}
       {config?.live?.enabled && <StudioLink href="/live" className="flex items-center gap-3 rounded-[28px] bg-red-600 p-5 text-white shadow-sm"><Radio className="h-7 w-7" aria-hidden /><span><span className="block text-base font-extrabold">Go live</span><span className="text-xs opacity-85">Use your phone camera. Followers watch and comment.</span></span></StudioLink>}
@@ -64,6 +67,7 @@ export default function StudioHome() {
         {config?.causes?.enabled && <StudioLink href="/studio/causes" className="rounded-[24px] bg-[rgb(var(--surface-card))] p-4 shadow-sm">Causes</StudioLink>}
       </div>
       <Button variant="plain" onClick={() => void reload()} className="w-full">Refresh</Button>
+      </div>
     </div>
   );
 }

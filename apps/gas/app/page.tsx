@@ -1,6 +1,9 @@
 "use client";
+import { providerHosted } from "@peebee/shared/provider-path";
 
-import { AlertCircle, Briefcase, Camera, ChevronRight, Fuel } from "lucide-react";
+import { ListRows, ListRow } from "@peebee/shared/provider-ui";
+import { useModules } from "../lib/modules";
+import { Package, History, Settings2, AlertCircle, Briefcase, Camera, ChevronRight, Fuel } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -12,19 +15,20 @@ import { useAuth } from "../lib/auth-context";
 
 export default function PumpHomePage() {
   const router = useRouter();
-  const { attendant, manager, isManager, outlet, shiftSummary, ready } = useAuth();
+  const modules = useModules();
+  const { attendant, manager, activeMode, switchToManagerMode, isManager, outlet, shiftSummary, ready } = useAuth();
   const [code, setCode] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (ready && manager) {
+    if (ready && manager && (!providerHosted || activeMode === "manager")) {
       router.replace("/manager");
     } else if (ready && !attendant) {
       router.replace("/login");
     }
-  }, [ready, attendant, manager, router]);
+  }, [ready, attendant, manager, activeMode, router]);
 
   async function handleVerify(codeToVerify: string) {
     const trimmed = codeToVerify.trim().toUpperCase();
@@ -57,9 +61,11 @@ export default function PumpHomePage() {
   const ugx = (amount: number) => `UGX ${Number(amount).toLocaleString()}`;
 
   return (
-    <div className="space-y-4">
+    <div className={providerHosted ? "pz-col pz-dash" : "space-y-4"}>
+      <div className={providerHosted ? "pz-col" : "contents"}>
+      {providerHosted && <header><p className="pv-kicker">Fuel station</p><h1 className="pv-title">{outlet?.name || "Pump"}</h1></header>}
       {isManager && (
-        <Link href="/manager" className="home-card flex min-h-14 items-center gap-3 !bg-gold/15 text-lg font-bold text-ink">
+        <Link href="/manager" onClick={() => { if (providerHosted) switchToManagerMode(); }} className="home-card flex min-h-14 items-center gap-3 !bg-gold/15 text-lg font-bold text-ink">
           <Briefcase className="h-6 w-6 shrink-0 text-gold" aria-hidden />
           <span className="min-w-0 flex-1 truncate">Manager</span>
           <ChevronRight className="h-5 w-5 shrink-0 text-ink-500" aria-hidden />
@@ -77,6 +83,13 @@ export default function PumpHomePage() {
         <ChevronRight className="h-6 w-6 shrink-0 text-white/70" aria-hidden />
       </Link>
 
+      {providerHosted && <ListRows>
+        <ListRow href="/shift" title="Shift history" subtitle="Review today's fuel sales" icon={<History />} />
+        {modules("deliver.relay") && <ListRow href="/parcels" title="Parcels" subtitle="Receive or hand over relay items" icon={<Package />} />}
+        <ListRow href="/business" title="Station settings" subtitle="Manage your station role" icon={<Settings2 />} />
+      </ListRows>}
+      </div>
+      <div className={providerHosted ? "pz-col" : "contents"}>
       <section className="home-card space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h1 className="flex min-w-0 items-center gap-2 text-xl font-black text-ink">
@@ -154,6 +167,7 @@ export default function PumpHomePage() {
           onClose={() => setScannerOpen(false)}
         />
       )}
+      </div>
     </div>
   );
 }
