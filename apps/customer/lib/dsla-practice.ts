@@ -27,7 +27,7 @@ export function newGroup(id: string, name: string, rules: Rules): DsLaGroup {
 }
 
 export function initialGroups(): DsLaGroup[] {
-  const group = newGroup("katabi", "Katabi Neighbours DSLA", { sharePrice: 10_000, months: 9, loanMultiple: 2, interest: 10 });
+  const group = newGroup("katabi", "Katabi Neighbours Circle", { sharePrice: 10_000, months: 9, loanMultiple: 2, interest: 10 });
   return [{ ...group, members: [ME, "Daniel"], holdings: { [ME]: 4, Daniel: 2 }, balance: 60_000, ledger: ["Opening savings: 6 confirmed shares."] }];
 }
 

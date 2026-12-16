@@ -1,3 +1,4 @@
-export const metadata = { title: "DSLAs | Clarion" };
+export const metadata = { title: "Circles | Clarion" };
 
-export default function DsLaPage() { return null; }
+// Keep early preview links working. The section is now called Circles.
+export default function CirclesPage() { return null; }

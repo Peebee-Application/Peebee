@@ -31,8 +31,8 @@ export function DsLaPractice({ groups, setGroups }: { groups: DsLaGroup[]; setGr
 
   if (creating) return (
     <form onSubmit={create} className={card}>
-      <h2 className="font-bold text-ink">Set up a practice DSLA</h2>
-      <label className="block space-y-1 text-sm font-semibold text-ink">Group name<input className={field} required maxLength={45} name="name" defaultValue="Friends &amp; Neighbours DSLA" /></label>
+      <h2 className="font-bold text-ink">Set up a practice circle</h2>
+      <label className="block space-y-1 text-sm font-semibold text-ink">Group name<input className={field} required maxLength={45} name="name" defaultValue="Friends &amp; Neighbours Circle" /></label>
       <div className="grid grid-cols-2 gap-3">
         <Choice name="price" label="Share price" options={[[5000, "UGX 5,000"], [10000, "UGX 10,000"]]} />
         <Choice name="months" label="Cycle length" options={[[9, "9 months"], [12, "12 months"]]} />
@@ -40,7 +40,7 @@ export function DsLaPractice({ groups, setGroups }: { groups: DsLaGroup[]; setGr
         <Choice name="interest" label="Cycle loan interest" options={[[0, "0%"], [5, "5%"], [10, "10%"]]} />
       </div>
       <p className="text-sm text-ink-500">You’re the founding admin. Once members join, you can appoint other admins.</p>
-      <div className="flex flex-wrap gap-2"><button type="submit" className={primary}>Create private DSLA</button><button type="button" className={secondary} onClick={() => setCreating(false)}>Cancel</button></div>
+      <div className="flex flex-wrap gap-2"><button type="submit" className={primary}>Create private circle</button><button type="button" className={secondary} onClick={() => setCreating(false)}>Cancel</button></div>
     </form>
   );
 
@@ -49,10 +49,10 @@ export function DsLaPractice({ groups, setGroups }: { groups: DsLaGroup[]; setGr
   return (
     <section className="space-y-3" aria-labelledby="private-dslas">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="private-dslas" className="font-bold text-ink">My private DSLAs</h2>
-        <button type="button" className={`inline-flex items-center gap-1 ${primary}`} onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Start a DSLA</button>
+        <h2 id="private-dslas" className="font-bold text-ink">My private circles</h2>
+        <button type="button" className={`inline-flex items-center gap-1 ${primary}`} onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Start a circle</button>
       </div>
-      <p className="text-sm text-ink-500">Digital Savings and Loan Associations are member-run and invitation only. There’s no public directory or join button.</p>
+      <p className="text-sm text-ink-500">Every circle is a Digital Saving and Loan Association (DSLA), run by its members and joined by invitation only. There’s no public directory or join button.</p>
       <ul className="space-y-3">
         {groups.filter(g => g.members.includes(ME)).map(g => (
           <li key={g.id}><button type="button" onClick={() => setId(g.id)} className={`${card} flex w-full items-center gap-3 !space-y-0 text-left`}>
@@ -86,8 +86,8 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
   const allowed = canShareOut(g);
 
   return (
-    <section aria-label="Private DSLA" className="space-y-4">
-      <button type="button" className="min-h-11 text-sm font-semibold text-ink underline" onClick={back}>Back to my DSLAs</button>
+    <section aria-label="Private circle" className="space-y-4">
+      <button type="button" className="min-h-11 text-sm font-semibold text-ink underline" onClick={back}>Back to my circles</button>
       <div className={card}>
         <h2 className="text-lg font-bold text-ink">{g.name}</h2>
         <p className="text-sm text-ink-500">{g.members.length} members · Invite only · Cycle {g.cycle}: {g.phase === "open" ? "Open" : g.phase === "ended" ? "Ended" : "Shared out"}</p>
@@ -130,7 +130,7 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
           <div className="filter-bar" role="group" aria-label="Shares to buy this meeting">
             {[1, 2, 3].map(n => <button type="button" key={n} aria-pressed={n === shares} onClick={() => setShares(n)}>{n} {n === 1 ? "share" : "shares"}</button>)}
           </div>
-          <button type="button" className={primary} onClick={() => review({ type: "payment", name: g.name, purpose: "DSLA share purchase", description: `${shares} ${shares === 1 ? "share" : "shares"} at ${ugx(g.rules.sharePrice)} each · Cycle ${g.cycle}`, amount: shares * g.rules.sharePrice, onConfirm: () => send({ type: "buy-shares", shares }) })}>Pay for shares: {ugx(shares * g.rules.sharePrice)}</button>
+          <button type="button" className={primary} onClick={() => review({ type: "payment", name: g.name, purpose: "Circle share purchase", description: `${shares} ${shares === 1 ? "share" : "shares"} at ${ugx(g.rules.sharePrice)} each · Cycle ${g.cycle}`, amount: shares * g.rules.sharePrice, onConfirm: () => send({ type: "buy-shares", shares }) })}>Pay for shares: {ugx(shares * g.rules.sharePrice)}</button>
         </>}
         {g.pendingShares > 0 && <>
           <p role="status" className="text-sm text-ink">Share purchase awaiting confirmation: {ugx(g.pendingShares * g.rules.sharePrice)}</p>
@@ -144,7 +144,7 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
           {admin && loan?.state === "requested" && <button type="button" className={primary} onClick={() => send({ type: "approve-loan" })}>Approve practice loan</button>}
           {admin && (loan?.state === "requested" || loan?.state === "approved") && <button type="button" className={secondary} onClick={() => send({ type: "decline-loan" })}>Decline practice loan</button>}
           {admin && loan?.state === "approved" && <button type="button" className={primary} onClick={() => send({ type: "issue-loan" })}>Confirm loan release</button>}
-          {!admin && loan?.state === "issued" && <button type="button" className={secondary} onClick={() => review({ type: "payment", name: g.name, purpose: "DSLA loan repayment", description: `Principal ${ugx(loan.amount)} plus ${ugx(loanDue(loan.amount, g.rules) - loan.amount)} interest`, amount: loanDue(loan.amount, g.rules), onConfirm: () => send({ type: "record-repayment" }) })}>Repay loan: {ugx(loanDue(loan.amount, g.rules))}</button>}
+          {!admin && loan?.state === "issued" && <button type="button" className={secondary} onClick={() => review({ type: "payment", name: g.name, purpose: "Circle loan repayment", description: `Principal ${ugx(loan.amount)} plus ${ugx(loanDue(loan.amount, g.rules) - loan.amount)} interest`, amount: loanDue(loan.amount, g.rules), onConfirm: () => send({ type: "record-repayment" }) })}>Repay loan: {ugx(loanDue(loan.amount, g.rules))}</button>}
           {admin && loan?.state === "repayment-pending" && <button type="button" className={primary} onClick={() => send({ type: "confirm-repayment" })}>Confirm repayment</button>}
         </div>
         {!!g.ledger.length && <ol aria-label="Confirmed ledger entries" className="space-y-1 border-t border-[var(--border-faint)] pt-3 text-sm text-ink-500">{g.ledger.map((entry, i) => <li key={i}>{entry}</li>)}</ol>}

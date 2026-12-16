@@ -4,7 +4,7 @@ import { ClarionHome } from "../../components/clarion/ClarionHome";
 
 export const metadata: Metadata = {
   title: "Clarion | Peebee",
-  description: "Support community projects, discover campaigns and groups, sign a petition, or practise running a private DSLA.",
+  description: "Support community projects, discover campaigns and groups, sign a petition, or practise running a private savings circle.",
 };
 
 export default function ClarionLayout({ children }: { children: ReactNode }) {

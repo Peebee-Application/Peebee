@@ -23,7 +23,7 @@ const emptyCopy = {
   campaigns: "Rally neighbours around a community goal. Live campaigns, pledges and volunteer sign-ups aren’t available yet.",
   groups: "Find clubs, associations and other membership communities. Group pages and memberships aren’t available yet.",
   petitions: "Show support for a community proposal. Live petitions and signature collection aren’t available yet.",
-  dsla: "A Digital Savings and Loan Association is a private, member-run group. Members buy shares, lend to each other and share out the fund at the end of a cycle. Try setting one up in Practice Mode. Live invitations and wallet transactions aren’t available yet.",
+  dsla: "A Circle is a Digital Saving and Loan Association (DSLA): a private, invitation-only group where members buy shares, lend to each other and share out the fund at the end of a cycle. Try a sample in Practice Mode. Live invitations and wallet transactions aren’t available yet.",
 } satisfies Record<Exclude<ClarionSection, "projects">, string>;
 
 export function ClarionHome() {

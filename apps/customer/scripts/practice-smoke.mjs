@@ -88,7 +88,7 @@ try {
   await page.getByRole("heading", { name: "Clarion", exact: true }).waitFor();
   const submenu = dock.getByRole("list", { name: "Clarion menu" });
   const names = await submenu.getByRole("link").allTextContents();
-  assert.deepEqual(names, ["Campaigns", "Projects", "Groups", "Petitions", "DSLAs"]);
+  assert.deepEqual(names, ["Campaigns", "Projects", "Groups", "Petitions", "Circles"]);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const dockLayout = await submenu.getByRole("link").evaluateAll(links => links.map(link => {
     const label = link.querySelector("span");
@@ -181,16 +181,17 @@ try {
   await checkout("First month of practice membership", "UGX 10,000");
   await page.getByText("Practice paid membership active. No charge was made.", { exact: true }).waitFor();
 
-  await selectClarion("DSLAs", "DSLAs", "dsla");
+  await selectClarion("Circles");
+  await page.getByText(/Digital Saving and Loan Association \(DSLA\)/).waitFor();
   assert.equal(await page.getByRole("button", { name: /join|sacco/i }).count(), 0);
-  await page.getByRole("button", { name: "Start a DSLA", exact: true }).click();
-  await page.getByLabel("Group name").fill("Practice Friends DSLA");
+  await page.getByRole("button", { name: "Start a circle", exact: true }).click();
+  await page.getByLabel("Group name").fill("Practice Friends Circle");
   await page.getByLabel("Cycle length").selectOption("12");
-  await page.getByRole("button", { name: "Create private DSLA" }).click();
-  await page.getByRole("heading", { name: "Practice Friends DSLA" }).waitFor();
+  await page.getByRole("button", { name: "Create private circle" }).click();
+  await page.getByRole("heading", { name: "Practice Friends Circle" }).waitFor();
   await page.getByText(/12 months · UGX 5,000 per share/).waitFor();
-  await page.getByRole("button", { name: "Back to my DSLAs" }).click();
-  await page.getByRole("button", { name: /Katabi Neighbours DSLA/ }).click();
+  await page.getByRole("button", { name: "Back to my circles" }).click();
+  await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
   const command = (name) => page.getByRole("button", { name, exact: true });
   await command("Invite Nina").click();
   await page.getByText("Nina · Awaiting admin approval").waitFor();
@@ -205,7 +206,7 @@ try {
   await command("Member view").click();
   await command("2 shares").click();
   await command("Pay for shares: UGX 20,000").click();
-  await checkout("DSLA share purchase", "UGX 20,000");
+  await checkout("Circle share purchase", "UGX 20,000");
   await page.getByText("Share purchase awaiting confirmation: UGX 20,000").waitFor();
   await page.getByText("Group balance: UGX 60,000 · Your confirmed shares: 4").waitFor();
   await command("Simulate admin view").click();
@@ -225,7 +226,7 @@ try {
   assert.equal(await command("Preview share-out").count(), 0);
   await command("Member view").click();
   await command("Repay loan: UGX 22,000").click();
-  await checkout("DSLA loan repayment", "UGX 22,000");
+  await checkout("Circle loan repayment", "UGX 22,000");
   await command("Simulate admin view").click();
   await command("Confirm repayment").click();
   await command("Preview share-out").click();
@@ -237,8 +238,8 @@ try {
   await page.getByText("Group balance: UGX 0 · Your confirmed shares: 0").waitFor();
   await page.getByText("3 members · Invite only · Cycle 2: Open").waitFor();
   await selectClarion("Projects");
-  await selectClarion("DSLAs", "DSLAs", "dsla");
-  await page.getByRole("button", { name: /Katabi Neighbours DSLA/ }).click();
+  await selectClarion("Circles");
+  await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
   await page.getByText("Cycle 1 shared out: UGX 82,000").waitFor();
   await selectClarion("Projects");
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
@@ -263,8 +264,8 @@ try {
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
   await page.getByText("UGX 2,450,000", { exact: true }).waitFor();
   await assertIsolated("Clarion reload");
-  await open("/clarion/dsla");
-  await page.getByRole("button", { name: /Katabi Neighbours DSLA/ }).click();
+  await open("/clarion/circles");
+  await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
   await page.getByText("2 members · Invite only · Cycle 1: Open").waitFor();
   assert.equal(await page.getByText("Cycle 1 shared out: UGX 82,000").count(), 0);
   await assertIsolated("DSLA reload");
@@ -277,7 +278,7 @@ try {
   assert.match(await project.getAttribute("href"), /^\/give\/[^/]+$/);
   await assertIsolated("legacy Give home");
 
-  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
+  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {
     await open(route); await assertIsolated(route);
     const failed = await page.evaluate(() => window.__peebeePracticeSession.requests.filter((request) => request.status >= 400));
