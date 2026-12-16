@@ -173,3 +173,14 @@ form.clr-panel{margin-top:20px}
 
 /* Room at the end of the tab track so the last tab (Circles) can scroll clear of the search button. */
 .clr .filter-search-tabs{padding-right:64px;scroll-padding-inline:8px 64px}
+
+/* Clarion start CTA: long labels ("Start a Campaign", "Start a Petition") stay on one line on narrow phones. */
+@media (max-width: 379px) {
+  body:has(.clr) .customer-nav-action{gap:8px;padding:0 10px 0 14px}
+  body:has(.clr) .customer-nav-action-main{gap:8px}
+  body:has(.clr) .customer-nav-action strong{font-size:15px;letter-spacing:-.02em}
+}
+@media (max-width: 339px) {
+  body:has(.clr) .customer-nav-action-main > svg{display:none}
+  body:has(.clr) .customer-nav-action strong{font-size:14px}
+}

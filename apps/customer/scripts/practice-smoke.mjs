@@ -110,7 +110,15 @@ try {
       else await selectClarion(tab);
       const cta = navCta();
       await cta.getByText(expected, { exact: true }).waitFor();
-      const fit = await cta.evaluate(button => { const strong = button.querySelector("strong"); return { label: strong.textContent, fits: strong.scrollWidth <= strong.clientWidth + 1 }; });
+      await page.waitForTimeout(300);
+      const fit = await cta.evaluate(button => {
+        const strong = button.querySelector("strong");
+        const range = document.createRange(); range.selectNodeContents(strong);
+        const text = range.getBoundingClientRect(); const box = strong.getBoundingClientRect(); const btn = button.getBoundingClientRect();
+        const arrow = button.querySelector(".customer-nav-action-arrow")?.getBoundingClientRect();
+        return { label: strong.textContent, fits: strong.scrollWidth <= strong.clientWidth + 1 && text.left >= box.left - 1 && text.right <= box.right + 1 && text.right <= btn.right && (!arrow || text.right <= arrow.left + 1), sw: strong.scrollWidth, cw: strong.clientWidth, fs: getComputedStyle(strong).fontSize };
+      });
+      if (!fit.fits) console.error("CTA fit", width, tab, JSON.stringify(fit));
       assert.ok(fit.fits, `Nav CTA "${fit.label}" is clipped at ${width}px`);
     }
   }

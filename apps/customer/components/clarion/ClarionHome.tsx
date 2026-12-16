@@ -36,22 +36,24 @@ export function ClarionHome() {
   const title = onHome ? "Clarion" : CLARION_SECTIONS.find(item => item.id === section)!.label;
   const practice = useSyncExternalStore<boolean | null>(subscribePracticeDocument, isCustomerUiPractice, () => null);
   const [query, setQuery] = useState("");
-  // Keep the selected section tab in view inside the scrolling tab track.
+  // Keep the selected section tab in view, and clear of the search button drawn over the track's right end.
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    const timers = [120, 400, 900].map(delay => window.setTimeout(() => {
       const tab = document.querySelector<HTMLElement>(".clr .filter-search-tab.is-on");
       const track = tab?.parentElement;
       if (!tab || !track) return;
-      const left = tab.getBoundingClientRect().left - track.getBoundingClientRect().left + track.scrollLeft;
-      // The search button is drawn over the right end of the track, so keep the selected tab clear of it.
+      const trackRect = track.getBoundingClientRect();
+      const tabRect = tab.getBoundingClientRect();
       const search = tab.closest(".filter-search")?.querySelector<HTMLElement>(".filter-search-drawer");
-      const overlap = search ? Math.max(0, track.getBoundingClientRect().right - search.getBoundingClientRect().left) : 0;
-      const visible = track.clientWidth - overlap;
-      let target = Math.max(0, left - 8);
-      if (left + tab.offsetWidth + 8 > target + visible) target = left + tab.offsetWidth + 8 - visible;
-      track.scrollTo({ left: target, behavior: "smooth" });
-    }, 120);
-    return () => window.clearTimeout(timer);
+      const limit = search ? Math.min(trackRect.right, search.getBoundingClientRect().left) : trackRect.right;
+      const max = track.scrollWidth - track.clientWidth;
+      let target = track.scrollLeft;
+      if (tabRect.right > limit - 8) target += tabRect.right - (limit - 8);
+      else if (tabRect.left < trackRect.left + 8) target -= trackRect.left + 8 - tabRect.left;
+      target = Math.max(0, Math.min(target, max));
+      if (Math.abs(target - track.scrollLeft) > 1) track.scrollLeft = target;
+    }, delay));
+    return () => timers.forEach(timer => window.clearTimeout(timer));
   }, [pathname, practice]);
 
   const introduction = (
