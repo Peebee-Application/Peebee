@@ -90,6 +90,7 @@ try {
   const tabs = page.getByRole("tablist");
   const navCta = () => dock.locator(".customer-nav-action");
   assert.equal(await dock.getByRole("list", { name: "Clarion menu" }).count(), 0, "Clarion sections should no longer be in the bottom nav");
+  await tabs.getByRole("tab").first().waitFor();
   assert.deepEqual(await tabs.getByRole("tab").allTextContents(), ["All", "Campaigns", "Projects", "Groups", "Petitions", "Circles"]);
   const navBack = () => dock.getByRole("button", { name: "Back", exact: true });
   async function selectClarion(label, heading = label, segment = label.toLowerCase()) {
@@ -133,7 +134,7 @@ try {
   // Every card thumbnail and detail cover loads a real image.
   async function imagesLoaded(where) {
     const bad = await page.locator(".clr img").evaluateAll(async imgs => {
-      await Promise.all(imgs.map(img => img.complete ? null : new Promise(done => { img.onload = img.onerror = done; })));
+      await Promise.all(imgs.map(img => { img.loading = "eager"; img.scrollIntoView({ block: "nearest", inline: "nearest" }); return img.complete ? null : new Promise(done => { const t = setTimeout(done, 10000); img.onload = img.onerror = () => { clearTimeout(t); done(); }; }); }));
       return imgs.filter(img => !img.naturalWidth).map(img => img.getAttribute("src"));
     });
     assert.deepEqual(bad, [], `Missing images on ${where}`);
@@ -240,35 +241,35 @@ try {
   await imagesLoaded("new circle");
   await navBack().click();
   await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
-  const command = (name) => page.getByRole("button", { name, exact: true });
+  const command = (name) => name === "Member view" ? page.getByRole("group", { name: "View as" }).getByRole("button", { name, exact: true }) : page.getByRole("button", { name, exact: true });
   await command("Invite Nina").click();
   await page.getByText("Nina · Awaiting admin approval").waitFor();
-  await page.getByText(/2 members · Invite only · Cycle 1: Open/).waitFor();
+  await page.getByText(/5 members · Invite only · Cycle 1: Open/).waitFor();
   assert.equal(await command("Approve Nina").count(), 0);
   await command("Admin view").click();
   await command("Approve Nina").click();
-  await page.getByText(/3 members · Invite only · Cycle 1: Open/).waitFor();
-  await command("Make admin").click();
-  await page.getByText("Nina · Admin").waitFor();
+  await page.getByText(/6 members · Invite only · Cycle 1: Open/).waitFor();
+  await page.getByRole("listitem").filter({ hasText: "Nina" }).getByRole("button", { name: "Make admin", exact: true }).click();
+  await page.getByRole("listitem").filter({ hasText: "Nina" }).getByText("Admin", { exact: true }).waitFor();
 
   await command("Member view").click();
   await command("2 shares").click();
   await navAction("Buy shares").click();
   await checkout("Circle share purchase", "UGX 20,000");
   await page.getByText("Share purchase awaiting confirmation: UGX 20,000").waitFor();
-  await page.getByText("UGX 60,000", { exact: true }).waitFor();
+  await page.getByText("UGX 120,000", { exact: true }).first().waitFor();
   await command("Admin view").click();
   await command("Confirm share purchase").click();
-  await page.getByText("UGX 80,000", { exact: true }).waitFor();
+  await page.getByText("UGX 140,000", { exact: true }).first().waitFor();
   await command("Member view").click();
   await command("Request UGX 20,000").click();
   await page.getByText("Loan awaiting approval: UGX 20,000").waitFor();
   await command("Admin view").click();
   await command("Approve loan").click();
   await page.getByText("Loan approved · Not yet released: UGX 20,000").waitFor();
-  await page.getByText("UGX 80,000", { exact: true }).waitFor();
+  await page.getByText("UGX 140,000", { exact: true }).first().waitFor();
   await command("Confirm loan release").click();
-  await page.getByText("UGX 60,000", { exact: true }).waitFor();
+  await page.getByText("UGX 120,000", { exact: true }).first().waitFor();
   await command("End cycle").or(command("Simulate cycle end")).click();
   await page.getByText("Resolve pending shares and loans before sharing out.").waitFor();
   assert.equal(await command("Preview share-out").count(), 0);
@@ -278,17 +279,18 @@ try {
   await command("Admin view").click();
   await command("Confirm repayment").click();
   await command("Preview share-out").click();
-  await page.getByText("Amina · 6 shares · UGX 61,500").waitFor();
-  await page.getByText("Daniel · 2 shares · UGX 20,500").waitFor();
+  const shareOut = p => page.getByRole("region", { name: "Cycle share-out" }).getByRole("listitem").filter({ hasText: p });
+  assert.match(await shareOut("Amina · 6 shares").innerText(), /UGX 60,857/);
+  assert.match(await shareOut("Daniel · 2 shares").innerText(), /UGX 20,286/);
   await command("Confirm share-out").click();
-  await page.getByText("Cycle 1 shared out: UGX 82,000").waitFor();
+  await page.getByText("Cycle 1 shared out: UGX 142,000").waitFor();
   await command("Start next cycle").click();
   await page.getByText("UGX 0", { exact: true }).first().waitFor();
-  await page.getByText(/3 members · Invite only · Cycle 2: Open/).waitFor();
+  await page.getByText(/6 members · Invite only · Cycle 2: Open/).waitFor();
   await selectClarion("Projects");
   await selectClarion("Circles");
   await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
-  await page.getByText("Cycle 1 shared out: UGX 82,000").waitFor();
+  await page.getByText("Cycle 1 shared out: UGX 142,000").waitFor();
   await selectClarion("Projects");
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
   await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
@@ -325,8 +327,8 @@ try {
   await assertIsolated("Clarion reload");
   await open("/clarion/circles");
   await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
-  await page.getByText(/2 members · Invite only · Cycle 1: Open/).waitFor();
-  assert.equal(await page.getByText("Cycle 1 shared out: UGX 82,000").count(), 0);
+  await page.getByText(/5 members · Invite only · Cycle 1: Open/).waitFor();
+  assert.equal(await page.getByText("Cycle 1 shared out: UGX 142,000").count(), 0);
   await assertIsolated("DSLA reload");
 
   await open("/give");
