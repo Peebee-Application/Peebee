@@ -1484,8 +1484,9 @@ select:is(:focus, :focus-visible) {
 .customer-nav-shell[data-menu="clarion"] .customer-nav-item { padding-inline: 0; }
 .customer-nav-shell[data-menu="clarion"] .customer-nav-item > span { max-width: none; }
 @media (max-width: 374px) {
+  .customer-nav:has(.customer-nav-shell[data-menu="clarion"]) { padding-inline: 8px; }
   .customer-nav-shell[data-menu="clarion"] .customer-nav-anchor { width: 44px; flex-basis: 44px; }
-  .customer-nav-shell[data-menu="clarion"] .customer-nav-item > span { font-size: 10px; }
+  .customer-nav-shell[data-menu="clarion"] .customer-nav-item > span { font-size: 10px; letter-spacing: -.015em; }
 }
 @media (min-width: 420px) { .customer-nav-shell { --nav-slots: 5; } }
 @media (min-width: 768px) { .customer-nav-shell { --nav-slots: 6; } }
