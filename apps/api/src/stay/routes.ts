@@ -12,6 +12,7 @@ import { getPlatformEnvironment } from "../lib/settings.js";
 import { dateString, eatInstant, timeString } from "../lib/validation.js";
 import { stayPayout, stayQuote } from "./engine.js";
 import { getStaySettings } from "./settings.js";
+import { stayCheckoutRoutes, staySelectionSchema } from "./checkout.js";
 
 const amount = z.number().int().min(1).max(10_000_000);
 // Public labels aren't a channel for sharing contact or arrival details.
@@ -26,12 +27,6 @@ const draftSchema = z.object({
   extras: z.array(z.object({ label: publicLabel, unit: z.enum(["booking", "hour", "night", "guest"]), priceUgx: amount })).max(12),
   arrivalInstructions: z.string().trim().min(5).max(1200),
 }).refine(d => (d.hourlyUgx !== null || d.nightlyUgx !== null) && d.checkOut <= d.checkIn);
-const selectionSchema = z.object({
-  mode: z.enum(["hourly", "nightly"]), arrival: dateString, departure: dateString,
-  time: timeString.optional(), hours: z.number().int().min(1).max(24).optional(),
-  guests: z.number().int().min(1).max(50), extras: z.array(z.number().int().min(0).max(11)).max(12),
-});
-
 type ListingRow = { id: string; data_json: string; status: HostStayListing["status"] };
 const publicView = (row: ListingRow): StayListing => ({ ...(JSON.parse(row.data_json) as StayListingInput), id: row.id });
 const hostView = (row: ListingRow): HostStayListing => ({ ...publicView(row), status: row.status });
@@ -43,6 +38,8 @@ stayRoutes.use("*", async (c, next) => {
   if (pending) return pending;
   await next();
 });
+
+stayRoutes.route("/", stayCheckoutRoutes);
 
 stayRoutes.get("/listings", async c => {
   const area = c.req.query("area");
@@ -56,7 +53,7 @@ stayRoutes.get("/listings", async c => {
 });
 
 stayRoutes.post("/listings/:id/quote", async c => {
-  const selection = selectionSchema.safeParse(await c.req.json().catch(() => null));
+  const selection = staySelectionSchema.safeParse(await c.req.json().catch(() => null));
   if (!selection.success) return c.json({ error: "invalid_stay", message: "Check your dates, times and guest count." }, 400);
   const row = (await db.execute({
     sql: "SELECT id, data_json FROM stay_listings WHERE id = ? AND environment = ? AND status = 'published'",

@@ -29,7 +29,7 @@ WHEN NEW.status IN ('held', 'confirmed', 'blocked')
   AND EXISTS (
     SELECT 1 FROM stay_intervals b
     WHERE b.listing_id = NEW.listing_id
-      AND (b.status IN ('confirmed', 'blocked') OR (b.status = 'held' AND b.hold_until_ms > unixepoch('now') * 1000))
+      AND (b.status IN ('confirmed', 'blocked') OR (b.status = 'held' AND b.hold_until_ms > (unixepoch('now') * 1000 + CAST(substr(strftime('%f', 'now'), 4, 3) AS INTEGER))))
       AND b.start_ms < NEW.blocked_until_ms AND b.blocked_until_ms > NEW.start_ms
   )
 BEGIN SELECT RAISE(ABORT, 'stay_interval_unavailable'); END;
@@ -39,7 +39,7 @@ WHEN NEW.status IN ('held', 'confirmed', 'blocked')
   AND EXISTS (
     SELECT 1 FROM stay_intervals b
     WHERE b.listing_id = NEW.listing_id AND b.id <> OLD.id
-      AND (b.status IN ('confirmed', 'blocked') OR (b.status = 'held' AND b.hold_until_ms > unixepoch('now') * 1000))
+      AND (b.status IN ('confirmed', 'blocked') OR (b.status = 'held' AND b.hold_until_ms > (unixepoch('now') * 1000 + CAST(substr(strftime('%f', 'now'), 4, 3) AS INTEGER))))
       AND b.start_ms < NEW.blocked_until_ms AND b.blocked_until_ms > NEW.start_ms
   )
 BEGIN SELECT RAISE(ABORT, 'stay_interval_unavailable'); END;

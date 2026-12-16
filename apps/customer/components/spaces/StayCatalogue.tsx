@@ -1,9 +1,11 @@
 "use client";
 
 import { BedDouble, Clock3, MapPin } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { STAY_AREAS, type HostStayListing, type StayArea, type StayBlock, type StayListing, type StayQuote, type StaySelection } from "@peebee/shared";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useGuestAccess } from "../../lib/guest-access";
 import { api, errorMessage, getStoredToken } from "../../lib/api";
 import { formatUgx } from "../../lib/order-display";
 import { rememberReturnTo } from "../../lib/return-to";
@@ -53,23 +55,47 @@ export function StayCatalogue() {
 
 function StayDetail({ listing, close }: { listing: StayListing; close: () => void }) {
   const [mode, setMode] = useState<StaySelection["mode"]>(listing.nightlyUgx == null ? "hourly" : "nightly");
-  const [quote, setQuote] = useState<StayQuote | null>(null);
+  const [quote, setQuote] = useState<{ quote: StayQuote; selection: StaySelection; key: string } | null>(null);
+  const [checkoutEnabled, setCheckoutEnabled] = useState(false);
+  const [reserving, setReserving] = useState(false);
+  const reserveInFlight = useRef(false);
+  const router = useRouter();
+  const { openGate } = useGuestAccess();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [today] = useState(() => new Date(Date.now() + 3 * 3_600_000).toISOString().slice(0, 10));
+
+  useEffect(() => {
+    let active = true;
+    api.stayCheckoutCapabilities().then(r => { if (active) setCheckoutEnabled(r.checkoutReviewEnabled); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  async function reserve() {
+    if (!quote || !checkoutEnabled || reserveInFlight.current || !openGate({ returnTo: "/spaces/stay" })) return;
+    reserveInFlight.current = true; setReserving(true); setError("");
+    try {
+      const { checkout } = await api.createStayCheckout(listing.id, {
+        requestKey: quote.key, selection: quote.selection, acceptedAmountUgx: quote.quote.totalUgx,
+      });
+      router.push(`/orders/${encodeURIComponent(checkout.id)}/pay`);
+    } catch (err) { setError(errorMessage(err)); }
+    finally { reserveInFlight.current = false; setReserving(false); }
+  }
 
   async function price(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     setQuote(null); setError(""); setLoading(true);
     try {
-      const result = await api.stayQuote(listing.id, {
+      const selection: StaySelection = {
         mode, arrival: String(data.get("arrival")), departure: String(data.get("departure") ?? data.get("arrival")),
         time: mode === "hourly" ? String(data.get("time")) : undefined,
         hours: mode === "hourly" ? Number(data.get("hours")) : undefined,
         guests: Number(data.get("guests")), extras: data.getAll("extras").map(Number),
-      });
-      setQuote(result.quote);
+      };
+      const result = await api.stayQuote(listing.id, selection);
+      setQuote({ quote: result.quote, selection, key: crypto.randomUUID() });
     } catch (e) { setError(errorMessage(e)); } finally { setLoading(false); }
   }
 
@@ -80,11 +106,11 @@ function StayDetail({ listing, close }: { listing: StayListing; close: () => voi
       <p className="flex items-center gap-2 text-sm"><Clock3 size={17} aria-hidden /> Overnight check-in {listing.checkIn} · Check-out {listing.checkOut} EAT</p>
     </div>
     {listing.hourlyUgx != null && listing.nightlyUgx != null && <div className="filter-bar">
-      <button aria-pressed={mode === "hourly"} disabled={loading} onClick={() => { setMode("hourly"); setQuote(null); setError(""); }}>By the hour</button>
-      <button aria-pressed={mode === "nightly"} disabled={loading} onClick={() => { setMode("nightly"); setQuote(null); setError(""); }}>Overnight</button>
+      <button aria-pressed={mode === "hourly"} disabled={loading || reserving} onClick={() => { setMode("hourly"); setQuote(null); setError(""); }}>By the hour</button>
+      <button aria-pressed={mode === "nightly"} disabled={loading || reserving} onClick={() => { setMode("nightly"); setQuote(null); setError(""); }}>Overnight</button>
     </div>}
     <form key={mode} onSubmit={price} onChange={() => { setQuote(null); setError(""); }} className="home-card space-y-3">
-      <fieldset disabled={loading} className="grid gap-3 sm:grid-cols-2">
+      <fieldset disabled={loading || reserving} className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">Arrival date <input name="arrival" type="date" min={today} required className={field} /></label>
         {mode === "hourly" ? <>
           <label className="text-sm">Start time (EAT) <input name="time" type="time" required className={field} /></label>
@@ -95,14 +121,15 @@ function StayDetail({ listing, close }: { listing: StayListing; close: () => voi
           <label key={index} className="flex items-center gap-2 text-sm"><input type="checkbox" name="extras" value={index} />{extra.label} · {ugx(extra.priceUgx)} / {extra.unit}</label>
         ) : null)}
       </fieldset>
-      <button className={primary} disabled={loading}>{loading ? "Checking…" : "Check availability and price"}</button>
+      <button className={primary} disabled={loading || reserving}>{loading ? "Checking…" : "Check availability and price"}</button>
     </form>
     {error && <p role="alert" className="text-sm">{error}</p>}
     {quote && <div className="home-card space-y-2" role="status">
       <h3 className="font-bold">Price estimate</h3>
-      {quote.lines.map((line, index) => <p key={index} className="flex justify-between gap-3 text-sm"><span>{line.label}</span><span>{ugx(line.amountUgx)}</span></p>)}
-      <p className="flex justify-between gap-3 font-bold"><span>Total</span>{ugx(quote.totalUgx)}</p>
+      {quote.quote.lines.map((line, index) => <p key={index} className="flex justify-between gap-3 text-sm"><span>{line.label}</span><span>{ugx(line.amountUgx)}</span></p>)}
+      <p className="flex justify-between gap-3 font-bold"><span>Total</span>{ugx(quote.quote.totalUgx)}</p>
       <p className="text-sm text-ink-500">No reservation was made and no payment was taken.</p>
+      {checkoutEnabled && <button className={primary} type="button" onClick={() => void reserve()} disabled={reserving}>{reserving ? "Holding this time…" : "Continue to checkout review"}</button>}
     </div>}
   </div>;
 }

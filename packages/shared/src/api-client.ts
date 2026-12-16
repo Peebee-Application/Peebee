@@ -1,4 +1,4 @@
-import type { HostStayListing, StayBlock, StayBlockInput, StayListing, StayListingInput, StayQuote, StaySelection } from "./stay.js";
+import type { HostStayListing, StayBlock, StayBlockInput, StayCheckoutRequest, StayCheckoutTarget, StayListing, StayListingInput, StayQuote, StaySelection } from "./stay.js";
 import {persistSecuritySession} from './security-session.js';
 import {providerWorkspaceHeaders} from './provider-path.js';
 import {completeSecurityCheck,openAccountSecurity} from './security-dialog.js';
@@ -548,6 +548,10 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
   return {
     stayListings: (area?: string) => request<{ listings: StayListing[] }>(`/v1/stay/listings${area ? `?area=${encodeURIComponent(area)}` : ""}`, undefined, true),
     stayQuote: (id: string, selection: StaySelection) => request<{ quote: StayQuote }>(`/v1/stay/listings/${encodeURIComponent(id)}/quote`, { method: "POST", body: JSON.stringify(selection) }, true),
+    stayCheckoutCapabilities: () => request<{ checkoutReviewEnabled: boolean }>("/v1/stay/checkout-capabilities", undefined, true),
+    createStayCheckout: (id: string, input: StayCheckoutRequest) => request<{ checkout: StayCheckoutTarget }>(`/v1/stay/listings/${encodeURIComponent(id)}/checkout`, { method: "POST", body: JSON.stringify(input) }),
+    getStayCheckout: (id: string) => request<{ checkout: StayCheckoutTarget }>(`/v1/stay/checkout/${encodeURIComponent(id)}`),
+    releaseStayCheckout: (id: string) => request<{ ok: boolean }>(`/v1/stay/checkout/${encodeURIComponent(id)}`, { method: "DELETE" }),
     stayHostListings: () => request<{ listings: HostStayListing[]; hostFeeBps: number }>("/v1/stay/host/listings"),
     createStayListing: (input: StayListingInput & { arrivalInstructions: string }) => request<{ listing: HostStayListing; ratePreview: { base: number; hostFeeBps: number; feeUgx: number; hostNetUgx: number; unit: "hour" | "night" } }>("/v1/stay/host/listings", { method: "POST", body: JSON.stringify(input) }),
     stayHostBlocks: (id: string) => request<{ blocks: StayBlock[] }>(`/v1/stay/host/listings/${encodeURIComponent(id)}/blocks`),
