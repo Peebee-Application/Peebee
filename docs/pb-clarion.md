@@ -6,7 +6,8 @@ Clarion is the Peebee destination for lawful, nonpolitical community development
 - Customer sidebar entry and a standalone home at `/clarion`.
 - Projects list existing public fundraisers; `/give` remains a compatible entry and `/give/[slug]` remains the donation path.
 - Fundraiser creation can still open the existing Creator Studio when enabled. This slice does not detach fundraising eligibility from an active channel, change payment handling, or collect signatures, pledges, or member details.
-- Campaigns and Organizations explain their scope without showing fake results or claimable actions.
+- In live mode, Campaigns and Organizations explain their scope without showing fake results or claimable actions.
+- In Customer UI Practice, `/clarion` instead shows fictional projects, campaigns and organizations. Users can try a donation, signature, volunteer sign-up, RSVP, free or paid membership, and publish a sample listing. These interactions use component state only: no network writes, payments, identity data, or persistent storage. Data resets on reload. `/give` still exercises the original compatible directory.
 
 ## Next slices
 1. Add first-class Clarion organizer profiles and publishing independent of a Stream channel. Preserve campaign IDs, payment history, old share links, review settings and the existing payout checks. Give organizers a way to describe the beneficiary and post progress. Review the lawful, nonpolitical development scope at publishing and give users a reporting path.

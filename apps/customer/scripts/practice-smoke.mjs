@@ -74,22 +74,65 @@ try {
 
   await open("/clarion");
   await page.getByRole("heading", { name: "PB Clarion", exact: true }).waitFor();
-  const project = page.locator('a[href^="/give/"]').first();
-  await project.waitFor();
-  const destination = await project.getAttribute("href");
-  assert.match(destination, /^\/give\/[^/]+$/);
+  await page.getByText("Clarion Practice", { exact: true }).waitFor();
+  await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
+  await page.getByRole("button", { name: "Try a donation", exact: true }).click();
+  await page.getByRole("button", { name: "UGX 25,000", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm practice donation", exact: true }).click();
+  await page.getByText("Practice donation complete.", { exact: true }).waitFor();
+  await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
+
   await page.getByRole("button", { name: "Campaigns", exact: true }).click();
-  await page.getByRole("heading", { name: "Campaigns", exact: true }).waitFor();
+  await page.getByRole("button", { name: /Saturday hours for the library/ }).click();
+  await page.getByRole("button", { name: "Sign the petition", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm practice signature", exact: true }).click();
+  await page.getByText("79 signatures", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Sign the petition", exact: true }).count(), 0);
+  await page.getByRole("button", { name: "Back to examples", exact: true }).click();
+  await page.getByRole("button", { name: /Clean up the lakeshore/ }).click();
+  await page.getByRole("button", { name: "RSVP to the call", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm practice RSVP", exact: true }).click();
+  await page.getByText("Practice RSVP saved.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Volunteer", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm practice sign-up", exact: true }).click();
+  await page.getByText("Practice volunteer sign-up saved.", { exact: true }).waitFor();
+
   await page.getByRole("button", { name: "Organizations", exact: true }).click();
-  await page.getByRole("heading", { name: "Organizations & movements", exact: true }).waitFor();
+  await page.getByRole("button", { name: /Entebbe Community Growers/ }).click();
+  await page.getByRole("button", { name: "Join for free", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm practice membership", exact: true }).click();
+  await page.getByText("37 members", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Back to examples", exact: true }).click();
+  await page.getByRole("button", { name: /Entebbe Skills Circle/ }).click();
+  await page.getByRole("button", { name: "Try paid membership", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm practice paid membership", exact: true }).click();
+  await page.getByText("Practice paid membership active. No charge was made.", { exact: true }).waitFor();
+
   await page.getByRole("button", { name: "Projects", exact: true }).click();
-  assert.equal(await project.getAttribute("href"), destination);
+  await page.getByRole("button", { name: "Create a sample", exact: true }).click();
+  await page.getByRole("button", { name: "Sample project", exact: true }).click();
+  await page.getByRole("button", { name: "Publish practice sample", exact: true }).click();
+  await page.getByRole("heading", { name: "A reading corner for our classroom", exact: true }).waitFor();
+  await page.getByText("Sample published in Practice only.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Back to examples", exact: true }).click();
+  await page.getByRole("button", { name: /A reading corner for our classroom/ }).waitFor();
+  const demoWrites = await page.evaluate(() => window.__peebeePracticeSession.requests.filter(request => request.method !== "GET"));
+  assert.deepEqual(demoWrites, [], "Clarion Practice must not even call simulated write endpoints");
   await page.getByRole("button", { name: "Open sidebar" }).click();
   await page.getByRole("link", { name: "PB Clarion", exact: true }).waitFor();
-  await assertIsolated("Clarion");
+  await assertIsolated("Clarion actions");
+
+  await open("/clarion");
+  await page.getByText("Clarion Practice", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /A reading corner for our classroom/ }).count(), 0);
+  await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
+  await page.getByText("UGX 2,450,000", { exact: true }).waitFor();
+  await assertIsolated("Clarion reload");
   await open("/give");
   await page.getByRole("heading", { name: "PB Clarion", exact: true }).waitFor();
-  assert.equal(await project.getAttribute("href"), destination);
+  const project = page.locator('a[href^="/give/"]').first();
+  await project.waitFor();
+  assert.match(await project.getAttribute("href"), /^\/give\/[^/]+$/);
   await assertIsolated("legacy Give home");
 
   const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];

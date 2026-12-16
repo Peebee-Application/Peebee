@@ -3,14 +3,27 @@
 import type { CauseView } from "@peebee/shared";
 import { ArrowUpRight, Building2, HandHeart, Megaphone, UsersRound } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../../lib/api";
 import { useChannelsConfig } from "../../lib/channels";
+import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { CauseCard } from "../channels/CauseCard";
+import { ClarionPractice } from "./ClarionPractice";
 
 type Projects = { status: "loading" | "unavailable" } | { status: "ready"; causes: CauseView[] };
 
+// Practice enters and exits through document navigation, so the snapshot never
+// changes within a mounted document. Read it after hydration rather than parsing
+// query parameters or allowing this demo to touch the live catalogue.
+const subscribePracticeDocument = () => () => {};
+
 export function ClarionHome() {
+  const practice = useSyncExternalStore<boolean | null>(subscribePracticeDocument, isCustomerUiPractice, () => null);
+  if (practice === null) return <h1 className="page-title px-5 pt-6">PB Clarion</h1>;
+  return practice ? <ClarionPractice /> : <ClarionLiveHome />;
+}
+
+export function ClarionLiveHome() {
   const { config } = useChannelsConfig();
   const [projects, setProjects] = useState<Projects>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);

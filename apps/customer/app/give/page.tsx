@@ -1,3 +1,9 @@
-// Existing Give directory URLs stay valid on web and in the static mobile shell.
-// Individual /give/[slug] pages remain the canonical donation and receipt flow.
-export { default, metadata } from "../clarion/page";
+import { ClarionLiveHome } from "../../components/clarion/ClarionHome";
+
+export { metadata } from "../clarion/page";
+
+// Keep the original fundraising directory and /give/[slug] separate from the
+// UI-only examples on /clarion in Practice.
+export default function GivePage() {
+  return <ClarionLiveHome />;
+}
