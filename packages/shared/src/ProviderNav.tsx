@@ -7,7 +7,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
  *
  * It mirrors the customer app's menu: a horizontally scrolling track of icon + label items beside the black anchor
  * button (apps/customer/components/BottomNav.tsx). On top of that:
- * - only four items show at once; when there are more, the fourth is cut off at the right edge as a hint to swipe;
+ * - the track fits its items up to the available width. Narrow phones keep a partial fourth slot for longer menus;
  * - the item you are on (or just tapped) moves to the first slot next to the anchor and the others shift along, so
  *   items that were off-screen rotate into view as you move around.
  */
@@ -49,8 +49,8 @@ export function GoldTrack<T extends GoldItem>({ items, label, renderItem }: Trac
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     element.scrollTo({ left: 0, behavior: reduced ? "instant" : "smooth" });
   }, [first]);
-  const count = Math.max(1, ordered.length);
-  const style = { "--nav-count": count, "--nav-visible": count > SLOTS ? PEEK_VISIBLE : count } as CSSProperties;
+  const count = ordered.length;
+  const style = { "--nav-count": count, "--nav-visible": count > SLOTS ? PEEK_VISIBLE : Math.max(1, count) } as CSSProperties;
   return <div className="customer-nav-menu-track customer-nav-swap" style={style}>
     <ul ref={list} className="customer-nav-items customer-nav-items--rotating" aria-label={label}>
       {ordered.map(item => {

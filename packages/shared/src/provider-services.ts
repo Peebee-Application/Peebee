@@ -78,5 +78,5 @@ export function activatedServices(directory: ProviderDirectory | null | undefine
   const active = new Set(directory.accounts.filter(account => !INACTIVE_STATUSES.has(String(account.status).toLowerCase())).map(account => account.type));
   // The zone that is open is always listed, even before its registration exists.
   if (current && current !== "studio") active.add(current);
-  return SERVICE_ORDER.filter(key => key !== "studio" && active.has(key));
+  return SERVICE_ORDER.filter(key => key !== "studio" && directory.enabled[key] && active.has(key));
 }

@@ -1,12 +1,14 @@
 "use client";
 
 import type { DriverCar, DriverDeals } from "@peebee/shared";
-import { Search } from "lucide-react";
+import { CarFront, Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AuthImage } from "../../components/AuthImage";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { describeTerms } from "../../lib/terms";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { Badge, Button, Card, EmptyState, InfoBox, ListRows, PageHeader, SectionTitle, SkeletonCards } from "@peebee/shared/provider-ui";
 
 export default function FindCarPage() {
   const { me } = useAuth();
@@ -40,6 +42,73 @@ export default function FindCarPage() {
     }
   }
 
+  if (providerHosted) {
+    if (me?.driverStatus !== "approved") return <div className="pz-page"><PageHeader kicker="Car · Driver" title="Find a car" /><EmptyState icon={<CarFront />} title="Become an approved driver first">Once Peebee approves you as a driver, you can ask owners to drive their cars.</EmptyState></div>;
+    if (unavailable) return <div className="pz-page"><PageHeader kicker="Car · Driver" title="Find a car" /><InfoBox tone="neutral">Not available right now.</InfoBox></div>;
+    const pending = (mine?.requests ?? []).filter((r) => r.status === "pending");
+    const connections = mine?.connections ?? [];
+    return (
+      <div className="pz-page pc-find">
+        <PageHeader kicker="Car · Driver" title="Find a car" />
+        <p className="pc-landing-lead">Owners set the fee. Apply, and drive once they accept.</p>
+        {error && <InfoBox tone="error">{error}</InfoBox>}
+        <div className="pv-cols-main-side">
+          <div className="pv-col">
+            <SectionTitle title="Cars open to drivers" action={cars ? <Badge tone="neutral">{cars.length}</Badge> : undefined} />
+            {!cars ? <SkeletonCards count={2} label="Loading cars…" /> : cars.length === 0 ? (
+              <EmptyState icon={<Search />} title="No cars open right now">Check back later. New cars owners offer to drivers show up here.</EmptyState>
+            ) : (
+              <div className="pc-cards pc-find-cards">
+                {cars.map((car) => (
+                  <Card key={car.id} className="pv-card--stack pc-find-card">
+                    {car.photos.length > 0 && (
+                      <div className="pc-find-photos">
+                        {car.photos.slice(0, 3).map((photoId) => <AuthImage key={photoId} vehicleId={car.id} photoId={photoId} className="block aspect-[4/3] w-full rounded-xl object-cover" />)}
+                      </div>
+                    )}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xl font-bold text-ink">{car.name}</p>
+                        <p className="text-ink-500">{car.category}{car.seats ? " · " + car.seats + " seats" : ""} · owner {car.ownerName}</p>
+                      </div>
+                      {car.applied && <Badge tone="gold">Applied · waiting</Badge>}
+                    </div>
+                    <p className="text-ink">{describeTerms(car.terms)}</p>
+                    {car.notes && <p className="text-ink-500">{car.notes}</p>}
+                    {!car.applied && <Button variant="primary" block disabled={busy === car.id} onClick={() => act(car.id, () => api.dealsApply(car.id))}>{busy === car.id ? "Please wait…" : "Apply to drive"}</Button>}
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="pv-col">
+            <SectionTitle title="Waiting" action={pending.length ? <Badge tone="gold">{pending.length}</Badge> : undefined} />
+            {pending.length === 0 ? <Card><p className="text-ink-500">No applications waiting for an owner.</p></Card> : (
+              <ListRows>
+                {pending.map((r) => (
+                  <div key={r.id} className="pv-row">
+                    <span className="pv-row-text"><strong>{r.car}</strong><small>{r.ownerName}</small></span>
+                    <Button variant="ghost" size="sm" disabled={busy === r.id} onClick={() => act(r.id, () => api.dealsWithdraw(r.id))}>Withdraw</Button>
+                  </div>
+                ))}
+              </ListRows>
+            )}
+            {connections.length > 0 && (
+              <>
+                <SectionTitle title="Cars you drive" />
+                <ListRows>
+                  {connections.map((c) => (
+                    <div key={c.assignmentId} className="pv-row"><span className="pv-row-text"><strong>{c.car} · {c.plate}</strong><small>{c.ownCar ? "Your own car" : "Owner " + c.ownerName}</small></span></div>
+                  ))}
+                </ListRows>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (me?.driverStatus !== "approved") return <p className="px-4 py-5 text-lg text-ink-500">Become an approved driver first.</p>;
   if (unavailable) return <p className="px-4 py-5 text-lg text-ink-500">Not available right now.</p>;
   const pending = (mine?.requests ?? []).filter((r) => r.status === "pending");
@@ -70,7 +139,7 @@ export default function FindCarPage() {
             </div>
           )}
           <p className="text-2xl font-black text-ink">{car.name}</p>
-          <p className="text-base text-ink-500">{car.category}{car.seats ? ` · ${car.seats} seats` : ""} · owner {car.ownerName}</p>
+          <p className="text-base text-ink-500">{car.category}{car.seats ? " · " + car.seats + " seats" : ""} · owner {car.ownerName}</p>
           <p className="text-lg text-ink">{describeTerms(car.terms)}</p>
           {car.notes && <p className="text-base text-ink-500">{car.notes}</p>}
           <button

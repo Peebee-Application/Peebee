@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { filterByModule, useModules } from "../lib/modules";
 
-const ALL_TABS: { href: string; label: string; icon: typeof LayoutGrid; module?: string }[] = [
+export const ALL_TABS: { href: string; label: string; icon: typeof LayoutGrid; module?: string }[] = [
   { href: "/", label: "Home", icon: LayoutGrid },
   { href: "/prescriptions", label: "Rx", icon: FileText, module: "buy.pharmacy" },
   { href: "/inventory", label: "Medicines", icon: Pill, module: "buy.pharmacy" },

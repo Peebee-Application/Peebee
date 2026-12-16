@@ -37,6 +37,7 @@ import {
   KeyRound,
   Home,
   ListChecks,
+  Megaphone,
   MessagesSquare,
   Package,
   Pill,
@@ -73,13 +74,14 @@ import { CartDrawer } from "./CartDrawer";
 import { useCart } from "../lib/cart";
 import { filterByModule, useModules } from "../lib/modules";
 import { SPOTLIGHT_FILTERS, setSpotlightFilter, useSpotlightFilter, type SpotlightFilter } from "../lib/spotlight-filter";
+import { CLARION_SECTIONS, clarionSectionForPath } from "../lib/clarion-nav";
 import { SPACE_PAGES, selectedMenuScroll } from "../lib/nav-layout";
 import { useOrderNavContext } from "../lib/order-nav-context";
 import { useFoodVenueNavType } from "../lib/food-venue-nav-context";
 import { NavAction } from "./NavAction";
 import { goBackOr, markInAppBack, resetInAppNavigation, useNavBack, useNavPrimaryAction } from "../lib/nav-primary-action";
 
-type MenuGroup = "original" | "ride" | "shopping" | "food" | "hive" | "learn" | "spotlight" | "spaces" | "wallet";
+type MenuGroup = "original" | "ride" | "shopping" | "food" | "hive" | "learn" | "spotlight" | "spaces" | "clarion" | "wallet";
 type MenuItem = { id: string; label: string; /** The Services module that shows or hides this button. */ module?: string; /** A second name that swaps with `label`. */ alt?: { label: string; seconds: number }; icon: LucideIcon; href?: string; group?: Exclude<MenuGroup, "original" | "spotlight" | "wallet">; disabled?: boolean; /** Its module is off and Admin chose to grey it out: the button stays, inactive. */ offline?: boolean; /** A Spotlight filter this button switches on. */ spotlight?: SpotlightFilter };
 
 // Service clusters open their home page and contextual submenu.
@@ -88,6 +90,7 @@ const originalMenu = (menu: HomeMenuSettings): MenuItem[] => [
   { id: "ride", label: menu.clusters.ride.label, icon: Route, group: "ride", module: "ride" },
   { id: "shopping", label: menu.clusters.shopping.label, icon: ShoppingBag, group: "shopping", module: "buy" },
   { id: "food", label: menu.clusters.food.label, icon: UtensilsCrossed, group: "food", module: "buy.food" },
+  { id: "clarion", label: "Clarion", icon: Megaphone, group: "clarion" },
   { id: "learn", label: menu.clusters.learn.label, icon: BookOpen, group: "learn", module: "learn" },
   { id: "hive", label: menu.clusters.hive.label, module: "hive", icon: BriefcaseBusiness, group: "hive" },
   ...(menu.navigation.spacesEnabled ? [{ id: "spaces", label: menu.navigation.spacesLabel, icon: Building2, group: "spaces" as const }] : []),
@@ -164,6 +167,7 @@ function learnItemForPath(pathname: string): string | null {
 
 function groupForPath(pathname: string): MenuGroup {
   if (pathname === "/wallet" || pathname.startsWith("/wallet/")) return "wallet";
+  if (pathname === "/clarion" || pathname.startsWith("/clarion/")) return "clarion";
   if (pathname === "/spaces" || pathname.startsWith("/spaces/")) return "spaces";
   if (["/food", "/restaurants", "/kitchens", "/streetfood", "/juices", "/bakeries"].some((path) => pathname === path || pathname.startsWith(`${path}/`))) return "food";
   if (pathname === "/ride" || pathname === "/rent" || pathname === "/carpool" || pathname.startsWith("/ride/") || pathname === "/move") return "ride";
@@ -177,6 +181,7 @@ function groupForPath(pathname: string): MenuGroup {
 }
 
 function itemForPath(pathname: string): string | null {
+    if (groupForPath(pathname) === "clarion") return clarionSectionForPath(pathname);
     if (pathname.startsWith("/spaces/")) return pathname.split("/")[2] ?? null;
     else if (pathname === "/restaurants" || pathname.startsWith("/restaurants/")) return "restaurant";
     else if (pathname === "/kitchens" || pathname.startsWith("/kitchens/")) return "kitchen";
@@ -265,6 +270,7 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
     : menuGroup === "ride" ? rideItems(special, taxipress.enabled)
     : menuGroup === "hive" ? hiveItems(homeMenu, hireAvailability)
     : menuGroup === "learn" ? learnItems
+    : menuGroup === "clarion" ? [...CLARION_SECTIONS]
     : menuGroup === "spotlight" ? spotlightItems(homeMenu)
     : menuGroup === "spaces" ? (homeMenu.navigation.spacesEnabled ? spaceItems : [])
     : menuGroup === "wallet" ? []
@@ -371,7 +377,7 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
             </button>
           )}
 
-          <div className="customer-nav-shell pointer-events-auto flex w-full items-stretch">
+          <div className="customer-nav-shell pointer-events-auto flex w-full items-stretch" data-menu={menuGroup}>
             <div className="customer-nav-anchor">
               <button type="button" aria-label={onWallet ? "Back" : backAction ? primaryAction?.confirmation ? "Cancel confirmation" : "Back" : onHomeScreen ? homeMenu.navigation.streamLabel : "Home"}
                 onClick={backAction ? () => { if (navBack) markInAppBack(); backAction(); } : () => router.push(onHomeScreen ? "/spotlight" : "/")}
@@ -448,7 +454,7 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
             )
               : rightMode === "cart" ? <NavAction action={{ tone: "cart", label: "Cart", sublabel: `${cartCount} item${cartCount === 1 ? "" : "s"}`, detail: `UGX ${cartTotal.toLocaleString()}`, count: cartCount, onClick: () => setCartOpen(true) }} />
               : <div key="nav-links" className="customer-nav-menu-track customer-nav-swap" style={{ "--nav-count": Math.max(1, menuItems.length) } as CSSProperties}>
-                <ul ref={menuRef} key={menuGroup} className="customer-nav-items" aria-label={menuGroup === "original" ? "Main menu" : `${menuGroup === "spotlight" ? "Stream" : menuGroup === "hive" ? "Work" : menuGroup} menu`}>
+                <ul ref={menuRef} key={menuGroup} className="customer-nav-items" aria-label={menuGroup === "original" ? "Main menu" : `${menuGroup === "spotlight" ? "Stream" : menuGroup === "hive" ? "Work" : menuGroup === "clarion" ? "Clarion" : menuGroup} menu`}>
                   {menuItems.map((item) => {
                     const Icon = item.icon;
                     const active = item.id === selectedKey;
@@ -456,7 +462,7 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
                     const className = `customer-nav-item ${active ? "is-active" : ""}`;
                     return <li key={item.id}>
                       {item.offline || item.disabled ? <button type="button" disabled aria-label={`${item.label}, currently unavailable`} className={className}>{content}</button>
-                        : item.group ? <button type="button" aria-label={`${item.label} home and submenu`} onClick={() => router.push(({ ride: "/ride", shopping: "/shopping", food: "/food", hive: "/services", learn: "/learn", spaces: "/spaces" })[item.group!])} className={className}>{content}</button>
+                        : item.group ? <button type="button" aria-label={`${item.label} home and submenu`} onClick={() => router.push(({ ride: "/ride", shopping: "/shopping", food: "/food", hive: "/services", learn: "/learn", spaces: "/spaces", clarion: "/clarion" })[item.group!])} className={className}>{content}</button>
                         : <Link href={item.href!} onClick={() => { if (item.spotlight) setSpotlightFilter(item.spotlight); }} aria-current={active ? "page" : undefined} className={className}>{content}</Link>}
                     </li>;
                   })}

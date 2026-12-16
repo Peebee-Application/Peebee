@@ -1,3 +1,4 @@
+import { identityRoutes } from "./identity/routes.js";
 import {securityRoutes} from "./security/routes.js";
 import { providerWorkspaceRoutes } from "./providers/routes.js";
 import { providerWorkspaceScope } from "./providers/scope.js";
@@ -342,6 +343,7 @@ app.route("/v1/forecast-guest", financialGuestRoutes);
 app.route("/v1", appUpdatesRoutes);
 // Signed, public receipt-email images (email clients load images without a session).
 app.route("/v1", receiptImageRoutes);
+app.route("/v1/identity", identityRoutes);
 app.route("/v1/security", securityRoutes);
 app.route("/v1/auth", authRoutes);
 app.route("/v1", onboardingRoutes);

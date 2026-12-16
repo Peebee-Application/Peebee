@@ -6,6 +6,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { TabBar } from "../../components/TabBar";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { PageHeader } from "@peebee/shared/provider-ui";
 import { InspectionWalkaroundModal } from "../../components/InspectionWalkaroundModal";
 
 const ugx = (n: number | null) => `UGX ${Number(n ?? 0).toLocaleString("en-UG")}`;
@@ -80,7 +82,8 @@ export default function RentalsPage() {
   if (unavailable) return <p className="px-4 py-5 text-lg text-ink-500">Self-drive hire isn&apos;t available right now.</p>;
 
   return (
-    <div className="space-y-5 px-4 py-5">
+    <div className={providerHosted ? "pz-page pc-rentals" : "space-y-5 px-4 py-5"}>
+      {providerHosted && <PageHeader kicker="Car · Owner" title="Rentals" />}
       <TabBar label="Rentals" active={tab} onChange={setTab} tabs={[{ id: "rentals", label: "Rentals", icon: KeyRound, count: rentals.filter((r) => r.status === "requested").length }, { id: "cars", label: "My cars", icon: CarFront }]} />
       {error && <p className="rounded-xl bg-red-50 p-3 text-lg text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
 

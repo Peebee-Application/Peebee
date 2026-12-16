@@ -23,6 +23,7 @@ export type ProviderAccount = {
 
 export type ProviderDirectory = {
   providerEnabled: boolean;
+  practiceServices?: Partial<Record<ProviderType, boolean>>;
   enabled: Record<ProviderType, boolean>;
   accounts: ProviderAccount[];
   /** Missing migrations and separate authentication are distinct from no account. */

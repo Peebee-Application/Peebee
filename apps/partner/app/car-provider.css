@@ -1,0 +1,121 @@
+/*
+ * Car inside Peebee Provider (provider.peebee.online/car). Loaded after Car's globals.css and the shared
+ * provider-zone-content.css. Everything is scoped to html:has(.pv-zone) / .pv-zone, so partner.peebee.online keeps its look.
+ */
+html:has(.pv-zone) { --color-cream: 247 243 238; --color-cream-50: 247 243 238; --color-cream-100: 241 238 228; --cream: 247 243 238; }
+html:has(.pv-zone)[data-theme="dark"] { --color-cream: 14 14 14; --color-cream-50: 14 14 14; --color-cream-100: 26 26 26; --cream: 14 14 14; }
+@media (prefers-color-scheme: dark) {
+  html:has(.pv-zone):not([data-theme="light"]) { --color-cream: 14 14 14; --color-cream-50: 14 14 14; --color-cream-100: 26 26 26; --cream: 14 14 14; }
+}
+
+/* Legacy Car cards (home-card) take the kit card. */
+.pv-zone-content .home-card { background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); border-radius: 20px; box-shadow: var(--shadow-card); padding: 16px; }
+.pv-zone-content :is(button, a)[class*="min-h-14"], .pv-zone-content :is(button, a)[class*="min-h-16"] { min-height: 48px; font-size: 16px; }
+.pv-zone-content h1 { font-size: 28px; line-height: 1.15; }
+
+/* ---- Car page pieces (layout only) ---- */
+.pc-mode { margin: 12px 16px 0; }
+@media (min-width: 768px) { .pc-mode { margin: 16px 24px 0; } }
+.pc-stack { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.pc-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pc-cards { display: grid; gap: 14px; list-style: none; margin: 0; padding: 0; }
+@media (min-width: 768px) {
+  .pv-zone .pc-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pv-zone .pc-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+@media (min-width: 1100px) {
+  .pv-zone .pc-cards.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Requests and Rentals: cards side by side on tablet and desktop instead of one stretched column. */
+@media (min-width: 768px) {
+  .pv-zone .pc-jobs, .pv-zone .pc-rentals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+  .pv-zone .pc-jobs > :not(section.home-card), .pv-zone .pc-rentals > :not(section.home-card) { grid-column: 1 / -1; }
+}
+@media (min-width: 1100px) {
+  .pv-zone .pc-jobs, .pv-zone .pc-rentals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Vehicles and Trips: cards side by side on tablet and desktop. */
+@media (min-width: 768px) {
+  .pv-zone .pc-vehicles, .pv-zone .pc-trips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+  .pv-zone .pc-vehicles > :not(section.home-card), .pv-zone .pc-trips > :not(section.home-card) { grid-column: 1 / -1; }
+}
+@media (min-width: 1100px) {
+  .pv-zone .pc-vehicles, .pv-zone .pc-trips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* Earnings: a form-like screen; keep it a readable width on desktop instead of one stretched column. */
+@media (min-width: 1100px) {
+  .pv-zone .pc-wallet { max-width: 760px; }
+}
+
+/* ---- Car landing (the Car zone's first page inside Provider) ---- */
+.pc-landing-lead { margin: -4px 0 4px; color: rgb(var(--color-ink-500)); }
+.pc-arms { gap: 10px; }
+.pc-arms .pc-arm { align-items: flex-start; text-align: left; cursor: pointer; }
+.pc-arms .pc-arm .pv-well { flex: none; }
+.pc-arms .pc-arm .pv-row-text small { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pc-arm-status { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pc-arm--quiet { background: transparent; box-shadow: inset 0 0 0 1px var(--border-faint); }
+.pc-landing-foot { margin-top: 4px; }
+@media (min-width: 768px) { .pc-arms { gap: 14px; } }
+
+/* Find a car: car cards side by side inside the main column on desktop. */
+.pc-find-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 1100px) { .pv-zone .pc-find-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.pc-find-card .pv-button { margin-top: auto; }
+
+/* Fuel, Taxipress, Parcels: kit tabs and layout pieces. */
+.pc-fuel-tabs, .pc-arm-tabs { display: flex; }
+.pc-fuel-products { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pc-fuel-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.pc-fuel-pin { display: grid; gap: 4px; justify-items: center; text-align: center; }
+.pc-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: rgb(var(--color-ink-500)); list-style: decimal; }
+@media (min-width: 768px) { .pv-zone .pc-fuel-products { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Taxipress and Parcels inside Provider: legacy controls take the kit's buttons, fields and chips. */
+.pv-zone-content .pc-taxipress :is(button, a).rounded-full.bg-gold,
+.pv-zone-content .pc-relay :is(button, a).rounded-full.bg-gold,
+.pv-zone-content .pc-taxipress button.bg-gold.rounded-xl,
+.pv-zone-content .pc-relay button.bg-gold.rounded-xl { background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold, 20 20 20)); border-radius: 999px; font-weight: 700; box-shadow: none; }
+.pv-zone-content .pc-taxipress button.rounded-full.border,
+.pv-zone-content .pc-relay button.rounded-full.border { border-radius: 999px; background: rgb(var(--surface-card)); }
+.pv-zone-content :is(.pc-taxipress, .pc-relay) input:not([type="checkbox"]):not([type="radio"]) { border-radius: 14px; }
+.pv-zone-content :is(.pc-taxipress, .pc-relay) a[href^="tel:"] { display: none; }
+/* Desktop: the stage board on the left, passengers and the line beside it. */
+@media (min-width: 1100px) {
+  .pv-zone .pc-taxipress > div.space-y-4 { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+  .pv-zone .pc-taxipress > div.space-y-4 > :first-child { grid-row: span 3; }
+}
+@media (min-width: 768px) {
+  .pv-zone .pc-taxipress form.home-card, .pv-zone .pc-taxipress > section.home-card, .pv-zone .pc-taxipress > p.home-card { max-width: 720px; }
+}
+/* Seat-layout and direction choices: gold ring, not a gold fill. */
+.pv-zone-content :is(.pc-taxipress, .pc-relay) button[aria-pressed] { border-radius: 14px; box-shadow: inset 0 0 0 1px var(--border-faint); background: rgb(var(--surface-muted)); color: rgb(var(--color-ink)); }
+.pv-zone-content :is(.pc-taxipress, .pc-relay) button[aria-pressed="true"] { background: rgb(var(--surface-card)); box-shadow: inset 0 0 0 2px rgb(var(--color-gold)); }
+/* Parcels: receive + wallet on the left, parcels on board and history on the right (desktop). */
+.pc-relay .contents { display: contents; }
+@media (min-width: 1100px) {
+  .pv-zone .pc-relay-board { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1.6fr); gap: 20px; align-items: start; }
+  .pv-zone .pc-relay > form.home-card, .pv-zone .pc-relay > section.home-card { max-width: 720px; }
+}
+/* Parcels on phones: the code field may shrink so the Receive button stays inside the card. */
+.pv-zone .pc-relay form.flex > input { width: 0; min-width: 0; flex: 1 1 0; }
+.pv-zone .pc-relay article > div.flex { flex-wrap: wrap; }
+
+/* Taxipress and Parcels rebuilt on the kit. */
+.pc-choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pc-choice-list { display: grid; gap: 10px; }
+.pc-arm-form { max-width: 720px; }
+.pc-seatbar { margin-top: 6px; height: 8px; overflow: hidden; border-radius: 999px; background: rgb(var(--surface-muted)); }
+.pc-seatbar > span { display: block; height: 100%; border-radius: 999px; background: rgb(var(--color-gold)); }
+.pc-stepper { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border-radius: 16px; background: rgb(var(--surface-muted)); }
+.pc-inset { padding: 12px; border-radius: 16px; background: rgb(var(--surface-muted)); }
+.pc-code-row { display: flex; gap: 8px; align-items: center; }
+.pc-code-row > input { flex: 1 1 0; width: 0; min-width: 0; }
+.pc-passenger-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.pc-pos { width: 40px; height: 40px; font-weight: 700; }
+.pc-departure { display: grid; gap: 8px; padding-bottom: 12px; }
+.pc-departure .pv-button { margin: 0 16px; width: auto; }
+
+.pc-relay .pc-code-row > input { letter-spacing: 0.3em; }

@@ -1,13 +1,18 @@
+import localFont from "next/font/local";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { ProviderZone } from "@peebee/shared/provider-host";
 import "@peebee/shared/provider-host.css";
 import type { Metadata, Viewport } from "next";
+import "@peebee/shared/provider-chrome.css";
 import "./globals.css";
+import "@peebee/shared/provider-zone-content.css";
 import { AppShell } from "../components/AppShell";
 import { AuthProvider } from "../lib/auth-context";
 import { ServiceWorkerRegister } from "../components/ServiceWorkerRegister";
 import { DataRefresh } from "@peebee/shared/data-refresh";
 
+const roboto = localFont({ src: "../../customer/lib/fonts/roboto/Roboto.ttf", weight: "100 900", style: "normal", display: "swap", variable: "--font-page-title" });
+const PROVIDER_THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem("peebee-provider-theme");var d=p==="dark"||(p!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",d?"dark":"light");}catch(e){}})();`;
 const THEME_INIT_SCRIPT = `
 (function () {
   try {
@@ -44,7 +49,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#000000",
+  themeColor: providerHosted ? [{ media: "(prefers-color-scheme: light)", color: "#F7F3EE" }, { media: "(prefers-color-scheme: dark)", color: "#0E0E0E" }] : "#000000",
   viewportFit: "cover",
   width: "device-width",
   initialScale: 1,
@@ -58,9 +63,9 @@ export default function RootLayout({
   children: any;
 }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={providerHosted ? roboto.variable : undefined} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: providerHosted ? PROVIDER_THEME_INIT_SCRIPT : THEME_INIT_SCRIPT }} />
       </head>
       <body><ServiceWorkerRegister />
         <ProviderZone service="gas"><AuthProvider>

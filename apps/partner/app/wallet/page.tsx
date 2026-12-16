@@ -1,6 +1,7 @@
 "use client";
 
 import { Select } from "@peebee/shared/select";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 import type { CarWallet, SavedMobileNumber } from "@peebee/shared";
 import { Clock, Fuel, Wallet } from "lucide-react";
@@ -117,7 +118,7 @@ export default function WalletPage() {
   }
 
   return (
-    <div className="space-y-4 px-4 py-5">
+    <div className={providerHosted ? "pz-page pc-wallet" : "space-y-4 px-4 py-5"}>
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
       {notice && <p className="text-lg font-medium text-green">{notice}</p>}
       <section className="rounded-[24px] border border-white/10 bg-black-900 p-5 text-white dark:bg-black-900">
@@ -184,7 +185,7 @@ export default function WalletPage() {
             {wallet.history.slice(0, 10).map((w) => (
               <div key={w.id} className="flex items-center justify-between gap-3 py-3">
                 <span><span className="block text-lg font-bold capitalize text-ink">{w.status}</span><span className="text-base text-ink-500">{w.created_at}</span></span>
-                <strong className="text-xl tabular-nums">{ugx(w.amount)}</strong>
+                <strong className="text-xl tabular-nums text-red-600">-{ugx(w.amount)}</strong>
               </div>
             ))}
           </section>

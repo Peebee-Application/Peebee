@@ -24,9 +24,14 @@ import { TabBar } from "../../components/TabBar";
 import { FuelQrCode } from "../../components/FuelQrCode";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
+import { Select } from "@peebee/shared/select";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { Badge, Button, Card, Chip, ChoiceCard, EmptyState, Field, InfoBox, ListRows, PageHeader, SectionTitle, Stat, Stats, Tabs } from "@peebee/shared/provider-ui";
+
+const ugx = (n: number) => "UGX " + Number(n ?? 0).toLocaleString("en-UG");
 
 export default function PartnerFuelPage() {
-  const { me } = useAuth();
+  const { me, mode } = useAuth();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeCode, setActiveCode] = useState<FuelCode | null>(null);
@@ -136,6 +141,156 @@ export default function PartnerFuelPage() {
   const cleanDisplayPin = activeCode?.code
     ? activeCode.code.replace(/^PBGAS-/, "").replace(/(\d{3})(\d{3})/, "$1 $2")
     : "";
+
+  if (providerHosted) {
+    const active = activeCode && remainingTime !== "Expired" ? activeCode : null;
+    const spent = dispenses.reduce((n, d) => n + (d.total_ugx ?? 0), 0);
+    return (
+      <div className="pz-page pc-fuel">
+        <PageHeader
+          kicker={mode === "owner" ? "Car · Owner" : "Car · Driver"}
+          title="Fuel"
+          actions={<Button variant="outline" size="sm" onClick={loadData} disabled={loading}><RotateCcw className={loading ? "animate-spin" : ""} aria-hidden /> Refresh</Button>}
+        />
+        <div className="pc-fuel-tabs">
+          <Tabs
+            ariaLabel="Fuel"
+            activeId={tab}
+            onSelect={(id) => setTab(id as "voucher" | "stations" | "receipts")}
+            tabs={[{ id: "voucher", label: "Voucher" }, { id: "stations", label: "Stations", count: stations.length }, { id: "receipts", label: "Receipts", count: dispenses.length }]}
+          />
+        </div>
+        {error && <InfoBox tone="error">{error}</InfoBox>}
+
+        {tab === "voucher" && (
+          <div className="pv-cols-main-side">
+            <div className="pv-col">
+              {active ? (
+                <Card className="pv-card--stack pc-fuel-voucher">
+                  <div className="flex items-center justify-between gap-3">
+                    <Badge tone="green" dot>Active voucher</Badge>
+                    <span className="flex items-center gap-1 font-mono font-bold text-ink-500"><Clock className="h-4 w-4 text-gold" aria-hidden />{remainingTime}</span>
+                  </div>
+                  <div className="pc-fuel-pin">
+                    <span className="text-sm font-bold uppercase tracking-wider text-ink-500">Pump PIN</span>
+                    <div className="flex items-center justify-center gap-3">
+                      <span className="font-mono text-5xl font-black tracking-widest text-ink">{cleanDisplayPin}</span>
+                      <Button variant="outline" size="sm" onClick={handleCopyCode} aria-label="Copy PIN">{copied ? <Check aria-hidden /> : <Copy aria-hidden />}{copied ? "Copied" : "Copy"}</Button>
+                    </div>
+                    <p className="text-ink-500">Show this to the attendant, or let them scan the QR.</p>
+                  </div>
+                  <div className="flex justify-center"><FuelQrCode value={active.code} size={200} /></div>
+                  <ListRows>
+                    <div className="pv-row"><span className="pv-row-text"><strong>Car</strong></span><span className="font-mono">{active.vehicle_plate}</span></div>
+                    <div className="pv-row"><span className="pv-row-text"><strong>Fuel</strong></span><span>{active.fuel_product_id === "prod_diesel" ? "Diesel" : "Petrol"}</span></div>
+                    <div className="pv-row"><span className="pv-row-text"><strong>Up to</strong></span><strong className="tabular-nums">{ugx(active.authorized_amount_ugx)}</strong></div>
+                  </ListRows>
+                </Card>
+              ) : (
+                <Card className="pv-card--stack">
+                  <div className="flex items-start gap-3">
+                    <span className="pv-well"><Fuel aria-hidden /></span>
+                    <div>
+                      <p className="text-lg font-bold text-ink">Fuel voucher</p>
+                      <p className="text-ink-500">Get a PIN and QR to pump without cash at partner stations.</p>
+                    </div>
+                  </div>
+                  <Field label="Car">
+                    {allVehicles.length > 0 ? (
+                      <Select value={selectedVehiclePlate} onValueChange={setSelectedVehiclePlate} aria-label="Car" className="w-full">
+                        {allVehicles.map((v) => <option key={v.id} value={v.plate}>{v.plate} · {v.make ?? "Car"} {v.model ?? ""}</option>)}
+                      </Select>
+                    ) : (
+                      <input type="text" value={selectedVehiclePlate} onChange={(e) => setSelectedVehiclePlate(e.target.value.toUpperCase())} placeholder="e.g. UBK 902F" aria-label="Number plate" className="field-box w-full font-mono font-bold" />
+                    )}
+                  </Field>
+                  <Field label="Amount (UGX)">
+                    <div className="pc-fuel-chips" role="radiogroup" aria-label="Amount">
+                      {[30_000, 50_000, 100_000, 150_000].map((amt) => (
+                        <Chip key={amt} role="radio" aria-checked={amountUgx === amt} selected={amountUgx === amt} onClick={() => setAmountUgx(amt)}>{ugx(amt)}</Chip>
+                      ))}
+                    </div>
+                  </Field>
+                  <Field label="Fuel">
+                    <div className="pv-cols-2 pc-fuel-products" role="radiogroup" aria-label="Fuel">
+                      <ChoiceCard role="radio" selected={selectedProductId === "prod_petrol"} icon={<Fuel aria-hidden />} title="Petrol" onSelect={() => setSelectedProductId("prod_petrol")} />
+                      <ChoiceCard role="radio" selected={selectedProductId === "prod_diesel"} icon={<Fuel aria-hidden />} title="Diesel" onSelect={() => setSelectedProductId("prod_diesel")} />
+                    </div>
+                  </Field>
+                  <Button variant="primary" block onClick={handleGenerateCode} disabled={generating}>{generating ? "Please wait…" : "Get voucher"}</Button>
+                </Card>
+              )}
+            </div>
+            <div className="pv-col">
+              <SectionTitle title="How it works" />
+              <Card>
+                <ol className="pc-steps">
+                  <li>Drive into a partner station.</li>
+                  <li>Say you pay with Peebee Gas.</li>
+                  <li>Give the PIN or show the QR.</li>
+                </ol>
+              </Card>
+              {stations.length > 0 && (
+                <>
+                  <SectionTitle title="Partner stations" action={<button type="button" className="pv-link" onClick={() => setTab("stations")}>See all</button>} />
+                  <ListRows>
+                    {stations.slice(0, 4).map((st) => (
+                      <div key={st.id} className="pv-row"><span className="pv-row-text"><strong>{st.name}</strong><small>{st.station_name}{st.address ? " · " + st.address : ""}</small></span><Badge tone="green">Open 24/7</Badge></div>
+                    ))}
+                  </ListRows>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === "stations" && (
+          <>
+            <SectionTitle title="Partner stations" action={<Badge tone="neutral">{stations.length}</Badge>} />
+            {stations.length === 0 ? <EmptyState icon={<Building2 />} title="No partner stations yet" /> : (
+              <div className="pc-cards is-three">
+                {stations.map((st) => (
+                  <Card key={st.id} className="pv-card--stack">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <Badge tone="gold">{st.station_name}</Badge>
+                        <p className="mt-1 text-lg font-bold text-ink">{st.name}</p>
+                      </div>
+                      <Badge tone={st.status === "active" ? "green" : "neutral"}>{st.status === "active" ? "Open 24/7" : st.status}</Badge>
+                    </div>
+                    {st.address && <p className="flex items-center gap-1 text-ink-500"><MapPin className="h-4 w-4 shrink-0" aria-hidden />{st.address}</p>}
+                    <p className="flex items-center justify-between gap-3 text-ink-500"><span>{st.active_pumps} pump{st.active_pumps === 1 ? "" : "s"}</span><span className="font-mono">{st.code}</span></p>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {tab === "receipts" && (
+          <>
+            <Stats>
+              <Stat label="Receipts" value={dispenses.length} />
+              <Stat label="Fuel paid" value={ugx(spent)} ink />
+            </Stats>
+            {dispenses.length === 0 ? <EmptyState icon={<Receipt />} title="No fuel receipts yet">Receipts appear here after you pump with a voucher.</EmptyState> : (
+              <ListRows>
+                {dispenses.map((d) => (
+                  <div key={d.id} className="pv-row">
+                    <span className="pv-row-text">
+                      <strong>{d.litres_dispensed} L {d.product_name} · {d.outlet_name}</strong>
+                      <small>{new Date(d.created_at).toLocaleDateString("en-UG", { dateStyle: "medium" })} · <span className="font-mono">{d.receipt_ref}</span> · Pump {d.pump_number}</small>
+                    </span>
+                    <strong className="tabular-nums">{ugx(d.total_ugx)}</strong>
+                  </div>
+                ))}
+              </ListRows>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-xl space-y-4 px-4 py-4 pb-20">

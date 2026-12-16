@@ -144,3 +144,8 @@
 .pv-business-head { min-height: 64px; }
 .pv-business .pv-facts { padding-inline: 16px; }
 .pv-business-actions { padding: 4px 16px 0; flex-wrap: wrap; }
+
+.pv-zone .pv-studio-home { max-width: 1100px; }
+.pv-zone .pv-studio-home .pz-col > a[class] { min-width: 0; overflow-wrap: anywhere; border-radius: var(--radius-card); }
+.pv-studio-home .pz-col > a > svg { flex-shrink: 0; }
+.pv-studio-home .pz-col > a > span { min-width: 0; }

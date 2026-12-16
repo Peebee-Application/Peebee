@@ -1,4 +1,6 @@
 "use client";
+import { ListRows, ListRow, Badge } from "@peebee/shared/provider-ui";
+import { providerHosted } from "@peebee/shared/provider-path";
 
 import {
   AlertCircle,
@@ -83,7 +85,21 @@ export default function PharmacyDashboardPage() {
   const shownRx = showAllRx ? prescriptions : prescriptions.slice(0, 3);
 
   return (
-    <div className="space-y-4">
+    <div className={providerHosted ? "pz-col pz-dash" : "space-y-4"}>
+      <div className={providerHosted ? "pz-col" : "contents"}>
+      {providerHosted ? <>
+        <header>
+          <p className="pv-kicker">Pharmacy</p>
+          <h1 className="pv-title">{pharmacy?.name || "Dispensing console"}</h1>
+          <p className="pv-muted">{pharmacist?.role === "owner" ? "Owner" : "Manager"} · {pharmacy?.ndaLicenseNumber}</p>
+        </header>
+        <ListRows>
+          <ListRow href="/prescriptions" icon={<FileText />} title="Prescriptions" subtitle="Review incoming requests" trailing={<Badge tone="gold">{prescriptions.length}</Badge>} />
+          <ListRow href="/inventory" icon={<Pill />} title="Medicines" subtitle="Browse your inventory" />
+          <ListRow href="/wallet" icon={<TrendingUp />} title="Wallet" subtitle="View balances and transactions" />
+          <ListRow href="/license" icon={<ShieldCheck />} title="Pharmacy licence" subtitle="View licence details" />
+        </ListRows>
+      </> : <>
       <section className="home-card !p-4 flex items-center gap-3 !bg-black-700 text-white dark:!bg-black">
         <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gold text-ink-gold">
           <UserCheck className="h-7 w-7" aria-hidden />
@@ -118,6 +134,9 @@ export default function PharmacyDashboardPage() {
         </Link>
       </section>
 
+      </>}
+      </div>
+      <div className={providerHosted ? "pz-col" : "contents"}>
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-xl font-black text-ink">Prescriptions</h2>
@@ -145,7 +164,7 @@ export default function PharmacyDashboardPage() {
         )}
       </section>
 
-      <Accordion title="Recent orders" icon={PackageCheck} summary="sample">
+      {!providerHosted && <Accordion title="Recent orders" icon={PackageCheck} summary="sample">
         <p className="text-base text-ink-500">Sample data, not connected yet.</p>
         <div className="divide-y divide-[var(--border-faint)]">
           {RECENT_DISPENSED_ORDERS.map((ord) => (
@@ -158,13 +177,14 @@ export default function PharmacyDashboardPage() {
             </div>
           ))}
         </div>
-      </Accordion>
+      </Accordion>}
 
       <Link href="/help" className="flex min-h-16 items-center gap-3 home-card !p-4 text-xl font-bold text-ink">
         <LifeBuoy className="h-7 w-7 text-gold" strokeWidth={1.75} aria-hidden />
         <span className="flex-1">Help &amp; support</span>
         <ChevronRight className="h-5 w-5 text-ink-500" aria-hidden />
       </Link>
+      </div>
     </div>
   );
 }

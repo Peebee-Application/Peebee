@@ -7,7 +7,14 @@ import { useModules } from "../lib/modules";
 import { AuthGate } from "./AuthGate";
 import { ActiveJourneyTracking } from "./ActiveJourneyTracking";
 import { JobActionProvider } from "./JobAction";
-import { BottomNav } from "./BottomNav";
+import { isRiderProfileComplete } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ProviderZoneShell } from "@peebee/shared/provider-zone-shell";
+import { CircleHelp, Fuel, Settings2 } from "lucide-react";
+import { useAuth } from "../lib/auth-context";
+import { api } from "../lib/api";
+import { useNetworkStatus } from "../lib/use-network-status";
+import { useRiderNav, BottomNav } from "./BottomNav";
 import { BrandHeader } from "./BrandHeader";
 import { ServiceBanner } from "./ServiceBanner";
 import { PracticeModeBanner, PracticeModeGuard, PracticeModePrompt } from "./PracticeMode";
@@ -25,6 +32,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const showHeader = !isAuthPage && !isChatThread;
   const showNav = !isAuthPage && !isChatThread;
 
+  if (providerHosted && showHeader) {
+    return <AuthGate><JobActionProvider>
+      <PracticeModeGuard role="rider" pathname={pathname} />
+      <PracticeModePrompt role="rider" />
+      <RiderWorkspace>
+        <PracticeModeBanner role="rider" />
+        <ServiceBanner />
+        <ActiveJourneyTracking />
+        <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate>
+      </RiderWorkspace>
+    </JobActionProvider></AuthGate>;
+  }
   return (
     <AuthGate>
       <JobActionProvider>
@@ -45,4 +64,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </JobActionProvider>
     </AuthGate>
   );
+}
+
+function RiderWorkspace({children}: {children: React.ReactNode}) {
+  const { pathname, tabs, hasUnread, hidden } = useRiderNav();
+  const { rider, refreshRider } = useAuth();
+  const network = useNetworkStatus();
+  const modules = useModules();
+  const items = [
+    ...tabs.filter(tab => tab.href !== "/account"),
+    ...(modules("buy.gas") ? [{href:"/fuel",label:"Fuel",icon:Fuel}] : []),
+    {href:"/business",label:"Business",icon:Settings2},
+    {href:"/help",label:"Help",icon:CircleHelp},
+  ].map(tab => ({
+    ...tab,
+    label: tab.href === "/chat" && hasUnread ? tab.label + " •" : tab.label,
+    active: pathname === tab.href || (tab.href !== "/" && pathname.startsWith(tab.href + "/")),
+  }));
+  return <ProviderZoneShell service="rider" items={items} nav={!hidden} availability={rider?.verified && isRiderProfileComplete(rider) ? {
+    online: !!rider.is_online,
+    lockedReason: network ? null : "Reconnect to change your availability.",
+    offlineNote: "Go online to receive new jobs.",
+    setOnline: async next => {
+      await api.setRiderOnline(next);
+      await refreshRider();
+      window.dispatchEvent(new Event("peebee-rider-availability"));
+    },
+  } : null}>
+    <main className={pathname === "/" ? "pv-main" : "pv-main pv-narrow"}>{children}</main>
+  </ProviderZoneShell>;
 }

@@ -38,3 +38,28 @@ test('a named row restores its exact workspace and membership from the picker UR
   assert.equal(query.toString(), 'service=merchant');
   assert.equal(chooseWorkspace(distinct, 'merchant', readWorkspaceChoice(query)), distinct[2]);
 });
+
+test("Account shows each enabled service once and keeps separate station roles", async () => {
+  const { businessSections } = await import("./business-sections");
+  const profile = {identity:{id:"me",name:"Owner",email:null,emailVerified:true,phoneVerified:false,hasPhoto:false},sections:[
+    { type:"merchant" as const, accounts:[{...accounts[2], fields:[]}] }
+  ]};
+  const directory = {
+    enabled:{merchant:true,gas:true,rider:true,studio:true,pharmacy:false,car:false,work:false,food:false,learn:false},
+    accounts:[
+      ...accounts,
+      {type:"gas",id:"o",membership:"manager",name:"Central",status:"active"},
+      {type:"gas",id:"a",membership:"attendant",name:"Central",status:"off_duty"},
+      {type:"studio",id:"s",membership:"owner",name:"Stories",status:"active"},
+      {type:"pharmacy",id:"p",membership:"owner",name:"Dispensary",status:"approved"},
+      {type:"rider",id:"me",membership:"rider",name:"Rider",status:"verified"},
+    ],
+    providerEnabled:true, discovery:{}
+  } as import("@peebee/shared/provider-workspaces").ProviderDirectory;
+  const result = businessSections(profile,directory);
+  assert.deepEqual(result.map(section=>section.type),["merchant","rider","gas","studio"]);
+  assert.deepEqual(result[2].accounts.map(a=>a.membership),["manager","attendant"]);
+  assert.equal(result[2].accounts[1].fields[0].value,"Off duty");
+  assert.equal(businessSections({...profile,sections:result},directory).length,4);
+  assert.equal(profile.sections.length,1);
+});

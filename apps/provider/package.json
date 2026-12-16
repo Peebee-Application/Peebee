@@ -10,23 +10,26 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@aws-amplify/ui-react-liveness": "^3.7.1",
     "@peebee/shared": "workspace:*",
+    "@simplewebauthn/browser": "13",
+    "aws-amplify": "^6.22.3",
+    "lucide-react": "^0.468.0",
     "next": "^16.4.6",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "lucide-react": "^0.468.0"
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "^1.20.19",
     "@types/node": "^22.10.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "autoprefixer": "^10.4.20",
     "eslint": "^9.17.0",
     "eslint-config-next": "^16.4.6",
-    "typescript": "^5.7.3",
-    "@opennextjs/cloudflare": "^1.20.19",
-    "wrangler": "^4.151.3",
-    "tailwindcss": "^3.4.17",
     "postcss": "^8.4.49",
-    "autoprefixer": "^10.4.20"
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "wrangler": "^4.151.3"
   }
 }

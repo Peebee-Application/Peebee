@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, ChevronRight, KeyRound, Pencil, Settings2, X } from "lucide-react";
 import type { AuthUser } from "@peebee/shared";
 import type { ProviderProfile, ProviderProfileAccount } from "@peebee/shared/provider-profile";
-import type { ProviderType } from "@peebee/shared/provider-workspaces";
+import type { ProviderDirectory, ProviderType } from "@peebee/shared/provider-workspaces";
 import { api, TOKEN_KEY } from "../../lib/api";
 import { SERVICE_META, initials, membershipLabel, statusChip, workspaceHref } from "./services";
+import { businessSections } from "../../lib/business-sections";
 import { StatusChip } from "./ui";
 
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -124,11 +125,15 @@ export function businessKind(type: ProviderType, account: ProviderProfileAccount
   if (type === "work") return account.fields.find(field => field.key === "kind")?.value === "Company" ? "Work business" : "Independent worker";
   if (type === "merchant") return "Merchant store";
   if (type === "food") return "Food business";
+  if (type === "car") return account.fields.find(field => field.key === "kind")?.value || "Car partner";
   if (type === "learn") {
     const kind = account.fields.find(field => field.key === "kind")?.value;
     return kind === "independent_tutor" ? "Independent tutor" : kind === "academy" ? "Academy" : kind === "college" ? "College" : kind === "training_centre" ? "Training centre" : "Learn school";
   }
-  return `${SERVICE_META[type].label} business`;
+  if (type === "gas") return "Fuel station";
+  if (type === "studio") return "Creator channel";
+  if (type === "pharmacy") return "Pharmacy";
+  return "Boda rider";
 }
 
 function BusinessCard({ type, account, onChanged }: { type: ProviderType; account: ProviderProfileAccount; onChanged: () => void }) {
@@ -139,7 +144,9 @@ function BusinessCard({ type, account, onChanged }: { type: ProviderType; accoun
   const meta = SERVICE_META[type]; const Icon = meta.icon;
   const shown = account.fields.filter(field => field.value && field.key !== "kind");
   // Learn: always show both switches (Available for chat and live, Accepting enrolment), even when the school filled every detail.
-  const learnSwitches = type === "learn" ? shown.filter(field => field.key === "availability" || field.key === "accepting") : [];
+  // Car: keep the ride-request availability and self-drive listing rows visible too.
+  const learnSwitches = type === "learn" ? shown.filter(field => field.key === "availability" || field.key === "accepting")
+    : type === "car" ? shown.filter(field => field.key === "availability" || field.key === "listings") : [];
   const facts = learnSwitches.length
     ? [...shown.filter(field => !learnSwitches.includes(field)).slice(0, Math.max(0, 5 - learnSwitches.length)), ...learnSwitches]
     : shown.slice(0, 5);
@@ -172,7 +179,7 @@ function BusinessCard({ type, account, onChanged }: { type: ProviderType; accoun
       <span className="pv-row-text"><strong>{account.name}</strong><small>{businessKind(type, account)} · {membershipLabel(account.membership)}</small></span>
       <StatusChip {...statusChip(account.status)} />
     </div>
-    {!editing ? <dl className="pv-facts">{facts.map(field => <div key={field.key}><dt>{field.label}</dt><dd>{field.value}</dd></div>)}</dl>
+    {!editing ? facts.length > 0 && <dl className="pv-facts">{facts.map(field => <div key={field.key}><dt>{field.label}</dt><dd>{field.value}</dd></div>)}</dl>
       : <form className="pv-profile-form" onSubmit={save}>
         {Object.keys(account.editable ?? {}).map(key => <label key={key} className="pv-field"><span>{SECTION_LABELS[type]?.[key] ?? EDITABLE_LABELS[key] ?? key}</span><input value={values[key] ?? ""} onChange={event => setValues(current => ({ ...current, [key]: event.target.value }))} required={!OPTIONAL_FIELDS.has(key)} minLength={OPTIONAL_FIELDS.has(key) ? undefined : 2} /></label>)}
         {error && <p role="alert" className="pv-alert">{error}</p>}
@@ -180,7 +187,7 @@ function BusinessCard({ type, account, onChanged }: { type: ProviderType; accoun
       </form>}
     {!editing && <div className="pv-actions pv-business-actions">
       {/* Opens the zone's Business settings (hours, photos and style, team, verification…) with this business selected. */}
-      <a className="pv-button pv-button--primary pv-button--sm" href={workspaceHref(type, ref, "/business")}><Settings2 size={16} aria-hidden />Manage business</a>
+      <a className="pv-button pv-button--primary pv-button--sm" href={workspaceHref(type, ref, type === "studio" ? "/profile" : type === "pharmacy" ? "/license" : "/business")}><Settings2 size={16} aria-hidden />{type === "studio" ? "Channel settings" : type === "pharmacy" ? "Manage licence" : "Manage business"}</a>
       {account.editable && <button type="button" className="pv-button pv-button--sm" onClick={() => setEditing(true)}><Pencil size={16} aria-hidden />Edit details</button>}
       <a className="pv-button pv-button--ghost pv-button--sm" href={workspaceHref(type, ref)}>Open<ChevronRight size={16} aria-hidden /></a>
     </div>}
@@ -188,14 +195,15 @@ function BusinessCard({ type, account, onChanged }: { type: ProviderType; accoun
 }
 
 /** Every business on this Provider profile, grouped by service (Merchant first), each with its own Manage action. */
-export function BusinessSections({ profile, onChanged }: { profile: ProviderProfile | null; onChanged: () => void }) {
+export function BusinessSections({ profile, directory, onChanged }: { directory: ProviderDirectory; profile: ProviderProfile | null; onChanged: () => void }) {
   useEffect(() => {
     if (!profile || !window.location.hash) return;
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "start" });
   }, [profile]);
   if (!profile) return <div className="pv-card pv-card--pad"><div className="pv-skeleton-row" /><div className="pv-skeleton-row" /></div>;
-  if (!profile.sections.length) return <p className="pv-card pv-empty-card">No businesses yet. <a className="pv-link" href="/onboarding">Become a provider</a></p>;
-  return <>{profile.sections.map(section => {
+  const sections = businessSections(profile, directory);
+  if (!sections.length) return <p className="pv-card pv-empty-card">No businesses yet. <a className="pv-link" href="/onboarding">Become a provider</a></p>;
+  return <>{sections.map(section => {
     const meta = SERVICE_META[section.type]; const Icon = meta.icon;
     return <section key={section.type} id={section.type} aria-labelledby={`pv-section-${section.type}`} className="pv-service-section">
       <h3 id={`pv-section-${section.type}`} className="pv-label pv-label--icon"><Icon size={14} aria-hidden />{meta.label}</h3>

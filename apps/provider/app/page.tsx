@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, ChevronDown, ChevronRight, CircleHelp, FileText, LogOut, Plus, Settings, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { PROVIDER_TYPES, type ProviderDirectory, type ProviderType } from "@peebee/shared/provider-workspaces";
 import { AccountLogin } from "@peebee/shared/account-login";
+import { PasskeyLogin } from "./components/PasskeyLogin";
 import { AccountGoogleButton } from "@peebee/shared/account-google";
 import { endServerPractice, discardPracticeSession, isUserVerified, PRACTICE_MODE_STORAGE_KEY, type AuthUser } from "@peebee/shared";
 import { prepareProviderIdentity } from "@peebee/shared/provider-path";
@@ -15,6 +16,7 @@ import { ProviderShell } from "./components/ProviderShell";
 import { FilterSearchBar } from "./components/FilterSearchBar";
 import { SERVICE_META, SERVICE_ORDER, accountsFor, definitionOf, initials, isProviderType, membershipLabel, serviceTone, statusChip, workspaceHref } from "./components/services";
 import { SkeletonRows, SkeletonTiles, StatusChip, StatusDot } from "./components/ui";
+import { businessSections } from "../lib/business-sections";
 import { ProfileCard, BusinessSections, useProviderProfile } from "./components/ProviderProfile";
 
 type Tab = "services" | "account";
@@ -116,7 +118,7 @@ export default function ProviderHome() {
     setToken(result.token);
     const next = new URLSearchParams(window.location.search).get("next");
     const destination = next?.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? new URL(next, window.location.origin) : null;
-    if (destination?.origin === window.location.origin && (destination.pathname === "/onboarding" || destination.pathname === "/settings" || PROVIDER_TYPES.some(type => destination.pathname.split("/")[1] === type.key))) {
+    if (destination?.origin === window.location.origin && (destination.pathname === "/onboarding" || destination.pathname === "/identity" || destination.pathname === "/settings" || PROVIDER_TYPES.some(type => destination.pathname.split("/")[1] === type.key))) {
       window.location.assign(destination.href);
       return;
     }
@@ -138,7 +140,7 @@ export default function ProviderHome() {
     description="One account for every service you provide on Peebee."
     login={async (identifier, password) => acceptSession(await api.providerLogin(identifier, password))}
     register={async input => acceptSession(await api.register({...input, role: "customer"}))}
-    renderGoogle={onNotice => <AccountGoogleButton signIn={googleSignIn} variant="pill" onNotice={onNotice} />} />;
+    renderGoogle={onNotice => <><PasskeyLogin accept={acceptSession} /><AccountGoogleButton signIn={googleSignIn} variant="pill" onNotice={onNotice} /></>} />;
 
   const loaded = !!directory && !!user;
   const selected = loaded ? view.service : null;
@@ -239,7 +241,7 @@ function WorkspaceDetail({ service, directory, initialChoice, onClose, onOpen }:
   const emptyCopy = directory.discovery[service] === "separate_login" ? "Fuel stations use a station code and PIN. Open the station workspace to connect your outlet."
     : directory.discovery[service] === "upgrade_pending" ? "Account lookup is being upgraded. You can check your account in its workspace."
     : service === "studio" ? "Open Creator Studio to set up your channel."
-    : "No linked account was found for this service. Open its workspace to complete your provider setup.";
+    : "Register your business or explore the service in practice mode.";
 
   return <div className="pv-detail-layer" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="pv-detail" role="dialog" aria-modal="false" aria-labelledby="pv-detail-title" tabIndex={-1} ref={panel}>
@@ -266,8 +268,7 @@ function WorkspaceDetail({ service, directory, initialChoice, onClose, onOpen }:
           <a className="pv-button pv-button--quiet pv-button--block" href={`/onboarding?service=${service}`}><Plus size={17} aria-hidden />{meta.addLabel}</a>
         </> : <>
           <p className="pv-card pv-empty-card">{emptyCopy}</p>
-          <a className="pv-button pv-button--ink pv-button--block" href={`/${service}`}>Open {meta.label.toLowerCase()} workspace<ArrowRight size={18} aria-hidden /></a>
-          <a className="pv-button pv-button--quiet pv-button--block" href={`/onboarding?service=${service}`}>Registration steps</a>
+          <a className="pv-button pv-button--ink pv-button--block" href={`/onboarding?service=${service}`}>Get started<ArrowRight size={18} aria-hidden /></a>
         </>}
         <div className="pv-disclosure">
           <button type="button" aria-expanded={showRequirements} aria-controls="pv-req" onClick={() => setShowRequirements(value => !value)}><FileText size={18} aria-hidden /><span>Registration requirements</span><ChevronDown size={18} aria-hidden className="pv-disclosure-icon" /></button>
@@ -281,7 +282,7 @@ function WorkspaceDetail({ service, directory, initialChoice, onClose, onOpen }:
 function AccountView({ user, directory, busy, onRefresh, onSignOut }: { user: AuthUser; directory: ProviderDirectory; busy: boolean; onRefresh: () => void; onSignOut: () => void; onOpen: (key: ProviderType) => void }) {
   const verified = isUserVerified(user);
   const { profile, error: profileError, reload } = useProviderProfile();
-  const count = profile ? profile.sections.reduce((total, section) => total + section.accounts.length, 0) : directory.accounts.length;
+  const count = profile ? businessSections(profile, directory).reduce((total, section) => total + section.accounts.length, 0) : directory.accounts.length;
   // Account lives only here: the person (name and photo, never a phone number), then every business they run.
   // Desktop: the profile across the top, then the businesses (main) beside verification and settings (side).
   return <div className="pv-stack pv-account">
@@ -291,7 +292,7 @@ function AccountView({ user, directory, busy, onRefresh, onSignOut }: { user: Au
     <div className="pv-cols-main-side">
       <section aria-labelledby="pv-businesses" className="pv-col">
         <div className="pv-section-head"><h2 id="pv-businesses" className="pv-section-title">Your businesses</h2><span className="pv-muted">{count} {count === 1 ? "business" : "businesses"}</span></div>
-        <BusinessSections profile={profile} onChanged={reload} />
+        <BusinessSections directory={directory} profile={profile} onChanged={reload} />
         <Link className="pv-card pv-row" href="/onboarding"><span className="pv-well"><Plus size={20} aria-hidden /></span><span className="pv-row-text"><strong>Add a business</strong><small>Register for another service with this account</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
       </section>
       <aside aria-label="Account settings" className="pv-col">
@@ -301,6 +302,7 @@ function AccountView({ user, directory, busy, onRefresh, onSignOut }: { user: Au
           <StatusChip label={verified ? "Verified" : "Action needed"} tone={verified ? "approved" : "pending"} /><ChevronRight size={18} aria-hidden className="pv-chevron" />
         </Link>
         <div className="pv-card pv-rows">
+          <a href="/identity" className="pv-row"><span className="pv-well"><ShieldCheck size={20} aria-hidden /></span><span className="pv-row-text"><strong>Provider identity</strong><small>ID, live selfie and passkeys</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></a>
           <Link href="/settings" className="pv-row"><span className="pv-well"><Settings size={20} aria-hidden /></span><span className="pv-row-text"><strong>Settings</strong><small>Appearance, language and notifications</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
           <Link href="/help" className="pv-row"><span className="pv-well"><CircleHelp size={20} aria-hidden /></span><span className="pv-row-text"><strong>Help &amp; support</strong></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
           <button type="button" className="pv-row" disabled={busy} onClick={onRefresh}><span className="pv-well"><RefreshCw size={20} aria-hidden /></span><span className="pv-row-text"><strong>Refresh businesses</strong></span></button>

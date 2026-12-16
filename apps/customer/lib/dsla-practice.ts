@@ -1,0 +1,101 @@
+// Browser-memory walkthrough only. No real membership, transfers, credit or account data.
+export type Rules = { sharePrice: number; months: number; loanMultiple: number; interest: number };
+export type Role = "member" | "admin";
+type Loan = { amount: number; state: "requested" | "approved" | "issued" | "repayment-pending" | "settled" };
+type Payout = { name: string; shares: number; amount: number };
+type ShareOut = { cycle: number; total: number; payouts: Payout[] };
+export type DsLaGroup = {
+  id: string; name: string; rules: Rules; members: string[]; admins: string[];
+  invites: string[]; cycle: number; phase: "open" | "ended" | "shared";
+  holdings: Record<string, number>; balance: number; pendingShares: number;
+  loan?: Loan; history: ShareOut[]; ledger: string[];
+};
+export type DsLaAction =
+  | { type: "invite" | "approve-invite" | "decline-invite" | "appoint-admin"; name: string }
+  | { type: "buy-shares"; shares: number }
+  | { type: "request-loan"; amount: number }
+  | { type: "confirm-shares" | "approve-loan" | "decline-loan" | "issue-loan" | "record-repayment" | "confirm-repayment" | "end-cycle" | "share-out" | "start-cycle" };
+
+export const ME = "Amina";
+export const PRACTICE_FRIENDS = ["Nina", "Joan", "Isaac"];
+export const ugx = (amount: number) => `UGX ${amount.toLocaleString("en-UG")}`;
+export const loanDue = (amount: number, rules: Rules) => amount + Math.round(amount * rules.interest / 100);
+export const loanLimit = (group: DsLaGroup) => Math.min(group.balance, (group.holdings[ME] ?? 0) * group.rules.sharePrice * group.rules.loanMultiple);
+
+export function newGroup(id: string, name: string, rules: Rules): DsLaGroup {
+  return { id, name, rules, members: [ME], admins: [ME], invites: [], cycle: 1, phase: "open", holdings: {}, balance: 0, pendingShares: 0, history: [], ledger: [] };
+}
+
+export function initialGroups(): DsLaGroup[] {
+  const group = newGroup("katabi", "Katabi Neighbours Circle", { sharePrice: 10_000, months: 9, loanMultiple: 2, interest: 10 });
+  return [{ ...group, members: [ME, "Daniel"], holdings: { [ME]: 4, Daniel: 2 }, balance: 60_000, ledger: ["Opening savings: 6 confirmed shares."] }];
+}
+
+export function canShareOut(group: DsLaGroup) {
+  return group.phase === "ended" && !group.pendingShares && (!group.loan || group.loan.state === "settled")
+    && Object.values(group.holdings).some(shares => shares > 0);
+}
+
+// Whole shillings. Allocate rounding remainders by fractional entitlement, then by name.
+export function previewShareOut(group: DsLaGroup): Payout[] {
+  const amounts = Object.entries(group.holdings).filter(([, shares]) => shares > 0);
+  const totalShares = amounts.reduce((total, [, shares]) => total + shares, 0);
+  if (totalShares === 0) return [];
+  const payouts = amounts.map(([name, shares]) => ({
+    name, shares, amount: Math.floor(group.balance * shares / totalShares), remainder: (group.balance * shares) % totalShares,
+  })).sort((a, b) => b.remainder - a.remainder || a.name.localeCompare(b.name));
+  const remaining = group.balance - payouts.reduce((total, row) => total + row.amount, 0);
+  return payouts.map(({ name, shares, amount }, i) => ({ name, shares, amount: amount + Number(i < remaining) }));
+}
+
+export function applyAction(g: DsLaGroup, role: Role, a: DsLaAction): DsLaGroup {
+  const admin = role === "admin" && g.admins.includes(ME);
+  const member = g.members.includes(ME);
+  const open = g.phase === "open";
+  const loan = g.loan;
+  const log = (change: Partial<DsLaGroup>, entry: string) => ({ ...g, ...change, ledger: [...g.ledger, entry] });
+  switch (a.type) {
+    case "invite":
+      return member && PRACTICE_FRIENDS.includes(a.name) && !g.members.includes(a.name) && !g.invites.includes(a.name)
+        ? { ...g, invites: [...g.invites, a.name] } : g;
+    case "approve-invite":
+      return admin && g.invites.includes(a.name) && !g.members.includes(a.name)
+        ? { ...g, invites: g.invites.filter(name => name !== a.name), members: [...g.members, a.name] } : g;
+    case "decline-invite":
+      return admin ? { ...g, invites: g.invites.filter(name => name !== a.name) } : g;
+    case "appoint-admin":
+      return admin && g.members.includes(a.name) && !g.admins.includes(a.name)
+        ? { ...g, admins: [...g.admins, a.name] } : g;
+    case "buy-shares":
+      return member && open && !g.pendingShares && Number.isInteger(a.shares) && a.shares >= 1 && a.shares <= 3
+        ? { ...g, pendingShares: a.shares } : g;
+    case "confirm-shares":
+      return admin && g.phase !== "shared" && g.pendingShares > 0
+        ? log({ balance: g.balance + g.pendingShares * g.rules.sharePrice, holdings: { ...g.holdings, [ME]: (g.holdings[ME] ?? 0) + g.pendingShares }, pendingShares: 0 }, `Share purchase confirmed: ${ugx(g.pendingShares * g.rules.sharePrice)}.`) : g;
+    case "request-loan":
+      return member && open && (!loan || loan.state === "settled") && Number.isSafeInteger(a.amount) && a.amount > 0 && a.amount <= loanLimit(g)
+        ? { ...g, loan: { amount: a.amount, state: "requested" } } : g;
+    case "approve-loan":
+      return admin && open && loan?.state === "requested" && loan.amount <= loanLimit(g)
+        ? { ...g, loan: { ...loan, state: "approved" } } : g;
+    case "decline-loan":
+      return admin && (loan?.state === "requested" || loan?.state === "approved") ? { ...g, loan: undefined } : g;
+    case "issue-loan":
+      return admin && open && loan?.state === "approved" && loan.amount <= loanLimit(g)
+        ? log({ loan: { ...loan, state: "issued" }, balance: g.balance - loan.amount }, `Loan release confirmed: ${ugx(loan.amount)}.`) : g;
+    case "record-repayment":
+      return member && loan?.state === "issued" ? { ...g, loan: { ...loan, state: "repayment-pending" } } : g;
+    case "confirm-repayment":
+      return admin && loan?.state === "repayment-pending"
+        ? log({ loan: { ...loan, state: "settled" }, balance: g.balance + loanDue(loan.amount, g.rules) }, `Repayment confirmed: ${ugx(loanDue(loan.amount, g.rules))}.`) : g;
+    case "end-cycle":
+      return admin && open && (!loan || loan.state === "settled" || loan.state === "issued" || loan.state === "repayment-pending")
+        ? { ...g, phase: "ended" } : g;
+    case "share-out":
+      return admin && canShareOut(g)
+        ? log({ phase: "shared", balance: 0, history: [...g.history, { cycle: g.cycle, total: g.balance, payouts: previewShareOut(g) }] }, `Cycle ${g.cycle} share-out confirmed: ${ugx(g.balance)}.`) : g;
+    case "start-cycle":
+      return admin && g.phase === "shared"
+        ? { ...g, cycle: g.cycle + 1, phase: "open", holdings: {}, balance: 0, pendingShares: 0, loan: undefined, ledger: [] } : g;
+  }
+}

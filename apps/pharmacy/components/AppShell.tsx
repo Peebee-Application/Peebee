@@ -9,10 +9,14 @@ import { MODULE_ROUTES } from "../lib/module-routes";
 import { useModules } from "../lib/modules";
 import { useAuth } from "../lib/auth-context";
 import { useResolvedTheme } from "../lib/theme";
-import { BottomNav } from "./BottomNav";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ProviderZoneShell } from "@peebee/shared/provider-zone-shell";
+import { CircleHelp } from "lucide-react";
+import { filterByModule } from "../lib/modules";
+import { ALL_TABS, BottomNav } from "./BottomNav";
 import { BrandLogo } from "./BrandLogo";
 
-export function AppShell({ children }: { children: any }) {
+export function AppShell({ children }: { children: React.ReactNode }) {
   const { pharmacy, pharmacist, toggleOpen, ready } = useAuth();
   const pathname = usePathname();
   const moduleOn = useModules();
@@ -29,6 +33,15 @@ export function AppShell({ children }: { children: any }) {
   if (isPublicPage) return <main className="mx-auto max-w-lg px-4 pt-4">{children}</main>;
   if (!ready || !pharmacist) return null;
 
+  if (providerHosted) {
+    const tabs = [...filterByModule(ALL_TABS, moduleOn), { href: "/help", label: "Help", icon: CircleHelp }];
+    const items = tabs.map(tab => ({ ...tab, active: pathname === tab.href || (tab.href !== "/" && pathname.startsWith(tab.href + "/")) }));
+    return <ProviderZoneShell service="pharmacy" context={pharmacy?.name} items={items}>
+      <main className={pathname === "/" ? "pz-page" : "pz-page pz-narrow"}>
+        <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate>
+      </main>
+    </ProviderZoneShell>;
+  }
   const open = !!pharmacy?.isOpen;
 
   return (

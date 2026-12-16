@@ -91,8 +91,8 @@ export default function PharmacyWalletPage() {
                 <p className="text-lg font-bold text-ink">{tx.title}</p>
                 <p className="text-base text-ink-500">{tx.time}</p>
               </div>
-              <span className={`shrink-0 font-mono text-lg font-black ${tx.type === "credit" ? "text-green-600" : "text-ink-500"}`}>
-                {tx.amt > 0 ? `+${ugx(tx.amt)}` : ugx(tx.amt)}
+              <span className={`shrink-0 font-mono text-lg font-black ${tx.type === "credit" ? "text-green-600" : "text-red-600"}`}>
+                {tx.amt > 0 ? "+" : "-"}{ugx(Math.abs(tx.amt))}
               </span>
             </div>
           ))}

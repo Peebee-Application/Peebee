@@ -545,6 +545,16 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
   }
 
   return {
+    pharmacyStores: () => request<{ stores: Array<{ id:string; name:string; business:string; store:string; approval:string|null; review:string|null; feedback:string|null }> }>("/v1/pharmacy/applications"),
+    submitPharmacyLicence: (body:FormData) => request<{ok:true}>("/v1/pharmacy/applications",{method:"POST",body}),
+    pharmacyReviewQueue: () => request<{ applications: Array<{id:string; name:string; address:string; business:string; licence_number:string; submitted_at:string}> }>("/v1/pharmacy/admin/applications"),
+    reviewPharmacyLicence: (id:string, decision:"approved"|"returned", feedback?:string) =>
+      request<{ok:true}>("/v1/pharmacy/admin/applications/"+encodeURIComponent(id), {method:"POST", body:JSON.stringify({decision,feedback})}),
+    async pharmacyLicencePhoto(id:string) {
+      const response = await f(root+"/v1/pharmacy/admin/applications/"+encodeURIComponent(id)+"/photo", {headers:authHeaders(),cache:"no-store"});
+      if (!response.ok) throw new Error("Could not load the licence photo.");
+      return response.blob();
+    },
     providerAccounts: () => request<import('./provider-workspaces.js').ProviderDirectory>('/v1/providers/accounts'),
     /** The one Provider profile: identity (never a phone number) plus each service's onboarding details. */
     providerProfile: () => request<import('./provider-profile.js').ProviderProfile>('/v1/providers/profile'),
@@ -2510,6 +2520,13 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async reviewPickup(id:string,action:"platform"|"return_store"|"proportional"|"item_discount"){
       return request<{ok:boolean}>("/v1/admin/settings/bundle-issues/"+id,{method:"POST",body:JSON.stringify({action})});
     },
+    getProviderIdentity: (sandbox=false) => request<{
+      settings: Record<string, string | boolean | number | string[]>;
+      ready: boolean; world: string; configured: {veriff:boolean;aws:boolean}; cost:number;
+      checks: {id:string;user_id:string;name:string;kind:string;vendor:string;state:string;reason:string|null;flag:string|null;created_at:number}[];
+    }>("/v1/admin/settings/provider-identity"+(sandbox?"?sandbox=1":"")),
+    saveProviderIdentity: (settings: Record<string,unknown>) => request<{ok:boolean}>("/v1/admin/settings/provider-identity",{method:"PUT",body:JSON.stringify(settings)}),
+    reviewProviderIdentity: (id:string,action:string,note:string,sandbox=false) => request<{ok:boolean}>("/v1/admin/settings/provider-identity/"+encodeURIComponent(id)+(sandbox?"?sandbox=1":""),{method:"POST",body:JSON.stringify({action,note})}),
     async getSettings() {
       const res = await request<{ settings: DeliverySettings }>("/v1/settings");
       const available = res.settings.modules?.available;
