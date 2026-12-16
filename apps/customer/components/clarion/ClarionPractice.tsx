@@ -3,6 +3,7 @@
 import { Check, ChevronRight, FlaskConical, MapPin, Plus, UsersRound } from "lucide-react";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { CLARION_SECTIONS, type ClarionSection } from "../../lib/clarion-nav";
+import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { DsLaPractice } from "./DsLaPractice";
 import { initialGroups, type DsLaGroup } from "../../lib/dsla-practice";
 import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, type DemoAction, type DemoListing } from "./clarion-practice-data";
@@ -61,6 +62,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   published: DemoListing[];
   setPublished: Dispatch<SetStateAction<DemoListing[]>>;
 }) {
+  const review = useClarionPracticeReview();
   const [opened, setOpened] = useState<DemoListing | null>(null);
   const [action, setAction] = useState<DemoAction | null>(null);
   const [amount, setAmount] = useState(10_000);
@@ -76,7 +78,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     setOpened(listing); setAction(null); setAmount(10_000); setFeedback("");
   }
 
-  function confirm() {
+  function complete() {
     if (!opened || !action || responses[opened.id]?.[action]) return;
     setResponses(current => {
       if (current[opened.id]?.[action]) return current;
@@ -84,6 +86,20 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     });
     setFeedback(DEMO_ACTIONS[action].done);
     setAction(null);
+  }
+
+  function confirm() {
+    if (!opened || !action || responses[opened.id]?.[action]) return;
+    if (action === "give" || action === "paid") {
+      review({
+        type: "payment", name: opened.title,
+        purpose: action === "paid" ? "First month of practice membership" : opened.section === "campaigns" ? "Campaign support" : "Project donation",
+        amount: action === "paid" ? 10_000 : amount,
+        onConfirm: complete,
+      });
+    } else if (action === "sign") {
+      review({ type: "signature", name: opened.title, description: opened.summary, onConfirm: complete });
+    } else complete();
   }
 
   function publish() {
@@ -141,7 +157,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
                 </div>
               ) : <p className="text-sm text-ink-500">{action === "paid" ? "Example dues: UGX 10,000 per month. No payment or subscription is created." : "This uses a fictional participant. No name, contact details or invitation is sent."}</p>}
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={primary} onClick={confirm}>{DEMO_ACTIONS[action].confirm}</button>
+                <button type="button" className={primary} onClick={confirm}>{action === "give" || action === "paid" ? "Continue to checkout" : action === "sign" ? "Review signature" : DEMO_ACTIONS[action].confirm}</button>
                 <button type="button" className={secondary} onClick={() => setAction(null)}>Cancel</button>
               </div>
             </div>
@@ -149,7 +165,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
             <div className="flex flex-wrap gap-2">
               {opened.actions.map(kind => responses[opened.id]?.[kind]
                 ? <span key={kind} className={`inline-flex items-center gap-1 ${chip}`}><Check size={14} aria-hidden />{DEMO_ACTIONS[kind].selected}</span>
-                : <button type="button" key={kind} className={primary} onClick={() => { setFeedback(""); setAction(kind); }}>{DEMO_ACTIONS[kind].label}</button>
+                : <button type="button" key={kind} className={primary} onClick={() => { setFeedback(""); setAction(kind); }}>{kind === "give" && opened.section === "campaigns" ? "Support with a contribution" : DEMO_ACTIONS[kind].label}</button>
               )}
             </div>
           )}
@@ -169,7 +185,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
                     <ChevronRight size={18} className="mt-1 shrink-0 text-ink-500" aria-hidden />
                   </span>
                   <span className="my-2 block text-sm text-ink-500">{listing.area} · {listing.summary}</span>
-                  <span className="block text-xs font-semibold text-ink">{listing.actions.map(kind => DEMO_ACTIONS[kind].label).join(" · ")}</span>
+                  <span className="block text-xs font-semibold text-ink">{listing.actions.map(kind => kind === "give" && listing.section === "campaigns" ? "Support with a contribution" : DEMO_ACTIONS[kind].label).join(" · ")}</span>
                 </button>
               </li>
             ))}

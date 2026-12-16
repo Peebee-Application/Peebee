@@ -118,14 +118,41 @@ try {
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
   await page.getByRole("button", { name: "Try a donation", exact: true }).click();
   await page.getByRole("button", { name: "UGX 25,000", exact: true }).click();
-  await page.getByRole("button", { name: "Confirm practice donation", exact: true }).click();
+  async function checkout(purpose, total, { cancel = false, mobile = false } = {}) {
+    const screen = page.getByRole("region", { name: "Practice checkout", exact: true });
+    await screen.getByRole("heading", { name: "Checkout", exact: true }).waitFor();
+    await screen.getByText(purpose, { exact: true }).waitFor();
+    await screen.getByText(total, { exact: true }).waitFor();
+    await screen.getByRole("radio", { name: "Wallet", exact: true }).waitFor();
+    if (mobile) {
+      await screen.getByText("Mobile Money", { exact: true }).click();
+      assert.equal(await screen.getByRole("radio", { name: "Mobile Money", exact: true }).isChecked(), true);
+    }
+    const primary = dock.getByRole("button", { name: /^Slide to confirm: Pay in Practice/ });
+    await primary.waitFor();
+    if (cancel) await dock.getByRole("button", { name: "Cancel confirmation", exact: true }).click();
+    else await primary.press("Enter");
+    await screen.waitFor({ state: "hidden" });
+  }
+  await page.getByRole("button", { name: "Continue to checkout", exact: true }).click();
+  await checkout("Project donation", "UGX 25,000", { cancel: true });
+  await page.getByText("UGX 2,450,000", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Continue to checkout", exact: true }).click();
+  await checkout("Project donation", "UGX 25,000", { mobile: true });
   await page.getByText("Practice donation complete.", { exact: true }).waitFor();
   await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
 
   await selectClarion("Petitions");
   await page.getByRole("button", { name: /Saturday hours for the library/ }).click();
   await page.getByRole("button", { name: "Sign the petition", exact: true }).click();
-  await page.getByRole("button", { name: "Confirm practice signature", exact: true }).click();
+  await page.getByRole("button", { name: "Review signature", exact: true }).click();
+  const signing = page.getByRole("region", { name: "Practice signing", exact: true });
+  await signing.getByRole("heading", { name: "Review and sign", exact: true }).waitFor();
+  await signing.getByRole("heading", { name: "Saturday hours for the library", exact: true }).waitFor();
+  assert.equal(await signing.getByRole("radio").count(), 0);
+  assert.equal(await signing.getByText("Total", { exact: true }).count(), 0);
+  await dock.getByRole("button", { name: /^Slide to confirm: Sign petition/ }).press("Enter");
+  await signing.waitFor({ state: "hidden" });
   await page.getByText("79 signatures", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Sign the petition", exact: true }).count(), 0);
   await selectClarion("Campaigns");
@@ -137,6 +164,10 @@ try {
   await page.getByRole("button", { name: "Volunteer", exact: true }).click();
   await page.getByRole("button", { name: "Confirm practice sign-up", exact: true }).click();
   await page.getByText("Practice volunteer sign-up saved.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Support with a contribution", exact: true }).click();
+  await page.getByRole("button", { name: "Continue to checkout", exact: true }).click();
+  await checkout("Campaign support", "UGX 10,000");
+  await page.getByText("Practice donation complete.", { exact: true }).waitFor();
 
   await selectClarion("Groups");
   await page.getByRole("button", { name: /Entebbe Community Growers/ }).click();
@@ -146,7 +177,8 @@ try {
   await page.getByRole("button", { name: "Back to examples", exact: true }).click();
   await page.getByRole("button", { name: /Entebbe Skills Circle/ }).click();
   await page.getByRole("button", { name: "Try paid membership", exact: true }).click();
-  await page.getByRole("button", { name: "Confirm practice paid membership", exact: true }).click();
+  await page.getByRole("button", { name: "Continue to checkout", exact: true }).click();
+  await checkout("First month of practice membership", "UGX 10,000");
   await page.getByText("Practice paid membership active. No charge was made.", { exact: true }).waitFor();
 
   await selectClarion("DSLAs", "DSLAs", "dsla");
@@ -172,7 +204,8 @@ try {
 
   await command("Member view").click();
   await command("2 shares").click();
-  await command("Record share purchase: UGX 20,000").click();
+  await command("Pay for shares: UGX 20,000").click();
+  await checkout("DSLA share purchase", "UGX 20,000");
   await page.getByText("Share purchase awaiting confirmation: UGX 20,000").waitFor();
   await page.getByText("Group balance: UGX 60,000 · Your confirmed shares: 4").waitFor();
   await command("Simulate admin view").click();
@@ -191,7 +224,8 @@ try {
   await page.getByText("Resolve pending shares and loans before sharing out.").waitFor();
   assert.equal(await command("Preview share-out").count(), 0);
   await command("Member view").click();
-  await command("Record repayment: UGX 22,000").click();
+  await command("Repay loan: UGX 22,000").click();
+  await checkout("DSLA loan repayment", "UGX 22,000");
   await command("Simulate admin view").click();
   await command("Confirm repayment").click();
   await command("Preview share-out").click();

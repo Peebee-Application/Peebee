@@ -11,6 +11,7 @@ import { CLARION_SECTIONS, clarionSectionForPath, type ClarionSection } from "..
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { CauseCard } from "../channels/CauseCard";
 import { ClarionPractice } from "./ClarionPractice";
+import { ClarionPracticeReviewProvider } from "./ClarionPracticeReview";
 
 type Projects = { status: "loading" | "unavailable" } | { status: "ready"; causes: CauseView[] };
 
@@ -31,8 +32,8 @@ export function ClarionHome() {
   const onHome = pathname === "/clarion" || pathname === "/clarion/";
   const title = onHome ? "Clarion" : CLARION_SECTIONS.find(item => item.id === section)!.label;
   const practice = useSyncExternalStore<boolean | null>(subscribePracticeDocument, isCustomerUiPractice, () => null);
-  return (
-    <div className="space-y-5 px-5 pb-8 pt-6">
+  const introduction = (
+    <>
       <h1 className="page-title">{title}</h1>
       {onHome && (
         <nav aria-label="Explore Clarion" className="grid grid-cols-3 gap-3 min-[420px]:grid-cols-5">
@@ -46,8 +47,15 @@ export function ClarionHome() {
           ))}
         </nav>
       )}
-      {practice === null ? null : practice ? <ClarionPractice section={section} /> :
-        section === "projects" ? <ClarionProjects /> : <ClarionEmptySection section={section} />}
+    </>
+  );
+  return (
+    <div className="space-y-5 px-5 pb-8 pt-6">
+      {practice ? (
+        <ClarionPracticeReviewProvider>{introduction}<ClarionPractice section={section} /></ClarionPracticeReviewProvider>
+      ) : (
+        <>{introduction}{practice === null ? null : section === "projects" ? <ClarionProjects /> : <ClarionEmptySection section={section} />}</>
+      )}
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { Select } from "@peebee/shared/select";
 
 import type { CardInput, CustomerWalletSummary, OrderDetail, PaymentNextAction, PaymentOptions, WalletShareReceived } from "@peebee/shared";
 import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel, safeHttpsUrl } from "@peebee/shared";
-import { Banknote, CreditCard, Smartphone, Wallet } from "lucide-react";
+import { CHECKOUT_METHODS, CheckoutMethodCards, type CheckoutMethod } from "../../../../components/CheckoutMethodCards";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -26,14 +26,8 @@ function afterPay(id: string, ticketId?: string | null) {
   try { return sessionStorage.getItem(payReturnKey(id)) || fallback; } catch { return fallback; }
 }
 
-type Method = "mobile_money" | "card" | "wallet" | "cash";
+type Method = CheckoutMethod;
 type Quote = Awaited<ReturnType<typeof api.getOrderCheckout>>;
-const METHODS = [
-  { id: "mobile_money", label: "Mobile Money", icon: Smartphone },
-  { id: "card", label: "Card", icon: CreditCard },
-  { id: "wallet", label: "Wallet", icon: Wallet },
-  { id: "cash", label: "Cash", icon: Banknote },
-] as const;
 
 export default function PaymentPage() {
   const { id } = useParams<{ id: string }>();
@@ -160,7 +154,7 @@ export default function PaymentPage() {
   const ready = !pending && (payFirst || (detail?.order.stage === "Match" && !!detail.order.rider_id
     && (combinedStops.length < 2 || combinedStops.every((stop) => stop.stage === "Match"))));
   const waitingForRider = !!detail && !payFirst && !detail.order.rider_id && ["Create", "Match"].includes(detail.order.stage);
-  const methods = METHODS.filter((m) => (m.id !== "cash" || !payFirst) && (m.id !== "card" || cardAvailable));
+  const methods = CHECKOUT_METHODS.filter((m) => (m.id !== "cash" || !payFirst) && (m.id !== "card" || cardAvailable));
   const insufficient = method === "wallet" && selectedWallet?.balance != null && amount != null && selectedWallet.balance < amount;
   const disabled = busy || !!cardStep || (method === "cash" && !!cashBlocked) || !online || !ready || amount == null ||
     (method === "mobile_money" && !network) ||
@@ -242,16 +236,7 @@ export default function PaymentPage() {
       {detail && !detail.order.rider_id && payFirst && (
         <p className="rounded-xl bg-gold/10 p-3 text-sm leading-6 text-ink">{detail.order.is_ride ? "Pay now. Your money is held safely, and the first rider to take your ride heads to you. If nobody does, you are refunded." : "Pay now. We\u2019ll assign your riders and matatu for same-day delivery."}</p>
       )}
-      <fieldset disabled={busy || pending} className={`grid gap-2 ${methods.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
-        <legend className="sr-only">Payment method</legend>
-        {methods.map(({ id: value, label, icon: Icon }) => (
-          <label key={value} className={`select-card relative min-h-24 items-center !px-1.5 justify-center gap-2 text-center ${value === "cash" && cashBlocked ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${method === value ? "is-on" : ""}`}>
-            <input type="radio" name="payment-method" value={value} checked={method === value} disabled={value === "cash" && !!cashBlocked} aria-describedby={value === "cash" && cashBlocked ? "cash-blocked" : undefined} onChange={() => setMethod(value)} className="sr-only peer" />
-            <Icon className="select-card__icon h-6 w-6" aria-hidden />
-            <span className="select-card__title text-sm text-ink">{label}</span>
-          </label>
-        ))}
-      </fieldset>
+      <CheckoutMethodCards methods={methods} method={method} onChange={setMethod} disabled={busy || pending} cashBlocked={cashBlocked} />
       {cashBlocked && <p id="cash-blocked" className="-mt-2 text-sm text-ink-500">{cashBlocked}</p>}
       {quote?.offer && (quote.offer.discount > 0 || quote.offer.cashback > 0) && (
         <p className="rounded-xl bg-gold/10 p-3 text-sm leading-6 text-ink">

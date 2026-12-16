@@ -42,7 +42,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
     organizer: "Lakeshore Neighbours", area: "Entebbe", supporters: 24,
     summary: "Try reserving a spot on the planning call or signing up for the cleanup crew.",
     update: "The sample planning call is on Friday at 6 p.m. No real invitation will be sent.",
-    actions: ["rsvp", "volunteer"],
+    actions: ["rsvp", "volunteer", "give"],
   },
   {
     id: "garden", section: "groups", tag: "Free membership", title: "Entebbe Community Growers",

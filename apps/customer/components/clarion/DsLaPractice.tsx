@@ -1,5 +1,6 @@
 "use client";
 
+import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { ChevronRight, LockKeyhole, Plus } from "lucide-react";
 import { useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { applyAction, canShareOut, loanDue, loanLimit, ME, newGroup, PRACTICE_FRIENDS, previewShareOut, ugx, type DsLaAction, type DsLaGroup, type Role } from "../../lib/dsla-practice";
@@ -73,6 +74,7 @@ function Choice({ name, label, options }: { name: string; label: string; options
 }
 
 function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void; act: (role: Role, action: DsLaAction) => void }) {
+  const review = useClarionPracticeReview();
   const [role, setRole] = useState<Role>("member");
   const [shares, setShares] = useState(1);
   const [preview, setPreview] = useState(false);
@@ -128,7 +130,7 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
           <div className="filter-bar" role="group" aria-label="Shares to buy this meeting">
             {[1, 2, 3].map(n => <button type="button" key={n} aria-pressed={n === shares} onClick={() => setShares(n)}>{n} {n === 1 ? "share" : "shares"}</button>)}
           </div>
-          <button type="button" className={primary} onClick={() => send({ type: "buy-shares", shares })}>Record share purchase: {ugx(shares * g.rules.sharePrice)}</button>
+          <button type="button" className={primary} onClick={() => review({ type: "payment", name: g.name, purpose: "DSLA share purchase", description: `${shares} ${shares === 1 ? "share" : "shares"} at ${ugx(g.rules.sharePrice)} each · Cycle ${g.cycle}`, amount: shares * g.rules.sharePrice, onConfirm: () => send({ type: "buy-shares", shares }) })}>Pay for shares: {ugx(shares * g.rules.sharePrice)}</button>
         </>}
         {g.pendingShares > 0 && <>
           <p role="status" className="text-sm text-ink">Share purchase awaiting confirmation: {ugx(g.pendingShares * g.rules.sharePrice)}</p>
@@ -142,7 +144,7 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
           {admin && loan?.state === "requested" && <button type="button" className={primary} onClick={() => send({ type: "approve-loan" })}>Approve practice loan</button>}
           {admin && (loan?.state === "requested" || loan?.state === "approved") && <button type="button" className={secondary} onClick={() => send({ type: "decline-loan" })}>Decline practice loan</button>}
           {admin && loan?.state === "approved" && <button type="button" className={primary} onClick={() => send({ type: "issue-loan" })}>Confirm loan release</button>}
-          {!admin && loan?.state === "issued" && <button type="button" className={secondary} onClick={() => send({ type: "record-repayment" })}>Record repayment: {ugx(loanDue(loan.amount, g.rules))}</button>}
+          {!admin && loan?.state === "issued" && <button type="button" className={secondary} onClick={() => review({ type: "payment", name: g.name, purpose: "DSLA loan repayment", description: `Principal ${ugx(loan.amount)} plus ${ugx(loanDue(loan.amount, g.rules) - loan.amount)} interest`, amount: loanDue(loan.amount, g.rules), onConfirm: () => send({ type: "record-repayment" }) })}>Repay loan: {ugx(loanDue(loan.amount, g.rules))}</button>}
           {admin && loan?.state === "repayment-pending" && <button type="button" className={primary} onClick={() => send({ type: "confirm-repayment" })}>Confirm repayment</button>}
         </div>
         {!!g.ledger.length && <ol aria-label="Confirmed ledger entries" className="space-y-1 border-t border-[var(--border-faint)] pt-3 text-sm text-ink-500">{g.ledger.map((entry, i) => <li key={i}>{entry}</li>)}</ol>}
