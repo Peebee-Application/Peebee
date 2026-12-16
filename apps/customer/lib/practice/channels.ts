@@ -6,7 +6,7 @@ const now = () => new Date().toISOString();
 const id = (kind: string) => `practice-${kind}-${crypto.randomUUID()}`;
 
 export function sampleCause(): CauseView {
-  return { id: "practice-cause", slug: "practice-library", title: "Entebbe community library", story: "A fictional cause for exploring contributions and updates.", coverUrl: "/home-screensaver/learn.webp", beneficiary: "Sample community library", goalUgx: 1000000, raisedUgx: 350000, percent: 35, donorCount: 7, endsAt: new Date(Date.now() + 14 * 86400000).toISOString(), daysLeft: 14, status: "active", fundingMode: "keep", publishedAt: now(), channel: { handle: "amina-practice", displayName: "Amina's Entebbe", avatarUrl: null, verified: true }, updates: [], donors: [], releasedUgx: 0, refundedUgx: 0, releasableUgx: 350000 };
+  return { id: "practice-cause", slug: "practice-library", title: "Entebbe community library", story: "A fictional cause for exploring contributions and updates.", coverUrl: "/home-screensaver/learn.webp", beneficiary: "Sample community library", goalUgx: 1000000, raisedUgx: 350000, percent: 35, donorCount: 7, endsAt: new Date(Date.now() + 14 * 86400000).toISOString(), daysLeft: 14, status: "live", fundingMode: "keep", publishedAt: now(), channel: { handle: "amina-practice", displayName: "Amina's Entebbe", avatarUrl: null, verified: true }, updates: [], donors: [], releasedUgx: 0, refundedUgx: 0, releasableUgx: 350000 };
 }
 
 /** Domain state for the existing studio, feed, video and contribution screens. */
@@ -80,7 +80,7 @@ export function createChannelsSimulation() {
       const cause = causes.find((entry) => entry.id === causeMatch[2] || entry.slug === causeMatch[2]) ?? causes[0];
       if (method === "PATCH") Object.assign(cause, body);
       if (causeMatch[3] === "donate") { cause.raisedUgx += Number(body.amountUgx ?? 0); cause.donorCount++; return json({ code: "practice-donation", status: "successful", redirectUrl: null }); }
-      if (causeMatch[3] === "submit") cause.status = "active";
+      if (causeMatch[3] === "submit") cause.status = "live";
       if (causeMatch[3] === "close") cause.status = "closed";
       if (causeMatch[3] === "updates") cause.updates.push({ id: id("update"), body: String(body.body ?? ""), createdAt: now() });
       return json({ cause, ok: true, releasedUgx: body.amountUgx ?? 0 });
