@@ -1,10 +1,11 @@
-import { FolderHeart, Megaphone, ScrollText, UsersRound } from "lucide-react";
+import { FolderHeart, Megaphone, PiggyBank, ScrollText, UsersRound } from "lucide-react";
 
 export const CLARION_SECTIONS = [
   { id: "campaigns", label: "Campaigns", icon: Megaphone, href: "/clarion/campaigns" },
   { id: "projects", label: "Projects", icon: FolderHeart, href: "/clarion/projects" },
   { id: "groups", label: "Groups", icon: UsersRound, href: "/clarion/groups" },
   { id: "petitions", label: "Petitions", icon: ScrollText, href: "/clarion/petitions" },
+  { id: "savings", label: "Savings", icon: PiggyBank, href: "/clarion/savings" },
 ] as const;
 
 export type ClarionSection = (typeof CLARION_SECTIONS)[number]["id"];

@@ -88,16 +88,16 @@ try {
   await page.getByRole("heading", { name: "Clarion", exact: true }).waitFor();
   const submenu = dock.getByRole("list", { name: "Clarion menu" });
   const names = await submenu.getByRole("link").allTextContents();
-  assert.deepEqual(names, ["Campaigns", "Projects", "Groups", "Petitions"]);
+  assert.deepEqual(names, ["Campaigns", "Projects", "Groups", "Petitions", "Savings"]);
   assert.ok(await submenu.getByRole("link").evaluateAll(links => links.every(link => {
     const label = link.querySelector("span");
     return label.scrollWidth <= label.clientWidth + 1;
   })), "Clarion dock labels should fit at 320 px");
-  async function selectClarion(label, path = label.toLowerCase()) {
+  async function selectClarion(label, heading = label) {
     const link = submenu.getByRole("link", { name: label, exact: true });
     await link.click();
-    await page.waitForURL(url => url.pathname === `/clarion/${path}`);
-    await page.getByRole("heading", { name: label, exact: true }).waitFor();
+    await page.waitForURL(url => url.pathname === `/clarion/${label.toLowerCase()}`);
+    await page.getByRole("heading", { name: heading, exact: true }).waitFor();
     assert.equal(await link.getAttribute("aria-current"), "page");
     assert.equal(new URL(page.url()).searchParams.get("practice"), "ui");
   }
@@ -136,6 +136,26 @@ try {
   await page.getByRole("button", { name: "Confirm practice paid membership", exact: true }).click();
   await page.getByText("Practice paid membership active. No charge was made.", { exact: true }).waitFor();
 
+  await selectClarion("Savings", "Savings Circles");
+  await page.getByRole("button", { name: /Entebbe Market Traders SACCO/ }).click();
+  await page.getByRole("button", { name: "Request practice membership" }).click();
+  await page.getByText("Practice membership request pending.").waitFor();
+  await page.getByRole("button", { name: "Simulate officer approval" }).click();
+  await page.getByRole("button", { name: "2 shares", exact: true }).click();
+  await page.getByRole("button", { name: "Log UGX 20,000 in Practice", exact: true }).click();
+  await page.getByText(/Awaiting practice officer confirmation/).waitFor();
+  await page.getByText(/Confirmed savings: UGX 0/).waitFor();
+  await page.getByRole("button", { name: "Simulate contribution confirmation" }).click();
+  await page.getByText(/Confirmed savings: UGX 20,000/).waitFor();
+  await page.getByRole("button", { name: "Request a UGX 20,000 practice loan" }).click();
+  await page.getByText("Practice loan request pending. No loan was issued.").waitFor();
+  await page.getByRole("button", { name: "Back to savings circles" }).click();
+  await page.getByRole("button", { name: /Katabi Neighbours Savings Circle/ }).click();
+  await page.getByRole("button", { name: "Request practice membership" }).waitFor();
+  await selectClarion("Projects");
+  await selectClarion("Savings", "Savings Circles");
+  await page.getByRole("button", { name: /Entebbe Market Traders SACCO/ }).click();
+  await page.getByText(/Confirmed savings: UGX 20,000/).waitFor();
   await selectClarion("Projects");
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
   await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
@@ -159,6 +179,11 @@ try {
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
   await page.getByText("UGX 2,450,000", { exact: true }).waitFor();
   await assertIsolated("Clarion reload");
+  await open("/clarion/savings");
+  await page.getByRole("button", { name: /Entebbe Market Traders SACCO/ }).click();
+  await page.getByRole("button", { name: "Request practice membership" }).waitFor();
+  await assertIsolated("Savings Circles reload");
+
   await open("/give");
   await page.getByRole("heading", { name: "Give", exact: true }).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -167,7 +192,7 @@ try {
   assert.match(await project.getAttribute("href"), /^\/give\/[^/]+$/);
   await assertIsolated("legacy Give home");
 
-  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
+  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {
     await open(route); await assertIsolated(route);
     const failed = await page.evaluate(() => window.__peebeePracticeSession.requests.filter((request) => request.status >= 400));

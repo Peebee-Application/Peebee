@@ -22,25 +22,26 @@ const emptyCopy = {
   campaigns: "Rally neighbours around a community goal. Live campaigns, pledges and volunteer sign-ups aren’t available yet.",
   groups: "Find clubs, associations and other membership communities. Group pages and memberships aren’t available yet.",
   petitions: "Show support for a community proposal. Live petitions and signature collection aren’t available yet.",
+  savings: "Find savings and credit co-operatives (SACCOs) and community savings and loan associations. Try the demo in Practice Mode. Live membership, contributions and loan requests aren’t available in Clarion yet.",
 } satisfies Record<Exclude<ClarionSection, "projects">, string>;
 
 export function ClarionHome() {
   const pathname = usePathname();
   const section = clarionSectionForPath(pathname);
   const onHome = pathname === "/clarion" || pathname === "/clarion/";
-  const title = onHome ? "Clarion" : CLARION_SECTIONS.find(item => item.id === section)!.label;
+  const title = onHome ? "Clarion" : section === "savings" ? "Savings Circles" : CLARION_SECTIONS.find(item => item.id === section)!.label;
   const practice = useSyncExternalStore<boolean | null>(subscribePracticeDocument, isCustomerUiPractice, () => null);
   return (
     <div className="space-y-5 px-5 pb-8 pt-6">
       <h1 className="page-title">{title}</h1>
       {onHome && (
-        <nav aria-label="Explore Clarion" className="grid grid-cols-4 gap-3">
+        <nav aria-label="Explore Clarion" className="grid grid-cols-3 gap-3 min-[420px]:grid-cols-5">
           {CLARION_SECTIONS.map(({ id, label, href, icon: Icon }) => (
             <Link key={id} href={href} className="service-shortcut relative isolate flex min-w-0 flex-col items-center gap-1.5 transition-transform active:scale-95">
               <span className="service-glass relative z-[1] flex aspect-square w-full max-w-20 items-center justify-center rounded-2xl text-ink">
                 <Icon size={26} strokeWidth={1.75} aria-hidden />
               </span>
-              <span className="relative z-[2] text-center text-xs font-semibold text-ink">{label}</span>
+              <span className="relative z-[2] text-center text-xs font-semibold text-ink">{id === "savings" ? "Savings Circles" : label}</span>
             </Link>
           ))}
         </nav>
