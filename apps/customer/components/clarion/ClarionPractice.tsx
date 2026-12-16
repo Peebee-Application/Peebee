@@ -3,7 +3,8 @@
 import { Check, ChevronRight, FlaskConical, MapPin, Plus, UsersRound } from "lucide-react";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { CLARION_SECTIONS, type ClarionSection } from "../../lib/clarion-nav";
-import { SavingsPractice, type SavingsProgress } from "./SavingsPractice";
+import { DsLaPractice } from "./DsLaPractice";
+import { initialGroups, type DsLaGroup } from "../../lib/dsla-practice";
 import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, type DemoAction, type DemoListing } from "./clarion-practice-data";
 
 const AMOUNTS = [5_000, 10_000, 25_000];
@@ -36,7 +37,7 @@ function ListingProgress({ listing, response }: { listing: DemoListing; response
 export function ClarionPractice({ section }: { section: ClarionSection }) {
   const [responses, setResponses] = useState<Responses>({});
   const [published, setPublished] = useState<DemoListing[]>([]);
-  const [savings, setSavings] = useState<SavingsProgress>({});
+  const [groups, setGroups] = useState<DsLaGroup[]>(initialGroups);
   return (
     <>
       <div className="flex items-start gap-3 rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-ink">
@@ -46,15 +47,15 @@ export function ClarionPractice({ section }: { section: ClarionSection }) {
           <p className="mt-0.5 text-sm text-ink-500">These examples are fictional. No money moves and nothing is sent. Changes reset when you reload.</p>
         </div>
       </div>
-      {section === "savings"
-        ? <SavingsPractice progress={savings} setProgress={setSavings} />
+      {section === "dsla"
+        ? <DsLaPractice groups={groups} setGroups={setGroups} />
         : <PracticeSection key={section} {...{ section, responses, setResponses, published, setPublished }} />}
     </>
   );
 }
 
 function PracticeSection({ section, responses, setResponses, published, setPublished }: {
-  section: Exclude<ClarionSection, "savings">;
+  section: Exclude<ClarionSection, "dsla">;
   responses: Responses;
   setResponses: Dispatch<SetStateAction<Responses>>;
   published: DemoListing[];

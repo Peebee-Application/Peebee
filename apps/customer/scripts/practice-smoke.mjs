@@ -88,7 +88,7 @@ try {
   await page.getByRole("heading", { name: "Clarion", exact: true }).waitFor();
   const submenu = dock.getByRole("list", { name: "Clarion menu" });
   const names = await submenu.getByRole("link").allTextContents();
-  assert.deepEqual(names, ["Campaigns", "Projects", "Groups", "Petitions", "Savings"]);
+  assert.deepEqual(names, ["Campaigns", "Projects", "Groups", "Petitions", "DSLAs"]);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const dockLayout = await submenu.getByRole("link").evaluateAll(links => links.map(link => {
     const label = link.querySelector("span");
@@ -106,10 +106,10 @@ try {
   }));
   assert.ok(dockLayout.every(item => item.textFits && item.fullyVisible),
     `Clarion dock labels should fit at 320 px: ${JSON.stringify(dockLayout)}`);
-  async function selectClarion(label, heading = label) {
+  async function selectClarion(label, heading = label, segment = label.toLowerCase()) {
     const link = submenu.getByRole("link", { name: label, exact: true });
     await link.click();
-    await page.waitForURL(url => url.pathname === `/clarion/${label.toLowerCase()}`);
+    await page.waitForURL(url => url.pathname === `/clarion/${segment}`);
     await page.getByRole("heading", { name: heading, exact: true }).waitFor();
     assert.equal(await link.getAttribute("aria-current"), "page");
     assert.equal(new URL(page.url()).searchParams.get("practice"), "ui");
@@ -149,26 +149,63 @@ try {
   await page.getByRole("button", { name: "Confirm practice paid membership", exact: true }).click();
   await page.getByText("Practice paid membership active. No charge was made.", { exact: true }).waitFor();
 
-  await selectClarion("Savings", "Savings Circles");
-  await page.getByRole("button", { name: /Entebbe Market Traders SACCO/ }).click();
-  await page.getByRole("button", { name: "Request practice membership" }).click();
-  await page.getByText("Practice membership request pending.").waitFor();
-  await page.getByRole("button", { name: "Simulate officer approval" }).click();
-  await page.getByRole("button", { name: "2 shares", exact: true }).click();
-  await page.getByRole("button", { name: "Log UGX 20,000 in Practice", exact: true }).click();
-  await page.getByText(/Awaiting practice officer confirmation/).waitFor();
-  await page.getByText(/Confirmed savings: UGX 0/).waitFor();
-  await page.getByRole("button", { name: "Simulate contribution confirmation" }).click();
-  await page.getByText(/Confirmed savings: UGX 20,000/).waitFor();
-  await page.getByRole("button", { name: "Request a UGX 20,000 practice loan" }).click();
-  await page.getByText("Practice loan request pending. No loan was issued.").waitFor();
-  await page.getByRole("button", { name: "Back to savings circles" }).click();
-  await page.getByRole("button", { name: /Katabi Neighbours Savings Circle/ }).click();
-  await page.getByRole("button", { name: "Request practice membership" }).waitFor();
+  await selectClarion("DSLAs", "DSLAs", "dsla");
+  assert.equal(await page.getByRole("button", { name: /join|sacco/i }).count(), 0);
+  await page.getByRole("button", { name: "Start a DSLA", exact: true }).click();
+  await page.getByLabel("Group name").fill("Practice Friends DSLA");
+  await page.getByLabel("Cycle length").selectOption("12");
+  await page.getByRole("button", { name: "Create private DSLA" }).click();
+  await page.getByRole("heading", { name: "Practice Friends DSLA" }).waitFor();
+  await page.getByText(/12 months · UGX 5,000 per share/).waitFor();
+  await page.getByRole("button", { name: "Back to my DSLAs" }).click();
+  await page.getByRole("button", { name: /Katabi Neighbours DSLA/ }).click();
+  const command = (name) => page.getByRole("button", { name, exact: true });
+  await command("Invite Nina").click();
+  await page.getByText("Nina · Awaiting admin approval").waitFor();
+  await page.getByText("2 members · Invite only · Cycle 1: Open").waitFor();
+  assert.equal(await command("Approve Nina’s invite").count(), 0);
+  await command("Simulate admin view").click();
+  await command("Approve Nina’s invite").click();
+  await page.getByText("3 members · Invite only · Cycle 1: Open").waitFor();
+  await command("Make Nina an admin").click();
+  await page.getByText("Nina · Admin").waitFor();
+
+  await command("Member view").click();
+  await command("2 shares").click();
+  await command("Record share purchase: UGX 20,000").click();
+  await page.getByText("Share purchase awaiting confirmation: UGX 20,000").waitFor();
+  await page.getByText("Group balance: UGX 60,000 · Your confirmed shares: 4").waitFor();
+  await command("Simulate admin view").click();
+  await command("Confirm share purchase").click();
+  await page.getByText("Group balance: UGX 80,000 · Your confirmed shares: 6").waitFor();
+  await command("Member view").click();
+  await command("Request UGX 20,000 practice loan").click();
+  await page.getByText("Loan awaiting approval: UGX 20,000").waitFor();
+  await command("Simulate admin view").click();
+  await command("Approve practice loan").click();
+  await page.getByText("Loan approved · Not yet released: UGX 20,000").waitFor();
+  await page.getByText("Group balance: UGX 80,000 · Your confirmed shares: 6").waitFor();
+  await command("Confirm loan release").click();
+  await page.getByText("Group balance: UGX 60,000 · Your confirmed shares: 6").waitFor();
+  await command("Simulate cycle end").click();
+  await page.getByText("Resolve pending shares and loans before sharing out.").waitFor();
+  assert.equal(await command("Preview share-out").count(), 0);
+  await command("Member view").click();
+  await command("Record repayment: UGX 22,000").click();
+  await command("Simulate admin view").click();
+  await command("Confirm repayment").click();
+  await command("Preview share-out").click();
+  await page.getByText("Amina · 6 shares · UGX 61,500").waitFor();
+  await page.getByText("Daniel · 2 shares · UGX 20,500").waitFor();
+  await command("Confirm practice share-out").click();
+  await page.getByText("Cycle 1 shared out: UGX 82,000").waitFor();
+  await command("Start next practice cycle").click();
+  await page.getByText("Group balance: UGX 0 · Your confirmed shares: 0").waitFor();
+  await page.getByText("3 members · Invite only · Cycle 2: Open").waitFor();
   await selectClarion("Projects");
-  await selectClarion("Savings", "Savings Circles");
-  await page.getByRole("button", { name: /Entebbe Market Traders SACCO/ }).click();
-  await page.getByText(/Confirmed savings: UGX 20,000/).waitFor();
+  await selectClarion("DSLAs", "DSLAs", "dsla");
+  await page.getByRole("button", { name: /Katabi Neighbours DSLA/ }).click();
+  await page.getByText("Cycle 1 shared out: UGX 82,000").waitFor();
   await selectClarion("Projects");
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
   await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
@@ -192,10 +229,11 @@ try {
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
   await page.getByText("UGX 2,450,000", { exact: true }).waitFor();
   await assertIsolated("Clarion reload");
-  await open("/clarion/savings");
-  await page.getByRole("button", { name: /Entebbe Market Traders SACCO/ }).click();
-  await page.getByRole("button", { name: "Request practice membership" }).waitFor();
-  await assertIsolated("Savings Circles reload");
+  await open("/clarion/dsla");
+  await page.getByRole("button", { name: /Katabi Neighbours DSLA/ }).click();
+  await page.getByText("2 members · Invite only · Cycle 1: Open").waitFor();
+  assert.equal(await page.getByText("Cycle 1 shared out: UGX 82,000").count(), 0);
+  await assertIsolated("DSLA reload");
 
   await open("/give");
   await page.getByRole("heading", { name: "Give", exact: true }).waitFor();
@@ -205,7 +243,7 @@ try {
   assert.match(await project.getAttribute("href"), /^\/give\/[^/]+$/);
   await assertIsolated("legacy Give home");
 
-  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
+  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {
     await open(route); await assertIsolated(route);
     const failed = await page.evaluate(() => window.__peebeePracticeSession.requests.filter((request) => request.status >= 400));

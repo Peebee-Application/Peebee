@@ -1,3 +1,4 @@
-export const metadata = { title: "Savings Circles | Clarion" };
+export const metadata = { title: "DSLAs | Clarion" };
 
-export default function SavingsPage() { return null; }
+// Keep early preview links working. The section is now called DSLAs.
+export default function LegacySavingsPage() { return null; }

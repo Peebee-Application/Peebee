@@ -5,12 +5,13 @@ export const CLARION_SECTIONS = [
   { id: "projects", label: "Projects", icon: FolderHeart, href: "/clarion/projects" },
   { id: "groups", label: "Groups", icon: UsersRound, href: "/clarion/groups" },
   { id: "petitions", label: "Petitions", icon: ScrollText, href: "/clarion/petitions" },
-  { id: "savings", label: "Savings", icon: PiggyBank, href: "/clarion/savings" },
+  { id: "dsla", label: "DSLAs", icon: PiggyBank, href: "/clarion/dsla" },
 ] as const;
 
 export type ClarionSection = (typeof CLARION_SECTIONS)[number]["id"];
 
 export function clarionSectionForPath(pathname: string): ClarionSection {
   const segment = pathname.split("/")[2];
+  if (segment === "savings") return "dsla";
   return CLARION_SECTIONS.find(section => section.id === segment)?.id ?? "projects";
 }

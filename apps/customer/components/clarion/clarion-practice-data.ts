@@ -2,7 +2,7 @@ import type { ClarionSection } from "../../lib/clarion-nav";
 export type DemoAction = "give" | "sign" | "volunteer" | "rsvp" | "join" | "paid";
 export type DemoListing = {
   id: string;
-  section: Exclude<ClarionSection, "savings">;
+  section: Exclude<ClarionSection, "dsla">;
   tag: string;
   title: string;
   organizer: string;
