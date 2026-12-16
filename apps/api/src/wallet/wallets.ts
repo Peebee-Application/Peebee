@@ -193,11 +193,17 @@ walletsRoutes.delete("/wallets/:id", async (c) => {
     return c.json({ error: "wallet_not_empty", message: "Move any funds out of this wallet before deleting it" }, 409);
   }
 
+  const deleted = await db.execute({
+    sql: "DELETE FROM wallets WHERE id = ? AND owner_id = ? AND balance = 0 AND balance_sandbox = 0",
+    args: [id, user.sub],
+  });
+  if ((deleted.rowsAffected ?? 0) === 0) {
+    return c.json({ error: "wallet_not_empty", message: "Move any funds out of this wallet before deleting it" }, 409);
+  }
   await db.execute({
     sql: "UPDATE wallet_shares SET status = 'revoked', responded_at = datetime('now') WHERE wallet_id = ? AND status IN ('pending', 'active')",
     args: [id],
   });
-  await db.execute({ sql: "DELETE FROM wallets WHERE id = ?", args: [id] });
   return c.json({ ok: true });
 });
 

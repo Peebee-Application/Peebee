@@ -79,10 +79,20 @@ export async function runIdempotentTransfer(
     }
     return result;
   } catch (err) {
-    await db.execute({
-      sql: "DELETE FROM wallet_idempotency WHERE user_id = ? AND idem_key = ? AND status = 'pending'",
-      args: [userId, trimmed],
-    }).catch(() => undefined);
+    let debitLanded = false;
+    if (await hasColumn("wallet_ledger", "idempotency_key")) {
+      const check = await db.execute({
+        sql: "SELECT 1 FROM wallet_ledger WHERE user_id = ? AND idempotency_key = ? AND type = 'transfer_out' LIMIT 1",
+        args: [userId, trimmed],
+      }).catch(() => ({ rows: [] }));
+      debitLanded = check.rows.length > 0;
+    }
+    if (!debitLanded) {
+      await db.execute({
+        sql: "DELETE FROM wallet_idempotency WHERE user_id = ? AND idem_key = ? AND status = 'pending'",
+        args: [userId, trimmed],
+      }).catch(() => undefined);
+    }
     throw err;
   }
 }
@@ -110,29 +120,44 @@ async function recover(userId: string, key: string, intent: TransferIntent): Pro
   const debit = out.rows[0] as Row | undefined;
   if (!debit) return null;
 
-  const inn = await db.execute({
-    sql: `SELECT 1 FROM wallet_ledger WHERE user_id = ? AND idempotency_key = ? AND type = 'transfer_in' LIMIT 1`,
-    args: [intent.toUserId, key],
+  // Claim recovery exclusively so two racing retries cannot both credit the recipient.
+  const claimed = await db.execute({
+    sql: "UPDATE wallet_idempotency SET status = 'recovering' WHERE user_id = ? AND idem_key = ? AND status = 'pending'",
+    args: [userId, key],
   });
-  if (inn.rows.length === 0) {
-    await creditWallet(intent.toUserId, intent.amount, {
-      type: "transfer_in",
-      environment: intent.environment,
-      counterpartyId: userId,
-      note: intent.note,
-      walletId: intent.toWalletId || undefined,
-      idempotencyKey: key,
+  if ((claimed.rowsAffected ?? 0) === 0) return null;
+
+  try {
+    const inn = await db.execute({
+      sql: `SELECT 1 FROM wallet_ledger WHERE user_id = ? AND idempotency_key = ? AND type = 'transfer_in' LIMIT 1`,
+      args: [intent.toUserId, key],
     });
+    if (inn.rows.length === 0) {
+      await creditWallet(intent.toUserId, intent.amount, {
+        type: "transfer_in",
+        environment: intent.environment,
+        counterpartyId: userId,
+        note: intent.note,
+        walletId: intent.toWalletId || undefined,
+        idempotencyKey: key,
+      });
+    }
+    const nameRes = await db.execute({ sql: "SELECT name FROM users WHERE id = ?", args: [intent.toUserId] });
+    const body = {
+      balance: Number(debit.balance_after ?? 0),
+      recipientName: String((nameRes.rows[0] as Row | undefined)?.name ?? ""),
+      replay: true,
+    };
+    await db.execute({
+      sql: "UPDATE wallet_idempotency SET status = 'done', http_status = 200, body_json = ? WHERE user_id = ? AND idem_key = ?",
+      args: [JSON.stringify(body), userId, key],
+    });
+    return { status: 200, body };
+  } catch (err) {
+    await db.execute({
+      sql: "UPDATE wallet_idempotency SET status = 'pending' WHERE user_id = ? AND idem_key = ? AND status = 'recovering'",
+      args: [userId, key],
+    }).catch(() => undefined);
+    throw err;
   }
-  const nameRes = await db.execute({ sql: "SELECT name FROM users WHERE id = ?", args: [intent.toUserId] });
-  const body = {
-    balance: Number(debit.balance_after ?? 0),
-    recipientName: String((nameRes.rows[0] as Row | undefined)?.name ?? ""),
-    replay: true,
-  };
-  await db.execute({
-    sql: "UPDATE wallet_idempotency SET status = 'done', http_status = 200, body_json = ? WHERE user_id = ? AND idem_key = ?",
-    args: [JSON.stringify(body), userId, key],
-  });
-  return { status: 200, body };
 }

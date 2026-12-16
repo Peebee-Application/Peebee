@@ -293,8 +293,8 @@ export async function checkPaymentStatus(payment: {
   const adapter = ADAPTERS[payment.provider as PaymentsProvider];
   if (!adapter) return "pending";
   const result = await adapter.checkStatus(payment.provider_ref, payment.created_at, payment.type);
+  const proof = result.verification;
   if (payment.provider === "flutterwave" && (result.status === "SUCCEEDED" || result.status === "FAILED")) {
-    const proof = result.verification;
     // Flutterwave's webhook is only a signal to re-query. A terminal
     // provider result is accepted only when the verification response names
     // the exact transaction. Successful collection value additionally
@@ -310,6 +310,19 @@ export async function checkPaymentStatus(payment: {
       proof.amount !== payment.expectedAmount ||
       proof.currency?.toUpperCase() !== payment.expectedCurrency?.toUpperCase()
     )) return "unknown";
+  } else if (proof && result.status === "SUCCEEDED") {
+    if (proof.reference && proof.reference !== payment.provider_ref) return "unknown";
+    if (
+      Number.isSafeInteger(payment.expectedAmount) &&
+      payment.expectedAmount! > 0 &&
+      proof.amount != null &&
+      proof.amount !== payment.expectedAmount
+    ) return "unknown";
+    if (
+      payment.expectedCurrency &&
+      proof.currency &&
+      proof.currency.toUpperCase() !== payment.expectedCurrency.toUpperCase()
+    ) return "unknown";
   }
   return toDbStatus(result.status);
 }

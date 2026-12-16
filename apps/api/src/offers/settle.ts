@@ -51,16 +51,25 @@ export async function settleOffersForOrder(order: Row, commission: number): Prom
         const compensation = discountCompensation(cfg, {
           vehicle: meta.vehicle, fullFare, paid: Math.max(0, fullFare - platformDiscount), minimumFare: meta.minimumFare, funder: riderFunded ? "rider" : "platform",
         });
-        if (compensation > 0) {
-          out.compensation = await accrueDiscount({ holder, id: riderId, amount: compensation, env, orderId });
-          if (out.compensation > 0) out.notes.push(`${out.compensation.toLocaleString("en-UG")} added to the rider discount wallet`);
-        }
+        let claimedCompensation = 0;
+        let claimedAny = false;
         for (const r of rows) {
           const share = compensation > 0 && platformDiscount > 0 && r.funder !== "rider" ? Math.floor((compensation * Number(r.discount)) / platformDiscount) : 0;
-          await db.execute({ sql: "UPDATE offer_redemptions SET status = 'settled', rider_compensation = ?, updated_at = datetime('now') WHERE id = ?", args: [share, String(r.id)] });
+          const claimed = await db.execute({
+            sql: "UPDATE offer_redemptions SET status = 'settled', rider_compensation = ?, updated_at = datetime('now') WHERE id = ? AND status IN ('pending', 'applied')",
+            args: [share, String(r.id)],
+          });
+          if ((claimed.rowsAffected ?? 0) === 0) continue;
+          claimedAny = true;
+          claimedCompensation += share;
           if (Number(r.cashback) > 0) {
             await grantCredit({ userId: String(r.user_id), amount: Number(r.cashback), kind: "cashback", env, orderId, note: "Ride cashback" });
           }
+        }
+        const toAccrue = claimedAny ? (claimedCompensation > 0 ? claimedCompensation : compensation) : 0;
+        if (toAccrue > 0) {
+          out.compensation = await accrueDiscount({ holder, id: riderId, amount: toAccrue, env, orderId });
+          if (out.compensation > 0) out.notes.push(`${out.compensation.toLocaleString("en-UG")} added to the rider discount wallet`);
         }
       }
     }

@@ -120,11 +120,23 @@ export async function confirmNumberCode(userId: string, numberId: string, code: 
   if (Number(otp.attempts) >= MAX_WRONG_ATTEMPTS) return { ok: false, status: 429, error: "too_many_attempts", message: "Too many wrong codes. Request a new one." };
 
   if (!timingSafeEqual(await hashCode(code), String(otp.code_hash))) {
-    await db.execute({ sql: "UPDATE number_verification_codes SET attempts = attempts + 1 WHERE id = ?", args: [String(otp.id)] });
+    const bumped = await db.execute({
+      sql: "UPDATE number_verification_codes SET attempts = attempts + 1 WHERE id = ? AND consumed_at IS NULL AND attempts < ?",
+      args: [String(otp.id), MAX_WRONG_ATTEMPTS],
+    });
+    if ((bumped.rowsAffected ?? 0) === 0) {
+      return { ok: false, status: 429, error: "too_many_attempts", message: "Too many wrong codes. Request a new one." };
+    }
     return { ok: false, status: 400, error: "wrong_code", message: "That code isn't right." };
   }
 
-  await db.execute({ sql: "UPDATE number_verification_codes SET consumed_at = datetime('now') WHERE id = ?", args: [String(otp.id)] });
+  const consumed = await db.execute({
+    sql: "UPDATE number_verification_codes SET consumed_at = datetime('now') WHERE id = ? AND consumed_at IS NULL AND attempts < ?",
+    args: [String(otp.id), MAX_WRONG_ATTEMPTS],
+  });
+  if ((consumed.rowsAffected ?? 0) === 0) {
+    return { ok: false, status: 410, error: "no_active_code", message: "That code has already been used. Request a new one." };
+  }
   await db.execute({ sql: "UPDATE saved_mobile_numbers SET verified_at = datetime('now'), updated_at = datetime('now') WHERE id = ?", args: [numberId] });
   return { ok: true };
 }
