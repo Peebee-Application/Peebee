@@ -33,7 +33,7 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
     const next = { ...newGroup(crypto.randomUUID(), name, {
       sharePrice: Number(fields.get("price")), months: Number(fields.get("months")),
       loanMultiple: Number(fields.get("multiple")), interest: Number(fields.get("interest")),
-    }), cover: "/clarion/circle-katabi.webp" };
+    }), cover: "/clarion/circle-new.webp", updateImage: "/clarion/update-circle-new.webp" };
     setGroups(current => [...current, next]);
     setCreating(false);
     setId(next.id);
@@ -42,7 +42,7 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
   useRegisterNavBack(creating, () => setCreating(false), 5);
   useRegisterNavPrimaryAction(creating
     ? { tone: "gold", label: "Create circle", icon: Plus, onClick: () => form.current?.requestSubmit() }
-    : group ? null : { tone: "gold", label: "Start a circle", icon: Plus, onClick: () => setCreating(true) }, 1);
+    : group ? null : { tone: "gold", label: "Start a Circle", icon: Plus, onClick: () => setCreating(true) }, 1);
 
   if (creating) return (
     <form ref={form} onSubmit={create} className={card} aria-label="New circle">
@@ -167,7 +167,8 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
         {admin && loan?.state === "approved" && <button type="button" className={primary} onClick={() => send({ type: "issue-loan" })}>Confirm loan release</button>}
         {!admin && loan?.state === "issued" && <button type="button" className={secondary} onClick={() => review({ type: "payment", name: g.name, purpose: "Circle loan repayment", description: `Principal ${ugx(loan.amount)} plus ${ugx(loanDue(loan.amount, g.rules) - loan.amount)} interest`, amount: loanDue(loan.amount, g.rules), onConfirm: () => send({ type: "record-repayment" }) })}>Repay loan: {ugx(loanDue(loan.amount, g.rules))}</button>}
         {admin && loan?.state === "repayment-pending" && <button type="button" className={primary} onClick={() => send({ type: "confirm-repayment" })}>Confirm repayment</button>}
-        {!!g.ledger.length && <ol aria-label="Confirmed ledger entries" className="space-y-1 border-t border-[var(--border-faint)] pt-3 text-sm text-ink-500">{g.ledger.map((entry, i) => <li key={i}>{entry}</li>)}</ol>}
+        <div className="clr-update"><img className="clr-update-img" src={g.updateImage ?? "/clarion/update-circle-new.webp"} alt="" loading="lazy" /><div><b>Latest update</b><p>{g.ledger[g.ledger.length - 1] ?? "Cycle " + g.cycle + " is open."}</p></div></div>
+      {!!g.ledger.length && <ol aria-label="Confirmed ledger entries" className="space-y-1 border-t border-[var(--border-faint)] pt-3 text-sm text-ink-500">{g.ledger.map((entry, i) => <li key={i}>{entry}</li>)}</ol>}
       </section>
 
       <section className={card} aria-label="Cycle share-out">

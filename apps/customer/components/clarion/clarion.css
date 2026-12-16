@@ -164,3 +164,12 @@ form.clr-panel{margin-top:20px}
 .clr-start-grid button{display:flex;align-items:center;gap:12px;min-height:72px;padding:12px;border-radius:24px;background:rgb(var(--surface-card));border:1px solid var(--border-faint);box-shadow:var(--shadow-card);font-size:17px;font-weight:700;color:rgb(var(--color-ink))}
 .clr-start-grid button:last-child:nth-child(odd){grid-column:1 / -1}
 @media (prefers-reduced-motion: reduce){.clr-card{transition:none}}
+
+/* Latest update: photo beside the text */
+.clr-update{display:flex;align-items:center;gap:12px;padding:10px}
+.clr-update-img{flex:0 0 88px;width:88px;height:72px;border-radius:14px;object-fit:cover;background:rgb(var(--surface-card))}
+.clr-update > div{min-width:0}
+.clr-update + .clr-amounts,.clr-panel > .clr-update{margin-top:0}
+
+/* Room at the end of the tab track so the last tab (Circles) can scroll clear of the search button. */
+.clr .filter-search-tabs{padding-right:64px;scroll-padding-inline:8px 64px}

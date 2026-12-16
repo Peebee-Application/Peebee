@@ -12,6 +12,8 @@ export type DemoListing = {
   actions: readonly DemoAction[];
   /** Cover photo shown on cards and the detail screen. */
   image: string;
+  /** Photo for the detail screen's latest update. */
+  updateImage: string;
   raised?: number;
   goal?: number;
   /** Petitions: signatures needed. */
@@ -39,7 +41,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
     id: "cleanup", section: "campaigns", tag: "Environment", title: "Clean up Kigungu beach",
     organizer: "Lakeshore Neighbours", area: "Kigungu, Entebbe", raised: 920_000, goal: 1_500_000, supporters: 64, daysLeft: 9,
-    image: "/clarion/lakeshore-cleanup.webp", people: [FACES.grace, FACES.peter, FACES.joan],
+    updateImage: "/clarion/update-cleanup.webp", image: "/clarion/lakeshore-cleanup.webp", people: [FACES.grace, FACES.peter, FACES.joan],
     summary: "Gloves, sacks and a skip for a Saturday sweep of the beach by the landing site.",
     update: "Saturday 20 December, 7 a.m. at Kigungu landing site. Gloves and water provided.",
     actions: ["give", "volunteer", "rsvp"],
@@ -47,7 +49,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
     id: "nets", section: "campaigns", tag: "Health", title: "Mosquito nets for Kigungu families",
     organizer: "Kigungu Health Volunteers", area: "Kigungu, Entebbe", raised: 2_150_000, goal: 3_000_000, supporters: 118, daysLeft: 14,
-    image: "/clarion/nets.webp", people: [FACES.betty, FACES.moses, FACES.agnes],
+    updateImage: "/clarion/update-nets.webp", image: "/clarion/nets.webp", people: [FACES.betty, FACES.moses, FACES.agnes],
     summary: "Every UGX 15,000 puts a treated net over a child’s bed.",
     update: "180 nets handed out so far. The next distribution is on 4 January.",
     actions: ["give", "volunteer"],
@@ -55,7 +57,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
     id: "borehole", section: "projects", tag: "Clean water", title: "A borehole for Katabi",
     organizer: "Katabi Water Committee", area: "Katabi, Wakiso", raised: 2_450_000, goal: 6_000_000, supporters: 43,
-    stage: "Drilling", step: [2, 4], daysLeft: 30, image: "/clarion/borehole.webp", people: [FACES.joseph, FACES.dorothy, FACES.hassan],
+    stage: "Drilling", step: [2, 4], daysLeft: 30, updateImage: "/clarion/update-borehole.webp", image: "/clarion/borehole.webp", people: [FACES.joseph, FACES.dorothy, FACES.hassan],
     summary: "A new borehole so 300 households no longer walk 2 km for water.",
     update: "The site survey is complete. Drilling and a water-quality test come next.",
     actions: ["give"],
@@ -63,7 +65,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
     id: "outreach", section: "projects", tag: "Education", title: "School kits for 60 learners",
     organizer: "St. John’s Outreach Team", area: "Nakiwogo, Entebbe", raised: 480_000, goal: 1_200_000, supporters: 16,
-    stage: "Packing", step: [3, 4], daysLeft: 21, image: "/clarion/school-kits.webp", people: [FACES.maria, FACES.isaac],
+    stage: "Packing", step: [3, 4], daysLeft: 21, updateImage: "/clarion/update-school-kits.webp", image: "/clarion/school-kits.webp", people: [FACES.maria, FACES.isaac],
     summary: "Books, pencils and a school bag for every learner at Nakiwogo Primary.",
     update: "24 kits are packed. Packing day is this Saturday at the church hall.",
     actions: ["give", "volunteer"],
@@ -71,7 +73,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
     id: "library", section: "petitions", tag: "Education", title: "Open the library on Saturdays",
     organizer: "Reading Together Entebbe", area: "Entebbe Municipality", supporters: 78, target: 150,
-    image: "/clarion/library.webp", people: [FACES.joan, FACES.brian, FACES.betty],
+    updateImage: "/clarion/update-library.webp", image: "/clarion/library.webp", people: [FACES.joan, FACES.brian, FACES.betty],
     summary: "Ask the Municipal Council to open the public library on Saturdays for children.",
     update: "Signatures go to the Town Clerk on 15 January.",
     actions: ["sign"],
@@ -79,7 +81,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
     id: "streetlights", section: "petitions", tag: "Safety", title: "Streetlights on Nakiwogo Road",
     organizer: "Nakiwogo Residents", area: "Nakiwogo, Entebbe", supporters: 212, target: 500,
-    image: "/clarion/streetlights.webp", people: [FACES.moses, FACES.grace, FACES.peter],
+    updateImage: "/clarion/update-streetlights.webp", image: "/clarion/streetlights.webp", people: [FACES.moses, FACES.grace, FACES.peter],
     summary: "Working streetlights from the boda stage to the landing site.",
     update: "The council roads committee meets in February.",
     actions: ["sign"],
@@ -87,7 +89,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
     id: "garden", section: "groups", tag: "Free", title: "Entebbe Community Growers",
     organizer: "Community Growers", area: "Kitoro, Entebbe", supporters: 36,
-    image: "/clarion/garden.webp", people: [FACES.agnes, FACES.joseph, FACES.dorothy, FACES.brian],
+    updateImage: "/clarion/update-garden.webp", image: "/clarion/garden.webp", people: [FACES.agnes, FACES.joseph, FACES.dorothy, FACES.brian],
     summary: "Share seedlings and tend the Kitoro garden together.",
     update: "Next garden day: Saturday at 9 a.m.",
     actions: ["join"],
@@ -95,7 +97,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
     id: "makers", section: "groups", tag: "UGX 10,000 / month", title: "Entebbe Skills Circle", fee: 10_000,
     organizer: "Skills Circle", area: "Entebbe", supporters: 52,
-    image: "/clarion/skills.webp", people: [FACES.maria, FACES.betty, FACES.isaac, FACES.joan],
+    updateImage: "/clarion/update-skills.webp", image: "/clarion/skills.webp", people: [FACES.maria, FACES.betty, FACES.isaac, FACES.joan],
     summary: "Monthly tailoring and craft workshops with peer mentors.",
     update: "December workshop: kitenge bags, Saturday at 2 p.m.",
     actions: ["paid"],
@@ -103,7 +105,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
     id: "runners", section: "groups", tag: "Free", title: "Lakeside Morning Runners",
     organizer: "Lakeside Runners", area: "Entebbe", supporters: 87,
-    image: "/clarion/runners.webp", people: [FACES.peter, FACES.hassan, FACES.grace, FACES.moses],
+    updateImage: "/clarion/update-runners.webp", image: "/clarion/runners.webp", people: [FACES.peter, FACES.hassan, FACES.grace, FACES.moses],
     summary: "5 km along the lake road, Tuesdays and Saturdays at 6 a.m.",
     update: "Saturday’s route starts at the Botanical Gardens gate.",
     actions: ["join"],
@@ -113,26 +115,26 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
 export const DEMO_TEMPLATES: readonly DemoListing[] = [
   {
     id: "demo-created-project", section: "projects", tag: "Education", title: "A reading corner for our classroom",
-    organizer: "You", area: "Entebbe", supporters: 0, raised: 0, goal: 500_000, stage: "Planning", step: [1, 4], daysLeft: 30,
-    image: "/clarion/library.webp", summary: "Books and shelves for a reading corner at Kitoro Primary.",
+    organizer: "You", area: "Entebbe", people: [FACES.maria, FACES.isaac], supporters: 0, raised: 0, goal: 500_000, stage: "Planning", step: [1, 4], daysLeft: 30,
+    updateImage: "/clarion/update-reading-corner.webp", image: "/clarion/reading-corner.webp", summary: "Books and shelves for a reading corner at Kitoro Primary.",
     update: "Just published.", actions: ["give"],
   },
   {
     id: "demo-created-campaign", section: "campaigns", tag: "Environment", title: "Neighbourhood tree-planting day",
-    organizer: "You", area: "Entebbe", supporters: 0, raised: 0, goal: 400_000, daysLeft: 30,
-    image: "/clarion/trees.webp", summary: "Plant and water 100 shade trees along our road.",
+    organizer: "You", area: "Entebbe", people: [FACES.agnes, FACES.joseph, FACES.dorothy], supporters: 0, raised: 0, goal: 400_000, daysLeft: 30,
+    updateImage: "/clarion/update-trees.webp", image: "/clarion/trees.webp", summary: "Plant and water 100 shade trees along our road.",
     update: "Just published.", actions: ["volunteer", "give"],
   },
   {
     id: "demo-created-petition", section: "petitions", tag: "Safety", title: "A zebra crossing by Kitoro Primary",
-    organizer: "You", area: "Kitoro, Entebbe", supporters: 0, target: 300,
-    image: "/clarion/streetlights.webp", summary: "A safe crossing for children on the school road.",
+    organizer: "You", area: "Kitoro, Entebbe", people: [FACES.joan, FACES.brian], supporters: 0, target: 300,
+    updateImage: "/clarion/update-zebra.webp", image: "/clarion/zebra-crossing.webp", summary: "A safe crossing for children on the school road.",
     update: "Just published.", actions: ["sign"],
   },
   {
     id: "demo-created-group", section: "groups", tag: "Free", title: "Entebbe Book Club",
-    organizer: "You", area: "Entebbe", supporters: 0,
-    image: "/clarion/library.webp", summary: "One book a month, one evening to talk about it.",
+    organizer: "You", area: "Entebbe", people: [FACES.grace, FACES.peter], supporters: 0,
+    updateImage: "/clarion/update-book-club.webp", image: "/clarion/book-club.webp", summary: "One book a month, one evening to talk about it.",
     update: "Just published.", actions: ["join"],
   },
 ];

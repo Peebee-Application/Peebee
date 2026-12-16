@@ -30,6 +30,7 @@ const TABS = [
 export function ClarionHome() {
   const pathname = usePathname();
   const router = useRouter();
+  // On /clarion itself no section is chosen, even though the path helper falls back to Projects.
   const section = clarionSectionForPath(pathname);
   const onHome = pathname === "/clarion" || pathname === "/clarion/";
   const title = onHome ? "Clarion" : CLARION_SECTIONS.find(item => item.id === section)!.label;
@@ -42,7 +43,13 @@ export function ClarionHome() {
       const track = tab?.parentElement;
       if (!tab || !track) return;
       const left = tab.getBoundingClientRect().left - track.getBoundingClientRect().left + track.scrollLeft;
-      track.scrollTo({ left: Math.max(0, left - 8), behavior: "smooth" });
+      // The search button is drawn over the right end of the track, so keep the selected tab clear of it.
+      const search = tab.closest(".filter-search")?.querySelector<HTMLElement>(".filter-search-drawer");
+      const overlap = search ? Math.max(0, track.getBoundingClientRect().right - search.getBoundingClientRect().left) : 0;
+      const visible = track.clientWidth - overlap;
+      let target = Math.max(0, left - 8);
+      if (left + tab.offsetWidth + 8 > target + visible) target = left + tab.offsetWidth + 8 - visible;
+      track.scrollTo({ left: target, behavior: "smooth" });
     }, 120);
     return () => window.clearTimeout(timer);
   }, [pathname, practice]);

@@ -16,7 +16,8 @@ import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, type DemoAction, type Demo
 
 const AMOUNTS = [5_000, 10_000, 25_000];
 const money = (amount: number) => `UGX ${amount.toLocaleString("en-UG")}`;
-const noun = { projects: "project", campaigns: "campaign", petitions: "petition", groups: "group", dsla: "circle" } as const;
+const noun = { projects: "Project", campaigns: "Campaign", petitions: "Petition", groups: "Group", dsla: "Circle" } as const;
+const startLabel = (id: ClarionSection) => `Start a ${noun[id]}`;
 type Responses = Partial<Record<string, Partial<Record<DemoAction, number>>>>;
 type Pending = { section: ClarionSection; open?: string; create?: boolean } | null;
 
@@ -48,7 +49,13 @@ export function ClarionPractice({ section, onHome, query }: { section: ClarionSe
     if (next) router.push(CLARION_SECTIONS.find(item => item.id === next.section)!.href);
   }
 
-  useRegisterNavPrimaryAction(onHome ? { tone: "gold", label: "Start", icon: Plus, onClick: () => setStartSheet(true) } : null);
+  // On All the button names the first type and opens the sheet so another type can be picked;
+  // with a type tab selected on the home, it starts that type directly.
+  const homeType: ClarionSection = onHome && section !== "projects" ? section : "campaigns";
+  useRegisterNavPrimaryAction(onHome ? {
+    tone: "gold", label: startLabel(homeType), icon: Plus,
+    onClick: () => homeType === "campaigns" && section === "projects" ? setStartSheet(true) : go({ section: homeType, create: true }),
+  } : null);
 
   // Forget a pending open/create once the person moves to another section.
   if (pending && !onHome && pending.section !== section) setPending(null);
@@ -62,12 +69,12 @@ export function ClarionPractice({ section, onHome, query }: { section: ClarionSe
       ) : (
         <PracticeSection key={`${section}-${take?.open ?? ""}-${take?.create ? 1 : 0}`} {...{ section, responses, setResponses, published, setPublished, query }} initialOpen={take?.open} initialCreating={take?.create} />
       )}
-      <BottomDrawer isOpen={startSheet} onClose={() => setStartSheet(false)} title="Start">
+      <BottomDrawer isOpen={startSheet} onClose={() => setStartSheet(false)} title="Start something new">
         <div className="clr-start-grid">
           {CLARION_SECTIONS.map(({ id, label, icon: Icon }) => (
             <button key={id} type="button" onClick={() => go({ section: id, create: true })}>
               <span className="ph-icon-chip"><Icon size={24} strokeWidth={2} aria-hidden /></span>
-              <span>{noun[id] === "circle" ? "Circle" : label.replace(/s$/, "")}</span>
+              <span>{startLabel(id)}</span>
             </button>
           ))}
         </div>
@@ -165,7 +172,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
 
   useRegisterNavBack(!!opened || creating, browse, 5);
   useRegisterNavPrimaryAction(
-    creating ? { tone: "gold", label: "Publish", sublabel: template ? `New ${noun[section]}` : undefined, icon: Send, disabled: !template, onClick: publish }
+    creating ? { tone: "gold", label: "Publish", sublabel: template ? `New ${noun[section].toLowerCase()}` : undefined, icon: Send, disabled: !template, onClick: publish }
       : opened ? main ? {
         tone: "gold",
         label: main === "give" && action === "give" ? "Continue" : main === "paid" ? "Join" : DEMO_ACTIONS[main].label,
@@ -173,13 +180,13 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
         icon: main === "give" ? HandHeart : main === "join" || main === "paid" ? UsersRound : main === "rsvp" ? CalendarClock : undefined,
         onClick: () => run(main),
       } : { tone: "gold", label: done ?? "Done", disabled: true, onClick: () => {} }
-      : { tone: "gold", label: `Start a ${noun[section]}`, icon: Plus, onClick: () => setCreating(true) },
+      : { tone: "gold", label: startLabel(section), icon: Plus, onClick: () => setCreating(true) },
     1,
   );
 
   if (creating) return (
-    <section className="clr-create" aria-label={`New ${noun[section]}`}>
-      <h2 className="clr-h2">New {noun[section]}</h2>
+    <section className="clr-create" aria-label={`New ${noun[section].toLowerCase()}`}>
+      <h2 className="clr-h2">New {noun[section].toLowerCase()}</h2>
       {template ? <ListingCard listing={template} onOpen={() => {}} /> : <p className="clr-empty">Already published</p>}
     </section>
   );
@@ -219,7 +226,7 @@ function ListingDetail({ listing, responses, action, amount, setAmount, feedback
         </> : <p className="clr-stat-row clr-stat-row--group"><AvatarStack people={listing.people} count={supporters} /><span><b>{supporters}</b> members</span></p>}
       </div>
       <p className="clr-summary">{listing.summary}</p>
-      <div className="clr-update"><b>Latest update</b><p>{listing.update}</p></div>
+      <div className="clr-update"><img className="clr-update-img" src={listing.updateImage} alt="" loading="lazy" /><div><b>Latest update</b><p>{listing.update}</p></div></div>
       {action === "give" && (
         <div className="clr-amounts" role="group" aria-label="Amount">
           {AMOUNTS.map(option => <button key={option} type="button" aria-pressed={option === amount} onClick={() => setAmount(option)}>{money(option)}</button>)}

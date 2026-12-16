@@ -11,6 +11,8 @@ export type DsLaGroup = {
   loan?: Loan; history: ShareOut[]; ledger: string[];
   /** Card cover photo and meeting rhythm shown on the circle card. */
   cover?: string; meets?: string;
+  /** Photo for the circle's latest update. */
+  updateImage?: string;
 };
 export type DsLaAction =
   | { type: "invite" | "approve-invite" | "decline-invite" | "appoint-admin"; name: string }
@@ -39,8 +41,8 @@ export function initialGroups(): DsLaGroup[] {
   const group = newGroup("katabi", "Katabi Neighbours Circle", { sharePrice: 10_000, months: 9, loanMultiple: 2, interest: 10 });
   const market = newGroup("kitoro", "Kitoro Market Women", { sharePrice: 5_000, months: 12, loanMultiple: 3, interest: 5 });
   return [
-    { ...group, members: [ME, "Daniel", "Grace", "Joseph", "Agnes"], holdings: { [ME]: 4, Daniel: 2, Grace: 3, Joseph: 2, Agnes: 1 }, balance: 120_000, ledger: ["Opening savings: 12 confirmed shares."], cover: "/clarion/circle-katabi.webp", meets: "Saturdays" },
-    { ...market, members: [ME, "Betty", "Dorothy", "Maria", "Joan", "Agnes"], admins: ["Betty"], holdings: { [ME]: 6, Betty: 10, Dorothy: 8, Maria: 7, Joan: 5, Agnes: 4 }, balance: 200_000, ledger: ["Opening savings: 40 confirmed shares."], cover: "/clarion/circle-market.webp", meets: "Mondays" },
+    { ...group, members: [ME, "Daniel", "Grace", "Joseph", "Agnes"], holdings: { [ME]: 4, Daniel: 2, Grace: 3, Joseph: 2, Agnes: 1 }, balance: 120_000, ledger: ["Opening savings: 12 confirmed shares."], cover: "/clarion/circle-katabi.webp", meets: "Saturdays", updateImage: "/clarion/update-circle-katabi.webp" },
+    { ...market, members: [ME, "Betty", "Dorothy", "Maria", "Joan", "Agnes"], admins: ["Betty"], holdings: { [ME]: 6, Betty: 10, Dorothy: 8, Maria: 7, Joan: 5, Agnes: 4 }, balance: 200_000, ledger: ["Opening savings: 40 confirmed shares."], cover: "/clarion/circle-market.webp", meets: "Mondays", updateImage: "/clarion/update-circle-market.webp" },
   ];
 }
 
