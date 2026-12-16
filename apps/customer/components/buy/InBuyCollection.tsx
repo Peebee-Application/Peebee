@@ -8,7 +8,8 @@ import { api } from "../../lib/api";
 import { buyCategoryNames } from "../../lib/buy-home";
 import { addToCart } from "../../lib/cart";
 import { formatDistanceKm, haversineKm, useCustomerLocation } from "../../lib/location";
-import { goBackOr, useRegisterNavBack } from "../../lib/nav-primary-action";
+import { useRegisterNavBack } from "../../lib/nav-primary-action";
+import { goUpFromModule } from "../../lib/nav-up";
 import { defaultVariant, productPricing, type MarketVariant } from "../../lib/product-pricing";
 import { FilterSearchBar } from "../FilterSearchBar";
 import { MarketProductCard } from "../marketplace/MarketplaceUI";
@@ -71,7 +72,7 @@ function Shell({ title, id, query, onQuery, placeholder, filters, active, onSele
   const router = useRouter();
   const pageRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const back = () => { goBackOr(router, "/shopping"); };
+  const back = () => { goUpFromModule(router, window.location.pathname); };
   useRegisterNavBack(true, back);
   useScrollLink("--c", 48, pageRef);
   useFadeImages(pageRef);

@@ -9,7 +9,8 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { cartOwnerId, useCartExpiryHours } from "../../lib/cart";
 import { CartPushProvider, triggerCartPushReveal } from "../cart-push/CartPushReveal";
-import { goBackOr, useRegisterNavBack } from "../../lib/nav-primary-action";
+import { useRegisterNavBack } from "../../lib/nav-primary-action";
+import { goUpFromModule } from "../../lib/nav-up";
 import { useResolvedTheme } from "../../lib/theme";
 import "./eat-venue.css";
 import { VENUE_COPY, dishScreenHref, quickAddDish, quickCartLines, type VenueType } from "../../lib/venue-home";
@@ -27,7 +28,7 @@ function CartThumb({ dish }: { dish?: FoodSignatureDish }) {
  */
 export function FoodVenueHome({ type }: { type: VenueType }) {
   const router = useRouter();
-  useRegisterNavBack(true, () => goBackOr(router, "/food"));
+  useRegisterNavBack(true, () => goUpFromModule(router, window.location.pathname));
   const copy = VENUE_COPY[type];
   const theme = useResolvedTheme();
   const expiryHours = useCartExpiryHours();
