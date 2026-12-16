@@ -852,6 +852,7 @@ export type DeliverySettings = {
   productVariations?: import("./product-variations.js").ProductVariationSettings;
   /** What the customer app's main menu is called, and the Hive shortcuts (admin-edited). */
   homeMenu?: import("./home-menu.js").HomeMenuSettings;
+  stay?: import("./stay.js").StaySettings;
   homeTemplates?: import("./home-templates.js").HomeTemplatesSettings;
   rideTracking?: import("./ride-tracking.js").RideTrackingSettings;
   /** A passenger ride's own per-km rate and floor — priced the same way as

@@ -245,7 +245,11 @@ test("hire cv: documents are private, signed per viewer and short-lived", async 
   assert.match(id.fileUrl, /^\/v1\/public\/talent-file\//);
   assert.equal((await call(id.fileUrl)).status, 200, "the owner's signed address works");
 
-  const tampered = id.fileUrl.replace(/.$/, (ch: string) => (ch === "A" ? "B" : "A"));
+  // Change actual signature bits; terminal base64url padding bits can decode identically.
+  const signatureStart = id.fileUrl.lastIndexOf(".") + 1;
+  assert.ok(signatureStart > id.fileUrl.lastIndexOf("/"));
+  const ch = id.fileUrl[signatureStart];
+  const tampered = id.fileUrl.slice(0, signatureStart) + (ch === "A" ? "B" : "A") + id.fileUrl.slice(signatureStart + 1);
   assert.equal((await call(tampered)).status, 404);
 
   const key = String((await call("/admin/workers/w_priv/review", { token: superAdmin })).json.documents[0].fileUrl);

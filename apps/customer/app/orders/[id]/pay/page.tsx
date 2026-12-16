@@ -3,9 +3,11 @@
 import { Select } from "@peebee/shared/select";
 
 import type { CardInput, CustomerWalletSummary, OrderDetail, PaymentNextAction, PaymentOptions, WalletShareReceived } from "@peebee/shared";
-import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel, safeHttpsUrl } from "@peebee/shared";
+import { detectMobileMoneyNetwork, isStayCheckoutId, mobileMoneyNetworkLabel, safeHttpsUrl } from "@peebee/shared";
 import { CHECKOUT_METHODS, CheckoutMethodCards, type CheckoutMethod } from "../../../../components/CheckoutMethodCards";
 import Link from "next/link";
+import { PaymentScreen } from "../../../../components/checkout/PaymentScreen";
+import { StayPaymentReview } from "../../../../components/checkout/StayPaymentReview";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApplicantPicker } from "../../../../components/ApplicantPicker";
@@ -31,6 +33,10 @@ type Quote = Awaited<ReturnType<typeof api.getOrderCheckout>>;
 
 export default function PaymentPage() {
   const { id } = useParams<{ id: string }>();
+  return isStayCheckoutId(id) ? <StayPaymentReview key={id} id={id} /> : <OrderPaymentPage key={id} id={id} />;
+}
+
+function OrderPaymentPage({ id }: { id: string }) {
   const router = useRouter();
   const online = useNetworkStatus();
   const [detail, setDetail] = useState<OrderDetail | null>(null);
@@ -231,8 +237,7 @@ export default function PaymentPage() {
   });
 
   return (
-    <div className="mx-auto max-w-lg space-y-5 px-5 pt-6">
-      <h1 className="page-title">Payment</h1>
+    <PaymentScreen>
       {detail && !detail.order.rider_id && payFirst && (
         <p className="rounded-xl bg-gold/10 p-3 text-sm leading-6 text-ink">{detail.order.is_ride ? "Pay now. Your money is held safely, and the first rider to take your ride heads to you. If nobody does, you are refunded." : "Pay now. We\u2019ll assign your riders and matatu for same-day delivery."}</p>
       )}
@@ -343,6 +348,6 @@ export default function PaymentPage() {
       {!pending && ready && detail?.payments.some((p) => p.type === "collection" && p.status === "failed") && <p role="status" className="text-sm text-ink-500">Your previous payment did not complete. You can try again or choose another payment option.</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {!online && <p role="alert" className="text-sm text-ink-500">Connect to the internet to continue.</p>}
-    </div>
+    </PaymentScreen>
   );
 }

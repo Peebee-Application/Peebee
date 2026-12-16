@@ -1,3 +1,4 @@
+import type { HostStayListing, StayBlock, StayBlockInput, StayCheckoutRequest, StayCheckoutTarget, StayListing, StayListingInput, StayQuote, StaySelection } from "./stay.js";
 import {persistSecuritySession} from './security-session.js';
 import {providerWorkspaceHeaders} from './provider-path.js';
 import {completeSecurityCheck,openAccountSecurity} from './security-dialog.js';
@@ -545,6 +546,19 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
   }
 
   return {
+    stayListings: (area?: string) => request<{ listings: StayListing[] }>(`/v1/stay/listings${area ? `?area=${encodeURIComponent(area)}` : ""}`, undefined, true),
+    stayQuote: (id: string, selection: StaySelection) => request<{ quote: StayQuote }>(`/v1/stay/listings/${encodeURIComponent(id)}/quote`, { method: "POST", body: JSON.stringify(selection) }, true),
+    stayCheckoutCapabilities: () => request<{ checkoutReviewEnabled: boolean }>("/v1/stay/checkout-capabilities", undefined, true),
+    createStayCheckout: (id: string, input: StayCheckoutRequest) => request<{ checkout: StayCheckoutTarget }>(`/v1/stay/listings/${encodeURIComponent(id)}/checkout`, { method: "POST", body: JSON.stringify(input) }),
+    getStayCheckout: (id: string) => request<{ checkout: StayCheckoutTarget }>(`/v1/stay/checkout/${encodeURIComponent(id)}`),
+    releaseStayCheckout: (id: string) => request<{ ok: boolean }>(`/v1/stay/checkout/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    stayHostListings: () => request<{ listings: HostStayListing[]; hostFeeBps: number }>("/v1/stay/host/listings"),
+    createStayListing: (input: StayListingInput & { arrivalInstructions: string }) => request<{ listing: HostStayListing; ratePreview: { base: number; hostFeeBps: number; feeUgx: number; hostNetUgx: number; unit: "hour" | "night" } }>("/v1/stay/host/listings", { method: "POST", body: JSON.stringify(input) }),
+    stayHostBlocks: (id: string) => request<{ blocks: StayBlock[] }>(`/v1/stay/host/listings/${encodeURIComponent(id)}/blocks`),
+    addStayHostBlock: (id: string, input: StayBlockInput) => request<{ block: StayBlock }>(`/v1/stay/host/listings/${encodeURIComponent(id)}/blocks`, { method: "POST", body: JSON.stringify(input) }),
+    removeStayHostBlock: (id: string, blockId: string) => request<{ ok: boolean }>(`/v1/stay/host/listings/${encodeURIComponent(id)}/blocks/${encodeURIComponent(blockId)}`, { method: "DELETE" }),
+    adminStayListings: () => request<{ listings: HostStayListing[] }>("/v1/stay/admin/listings"),
+    adminSetStayListingStatus: (id: string, status: HostStayListing["status"]) => request<{ status: HostStayListing["status"] }>(`/v1/stay/admin/listings/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) }),
     pharmacyStores: () => request<{ stores: Array<{ id:string; name:string; business:string; store:string; approval:string|null; review:string|null; feedback:string|null }> }>("/v1/pharmacy/applications"),
     submitPharmacyLicence: (body:FormData) => request<{ok:true}>("/v1/pharmacy/applications",{method:"POST",body}),
     pharmacyReviewQueue: () => request<{ applications: Array<{id:string; name:string; address:string; business:string; licence_number:string; submitted_at:string}> }>("/v1/pharmacy/admin/applications"),

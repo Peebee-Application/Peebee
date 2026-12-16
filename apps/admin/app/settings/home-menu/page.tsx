@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { DEFAULT_HOME_MENU, HOME_CLUSTER_IDS, resolveHomeMenu, type HomeClusterId, type HomeMenuSettings } from "@peebee/shared";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
 import { api, errorMessage } from "../../../lib/api";
+import { StaySettingsPanel } from "../../../components/StaySettingsPanel";
 
 const field = "w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-sm outline-none focus:border-gold";
 const CLUSTER_NOTE: Record<HomeClusterId, string> = {
@@ -62,7 +63,7 @@ export default function HomeMenuSettingsPage() {
       <Fold head={<h2 className="font-bold">Navigation</h2>}>
         <label className="block space-y-1 text-xs font-semibold text-ink-500"><span>Confirmation slide distance (60–95% of the track)</span><input type="number" min={60} max={95} required value={menu.navigation.confirmPercent} onChange={(e) => change({ ...menu, navigation: { ...menu.navigation, confirmPercent: Number(e.target.value) } })} className={field} /></label>
         {(["streamLabel", "exploreLabel", "spacesLabel"] as const).map((key) => <label key={key} className="block space-y-1 text-xs font-semibold text-ink-500"><span>{key === "streamLabel" ? "Stream button" : key === "exploreLabel" ? "Stream discovery filter" : "Spaces button"}</span><input required maxLength={20} value={menu.navigation[key]} onChange={(e) => change({ ...menu, navigation: { ...menu.navigation, [key]: e.target.value } })} className={field} /></label>)}
-        <label className="flex items-center gap-3 text-sm"><Switch checked={menu.navigation.spacesEnabled} onChange={(e) => change({ ...menu, navigation: { ...menu.navigation, spacesEnabled: e.target.checked } })} />Show Spaces (coming soon)</label>
+        <label className="flex items-center gap-3 text-sm"><Switch checked={menu.navigation.spacesEnabled} onChange={(e) => change({ ...menu, navigation: { ...menu.navigation, spacesEnabled: e.target.checked } })} />Show Spaces</label>
       </Fold>
 
       <Fold head={<div><h2 className="font-bold">{menu.clusters.hive.label} page</h2><p className="text-xs text-ink-500">What the {menu.clusters.hive.label} button opens: Peebee-delivered services at a clear price.</p></div>}>
@@ -96,5 +97,6 @@ export default function HomeMenuSettingsPage() {
       <button type="button" onClick={() => change(structuredClone(DEFAULT_HOME_MENU))} className="min-h-11 w-full rounded-xl border border-[var(--border-faint)] text-sm font-semibold">Reset to the built-in names</button>
       <SettingsSaveBar busy={busy} error={error} saved={saved} />
     </form>
+    <StaySettingsPanel />
   </SettingsPageShell>;
 }
