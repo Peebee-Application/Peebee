@@ -184,3 +184,9 @@ form.clr-panel{margin-top:20px}
   body:has(.clr) .customer-nav-action-main > svg{display:none}
   body:has(.clr) .customer-nav-action strong{font-size:14px}
 }
+
+/* Start sheet tiles: icon above the label so "Start a Campaign" / "Start a Petition" fit on one line. */
+.clr-start-grid button{flex-direction:column;justify-content:center;gap:8px;min-height:104px;padding:14px 8px;text-align:center}
+.clr-start-grid button > span:last-child{white-space:nowrap;font-size:16px;line-height:1.2}
+.clr-start-grid button:last-child:nth-child(odd){flex-direction:row;min-height:72px}
+@media (max-width: 339px){.clr-start-grid button > span:last-child{font-size:15px}}
