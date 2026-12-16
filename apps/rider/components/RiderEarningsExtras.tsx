@@ -62,7 +62,7 @@ export function RiderEarningsExtras() {
               <button type="button" onClick={() => setOpen((v) => !v)} className="text-xs font-semibold text-ink-500">{open ? "Hide history" : "Show history"}</button>
               {open && (
                 <ul className="space-y-1 text-xs text-ink-500">
-                  {discount.ledger.slice(0, 10).map((l, i) => <li key={i}>{l.amount > 0 ? "+" : ""}{formatUgx(l.amount)} · {l.note ?? l.type.replace("_", " ")}</li>)}
+                  {discount.ledger.slice(0, 10).map((l, i) => <li key={i}><span className={l.amount > 0 ? "text-green" : l.amount < 0 ? "text-red-600" : ""}>{l.amount > 0 ? "+" : ""}{formatUgx(l.amount)}</span> · {l.note ?? l.type.replace("_", " ")}</li>)}
                 </ul>
               )}
             </>
@@ -73,7 +73,7 @@ export function RiderEarningsExtras() {
       {showIncentives && incentives && (
         <section className="home-card space-y-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Bonuses you can earn</p>
-          {incentives.earnedThisMonth > 0 && <p className="text-sm text-ink">You earned <strong>{formatUgx(incentives.earnedThisMonth)}</strong> in bonuses this month.</p>}
+          {incentives.earnedThisMonth > 0 && <p className="text-sm text-ink">You earned <strong className="text-green">{formatUgx(incentives.earnedThisMonth)}</strong> in bonuses this month.</p>}
           <ul className="space-y-2">
             {incentives.active.map((a) => (
               <li key={a.kind} className="text-sm"><p className="font-bold text-ink">{a.label}</p><p className="text-ink-500">{a.detail}</p></li>

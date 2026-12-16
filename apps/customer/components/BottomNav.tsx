@@ -74,7 +74,7 @@ import { CartDrawer } from "./CartDrawer";
 import { useCart } from "../lib/cart";
 import { filterByModule, useModules } from "../lib/modules";
 import { SPOTLIGHT_FILTERS, setSpotlightFilter, useSpotlightFilter, type SpotlightFilter } from "../lib/spotlight-filter";
-import { CLARION_SECTIONS, clarionSectionForPath } from "../lib/clarion-nav";
+import { clarionSectionForPath } from "../lib/clarion-nav";
 import { SPACE_PAGES, selectedMenuScroll } from "../lib/nav-layout";
 import { useOrderNavContext } from "../lib/order-nav-context";
 import { useFoodVenueNavType } from "../lib/food-venue-nav-context";
@@ -275,7 +275,8 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
     : menuGroup === "ride" ? rideItems(special, taxipress.enabled)
     : menuGroup === "hive" ? hiveItems(homeMenu, hireAvailability)
     : menuGroup === "learn" ? learnItems
-    : menuGroup === "clarion" ? [...CLARION_SECTIONS]
+    // Clarion sections live in the page tabs; each Clarion screen registers its own CTA here.
+    : menuGroup === "clarion" ? []
     : menuGroup === "spotlight" ? spotlightItems(homeMenu)
     : menuGroup === "spaces" ? (homeMenu.navigation.spacesEnabled ? spaceItems : [])
     : menuGroup === "wallet" ? []

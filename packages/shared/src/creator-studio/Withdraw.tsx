@@ -165,7 +165,7 @@ export default function WithdrawPage() {
 
       {o.recent.length > 0 && (
         <Card title="Recent withdrawals">
-          <ul className="divide-y divide-[var(--border-faint)]">{o.recent.map((r) => <li key={r.id} className="flex items-center justify-between py-2.5 text-sm"><span className="text-ink">{ugx(r.amountUgx)} <span className="text-xs text-ink-500">· {new Date(r.createdAt.replace(" ", "T") + "Z").toLocaleDateString()}</span></span><span className={`text-xs font-bold capitalize ${r.status === "successful" ? "text-green" : r.status === "failed" ? "text-red-600" : "text-gold"}`}>{r.status === "failed" ? "failed · returned" : r.status}</span></li>)}</ul>
+          <ul className="divide-y divide-[var(--border-faint)]">{o.recent.map((r) => <li key={r.id} className="flex items-center justify-between py-2.5 text-sm"><span className="text-red-600">{ugx(r.amountUgx)} <span className="text-xs text-ink-500">· {new Date(r.createdAt.replace(" ", "T") + "Z").toLocaleDateString()}</span></span><span className={`text-xs font-bold capitalize ${r.status === "successful" ? "text-green" : r.status === "failed" ? "text-red-600" : "text-gold"}`}>{r.status === "failed" ? "failed · returned" : r.status}</span></li>)}</ul>
         </Card>
       )}
     </div>

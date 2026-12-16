@@ -208,7 +208,7 @@ export default function MerchantWalletPage() {
             <Select aria-label="Settlement mode" value={mode} onValueChange={(value) => { setMode(value as "instant" | "scheduled"); setQuote(null); }} className={field}><option value="scheduled">Scheduled</option><option value="instant">Instant</option></Select>
             {!quote
               ? <button disabled={busy || !amount} onClick={requestQuote} className={big}>Review</button>
-              : <div className="space-y-2 rounded-2xl bg-gold/10 p-4 text-lg"><p className="flex justify-between"><span>You receive</span><strong>{ugx(quote.amount)}</strong></p><p className="flex justify-between"><span>Fee</span><strong>{ugx(quote.fee)}</strong></p><p className="flex justify-between border-t border-[var(--border-faint)] pt-2"><span>Total</span><strong>{ugx(quote.totalDebit)}</strong></p><button disabled={busy} onClick={confirmSettlement} className={`${big} mt-2`}>{busy ? "Please wait…" : "Confirm"}</button></div>}
+              : <div className="space-y-2 rounded-2xl bg-gold/10 p-4 text-lg"><p className="flex justify-between"><span>You receive</span><strong className="text-red-600">{ugx(quote.amount)}</strong></p><p className="flex justify-between"><span>Fee</span><strong className="text-red-600">{ugx(quote.fee)}</strong></p><p className="flex justify-between border-t border-[var(--border-faint)] pt-2"><span>Total</span><strong className="text-red-600">{ugx(quote.totalDebit)}</strong></p><button disabled={busy} onClick={confirmSettlement} className={`${big} mt-2`}>{busy ? "Please wait…" : "Confirm"}</button></div>}
           </section>
         )}
       </div>

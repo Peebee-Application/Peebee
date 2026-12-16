@@ -491,7 +491,7 @@ export default function StationManagerPage() {
                     </div>
 
                     <p className="text-lg text-ink-500">
-                      <strong className="text-2xl font-black tabular-nums text-ink">{ugx(att.total_ugx_today ?? 0)}</strong>
+                      <strong className="text-2xl font-black tabular-nums text-green">{ugx(att.total_ugx_today ?? 0)}</strong>
                       <span> · {Number(att.total_litres_today ?? 0).toFixed(1)} L · {att.total_dispenses_today ?? 0}×</span>
                     </p>
 
@@ -565,7 +565,7 @@ export default function StationManagerPage() {
           </div>
 
           <section className="home-card !bg-black-700 text-white dark:!bg-black">
-            <p className="text-4xl font-black tabular-nums">{ugx(salesSummary?.totalRevenueUgx ?? 0)}</p>
+            <p className="text-4xl font-black tabular-nums text-green-400">{ugx(salesSummary?.totalRevenueUgx ?? 0)}</p>
             <p className="mt-1 text-lg text-white/70">
               {(salesSummary?.totalLitres ?? 0).toFixed(1)} L · {salesSummary?.totalTransactions ?? 0} refuels
             </p>
@@ -574,11 +574,11 @@ export default function StationManagerPage() {
           <div className="grid grid-cols-2 gap-3">
             <div className="home-card !bg-green/10 border-green/20">
               <span className="flex items-center gap-1.5 text-base font-bold text-green"><Wallet className="h-5 w-5" aria-hidden /> Balance</span>
-              <p className="mt-1 text-xl font-black tabular-nums text-green">{ugx(salesSummary?.availableBalanceUgx ?? 0)}</p>
+              <p className="mt-1 text-xl font-black tabular-nums text-ink">{ugx(salesSummary?.availableBalanceUgx ?? 0)}</p>
             </div>
             <div className="home-card">
               <span className="flex items-center gap-1.5 text-base font-bold text-ink-500"><ArrowDownToLine className="h-5 w-5" aria-hidden /> Paid out</span>
-              <p className="mt-1 text-xl font-black tabular-nums text-ink">{ugx(salesSummary?.withdrawnTotalUgx ?? 0)}</p>
+              <p className="mt-1 text-xl font-black tabular-nums text-red-600">{ugx(salesSummary?.withdrawnTotalUgx ?? 0)}</p>
             </div>
           </div>
 
@@ -591,7 +591,7 @@ export default function StationManagerPage() {
                       <span className="block truncate text-lg font-bold text-ink">{item.product_name}</span>
                       <span className="text-base text-ink-500">{item.total_litres.toFixed(1)} L</span>
                     </div>
-                    <span className="shrink-0 text-lg font-bold tabular-nums text-ink">{ugx(item.total_ugx)}</span>
+                    <span className="shrink-0 text-lg font-bold tabular-nums text-green">{ugx(item.total_ugx)}</span>
                   </div>
                 ))}
               </div>
@@ -609,7 +609,7 @@ export default function StationManagerPage() {
                       <span className="block truncate text-lg font-bold text-ink">{item.attendant_name}</span>
                       <span className="text-base text-ink-500">{item.total_dispenses}× · {item.total_litres.toFixed(1)} L</span>
                     </div>
-                    <span className="shrink-0 text-lg font-bold tabular-nums text-ink">{ugx(item.total_ugx)}</span>
+                    <span className="shrink-0 text-lg font-bold tabular-nums text-green">{ugx(item.total_ugx)}</span>
                   </div>
                 ))}
               </div>
@@ -628,7 +628,7 @@ export default function StationManagerPage() {
                       <span className="text-base text-ink-500">{tx.product_name} · {tx.litres_dispensed} L</span>
                     </div>
                     <div className="shrink-0 text-right">
-                      <span className="block text-lg font-bold tabular-nums text-ink">{ugx(tx.total_ugx)}</span>
+                      <span className="block text-lg font-bold tabular-nums text-green">{ugx(tx.total_ugx)}</span>
                       <span className="text-base text-ink-500">
                         {new Date(tx.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                       </span>
@@ -697,7 +697,7 @@ export default function StationManagerPage() {
                 {withdrawals.slice(0, 8).map((wd) => (
                   <div key={wd.id} className="flex items-center justify-between gap-3 py-3">
                     <div className="min-w-0">
-                      <span className="block text-lg font-bold tabular-nums text-ink">{ugx(wd.amount_ugx)}</span>
+                      <span className="block text-lg font-bold tabular-nums text-red-600">{ugx(wd.amount_ugx)}</span>
                       <span className="text-base text-ink-500">{wd.destination_type.toUpperCase()} · {new Date(wd.created_at).toLocaleDateString()}</span>
                     </div>
                     <span className="shrink-0 rounded-full bg-green/15 px-3 py-1 text-sm font-bold capitalize text-green">{wd.status}</span>

@@ -348,7 +348,7 @@ export default function WalletPage() {
               {(wallet?.withdrawals ?? []).slice(0, 8).map((w) => (
                 <li key={w.id} className="flex items-center justify-between gap-3">
                   <span>
-                    <span className="block text-lg font-bold tabular-nums text-ink">{formatUgx(w.amount)}</span>
+                    <span className="block text-lg font-bold tabular-nums text-red-600">-{formatUgx(w.amount)}</span>
                     <span className="block text-sm text-ink-500">{new Date(w.created_at).toLocaleDateString()}</span>
                   </span>
                   <span

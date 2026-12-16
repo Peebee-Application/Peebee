@@ -17,7 +17,7 @@ const METHODS = CHECKOUT_METHODS.filter(item => item.id === "wallet" || item.id 
 
 export function useClarionPracticeReview() {
   const open = useContext(ReviewContext);
-  if (!open) throw new Error("Clarion Practice review must be inside its provider");
+  if (!open) throw new Error("Clarion review must be inside its provider");
   return open;
 }
 
@@ -55,25 +55,22 @@ function ReviewScreen({ review, cancel }: { review: Confirmation; cancel: () => 
   useRegisterNavPrimaryAction({
     tone: "gold",
     confirmation: true,
-    confirmationLabel: payment ? "Slide to confirm practice payment" : "Slide to confirm practice signature",
-    label: payment ? "Pay in Practice" : "Sign petition",
+    confirmationLabel: payment ? "Slide to pay" : "Slide to sign",
+    label: payment ? "Pay" : "Sign petition",
     detail: total,
-    sublabel: payment ? method === "wallet" ? "Practice Wallet" : "Practice Mobile Money" : "Practice signature",
+    sublabel: payment ? method === "wallet" ? "Wallet" : "Mobile Money" : undefined,
     icon: payment ? undefined : FileSignature,
     onClick: () => {
       if (settled.current || !isCustomerUiPractice()) return;
       settled.current = true;
       try { review.onConfirm(); cancel(); }
-      catch { settled.current = false; setError(true); throw new Error("Practice confirmation failed"); }
+      catch { settled.current = false; setError(true); throw new Error("Confirmation failed"); }
     },
   }, 10);
 
   return (
-    <section className="space-y-5" aria-label={payment ? "Practice checkout" : "Practice signing"}>
+    <section className="space-y-5" aria-label={payment ? "Checkout" : "Signing"}>
       <h1 ref={heading} tabIndex={-1} className="page-title">{payment ? "Checkout" : "Review and sign"}</h1>
-      <p className="rounded-xl bg-gold/10 p-3 text-sm text-ink">
-        {payment ? "Practice only. No charge is made and no payment details are collected." : "Practice only. This records a fictional signature. No name or personal details are sent."}
-      </p>
       {payment && <CheckoutMethodCards methods={METHODS} method={method} onChange={setMethod} />}
       <section className="home-card space-y-2">
         <h2 className="text-base font-bold text-ink">{review.name}</h2>

@@ -37,7 +37,10 @@ providerWorkspaceRoutes.get("/providers/accounts", requireAuth, async (c) => {
   const enabled = Object.fromEntries(PROVIDER_TYPES.map((type) => [type.key,
     type.key === "studio" ? channels.enabled && directory.discovery.studio === "available" : isModuleOn(type.module, inPractice() ? "practice" : "live", modules.available),
   ])) as Record<ProviderType, boolean>;
-  return c.json({ ...directory, enabled,
+  const practiceEnabled = await getSetting("user_practice_mode_enabled") === "1";
+  const practiceServices = Object.fromEntries(PROVIDER_TYPES.map(({ key, module }) =>
+    [key, practiceEnabled && enabled[key] && isModuleOn(module, "practice", modules.available)]));
+  return c.json({ ...directory, enabled, practiceServices,
     providerEnabled: await getSetting("provider_app_enabled") === "1" });
 });
 

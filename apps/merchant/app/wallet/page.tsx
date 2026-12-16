@@ -126,11 +126,11 @@ export default function WalletPage() {
           <Select aria-label="Settlement mode" value={mode} onValueChange={(value) => { setMode(value as "instant" | "scheduled"); setQuote(null); }} className={input}><option value="scheduled">Scheduled</option><option value="instant">Instant</option></Select>
           {!quote
             ? <button disabled={busy || !amount} onClick={getQuote} className={big}>Review</button>
-            : <div className="space-y-2 rounded-xl border border-gold/40 p-4 text-lg"><p className="flex justify-between"><span>You receive</span><strong>{ugx(quote.amount)}</strong></p><p className="flex justify-between"><span>Fee</span><strong>{ugx(quote.fee)}</strong></p><p className="flex justify-between border-t border-[var(--border-faint)] pt-2"><span>Total</span><strong>{ugx(quote.totalDebit)}</strong></p><button disabled={busy} onClick={confirm} className={`${big} mt-2`}>Confirm</button></div>}
+            : <div className="space-y-2 rounded-xl border border-gold/40 p-4 text-lg"><p className="flex justify-between"><span>You receive</span><strong className="text-red-600">{ugx(quote.amount)}</strong></p><p className="flex justify-between"><span>Fee</span><strong className="text-red-600">{ugx(quote.fee)}</strong></p><p className="flex justify-between border-t border-[var(--border-faint)] pt-2"><span>Total</span><strong className="text-red-600">{ugx(quote.totalDebit)}</strong></p><button disabled={busy} onClick={confirm} className={`${big} mt-2`}>Confirm</button></div>}
         </section>)}
 
     {tab === "history" && <section className="home-card space-y-3" role="tabpanel" aria-label="History">
-      {history.slice(0, 10).map((item) => <div key={item.id} className="flex items-center justify-between gap-3 border-t border-[var(--border-faint)] pt-3 first:border-0 first:pt-0"><span><span className="block text-lg font-semibold capitalize">{item.mode ?? "withdrawal"}</span><span className="block text-base text-ink-500">{item.status}</span></span><strong className="text-lg tabular-nums">{ugx(item.amount)}</strong></div>)}
+      {history.slice(0, 10).map((item) => <div key={item.id} className="flex items-center justify-between gap-3 border-t border-[var(--border-faint)] pt-3 first:border-0 first:pt-0"><span><span className="block text-lg font-semibold capitalize">{item.mode ?? "withdrawal"}</span><span className="block text-base text-ink-500">{item.status}</span></span><strong className="text-lg tabular-nums text-red-600">-{ugx(item.amount)}</strong></div>)}
       {history.length === 0 && <p className="py-4 text-center text-lg text-ink-500">Nothing yet</p>}
     </section>}
     </div>
