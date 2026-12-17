@@ -16,6 +16,14 @@ import {
   type QuizAnswer,
   type ServedQuestion,
 } from "@peebee/shared";
+import type {
+  LearnStudioAssessment,
+  LearnStudioCertificate,
+  LearnStudioCourseDetail,
+  LearnStudioCourseSummary,
+  LearnStudioJobStatus,
+  LearnStudioQuestionFeedback,
+} from "@peebee/shared/ai-providers";
 import config from "./creator.fixture.json";
 
 const json = (body: unknown, status = 200) =>
@@ -150,6 +158,368 @@ type PracticeLiveSession = {
 export function createEducationSimulation() {
   const workspaces = new Map<string, LearningWorkspace>();
   const jobs = new Map<string, LearningJob>();
+  const studioCourses = new Map<string, LearnStudioCourseDetail>();
+  const studioCertificates = new Map<string, LearnStudioCertificate>();
+
+  const toStudioSummary = (course: LearnStudioCourseDetail): LearnStudioCourseSummary => {
+    const { isOwner, hasAccess, canClaimCertificate, modules, finalExam, certificate, pollResults, ...summary } = course;
+    void [isOwner, hasAccess, canClaimCertificate, modules, finalExam, certificate, pollResults];
+    return summary;
+  };
+
+  const buildStudioCourse = (rawTopic: string, explicitId?: string): LearnStudioCourseDetail => {
+    const topic = rawTopic.trim() || "Small Business Bookkeeping";
+    const courseId = explicitId || `sc-${crypto.randomUUID().slice(0, 8)}`;
+    const slugBase = topic
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const slug = slugBase ? `${slugBase}-${courseId.slice(-4)}` : courseId;
+    const mod1Id = `${courseId}-m1`;
+    const mod2Id = `${courseId}-m2`;
+    const les11Id = `${courseId}-l1`;
+    const les12Id = `${courseId}-l2`;
+    const les21Id = `${courseId}-l3`;
+    const les22Id = `${courseId}-l4`;
+    const quiz1Id = `${courseId}-q1`;
+    const quiz2Id = `${courseId}-q2`;
+    const quiz3Id = `${courseId}-q3`;
+    const quiz4Id = `${courseId}-q4`;
+    const examId = `${courseId}-exam`;
+    const stamp = now();
+
+    const makeQuiz = (qid: string, lessonId: string, label: string): LearnStudioAssessment => ({
+      id: qid,
+      courseId,
+      lessonId,
+      type: "lesson_quiz",
+      title: `${label} Quick Check`,
+      timeLimitMinutes: 5,
+      passScorePct: 70,
+      questions: [
+        {
+          id: `${qid}-1`,
+          assessmentId: qid,
+          topicTag: "Core concepts",
+          prompt: `What is the main first step when applying ${topic} in daily work?`,
+          options: [
+            "Define the goal clearly and follow a simple routine",
+            "Skip preparation and guess each step",
+            "Wait until every edge case happens first",
+            "Avoid keeping any records of results",
+          ],
+          orderIndex: 0,
+          correctIndex: 0,
+          explanation: "Starting with a clear goal and a simple repeatable routine keeps progress steady.",
+        },
+        {
+          id: `${qid}-2`,
+          assessmentId: qid,
+          topicTag: "Review & consistency",
+          prompt: `Why is regular review valuable while studying ${topic}?`,
+          options: [
+            "It adds extra busywork",
+            "It highlights gaps early and builds confidence",
+            "It replaces real-world application",
+            "It removes the need to plan ahead",
+          ],
+          orderIndex: 1,
+          correctIndex: 1,
+          explanation: "Consistent review surfaces weak spots early so you can correct them quickly.",
+        },
+      ],
+      latestAttempt: null,
+    });
+
+    const finalExam: LearnStudioAssessment = {
+      id: examId,
+      courseId,
+      lessonId: null,
+      type: "final_exam",
+      title: `${topic} Final Exam`,
+      timeLimitMinutes: 15,
+      passScorePct: 70,
+      questions: [
+        {
+          id: `${examId}-1`,
+          assessmentId: examId,
+          topicTag: "Foundations",
+          prompt: `Which habit best supports long-term mastery of ${topic}?`,
+          options: [
+            "Breaking complex tasks into manageable daily steps",
+            "Trying everything at once without checking outcomes",
+            "Ignoring feedback from real situations",
+            "Relying only on memory without notes",
+          ],
+          orderIndex: 0,
+          correctIndex: 0,
+          explanation: "Structured step-by-step execution makes complex topics sustainable over time.",
+        },
+        {
+          id: `${examId}-2`,
+          assessmentId: examId,
+          topicTag: "Decision making",
+          prompt: `When an unexpected challenge arises in ${topic}, what should guide your response?`,
+          options: [
+            "Checking facts against the core principles first",
+            "Changing everything without measuring results",
+            "Abandoning the plan immediately",
+            "Working without consulting reliable notes",
+          ],
+          orderIndex: 1,
+          correctIndex: 0,
+          explanation: "Returning to proven principles prevents costly mistakes under pressure.",
+        },
+        {
+          id: `${examId}-3`,
+          assessmentId: examId,
+          topicTag: "Real-world impact",
+          prompt: `How do you confirm that learning ${topic} has made a real difference?`,
+          options: [
+            "By tracking clear, measurable improvements in everyday tasks",
+            "By memorizing terms without applying them",
+            "By avoiding follow-up checks",
+            "By keeping work isolated from outcomes",
+          ],
+          orderIndex: 2,
+          correctIndex: 0,
+          explanation: "Measurable improvement in daily work confirms lasting understanding.",
+        },
+      ],
+      latestAttempt: null,
+    };
+
+    return {
+      id: courseId,
+      creatorId: "creator-amina",
+      creatorName: "Amina Namukasa",
+      creatorHasVoiceClone: false,
+      title: topic,
+      slug,
+      promptTopic: topic,
+      description: `Clear, structured lessons covering core principles and practical application of ${topic}.`,
+      category: "General",
+      difficulty: "Beginner",
+      language: "English",
+      audience: "Adult learners",
+      moduleLength: "short",
+      coverImageUrl: "/home-screensaver/learn.webp",
+      coverProvider: null,
+      safetyDisclaimer: "",
+      status: "ready",
+      visibility: "private",
+      priceAmount: 0,
+      certificatePriceAmount: 0,
+      currency: "UGX",
+      monetizationType: "free",
+      platformFeePct: 15,
+      llmProviderUsed: "ai",
+      ratingAvg: 4.9,
+      ratingCount: 12,
+      enrollCount: 1,
+      moduleCount: 2,
+      lessonCount: 4,
+      progressPct: 0,
+      enrolled: true,
+      hasPaidCourse: true,
+      hasPaidCertificate: true,
+      certificateCode: null,
+      createdAt: stamp,
+      updatedAt: stamp,
+      isOwner: true,
+      hasAccess: true,
+      canClaimCertificate: true,
+      modules: [
+        {
+          id: mod1Id,
+          courseId,
+          title: `Foundations of ${topic}`,
+          summary: `Core ideas, key terms, and building blocks for ${topic}.`,
+          orderIndex: 0,
+          lessons: [
+            {
+              id: les11Id,
+              moduleId: mod1Id,
+              courseId,
+              title: "Essential principles",
+              orderIndex: 0,
+              lessonType: "slides",
+              content: {
+                slides: [
+                  {
+                    id: `${les11Id}-s1`,
+                    heading: `Understanding ${topic}`,
+                    bullets: [
+                      "Start with a clear problem statement and target outcome.",
+                      "Focus on repeatable steps rather than complex jargon.",
+                      "Keep short notes you can revisit anytime.",
+                    ],
+                    takeaway: "Clarity at the beginning saves time and avoids costly rework.",
+                  },
+                  {
+                    id: `${les11Id}-s2`,
+                    heading: "Core framework",
+                    bullets: [
+                      "Prepare inputs before taking action.",
+                      "Execute one focused task at a time.",
+                      "Check results quickly against your goal.",
+                    ],
+                    takeaway: "Simple frameworks outperform complicated routines.",
+                  },
+                ],
+                studyNotes: `This opening lesson introduces ${topic} in straightforward language so you can connect each idea directly to everyday situations.`,
+                poll: {
+                  question: `Where will you use ${topic} first?`,
+                  options: ["At work or business", "In personal projects", "Teaching or helping others"],
+                  reflectionPrompt: "Write one concrete situation where this applies this week.",
+                },
+              },
+              audioScript: `Welcome to ${topic}. In this first lesson we focus on the essential principles that make every next step easier.`,
+              audioUrl: null,
+              audioProvider: null,
+              transcriptText: "",
+              transcriptProvider: null,
+              mediaUrl: null,
+              mediaProvider: null,
+              videoUrl: null,
+              videoProvider: null,
+              estimatedMinutes: 6,
+              isCompleted: false,
+              pollResponse: null,
+              reflectionResponse: null,
+              quiz: makeQuiz(quiz1Id, les11Id, "Essential principles"),
+            },
+            {
+              id: les12Id,
+              moduleId: mod1Id,
+              courseId,
+              title: "Setting up your routine",
+              orderIndex: 1,
+              lessonType: "slides",
+              content: {
+                slides: [
+                  {
+                    id: `${les12Id}-s1`,
+                    heading: "Building a daily checklist",
+                    bullets: [
+                      "Choose a fixed window each day or week.",
+                      "Keep tools and reference records in one place.",
+                      "Spot small mistakes before they compound.",
+                    ],
+                    takeaway: "Reliability grows out of small, consistent habits.",
+                  },
+                ],
+                studyNotes: "Once key terms are clear, building a light daily routine locks in steady progress.",
+                poll: null,
+              },
+              audioScript: "Great habits remove guesswork. Here is how to build a steady routine around your weekly goals.",
+              audioUrl: null,
+              audioProvider: null,
+              transcriptText: "",
+              transcriptProvider: null,
+              mediaUrl: null,
+              mediaProvider: null,
+              videoUrl: null,
+              videoProvider: null,
+              estimatedMinutes: 6,
+              isCompleted: false,
+              pollResponse: null,
+              reflectionResponse: null,
+              quiz: makeQuiz(quiz2Id, les12Id, "Setting up your routine"),
+            },
+          ],
+        },
+        {
+          id: mod2Id,
+          courseId,
+          title: `Applying ${topic} in Real Life`,
+          summary: `Hands-on steps and quality checks for ${topic}.`,
+          orderIndex: 1,
+          lessons: [
+            {
+              id: les21Id,
+              moduleId: mod2Id,
+              courseId,
+              title: "Working through common scenarios",
+              orderIndex: 0,
+              lessonType: "slides",
+              content: {
+                slides: [
+                  {
+                    id: `${les21Id}-s1`,
+                    heading: "Handling real situations",
+                    bullets: [
+                      "Pause and assess facts before deciding.",
+                      "Verify numbers, dates, and responsibilities clearly.",
+                      "Adjust your plan when conditions change.",
+                    ],
+                    takeaway: "Calm checks under real conditions protect quality and trust.",
+                  },
+                ],
+                studyNotes: "Walking through typical challenges ensures you know how to respond smoothly when real constraints show up.",
+                poll: null,
+              },
+              audioScript: "Real situations bring tight deadlines. Let us walk through practical checks that keep work accurate.",
+              audioUrl: null,
+              audioProvider: null,
+              transcriptText: "",
+              transcriptProvider: null,
+              mediaUrl: null,
+              mediaProvider: null,
+              videoUrl: null,
+              videoProvider: null,
+              estimatedMinutes: 7,
+              isCompleted: false,
+              pollResponse: null,
+              reflectionResponse: null,
+              quiz: makeQuiz(quiz3Id, les21Id, "Common scenarios"),
+            },
+            {
+              id: les22Id,
+              moduleId: mod2Id,
+              courseId,
+              title: "Reviewing results and next steps",
+              orderIndex: 1,
+              lessonType: "slides",
+              content: {
+                slides: [
+                  {
+                    id: `${les22Id}-s1`,
+                    heading: "Measuring outcomes",
+                    bullets: [
+                      "Compare actual results with your opening target.",
+                      "Document lessons learned in brief bullet points.",
+                      "Decide one improvement for the next cycle.",
+                    ],
+                    takeaway: "Regular reflection turns experience into lasting skill.",
+                  },
+                ],
+                studyNotes: "Reviewing what worked and what slowed you down completes the learning loop before the final exam.",
+                poll: null,
+              },
+              audioScript: "In this closing lesson we look at measuring outcomes and preparing for your final assessment.",
+              audioUrl: null,
+              audioProvider: null,
+              transcriptText: "",
+              transcriptProvider: null,
+              mediaUrl: null,
+              mediaProvider: null,
+              videoUrl: null,
+              videoProvider: null,
+              estimatedMinutes: 6,
+              isCompleted: false,
+              pollResponse: null,
+              reflectionResponse: null,
+              quiz: makeQuiz(quiz4Id, les22Id, "Reviewing results"),
+            },
+          ],
+        },
+      ],
+      finalExam,
+      certificate: null,
+      pollResults: {},
+    };
+  };
   const creatorCompleted = new Map<string, Set<string>>();
   const reviews = new Map<string, Array<Record<string, unknown>>>();
   const tutor: Array<{ role: string; text: string }> = [];
@@ -1317,6 +1687,322 @@ export function createEducationSimulation() {
     }
 
     if (path === "/v1/education/learn/subscriptions") return json({ ok: true, subscriptions: [] });
+
+    // ---- Learn Studio AI courses simulation (/v1/learn/*) ----
+    if (path === "/v1/learn/config") {
+      return json({
+        enabled: true,
+        ready: true,
+        marketplaceEnabled: true,
+        platformFeePct: 15,
+        passScorePct: 70,
+        meritScorePct: 80,
+        distinctionScorePct: 90,
+        maxModules: 8,
+        minPayoutUgx: 20000,
+        providers: { text: "ai", image: "ai", video: "none", tts: "browser", stt: "browser" },
+        supportedLanguages: ["English", "Luganda", "Swahili"],
+      });
+    }
+
+    if (path === "/v1/learn/courses") {
+      return json({
+        created: [...studioCourses.values()].map(toStudioSummary),
+        enrolled: [],
+      });
+    }
+
+    if (path === "/v1/learn/courses/generate" && method === "POST") {
+      const detail = buildStudioCourse(String(body.topic ?? "").trim() || "Practical Study Guide");
+      studioCourses.set(detail.id, detail);
+      const job: LearnStudioJobStatus = {
+        id: id("job"),
+        courseId: detail.id,
+        stage: "ready",
+        progressPct: 100,
+        status: "completed",
+        stageLog: [],
+        errorMessage: null,
+        providers: {},
+        courseStatus: "ready",
+        updatedAt: now(),
+      };
+      return json({
+        courseId: detail.id,
+        jobId: job.id,
+        course: toStudioSummary(detail),
+        job,
+      });
+    }
+
+    if (path === "/v1/learn/marketplace/courses") {
+      return json({
+        courses: [...studioCourses.values()].map(toStudioSummary),
+        categories: ["Business", "Health", "Technology", "General"],
+      });
+    }
+
+    const studioSlugMatch = /^\/v1\/learn\/courses\/by-slug\/([^/]+)$/.exec(path);
+    if (studioSlugMatch) {
+      const slug = decodeURIComponent(studioSlugMatch[1]);
+      let found = [...studioCourses.values()].find((c) => c.slug === slug);
+      if (!found) {
+        found = buildStudioCourse("Small Business Bookkeeping");
+        studioCourses.set(found.id, found);
+      }
+      return json({ course: found });
+    }
+
+    const studioStatusMatch = /^\/v1\/learn\/courses\/([^/]+)\/status$/.exec(path);
+    if (studioStatusMatch) {
+      const cid = decodeURIComponent(studioStatusMatch[1]);
+      const course = studioCourses.get(cid);
+      const job: LearnStudioJobStatus = {
+        id: id("job"),
+        courseId: cid,
+        stage: "ready",
+        progressPct: 100,
+        status: "completed",
+        stageLog: [],
+        errorMessage: null,
+        providers: {},
+        courseStatus: course?.status ?? "ready",
+        updatedAt: now(),
+      };
+      return json({ job });
+    }
+
+    const studioEnrollMatch = /^\/v1\/learn\/courses\/([^/]+)\/enroll$/.exec(path);
+    if (studioEnrollMatch && method === "POST") {
+      const cid = decodeURIComponent(studioEnrollMatch[1]);
+      let course = studioCourses.get(cid);
+      if (!course) {
+        course = buildStudioCourse("Small Business Bookkeeping", cid);
+        studioCourses.set(cid, course);
+      }
+      course.enrolled = true;
+      course.hasAccess = true;
+      return json({ ok: true, enrolled: true });
+    }
+
+    const studioOfflineMatch = /^\/v1\/learn\/courses\/([^/]+)\/offline-bundle$/.exec(path);
+    if (studioOfflineMatch) {
+      const cid = decodeURIComponent(studioOfflineMatch[1]);
+      let course = studioCourses.get(cid);
+      if (!course) {
+        course = buildStudioCourse("Small Business Bookkeeping", cid);
+        studioCourses.set(cid, course);
+      }
+      return json({ version: 1, downloadedAt: now(), course, mediaUrls: [] });
+    }
+
+    const studioRateMatch = /^\/v1\/learn\/courses\/([^/]+)\/rate$/.exec(path);
+    if (studioRateMatch && method === "POST") {
+      return json({ ok: true, ratingAvg: 4.9, ratingCount: 13 });
+    }
+
+    const studioDetailMatch = /^\/v1\/learn\/courses\/([^/]+)$/.exec(path);
+    if (studioDetailMatch) {
+      const cid = decodeURIComponent(studioDetailMatch[1]);
+      let course = studioCourses.get(cid);
+      if (!course) {
+        course = buildStudioCourse("Small Business Bookkeeping", cid);
+        studioCourses.set(cid, course);
+      }
+      if (method === "PATCH") {
+        if (typeof body.title === "string" && body.title.trim()) course.title = body.title.trim();
+        if (typeof body.description === "string") course.description = body.description;
+        if (typeof body.category === "string") course.category = body.category;
+        if (typeof body.difficulty === "string") course.difficulty = body.difficulty;
+        if (typeof body.language === "string") course.language = body.language;
+        if (typeof body.audience === "string") course.audience = body.audience;
+        if (typeof body.status === "string") course.status = body.status as LearnStudioCourseDetail["status"];
+        if (typeof body.visibility === "string") course.visibility = body.visibility as LearnStudioCourseDetail["visibility"];
+        if (typeof body.monetizationType === "string") {
+          course.monetizationType = body.monetizationType as LearnStudioCourseDetail["monetizationType"];
+        }
+        if (typeof body.priceAmount === "number") course.priceAmount = body.priceAmount;
+        if (typeof body.certificatePriceAmount === "number") course.certificatePriceAmount = body.certificatePriceAmount;
+        course.updatedAt = now();
+      }
+      return json({ course });
+    }
+
+    const studioLessonCompleteMatch = /^\/v1\/learn\/lessons\/([^/]+)\/complete$/.exec(path);
+    if (studioLessonCompleteMatch && method === "POST") {
+      const lid = decodeURIComponent(studioLessonCompleteMatch[1]);
+      let targetCourse: LearnStudioCourseDetail | undefined;
+      for (const course of studioCourses.values()) {
+        for (const mod of course.modules) {
+          const lesson = mod.lessons.find((l) => l.id === lid);
+          if (lesson) {
+            lesson.isCompleted = body.completed !== false;
+            if (typeof body.pollResponse === "string") lesson.pollResponse = body.pollResponse;
+            if (typeof body.reflectionResponse === "string") lesson.reflectionResponse = body.reflectionResponse;
+            targetCourse = course;
+            break;
+          }
+        }
+        if (targetCourse) break;
+      }
+      const lessonsList = targetCourse ? targetCourse.modules.flatMap((m) => m.lessons) : [];
+      const totalLessons = lessonsList.length || 1;
+      const completedLessons = lessonsList.filter((l) => l.isCompleted).length;
+      const progressPct = targetCourse ? Math.round((completedLessons / totalLessons) * 100) : 100;
+      if (targetCourse) targetCourse.progressPct = progressPct;
+      return json({ ok: true, progressPct, completedLessons, totalLessons });
+    }
+
+    const studioAssessMatch = /^\/v1\/learn\/assessments\/([^/]+)\/submit$/.exec(path);
+    if (studioAssessMatch && method === "POST") {
+      const aid = decodeURIComponent(studioAssessMatch[1]);
+      let matchedCourse: LearnStudioCourseDetail | undefined;
+      let matchedAssessment: LearnStudioAssessment | undefined;
+      for (const course of studioCourses.values()) {
+        if (course.finalExam?.id === aid) {
+          matchedCourse = course;
+          matchedAssessment = course.finalExam;
+          break;
+        }
+        for (const mod of course.modules) {
+          for (const les of mod.lessons) {
+            if (les.quiz?.id === aid) {
+              matchedCourse = course;
+              matchedAssessment = les.quiz;
+              break;
+            }
+          }
+          if (matchedAssessment) break;
+        }
+        if (matchedAssessment) break;
+      }
+      if (!matchedCourse || !matchedAssessment) {
+        matchedCourse = buildStudioCourse("Small Business Bookkeeping");
+        studioCourses.set(matchedCourse.id, matchedCourse);
+        matchedAssessment = matchedCourse.finalExam!;
+      }
+
+      const answers = (body.answers && typeof body.answers === "object" ? body.answers : {}) as Record<string, number>;
+      const feedback: LearnStudioQuestionFeedback[] = matchedAssessment.questions.map((q) => {
+        const selectedIndex = typeof answers[q.id] === "number" ? answers[q.id] : -1;
+        const correctIndex = typeof q.correctIndex === "number" ? q.correctIndex : 0;
+        const correct = selectedIndex === correctIndex;
+        return {
+          questionId: q.id,
+          prompt: q.prompt,
+          topicTag: q.topicTag,
+          selectedIndex,
+          correctIndex,
+          correct,
+          explanation: q.explanation || "Review the lesson summary for key steps.",
+        };
+      });
+      const totalQ = feedback.length || 1;
+      const correctCount = feedback.filter((f) => f.correct).length;
+      const scorePct = Math.round((correctCount / totalQ) * 100);
+      const passed = scorePct >= matchedAssessment.passScorePct;
+      const rating: LearnStudioCertificate["rating"] | "Fail" =
+        scorePct >= 90 ? "Distinction" : scorePct >= 80 ? "Merit" : passed ? "Pass" : "Fail";
+      const weakAreas = [...new Set(feedback.filter((f) => !f.correct).map((f) => f.topicTag))];
+      matchedAssessment.latestAttempt = {
+        id: id("attempt"),
+        scorePct,
+        rating,
+        weakAreas,
+        submittedAt: now(),
+      };
+
+      let certificate: LearnStudioCertificate | null = null;
+      if (matchedAssessment.type === "final_exam" && passed && rating !== "Fail") {
+        const code = `PB-${matchedCourse.id.slice(-4).toUpperCase()}-${String(studioCertificates.size + 1).padStart(4, "0")}`;
+        certificate = {
+          id: id("cert"),
+          verificationCode: code,
+          courseId: matchedCourse.id,
+          learnerName: "Learner",
+          courseTitle: matchedCourse.title,
+          creatorName: matchedCourse.creatorName,
+          scorePct,
+          rating,
+          issuedAt: now(),
+          pdfUrl: null,
+          svgUrl: `/v1/learn/certificates/${encodeURIComponent(code)}/svg`,
+        };
+        studioCertificates.set(code, certificate);
+        matchedCourse.certificate = certificate;
+        matchedCourse.certificateCode = code;
+      }
+
+      return json({
+        attemptId: matchedAssessment.latestAttempt.id,
+        assessmentId: matchedAssessment.id,
+        type: matchedAssessment.type,
+        scorePct,
+        passed,
+        rating,
+        weakAreas,
+        feedback,
+        certificate,
+        requiresCertificateCheckout: false,
+        certificatePriceAmount: 0,
+        currency: matchedCourse.currency,
+      });
+    }
+
+    const studioCertMatch = /^\/v1\/learn\/certificates\/([^/]+)$/.exec(path);
+    if (studioCertMatch) {
+      const code = decodeURIComponent(studioCertMatch[1]);
+      const certificate: LearnStudioCertificate = studioCertificates.get(code) ?? {
+        id: id("cert"),
+        verificationCode: code,
+        courseId: "sc-bookkeeping",
+        learnerName: "Learner",
+        courseTitle: "Small Business Bookkeeping",
+        creatorName: "Amina Namukasa",
+        scorePct: 90,
+        rating: "Distinction",
+        issuedAt: now(),
+        pdfUrl: null,
+        svgUrl: `/v1/learn/certificates/${encodeURIComponent(code)}/svg`,
+      };
+      return json({ certificate });
+    }
+
+    if (path === "/v1/learn/tts/synthesize" && method === "POST") {
+      return json({ audioUrl: null, providerUsed: "web-speech", cached: false, fallbackToBrowser: true });
+    }
+
+    if (path === "/v1/learn/stt/transcribe" && method === "POST") {
+      return json({ text: "", providerUsed: "web-speech" });
+    }
+
+    if (path === "/v1/learn/checkout" && method === "POST") {
+      const purchaseKind = body.purchaseKind === "certificate" ? "certificate" : "course";
+      const cid = typeof body.courseId === "string" ? body.courseId : "";
+      const course = studioCourses.get(cid);
+      if (course) {
+        if (purchaseKind === "certificate") {
+          course.hasPaidCertificate = true;
+          course.canClaimCertificate = true;
+        } else {
+          course.hasPaidCourse = true;
+          course.hasAccess = true;
+          course.enrolled = true;
+        }
+      }
+      return json({
+        ok: true,
+        transactionId: id("tx"),
+        purchaseKind,
+        grossAmount: 0,
+        platformFee: 0,
+        creatorNet: 0,
+        mobileNetwork: null,
+        status: "completed",
+        unlocked: true,
+      });
+    }
+
     return null;
   };
 }

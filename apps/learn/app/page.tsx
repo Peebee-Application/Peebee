@@ -22,11 +22,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Accordion } from "../components/Accordion";
 import { isCourseOffline } from "../components/learn-studio/OfflineCourseManager";
-import { VoiceMicButton } from "../components/learn-studio/VoiceMicButton";
 import { Chip, EmptyState, LinkButton, Notice, Skeleton, cardCls } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { LearningCreatorLink } from "@peebee/shared/learning-creator-link";
@@ -145,7 +143,6 @@ function HostedHome() {
           </div>
         }
       />
-      <LearningCreatorLink api={api} href="/create?classic=1" label="AI-assisted course authoring" />
       {error && (
         <InfoBox
           tone="error"
@@ -161,6 +158,22 @@ function HostedHome() {
 
       <div className="pv-cols-main-side">
         <div className="pv-col">
+          <Card className="pv-card--stack">
+            <div className="flex items-start gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold/15 text-gold" aria-hidden>
+                <Sparkles className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1 space-y-1">
+                <h2 className="text-xl font-bold text-ink">Create a course with AI</h2>
+                <p className="text-ink-500">Write what you want to study and AI creates the entire course.</p>
+              </div>
+            </div>
+            <div className="pv-actions">
+              <ButtonLink href="/create" variant="primary">
+                <Sparkles className="h-5 w-5" aria-hidden /> Start creating
+              </ButtonLink>
+            </div>
+          </Card>
           {schools !== null && next && (
             <Card className="pv-card--stack">
               <p className="pv-kicker">Next step · {doneCount}/{steps.length}</p>
@@ -277,10 +290,7 @@ function HostedHome() {
 }
 
 function StandaloneHome() {
-  const router = useRouter();
   const { user, activeStream, setActiveStream } = useLearnAuth();
-  const [topic, setTopic] = useState("");
-  const [voiceError, setVoiceError] = useState<string | null>(null);
   const [createdCourses, setCreatedCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [enrolledCourses, setEnrolledCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [studioLoading, setStudioLoading] = useState(true);
@@ -336,16 +346,6 @@ function StandaloneHome() {
 
   const firstName = user?.name.split(" ")[0] ?? "there";
 
-  const handleLaunchTopic = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = topic.trim();
-    if (!cleaned) {
-      router.push("/create");
-      return;
-    }
-    router.push(`/create?topic=${encodeURIComponent(cleaned)}&auto=1`);
-  };
-
   const continueList = useMemo(
     () => enrolledCourses.filter((c) => c.status === "ready" || c.status === "published"),
     [enrolledCourses],
@@ -397,44 +397,29 @@ function StandaloneHome() {
 
   return (
     <div className="space-y-6 pb-8">
-      <section className={`${cardCls} space-y-4 p-5`}>
-        <h1 className="text-2xl font-black tracking-tight text-ink sm:text-3xl">
-          What do you want to study?
-        </h1>
-
-        <form onSubmit={handleLaunchTopic} className="flex flex-col gap-2.5 sm:flex-row">
-          <div className="field-box min-h-14 flex-1 px-2">
-            <input
-              type="text"
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder="Write what you want to study…"
-              aria-label="What do you want to study?"
-              className="w-full px-2 py-2.5 text-base text-ink"
-            />
-            <VoiceMicButton
-              inline
-              label="Speak topic"
-              onTranscript={(spoken) => {
-                setVoiceError(null);
-                setTopic((prev) => (prev ? `${prev} ${spoken}` : spoken));
-              }}
-              onError={setVoiceError}
-            />
+      <section aria-labelledby="ai-course-card-heading">
+        <Link
+          href="/create"
+          className={`${cardCls} flex flex-col gap-4 p-5 transition hover:border-gold`}
+        >
+          <div className="flex items-start gap-3.5">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gold text-ink-gold" aria-hidden>
+              <Sparkles className="h-6 w-6" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-1">
+              <h1 id="ai-course-card-heading" className="text-2xl font-black tracking-tight text-ink">
+                Create a course with AI
+              </h1>
+              <p className="text-sm text-ink-500">
+                Write what you want to study and AI creates the entire course.
+              </p>
+            </div>
           </div>
-          <button
-            type="submit"
-            className="inline-flex min-h-14 shrink-0 items-center justify-center rounded-2xl bg-gold px-6 text-base font-extrabold text-ink-gold transition active:scale-[0.98]"
-          >
-            Create
-          </button>
-        </form>
-
-        {voiceError && (
-          <Notice tone="error" onClose={() => setVoiceError(null)}>
-            <p className="text-sm">{voiceError}</p>
-          </Notice>
-        )}
+          <span className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gold px-5 text-base font-extrabold text-ink-gold sm:w-fit">
+            <span>Start creating</span>
+            <ArrowRight className="h-4 w-4" aria-hidden />
+          </span>
+        </Link>
       </section>
 
       {error && (

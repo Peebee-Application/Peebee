@@ -11,6 +11,7 @@ import {
   GraduationCap,
   Hammer,
   Landmark,
+  MessageSquare,
   Play,
   Radio,
   Receipt,
@@ -426,24 +427,6 @@ function LearnHome() {
 
   return (
     <div className={`ln-page ${homeFont.className}`}>
-      {!signedOut && (
-        <span className="flex flex-wrap items-center gap-2.5">
-          <Link
-            href="/learn/create"
-            className="inline-flex min-h-12 items-center gap-2 rounded-full bg-gold px-5 py-2.5 text-sm font-bold text-ink-gold shadow-sm"
-          >
-            <Sparkles size={16} aria-hidden />
-            Create a course
-          </Link>
-          <Link
-            href="/learn/messages"
-            className="inline-flex min-h-12 items-center rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-5 py-2.5 text-sm font-bold text-ink"
-          >
-            Learn messages
-          </Link>
-        </span>
-      )}
-
       <header>
         <h1 className="page-title">{browsing || newLearner || signedOut ? "Learn" : hello}</h1>
       </header>
@@ -574,6 +557,28 @@ function LearnHome() {
           )}
 
           {config.progress && hero && badges.length > 0 && <ProgressStrip badges={badges} />}
+
+          <section aria-labelledby="ai-course-h" className="ln-section">
+            <Link href="/learn/create" className="ln-card transition hover:border-gold">
+              <div className="flex items-center gap-3">
+                <span className="ph-icon-chip is-gold" aria-hidden>
+                  <Sparkles size={20} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 id="ai-course-h" className="text-base font-bold text-ink">
+                    Create a course with AI
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-500">
+                    Write what you want to study and AI creates the entire course.
+                  </p>
+                </div>
+                <ChevronRight size={20} className="shrink-0 text-ink-500" aria-hidden />
+              </div>
+              <span className="ph-primary">
+                Start creating <ArrowRight size={18} aria-hidden />
+              </span>
+            </Link>
+          </section>
 
           <section aria-labelledby="levels-h" className="ln-section">
             <div className="ln-section-head">
@@ -717,6 +722,20 @@ function LearnHome() {
               More on Learn
             </h2>
             <ul className="ph-list-rows">
+              {!signedOut && (
+                <li>
+                  <Link href="/learn/messages">
+                    <span className="ph-icon-chip" aria-hidden>
+                      <MessageSquare size={21} />
+                    </span>
+                    <span>
+                      <strong>Learn messages</strong>
+                      <small>Messages from schools and tutors</small>
+                    </span>
+                    <ChevronRight size={20} className="shrink-0 text-ink-500" aria-hidden />
+                  </Link>
+                </li>
+              )}
               <li>
                 <a href={LEARN_STUDIO_URL}>
                   <span className="ph-icon-chip" aria-hidden>
