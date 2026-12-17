@@ -248,8 +248,8 @@ export const LEARN_CREATOR_OPTIONS: SettingDef[] = [
     kind: "list",
     label: "Learn Gemini models",
     description:
-      "First model is used for new requests. Change after validating teaching quality and account availability.",
-    default: ["gemini-2.5-flash"],
+      "Models are tried in order. If a model returns 404 or is retired, the next active Gemini model is tried, with Cloudflare Workers AI fallback for text drafts.",
+    default: ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"],
     maxItems: 10,
     itemPattern: "^gemini-[a-z0-9.-]+$",
     itemHint: "Gemini API model identifiers",
