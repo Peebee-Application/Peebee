@@ -1,11 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
+import { createContext, useContext, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { ApiClient } from "../api-client.js";
 import type { uploadToProvider } from "./video-upload.js";
 
 type MediaUpload = (file: File) => Promise<{path: string; url: string}>;
+/** A screen's main action, shown by the host app's bottom nav (never floating on the page). */
+export type StudioNavAction = {
+  label: string;
+  icon?: ComponentType<{ className?: string; strokeWidth?: number; "aria-hidden"?: boolean }>;
+  disabled?: boolean;
+  busy?: boolean;
+  onClick: () => void | Promise<void>;
+};
 export type StudioRuntime = {
   api: ApiClient;
   userName: string;
@@ -14,6 +22,8 @@ export type StudioRuntime = {
   uploadAudio: MediaUpload;
   uploadKycDocument: (file: File) => Promise<string>;
   uploadToProvider: typeof uploadToProvider;
+  /** A hook that hands a screen's main action to the bottom nav. Apps without one keep the in-page button. */
+  useNavAction?: (action: StudioNavAction | null) => void;
 };
 
 const Context = createContext<StudioRuntime | null>(null);
@@ -40,4 +50,17 @@ export function StudioLink({href, ...props}: Omit<ComponentProps<typeof Link>, "
   }
   const destination = href === "/live/helper" ? helperHref : href === "/live" ? "/studio/live" : href === "/spotlight" ? exitHref : href;
   return <Link href={destination} {...props}/>;
+}
+
+const noNavAction = (_action: StudioNavAction | null) => undefined;
+
+/**
+ * Hands the screen's main action to the host's bottom nav. Returns true when the host shows it there, so the
+ * screen can leave out its own in-page button.
+ */
+export function useStudioNavAction(action: StudioNavAction | null): boolean {
+  const value = useContext(Context);
+  const register = value?.useNavAction ?? noNavAction;
+  register(action);
+  return !!value?.useNavAction;
 }
