@@ -34,7 +34,6 @@ import {
   Building2,
   BedDouble,
   Warehouse,
-
   Home,
   ListChecks,
   Megaphone,

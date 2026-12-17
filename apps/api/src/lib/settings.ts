@@ -1,3 +1,4 @@
+import {spacesDefaults} from "@peebee/shared";
 import type { MatchingMode } from "@peebee/shared";
 import { DEFAULT_STAY_SETTINGS, DEFAULT_CLIENT_READ_TIMEOUT_SECONDS, MODULES, channelModuleOn, getModule, type ModuleDef } from "@peebee/shared";
 import { DEFAULT_MONEY_FLOW_CONFIG, DEFAULT_PRICING_CONFIG, DEFAULT_ROUNDING_RULE, mergeDefaults, type PricingConfig } from "@peebee/shared";
@@ -63,6 +64,7 @@ const DEFAULTS = {
   }),
   /** The customer app's main menu names, the Hive shortcuts and the Hire banner. */
   home_menu_config: JSON.stringify(DEFAULT_HOME_MENU),
+  spaces_config: JSON.stringify(spacesDefaults),
   stay_config: JSON.stringify(DEFAULT_STAY_SETTINGS),
   home_templates_config: JSON.stringify(DEFAULT_HOME_TEMPLATES),
   time_fees: JSON.stringify(DEFAULT_TIME_FEES),

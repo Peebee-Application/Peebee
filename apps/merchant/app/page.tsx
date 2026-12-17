@@ -1,5 +1,6 @@
 "use client";
 
+import {StorageNodes} from "../components/StorageNodes";
 import { providerHosted } from "@peebee/shared/provider-path";
 import type { MerchantBalance, MerchantPaymentSummary } from "@peebee/shared";
 import { AlertCircle, ArrowDownToLine, Briefcase, Building2, ChevronRight, CreditCard, History, ShieldCheck, Store, Truck } from "lucide-react";
@@ -16,12 +17,14 @@ export default function DashboardPage() {
   const { merchant } = useAuth();
   const moduleOn = useModules();
   const { plan } = useMerchantPlan();
+  const [spaces,setSpaces]=useState(false);
   const [balance, setBalance] = useState<MerchantBalance | null>(null);
   const [payments, setPayments] = useState<MerchantPaymentSummary[]>([]);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!merchant) return;
+    api.getSettings().then(({settings})=>setSpaces(!!settings.spaces?.enabled)).catch(()=>{});
     if (merchant.member_role === "cashier") {
       api.merchantPayments(merchant.id).then((result) => setPayments(result.payments)).catch((cause) => setError(errorMessage(cause)));
     } else {
@@ -66,6 +69,7 @@ export default function DashboardPage() {
       <Link href="/wallet" className="pv-button pv-button--primary pv-button--block"><ArrowDownToLine size={18} aria-hidden />Withdraw</Link>
     </section> : <section className="pv-balance mx-left"><p className="pv-balance-label">Cashier</p><p className="pv-balance-title">Confirm payments for your outlet</p></section>}
 
+    {spaces && !cashier && moduleOn("buy.marketplace") && <StorageNodes/>}
     {pending.length > 0 && <Link href="/payments" className="pv-card pv-row mx-left"><span className="pv-well"><ShieldCheck size={22} aria-hidden /></span><span className="pv-row-text"><strong>{pending.length} payment{pending.length === 1 ? "" : "s"} to confirm</strong><small>Tap to review</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>}
 
     <section aria-labelledby="mx-business" className="mx-right">
