@@ -75,7 +75,7 @@ function Editor({ cluster, row, done }: { cluster: Cluster; row?: Space; done: (
             const file = form.get(key) as File;
             privateData[key] = file.size ? await upload(file, undefined, true) : (row?.privateData?.[key] ?? "");
           }
-          await api.spaces("/", {
+          await api.spaces("", {
             draft,
             id: row?.id,
             revision: row?.revision,
@@ -272,7 +272,7 @@ export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
     show("");
     if (tab !== "Bookings")
       api
-        .spaces<Space[]>(tab === "Host" ? "/mine" : "/?cluster=" + cluster)
+        .spaces<Space[]>(tab === "Host" ? "/mine" : "?cluster=" + cluster)
         .then((data) => {
           if (live) setRows(data.filter((r) => r.cluster === cluster));
         })
