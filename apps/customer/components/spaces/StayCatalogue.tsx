@@ -19,6 +19,7 @@ import { api, errorMessage, getStoredToken } from "../../lib/api";
 import { useRegisterNavBack } from "../../lib/nav-primary-action";
 import { formatUgx } from "../../lib/order-display";
 import { rememberReturnTo } from "../../lib/return-to";
+import { DEMO_STAY_PHOTOS } from "../../lib/practice/spaces";
 import "./spaces.css";
 
 const ugx = formatUgx;
@@ -122,6 +123,10 @@ export function StayCatalogue() {
                 className="sp-card sp-card--flush sp-card-btn flex flex-col"
               >
                 <div className="sp-photo-banner sp-photo-banner--stay">
+                  {DEMO_STAY_PHOTOS[listing.id] && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={DEMO_STAY_PHOTOS[listing.id]} alt={listing.title} loading="lazy" />
+                  )}
                   <div className="sp-photo-scrim" />
                   <div className="sp-photo-top">
                     <span className="sp-photo-chip">
@@ -257,6 +262,10 @@ function StayDetail({ listing, close }: { listing: StayListing; close: () => voi
 
       <div className="sp-card sp-card--flush">
         <div className="sp-photo-banner sp-photo-banner--stay">
+          {DEMO_STAY_PHOTOS[listing.id] && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={DEMO_STAY_PHOTOS[listing.id]} alt={listing.title} />
+          )}
           <div className="sp-photo-scrim" />
           <div className="sp-photo-top">
             <span className="sp-photo-chip">

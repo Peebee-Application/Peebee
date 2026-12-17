@@ -5,6 +5,7 @@ import { createChannelsSimulation } from "./channels";
 import { createEducationSimulation } from "./education";
 import { createExtraSimulation } from "./extras";
 import { createClarionEngagementSimulation } from "./clarion-engagement";
+import { createSpacesSimulation } from "./spaces";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 let adapter: typeof fetch | undefined;
@@ -16,6 +17,7 @@ function buildTransport(): typeof fetch {
   const education = createEducationSimulation();
   const extras = createExtraSimulation();
   const clarion = createClarionEngagementSimulation();
+  const spaces = createSpacesSimulation();
   return async (input, init) => {
     const request = input instanceof Request ? input : null;
     const url = new URL(request?.url ?? String(input), window.location.origin);
@@ -27,10 +29,11 @@ function buildTransport(): typeof fetch {
     const record = { path: url.pathname, method, status: 0 };
     window.__peebeePracticeSession!.requests.push(record);
     let response: Response;
-    const clarionResponse = clarion(url, method, body);
-    const channelResponse = clarionResponse ? null : channels(url, method, body);
-    const educationResponse = education(url, method, body);
-    const extraResponse = await extras(url, method, body);
+    const spacesResponse = spaces(url, method, body);
+    const clarionResponse = spacesResponse ? null : clarion(url, method, body);
+    const channelResponse = spacesResponse || clarionResponse ? null : channels(url, method, body);
+    const educationResponse = spacesResponse ? null : education(url, method, body);
+    const extraResponse = spacesResponse ? null : await extras(url, method, body);
     if (url.pathname.startsWith("/v1/auth/") && url.pathname !== "/v1/auth/me") {
       const current = JSON.parse(window.localStorage.getItem("peebee_customer_user") ?? JSON.stringify(user));
       if (method === "POST" && /\/(login|register|google)$/.test(url.pathname)) response = json({ token: "practice-ui-token", user: { ...current, name: body.name ?? current.name } });
@@ -43,6 +46,8 @@ function buildTransport(): typeof fetch {
       const file = init?.body instanceof FormData ? init.body.get("file") : null;
       const path = file instanceof Blob ? URL.createObjectURL(file) : "/home-screensaver/learn.webp";
       response = json({ path, url: path });
+    } else if (spacesResponse) {
+      response = spacesResponse;
     } else if (clarionResponse) {
       response = clarionResponse;
     } else if (extraResponse) {
