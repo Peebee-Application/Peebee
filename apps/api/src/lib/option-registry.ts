@@ -16,6 +16,7 @@
 
 import { SUPPORT_APPS } from "@peebee/shared";
 import { LEARN_CREATOR_OPTIONS } from "../education/creator-options.js";
+import { LEARN_STUDIO_OPTIONS } from "../learn-studio/options.js";
 
 export type OptionModule = "storefront" | "portal" | "plans" | "digital" | "lms" | "services" | "platform" | "support";
 
@@ -82,6 +83,7 @@ export const OPTION_SETTINGS: SettingDef[] = [
     options: [opt("catalog", "Catalog and storefront", true), opt("live", "Live selling", true), opt("ads", "Advertising tools", true)],
   })),
   ...LEARN_CREATOR_OPTIONS,
+  ...LEARN_STUDIO_OPTIONS,
   { key: "merchant_settlement_cooling_hours", module: "platform", kind: "int", label: "Merchant payout destination cooling period", description: "Minimum age in hours of a verified payout destination before live withdrawals. Applies when returning from sandbox too; sandbox withdrawals have no waiting period.", default: 24, min: 0, max: 720, unit: "hours" },
   // ------------------------------------------------------------------ Storefront
   {

@@ -27,6 +27,13 @@ const UNGATED_PAGES = ["/verify/confirmed"];
 // other Peebee app), so they skip the app header and page padding.
 const AUTH_SCENE_PAGES = [...PUBLIC_PAGES, "/verify", ...UNGATED_PAGES];
 
+function isPublicLearnPath(pathname: string): boolean {
+  if (pathname === "/explore") return true;
+  if (pathname.startsWith("/c/")) return true;
+  if (pathname.startsWith("/verify/") && pathname !== "/verify/confirmed") return true;
+  return false;
+}
+
 type Availability = { online: boolean; acceptingEnrolment: boolean; schools: number; ready: boolean };
 
 /** Learn's adapter for the shared Online / Offline toggle: Online means the educator is available for chat and live lessons. */
@@ -68,27 +75,57 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isPracticeActive = usePracticeModeActive();
   const isPublic = PUBLIC_PAGES.includes(pathname);
   const isUngated = UNGATED_PAGES.includes(pathname);
+  const isPublicBrowse = isPublicLearnPath(pathname);
   const verified = isUserVerified(user);
   const isMeetingRoom = pathname.startsWith("/live/") && pathname !== "/live";
   const tabs = useLearnTabs();
   const availability = useLearnAvailability(providerHosted && !!user && verified);
 
-  // Signed out → sign in. Signed in but phone/email not confirmed yet → verify
-  // it (same identity check as the other Peebee apps).
+  // Signed out → sign in (except public marketplace, slug previews, and certificate verification).
   useEffect(() => {
-    if (!ready || isUngated) return;
+    if (!ready || isUngated || isPublicBrowse) return;
     if (!user && !isPublic) router.replace("/login");
     else if (!user) return;
     else if (!verified) {
       if (pathname !== "/verify") router.replace("/verify");
     } else if (pathname === "/verify" || isPublic) router.replace("/");
-  }, [ready, user, verified, pathname, isPublic, isUngated, router]);
+  }, [ready, user, verified, pathname, isPublic, isUngated, isPublicBrowse, router]);
 
   if (isUngated) return <>{children}</>;
   if (!ready) return null;
   if (isPublic) return user ? null : <>{children}</>;
+
+  if (!user && isPublicBrowse) {
+    return (
+      <div className="min-h-dvh bg-cream text-ink">
+        <header className="customer-header sticky top-0 z-30 px-4 py-3 backdrop-blur">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+            <Link href="/explore" className="flex min-w-0 items-center gap-2.5" aria-label="Peebee Learn">
+              <BrandLogo wordmark={false} className="shrink-0 [&_img]:h-9 [&_img]:w-9" />
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider opacity-80">Peebee Learn</p>
+                <h1 className="truncate text-sm font-bold">Course Studio &amp; Marketplace</h1>
+              </div>
+            </Link>
+            <div className="flex items-center gap-2">
+              <Link href="/explore" className="customer-header-toggle rounded-full px-3 py-1.5 text-xs font-semibold">
+                Explore
+              </Link>
+              <Link href="/login" className="rounded-full bg-gold px-4 py-1.5 text-xs font-bold text-ink-gold">
+                Sign in
+              </Link>
+            </div>
+          </div>
+        </header>
+        <main className="mx-auto max-w-5xl px-4 py-6">
+          <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate>
+        </main>
+      </div>
+    );
+  }
+
   if (!user) return null;
-  if (!verified) return pathname === "/verify" ? <>{children}</> : null;
+  if (!verified && !isPublicBrowse) return pathname === "/verify" ? <>{children}</> : null;
   if (AUTH_SCENE_PAGES.includes(pathname)) return null;
 
   const handleExitPractice = () => {
@@ -119,7 +156,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <BrandLogo wordmark={false} className="shrink-0 [&_img]:h-9 [&_img]:w-9" />
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-wider opacity-80">Peebee Learn</p>
-                <h1 className="truncate text-sm font-bold">Educator Studio</h1>
+                <h1 className="truncate text-sm font-bold">Course Studio</h1>
               </div>
             </Link>
             <Link

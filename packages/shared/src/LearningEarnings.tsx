@@ -5,7 +5,18 @@ type Api = ReturnType<typeof learningCreatorMethods>;
 type Purchase = Awaited<
   ReturnType<Api["learningEarnings"]>
 >["purchases"][number];
-export function LearningEarnings({ api }: { api: Api }) {
+export function LearningEarnings({
+  api,
+  studioSummary,
+}: {
+  api: Api;
+  studioSummary?: {
+    totalEarned: number;
+    availableBalance: number;
+    pendingBalance: number;
+    currency: string;
+  };
+}) {
   const [rows, setRows] = useState<Purchase[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -33,6 +44,28 @@ export function LearningEarnings({ api }: { api: Api }) {
         Payouts follow the existing Learn or Merchant Elite payment settings.
         Sandbox transactions are shown separately on each receipt.
       </p>
+      {studioSummary && (
+        <div className="grid grid-cols-3 gap-2 rounded-xl bg-[rgb(var(--surface-muted))] p-3 text-xs">
+          <div>
+            <p className="text-ink-500">Available</p>
+            <p className="font-bold text-ink">
+              {studioSummary.currency} {studioSummary.availableBalance.toLocaleString()}
+            </p>
+          </div>
+          <div>
+            <p className="text-ink-500">Pending</p>
+            <p className="font-bold text-ink">
+              {studioSummary.currency} {studioSummary.pendingBalance.toLocaleString()}
+            </p>
+          </div>
+          <div>
+            <p className="text-ink-500">Total earned</p>
+            <p className="font-bold text-green">
+              {studioSummary.currency} {studioSummary.totalEarned.toLocaleString()}
+            </p>
+          </div>
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
       {rows.length === 0 && <p className="text-sm">No course sales yet.</p>}
       {rows.map((r) => (

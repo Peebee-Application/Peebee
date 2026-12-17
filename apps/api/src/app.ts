@@ -110,6 +110,7 @@ import { pharmacyRoutes } from "./pharmacy/routes.js";
 import { educationAdminRoutes } from "./education/admin.js";
 import { tvRoutes } from "./education/classroom.js";
 import { educationRoutes } from "./education/routes.js";
+import { learnStudioRoutes } from "./learn-studio/routes.js";
 
 /** Hono app shared by the Node entry (local dev) and the Cloudflare Worker entry. */
 const app = new Hono();
@@ -125,6 +126,7 @@ const devOrigins = [
   "http://localhost:3007", // sales onboarding
   "http://localhost:3008", // apps/gas dev server
   "http://localhost:3009", // apps/work dev server
+  "http://localhost:3011", // apps/learn dev server
 ];
 
 const defaultOrigins = [
@@ -400,6 +402,14 @@ app.route("/v1/pharmacy", pharmacyRoutes);
 app.route("/v1/education", educationRoutes);
 app.route("/v1", educationAdminRoutes);
 app.route("/v1/tv", tvRoutes);
+app.route("/v1/learn", learnStudioRoutes);
+app.use("/api/learn/*", practiceScope);
+app.use("/api/learn/*", providerWorkspaceScope);
+app.use("/api/learn/*", async (_c, next) => {
+  await applyRounding().catch(() => undefined);
+  await next();
+});
+app.route("/api/learn", learnStudioRoutes);
 // Payment webhooks (Yo!, Flutterwave) authenticate via provider secrets, and
 // POST /v1/practice/session works signed-out; all other routes in both routers
 // apply requireAuth/adminGuard explicitly. Mount before orderRoutes' catch-all.

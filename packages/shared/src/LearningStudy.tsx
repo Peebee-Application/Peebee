@@ -17,6 +17,84 @@ const field =
   "w-full rounded-xl border border-[var(--border-faint)] p-3 text-sm outline-none focus:border-gold";
 const message = (e: unknown) =>
   e instanceof Error ? e.message : "This action could not be completed.";
+function LessonSpeechBar({ text, title }: { text: string; title: string }) {
+  const [supported, setSupported] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [rate, setRate] = useState(1);
+
+  useEffect(() => {
+    setSupported(typeof window !== "undefined" && "speechSynthesis" in window);
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, [text]);
+
+  if (!supported || !text.trim()) return null;
+
+  const toggle = () => {
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(
+      `${title}. ${text.replace(/[#*_`]/g, "")}`,
+    );
+    utter.rate = rate;
+    utter.onend = () => setSpeaking(false);
+    utter.onerror = () => setSpeaking(false);
+    setSpeaking(true);
+    window.speechSynthesis.speak(utter);
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-2.5 text-xs">
+      <button type="button" className={button} onClick={toggle}>
+        {speaking ? "Stop audio" : "Listen to lesson"}
+      </button>
+      <div className="flex items-center gap-1" role="group" aria-label="Playback speed">
+        {[0.75, 1, 1.25, 1.5].map((r) => (
+          <button
+            key={r}
+            type="button"
+            aria-pressed={rate === r}
+            onClick={() => setRate(r)}
+            className={`min-h-8 rounded-lg px-2 font-semibold ${rate === r ? "bg-gold text-ink-gold" : "text-ink-500"}`}
+          >
+            {r}x
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function LessonHeaderBlock({
+  lesson,
+  publicationTitle,
+}: {
+  lesson: NonNullable<LearningPublication["modules"][number]["lessons"][number]>;
+  publicationTitle: string;
+}) {
+  return (
+    <>
+      <LearnThumb src={learnThemeArtUrl(publicationTitle)} className="rounded-xl" />
+      <div>
+        <p className="text-xs text-ink-500">
+          About {lesson.minutes} minutes
+        </p>
+        <h2 className="text-xl font-semibold">{lesson.title}</h2>
+      </div>
+      <LessonSpeechBar text={lesson.body} title={lesson.title} />
+      <p className="whitespace-pre-wrap text-sm leading-7">
+        {lesson.body}
+      </p>
+    </>
+  );
+}
 
 export function LearningStudy({
   api,
@@ -304,16 +382,7 @@ export function LearningStudy({
         </nav>
         {publication.hasAccess && lesson ? (
           <article className={`${card} space-y-5`}>
-            <LearnThumb src={learnThemeArtUrl(publication.title)} className="rounded-xl" />
-            <div>
-              <p className="text-xs text-ink-500">
-                About {lesson.minutes} minutes
-              </p>
-              <h2 className="text-xl font-semibold">{lesson.title}</h2>
-            </div>
-            <p className="whitespace-pre-wrap text-sm leading-7">
-              {lesson.body}
-            </p>
+            <LessonHeaderBlock lesson={lesson} publicationTitle={publication.title} />
             {lesson.locked && <p role="status">{lesson.lockMessage}</p>}
             {lesson.nativeActivity && (
               <a

@@ -1,6 +1,6 @@
 "use client";
 
-import { GraduationCap, Home, LifeBuoy, MessageSquare, UserRound, Video } from "lucide-react";
+import { Compass, GraduationCap, Home, LifeBuoy, MessageSquare, Sparkles, Video, Wallet } from "lucide-react";
 import { providerHosted } from "@peebee/shared/provider-path";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -27,22 +27,44 @@ function useUnreadMessages(): boolean {
   return unread;
 }
 
-/** Learn's sections. Inside Peebee Provider, Account lives only on the Provider hub and Help joins the gold track. */
+/** Learn's sections. Standalone uses the 4-tab navigation (Home, Create, Explore, Earnings). */
 export function useLearnTabs() {
   const moduleOn = useModules();
   const unread = useUnreadMessages();
+  if (!providerHosted) {
+    const items: Array<{ href: string; label: string; icon: typeof Home; badge?: boolean; module?: string }> = [
+      { href: "/", label: "Home", icon: Home },
+      { href: "/create", label: "Create", icon: Sparkles },
+      { href: "/explore", label: "Explore", icon: Compass },
+      { href: "/earnings", label: "Earnings", icon: Wallet, badge: unread },
+    ];
+    return filterByModule(items, moduleOn).map(({ href, label, icon, badge }) => ({ href, label, icon, ...(badge ? { badge } : {}) }));
+  }
   return filterByModule([
     { href: "/", label: "Home", icon: Home },
+    { href: "/create", label: "Create", icon: Sparkles },
+    { href: "/explore", label: "Explore", icon: Compass },
     { href: "/schools", label: "Schools", icon: GraduationCap },
     { href: "/classroom", label: "Live", icon: Video, module: "learn.live" },
     { href: "/chat", label: "Chat", icon: MessageSquare, badge: unread },
-    ...(providerHosted ? [{ href: "/help", label: "Help", icon: LifeBuoy }] : [{ href: "/account", label: "Account", icon: UserRound }]),
+    { href: "/earnings", label: "Earnings", icon: Wallet },
+    { href: "/help", label: "Help", icon: LifeBuoy },
   ], moduleOn).map(({ href, label, icon, badge }) => ({ href, label, icon, ...(badge ? { badge } : {}) }));
 }
 
 export function isTabActive(href: string, pathname: string) {
+  if (href === "/") return pathname === "/";
+  if (href === "/create") {
+    return ["/create", "/schools", "/classes", "/courses", "/classroom", "/live"].some((p) => pathname.startsWith(p));
+  }
+  if (href === "/explore") {
+    return pathname.startsWith("/explore") || pathname.startsWith("/c/") || pathname.startsWith("/play");
+  }
+  if (href === "/earnings") {
+    return ["/earnings", "/account", "/business", "/help", "/practice"].some((p) => pathname.startsWith(p));
+  }
   const owned = href === "/schools" && ["/classes", "/courses", "/business"].some((p) => pathname.startsWith(p));
-  return href === "/" ? pathname === "/" : owned || pathname.startsWith(href);
+  return owned || pathname.startsWith(href);
 }
 
 /** learn.peebee.online on its own keeps this bottom bar. */
