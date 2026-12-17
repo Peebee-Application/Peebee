@@ -1,26 +1,49 @@
 "use client";
 
-import { Clapperboard, HandCoins, HeartHandshake, Home, ListVideo, PlusCircle, Tv, UserRound, Users } from "lucide-react";
+import type { PostView } from "@peebee/shared";
+import { Clapperboard, FileText, Plus } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useMyChannel } from "@peebee/shared/creator-studio/useMyChannel";
+import { FilterSearchBar, FilterSearchDock } from "../../components/FilterSearchBar";
 import { CustomerStudioRuntime } from "../../components/studio/CustomerStudioRuntime";
+import "../../components/studio/studio.css";
+import { api } from "../../lib/api";
 import { useChannelsConfig } from "../../lib/channels";
+import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { STUDIO_TABS, studioSection } from "../../lib/studio-nav";
 
-const TABS = [
-  { href: "/studio", label: "Home", icon: Home },
-  { href: "/studio/new", label: "Create", icon: PlusCircle },
-  { href: "/studio/posts", label: "Posts", icon: ListVideo },
-  { href: "/studio/broadcast", label: "Broadcast", icon: Tv },
-  { href: "/studio/money", label: "Money", icon: HandCoins },
-  { href: "/studio/members", label: "Members", icon: Users },
-  { href: "/studio/causes", label: "Causes", icon: HeartHandshake },
-  { href: "/studio/profile", label: "Profile", icon: UserRound },
-];
+const TAB_ITEMS = STUDIO_TABS.map(({ id, label, icon: Icon }) => ({ id, label, icon: <Icon aria-hidden /> }));
 
 /** The Creator Studio lives inside the customer app: no separate login, no separate app. */
 export default function StudioLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { config, loading } = useChannelsConfig();
+  const [query, setQuery] = useState("");
+  const { tab, title } = studioSection(pathname);
+
+  // Keep the selected tab in view, clear of the search button over the track's right end.
+  useEffect(() => {
+    const timers = [120, 400, 900].map((delay) => window.setTimeout(() => {
+      const active = document.querySelector<HTMLElement>(".sth .filter-search-tab.is-on");
+      const track = active?.parentElement;
+      if (!active || !track) return;
+      const trackRect = track.getBoundingClientRect();
+      const tabRect = active.getBoundingClientRect();
+      const search = active.closest(".filter-search")?.querySelector<HTMLElement>(".filter-search-drawer");
+      const limit = search ? Math.min(trackRect.right, search.getBoundingClientRect().left) : trackRect.right;
+      const max = track.scrollWidth - track.clientWidth;
+      let target = track.scrollLeft;
+      if (tabRect.right > limit - 8) target += tabRect.right - (limit - 8);
+      else if (tabRect.left < trackRect.left + 8) target -= trackRect.left + 8 - tabRect.left;
+      target = Math.max(0, Math.min(target, max));
+      if (Math.abs(target - track.scrollLeft) > 1) track.scrollLeft = target;
+    }, delay));
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [pathname]);
+
   if (loading) return <div className="p-8 text-center text-sm text-ink-500" aria-busy="true">Loading…</div>;
   if (!config?.enabled) {
     return (
@@ -33,18 +56,55 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
     );
   }
   return (
-    <div className="pb-24">
-      <nav aria-label="Creator Studio" className="sticky top-0 z-30 -mx-0 flex gap-1 overflow-x-auto bg-[rgb(var(--color-cream)/0.95)] px-3 py-2 backdrop-blur-md">
-        {TABS.map((t) => {
-          const active = t.href === "/studio" ? pathname === "/studio" : pathname.startsWith(t.href);
-          return (
-            <Link key={t.href} href={t.href} aria-current={active ? "page" : undefined} className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold ${active ? "bg-gold text-ink-gold" : "text-ink-500"}`}>
-              <t.icon className="h-4 w-4" aria-hidden /> {t.label}
-            </Link>
-          );
-        })}
-      </nav>
-      <div className="space-y-4 px-4 pt-3"><CustomerStudioRuntime>{children}</CustomerStudioRuntime></div>
+    <div className="sth">
+      <div className="sth-titlerow"><h1 className="page-title">{title}</h1></div>
+      <FilterSearchDock className="mt-4">
+        <FilterSearchBar
+          tabs={TAB_ITEMS}
+          activeId={tab}
+          onSelect={(id) => { setQuery(""); router.push(STUDIO_TABS.find((t) => t.id === id)!.href); }}
+          query={query}
+          onQueryChange={setQuery}
+          maxLength={60}
+          placeholder="Search Studio"
+          ariaLabel="Studio sections"
+          searchAriaLabel="Search Studio"
+        />
+      </FilterSearchDock>
+      <CustomerStudioRuntime>
+        <StudioNavAction pathname={pathname} />
+        <div className="sth-body">{query.trim() ? <StudioSearch query={query} onPick={() => setQuery("")} /> : children}</div>
+      </CustomerStudioRuntime>
     </div>
+  );
+}
+
+/** "Create a post" is the Studio's main action, in the bottom nav (never floating). */
+function StudioNavAction({ pathname }: { pathname: string }) {
+  const router = useRouter();
+  const { channel } = useMyChannel();
+  const composing = pathname.startsWith("/studio/new");
+  useRegisterNavPrimaryAction(channel && !composing ? { tone: "gold", label: "Create a post", icon: Plus, onClick: () => router.push("/studio/new") } : null);
+  return null;
+}
+
+/** Search the Studio sections and your own posts. */
+function StudioSearch({ query, onPick }: { query: string; onPick: () => void }) {
+  const [posts, setPosts] = useState<PostView[] | null>(null);
+  useEffect(() => {
+    let active = true;
+    api.myPosts().then((r) => { if (active) setPosts(r.posts); }).catch(() => { if (active) setPosts([]); });
+    return () => { active = false; };
+  }, []);
+  const q = query.trim().toLowerCase();
+  const sections = STUDIO_TABS.filter((t) => t.label.toLowerCase().includes(q));
+  const matches = (posts ?? []).filter((p) => (p.caption ?? "").toLowerCase().includes(q));
+  if (posts === null && !sections.length) return <p role="status" className="sth-empty">Loading…</p>;
+  if (!sections.length && !matches.length) return <p role="status" className="sth-empty">No results</p>;
+  return (
+    <ul className="sth-results" aria-label="Search results">
+      {sections.map(({ id, href, label, icon: Icon }) => <li key={id}><Link href={href} onClick={onPick} className="sth-result"><Icon aria-hidden /><span>{label}</span></Link></li>)}
+      {matches.map((p) => <li key={p.id}><Link href="/studio/posts" onClick={onPick} className="sth-result"><FileText aria-hidden /><span>{p.caption || "Post"}</span></Link></li>)}
+    </ul>
   );
 }
