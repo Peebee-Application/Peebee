@@ -296,11 +296,13 @@
   padding: 10px 14px;
   font-size: 15px;
   color: rgb(var(--color-ink));
+  transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
 .sp-field:focus-visible {
-  outline: 2px solid rgb(var(--color-gold));
-  outline-offset: 1px;
+  outline: none;
+  border-color: rgb(var(--color-gold));
+  box-shadow: 0 0 0 3px rgb(var(--color-gold) / 0.18);
 }
 
 .sp-label {

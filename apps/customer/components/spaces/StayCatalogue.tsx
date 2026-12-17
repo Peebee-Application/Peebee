@@ -11,6 +11,7 @@ import {
   type StayQuote,
   type StaySelection,
 } from "@peebee/shared";
+import { Select } from "@peebee/shared/select";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
@@ -571,11 +572,19 @@ function HostStays({ close }: { close: () => void }) {
               </label>
               <label className="sp-label">
                 Area
-                <select name="area" className="sp-field">
+                <Select
+                  sizing="stretch"
+                  name="area"
+                  className="sp-field"
+                  aria-label="Area"
+                  defaultValue={STAY_AREAS[0]}
+                >
                   {STAY_AREAS.map((a) => (
-                    <option key={a}>{a}</option>
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
                   ))}
-                </select>
+                </Select>
               </label>
               {(
                 [
