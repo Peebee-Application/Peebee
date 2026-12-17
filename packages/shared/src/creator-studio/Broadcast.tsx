@@ -21,6 +21,14 @@ const mmss = (total: number) => {
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const videoName = (v: Video) => v.title?.trim() || `Video from ${new Date(v.createdAt.replace(" ", "T") + "Z").toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
 
+/** A video's poster, or a gold placeholder when it has none or it fails to load. */
+function Poster({ url }: { url: string | null }) {
+  const [failed, setFailed] = useState(false);
+  if (!url || failed) return <span className="cs-vid-ph"><Radio aria-hidden /></span>;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={url} alt="" onError={() => setFailed(true)} />;
+}
+
 /**
  * A broadcast: pick videos you have already uploaded, put them in order, choose when it goes on air. Everyone who
  * tunes in watches the same moment, with live chat, like a TV channel. Below are your upcoming and past airings.
@@ -146,7 +154,7 @@ export default function BroadcastPage() {
                   return (
                     <li key={v.id}>
                       <button type="button" aria-pressed={on} onClick={() => toggle(v.id)} className={on ? "cs-vid is-on" : "cs-vid"}>
-                        {v.posterUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={v.posterUrl} alt="" /> : <span className="cs-vid-ph"><Radio aria-hidden /></span>}
+                        <Poster url={v.posterUrl} />
                         <span className="cs-vid-copy"><b>{videoName(v)}</b><small>{mmss(v.durationSeconds ?? 0)}</small></span>
                         <span className="cs-vid-pick">{on ? picked.indexOf(v.id) + 1 : <Plus aria-hidden />}</span>
                       </button>
