@@ -3,7 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 import {
   CLARION_CELEBRATE_REACTION, friendlyErrorMessage,
-  type ClarionEntityType, type ClarionReactionCount, type ClarionUpdateMediaView, type ClarionUpdateView,
+  type ClarionUpdateEntityType, type ClarionReactionCount, type ClarionUpdateMediaView, type ClarionUpdateView,
 } from "@peebee/shared";
 import { ChevronLeft, ChevronRight, ImageIcon, Images, Megaphone, NotebookPen, Pause, Play, SmilePlus, Sparkles, Trophy, Video, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -15,7 +15,7 @@ import "./clarion-updates.css";
 
 export type UpdatesSource =
   | { mode: "practice"; key: string; seed: () => { updates: ClarionUpdateView[]; reactions: string[] } }
-  | { mode: "live"; entityType: ClarionEntityType; id: string };
+  | { mode: "live"; entityType: ClarionUpdateEntityType; id: string };
 
 type TargetType = "update" | "media";
 type State = { status: "idle" | "loading" | "ready" | "error"; updates: ClarionUpdateView[]; reactions: string[]; message?: string };

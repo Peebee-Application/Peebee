@@ -1,6 +1,6 @@
 import {
   CLARION_CELEBRATE_REACTION, CLARION_ENTITY_TYPES, clarionMilestoneCards, clarionReactionsFor, isClarionReaction, parseClarionMilestones,
-  type ClarionEntityType, type ClarionReactionCount, type ClarionUpdateInput, type ClarionUpdateMediaView, type ClarionUpdateView,
+  type ClarionUpdateEntityType, type ClarionReactionCount, type ClarionUpdateInput, type ClarionUpdateMediaView, type ClarionUpdateView,
 } from "@peebee/shared";
 import { db, executeBatch, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
@@ -29,9 +29,9 @@ async function requireReady() {
   if (!(await clarionUpdatesReady())) throw new ChannelsError("migration_pending", "Updates are not available yet.", 503);
 }
 
-export type ClarionEntity = { type: ClarionEntityType; id: string; ownerId: string; title: string; hints: string[]; cause: CauseRow };
+export type ClarionEntity = { type: ClarionUpdateEntityType; id: string; ownerId: string; title: string; hints: string[]; cause: CauseRow };
 
-const isEntityType = (v: string): v is ClarionEntityType => (CLARION_ENTITY_TYPES as readonly string[]).includes(v);
+const isEntityType = (v: string): v is ClarionUpdateEntityType => (CLARION_ENTITY_TYPES as readonly string[]).includes(v);
 
 /** Finds a call people may see (or its owner may manage). Causes are found by id or by slug. */
 export async function resolveClarionEntity(type: string, idOrSlug: string, viewerId: string | null): Promise<ClarionEntity> {

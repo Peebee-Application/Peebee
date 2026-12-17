@@ -49,13 +49,19 @@ export async function getCauseBySlug(slug: string): Promise<CauseRow | null> {
   return ((await db.execute({ sql: "SELECT * FROM causes WHERE slug = ?", args: [slug] })).rows[0] as unknown as CauseRow | undefined) ?? null;
 }
 
-export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string; milestones?: unknown };
+export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string; milestones?: unknown; commentPolicy?: string };
 
 /** Saves the milestones a creator chose (percentages, whole amounts, or both), once the column exists. */
 async function saveMilestones(causeId: string, milestones: unknown, goal: number) {
   if (milestones === undefined || !(await hasColumn("causes", "milestones_json"))) return;
   const m = milestones === null ? null : normalizeClarionMilestones(milestones, goal);
   await db.execute({ sql: "UPDATE causes SET milestones_json = ? WHERE id = ?", args: [m ? JSON.stringify(m) : null, causeId] });
+}
+
+/** Who can comment, once migration 0205 has added the column. Before that every cause is open to anyone signed in. */
+async function saveCommentPolicy(causeId: string, policy: string | undefined) {
+  if (policy === undefined || !(await hasColumn("causes", "comment_policy"))) return;
+  await db.execute({ sql: "UPDATE causes SET comment_policy = ? WHERE id = ?", args: [policy === "supporters_only" ? "supporters_only" : "public", causeId] });
 }
 
 function checkCause(input: CauseInput, cfg: ChannelsConfig) {
@@ -87,6 +93,7 @@ export async function createCause(userId: string, input: CauseInput): Promise<Ca
     args: [id, channel.id, userId, slugify(v.title), v.title, v.story, ownMediaPath(input.coverPath), input.beneficiary?.trim().slice(0, 120) || null, v.goal, sqlTime(addDays(new Date(), v.days)), v.mode, await getPlatformEnvironment()],
   });
   await saveMilestones(id, input.milestones, v.goal);
+  await saveCommentPolicy(id, input.commentPolicy);
   return (await getCauseById(id))!;
 }
 
@@ -116,6 +123,8 @@ export async function updateCause(userId: string, causeId: string, input: Partia
     ],
   });
   await saveMilestones(causeId, input.milestones, check.goal);
+  // Who can comment is not part of the story, so changing it never sends a live cause back for review.
+  await saveCommentPolicy(causeId, input.commentPolicy);
   return (await getCauseById(causeId))!;
 }
 
@@ -214,6 +223,7 @@ export async function serializeCause(c: CauseRow, origin: string, opts: { owner?
     daysLeft: c.status === "live" ? daysLeft(c.ends_at) : 0,
     status: c.status,
     fundingMode: c.funding_mode,
+    commentPolicy: c.comment_policy === "supporters_only" ? "supporters_only" : "public",
     publishedAt: (c.published_at as string) ?? null,
     channel: channel ? { handle: channel.handle, displayName: channel.display_name, avatarUrl: absUrl(origin, channel.avatar_url), verified: Number(channel.verified_badge) === 1 } : null,
     updates: updates.map((u) => ({ id: String(u.id), body: String(u.body), createdAt: String(u.created_at) })),

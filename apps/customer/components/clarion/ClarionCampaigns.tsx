@@ -16,6 +16,8 @@ import { ClarionMilestonesSetup } from "./ClarionMilestonesSetup";
 import { ClarionUpdateComposer } from "./ClarionUpdateComposer";
 import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "./ClarionUpdates";
 import { PRACTICE_DEFAULT_MILESTONES } from "./clarion-updates-practice";
+import type { ClarionCommentPolicy } from "@peebee/shared";
+import { ClarionCommentRules } from "./ClarionEngagement";
 
 export const CAMPAIGN_NEW = "/clarion/campaigns/new";
 export const CAMPAIGN_MINE = "/clarion/campaigns/mine";
@@ -76,6 +78,7 @@ export function ClarionCampaignCreate() {
   const [goal, setGoal] = useState("");
   const [days, setDays] = useState(30);
   const [mode, setMode] = useState<"keep" | "all_or_nothing">(rules?.defaultFundingMode ?? "keep");
+  const [commentPolicy, setCommentPolicy] = useState<ClarionCommentPolicy>("public");
   const [cover, setCover] = useState<{ path: string; url: string } | null>(null);
   const [milestones, setMilestones] = useState<ClarionMilestones>(() => (isCustomerUiPractice() ? PRACTICE_DEFAULT_MILESTONES : CLARION_DEFAULT_MILESTONES));
   const [uploading, setUploading] = useState(false);
@@ -105,7 +108,7 @@ export function ClarionCampaignCreate() {
     setBusy(true);
     setError(null);
     try {
-      const created = await api.createCause({ title: title.trim(), story: story.trim(), beneficiary: beneficiary.trim() || undefined, goalUgx: Number(goal), days, fundingMode: mode, milestones: milestones.percents.length || milestones.amounts.length ? milestones : null, ...(cover?.path ? { coverPath: cover.path } : {}) });
+      const created = await api.createCause({ title: title.trim(), story: story.trim(), beneficiary: beneficiary.trim() || undefined, goalUgx: Number(goal), days, fundingMode: mode, commentPolicy, milestones: milestones.percents.length || milestones.amounts.length ? milestones : null, ...(cover?.path ? { coverPath: cover.path } : {}) });
       let cause = created.cause;
       try { cause = (await api.submitCause(cause.id)).cause; } catch { /* stays a draft; the campaign screen offers to send it */ }
       if (cover && !cover.path) { try { sessionStorage.setItem(`${KEEP_CREATED}:${cause.id}`, cover.url); } catch { /* preview only */ } }
@@ -156,6 +159,7 @@ export function ClarionCampaignCreate() {
           </div>
         </div>
       )}
+      <ClarionCommentRules kind="campaign" value={commentPolicy} onChange={setCommentPolicy} />
       {rules?.requireApproval && <p className="clr-note"><ShieldCheck size={16} aria-hidden /> Peebee checks every campaign before it goes public.</p>}
       {error && <p role="alert" className="clr-note clr-note--error">{error}</p>}
     </form>
@@ -305,13 +309,14 @@ function EditCampaign({ cause, onDone }: { cause: CauseView; onDone: () => void 
   const [story, setStory] = useState(cause.story);
   const [beneficiary, setBeneficiary] = useState(cause.beneficiary ?? "");
   const [goal, setGoal] = useState(cause.goalUgx);
+  const [commentPolicy, setCommentPolicy] = useState<ClarionCommentPolicy>(cause.commentPolicy ?? "public");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    try { await api.updateCause(cause.id, { title: title.trim(), story: story.trim(), beneficiary: beneficiary.trim() || undefined, goalUgx: goal }); onDone(); }
+    try { await api.updateCause(cause.id, { title: title.trim(), story: story.trim(), beneficiary: beneficiary.trim() || undefined, goalUgx: goal, commentPolicy }); onDone(); }
     catch (err) { setError(friendlyErrorMessage(err)); setBusy(false); }
   }
   useRegisterNavPrimaryAction({ tone: "gold", label: busy ? "Saving…" : "Save", disabled: busy, onClick: () => form.current?.requestSubmit() }, 3);
@@ -324,6 +329,7 @@ function EditCampaign({ cause, onDone }: { cause: CauseView; onDone: () => void 
         <label className="clr-label"><span>Who is it for? <small>optional</small></span><input className="clr-field" value={beneficiary} onChange={e => setBeneficiary(e.target.value)} maxLength={120} /></label>
         <label className="clr-label">Goal (UGX)<input className="clr-field" type="number" inputMode="numeric" value={goal} onChange={e => setGoal(Number(e.target.value))} required /></label>
       </div>
+      <ClarionCommentRules kind="campaign" value={commentPolicy} onChange={setCommentPolicy} />
       {cause.status === "live" && <p className="clr-note"><ShieldCheck size={16} aria-hidden /> Changes go back for approval before they show again.</p>}
       {error && <p role="alert" className="clr-note clr-note--error">{error}</p>}
     </form>

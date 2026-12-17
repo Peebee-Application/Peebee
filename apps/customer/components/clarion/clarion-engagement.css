@@ -1,0 +1,115 @@
+/* Clarion engagement: the Like / Comment / Share row, the comments drawer and the creator's "Who can comment?" choice.
+   The drawer reuses the dish reviews drawer (dish-cart-reviews.css) for its slide, stats and cards. */
+
+/* ---- Action row: three equal buttons above the latest update ---- */
+.clr-eng-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.clr-eng-act {
+  display: flex; height: 56px; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 18px; border: 1px solid var(--border-faint); background: rgb(var(--surface-card)); box-shadow: var(--shadow-card);
+  color: rgb(var(--color-ink)); font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums;
+  transition: border-color 160ms ease, background 160ms ease, transform 120ms ease;
+}
+.clr-eng-act:active { transform: scale(.97); }
+.clr-eng-act svg { width: 21px; height: 21px; flex: none; color: rgb(var(--color-ink)); }
+.clr-eng-act[aria-pressed="true"] { border: 2px solid rgb(var(--color-gold)); background: rgb(var(--color-gold) / .14); }
+.clr-eng-act[aria-pressed="true"] svg { color: rgb(var(--color-gold)); fill: rgb(var(--color-gold)); }
+:root[data-theme="dark"] .clr-eng-act[aria-pressed="true"] svg { color: rgb(var(--color-gold-400)); fill: rgb(var(--color-gold-400)); }
+.clr-eng-act:disabled { opacity: .6; }
+
+/* ---- Page push: the app content slides left by the drawer width ---- */
+.clr-eng-shell { z-index: 2; transition: transform var(--dish-push-ms, 440ms) var(--dish-push-ease, cubic-bezier(.32, .72, 0, 1)); }
+.clr-eng-shell[data-clr-comments="open"] { transform: translateX(calc(-1 * var(--dish-drawer-w))); }
+.clr-eng-catch {
+  position: fixed; top: 0; bottom: 0; z-index: 60; left: var(--dish-column-edge); right: calc(var(--dish-column-edge) + var(--dish-drawer-w));
+  background: transparent; cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) { .clr-eng-shell { transition: none !important; } }
+
+/* ---- Drawer ---- */
+.clr-eng-drawer { font-family: var(--font-page-title), Roboto, sans-serif; }
+.clr-eng-titlerow { display: flex; align-items: center; gap: 10px; }
+.clr-eng-count {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 28px; padding: 0 10px;
+  border-radius: 999px; background: rgb(var(--color-gold) / .18); font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+.clr-eng-rule {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; margin-top: 12px; padding: 0 12px;
+  border-radius: 999px; background: rgb(var(--dish-rv-card)); font-size: 13px; font-weight: 700;
+}
+.clr-eng-rule svg { width: 14px; height: 14px; color: rgb(var(--color-gold)); }
+.clr-eng-drawer .dish-rv-stat { height: 84px; }
+.clr-eng-drawer .dish-rv-stat svg.clr-eng-fill { fill: currentColor; }
+.clr-eng-drawer .dish-rv-list { gap: 12px; }
+
+.clr-eng-card { padding: 14px; border-radius: 20px; background: rgb(var(--dish-rv-card)); }
+.clr-eng-card__top { display: flex; align-items: center; gap: 10px; }
+.clr-eng-card__av {
+  display: grid; flex: 0 0 34px; height: 34px; place-items: center; border-radius: 999px;
+  background: rgb(var(--color-gold) / .2); font-size: 14px; font-weight: 800;
+}
+.clr-eng-card__who { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.clr-eng-card__who strong { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 15px; font-weight: 750; line-height: 1.15; }
+.clr-eng-card__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clr-eng-card__who > span { margin-top: 1px; color: rgb(var(--color-ink-500)); font-size: 12px; font-weight: 600; }
+.clr-eng-card p { margin: 10px 0 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+.clr-eng-pill {
+  display: inline-flex; flex: none; align-items: center; gap: 3px; height: 20px; padding: 0 7px; border-radius: 999px;
+  background: rgb(var(--color-gold) / .2); font-size: 11px; font-weight: 750; white-space: nowrap;
+}
+.clr-eng-pill svg { width: 11px; height: 11px; color: rgb(var(--color-gold)); }
+:root[data-theme="dark"] .clr-eng-pill svg, :root[data-theme="dark"] .clr-eng-rule svg { color: rgb(var(--color-gold-400)); }
+
+/* Composer: a rounded field with a compact 38px round send button hugging the icon. */
+.clr-eng-dock { position: absolute; z-index: 4; left: 20px; right: 20px; bottom: calc(env(safe-area-inset-bottom) + 18px); }
+.clr-eng-notice { margin: 0 0 8px; padding: 8px 12px; border-radius: 14px; background: rgb(var(--dish-rv-card)); font-size: 13px; font-weight: 650; }
+.clr-eng-field {
+  display: flex; min-height: 60px; align-items: center; gap: 10px; padding: 0 10px 0 18px;
+  border: 1.5px solid rgb(var(--dish-rv-line) / .1); border-radius: 26px; background: rgb(var(--dish-rv-card));
+}
+.clr-eng-field:focus-within { border-color: rgb(var(--color-gold) / .6); }
+.clr-eng-input {
+  flex: 1; min-width: 0; height: 44px; border: 0; outline: none; background: transparent;
+  color: rgb(var(--dish-rv-ink)); font-size: 15px; font-weight: 600;
+}
+.clr-eng-field .clr-eng-input, .clr-eng-field .clr-eng-input:focus { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; }
+.clr-eng-input::placeholder { color: rgb(var(--dish-rv-ink) / .5); }
+.clr-eng-send {
+  display: grid; flex: 0 0 38px; width: 38px; height: 38px; aspect-ratio: 1; padding: 0; place-items: center;
+  border-radius: 50%; background: rgb(var(--dish-rv-line) / .08); color: rgb(var(--dish-rv-ink) / .38);
+  transition: background 160ms ease, color 160ms ease;
+}
+.clr-eng-send[data-active] { background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); }
+.clr-eng-send svg { width: 18px; height: 18px; }
+
+/* Locked: a lock chip and the call's own action in gold. */
+.clr-eng-locked {
+  display: flex; height: 64px; align-items: center; gap: 8px; padding: 6px 6px 6px 8px;
+  border: 1.5px solid rgb(var(--dish-rv-line) / .12); border-radius: 26px; background: rgb(var(--dish-rv-card));
+}
+.clr-eng-lock { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 999px; background: rgb(var(--color-gold) / .18); color: rgb(var(--color-gold)); }
+:root[data-theme="dark"] .clr-eng-lock { color: rgb(var(--color-gold-400)); }
+.clr-eng-lock svg { width: 18px; height: 18px; }
+.clr-eng-cta {
+  display: inline-flex; flex: 1; min-width: 0; align-items: center; justify-content: center; gap: 6px; height: 52px; padding: 0 14px;
+  border-radius: 20px; background: linear-gradient(135deg, #e0b93d, #c9a227); color: rgb(10 27 48); font-size: 15px; font-weight: 800; white-space: nowrap;
+}
+.clr-eng-cta svg { width: 18px; height: 18px; flex: none; }
+
+/* ---- Creator: who can comment ---- */
+.clr-eng-who { display: flex; flex-direction: column; gap: 10px; }
+.clr-eng-choice {
+  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 76px; padding: 12px 16px;
+  border-radius: 20px; border: 2px solid var(--border-faint); background: rgb(var(--surface-input)); color: rgb(var(--color-ink)); text-align: left;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+.clr-eng-chip { display: grid; flex: 0 0 48px; height: 48px; place-items: center; border-radius: 16px; background: rgb(var(--surface-muted)); color: rgb(var(--color-ink)); }
+.clr-eng-chip svg { width: 24px; height: 24px; }
+.clr-eng-tx { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.clr-eng-tx b { font-size: 17px; font-weight: 750; line-height: 1.2; }
+.clr-eng-tx small { color: rgb(var(--color-ink-500)); font-size: 13.5px; font-weight: 500; line-height: 1.25; }
+.clr-eng-choice[aria-checked="true"] { border-color: rgb(var(--color-gold)); background: rgb(var(--color-gold) / .14); }
+.clr-eng-choice[aria-checked="true"] .clr-eng-chip { background: rgb(var(--color-gold) / .22); }
+.clr-eng-choice[aria-checked="true"] .clr-eng-chip svg { color: rgb(var(--color-gold)); }
+:root[data-theme="dark"] .clr-eng-choice { background: rgb(var(--surface-muted)); }
+:root[data-theme="dark"] .clr-eng-chip { background: rgb(var(--surface-card)); }
+:root[data-theme="dark"] .clr-eng-choice[aria-checked="true"] { background: rgb(var(--color-gold) / .14); }

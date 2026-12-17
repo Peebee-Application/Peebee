@@ -4,8 +4,8 @@
  * Shared by the API and the apps so both agree on the allowed reactions and how a milestone reads.
  */
 
-export type ClarionEntityType = "cause" | "project" | "petition" | "group" | "circle";
-export const CLARION_ENTITY_TYPES: readonly ClarionEntityType[] = ["cause", "project", "petition", "group", "circle"];
+export type ClarionUpdateEntityType = "cause" | "project" | "petition" | "group" | "circle";
+export const CLARION_ENTITY_TYPES: readonly ClarionUpdateEntityType[] = ["cause", "project", "petition", "group", "circle"];
 
 export type ClarionUpdateKind = "text" | "announcement" | "meeting" | "media" | "gallery" | "milestone";
 export const CLARION_UPDATE_KINDS: readonly ClarionUpdateKind[] = ["text", "announcement", "meeting", "media", "gallery", "milestone"];
