@@ -7,6 +7,7 @@ import { createApiClient, friendlyErrorMessage, type ChannelsPublicConfig } from
 import { ProviderZone } from "@peebee/shared/provider-host";
 import { ProviderZoneShell } from "@peebee/shared/provider-zone-shell";
 import "@peebee/shared/provider-zone-content.css";
+import "@peebee/shared/creator-studio.css";
 import { SkeletonRows } from "../components/ui";
 import { clearProviderStudioSession, PROVIDER_STUDIO_TOKEN_KEY, PROVIDER_STUDIO_USER_KEY } from "@peebee/shared/provider-path";
 import { StudioRuntimeProvider } from "@peebee/shared/creator-studio/runtime";

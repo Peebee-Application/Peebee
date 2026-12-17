@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { useMyChannel } from "@peebee/shared/creator-studio/useMyChannel";
 import { FilterSearchBar, FilterSearchDock } from "../../components/FilterSearchBar";
 import { CustomerStudioRuntime } from "../../components/studio/CustomerStudioRuntime";
+import "@peebee/shared/creator-studio.css";
 import "../../components/studio/studio.css";
 import { api } from "../../lib/api";
 import { useChannelsConfig } from "../../lib/channels";
@@ -79,12 +80,16 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
   );
 }
 
-/** "Create a post" is the Studio's main action, in the bottom nav (never floating). */
+/**
+ * "Create a post" is the bottom-nav action on Studio Home and Posts (never floating). Broadcasts, Money, Members and
+ * Profile hand the nav their own action (Schedule broadcast, Withdraw, Add tier, Save changes).
+ */
 function StudioNavAction({ pathname }: { pathname: string }) {
   const router = useRouter();
   const { channel } = useMyChannel();
-  const composing = pathname.startsWith("/studio/new");
-  useRegisterNavPrimaryAction(channel && !composing ? { tone: "gold", label: "Create a post", icon: Plus, onClick: () => router.push("/studio/new") } : null);
+  const { tab } = studioSection(pathname);
+  const createHere = tab === "home" || tab === "posts";
+  useRegisterNavPrimaryAction(channel && createHere ? { tone: "gold", label: "Create a post", icon: Plus, onClick: () => router.push("/studio/new") } : null);
   return null;
 }
 
