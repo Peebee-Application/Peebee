@@ -11,6 +11,7 @@ import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-p
 import { BottomDrawer } from "../BottomDrawer";
 import { AvatarStack, CampaignCard, CircleCard, GoldBar, GroupCard, PetitionCard, ProjectCard } from "./ClarionCards";
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
+import { useClarionSingleView } from "./clarion-single-view";
 import { circleCardProps, DsLaPractice } from "./DsLaPractice";
 import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, type DemoAction, type DemoListing } from "./clarion-practice-data";
 
@@ -133,6 +134,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   const [amount, setAmount] = useState(10_000);
   const [feedback, setFeedback] = useState("");
   const [creating, setCreating] = useState(!!initialCreating);
+  useClarionSingleView(!!opened || creating);
   const templates = DEMO_TEMPLATES.filter(option => option.section === section && !published.some(listing => listing.id === option.id));
   const template = templates[0] ?? null;
 
