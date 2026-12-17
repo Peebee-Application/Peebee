@@ -121,6 +121,14 @@ export class SwappableTextProvider implements TextProvider {
       const system =
         'You are an expert curriculum designer for Peebee Learn. Match the exact language of the user\'s topic prompt. Return ONLY raw valid JSON, no markdown fences, using this exact shape: { "title": string, "description": string, "category": string, "difficulty": string, "safetyDisclaimer": string, "modules": [{ "title": string, "summary": string, "lessons": [{ "title": string, "lessonType": "slides", "estimatedMinutes": 6, "slides": [{ "heading": string, "bullets": [string], "takeaway": string, "visualPrompt": string }], "studyNotes": string, "poll": { "question": string, "options": [string], "reflectionPrompt": string }, "audioScript": string, "visualPrompt": string, "questions": [{ "topicTag": string, "prompt": string, "options": [string], "correctIndex": 0, "explanation": string }] }] }], "finalExam": [{ "topicTag": string, "prompt": string, "options": [string], "correctIndex": 0, "explanation": string }] }. Never include markdown symbols (*, #, `) inside audioScript; include a brief safetyDisclaimer for health, medical, legal, or financial topics.';
 
+      const withTimeout = <R>(promise: Promise<R>, ms: number, label: string): Promise<R> =>
+        Promise.race([
+          promise,
+          new Promise<never>((_, reject) => {
+            setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+          }),
+        ]);
+
       let rawText = "";
 
       if (this.name === "cf-llama-3.3-70b" || this.name === "cf-qwen-2.5-72b") {
@@ -130,13 +138,17 @@ export class SwappableTextProvider implements TextProvider {
             this.name === "cf-qwen-2.5-72b"
               ? process.env.AI_QWEN_MODEL || "@cf/qwen/qwen2.5-coder-32b-instruct"
               : "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-          const res = (await ai.run(model, {
-            messages: [
-              { role: "system", content: system },
-              { role: "user", content: prompt },
-            ],
-            max_tokens: 4096,
-          })) as { response?: unknown };
+          const res = (await withTimeout(
+            ai.run(model, {
+              messages: [
+                { role: "system", content: system },
+                { role: "user", content: prompt },
+              ],
+              max_tokens: 2600,
+            }),
+            18_000,
+            `Workers AI ${model}`,
+          )) as { response?: unknown };
           rawText =
             typeof res.response === "string"
               ? res.response
@@ -151,7 +163,7 @@ export class SwappableTextProvider implements TextProvider {
             "Content-Type": "application/json",
             Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
           },
-          signal: AbortSignal.timeout(45_000),
+          signal: AbortSignal.timeout(20_000),
           body: JSON.stringify({
             model: "llama-3.3-70b-versatile",
             response_format: { type: "json_object" },
@@ -172,7 +184,7 @@ export class SwappableTextProvider implements TextProvider {
             "Content-Type": "application/json",
             Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
           },
-          signal: AbortSignal.timeout(45_000),
+          signal: AbortSignal.timeout(20_000),
           body: JSON.stringify({
             model: "gpt-4o",
             response_format: { type: "json_object" },
@@ -194,10 +206,10 @@ export class SwappableTextProvider implements TextProvider {
             "x-api-key": process.env.ANTHROPIC_API_KEY,
             "anthropic-version": "2023-06-01",
           },
-          signal: AbortSignal.timeout(45_000),
+          signal: AbortSignal.timeout(20_000),
           body: JSON.stringify({
             model: "claude-3-7-sonnet-latest",
-            max_tokens: 4096,
+            max_tokens: 2600,
             system,
             messages: [{ role: "user", content: prompt }],
           }),

@@ -37,7 +37,12 @@ export class SwappableImageProvider implements ImageProvider {
           this.name === "cf-sdxl"
             ? "@cf/stabilityai/stable-diffusion-xl-base-1.0"
             : "@cf/black-forest-labs/flux-1-schnell";
-        const out = (await ai.run(model, { prompt, num_steps: 4 })) as
+        const out = (await Promise.race([
+          ai.run(model, { prompt, num_steps: 4 }),
+          new Promise<never>((_, reject) => {
+            setTimeout(() => reject(new Error(`Image generation timed out (${model})`)), 7_000);
+          }),
+        ])) as
           | { image?: string }
           | Uint8Array
           | ArrayBuffer
