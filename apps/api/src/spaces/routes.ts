@@ -1,3 +1,4 @@
+import {checkoutRoutes} from "./checkout.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { commonFields, formats, privateFields, companyFields, reviewFields, type Values } from "@peebee/shared";
@@ -32,6 +33,7 @@ app.use("*", async (c, next) => {
     )) ?? next()
   );
 });
+app.route("/checkout",checkoutRoutes);
 app.route("/bookings", bookingRoutes);
 app.route("/media", mediaRoutes);
 const admin = [requireAuth, requireRole("admin"), requirePermission("settings.manage")] as const;

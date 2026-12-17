@@ -1,3 +1,4 @@
+import { pickupFor, kitProduct } from "./fulfilment.js";
 import { sendSms } from "../lib/sms-gateway.js";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -17,7 +18,16 @@ const query =
   "SELECT b.*,s.owner_id,s.authorized_manager_id,s.cluster,s.public_json,s.private_json,s.revision FROM space_bookings b JOIN spaces s ON s.id=b.space_id WHERE s.environment=? AND (? IN (b.customer,s.owner_id) OR (?=s.authorized_manager_id AND s.status='verified_active' AND s.expires>unixepoch() AND b.status='confirmed'))";
 app.get("/", async (c) => {
   const user = c.get("user").sub;
-  const rows = (await db.execute({ sql: query + " ORDER BY b.rowid DESC", args: [await env(), user, user] })).rows;
+  const rows = (
+    await db.execute({
+      sql:
+        query +
+        " AND (s.cluster<>'stay' OR b.status<>'accepted' OR EXISTS(SELECT 1 FROM stay_intervals WHERE id=b.id AND status='held' AND hold_until_ms>unixepoch()*1000)) ORDER BY b.rowid DESC",
+      args: [await env(), user, user],
+    })
+  ).rows;
+  const environment = await env(),
+    config = await getSpacesConfig();
   const results = [];
   for (const r of rows) {
     const { id, starts, ends, status, cluster } = r;
@@ -28,6 +38,10 @@ app.get("/", async (c) => {
     const events = (
       await db.execute({ sql: "SELECT * FROM space_events WHERE booking=? ORDER BY rowid", args: [id] })
     ).rows;
+    const pickup =
+      role === "customer" && cluster === "storage" && status === "confirmed"
+        ? await pickupFor(String(id), user, environment)
+        : undefined;
     results.push({
       id,
       starts,
@@ -36,7 +50,20 @@ app.get("/", async (c) => {
       cluster,
       role,
       title: d.title,
-      detail: role === "manager" ? { category: d.category, quantity: d.quantity, kind: d.kind } : d,
+      detail:
+        role === "manager"
+          ? { category: d.category, quantity: d.quantity, kind: d.kind }
+          : {
+              ...d,
+              environment,
+              ...(role === "customer" && status === "confirmed"
+                ? {
+                    kit_product: kitProduct(config, d.kit),
+                    pickup_service: cluster === "storage" ? config.pickupServiceId : undefined,
+                    ...pickup,
+                  }
+                : {}),
+            },
       access:
         status === "confirmed" && Date.now() < Number(ends)
           ? { exact_lat, exact_lng, plot_unit, access_notes }
@@ -138,25 +165,41 @@ app.post("/", async (c) => {
   const end = view
     ? start + config.viewingMinutes * 60000
     : (unit === "month" ? addMonths(start, x.units) : start + x.units * hours * 3600000) + extra * 3600000;
-  const base = view ? 0 : +d.rate * quantity * (home ? 1 : x.units),
-    deposit = home && !view ? +d.deposit : 0;
-  const projector = office && x.projector ? +d.projector : 0,
-    refreshments = office && x.refreshments ? +d.refreshments : 0,
-    extraHours = office ? extra * +d.extra_hour : 0;
+  const convert = d.pricing_currency === "USD" && (await env()) === "live";
+  const fx = convert && !view ? config.ugxPerUsd : 1;
+  if (!fx)
+    return c.json(
+      {
+        error: "conversion_unavailable",
+        message: "USD bookings are unavailable until the exchange rate is configured.",
+      },
+      409,
+    );
+  const base = view ? 0 : fx * +d.rate * quantity * (home ? 1 : x.units),
+    deposit = home && !view ? fx * +d.deposit : 0;
+  const projector = office && x.projector ? fx * +d.projector : 0,
+    refreshments = office && x.refreshments ? fx * +d.refreshments : 0,
+    extraHours = office ? fx * extra * +d.extra_hour : 0;
   const subtotal = base + projector + refreshments + extraHours,
     fee = Math.round((subtotal * config.feeBps) / 10000),
     total = subtotal + deposit;
-  if (!Number.isSafeInteger(total) || !Number.isSafeInteger(end) || end <= start)
+  if (
+    !Number.isSafeInteger(subtotal * config.feeBps) ||
+    !Number.isSafeInteger(total) ||
+    !Number.isSafeInteger(end) ||
+    end <= start
+  )
     return c.json({ error: "range" }, 400);
   const id = newId("sb");
   const detail = {
     title: d.title,
     kind: x.kind,
     revision: String(r.revision),
-    currency: d.pricing_currency,
+    currency: convert ? "UGX" : d.pricing_currency,
+    ugx_per_usd: convert && !view ? String(fx) : undefined,
     initial_units: String(x.units),
     extra_minutes: String(extra * 60),
-    period_rate: String(+d.rate * quantity),
+    period_rate: String(fx * +d.rate * quantity),
     unit: view ? "viewing" : unit,
     units: String(view ? 1 : x.units),
     quantity: String(quantity),
@@ -165,6 +208,7 @@ app.post("/", async (c) => {
     projector: String(projector),
     refreshments: String(refreshments),
     extra_hours: String(extraHours),
+    fee_bps: String(config.feeBps),
     included_platform_fee: String(fee),
     total: String(total),
     category: storage ? x.category : undefined,
@@ -225,7 +269,7 @@ const action = z.object({
     "accept",
     "cancel",
     "pay",
-    "runner",
+
     "support",
     "extension",
     "approve_extension",
@@ -273,7 +317,8 @@ app.post("/:id", async (c) => {
     return bad();
   }
   if (kind === "accept" || kind === "cancel") {
-    if (manager || paid || (kind === "accept" && (!owner || r.status !== "requested"))) return bad();
+    if (manager || paid || r.cluster === "stay" || (kind === "accept" && (!owner || r.status !== "requested")))
+      return bad();
     if (
       !(
         await db.execute({
@@ -336,6 +381,7 @@ app.post("/:id", async (c) => {
       return bad();
     }
   } else if (kind === "extension") {
+    if (r.cluster === "stay") return bad();
     if (
       !paid ||
       !customer ||
@@ -486,21 +532,6 @@ app.post("/:id", async (c) => {
       ).rowsAffected
     )
       return bad();
-  } else if (kind === "runner") {
-    if (
-      !customer ||
-      !paid ||
-      r.cluster !== "storage" ||
-      Object.keys(p).length ||
-      !(
-        await db.execute({
-          sql: "SELECT 1 FROM space_events WHERE booking=? AND kind='intake' AND confirmed_by IS NOT NULL AND NOT EXISTS(SELECT 1 FROM space_events WHERE booking=? AND kind IN ('runner','release'))",
-          args: [id, id],
-        })
-      ).rows.length
-    )
-      return bad();
-    await executeBatch([event, eventHook(id, "work.vetted_pickup", { space: r.space_id })]);
   } else {
     if (
       manager ||

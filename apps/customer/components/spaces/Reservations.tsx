@@ -1,4 +1,6 @@
 "use client";
+import { StoragePickup, MoveInKit } from "./Fulfilment";
+import Link from "next/link";
 import { useState, useEffect } from "react";
 import { type Reservation, type Cluster, type Values, methods } from "@peebee/shared";
 import { SpaceFields } from "@peebee/shared/space-fields";
@@ -38,6 +40,26 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
             r.cluster === cluster &&
             r.detail.currency === currency,
         );
+        if (owned[0]?.detail.environment === "live") {
+          const events = owned.flatMap((r) => r.events);
+          const credits = events.filter((e) => e.kind === "owner_credit");
+          const escrow = events
+            .filter(
+              (e) => ["receipt", "payment"].includes(e.kind) && !events.some((x) => x.id === "settle_" + e.id),
+            )
+            .reduce((n, e) => n + Number(e.payload.amount) - Number(e.payload.deposit), 0);
+          return (
+            <details key={currency}>
+              <summary>Owner summary · {currency}</summary>
+              <p>Held excluding deposits · {escrow}</p>
+              <p>Fees on releases · {credits.reduce((n, e) => n + Number(e.payload.fee), 0)}</p>
+              <p>Wallet credits · {credits.reduce((n, e) => n + Number(e.payload.amount), 0)}</p>
+              <Link className="underline" href="/wallet">
+                Open wallet
+              </Link>
+            </details>
+          );
+        }
         const gross = owned.reduce(
           (n, r) =>
             n +
@@ -49,10 +71,10 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
         const fees = owned.reduce((n, r) => n + Number(r.detail.included_platform_fee), 0);
         return owned.length ? (
           <details key={currency}>
-            <summary>Owner summary · {currency} · Sandbox</summary>
+            <summary>Owner summary · {currency}</summary>
             <p>Receipts excluding deposits · {gross}</p>
             <p>Initial platform fees · {fees}</p>
-            <p>Bank payout estimate · {gross - fees}</p>
+            <p>Owner share estimate · {gross - fees}</p>
           </details>
         ) : null;
       })}
@@ -73,6 +95,15 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
               show(errorMessage(e));
             }
           }
+          async function resolve(receipt: string, action: string) {
+            try {
+              show("");
+              await api.spaces("/checkout/" + r.id + "/resolve", { receipt, action });
+              await load();
+            } catch (e) {
+              show(errorMessage(e));
+            }
+          }
           return (
             <section key={r.id} className="space-y-4 rounded-2xl border p-4">
               <h3 className="text-lg font-bold">
@@ -83,14 +114,21 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
               </p>
               <details>
                 <summary>
-                  {manager ? "Schedule details" : paid ? "Sandbox receipt" : "Invoice"} · {r.id}
+                  {manager
+                    ? "Schedule details"
+                    : paid
+                      ? r.detail.environment === "live"
+                        ? "Receipt"
+                        : "Sandbox receipt"
+                      : "Invoice"}{" "}
+                  · {r.id}
                 </summary>
                 {lines(r.detail)}
               </details>
               {r.access && <div>{lines(r.access)}</div>}
               {r.status !== "cancelled" && (
                 <>
-                  {!paid && (
+                  {!paid && cluster !== "stay" && (
                     <button className={button} onClick={() => act("cancel")}>
                       Cancel
                     </button>
@@ -114,8 +152,12 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
                           Simulate payment · {r.detail.currency} {r.detail.total}
                         </button>
                       </form>
+                    ) : r.detail.environment === "live" && r.detail.currency === "UGX" ? (
+                      <Link className={button} href={"/orders/" + r.id + "/pay"}>
+                        Review payment
+                      </Link>
                     ) : (
-                      <p>Payments are currently unavailable.</p>
+                      <p>Payments are currently unavailable for this invoice.</p>
                     ))}
                   {r.events.map((e) => (
                     <div className="space-y-2 rounded-xl border p-3" key={e.id}>
@@ -123,6 +165,51 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
                         {e.mine ? "You" : "Partner"} · {e.kind} · {e.recorded_at} UTC
                       </p>
                       {lines(e.payload)}
+                      {paid &&
+                        r.detail.environment === "live" &&
+                        ["payment", "receipt"].includes(e.kind) &&
+                        e.payload.method === "Wallet" && (
+                          <>
+                            {+e.payload.amount > +e.payload.deposit &&
+                              !r.events.some((x) => x.id === "settle_" + e.id) &&
+                              (client ? (
+                                Date.now() >= r.starts && (
+                                  <button
+                                    className={button}
+                                    onClick={() => {
+                                      if (window.confirm("Release this payment to the verified owner?"))
+                                        void resolve(e.id, "release");
+                                    }}
+                                  >
+                                    Release escrow
+                                  </button>
+                                )
+                              ) : (
+                                <button
+                                  className={button}
+                                  onClick={() => {
+                                    if (window.confirm("Refund this payment to the customer?"))
+                                      void resolve(e.id, "refund");
+                                  }}
+                                >
+                                  Refund payment
+                                </button>
+                              ))}
+                            {!client &&
+                              +e.payload.deposit > 0 &&
+                              !r.events.some((x) => x.id === "deposit_" + e.id) && (
+                                <button
+                                  className={button}
+                                  onClick={() => {
+                                    if (window.confirm("Return the full security deposit?"))
+                                      void resolve(e.id, "return_deposit");
+                                  }}
+                                >
+                                  Return deposit
+                                </button>
+                              )}
+                          </>
+                        )}
                       {e.kind === "extension" && r.role === "owner" && !e.confirmed_at && (
                         <button className={button} onClick={() => act("approve_extension", { event: e.id })}>
                           Approve extension
@@ -130,7 +217,15 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
                       )}
                       {client &&
                         (e.kind === "rent_invoice" || (e.kind === "extension" && e.confirmed_at)) &&
-                        !r.events.some((x) => x.kind === "receipt" && x.payload.event === e.id) && (
+                        !r.events.some((x) => x.kind === "receipt" && x.payload.event === e.id) &&
+                        (r.detail.environment === "live" ? (
+                          <Link
+                            href={"/orders/" + r.id + "/pay?item=" + encodeURIComponent(e.id)}
+                            className={button}
+                          >
+                            Review payment
+                          </Link>
+                        ) : (
                           <form
                             onSubmit={(f) => {
                               f.preventDefault();
@@ -143,7 +238,7 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
                             <SpaceFields fields={{ method: methods }} />
                             <button className={button}>Simulate payment · {e.payload.amount}</button>
                           </form>
-                        )}
+                        ))}
                       {e.payload.photo && !low && <SpacePhoto line={"Handover:" + e.payload.photo} privatePhoto />}
                       {["intake", "release"].includes(e.kind) &&
                         (e.confirmed_at ? (
@@ -186,7 +281,7 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
                       <button className={button}>Send</button>
                     </form>
                   )}
-                  {paid && client && r.detail.kind !== "viewing" && (
+                  {paid && client && cluster !== "stay" && r.detail.kind !== "viewing" && (
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -204,14 +299,13 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
                       <button className={button}>Request extension</button>
                     </form>
                   )}
+                  {paid && client && r.detail.kit && <MoveInKit booking={r} />}
                   {paid &&
                     client &&
                     storage &&
                     intake?.confirmed_at &&
-                    !r.events.some((e) => e.kind === "runner" || e.kind === "release") && (
-                      <button className={button} onClick={() => act("runner")}>
-                        Request a vetted pickup
-                      </button>
+                    (r.detail.pickup_job || !r.events.some((e) => e.kind === "release")) && (
+                      <StoragePickup booking={r} />
                     )}
                   {paid &&
                     cluster !== "offices" &&

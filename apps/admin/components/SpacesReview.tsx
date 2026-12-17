@@ -60,10 +60,22 @@ export function SpacesReview() {
               }
             }}
           >
+            <p className="text-sm">
+              Use active Marketplace product IDs for starter kits and the Work service ID for storage pickups.
+              Provider approval must be enabled. Blank IDs disable the corresponding option. Set UGX per USD to
+              convert new USD requests at the quoted rate. Zero disables conversion.
+            </p>
             {Object.entries(config).map(([k, v]) => (
               <label className="flex items-center justify-between" key={k}>
                 {k.replace(/[A-Z]/g, (m) => " " + m.toLowerCase())}
-                {typeof v === "boolean" ? (
+                {typeof v === "string" ? (
+                  <input
+                    className="min-w-0 w-1/2 rounded-xl p-2"
+                    value={v}
+                    placeholder="Unassigned"
+                    onChange={(e) => setConfig({ ...config, [k]: e.target.value })}
+                  />
+                ) : typeof v === "boolean" ? (
                   <input
                     type="checkbox"
                     checked={v}

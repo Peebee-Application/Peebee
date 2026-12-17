@@ -1,5 +1,11 @@
 export const spacesDefaults = {
   enabled: false,
+  ugxPerUsd: 0,
+  pickupServiceId: "",
+  cutleryProductId: "",
+  bedsheetsProductId: "",
+  mattressProductId: "",
+  gasBurnerProductId: "",
   reviewMonths: 6,
   halfDayHours: 4,
   dayHours: 8,

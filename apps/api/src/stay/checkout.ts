@@ -1,4 +1,4 @@
-import {stayGate} from "../spaces/config.js";
+import {getSpacesConfig,stayGate} from "../spaces/config.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { isStayCheckoutId, type StayCheckoutTarget, type StayListingInput, type StayQuote } from "@peebee/shared";
@@ -24,29 +24,29 @@ const reserveSchema = z.object({
   selection: staySelectionSchema,
 });
 type CheckoutRow = {
-  id: string; listing_id: string; listing_title: string; request_json: string; quote_json: string;
-  currency: "UGX"; hold_until_ms: number; interval_status: "held" | "released";
+  environment:string; id: string; listing_id: string; listing_title: string; request_json: string; quote_json: string;
+  currency: "UGX"; hold_until_ms: number; interval_status: "held" | "released" | "confirmed";
 };
 type ListedStay = { id: string; owner_id: string; data_json: string };
 const fromJoin = `FROM stay_checkout_intents b JOIN stay_intervals i ON i.id = b.id
-                  WHERE b.environment = 'sandbox' AND b.guest_id = ?`;
+                  WHERE b.environment = ? AND b.guest_id = ?`;
 
 async function enabled() {
-  // Real booking model tested only in the isolated sandbox: no live payment or Practice paths.
-  return !inPractice() && (await getPlatformEnvironment()) === "sandbox" && (await getStaySettings()).sandboxCheckoutEnabled &&
-    await hasTable("stay_checkout_intents");
+  if(inPractice()||!await hasTable("stay_checkout_intents"))return false
+  if(await getPlatformEnvironment()==="sandbox")return (await getStaySettings()).sandboxCheckoutEnabled
+  return (await getSpacesConfig()).enabled && await hasTable("space_bookings") && await hasTable("spaces")
 }
 
 async function byKey(guest: string, key: string): Promise<CheckoutRow | undefined> {
   const rows = await db.execute({
-    sql: `SELECT b.*, i.hold_until_ms, i.status AS interval_status ${fromJoin} AND b.request_key = ?`, args: [guest, key],
+    sql: `SELECT b.*, i.hold_until_ms, i.status AS interval_status ${fromJoin} AND b.request_key = ?`, args: [await getPlatformEnvironment(),guest, key],
   });
   return rows.rows[0] as unknown as CheckoutRow | undefined;
 }
 
 async function byId(guest: string, id: string): Promise<CheckoutRow | undefined> {
   const rows = await db.execute({
-    sql: `SELECT b.*, i.hold_until_ms, i.status AS interval_status ${fromJoin} AND b.id = ?`, args: [guest, id],
+    sql: `SELECT b.*, i.hold_until_ms, i.status AS interval_status ${fromJoin} AND b.id = ?`, args: [await getPlatformEnvironment(),guest, id],
   });
   return rows.rows[0] as unknown as CheckoutRow | undefined;
 }
@@ -54,8 +54,8 @@ async function byId(guest: string, id: string): Promise<CheckoutRow | undefined>
 function view(row: CheckoutRow): StayCheckoutTarget {
   return {
     kind: "stay", id: row.id, title: row.listing_title, currency: row.currency, quote: JSON.parse(row.quote_json) as StayQuote,
-    holdUntil: row.hold_until_ms, status: row.interval_status === "released" ? "released" : row.hold_until_ms > Date.now() ? "held" : "expired",
-    paymentAvailable: false,
+    holdUntil: row.hold_until_ms, status: row.interval_status==="confirmed"?"confirmed":row.interval_status === "released" ? "released" : row.hold_until_ms > Date.now() ? "held" : "expired",
+    paymentAvailable: row.environment==="live",
   };
 }
 
@@ -67,6 +67,7 @@ stayCheckoutRoutes.post("/listings/:id/checkout", requireAuth, requireRole("cust
   if (!(await enabled())) return c.json({ error: "stay_checkout_unavailable", message: "Stay checkout is not open." }, 503);
   const parsed = reserveSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid_stay_checkout", message: "Check the stay details and price." }, 400);
+  const environment=await getPlatformEnvironment();
   const guest = c.get("user").sub;
   const listingId = c.req.param("id")!;
   const { requestKey, acceptedAmountUgx, selection } = parsed.data;
@@ -78,8 +79,8 @@ stayCheckoutRoutes.post("/listings/:id/checkout", requireAuth, requireRole("cust
   }
 
   const listing = (await db.execute({
-    sql: "SELECT id, owner_id, data_json FROM stay_listings WHERE id = ? AND environment = 'sandbox' AND status = 'published'" + await stayGate(),
-    args: [listingId],
+    sql: "SELECT id, owner_id, data_json FROM stay_listings WHERE id = ? AND environment = ? AND status = 'published'" + await stayGate(),
+    args: [listingId,environment],
   })).rows[0] as unknown as ListedStay | undefined;
   if (!listing) return c.json({ error: "stay_not_found", message: "That stay is not available." }, 404);
   if (listing.owner_id === guest) return c.json({ error: "stay_own_listing", message: "You cannot book your own stay." }, 409);
@@ -98,18 +99,22 @@ stayCheckoutRoutes.post("/listings/:id/checkout", requireAuth, requireRole("cust
       {
         // One open hold per guest, no stale listing revisions; the interval trigger arbitrates competing guests.
         sql: `INSERT INTO stay_intervals (id, listing_id, start_ms, end_ms, blocked_until_ms, status, hold_until_ms)
-              SELECT ?, id, ?, ?, ?, 'held', ? FROM stay_listings s
-              WHERE id = ? AND environment = 'sandbox' AND status = 'published' ${await stayGate()} AND data_json = ?
+              SELECT ?, id, ?, ?, ?, 'held', ? FROM stay_listings
+              WHERE id = ? AND environment = ? AND status = 'published' ${await stayGate()} AND data_json = ?
                 AND NOT EXISTS (SELECT 1 ${fromJoin} AND i.status = 'held' AND i.hold_until_ms > ?)`,
-        args: [id, quote.startsAt, quote.endsAt, quote.endsAt + data.bufferMinutes * 60_000, holdUntil, listing.id, listing.data_json, guest, now],
+        args: [id, quote.startsAt, quote.endsAt, quote.endsAt + data.bufferMinutes * 60_000, holdUntil, listing.id,environment, listing.data_json,environment, guest, now],
       },
       requireChangedRow,
       {
         sql: `INSERT INTO stay_checkout_intents (id, listing_id, guest_id, host_id, environment, request_key,
               request_json, quote_json, listing_title, currency, total_ugx, host_fee_bps, host_fee_ugx)
-              VALUES (?, ?, ?, ?, 'sandbox', ?, ?, ?, ?, 'UGX', ?, ?, ?)`,
-        args: [id, listing.id, guest, listing.owner_id, requestKey, request, JSON.stringify(quote), data.title, quote.totalUgx, hostFeeBps, feeUgx],
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'UGX', ?, ?, ?)`,
+        args: [id, listing.id, guest, listing.owner_id,environment, requestKey, request, JSON.stringify(quote), data.title, quote.totalUgx, hostFeeBps, feeUgx],
       },
+      ...(environment==="live"?[{
+ sql:"INSERT INTO space_bookings(id,space_id,customer,starts,ends,detail,status) SELECT ?,id,?,?,?,json_set(?,'$.revision',CAST(revision AS TEXT)),'accepted' FROM spaces WHERE id=? AND environment='live' AND status='verified_active' AND expires>unixepoch() AND (authorized_manager_id IS NULL OR authorized_manager_id<>?)",
+ args:[id,guest,quote.startsAt,quote.endsAt,JSON.stringify({title:data.title,kind:"booking",currency:"UGX",total:String(quote.totalUgx),base:String(quote.totalUgx),deposit:"0",quantity:"1",included_platform_fee:String(feeUgx),sandbox:"no"}),listing.id,guest]
+ },requireChangedRow]:[])
     ]);
   } catch (err) {
     const raced = await byKey(guest, requestKey);
@@ -142,8 +147,9 @@ stayCheckoutRoutes.delete("/checkout/:id", requireAuth, requireRole("customer"),
   if (!row) return c.json({ error: "stay_checkout_not_found", message: "This Stay checkout was not found." }, 404);
   await db.execute({
     sql: `UPDATE stay_intervals SET status = 'released' WHERE id = ? AND status = 'held'
-          AND EXISTS (SELECT 1 FROM stay_checkout_intents WHERE id = ? AND environment = 'sandbox' AND guest_id = ?)`,
-    args: [id, id, c.get("user").sub],
+          AND EXISTS (SELECT 1 FROM stay_checkout_intents WHERE id = ? AND environment = ? AND guest_id = ?)`,
+    args: [id, id, row.environment,c.get("user").sub],
   });
+  if(row.environment==="live")await db.execute({sql:"UPDATE space_bookings SET status='cancelled' WHERE id=? AND status='accepted' AND EXISTS(SELECT 1 FROM stay_intervals WHERE id=? AND status='released')",args:[id,id]});
   return c.json({ ok: true });
 });

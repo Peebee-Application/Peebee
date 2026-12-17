@@ -256,7 +256,13 @@ function Request({ row, done }: { row: Space; done: () => void }) {
   );
 }
 export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
-  const [tab, select] = useState(cluster === "stay" ? "Host" : "Explore"),
+  const [tab, select] = useState(() =>
+      typeof window !== "undefined" && new URLSearchParams(window.location.search).has("bookings")
+        ? "Bookings"
+        : cluster === "stay"
+          ? "Host"
+          : "Explore",
+    ),
     [rows, setRows] = useState<Space[]>([]),
     [message, show] = useState("");
   const [edit, setEdit] = useState<Space | null>(),
@@ -291,7 +297,7 @@ export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        {(cluster === "stay" ? ["Host"] : ["Explore", "Bookings", "Host"]).map((t) => (
+        {(cluster === "stay" ? ["Bookings", "Host"] : ["Explore", "Bookings", "Host"]).map((t) => (
           <button
             key={t}
             onClick={() => {
@@ -300,7 +306,7 @@ export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
             }}
             className={tab === t ? primary : "rounded-full border px-4 py-2"}
           >
-            {cluster === "stay" ? "Verify Stay ownership" : t}
+            {cluster === "stay" && t === "Host" ? "Verify Stay ownership" : t}
           </button>
         ))}
       </div>
