@@ -26,3 +26,7 @@ The aggregator adapters simulate responses. No funds are moved, converted, refun
 ## Local checks
 
 From apps/api run `node --import tsx --test src/spaces/spaces.integration.test.ts src/stay/stay.integration.test.ts ../customer/lib/nav-layout.test.ts`. Run `pnpm exec tsc --noEmit` in api, admin, merchant and customer.
+
+## Existing live catalogue rollout
+
+After deploying the corrected customer routes, apply `0203_spaces_catalogue_rollout.sql` manually. It seeds the Admin setting only on a live installation with Stay enabled, no published Stay inventory and no prior Spaces setting. It logs the system rollout in security_audit_log. To stop new activity, turn off Spaces in Admin. The seed preserves that decision on repeat runs. Payments and SMS remain off.
