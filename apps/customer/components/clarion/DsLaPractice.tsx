@@ -7,6 +7,7 @@ import { useRef, useState, type Dispatch, type FormEvent, type SetStateAction } 
 import { applyAction, canShareOut, loanDue, loanLimit, ME, MEMBER_FACES, newGroup, PRACTICE_FRIENDS, previewShareOut, ugx, type DsLaAction, type DsLaGroup, type Role } from "../../lib/dsla-practice";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { AvatarStack, CircleCard } from "./ClarionCards";
+import { useClarionSingleView } from "./clarion-single-view";
 
 export function circleCardProps(g: DsLaGroup) {
   return { name: g.name, cover: g.cover, members: g.members.length, faces: g.members.map(name => MEMBER_FACES[name] ?? name), saved: g.balance, meets: g.meets };
@@ -24,6 +25,7 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
   const [creating, setCreating] = useState(!!initialCreating);
   const form = useRef<HTMLFormElement>(null);
   const group = groups.find(item => item.id === id);
+  useClarionSingleView(!!group || creating);
 
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

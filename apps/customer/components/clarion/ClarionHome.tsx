@@ -17,6 +17,7 @@ import { ClarionPractice } from "./ClarionPractice";
 import { CAMPAIGN_MINE, CAMPAIGN_NEW, campaignScreenForPath, ClarionCampaignCreate, ClarionManageCampaign, ClarionMyCampaigns } from "./ClarionCampaigns";
 import { ChevronRight, Megaphone } from "lucide-react";
 import { ClarionPracticeReviewProvider } from "./ClarionPracticeReview";
+import { ClarionSingleViewContext } from "./clarion-single-view";
 
 type Projects = { status: "loading" | "unavailable" } | { status: "ready"; causes: CauseView[] };
 
@@ -38,6 +39,7 @@ export function ClarionHome() {
   const title = onHome ? "Clarion" : CLARION_SECTIONS.find(item => item.id === section)!.label;
   const practice = useSyncExternalStore<boolean | null>(subscribePracticeDocument, isCustomerUiPractice, () => null);
   const [query, setQuery] = useState("");
+  const [singleView, setSingleView] = useState(false);
   // Keep the selected section tab in view, and clear of the search button drawn over the track's right end.
   useEffect(() => {
     const timers = [120, 400, 900].map(delay => window.setTimeout(() => {
@@ -62,7 +64,7 @@ export function ClarionHome() {
   const introduction = (
     <>
       <div className="clr-titlerow"><h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1></div>
-      {!workspace && <FilterSearchDock className="mt-4">
+      {!workspace && !singleView && <FilterSearchDock className="mt-4">
         <FilterSearchBar
           tabs={TABS}
           activeId={onHome ? "all" : section}
@@ -79,6 +81,7 @@ export function ClarionHome() {
   );
   return (
     <div className="clr">
+      <ClarionSingleViewContext.Provider value={setSingleView}>
       {workspace ? (
         <>{introduction}
           {workspace.kind === "new" ? <ClarionCampaignCreate /> : workspace.kind === "mine" ? <ClarionMyCampaigns /> : <ClarionManageCampaign key={workspace.id} id={workspace.id} />}
@@ -88,6 +91,7 @@ export function ClarionHome() {
       ) : (
         <>{introduction}{practice === null ? null : <ClarionLive section={section} onHome={onHome} query={query} />}</>
       )}
+      </ClarionSingleViewContext.Provider>
     </div>
   );
 }
