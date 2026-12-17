@@ -15,6 +15,7 @@ import {
   type Cluster,
   type Fields,
 } from "@peebee/shared";
+import { Select } from "@peebee/shared/select";
 import { SpaceFields } from "@peebee/shared/space-fields";
 import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { api, errorMessage, getStoredToken } from "../../lib/api";
@@ -22,6 +23,15 @@ import { useRegisterNavBack } from "../../lib/nav-primary-action";
 import { SpacePhoto, upload } from "./SpaceMedia";
 import { Reservations } from "./Reservations";
 import "./spaces.css";
+
+function formatFieldTitle(key: string): string {
+  return key.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function formatOptionLabel(value: string): string {
+  const spaced = value.replaceAll("_", " ");
+  return spaced.length ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : spaced;
+}
 
 const general = Object.fromEntries(Object.entries(commonFields).filter(([k]) => k !== "photos"));
 const labels: Record<Cluster, string> = {
@@ -125,14 +135,21 @@ function Editor({ cluster, row, done }: { cluster: Cluster; row?: Space; done: (
         {cluster === "stay" ? (
           <label className="sp-label">
             Stay draft
-            <select className="sp-field" name="stay_id" required defaultValue={row?.id ?? ""}>
+            <Select
+              sizing="stretch"
+              className="sp-field"
+              name="stay_id"
+              required
+              defaultValue={row?.id ?? ""}
+              aria-label="Stay draft"
+            >
               <option value="">Choose your Stay draft</option>
               {stays.map((s) => (
                 <option value={s.id} key={s.id}>
                   {s.title}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         ) : (
           <SpaceFields fields={formats[cluster]} initial={row?.data} />
@@ -260,14 +277,14 @@ function Request({ row, done }: { row: Space; done: () => void }) {
       {home && !view && d.furnishing !== "furnished" && (
         <label className="sp-label">
           Optional move-in kit
-          <select name="kit" className="sp-field">
+          <Select sizing="stretch" name="kit" className="sp-field" aria-label="Optional move-in kit">
             <option value="">No move-in kit</option>
             {kits.map((k) => (
               <option key={k} value={k}>
                 Request {k} from Marketplace
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       )}
       {row.cluster === "offices" && (
@@ -506,33 +523,38 @@ export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
               <div className="grid grid-cols-2 gap-3">
                 {Object.entries({ power_tier: commonFields.power_tier, ...formats[cluster] })
                   .filter(([, v]) => Array.isArray(v) || v === "positive" || v === "number")
-                  .map(([k, v]) => (
-                    <label key={k} className="sp-label capitalize">
-                      {k.replaceAll("_", " ")}
-                      {typeof v === "string" ? (
-                        <input
-                          className="sp-field"
-                          type="number"
-                          placeholder="Minimum"
-                          value={filters[k] ?? ""}
-                          onChange={(e) => filter({ ...filters, [k]: e.target.value })}
-                        />
-                      ) : (
-                        <select
-                          className="sp-field"
-                          value={filters[k] ?? ""}
-                          onChange={(e) => filter({ ...filters, [k]: e.target.value })}
-                        >
-                          <option value="">Any</option>
-                          {v.map((x) => (
-                            <option key={x} value={x}>
-                              {x.replaceAll("_", " ")}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </label>
-                  ))}
+                  .map(([k, v]) => {
+                    const title = formatFieldTitle(k);
+                    return (
+                      <label key={k} className="sp-label capitalize">
+                        {k.replaceAll("_", " ")}
+                        {typeof v === "string" ? (
+                          <input
+                            className="sp-field"
+                            type="number"
+                            placeholder="Minimum"
+                            value={filters[k] ?? ""}
+                            onChange={(e) => filter({ ...filters, [k]: e.target.value })}
+                          />
+                        ) : (
+                          <Select
+                            sizing="stretch"
+                            className="sp-field font-normal normal-case"
+                            aria-label={title}
+                            value={filters[k] ?? ""}
+                            onValueChange={(next) => filter({ ...filters, [k]: next })}
+                          >
+                            <option value="">Any</option>
+                            {v.map((x) => (
+                              <option key={x} value={x}>
+                                {formatOptionLabel(x)}
+                              </option>
+                            ))}
+                          </Select>
+                        )}
+                      </label>
+                    );
+                  })}
               </div>
             </div>
           )}

@@ -4,6 +4,7 @@ import { CalendarCheck, ChevronDown, ChevronUp, RefreshCw, Wallet } from "lucide
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { type Reservation, type Cluster, type Values, methods } from "@peebee/shared";
+import { Select } from "@peebee/shared/select";
 import { SpaceFields } from "@peebee/shared/space-fields";
 import { api, errorMessage } from "../../lib/api";
 import { StoragePickup, MoveInKit } from "./Fulfilment";
@@ -38,6 +39,7 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
   const [msg, show] = useState("");
   const [filter, setFilter] = useState<"all" | "active" | "pending" | "owner">("all");
   const [openReceipts, setOpenReceipts] = useState<Record<string, boolean>>({});
+  const [messageKinds, setMessageKinds] = useState<Record<string, string>>({});
   const [refreshing, setRefreshing] = useState(false);
 
   const load = async () => {
@@ -426,16 +428,24 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
                       onSubmit={(e) => {
                         e.preventDefault();
                         const form = new FormData(e.currentTarget);
-                        void act(String(form.get("kind")), { message: String(form.get("message")) });
+                        void act(messageKinds[r.id] ?? "chat", { message: String(form.get("message")) });
+                        setMessageKinds((prev) => ({ ...prev, [r.id]: "chat" }));
                         e.currentTarget.reset();
                       }}
                     >
-                      <select className="sp-field" name="kind">
+                      <Select
+                        sizing="stretch"
+                        className="sp-field"
+                        name="kind"
+                        aria-label="Message type"
+                        value={messageKinds[r.id] ?? "chat"}
+                        onValueChange={(next) => setMessageKinds((prev) => ({ ...prev, [r.id]: next }))}
+                      >
                         <option value="chat">Message</option>
                         <option value="support">Request support</option>
                         {client && <option value="report">Report discrepancy and suspend listing</option>}
                         {paid && <option value="maintenance">Log maintenance</option>}
-                      </select>
+                      </Select>
                       <textarea
                         className="sp-field"
                         required
