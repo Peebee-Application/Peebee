@@ -1,13 +1,12 @@
-import { HandCoins, HeartHandshake, Home, ListVideo, Tv, UserRound, Users } from "lucide-react";
+import { HandCoins, Home, ListVideo, Tv, UserRound, Users } from "lucide-react";
 
-/** Studio's tab bar, in order. Create a post is the bottom-nav action, not a tab. */
+/** Studio's tab bar, in order. Causes moved to Clarion: /studio/causes redirects to /clarion. Create a post is the bottom-nav action, not a tab. */
 export const STUDIO_TABS = [
   { id: "home", href: "/studio", label: "Home", icon: Home },
   { id: "posts", href: "/studio/posts", label: "Posts", icon: ListVideo },
   { id: "broadcast", href: "/studio/broadcast", label: "Broadcasts", icon: Tv },
   { id: "money", href: "/studio/money", label: "Money", icon: HandCoins },
   { id: "members", href: "/studio/members", label: "Members", icon: Users },
-  { id: "causes", href: "/studio/causes", label: "Causes", icon: HeartHandshake },
   { id: "profile", href: "/studio/profile", label: "Profile", icon: UserRound },
 ] as const;
 

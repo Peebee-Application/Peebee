@@ -118,8 +118,8 @@ test("Studio: Back inside the Studio goes up to Studio home, then to the module 
   assert.deepEqual(back("/studio", visit("/", "/studio")), ["/", []]);
 });
 
-test("Studio tabs keep the approved order, with Causes view-only and no Create tab", () => {
-  assert.deepEqual(STUDIO_TABS.map((t) => t.label), ["Home", "Posts", "Broadcasts", "Money", "Members", "Causes", "Profile"]);
+test("Studio tabs keep the approved order, with no Causes tab and no Create tab", () => {
+  assert.deepEqual(STUDIO_TABS.map((t) => t.label), ["Home", "Posts", "Broadcasts", "Money", "Members", "Profile"]);
 });
 
 test("Studio paths pick their tab and header title", () => {
@@ -128,6 +128,5 @@ test("Studio paths pick their tab and header title", () => {
   assert.deepEqual(studioSection("/studio/posts"), { tab: "posts", title: "Posts" });
   assert.deepEqual(studioSection("/studio/broadcast/"), { tab: "broadcast", title: "Broadcasts" });
   assert.deepEqual(studioSection("/studio/withdraw"), { tab: "money", title: "Withdraw" });
-  assert.deepEqual(studioSection("/studio/causes"), { tab: "causes", title: "Causes" });
   assert.deepEqual(studioSection("/studio/new"), { tab: "", title: "Create a post" });
 });
