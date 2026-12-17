@@ -353,7 +353,6 @@ export function ClarionGalleryLightbox({ title, subtitle, items, initial, choice
     if (best !== index) setIndex(best);
   };
 
-  const typeIndex = item ? items.slice(0, index + 1).filter(m => m.mediaType === item.mediaType).length : 0;
   return (
     <div className="clb" role="dialog" aria-modal="true" aria-label={title}>
       <div className="clb-top">
@@ -370,9 +369,9 @@ export function ClarionGalleryLightbox({ title, subtitle, items, initial, choice
       </div>
       {item && (
         <div className="clb-info">
-          <span className="n">{item.mediaType === "video" ? <Video aria-hidden /> : <ImageIcon aria-hidden />}{item.mediaType === "video" ? "Video" : "Photo"} {typeIndex}</span>
+          <span className="n">{item.mediaType === "video" ? <Video aria-hidden /> : <ImageIcon aria-hidden />}{item.mediaType === "video" ? "Video" : "Photo"} {index + 1}</span>
           {item.caption && <p>{item.caption}</p>}
-          <ReactionRow key={item.id} reactions={item.reactions} mine={item.mine} choices={choices} onReact={e => onReact(item, e)} label={(item.mediaType === "video" ? "video " : "photo ") + typeIndex} />
+          <ReactionRow key={item.id} reactions={item.reactions} mine={item.mine} choices={choices} onReact={e => onReact(item, e)} label={(item.mediaType === "video" ? "video " : "photo ") + (index + 1)} />
         </div>
       )}
       {items.length > 1 && (

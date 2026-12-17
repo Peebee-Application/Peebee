@@ -30,7 +30,7 @@ function seed(text: string) {
 
 function seededReactions(key: string, pool: readonly string[], n: number, top: number): { reactions: ClarionReactionCount[]; mine: string[] } {
   const rnd = seed(key);
-  const picked = [...pool].sort(() => rnd() - 0.5).slice(0, n);
+  const picked = [...new Set(pool)].sort(() => rnd() - 0.5).slice(0, n);
   const reactions = picked.map((emoji, i) => ({ emoji, count: Math.max(2, Math.round(top * (1 - i * 0.32) * (0.7 + rnd() * 0.5))) })).sort((a, b) => b.count - a.count);
   const mine = rnd() > 0.45 && reactions[1] ? [reactions[1].emoji] : [];
   return { reactions: reactions.map(r => (mine.includes(r.emoji) ? { ...r, count: r.count } : r)), mine };
@@ -80,7 +80,7 @@ export function practiceUpdatesFor(call: PracticeCall): { updates: ClarionUpdate
   const reactions = [...CLARION_CORE_REACTIONS, ...category, CLARION_CELEBRATE_REACTION];
   const updates: ClarionUpdateView[] = [...milestoneUpdates(call, pool)];
   if (call.kind === "campaigns" || call.kind === "projects") {
-    const images = [call.updateImage, call.image, ...GALLERY_IMAGES].filter((x, i, all): x is string => !!x && all.indexOf(x) === i).slice(0, 6);
+    const images = [GALLERY_IMAGES[0], call.image, call.updateImage, ...GALLERY_IMAGES.slice(1)].filter((x, i, all): x is string => !!x && all.indexOf(x) === i).slice(0, 6);
     const media: ClarionUpdateMediaView[] = images.map((url, i) => {
       const video = i === 1 || i === 3;
       const rx = seededReactions(call.id + "m" + i, pool, video ? 4 : 3, 14);

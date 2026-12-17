@@ -29,7 +29,7 @@
 .cup-item:last-child .cup-rail::before{bottom:auto;height:22px}
 .cup-rail i{position:absolute;left:4px;top:18px;width:14px;height:14px;border-radius:999px;background:#faf8ef;border:3px solid rgb(201 162 39)}
 :root[data-theme="dark"] .cup-rail i{background:#0a1a2e}
-.cup-rail i.gold{background:rgb(201 162 39)}
+.cup-rail i.gold,:root[data-theme="dark"] .cup-rail i.gold{background:rgb(201 162 39)}
 
 .cup-card{border-radius:24px;background:#fff;box-shadow:0 1px 2px rgb(16 38 65/.05),0 8px 24px rgb(16 38 65/.05);overflow:hidden}
 :root[data-theme="dark"] .cup-card{background:rgb(16 38 65);box-shadow:none;border:1px solid rgb(198 213 230/.10)}
@@ -110,16 +110,16 @@
 .cup-ach .cup-rx .rx,.clb .cup-rx .rx{background:rgb(255 255 255/.08);border-color:rgb(255 255 255/.10);color:#fff}
 .cup-ach .cup-rx .rx.on,.clb .cup-rx .rx.on{border-color:rgb(224 185 61);background:rgb(224 185 61/.22)}
 .cup-ach .cup-rx .rx.add,.clb .cup-rx .rx.add{border:1.5px dashed rgb(224 185 61/.55);background:transparent;color:rgb(240 207 99)}
-.cup-picker{display:flex;align-items:center;gap:2px;margin-top:10px;padding:6px 8px;border-radius:999px;background:#fff;box-shadow:0 8px 26px rgb(16 38 65/.16);overflow-x:auto;scrollbar-width:none;animation:cup-pop .16s ease-out}
+.cup-picker{display:flex;align-items:center;gap:1px;margin-top:10px;padding:5px 6px;border-radius:999px;background:#fff;box-shadow:0 8px 26px rgb(16 38 65/.16);overflow-x:auto;scrollbar-width:none;animation:cup-pop .16s ease-out}
 .cup-picker::-webkit-scrollbar{display:none}
 :root[data-theme="dark"] .cup-picker{background:rgb(24 49 78);box-shadow:0 8px 26px rgb(0 0 0/.4)}
 .cup-ach .cup-picker,.clb .cup-picker{background:rgb(255 255 255/.10);box-shadow:none;border:1px solid rgb(255 255 255/.10)}
-.cup-picker .pk{flex:0 0 auto;display:grid;place-items:center;width:42px;height:42px;border-radius:14px;border:0;background:none;cursor:pointer;transition:transform .12s ease}
-.cup-picker .pk .cup-e{font-size:24px}
+.cup-picker .pk{flex:0 0 auto;display:grid;place-items:center;width:34px;height:40px;border-radius:14px;border:0;background:none;cursor:pointer;transition:transform .12s ease}
+.cup-picker .pk .cup-e{font-size:22px}
 .cup-picker .pk:active{transform:scale(1.25)}
 .cup-picker .pk.cat{background:rgb(201 162 39/.12)}
 .cup-picker .pk.on{box-shadow:inset 0 0 0 2px rgb(201 162 39)}
-.cup-picker .sep{flex:0 0 1px;align-self:stretch;margin:6px 6px;background:rgb(16 38 65/.14)}
+.cup-picker .sep{flex:0 0 1px;align-self:stretch;margin:6px 4px;background:rgb(16 38 65/.14)}
 .cup-ach .cup-picker .sep,.clb .cup-picker .sep,:root[data-theme="dark"] .cup-picker .sep{background:rgb(255 255 255/.18)}
 @keyframes cup-pop{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
 
