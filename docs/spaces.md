@@ -4,7 +4,7 @@ The customer navigation now contains Stay, Homes, Offices and Storage. The sale 
 
 ## Setup
 
-1. Apply `apps/api/src/db/migrations/0201_spaces.sql` manually to the intended D1 after 0199 and 0200. Deployment does not migrate D1. Use synthetic documents, locations and bank references for sandbox exercises.
+1. Apply `apps/api/src/db/migrations/0202_spaces.sql` manually to the intended D1 after 0199 and 0200. Deployment does not migrate D1. Use synthetic documents, locations and bank references for sandbox exercises.
 2. Open Admin → Settings → Home menu → Spaces. Turn on the Spaces navigation entry and the separate verification and booking setting. The latter defaults off. Leave SMS off during testing. Set review months (6–12), workday lengths, viewing duration, rent reminder lead and host fee in basis points.
 3. In Sandbox only, enable simulated payment. The existing Stay catalogue and checkout have separate controls. When Spaces verification is enabled, Stay discovery, quotes and holds require both publication and an approved matching record. With Spaces disabled, Stay keeps its previous behavior.
 4. Submit a listing as an owner from Host. For Stay, first make a Stay draft and select it for verification. Enter a Pbee user ID for a manager only when the owner authorizes that user. Submit private proof and the GPS pin separately from public photos and zone. A saved draft requires a complete form.
