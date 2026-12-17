@@ -11,6 +11,7 @@
     "./demo-marketplace": "./src/demo-marketplace.ts",
     "./practice-entebbe": "./src/practice-entebbe.ts",
     ".": "./src/index.ts",
+    "./space-fields": "./src/SpaceFields.tsx",
     "./select": "./src/Select.tsx",
     "./use-modules": "./src/use-modules.ts",
     "./module-gate": "./src/ModuleGate.tsx",

@@ -1,3 +1,4 @@
+import {spacesConfig,getSpacesConfig} from "../spaces/config.js";
 import {identityKey,policySchema,policy as identityPolicy,ready as identityReady,now as identityNow} from "../identity/policy.js";
 import {configured as identityVendors} from "../identity/vendors.js";
 import { hasTable } from "../lib/schema.js";
@@ -285,6 +286,7 @@ export async function fullSettings() {
     shoppingFeatures: await getShoppingFeatureSettings(),
     productVariations: await getProductVariationSettings(),
     homeMenu: await getHomeMenuSettings(),
+    spaces: await getSpacesConfig(),
     stay: await getStaySettings(),
     homeTemplates: await getHomeTemplatesSettings(),
     rideTracking: await getRideTrackingSettings(),
@@ -593,6 +595,7 @@ const updateSchema = z.object({
   shoppingFeatures: shoppingFeaturesSchema.optional(),
   productVariations: productVariationsSchema.optional(),
   homeMenu: homeMenuSchema.optional(),
+  spaces: spacesConfig.optional(),
   stay: staySettingsSchema.optional(),
   homeTemplates: homeTemplatesSchema.optional(),
   rideTracking: rideTrackingSchema.optional(),
@@ -979,6 +982,7 @@ settingsRoutes.put(
     if (parsed.data.shoppingFeatures) await setShoppingFeatureSettings(parsed.data.shoppingFeatures);
     if (parsed.data.productVariations) await setProductVariationSettings(parsed.data.productVariations);
     if (parsed.data.homeMenu) await setSetting("home_menu_config", JSON.stringify(parsed.data.homeMenu));
+    if(parsed.data.spaces) await setSetting("spaces_config",JSON.stringify(parsed.data.spaces));
     if (parsed.data.stay) await setSetting("stay_config", JSON.stringify(parsed.data.stay));
     if (parsed.data.homeTemplates) await setSetting("home_templates_config", JSON.stringify(parsed.data.homeTemplates));
     if (parsed.data.rideTracking) await setSetting("ride_tracking", JSON.stringify(parsed.data.rideTracking));

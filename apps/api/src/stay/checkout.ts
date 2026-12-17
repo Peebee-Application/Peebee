@@ -1,3 +1,4 @@
+import {stayGate} from "../spaces/config.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { isStayCheckoutId, type StayCheckoutTarget, type StayListingInput, type StayQuote } from "@peebee/shared";
@@ -77,7 +78,7 @@ stayCheckoutRoutes.post("/listings/:id/checkout", requireAuth, requireRole("cust
   }
 
   const listing = (await db.execute({
-    sql: "SELECT id, owner_id, data_json FROM stay_listings WHERE id = ? AND environment = 'sandbox' AND status = 'published'",
+    sql: "SELECT id, owner_id, data_json FROM stay_listings WHERE id = ? AND environment = 'sandbox' AND status = 'published'" + await stayGate(),
     args: [listingId],
   })).rows[0] as unknown as ListedStay | undefined;
   if (!listing) return c.json({ error: "stay_not_found", message: "That stay is not available." }, 404);
@@ -98,7 +99,7 @@ stayCheckoutRoutes.post("/listings/:id/checkout", requireAuth, requireRole("cust
         // One open hold per guest, no stale listing revisions; the interval trigger arbitrates competing guests.
         sql: `INSERT INTO stay_intervals (id, listing_id, start_ms, end_ms, blocked_until_ms, status, hold_until_ms)
               SELECT ?, id, ?, ?, ?, 'held', ? FROM stay_listings s
-              WHERE id = ? AND environment = 'sandbox' AND status = 'published' AND data_json = ?
+              WHERE id = ? AND environment = 'sandbox' AND status = 'published' ${await stayGate()} AND data_json = ?
                 AND NOT EXISTS (SELECT 1 ${fromJoin} AND i.status = 'held' AND i.hold_until_ms > ?)`,
         args: [id, quote.startsAt, quote.endsAt, quote.endsAt + data.bufferMinutes * 60_000, holdUntil, listing.id, listing.data_json, guest, now],
       },

@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { DEFAULT_HOME_MENU, HOME_CLUSTER_IDS, resolveHomeMenu, type HomeClusterId, type HomeMenuSettings } from "@peebee/shared";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
 import { api, errorMessage } from "../../../lib/api";
+import {SpacesReview} from "../../../components/SpacesReview";
 import { StaySettingsPanel } from "../../../components/StaySettingsPanel";
 
 const field = "w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-sm outline-none focus:border-gold";
@@ -98,5 +99,6 @@ export default function HomeMenuSettingsPage() {
       <SettingsSaveBar busy={busy} error={error} saved={saved} />
     </form>
     <StaySettingsPanel />
+    <SpacesReview />
   </SettingsPageShell>;
 }

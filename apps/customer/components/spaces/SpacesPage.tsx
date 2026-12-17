@@ -1,6 +1,6 @@
 "use client";
 
-import { BedDouble, Building2, Home, KeyRound, Warehouse } from "lucide-react";
+import { BedDouble, Building2, Home, Warehouse } from "lucide-react";
 import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import { isPracticeMode } from "@peebee/shared";
@@ -12,7 +12,7 @@ import { SPACE_PAGES } from "../../lib/nav-layout";
 const subscribe = () => () => {};
 const getLive = () => !isCustomerUiPractice() && !isPracticeMode();
 
-const icons = [BedDouble, Home, Building2, Warehouse, KeyRound];
+const icons = [BedDouble, Home, Building2, Warehouse];
 
 export function SpacesPage({ category }: { category?: string }) {
   const menu = useHomeMenu();
