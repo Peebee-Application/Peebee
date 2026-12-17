@@ -9,6 +9,7 @@ import { Avatar } from "../../../components/channels/PostParts";
 import { PublicFrame } from "../../../components/channels/PublicFrame";
 import { ShareButton } from "../../../components/ShareButton";
 import { ConfirmationFooter } from "../../../components/ConfirmationFooter";
+import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "../../../components/clarion/ClarionUpdates";
 import { api, errorMessage } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
 import { timeAgo, ugx, useChannelsConfig } from "../../../lib/channels";
@@ -37,6 +38,9 @@ export function CausePageClient({ slug }: { slug: string }) {
   const giveLock = useRef(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const poll = useRef<ReturnType<typeof setInterval> | null>(null);
+  const updatesSheet = useUpdatesSheet();
+  // The newest update for the "Latest update" card; null when the updates timeline is not available.
+  const [latest, setLatest] = useState<{ text: string; image: string | null; count: number } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -46,6 +50,16 @@ export function CausePageClient({ slug }: { slug: string }) {
     }
   }, [slug]);
   useEffect(() => { void load(); }, [load, user?.id]);
+  useEffect(() => {
+    let active = true;
+    api.clarionUpdates("cause", slug).then(r => {
+      if (!active) return;
+      const first = r.updates.find(u => u.kind !== "milestone") ?? r.updates[0];
+      const pic = r.updates.map(u => (u.mediaType === "image" ? u.mediaUrl : u.media.find(m => m.mediaType === "image")?.url ?? null)).find(Boolean) ?? null;
+      setLatest(first ? { text: first.title ?? first.body ?? first.milestoneLabel ?? "", image: pic, count: r.updates.length } : { text: "", image: null, count: 0 });
+    }).catch(() => { if (active) setLatest(null); });
+    return () => { active = false; };
+  }, [slug, user?.id]);
 
   // A donor who reloads while their payment is confirming picks up where they were.
   useEffect(() => {
@@ -147,7 +161,13 @@ export function CausePageClient({ slug }: { slug: string }) {
 
           <section aria-label="The story" className="space-y-2"><h2 className="text-base font-bold text-ink">The story</h2><p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{cause.story}</p></section>
 
-          {cause.updates.length > 0 && (
+          {latest && latest.count > 0 && (
+            <section aria-label="Updates" className="clr">
+              <LatestUpdateCard image={latest.image ?? cause.coverUrl} text={latest.text} onOpen={updatesSheet.show} />
+              <ClarionUpdatesSheet open={updatesSheet.open} onClose={updatesSheet.hide} title={cause.title} source={{ mode: "live", entityType: "cause", id: cause.id }} />
+            </section>
+          )}
+          {!latest && cause.updates.length > 0 && (
             <section aria-label="Updates" className="space-y-3"><h2 className="text-base font-bold text-ink">Updates</h2>
               {cause.updates.map((u) => <div key={u.id} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4"><p className="text-xs text-ink-500">{timeAgo(u.createdAt)} ago</p><p className="whitespace-pre-wrap break-words text-sm text-ink">{u.body}</p></div>)}
             </section>

@@ -14,6 +14,9 @@ import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { useClarionSingleView } from "./clarion-single-view";
 import { circleCardProps, DsLaPractice } from "./DsLaPractice";
 import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, type DemoAction, type DemoListing } from "./clarion-practice-data";
+import { ClarionMilestonesSetup } from "./ClarionMilestonesSetup";
+import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "./ClarionUpdates";
+import { practiceMilestoneUnit, practiceUpdatesFor, PRACTICE_DEFAULT_MILESTONES } from "./clarion-updates-practice";
 
 const AMOUNTS = [5_000, 10_000, 25_000];
 const money = (amount: number) => `UGX ${amount.toLocaleString("en-UG")}`;
@@ -141,6 +144,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   const [amount, setAmount] = useState(10_000);
   const [feedback, setFeedback] = useState("");
   const [creating, setCreating] = useState(!!initialCreating);
+  const [milestones, setMilestones] = useState(PRACTICE_DEFAULT_MILESTONES);
   useClarionSingleView(!!opened || creating);
   const templates = DEMO_TEMPLATES.filter(option => option.section === section && !published.some(listing => listing.id === option.id));
   const template = templates[0] ?? null;
@@ -199,6 +203,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     <section className="clr-create" aria-label={`New ${noun[section].toLowerCase()}`}>
       <h2 className="clr-h2">New {noun[section].toLowerCase()}</h2>
       {template ? <ListingCard listing={template} onOpen={() => {}} /> : <p className="clr-empty">Already published</p>}
+      {template && <ClarionMilestonesSetup value={milestones} onChange={setMilestones} goal={template.goal ?? template.target ?? 0} unit={practiceMilestoneUnit(section)} />}
     </section>
   );
 
@@ -221,6 +226,11 @@ function ListingDetail({ listing, responses, action, amount, setAmount, feedback
   const raised = (listing.raised ?? 0) + (responses?.give ?? 0);
   const supporters = listing.supporters + Number(Boolean(responses && Object.keys(responses).length));
   const value = listing.goal ? Math.min(100, Math.round((raised / listing.goal) * 100)) : listing.target ? Math.min(100, Math.round((supporters / listing.target) * 100)) : 0;
+  const sheet = useUpdatesSheet();
+  const source = {
+    mode: "practice" as const, key: listing.id,
+    seed: () => practiceUpdatesFor({ id: listing.id, kind: listing.section, title: listing.title, tag: listing.tag, update: listing.update, image: listing.image, updateImage: listing.updateImage, raised, goal: listing.goal, target: listing.target, supporters }),
+  };
   return (
     <article className="clr-detail" aria-labelledby="clr-detail-title">
       <div className="clr-detail-cover"><img src={listing.image} alt="" />{listing.tag && <span className="clr-glass-chip">{listing.tag}</span>}{listing.stage && <span className="clr-stage clr-stage--detail"><span>{listing.stage}</span></span>}</div>
@@ -237,7 +247,8 @@ function ListingDetail({ listing, responses, action, amount, setAmount, feedback
         </> : <p className="clr-stat-row clr-stat-row--group"><AvatarStack people={listing.people} count={supporters} /><span><b>{supporters}</b> members</span></p>}
       </div>
       <p className="clr-summary">{listing.summary}</p>
-      <div className="clr-update"><img className="clr-update-img" src={listing.updateImage} alt="" loading="lazy" /><div><b>Latest update</b><p>{listing.update}</p></div></div>
+      <LatestUpdateCard image={listing.updateImage} text={listing.update} onOpen={sheet.show} />
+      <ClarionUpdatesSheet open={sheet.open} onClose={sheet.hide} title={listing.title} source={source} />
       {action === "give" && (
         <div className="clr-amounts" role="group" aria-label="Amount">
           {AMOUNTS.map(option => <button key={option} type="button" aria-pressed={option === amount} onClick={() => setAmount(option)}>{money(option)}</button>)}
