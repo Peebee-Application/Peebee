@@ -365,9 +365,8 @@ try {
   await assertIsolated("legacy Give home");
 
   // Attach to stream: the creator picks up to the admin's max (2) in Create post › Video, and viewers get each item's own button.
-  await open("/studio/new");
-  await page.getByRole("button", { name: "Video", exact: true }).click();
-  await page.getByTestId("attach-open").click();
+  // Studio's "Attach to stream" tile lands here with the picker already open.
+  await open("/studio/new?type=video&attach=1");
   const picker = page.getByTestId("attach-picker");
   await picker.waitFor();
   await picker.getByTestId("attach-row").nth(2).waitFor();

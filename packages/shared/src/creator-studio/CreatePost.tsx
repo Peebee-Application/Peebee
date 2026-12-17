@@ -26,7 +26,9 @@ export default function NewPostPage() {
   const router = useRouter();
   const { channel, config, identities, loading, reload } = useMyChannel();
   const [identityKey, setIdentityKey] = useState<string>("");
-  const [type, setType] = useState<PostType>("image");
+  // Studio's "Attach to stream" opens this as ?type=video&attach=1: a video post with the item picker up.
+  const query = () => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search));
+  const [type, setType] = useState<PostType>(() => (query()?.get("type") === "video" ? "video" : "image"));
   const [caption, setCaption] = useState("");
   const [tags, setTags] = useState("");
   const [images, setImages] = useState<Array<{ path: string; url: string }>>([]);
@@ -50,7 +52,7 @@ export default function NewPostPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attached, setAttached] = useState<AttachedItem[]>([]);
-  const [attachOpen, setAttachOpen] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(() => query()?.get("type") === "video" && query()?.get("attach") === "1");
 
   const pub = config?.publishing;
   const usable: PublisherView[] = useMemo(
