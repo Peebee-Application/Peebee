@@ -82,6 +82,7 @@
     "./creator-studio/ui": "./src/creator-studio/ui.tsx",
     "./creator-studio/useMyChannel": "./src/creator-studio/useMyChannel.ts",
     "./provider-ui.css": "./provider-ui.css",
+    "./creator-studio.css": "./creator-studio.css",
     "./provider-ui": "./src/ProviderUI.tsx"
   },
   "scripts": {
