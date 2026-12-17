@@ -364,6 +364,46 @@ try {
   assert.match(await project.getAttribute("href"), /^\/give\/[^/]+$/);
   await assertIsolated("legacy Give home");
 
+  // Attach to stream: the creator picks up to the admin's max (2) in Create post › Video, and viewers get each item's own button.
+  // Studio's "Attach to stream" tile lands here with the picker already open.
+  await open("/studio/new?type=video&attach=1");
+  const picker = page.getByTestId("attach-picker");
+  await picker.waitFor();
+  await picker.getByTestId("attach-row").nth(2).waitFor();
+  assert.equal(await picker.getByTestId("attach-count").textContent(), "0 of 2");
+  for (const tab of ["All", "Products", "Food", "Services", "Clarion"]) await picker.getByRole("tab", { name: tab, exact: true }).waitFor();
+  const rowCtas = await picker.getByTestId("attach-cta").allTextContents();
+  for (const label of ["Buy", "Order", "Book", "Give", "Sign", "Join"]) assert.ok(rowCtas.includes(label), `picker shows a ${label} item`);
+  assert.equal(await picker.getByText(/Katabi Neighbours Circle/).count(), 0, "private circles stay out by default");
+  await picker.getByTestId("attach-row").nth(0).click();
+  await picker.getByTestId("attach-row").nth(1).click();
+  assert.equal(await picker.getByTestId("attach-count").textContent(), "2 of 2");
+  await picker.getByTestId("attach-row").nth(2).click({ force: true });
+  assert.equal(await picker.getByTestId("attach-row").nth(2).getAttribute("aria-pressed"), "false", "a third item is blocked at the max");
+  assert.equal((await picker.getByTestId("attach-submit").textContent()).trim(), "Attach 2 items");
+  assert.equal(await picker.locator("svg.lucide-check, svg.lucide-circle-check").count(), 0, "selection is the gold border, no checkmarks");
+  const overlap = await picker.getByTestId("attach-row").evaluateAll((rows) => rows.slice(0, 6).some((row) => {
+    const box = row.getBoundingClientRect();
+    return [...row.querySelectorAll("span")].some((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && (r.right > box.right + 0.5 || r.left < box.left - 0.5); });
+  }));
+  assert.equal(overlap, false, "row text stays inside its row");
+  await picker.getByTestId("attach-submit").click();
+  await picker.waitFor({ state: "detached" });
+  const tooMany = await page.evaluate(async () => (await window.__peebeePracticeSession.respond(`${location.origin}/v1/posts/x/attachments`, { method: "PUT", body: JSON.stringify({ items: [{ type: "product", id: "pe_ph_1" }, { type: "dish", id: "demo-food-lakeview-item-1" }, { type: "petition", id: "library" }] }) })).status);
+  assert.equal(tooMany, 422, "the max holds on save too");
+  await assertIsolated("attach picker");
+
+  await open("/spotlight");
+  const ctas = page.getByTestId("attached-cta");
+  await ctas.first().waitFor({ timeout: 30000 });
+  assert.deepEqual((await ctas.allTextContents()).slice(0, 2), ["Order", "Give"]);
+  const second = await page.evaluate(async () => (await (await window.__peebeePracticeSession.respond(`${location.origin}/v1/spotlight/feed`)).json()).posts[1].attachments.map((i) => i.ctaLabel));
+  assert.deepEqual(second, ["Buy", "Sign"]);
+  await ctas.nth(1).click();
+  await page.waitForURL((url) => url.pathname === "/clarion/campaigns", { timeout: 30000 });
+  await page.getByRole("heading", { name: "Clean up Kigungu beach", exact: true }).waitFor({ timeout: 30000 });
+  await assertIsolated("attached item opens its own flow");
+
   const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {
     await open(route); await assertIsolated(route);

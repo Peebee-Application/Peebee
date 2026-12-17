@@ -16,6 +16,7 @@ import { describePublishers, publisherKey } from "./publishers.js";
 import { addRate, currentRate, listRates, voidPoints } from "./rewards.js";
 import { getChannelsConfig, saveChannelsConfig } from "./settings.js";
 import { originOf } from "./viewer.js";
+import { readAttachmentRules, saveAttachmentRules } from "./attachments.js";
 
 /** Admin: Channels settings, review queues (posts, reports, verification, causes), rewards rates and oversight. */
 export const channelsAdminRoutes = new Hono();
@@ -66,6 +67,26 @@ channelsAdminRoutes.put("/admin/channels/config", ...settingsGate, async (c) => 
   const { before, after } = await saveChannelsConfig(body);
   await logActivity({ actor: c.get("user"), action: "channels.config.update", entityType: "settings", entityId: "channels_config", summary: "Updated Channels settings", before, after, ip: clientIp(c) });
   return c.json({ config: after });
+});
+
+/** Attach to stream rules on their own: most items per post or live, product button label, whose items, private circles. */
+const attachmentRulesSchema = z.object({
+  maxStreamAttachments: z.number().int().optional(),
+  productCtaLabel: z.enum(["buy", "add_to_cart"]).optional(),
+  attachableSellerScope: z.enum(["any", "own"]).optional(),
+  allowPrivateCircles: z.boolean().optional(),
+}).strict();
+
+channelsAdminRoutes.get("/admin/channels/attachments", ...viewGate, async (c) => {
+  return c.json({ rules: await readAttachmentRules() });
+});
+
+channelsAdminRoutes.put("/admin/channels/attachments", ...settingsGate, async (c) => {
+  const body = attachmentRulesSchema.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: "invalid_body", message: "Check the settings and try again." }, 400);
+  const { before, after } = await saveAttachmentRules(body.data);
+  await logActivity({ actor: c.get("user"), action: "channels.attachments.update", entityType: "settings", entityId: "channels_config", summary: "Updated Attach to stream settings", before, after, ip: clientIp(c) });
+  return c.json({ rules: after });
 });
 
 // ---------------------------------------------------------------- reward rates

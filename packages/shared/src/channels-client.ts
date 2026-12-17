@@ -3,6 +3,7 @@
  * money and verification, causes, rewards, and the Admin queues. Mirrors apps/api/src/channels.
  */
 import type { ChannelsConfig } from "./channels-config.js";
+import type { AttachedItem, AttachmentCategory, AttachmentRef, StreamAttachmentRules } from "./stream-attachments.js";
 
 export type PublisherType = "channel" | "personal" | "store" | "restaurant" | "learn" | "driver";
 export type PostType = "video" | "image" | "carousel" | "text" | "audio" | "live";
@@ -39,6 +40,8 @@ export type ChannelsPublicConfig = {
     guestDonations: boolean; donorTipEnabled: boolean; minDonationUgx: number; maxDonationUgx: number; allowAnonymous: boolean; allowWalletPayment: boolean; allowMobileMoney: boolean;
   };
   rewards?: { enabled: boolean; minCashoutPoints: number };
+  /** Attach to stream rules. */
+  attachments?: StreamAttachmentRules;
 };
 
 export type ChannelView = {
@@ -55,6 +58,8 @@ export type PostView = {
   media: { images: Array<string | null>; audioUrl: string | null; liveUrl: string | null; videoAssetId: string | null; coverUrl: string | null; durationSeconds: number | null };
   poll: { question: string; options: Array<{ text: string; votes: number }>; total: number; myVote: number | null } | null;
   productRef: { type: string; id: string } | null;
+  /** Items pinned to this video or live stream, in order, each with its viewer button. */
+  attachments?: AttachedItem[];
   access: PostAccess; priceUgx: number; previewSeconds: number; locked: PostLock | null;
   status: PostStatus; publishedAt: string | null; scheduledAt: string | null; liveStatus: string | null; event?: AiringView | null;
   counts: { views: number; likes: number; comments: number }; liked: boolean; toChannel: boolean; toSpotlight: boolean; isMine: boolean; removedReason: string | null; createdAt: string;
@@ -144,6 +149,8 @@ export type LiveComment = { id: number; author: string; body: string; byHost: bo
 export type LiveState = {
   id: string; status: "scheduled" | "live" | "ended"; title: string | null; role: "host" | "helper" | "viewer"; viewers: number | null; peakViewers: number | null;
   startedAt: string | null; endsAt: string | null; commentsEnabled: boolean; maxCommentChars: number; comments: LiveComment[]; cursor: number; hiddenIds: number[]; pinned: LiveComment | null; canModerate: boolean;
+  /** Items pinned to the stream right now (the host can change them while live). */
+  attachments?: AttachedItem[];
 };
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -170,6 +177,14 @@ export function channelsMethods(request: Request) {
     liveStart(input: { publisherType: string; publisherId: string; title?: string }) { return send<{ live: LiveHostView }>("POST", "/v1/live/start", input); },
     liveGo(id: string) { return send<{ live: LiveHostView }>("POST", `/v1/live/${enc(id)}/go`); },
     liveEnd(id: string) { return send<{ status: "ended"; seconds: number; peakViewers: number; comments: number }>("POST", `/v1/live/${enc(id)}/end`); },
+    // --- attach to stream
+    attachables(input: { q?: string; category?: AttachmentCategory | "all" } = {}) {
+      return request<{ items: AttachedItem[]; rules: StreamAttachmentRules }>(`/v1/creator/attachables${q({ q: input.q, category: input.category && input.category !== "all" ? input.category : undefined })}`);
+    },
+    setPostAttachments(postId: string, items: AttachmentRef[]) { return send<{ attachments: AttachedItem[] }>("PUT", `/v1/posts/${enc(postId)}/attachments`, { items }); },
+    setLiveAttachments(liveId: string, items: AttachmentRef[]) { return send<{ attachments: AttachedItem[] }>("PUT", `/v1/live/${enc(liveId)}/attachments`, { items }); },
+    adminStreamAttachmentRules() { return request<{ rules: StreamAttachmentRules }>("/v1/admin/channels/attachments"); },
+    adminSaveStreamAttachmentRules(rules: Partial<StreamAttachmentRules>) { return send<{ rules: StreamAttachmentRules }>("PUT", "/v1/admin/channels/attachments", rules); },
     liveMine() { return request<{ live: LiveHostView | null; streams: Array<{ id: string; title: string | null; mine: boolean }> }>("/v1/live/mine"); },
     liveState(id: string, after = 0, beat = false) { return request<LiveState>(`/v1/live/${enc(id)}/state${q({ after: after || undefined, beat: beat ? 1 : undefined })}`); },
     liveComment(id: string, body: string) { return send<{ id: number }>("POST", `/v1/live/${enc(id)}/comments`, { body }); },

@@ -59,6 +59,7 @@
     "./account-verification": "./src/AccountVerification.tsx",
     "./provider-install": "./src/ProviderInstall.tsx",
     "./creator-studio/airing-format": "./src/creator-studio/airing-format.ts",
+    "./creator-studio/AttachPicker": "./src/creator-studio/AttachPicker.tsx",
     "./creator-studio/Broadcast": "./src/creator-studio/Broadcast.tsx",
     "./creator-studio/Causes": "./src/creator-studio/Causes.tsx",
     "./creator-studio/CreatePost": "./src/creator-studio/CreatePost.tsx",

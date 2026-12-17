@@ -92,7 +92,7 @@ export default function StudioHome() {
       <BottomDrawer isOpen={attachOpen} onClose={() => setAttachOpen(false)} title="Attach to stream">
         <div className="sth-sheet">
           <div className="sth-pair">
-            <button type="button" className="sth-choice" onClick={() => { setAttachOpen(false); router.push("/studio/posts"); }}><Video aria-hidden />Video</button>
+            <button type="button" className="sth-choice" onClick={() => { setAttachOpen(false); router.push("/studio/new?type=video&attach=1"); }}><Video aria-hidden />Video</button>
             {live && <button type="button" className="sth-choice sth-choice--primary" onClick={() => { setAttachOpen(false); router.push("/live"); }}><Radio aria-hidden />Live stream</button>}
           </div>
         </div>
