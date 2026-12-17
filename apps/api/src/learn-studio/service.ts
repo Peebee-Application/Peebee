@@ -1,0 +1,873 @@
+import {
+  detectMobileMoneyNetwork,
+  mobileMoneyNetworkLabel,
+  normalizeUgandaMsisdn,
+  type AssessmentRating,
+  type CourseDepth,
+  type CourseStatus,
+  type CourseVisibility,
+  type LearnStudioAssessment,
+  type LearnStudioCertificate,
+  type LearnStudioCourseDetail,
+  type LearnStudioCourseSummary,
+  type LearnStudioEarnings,
+  type LearnStudioJobStatus,
+  type LearnStudioLesson,
+  type LearnStudioModule,
+  type LearnStudioPayoutRequest,
+  type LessonContentPayload,
+  type MonetizationType,
+} from "@peebee/shared";
+import type { InArgs } from "@libsql/client/web";
+import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
+import { newId } from "../lib/ids.js";
+import { tablesExist } from "../lib/schema.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
+import { getLearnStudioOptions, type LearnStudioResolvedConfig } from "./ai/config.js";
+
+type Row = Record<string, unknown>;
+
+export const LEARN_STUDIO_TABLES = [
+  "learn_users",
+  "learn_courses",
+  "learn_modules",
+  "learn_lessons",
+  "learn_assessments",
+  "learn_questions",
+  "learn_enrollments",
+  "learn_lesson_progress",
+  "learn_assessment_attempts",
+  "learn_certificates",
+  "learn_transactions",
+  "learn_creator_wallets",
+  "learn_generation_jobs",
+  "learn_payout_requests",
+  "learn_course_ratings",
+  "learn_media_assets",
+] as const;
+
+export class LearnStudioError extends Error {
+  constructor(
+    public readonly status: 400 | 402 | 403 | 404 | 409 | 429 | 503,
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export async function learnStudioReady(): Promise<boolean> {
+  return tablesExist(LEARN_STUDIO_TABLES);
+}
+
+export async function oneRow(sql: string, args: InArgs = []): Promise<Row | null> {
+  const res = await db.execute({ sql, args });
+  return (res.rows[0] as Row | undefined) ?? null;
+}
+
+export function slugifyCourseTopic(title: string): string {
+  const base = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 6);
+  return `${base || "course"}-${suffix}`;
+}
+
+export function computeAssessmentRating(
+  scorePct: number,
+  config: Pick<LearnStudioResolvedConfig, "passScorePct" | "meritScorePct" | "distinctionScorePct">,
+): AssessmentRating {
+  if (scorePct >= config.distinctionScorePct) return "Distinction";
+  if (scorePct >= config.meritScorePct) return "Merit";
+  if (scorePct >= config.passScorePct) return "Pass";
+  return "Fail";
+}
+
+function generateVerificationCode(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  const suffix = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+  return `PB-LRN-${suffix}`;
+}
+
+export async function ensureLearnUser(userId: string): Promise<{
+  id: string;
+  name: string;
+  role: string;
+  voiceSampleUrl: string | null;
+  voiceSampleTranscript: string | null;
+}> {
+  const existing = await oneRow(
+    "SELECT id, name, role, voice_sample_url, voice_sample_transcript FROM learn_users WHERE id = ?",
+    [userId],
+  );
+  if (existing) {
+    return {
+      id: String(existing.id),
+      name: String(existing.name),
+      role: String(existing.role),
+      voiceSampleUrl: existing.voice_sample_url ? String(existing.voice_sample_url) : null,
+      voiceSampleTranscript: existing.voice_sample_transcript ? String(existing.voice_sample_transcript) : null,
+    };
+  }
+
+  const user = await oneRow("SELECT id, name, email, phone, role FROM users WHERE id = ?", [userId]);
+  if (!user) {
+    throw new LearnStudioError(404, "user_not_found", "Account not found.");
+  }
+  const role = user.role === "admin" ? "admin" : "learner";
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO learn_users (id, name, email, phone, role)
+          VALUES (?, ?, ?, ?, ?)`,
+    args: [
+      userId,
+      String(user.name || "Peebee Learner"),
+      String(user.email || ""),
+      String(user.phone || ""),
+      role,
+    ],
+  });
+  await db.execute({
+    sql: "INSERT OR IGNORE INTO learn_creator_wallets (user_id, available_balance, pending_balance, total_earned, currency) VALUES (?, 0, 0, 0, 'UGX')",
+    args: [userId],
+  });
+
+  return {
+    id: userId,
+    name: String(user.name || "Peebee Learner"),
+    role,
+    voiceSampleUrl: null,
+    voiceSampleTranscript: null,
+  };
+}
+
+function safeJsonParse<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== "string" || !raw.trim()) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function mapCourseSummary(row: Row): LearnStudioCourseSummary {
+  return {
+    id: String(row.id),
+    creatorId: String(row.creator_id),
+    creatorName: String(row.creator_name || "Peebee Creator"),
+    creatorHasVoiceClone: Boolean(row.creator_voice_sample_url),
+    title: String(row.title),
+    slug: String(row.slug),
+    promptTopic: String(row.prompt_topic),
+    description: String(row.description || ""),
+    category: String(row.category || "General"),
+    difficulty: String(row.difficulty || "Beginner"),
+    language: String(row.language || "English"),
+    audience: String(row.audience || "Everyday learners"),
+    moduleLength: (row.module_length as CourseDepth) || "standard",
+    coverImageUrl: row.cover_image_url ? String(row.cover_image_url) : null,
+    coverProvider: row.cover_provider ? String(row.cover_provider) : null,
+    safetyDisclaimer: String(row.safety_disclaimer || ""),
+    status: (row.status as CourseStatus) || "draft",
+    visibility: (row.visibility as CourseVisibility) || "private",
+    priceAmount: Number(row.price_amount ?? 0),
+    certificatePriceAmount: Number(row.certificate_price_amount ?? 0),
+    currency: String(row.currency || "UGX"),
+    monetizationType: (row.monetization_type as MonetizationType) || "free",
+    platformFeePct: Number(row.platform_fee_pct ?? 15),
+    llmProviderUsed: String(row.llm_provider_used || "mock"),
+    ratingAvg: Number(row.rating_avg ?? 0),
+    ratingCount: Number(row.rating_count ?? 0),
+    enrollCount: Number(row.enroll_count ?? 0),
+    moduleCount: Number(row.module_count ?? 0),
+    lessonCount: Number(row.lesson_count ?? 0),
+    ...(row.progress_pct !== undefined && row.progress_pct !== null ? { progressPct: Number(row.progress_pct) } : {}),
+    ...(row.enrolled !== undefined ? { enrolled: Boolean(row.enrolled) } : {}),
+    ...(row.has_paid_course !== undefined ? { hasPaidCourse: Boolean(row.has_paid_course) } : {}),
+    ...(row.has_paid_certificate !== undefined ? { hasPaidCertificate: Boolean(row.has_paid_certificate) } : {}),
+    ...(row.certificate_code !== undefined
+      ? { certificateCode: row.certificate_code ? String(row.certificate_code) : null }
+      : {}),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+export function mapCertificate(row: Row): LearnStudioCertificate {
+  const code = String(row.verification_code);
+  return {
+    id: String(row.id),
+    verificationCode: code,
+    courseId: String(row.course_id),
+    learnerName: String(row.learner_name),
+    courseTitle: String(row.course_title),
+    creatorName: String(row.creator_name || "Peebee Learn Creator"),
+    scorePct: Number(row.score_pct),
+    rating: row.rating as LearnStudioCertificate["rating"],
+    issuedAt: String(row.issued_at),
+    pdfUrl: row.pdf_url ? String(row.pdf_url) : `/v1/learn/certificates/${encodeURIComponent(code)}/svg`,
+    svgUrl: `/v1/learn/certificates/${encodeURIComponent(code)}/svg`,
+  };
+}
+
+export async function getCourseDetail(courseIdOrSlug: string, viewerUserId: string | null, bySlug = false): Promise<LearnStudioCourseDetail> {
+  const where = bySlug ? "c.slug = ?" : "c.id = ?";
+  const courseRow = await oneRow(
+    `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
+      (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,
+      (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id) AS lesson_count
+     FROM learn_courses c
+     JOIN learn_users u ON u.id = c.creator_id
+     WHERE ${where}
+     LIMIT 1`,
+    [courseIdOrSlug],
+  );
+  if (!courseRow) {
+    throw new LearnStudioError(404, "course_not_found", "That course could not be found.");
+  }
+
+  const courseId = String(courseRow.id);
+  const isOwner = Boolean(viewerUserId && viewerUserId === String(courseRow.creator_id));
+
+  if (String(courseRow.visibility) === "private" && !isOwner) {
+    throw new LearnStudioError(404, "course_not_found", "This course is private.");
+  }
+  if (String(courseRow.status) !== "published" && !isOwner && String(courseRow.visibility) !== "unlisted") {
+    throw new LearnStudioError(404, "course_not_found", "This course has not been published yet.");
+  }
+
+  const enrollment = viewerUserId
+    ? await oneRow("SELECT * FROM learn_enrollments WHERE user_id = ? AND course_id = ?", [viewerUserId, courseId])
+    : null;
+
+  const isFreeCourse =
+    String(courseRow.monetization_type) === "free" ||
+    String(courseRow.monetization_type) === "certificate_paid" ||
+    Number(courseRow.price_amount) <= 0;
+  const hasPaidCourse = isOwner || isFreeCourse || Boolean(enrollment && Number(enrollment.has_paid_course) === 1);
+  const hasAccess = isOwner || (Boolean(enrollment) && hasPaidCourse);
+  const hasPaidCertificate =
+    isOwner ||
+    String(courseRow.monetization_type) !== "certificate_paid" ||
+    Number(courseRow.certificate_price_amount) <= 0 ||
+    Boolean(enrollment && Number(enrollment.has_paid_certificate) === 1);
+
+  const [modRows, lessonRows, assessRows, questionRows, progressRows, attemptRows, certRow, pollRows] =
+    await Promise.all([
+      db.execute({ sql: "SELECT * FROM learn_modules WHERE course_id = ? ORDER BY order_index ASC", args: [courseId] }),
+      db.execute({ sql: "SELECT * FROM learn_lessons WHERE course_id = ? ORDER BY order_index ASC", args: [courseId] }),
+      db.execute({ sql: "SELECT * FROM learn_assessments WHERE course_id = ?", args: [courseId] }),
+      db.execute({
+        sql: `SELECT q.* FROM learn_questions q
+              JOIN learn_assessments a ON a.id = q.assessment_id
+              WHERE a.course_id = ?
+              ORDER BY q.order_index ASC`,
+        args: [courseId],
+      }),
+      enrollment
+        ? db.execute({ sql: "SELECT * FROM learn_lesson_progress WHERE enrollment_id = ?", args: [String(enrollment.id)] })
+        : Promise.resolve({ rows: [] as Row[] }),
+      enrollment
+        ? db.execute({
+            sql: "SELECT * FROM learn_assessment_attempts WHERE enrollment_id = ? ORDER BY submitted_at DESC",
+            args: [String(enrollment.id)],
+          })
+        : Promise.resolve({ rows: [] as Row[] }),
+      enrollment
+        ? oneRow("SELECT * FROM learn_certificates WHERE enrollment_id = ? LIMIT 1", [String(enrollment.id)])
+        : Promise.resolve(null),
+      db.execute({
+        sql: `SELECT p.lesson_id, p.poll_response, COUNT(*) AS cnt
+              FROM learn_lesson_progress p
+              JOIN learn_lessons l ON l.id = p.lesson_id
+              WHERE l.course_id = ? AND p.poll_response IS NOT NULL AND p.poll_response != ''
+              GROUP BY p.lesson_id, p.poll_response`,
+        args: [courseId],
+      }),
+    ]);
+
+  const progressMap = new Map<string, Row>();
+  for (const r of progressRows.rows as Row[]) progressMap.set(String(r.lesson_id), r);
+
+  const latestAttemptByAssess = new Map<string, Row>();
+  for (const a of attemptRows.rows as Row[]) {
+    const aid = String(a.assessment_id);
+    if (!latestAttemptByAssess.has(aid)) latestAttemptByAssess.set(aid, a);
+  }
+
+  const questionsByAssess = new Map<string, Row[]>();
+  for (const q of questionRows.rows as Row[]) {
+    const aid = String(q.assessment_id);
+    questionsByAssess.set(aid, [...(questionsByAssess.get(aid) ?? []), q]);
+  }
+
+  const buildAssessment = (a: Row): LearnStudioAssessment => {
+    const aid = String(a.id);
+    const att = latestAttemptByAssess.get(aid);
+    const qs = (questionsByAssess.get(aid) ?? []).map((q) => ({
+      id: String(q.id),
+      assessmentId: aid,
+      topicTag: String(q.topic_tag || "Core concept"),
+      prompt: String(q.prompt),
+      options: safeJsonParse<string[]>(q.options_json, []),
+      orderIndex: Number(q.order_index ?? 0),
+      // Security: never expose correctIndex or explanation to learners before grading!
+      ...(isOwner ? { correctIndex: Number(q.correct_index), explanation: String(q.explanation || "") } : {}),
+    }));
+    return {
+      id: aid,
+      courseId,
+      lessonId: a.lesson_id ? String(a.lesson_id) : null,
+      type: a.type as "lesson_quiz" | "final_exam",
+      title: String(a.title || (a.type === "final_exam" ? "Final Comprehensive Exam" : "Lesson Check")),
+      timeLimitMinutes: Number(a.time_limit_minutes ?? 0),
+      passScorePct: Number(a.pass_score_pct ?? 60),
+      questions: hasAccess || isOwner ? qs : [],
+      latestAttempt: att
+        ? {
+            id: String(att.id),
+            scorePct: Number(att.score_pct),
+            rating: att.rating as AssessmentRating,
+            weakAreas: safeJsonParse<string[]>(att.weak_areas_json, []),
+            submittedAt: String(att.submitted_at),
+          }
+        : null,
+    };
+  };
+
+  const quizByLesson = new Map<string, LearnStudioAssessment>();
+  let finalExam: LearnStudioAssessment | null = null;
+  for (const a of assessRows.rows as Row[]) {
+    const built = buildAssessment(a);
+    if (built.type === "lesson_quiz" && built.lessonId) quizByLesson.set(built.lessonId, built);
+    if (built.type === "final_exam") finalExam = built;
+  }
+
+  const lessonsByModule = new Map<string, LearnStudioLesson[]>();
+  for (const l of lessonRows.rows as Row[]) {
+    const lid = String(l.id);
+    const mid = String(l.module_id);
+    const prog = progressMap.get(lid);
+    const rawContent = safeJsonParse<LessonContentPayload>(l.content_json, {
+      slides: [],
+      studyNotes: "",
+      poll: null,
+    });
+    const item: LearnStudioLesson = {
+      id: lid,
+      moduleId: mid,
+      courseId,
+      title: String(l.title),
+      orderIndex: Number(l.order_index ?? 0),
+      lessonType: (l.lesson_type as LearnStudioLesson["lessonType"]) || "slides",
+      content: hasAccess || isOwner ? rawContent : { slides: rawContent.slides.slice(0, 1), studyNotes: "", poll: null },
+      audioScript: hasAccess || isOwner ? String(l.audio_script || "") : "",
+      audioUrl: hasAccess || isOwner ? (l.audio_url ? String(l.audio_url) : null) : null,
+      audioProvider: l.audio_provider ? String(l.audio_provider) : null,
+      transcriptText: hasAccess || isOwner ? String(l.transcript_text || "") : "",
+      transcriptProvider: l.transcript_provider ? String(l.transcript_provider) : null,
+      mediaUrl: l.media_url ? String(l.media_url) : null,
+      mediaProvider: l.media_provider ? String(l.media_provider) : null,
+      videoUrl: hasAccess || isOwner ? (l.video_url ? String(l.video_url) : null) : null,
+      videoProvider: l.video_provider ? String(l.video_provider) : null,
+      estimatedMinutes: Number(l.estimated_minutes ?? 5),
+      isCompleted: Boolean(prog && Number(prog.is_completed) === 1),
+      pollResponse: prog?.poll_response ? String(prog.poll_response) : null,
+      reflectionResponse: prog?.reflection_response ? String(prog.reflection_response) : null,
+      quiz: quizByLesson.get(lid) ?? null,
+    };
+    lessonsByModule.set(mid, [...(lessonsByModule.get(mid) ?? []), item]);
+  }
+
+  const modules: LearnStudioModule[] = (modRows.rows as Row[]).map((m) => ({
+    id: String(m.id),
+    courseId,
+    title: String(m.title),
+    summary: String(m.summary || ""),
+    orderIndex: Number(m.order_index ?? 0),
+    lessons: lessonsByModule.get(String(m.id)) ?? [],
+  }));
+
+  const pollResults: Record<string, Record<string, number>> = {};
+  for (const r of pollRows.rows as Row[]) {
+    const lid = String(r.lesson_id);
+    const resp = String(r.poll_response);
+    pollResults[lid] = { ...(pollResults[lid] ?? {}), [resp]: Number(r.cnt ?? 0) };
+  }
+
+  const summary = mapCourseSummary({
+    ...courseRow,
+    progress_pct: enrollment ? Number(enrollment.progress_pct) : 0,
+    enrolled: Boolean(enrollment),
+    has_paid_course: hasPaidCourse ? 1 : 0,
+    has_paid_certificate: hasPaidCertificate ? 1 : 0,
+    certificate_code: certRow ? String(certRow.verification_code) : null,
+  });
+
+  return {
+    ...summary,
+    isOwner,
+    hasAccess,
+    canClaimCertificate: hasPaidCertificate,
+    modules,
+    finalExam,
+    certificate: certRow ? mapCertificate(certRow) : null,
+    pollResults,
+  };
+}
+
+export async function issueCertificateForEnrollment(input: {
+  enrollmentId: string;
+  courseId: string;
+  userId: string;
+  scorePct: number;
+  rating: Exclude<AssessmentRating, "Fail">;
+}): Promise<LearnStudioCertificate> {
+  const existing = await oneRow("SELECT * FROM learn_certificates WHERE enrollment_id = ? LIMIT 1", [input.enrollmentId]);
+  if (existing) {
+    if (Number(input.scorePct) > Number(existing.score_pct)) {
+      await db.execute({
+        sql: "UPDATE learn_certificates SET score_pct = ?, rating = ? WHERE id = ?",
+        args: [input.scorePct, input.rating, String(existing.id)],
+      });
+      const updated = await oneRow("SELECT * FROM learn_certificates WHERE id = ?", [String(existing.id)]);
+      if (updated) return mapCertificate(updated);
+    }
+    return mapCertificate(existing);
+  }
+
+  const [learner, course] = await Promise.all([
+    ensureLearnUser(input.userId),
+    oneRow(
+      "SELECT c.title, u.name AS creator_name FROM learn_courses c JOIN learn_users u ON u.id = c.creator_id WHERE c.id = ?",
+      [input.courseId],
+    ),
+  ]);
+  const code = generateVerificationCode();
+  const id = newId("lcert");
+  const svgUrl = `/v1/learn/certificates/${encodeURIComponent(code)}/svg`;
+
+  await db.execute({
+    sql: `INSERT INTO learn_certificates
+          (id, enrollment_id, course_id, user_id, verification_code, learner_name, course_title, creator_name, score_pct, rating, pdf_url)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      id,
+      input.enrollmentId,
+      input.courseId,
+      input.userId,
+      code,
+      learner.name,
+      String(course?.title || "Peebee Learn Course"),
+      String(course?.creator_name || "Peebee Learn Creator"),
+      input.scorePct,
+      input.rating,
+      svgUrl,
+    ],
+  });
+
+  const created = await oneRow("SELECT * FROM learn_certificates WHERE id = ?", [id]);
+  if (!created) throw new LearnStudioError(503, "cert_failed", "Could not issue certificate.");
+  return mapCertificate(created);
+}
+
+export async function getGenerationJobStatus(courseId: string, userId: string): Promise<LearnStudioJobStatus> {
+  const row = await oneRow(
+    `SELECT j.*, c.status AS course_status
+     FROM learn_generation_jobs j
+     JOIN learn_courses c ON c.id = j.course_id
+     WHERE j.course_id = ? AND (j.user_id = ? OR c.creator_id = ?)
+     ORDER BY j.created_at DESC
+     LIMIT 1`,
+    [courseId, userId, userId],
+  );
+  if (!row) {
+    throw new LearnStudioError(404, "job_not_found", "No course generation job found for this course.");
+  }
+  return {
+    id: String(row.id),
+    courseId: String(row.course_id),
+    stage: row.stage as LearnStudioJobStatus["stage"],
+    progressPct: Number(row.progress_pct ?? 0),
+    status: row.status as LearnStudioJobStatus["status"],
+    stageLog: safeJsonParse(row.stage_log_json, []),
+    errorMessage: row.error_message ? String(row.error_message) : null,
+    providers: safeJsonParse<Record<string, string>>(row.providers_json, {}),
+    courseStatus: row.course_status as CourseStatus,
+    updatedAt: String(row.updated_at),
+  };
+}
+
+export async function processLearnCheckout(input: {
+  buyerId: string;
+  courseId: string;
+  purchaseKind: "course" | "certificate";
+  paymentMethod: "wallet" | "mobile_money" | "card";
+  phoneNumber?: string;
+  paymentRef?: string;
+}) {
+  const paymentRef = input.paymentRef?.trim() || newId("lref");
+  const existingTx = await oneRow("SELECT * FROM learn_transactions WHERE payment_ref = ? LIMIT 1", [paymentRef]);
+  if (existingTx) {
+    const cert = await oneRow("SELECT * FROM learn_certificates WHERE user_id = ? AND course_id = ? LIMIT 1", [
+      input.buyerId,
+      input.courseId,
+    ]);
+    return {
+      ok: true,
+      transactionId: String(existingTx.id),
+      purchaseKind: existingTx.purchase_kind as "course" | "certificate",
+      grossAmount: Number(existingTx.gross_amount),
+      platformFee: Number(existingTx.platform_fee),
+      creatorNet: Number(existingTx.creator_net),
+      mobileNetwork: existingTx.mobile_network ? String(existingTx.mobile_network) : null,
+      certificate: cert ? mapCertificate(cert) : null,
+    };
+  }
+
+  await ensureLearnUser(input.buyerId);
+  const config = await getLearnStudioOptions();
+  if (!config.enabled) {
+    throw new LearnStudioError(503, "learn_studio_disabled", "Learn Studio is currently disabled.");
+  }
+
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [input.courseId]);
+  if (!course) {
+    throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  }
+  const creatorId = String(course.creator_id);
+  if (creatorId === input.buyerId) {
+    throw new LearnStudioError(400, "self_purchase", "You are already the creator of this course.");
+  }
+  if (String(course.visibility) === "private") {
+    throw new LearnStudioError(403, "course_private", "This course is not available for purchase.");
+  }
+
+  const grossAmount =
+    input.purchaseKind === "certificate"
+      ? Number(course.certificate_price_amount ?? 0)
+      : Number(course.price_amount ?? 0);
+
+  if (!Number.isFinite(grossAmount) || grossAmount <= 0) {
+    throw new LearnStudioError(400, "invalid_price", "This item does not require payment.");
+  }
+
+  let mobileNetwork: string | null = null;
+  if (input.paymentMethod === "mobile_money") {
+    const msisdn = normalizeUgandaMsisdn(input.phoneNumber || "");
+    if (!msisdn) {
+      throw new LearnStudioError(400, "invalid_phone", "Enter a valid Ugandan Mobile Money number (MTN or Airtel).");
+    }
+    const net = detectMobileMoneyNetwork(msisdn);
+    mobileNetwork = mobileMoneyNetworkLabel(net);
+  }
+
+  const feePct = Number(course.platform_fee_pct ?? config.platformFeePct);
+  const platformFee = Math.floor((grossAmount * feePct) / 100);
+  const creatorNet = grossAmount - platformFee;
+  const txId = newId("ltx");
+
+  const existingEnroll = await oneRow("SELECT * FROM learn_enrollments WHERE user_id = ? AND course_id = ?", [
+    input.buyerId,
+    input.courseId,
+  ]);
+  const enrollmentId = existingEnroll ? String(existingEnroll.id) : newId("lenr");
+
+  const statements: DbStatement[] = [];
+
+  if (input.paymentMethod === "wallet") {
+    const env = await getPlatformEnvironment();
+    const col = env === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+    statements.push(
+      {
+        sql: `UPDATE users SET ${col} = ${col} - ?, updated_at = datetime('now') WHERE id = ? AND ${col} >= ?`,
+        args: [grossAmount, input.buyerId, grossAmount],
+      },
+      requireChangedRow,
+      {
+        sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, note, environment)
+              SELECT ?, id, 'order_payment', ?, ${col}, ?, ? FROM users WHERE id = ?`,
+        args: [newId("wl"), -grossAmount, `Peebee Learn ${input.purchaseKind} purchase`, env, input.buyerId],
+      },
+    );
+  }
+
+  statements.push(
+    {
+      sql: `INSERT INTO learn_transactions
+            (id, buyer_id, creator_id, course_id, purchase_kind, gross_amount, platform_fee, creator_net, currency, payment_method, payment_rail, mobile_network, status, payment_ref)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?)`,
+      args: [
+        txId,
+        input.buyerId,
+        creatorId,
+        input.courseId,
+        input.purchaseKind,
+        grossAmount,
+        platformFee,
+        creatorNet,
+        String(course.currency || "UGX"),
+        input.paymentMethod,
+        input.paymentMethod === "wallet" ? "float" : "escrow",
+        mobileNetwork,
+        paymentRef,
+      ],
+    },
+    {
+      sql: `INSERT INTO learn_creator_wallets (user_id, available_balance, pending_balance, total_earned, currency, updated_at)
+            VALUES (?, ?, 0, ?, ?, datetime('now'))
+            ON CONFLICT(user_id) DO UPDATE SET
+              available_balance = available_balance + excluded.available_balance,
+              total_earned = total_earned + excluded.total_earned,
+              updated_at = datetime('now')`,
+      args: [creatorId, creatorNet, creatorNet, String(course.currency || "UGX")],
+    },
+  );
+
+  if (existingEnroll) {
+    statements.push({
+      sql:
+        input.purchaseKind === "certificate"
+          ? "UPDATE learn_enrollments SET has_paid_certificate = 1 WHERE id = ?"
+          : "UPDATE learn_enrollments SET has_paid_course = 1 WHERE id = ?",
+      args: [enrollmentId],
+    });
+  } else {
+    statements.push(
+      {
+        sql: `INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate)
+              VALUES (?, ?, ?, 0, ?, ?)`,
+        args: [
+          enrollmentId,
+          input.buyerId,
+          input.courseId,
+          input.purchaseKind === "course" ? 1 : 0,
+          input.purchaseKind === "certificate" ? 1 : 0,
+        ],
+      },
+      {
+        sql: "UPDATE learn_courses SET enroll_count = enroll_count + 1 WHERE id = ?",
+        args: [input.courseId],
+      },
+    );
+  }
+
+  try {
+    await executeBatch(statements);
+  } catch (err) {
+    if (input.paymentMethod === "wallet") {
+      const env = await getPlatformEnvironment();
+      const col = env === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+      const u = await oneRow(`SELECT ${col} AS bal FROM users WHERE id = ?`, [input.buyerId]);
+      if (Number(u?.bal ?? 0) < grossAmount) {
+        throw new LearnStudioError(402, "insufficient_balance", "Your Peebee wallet balance is too low for this purchase. Use Mobile Money or top up first.");
+      }
+    }
+    throw err;
+  }
+
+  let certificate: LearnStudioCertificate | null = null;
+  if (input.purchaseKind === "certificate") {
+    const passing = await oneRow(
+      `SELECT aa.score_pct, aa.rating
+       FROM learn_assessment_attempts aa
+       JOIN learn_assessments a ON a.id = aa.assessment_id
+       WHERE aa.enrollment_id = ? AND a.type = 'final_exam' AND aa.rating != 'Fail'
+       ORDER BY aa.score_pct DESC
+       LIMIT 1`,
+      [enrollmentId],
+    );
+    if (passing) {
+      certificate = await issueCertificateForEnrollment({
+        enrollmentId,
+        courseId: input.courseId,
+        userId: input.buyerId,
+        scorePct: Number(passing.score_pct),
+        rating: passing.rating as Exclude<AssessmentRating, "Fail">,
+      });
+    }
+  }
+
+  return {
+    ok: true,
+    transactionId: txId,
+    purchaseKind: input.purchaseKind,
+    grossAmount,
+    platformFee,
+    creatorNet,
+    mobileNetwork,
+    certificate,
+  };
+}
+
+export async function getCreatorEarnings(userId: string): Promise<LearnStudioEarnings> {
+  await ensureLearnUser(userId);
+  const [walletRow, coursesRes, txRes, payoutRes] = await Promise.all([
+    oneRow("SELECT * FROM learn_creator_wallets WHERE user_id = ?", [userId]),
+    db.execute({
+      sql: `SELECT c.id, c.title, c.slug, c.status, c.visibility, c.monetization_type, c.price_amount, c.certificate_price_amount,
+              COUNT(DISTINCT e.id) AS enrollments,
+              COUNT(DISTINCT CASE WHEN e.completed_at IS NOT NULL THEN e.id END) AS completions,
+              COALESCE((SELECT SUM(t.gross_amount) FROM learn_transactions t WHERE t.course_id = c.id AND t.status = 'completed'), 0) AS gross_rev,
+              COALESCE((SELECT SUM(t.creator_net) FROM learn_transactions t WHERE t.course_id = c.id AND t.status = 'completed'), 0) AS net_rev
+            FROM learn_courses c
+            LEFT JOIN learn_enrollments e ON e.course_id = c.id
+            WHERE c.creator_id = ?
+            GROUP BY c.id
+            ORDER BY c.created_at DESC`,
+      args: [userId],
+    }),
+    db.execute({
+      sql: `SELECT t.*, c.title AS course_title
+            FROM learn_transactions t
+            JOIN learn_courses c ON c.id = t.course_id
+            WHERE t.creator_id = ?
+            ORDER BY t.created_at DESC
+            LIMIT 100`,
+      args: [userId],
+    }),
+    db.execute({
+      sql: "SELECT * FROM learn_payout_requests WHERE user_id = ? ORDER BY created_at DESC LIMIT 50",
+      args: [userId],
+    }),
+  ]);
+
+  const perCourse = (coursesRes.rows as Row[]).map((r) => {
+    const enrollments = Number(r.enrollments ?? 0);
+    const completions = Number(r.completions ?? 0);
+    return {
+      courseId: String(r.id),
+      title: String(r.title),
+      slug: String(r.slug),
+      status: r.status as CourseStatus,
+      visibility: r.visibility as CourseVisibility,
+      monetizationType: r.monetization_type as MonetizationType,
+      priceAmount: Number(r.price_amount ?? 0),
+      certificatePriceAmount: Number(r.certificate_price_amount ?? 0),
+      enrollments,
+      completions,
+      completionRatePct: enrollments > 0 ? Math.round((completions / enrollments) * 100) : 0,
+      grossRevenue: Number(r.gross_rev ?? 0),
+      creatorNetRevenue: Number(r.net_rev ?? 0),
+    };
+  });
+
+  const totalEnrollments = perCourse.reduce((s, c) => s + c.enrollments, 0);
+  const totalCompletions = perCourse.reduce((s, c) => s + c.completions, 0);
+
+  return {
+    wallet: {
+      availableBalance: Number(walletRow?.available_balance ?? 0),
+      pendingBalance: Number(walletRow?.pending_balance ?? 0),
+      totalEarned: Number(walletRow?.total_earned ?? 0),
+      currency: String(walletRow?.currency || "UGX"),
+    },
+    stats: {
+      totalCourses: perCourse.length,
+      totalEnrollments,
+      totalCompletions,
+      completionRatePct: totalEnrollments > 0 ? Math.round((totalCompletions / totalEnrollments) * 100) : 0,
+    },
+    perCourse,
+    transactions: (txRes.rows as Row[]).map((t) => ({
+      id: String(t.id),
+      courseId: String(t.course_id),
+      courseTitle: String(t.course_title),
+      purchaseKind: t.purchase_kind as "course" | "certificate",
+      grossAmount: Number(t.gross_amount),
+      platformFee: Number(t.platform_fee),
+      creatorNet: Number(t.creator_net),
+      currency: String(t.currency || "UGX"),
+      paymentMethod: String(t.payment_method),
+      mobileNetwork: t.mobile_network ? String(t.mobile_network) : null,
+      status: t.status as "pending" | "completed" | "refunded",
+      paymentRef: String(t.payment_ref),
+      createdAt: String(t.created_at),
+    })),
+    payouts: (payoutRes.rows as Row[]).map((p) => ({
+      id: String(p.id),
+      amount: Number(p.amount),
+      currency: String(p.currency || "UGX"),
+      destinationType: String(p.destination_type),
+      destinationAccount: String(p.destination_account),
+      status: p.status as LearnStudioPayoutRequest["status"],
+      createdAt: String(p.created_at),
+    })),
+  };
+}
+
+export async function requestCreatorPayout(input: {
+  userId: string;
+  amount: number;
+  destinationType: "mobile_money" | "bank";
+  destinationAccount: string;
+}) {
+  const config = await getLearnStudioOptions();
+  await ensureLearnUser(input.userId);
+  if (!Number.isSafeInteger(input.amount) || input.amount < config.minPayoutUgx) {
+    throw new LearnStudioError(
+      400,
+      "below_min_payout",
+      `Minimum payout request is UGX ${config.minPayoutUgx.toLocaleString("en-UG")}.`,
+    );
+  }
+
+  let destination = input.destinationAccount.trim();
+  if (input.destinationType === "mobile_money") {
+    const normalized = normalizeUgandaMsisdn(destination);
+    if (!normalized) {
+      throw new LearnStudioError(400, "invalid_phone", "Enter a valid MTN or Airtel Uganda mobile money number.");
+    }
+    const net = detectMobileMoneyNetwork(normalized);
+    destination = `${mobileMoneyNetworkLabel(net)} (${normalized})`;
+  } else if (destination.length < 4) {
+    throw new LearnStudioError(400, "invalid_account", "Enter a valid bank account or destination.");
+  }
+
+  const payoutId = newId("lpayout");
+  try {
+    await executeBatch([
+      {
+        sql: `UPDATE learn_creator_wallets
+              SET available_balance = available_balance - ?,
+                  pending_balance = pending_balance + ?,
+                  updated_at = datetime('now')
+              WHERE user_id = ? AND available_balance >= ?`,
+        args: [input.amount, input.amount, input.userId, input.amount],
+      },
+      requireChangedRow,
+      {
+        sql: `INSERT INTO learn_payout_requests (id, user_id, amount, currency, destination_type, destination_account, status)
+              VALUES (?, ?, ?, 'UGX', ?, ?, 'pending')`,
+        args: [payoutId, input.userId, input.amount, input.destinationType, destination],
+      },
+    ]);
+  } catch {
+    throw new LearnStudioError(400, "insufficient_balance", "Requested payout exceeds your available creator balance.");
+  }
+
+  const [payoutRow, walletRow] = await Promise.all([
+    oneRow("SELECT * FROM learn_payout_requests WHERE id = ?", [payoutId]),
+    oneRow("SELECT * FROM learn_creator_wallets WHERE user_id = ?", [input.userId]),
+  ]);
+
+  return {
+    payout: {
+      id: String(payoutRow?.id ?? payoutId),
+      amount: Number(payoutRow?.amount ?? input.amount),
+      currency: String(payoutRow?.currency ?? "UGX"),
+      destinationType: String(payoutRow?.destination_type ?? input.destinationType),
+      destinationAccount: String(payoutRow?.destination_account ?? destination),
+      status: (payoutRow?.status ?? "pending") as LearnStudioPayoutRequest["status"],
+      createdAt: String(payoutRow?.created_at ?? new Date().toISOString()),
+    },
+    wallet: {
+      availableBalance: Number(walletRow?.available_balance ?? 0),
+      pendingBalance: Number(walletRow?.pending_balance ?? 0),
+      totalEarned: Number(walletRow?.total_earned ?? 0),
+      currency: String(walletRow?.currency ?? "UGX"),
+    },
+  };
+}

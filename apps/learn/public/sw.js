@@ -86,13 +86,17 @@ function isPublicFile(url) {
 }
 
 // Media that never changes once it exists — a sent chat photo/voice note,
-// a profile photo. Cache-first: view it once, never pay for it again.
+// a profile photo, or synthesized Learn Studio audio/illustrations.
 function isImmutableApiMedia(url) {
-  return /^\/v1\/chat\/media\//.test(url.pathname) || /^\/v1\/(users|riders)\/[^/]+\/photo$/.test(url.pathname);
+  return (
+    /^\/v1\/chat\/media\//.test(url.pathname) ||
+    /^\/v1\/(users|riders)\/[^/]+\/photo$/.test(url.pathname) ||
+    /^\/(?:v1|api)\/learn\/media\//.test(url.pathname)
+  );
 }
 
 function isApiGet(url) {
-  return url.pathname.startsWith("/v1/");
+  return url.pathname.startsWith("/v1/") || url.pathname.startsWith("/api/learn/");
 }
 
 async function cacheFirst(request, cacheName) {
@@ -184,7 +188,7 @@ self.addEventListener("fetch", (event) => {
 
   // Ride services and nearby availability can change while the app is open.
   // Never return a cached car config that can revive retired car-type choices.
-  if (/^\/v1\/car\/(config|service-options)$/.test(url.pathname)) {
+  if (/^\/v1\/car\/(config|service-options)$/.test(url.pathname) || /^\/(?:v1|api)\/learn\/courses\/[^/]+\/status$/.test(url.pathname)) {
     event.respondWith(fetch(request, { cache: "no-store" }));
     return;
   }

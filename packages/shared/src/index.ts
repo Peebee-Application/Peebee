@@ -401,3 +401,5 @@ export * from "./store-hours.js";
 
 export * from "./spaces.js";
 export * from "./clarion-updates.js";
+export * from "./ai/providers.js";
+export * from "./learn-studio-client.js";

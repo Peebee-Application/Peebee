@@ -38,6 +38,73 @@ const newLesson = (): LearningLesson => ({
   resources: [],
   questions: [],
 });
+function DictateButton({
+  onText,
+  label = "Dictate",
+}: {
+  onText: (spoken: string) => void;
+  label?: string;
+}) {
+  const [listening, setListening] = useState(false);
+  const [supported, setSupported] = useState(false);
+  useEffect(() => {
+    const w = window as unknown as {
+      SpeechRecognition?: unknown;
+      webkitSpeechRecognition?: unknown;
+    };
+    setSupported(Boolean(w.SpeechRecognition || w.webkitSpeechRecognition));
+  }, []);
+  if (!supported) return null;
+  const toggle = () => {
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+      };
+    };
+    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Ctor || listening) return;
+    const rec = new Ctor();
+    rec.lang = "en-UG";
+    rec.interimResults = false;
+    setListening(true);
+    rec.onresult = (ev) => {
+      const spoken = ev.results?.[0]?.[0]?.transcript?.trim();
+      if (spoken) onText(spoken);
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      disabled={listening}
+      className={button}
+      aria-label={label}
+    >
+      {listening ? "Listening…" : label}
+    </button>
+  );
+}
+
 function Field({
   label,
   value,
@@ -376,6 +443,14 @@ export function LearningCreator({
               value={newTitle}
               onChange={setNewTitle}
             />
+            <div className="flex flex-wrap gap-2">
+              <DictateButton
+                label="Dictate title"
+                onText={(spoken) =>
+                  setNewTitle((prev) => (prev ? `${prev} ${spoken}` : spoken))
+                }
+              />
+            </div>
             <label className="block text-xs font-semibold">
               What are you creating?
               <Select sizing="stretch"

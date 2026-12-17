@@ -1,0 +1,1131 @@
+import type { InArgs } from "@libsql/client/web";
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import type { CourseDepth, LearnStudioQuestionFeedback } from "@peebee/shared";
+import { requireAuth, resolveOptionalAuth } from "../auth/middleware.js";
+import { db } from "../db/client.js";
+import { newId } from "../lib/ids.js";
+import { consume, tooManyRequests } from "../lib/ratelimit.js";
+import { uploadResponseHeaders } from "../storage/r2.js";
+import { createLearnAiSuite } from "./ai/index.js";
+import { getLearnStudioOptions } from "./ai/config.js";
+import { readMediaAsset, saveMediaAsset, sha256Hex } from "./ai/media-store.js";
+import { isAllowedAudioMime, MAX_STT_AUDIO_BYTES } from "./ai/stt-service.js";
+import { buildCertificateSvg } from "./certificate-svg.js";
+import { runCourseGenerationJob } from "./pipeline.js";
+import {
+  LearnStudioError,
+  computeAssessmentRating,
+  ensureLearnUser,
+  getCourseDetail,
+  getCreatorEarnings,
+  getGenerationJobStatus,
+  issueCertificateForEnrollment,
+  learnStudioReady,
+  mapCertificate,
+  mapCourseSummary,
+  oneRow,
+  processLearnCheckout,
+  requestCreatorPayout,
+  slugifyCourseTopic,
+} from "./service.js";
+
+type Row = Record<string, unknown>;
+
+export const learnStudioRoutes = new Hono();
+
+learnStudioRoutes.onError((err, c) => {
+  if (err instanceof LearnStudioError) {
+    return c.json({ error: err.code, message: err.message }, err.status);
+  }
+  if (err instanceof z.ZodError) {
+    return c.json(
+      { error: "invalid_body", message: err.issues[0]?.message ?? "Invalid request payload." },
+      400,
+    );
+  }
+  console.error("Learn Studio error:", err);
+  return c.json(
+    { error: "learn_studio_error", message: "Something went wrong on Learn Studio. Please try again." },
+    500,
+  );
+});
+
+async function readJson<T extends z.ZodTypeAny>(
+  c: Context,
+  schema: T,
+): Promise<{ ok: true; data: z.infer<T> } | { ok: false; res: Response }> {
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return {
+      ok: false,
+      res: c.json(
+        { error: "invalid_body", message: parsed.error.issues[0]?.message ?? "Invalid request body." },
+        400,
+      ),
+    };
+  }
+  return { ok: true, data: parsed.data };
+}
+
+// Config is always reachable (even before migration 0207 lands) so the UI can report readiness cleanly.
+learnStudioRoutes.get("/config", async (c) => {
+  const [ready, cfg] = await Promise.all([learnStudioReady(), getLearnStudioOptions()]);
+  return c.json({
+    enabled: cfg.enabled,
+    ready,
+    marketplaceEnabled: cfg.marketplaceEnabled,
+    platformFeePct: cfg.platformFeePct,
+    passScorePct: cfg.passScorePct,
+    meritScorePct: cfg.meritScorePct,
+    distinctionScorePct: cfg.distinctionScorePct,
+    maxModules: cfg.maxModules,
+    minPayoutUgx: cfg.minPayoutUgx,
+    providers: {
+      text: cfg.textProvider,
+      image: cfg.imageProvider,
+      video: cfg.videoProvider,
+      tts: cfg.ttsPrimary,
+      stt: cfg.sttProvider,
+    },
+    supportedLanguages: ["English", "Luganda", "Runyankole", "Acholi", "Ateso", "Swahili"],
+  });
+});
+
+// Gate all database-backed routes on migration 0207 readiness.
+learnStudioRoutes.use("*", async (c, next) => {
+  if (c.req.path.endsWith("/config")) return next();
+  if (!(await learnStudioReady())) {
+    return c.json(
+      {
+        error: "migration_pending",
+        message: "Peebee Learn AI Studio is waiting for migration 0207_learn_ai_studio.sql to be applied.",
+      },
+      503,
+    );
+  }
+  return next();
+});
+
+// ---------------------------------------------------------------------------
+// Public / Anonymous-Capable Endpoints
+// ---------------------------------------------------------------------------
+
+learnStudioRoutes.get("/media/:id", async (c) => {
+  const asset = await readMediaAsset(c.req.param("id"));
+  if (!asset) return c.json({ error: "media_not_found", message: "Media asset not found." }, 404);
+  const body: BodyInit = asset.body instanceof Uint8Array ? Buffer.from(asset.body) : asset.body;
+  return new Response(body, {
+    headers: {
+      ...uploadResponseHeaders(asset.mimeType, "application/octet-stream"),
+      "Cache-Control": "public, max-age=31536000, immutable",
+    },
+  });
+});
+
+learnStudioRoutes.get("/certificates/:code", async (c) => {
+  const code = c.req.param("code").trim().toUpperCase();
+  const row = await oneRow("SELECT * FROM learn_certificates WHERE verification_code = ? LIMIT 1", [code]);
+  if (!row) {
+    return c.json({ error: "certificate_not_found", message: "No certificate matches that verification code." }, 404);
+  }
+  return c.json({ certificate: mapCertificate(row) });
+});
+
+learnStudioRoutes.get("/certificates/:code/svg", async (c) => {
+  const code = c.req.param("code").trim().toUpperCase();
+  const row = await oneRow("SELECT * FROM learn_certificates WHERE verification_code = ? LIMIT 1", [code]);
+  if (!row) {
+    return c.json({ error: "certificate_not_found", message: "No certificate matches that verification code." }, 404);
+  }
+  const cert = mapCertificate(row);
+  const svg = buildCertificateSvg({
+    learnerName: cert.learnerName,
+    courseTitle: cert.courseTitle,
+    creatorName: cert.creatorName,
+    scorePct: cert.scorePct,
+    rating: cert.rating,
+    issuedAt: cert.issuedAt,
+    verificationCode: cert.verificationCode,
+  });
+  return new Response(svg, {
+    headers: {
+      "Content-Type": "image/svg+xml; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": `inline; filename="peebee-certificate-${cert.verificationCode}.svg"`,
+    },
+  });
+});
+
+learnStudioRoutes.get("/marketplace/courses", async (c) => {
+  const cfg = await getLearnStudioOptions();
+  if (!cfg.enabled || !cfg.marketplaceEnabled) {
+    return c.json({ courses: [], categories: [] });
+  }
+  const q = (c.req.query("q") || "").trim().toLowerCase();
+  const category = (c.req.query("category") || "").trim();
+  const price = (c.req.query("price") || "").trim();
+  const language = (c.req.query("language") || "").trim();
+
+  const conditions = ["c.visibility = 'public'", "c.status = 'published'"];
+  const args: InArgs = [];
+
+  if (q) {
+    conditions.push("(LOWER(c.title) LIKE ? OR LOWER(c.description) LIKE ? OR LOWER(c.prompt_topic) LIKE ? OR LOWER(u.name) LIKE ?)");
+    const pat = `%${q}%`;
+    args.push(pat, pat, pat, pat);
+  }
+  if (category && category !== "All") {
+    conditions.push("c.category = ?");
+    args.push(category);
+  }
+  if (language && language !== "All") {
+    conditions.push("c.language = ?");
+    args.push(language);
+  }
+  if (price === "free") {
+    conditions.push("c.monetization_type = 'free'");
+  } else if (price === "paid") {
+    conditions.push("c.monetization_type = 'paid'");
+  } else if (price === "certificate_paid") {
+    conditions.push("c.monetization_type = 'certificate_paid'");
+  }
+
+  const res = await db.execute({
+    sql: `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
+            (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,
+            (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id) AS lesson_count
+          FROM learn_courses c
+          JOIN learn_users u ON u.id = c.creator_id
+          WHERE ${conditions.join(" AND ")}
+          ORDER BY c.enroll_count DESC, c.rating_avg DESC, c.created_at DESC
+          LIMIT 60`,
+    args,
+  });
+
+  const catRes = await db.execute({
+    sql: "SELECT DISTINCT category FROM learn_courses WHERE visibility = 'public' AND status = 'published' ORDER BY category",
+    args: [],
+  });
+
+  return c.json({
+    courses: (res.rows as Row[]).map(mapCourseSummary),
+    categories: (catRes.rows as Row[]).map((r) => String(r.category)).filter(Boolean),
+  });
+});
+
+learnStudioRoutes.get("/courses/by-slug/:slug", async (c) => {
+  const user = await resolveOptionalAuth(c);
+  const course = await getCourseDetail(c.req.param("slug"), user?.sub ?? null, true);
+  return c.json({ course });
+});
+
+// ---------------------------------------------------------------------------
+// Authenticated Endpoints
+// ---------------------------------------------------------------------------
+const authed = new Hono();
+authed.use("*", requireAuth);
+
+const generateSchema = z.object({
+  topic: z.string().trim().min(2).max(2000),
+  audience: z.string().trim().max(200).default("Everyday learners"),
+  language: z.string().trim().min(1).max(60).default("English"),
+  depth: z.enum(["short", "standard", "deep"]).default("standard"),
+  category: z.string().trim().max(80).optional(),
+  difficulty: z.string().trim().max(40).optional(),
+  includeImages: z.boolean().default(true),
+  includeAudio: z.boolean().default(true),
+  includeVideo: z.boolean().default(false),
+  useVoiceClone: z.boolean().default(false),
+  wait: z.boolean().optional(),
+});
+
+authed.post("/courses/generate", async (c) => {
+  const user = c.get("user");
+  const cfg = await getLearnStudioOptions();
+  if (!cfg.enabled) {
+    throw new LearnStudioError(503, "learn_studio_disabled", "AI Course Studio is switched off by Admin.");
+  }
+  const quota = await consume(`learn-studio-gen:${user.sub}`, cfg.generationsPerDay, 86_400);
+  if (!quota.allowed) {
+    return tooManyRequests(c, quota, "Daily AI course generation limit reached. Try again later.");
+  }
+
+  let parsedInput: z.infer<typeof generateSchema>;
+  let audioBytes: Uint8Array | undefined;
+  let audioMimeType: string | undefined;
+
+  const contentType = c.req.header("content-type") || "";
+  if (contentType.includes("multipart/form-data")) {
+    const form = await c.req.formData().catch(() => null);
+    if (!form) {
+      throw new LearnStudioError(400, "invalid_form", "Invalid multipart form upload.");
+    }
+    const audio = form.get("audio");
+    if (audio instanceof File && audio.size > 0) {
+      if (audio.size > MAX_STT_AUDIO_BYTES) {
+        throw new LearnStudioError(400, "file_too_large", "Audio recording exceeds 10 MB.");
+      }
+      audioBytes = new Uint8Array(await audio.arrayBuffer());
+      audioMimeType = audio.type || "audio/webm";
+    }
+    const rawTopic = String(form.get("topic") || (audioBytes ? "Voice Note Course" : "")).trim();
+    parsedInput = generateSchema.parse({
+      topic: rawTopic,
+      audience: form.get("audience") ? String(form.get("audience")) : undefined,
+      language: form.get("language") ? String(form.get("language")) : undefined,
+      depth: form.get("depth") ? String(form.get("depth")) : undefined,
+      category: form.get("category") ? String(form.get("category")) : undefined,
+      difficulty: form.get("difficulty") ? String(form.get("difficulty")) : undefined,
+      includeImages: form.get("includeImages") !== "false",
+      includeAudio: form.get("includeAudio") !== "false",
+      includeVideo: form.get("includeVideo") === "true",
+      useVoiceClone: form.get("useVoiceClone") === "true",
+      wait: form.get("wait") === "true",
+    });
+  } else {
+    const body = await readJson(c, generateSchema);
+    if (!body.ok) return body.res;
+    parsedInput = body.data;
+  }
+
+  const creator = await ensureLearnUser(user.sub);
+  const courseId = newId("lcrs");
+  const jobId = newId("ljob");
+  const slug = slugifyCourseTopic(parsedInput.topic);
+
+  await db.execute({
+    sql: `INSERT INTO learn_courses
+          (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, platform_fee_pct, llm_provider_used)
+          VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'generating', 'private', 'free', ?, ?)`,
+    args: [
+      courseId,
+      creator.id,
+      parsedInput.topic.slice(0, 120),
+      slug,
+      parsedInput.topic,
+      parsedInput.category || "General",
+      parsedInput.difficulty || "Beginner",
+      parsedInput.language,
+      parsedInput.audience,
+      parsedInput.depth as CourseDepth,
+      cfg.platformFeePct,
+      cfg.textProvider,
+    ],
+  });
+
+  await db.execute({
+    sql: `INSERT INTO learn_generation_jobs
+          (id, course_id, user_id, stage, progress_pct, status, stage_log_json, providers_json)
+          VALUES (?, ?, ?, 'research', 5, 'queued', ?, ?)`,
+    args: [
+      jobId,
+      courseId,
+      user.sub,
+      JSON.stringify([{ stage: "queued", label: "Queued for AI generation", at: new Date().toISOString() }]),
+      JSON.stringify({ text: cfg.textProvider, image: cfg.imageProvider, tts: cfg.ttsPrimary, stt: cfg.sttProvider }),
+    ],
+  });
+
+  const runPromise = runCourseGenerationJob({
+    jobId,
+    courseId,
+    userId: user.sub,
+    topic: parsedInput.topic,
+    audience: parsedInput.audience,
+    language: parsedInput.language,
+    depth: parsedInput.depth,
+    category: parsedInput.category,
+    difficulty: parsedInput.difficulty,
+    includeImages: parsedInput.includeImages,
+    includeAudio: parsedInput.includeAudio,
+    includeVideo: parsedInput.includeVideo,
+    useVoiceClone: parsedInput.useVoiceClone,
+    audioBytes,
+    audioMimeType,
+  });
+
+  const shouldWait = parsedInput.wait === true || c.req.query("sync") === "1";
+  if (shouldWait) {
+    await runPromise;
+  } else {
+    try {
+      c.executionCtx.waitUntil(runPromise);
+    } catch {
+      void runPromise;
+    }
+  }
+
+  const [courseRow, job] = await Promise.all([
+    oneRow(
+      `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
+         (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,
+         (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id) AS lesson_count
+       FROM learn_courses c
+       JOIN learn_users u ON u.id = c.creator_id
+       WHERE c.id = ?`,
+      [courseId],
+    ),
+    getGenerationJobStatus(courseId, user.sub),
+  ]);
+
+  return c.json(
+    {
+      courseId,
+      jobId,
+      course: courseRow ? mapCourseSummary(courseRow) : null,
+      job,
+    },
+    shouldWait ? 201 : 202,
+  );
+});
+
+authed.get("/courses/:id/status", async (c) => {
+  const user = c.get("user");
+  const job = await getGenerationJobStatus(c.req.param("id"), user.sub);
+  return c.json({ job });
+});
+
+authed.get("/courses", async (c) => {
+  const user = c.get("user");
+  await ensureLearnUser(user.sub);
+
+  const [createdRes, enrolledRes] = await Promise.all([
+    db.execute({
+      sql: `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
+              (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,
+              (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id) AS lesson_count
+            FROM learn_courses c
+            JOIN learn_users u ON u.id = c.creator_id
+            WHERE c.creator_id = ?
+            ORDER BY c.updated_at DESC
+            LIMIT 100`,
+      args: [user.sub],
+    }),
+    db.execute({
+      sql: `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
+              e.progress_pct, 1 AS enrolled, e.has_paid_course, e.has_paid_certificate,
+              (SELECT cert.verification_code FROM learn_certificates cert WHERE cert.enrollment_id = e.id LIMIT 1) AS certificate_code,
+              (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,
+              (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id) AS lesson_count
+            FROM learn_enrollments e
+            JOIN learn_courses c ON c.id = e.course_id
+            JOIN learn_users u ON u.id = c.creator_id
+            WHERE e.user_id = ?
+            ORDER BY COALESCE(e.completed_at, e.enrolled_at) DESC
+            LIMIT 100`,
+      args: [user.sub],
+    }),
+  ]);
+
+  return c.json({
+    created: (createdRes.rows as Row[]).map(mapCourseSummary),
+    enrolled: (enrolledRes.rows as Row[]).map(mapCourseSummary),
+  });
+});
+
+authed.get("/courses/:id", async (c) => {
+  const user = c.get("user");
+  const course = await getCourseDetail(c.req.param("id"), user.sub, false);
+  return c.json({ course });
+});
+
+const patchCourseSchema = z.object({
+  title: z.string().trim().min(2).max(180).optional(),
+  description: z.string().trim().max(3000).optional(),
+  category: z.string().trim().min(2).max(80).optional(),
+  difficulty: z.string().trim().min(2).max(40).optional(),
+  language: z.string().trim().min(1).max(60).optional(),
+  audience: z.string().trim().max(200).optional(),
+  status: z.enum(["draft", "ready", "published"]).optional(),
+  visibility: z.enum(["private", "unlisted", "public"]).optional(),
+  monetizationType: z.enum(["free", "paid", "certificate_paid"]).optional(),
+  priceAmount: z.number().int().min(0).max(50_000_000).optional(),
+  certificatePriceAmount: z.number().int().min(0).max(50_000_000).optional(),
+  modules: z
+    .array(
+      z.object({
+        id: z.string(),
+        title: z.string().min(1).max(180),
+        summary: z.string().max(1000).optional(),
+        orderIndex: z.number().int().min(0),
+        lessons: z.array(
+          z.object({
+            id: z.string(),
+            title: z.string().min(1).max(180),
+            orderIndex: z.number().int().min(0),
+            estimatedMinutes: z.number().int().min(1).max(180).optional(),
+            audioScript: z.string().max(8000).optional(),
+            content: z
+              .object({
+                slides: z.array(
+                  z.object({
+                    id: z.string(),
+                    heading: z.string().min(1).max(200),
+                    bullets: z.array(z.string().max(500)),
+                    takeaway: z.string().max(500),
+                    visualPrompt: z.string().max(500).optional(),
+                  }),
+                ),
+                studyNotes: z.string().max(10000),
+                poll: z
+                  .object({
+                    question: z.string().max(400),
+                    options: z.array(z.string().max(200)),
+                    reflectionPrompt: z.string().max(300).optional(),
+                  })
+                  .nullable()
+                  .optional(),
+                keyTerms: z.array(z.string().max(100)).optional(),
+              })
+              .optional(),
+          }),
+        ),
+      }),
+    )
+    .optional(),
+});
+
+authed.patch("/courses/:id", async (c) => {
+  const user = c.get("user");
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (String(course.creator_id) !== user.sub && user.role !== "admin") {
+    throw new LearnStudioError(403, "forbidden", "Only the course creator can edit this course.");
+  }
+
+  const body = await readJson(c, patchCourseSchema);
+  if (!body.ok) return body.res;
+  const p = body.data;
+
+  const cfg = await getLearnStudioOptions();
+  if (p.visibility === "public" && !cfg.marketplaceEnabled) {
+    throw new LearnStudioError(403, "marketplace_disabled", "Public marketplace publishing is currently turned off by Admin.");
+  }
+
+  const nextVisibility = p.visibility ?? (String(course.visibility) as "private" | "unlisted" | "public");
+  const nextStatus =
+    p.status ??
+    (nextVisibility === "public" || nextVisibility === "unlisted"
+      ? "published"
+      : (String(course.status) as "draft" | "ready" | "published"));
+
+  await db.execute({
+    sql: `UPDATE learn_courses
+          SET title = COALESCE(?, title),
+              description = COALESCE(?, description),
+              category = COALESCE(?, category),
+              difficulty = COALESCE(?, difficulty),
+              language = COALESCE(?, language),
+              audience = COALESCE(?, audience),
+              status = ?,
+              visibility = ?,
+              monetization_type = COALESCE(?, monetization_type),
+              price_amount = COALESCE(?, price_amount),
+              certificate_price_amount = COALESCE(?, certificate_price_amount),
+              updated_at = datetime('now')
+          WHERE id = ?`,
+    args: [
+      p.title ?? null,
+      p.description ?? null,
+      p.category ?? null,
+      p.difficulty ?? null,
+      p.language ?? null,
+      p.audience ?? null,
+      nextStatus,
+      nextVisibility,
+      p.monetizationType ?? null,
+      p.priceAmount ?? null,
+      p.certificatePriceAmount ?? null,
+      courseId,
+    ],
+  });
+
+  if (p.modules) {
+    for (const mod of p.modules) {
+      await db.execute({
+        sql: "UPDATE learn_modules SET title = ?, summary = COALESCE(?, summary), order_index = ? WHERE id = ? AND course_id = ?",
+        args: [mod.title, mod.summary ?? null, mod.orderIndex, mod.id, courseId],
+      });
+      for (const les of mod.lessons) {
+        await db.execute({
+          sql: `UPDATE learn_lessons
+                SET module_id = ?,
+                    title = ?,
+                    order_index = ?,
+                    estimated_minutes = COALESCE(?, estimated_minutes),
+                    audio_script = COALESCE(?, audio_script),
+                    content_json = COALESCE(?, content_json)
+                WHERE id = ? AND course_id = ?`,
+          args: [
+            mod.id,
+            les.title,
+            les.orderIndex,
+            les.estimatedMinutes ?? null,
+            les.audioScript ?? null,
+            les.content ? JSON.stringify(les.content) : null,
+            les.id,
+            courseId,
+          ],
+        });
+      }
+    }
+  }
+
+  const updated = await getCourseDetail(courseId, user.sub, false);
+  return c.json({ course: updated });
+});
+
+authed.post("/courses/:id/lessons/:lessonId/regenerate-media", async (c) => {
+  const user = c.get("user");
+  const courseId = c.req.param("id");
+  const lessonId = c.req.param("lessonId");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ?", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (String(course.creator_id) !== user.sub) {
+    throw new LearnStudioError(403, "forbidden", "Only the course creator can regenerate lesson media.");
+  }
+  const lesson = await oneRow("SELECT * FROM learn_lessons WHERE id = ? AND course_id = ?", [lessonId, courseId]);
+  if (!lesson) throw new LearnStudioError(404, "lesson_not_found", "Lesson not found.");
+
+  const body = await readJson(c, z.object({ kind: z.enum(["image", "audio", "video"]) }));
+  if (!body.ok) return body.res;
+
+  const ai = await createLearnAiSuite(courseId);
+  const learnUser = await ensureLearnUser(user.sub);
+
+  if (body.data.kind === "image") {
+    const img = await ai.image.generateImage(`Educational illustration for ${String(lesson.title)} (${String(course.title)})`);
+    await db.execute({
+      sql: "UPDATE learn_lessons SET media_url = ?, media_provider = ? WHERE id = ?",
+      args: [img.url, img.providerUsed, lessonId],
+    });
+    return c.json({ lessonId, mediaUrl: img.url, providerUsed: img.providerUsed });
+  }
+
+  if (body.data.kind === "video") {
+    const vid = await ai.video.generateVideo(`Short visual explainer for ${String(lesson.title)} (${String(course.title)})`);
+    await db.execute({
+      sql: "UPDATE learn_lessons SET video_url = ?, video_provider = ? WHERE id = ?",
+      args: [vid.url, vid.providerUsed, lessonId],
+    });
+    return c.json({ lessonId, mediaUrl: vid.url, providerUsed: vid.providerUsed });
+  }
+
+  const tts = await ai.tts.synthesizeSpeech(
+    String(lesson.audio_script || lesson.title),
+    String(course.language || "English"),
+    learnUser.voiceSampleUrl ?? undefined,
+  );
+  await db.execute({
+    sql: "UPDATE learn_lessons SET audio_url = ?, audio_provider = ? WHERE id = ?",
+    args: [tts.audioUrl, tts.providerUsed, lessonId],
+  });
+  return c.json({ lessonId, mediaUrl: tts.audioUrl, providerUsed: tts.providerUsed });
+});
+
+authed.post("/courses/:id/enroll", async (c) => {
+  const user = c.get("user");
+  const courseId = c.req.param("id");
+  await ensureLearnUser(user.sub);
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+
+  const isOwner = String(course.creator_id) === user.sub;
+  if (String(course.visibility) === "private" && !isOwner) {
+    throw new LearnStudioError(403, "course_private", "This course is private.");
+  }
+  const requiresCoursePay =
+    !isOwner && String(course.monetization_type) === "paid" && Number(course.price_amount) > 0;
+  const existing = await oneRow("SELECT * FROM learn_enrollments WHERE user_id = ? AND course_id = ?", [
+    user.sub,
+    courseId,
+  ]);
+  if (requiresCoursePay && (!existing || Number(existing.has_paid_course) !== 1)) {
+    throw new LearnStudioError(402, "payment_required", "Please purchase this course before enrolling.");
+  }
+
+  if (!existing) {
+    const freeCert = isOwner || String(course.monetization_type) !== "certificate_paid" ? 1 : 0;
+    await db.execute({
+      sql: `INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate)
+            VALUES (?, ?, ?, 0, 1, ?)`,
+      args: [newId("lenr"), user.sub, courseId, freeCert],
+    });
+    await db.execute({
+      sql: "UPDATE learn_courses SET enroll_count = enroll_count + 1 WHERE id = ?",
+      args: [courseId],
+    });
+  }
+
+  return c.json({ ok: true, enrolled: true });
+});
+
+authed.get("/courses/:id/offline-bundle", async (c) => {
+  const user = c.get("user");
+  const course = await getCourseDetail(c.req.param("id"), user.sub, false);
+  if (!course.hasAccess) {
+    throw new LearnStudioError(403, "access_required", "Enroll in this course before downloading it for offline study.");
+  }
+  const mediaUrls = new Set<string>();
+  if (course.coverImageUrl) mediaUrls.add(course.coverImageUrl);
+  for (const mod of course.modules) {
+    for (const les of mod.lessons) {
+      if (les.mediaUrl) mediaUrls.add(les.mediaUrl);
+      if (les.audioUrl) mediaUrls.add(les.audioUrl);
+    }
+  }
+  return c.json({
+    version: 1,
+    downloadedAt: new Date().toISOString(),
+    course,
+    mediaUrls: [...mediaUrls],
+  });
+});
+
+authed.post("/courses/:id/rate", async (c) => {
+  const user = c.get("user");
+  const courseId = c.req.param("id");
+  const body = await readJson(
+    c,
+    z.object({
+      stars: z.number().int().min(1).max(5),
+      comment: z.string().trim().max(1000).default(""),
+    }),
+  );
+  if (!body.ok) return body.res;
+  await ensureLearnUser(user.sub);
+
+  const course = await oneRow("SELECT id FROM learn_courses WHERE id = ?", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+
+  await db.execute({
+    sql: `INSERT INTO learn_course_ratings (id, course_id, user_id, stars, comment)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(course_id, user_id) DO UPDATE SET
+            stars = excluded.stars,
+            comment = excluded.comment,
+            created_at = datetime('now')`,
+    args: [newId("lrat"), courseId, user.sub, body.data.stars, body.data.comment],
+  });
+
+  const agg = await oneRow(
+    "SELECT AVG(stars) AS avg_stars, COUNT(*) AS cnt FROM learn_course_ratings WHERE course_id = ?",
+    [courseId],
+  );
+  const ratingAvg = Math.round(Number(agg?.avg_stars ?? body.data.stars) * 10) / 10;
+  const ratingCount = Number(agg?.cnt ?? 1);
+
+  await db.execute({
+    sql: "UPDATE learn_courses SET rating_avg = ?, rating_count = ? WHERE id = ?",
+    args: [ratingAvg, ratingCount, courseId],
+  });
+
+  return c.json({ ok: true, ratingAvg, ratingCount });
+});
+
+authed.post("/lessons/:id/complete", async (c) => {
+  const user = c.get("user");
+  const lessonId = c.req.param("id");
+  const body = await readJson(
+    c,
+    z.object({
+      pollResponse: z.string().trim().max(300).optional(),
+      reflectionResponse: z.string().trim().max(2000).optional(),
+      completed: z.boolean().default(true),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const lesson = await oneRow("SELECT * FROM learn_lessons WHERE id = ? LIMIT 1", [lessonId]);
+  if (!lesson) throw new LearnStudioError(404, "lesson_not_found", "Lesson not found.");
+  const courseId = String(lesson.course_id);
+  const detail = await getCourseDetail(courseId, user.sub, false);
+  if (!detail.hasAccess) {
+    throw new LearnStudioError(403, "access_required", "Enroll or purchase this course first.");
+  }
+
+  let enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE user_id = ? AND course_id = ?", [
+    user.sub,
+    courseId,
+  ]);
+  if (!enrollment) {
+    const eid = newId("lenr");
+    await db.execute({
+      sql: "INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, 1, 1)",
+      args: [eid, user.sub, courseId],
+    });
+    enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE id = ?", [eid]);
+  }
+  const enrollmentId = String(enrollment!.id);
+  const markDone = body.data.completed ? 1 : 0;
+
+  await db.execute({
+    sql: `INSERT INTO learn_lesson_progress (id, enrollment_id, lesson_id, is_completed, poll_response, reflection_response, completed_at)
+          VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? = 1 THEN datetime('now') ELSE NULL END)
+          ON CONFLICT(enrollment_id, lesson_id) DO UPDATE SET
+            is_completed = MAX(learn_lesson_progress.is_completed, excluded.is_completed),
+            poll_response = COALESCE(excluded.poll_response, learn_lesson_progress.poll_response),
+            reflection_response = COALESCE(excluded.reflection_response, learn_lesson_progress.reflection_response),
+            completed_at = COALESCE(learn_lesson_progress.completed_at, excluded.completed_at)`,
+    args: [
+      newId("lprog"),
+      enrollmentId,
+      lessonId,
+      markDone,
+      body.data.pollResponse ?? null,
+      body.data.reflectionResponse ?? null,
+      markDone,
+    ],
+  });
+
+  const [totalRow, doneRow] = await Promise.all([
+    oneRow("SELECT COUNT(*) AS cnt FROM learn_lessons WHERE course_id = ?", [courseId]),
+    oneRow(
+      "SELECT COUNT(*) AS cnt FROM learn_lesson_progress WHERE enrollment_id = ? AND is_completed = 1",
+      [enrollmentId],
+    ),
+  ]);
+
+  const totalLessons = Math.max(1, Number(totalRow?.cnt ?? 1));
+  const completedLessons = Number(doneRow?.cnt ?? 0);
+  const progressPct = Math.min(100, Math.round((completedLessons / totalLessons) * 100));
+
+  await db.execute({
+    sql: `UPDATE learn_enrollments
+          SET progress_pct = ?,
+              completed_at = CASE WHEN ? >= 100 THEN COALESCE(completed_at, datetime('now')) ELSE completed_at END
+          WHERE id = ?`,
+    args: [progressPct, progressPct, enrollmentId],
+  });
+
+  return c.json({ ok: true, progressPct, completedLessons, totalLessons });
+});
+
+authed.post("/assessments/:id/submit", async (c) => {
+  const user = c.get("user");
+  const assessmentId = c.req.param("id");
+  const body = await readJson(
+    c,
+    z.object({
+      answers: z.record(z.string(), z.number().int().min(0).max(10)),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const assess = await oneRow("SELECT * FROM learn_assessments WHERE id = ? LIMIT 1", [assessmentId]);
+  if (!assess) throw new LearnStudioError(404, "assessment_not_found", "Assessment not found.");
+  const courseId = String(assess.course_id);
+  const courseDetail = await getCourseDetail(courseId, user.sub, false);
+  if (!courseDetail.hasAccess) {
+    throw new LearnStudioError(403, "access_required", "Enroll or purchase this course before taking assessments.");
+  }
+
+  let enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE user_id = ? AND course_id = ?", [
+    user.sub,
+    courseId,
+  ]);
+  if (!enrollment) {
+    const eid = newId("lenr");
+    await db.execute({
+      sql: "INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, 1, 1)",
+      args: [eid, user.sub, courseId],
+    });
+    enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE id = ?", [eid]);
+  }
+  const enrollmentId = String(enrollment!.id);
+
+  const qRes = await db.execute({
+    sql: "SELECT * FROM learn_questions WHERE assessment_id = ? ORDER BY order_index ASC",
+    args: [assessmentId],
+  });
+  const questions = qRes.rows as Row[];
+  if (questions.length === 0) {
+    throw new LearnStudioError(400, "empty_assessment", "This assessment has no questions yet.");
+  }
+
+  let correctCount = 0;
+  const weakAreasSet = new Set<string>();
+  const feedback: LearnStudioQuestionFeedback[] = [];
+
+  for (const q of questions) {
+    const qid = String(q.id);
+    const correctIndex = Number(q.correct_index);
+    const selectedIndex = body.data.answers[qid] ?? -1;
+    const correct = selectedIndex === correctIndex;
+    const topicTag = String(q.topic_tag || "Core concepts");
+    if (correct) {
+      correctCount += 1;
+    } else {
+      weakAreasSet.add(topicTag);
+    }
+    feedback.push({
+      questionId: qid,
+      prompt: String(q.prompt),
+      topicTag,
+      selectedIndex,
+      correctIndex,
+      correct,
+      explanation: String(q.explanation || ""),
+    });
+  }
+
+  const scorePct = Math.round((correctCount / questions.length) * 100);
+  const cfg = await getLearnStudioOptions();
+  const rating = computeAssessmentRating(scorePct, {
+    passScorePct: Number(assess.pass_score_pct ?? cfg.passScorePct),
+    meritScorePct: cfg.meritScorePct,
+    distinctionScorePct: cfg.distinctionScorePct,
+  });
+  const passed = rating !== "Fail";
+  const weakAreas = [...weakAreasSet];
+  const attemptId = newId("latt");
+
+  await db.execute({
+    sql: `INSERT INTO learn_assessment_attempts
+          (id, enrollment_id, assessment_id, score_pct, rating, weak_areas_json, answers_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      attemptId,
+      enrollmentId,
+      assessmentId,
+      scorePct,
+      rating,
+      JSON.stringify(weakAreas),
+      JSON.stringify(body.data.answers),
+    ],
+  });
+
+  let certificate = null;
+  let requiresCertificateCheckout = false;
+
+  if (String(assess.type) === "final_exam" && passed) {
+    await db.execute({
+      sql: "UPDATE learn_enrollments SET progress_pct = 100, completed_at = COALESCE(completed_at, datetime('now')) WHERE id = ?",
+      args: [enrollmentId],
+    });
+    const canClaim =
+      courseDetail.isOwner ||
+      courseDetail.monetizationType !== "certificate_paid" ||
+      courseDetail.certificatePriceAmount <= 0 ||
+      Number(enrollment!.has_paid_certificate) === 1;
+
+    if (canClaim) {
+      certificate = await issueCertificateForEnrollment({
+        enrollmentId,
+        courseId,
+        userId: user.sub,
+        scorePct,
+        rating: rating as Exclude<typeof rating, "Fail">,
+      });
+    } else {
+      requiresCertificateCheckout = true;
+    }
+  }
+
+  return c.json({
+    attemptId,
+    assessmentId,
+    type: assess.type as "lesson_quiz" | "final_exam",
+    scorePct,
+    passed,
+    rating,
+    weakAreas,
+    feedback,
+    certificate,
+    requiresCertificateCheckout,
+    certificatePriceAmount: courseDetail.certificatePriceAmount,
+    currency: courseDetail.currency,
+  });
+});
+
+authed.post("/tts/synthesize", async (c) => {
+  const user = c.get("user");
+  const cfg = await getLearnStudioOptions();
+  const quota = await consume(`learn-studio-tts:${user.sub}`, cfg.ttsRequestsPerHour, 3600);
+  if (!quota.allowed) {
+    return tooManyRequests(c, quota, "Hourly audio synthesis limit reached. Try again soon.");
+  }
+
+  const body = await readJson(
+    c,
+    z.object({
+      text: z.string().trim().min(1).max(4000),
+      lang: z.string().trim().max(40).default("English"),
+      voiceId: z.string().trim().max(200).optional(),
+      lessonId: z.string().trim().max(100).optional(),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const ai = await createLearnAiSuite();
+  const learnUser = await ensureLearnUser(user.sub);
+  const voiceId = body.data.voiceId || learnUser.voiceSampleUrl || undefined;
+  const result = await ai.tts.synthesizeSpeech(body.data.text, body.data.lang, voiceId);
+
+  if (body.data.lessonId && result.audioUrl) {
+    await db.execute({
+      sql: `UPDATE learn_lessons
+            SET audio_url = ?, audio_provider = ?
+            WHERE id = ?
+              AND EXISTS (
+                SELECT 1 FROM learn_courses c
+                WHERE c.id = learn_lessons.course_id AND c.creator_id = ?
+              )`,
+      args: [result.audioUrl, result.providerUsed, body.data.lessonId, user.sub],
+    });
+  }
+
+  return c.json(result);
+});
+
+authed.post("/stt/transcribe", async (c) => {
+  const user = c.get("user");
+  const cfg = await getLearnStudioOptions();
+  const quota = await consume(`learn-studio-stt:${user.sub}`, cfg.sttRequestsPerHour, 3600);
+  if (!quota.allowed) {
+    return tooManyRequests(c, quota, "Hourly voice transcription limit reached. Try again soon.");
+  }
+
+  const form = await c.req.formData().catch(() => null);
+  const file = form?.get("audio");
+  if (!(file instanceof File)) {
+    throw new LearnStudioError(400, "missing_audio", "Attach an audio file under the 'audio' field.");
+  }
+  if (file.size === 0) {
+    throw new LearnStudioError(400, "empty_audio", "Audio recording is empty.");
+  }
+  if (file.size > MAX_STT_AUDIO_BYTES) {
+    throw new LearnStudioError(400, "file_too_large", "Audio recording exceeds 10 MB.");
+  }
+  if (file.type && !isAllowedAudioMime(file.type)) {
+    throw new LearnStudioError(
+      400,
+      "unsupported_audio_type",
+      "Supported formats: audio/webm, audio/mp4, audio/mpeg, audio/wav.",
+    );
+  }
+
+  const lang = form?.get("lang") ? String(form.get("lang")) : undefined;
+  const ai = await createLearnAiSuite();
+  try {
+    const res = await ai.stt.transcribeAudio(file, lang);
+    return c.json(res);
+  } catch (err) {
+    return c.json(
+      {
+        error: "transcription_unavailable",
+        message: err instanceof Error ? err.message : "Could not transcribe audio.",
+      },
+      502,
+    );
+  }
+});
+
+authed.post("/users/me/voice-sample", async (c) => {
+  const user = c.get("user");
+  await ensureLearnUser(user.sub);
+  const form = await c.req.formData().catch(() => null);
+  const file = form?.get("audio");
+  if (!(file instanceof File)) {
+    throw new LearnStudioError(400, "missing_audio", "Attach a consented voice sample file.");
+  }
+  if (file.size === 0 || file.size > MAX_STT_AUDIO_BYTES) {
+    throw new LearnStudioError(400, "invalid_audio_size", "Voice sample must be between 1 byte and 10 MB.");
+  }
+  if (file.type && !isAllowedAudioMime(file.type)) {
+    throw new LearnStudioError(400, "unsupported_audio_type", "Use WebM, MP4, MP3, or WAV audio.");
+  }
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const cacheKey = await sha256Hex(`voice-sample:${user.sub}:${bytes.byteLength}:${bytes.slice(0, 64).join(",")}`);
+  const saved = await saveMediaAsset({
+    cacheKey,
+    kind: "voice_sample",
+    mimeType: file.type || "audio/webm",
+    bytes,
+    providerUsed: "creator-voice-sample",
+    ownerId: user.sub,
+  });
+
+  const ai = await createLearnAiSuite();
+  let transcript = "";
+  let providerUsed = "stored";
+  try {
+    const stt = await ai.stt.transcribeAudio(
+      bytes.slice().buffer,
+      form?.get("lang") ? String(form.get("lang")) : undefined,
+    );
+    transcript = stt.text;
+    providerUsed = stt.providerUsed;
+  } catch {
+    transcript = "Voice sample saved for Kyutai Pocket TTS narration.";
+  }
+
+  await db.execute({
+    sql: "UPDATE learn_users SET voice_sample_url = ?, voice_sample_transcript = ? WHERE id = ?",
+    args: [saved.url, transcript, user.sub],
+  });
+
+  return c.json({
+    voiceSampleUrl: saved.url,
+    transcript,
+    providerUsed,
+  });
+});
+
+authed.post("/checkout", async (c) => {
+  const user = c.get("user");
+  const body = await readJson(
+    c,
+    z.object({
+      courseId: z.string().min(1).max(100),
+      purchaseKind: z.enum(["course", "certificate"]).default("course"),
+      paymentMethod: z.enum(["wallet", "mobile_money", "card"]).default("mobile_money"),
+      phoneNumber: z.string().max(30).optional(),
+      paymentRef: z.string().max(120).optional(),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const result = await processLearnCheckout({
+    buyerId: user.sub,
+    courseId: body.data.courseId,
+    purchaseKind: body.data.purchaseKind,
+    paymentMethod: body.data.paymentMethod,
+    phoneNumber: body.data.phoneNumber,
+    paymentRef: body.data.paymentRef,
+  });
+
+  return c.json(result);
+});
+
+authed.get("/creator/earnings", async (c) => {
+  const user = c.get("user");
+  const earnings = await getCreatorEarnings(user.sub);
+  return c.json(earnings);
+});
+
+authed.post("/creator/payouts", async (c) => {
+  const user = c.get("user");
+  const body = await readJson(
+    c,
+    z.object({
+      amount: z.number().int().positive(),
+      destinationType: z.enum(["mobile_money", "bank"]).default("mobile_money"),
+      destinationAccount: z.string().trim().min(4).max(120),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const res = await requestCreatorPayout({
+    userId: user.sub,
+    amount: body.data.amount,
+    destinationType: body.data.destinationType,
+    destinationAccount: body.data.destinationAccount,
+  });
+  return c.json(res, 201);
+});
+
+learnStudioRoutes.route("/", authed);
