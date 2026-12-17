@@ -72,6 +72,7 @@ export function LearnOneFormStudio({
   const [job, setJob] = useState<LearnStudioJobStatus | null>(null);
   const [courses, setCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [generating, setGenerating] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,6 +89,15 @@ export function LearnOneFormStudio({
   useEffect(() => {
     onReadyRef.current = onCourseReady;
   }, [onCourseReady]);
+
+  // Smooth client-side progress tick while waiting on synchronous course generation
+  useEffect(() => {
+    if (!generating) return;
+    const timer = window.setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [generating]);
 
   // Load existing courses quietly in the background (rendered only if > 0)
   useEffect(() => {
@@ -133,6 +143,7 @@ export function LearnOneFormStudio({
         return;
       }
       completedSentRef.current = false;
+      setElapsedSec(0);
       setGenerating(true);
       setError(null);
       setJob(null);
@@ -162,13 +173,19 @@ export function LearnOneFormStudio({
     }
   }, [autoStart, initialTopic, startCourseGeneration]);
 
-  // Poll job status while generation is in flight
+  // Poll job status if backend returned an async job (with 45s safety timeout)
   useEffect(() => {
     if (!generating || !courseId) return;
     if (job && (job.status === "completed" || job.status === "failed")) return;
 
     let active = true;
+    const startedAt = Date.now();
     const timer = window.setInterval(() => {
+      if (Date.now() - startedAt > 45_000) {
+        setGenerating(false);
+        setError("Creating this course took longer than expected. Please try again.");
+        return;
+      }
       api
         .learnStudioCourseStatus(courseId)
         .then((res) => {
@@ -258,13 +275,28 @@ export function LearnOneFormStudio({
             </span>
             <div className="min-w-0 flex-1">
               <h2 className="text-lg font-extrabold text-ink">Creating your course…</h2>
-              <p className="text-sm text-ink-500">{stageSummary(job?.stage)}</p>
+              <p className="text-sm text-ink-500">
+                {job?.stage
+                  ? stageSummary(job.stage)
+                  : elapsedSec < 4
+                    ? "Planning modules…"
+                    : elapsedSec < 9
+                      ? "Writing lessons…"
+                      : elapsedSec < 14
+                        ? "Adding visuals and audio…"
+                        : "Preparing quiz and exam…"}
+              </p>
             </div>
           </div>
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]">
             <div
-              className="h-full rounded-full bg-gold transition-all duration-300"
-              style={{ width: `${Math.max(10, job?.progressPct ?? 12)}%` }}
+              className="h-full rounded-full bg-gold transition-all duration-500"
+              style={{
+                width: `${Math.max(
+                  14,
+                  job?.progressPct ?? Math.min(90, 16 + elapsedSec * 5),
+                )}%`,
+              }}
             />
           </div>
         </section>

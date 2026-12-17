@@ -230,7 +230,7 @@ const generateSchema = z.object({
   topic: z.string().trim().min(2).max(2000),
   audience: z.string().trim().max(200).default("Everyday learners"),
   language: z.string().trim().min(1).max(60).optional(),
-  depth: z.enum(["short", "standard", "deep"]).default("standard"),
+  depth: z.enum(["short", "standard", "deep"]).default("short"),
   category: z.string().trim().max(80).optional(),
   difficulty: z.string().trim().max(40).optional(),
   includeImages: z.boolean().default(true),
@@ -359,7 +359,7 @@ authed.post("/courses/generate", async (c) => {
     audioMimeType,
   });
 
-  const shouldWait = parsedInput.wait === true || c.req.query("sync") === "1";
+  const shouldWait = parsedInput.wait !== false && c.req.query("async") !== "1";
   if (shouldWait) {
     await runPromise;
   } else {

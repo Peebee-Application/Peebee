@@ -95,11 +95,11 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       depth: input.depth,
       maxModules: depthModuleCount(input.depth, ai.config.maxModules),
       requirements: [
-        "Include concise visual slides (heading, bullets, takeaway)",
-        "Include natural spoken audioScript without markdown formatting",
-        "Include printable studyNotes",
+        "Include 2 concise visual slides per lesson (heading, 3 bullets, takeaway)",
+        "Include concise natural spoken audioScript without markdown formatting",
+        "Include clear printable studyNotes",
         "Include an interactive poll per lesson",
-        "Include 3-5 lesson quiz questions per lesson and 10-15 cumulative finalExam questions",
+        "Include 2-3 lesson quiz questions per lesson and 6-8 cumulative finalExam questions",
       ],
     });
 
@@ -112,68 +112,16 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
 
     const safetyDisclaimer = inferSafetyDisclaimer(effectiveTopic, parsedCourse.safetyDisclaimer);
 
-    // Stage 2: Lesson Content, Cover, Illustrations & Optional Video
+    // Stage 2: Lesson Content, Cover, Illustrations & Optional Video (parallel & time-bounded)
     logStage("slides", "Creating slides, study notes, polls, and visual diagrams", ai.config.imageProvider);
     await updateJobProgress(input.jobId, "slides", 58, "running", stageLog, providers);
 
-    let coverImageUrl: string | null = null;
-    let coverProvider: string | null = null;
-    if (input.includeImages && ai.config.imageProvider !== "disabled") {
-      try {
-        const cover = await ai.image.generateImage(
-          `Course cover illustration for: ${parsedCourse.title}`,
-        );
-        coverImageUrl = cover.url || null;
-        coverProvider = cover.providerUsed;
-        providers.image = cover.providerUsed;
-      } catch {
-        coverImageUrl = null;
-      }
-    }
-
-    const preparedModules = [];
-    for (let mi = 0; mi < parsedCourse.modules.length; mi++) {
-      const mod = parsedCourse.modules[mi];
+    const preparedModules = parsedCourse.modules.map((mod, mi) => {
       const modId = newId("lmod");
-      const preparedLessons = [];
-
-      for (let li = 0; li < mod.lessons.length; li++) {
-        const les = mod.lessons[li];
+      const preparedLessons = mod.lessons.map((les, li) => {
         const lessonId = newId("lles");
         const audioScript = toSpokenNarration(les.audioScript);
-
-        let mediaUrl: string | null = null;
-        let mediaProvider: string | null = null;
-        if (input.includeImages && ai.config.imageProvider !== "disabled" && (mi === 0 || li === 0)) {
-          try {
-            const img = await ai.image.generateImage(
-              les.visualPrompt || `Educational diagram for ${les.title}`,
-            );
-            mediaUrl = img.url || null;
-            mediaProvider = img.providerUsed;
-            providers.image = img.providerUsed;
-          } catch {
-            mediaUrl = null;
-          }
-        }
-
-        let videoUrl: string | null = null;
-        let videoProvider: string | null = "disabled";
-        if (input.includeVideo && ai.config.videoProvider !== "disabled") {
-          try {
-            const vid = await ai.video.generateVideo(
-              les.videoPrompt || `Short visual explainer: ${les.title}`,
-            );
-            videoUrl = vid.url;
-            videoProvider = vid.providerUsed;
-            providers.video = vid.providerUsed;
-          } catch {
-            videoUrl = null;
-            videoProvider = "animated-slide-fallback";
-          }
-        }
-
-        preparedLessons.push({
+        return {
           id: lessonId,
           moduleId: modId,
           orderIndex: li,
@@ -190,24 +138,86 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
           audioProvider: null as string | null,
           transcriptText: audioScript,
           transcriptProvider: providers.text,
-          mediaUrl,
-          mediaProvider,
-          videoUrl,
-          videoProvider,
+          mediaUrl: null as string | null,
+          mediaProvider: null as string | null,
+          videoUrl: null as string | null,
+          videoProvider: "disabled" as string | null,
+          visualPrompt: les.visualPrompt,
+          videoPrompt: les.videoPrompt,
           questions: les.questions,
-        });
-      }
-
-      preparedModules.push({
+        };
+      });
+      return {
         id: modId,
         orderIndex: mi,
         title: mod.title,
         summary: mod.summary,
         lessons: preparedLessons,
-      });
+      };
+    });
+
+    let coverImageUrl: string | null = null;
+    let coverProvider: string | null = null;
+    const mediaTasks: Array<Promise<void>> = [];
+
+    if (input.includeImages && ai.config.imageProvider !== "disabled") {
+      mediaTasks.push(
+        ai.image
+          .generateImage(`Course cover illustration for: ${parsedCourse.title}`)
+          .then((cover) => {
+            coverImageUrl = cover.url || null;
+            coverProvider = cover.providerUsed;
+            providers.image = cover.providerUsed;
+          })
+          .catch(() => {
+            coverImageUrl = null;
+          }),
+      );
+
+      let lessonImagesScheduled = 0;
+      for (let mi = 0; mi < preparedModules.length && lessonImagesScheduled < 2; mi++) {
+        const firstLesson = preparedModules[mi]?.lessons[0];
+        if (!firstLesson) continue;
+        lessonImagesScheduled += 1;
+        mediaTasks.push(
+          ai.image
+            .generateImage(firstLesson.visualPrompt || `Educational diagram for ${firstLesson.title}`)
+            .then((img) => {
+              firstLesson.mediaUrl = img.url || null;
+              firstLesson.mediaProvider = img.providerUsed;
+              providers.image = img.providerUsed;
+            })
+            .catch(() => {
+              firstLesson.mediaUrl = null;
+            }),
+        );
+      }
     }
 
-    // Stage 3: 4-Tier Audio Narration Rendering
+    if (input.includeVideo && ai.config.videoProvider !== "disabled") {
+      const leadLesson = preparedModules[0]?.lessons[0];
+      if (leadLesson) {
+        mediaTasks.push(
+          ai.video
+            .generateVideo(leadLesson.videoPrompt || `Short visual explainer: ${leadLesson.title}`)
+            .then((vid) => {
+              leadLesson.videoUrl = vid.url;
+              leadLesson.videoProvider = vid.providerUsed;
+              providers.video = vid.providerUsed;
+            })
+            .catch(() => {
+              leadLesson.videoUrl = null;
+              leadLesson.videoProvider = "animated-slide-fallback";
+            }),
+        );
+      }
+    }
+
+    if (mediaTasks.length > 0) {
+      await Promise.allSettled(mediaTasks);
+    }
+
+    // Stage 3: 4-Tier Audio Narration Rendering (time-bounded so course creation stays fast)
     if (input.includeAudio) {
       logStage("audio", "Rendering spoken lesson narration via 4-tier TTS pipeline", ai.config.ttsPrimary);
       await updateJobProgress(input.jobId, "audio", 78, "running", stageLog, providers);
@@ -217,10 +227,11 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
           ? learnUser.voiceSampleUrl
           : undefined;
 
+      const ttsDeadline = Date.now() + 6_000;
       let browserFallbackShortCircuit = false;
       for (const mod of preparedModules) {
         for (const les of mod.lessons) {
-          if (browserFallbackShortCircuit) {
+          if (browserFallbackShortCircuit || Date.now() > ttsDeadline) {
             les.audioUrl = null;
             les.audioProvider = "web-speech";
             continue;
