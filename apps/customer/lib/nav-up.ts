@@ -63,6 +63,8 @@ const MODULE_PREFIXES: Array<[prefix: string, id: string, home: string]> = [
   ["/spotlight", "spotlight", "/spotlight"],
   ["/wallet", "wallet", "/wallet"],
   ["/studio", "studio", "/studio"],
+  // Going live is part of the Studio: Back from the live host returns to Studio home.
+  ["/live", "studio", "/studio"],
 ];
 
 const MODULE_HOME: Record<string, string> = Object.fromEntries(MODULE_PREFIXES.map(([, id, home]) => [id, home]));

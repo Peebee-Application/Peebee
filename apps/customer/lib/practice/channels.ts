@@ -22,7 +22,8 @@ export function createChannelsSimulation() {
   let liveComments: Array<{ id: number; body: string; author: string; createdAt: string; pinned: boolean; mine: boolean }> = [];
   let tiers = [{ id: "practice-tier", channelId: channel.id, name: "Community supporter", description: "A sample membership", priceUgx: 5000, periodDays: 30, perks: ["Sample member posts"], active: true, members: 12 }];
   let accounts = [{ id: "practice-payout", network: "MTN", msisdn: "256700000000", maskedMsisdn: "25670••••000", accountName: "Amina (practice)", status: "verified", usableAt: now(), createdAt: now() }];
-  const airings: Array<Record<string, unknown>> = [];
+  // Two sample programmes already scheduled, so the Studio shows its upcoming-broadcasts badge.
+  const airings: Array<Record<string, unknown>> = [1, 3].map((days, index) => ({ id: "practice-airing-" + (index + 1), postId: "practice-airing-post-" + (index + 1), kind: index ? "premiere" : "broadcast", status: "scheduled", title: index ? "Sample premiere" : "Sample programme", startsAt: new Date(Date.now() + days * 86400000).toISOString(), endsAt: new Date(Date.now() + days * 86400000 + 1800000).toISOString(), durationSeconds: 1800, items: 1, loops: 1, reminders: 0, remindMe: false, peakViewers: 0 }));
   const asset = { id: "practice-video", provider: "mock", source: "platform", title: "Sample video", status: "ready", durationSeconds: 15, width: 640, height: 480, posterUrl: "/home-screensaver/learn.webp", visibility: "public", error: null, createdAt: now() };
   const earnings = { availableUgx: 185000, lifetimeUgx: 420000, members: 12, last30Days: [{ kind: "membership", netUgx: 60000, count: 12 }], recent: [{ id: "practice-earning", kind: "membership", grossUgx: 60000, feeUgx: 3000, netUgx: 57000, note: "Sample community supporters", createdAt: now() }] };
   const kyc = { status: "approved", required: false, fullName: "Amina (practice)", idType: "national_id", idNumberMasked: "••••0000", dateOfBirth: "1990-01-01", submittedAt: now(), reviewedAt: now(), expiresAt: null, reason: null, rejectionReason: null };
@@ -110,7 +111,11 @@ export function createChannelsSimulation() {
     if (path === "/v1/creator/move-to-wallet") return json({ walletBalanceUgx: 2040000, movedUgx: body.amountUgx });
     if (/\/tiers(?:\/|$)/.test(path)) { if (method === "POST") tiers.push({ ...tiers[0], ...body, id: id("tier") }); return json({ tiers, tier: tiers.at(-1) }); }
     if (path === "/v1/creator/causes" || path === "/v1/public/causes") {
-      if (method === "POST") { const cause = { ...sampleCause(), ...body, id: id("cause"), slug: id("cause"), status: "draft" }; causes.push(cause); return json({ cause }); }
+      if (method === "POST") {
+        const days = Number(body.days ?? 30) || 30;
+        const cause: CauseView = { ...sampleCause(), ...body, id: id("cause"), slug: id("cause"), status: "draft", coverUrl: null, beneficiary: typeof body.beneficiary === "string" && body.beneficiary ? body.beneficiary : null, goalUgx: Number(body.goalUgx ?? 0), raisedUgx: 0, percent: 0, donorCount: 0, daysLeft: days, endsAt: new Date(Date.now() + days * 86400000).toISOString(), publishedAt: null, updates: [], donors: [], releasedUgx: 0, refundedUgx: 0, releasableUgx: 0 };
+        causes.push(cause); return json({ cause });
+      }
       return json({ causes });
     }
     const causeMatch = /^\/v1\/(public|creator)\/causes\/([^/]+)(?:\/(donate|updates|submit|close|release))?$/.exec(path);

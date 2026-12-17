@@ -323,6 +323,23 @@ try {
   await page.keyboard.press("Escape");
   const demoWrites = await page.evaluate(() => window.__peebeePracticeSession.requests.filter(request => request.method !== "GET"));
   assert.deepEqual(demoWrites, [], "Clarion Practice must not even call simulated write endpoints");
+
+  // Start a Campaign opens the Clarion campaign form (not the studio), and publishing lands on the campaign in Clarion.
+  await navAction("Start a Campaign").click();
+  await sheet.getByRole("button", { name: "Start a Campaign", exact: true }).click();
+  await page.waitForURL(url => url.pathname === "/clarion/campaigns/new");
+  await page.getByLabel("Title").fill("Books for Kigungu Primary");
+  await page.getByLabel("Your story").fill("Storybooks for the P1 and P2 classrooms.");
+  await page.getByLabel(/Goal/).fill("800000");
+  await navAction("Publish campaign").click();
+  await page.waitForURL(url => url.pathname.startsWith("/clarion/campaigns/mine/"));
+  await page.getByRole("heading", { name: "Books for Kigungu Primary", exact: true }).waitFor();
+  await page.getByText("of UGX 800,000", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("practice"), "ui");
+  // The studio lists causes read-only: no create button.
+  await open("/studio/causes");
+  await page.getByRole("heading", { name: "Causes", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Start a cause", exact: true }).count(), 0, "Studio Causes must not offer campaign creation");
   await page.getByRole("button", { name: "Open sidebar" }).click();
   await page.getByRole("link", { name: "Clarion", exact: true }).waitFor();
   await assertIsolated("Clarion actions");

@@ -1,1 +1,1 @@
-export { default } from "@peebee/shared/creator-studio/Home";
+export { default } from "../../components/studio/StudioHome";

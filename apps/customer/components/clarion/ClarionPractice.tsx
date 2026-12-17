@@ -53,7 +53,8 @@ export function ClarionPractice({ section, onHome, query }: { section: ClarionSe
   function go(next: Pending) {
     setPending(next);
     setStartSheet(false);
-    if (next) router.push(CLARION_SECTIONS.find(item => item.id === next.section)!.href);
+    // Campaigns are created on the Clarion campaign form, the same screen as outside practice.
+    if (next) router.push(next.create && next.section === "campaigns" ? "/clarion/campaigns/new" : CLARION_SECTIONS.find(item => item.id === next.section)!.href);
   }
 
   // On All the button names the first type and opens the sheet so another type can be picked;
@@ -132,6 +133,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   initialCreating?: boolean;
 }) {
   const review = useClarionPracticeReview();
+  const router = useRouter();
   const all = [...published, ...DEMO_LISTINGS];
   const [opened, setOpened] = useState<DemoListing | null>(() => all.find(item => item.id === initialOpen) ?? null);
   const [action, setAction] = useState<DemoAction | null>(null);
@@ -187,7 +189,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
         icon: main === "give" ? HandHeart : main === "join" || main === "paid" ? UsersRound : main === "rsvp" ? CalendarClock : undefined,
         onClick: () => run(main),
       } : { tone: "gold", label: done ?? "Done", disabled: true, onClick: () => {} }
-      : { tone: "gold", label: startLabel(section), icon: Plus, onClick: () => setCreating(true) },
+      : { tone: "gold", label: startLabel(section), icon: Plus, onClick: () => section === "campaigns" ? router.push("/clarion/campaigns/new") : setCreating(true) },
     1,
   );
 
