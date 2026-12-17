@@ -1,6 +1,7 @@
 "use client";
 
 import { EDUCATION_STREAMS, type EducationStream, type FeeInvoice, type LearnEnrollment, type LearnerBadge, type LearnerLesson, type TvDevice } from "@peebee/shared";
+import { LearnOneFormModal } from "@peebee/shared/learn-one-form-studio";
 import { LearnThumb } from "@peebee/shared/learn-thumb";
 import {
   ArrowRight,
@@ -290,6 +291,7 @@ function LearnHome() {
   const [tvs, setTvs] = useState<TvDevice[]>([]);
   const [hero, setHero] = useState<Hero | null>(null);
   const [hello, setHello] = useState("Learn");
+  const [createOpen, setCreateOpen] = useState(false);
 
   const searchParams = useSearchParams();
   const asked = searchParams.get("stream");
@@ -559,7 +561,11 @@ function LearnHome() {
           {config.progress && hero && badges.length > 0 && <ProgressStrip badges={badges} />}
 
           <section aria-labelledby="ai-course-h" className="ln-section">
-            <Link href="/learn/create" className="ln-card transition hover:border-gold">
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="ln-card w-full text-left transition hover:border-gold"
+            >
               <div className="flex items-center gap-3">
                 <span className="ph-icon-chip is-gold" aria-hidden>
                   <Sparkles size={20} />
@@ -577,7 +583,7 @@ function LearnHome() {
               <span className="ph-primary">
                 Start creating <ArrowRight size={18} aria-hidden />
               </span>
-            </Link>
+            </button>
           </section>
 
           <section aria-labelledby="levels-h" className="ln-section">
@@ -764,6 +770,14 @@ function LearnHome() {
           </section>
         </>
       )}
+
+      <LearnOneFormModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        api={api}
+        playHref={(id) => `/learn/play/${encodeURIComponent(id)}`}
+        onCourseReady={(id) => router.push(`/learn/play/${encodeURIComponent(id)}`)}
+      />
     </div>
   );
 }

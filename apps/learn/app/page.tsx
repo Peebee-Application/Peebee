@@ -1,5 +1,6 @@
 "use client";
 
+import { LearnOneFormModal } from "@peebee/shared/learn-one-form-studio";
 import { LearnThumb } from "@peebee/shared/learn-thumb";
 import {
   EDUCATION_STREAMS,
@@ -22,6 +23,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Accordion } from "../components/Accordion";
 import { isCourseOffline } from "../components/learn-studio/OfflineCourseManager";
@@ -61,7 +63,9 @@ export default function HomePage() {
  * schools in the main column; studio numbers, setup checklist and tools in the side column. Tablet and phone stack.
  */
 function HostedHome() {
+  const router = useRouter();
   const { user, activeStream, setActiveStream } = useLearnAuth();
+  const [createOpen, setCreateOpen] = useState(false);
   const [schools, setSchools] = useState<StudioSchool[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -134,9 +138,9 @@ function HostedHome() {
         title="Learn"
         actions={
           <div className="flex flex-wrap gap-2">
-            <ButtonLink href="/create" variant="primary">
+            <button type="button" onClick={() => setCreateOpen(true)} className="pv-button pv-button--primary">
               <Sparkles className="h-5 w-5" aria-hidden /> AI Course Studio
-            </ButtonLink>
+            </button>
             <ButtonLink href="/classroom" variant="secondary">
               <Radio className="h-5 w-5" aria-hidden /> Host a live class
             </ButtonLink>
@@ -169,9 +173,9 @@ function HostedHome() {
               </div>
             </div>
             <div className="pv-actions">
-              <ButtonLink href="/create" variant="primary">
+              <button type="button" onClick={() => setCreateOpen(true)} className="pv-button pv-button--primary">
                 <Sparkles className="h-5 w-5" aria-hidden /> Start creating
-              </ButtonLink>
+              </button>
             </div>
           </Card>
           {schools !== null && next && (
@@ -285,12 +289,22 @@ function HostedHome() {
           </ListRows>
         </div>
       </div>
+
+      <LearnOneFormModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        api={api}
+        playHref={(id) => `/play/${encodeURIComponent(id)}`}
+        onCourseReady={(id) => router.push(`/play/${encodeURIComponent(id)}`)}
+      />
     </div>
   );
 }
 
 function StandaloneHome() {
+  const router = useRouter();
   const { user, activeStream, setActiveStream } = useLearnAuth();
+  const [createOpen, setCreateOpen] = useState(false);
   const [createdCourses, setCreatedCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [enrolledCourses, setEnrolledCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [studioLoading, setStudioLoading] = useState(true);
@@ -398,9 +412,10 @@ function StandaloneHome() {
   return (
     <div className="space-y-6 pb-8">
       <section aria-labelledby="ai-course-card-heading">
-        <Link
-          href="/create"
-          className={`${cardCls} flex flex-col gap-4 p-5 transition hover:border-gold`}
+        <button
+          type="button"
+          onClick={() => setCreateOpen(true)}
+          className={`${cardCls} flex w-full flex-col gap-4 p-5 text-left transition hover:border-gold`}
         >
           <div className="flex items-start gap-3.5">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gold text-ink-gold" aria-hidden>
@@ -419,7 +434,7 @@ function StandaloneHome() {
             <span>Start creating</span>
             <ArrowRight className="h-4 w-4" aria-hidden />
           </span>
-        </Link>
+        </button>
       </section>
 
       {error && (
@@ -645,6 +660,14 @@ function StandaloneHome() {
           ))}
         </section>
       </section>
+
+      <LearnOneFormModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        api={api}
+        playHref={(id) => `/play/${encodeURIComponent(id)}`}
+        onCourseReady={(id) => router.push(`/play/${encodeURIComponent(id)}`)}
+      />
     </div>
   );
 }

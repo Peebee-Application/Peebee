@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Loader2, Mic, Square } from "lucide-react";
+import { ChevronRight, Loader2, Mic, Square, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LearnStudioCourseSummary, LearnStudioJobStatus } from "./ai/providers.js";
@@ -56,16 +56,20 @@ export function LearnOneFormStudio({
   autoStart = false,
   title = "Create a course",
   customerTitleOnly = false,
+  compact = false,
   playHref,
   onCourseReady,
+  onGeneratingChange,
 }: {
   api: LearnStudioApi;
   initialTopic?: string;
   autoStart?: boolean;
   title?: string;
   customerTitleOnly?: boolean;
+  compact?: boolean;
   playHref: (courseId: string) => string;
   onCourseReady: (courseId: string) => void;
+  onGeneratingChange?: (generating: boolean) => void;
 }) {
   const [topic, setTopic] = useState(initialTopic);
   const [courseId, setCourseId] = useState<string>("");
@@ -90,6 +94,10 @@ export function LearnOneFormStudio({
     onReadyRef.current = onCourseReady;
   }, [onCourseReady]);
 
+  useEffect(() => {
+    onGeneratingChange?.(generating);
+  }, [generating, onGeneratingChange]);
+
   // Smooth client-side progress tick while waiting on synchronous course generation
   useEffect(() => {
     if (!generating) return;
@@ -99,8 +107,9 @@ export function LearnOneFormStudio({
     return () => window.clearInterval(timer);
   }, [generating]);
 
-  // Load existing courses quietly in the background (rendered only if > 0)
+  // Load existing courses quietly in the background (full page mode only)
   useEffect(() => {
+    if (compact) return;
     let active = true;
     (async () => {
       try {
@@ -122,7 +131,7 @@ export function LearnOneFormStudio({
     return () => {
       active = false;
     };
-  }, [api]);
+  }, [api, compact]);
 
   // Stop speech recognition if component unmounts
   useEffect(() => {
@@ -251,12 +260,14 @@ export function LearnOneFormStudio({
     "rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] shadow-sm";
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 pb-8">
-      <header>
-        <h1 className={customerTitleOnly ? "page-title" : "text-2xl font-black text-ink sm:text-3xl"}>
-          {title}
-        </h1>
-      </header>
+    <div className={compact ? "space-y-3" : "mx-auto max-w-2xl space-y-6 pb-8"}>
+      {!compact && (
+        <header>
+          <h1 className={customerTitleOnly ? "page-title" : "text-2xl font-black text-ink sm:text-3xl"}>
+            {title}
+          </h1>
+        </header>
+      )}
 
       {error && (
         <div
@@ -268,7 +279,7 @@ export function LearnOneFormStudio({
       )}
 
       {generating ? (
-        <section className={`${cardCls} space-y-4 p-6`} aria-live="polite">
+        <section className={compact ? "space-y-4 py-2" : `${cardCls} space-y-4 p-6`} aria-live="polite">
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold/15 text-gold">
               <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
@@ -301,11 +312,12 @@ export function LearnOneFormStudio({
           </div>
         </section>
       ) : (
-        <form onSubmit={handleSubmit} className={`${cardCls} space-y-3 p-4 sm:p-5`}>
+        <form onSubmit={handleSubmit} className={compact ? "space-y-3" : `${cardCls} space-y-3 p-4 sm:p-5`}>
           <div className="field-box flex items-end gap-1 rounded-2xl border border-[var(--border-faint)] px-3 py-2">
             <textarea
               rows={3}
               value={topic}
+              autoFocus={compact}
               onChange={(e) => setTopic(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -344,7 +356,7 @@ export function LearnOneFormStudio({
         </form>
       )}
 
-      {!generating && courses.length > 0 && (
+      {!compact && !generating && courses.length > 0 && (
         <section aria-labelledby="recent-courses-h" className="space-y-3">
           <h2 id="recent-courses-h" className="text-lg font-extrabold text-ink">
             Your courses
@@ -371,6 +383,91 @@ export function LearnOneFormStudio({
           </div>
         </section>
       )}
+    </div>
+  );
+}
+
+export function LearnOneFormModal({
+  open,
+  onClose,
+  api,
+  playHref,
+  onCourseReady,
+  title = "Create a course",
+}: {
+  open: boolean;
+  onClose: () => void;
+  api: LearnStudioApi;
+  playHref: (courseId: string) => string;
+  onCourseReady: (courseId: string) => void;
+  title?: string;
+}) {
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, busy, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="learn-create-modal-title"
+      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/55 backdrop-blur-[2px] sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <style>{`
+        @keyframes pbSheetUp {
+          from { transform: translateY(100%); opacity: 0.6; }
+          to { transform: translateY(0); opacity: 1; }
+        }
+      `}</style>
+      <div
+        className="w-full max-w-xl rounded-t-[28px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[28px]"
+        style={{ animation: "pbSheetUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both" }}
+      >
+        <div className="mx-auto mb-3 h-1.5 w-11 rounded-full bg-[rgb(var(--surface-muted))]" aria-hidden />
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 id="learn-create-modal-title" className="text-lg font-extrabold text-ink">
+            {title}
+          </h2>
+          {!busy && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))] text-ink-500 transition hover:text-ink"
+            >
+              <X className="h-5 w-5" aria-hidden />
+            </button>
+          )}
+        </div>
+        <LearnOneFormStudio
+          api={api}
+          compact
+          playHref={playHref}
+          onGeneratingChange={setBusy}
+          onCourseReady={(id) => {
+            setBusy(false);
+            onClose();
+            onCourseReady(id);
+          }}
+        />
+      </div>
     </div>
   );
 }
