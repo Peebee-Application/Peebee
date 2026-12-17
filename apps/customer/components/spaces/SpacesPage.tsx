@@ -12,7 +12,7 @@ import { SPACE_PAGES } from "../../lib/nav-layout";
 import "./spaces.css";
 
 const subscribe = () => () => {};
-const getLive = () => !isCustomerUiPractice() && !isPracticeMode();
+const getAvailable = () => isCustomerUiPractice() || !isPracticeMode();
 
 const CATEGORY_META = [
   { Icon: BedDouble, hint: "Hours or nights" },
@@ -24,9 +24,9 @@ const CATEGORY_META = [
 export function SpacesPage({ category }: { category?: string }) {
   const menu = useHomeMenu();
   const page = SPACE_PAGES.find((p) => p.id === category);
-  const live = useSyncExternalStore(subscribe, getLive, () => false);
-  const enabled = useSpacesEnabled(menu.navigation.spacesEnabled && live);
-  const showStay = useStayCatalogueEnabled(page?.id === "stay" && menu.navigation.spacesEnabled && live);
+  const available = useSyncExternalStore(subscribe, getAvailable, () => false);
+  const enabled = useSpacesEnabled(menu.navigation.spacesEnabled && available);
+  const showStay = useStayCatalogueEnabled(page?.id === "stay" && menu.navigation.spacesEnabled && available);
   const isHub = !page && menu.navigation.spacesEnabled;
 
   return (
