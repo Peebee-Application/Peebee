@@ -34,7 +34,6 @@ import {
   Building2,
   BedDouble,
   Warehouse,
-  KeyRound,
   Home,
   ListChecks,
   Megaphone,
@@ -145,7 +144,7 @@ const staticSubmenuItems: Record<"shopping" | "food", MenuItem[]> = {
 /** Spotlight's row: the feed's filters, in place of the Home menu while the person is in Spotlight. */
 const SPOTLIGHT_ICON: Record<SpotlightFilter, LucideIcon> = { foryou: Flame, following: Heart, creators: Clapperboard, market: Store, learn: GraduationCap, other: Compass };
 const spotlightItems = (menu: HomeMenuSettings): MenuItem[] => SPOTLIGHT_FILTERS.map((f) => ({ id: `sp-${f.id}`, label: f.id === "foryou" ? menu.navigation.exploreLabel : f.label, icon: SPOTLIGHT_ICON[f.id], href: "/spotlight", spotlight: f.id }));
-const SPACE_ICONS = [BedDouble, Home, Building2, Warehouse, KeyRound];
+const SPACE_ICONS = [BedDouble, Home, Building2, Warehouse];
 const spaceItems: MenuItem[] = SPACE_PAGES.map((p, i) => ({ id: p.id, label: p.label, icon: SPACE_ICONS[i], href: `/spaces/${p.id}` }));
 
 /** Learn's row. Levels (Sprouts, Basics, Academy, Campus, Skills) are chosen on Discover. */

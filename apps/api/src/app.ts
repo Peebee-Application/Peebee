@@ -1,3 +1,4 @@
+import {spacesRoutes} from "./spaces/routes.js";
 import { identityRoutes } from "./identity/routes.js";
 import {securityRoutes} from "./security/routes.js";
 import { providerWorkspaceRoutes } from "./providers/routes.js";
@@ -383,6 +384,7 @@ app.route("/v1", liveRoutes);
 app.route("/v1", causesRoutes);
 app.route("/v1", channelsAdminRoutes);
 app.route("/v1/services-platform", servicesPlatformRoutes);
+app.route("/v1/spaces", spacesRoutes);
 app.route("/v1/stay", stayRoutes);
 app.route("/v1", phoneProofRoutes);
 app.route("/v1", merchantPortalRoutes);

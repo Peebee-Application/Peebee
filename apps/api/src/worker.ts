@@ -1,3 +1,4 @@
+import {sweepSpaces} from "./spaces/scheduled.js";
 import { cleanIdentity } from "./identity/routes.js";
 import app from "./app.js";
 import { setAiBinding, type AiBinding } from "./ai/binding.js";
@@ -197,6 +198,7 @@ export default {
         await runHeartbeat();
         if (isDaily && !d1BackoffActive()) {
           await runDailyRenewals();
+          await sweepSpaces();
         }
       })()
         .catch((error) => {

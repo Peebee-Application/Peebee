@@ -1,3 +1,4 @@
+import {stayGate} from "../spaces/config.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { STAY_AREAS, type HostStayListing, type StayListing, type StayListingInput } from "@peebee/shared";
@@ -45,7 +46,7 @@ stayRoutes.get("/listings", async c => {
   const area = c.req.query("area");
   const environment = await getPlatformEnvironment();
   const result = await db.execute({
-    sql: `SELECT id, data_json FROM stay_listings WHERE environment = ? AND status = 'published'
+    sql: `SELECT id, data_json FROM stay_listings WHERE environment = ? AND status = 'published' ${await stayGate()}
           ${area ? "AND json_extract(data_json, '$.area') = ?" : ""} ORDER BY created_at DESC, id DESC LIMIT 60`,
     args: area ? [environment, area] : [environment],
   });
@@ -56,7 +57,7 @@ stayRoutes.post("/listings/:id/quote", async c => {
   const selection = staySelectionSchema.safeParse(await c.req.json().catch(() => null));
   if (!selection.success) return c.json({ error: "invalid_stay", message: "Check your dates, times and guest count." }, 400);
   const row = (await db.execute({
-    sql: "SELECT id, data_json FROM stay_listings WHERE id = ? AND environment = ? AND status = 'published'",
+    sql: "SELECT id, data_json FROM stay_listings WHERE id = ? AND environment = ? AND status = 'published'" + await stayGate(),
     args: [c.req.param("id"), await getPlatformEnvironment()],
   })).rows[0] as unknown as ListingRow | undefined;
   if (!row) return c.json({ error: "stay_not_found", message: "This stay isn't available." }, 404);
