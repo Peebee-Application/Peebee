@@ -72,6 +72,7 @@ const base = process.env.SPACES_SMOKE_URL || "http://127.0.0.1:3018";
         .waitFor();
       await page.getByText("Details and availability").click();
       await page.getByText("Sign in to request").waitFor();
+      await page.getByRole("button", { name: "Open search spaces" }).click();
       await page
         .getByPlaceholder("Search neighbourhood or amenity")
         .fill("zzz");

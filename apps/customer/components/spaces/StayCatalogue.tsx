@@ -1,56 +1,170 @@
 "use client";
 
-import { BedDouble, Clock3, MapPin } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { STAY_AREAS, type HostStayListing, type StayArea, type StayBlock, type StayListing, type StayQuote, type StaySelection } from "@peebee/shared";
+import { BedDouble, Calendar, ChevronRight, Clock3, MapPin, Plus, ShieldCheck } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  STAY_AREAS,
+  type HostStayListing,
+  type StayArea,
+  type StayBlock,
+  type StayListing,
+  type StayQuote,
+  type StaySelection,
+} from "@peebee/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { useGuestAccess } from "../../lib/guest-access";
 import { api, errorMessage, getStoredToken } from "../../lib/api";
+import { useRegisterNavBack } from "../../lib/nav-primary-action";
 import { formatUgx } from "../../lib/order-display";
 import { rememberReturnTo } from "../../lib/return-to";
+import "./spaces.css";
 
-const field = "w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-sm";
-const primary = "min-h-11 rounded-full bg-gold px-4 py-2 text-sm font-bold text-ink-gold disabled:opacity-50";
-const secondary = "min-h-11 rounded-full border border-[var(--border-faint)] px-4 py-2 text-sm font-semibold";
 const ugx = formatUgx;
 
 export function StayCatalogue() {
   const [host, setHost] = useState(false);
   const [selected, setSelected] = useState<StayListing | null>(null);
   const [area, setArea] = useState("");
+  const [query, setQuery] = useState("");
   const [listings, setListings] = useState<StayListing[] | null>(null);
   const [error, setError] = useState("");
+
   useEffect(() => {
     let active = true;
-    api.stayListings(area).then(r => { if (active) setListings(r.listings); }).catch(e => { if (active) setError(errorMessage(e)); });
-    return () => { active = false; };
+    api
+      .stayListings(area)
+      .then((r) => {
+        if (active) setListings(r.listings);
+      })
+      .catch((e) => {
+        if (active) setError(errorMessage(e));
+      });
+    return () => {
+      active = false;
+    };
   }, [area]);
+
+  const areaTabs = useMemo(
+    () => [{ id: "", label: "All areas" }, ...STAY_AREAS.map((a) => ({ id: a, label: a }))],
+    [],
+  );
+
+  const visible = useMemo(() => {
+    if (!listings) return null;
+    const q = query.trim().toLowerCase();
+    if (!q) return listings;
+    return listings.filter((l) => `${l.title} ${l.area}`.toLowerCase().includes(q));
+  }, [listings, query]);
 
   if (host) return <HostStays close={() => setHost(false)} />;
   if (selected) return <StayDetail listing={selected} close={() => setSelected(null)} />;
-  return <div className="space-y-4">
-    <div className="home-card space-y-3">
-      <h2 className="text-lg font-bold">A few hours or a few nights</h2>
-      <p className="text-sm text-ink-500">Browse accommodation and check pricing in Uganda time. Online bookings are not open yet.</p>
-      <button className={secondary} onClick={() => setHost(true)}>Host a stay</button>
-    </div>
-    <label className="block space-y-1 text-sm font-semibold">Area
-      <select className={field} value={area} onChange={e => { setListings(null); setError(""); setArea(e.target.value); }}>
-        <option value="">All areas</option>{STAY_AREAS.map(a => <option key={a}>{a}</option>)}
-      </select>
-    </label>
-    {error ? <p role="alert" className="text-sm">{error}</p> : !listings ? <p role="status">Finding stays…</p> : listings.length === 0 ? <p className="text-sm text-ink-500">No stays listed in this area yet.</p> : (
-      <div className="grid gap-3 sm:grid-cols-2">
-        {listings.map(listing => <button className="home-card flex flex-col gap-2 text-left" key={listing.id} onClick={() => setSelected(listing)}>
-          <BedDouble className="text-gold" aria-hidden /><strong>{listing.title}</strong>
-          <span className="flex items-center gap-1 text-sm text-ink-500"><MapPin size={15} aria-hidden />{listing.area} · Up to {listing.capacity} guests</span>
-          {listing.hourlyUgx != null && <span className="text-sm">{ugx(listing.hourlyUgx)} / hour</span>}
-          {listing.nightlyUgx != null && <span className="text-sm">{ugx(listing.nightlyUgx)} / night</span>}
-        </button>)}
+
+  return (
+    <div className="sp-stack">
+      <FilterSearchDock>
+        <FilterSearchBar
+          tabs={areaTabs}
+          activeId={area}
+          onSelect={(next) => {
+            if (next !== area) {
+              setListings(null);
+              setError("");
+              setArea(next);
+            }
+          }}
+          query={query}
+          onQueryChange={setQuery}
+          placeholder="Search stays by area or title…"
+          ariaLabel="Stay areas"
+          searchAriaLabel="Search stays"
+        />
+      </FilterSearchDock>
+
+      <div className="sp-subbar">
+        <span>
+          {visible ? `${visible.length} ${visible.length === 1 ? "stay" : "stays"} available` : "Checking Uganda EAT pricing…"}
+        </span>
+        <button type="button" className="sp-btn-sm" onClick={() => setHost(true)}>
+          <Plus size={15} aria-hidden /> Host a stay
+        </button>
       </div>
-    )}
-  </div>;
+
+      {error ? (
+        <div role="alert" className="sp-banner sp-banner--danger">
+          {error}
+        </div>
+      ) : !visible ? (
+        <div role="status" className="sp-stack-sm">
+          <div className="ph-skeleton h-52" />
+          <div className="ph-skeleton h-52" />
+          <span className="sr-only">Finding stays…</span>
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="ph-empty">
+          <span className="ph-icon-chip">
+            <BedDouble size={22} aria-hidden />
+          </span>
+          <p className="text-sm text-ink-500">No stays listed in this area yet.</p>
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {visible.map((listing) => {
+            const hasHourly = listing.hourlyUgx != null;
+            const hasNightly = listing.nightlyUgx != null;
+            const modeBadge = hasHourly && hasNightly ? "Hourly & Overnight" : hasHourly ? "Hourly" : "Overnight";
+            return (
+              <button
+                type="button"
+                key={listing.id}
+                onClick={() => setSelected(listing)}
+                className="sp-card sp-card--flush sp-card-btn flex flex-col"
+              >
+                <div className="sp-photo-banner sp-photo-banner--stay">
+                  <div className="sp-photo-scrim" />
+                  <div className="sp-photo-top">
+                    <span className="sp-photo-chip">
+                      <ShieldCheck size={13} aria-hidden /> Verified
+                    </span>
+                    <span className="sp-photo-chip sp-photo-chip--gold">{modeBadge}</span>
+                  </div>
+                  <div className="sp-photo-bottom">
+                    <span className="sp-photo-loc">
+                      <MapPin size={14} aria-hidden /> {listing.area} · Up to {listing.capacity} guests
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-1 flex-col gap-2.5 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <strong className="text-[17px] font-bold leading-snug">{listing.title}</strong>
+                    <ChevronRight size={18} className="mt-0.5 shrink-0 text-ink-500" aria-hidden />
+                  </div>
+                  <p className="flex items-center gap-1.5 text-xs text-ink-500">
+                    <Clock3 size={14} aria-hidden /> Check-in {listing.checkIn} · Out {listing.checkOut} EAT
+                  </p>
+                  <div className="sp-divider mt-auto flex flex-wrap items-baseline justify-between gap-2 pt-2.5">
+                    {hasHourly ? (
+                      <span className="text-base font-bold">
+                        {ugx(listing.hourlyUgx!)} <small className="text-xs font-normal text-ink-500">/ hour</small>
+                      </span>
+                    ) : hasNightly ? (
+                      <span className="text-base font-bold">
+                        {ugx(listing.nightlyUgx!)} <small className="text-xs font-normal text-ink-500">/ night</small>
+                      </span>
+                    ) : null}
+                    {hasHourly && hasNightly && (
+                      <span className="text-xs font-semibold text-ink-500">{ugx(listing.nightlyUgx!)} / night</span>
+                    )}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function StayDetail({ listing, close }: { listing: StayListing; close: () => void }) {
@@ -58,6 +172,7 @@ function StayDetail({ listing, close }: { listing: StayListing; close: () => voi
   const [quote, setQuote] = useState<{ quote: StayQuote; selection: StaySelection; key: string } | null>(null);
   const [checkoutEnabled, setCheckoutEnabled] = useState(false);
   const [reserving, setReserving] = useState(false);
+  const [pickedExtras, setPickedExtras] = useState<number[]>([]);
   const reserveInFlight = useRef(false);
   const router = useRouter();
   const { openGate } = useGuestAccess();
@@ -65,73 +180,260 @@ function StayDetail({ listing, close }: { listing: StayListing; close: () => voi
   const [loading, setLoading] = useState(false);
   const [today] = useState(() => new Date(Date.now() + 3 * 3_600_000).toISOString().slice(0, 10));
 
+  useRegisterNavBack(true, close);
+
   useEffect(() => {
     let active = true;
-    api.stayCheckoutCapabilities().then(r => { if (active) setCheckoutEnabled(r.checkoutReviewEnabled); }).catch(() => {});
-    return () => { active = false; };
+    api
+      .stayCheckoutCapabilities()
+      .then((r) => {
+        if (active) setCheckoutEnabled(r.checkoutReviewEnabled);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function reserve() {
     if (!quote || !checkoutEnabled || reserveInFlight.current || !openGate({ returnTo: "/spaces/stay" })) return;
-    reserveInFlight.current = true; setReserving(true); setError("");
+    reserveInFlight.current = true;
+    setReserving(true);
+    setError("");
     try {
       const { checkout } = await api.createStayCheckout(listing.id, {
-        requestKey: quote.key, selection: quote.selection, acceptedAmountUgx: quote.quote.totalUgx,
+        requestKey: quote.key,
+        selection: quote.selection,
+        acceptedAmountUgx: quote.quote.totalUgx,
       });
       router.push(`/orders/${encodeURIComponent(checkout.id)}/pay`);
-    } catch (err) { setError(errorMessage(err)); }
-    finally { reserveInFlight.current = false; setReserving(false); }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      reserveInFlight.current = false;
+      setReserving(false);
+    }
   }
 
   async function price(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    setQuote(null); setError(""); setLoading(true);
+    setQuote(null);
+    setError("");
+    setLoading(true);
     try {
       const selection: StaySelection = {
-        mode, arrival: String(data.get("arrival")), departure: String(data.get("departure") ?? data.get("arrival")),
+        mode,
+        arrival: String(data.get("arrival")),
+        departure: String(data.get("departure") ?? data.get("arrival")),
         time: mode === "hourly" ? String(data.get("time")) : undefined,
         hours: mode === "hourly" ? Number(data.get("hours")) : undefined,
-        guests: Number(data.get("guests")), extras: data.getAll("extras").map(Number),
+        guests: Number(data.get("guests")),
+        extras: pickedExtras,
       };
       const result = await api.stayQuote(listing.id, selection);
       setQuote({ quote: result.quote, selection, key: crypto.randomUUID() });
-    } catch (e) { setError(errorMessage(e)); } finally { setLoading(false); }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
   }
 
-  return <div className="space-y-4">
-    <button className={secondary} onClick={close}>All stays</button>
-    <div className="home-card space-y-2"><h2 className="text-xl font-bold">{listing.title}</h2>
-      <p className="text-sm text-ink-500">{listing.area} · Exact arrival details are private.</p>
-      <p className="flex items-center gap-2 text-sm"><Clock3 size={17} aria-hidden /> Overnight check-in {listing.checkIn} · Check-out {listing.checkOut} EAT</p>
+  const eligibleExtras = listing.extras
+    .map((extra, index) => ({ extra, index }))
+    .filter(({ extra }) => (extra.unit !== "hour" || mode === "hourly") && (extra.unit !== "night" || mode === "nightly"));
+
+  return (
+    <div className="sp-stack">
+      <div className="sp-subbar">
+        <button type="button" className="sp-btn-sm" onClick={close}>
+          All stays
+        </button>
+        <span className="sp-pill sp-pill--green">
+          <ShieldCheck size={13} aria-hidden /> Verified stay
+        </span>
+      </div>
+
+      <div className="sp-card sp-card--flush">
+        <div className="sp-photo-banner sp-photo-banner--stay">
+          <div className="sp-photo-scrim" />
+          <div className="sp-photo-top">
+            <span className="sp-photo-chip">
+              <MapPin size={13} aria-hidden /> {listing.area}
+            </span>
+            <span className="sp-photo-chip">Up to {listing.capacity} guests</span>
+          </div>
+          <div className="sp-photo-bottom">
+            <h2 className="text-xl font-bold text-white">{listing.title}</h2>
+          </div>
+        </div>
+        <div className="sp-stack-sm p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <Clock3 size={16} className="shrink-0 text-gold" aria-hidden />
+            Overnight check-in {listing.checkIn} · Check-out {listing.checkOut} EAT
+          </p>
+          <p className="text-xs text-ink-500">Exact arrival details are shared privately after booking.</p>
+        </div>
+      </div>
+
+      {listing.hourlyUgx != null && listing.nightlyUgx != null && (
+        <div className="filter-bar">
+          <button
+            type="button"
+            aria-pressed={mode === "hourly"}
+            disabled={loading || reserving}
+            onClick={() => {
+              setMode("hourly");
+              setPickedExtras([]);
+              setQuote(null);
+              setError("");
+            }}
+          >
+            By the hour
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === "nightly"}
+            disabled={loading || reserving}
+            onClick={() => {
+              setMode("nightly");
+              setPickedExtras([]);
+              setQuote(null);
+              setError("");
+            }}
+          >
+            Overnight
+          </button>
+        </div>
+      )}
+
+      <form
+        key={mode}
+        onSubmit={price}
+        onChange={() => {
+          setQuote(null);
+          setError("");
+        }}
+        className="sp-card sp-card--pad sp-stack-sm"
+      >
+        <fieldset disabled={loading || reserving} className="grid gap-3 sm:grid-cols-2">
+          <label className="sp-label">
+            Arrival date
+            <input name="arrival" type="date" min={today} required className="sp-field" />
+          </label>
+          {mode === "hourly" ? (
+            <>
+              <label className="sp-label">
+                Start time (EAT)
+                <input name="time" type="time" required className="sp-field" />
+              </label>
+              <label className="sp-label">
+                Hours
+                <input
+                  name="hours"
+                  type="number"
+                  min={listing.minimumHours}
+                  max={24}
+                  defaultValue={listing.minimumHours}
+                  required
+                  className="sp-field"
+                />
+              </label>
+            </>
+          ) : (
+            <label className="sp-label">
+              Departure date
+              <input name="departure" type="date" min={today} required className="sp-field" />
+            </label>
+          )}
+          <label className="sp-label">
+            Guests
+            <input
+              name="guests"
+              type="number"
+              min={1}
+              max={listing.capacity}
+              defaultValue={1}
+              required
+              className="sp-field"
+            />
+          </label>
+        </fieldset>
+
+        {eligibleExtras.length > 0 && (
+          <div className="sp-stack-sm pt-1">
+            <span className="text-xs font-semibold text-ink-500">Optional extras</span>
+            {eligibleExtras.map(({ extra, index }) => {
+              const on = pickedExtras.includes(index);
+              return (
+                <button
+                  key={index}
+                  type="button"
+                  aria-pressed={on}
+                  disabled={loading || reserving}
+                  className="sp-choice"
+                  onClick={() => {
+                    setQuote(null);
+                    setError("");
+                    setPickedExtras((cur) => (cur.includes(index) ? cur.filter((x) => x !== index) : [...cur, index]));
+                  }}
+                >
+                  <div>
+                    <div className="text-sm font-bold">{extra.label}</div>
+                    <div className="text-xs text-ink-500">Per {extra.unit}</div>
+                  </div>
+                  <span className="text-sm font-bold">+ {ugx(extra.priceUgx)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <button className="ph-primary" disabled={loading || reserving}>
+          {loading ? "Checking…" : "Check availability and price"}
+        </button>
+      </form>
+
+      {error && (
+        <div role="alert" className="sp-banner sp-banner--danger">
+          {error}
+        </div>
+      )}
+
+      {quote && (
+        <div className="sp-card sp-card--pad sp-stack-sm" role="status">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-lg font-bold">Price estimate</h3>
+            <span className="sp-pill sp-pill--green">Available</span>
+          </div>
+          <div className="space-y-2 text-sm">
+            {quote.quote.lines.map((line, index) => (
+              <p key={index} className="flex justify-between gap-3">
+                <span className="text-ink-500">{line.label}</span>
+                <span>{ugx(line.amountUgx)}</span>
+              </p>
+            ))}
+            <p className="sp-divider flex justify-between gap-3 pt-2.5 text-base font-bold">
+              <span>Total</span>
+              <span>{ugx(quote.quote.totalUgx)}</span>
+            </p>
+          </div>
+          <p className="text-xs text-ink-500">No reservation was made and no payment was taken.</p>
+          {checkoutEnabled && (
+            <button
+              className="ph-primary"
+              type="button"
+              onClick={() => void reserve()}
+              disabled={reserving}
+            >
+              {reserving ? "Holding this time…" : "Continue to checkout review"}
+            </button>
+          )}
+        </div>
+      )}
     </div>
-    {listing.hourlyUgx != null && listing.nightlyUgx != null && <div className="filter-bar">
-      <button aria-pressed={mode === "hourly"} disabled={loading || reserving} onClick={() => { setMode("hourly"); setQuote(null); setError(""); }}>By the hour</button>
-      <button aria-pressed={mode === "nightly"} disabled={loading || reserving} onClick={() => { setMode("nightly"); setQuote(null); setError(""); }}>Overnight</button>
-    </div>}
-    <form key={mode} onSubmit={price} onChange={() => { setQuote(null); setError(""); }} className="home-card space-y-3">
-      <fieldset disabled={loading || reserving} className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm">Arrival date <input name="arrival" type="date" min={today} required className={field} /></label>
-        {mode === "hourly" ? <>
-          <label className="text-sm">Start time (EAT) <input name="time" type="time" required className={field} /></label>
-          <label className="text-sm">Hours <input name="hours" type="number" min={listing.minimumHours} max={24} defaultValue={listing.minimumHours} required className={field} /></label>
-        </> : <label className="text-sm">Departure date <input name="departure" type="date" min={today} required className={field} /></label>}
-        <label className="text-sm">Guests <input name="guests" type="number" min={1} max={listing.capacity} defaultValue={1} required className={field} /></label>
-        {listing.extras.map((extra, index) => (extra.unit !== "hour" || mode === "hourly") && (extra.unit !== "night" || mode === "nightly") ? (
-          <label key={index} className="flex items-center gap-2 text-sm"><input type="checkbox" name="extras" value={index} />{extra.label} · {ugx(extra.priceUgx)} / {extra.unit}</label>
-        ) : null)}
-      </fieldset>
-      <button className={primary} disabled={loading || reserving}>{loading ? "Checking…" : "Check availability and price"}</button>
-    </form>
-    {error && <p role="alert" className="text-sm">{error}</p>}
-    {quote && <div className="home-card space-y-2" role="status">
-      <h3 className="font-bold">Price estimate</h3>
-      {quote.quote.lines.map((line, index) => <p key={index} className="flex justify-between gap-3 text-sm"><span>{line.label}</span><span>{ugx(line.amountUgx)}</span></p>)}
-      <p className="flex justify-between gap-3 font-bold"><span>Total</span>{ugx(quote.quote.totalUgx)}</p>
-      <p className="text-sm text-ink-500">No reservation was made and no payment was taken.</p>
-      {checkoutEnabled && <button className={primary} type="button" onClick={() => void reserve()} disabled={reserving}>{reserving ? "Holding this time…" : "Continue to checkout review"}</button>}
-    </div>}
-  </div>;
+  );
 }
 
 function HostStays({ close }: { close: () => void }) {
@@ -142,11 +444,26 @@ function HostStays({ close }: { close: () => void }) {
   const [feeBps, setFeeBps] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const signedIn = Boolean(getStoredToken());
+
+  useRegisterNavBack(!calendar, close);
+
   useEffect(() => {
     if (!signedIn) return;
     let active = true;
-    api.stayHostListings().then(data => { if (active) { setMine(data.listings); setFeeBps(data.hostFeeBps); } }).catch(e => { if (active) setError(errorMessage(e)); });
-    return () => { active = false; };
+    api
+      .stayHostListings()
+      .then((data) => {
+        if (active) {
+          setMine(data.listings);
+          setFeeBps(data.hostFeeBps);
+        }
+      })
+      .catch((e) => {
+        if (active) setError(errorMessage(e));
+      });
+    return () => {
+      active = false;
+    };
   }, [signedIn]);
 
   async function save(e: FormEvent<HTMLFormElement>) {
@@ -154,106 +471,287 @@ function HostStays({ close }: { close: () => void }) {
     const form = e.currentTarget;
     const data = new FormData(form);
     const read = (key: string) => String(data.get(key) ?? "");
-    setSaved(""); setError(""); setBusy(true);
+    setSaved("");
+    setError("");
+    setBusy(true);
     try {
       const { listing, ratePreview } = await api.createStayListing({
-        title: read("title"), area: read("area") as StayArea, capacity: Number(read("capacity")),
-        hourlyUgx: read("hourly") ? Number(read("hourly")) : null, nightlyUgx: read("nightly") ? Number(read("nightly")) : null,
-        minimumHours: Number(read("minimumHours")), checkIn: read("checkIn"), checkOut: read("checkOut"),
-        bufferMinutes: Number(read("buffer")), weeklyDiscountPercent: Number(read("weekly")), monthlyDiscountPercent: Number(read("monthly")),
+        title: read("title"),
+        area: read("area") as StayArea,
+        capacity: Number(read("capacity")),
+        hourlyUgx: read("hourly") ? Number(read("hourly")) : null,
+        nightlyUgx: read("nightly") ? Number(read("nightly")) : null,
+        minimumHours: Number(read("minimumHours")),
+        checkIn: read("checkIn"),
+        checkOut: read("checkOut"),
+        bufferMinutes: Number(read("buffer")),
+        weeklyDiscountPercent: Number(read("weekly")),
+        monthlyDiscountPercent: Number(read("monthly")),
         extras: read("extra") ? [{ label: read("extra"), unit: "booking", priceUgx: Number(read("extraPrice")) }] : [],
         arrivalInstructions: read("instructions"),
       });
-      setMine(current => [listing, ...current]); form.reset(); setFeeBps(ratePreview.hostFeeBps);
-      setSaved(`Draft saved for review. On the base ${ratePreview.unit} rate, Peebee’s fee is ${ugx(ratePreview.feeUgx)} and your share before any taxes is ${ugx(ratePreview.hostNetUgx)}.`);
-    } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+      setMine((current) => [listing, ...current]);
+      form.reset();
+      setFeeBps(ratePreview.hostFeeBps);
+      setSaved(
+        `Draft saved for review. On the base ${ratePreview.unit} rate, Peebee’s fee is ${ugx(ratePreview.feeUgx)} and your share before any taxes is ${ugx(ratePreview.hostNetUgx)}.`,
+      );
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (calendar) return <HostCalendar listing={calendar} close={() => setCalendar(null)} />;
-  return <div className="space-y-4">
-    <button className={secondary} onClick={close}>All stays</button>
-    {!signedIn ? <div className="home-card"><Link className="font-bold underline" href="/login" onClick={() => rememberReturnTo("/spaces/stay")}>Sign in to list a stay</Link></div> : <>
-      <form className="home-card space-y-3" onSubmit={save}>
-        <h2 className="text-lg font-bold">List your space</h2>
-        <p className="text-sm text-ink-500">Save the listing for review. Don’t put phone numbers or exact addresses in the title or extra name.</p>
-        {feeBps != null && <p className="text-sm text-ink-500">Current host-only Peebee fee: {feeBps / 100}%.</p>}
-        <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
-          <label className="text-sm">Listing title <input name="title" className={field} required maxLength={70} /></label>
-          <label className="text-sm">Area <select name="area" className={field}>{STAY_AREAS.map(area => <option key={area}>{area}</option>)}</select></label>
-          {([
-            ["capacity", "Guest capacity", 1, 50, 2], ["hourly", "Hourly rate (UGX)", 1, 10_000_000, undefined],
-            ["nightly", "Nightly rate (UGX)", 1, 10_000_000, undefined], ["minimumHours", "Minimum hours", 1, 24, 3],
-            ["buffer", "Turnaround (minutes)", 0, 1440, 60], ["weekly", "Weekly discount (%)", 0, 99, 0], ["monthly", "Monthly discount (%)", 0, 99, 0],
-          ] as const).map(([name, label, min, max, value]) => (
-            <label key={name} className="text-sm">{label}<input className={field} type="number" name={name} min={min} max={max} defaultValue={value} required={value !== undefined} /></label>
-          ))}
-          <label className="text-sm">Check-in time (EAT) <input className={field} name="checkIn" type="time" defaultValue="14:00" required /></label>
-          <label className="text-sm">Check-out time (EAT) <input className={field} name="checkOut" type="time" defaultValue="11:00" required /></label>
-          <label className="text-sm">Optional extra <input className={field} name="extra" maxLength={70} placeholder="e.g. Cleaning" /></label>
-          <label className="text-sm">Extra price per booking (UGX) <input className={field} name="extraPrice" type="number" min={1} max={10_000_000} /></label>
-          <label className="text-sm sm:col-span-2">Private arrival instructions <textarea className={field} name="instructions" required minLength={5} maxLength={1200} /></label>
-        </fieldset>
-        <button className={primary} disabled={busy}>{busy ? "Saving…" : "Save listing for review"}</button>
-        {saved && <p role="status" className="text-sm">{saved}</p>}
-      </form>
-      {mine.length > 0 && <div className="home-card space-y-2"><h2 className="font-bold">Your listings</h2>
-        {mine.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{item.title} · {item.status === "draft" ? "Awaiting review" : "Published"}</span><button className={secondary} onClick={() => setCalendar(item)}>Calendar</button></div>)}
-      </div>}
-    </>}
-    {error && <p role="alert" className="text-sm">{error}</p>}
-  </div>;
+
+  return (
+    <div className="sp-stack">
+      <div className="sp-subbar">
+        <button type="button" className="sp-btn-sm" onClick={close}>
+          All stays
+        </button>
+        {feeBps != null && <span className="sp-pill sp-pill--gold">Host fee {feeBps / 100}%</span>}
+      </div>
+
+      {!signedIn ? (
+        <div className="ph-empty">
+          <span className="ph-icon-chip">
+            <BedDouble size={22} aria-hidden />
+          </span>
+          <p className="text-sm text-ink-500">Sign in to list your stay and manage availability.</p>
+          <Link className="ph-primary" href="/login" onClick={() => rememberReturnTo("/spaces/stay")}>
+            Sign in to list a stay
+          </Link>
+        </div>
+      ) : (
+        <>
+          {mine.length > 0 && (
+            <div className="sp-stack-sm">
+              <h2 className="ph-section-title">Your listings</h2>
+              <ul className="ph-list-rows">
+                {mine.map((item) => (
+                  <li key={item.id} className="flex items-center gap-3 p-3.5">
+                    <span className="ph-icon-chip">
+                      <BedDouble size={20} aria-hidden />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <strong className="block truncate text-[16px] font-semibold">{item.title}</strong>
+                      <span className={`sp-pill mt-1 ${item.status === "draft" ? "sp-pill--gold" : "sp-pill--green"}`}>
+                        {item.status === "draft" ? "Awaiting review" : "Published"}
+                      </span>
+                    </div>
+                    <button type="button" className="sp-btn-sm" onClick={() => setCalendar(item)}>
+                      <Calendar size={15} aria-hidden /> Calendar
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <form className="sp-card sp-card--pad sp-stack-sm" onSubmit={save}>
+            <h2 className="text-lg font-bold">List your space</h2>
+            <p className="text-sm text-ink-500">
+              Save the listing for review. Don’t put phone numbers or exact addresses in the title or extra name.
+            </p>
+            <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
+              <label className="sp-label">
+                Listing title
+                <input name="title" className="sp-field" required maxLength={70} />
+              </label>
+              <label className="sp-label">
+                Area
+                <select name="area" className="sp-field">
+                  {STAY_AREAS.map((a) => (
+                    <option key={a}>{a}</option>
+                  ))}
+                </select>
+              </label>
+              {(
+                [
+                  ["capacity", "Guest capacity", 1, 50, 2],
+                  ["hourly", "Hourly rate (UGX)", 1, 10_000_000, undefined],
+                  ["nightly", "Nightly rate (UGX)", 1, 10_000_000, undefined],
+                  ["minimumHours", "Minimum hours", 1, 24, 3],
+                  ["buffer", "Turnaround (minutes)", 0, 1440, 60],
+                  ["weekly", "Weekly discount (%)", 0, 99, 0],
+                  ["monthly", "Monthly discount (%)", 0, 99, 0],
+                ] as const
+              ).map(([name, label, min, max, value]) => (
+                <label key={name} className="sp-label">
+                  {label}
+                  <input
+                    className="sp-field"
+                    type="number"
+                    name={name}
+                    min={min}
+                    max={max}
+                    defaultValue={value}
+                    required={value !== undefined}
+                  />
+                </label>
+              ))}
+              <label className="sp-label">
+                Check-in time (EAT)
+                <input className="sp-field" name="checkIn" type="time" defaultValue="14:00" required />
+              </label>
+              <label className="sp-label">
+                Check-out time (EAT)
+                <input className="sp-field" name="checkOut" type="time" defaultValue="11:00" required />
+              </label>
+              <label className="sp-label">
+                Optional extra
+                <input className="sp-field" name="extra" maxLength={70} placeholder="e.g. Cleaning" />
+              </label>
+              <label className="sp-label">
+                Extra price per booking (UGX)
+                <input className="sp-field" name="extraPrice" type="number" min={1} max={10_000_000} />
+              </label>
+              <label className="sp-label sm:col-span-2">
+                Private arrival instructions
+                <textarea className="sp-field" name="instructions" required minLength={5} maxLength={1200} rows={3} />
+              </label>
+            </fieldset>
+            <button className="ph-primary" disabled={busy}>
+              {busy ? "Saving…" : "Save listing for review"}
+            </button>
+            {saved && (
+              <div role="status" className="sp-banner sp-banner--green">
+                {saved}
+              </div>
+            )}
+          </form>
+        </>
+      )}
+
+      {error && (
+        <div role="alert" className="sp-banner sp-banner--danger">
+          {error}
+        </div>
+      )}
+    </div>
+  );
 }
 
-const eat = new Intl.DateTimeFormat("en-UG", { timeZone: "Africa/Kampala", dateStyle: "medium", timeStyle: "short" });
+const eat = new Intl.DateTimeFormat("en-UG", {
+  timeZone: "Africa/Kampala",
+  dateStyle: "medium",
+  timeStyle: "short",
+});
 
 function HostCalendar({ listing, close }: { listing: HostStayListing; close: () => void }) {
   const [blocks, setBlocks] = useState<StayBlock[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useRegisterNavBack(true, close);
+
   useEffect(() => {
     let active = true;
-    api.stayHostBlocks(listing.id).then(r => { if (active) setBlocks(r.blocks); }).catch(e => { if (active) setError(errorMessage(e)); });
-    return () => { active = false; };
+    api
+      .stayHostBlocks(listing.id)
+      .then((r) => {
+        if (active) setBlocks(r.blocks);
+      })
+      .catch((e) => {
+        if (active) setError(errorMessage(e));
+      });
+    return () => {
+      active = false;
+    };
   }, [listing.id]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setError(""); setBusy(true);
+    event.preventDefault();
+    setError("");
+    setBusy(true);
     const form = event.currentTarget;
     const data = new FormData(form);
     try {
       const { block } = await api.addStayHostBlock(listing.id, {
-        startDate: String(data.get("startDate")), startTime: String(data.get("startTime")),
-        endDate: String(data.get("endDate")), endTime: String(data.get("endTime")),
+        startDate: String(data.get("startDate")),
+        startTime: String(data.get("startTime")),
+        endDate: String(data.get("endDate")),
+        endTime: String(data.get("endTime")),
       });
-      setBlocks(current => [...current, block].sort((a, b) => a.startsAt - b.startsAt));
+      setBlocks((current) => [...current, block].sort((a, b) => a.startsAt - b.startsAt));
       form.reset();
-    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function unblock(id: string) {
-    setError(""); setBusy(true);
+    setError("");
+    setBusy(true);
     try {
       await api.removeStayHostBlock(listing.id, id);
-      setBlocks(current => current.filter(item => item.id !== id));
-    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+      setBlocks((current) => current.filter((item) => item.id !== id));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
-  return <div className="space-y-4">
-    <button className={secondary} onClick={close}>Your listings</button>
-    <form onSubmit={save} className="home-card space-y-3">
-      <h2 className="text-lg font-bold">{listing.title} calendar</h2>
-      <p className="text-sm text-ink-500">Blocks apply to both hourly and overnight stays. All times are EAT.</p>
-      <fieldset disabled={busy} className="grid grid-cols-2 gap-3">
-        <label className="text-sm">Start date <input type="date" name="startDate" className={field} required /></label>
-        <label className="text-sm">Start time <input type="time" name="startTime" className={field} required /></label>
-        <label className="text-sm">End date <input type="date" name="endDate" className={field} required /></label>
-        <label className="text-sm">End time <input type="time" name="endTime" className={field} required /></label>
-      </fieldset>
-      <button className={primary} disabled={busy}>Block this time</button>
-    </form>
-    {blocks.map(b => <div className="home-card flex flex-wrap items-center justify-between gap-2 text-sm" key={b.id}>
-      <span>{eat.format(b.startsAt)} to {eat.format(b.endsAt)}</span><button className={secondary} disabled={busy} onClick={() => void unblock(b.id)}>Remove block</button>
-    </div>)}
-    {error && <p role="alert" className="text-sm">{error}</p>}
-  </div>;
+  return (
+    <div className="sp-stack">
+      <div className="sp-subbar">
+        <button type="button" className="sp-btn-sm" onClick={close}>
+          Your listings
+        </button>
+        <span className="sp-pill sp-pill--muted">EAT timezone</span>
+      </div>
+
+      <form onSubmit={save} className="sp-card sp-card--pad sp-stack-sm">
+        <h2 className="text-lg font-bold">{listing.title} calendar</h2>
+        <p className="text-sm text-ink-500">Blocks apply to both hourly and overnight stays. All times are EAT.</p>
+        <fieldset disabled={busy} className="grid grid-cols-2 gap-3">
+          <label className="sp-label">
+            Start date
+            <input type="date" name="startDate" className="sp-field" required />
+          </label>
+          <label className="sp-label">
+            Start time
+            <input type="time" name="startTime" className="sp-field" required />
+          </label>
+          <label className="sp-label">
+            End date
+            <input type="date" name="endDate" className="sp-field" required />
+          </label>
+          <label className="sp-label">
+            End time
+            <input type="time" name="endTime" className="sp-field" required />
+          </label>
+        </fieldset>
+        <button className="ph-primary" disabled={busy}>
+          Block this time
+        </button>
+      </form>
+
+      {blocks.length > 0 && (
+        <ul className="ph-list-rows">
+          {blocks.map((b) => (
+            <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-sm">
+              <span className="font-medium">
+                {eat.format(b.startsAt)} to {eat.format(b.endsAt)}
+              </span>
+              <button type="button" className="sp-btn-sm" disabled={busy} onClick={() => void unblock(b.id)}>
+                Remove block
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {error && (
+        <div role="alert" className="sp-banner sp-banner--danger">
+          {error}
+        </div>
+      )}
+    </div>
+  );
 }

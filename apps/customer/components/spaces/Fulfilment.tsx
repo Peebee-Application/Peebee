@@ -1,29 +1,37 @@
 "use client";
 
+import { Package, Truck } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { Reservation, WorkService } from "@peebee/shared";
 import { api, errorMessage } from "../../lib/api";
 import { formatUgx } from "../../lib/order-display";
-
-const button = "inline-flex items-center justify-center rounded-full border border-[var(--border-faint)] px-4 py-2 font-semibold";
+import "./spaces.css";
 
 export function MoveInKit({ booking }: { booking: Reservation }) {
   const kitLabel = (booking.detail.kit || "starter").replaceAll("_", " ");
   const productId = booking.detail.kit_product;
 
   return (
-    <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
-      <p className="text-sm font-semibold">Move-in kit · {kitLabel}</p>
-      {productId ? (
-        <Link className={button} href={`/product/${encodeURIComponent(productId)}`}>
-          Order {kitLabel} kit
-        </Link>
-      ) : (
-        <p className="text-xs text-ink-500">
-          This starter kit is not currently mapped to an active Marketplace item.
-        </p>
-      )}
+    <div className="sp-card sp-card--pad sp-stack-sm">
+      <div className="flex items-center gap-3">
+        <span className="ph-icon-chip">
+          <Package size={20} aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold capitalize">Move-in kit · {kitLabel}</p>
+          {!productId && (
+            <p className="text-xs text-ink-500">
+              This starter kit is not currently mapped to an active Marketplace item.
+            </p>
+          )}
+        </div>
+        {productId && (
+          <Link className="sp-btn-sm sp-btn-sm--gold" href={`/product/${encodeURIComponent(productId)}`}>
+            Order {kitLabel} kit
+          </Link>
+        )}
+      </div>
     </div>
   );
 }
@@ -67,23 +75,25 @@ export function StoragePickup({ booking }: { booking: Reservation }) {
 
   if (jobId) {
     return (
-      <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
-        <p className="text-sm font-semibold">
-          Vetted storage pickup · {jobStatus || "booked"}
-        </p>
-        <Link className={button} href={`/services/work/${encodeURIComponent(jobId)}`}>
-          Open pickup job
-        </Link>
+      <div className="sp-card sp-card--pad">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="ph-icon-chip">
+            <Truck size={20} aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold">Vetted storage pickup</p>
+            <span className="sp-pill sp-pill--green mt-1 capitalize">{jobStatus || "booked"}</span>
+          </div>
+          <Link className="sp-btn-sm" href={`/services/work/${encodeURIComponent(jobId)}`}>
+            Open pickup job
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (!serviceId) {
-    return (
-      <p className="text-xs text-ink-500">
-        Vetted storage pickup is currently unavailable.
-      </p>
-    );
+    return <p className="text-xs text-ink-500">Vetted storage pickup is currently unavailable.</p>;
   }
 
   const expectedCharge = service
@@ -122,18 +132,27 @@ export function StoragePickup({ booking }: { booking: Reservation }) {
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="space-y-3 rounded-xl border border-[var(--border-faint)] p-3">
-      <p className="text-sm font-semibold">Request vetted storage pickup</p>
+    <form onSubmit={(e) => void submit(e)} className="sp-card sp-card--pad sp-stack-sm">
+      <div className="flex items-center gap-3">
+        <span className="ph-icon-chip">
+          <Truck size={20} aria-hidden />
+        </span>
+        <div>
+          <p className="text-sm font-bold">Request vetted storage pickup</p>
+          {service && (
+            <p className="text-xs text-ink-500">
+              {service.name} · {formatUgx(expectedCharge)}
+            </p>
+          )}
+        </div>
+      </div>
       {loading && <p className="text-xs text-ink-500">Loading pickup service…</p>}
       {!loading && !service && !error && (
         <p className="text-xs text-ink-500">Pickup service is not currently available.</p>
       )}
       {service && (
         <>
-          <p className="text-xs text-ink-500">
-            {service.name} · {formatUgx(expectedCharge)}
-          </p>
-          <label className="block space-y-1 text-sm">
+          <label className="sp-label">
             <span>Destination</span>
             <input
               type="text"
@@ -143,18 +162,18 @@ export function StoragePickup({ booking }: { booking: Reservation }) {
               value={destination}
               onChange={(e) => setDestination(e.target.value)}
               placeholder="Delivery area or landmark (no phone numbers)"
-              className="w-full rounded-xl p-2"
+              className="sp-field"
             />
           </label>
-          <button type="submit" disabled={busy} className={button}>
+          <button type="submit" disabled={busy} className="sp-btn-sm sp-btn-sm--gold self-start">
             {busy ? "Booking pickup…" : `Book pickup · ${formatUgx(expectedCharge)}`}
           </button>
         </>
       )}
       {error && (
-        <p role="alert" className="text-xs">
+        <div role="alert" className="sp-banner sp-banner--danger">
           {error}
-        </p>
+        </div>
       )}
     </form>
   );
