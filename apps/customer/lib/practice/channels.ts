@@ -72,7 +72,11 @@ export function createChannelsSimulation() {
     if (path === "/v1/creator/move-to-wallet") return json({ walletBalanceUgx: 2040000, movedUgx: body.amountUgx });
     if (/\/tiers(?:\/|$)/.test(path)) { if (method === "POST") tiers.push({ ...tiers[0], ...body, id: id("tier") }); return json({ tiers, tier: tiers.at(-1) }); }
     if (path === "/v1/creator/causes" || path === "/v1/public/causes") {
-      if (method === "POST") { const cause = { ...sampleCause(), ...body, id: id("cause"), slug: id("cause"), status: "draft" }; causes.push(cause); return json({ cause }); }
+      if (method === "POST") {
+        const days = Number(body.days ?? 30) || 30;
+        const cause: CauseView = { ...sampleCause(), ...body, id: id("cause"), slug: id("cause"), status: "draft", coverUrl: null, beneficiary: typeof body.beneficiary === "string" && body.beneficiary ? body.beneficiary : null, goalUgx: Number(body.goalUgx ?? 0), raisedUgx: 0, percent: 0, donorCount: 0, daysLeft: days, endsAt: new Date(Date.now() + days * 86400000).toISOString(), publishedAt: null, updates: [], donors: [], releasedUgx: 0, refundedUgx: 0, releasableUgx: 0 };
+        causes.push(cause); return json({ cause });
+      }
       return json({ causes });
     }
     const causeMatch = /^\/v1\/(public|creator)\/causes\/([^/]+)(?:\/(donate|updates|submit|close|release))?$/.exec(path);
