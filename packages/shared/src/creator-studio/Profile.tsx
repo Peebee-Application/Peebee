@@ -1,14 +1,16 @@
 "use client";
 
 import type { VideoProviderOption } from "../index.js";
-import { Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { Avatar } from "./display.js";
+import { BadgeCheck, Camera, Check, ImageIcon, ImagePlus, Plus, Trash2, Video } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { OpenChannel } from "./OpenChannel.js";
-import { Button, Card, Notice, TextArea, TextField } from "./ui.js";
+import { CsArea, CsField, CsLoading, CsNotice } from "./kit.js";
 import { useMyChannel } from "./useMyChannel.js";
-import { useStudio } from "./runtime.js";
+import { useStudio, useStudioNavAction } from "./runtime.js";
 import { friendlyErrorMessage as errorMessage } from "../api-client.js";
+
+const PICTURE_TYPES = "image/jpeg,image/png,image/webp";
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
 
 function VideoAccounts() {
   const { api } = useStudio();
@@ -21,13 +23,15 @@ function VideoAccounts() {
   useEffect(load, []);
   if (!providers || providers.length === 0) return null;
   return (
-    <Card title="Your video accounts" hint="Already host videos on Cloudinary, Mux, Bunny or Cloudflare? Connect the account to upload there or bring videos into Peebee. Only the video comes across: Peebee shows its own ads and you earn your share here.">
+    <section className="cs-card">
+      <h2 className="cs-h"><span className="cs-h-ico"><Video aria-hidden /></span>Your video accounts</h2>
+      <p className="cs-muted">Connect Cloudinary, Mux, Bunny or Cloudflare to upload there or bring videos into Peebee.</p>
       {providers.map((p) => (
-        <div key={p.key} className="space-y-3 rounded-2xl bg-[rgb(var(--surface-muted))] p-4">
-          <div className="flex items-center justify-between gap-3">
-            <div><p className="text-sm font-bold text-ink">{p.displayName}</p><p className="text-xs text-ink-500">{p.byo.connected ? "Connected" : "Not connected"}</p></div>
-            {p.byo.connected && <button type="button" aria-label={`Disconnect ${p.displayName}`} onClick={async () => { if (window.confirm(`Disconnect ${p.displayName}? Videos already added keep working.`)) { await api.disconnectVideoAccount(p.key).catch(() => undefined); load(); } }} className="text-ink-500"><Trash2 className="h-4 w-4" /></button>}
-            <Button variant="plain" onClick={() => { setOpen(open === p.key ? null : p.key); setValues({}); setMsg(null); }} className="!min-h-10 !px-4 !text-xs">{open === p.key ? "Close" : p.byo.connected ? "Update keys" : "Connect"}</Button>
+        <div key={p.key} className="cs-acct">
+          <div className="cs-acct-top">
+            <div><b>{p.displayName}</b><small>{p.byo.connected ? "Connected" : "Not connected"}</small></div>
+            {p.byo.connected && <button type="button" aria-label={`Disconnect ${p.displayName}`} onClick={async () => { if (window.confirm(`Disconnect ${p.displayName}? Videos already added keep working.`)) { await api.disconnectVideoAccount(p.key).catch(() => undefined); load(); } }} className="cs-ico cs-ico--danger"><Trash2 aria-hidden /></button>}
+            <button type="button" onClick={() => { setOpen(open === p.key ? null : p.key); setValues({}); setMsg(null); }} className="cs-btn cs-btn--sm">{open === p.key ? "Close" : p.byo.connected ? "Update keys" : "Connect"}</button>
           </div>
           {open === p.key && (
             <form className="space-y-3" onSubmit={async (e) => {
@@ -45,20 +49,21 @@ function VideoAccounts() {
                 setBusy(false);
               }
             }}>
-              <p className="text-xs text-ink-500">Your keys are checked with {p.displayName}, then stored encrypted. Peebee never shows them again.</p>
+              <p className="cs-muted">Keys are checked with {p.displayName}, then stored encrypted.</p>
               {p.byo.fields.map((f) => (
-                <TextField key={f.key} id={`va-${p.key}-${f.key}`} label={`${f.label}${f.set ? " (saved)" : ""}`} type={f.secret ? "password" : "text"} autoComplete="off" value={values[f.key] ?? ""} onChange={(v) => setValues((s) => ({ ...s, [f.key]: v }))} placeholder={f.set ? "Leave blank to keep" : f.placeholder} hint={f.helpText} required={f.required && !f.set} />
+                <CsField key={f.key} id={`va-${p.key}-${f.key}`} label={`${f.label}${f.set ? " (saved)" : ""}`} type={f.secret ? "password" : "text"} autoComplete="off" value={values[f.key] ?? ""} onChange={(v) => setValues((s) => ({ ...s, [f.key]: v }))} placeholder={f.set ? "Leave blank to keep" : f.placeholder} hint={f.helpText} required={f.required && !f.set} />
               ))}
-              <Button type="submit" disabled={busy} className="w-full">{busy ? "Checking…" : "Save and check"}</Button>
+              <button type="submit" disabled={busy} className="cs-btn cs-btn--gold cs-full">{busy ? "Checking…" : "Save and check"}</button>
             </form>
           )}
         </div>
       ))}
-      {msg && <Notice tone={msg.ok ? "ok" : "error"}>{msg.text}</Notice>}
-    </Card>
+      {msg && <CsNotice tone={msg.ok ? "ok" : "error"}>{msg.text}</CsNotice>}
+    </section>
   );
 }
 
+/** Channel profile: a charcoal banner and picture card, then the details form. "Save changes" is the bottom-nav action. */
 export default function ProfilePage() {
   const { api, uploadPicture } = useStudio();
   const { channel, config, loading, reload } = useMyChannel();
@@ -73,6 +78,7 @@ export default function ProfilePage() {
   const [links, setLinks] = useState<Array<{ label: string; url: string }>>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     if (!channel) return;
@@ -80,7 +86,9 @@ export default function ProfilePage() {
     setAvatarUrl(channel.avatarUrl); setBannerUrl(channel.bannerUrl); setLinks(channel.links);
   }, [channel]);
 
-  if (loading) return <div className="p-8 text-center text-sm text-ink-500" aria-busy="true">Loading…</div>;
+  const inNav = useStudioNavAction(!loading && channel ? { label: busy ? "Saving…" : "Save changes", icon: Check, busy, disabled: busy, onClick: () => formRef.current?.requestSubmit() } : null);
+
+  if (loading) return <CsLoading />;
   if (!channel) return config ? <OpenChannel config={config} onOpened={reload} /> : null;
 
   async function pick(kind: "avatar" | "banner", file: File | undefined) {
@@ -108,38 +116,52 @@ export default function ProfilePage() {
     }
   }
 
+  const maxLinks = config?.maxLinks ?? 0;
+
   return (
-    <div className="space-y-4">
+    <div className="cs">
       <h1 className="page-title">Profile</h1>
-      <form onSubmit={save}>
-        <Card>
-          <div className="flex items-center gap-4">
-            <Avatar name={displayName || "?"} url={avatarUrl} size={72} />
-            <div className="flex flex-col gap-2">
-              <label className="cursor-pointer rounded-full bg-[rgb(var(--surface-muted))] px-4 py-2 text-xs font-bold text-ink">Change picture<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => void pick("avatar", e.target.files?.[0])} /></label>
-              <label className="cursor-pointer rounded-full bg-[rgb(var(--surface-muted))] px-4 py-2 text-xs font-bold text-ink">{bannerUrl ? "Change banner" : "Add a banner"}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => void pick("banner", e.target.files?.[0])} /></label>
-            </div>
+      <section className="cs-hero cs-prof" aria-label="Banner and picture">
+        <label className={bannerUrl ? "cs-prof-banner has-img" : "cs-prof-banner"}>
+          {bannerUrl && /* eslint-disable-next-line @next/next/no-img-element */ <img src={bannerUrl} alt="" />}
+          <span className="inline-flex items-center gap-2"><ImagePlus aria-hidden />{bannerUrl ? "Change banner" : "Add a banner"}</span>
+          <input type="file" accept={PICTURE_TYPES} className="sr-only-cs" onChange={(e) => void pick("banner", e.target.files?.[0])} />
+        </label>
+        <div className="cs-prof-id">
+          <label className="cs-prof-av" aria-label="Change picture">
+            {avatarUrl ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={avatarUrl} alt="" /> : initials(displayName || channel.displayName)}
+            <span className="cs-prof-cam"><Camera aria-hidden /></span>
+            <input type="file" accept={PICTURE_TYPES} className="sr-only-cs" onChange={(e) => void pick("avatar", e.target.files?.[0])} />
+          </label>
+          <div className="cs-prof-copy">
+            <b>{displayName || channel.displayName}{channel.verified && <BadgeCheck aria-label="Verified" />}</b>
+            <small>${handle || channel.handle}</small>
           </div>
-          {bannerUrl && /* eslint-disable-next-line @next/next/no-img-element */ <img src={bannerUrl} alt="Banner" className="h-24 w-full rounded-2xl object-cover" />}
-          <TextField id="pf-name" label="Channel name" value={displayName} onChange={setDisplayName} maxLength={60} required />
-          <TextField id="pf-handle" label="Handle" value={handle} onChange={(v) => setHandle(v.toLowerCase().replace(/[^a-z0-9._]/g, ""))} maxLength={config?.handle?.max ?? 30} hint={`peebee.online/c/${handle}`} />
-          <TextArea id="pf-bio" label="About" value={bio} onChange={setBio} rows={3} maxLength={config?.maxBioChars ?? 300} />
-          <TextField id="pf-cat" label="Category (optional)" value={category} onChange={setCategory} maxLength={40} placeholder="Cooking, music, farming…" />
-          {(config?.maxLinks ?? 0) > 0 && (
+        </div>
+        <label className="cs-prof-btn"><ImageIcon aria-hidden />Change picture<input type="file" accept={PICTURE_TYPES} className="sr-only-cs" onChange={(e) => void pick("avatar", e.target.files?.[0])} /></label>
+      </section>
+
+      <form ref={formRef} onSubmit={save} className="cs-card cs-prof-form">
+        <CsField id="pf-name" label="Channel name" value={displayName} onChange={setDisplayName} maxLength={60} required />
+        <CsField id="pf-handle" label="Handle" prefix="@" value={handle} onChange={(v) => setHandle(v.toLowerCase().replace(/[^a-z0-9._]/g, ""))} maxLength={config?.handle?.max ?? 30} hint={`peebee.online/c/${handle}`} />
+        <CsArea id="pf-bio" label="About" value={bio} onChange={setBio} rows={2} maxLength={config?.maxBioChars ?? 300} />
+        <CsField id="pf-cat" label="Category (optional)" value={category} onChange={setCategory} maxLength={40} placeholder="Cooking, music, farming…" />
+        {maxLinks > 0 && (
+          <div className="cs-field">
+            <span className="cs-label">Links</span>
             <div className="space-y-2">
-              <p className="text-xs font-bold text-ink-500">Links</p>
               {links.map((l, i) => (
-                <div key={i} className="flex items-end gap-2">
-                  <div className="min-w-0 flex-1 space-y-2"><TextField id={`pf-l${i}`} label="Address (https)" value={l.url} onChange={(v) => setLinks((p) => p.map((x, j) => (j === i ? { ...x, url: v } : x)))} placeholder="https://…" /></div>
-                  <button type="button" aria-label="Remove link" onClick={() => setLinks((p) => p.filter((_, j) => j !== i))} className="mb-3 text-ink-500"><Trash2 className="h-4 w-4" /></button>
+                <div key={i} className="cs-link">
+                  <span className="cs-box"><input id={`pf-l${i}`} aria-label="Link address (https)" value={l.url} onChange={(e) => setLinks((p) => p.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} placeholder="https://…" /></span>
+                  <button type="button" aria-label="Remove link" onClick={() => setLinks((p) => p.filter((_, j) => j !== i))} className="cs-ico cs-ico--danger"><Trash2 aria-hidden /></button>
                 </div>
               ))}
-              {links.length < (config?.maxLinks ?? 0) && <Button variant="plain" onClick={() => setLinks((p) => [...p, { label: "", url: "" }])} className="!min-h-10 !text-xs"><Plus className="mr-1 inline h-4 w-4" aria-hidden />Add a link</Button>}
+              {links.length < maxLinks && <button type="button" onClick={() => setLinks((p) => [...p, { label: "", url: "" }])} className="cs-btn cs-full"><Plus aria-hidden />Add a link</button>}
             </div>
-          )}
-          {msg && <Notice tone={msg.ok ? "ok" : "error"}>{msg.text}</Notice>}
-          <Button type="submit" disabled={busy} className="w-full">{busy ? "Saving…" : "Save profile"}</Button>
-        </Card>
+          </div>
+        )}
+        {msg && <CsNotice tone={msg.ok ? "ok" : "error"}>{msg.text}</CsNotice>}
+        {!inNav && <button type="submit" disabled={busy} className="cs-btn cs-btn--gold cs-full"><Check aria-hidden />{busy ? "Saving…" : "Save changes"}</button>}
       </form>
       <VideoAccounts />
     </div>
