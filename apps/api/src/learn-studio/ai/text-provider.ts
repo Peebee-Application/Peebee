@@ -136,8 +136,13 @@ export class SwappableTextProvider implements TextProvider {
               { role: "user", content: prompt },
             ],
             max_tokens: 4096,
-          })) as { response?: string };
-          rawText = res.response ?? "";
+          })) as { response?: unknown };
+          rawText =
+            typeof res.response === "string"
+              ? res.response
+              : res.response
+                ? JSON.stringify(res.response)
+                : "";
         }
       } else if (this.name === "groq-llama-3.3-70b" && process.env.GROQ_API_KEY) {
         const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
