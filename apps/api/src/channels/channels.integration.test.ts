@@ -681,3 +681,36 @@ test("admin: overview, channel controls and the activity log", async () => {
   const actions = log.rows.map((r) => String(r.action));
   for (const a of ["channels.config.update", "channels.channel.suspended", "channels.channel.active", "channels.channel.badge"]) assert.ok(actions.includes(a), a);
 });
+
+test("causes: Clarion quick giving amounts from Admin, picked by the creator, shown on the give screen", async () => {
+  const w = await world();
+  await openChannel(w);
+  await w.configure(w.admin, { causes: { enabled: true, requireApproval: false } });
+  const cfg = (await w.call("/channels/config")).json;
+  assert.deepEqual(cfg.quickGiving, { amounts: [5000, 10000, 25000, 50000, 100000], maxPerCall: 5 });
+  assert.equal((await w.call("/admin/channels/quick-giving", { method: "PUT", token: w.creator, body: { maxPerCall: 3, amounts: [] } })).status, 403);
+  assert.equal((await w.call("/admin/channels/quick-giving", { method: "PUT", token: w.admin, body: { maxPerCall: 3, amounts: [{ amountUgx: 1, active: true }] } })).status, 400);
+  const saved = await w.call("/admin/channels/quick-giving", { method: "PUT", token: w.admin, body: { maxPerCall: 3, amounts: [{ amountUgx: 20000, active: true }, { amountUgx: 5000, active: true }, { amountUgx: 50000, active: true }, { amountUgx: 75000, active: true }, { amountUgx: 250000, active: false }] } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  assert.deepEqual((await w.call("/admin/channels/quick-giving", { token: w.admin })).json.quickGiving.amounts.map((a: Json) => a.amountUgx), [5000, 20000, 50000, 75000, 250000]);
+  assert.deepEqual((await w.call("/channels/me", { token: w.creator })).json.config.quickGiving, { amounts: [5000, 20000, 50000, 75000], maxPerCall: 3 });
+
+  const body = { title: "Desks for Katabi school", story: "Forty pupils share ten desks. New desks let every child sit and write properly in class.", goalUgx: 1_000_000, days: 30 };
+  const mk = (extra: Json) => w.call("/creator/causes", { token: w.creator, body: { ...body, ...extra } });
+  assert.equal((await mk({ quickGivingAmounts: [5000, 20000, 50000, 75000] })).json.error, "invalid_quick_giving", "more than the max");
+  assert.equal((await mk({ quickGivingAmounts: [250000] })).json.error, "invalid_quick_giving", "switched off in Admin");
+  const plain = (await mk({})).json.cause;
+  assert.deepEqual(plain.quickGivingAmounts, []);
+  assert.deepEqual(plain.givingAmounts, [5000, 20000, 50000], "no pick: Admin's amounts, up to the max");
+  const picked = (await mk({ quickGivingAmounts: [50000, 20000] })).json.cause;
+  assert.deepEqual(picked.quickGivingAmounts, [20000, 50000]);
+  assert.deepEqual(picked.givingAmounts, [20000, 50000]);
+  await w.call(`/creator/causes/${picked.id}/submit`, { token: w.creator });
+  assert.deepEqual((await w.call(`/public/causes/${picked.slug}`)).json.cause.givingAmounts, [20000, 50000]);
+  const edited = await w.call(`/creator/causes/${picked.id}`, { method: "PATCH", token: w.creator, body: { quickGivingAmounts: [75000] } });
+  assert.deepEqual(edited.json.cause.quickGivingAmounts, [75000]);
+  assert.equal(edited.json.cause.status, "live", "quick giving amounts never send a live cause back to review");
+  const cleared = await w.call(`/creator/causes/${picked.id}`, { method: "PATCH", token: w.creator, body: { quickGivingAmounts: [] } });
+  assert.deepEqual(cleared.json.cause.givingAmounts, [5000, 20000, 50000]);
+});
+

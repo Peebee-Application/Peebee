@@ -12,6 +12,7 @@ import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-p
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { BottomDrawer } from "../BottomDrawer";
 import { GoldBar } from "./ClarionCards";
+import { CreatorQuickGivingPicker, useQuickGiving } from "./QuickGive";
 
 export const CAMPAIGN_NEW = "/clarion/campaigns/new";
 export const CAMPAIGN_MINE = "/clarion/campaigns/mine";
@@ -71,6 +72,8 @@ export function ClarionCampaignCreate() {
   const [beneficiary, setBeneficiary] = useState("");
   const [goal, setGoal] = useState("");
   const [days, setDays] = useState(30);
+  const quickGiving = useQuickGiving();
+  const [quickPick, setQuickPick] = useState<number[]>([]);
   const [mode, setMode] = useState<"keep" | "all_or_nothing">(rules?.defaultFundingMode ?? "keep");
   const [cover, setCover] = useState<{ path: string; url: string } | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -100,7 +103,7 @@ export function ClarionCampaignCreate() {
     setBusy(true);
     setError(null);
     try {
-      const created = await api.createCause({ title: title.trim(), story: story.trim(), beneficiary: beneficiary.trim() || undefined, goalUgx: Number(goal), days, fundingMode: mode, ...(cover?.path ? { coverPath: cover.path } : {}) });
+      const created = await api.createCause({ title: title.trim(), story: story.trim(), beneficiary: beneficiary.trim() || undefined, goalUgx: Number(goal), days, fundingMode: mode, quickGivingAmounts: quickPick.filter(a => quickGiving.amounts.includes(a)).slice(0, quickGiving.maxPerCall), ...(cover?.path ? { coverPath: cover.path } : {}) });
       let cause = created.cause;
       try { cause = (await api.submitCause(cause.id)).cause; } catch { /* stays a draft; the campaign screen offers to send it */ }
       if (cover && !cover.path) { try { sessionStorage.setItem(`${KEEP_CREATED}:${cause.id}`, cover.url); } catch { /* preview only */ } }
@@ -139,6 +142,8 @@ export function ClarionCampaignCreate() {
           {(dayChoices.length ? dayChoices : [days]).map(d => <button key={d} type="button" aria-pressed={d === days} onClick={() => setDays(d)}>{d}</button>)}
         </div>
       </div>
+
+      <CreatorQuickGivingPicker options={quickGiving.amounts} max={quickGiving.maxPerCall} value={quickPick} onChange={setQuickPick} />
 
       {rules?.allowAllOrNothing && (
         <div className="clr-panel space-y-3">
@@ -293,13 +298,15 @@ function EditCampaign({ cause, onDone }: { cause: CauseView; onDone: () => void 
   const [story, setStory] = useState(cause.story);
   const [beneficiary, setBeneficiary] = useState(cause.beneficiary ?? "");
   const [goal, setGoal] = useState(cause.goalUgx);
+  const quickGiving = useQuickGiving();
+  const [quickPick, setQuickPick] = useState<number[]>(() => cause.quickGivingAmounts ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    try { await api.updateCause(cause.id, { title: title.trim(), story: story.trim(), beneficiary: beneficiary.trim() || undefined, goalUgx: goal }); onDone(); }
+    try { await api.updateCause(cause.id, { title: title.trim(), story: story.trim(), beneficiary: beneficiary.trim() || undefined, goalUgx: goal, quickGivingAmounts: quickPick.filter(a => quickGiving.amounts.includes(a)).slice(0, quickGiving.maxPerCall) }); onDone(); }
     catch (err) { setError(friendlyErrorMessage(err)); setBusy(false); }
   }
   useRegisterNavPrimaryAction({ tone: "gold", label: busy ? "Saving…" : "Save", disabled: busy, onClick: () => form.current?.requestSubmit() }, 3);
@@ -312,6 +319,7 @@ function EditCampaign({ cause, onDone }: { cause: CauseView; onDone: () => void 
         <label className="clr-label"><span>Who is it for? <small>optional</small></span><input className="clr-field" value={beneficiary} onChange={e => setBeneficiary(e.target.value)} maxLength={120} /></label>
         <label className="clr-label">Goal (UGX)<input className="clr-field" type="number" inputMode="numeric" value={goal} onChange={e => setGoal(Number(e.target.value))} required /></label>
       </div>
+      <CreatorQuickGivingPicker options={quickGiving.amounts} max={quickGiving.maxPerCall} value={quickPick} onChange={setQuickPick} />
       {cause.status === "live" && <p className="clr-note"><ShieldCheck size={16} aria-hidden /> Changes go back for approval before they show again.</p>}
       {error && <p role="alert" className="clr-note clr-note--error">{error}</p>}
     </form>

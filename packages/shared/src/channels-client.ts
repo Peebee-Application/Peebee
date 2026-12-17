@@ -2,6 +2,7 @@
  * Typed calls for Channels: channels, posts, the shared Spotlight feed, memberships, tips, creator
  * money and verification, causes, rewards, and the Admin queues. Mirrors apps/api/src/channels.
  */
+import type { QuickGivingConfig, QuickGivingPublic } from "./clarion-quick-giving.js";
 import type { ChannelsConfig } from "./channels-config.js";
 import type { AttachedItem, AttachmentCategory, AttachmentRef, StreamAttachmentRules } from "./stream-attachments.js";
 
@@ -42,6 +43,8 @@ export type ChannelsPublicConfig = {
   rewards?: { enabled: boolean; minCashoutPoints: number };
   /** Attach to stream rules. */
   attachments?: StreamAttachmentRules;
+  /** Clarion quick giving: Admin's switched-on UGX amounts and how many one call may show. */
+  quickGiving?: QuickGivingPublic;
 };
 
 export type ChannelView = {
@@ -85,9 +88,13 @@ export type CauseView = {
   updates: Array<{ id: string; body: string; createdAt: string }>;
   donors: Array<{ name: string; amountUgx: number; message: string | null; createdAt: string }>;
   rejectionReason?: string | null; releasedUgx?: number; refundedUgx?: number; releasableUgx?: number;
+  /** The creator's own quick giving pick (empty when they left it to Admin's amounts). */
+  quickGivingAmounts?: number[];
+  /** The amounts the give screen shows for this call. */
+  givingAmounts?: number[];
 };
 
-export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string };
+export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string; quickGivingAmounts?: number[] };
 
 export type DonateInput = { amountUgx: number; tipUgx?: number; name?: string; anonymous?: boolean; message?: string; method: "wallet" | "momo"; msisdn?: string };
 
@@ -185,6 +192,8 @@ export function channelsMethods(request: Request) {
     setLiveAttachments(liveId: string, items: AttachmentRef[]) { return send<{ attachments: AttachedItem[] }>("PUT", `/v1/live/${enc(liveId)}/attachments`, { items }); },
     adminStreamAttachmentRules() { return request<{ rules: StreamAttachmentRules }>("/v1/admin/channels/attachments"); },
     adminSaveStreamAttachmentRules(rules: Partial<StreamAttachmentRules>) { return send<{ rules: StreamAttachmentRules }>("PUT", "/v1/admin/channels/attachments", rules); },
+    adminQuickGiving() { return request<{ quickGiving: QuickGivingConfig }>("/v1/admin/channels/quick-giving"); },
+    adminSaveQuickGiving(quickGiving: QuickGivingConfig) { return send<{ quickGiving: QuickGivingConfig }>("PUT", "/v1/admin/channels/quick-giving", quickGiving); },
     liveMine() { return request<{ live: LiveHostView | null; streams: Array<{ id: string; title: string | null; mine: boolean }> }>("/v1/live/mine"); },
     liveState(id: string, after = 0, beat = false) { return request<LiveState>(`/v1/live/${enc(id)}/state${q({ after: after || undefined, beat: beat ? 1 : undefined })}`); },
     liveComment(id: string, body: string) { return send<{ id: number }>("POST", `/v1/live/${enc(id)}/comments`, { body }); },

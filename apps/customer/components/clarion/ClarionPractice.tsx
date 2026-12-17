@@ -14,13 +14,13 @@ import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { useClarionSingleView } from "./clarion-single-view";
 import { circleCardProps, DsLaPractice } from "./DsLaPractice";
 import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, type DemoAction, type DemoListing } from "./clarion-practice-data";
+import { givingAmountsFor, QuickGiveSheet, useQuickGiving } from "./QuickGive";
 
-const AMOUNTS = [5_000, 10_000, 25_000];
 const money = (amount: number) => `UGX ${amount.toLocaleString("en-UG")}`;
 const noun = { projects: "Project", campaigns: "Campaign", petitions: "Petition", groups: "Group", dsla: "Circle" } as const;
 const startLabel = (id: ClarionSection) => `Start a ${noun[id]}`;
 type Responses = Partial<Record<string, Partial<Record<DemoAction, number>>>>;
-type Pending = { section: ClarionSection; open?: string; create?: boolean } | null;
+type Pending = { section: ClarionSection; open?: string; create?: boolean; give?: boolean } | null;
 
 const matches = (query: string, ...fields: (string | undefined)[]) => {
   const q = query.trim().toLowerCase();
@@ -43,11 +43,14 @@ export function ClarionPractice({ section, onHome, query }: { section: ClarionSe
   const [groups, setGroups] = useState<DsLaGroup[]>(initialGroups);
   const [pending, setPending] = useState<Pending>(null);
   // An item attached to a stream links here with ?open=<id>, straight to its detail.
-  const openParam = useSearchParams().get("open");
+  // Its Give button adds &give=1, which opens the Give sheet straight away.
+  const params = useSearchParams();
+  const openParam = params.get("open");
+  const giveParam = params.get("give") === "1";
   const [seenOpen, setSeenOpen] = useState<string | null>(null);
   if (openParam !== seenOpen) {
     setSeenOpen(openParam);
-    if (openParam && DEMO_LISTINGS.some(item => item.id === openParam && item.section === section)) setPending({ section, open: openParam });
+    if (openParam && DEMO_LISTINGS.some(item => item.id === openParam && item.section === section)) setPending({ section, open: openParam, give: giveParam });
   }
   const [startSheet, setStartSheet] = useState(false);
 
@@ -76,7 +79,7 @@ export function ClarionPractice({ section, onHome, query }: { section: ClarionSe
       ) : section === "dsla" ? (
         <DsLaPractice key={`dsla-${take?.open ?? ""}-${take?.create ? 1 : 0}`} groups={groups} setGroups={setGroups} query={query} initialId={take?.open} initialCreating={take?.create} />
       ) : (
-        <PracticeSection key={`${section}-${take?.open ?? ""}-${take?.create ? 1 : 0}`} {...{ section, responses, setResponses, published, setPublished, query }} initialOpen={take?.open} initialCreating={take?.create} />
+        <PracticeSection key={`${section}-${take?.open ?? ""}-${take?.create ? 1 : 0}`} {...{ section, responses, setResponses, published, setPublished, query }} initialOpen={take?.open} initialCreating={take?.create} initialGive={take?.give} />
       )}
       <BottomDrawer isOpen={startSheet} onClose={() => setStartSheet(false)} title="Start something new">
         <div className="clr-start-grid">
@@ -123,7 +126,7 @@ function ClarionPracticeHome({ query, responses, published, groups, open }: { qu
   );
 }
 
-function PracticeSection({ section, responses, setResponses, published, setPublished, query, initialOpen, initialCreating }: {
+function PracticeSection({ section, responses, setResponses, published, setPublished, query, initialOpen, initialCreating, initialGive }: {
   section: Exclude<ClarionSection, "dsla">;
   responses: Responses;
   setResponses: Dispatch<SetStateAction<Responses>>;
@@ -132,13 +135,14 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   query: string;
   initialOpen?: string;
   initialCreating?: boolean;
+  initialGive?: boolean;
 }) {
   const review = useClarionPracticeReview();
+  const quickGiving = useQuickGiving();
   const router = useRouter();
   const all = [...published, ...DEMO_LISTINGS];
   const [opened, setOpened] = useState<DemoListing | null>(() => all.find(item => item.id === initialOpen) ?? null);
-  const [action, setAction] = useState<DemoAction | null>(null);
-  const [amount, setAmount] = useState(10_000);
+  const [action, setAction] = useState<DemoAction | null>(() => initialGive && all.some(item => item.id === initialOpen && item.actions.includes("give") && !responses[item.id]?.give) ? "give" : null);
   const [feedback, setFeedback] = useState("");
   const [creating, setCreating] = useState(!!initialCreating);
   useClarionSingleView(!!opened || creating);
@@ -146,7 +150,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   const template = templates[0] ?? null;
 
   function browse() { setOpened(null); setAction(null); setFeedback(""); setCreating(false); }
-  function open(listing: DemoListing) { setOpened(listing); setAction(null); setAmount(10_000); setFeedback(""); window.scrollTo?.({ top: 0 }); }
+  function open(listing: DemoListing) { setOpened(listing); setAction(null); setFeedback(""); window.scrollTo?.({ top: 0 }); }
 
   function record(kind: DemoAction, value: number) {
     if (!opened) return;
@@ -160,13 +164,19 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     if (!opened || responses[opened.id]?.[kind]) return;
     setFeedback("");
     if (kind === "give") {
-      if (action !== "give") { setAction("give"); return; }
-      review({ type: "payment", name: opened.title, purpose: opened.section === "campaigns" ? "Campaign donation" : "Project donation", amount, onConfirm: () => record("give", amount) });
+      setAction("give");
     } else if (kind === "paid") {
       review({ type: "payment", name: opened.title, purpose: "First month of membership", amount: opened.fee ?? 10_000, onConfirm: () => record("paid", 1) });
     } else if (kind === "sign") {
       review({ type: "signature", name: opened.title, description: opened.summary, onConfirm: () => record("sign", 1) });
     } else record(kind, 1);
+  }
+
+  // The Give sheet's button: confirm the payment, then count the gift.
+  function giveAmount(value: number) {
+    if (!opened) return;
+    setAction(null);
+    review({ type: "payment", name: opened.title, purpose: opened.section === "campaigns" ? "Campaign donation" : "Project donation", amount: value, onConfirm: () => record("give", value) });
   }
 
   function publish() {
@@ -186,8 +196,8 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     creating ? { tone: "gold", label: "Publish", sublabel: template ? `New ${noun[section].toLowerCase()}` : undefined, icon: Send, disabled: !template, onClick: publish }
       : opened ? main ? {
         tone: "gold",
-        label: main === "give" && action === "give" ? "Continue" : main === "paid" ? "Join" : DEMO_ACTIONS[main].label,
-        detail: main === "give" && action === "give" ? money(amount) : main === "paid" ? `${money(opened.fee ?? 10_000)} / month` : undefined,
+        label: main === "paid" ? "Join" : DEMO_ACTIONS[main].label,
+        detail: main === "paid" ? `${money(opened.fee ?? 10_000)} / month` : undefined,
         icon: main === "give" ? HandHeart : main === "join" || main === "paid" ? UsersRound : main === "rsvp" ? CalendarClock : undefined,
         onClick: () => run(main),
       } : { tone: "gold", label: done ?? "Done", disabled: true, onClick: () => {} }
@@ -202,8 +212,14 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     </section>
   );
 
-  if (opened) return <ListingDetail listing={opened} responses={responses[opened.id]} action={action} amount={amount} setAmount={setAmount} feedback={feedback}
-    secondary={pendingActions.filter(kind => kind !== main)} run={run} />;
+  if (opened) return (
+    <>
+      <ListingDetail listing={opened} responses={responses[opened.id]} action={action} feedback={feedback} secondary={pendingActions.filter(kind => kind !== main)} run={run} />
+      <QuickGiveSheet key={opened.id} open={action === "give"} onClose={() => setAction(null)} onGive={giveAmount}
+        cause={{ title: opened.title, image: opened.image, raisedUgx: (opened.raised ?? 0) + (responses[opened.id]?.give ?? 0), goalUgx: opened.goal }}
+        amounts={givingAmountsFor(opened.quickGivingAmounts ? [...opened.quickGivingAmounts] : null, quickGiving)} minUgx={1_000} />
+    </>
+  );
 
   const listings = all.filter(listing => listing.section === section && matches(query, listing.title, listing.area, listing.tag));
   return (
@@ -214,8 +230,8 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   );
 }
 
-function ListingDetail({ listing, responses, action, amount, setAmount, feedback, secondary, run }: {
-  listing: DemoListing; responses?: Responses[string]; action: DemoAction | null; amount: number; setAmount: (value: number) => void;
+function ListingDetail({ listing, responses, action, feedback, secondary, run }: {
+  listing: DemoListing; responses?: Responses[string]; action: DemoAction | null;
   feedback: string; secondary: DemoAction[]; run: (kind: DemoAction) => void;
 }) {
   const raised = (listing.raised ?? 0) + (responses?.give ?? 0);
@@ -238,11 +254,6 @@ function ListingDetail({ listing, responses, action, amount, setAmount, feedback
       </div>
       <p className="clr-summary">{listing.summary}</p>
       <div className="clr-update"><img className="clr-update-img" src={listing.updateImage} alt="" loading="lazy" /><div><b>Latest update</b><p>{listing.update}</p></div></div>
-      {action === "give" && (
-        <div className="clr-amounts" role="group" aria-label="Amount">
-          {AMOUNTS.map(option => <button key={option} type="button" aria-pressed={option === amount} onClick={() => setAmount(option)}>{money(option)}</button>)}
-        </div>
-      )}
       {feedback && <p role="status" className="clr-feedback">{feedback}</p>}
       {secondary.length > 0 && !action && (
         <div className="clr-secondary">{secondary.map(kind => <button key={kind} type="button" onClick={() => run(kind)}>{DEMO_ACTIONS[kind].label}</button>)}</div>

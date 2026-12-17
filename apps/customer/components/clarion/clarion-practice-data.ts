@@ -23,6 +23,8 @@ export type DemoListing = {
   /** Projects: stage position, e.g. [2, 4]. */
   step?: readonly [number, number];
   daysLeft?: number;
+  /** Fund calls: the creator's quick giving pick. Empty or missing = Admin's switched-on amounts. */
+  quickGivingAmounts?: readonly number[];
   /** Groups with paid membership: monthly dues in UGX. */
   fee?: number;
   /** Faces for the avatar stack. */

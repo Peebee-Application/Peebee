@@ -1,10 +1,11 @@
 "use client";
 
-import { CHANNELS_FIELDS, CHANNELS_SECTIONS, hasPermission, sanitizeChannelsConfig, type ChannelsConfig, type ChannelsField, type ChannelsSectionId } from "@peebee/shared";
+import { CHANNELS_FIELDS, CHANNELS_SECTIONS, DEFAULT_QUICK_GIVING, hasPermission, sanitizeChannelsConfig, sanitizeQuickGiving, type ChannelsConfig, type ChannelsField, type ChannelsSectionId, type QuickGivingConfig } from "@peebee/shared";
 import { AlertCircle, CheckCircle2, ClipboardCheck, Clapperboard } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AttachmentRulesPanel } from "../../../components/channels/AttachmentRulesPanel";
+import { QuickGivingPanel } from "../../../components/channels/QuickGivingPanel";
 import { Field, Pill, SectionHead, SwitchRow, CARD } from "../../../components/channels/ui";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
 import { api, errorMessage } from "../../../lib/api";
@@ -74,6 +75,7 @@ export default function ChannelsSettingsPage() {
   const { user } = useAuth();
   const canManage = hasPermission(user?.adminRole ?? null, "settings.manage");
   const [config, setConfig] = useState<ChannelsConfig | null>(null);
+  const [quickGiving, setQuickGiving] = useState<QuickGivingConfig>(() => sanitizeQuickGiving(DEFAULT_QUICK_GIVING));
   const [overview, setOverview] = useState<Awaited<ReturnType<typeof api.adminChannelsOverview>> | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -81,8 +83,9 @@ export default function ChannelsSettingsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [c, o] = await Promise.all([api.adminChannelsConfig(), api.adminChannelsOverview()]);
+    const [c, o, q] = await Promise.all([api.adminChannelsConfig(), api.adminChannelsOverview(), api.adminQuickGiving().catch(() => null)]);
     setConfig(sanitizeChannelsConfig(c.config));
+    if (q) setQuickGiving(sanitizeQuickGiving(q.quickGiving));
     setOverview(o);
   }, []);
 
@@ -97,8 +100,9 @@ export default function ChannelsSettingsPage() {
     setSaved(false);
     setError(null);
     try {
-      const res = await api.adminSaveChannelsConfig(config);
+      const [res, quick] = await Promise.all([api.adminSaveChannelsConfig(config), api.adminSaveQuickGiving(quickGiving)]);
       setConfig(sanitizeChannelsConfig(res.config));
+      setQuickGiving(sanitizeQuickGiving(quick.quickGiving));
       setSaved(true);
     } catch (err) {
       setError(errorMessage(err));
@@ -144,7 +148,8 @@ export default function ChannelsSettingsPage() {
             </section>
           )}
 
-          <form onSubmit={save} className="space-y-6 pb-12">
+          {/* noValidate: limits are clamped on the server, and a browser step check (e.g. 5,000 with min 100, step 500) must not silently block saving. */}
+          <form onSubmit={save} noValidate className="space-y-6 pb-12">
             {error && <div className="flex items-center gap-3 rounded-2xl bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300"><AlertCircle className="h-5 w-5 shrink-0" /><p>{error}</p></div>}
             {saved && <div className="flex items-center gap-3 rounded-2xl bg-green/10 p-4 text-sm font-semibold text-green"><CheckCircle2 className="h-5 w-5 shrink-0" /><p>Channels settings saved.</p></div>}
 
@@ -165,7 +170,10 @@ export default function ChannelsSettingsPage() {
             </section>
 
             {CHANNELS_SECTIONS.map((section) => section.id === "attachments" ? (
-              <AttachmentRulesPanel key={section.id} rules={config.attachments} disabled={!canManage} onChange={(attachments) => setConfig((c) => (c ? { ...c, attachments } : c))} />
+              <div key={section.id} className="space-y-6">
+                <AttachmentRulesPanel rules={config.attachments} disabled={!canManage} onChange={(attachments) => setConfig((c) => (c ? { ...c, attachments } : c))} />
+                <QuickGivingPanel value={quickGiving} disabled={!canManage} onChange={setQuickGiving} />
+              </div>
             ) : (
               <section key={section.id} className={CARD}>
                 <SectionHead icon={<Clapperboard className="h-5 w-5" />} title={section.label} hint={section.hint} />
