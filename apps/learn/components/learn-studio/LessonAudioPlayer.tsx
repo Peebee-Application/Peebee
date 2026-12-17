@@ -11,7 +11,6 @@ export function LessonAudioPlayer({
   title,
   script,
   initialAudioUrl,
-  initialProvider,
   language,
   onAudioUpdated,
 }: {
@@ -19,12 +18,11 @@ export function LessonAudioPlayer({
   title: string;
   script: string;
   initialAudioUrl: string | null;
-  initialProvider: string | null;
+  initialProvider?: string | null;
   language: string;
   onAudioUpdated?: (audioUrl: string | null, providerUsed: string) => void;
 }) {
   const [audioUrl, setAudioUrl] = useState<string | null>(initialAudioUrl);
-  const [provider, setProvider] = useState<string>(initialProvider || "web-speech");
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(1);
   const [currentTime, setCurrentTime] = useState(0);
@@ -139,7 +137,6 @@ export function LessonAudioPlayer({
         lessonId,
       });
       setAudioUrl(res.audioUrl);
-      setProvider(res.providerUsed);
       onAudioUpdated?.(res.audioUrl, res.providerUsed);
     } catch (err) {
       setError(errorMessage(err));
@@ -166,7 +163,6 @@ export function LessonAudioPlayer({
           </span>
           <div>
             <h3 className="text-sm font-bold text-ink">Audio Lesson</h3>
-            <p className="text-xs text-ink-500">Engine: {provider}</p>
           </div>
         </div>
         <button
@@ -176,7 +172,7 @@ export function LessonAudioPlayer({
           className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink hover:border-gold disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${synthesizing ? "animate-spin" : ""}`} aria-hidden />
-          <span>{synthesizing ? "Rendering…" : "Render voice"}</span>
+          <span>{synthesizing ? "Updating…" : "Regenerate audio"}</span>
         </button>
       </div>
 

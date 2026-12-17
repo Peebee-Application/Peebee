@@ -10,7 +10,9 @@ import {
   ChevronRight,
   Download,
   FileText,
+  Globe,
   List,
+  Pencil,
   Play,
   Printer,
   Trash2,
@@ -19,6 +21,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LessonAudioPlayer } from "../../../components/learn-studio/LessonAudioPlayer";
+import { PublishModal } from "../../../components/learn-studio/PublishModal";
 import {
   getOfflineCourse,
   isCourseOffline,
@@ -49,6 +52,7 @@ export default function CoursePlayerPage() {
   const [quizResult, setQuizResult] = useState<LearnStudioExamSubmissionResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [publishOpen, setPublishOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -308,7 +312,26 @@ export default function CoursePlayerPage() {
             </p>
             <h1 className="truncate text-xl font-black text-ink">{course.title}</h1>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {course.isOwner && (
+              <Link
+                href={`/create?edit=${encodeURIComponent(course.id)}`}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-bold text-ink"
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden />
+                <span>Edit</span>
+              </Link>
+            )}
+            {course.isOwner && (
+              <button
+                type="button"
+                onClick={() => setPublishOpen(true)}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-gold px-3 text-xs font-bold text-ink-gold"
+              >
+                <Globe className="h-3.5 w-3.5" aria-hidden />
+                <span>Publish</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void toggleOffline()}
@@ -661,6 +684,18 @@ export default function CoursePlayerPage() {
             </button>
           </div>
         </div>
+      )}
+
+      {publishOpen && course && (
+        <PublishModal
+          course={course}
+          platformFeePct={course.platformFeePct}
+          onClose={() => setPublishOpen(false)}
+          onSaved={(updated) => {
+            setCourse(updated);
+            setNotice("Publishing settings updated.");
+          }}
+        />
       )}
     </div>
   );

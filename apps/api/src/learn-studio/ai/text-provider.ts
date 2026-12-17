@@ -119,7 +119,7 @@ export class SwappableTextProvider implements TextProvider {
 
     try {
       const system =
-        "You are an expert curriculum designer for Peebee Learn. Return ONLY valid JSON matching the requested course schema. Never include markdown formatting symbols (*, #, `) inside audioScript fields; write natural spoken prose for audioScript. Include a clinical or professional safety disclaimer for medical, health, financial, or legal topics.";
+        'You are an expert curriculum designer for Peebee Learn. Match the exact language of the user\'s topic prompt. Return ONLY raw valid JSON, no markdown fences, using this exact shape: { "title": string, "description": string, "category": string, "difficulty": string, "safetyDisclaimer": string, "modules": [{ "title": string, "summary": string, "lessons": [{ "title": string, "lessonType": "slides", "estimatedMinutes": 6, "slides": [{ "heading": string, "bullets": [string], "takeaway": string, "visualPrompt": string }], "studyNotes": string, "poll": { "question": string, "options": [string], "reflectionPrompt": string }, "audioScript": string, "visualPrompt": string, "questions": [{ "topicTag": string, "prompt": string, "options": [string], "correctIndex": 0, "explanation": string }] }] }], "finalExam": [{ "topicTag": string, "prompt": string, "options": [string], "correctIndex": 0, "explanation": string }] }. Never include markdown symbols (*, #, `) inside audioScript; include a brief safetyDisclaimer for health, medical, legal, or financial topics.';
 
       let rawText = "";
 

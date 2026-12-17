@@ -2,7 +2,6 @@
 
 import { EDUCATION_STREAMS, type EducationStream, type FeeInvoice, type LearnEnrollment, type LearnerBadge, type LearnerLesson, type TvDevice } from "@peebee/shared";
 import { LearnThumb } from "@peebee/shared/learn-thumb";
-import { LearningCreatorLink } from "@peebee/shared/learning-creator-link";
 import {
   ArrowRight,
   Award,
@@ -427,7 +426,23 @@ function LearnHome() {
 
   return (
     <div className={`ln-page ${homeFont.className}`}>
-      {!signedOut && <LearningCreatorLink api={api} href="/learn/create" />}
+      {!signedOut && (
+        <span className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/learn/create"
+            className="inline-flex min-h-12 items-center gap-2 rounded-full bg-gold px-5 py-2.5 text-sm font-bold text-ink-gold shadow-sm"
+          >
+            <Sparkles size={16} aria-hidden />
+            Create a course
+          </Link>
+          <Link
+            href="/learn/messages"
+            className="inline-flex min-h-12 items-center rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-5 py-2.5 text-sm font-bold text-ink"
+          >
+            Learn messages
+          </Link>
+        </span>
+      )}
 
       <header>
         <h1 className="page-title">{browsing || newLearner || signedOut ? "Learn" : hello}</h1>
