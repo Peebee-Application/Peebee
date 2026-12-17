@@ -3,14 +3,16 @@
 import { safeHttpsUrl, type CauseView } from "@peebee/shared";
 import { BadgeCheck, CheckCircle2, Clock, HeartHandshake } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ProgressBar } from "../../../components/channels/CauseCard";
 import { Avatar } from "../../../components/channels/PostParts";
 import { PublicFrame } from "../../../components/channels/PublicFrame";
-import { ShareButton } from "../../../components/ShareButton";
+import { ClarionEngagementBar } from "../../../components/clarion/ClarionEngagement";
 import { ConfirmationFooter } from "../../../components/ConfirmationFooter";
 import { api, errorMessage } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
+import { rememberReturnTo } from "../../../lib/return-to";
 import { timeAgo, ugx, useChannelsConfig } from "../../../lib/channels";
 import { GiveCauseSummary, givingAmountsFor, OtherAmountField, QuickAmountGrid, useGiveAmount, useQuickGiving } from "../../../components/clarion/QuickGive";
 
@@ -20,6 +22,8 @@ const RECEIPT_KEY = "peebee_donation_receipt";
 
 export function CausePageClient({ slug }: { slug: string }) {
   const { user } = useAuth();
+  const router = useRouter();
+  const signIn = () => { rememberReturnTo(`/give/${slug}`); router.push("/login"); };
   const { config } = useChannelsConfig();
   const rules = config?.causes;
   const [cause, setCause] = useState<CauseView | null>(null);
@@ -144,7 +148,6 @@ export function CausePageClient({ slug }: { slug: string }) {
             <div className="flex gap-2 pt-2">
               {accepting && !needsSignIn && <button type="button" onClick={() => setOpen(true)} className="min-h-12 flex-1 rounded-full bg-gold text-base font-bold text-ink-gold">Give now</button>}
               {needsSignIn && <Link href="/login" className="flex min-h-12 flex-1 items-center justify-center rounded-full bg-gold text-base font-bold text-ink-gold">Sign in to give</Link>}
-              <ShareButton target={{ url: `/give/${cause.slug}`, title: cause.title, text: `${cause.title}. ${ugx(cause.raisedUgx)} raised of ${ugx(cause.goalUgx)}.` }} className="flex h-12 w-12 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))] text-ink" />
             </div>
           </div>
 
@@ -157,6 +160,11 @@ export function CausePageClient({ slug }: { slug: string }) {
           )}
 
           <section aria-label="The story" className="space-y-2"><h2 className="text-base font-bold text-ink">The story</h2><p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{cause.story}</p></section>
+
+          <ClarionEngagementBar type="cause" id={cause.id} kind="campaign" title={cause.title}
+            share={{ url: `/give/${cause.slug}`, title: cause.title, text: `${cause.title}. ${ugx(cause.raisedUgx)} raised of ${ugx(cause.goalUgx)}.` }}
+            onAction={accepting ? () => (needsSignIn ? signIn() : setOpen(true)) : undefined}
+            onSignIn={() => signIn()} />
 
           {cause.updates.length > 0 && (
             <section aria-label="Updates" className="space-y-3"><h2 className="text-base font-bold text-ink">Updates</h2>

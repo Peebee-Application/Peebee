@@ -20,6 +20,7 @@ const causeSchema = z.object({
   days: z.number(),
   fundingMode: z.string().max(20).optional(),
   quickGivingAmounts: z.array(z.number()).max(20).optional(),
+  commentPolicy: z.enum(["public", "supporters_only"]).optional(),
 });
 
 causesRoutes.get("/creator/causes", requireAuth, async (c) => {

@@ -135,7 +135,7 @@ export default function ProfilePage() {
           </label>
           <div className="cs-prof-copy">
             <b>{displayName || channel.displayName}{channel.verified && <BadgeCheck aria-label="Verified" />}</b>
-            <small>${handle || channel.handle}</small>
+            <small>{`@${handle || channel.handle}`}</small>
           </div>
         </div>
         <label className="cs-prof-btn"><ImageIcon aria-hidden />Change picture<input type="file" accept={PICTURE_TYPES} className="sr-only-cs" onChange={(e) => void pick("avatar", e.target.files?.[0])} /></label>

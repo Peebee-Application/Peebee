@@ -3,7 +3,10 @@
 /* eslint-disable @next/next/no-img-element */
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { Coins, Plus, UsersRound } from "lucide-react";
-import { useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import type { ClarionCommentPolicy } from "@peebee/shared";
+import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "../../lib/practice/clarion-engagement";
+import { ClarionCommentRules, ClarionEngagementBar } from "./ClarionEngagement";
 import { applyAction, canShareOut, loanDue, loanLimit, ME, MEMBER_FACES, newGroup, PRACTICE_FRIENDS, previewShareOut, ugx, type DsLaAction, type DsLaGroup, type Role } from "../../lib/dsla-practice";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { AvatarStack, CircleCard } from "./ClarionCards";
@@ -24,6 +27,7 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
   const [id, setId] = useState<string | null>(initialId ?? null);
   const [creating, setCreating] = useState(!!initialCreating);
   const form = useRef<HTMLFormElement>(null);
+  const [commentPolicy, setCommentPolicy] = useState<ClarionCommentPolicy>("public");
   const group = groups.find(item => item.id === id);
   useClarionSingleView(!!group || creating);
 
@@ -37,6 +41,7 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
       loanMultiple: Number(fields.get("multiple")), interest: Number(fields.get("interest")),
     }), cover: "/clarion/circle-new.webp", updateImage: "/clarion/update-circle-new.webp" };
     setGroups(current => [...current, next]);
+    setPracticeClarionPolicy("circle", next.id, commentPolicy);
     setCreating(false);
     setId(next.id);
   }
@@ -54,6 +59,7 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
       <Choice name="months" label="Cycle length" options={[[9, "9 months"], [12, "12 months"]]} />
       <Choice name="multiple" label="Loan cap" options={[[2, "2× savings"], [3, "3× savings"]]} />
       <Choice name="interest" label="Loan interest" options={[[0, "0%"], [5, "5%"], [10, "10%"]]} />
+      <ClarionCommentRules kind="circle" value={commentPolicy} onChange={setCommentPolicy} />
     </form>
   );
 
@@ -96,9 +102,12 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
   const canBuy = !admin && active && !g.pendingShares;
 
   useRegisterNavBack(true, back, 5);
+  const holds = (g.holdings[ME] ?? 0) > 0;
+  useEffect(() => { setPracticeClarionSupporter("circle", g.id, holds); }, [g.id, holds]);
+  const buy = () => review({ type: "payment", name: g.name, purpose: "Circle share purchase", description: `${shares} ${shares === 1 ? "share" : "shares"} at ${ugx(g.rules.sharePrice)} each · Cycle ${g.cycle}`, amount: shares * g.rules.sharePrice, onConfirm: () => send({ type: "buy-shares", shares }) });
   useRegisterNavPrimaryAction(canBuy ? {
     tone: "gold", label: "Buy shares", detail: ugx(shares * g.rules.sharePrice), icon: Coins,
-    onClick: () => review({ type: "payment", name: g.name, purpose: "Circle share purchase", description: `${shares} ${shares === 1 ? "share" : "shares"} at ${ugx(g.rules.sharePrice)} each · Cycle ${g.cycle}`, amount: shares * g.rules.sharePrice, onConfirm: () => send({ type: "buy-shares", shares }) }),
+    onClick: buy,
   } : admin ? { tone: "gold", label: "Member view", icon: UsersRound, onClick: () => { setRole("member"); setPreview(false); } }
     : { tone: "gold", label: g.pendingShares ? "Shares pending" : "Cycle closed", icon: Coins, disabled: true, onClick: () => {} }, 1);
 
@@ -169,6 +178,8 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
         {admin && loan?.state === "approved" && <button type="button" className={primary} onClick={() => send({ type: "issue-loan" })}>Confirm loan release</button>}
         {!admin && loan?.state === "issued" && <button type="button" className={secondary} onClick={() => review({ type: "payment", name: g.name, purpose: "Circle loan repayment", description: `Principal ${ugx(loan.amount)} plus ${ugx(loanDue(loan.amount, g.rules) - loan.amount)} interest`, amount: loanDue(loan.amount, g.rules), onConfirm: () => send({ type: "record-repayment" }) })}>Repay loan: {ugx(loanDue(loan.amount, g.rules))}</button>}
         {admin && loan?.state === "repayment-pending" && <button type="button" className={primary} onClick={() => send({ type: "confirm-repayment" })}>Confirm repayment</button>}
+        <ClarionEngagementBar type="circle" id={g.id} kind="circle" title={g.name} onAction={canBuy ? buy : undefined}
+          share={{ url: `/clarion/dsla?open=${encodeURIComponent(g.id)}`, title: g.name, text: `${g.name} · a savings circle on Peebee Clarion.` }} />
         <div className="clr-update"><img className="clr-update-img" src={g.updateImage ?? "/clarion/update-circle-new.webp"} alt="" loading="lazy" /><div><b>Latest update</b><p>{g.ledger[g.ledger.length - 1] ?? "Cycle " + g.cycle + " is open."}</p></div></div>
       {!!g.ledger.length && <ol aria-label="Confirmed ledger entries" className="space-y-1 border-t border-[var(--border-faint)] pt-3 text-sm text-ink-500">{g.ledger.map((entry, i) => <li key={i}>{entry}</li>)}</ol>}
       </section>
