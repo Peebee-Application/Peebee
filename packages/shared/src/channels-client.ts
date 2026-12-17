@@ -4,6 +4,7 @@
  */
 import type { ChannelsConfig } from "./channels-config.js";
 import type { AttachedItem, AttachmentCategory, AttachmentRef, StreamAttachmentRules } from "./stream-attachments.js";
+import type { ClarionEntityType, ClarionMilestones, ClarionReactionCount, ClarionUpdateInput, ClarionUpdatesResponse } from "./clarion-updates.js";
 
 export type PublisherType = "channel" | "personal" | "store" | "restaurant" | "learn" | "driver";
 export type PostType = "video" | "image" | "carousel" | "text" | "audio" | "live";
@@ -83,11 +84,12 @@ export type CauseView = {
   endsAt: string; daysLeft: number; status: string; fundingMode: string; publishedAt: string | null;
   channel: { handle: string; displayName: string; avatarUrl: string | null; verified: boolean } | null;
   updates: Array<{ id: string; body: string; createdAt: string }>;
+  milestones?: ClarionMilestones | null;
   donors: Array<{ name: string; amountUgx: number; message: string | null; createdAt: string }>;
   rejectionReason?: string | null; releasedUgx?: number; refundedUgx?: number; releasableUgx?: number;
 };
 
-export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string };
+export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string; milestones?: ClarionMilestones | null };
 
 export type DonateInput = { amountUgx: number; tipUgx?: number; name?: string; anonymous?: boolean; message?: string; method: "wallet" | "momo"; msisdn?: string };
 
@@ -264,6 +266,9 @@ export function channelsMethods(request: Request) {
     publicCauses() { return request<{ causes: CauseView[] }>("/v1/public/causes"); },
     publicCause(slug: string) { return request<{ cause: CauseView }>(`/v1/public/causes/${enc(slug)}`); },
     donateToCause(slug: string, input: DonateInput) { return send<{ code: string; status: "pending" | "successful"; redirectUrl: string | null }>("POST", `/v1/public/causes/${enc(slug)}/donate`, input); },
+    clarionUpdates(entityType: ClarionEntityType, id: string) { return request<ClarionUpdatesResponse>(`/v1/public/clarion/${enc(entityType)}/${enc(id)}/updates`); },
+    postClarionUpdate(entityType: ClarionEntityType, id: string, input: ClarionUpdateInput) { return send<{ id: string }>("POST", `/v1/creator/clarion/${enc(entityType)}/${enc(id)}/updates`, input); },
+    reactToClarion(targetType: "update" | "media", targetId: string, emoji: string) { return send<{ reacted: boolean; reactions: ClarionReactionCount[]; mine: string[] }>("POST", "/v1/clarion/reactions", { targetType, targetId, emoji }); },
     donationStatus(code: string) { return request<{ code: string; status: string; amountUgx: number; tipUgx: number; causeTitle: string; causeSlug: string; createdAt: string }>(`/v1/public/donations/${enc(code)}`); },
 
     // --- Admin

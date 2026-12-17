@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { normalizeUgandaMsisdn, type ChannelsConfig } from "@peebee/shared";
+import { normalizeClarionMilestones, normalizeUgandaMsisdn, parseClarionMilestones, type ChannelsConfig } from "@peebee/shared";
 import { db, type DbStatement } from "../db/client.js";
 import { postLedgerTransaction, reverseLedgerTransaction } from "../ledger/service.js";
 import { newId } from "../lib/ids.js";
-import { hasTable } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
 import { checkPaymentStatus, initiateCollection, initiateDisbursement, paymentProviderErrorResponse, UnsupportedNetworkError } from "../payments/service.js";
 import { walletIsFrozen } from "../wallet/freeze.js";
@@ -49,7 +49,14 @@ export async function getCauseBySlug(slug: string): Promise<CauseRow | null> {
   return ((await db.execute({ sql: "SELECT * FROM causes WHERE slug = ?", args: [slug] })).rows[0] as unknown as CauseRow | undefined) ?? null;
 }
 
-export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string };
+export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string; milestones?: unknown };
+
+/** Saves the milestones a creator chose (percentages, whole amounts, or both), once the column exists. */
+async function saveMilestones(causeId: string, milestones: unknown, goal: number) {
+  if (milestones === undefined || !(await hasColumn("causes", "milestones_json"))) return;
+  const m = milestones === null ? null : normalizeClarionMilestones(milestones, goal);
+  await db.execute({ sql: "UPDATE causes SET milestones_json = ? WHERE id = ?", args: [m ? JSON.stringify(m) : null, causeId] });
+}
 
 function checkCause(input: CauseInput, cfg: ChannelsConfig) {
   const title = input.title.trim();
@@ -79,6 +86,7 @@ export async function createCause(userId: string, input: CauseInput): Promise<Ca
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [id, channel.id, userId, slugify(v.title), v.title, v.story, ownMediaPath(input.coverPath), input.beneficiary?.trim().slice(0, 120) || null, v.goal, sqlTime(addDays(new Date(), v.days)), v.mode, await getPlatformEnvironment()],
   });
+  await saveMilestones(id, input.milestones, v.goal);
   return (await getCauseById(id))!;
 }
 
@@ -107,6 +115,7 @@ export async function updateCause(userId: string, causeId: string, input: Partia
       backToReview ? "submitted" : cause.status, causeId,
     ],
   });
+  await saveMilestones(causeId, input.milestones, check.goal);
   return (await getCauseById(causeId))!;
 }
 
@@ -208,6 +217,7 @@ export async function serializeCause(c: CauseRow, origin: string, opts: { owner?
     publishedAt: (c.published_at as string) ?? null,
     channel: channel ? { handle: channel.handle, displayName: channel.display_name, avatarUrl: absUrl(origin, channel.avatar_url), verified: Number(channel.verified_badge) === 1 } : null,
     updates: updates.map((u) => ({ id: String(u.id), body: String(u.body), createdAt: String(u.created_at) })),
+    milestones: parseClarionMilestones(c.milestones_json, goal),
     donors: donors.map((d) => ({ name: Number(d.anonymous) === 1 || !d.donor_name ? "Anonymous" : String(d.donor_name), amountUgx: Number(d.amount_ugx), message: (d.message as string) ?? null, createdAt: String(d.created_at) })),
     ...(opts.owner
       ? { rejectionReason: (c.rejection_reason as string) ?? null, releasedUgx: Number(c.released_ugx), refundedUgx: Number(c.refunded_ugx), releasableUgx: cfg ? await releasable(c, cfg) : 0 }
@@ -317,6 +327,8 @@ export async function finalizeDonation(donationId: string): Promise<boolean> {
     ...(Math.max(0, fee) + tip > 0 ? [{ ownerType: "platform" as const, ownerId: "platform", purpose: "channel_fees", environment: env, amount: Math.max(0, fee) + tip }] : []),
   ];
   const tx = await postLedgerTransaction({ kind: "cause:donation", idempotencyKey: `donation:${donationId}`, environment: env, referenceType: "donation", referenceId: donationId, postings, additionalStatements: statements });
+  // Newly reached milestones become achievement cards in the cause's updates (never blocks the donation).
+  if (!tx.duplicate) await import("./clarion-updates.js").then((m) => m.syncCauseMilestones(causeId)).catch(() => 0);
   return !tx.duplicate;
 }
 
