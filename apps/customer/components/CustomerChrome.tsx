@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Bike, BookOpen, BriefcaseBusiness, Building2, CircleHelp, Home, Megaphone, Menu, Settings, ShoppingBag, UtensilsCrossed, Wallet, X } from "lucide-react";
+import { Bell, Bike, BookOpen, BriefcaseBusiness, Building2, CircleHelp, Clapperboard, Home, Megaphone, Menu, Settings, ShoppingBag, UtensilsCrossed, Wallet, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -108,6 +108,7 @@ export function CustomerChrome({ children, navigation, hasNav }: { children: Rea
     ...(isEnabled("learn") ? [{ href: "/learn", label: menu.clusters.learn.label, Icon: BookOpen }] : []),
     ...(isEnabled("hive") ? [{ href: "/services", label: menu.clusters.hive.label, Icon: BriefcaseBusiness }] : []),
     { href: "/clarion", label: "Clarion", Icon: Megaphone },
+    { href: "/studio", label: "Studio", Icon: Clapperboard },
     ...(menu.navigation.spacesEnabled ? [{ href: "/spaces", label: menu.navigation.spacesLabel, Icon: Building2 }] : []),
     { href: "/wallet", label: "Wallet", Icon: Wallet },
     { href: "/notifications", label: "Notifications", Icon: Bell },

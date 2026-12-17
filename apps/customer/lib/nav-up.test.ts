@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { advanceModuleTrail, moduleForPath, normalizePath, resolveNavUp } from "./nav-up";
+import { STUDIO_TABS, studioSection } from "./studio-nav";
 
 /** Replay a sequence of visits, returning the trail. */
 function visit(...paths: string[]): string[] {
@@ -104,4 +105,29 @@ test("Work sections are their own modules", () => {
 test("neutral screens return to the last module's home", () => {
   assert.equal(back("/account", visit("/", "/food", "/account"))[0], "/food");
   assert.equal(back("/account", [])[0], "/");
+});
+
+test("Studio: Back inside the Studio goes up to Studio home, then to the module before it", () => {
+  for (const p of ["/studio", "/studio/posts", "/studio/broadcast", "/studio/money", "/studio/withdraw", "/studio/members", "/studio/causes", "/studio/profile", "/studio/new", "/live"]) assert.equal(moduleForPath(p), "studio", p);
+  // Tabs inside the Studio never retrace each other.
+  const inside = visit("/", "/studio", "/studio/posts", "/studio/money", "/studio/members");
+  assert.deepEqual(back("/studio/members", inside), ["/studio", ["studio"]]);
+  assert.deepEqual(back("/live", inside), ["/studio", ["studio"]]);
+  // From Studio home: the previous module's home, or Home.
+  assert.deepEqual(back("/studio", visit("/", "/clarion", "/studio")), ["/clarion", ["clarion"]]);
+  assert.deepEqual(back("/studio", visit("/", "/studio")), ["/", []]);
+});
+
+test("Studio tabs keep the approved order, with Causes view-only and no Create tab", () => {
+  assert.deepEqual(STUDIO_TABS.map((t) => t.label), ["Home", "Posts", "Broadcasts", "Money", "Members", "Causes", "Profile"]);
+});
+
+test("Studio paths pick their tab and header title", () => {
+  assert.deepEqual(studioSection("/studio"), { tab: "home", title: "Studio" });
+  assert.deepEqual(studioSection("/studio/"), { tab: "home", title: "Studio" });
+  assert.deepEqual(studioSection("/studio/posts"), { tab: "posts", title: "Posts" });
+  assert.deepEqual(studioSection("/studio/broadcast/"), { tab: "broadcast", title: "Broadcasts" });
+  assert.deepEqual(studioSection("/studio/withdraw"), { tab: "money", title: "Withdraw" });
+  assert.deepEqual(studioSection("/studio/causes"), { tab: "causes", title: "Causes" });
+  assert.deepEqual(studioSection("/studio/new"), { tab: "", title: "Create a post" });
 });
