@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { Clapperboard, HandCoins, HeartHandshake, Home, ListVideo, PlusCircle, Radio, UserRound, Users } from "lucide-react";
+import { Clapperboard, HandCoins, Home, ListVideo, PlusCircle, Radio, UserRound, Users } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { createApiClient, friendlyErrorMessage, type ChannelsPublicConfig } from "@peebee/shared";
 import { ProviderZone } from "@peebee/shared/provider-host";
@@ -71,7 +71,6 @@ function StudioShell({children}: {children: ReactNode}) {
     ...(config?.live?.broadcastsEnabled || config?.live?.premieresEnabled ? [{href:"/studio/broadcast", label:"Broadcast", icon:Clapperboard}] : []),
     ...(config?.monetization?.enabled || config?.rewards?.enabled || config?.causes?.enabled || config?.kyc?.withdrawalsEnabled ? [{href:"/studio/money", label:"Money", icon:HandCoins}] : []),
     ...(config?.monetization?.enabled && config.monetization.memberships ? [{href:"/studio/members", label:"Members", icon:Users}] : []),
-    ...(config?.causes?.enabled ? [{href:"/studio/causes", label:"Causes", icon:HeartHandshake}] : []),
     {href:"/studio/profile", label:"Channel", icon:UserRound},
   ];
   return <ProviderZoneShell service="studio" homeHref="/studio" items={(config?.enabled ? tabs : tabs.slice(0, 1)).map(({href, label, icon}) => ({href, label, icon, active: pathname === href || href === "/studio/money" && pathname === "/studio/withdraw" || href === "/studio/live" && pathname.startsWith("/studio/live/")}))}>

@@ -139,6 +139,22 @@ try {
     const text = await page.locator(".customer-content-pane").innerText();
     assert.doesNotMatch(text, /practice|sample|fictional|demo\b/i, `Practice wording on ${route}`);
   }
+  // The search and filter bar belongs to Clarion home and the list screens only.
+  const filterBar = page.locator(".clr .filter-search");
+  const expectBar = async (where, present) => {
+    await page.waitForTimeout(300);
+    assert.equal(await filterBar.count() > 0 && await filterBar.first().isVisible(), present, "Search and filter bar should " + (present ? "show" : "not show") + " on " + where);
+  };
+  for (const route of ["/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles"]) {
+    await open(route);
+    await expectBar(route, true);
+  }
+  for (const route of ["/clarion/campaigns/new", "/clarion/campaigns/mine"]) {
+    await open(route);
+    await expectBar(route, false);
+  }
+  await open("/clarion");
+
   // Every card thumbnail and detail cover loads a real image.
   async function imagesLoaded(where) {
     const bad = await page.locator(".clr img").evaluateAll(async imgs => {
@@ -161,10 +177,12 @@ try {
       await cards.nth(i).click();
       const update = page.locator(".clr-update-img").first();
       await update.waitFor();
+      await expectBar(`${tab} detail ${i + 1}`, false);
       await imagesLoaded(`${tab} detail ${i + 1}`);
       covers.push(await update.getAttribute("src"));
       await navBack().click();
       await cards.nth(i).waitFor();
+      await expectBar(`${tab} list after detail`, true);
     }
   }
   assert.equal(new Set(covers).size, covers.length, `Clarion covers and update photos must not repeat: ${covers.join(", ")}`);
@@ -201,6 +219,7 @@ try {
   await page.getByText("Thank you for your donation.", { exact: true }).waitFor();
   await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
 
+  await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Petitions");
   await page.getByRole("button", { name: /Open the library on Saturdays/ }).click();
   await navAction("Sign petition").click();
@@ -213,6 +232,7 @@ try {
   await signing.waitFor({ state: "hidden" });
   await page.getByText("Signature added.", { exact: true }).waitFor();
   await page.getByText("79", { exact: true }).waitFor();
+  await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Campaigns");
   assert.equal(await page.getByRole("button", { name: /Open the library on Saturdays/ }).count(), 0);
   await page.getByRole("button", { name: /Clean up Kigungu beach/ }).click();
@@ -226,6 +246,7 @@ try {
   await checkout("Campaign donation", "UGX 10,000");
   await page.getByText("Thank you for your donation.", { exact: true }).waitFor();
 
+  await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Groups");
   await page.getByRole("button", { name: /Entebbe Community Growers/ }).click();
   await navAction("Join group").click();
@@ -237,11 +258,13 @@ try {
   await checkout("First month of membership", "UGX 10,000");
   await page.getByText("Membership active.", { exact: true }).waitFor();
 
+  await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Circles");
   await page.getByRole("button", { name: /Kitoro Market Women/ }).waitFor();
   assert.equal(await page.getByRole("button", { name: /sacco/i }).count(), 0);
   await navAction("Start a Circle").click();
   await page.getByLabel("Circle name").fill("Friends Circle");
+  await expectBar("new circle form", false);
   await page.getByRole("button", { name: "12 months", exact: true }).click();
   await navAction("Create circle").click();
   await page.getByText("Friends Circle").first().waitFor();
@@ -295,16 +318,19 @@ try {
   await command("Start next cycle").click();
   await page.getByText("UGX 0", { exact: true }).first().waitFor();
   await page.getByText(/6 members · Invite only · Cycle 2: Open/).waitFor();
+  await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Projects");
   await selectClarion("Circles");
   await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
   await page.getByText("Cycle 1 shared out: UGX 142,000").waitFor();
+  await navBack().click(); // leave the circle: its page has no filter bar
   await selectClarion("Projects");
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
   await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
   await navBack().click();
   await navAction("Start a Project").click();
   await page.getByRole("heading", { name: "New project", exact: true }).waitFor();
+  await expectBar("new project form", false);
   await imagesLoaded("new project");
   await navAction("Publish").click();
   await page.getByRole("heading", { name: "A reading corner for our classroom", exact: true }).waitFor();
@@ -336,10 +362,15 @@ try {
   await page.getByRole("heading", { name: "Books for Kigungu Primary", exact: true }).waitFor();
   await page.getByText("of UGX 800,000", { exact: true }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("practice"), "ui");
-  // The studio lists causes read-only: no create button.
-  await open("/studio/causes");
-  await page.getByRole("heading", { name: "Causes", exact: true }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Start a cause", exact: true }).count(), 0, "Studio Causes must not offer campaign creation");
+  // Causes is gone from the Studio: no Causes tab, and old /studio/causes links land on Clarion.
+  await open("/studio");
+  await page.getByRole("tab", { name: "Members", exact: true }).waitFor();
+  assert.equal(await page.getByRole("tab", { name: "Causes", exact: true }).count(), 0, "Studio must not show a Causes tab");
+  assert.deepEqual(await page.locator(".sth .filter-search-tab").allInnerTexts().then((t) => t.map((s) => s.trim())), ["Home", "Posts", "Broadcasts", "Money", "Members", "Profile"]);
+  await page.goto(origin + "/studio/causes?practice=ui");
+  await page.waitForURL((url) => url.pathname === "/clarion", { timeout: 30000 });
+  await active().waitFor({ timeout: 60000 });
+  assert.equal(new URL(page.url()).searchParams.get("practice"), "ui", "/studio/causes redirect keeps practice mode");
   await page.getByRole("button", { name: "Open sidebar" }).click();
   await page.getByRole("link", { name: "Clarion", exact: true }).waitFor();
   await assertIsolated("Clarion actions");
@@ -404,7 +435,7 @@ try {
   await page.getByRole("heading", { name: "Clean up Kigungu beach", exact: true }).waitFor({ timeout: 30000 });
   await assertIsolated("attached item opens its own flow");
 
-  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
+  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {
     await open(route); await assertIsolated(route);
     const failed = await page.evaluate(() => window.__peebeePracticeSession.requests.filter((request) => request.status >= 400));
