@@ -27,8 +27,8 @@ export type StayCheckoutTarget = {
   quote: StayQuote;
   currency: "UGX";
   holdUntil: number;
-  status: "held" | "expired" | "released";
-  paymentAvailable: false;
+  status: "held" | "expired" | "released" | "confirmed";
+  paymentAvailable: boolean;
 };
 
 export const isStayCheckoutId = (id: string) => /^staybk_[0-9a-f]{20}$/.test(id);

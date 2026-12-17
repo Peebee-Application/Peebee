@@ -7,6 +7,7 @@ import { detectMobileMoneyNetwork, isStayCheckoutId, mobileMoneyNetworkLabel, sa
 import { CHECKOUT_METHODS, CheckoutMethodCards, type CheckoutMethod } from "../../../../components/CheckoutMethodCards";
 import Link from "next/link";
 import { PaymentScreen } from "../../../../components/checkout/PaymentScreen";
+import { SpacePayment } from "../../../../components/checkout/SpacePayment";
 import { StayPaymentReview } from "../../../../components/checkout/StayPaymentReview";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -33,6 +34,7 @@ type Quote = Awaited<ReturnType<typeof api.getOrderCheckout>>;
 
 export default function PaymentPage() {
   const { id } = useParams<{ id: string }>();
+  if(/^sb_[a-f0-9]{20}$/.test(id))return <SpacePayment key={id} id={id}/>;
   return isStayCheckoutId(id) ? <StayPaymentReview key={id} id={id} /> : <OrderPaymentPage key={id} id={id} />;
 }
 

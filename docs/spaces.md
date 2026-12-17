@@ -9,7 +9,7 @@ The customer navigation now contains Stay, Homes, Offices and Storage. The sale 
 3. In Sandbox only, enable simulated payment. The existing Stay catalogue and checkout have separate controls. When Spaces verification is enabled, Stay discovery, quotes and holds require both publication and an approved matching record. With Spaces disabled, Stay keeps its previous behavior.
 4. Submit a listing as an owner from Host. For Stay, first make a Stay draft and select it for verification. Enter a Pbee user ID for a manager only when the owner authorizes that user. Submit private proof and the GPS pin separately from public photos and zone. A saved draft requires a complete form.
 5. A separate admin with settings.manage checks the photos, documents, location and public copy. Verify that the public text and photos contain no contacts, payment instructions or precise addresses. Call the owner using an independently checked number. Record the result, registry checks and field verification. These are reviewer attestations. No registry is queried automatically.
-6. As a different customer, request a viewing or booking. The owner accepts, then the customer simulates settlement. A viewing uses a zero-value confirmation. Use Bookings to refresh messages, inspect the invoice, request an extension and record handovers. A second party confirms each snapshot. Report discrepancies from the same screen. Private support requests appear in the Admin panel.
+6. As a different customer, request a viewing or booking. The owner accepts, then the customer reviews the amount at checkout. A viewing uses a zero-value confirmation. Use Bookings to refresh messages, inspect the invoice, request an extension and record handovers. A second party confirms each snapshot. Report discrepancies from the same screen. Private support requests appear in the Admin panel.
 
 ## API and storage
 
@@ -21,7 +21,13 @@ The customer navigation now contains Stay, Homes, Offices and Storage. The sale 
 
 ## Integration boundary
 
-The aggregator adapters simulate responses. No funds are moved, converted, refunded or released. The outbox records intents for escrow, EFRIS, bank payouts, optional Marketplace kits and vetted Work pickups. It has no external delivery consumer. Do not treat sandbox receipts as fiscal documents or queued requests as fulfilled orders. The owner summary is an estimate. Contact detection is heuristic and cannot inspect photos. Push uses the existing subscription service. Optional live SMS alerts use the existing gateway when there is no registered push subscription.
+Live bookings use /orders/{id}/pay. GET /v1/spaces/checkout/{id} quotes an accepted request or an unpaid invoice. A shortfall opens the existing wallet top-up with the platform payment options. A successful top-up stays in the wallet until the customer confirms. POST rechecks the invoice and commits the balance, ledger, receipt and reservation together. USD listings require a positive Admin UGX per USD rate. Each booking keeps its rate.
+
+After the start the customer can release the fee-adjusted amount to the verified owner's active personal wallet. Open reports or support cases block release. The owner can refund unreleased payments and return a security deposit separately. Before the start, return the deposit before refunding the initial payment. Withdrawals use existing wallet eligibility, limits and Admin settings. These are internal escrow entries and wallet payouts. No direct bank transfer or EFRIS document is issued.
+
+Set each kit product ID in Spaces settings to link confirmed bookings to the separate Marketplace checkout. Set a Work service ID for storage pickup and require approved workers in Work. After confirmed intake, the customer reviews the Work charge, provides a destination and books one job against the storage pin. Leave mappings blank until matching inventory and a suitable service are available.
+
+Sandbox uses simulated payment and outbox records only for reservation settlement. Contact detection is heuristic and cannot inspect photos. Push uses the existing subscription service. Optional live SMS alerts use the existing gateway when there is no registered push subscription.
 
 ## Local checks
 
@@ -29,4 +35,4 @@ From apps/api run `node --import tsx --test src/spaces/spaces.integration.test.t
 
 ## Existing live catalogue rollout
 
-After deploying the corrected customer routes, apply `0203_spaces_catalogue_rollout.sql` manually. It seeds the Admin setting only on a live installation with Stay enabled, no published Stay inventory and no prior Spaces setting. It logs the system rollout in security_audit_log. To stop new activity, turn off Spaces in Admin. The seed preserves that decision on repeat runs. Payments and SMS remain off.
+After deploying the corrected customer routes, apply `0203_spaces_catalogue_rollout.sql` manually. It seeds the Admin setting only on a live installation with Stay enabled, no published Stay inventory and no prior Spaces setting. It logs the system rollout in security_audit_log. To stop new activity, turn off Spaces in Admin. The seed preserves that decision on repeat runs. The seed leaves simulated payments and SMS off. Live checkout uses the current platform environment.

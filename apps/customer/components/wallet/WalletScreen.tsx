@@ -340,6 +340,13 @@ export function WalletScreen() {
     api.getCustomerWithdrawals().then((c) => setCashInfo({ enabled: c.enabled, allowed: c.allowed, lockDays: c.lockDays ?? 0 })).catch(() => undefined);
   }, [load]);
   useEffect(() => {
+    const space=search.get("space")
+    const item=search.get("item")
+    if(space&&/^(sb|staybk)_[a-f0-9]{20}$/.test(space)&&item&&/^[a-zA-Z0-9_]+$/.test(item)&&search.get("tab")==="topup"){
+      setTopAmount((search.get("amount")??"").replace(/\D/g,""))
+      setTopMethod(search.get("method")==="card"?"card":"mobile_money")
+      setSheet("topup")
+    }
     const id = search.get("topup_return");
     if (!id) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- resume a hosted top-up from the return URL
@@ -350,10 +357,10 @@ export function WalletScreen() {
   useEffect(() => {
     if (!pendingTopup) return;
     const timer = setInterval(() => {
-      api.refreshTopup(pendingTopup).then((res) => { if (res.topup.status !== "pending") { setPendingTopup(null); void load(); } }).catch(() => undefined);
+      api.refreshTopup(pendingTopup).then((res) => { if (res.topup.status !== "pending") { setPendingTopup(null); const key="spaceTopup:"+pendingTopup;const dest=sessionStorage.getItem(key);sessionStorage.removeItem(key);if(res.topup.status==="successful"&&dest&&/^\/orders\/(sb|staybk)_[a-f0-9]{20}\/pay\?item=[a-zA-Z0-9_]+$/.test(dest)){router.replace(dest);return} void load(); } }).catch(() => undefined);
     }, 3000);
     return () => clearInterval(timer);
-  }, [pendingTopup, load]);
+  }, [pendingTopup, load,router]);
 
   const main = wallets.find((w) => w.isPrimary) ?? wallets[0];
   const others = Math.max(0, wallets.length - 1);
@@ -765,6 +772,8 @@ export function WalletScreen() {
               const useCard = topMethod === "card" && cardAvailable;
               const input = cardFromForm(cardForm);
               const res = await api.topUpWallet(useCard ? { amount: parsed, method: "card", ...(cardDirect && input ? { card: input } : {}) } : { amount: parsed, msisdn: msisdn || undefined });
+              const space=search.get("space"),item=search.get("item")
+              if(space&&/^(sb|staybk)_[a-f0-9]{20}$/.test(space)&&item&&/^[a-zA-Z0-9_]+$/.test(item))sessionStorage.setItem("spaceTopup:"+res.topupId,"/orders/"+space+"/pay?item="+item)
               if (res.redirectUrl) { window.location.href = res.redirectUrl; return; }
               if (useCard && cardDirect && input && res.nextAction) { setCardStep({ topupId: res.topupId, card: input, action: res.nextAction }); return; }
               setPendingTopup(res.topupId); setTopAmount("");

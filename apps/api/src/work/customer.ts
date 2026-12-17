@@ -1,3 +1,4 @@
+import {preparePickup} from "../spaces/fulfilment.js";
 import { parseQuoteBreakdown, type WorkQuoteQuestion } from "@peebee/shared";
 import { haversineKm } from "../lib/geo.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
@@ -124,6 +125,7 @@ function publicSettings(s: Awaited<ReturnType<typeof getWorkSettings>>, extras =
 // ---------------------------------------------------------------------------
 
 const bookSchema = z.object({
+  spacePickup:z.object({booking:z.string().regex(/^sb_[a-f0-9]{20}$/),destination:z.string().trim().min(3).max(180),expectedCharge:z.number().int().nonnegative()}).optional(),
   serviceId: z.string().min(1).max(80),
   quantity: z.number().int().min(1).max(1000).default(1),
   details: z.string().max(1000).default(""),
@@ -149,6 +151,11 @@ customerRoutes.post("/jobs", async (c) => {
   const d = parsed.data;
   const settings = await getWorkSettings();
 
+  if(d.spacePickup){
+    const pickup=await preparePickup(d.spacePickup,user.sub,d.serviceId,settings.requireApproval)
+    if(!pickup)return c.json({error:"unavailable",message:"Check the confirmed storage intake, pickup service and destination."},409)
+    Object.assign(d,pickup)
+  }else if(d.idempotencyKey?.startsWith("spaces-pickup:"))return c.json({error:"reserved_key"},400)
   // A repeat of the same booking (a double tap, a retry) returns the first one.
   if (d.idempotencyKey) {
     const existing = (await db.execute({ sql: "SELECT * FROM work_jobs WHERE customer_id = ? AND idempotency_key = ?", args: [user.sub, d.idempotencyKey] })).rows[0] as Row | undefined;
@@ -215,6 +222,7 @@ customerRoutes.post("/jobs", async (c) => {
   const price = pricingMode === "fixed" ? unitPrice * quantity + cleanSurcharge + bonusHold : 0;
   const hold = pricingMode === "fixed" ? price : callout + bonusHold;
   const totalCharge = hold + boostFee;
+  if(d.spacePickup&&d.spacePickup.expectedCharge!==totalCharge)return c.json({error:"price_changed",message:"Refresh to review the new pickup price."},409);
   if (pricingMode === "fixed" && price <= 0) return c.json({ error: "pricing_unavailable", message: "That service can't be booked right now." }, 409);
 
   const environment = await getPlatformEnvironment();

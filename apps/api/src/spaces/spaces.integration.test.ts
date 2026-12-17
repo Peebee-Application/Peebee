@@ -1,3 +1,4 @@
+import { workRoutes } from "../work/routes.js";
 import { simulate } from "./hooks.js";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -202,6 +203,47 @@ test("Verification, booking and custody boundaries", async () => {
     const event = (await bookings(rival))[0].events[0].id;
     assert.equal((await act(host, "confirm", { event })).status, 409);
     assert.equal((await act(other, "confirm", { event })).status, 200);
+    await client.execute("INSERT OR IGNORE INTO personal_wallets(user_id) VALUES ('other')");
+    await client.execute("UPDATE users SET wallet_balance_sandbox=50000 WHERE id='other'");
+    await client.execute({
+      sql: "UPDATE space_bookings SET starts=? WHERE id=?",
+      args: [Date.now() - 1000, booking],
+    });
+    await setSetting(
+      "spaces_config",
+      JSON.stringify({
+        ...spacesDefaults,
+        enabled: true,
+        sandboxPayment: true,
+        pickupServiceId: "wsv_clean_house_standard",
+      }),
+    );
+    const work = new Hono().route("/v1/work", workRoutes);
+    const pickup = (destination: string, expectedCharge: number) =>
+      work.request("/v1/work/jobs", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + other, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          serviceId: "wsv_clean_house_standard",
+          address: "Storage pickup",
+          spacePickup: { booking, destination, expectedCharge },
+        }),
+      });
+    assert.equal((await pickup("Call 0700000000", 35000)).status, 409);
+    assert.equal((await pickup("Town", 1)).status, 409);
+    const created = await pickup("Town", 35000);
+    const job = await created.json();
+    assert.equal(created.status, 201, JSON.stringify(job));
+    assert.equal((await (await pickup("Town", 35000)).json()).job.id, job.job.id);
+    assert.equal(
+      (await client.execute("SELECT wallet_balance_sandbox FROM users WHERE id='other'")).rows[0]
+        .wallet_balance_sandbox,
+      15000,
+    );
+    assert.equal(
+      (await bookings(other)).find((b: { id: string }) => b.id === booking).detail.pickup_job,
+      job.job.id,
+    );
     assert.equal((await act(other, "report", { message: "Incorrect location" })).status, 200);
     assert.deepEqual(await listings(), []);
     const {
@@ -254,7 +296,7 @@ test("Verification, booking and custody boundaries", async () => {
       );
       return id;
     }
-    const home = await approve("homes", {
+    const homeFields = {
       furnishing: "semi_furnished",
       sleeping: "frame_only",
       kitchen: "gas_only",
@@ -269,7 +311,8 @@ test("Verification, booking and custody boundaries", async () => {
       move_out_cleaning: "0",
       minimum_months: "3",
       deposit: "2000",
-    });
+    };
+    const home = await approve("homes", homeFields);
     const lease = { space: home, kind: "booking", start: "2035-01-31T10:00", units: 3, kit: "cutlery" };
     assert.equal((await post("/bookings", other, { ...lease, units: 1 })).status, 400);
     const leaseId = (await (await post("/bookings", other, lease)).json()).id;
@@ -318,6 +361,83 @@ test("Verification, booking and custody boundaries", async () => {
     const invoice = (await bookings(other))[0];
     assert.equal(invoice.detail.total, "10600");
     assert.equal(invoice.ends - invoice.starts, 9 * 3600000);
+    // Exercise the production branch against isolated SQLite balances, never a real provider.
+    await setSetting("platform_environment", "live");
+    await setSetting("spaces_config", JSON.stringify({ ...spacesDefaults, enabled: true, feeBps: 500 }));
+    await client.execute("INSERT OR IGNORE INTO personal_wallets(user_id) VALUES ('other'),('host')");
+    await client.execute("UPDATE users SET wallet_balance=20000 WHERE id='other'");
+    await client.execute("UPDATE space_media SET environment='live'");
+    const usd = await approve("homes", { ...homeFields, pricing_currency: "USD" });
+    assert.equal((await post("/bookings", other, { ...lease, space: usd })).status, 409);
+    await setSetting(
+      "spaces_config",
+      JSON.stringify({ ...spacesDefaults, enabled: true, feeBps: 500, ugxPerUsd: 3600 }),
+    );
+    assert.equal((await post("/bookings", other, { ...lease, space: usd })).status, 200);
+    assert.equal((await bookings(other))[0].detail.total, "25200000");
+    const liveHome = await approve("homes", homeFields);
+    const liveLease = async (start: string) => {
+      const response = await post("/bookings", other, { ...lease, space: liveHome, start });
+      assert.equal(response.status, 200);
+      const { id } = await response.json();
+      assert.equal((await post("/bookings/" + id, host, { kind: "accept", payload: {} })).status, 200);
+      return id;
+    };
+    const booked = await liveLease("2036-01-01T11:00");
+    const conflict = await liveLease("2036-02-01T11:00");
+    const path = "/checkout/" + booked;
+    const pay = { item: "initial", amount: 7000 };
+    const balance = async (id: string) =>
+      (await client.execute({ sql: "SELECT wallet_balance FROM users WHERE id=?", args: [id] })).rows[0]
+        .wallet_balance;
+    assert.equal((await call(path, "GET", host)).status, 409);
+    assert.equal((await post(path, rival, pay)).status, 409);
+    assert.equal((await post(path, other, { ...pay, amount: 1 })).status, 409);
+    await client.execute("UPDATE users SET primary_wallet_frozen_at=CURRENT_TIMESTAMP WHERE id='other'");
+    assert.equal((await post(path, other, pay)).status, 409);
+    await client.execute("UPDATE users SET primary_wallet_frozen_at=NULL WHERE id='other'");
+    assert.equal((await post(path, other, pay)).status, 200);
+    assert.equal((await post(path, other, pay)).status, 409);
+    assert.equal((await post("/checkout/" + conflict, other, pay)).status, 409);
+    assert.equal(await balance("other"), 13000);
+    const receipt = "receipt_" + booked;
+    const resolve = (who: string, action: string) => post(path + "/resolve", who, { receipt, action });
+    assert.equal((await resolve(rival, "release")).status, 404);
+    assert.equal((await resolve(host, "release")).status, 404);
+    assert.equal((await resolve(other, "release")).status, 409);
+    await client.execute({
+      sql: "UPDATE space_bookings SET starts=? WHERE id=?",
+      args: [Date.now() - 1000, booked],
+    });
+    assert.equal((await resolve(other, "release")).status, 200);
+    assert.equal((await resolve(other, "release")).status, 200);
+    assert.equal((await resolve(host, "refund")).status, 409);
+    assert.equal(await balance("host"), 4750);
+    assert.equal((await resolve(host, "return_deposit")).status, 200);
+    assert.equal(await balance("other"), 15000);
+    assert.equal(
+      (await client.execute("SELECT COUNT(*) n FROM wallet_ledger WHERE environment='live'")).rows[0].n,
+      3,
+    );
+    const cancelled = await liveLease("2037-01-01T11:00");
+    const refundPath = "/checkout/" + cancelled;
+    assert.equal((await post(refundPath, other, pay)).status, 200);
+    const reverse = (action: string) =>
+      post(refundPath + "/resolve", host, { receipt: "receipt_" + cancelled, action });
+    assert.equal((await reverse("refund")).status, 409);
+    assert.equal((await reverse("return_deposit")).status, 200);
+    assert.equal((await reverse("refund")).status, 200);
+    assert.equal((await bookings(other))[0].status, "cancelled");
+    assert.equal(await balance("other"), 15000);
+    assert.equal((await client.execute("SELECT sum(amount) n FROM ledger_entries")).rows[0].n, 0);
+    assert.equal(
+      (
+        await client.execute(
+          "SELECT sum(amount) n FROM ledger_entries e JOIN ledger_accounts a ON a.id=e.account_id WHERE a.purpose='service_escrow'",
+        )
+      ).rows[0].n,
+      0,
+    );
   } finally {
     setD1Binding(undefined);
     resetSchemaCache();

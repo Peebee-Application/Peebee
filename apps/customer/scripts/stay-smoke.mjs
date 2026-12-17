@@ -15,6 +15,8 @@ try {
   const stayQuote = { startsAt: 1900000000000, endsAt: 1900010800000, lines: [{ label: "3 hours", amountUgx: 45000 }], totalUgx: 45000 };
   const testUser = { id: "stay-test-guest", role: "customer", name: "Test Guest", emailVerifiedAt: "2025-01-01" };
   const calls = [];
+  const booking = "sb_1234567890abcdef1234";
+  let balance = 5000, paid = 0;
   await page.route("**/v1/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -25,6 +27,16 @@ try {
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
     calls.push(path);
+    if (path === "/v1/wallet") return route.fulfill({ json: {balance}, headers: cors });
+    if (path === "/v1/payments/options") return route.fulfill({ json: {card: {available:true}}, headers: cors });
+    if (path === "/v1/spaces/checkout/" + booking) {
+      if (request.method() === "POST") {
+        assert.deepEqual(request.postDataJSON(), {item:"initial", amount:45000});
+        paid++;
+        return route.fulfill({json:{ok:true},headers:cors});
+      }
+      return route.fulfill({json:{title:"Office", cluster:"offices", amount:45000,deposit:0,fee:1000},headers:cors});
+    }
     const list = path === "/v1/stay/listings";
     const quote = path.endsWith("/quote");
     const capabilities = path === "/v1/stay/checkout-capabilities";
@@ -89,6 +101,20 @@ try {
   await page.getByRole("button", { name: "Release hold and return to Stay" }).click();
   await page.getByRole("heading", { name: "Stay", exact: true }).waitFor();
   assert.equal(calls.some(path => /^\/v1\/orders\/staybk_|\/fund$|\/payments\//.test(path)), false);
+  const payment = base + "/orders/" + booking + "/pay";
+  await page.goto(payment, {waitUntil:"domcontentloaded"});
+  await page.getByText("Card", {exact:true}).click();
+  await page.getByRole("button", {name:"Continue to wallet"}).click();
+  await page.waitForURL("**/wallet?**");
+  assert.equal(new URL(page.url()).searchParams.get("amount"),"40000");
+  assert.equal(new URL(page.url()).searchParams.get("method"),"card");
+  assert.equal(paid,0);
+  balance = 45000;
+  await page.goto(payment, {waitUntil:"domcontentloaded"});
+  await page.getByRole("button", {name:/Pay .*45,000/}).click();
+  await page.waitForURL("**/spaces/offices?bookings=1");
+  assert.equal(paid,1);
+  console.log("Spaces checkout passed mocked card shortfall and wallet payment.");
   console.log("Stay sandbox checkout: typed Stay entry to shared Payment screen, hold release, no order funding or payment calls.");
   console.log("Stay mobile browser: navigation, hourly quote, host sign-in, feature off, no payment calls.");
 } finally {

@@ -2,10 +2,22 @@ import { z } from "zod";
 import { spacesDefaults } from "@peebee/shared";
 import { getSetting } from "../lib/settings.js";
 import { hasTable } from "../lib/schema.js";
+const mapping = z
+  .string()
+  .trim()
+  .max(100)
+  .regex(/^[a-zA-Z0-9_-]*$/)
+  .default("");
 const hours = z.number().int().positive().max(24);
 export const spacesConfig = z
   .object({
     enabled: z.boolean(),
+    ugxPerUsd: z.number().int().nonnegative().safe().default(0),
+    pickupServiceId: mapping,
+    cutleryProductId: mapping,
+    bedsheetsProductId: mapping,
+    mattressProductId: mapping,
+    gasBurnerProductId: mapping,
     sandboxPayment: z.boolean(),
     smsFallback: z.boolean().default(false),
     reviewMonths: z.number().int().min(6).max(12),
