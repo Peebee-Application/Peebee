@@ -22,6 +22,9 @@ const nextConfig: NextConfig = {
         destination: "https://app.peebee.online/:path",
         permanent: false,
       },
+      // Studio Causes is gone: campaigns and every other cause run through Clarion only.
+      { source: "/studio/causes", destination: "/clarion", permanent: false },
+      { source: "/studio/causes/:path*", destination: "/clarion", permanent: false },
       { source: "/services/jobs", destination: "/services/hire", permanent: true },
       { source: "/services/jobs/:path*", destination: "/services/hire/:path*", permanent: true },
     ];
