@@ -1,4 +1,4 @@
-import { parseWordList, type ChannelsConfig } from "@peebee/shared";
+import { parseWordList, type AttachedItem, type ChannelsConfig } from "@peebee/shared";
 import { liveModules } from "../lib/modules.js";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
@@ -8,6 +8,7 @@ import { entitlement, type Entitlement } from "./access.js";
 import { loadEventViews, type EventView } from "./events.js";
 import { absUrl, ChannelsError, parseJson, requireChannels, sqlTime, type Row } from "./common.js";
 import { followedChannelIds } from "./channels.js";
+import { loadAttachments } from "./attachments.js";
 import { ownMediaPath } from "./media.js";
 import { describePublishers, driverOnJob, publisherKey, resolveIdentity, type PublisherInfo } from "./publishers.js";
 
@@ -369,6 +370,7 @@ type SerializeCtx = {
   pollTotals: Map<string, number[]>;
   entitlements: Map<string, Entitlement>;
   events: Map<string, EventView>;
+  attachments?: Map<string, AttachedItem[]>;
   viewerIsAdmin?: boolean;
 };
 
@@ -401,7 +403,8 @@ export async function buildContext(posts: PostRow[], origin: string, viewerId: s
   const entitlements = new Map<string, Entitlement>();
   for (const p of posts) entitlements.set(p.id, await entitlement(p as never, viewerId, cfg));
   const events = await loadEventViews(ids, viewerId);
-  return { origin, viewerId, cfg, publishers, assets, liked, votes, pollTotals, entitlements, events };
+  const attachments = await loadAttachments(posts.filter((p) => p.type === "video" || p.type === "live").map((p) => p.id), origin, cfg);
+  return { origin, viewerId, cfg, publishers, assets, liked, votes, pollTotals, entitlements, events, attachments };
 }
 
 export function serializePost(p: PostRow, ctx: SerializeCtx) {
@@ -436,6 +439,7 @@ export function serializePost(p: PostRow, ctx: SerializeCtx) {
       ? { question: poll.question, options: poll.options.map((text, i) => ({ text, votes: tally[i] ?? 0 })), total: tally.reduce((a, b) => a + (b ?? 0), 0), myVote: ctx.votes.get(p.id) ?? null }
       : null,
     productRef: p.product_ref_type ? { type: p.product_ref_type, id: p.product_ref_id } : null,
+    attachments: ctx.attachments?.get(p.id) ?? [],
     access: p.access,
     priceUgx: Number(p.price_ugx),
     previewSeconds: Number(p.preview_seconds),

@@ -3,7 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { CalendarClock, HandHeart, MapPin, Plus, Send, UsersRound } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { CLARION_SECTIONS, type ClarionSection } from "../../lib/clarion-nav";
 import { initialGroups, type DsLaGroup } from "../../lib/dsla-practice";
@@ -41,6 +41,13 @@ export function ClarionPractice({ section, onHome, query }: { section: ClarionSe
   const [published, setPublished] = useState<DemoListing[]>([]);
   const [groups, setGroups] = useState<DsLaGroup[]>(initialGroups);
   const [pending, setPending] = useState<Pending>(null);
+  // An item attached to a stream links here with ?open=<id>, straight to its detail.
+  const openParam = useSearchParams().get("open");
+  const [seenOpen, setSeenOpen] = useState<string | null>(null);
+  if (openParam !== seenOpen) {
+    setSeenOpen(openParam);
+    if (openParam && DEMO_LISTINGS.some(item => item.id === openParam && item.section === section)) setPending({ section, open: openParam });
+  }
   const [startSheet, setStartSheet] = useState(false);
 
   function go(next: Pending) {

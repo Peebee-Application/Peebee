@@ -4,6 +4,7 @@ import { CHANNELS_FIELDS, CHANNELS_SECTIONS, hasPermission, sanitizeChannelsConf
 import { AlertCircle, CheckCircle2, ClipboardCheck, Clapperboard } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { AttachmentRulesPanel } from "../../../components/channels/AttachmentRulesPanel";
 import { Field, Pill, SectionHead, SwitchRow, CARD } from "../../../components/channels/ui";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
 import { api, errorMessage } from "../../../lib/api";
@@ -163,7 +164,9 @@ export default function ChannelsSettingsPage() {
               </div>
             </section>
 
-            {CHANNELS_SECTIONS.map((section) => (
+            {CHANNELS_SECTIONS.map((section) => section.id === "attachments" ? (
+              <AttachmentRulesPanel key={section.id} rules={config.attachments} disabled={!canManage} onChange={(attachments) => setConfig((c) => (c ? { ...c, attachments } : c))} />
+            ) : (
               <section key={section.id} className={CARD}>
                 <SectionHead icon={<Clapperboard className="h-5 w-5" />} title={section.label} hint={section.hint} />
                 {CHANNELS_FIELDS.filter((f) => f.section === (section.id as ChannelsSectionId)).map((f) => (

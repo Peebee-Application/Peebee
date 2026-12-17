@@ -11,6 +11,7 @@ import { driverOnJob, resolveIdentity } from "./publishers.js";
 import { eventsReady, sweepEvents, syncEvent } from "./events.js";
 import { endStoreCameraLive } from "../marketplace/store-live-sync.js";
 import type { ChannelsConfig } from "@peebee/shared";
+import { loadAttachments } from "./attachments.js";
 
 /**
  * Going live from a phone. A host opens the camera in the app, Peebee asks the video provider for a live input,
@@ -208,7 +209,7 @@ const commentView = (c: CommentRow, withHidden: boolean) => ({
  * What a poll returns: the stream's status, the viewer count, and comments since `after`. The host and helpers
  * also see hidden comments; the host's check-in keeps the stream open.
  */
-export async function liveState(ref: string, viewer: { userId: string | null; key: string }, opts: { after: number; beat: boolean }) {
+export async function liveState(ref: string, viewer: { userId: string | null; key: string }, opts: { after: number; beat: boolean; origin?: string }) {
   const cfg = await requireChannels();
   let s = await resolveLive(ref);
   // A broadcast or premiere is visible before it starts (its countdown page has a chat room waiting); a camera stream is not.
@@ -253,6 +254,8 @@ export async function liveState(ref: string, viewer: { userId: string | null; ke
     hiddenIds,
     pinned: pinnedRow ? commentView(pinnedRow, false) : null,
     canModerate: staff,
+    // What the host has attached right now, so a change made mid-live reaches viewers on their next poll.
+    attachments: (await loadAttachments([String(s.post_id)], opts.origin ?? "", cfg)).get(String(s.post_id)) ?? [],
   };
 }
 

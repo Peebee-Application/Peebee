@@ -5,7 +5,8 @@ import { clientIp, consume, hashKey } from "../lib/ratelimit.js";
 import { fail } from "./common.js";
 import { cancelEvent, createBroadcast, createPremiere, eventPlay, myEvents, rescheduleEvent, setReminder } from "./events.js";
 import { createHelperCode, endLive, goLive, helperStreams, joinAsHelper, liveState, moderateLiveComment, myOpenLive, postLiveComment, startLive } from "./live.js";
-import { optionalUser, viewerKey } from "./viewer.js";
+import { optionalUser, originOf, viewerKey } from "./viewer.js";
+import { setLiveAttachments } from "./attachments.js";
 
 /** Going live from a phone: the host's controls, the viewers' poll and comments, and the helper device. */
 export const liveRoutes = new Hono();
@@ -64,7 +65,18 @@ liveRoutes.get("/live/:id/state", async (c) => {
     const gate = await consume(`live_state:${await hashKey(`${clientIp(c)}|${key}`)}`, 90, 60);
     if (!gate.allowed) return c.json({ error: "slow_down", message: "Too many refreshes." }, 429);
     const after = Math.max(0, Math.floor(Number(c.req.query("after") ?? 0)) || 0);
-    return c.json(await liveState(c.req.param("id") as string, { userId: user?.id ?? null, key }, { after, beat: c.req.query("beat") === "1" }));
+    return c.json(await liveState(c.req.param("id") as string, { userId: user?.id ?? null, key }, { after, beat: c.req.query("beat") === "1", origin: originOf(c) }));
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+/** The host pins items to the stream, before going live or while live. */
+liveRoutes.put("/live/:id/attachments", requireAuth, async (c) => {
+  try {
+    const body = await c.req.json().catch(() => null) as { items?: unknown } | null;
+    if (!body || !Array.isArray(body.items)) return c.json({ error: "invalid_body", message: "Check the items and try again." }, 400);
+    return c.json({ attachments: await setLiveAttachments(c.get("user"), c.req.param("id") as string, body.items, originOf(c)) });
   } catch (err) {
     return fail(c, err);
   }

@@ -13,6 +13,7 @@ import { PostMedia } from "./PostMedia";
 import { LiveViewerBadge, LiveViewerChat } from "../live/ViewerLive";
 import { useLiveFeed } from "../live/useLiveFeed";
 import { LiveShopStrip, StoreLiveBadge, useLiveStoreItems } from "../live/LiveShopStrip";
+import { AttachedItemsStrip } from "../live/AttachedItemsStrip";
 import { usePost } from "./usePost";
 
 /** True while the card is the one on screen, so only that video plays (and its ads run). */
@@ -46,6 +47,8 @@ export function PostSpotlightCard({ post: initial, muted, topInset, bottomPad = 
   const storeLive = isLive && p.publisher?.type === "store";
   const shop = useLiveStoreItems(p.id, storeLive && inView);
   const channelId = p.publisher?.type === "channel" ? p.publisher.id : null;
+  // Items the creator attached: on a live stream the poll carries changes the host makes mid-live.
+  const attached = (isLive ? liveFeed.state?.attachments : undefined) ?? p.attachments ?? [];
 
   async function toggleFollow() {
     if (!channelId) return;
@@ -92,7 +95,7 @@ export function PostSpotlightCard({ post: initial, muted, topInset, bottomPad = 
 
       <div className="absolute inset-x-0 bottom-0 z-20 space-y-2 px-4 pr-20" style={{ paddingBottom: `calc(max(1rem, env(safe-area-inset-bottom)) + ${bottomPad}px)` }}>
         {isLive && <LiveViewerChat post={p} feed={liveFeed} />}
-        {storeLive && <LiveShopStrip data={shop} />}
+        {attached.length > 0 ? <AttachedItemsStrip items={attached} /> : storeLive && <LiveShopStrip data={shop} />}
         <PublisherLine post={p} dark />
         {p.type !== "text" && p.caption && (
           <button type="button" onClick={() => setOpen((o) => !o)} className="block w-full text-left" aria-expanded={open}>

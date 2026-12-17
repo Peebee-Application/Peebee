@@ -1,7 +1,8 @@
 import { practiceSpotlightPosts, type CauseView, type ChannelView, type CommentView, type LiveHostView, type PostView } from "@peebee/shared";
 import config from "./channels.fixture.json";
+import { practiceAttachedItems, practiceRules, resolvePracticeAttachments, searchPracticeAttachables } from "./attachables";
 
-const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const now = () => new Date().toISOString();
 const id = (kind: string) => `practice-${kind}-${crypto.randomUUID()}`;
 
@@ -25,9 +26,46 @@ export function createChannelsSimulation() {
   const asset = { id: "practice-video", provider: "mock", source: "platform", title: "Sample video", status: "ready", durationSeconds: 15, width: 640, height: 480, posterUrl: "/home-screensaver/learn.webp", visibility: "public", error: null, createdAt: now() };
   const earnings = { availableUgx: 185000, lifetimeUgx: 420000, members: 12, last30Days: [{ kind: "membership", netUgx: 60000, count: 12 }], recent: [{ id: "practice-earning", kind: "membership", grossUgx: 60000, feeUgx: 3000, netUgx: 57000, note: "Sample community supporters", createdAt: now() }] };
   const kyc = { status: "approved", required: false, fullName: "Amina (practice)", idType: "national_id", idNumberMasked: "••••0000", dateOfBirth: "1990-01-01", submittedAt: now(), reviewedAt: now(), expiresAt: null, reason: null, rejectionReason: null };
+  // Attach to stream: a live stream and a video in the feed with items attached, and the creator's own picks.
+  const rules = practiceRules((config as { attachments?: Parameters<typeof practiceRules>[0] }).attachments);
+  const clip = (name: string) => feed.posts.find((p) => p.type === "video" && p.media.coverUrl === `/demo-video/${name}.jpg`) ?? feed.posts[0]!;
+  const liveDemo: PostView = { ...structuredClone(clip("market")), id: "practice-live-market", caption: "Live from Kitoro market: cooking Sunday pilau with the freshest greens.", liveStatus: "live", publishedAt: now(),
+    attachments: practiceAttachedItems([["dish", "demo-food-lakeview-item-1"], ["campaign", "cleanup"]], rules) };
+  const videoDemo: PostView = { ...structuredClone(clip("earbuds")), id: "practice-video-earbuds-shop", caption: "Budget earbuds that actually sound good. Links below.",
+    attachments: practiceAttachedItems([["product", "pe_ph_1"], ["petition", "streetlights"]], rules) };
+  const streamPosts = [liveDemo, videoDemo];
+  let hostAttachments: NonNullable<PostView["attachments"]> = [];
+  const attach = (input: unknown) => {
+    const result = resolvePracticeAttachments(input, rules);
+    if ("error" in result) return { error: json(result, result.error === "private_circles_off" ? 403 : 422) };
+    return { items: result.items };
+  };
   return (url: URL, method: string, body: Record<string, unknown>): Response | null => {
     const path = url.pathname;
     if (path === "/v1/channels/config") return json(config);
+    if (path === "/v1/creator/attachables") return json(searchPracticeAttachables(rules, url.searchParams.get("q") ?? "", url.searchParams.get("category")));
+    const attachMatch = /^\/v1\/(posts|live)\/([^/]+)\/attachments$/.exec(path);
+    if (attachMatch && method === "PUT") {
+      const saved = attach(body.items);
+      if (saved.error) return saved.error;
+      if (attachMatch[1] === "live") hostAttachments = saved.items!;
+      else { const own = posts.find((entry) => entry.id === attachMatch[2]); if (own) own.attachments = saved.items; }
+      return json({ attachments: saved.items });
+    }
+    if (method === "GET" && path === "/v1/spotlight/feed" && url.searchParams.get("filter") !== "following") {
+      const sample = practiceSpotlightPosts(path, method, url.searchParams) as { posts: PostView[]; nextCursor: null };
+      return json({ ...sample, posts: [...streamPosts, ...sample.posts] });
+    }
+    const demoMatch = /^\/v1\/(?:posts|live)\/(practice-live-market|practice-video-earbuds-shop)(?:\/(state|playback|like|view|vote|comments|report))?$/.exec(path);
+    if (demoMatch) {
+      const demo = streamPosts.find((entry) => entry.id === demoMatch[1])!;
+      if (demoMatch[2] === "state") return json({ status: "live", viewers: 86, peakViewers: 112, comments: [], pinned: null, cursor: 0, serverNow: now(), title: demo.caption, playback: { mp4Url: "/demo-video/market.mp4" }, attachments: demo.attachments });
+      if (demoMatch[2] === "playback") { const name = demo.media.videoAssetId?.replace("practice-video-", "") ?? "market"; return json({ playback: { mp4Url: `/demo-video/${name}.mp4`, posterUrl: `/demo-video/${name}.jpg` }, access: "free", preview: false }); }
+      if (demoMatch[2] === "like") { demo.liked = !demo.liked; return json({ liked: demo.liked, likeCount: demo.counts.likes + Number(demo.liked) }); }
+      if (demoMatch[2] === "comments") return json(method === "POST" ? { id: id("comment"), held: false } : { comments: [], nextCursor: null });
+      if (demoMatch[2]) return json({ ok: true, counted: false });
+      return json({ post: demo });
+    }
     if (path === "/v1/channels/handle-available") return json({ available: true, reason: null });
     if (path === "/v1/channels/me" || path === "/v1/channels") {
       if (method === "PATCH" || method === "POST") channel = { ...channel, ...body } as ChannelView;
@@ -87,13 +125,13 @@ export function createChannelsSimulation() {
     }
     if (path.startsWith("/v1/public/donations/")) return json({ code: "practice-donation", status: "successful", amountUgx: 10000, tipUgx: 0, causeTitle: causes[0].title, causeSlug: causes[0].slug, createdAt: now() });
     if (path === "/v1/live/mine") return json({ live, streams: live ? [{ id: live.id, title: live.title, mine: true }] : [] });
-    if (path === "/v1/live/start") { live = { id: id("live"), postId: id("post"), status: "ready", title: String(body.title ?? "Practice broadcast"), provider: "mock", publishUrl: null, mock: true, startedAt: null, endsAt: new Date(Date.now() + 3600000).toISOString() }; return json({ live }); }
+    if (path === "/v1/live/start") { hostAttachments = []; live = { id: id("live"), postId: id("post"), status: "ready", title: String(body.title ?? "Practice broadcast"), provider: "mock", publishUrl: null, mock: true, startedAt: null, endsAt: new Date(Date.now() + 3600000).toISOString() }; return json({ live }); }
     if (path.startsWith("/v1/live/")) {
       if (path.endsWith("/go") && live) { live.status = "live"; live.startedAt = now(); return json({ live }); }
       if (path.endsWith("/end")) { if (live) live.status = "ended"; return json({ status: "ended", seconds: 30, peakViewers: 12, comments: liveComments.length }); }
       if (path.endsWith("/comments") && method === "POST") { const comment = { id: liveComments.length + 1, body: String(body.body ?? ""), author: "Amina", createdAt: now(), pinned: false, mine: true }; liveComments.push(comment); return json({ id: comment.id }); }
       if (path.endsWith("/helper-code")) return json({ code: "2468", expiresAt: new Date(Date.now() + 3600000).toISOString() });
-      if (path.endsWith("/state")) return json({ status: live?.status ?? "ready", viewers: 12, peakViewers: 12, comments: liveComments, pinned: null, cursor: liveComments.length, serverNow: now(), title: live?.title, playback: { mp4Url: "/demo-video/market.mp4" } });
+      if (path.endsWith("/state")) return json({ status: live?.status ?? "ready", viewers: 12, peakViewers: 12, comments: liveComments, pinned: null, cursor: liveComments.length, serverNow: now(), title: live?.title, playback: { mp4Url: "/demo-video/market.mp4" }, attachments: hostAttachments });
       return json({ ok: true, live });
     }
     if (path === "/v1/video/providers") return json({ enabled: true, byoEnabled: true, maxDurationSeconds: 600, providers: [{ key: "mock", displayName: "Practice video", summary: "Simulated upload", supportsDirectUpload: true, supportsProtectedPlayback: true, platform: { available: true }, byo: { allowed: true, needsAccount: false, connected: true, fields: [] } }] });

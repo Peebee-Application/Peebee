@@ -1,6 +1,6 @@
 "use client";
 
-import type { PostType, PublisherView, TierView, VideoAssetView } from "../index.js";
+import type { AttachedItem, PostType, PublisherView, TierView, VideoAssetView } from "../index.js";
 import { AlignLeft, AudioLines, Film, Images, Image as ImageIcon, Radio, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -8,6 +8,7 @@ import { OpenChannel } from "./OpenChannel.js";
 import { Button, Card, Chip, Notice, TextArea, TextField } from "./ui.js";
 import { useMyChannel } from "./useMyChannel.js";
 import { VideoPicker } from "./VideoPicker.js";
+import { AttachPicker, AttachRow, toAttachmentRefs } from "./AttachPicker.js";
 import { useStudio, StudioLink } from "./runtime.js";
 import { friendlyErrorMessage as errorMessage } from "../api-client.js";
 import { ugx } from "./format.js";
@@ -48,6 +49,8 @@ export default function NewPostPage() {
   const [premiereAt, setPremiereAt] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attached, setAttached] = useState<AttachedItem[]>([]);
+  const [attachOpen, setAttachOpen] = useState(false);
 
   const pub = config?.publishing;
   const usable: PublisherView[] = useMemo(
@@ -125,6 +128,14 @@ export default function NewPostPage() {
         publish: wantsPremiere ? false : publish,
         scheduledAt: publish && schedule && !wantsPremiere ? new Date(scheduledAt).toISOString() : null,
       });
+      if (type === "video" && attached.length) {
+        try {
+          await api.setPostAttachments(post.id, toAttachmentRefs(attached));
+        } catch (err) {
+          setError(`Your video is saved, but the items could not be attached. ${errorMessage(err)}`);
+          return;
+        }
+      }
       if (wantsPremiere) {
         try {
           await api.createPremiere({ postId: post.id, startsAt: new Date(premiereAt).toISOString() });
@@ -178,7 +189,13 @@ export default function NewPostPage() {
       </Card>
 
       <Card title={TYPE_META[type].label}>
-        {type === "video" && <VideoPicker protectedPlayback={canLock && access !== "free"} asset={video} onAsset={setVideo} />}
+        {type === "video" && (
+          <div className="space-y-3">
+            <VideoPicker protectedPlayback={canLock && access !== "free"} asset={video} onAsset={setVideo} />
+            <AttachRow items={attached} onOpen={() => setAttachOpen(true)} />
+            <AttachPicker open={attachOpen} onClose={() => setAttachOpen(false)} value={attached} max={config.attachments?.maxStreamAttachments} onAttach={setAttached} />
+          </div>
+        )}
         {(type === "image" || type === "carousel") && (
           <div className="space-y-3">
             {images.length > 0 && (
