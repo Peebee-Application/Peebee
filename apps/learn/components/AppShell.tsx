@@ -156,7 +156,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <BrandLogo wordmark={false} className="shrink-0 [&_img]:h-9 [&_img]:w-9" />
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-wider opacity-80">Peebee Learn</p>
-                <h1 className="truncate text-sm font-bold">Course Studio</h1>
+                <h1 className="truncate text-sm font-bold">Educator &amp; AI Studio</h1>
               </div>
             </Link>
             <Link
