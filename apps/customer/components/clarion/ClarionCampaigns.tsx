@@ -1,6 +1,6 @@
 "use client";
 
-import type { CauseView } from "@peebee/shared";
+import { CLARION_DEFAULT_MILESTONES, type CauseView, type ClarionMilestones } from "@peebee/shared";
 import { friendlyErrorMessage } from "@peebee/shared";
 import { CalendarClock, Check, ChevronRight, HandCoins, ImagePlus, Megaphone, ShieldCheck, UsersRound } from "lucide-react";
 import Link from "next/link";
@@ -12,6 +12,10 @@ import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-p
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { BottomDrawer } from "../BottomDrawer";
 import { GoldBar } from "./ClarionCards";
+import { ClarionMilestonesSetup } from "./ClarionMilestonesSetup";
+import { ClarionUpdateComposer } from "./ClarionUpdateComposer";
+import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "./ClarionUpdates";
+import { PRACTICE_DEFAULT_MILESTONES } from "./clarion-updates-practice";
 import type { ClarionCommentPolicy } from "@peebee/shared";
 import { ClarionCommentRules } from "./ClarionEngagement";
 
@@ -76,6 +80,7 @@ export function ClarionCampaignCreate() {
   const [mode, setMode] = useState<"keep" | "all_or_nothing">(rules?.defaultFundingMode ?? "keep");
   const [commentPolicy, setCommentPolicy] = useState<ClarionCommentPolicy>("public");
   const [cover, setCover] = useState<{ path: string; url: string } | null>(null);
+  const [milestones, setMilestones] = useState<ClarionMilestones>(() => (isCustomerUiPractice() ? PRACTICE_DEFAULT_MILESTONES : CLARION_DEFAULT_MILESTONES));
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -103,7 +108,7 @@ export function ClarionCampaignCreate() {
     setBusy(true);
     setError(null);
     try {
-      const created = await api.createCause({ title: title.trim(), story: story.trim(), beneficiary: beneficiary.trim() || undefined, goalUgx: Number(goal), days, fundingMode: mode, commentPolicy, ...(cover?.path ? { coverPath: cover.path } : {}) });
+      const created = await api.createCause({ title: title.trim(), story: story.trim(), beneficiary: beneficiary.trim() || undefined, goalUgx: Number(goal), days, fundingMode: mode, commentPolicy, milestones: milestones.percents.length || milestones.amounts.length ? milestones : null, ...(cover?.path ? { coverPath: cover.path } : {}) });
       let cause = created.cause;
       try { cause = (await api.submitCause(cause.id)).cause; } catch { /* stays a draft; the campaign screen offers to send it */ }
       if (cover && !cover.path) { try { sessionStorage.setItem(`${KEEP_CREATED}:${cause.id}`, cover.url); } catch { /* preview only */ } }
@@ -142,6 +147,8 @@ export function ClarionCampaignCreate() {
           {(dayChoices.length ? dayChoices : [days]).map(d => <button key={d} type="button" aria-pressed={d === days} onClick={() => setDays(d)}>{d}</button>)}
         </div>
       </div>
+
+      <ClarionMilestonesSetup value={milestones} onChange={setMilestones} goal={Number(goal) || 0} />
 
       {rules?.allowAllOrNothing && (
         <div className="clr-panel space-y-3">
@@ -217,6 +224,8 @@ export function ClarionManageCampaign({ id }: { id: string }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [editing, setEditing] = useState(false);
   const [closing, setClosing] = useState(false);
+  const sheet = useUpdatesSheet();
+  const [updatesVersion, setUpdatesVersion] = useState(0);
 
   async function run(fn: () => Promise<string>) {
     setBusy(true);
@@ -267,13 +276,16 @@ export function ClarionManageCampaign({ id }: { id: string }) {
         </div>
       )}
 
-      {cause.status === "live" && (
-        <div className="clr-panel space-y-3">
-          <label className="clr-label">Update for your donors<textarea className="clr-field clr-textarea" rows={3} maxLength={1000} value={update} onChange={e => setUpdate(e.target.value)} /></label>
-          <button type="button" className="clr-btn" disabled={busy || !update.trim()} onClick={() => void run(async () => { await api.postCauseUpdate(cause.id, update.trim()); setUpdate(""); return "Update posted."; })}>Post update</button>
-        </div>
+      {["live", "ended", "closed"].includes(cause.status) && (
+        <>
+          <LatestUpdateCard image={cover} text={cause.updates[0]?.body ?? "See every update, milestone and gallery"} onOpen={sheet.show} />
+          <ClarionUpdatesSheet key={updatesVersion} open={sheet.open} onClose={sheet.hide} title={cause.title} source={{ mode: "live", entityType: "cause", id: cause.id }} />
+        </>
       )}
-      {cause.updates.length > 0 && <div className="clr-panel space-y-2">{cause.updates.map(u => <p key={u.id} className="clr-summary">{u.body}</p>)}</div>}
+      {cause.status === "live" && (
+        <ClarionUpdateComposer causeId={cause.id} legacyText={update} setLegacyText={setUpdate}
+          onPosted={() => { setMsg({ ok: true, text: "Update posted." }); setUpdatesVersion(v => v + 1); load(); }} />
+      )}
 
       <div className="clr-secondary">
         {["draft", "rejected", "live", "submitted"].includes(cause.status) && <button type="button" onClick={() => setEditing(true)}>Edit</button>}

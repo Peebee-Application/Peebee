@@ -19,6 +19,7 @@ options on in Admin → Settings → Commerce options. The code keeps working wi
 | `apps/api/src/db/migrations/0160_product_options.sql` | Product options: a third option per product, swatch colours and images for option values, and per-variant barcode and order. Until it is applied merchants can build products with up to two options and swatch colours come from named colours only |
 | `apps/api/src/db/migrations/0193_transaction_receipts.sql` | Automated transaction receipts (Admin → Settings → Transaction receipts): the once-per-status receipt log plus small updated_at indexes for the receipt sweep. Until applied, no receipt email is sent and every payment, order and subscription flow works exactly as before |
 | `apps/api/src/db/migrations/0195_website_maintenance.sql` | Website maintenance (Admin → Settings → Website maintenance): the "notify me when it's back" sign-up list for the maintenance page on peebee.online. Until applied the maintenance switch cannot be turned on and the website is unchanged |
+| `apps/api/src/db/migrations/0206_clarion_updates_milestones.sql` | Clarion updates: the Updates timeline on a call (photo, video and gallery updates with a caption per photo, announcements, meeting notes), emoji reactions on updates and gallery photos, and creator milestones (`causes.milestones_json`) shown as achievement cards. Until applied, the live cause page keeps its plain updates list and the updates endpoints answer 503 |
 
 After applying 0149, mark the hand-made test accounts (check the list first, then run it):
 

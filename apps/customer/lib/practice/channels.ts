@@ -1,4 +1,4 @@
-import { practiceSpotlightPosts, type CauseView, type ChannelView, type CommentView, type LiveHostView, type PostView } from "@peebee/shared";
+import { CLARION_CELEBRATE_REACTION, CLARION_DEFAULT_MILESTONES, clarionMilestoneCards, clarionReactionsFor, practiceSpotlightPosts, type CauseView, type ChannelView, type ClarionReactionCount, type ClarionUpdateView, type CommentView, type LiveHostView, type PostView } from "@peebee/shared";
 import config from "./channels.fixture.json";
 import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "./clarion-engagement";
 import { practiceAttachedItems, practiceRules, resolvePracticeAttachments, searchPracticeAttachables } from "./attachables";
@@ -19,6 +19,10 @@ export function createChannelsSimulation() {
   let posts: PostView[] = [{ ...structuredClone(feed.posts[0]), id: "practice-own-post", publisher: publisher(), isMine: true, caption: "Welcome to our sample community channel." }];
   const comments = new Map<string, CommentView[]>();
   let causes: CauseView[] = [sampleCause()];
+  // Clarion updates on practice causes: posted updates, and every reaction keyed by "type:id".
+  const clarionPosted = new Map<string, ClarionUpdateView[]>();
+  const clarionReactions = new Map<string, { reactions: ClarionReactionCount[]; mine: string[] }>();
+  const withReactions = (type: "update" | "media", u: { id: string }) => clarionReactions.get(type + ":" + u.id) ?? { reactions: [], mine: [] };
   let live: LiveHostView | null = null;
   let liveComments: Array<{ id: number; body: string; author: string; createdAt: string; pinned: boolean; mine: boolean }> = [];
   let tiers = [{ id: "practice-tier", channelId: channel.id, name: "Community supporter", description: "A sample membership", priceUgx: 5000, periodDays: 30, perks: ["Sample member posts"], active: true, members: 12 }];
@@ -134,6 +138,40 @@ export function createChannelsSimulation() {
       if (causeMatch[3] === "close") cause.status = "closed";
       if (causeMatch[3] === "updates") cause.updates.push({ id: id("update"), body: String(body.body ?? ""), createdAt: now() });
       return json({ cause, ok: true, releasedUgx: body.amountUgx ?? 0 });
+    }
+    const clarionMatch = /^\/v1\/(public|creator)\/clarion\/cause\/([^/]+)\/updates$/.exec(path);
+    if (clarionMatch) {
+      const cause = causes.find((entry) => entry.id === clarionMatch[2] || entry.slug === clarionMatch[2]) ?? causes[0];
+      const posted = clarionPosted.get(cause.id) ?? [];
+      if (method === "POST") {
+        const media = Array.isArray(body.media) ? (body.media as Array<Record<string, unknown>>) : [];
+        const update: ClarionUpdateView = {
+          id: id("clarion-update"), kind: body.kind as ClarionUpdateView["kind"], title: typeof body.title === "string" ? body.title : null, body: typeof body.body === "string" ? body.body : null,
+          mediaUrl: typeof body.mediaPath === "string" ? body.mediaPath : null, mediaType: body.mediaType === "video" ? "video" : body.mediaType === "image" ? "image" : null, mediaDurationSec: null,
+          milestoneLabel: null, milestoneDetail: null, milestonePercent: null, createdAt: now(), reactions: [], mine: [],
+          media: media.map((m, position) => ({ id: id("clarion-media"), position, mediaType: m.mediaType === "video" ? "video" : "image", url: String(m.path ?? ""), thumbnailUrl: null, caption: typeof m.caption === "string" && m.caption ? m.caption : null, durationSec: null, reactions: [], mine: [] })),
+        };
+        clarionPosted.set(cause.id, [update, ...posted]);
+        return json({ id: update.id }, 201);
+      }
+      const milestones = clarionMilestoneCards(cause.milestones ?? CLARION_DEFAULT_MILESTONES, cause.raisedUgx, cause.goalUgx).filter((m) => m.reached).reverse().map((m): ClarionUpdateView => ({
+        id: cause.id + "-milestone-" + m.key, kind: "milestone", title: null, body: null, mediaUrl: null, mediaType: null, mediaDurationSec: null,
+        milestoneLabel: m.label, milestoneDetail: m.detail, milestonePercent: m.percent, createdAt: cause.publishedAt ?? now(), media: [], reactions: [], mine: [],
+      }));
+      const legacy = cause.updates.map((u): ClarionUpdateView => ({ id: u.id, kind: "text", title: null, body: u.body, mediaUrl: null, mediaType: null, mediaDurationSec: null, milestoneLabel: null, milestoneDetail: null, milestonePercent: null, createdAt: u.createdAt, media: [], reactions: [], mine: [] }));
+      const updates = [...milestones, ...posted, ...legacy.reverse()].map((u) => ({ ...u, ...withReactions("update", u), media: u.media.map((m) => ({ ...m, ...withReactions("media", m) })) }));
+      return json({ updates, reactions: [...clarionReactionsFor(cause.title, cause.story), CLARION_CELEBRATE_REACTION], canPost: true });
+    }
+    if (path === "/v1/clarion/reactions" && method === "POST") {
+      const key = String(body.targetType) + ":" + String(body.targetId);
+      const emoji = String(body.emoji ?? "");
+      const cur = clarionReactions.get(key) ?? { reactions: [], mine: [] };
+      const had = cur.mine.includes(emoji);
+      const reactions = cur.reactions.map((r) => (r.emoji === emoji ? { ...r, count: r.count + (had ? -1 : 1) } : r)).filter((r) => r.count > 0);
+      if (!had && !cur.reactions.some((r) => r.emoji === emoji)) reactions.push({ emoji, count: 1 });
+      const next = { reactions: reactions.sort((a, b) => b.count - a.count), mine: had ? cur.mine.filter((e) => e !== emoji) : [...cur.mine, emoji] };
+      clarionReactions.set(key, next);
+      return json({ reacted: !had, ...next });
     }
     if (path.startsWith("/v1/public/donations/")) return json({ code: "practice-donation", status: "successful", amountUgx: 10000, tipUgx: 0, causeTitle: causes[0].title, causeSlug: causes[0].slug, createdAt: now() });
     if (path === "/v1/live/mine") return json({ live, streams: live ? [{ id: live.id, title: live.title, mine: true }] : [] });

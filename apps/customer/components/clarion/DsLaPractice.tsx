@@ -11,6 +11,8 @@ import { applyAction, canShareOut, loanDue, loanLimit, ME, MEMBER_FACES, newGrou
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { AvatarStack, CircleCard } from "./ClarionCards";
 import { useClarionSingleView } from "./clarion-single-view";
+import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "./ClarionUpdates";
+import { practiceUpdatesFor } from "./clarion-updates-practice";
 
 export function circleCardProps(g: DsLaGroup) {
   return { name: g.name, cover: g.cover, members: g.members.length, faces: g.members.map(name => MEMBER_FACES[name] ?? name), saved: g.balance, meets: g.meets };
@@ -180,7 +182,7 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
         {admin && loan?.state === "repayment-pending" && <button type="button" className={primary} onClick={() => send({ type: "confirm-repayment" })}>Confirm repayment</button>}
         <ClarionEngagementBar type="circle" id={g.id} kind="circle" title={g.name} onAction={canBuy ? buy : undefined}
           share={{ url: `/clarion/dsla?open=${encodeURIComponent(g.id)}`, title: g.name, text: `${g.name} · a savings circle on Peebee Clarion.` }} />
-        <div className="clr-update"><img className="clr-update-img" src={g.updateImage ?? "/clarion/update-circle-new.webp"} alt="" loading="lazy" /><div><b>Latest update</b><p>{g.ledger[g.ledger.length - 1] ?? "Cycle " + g.cycle + " is open."}</p></div></div>
+        <CircleLatestUpdate g={g} />
       {!!g.ledger.length && <ol aria-label="Confirmed ledger entries" className="space-y-1 border-t border-[var(--border-faint)] pt-3 text-sm text-ink-500">{g.ledger.map((entry, i) => <li key={i}>{entry}</li>)}</ol>}
       </section>
 
@@ -199,4 +201,15 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
       </section>
     </section>
   );
+}
+
+/** The circle's latest update; tapping it opens the circle's Updates sheet. */
+function CircleLatestUpdate({ g }: { g: DsLaGroup }) {
+  const sheet = useUpdatesSheet();
+  const text = g.ledger[g.ledger.length - 1] ?? "Cycle " + g.cycle + " is open.";
+  const source = { mode: "practice" as const, key: "circle-" + g.id, seed: () => practiceUpdatesFor({ id: "circle-" + g.id, kind: "dsla", title: g.name, tag: "Savings", update: text, supporters: g.members.length }) };
+  return <>
+    <LatestUpdateCard image={g.updateImage ?? "/clarion/update-circle-new.webp"} text={text} onOpen={sheet.show} />
+    <ClarionUpdatesSheet open={sheet.open} onClose={sheet.hide} title={g.name} source={source} />
+  </>;
 }
