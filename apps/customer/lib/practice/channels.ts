@@ -1,5 +1,6 @@
 import { practiceSpotlightPosts, type CauseView, type ChannelView, type CommentView, type LiveHostView, type PostView } from "@peebee/shared";
 import config from "./channels.fixture.json";
+import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "./clarion-engagement";
 import { practiceAttachedItems, practiceRules, resolvePracticeAttachments, searchPracticeAttachables } from "./attachables";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -114,14 +115,20 @@ export function createChannelsSimulation() {
       if (method === "POST") {
         const days = Number(body.days ?? 30) || 30;
         const cause: CauseView = { ...sampleCause(), ...body, id: id("cause"), slug: id("cause"), status: "draft", coverUrl: null, beneficiary: typeof body.beneficiary === "string" && body.beneficiary ? body.beneficiary : null, goalUgx: Number(body.goalUgx ?? 0), raisedUgx: 0, percent: 0, donorCount: 0, daysLeft: days, endsAt: new Date(Date.now() + days * 86400000).toISOString(), publishedAt: null, updates: [], donors: [], releasedUgx: 0, refundedUgx: 0, releasableUgx: 0 };
-        causes.push(cause); return json({ cause });
+        causes.push(cause);
+        setPracticeClarionPolicy("cause", cause.id, body.commentPolicy === "supporters_only" ? "supporters_only" : "public");
+        return json({ cause });
       }
       return json({ causes });
     }
     const causeMatch = /^\/v1\/(public|creator)\/causes\/([^/]+)(?:\/(donate|updates|submit|close|release))?$/.exec(path);
     if (causeMatch) {
       const cause = causes.find((entry) => entry.id === causeMatch[2] || entry.slug === causeMatch[2]) ?? causes[0];
-      if (method === "PATCH") Object.assign(cause, body);
+      if (method === "PATCH") {
+        Object.assign(cause, body);
+        if (body.commentPolicy === "public" || body.commentPolicy === "supporters_only") setPracticeClarionPolicy("cause", cause.id, body.commentPolicy);
+      }
+      if (causeMatch[3] === "donate") setPracticeClarionSupporter("cause", cause.id);
       if (causeMatch[3] === "donate") { cause.raisedUgx += Number(body.amountUgx ?? 0); cause.donorCount++; return json({ code: "practice-donation", status: "successful", redirectUrl: null }); }
       if (causeMatch[3] === "submit") cause.status = "live";
       if (causeMatch[3] === "close") cause.status = "closed";
