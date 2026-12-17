@@ -229,7 +229,7 @@ authed.use("*", requireAuth);
 const generateSchema = z.object({
   topic: z.string().trim().min(2).max(2000),
   audience: z.string().trim().max(200).default("Everyday learners"),
-  language: z.string().trim().min(1).max(60).default("English"),
+  language: z.string().trim().min(1).max(60).optional(),
   depth: z.enum(["short", "standard", "deep"]).default("standard"),
   category: z.string().trim().max(80).optional(),
   difficulty: z.string().trim().max(40).optional(),
@@ -239,6 +239,19 @@ const generateSchema = z.object({
   useVoiceClone: z.boolean().default(false),
   wait: z.boolean().optional(),
 });
+
+function inferPromptLanguage(topic: string, requested?: string): string {
+  const clean = requested?.trim();
+  if (clean && clean.toLowerCase() !== "auto") return clean;
+  const lower = topic.toLowerCase();
+  if (/\b(luganda|okuyiga|enkola|obusuubuzi|omusujja|ekitabo)\b/.test(lower)) {
+    return "Luganda";
+  }
+  if (/\b(kiswahili|kilimo|biashara|jinsi ya|elimu)\b/.test(lower)) {
+    return "Swahili";
+  }
+  return "English";
+}
 
 authed.post("/courses/generate", async (c) => {
   const user = c.get("user");
@@ -290,6 +303,7 @@ authed.post("/courses/generate", async (c) => {
   }
 
   const creator = await ensureLearnUser(user.sub);
+  const resolvedLanguage = inferPromptLanguage(parsedInput.topic, parsedInput.language);
   const courseId = newId("lcrs");
   const jobId = newId("ljob");
   const slug = slugifyCourseTopic(parsedInput.topic);
@@ -306,7 +320,7 @@ authed.post("/courses/generate", async (c) => {
       parsedInput.topic,
       parsedInput.category || "General",
       parsedInput.difficulty || "Beginner",
-      parsedInput.language,
+      resolvedLanguage,
       parsedInput.audience,
       parsedInput.depth as CourseDepth,
       cfg.platformFeePct,
@@ -333,7 +347,7 @@ authed.post("/courses/generate", async (c) => {
     userId: user.sub,
     topic: parsedInput.topic,
     audience: parsedInput.audience,
-    language: parsedInput.language,
+    language: resolvedLanguage,
     depth: parsedInput.depth,
     category: parsedInput.category,
     difficulty: parsedInput.difficulty,

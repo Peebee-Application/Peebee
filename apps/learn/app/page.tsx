@@ -10,27 +10,21 @@ import {
 import {
   ArrowRight,
   Award,
-  BookOpen,
   CheckCircle2,
   Circle,
   Compass,
   Download,
   Eye,
   MessageSquare,
-  Pencil,
-  Play,
   Plus,
   Radio,
   School as SchoolIcon,
   Sparkles,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Accordion } from "../components/Accordion";
 import { isCourseOffline } from "../components/learn-studio/OfflineCourseManager";
-import { PwaInstallPrompt } from "../components/learn-studio/PwaInstallPrompt";
-import { VoiceMicButton } from "../components/learn-studio/VoiceMicButton";
 import { Chip, EmptyState, LinkButton, Notice, Skeleton, cardCls } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { LearningCreatorLink } from "@peebee/shared/learning-creator-link";
@@ -57,13 +51,6 @@ function greeting() {
   const hour = new Date().getHours();
   return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 }
-
-const QUICK_TOPICS = [
-  "Malaria: causes, prevention, symptoms, and treatment",
-  "How to keep financial records for a small shop",
-  "First Aid Basics for Everyday Emergencies",
-  "Mobile Money Safety & Scam Prevention",
-];
 
 export default function HomePage() {
   return providerHosted ? <HostedHome /> : <StandaloneHome />;
@@ -156,7 +143,6 @@ function HostedHome() {
           </div>
         }
       />
-      <LearningCreatorLink api={api} href="/create?classic=1" label="AI-assisted course authoring" />
       {error && (
         <InfoBox
           tone="error"
@@ -172,6 +158,22 @@ function HostedHome() {
 
       <div className="pv-cols-main-side">
         <div className="pv-col">
+          <Card className="pv-card--stack">
+            <div className="flex items-start gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold/15 text-gold" aria-hidden>
+                <Sparkles className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1 space-y-1">
+                <h2 className="text-xl font-bold text-ink">Create a course with AI</h2>
+                <p className="text-ink-500">Write what you want to study and AI creates the entire course.</p>
+              </div>
+            </div>
+            <div className="pv-actions">
+              <ButtonLink href="/create" variant="primary">
+                <Sparkles className="h-5 w-5" aria-hidden /> Start creating
+              </ButtonLink>
+            </div>
+          </Card>
           {schools !== null && next && (
             <Card className="pv-card--stack">
               <p className="pv-kicker">Next step · {doneCount}/{steps.length}</p>
@@ -288,10 +290,7 @@ function HostedHome() {
 }
 
 function StandaloneHome() {
-  const router = useRouter();
   const { user, activeStream, setActiveStream } = useLearnAuth();
-  const [topic, setTopic] = useState("");
-  const [voiceError, setVoiceError] = useState<string | null>(null);
   const [createdCourses, setCreatedCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [enrolledCourses, setEnrolledCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [studioLoading, setStudioLoading] = useState(true);
@@ -347,16 +346,6 @@ function StandaloneHome() {
 
   const firstName = user?.name.split(" ")[0] ?? "there";
 
-  const handleLaunchTopic = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = topic.trim();
-    if (!cleaned) {
-      router.push("/create");
-      return;
-    }
-    router.push(`/create?topic=${encodeURIComponent(cleaned)}&auto=1`);
-  };
-
   const continueList = useMemo(
     () => enrolledCourses.filter((c) => c.status === "ready" || c.status === "published"),
     [enrolledCourses],
@@ -394,74 +383,43 @@ function StandaloneHome() {
   const next = steps.find((s) => !s.done);
   const allDone = !next && schools !== null;
 
+  const mergedStudioCourses = useMemo(() => {
+    const seen = new Set<string>();
+    const list: LearnStudioCourseSummary[] = [];
+    for (const c of [...continueList, ...createdCourses]) {
+      if (!seen.has(c.id) && (c.status === "ready" || c.status === "published")) {
+        seen.add(c.id);
+        list.push(c);
+      }
+    }
+    return list;
+  }, [continueList, createdCourses]);
+
   return (
     <div className="space-y-6 pb-8">
-      <PwaInstallPrompt />
-
-      <section className={`${cardCls} space-y-4 p-5`}>
-        <div className="space-y-1">
-          <p className="text-sm font-bold text-gold">
-            {greeting()}, {firstName}
-          </p>
-          <h1 className="text-2xl font-black tracking-tight text-ink sm:text-3xl">
-            What do you want to learn or teach today?
-          </h1>
-          <p className="text-sm text-ink-500">
-            Type or speak a single topic and Peebee builds slides, audio lessons, quizzes, exams, and certificates.
-          </p>
-        </div>
-
-        <form onSubmit={handleLaunchTopic} className="flex flex-col gap-2.5 sm:flex-row">
-          <div className="field-box min-h-14 flex-1 px-2">
-            <input
-              type="text"
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder="e.g. Malaria prevention, small shop bookkeeping…"
-              aria-label="What do you want to learn or teach today?"
-              className="w-full px-2 py-2.5 text-base text-ink"
-            />
-            <VoiceMicButton
-              inline
-              label="Speak topic"
-              onTranscript={(spoken) => {
-                setVoiceError(null);
-                setTopic((prev) => (prev ? `${prev} ${spoken}` : spoken));
-              }}
-              onError={setVoiceError}
-            />
+      <section aria-labelledby="ai-course-card-heading">
+        <Link
+          href="/create"
+          className={`${cardCls} flex flex-col gap-4 p-5 transition hover:border-gold`}
+        >
+          <div className="flex items-start gap-3.5">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gold text-ink-gold" aria-hidden>
+              <Sparkles className="h-6 w-6" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-1">
+              <h1 id="ai-course-card-heading" className="text-2xl font-black tracking-tight text-ink">
+                Create a course with AI
+              </h1>
+              <p className="text-sm text-ink-500">
+                Write what you want to study and AI creates the entire course.
+              </p>
+            </div>
           </div>
-          <button
-            type="submit"
-            className="inline-flex min-h-14 shrink-0 items-center justify-center gap-2 rounded-2xl bg-gold px-6 text-base font-extrabold text-ink-gold transition active:scale-[0.98]"
-          >
-            <Sparkles className="h-5 w-5" aria-hidden />
-            <span>Build course</span>
-          </button>
-        </form>
-
-        {voiceError && (
-          <Notice tone="error" onClose={() => setVoiceError(null)}>
-            <p className="text-sm">{voiceError}</p>
-          </Notice>
-        )}
-
-        <div className="space-y-2">
-          <p className="text-xs font-bold uppercase tracking-wider text-ink-500">Quick start topics</p>
-          <div className="filter-bar flex gap-2 overflow-x-auto pb-1">
-            {QUICK_TOPICS.map((item) => (
-              <button
-                key={item}
-                type="button"
-                aria-pressed={topic === item}
-                onClick={() => router.push(`/create?topic=${encodeURIComponent(item)}&auto=1`)}
-                className="shrink-0 rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3.5 py-2 text-xs font-bold text-ink transition hover:border-gold"
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-        </div>
+          <span className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gold px-5 text-base font-extrabold text-ink-gold sm:w-fit">
+            <span>Start creating</span>
+            <ArrowRight className="h-4 w-4" aria-hidden />
+          </span>
+        </Link>
       </section>
 
       {error && (
@@ -470,49 +428,32 @@ function StandaloneHome() {
         </Notice>
       )}
 
-      {/* Continue Learning horizontal rail */}
-      <section aria-labelledby="continue-heading" className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 id="continue-heading" className="text-xl font-extrabold text-ink">
-            Continue Learning
-          </h2>
-          <Link href="/explore" className="text-sm font-bold text-gold hover:underline">
-            Explore marketplace
-          </Link>
-        </div>
-        {studioLoading ? (
-          <div className="flex gap-3 overflow-x-auto pb-2">
-            <Skeleton className="h-44 w-72 shrink-0" />
-            <Skeleton className="h-44 w-72 shrink-0" />
+      {!studioLoading && mergedStudioCourses.length > 0 && (
+        <section aria-labelledby="courses-heading" className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="courses-heading" className="text-xl font-extrabold text-ink">
+              Your courses
+            </h2>
+            <div className="flex items-center gap-3 text-sm font-bold text-gold">
+              <Link href="/explore" className="hover:underline">
+                Explore
+              </Link>
+              <Link href="/earnings" className="hover:underline">
+                Earnings
+              </Link>
+            </div>
           </div>
-        ) : continueList.length === 0 ? (
-          <EmptyState
-            icon={BookOpen}
-            title="Start your first course"
-            body="Create a course from any topic above or pick a published course from Explore."
-            action={
-              <div className="flex flex-wrap justify-center gap-2">
-                <LinkButton href="/create">
-                  <Sparkles className="h-5 w-5" aria-hidden /> AI Course Studio
-                </LinkButton>
-                <LinkButton href="/explore" variant="secondary">
-                  <Compass className="h-5 w-5" aria-hidden /> Browse courses
-                </LinkButton>
-              </div>
-            }
-          />
-        ) : (
           <div className="flex gap-3 overflow-x-auto pb-2">
-            {continueList.map((course) => {
+            {mergedStudioCourses.slice(0, 6).map((course) => {
               const offline = isCourseOffline(course.id);
               const progress = course.progressPct ?? 0;
               return (
                 <Link
                   key={course.id}
                   href={`/play/${encodeURIComponent(course.id)}`}
-                  className={`${cardCls} flex w-72 shrink-0 flex-col justify-between gap-3 p-4 transition hover:border-gold`}
+                  className={`${cardCls} flex w-64 shrink-0 flex-col justify-between gap-3 p-4 transition hover:border-gold`}
                 >
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <Chip tone="gold">{course.category}</Chip>
                       {offline && (
@@ -523,77 +464,28 @@ function StandaloneHome() {
                     </div>
                     <h3 className="line-clamp-2 text-base font-extrabold text-ink">{course.title}</h3>
                     <p className="text-xs text-ink-500">
-                      {course.moduleCount} modules · {course.lessonCount} lessons · {course.language}
+                      {course.moduleCount} modules · {course.lessonCount} lessons
                     </p>
                   </div>
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between text-xs font-bold">
-                      <span className="text-ink-500">Progress</span>
-                      <span className="text-ink">{progress}%</span>
-                    </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]">
-                      <div className="h-full rounded-full bg-gold transition-all" style={{ width: `${progress}%` }} />
-                    </div>
-                    {course.certificateCode && (
-                      <p className="flex items-center gap-1 text-xs font-bold text-green">
-                        <Award className="h-3.5 w-3.5" aria-hidden /> Certified ({course.certificateCode})
-                      </p>
-                    )}
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]">
+                    <div className="h-full rounded-full bg-gold transition-all" style={{ width: `${progress}%` }} />
                   </div>
                 </Link>
               );
             })}
           </div>
-        )}
-      </section>
-
-      {/* Created Courses */}
-      {createdCourses.length > 0 && (
-        <section aria-labelledby="created-heading" className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 id="created-heading" className="text-xl font-extrabold text-ink">
-              Your Studio Courses
-            </h2>
-            <Link href="/create" className="text-sm font-bold text-gold hover:underline">
-              New course
-            </Link>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {createdCourses.slice(0, 4).map((course) => (
-              <div key={course.id} className={`${cardCls} flex flex-col justify-between gap-3 p-4`}>
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Chip tone={course.visibility === "public" ? "green" : "muted"}>
-                      {course.visibility === "public" ? "Marketplace" : course.visibility === "unlisted" ? "Shared link" : "Private"}
-                    </Chip>
-                    <span className="text-xs font-semibold text-ink-500">{course.llmProviderUsed}</span>
-                  </div>
-                  <h3 className="text-lg font-bold text-ink">{course.title}</h3>
-                  <p className="text-xs text-ink-500">
-                    {course.moduleCount} modules · {course.enrollCount} learners ·{" "}
-                    {course.monetizationType === "free"
-                      ? "Free"
-                      : `UGX ${(course.monetizationType === "certificate_paid" ? course.certificatePriceAmount : course.priceAmount).toLocaleString("en-UG")}`}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Link
-                    href={`/create?edit=${encodeURIComponent(course.id)}`}
-                    className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-sm font-bold text-ink"
-                  >
-                    <Pencil className="h-4 w-4" aria-hidden /> Edit
-                  </Link>
-                  <Link
-                    href={`/play/${encodeURIComponent(course.id)}`}
-                    className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-gold px-3 text-sm font-bold text-ink-gold"
-                  >
-                    <Play className="h-4 w-4" aria-hidden /> Play
-                  </Link>
-                </div>
-              </div>
-            ))}
-          </div>
         </section>
+      )}
+
+      {mergedStudioCourses.length === 0 && (
+        <div className="flex gap-2">
+          <LinkButton href="/explore" variant="secondary" className="flex-1">
+            Explore
+          </LinkButton>
+          <LinkButton href="/earnings" variant="secondary" className="flex-1">
+            Earnings
+          </LinkButton>
+        </div>
       )}
 
       {/* Classic Educator Schools, Streams (Sprouts, Basics, Academy, Compass, Skills), Checklist & Tools */}
