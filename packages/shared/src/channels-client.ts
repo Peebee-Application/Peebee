@@ -80,14 +80,24 @@ export type CommentView = { id: string; body: string; author: string; createdAt:
 
 export type CauseView = {
   id: string; slug: string; title: string; story: string; coverUrl: string | null; beneficiary: string | null; goalUgx: number; raisedUgx: number; percent: number; donorCount: number;
-  endsAt: string; daysLeft: number; status: string; fundingMode: string; publishedAt: string | null;
+  endsAt: string; daysLeft: number; status: string; fundingMode: string; commentPolicy?: ClarionCommentPolicy; publishedAt: string | null;
   channel: { handle: string; displayName: string; avatarUrl: string | null; verified: boolean } | null;
   updates: Array<{ id: string; body: string; createdAt: string }>;
   donors: Array<{ name: string; amountUgx: number; message: string | null; createdAt: string }>;
   rejectionReason?: string | null; releasedUgx?: number; refundedUgx?: number; releasableUgx?: number;
 };
 
-export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string };
+export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string; commentPolicy?: ClarionCommentPolicy };
+
+/** Who can comment on a Clarion call: anyone signed in to Peebee, or only people who took its action. */
+export type ClarionCommentPolicy = "public" | "supporters_only";
+/** The kind of call in the engagement API. Campaigns and projects are causes. */
+export type ClarionEntityType = "cause" | "campaign" | "project" | "petition" | "group" | "circle";
+export type ClarionEngagement = {
+  likes: number; comments: number; shares: number; liked: boolean; supporter: boolean; canComment: boolean; signedIn: boolean;
+  commentPolicy: ClarionCommentPolicy; available: boolean;
+};
+export type ClarionComment = { id: string; authorName: string; body: string; badge: string | null; creator: boolean; createdAt: string; mine: boolean };
 
 export type DonateInput = { amountUgx: number; tipUgx?: number; name?: string; anonymous?: boolean; message?: string; method: "wallet" | "momo"; msisdn?: string };
 
@@ -261,6 +271,11 @@ export function channelsMethods(request: Request) {
     closeCause(id: string) { return send<{ ok: true }>("POST", `/v1/creator/causes/${enc(id)}/close`); },
     postCauseUpdate(id: string, body: string) { return send<{ ok: true }>("POST", `/v1/creator/causes/${enc(id)}/updates`, { body }); },
     releaseCause(id: string, amountUgx?: number) { return send<{ releasedUgx: number }>("POST", `/v1/creator/causes/${enc(id)}/release`, { amountUgx }); },
+    clarionEngagement(type: ClarionEntityType, id: string) { return request<{ engagement: ClarionEngagement }>(`/v1/clarion/engagement/${enc(type)}/${enc(id)}`); },
+    toggleClarionLike(type: ClarionEntityType, id: string) { return send<{ liked: boolean; likes: number }>("POST", `/v1/clarion/engagement/${enc(type)}/${enc(id)}/like`); },
+    recordClarionShare(type: ClarionEntityType, id: string) { return send<{ shares: number }>("POST", `/v1/clarion/engagement/${enc(type)}/${enc(id)}/share`); },
+    clarionComments(type: ClarionEntityType, id: string) { return request<{ comments: ClarionComment[]; commentPolicy: ClarionCommentPolicy }>(`/v1/clarion/engagement/${enc(type)}/${enc(id)}/comments`); },
+    postClarionComment(type: ClarionEntityType, id: string, body: string) { return send<{ comment: ClarionComment; comments: number }>("POST", `/v1/clarion/engagement/${enc(type)}/${enc(id)}/comments`, { body }); },
     publicCauses() { return request<{ causes: CauseView[] }>("/v1/public/causes"); },
     publicCause(slug: string) { return request<{ cause: CauseView }>(`/v1/public/causes/${enc(slug)}`); },
     donateToCause(slug: string, input: DonateInput) { return send<{ code: string; status: "pending" | "successful"; redirectUrl: string | null }>("POST", `/v1/public/causes/${enc(slug)}/donate`, input); },

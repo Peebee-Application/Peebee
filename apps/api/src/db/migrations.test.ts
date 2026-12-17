@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 // Migrations are applied by hand, in file order. These numbers were already shared by two files before the check
 // existed (both applied long ago); no new number may be reused, because the order between two files with the same
 // number is only the alphabetical accident of their names.
-const KNOWN_SHARED = new Set(["0012", "0013", "0042", "0043", "0090", "0107", "0132"]);
+// 0201 was shared by two files merged the same day (spaces and stream attachments), both already applied.
+const KNOWN_SHARED = new Set(["0012", "0013", "0042", "0043", "0090", "0107", "0132", "0201"]);
 
 test("migration numbers are not reused, and the Tier 3 hardening migrations are in order", () => {
   const dir = join(dirname(fileURLToPath(import.meta.url)), "migrations");

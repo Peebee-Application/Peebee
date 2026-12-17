@@ -14,11 +14,15 @@ import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { useClarionSingleView } from "./clarion-single-view";
 import { circleCardProps, DsLaPractice } from "./DsLaPractice";
 import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, type DemoAction, type DemoListing } from "./clarion-practice-data";
+import type { ClarionCommentPolicy } from "@peebee/shared";
+import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "../../lib/practice/clarion-engagement";
+import { ClarionCommentRules, ClarionEngagementBar, type ClarionKind } from "./ClarionEngagement";
 
 const AMOUNTS = [5_000, 10_000, 25_000];
 const money = (amount: number) => `UGX ${amount.toLocaleString("en-UG")}`;
 const noun = { projects: "Project", campaigns: "Campaign", petitions: "Petition", groups: "Group", dsla: "Circle" } as const;
 const startLabel = (id: ClarionSection) => `Start a ${noun[id]}`;
+const KIND: Record<Exclude<ClarionSection, "dsla">, ClarionKind> = { campaigns: "campaign", projects: "project", petitions: "petition", groups: "group" };
 type Responses = Partial<Record<string, Partial<Record<DemoAction, number>>>>;
 type Pending = { section: ClarionSection; open?: string; create?: boolean } | null;
 
@@ -141,6 +145,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   const [amount, setAmount] = useState(10_000);
   const [feedback, setFeedback] = useState("");
   const [creating, setCreating] = useState(!!initialCreating);
+  const [commentPolicy, setCommentPolicy] = useState<ClarionCommentPolicy>("public");
   useClarionSingleView(!!opened || creating);
   const templates = DEMO_TEMPLATES.filter(option => option.section === section && !published.some(listing => listing.id === option.id));
   const template = templates[0] ?? null;
@@ -152,6 +157,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     if (!opened) return;
     const id = opened.id;
     setResponses(current => current[id]?.[kind] ? current : { ...current, [id]: { ...current[id], [kind]: value } });
+    setPracticeClarionSupporter(KIND[opened.section], id);
     setFeedback(DEMO_ACTIONS[kind].done);
     setAction(null);
   }
@@ -172,6 +178,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   function publish() {
     if (!template) return;
     setPublished(current => current.some(listing => listing.id === template.id) ? current : [template, ...current]);
+    setPracticeClarionPolicy(KIND[template.section], template.id, commentPolicy);
     setCreating(false);
     open(template);
     setFeedback("Published.");
@@ -199,11 +206,12 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     <section className="clr-create" aria-label={`New ${noun[section].toLowerCase()}`}>
       <h2 className="clr-h2">New {noun[section].toLowerCase()}</h2>
       {template ? <ListingCard listing={template} onOpen={() => {}} /> : <p className="clr-empty">Already published</p>}
+      {template && <ClarionCommentRules kind={KIND[section]} value={commentPolicy} onChange={setCommentPolicy} />}
     </section>
   );
 
   if (opened) return <ListingDetail listing={opened} responses={responses[opened.id]} action={action} amount={amount} setAmount={setAmount} feedback={feedback}
-    secondary={pendingActions.filter(kind => kind !== main)} run={run} />;
+    secondary={pendingActions.filter(kind => kind !== main)} run={run} onAction={main ? () => run(main) : undefined} />;
 
   const listings = all.filter(listing => listing.section === section && matches(query, listing.title, listing.area, listing.tag));
   return (
@@ -214,9 +222,9 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   );
 }
 
-function ListingDetail({ listing, responses, action, amount, setAmount, feedback, secondary, run }: {
+function ListingDetail({ listing, responses, action, amount, setAmount, feedback, secondary, run, onAction }: {
   listing: DemoListing; responses?: Responses[string]; action: DemoAction | null; amount: number; setAmount: (value: number) => void;
-  feedback: string; secondary: DemoAction[]; run: (kind: DemoAction) => void;
+  feedback: string; secondary: DemoAction[]; run: (kind: DemoAction) => void; onAction?: () => void;
 }) {
   const raised = (listing.raised ?? 0) + (responses?.give ?? 0);
   const supporters = listing.supporters + Number(Boolean(responses && Object.keys(responses).length));
@@ -237,6 +245,8 @@ function ListingDetail({ listing, responses, action, amount, setAmount, feedback
         </> : <p className="clr-stat-row clr-stat-row--group"><AvatarStack people={listing.people} count={supporters} /><span><b>{supporters}</b> members</span></p>}
       </div>
       <p className="clr-summary">{listing.summary}</p>
+      <ClarionEngagementBar type={KIND[listing.section]} id={listing.id} kind={KIND[listing.section]} title={listing.title} onAction={onAction}
+        share={{ url: `/clarion/${listing.section}?open=${encodeURIComponent(listing.id)}`, title: listing.title, text: `${listing.title} · ${listing.area}. Join in on Peebee Clarion.` }} />
       <div className="clr-update"><img className="clr-update-img" src={listing.updateImage} alt="" loading="lazy" /><div><b>Latest update</b><p>{listing.update}</p></div></div>
       {action === "give" && (
         <div className="clr-amounts" role="group" aria-label="Amount">
