@@ -6,6 +6,13 @@ import Link from "next/link";
 
 const isMoney = (item: AttachedItem) => item.itemType === "product" || item.itemType === "dish" || item.itemType === "service";
 
+/** A Clarion Give button opens the call with its Give sheet (quick giving amounts) already up. */
+export function attachedCtaHref(item: Pick<AttachedItem, "targetUrl" | "itemType">): string {
+  if (item.itemType !== "campaign" && item.itemType !== "project") return item.targetUrl;
+  const [path, hash = ""] = item.targetUrl.split("#");
+  return path + (path!.includes("?") ? "&" : "?") + "give=1" + (hash ? "#" + hash : "");
+}
+
 /**
  * The items a creator attached to a live stream or a video, each with the button that matches it: Buy (or Add to
  * cart) for a product, Order for a dish, Book for a service, Give, Sign or Join for Clarion. One or two sit stacked;
@@ -29,7 +36,7 @@ export function AttachedItemsStrip({ items, surface = "video" }: { items: Attach
               <p className="line-clamp-2 text-[14px] font-bold leading-tight">{item.title}</p>
               <p className={`mt-0.5 truncate text-[12.5px] ${isMoney(item) ? "font-extrabold text-[#8a6d12] dark:text-gold" : surface === "video" ? "text-[#4b5563] dark:text-white/75" : "text-ink-500"}`}>{item.subtitle}</p>
             </div>
-            <Link href={item.targetUrl} data-testid="attached-cta" aria-label={`${item.ctaLabel}: ${item.title}`}
+            <Link href={attachedCtaHref(item)} data-testid="attached-cta" aria-label={`${item.ctaLabel}: ${item.title}`}
               className="flex h-11 min-w-[92px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-gold px-4 text-[14px] font-extrabold text-ink-gold transition active:scale-95">
               <Icon className="h-[15px] w-[15px]" strokeWidth={2.4} aria-hidden />{item.ctaLabel}
             </Link>

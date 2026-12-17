@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { normalizeUgandaMsisdn, type ChannelsConfig } from "@peebee/shared";
+import { checkQuickGivingPick, givingAmountsFor, normalizeUgandaMsisdn, parseQuickGivingList, type ChannelsConfig } from "@peebee/shared";
 import { db, type DbStatement } from "../db/client.js";
 import { postLedgerTransaction, reverseLedgerTransaction } from "../ledger/service.js";
 import { newId } from "../lib/ids.js";
@@ -14,6 +14,7 @@ import { getChannelById, getMyChannel } from "./channels.js";
 import { kycState } from "./kyc.js";
 import { ownMediaPath } from "./media.js";
 import { creditCreator } from "./money.js";
+import { getPublicQuickGiving } from "./quick-giving.js";
 
 /**
  * Causes: fundraising pages with a goal and a deadline. A cause is public only after staff approve it.
@@ -49,7 +50,21 @@ export async function getCauseBySlug(slug: string): Promise<CauseRow | null> {
   return ((await db.execute({ sql: "SELECT * FROM causes WHERE slug = ?", args: [slug] })).rows[0] as unknown as CauseRow | undefined) ?? null;
 }
 
-export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string; commentPolicy?: string };
+export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string; quickGivingAmounts?: number[]; commentPolicy?: string };
+
+/**
+ * The creator's quick giving pick, checked against Admin's switched-on amounts and the per-call limit. Returns the
+ * JSON to store (null = use Admin's amounts), or undefined when the pick was not sent or the column is not there yet.
+ */
+async function quickGivingColumnValue(pick: number[] | undefined): Promise<string | null | undefined> {
+  if (pick === undefined) return undefined;
+  const list = parseQuickGivingList(pick);
+  if (list.length !== pick.length) throw new ChannelsError("invalid_quick_giving", "Pick quick giving amounts from the list.", 400);
+  const problem = checkQuickGivingPick(list, await getPublicQuickGiving());
+  if (problem) throw new ChannelsError("invalid_quick_giving", problem, 400);
+  if (!(await hasColumn("causes", "quick_giving_amounts"))) return undefined;
+  return list.length ? JSON.stringify(list) : null;
+}
 
 /** Who can comment, once migration 0205 has added the column. Before that every cause is open to anyone signed in. */
 async function saveCommentPolicy(causeId: string, policy: string | undefined) {
@@ -77,6 +92,7 @@ export async function createCause(userId: string, input: CauseInput): Promise<Ca
   const channel = await getMyChannel(userId);
   if (!channel || channel.status !== "active") throw new ChannelsError("no_channel", "Open a channel first.", 404);
   const v = checkCause(input, cfg);
+  const quick = await quickGivingColumnValue(input.quickGivingAmounts);
   const active = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM causes WHERE channel_id = ? AND status IN ('draft', 'submitted', 'live')", args: [channel.id] })).rows[0] as Row).n);
   if (active >= cfg.causes.maxActivePerChannel) throw new ChannelsError("too_many_causes", `You can have up to ${cfg.causes.maxActivePerChannel} causes open at once.`, 400);
   const id = newId("cau");
@@ -85,6 +101,7 @@ export async function createCause(userId: string, input: CauseInput): Promise<Ca
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [id, channel.id, userId, slugify(v.title), v.title, v.story, ownMediaPath(input.coverPath), input.beneficiary?.trim().slice(0, 120) || null, v.goal, sqlTime(addDays(new Date(), v.days)), v.mode, await getPlatformEnvironment()],
   });
+  if (quick !== undefined) await db.execute({ sql: "UPDATE causes SET quick_giving_amounts = ? WHERE id = ?", args: [quick, id] });
   await saveCommentPolicy(id, input.commentPolicy);
   return (await getCauseById(id))!;
 }
@@ -104,6 +121,7 @@ export async function updateCause(userId: string, causeId: string, input: Partia
   if (cause.status === "live" && check.goal < Number(cause.raised_ugx)) throw new ChannelsError("goal_below_raised", "The goal cannot be lower than what is already raised.", 400);
   if (cause.status === "live" && input.fundingMode !== undefined && check.mode !== cause.funding_mode) throw new ChannelsError("mode_locked", "The funding mode cannot change once a cause is live.", 409);
 
+  const quick = await quickGivingColumnValue(input.quickGivingAmounts);
   const material = check.title !== cause.title || check.story !== cause.story || check.goal !== Number(cause.goal_ugx) || (input.beneficiary !== undefined && (input.beneficiary.trim() || null) !== (cause.beneficiary ?? null)) || endsAtSql !== null;
   const backToReview = cause.status === "live" && material && cfg.causes.reviewEditsAfterApproval && cfg.causes.requireApproval;
   await db.execute({
@@ -114,6 +132,8 @@ export async function updateCause(userId: string, causeId: string, input: Partia
       backToReview ? "submitted" : cause.status, causeId,
     ],
   });
+  // Quick giving amounts are shortcuts on the give screen, not part of the story, so they never send a cause back to review.
+  if (quick !== undefined) await db.execute({ sql: "UPDATE causes SET quick_giving_amounts = ? WHERE id = ?", args: [quick, causeId] });
   // Who can comment is not part of the story, so changing it never sends a live cause back for review.
   await saveCommentPolicy(causeId, input.commentPolicy);
   return (await getCauseById(causeId))!;
@@ -199,6 +219,8 @@ export async function serializeCause(c: CauseRow, origin: string, opts: { owner?
     : [];
   const goal = Number(c.goal_ugx);
   const raised = Number(c.raised_ugx);
+  const quickPick = parseQuickGivingList(c.quick_giving_amounts ?? null);
+  const quickGiving = await getPublicQuickGiving().catch(() => null);
   return {
     id: c.id,
     slug: c.slug,
@@ -218,6 +240,8 @@ export async function serializeCause(c: CauseRow, origin: string, opts: { owner?
     publishedAt: (c.published_at as string) ?? null,
     channel: channel ? { handle: channel.handle, displayName: channel.display_name, avatarUrl: absUrl(origin, channel.avatar_url), verified: Number(channel.verified_badge) === 1 } : null,
     updates: updates.map((u) => ({ id: String(u.id), body: String(u.body), createdAt: String(u.created_at) })),
+    quickGivingAmounts: quickPick,
+    givingAmounts: givingAmountsFor(quickPick, quickGiving, { minUgx: cfg?.causes.minDonationUgx, maxUgx: cfg?.causes.maxDonationUgx }),
     donors: donors.map((d) => ({ name: Number(d.anonymous) === 1 || !d.donor_name ? "Anonymous" : String(d.donor_name), amountUgx: Number(d.amount_ugx), message: (d.message as string) ?? null, createdAt: String(d.created_at) })),
     ...(opts.owner
       ? { rejectionReason: (c.rejection_reason as string) ?? null, releasedUgx: Number(c.released_ugx), refundedUgx: Number(c.refunded_ugx), releasableUgx: cfg ? await releasable(c, cfg) : 0 }

@@ -17,6 +17,7 @@ import { addRate, currentRate, listRates, voidPoints } from "./rewards.js";
 import { getChannelsConfig, saveChannelsConfig } from "./settings.js";
 import { originOf } from "./viewer.js";
 import { readAttachmentRules, saveAttachmentRules } from "./attachments.js";
+import { getQuickGiving, saveQuickGiving } from "./quick-giving.js";
 
 /** Admin: Channels settings, review queues (posts, reports, verification, causes), rewards rates and oversight. */
 export const channelsAdminRoutes = new Hono();
@@ -87,6 +88,24 @@ channelsAdminRoutes.put("/admin/channels/attachments", ...settingsGate, async (c
   const { before, after } = await saveAttachmentRules(body.data);
   await logActivity({ actor: c.get("user"), action: "channels.attachments.update", entityType: "settings", entityId: "channels_config", summary: "Updated Attach to stream settings", before, after, ip: clientIp(c) });
   return c.json({ rules: after });
+});
+
+/** Clarion quick giving: the master list of UGX amounts (each on or off) and how many one call may show. */
+const quickGivingSchema = z.object({
+  maxPerCall: z.number().int().min(1).max(10),
+  amounts: z.array(z.object({ amountUgx: z.number().int().min(500).max(100_000_000), active: z.boolean() }).strict()).max(20),
+}).strict();
+
+channelsAdminRoutes.get("/admin/channels/quick-giving", ...viewGate, async (c) => {
+  return c.json({ quickGiving: await getQuickGiving() });
+});
+
+channelsAdminRoutes.put("/admin/channels/quick-giving", ...settingsGate, async (c) => {
+  const body = quickGivingSchema.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: "invalid_body", message: "Amounts must be whole UGX between 500 and 100,000,000, and up to 10 per call." }, 400);
+  const { before, after } = await saveQuickGiving(body.data);
+  await logActivity({ actor: c.get("user"), action: "channels.quick_giving.update", entityType: "settings", entityId: "clarion_quick_giving", summary: "Updated Clarion quick giving amounts", before, after, ip: clientIp(c) });
+  return c.json({ quickGiving: after });
 });
 
 // ---------------------------------------------------------------- reward rates

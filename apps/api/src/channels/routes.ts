@@ -22,6 +22,7 @@ import { attachmentRules, searchAttachables, setPostAttachments } from "./attach
 import { liveCauses, serializeCause } from "./causes.js";
 import { getAdsConfig } from "../ads/settings.js";
 import { getChannelsConfig } from "./settings.js";
+import { getPublicQuickGiving } from "./quick-giving.js";
 
 /** Channels, posts, the shared Spotlight feed, engagement, memberships and tips. */
 export const channelsRoutes = new Hono();
@@ -87,7 +88,7 @@ export function publicConfig(cfg: ChannelsConfig) {
 
 channelsRoutes.get("/channels/config", async (c) => {
   c.header("Cache-Control", "public, max-age=30");
-  return c.json(publicConfig(await getChannelsConfig()));
+  return c.json({ ...publicConfig(await getChannelsConfig()), quickGiving: await getPublicQuickGiving() });
 });
 
 // ------------------------------------------------------------------ my channel
@@ -99,7 +100,7 @@ channelsRoutes.get("/channels/me", requireAuth, async (c) => {
     const user = c.get("user");
     const channel = await getMyChannel(user.sub);
     return c.json({
-      config: publicConfig(cfg),
+      config: { ...publicConfig(cfg), quickGiving: await getPublicQuickGiving() },
       channel: channel ? await serializeChannel(channel, originOf(c), user.sub) : null,
       identities: await listIdentities({ sub: user.sub, role: user.role }),
     });

@@ -193,8 +193,17 @@ try {
   await page.locator(".clr-home .clr-card, .clr button.clr-card").filter({ hasText: "A borehole for Katabi" }).first().click();
   await page.locator(".clr-detail").waitFor();
   const navAction = (name) => dock.getByRole("button", { name: new RegExp(`^${name}`) });
+  // Donate opens the Give sheet: quick giving tiles (25,000 starts selected), Other amount, and its own Give button.
+  const giveSheet = page.getByRole("dialog", { name: "Give", exact: true });
+  async function giveFromSheet() {
+    if (!(await giveSheet.isVisible())) await navAction("Donate").click();
+    await giveSheet.waitFor();
+    assert.equal(await giveSheet.getByRole("button", { name: /^UGX / }).count(), 5);
+    await giveSheet.getByRole("button", { name: "UGX 25,000", exact: true }).click();
+    await giveSheet.getByRole("button", { name: "Give UGX 25,000", exact: true }).click();
+    await giveSheet.waitFor({ state: "hidden" });
+  }
   await navAction("Donate").click();
-  await page.getByRole("button", { name: "UGX 25,000", exact: true }).click();
   async function checkout(purpose, total, { cancel = false, mobile = false } = {}) {
     const screen = page.getByRole("region", { name: "Checkout", exact: true });
     await screen.getByRole("heading", { name: "Checkout", exact: true }).waitFor();
@@ -211,10 +220,10 @@ try {
     else await primary.press("Enter");
     await screen.waitFor({ state: "hidden" });
   }
-  await navAction("Continue").click();
+  await giveFromSheet();
   await checkout("Project donation", "UGX 25,000", { cancel: true });
   await page.getByText("UGX 2,450,000", { exact: true }).waitFor();
-  await navAction("Continue").click();
+  await giveFromSheet();
   await checkout("Project donation", "UGX 25,000", { mobile: true });
   await page.getByText("Thank you for your donation.", { exact: true }).waitFor();
   await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
@@ -242,7 +251,8 @@ try {
   await page.getByRole("button", { name: "Volunteer", exact: true }).click();
   await page.getByText("You’re on the crew.", { exact: true }).waitFor();
   await navAction("Donate").click();
-  await navAction("Continue").click();
+  await giveSheet.getByRole("button", { name: "UGX 10,000", exact: true }).click();
+  await giveSheet.getByRole("button", { name: "Give UGX 10,000", exact: true }).click();
   await checkout("Campaign donation", "UGX 10,000");
   await page.getByText("Thank you for your donation.", { exact: true }).waitFor();
 

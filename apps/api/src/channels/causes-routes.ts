@@ -19,6 +19,7 @@ const causeSchema = z.object({
   goalUgx: z.number(),
   days: z.number(),
   fundingMode: z.string().max(20).optional(),
+  quickGivingAmounts: z.array(z.number()).max(20).optional(),
   commentPolicy: z.enum(["public", "supporters_only"]).optional(),
 });
 

@@ -14,6 +14,7 @@ import { api, errorMessage } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
 import { rememberReturnTo } from "../../../lib/return-to";
 import { timeAgo, ugx, useChannelsConfig } from "../../../lib/channels";
+import { GiveCauseSummary, givingAmountsFor, OtherAmountField, QuickAmountGrid, useGiveAmount, useQuickGiving } from "../../../components/clarion/QuickGive";
 
 type Receipt = { code: string; status: string; amountUgx: number };
 
@@ -28,7 +29,6 @@ export function CausePageClient({ slug }: { slug: string }) {
   const [cause, setCause] = useState<CauseView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const [amount, setAmount] = useState(10_000);
   const [tip, setTip] = useState(0);
   const [name, setName] = useState("");
   const [anonymous, setAnonymous] = useState(false);
@@ -41,10 +41,22 @@ export function CausePageClient({ slug }: { slug: string }) {
   const giveLock = useRef(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const poll = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Quick giving: the creator's amounts (or Admin's), plus "Other amount".
+  const quickGiving = useQuickGiving();
+  const giveAmounts = cause?.givingAmounts?.length ? cause.givingAmounts : givingAmountsFor(cause?.quickGivingAmounts, quickGiving, { minUgx: rules?.minDonationUgx, maxUgx: rules?.maxDonationUgx });
+  const giveAmount = useGiveAmount(giveAmounts);
+  const amount = giveAmount.amount;
+  // A Give button elsewhere (an item attached to a stream) links here with ?give=1 to open the Give sheet at once.
+  const autoOpened = useRef(false);
 
   const load = useCallback(async () => {
     try {
-      setCause((await api.publicCause(slug)).cause);
+      const loaded = (await api.publicCause(slug)).cause;
+      setCause(loaded);
+      if (!autoOpened.current && loaded.status === "live") {
+        autoOpened.current = true;
+        try { if (new URLSearchParams(window.location.search).get("give") === "1") setOpen(true); } catch { /* ignore */ }
+      }
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -109,7 +121,6 @@ export function CausePageClient({ slug }: { slug: string }) {
   if (!cause) return <div className="p-8 text-center text-sm text-ink-500" aria-busy="true">Loading…</div>;
 
   const accepting = cause.status === "live";
-  const presets = [5_000, 10_000, 20_000, 50_000, 100_000].filter((v) => v >= (rules?.minDonationUgx ?? 0) && v <= (rules?.maxDonationUgx ?? Infinity));
   const canWallet = !!user && rules?.allowWalletPayment !== false;
   const canMomo = rules?.allowMobileMoney !== false;
   const needsSignIn = !user && rules?.guestDonations === false;
@@ -168,17 +179,14 @@ export function CausePageClient({ slug }: { slug: string }) {
         </div>
       </article>
 
-      {open && (
+      {open && !needsSignIn && (
         <div className="fixed inset-0 z-50 flex items-end justify-center">
           <div className="fixed inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setOpen(false)} aria-hidden />
           <form onSubmit={give} role="dialog" aria-modal="true" aria-label="Give" className="soft-drawer animate-drawer-in relative z-10 max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto p-5 pb-8">
-            <h2 className="text-lg font-bold text-ink">Give to this cause</h2>
-            <div className="flex flex-wrap gap-2">
-              {presets.map((v) => <button key={v} type="button" aria-pressed={amount === v} onClick={() => setAmount(v)} className={`rounded-full px-4 py-2 text-sm font-semibold ${amount === v ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>{ugx(v)}</button>)}
-            </div>
-            <label className="block text-xs font-bold text-ink-500">Amount (UGX)
-              <span className="field-box border border-[var(--border-faint)] mt-1 flex items-center rounded-2xl px-4"><input type="number" inputMode="numeric" required min={rules?.minDonationUgx} max={rules?.maxDonationUgx} value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="h-12 w-full text-base text-ink outline-none" /></span>
-            </label>
+            <h2 className="flex items-center gap-2.5 text-[22px] font-bold text-ink"><HeartHandshake className="h-6 w-6 text-gold" aria-hidden />Give</h2>
+            <GiveCauseSummary cause={{ title: cause.title, image: cause.coverUrl, raisedUgx: cause.raisedUgx, goalUgx: cause.goalUgx }} />
+            <QuickAmountGrid amounts={giveAmounts} value={giveAmount.picked} onPick={giveAmount.pick} />
+            <OtherAmountField value={giveAmount.other} onChange={giveAmount.setOther} min={rules?.minDonationUgx} max={rules?.maxDonationUgx} required={giveAmount.picked === null} />
             {rules?.donorTipEnabled && (
               <div className="space-y-2"><p className="text-xs font-bold text-ink-500">Add a tip to help Peebee run this (optional)</p>
                 <div className="flex flex-wrap gap-2">{[0, 500, 1000, 2000].map((v) => <button key={v} type="button" aria-pressed={tip === v} onClick={() => setTip(v)} className={`rounded-full px-4 py-2 text-sm font-semibold ${tip === v ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>{v === 0 ? "No tip" : ugx(v)}</button>)}</div>
@@ -208,7 +216,7 @@ export function CausePageClient({ slug }: { slug: string }) {
                 <button type="button" onClick={() => setReviewing(false)} className="w-full text-sm font-semibold text-ink-500">Edit</button>
               </div>
             ) : (
-              <button type="submit" className="min-h-12 w-full rounded-full bg-gold text-base font-bold text-ink-gold">Review gift</button>
+              <button type="submit" data-testid="quick-give-cta" className="min-h-[60px] w-full rounded-full bg-gold text-lg font-extrabold text-ink-gold">{amount > 0 ? "Give " + ugx(amount) : "Give"}</button>
             )}
             <p className="text-center text-xs text-ink-500">Money raised is held safely and released to the creator after checks.</p>
           </form>

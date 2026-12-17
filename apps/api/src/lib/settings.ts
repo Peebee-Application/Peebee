@@ -1,4 +1,5 @@
 import {spacesDefaults} from "@peebee/shared";
+import { DEFAULT_QUICK_GIVING } from "@peebee/shared";
 import type { MatchingMode } from "@peebee/shared";
 import { DEFAULT_STAY_SETTINGS, DEFAULT_CLIENT_READ_TIMEOUT_SECONDS, MODULES, channelModuleOn, getModule, type ModuleDef } from "@peebee/shared";
 import { DEFAULT_MONEY_FLOW_CONFIG, DEFAULT_PRICING_CONFIG, DEFAULT_ROUNDING_RULE, mergeDefaults, type PricingConfig } from "@peebee/shared";
@@ -187,6 +188,8 @@ const DEFAULTS = {
    * memberships, verification, causes and rewards. JSON, read through ../channels/settings.ts, which
    * validates against the field list in @peebee/shared. Off until an admin turns it on. */
   channels_config: "{}",
+  /** Clarion quick giving amounts and how many one call may show. JSON, Admin → Channels. See ../channels/quick-giving.ts. */
+  clarion_quick_giving: JSON.stringify(DEFAULT_QUICK_GIVING),
   /** Creator video: which providers are on offer and the limits on uploads. JSON, read through
    * ../video/settings.ts, which clamps every field. Off until an admin turns it on. */
   video_config: "{}",
