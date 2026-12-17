@@ -51,7 +51,7 @@ export async function getCauseBySlug(slug: string): Promise<CauseRow | null> {
 
 export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string; commentPolicy?: string };
 
-/** Who can comment, once migration 0203 has added the column. Before that every cause is open to anyone signed in. */
+/** Who can comment, once migration 0205 has added the column. Before that every cause is open to anyone signed in. */
 async function saveCommentPolicy(causeId: string, policy: string | undefined) {
   if (policy === undefined || !(await hasColumn("causes", "comment_policy"))) return;
   await db.execute({ sql: "UPDATE causes SET comment_policy = ? WHERE id = ?", args: [policy === "supporters_only" ? "supporters_only" : "public", causeId] });
