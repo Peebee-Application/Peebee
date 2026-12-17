@@ -22,7 +22,7 @@ app.use("*", async (c, next) => {
   return (
     (await migrationPending(
       c,
-      "0201_spaces.sql",
+      "0202_spaces.sql",
       "spaces",
       "space_reviews",
       "space_bookings",
