@@ -1,4 +1,4 @@
-# Peebee Concierge
+# Peebee Application
 
 Uganda boda shopping concierge — customers post shopping lists; verified riders buy and deliver.
 
