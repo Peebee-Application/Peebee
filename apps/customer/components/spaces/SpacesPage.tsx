@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import { isPracticeMode } from "@peebee/shared";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
+import {SpaceCatalogue} from "./SpaceCatalogue";
 import { StayCatalogue } from "./StayCatalogue";
-import { useHomeMenu, useStayCatalogueEnabled } from "../../lib/home-menu";
+import { useHomeMenu, useSpacesEnabled, useStayCatalogueEnabled } from "../../lib/home-menu";
 import { SPACE_PAGES } from "../../lib/nav-layout";
 
 const subscribe = () => () => {};
@@ -18,10 +19,12 @@ export function SpacesPage({ category }: { category?: string }) {
   const menu = useHomeMenu();
   const page = SPACE_PAGES.find((p) => p.id === category);
   const live = useSyncExternalStore(subscribe, getLive, () => false);
+  const enabled=useSpacesEnabled(menu.navigation.spacesEnabled && live);
   const showStay = useStayCatalogueEnabled(page?.id === "stay" && menu.navigation.spacesEnabled && live);
   return <section className="space-y-8 px-5 py-6">
     <h1 className="page-title">{page?.label ?? menu.navigation.spacesLabel}</h1>
-    {showStay ? <StayCatalogue /> : <div className="rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-7 text-center">
+    {showStay && <StayCatalogue />}
+    {enabled && page ? <SpaceCatalogue key={page.id} cluster={page.id}/> : showStay || !page && menu.navigation.spacesEnabled ? null : <div className="rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-7 text-center">
       <Building2 className="mx-auto mb-4 h-12 w-12 text-gold" aria-hidden />
       <h2 className="text-2xl font-bold">{menu.navigation.spacesEnabled ? "Coming soon" : "Currently unavailable"}</h2>
       <p className="mt-3 text-sm text-ink-500">{menu.navigation.spacesEnabled ? "We’re making room for something new. Explore Peebee while we get Spaces ready." : "Explore the other services available on Peebee."}</p>

@@ -39,3 +39,7 @@ export const reviewFields:Fields={
 export type Space = {id:string,cluster:Cluster,data:Values,status:string,revision:number,privateData?:Values,history?:Values[]}
 export type SpaceEvent={id:string,kind:string,payload:Values,recorded_at:string,confirmed_at?:string, mine:boolean}
 export type Reservation={id:string,role:'owner'|'customer'|'manager',cluster:Cluster,title:string,status:string,starts:number,ends:number,detail:Values,access?:Values,events:SpaceEvent[]}
+
+export const goods=['packaged_retail','general_merchandise','produce','dairy','processed_food','meat','fish','frozen_food'] as const
+export const kits=['cutlery','bedsheets','mattress','gas_burner'] as const
+export const methods=['MTN MoMo','Airtel Money','Visa USD','Visa GBP','Mastercard USD','Mastercard GBP','Bank EFT'] as const
