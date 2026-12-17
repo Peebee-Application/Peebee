@@ -1,6 +1,8 @@
 "use client";
+
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
+
 export async function upload(file: File, booking?: string, isDocument = false) {
   if (!file.size) throw Error("Choose a photo.");
   const bitmap = await createImageBitmap(file);
@@ -17,11 +19,22 @@ export async function upload(file: File, booking?: string, isDocument = false) {
   }
   throw Error("Choose a smaller photo.");
 }
-export function SpacePhoto({ line, privatePhoto = false }: { line: string; privatePhoto?: boolean }) {
+
+export function SpacePhoto({
+  line,
+  privatePhoto = false,
+  cover = false,
+}: {
+  line: string;
+  privatePhoto?: boolean;
+  cover?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [src, set] = useState("");
   const [label, key] = line.split(":");
+
   useEffect(() => {
+    if (!key) return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) {
         observer.disconnect();
@@ -34,9 +47,24 @@ export function SpacePhoto({ line, privatePhoto = false }: { line: string; priva
     if (ref.current) observer.observe(ref.current);
     return () => observer.disconnect();
   }, [key, privatePhoto]);
+
+  if (cover) {
+    return (
+      <div ref={ref} className="pointer-events-none absolute inset-0 z-0">
+        {src && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img loading="lazy" className="h-full w-full object-cover" alt={label || "Space photo"} src={src} />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div ref={ref} className="min-h-12">
-      {src && <img loading="lazy" className="max-h-60 w-full rounded-2xl object-cover" alt={label} src={src} />}
+      {src && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img loading="lazy" className="max-h-60 w-full rounded-2xl object-cover" alt={label || "Space photo"} src={src} />
+      )}
     </div>
   );
 }

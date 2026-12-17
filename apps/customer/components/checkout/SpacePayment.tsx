@@ -1,11 +1,13 @@
 "use client";
 
+import { Wallet } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CHECKOUT_METHODS, CheckoutMethodCards, type CheckoutMethod } from "../CheckoutMethodCards";
 import { api, errorMessage } from "../../lib/api";
 import { formatUgx } from "../../lib/order-display";
 import { PaymentScreen } from "./PaymentScreen";
+import "../spaces/spaces.css";
 
 type SpaceCheckoutQuote = {
   title: string;
@@ -90,42 +92,51 @@ export function SpacePayment({ id, children }: { id: string; children?: ReactNod
   return (
     <PaymentScreen>
       {children}
-      {loading && <p role="status">Loading payment…</p>}
+      {loading && (
+        <div role="status" className="sp-stack-sm">
+          <div className="ph-skeleton h-40" />
+          <span className="sr-only">Loading payment…</span>
+        </div>
+      )}
       {error && (
-        <p role="alert" className="text-sm">
+        <div role="alert" className="sp-banner sp-banner--danger">
           {error}
-        </p>
+        </div>
       )}
       {!loading && quote && balance !== null && (
-        <>
-          <section className="home-card space-y-2" aria-label="Spaces payment summary">
-            <h2 className="font-bold">{quote.title}</h2>
-            <p className="flex justify-between gap-3 text-sm">
-              <span>Total due</span>
-              <span className="font-semibold">{formatUgx(quote.amount)}</span>
-            </p>
-            {quote.deposit > 0 && (
-              <p className="flex justify-between gap-3 text-sm text-ink-500">
-                <span>Refundable security deposit</span>
-                <span>{formatUgx(quote.deposit)}</span>
+        <div className="sp-stack">
+          <section className="sp-card sp-card--pad sp-stack-sm" aria-label="Spaces payment summary">
+            <h2 className="text-lg font-bold">{quote.title}</h2>
+            <div className="space-y-2 text-sm">
+              <p className="flex justify-between gap-3">
+                <span className="text-ink-500">Total due</span>
+                <span className="text-base font-bold">{formatUgx(quote.amount)}</span>
               </p>
-            )}
-            {quote.fee > 0 && (
-              <p className="flex justify-between gap-3 text-sm text-ink-500">
-                <span>Included platform fee</span>
-                <span>{formatUgx(quote.fee)}</span>
+              {quote.deposit > 0 && (
+                <p className="flex justify-between gap-3 text-ink-500">
+                  <span>Refundable security deposit</span>
+                  <span>{formatUgx(quote.deposit)}</span>
+                </p>
+              )}
+              {quote.fee > 0 && (
+                <p className="flex justify-between gap-3 text-ink-500">
+                  <span>Included platform fee</span>
+                  <span>{formatUgx(quote.fee)}</span>
+                </p>
+              )}
+              <p className="sp-divider flex items-center justify-between gap-3 pt-2.5">
+                <span className="inline-flex items-center gap-1.5 text-ink-500">
+                  <Wallet size={15} aria-hidden /> Wallet balance
+                </span>
+                <span className="font-semibold">{formatUgx(balance)}</span>
               </p>
-            )}
-            <p className="flex justify-between gap-3 border-t border-[var(--border-faint)] pt-2 text-sm">
-              <span>Wallet balance</span>
-              <span>{formatUgx(balance)}</span>
-            </p>
+            </div>
           </section>
 
           {shortfall > 0 ? (
-            <div className="space-y-4">
+            <div className="sp-stack-sm">
               <p className="text-sm text-ink-500">
-                Add {formatUgx(shortfall)} to your wallet, then return here to confirm this booking.
+                Add <strong>{formatUgx(shortfall)}</strong> to your wallet, then return here to confirm this booking.
               </p>
               <CheckoutMethodCards
                 methods={topupMethods}
@@ -137,7 +148,7 @@ export function SpacePayment({ id, children }: { id: string; children?: ReactNod
                 type="button"
                 disabled={busy}
                 onClick={continueToWallet}
-                className="min-h-11 w-full rounded-full bg-gold px-4 text-sm font-semibold text-ink-gold"
+                className="ph-primary"
               >
                 Continue to wallet
               </button>
@@ -147,12 +158,12 @@ export function SpacePayment({ id, children }: { id: string; children?: ReactNod
               type="button"
               disabled={busy}
               onClick={() => void pay()}
-              className="min-h-11 w-full rounded-full bg-gold px-4 text-sm font-semibold text-ink-gold"
+              className="ph-primary"
             >
               {busy ? "Confirming payment…" : `Pay ${formatUgx(quote.amount)}`}
             </button>
           )}
-        </>
+        </div>
       )}
     </PaymentScreen>
   );

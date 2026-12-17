@@ -1,5 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+
+import { Building2, ChevronDown, ChevronRight, ChevronUp, MapPin, Navigation, Plus, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 import {
   commonFields,
   formats,
@@ -13,11 +16,13 @@ import {
   type Fields,
 } from "@peebee/shared";
 import { SpaceFields } from "@peebee/shared/space-fields";
+import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { api, errorMessage, getStoredToken } from "../../lib/api";
+import { useRegisterNavBack } from "../../lib/nav-primary-action";
 import { SpacePhoto, upload } from "./SpaceMedia";
 import { Reservations } from "./Reservations";
-const primary = "rounded-full bg-gold px-5 py-3 font-bold text-ink-gold disabled:opacity-50";
-const panel = "space-y-4 rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4";
+import "./spaces.css";
+
 const general = Object.fromEntries(Object.entries(commonFields).filter(([k]) => k !== "photos"));
 const labels: Record<Cluster, string> = {
   homes: "Monthly rent",
@@ -25,14 +30,18 @@ const labels: Record<Cluster, string> = {
   storage: "Rate per capacity unit per period",
   stay: "Base rate",
 };
+
 function Editor({ cluster, row, done }: { cluster: Cluster; row?: Space; done: () => void }) {
   const documents = ["identity_reference", "ownership_proof", "ursb_document", "representative_proof"];
   const textFields = (fields: Fields) =>
     Object.fromEntries(Object.entries(fields).filter(([k]) => !documents.includes(k)));
   const [company, set] = useState(row?.privateData?.owner_type === "company");
-  const [busy, pending] = useState(false),
-    [message, show] = useState("");
+  const [busy, pending] = useState(false);
+  const [message, show] = useState("");
   const [stays, setStays] = useState<{ id: string; title: string }[]>([]);
+
+  useRegisterNavBack(true, done);
+
   useEffect(() => {
     if (cluster === "stay")
       api
@@ -40,9 +49,10 @@ function Editor({ cluster, row, done }: { cluster: Cluster; row?: Space; done: (
         .then((r) => setStays(r.listings))
         .catch((e) => show(errorMessage(e)));
   }, [cluster]);
+
   return (
     <form
-      className={panel}
+      className="sp-stack"
       onSubmit={async (e) => {
         e.preventDefault();
         const draft = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "draft";
@@ -91,92 +101,114 @@ function Editor({ cluster, row, done }: { cluster: Cluster; row?: Space; done: (
         }
       }}
     >
-      <h3 className="text-xl font-bold">List a space</h3>
-      <p>Share only the neighbourhood. Keep addresses and contact details in the private section.</p>
-      <p>{labels[cluster]} in whole currency units. Enter zero for free extras.</p>
-      <SpaceFields fields={general} initial={row?.data} />
-      <label className="block">
-        Photos
-        <input className="block w-full p-3" name="images" required={!row} type="file" multiple accept="image/*" />
-      </label>
-      <input
-        className="w-full rounded-xl p-3"
-        aria-label="Photo categories"
-        name="categories"
-        placeholder="One label per photo, e.g. Kitchen, Bedroom"
-        required={!row}
-      />
-      {cluster === "stay" ? (
-        <select className="w-full rounded-xl p-3" name="stay_id" required defaultValue={row?.id ?? ""}>
-          <option value="">Choose your Stay draft</option>
-          {stays.map((s) => (
-            <option value={s.id} key={s.id}>
-              {s.title}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <SpaceFields fields={formats[cluster]} initial={row?.data} />
-      )}
-      <h3 className="text-lg font-bold">Private verification</h3>
-      <p>
-        Upload readable photos of your NIN or passport and supporting documents. Assigning a manager authorizes
-        operational access once approved. Changes require a fresh review.
-      </p>
-      <button
-        type="button"
-        onClick={(e) => {
-          const f = e.currentTarget.form!;
-          navigator.geolocation.getCurrentPosition(
-            ({ coords }) => {
-              f.exact_lat.value = coords.latitude;
-              f.exact_lng.value = coords.longitude;
-            },
-            () => show("Enter coordinates manually."),
-            { enableHighAccuracy: true },
-          );
-        }}
-      >
-        Use current GPS pin
-      </button>
-      <SpaceFields
-        fields={textFields(privateFields)}
-        initial={row?.privateData}
-        change={(k, v) => {
-          if (k === "owner_type") set(v === "company");
-        }}
-      />
-      {company && <SpaceFields fields={textFields(companyFields)} initial={row?.privateData} />}
-      {documents.slice(0, company ? 4 : 2).map((k) => (
-        <label key={k} className="block">
-          {k === "identity_reference" ? "NIN or passport" : k.replaceAll("_", " ")}
+      <div className="sp-card sp-card--pad sp-stack-sm">
+        <h3 className="text-xl font-bold">List a space</h3>
+        <p className="text-sm text-ink-500">
+          Share only the neighbourhood. Keep addresses and contact details in the private section.
+        </p>
+        <p className="text-xs text-ink-500">{labels[cluster]} in whole currency units. Enter zero for free extras.</p>
+        <SpaceFields fields={general} initial={row?.data} />
+        <label className="sp-file-box">
+          <span>Photos</span>
+          <input name="images" required={!row} type="file" multiple accept="image/*" />
+        </label>
+        <label className="sp-label">
+          Photo labels
           <input
-            type="file"
-            accept="image/*"
-            className="block w-full p-2"
-            name={k}
-            required={!row?.privateData?.[k]}
+            className="sp-field"
+            aria-label="Photo categories"
+            name="categories"
+            placeholder="One label per photo, e.g. Kitchen, Bedroom"
+            required={!row}
           />
         </label>
-      ))}
-      <p role="status">{message}</p>
-      <button disabled={busy} className={primary}>
-        Submit for verification
-      </button>
-      <button value="draft" disabled={busy} className="block p-3">
-        Save as private draft
-      </button>
+        {cluster === "stay" ? (
+          <label className="sp-label">
+            Stay draft
+            <select className="sp-field" name="stay_id" required defaultValue={row?.id ?? ""}>
+              <option value="">Choose your Stay draft</option>
+              {stays.map((s) => (
+                <option value={s.id} key={s.id}>
+                  {s.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <SpaceFields fields={formats[cluster]} initial={row?.data} />
+        )}
+      </div>
+
+      <div className="sp-card sp-card--pad sp-stack-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-lg font-bold">Private verification</h3>
+          <button
+            type="button"
+            className="sp-btn-sm"
+            onClick={(e) => {
+              const f = e.currentTarget.form!;
+              navigator.geolocation.getCurrentPosition(
+                ({ coords }) => {
+                  f.exact_lat.value = coords.latitude;
+                  f.exact_lng.value = coords.longitude;
+                },
+                () => show("Enter coordinates manually."),
+                { enableHighAccuracy: true },
+              );
+            }}
+          >
+            <Navigation size={14} aria-hidden /> Use current GPS pin
+          </button>
+        </div>
+        <p className="text-sm text-ink-500">
+          Upload readable photos of your NIN or passport and supporting documents. Assigning a manager authorizes
+          operational access once approved. Changes require a fresh review.
+        </p>
+        <SpaceFields
+          fields={textFields(privateFields)}
+          initial={row?.privateData}
+          change={(k, v) => {
+            if (k === "owner_type") set(v === "company");
+          }}
+        />
+        {company && <SpaceFields fields={textFields(companyFields)} initial={row?.privateData} />}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {documents.slice(0, company ? 4 : 2).map((k) => (
+            <label key={k} className="sp-file-box capitalize">
+              <span>{k === "identity_reference" ? "NIN or passport" : k.replaceAll("_", " ")}</span>
+              <input type="file" accept="image/*" name={k} required={!row?.privateData?.[k]} />
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {message && (
+        <div role="status" className="sp-banner sp-banner--gold">
+          {message}
+        </div>
+      )}
+
+      <div className="sp-stack-sm">
+        <button disabled={busy} className="ph-primary">
+          {busy ? "Submitting…" : "Submit for verification"}
+        </button>
+        <button value="draft" disabled={busy} className="ph-secondary">
+          Save as private draft
+        </button>
+      </div>
     </form>
   );
 }
+
 function Request({ row, done }: { row: Space; done: () => void }) {
-  const [view, set] = useState(false),
-    [message, show] = useState("");
-  const d = row.data,
-    home = row.cluster === "homes";
+  const [view, set] = useState(false);
+  const [message, show] = useState("");
+  const d = row.data;
+  const home = row.cluster === "homes";
+
   return (
     <form
-      className="space-y-3"
+      className="sp-stack-sm pt-2"
       onSubmit={async (e) => {
         e.preventDefault();
         try {
@@ -193,40 +225,50 @@ function Request({ row, done }: { row: Space; done: () => void }) {
     >
       {home && (
         <>
-          <p>Tenants replace consumables. Report structural, plumbing or electrical faults to the owner here.</p>
-          <label>
-            <input type="checkbox" checked={view} onChange={(e) => set(e.target.checked)} /> Schedule a viewing
-          </label>
+          <div className="filter-bar">
+            <button type="button" aria-pressed={!view} onClick={() => set(false)}>
+              Book home
+            </button>
+            <button type="button" aria-pressed={view} onClick={() => set(true)}>
+              Schedule a viewing
+            </button>
+          </div>
+          <p className="text-xs text-ink-500">
+            Tenants replace consumables. Report structural, plumbing or electrical faults to the owner here.
+          </p>
         </>
       )}
-      <label className="block">
+      <label className="sp-label">
         Start in Uganda (EAT)
-        <input type="datetime-local" name="start" required className="block w-full rounded-xl p-3" />
+        <input type="datetime-local" name="start" required className="sp-field" />
       </label>
       {view ? (
         <input name="units" type="hidden" value="1" />
       ) : (
-        <label className="block">
+        <label className="sp-label">
           Number of {(d.unit ?? "month").replaceAll("_", " ")} periods
           <input
             required
             name="units"
             type="number"
-            className="block w-full rounded-xl p-3"
+            className="sp-field"
             min={d.minimum_months ?? 1}
             defaultValue={d.minimum_months ?? 1}
           />
         </label>
       )}
       {home && !view && d.furnishing !== "furnished" && (
-        <select name="kit" className="w-full rounded-xl p-3">
-          <option value="">No move-in kit</option>
-          {kits.map((k) => (
-            <option key={k} value={k}>
-              Request {k} from Marketplace
-            </option>
-          ))}
-        </select>
+        <label className="sp-label">
+          Optional move-in kit
+          <select name="kit" className="sp-field">
+            <option value="">No move-in kit</option>
+            {kits.map((k) => (
+              <option key={k} value={k}>
+                Request {k} from Marketplace
+              </option>
+            ))}
+          </select>
+        </label>
       )}
       {row.cluster === "offices" && (
         <>
@@ -234,44 +276,57 @@ function Request({ row, done }: { row: Space; done: () => void }) {
             fields={{ company: "?Company or NGO", tin: "?Corporate TIN", extra: "number" }}
             initial={{ extra: "0" }}
           />
-          {["projector", "refreshments"].map((k) => (
-            <label className="block" key={k}>
-              <input name={k} type="checkbox" value="yes" /> Add {k}
-            </label>
-          ))}
+          <div className="flex flex-wrap gap-3 text-sm">
+            {["projector", "refreshments"].map((k) => (
+              <label className="inline-flex items-center gap-2 font-medium capitalize" key={k}>
+                <input name={k} type="checkbox" value="yes" /> Add {k}
+              </label>
+            ))}
+          </div>
         </>
       )}
       {row.cluster === "storage" && (
         <>
           <SpaceFields fields={{ quantity: "positive", category: goods }} />
-          <label className="block">
-            <input name="permitted" type="checkbox" value="yes" required /> I declare only permitted goods. No
-            hazardous, flammable, illegal or unlicensed items.
+          <label className="flex items-start gap-2.5 text-xs text-ink-500">
+            <input name="permitted" type="checkbox" value="yes" required className="mt-0.5" />
+            <span>
+              I declare only permitted goods. No hazardous, flammable, illegal or unlicensed items.
+            </span>
           </label>
         </>
       )}
-      <p>{message}</p>
-      <button className={primary}>Send request and review price</button>
+      {message && (
+        <div role="alert" className="sp-banner sp-banner--danger">
+          {message}
+        </div>
+      )}
+      <button className="ph-primary">Send request and review price</button>
     </form>
   );
 }
+
 export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
   const [tab, select] = useState(() =>
-      typeof window !== "undefined" && new URLSearchParams(window.location.search).has("bookings")
-        ? "Bookings"
-        : cluster === "stay"
-          ? "Host"
-          : "Explore",
-    ),
-    [rows, setRows] = useState<Space[]>([]),
-    [message, show] = useState("");
-  const [edit, setEdit] = useState<Space | null>(),
-    [low, toggle] = useState(true),
-    [q, search] = useState(""),
-    [filters, filter] = useState<Values>({});
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).has("bookings")
+      ? "Bookings"
+      : cluster === "stay"
+        ? "Host"
+        : "Explore",
+  );
+  const [rows, setRows] = useState<Space[]>([]);
+  const [message, show] = useState("");
+  const [edit, setEdit] = useState<Space | null>();
+  const [low, toggle] = useState(true);
+  const [q, search] = useState("");
+  const [filters, filter] = useState<Values>({});
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
   useEffect(() => {
     toggle(localStorage.getItem("spaces.low") === "yes");
   }, []);
+
   useEffect(() => {
     let live = true;
     setRows([]);
@@ -289,145 +344,302 @@ export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
       live = false;
     };
   }, [cluster, tab, edit]);
+
+  const tabOptions = useMemo(
+    () =>
+      (cluster === "stay" ? ["Bookings", "Host"] : ["Explore", "Bookings", "Host"]).map((t) => ({
+        id: t,
+        label: cluster === "stay" && t === "Host" ? "Verify Stay ownership" : t,
+      })),
+    [cluster],
+  );
+
   const visible = rows.filter(
     ({ data: d }) =>
       Object.values(d).join(" ").toLowerCase().includes(q.toLowerCase()) &&
       Object.entries(filters).every(([k, v]) => !v || (Number.isFinite(+v) ? +d[k] >= +v : d[k] === v)),
   );
+
+  const activeFilterCount = Object.values(filters).filter(Boolean).length;
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {(cluster === "stay" ? ["Bookings", "Host"] : ["Explore", "Bookings", "Host"]).map((t) => (
-          <button
-            key={t}
-            onClick={() => {
-              select(t);
+    <div className="sp-stack">
+      {tab === "Explore" && cluster !== "stay" ? (
+        <FilterSearchDock>
+          <FilterSearchBar
+            tabs={tabOptions}
+            activeId={tab}
+            onSelect={(next) => {
+              select(next);
               setEdit(undefined);
             }}
-            className={tab === t ? primary : "rounded-full border px-4 py-2"}
-          >
-            {cluster === "stay" && t === "Host" ? "Verify Stay ownership" : t}
-          </button>
-        ))}
-      </div>
-      {message && <p role="alert">{message}</p>}
+            query={q}
+            onQueryChange={search}
+            placeholder="Search neighbourhood or amenity"
+            ariaLabel="Spaces sections"
+            searchAriaLabel="Search spaces"
+            trailingActions={
+              <button
+                type="button"
+                aria-label="Filters"
+                aria-pressed={filtersOpen}
+                onClick={() => setFiltersOpen((v) => !v)}
+                className="filter-search-action"
+              >
+                <SlidersHorizontal size={18} aria-hidden />
+              </button>
+            }
+          />
+        </FilterSearchDock>
+      ) : (
+        <div className="filter-bar" role="tablist" aria-label="Spaces sections">
+          {tabOptions.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => {
+                select(t.id);
+                setEdit(undefined);
+              }}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {message && (
+        <div role="alert" className="sp-banner sp-banner--danger">
+          {message}
+        </div>
+      )}
+
       {tab !== "Explore" && !getStoredToken() ? (
-        <a href="/login">Sign in to continue</a>
+        <div className="ph-empty">
+          <span className="ph-icon-chip">
+            <Building2 size={22} aria-hidden />
+          </span>
+          <p className="text-sm text-ink-500">Sign in to view your bookings or manage listings.</p>
+          <Link className="ph-primary" href="/login">
+            Sign in to continue
+          </Link>
+        </div>
       ) : tab === "Host" ? (
         edit !== undefined ? (
-          <>
-            <button onClick={() => setEdit(undefined)}>Back to listings</button>
-            <Editor cluster={cluster} row={edit ?? undefined} done={() => setEdit(undefined)} />
-          </>
-        ) : (
-          <>
-            <button className={primary} onClick={() => setEdit(null)}>
-              Add listing
-            </button>
-            {rows.map((r) => (
-              <button
-                key={r.id}
-                className="block w-full rounded-xl border p-4 text-left"
-                onClick={() => setEdit(r)}
-              >
-                {r.data.title} · {r.status.replaceAll("_", " ")} · Edit
+          <div className="sp-stack-sm">
+            <div className="sp-subbar">
+              <button type="button" className="sp-btn-sm" onClick={() => setEdit(undefined)}>
+                Back to listings
               </button>
-            ))}
-          </>
+            </div>
+            <Editor cluster={cluster} row={edit ?? undefined} done={() => setEdit(undefined)} />
+          </div>
+        ) : (
+          <div className="sp-stack-sm">
+            <button type="button" className="ph-primary" onClick={() => setEdit(null)}>
+              <Plus size={18} aria-hidden /> Add listing
+            </button>
+            {rows.length > 0 ? (
+              <ul className="ph-list-rows">
+                {rows.map((r) => (
+                  <li key={r.id}>
+                    <button type="button" onClick={() => setEdit(r)}>
+                      <span className="ph-icon-chip">
+                        <Building2 size={20} aria-hidden />
+                      </span>
+                      <span>
+                        <strong>{r.data.title}</strong>
+                        <small className="capitalize">{r.status.replaceAll("_", " ")} · Tap to edit</small>
+                      </span>
+                      <ChevronRight size={18} className="text-ink-500" aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="ph-empty">
+                <p className="text-sm text-ink-500">No listings in this category yet.</p>
+              </div>
+            )}
+          </div>
         )
       ) : tab === "Bookings" ? (
         <Reservations cluster={cluster} low={low} />
       ) : (
         <>
-          <input
-            className="w-full rounded-2xl p-4"
-            placeholder="Search neighbourhood or amenity"
-            aria-label="Search spaces"
-            value={q}
-            onChange={(e) => search(e.target.value)}
-          />
-          <details className={panel}>
-            <summary>Filters</summary>
-            <div className="grid grid-cols-2 gap-3">
-              {Object.entries({ power_tier: commonFields.power_tier, ...formats[cluster] })
-                .filter(([, v]) => Array.isArray(v) || v === "positive" || v === "number")
-                .map(([k, v]) => (
-                  <label key={k} className="text-sm">
-                    {k.replaceAll("_", " ")}
-                    {typeof v === "string" ? (
-                      <input
-                        className="w-full rounded-xl p-2"
-                        type="number"
-                        placeholder="Minimum"
-                        onChange={(e) => filter({ ...filters, [k]: e.target.value })}
-                      />
-                    ) : (
-                      <select
-                        className="w-full rounded-xl p-2"
-                        onChange={(e) => filter({ ...filters, [k]: e.target.value })}
-                      >
-                        <option value="">Any</option>
-                        {v.map((x) => (
-                          <option key={x} value={x}>
-                            {x.replaceAll("_", " ")}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </label>
-                ))}
-            </div>
-          </details>
-          <label>
-            <input
-              type="checkbox"
-              checked={low}
-              onChange={(e) => {
-                toggle(e.target.checked);
-                localStorage.setItem("spaces.low", e.target.checked ? "yes" : "no");
-              }}
-            />{" "}
-            Low-data mode · hide photos
-          </label>
-          {!visible.length && !message && <p>No verified spaces match your search.</p>}
-          {visible.map((r) => (
-            <article key={r.id} className={panel}>
-              {!low && <SpacePhoto line={r.data.photos.split("\n")[0]} />}
-              <h2 className="text-xl font-bold">{r.data.title}</h2>
-              <p>
-                {r.data.zone} · {r.data.district} · Within {r.data.public_radius_meters} m
-              </p>
-              <p className="font-bold">
-                {r.data.pricing_currency} {Number(r.data.rate).toLocaleString()} / {r.data.capacity_unit ?? ""}{" "}
-                {r.data.unit ?? "month"}
-              </p>
-              <details className="space-y-4">
-                <summary>Details and availability</summary>
-                {!low &&
-                  r.data.photos
-                    .split("\n")
-                    .slice(1)
-                    .map((line) => <SpacePhoto key={line} line={line} />)}
-                <dl>
-                  {Object.entries(r.data)
-                    .filter(([k]) => !["photos", "title", "rate"].includes(k))
-                    .map(([k, v]) => (
-                      <div className="flex justify-between gap-3 border-b py-2 text-sm" key={k}>
-                        <dt>{k.replaceAll("_", " ")}</dt>
-                        <dd className="max-w-[60%] break-words text-right font-semibold">
-                          {v.replaceAll("_", " ")}
-                        </dd>
-                      </div>
-                    ))}
-                </dl>
-                {getStoredToken() ? (
-                  <Request row={r} done={() => select("Bookings")} />
-                ) : (
-                  <a href="/login">Sign in to request</a>
+          <div className="sp-subbar">
+            <button
+              type="button"
+              className="sp-btn-sm"
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen((v) => !v)}
+            >
+              <SlidersHorizontal size={15} aria-hidden />
+              Filters
+              {activeFilterCount > 0 && <span className="sp-pill sp-pill--gold">{activeFilterCount}</span>}
+            </button>
+            <label className="inline-flex cursor-pointer items-center gap-2 font-semibold">
+              <input
+                type="checkbox"
+                checked={low}
+                onChange={(e) => {
+                  toggle(e.target.checked);
+                  localStorage.setItem("spaces.low", e.target.checked ? "yes" : "no");
+                }}
+              />
+              Low-data mode · hide photos
+            </label>
+          </div>
+
+          {filtersOpen && (
+            <div className="sp-card sp-card--pad sp-stack-sm">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold">Filter listings</h2>
+                {activeFilterCount > 0 && (
+                  <button type="button" className="text-xs font-bold underline" onClick={() => filter({})}>
+                    Clear all
+                  </button>
                 )}
-              </details>
-            </article>
-          ))}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                {Object.entries({ power_tier: commonFields.power_tier, ...formats[cluster] })
+                  .filter(([, v]) => Array.isArray(v) || v === "positive" || v === "number")
+                  .map(([k, v]) => (
+                    <label key={k} className="sp-label capitalize">
+                      {k.replaceAll("_", " ")}
+                      {typeof v === "string" ? (
+                        <input
+                          className="sp-field"
+                          type="number"
+                          placeholder="Minimum"
+                          value={filters[k] ?? ""}
+                          onChange={(e) => filter({ ...filters, [k]: e.target.value })}
+                        />
+                      ) : (
+                        <select
+                          className="sp-field"
+                          value={filters[k] ?? ""}
+                          onChange={(e) => filter({ ...filters, [k]: e.target.value })}
+                        >
+                          <option value="">Any</option>
+                          {v.map((x) => (
+                            <option key={x} value={x}>
+                              {x.replaceAll("_", " ")}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </label>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {!visible.length && !message && (
+            <div className="ph-empty">
+              <span className="ph-icon-chip">
+                <Building2 size={22} aria-hidden />
+              </span>
+              <p className="text-sm text-ink-500">No verified spaces match your search.</p>
+            </div>
+          )}
+
+          <div className="sp-stack">
+            {visible.map((r) => {
+              const isOpen = expandedId === r.id;
+              const photoLines = (r.data.photos ?? "").split("\n").filter(Boolean);
+              const highlights = [r.data.furnishing, r.data.power_tier, r.data.bedrooms ? `${r.data.bedrooms} beds` : ""]
+                .filter(Boolean)
+                .map((h) => h.replaceAll("_", " "));
+
+              return (
+                <article key={r.id} className="sp-card sp-card--flush">
+                  <div className={`sp-photo-banner sp-photo-banner--${cluster}`}>
+                    {!low && photoLines[0] && <SpacePhoto line={photoLines[0]} cover />}
+                    <div className="sp-photo-scrim" />
+                    <div className="sp-photo-top">
+                      <span className="sp-photo-chip">
+                        <ShieldCheck size={13} aria-hidden /> Verified
+                      </span>
+                      {photoLines.length > 1 && !low && (
+                        <span className="sp-photo-chip">{photoLines.length} photos</span>
+                      )}
+                    </div>
+                    <div className="sp-photo-bottom">
+                      <span className="sp-photo-loc">
+                        <MapPin size={14} aria-hidden /> {r.data.zone} · {r.data.district} · Within{" "}
+                        {r.data.public_radius_meters} m
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="sp-stack-sm p-4">
+                    <h2 className="text-lg font-bold leading-snug">{r.data.title}</h2>
+
+                    {highlights.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {highlights.map((h) => (
+                          <span key={h} className="sp-pill sp-pill--muted capitalize">
+                            {h}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="sp-divider flex flex-wrap items-center justify-between gap-2 pt-2.5">
+                      <p className="text-base font-bold">
+                        {r.data.pricing_currency} {Number(r.data.rate).toLocaleString()}{" "}
+                        <small className="text-xs font-normal text-ink-500">
+                          / {r.data.capacity_unit ? `${r.data.capacity_unit} ` : ""}
+                          {(r.data.unit ?? "month").replaceAll("_", " ")}
+                        </small>
+                      </p>
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        className="sp-btn-sm"
+                        onClick={() => setExpandedId(isOpen ? null : r.id)}
+                      >
+                        Details and availability
+                        {isOpen ? <ChevronUp size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />}
+                      </button>
+                    </div>
+
+                    {isOpen && (
+                      <div className="sp-divider sp-stack-sm pt-3">
+                        {!low && photoLines.length > 1 && (
+                          <div className="grid gap-2.5 sm:grid-cols-2">
+                            {photoLines.slice(1).map((line) => (
+                              <SpacePhoto key={line} line={line} />
+                            ))}
+                          </div>
+                        )}
+                        <dl className="sp-kv-list">
+                          {Object.entries(r.data)
+                            .filter(([k]) => !["photos", "title", "rate"].includes(k))
+                            .map(([k, v]) => (
+                              <div className="sp-kv-row" key={k}>
+                                <dt>{k.replaceAll("_", " ")}</dt>
+                                <dd>{v.replaceAll("_", " ")}</dd>
+                              </div>
+                            ))}
+                        </dl>
+                        {getStoredToken() ? (
+                          <Request row={r} done={() => select("Bookings")} />
+                        ) : (
+                          <Link className="ph-primary" href="/login">
+                            Sign in to request
+                          </Link>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         </>
       )}
     </div>
