@@ -9,6 +9,7 @@ import {
 import { db, executeBatch, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { createLearnAiSuite } from "./ai/index.js";
+import { findFastTileImage } from "./ai/image-provider.js";
 import {
   depthModuleCount,
   inferSafetyDisclaimer,
@@ -143,6 +144,14 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
           title: les.title,
           lessonType: les.lessonType,
           estimatedMinutes: les.estimatedMinutes,
+          rawContent: {
+            slides: les.slides.map((sl, si) => ({
+              ...sl,
+              id: sl.id || `${lessonId}-sl-${si}`,
+            })),
+            studyNotes: les.studyNotes,
+            poll: les.poll,
+          },
           contentJson: JSON.stringify({
             slides: les.slides,
             studyNotes: les.studyNotes,
@@ -212,6 +221,47 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
               .catch(() => {
                 lesson.mediaUrl = null;
               }),
+          );
+
+          // Source a distinct illustrative thumbnail for each information card/tile on the lesson's slides
+          mediaTasks.push(
+            (async () => {
+              const usedUrls = new Set<string>();
+              for (const slide of lesson.rawContent.slides) {
+                const bullets = slide.bullets ?? [];
+                if (bullets.length === 0) continue;
+                const existingItems = slide.items && slide.items.length > 0 ? slide.items : null;
+                const baseItems = existingItems
+                  ? existingItems.map((it, bi) => ({
+                      ...it,
+                      id: it.id || `${slide.id}-item-${bi}`,
+                    }))
+                  : bullets.slice(0, 4).map((b, bi) => {
+                      const parts = b.split(/[:—]\s+/);
+                      const title = (parts[0] || b).trim().slice(0, 68);
+                      const subtitle = parts.length > 1 ? parts.slice(1).join(" — ").trim() : undefined;
+                      return {
+                        id: `${slide.id}-item-${bi}`,
+                        badge: `0${bi + 1}`,
+                        title,
+                        subtitle,
+                      };
+                    });
+
+                for (const item of baseItems) {
+                  const query = `${item.title} ${item.subtitle || ""}`.trim();
+                  const thumb = await findFastTileImage(query, `${lesson.title} ${effectiveTopic}`, usedUrls).catch(
+                    () => null,
+                  );
+                  if (thumb) {
+                    usedUrls.add(thumb);
+                    (item as { imageUrl?: string }).imageUrl = thumb;
+                  }
+                }
+                (slide as { items?: typeof baseItems }).items = baseItems;
+              }
+              lesson.contentJson = JSON.stringify(lesson.rawContent);
+            })(),
           );
         }
       }

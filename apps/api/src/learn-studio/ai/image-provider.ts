@@ -29,7 +29,11 @@ function extractVisualQuery(raw: string, maxWords = 4): string {
  * Tier A: English Wikipedia lead photograph (`pageimages`) — ultra-fast (~300ms) and
  * returns genuine, high-resolution historical, scientific, or editorial photos for real subjects.
  */
-async function findWikipediaLeadPhoto(query: string): Promise<{ url: string; attribution: string } | null> {
+async function findWikipediaLeadPhoto(
+  query: string,
+  thumbSize = 960,
+  excludeUrls?: Set<string>,
+): Promise<{ url: string; attribution: string } | null> {
   const q = extractVisualQuery(query, 4);
   if (!q) return null;
 
@@ -39,16 +43,16 @@ async function findWikipediaLeadPhoto(query: string): Promise<{ url: string; att
     origin: "*",
     generator: "search",
     gsrsearch: q,
-    gsrlimit: "5",
+    gsrlimit: "6",
     prop: "pageimages",
     piprop: "thumbnail",
-    pithumbsize: "960",
+    pithumbsize: String(thumbSize),
   });
 
   try {
     const res = await fetch(`https://en.wikipedia.org/w/api.php?${params.toString()}`, {
       headers: { "User-Agent": "PeebeeLearnStudio/1.0 (https://peebee.online)", Accept: "application/json" },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(4500),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {
@@ -70,8 +74,9 @@ async function findWikipediaLeadPhoto(query: string): Promise<{ url: string; att
       const src = page.thumbnail?.source;
       const w = page.thumbnail?.width ?? 0;
       if (!src || !src.startsWith("https://")) continue;
-      if (/\.svg(\.png)?$/i.test(src) || /Flag_of_|Coat_of_arms|Map_of_/i.test(src)) continue;
-      if (w >= 300) {
+      if (excludeUrls?.has(src)) continue;
+      if (/\.svg(\.png)?$/i.test(src) || /Flag_of_|Coat_of_arms/i.test(src)) continue;
+      if (w >= Math.min(200, thumbSize)) {
         return { url: src, attribution: `${page.title || q} via Wikipedia` };
       }
     }
@@ -84,7 +89,11 @@ async function findWikipediaLeadPhoto(query: string): Promise<{ url: string; att
 /**
  * Tier B: Wikimedia Commons bitmap search for open-license photographs & illustrations.
  */
-async function findFreeWikimediaPhoto(query: string): Promise<{ url: string; attribution: string } | null> {
+async function findFreeWikimediaPhoto(
+  query: string,
+  thumbWidth = 960,
+  excludeUrls?: Set<string>,
+): Promise<{ url: string; attribution: string } | null> {
   const q = extractVisualQuery(query, 4);
   if (!q) return null;
 
@@ -95,16 +104,16 @@ async function findFreeWikimediaPhoto(query: string): Promise<{ url: string; att
     generator: "search",
     gsrsearch: `${q} filetype:bitmap`,
     gsrnamespace: "6",
-    gsrlimit: "6",
+    gsrlimit: "8",
     prop: "imageinfo",
     iiprop: "url|mime|size",
-    iiurlwidth: "960",
+    iiurlwidth: String(thumbWidth),
   });
 
   try {
     const res = await fetch(`https://commons.wikimedia.org/w/api.php?${params.toString()}`, {
       headers: { "User-Agent": "PeebeeLearnStudio/1.0 (https://peebee.online)", Accept: "application/json" },
-      signal: AbortSignal.timeout(5500),
+      signal: AbortSignal.timeout(4500),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {
@@ -123,12 +132,36 @@ async function findFreeWikimediaPhoto(query: string): Promise<{ url: string; att
       const mime = info?.mime ?? "";
       if (!mime.startsWith("image/") || mime.includes("svg") || mime.includes("tiff") || mime.includes("djvu")) continue;
       const url = info?.thumburl || info?.url;
-      if (url && url.startsWith("https://")) {
+      if (url && url.startsWith("https://") && !excludeUrls?.has(url)) {
         return { url, attribution: `${(page.title || q).replace(/^File:/i, "")} via Wikimedia Commons` };
       }
     }
   } catch {
     /* ignore */
+  }
+  return null;
+}
+
+/**
+ * Fast, zero-cost illustrative thumbnail lookup for individual information cards/tiles.
+ * Tries Wikipedia 320px thumbnail first, then Wikimedia Commons 320px bitmap, avoiding duplicates.
+ */
+export async function findFastTileImage(
+  tileText: string,
+  courseContext?: string,
+  excludeUrls?: Set<string>,
+): Promise<string | null> {
+  const primaryQuery = extractVisualQuery(tileText, 4);
+  const combinedQuery = courseContext ? `${primaryQuery} ${extractVisualQuery(courseContext, 2)}`.trim() : primaryQuery;
+
+  const candidates = [primaryQuery, combinedQuery].filter(Boolean);
+  for (const q of candidates) {
+    const wp = await findWikipediaLeadPhoto(q, 320, excludeUrls);
+    if (wp?.url) return wp.url;
+  }
+  for (const q of candidates) {
+    const wm = await findFreeWikimediaPhoto(q, 320, excludeUrls);
+    if (wm?.url) return wm.url;
   }
   return null;
 }

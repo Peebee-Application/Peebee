@@ -576,7 +576,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           : "w-full h-full max-w-4xl"
       }`}
     >
-      {/* Zero-Scroll Slide Canvas (No Top Bars) */}
+      {/* Full-Bleed Slide Canvas + Bottom Blur-Fade & Play-Only Captions */}
       <div className="relative flex-1 min-h-0 overflow-hidden">
         <SlideRenderer
           slide={currentSlide}
@@ -620,18 +620,42 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           gradeSummary={gradeSummary}
           attributions={mediaAttributions}
         />
-      </div>
 
-      {/* Centered Balanced Caption Strip (No Sound Bars, No Counter) */}
-      <div className="shrink-0 px-6 py-2.5 flex items-center justify-center min-h-[48px]">
-        <p
-          style={{ textWrap: "balance" }}
-          className="text-xs sm:text-[13px] leading-snug font-medium text-center line-clamp-2 max-w-[38ch] opacity-90"
-        >
-          {audioLoading
-            ? "Preparing voice…"
-            : captionOverride || activeCue?.text || currentSlide.subtitle || currentSlide.title}
-        </p>
+        {/* Bottom Blur-Fade Curtain (Content dissolves behind captions) */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col justify-end">
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 backdrop-blur-[6px]"
+            style={{
+              WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, black 52%, black 100%)",
+              maskImage: "linear-gradient(to bottom, transparent 0%, black 52%, black 100%)",
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className={`absolute inset-0 bg-gradient-to-b ${
+              isDaylight
+                ? "from-transparent via-[#F7F3EE]/80 to-[#F7F3EE]"
+                : "from-transparent via-[#0E0E0E]/82 to-[#0E0E0E]"
+            }`}
+          />
+          <div
+            className={`relative px-6 flex items-center justify-center transition-all duration-200 ${
+              isPlaying || captionOverride ? "pt-8 pb-3 min-h-[76px]" : "h-12"
+            }`}
+          >
+            {(isPlaying || captionOverride) && (
+              <p
+                style={{ textWrap: "balance" }}
+                className="text-xs sm:text-[13px] leading-snug font-semibold text-center line-clamp-2 max-w-[38ch] opacity-95"
+              >
+                {audioLoading
+                  ? "Preparing voice…"
+                  : captionOverride || activeCue?.text || currentSlide.subtitle || currentSlide.title}
+              </p>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -898,8 +922,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           }`}
         />
 
-      {/* MAIN STAGE BODY (Pure cardless content on background) */}
-      <div className="flex-1 min-h-0 flex relative z-10 overflow-hidden pt-2">
+      {/* MAIN STAGE BODY (Content bleeds cleanly to top rounded edge when scrolling) */}
+      <div className="flex-1 min-h-0 flex relative z-10 overflow-hidden pt-0">
         {lessonsOpen && (
           <aside className="hidden lg:block w-64 shrink-0 h-full">
             <LeftStageRail

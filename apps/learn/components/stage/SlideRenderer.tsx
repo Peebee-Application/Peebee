@@ -77,7 +77,9 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   attributions,
 }) => {
   const [cheatTab, setCheatTab] = useState<"takeaways" | "checklist" | "sources">("takeaways");
+  const [failedTileImages, setFailedTileImages] = useState<Record<string, boolean>>({});
   const isLight = conditionMode === "daylight";
+  const isDataSaver = conditionMode === "data_saver";
   const items = slide.items ?? [];
 
   // Native Peebee Home Page UI tokens (matches apps/customer & apps/learn home screens)
@@ -137,24 +139,43 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   const renderPeebeeItemRow = (item: SlideItem, idx: number, badgeOverride?: string) => {
     const isActive = activeHighlightIndex === idx;
     const badge = badgeOverride ?? item.badge ?? String(idx + 1).padStart(2, "0");
+    const showThumb = Boolean(item.imageUrl && !isDataSaver && !failedTileImages[item.id]);
     return (
       <button
         key={item.id}
         type="button"
         onClick={() => handleCardClick(idx)}
-        className={`w-full text-left rounded-[22px] border p-4 flex items-start gap-3.5 ${getItemCardClass(idx)}`}
+        className={`w-full text-left rounded-[22px] border p-3.5 flex items-center gap-3.5 ${getItemCardClass(idx)}`}
       >
-        <div
-          className={`w-11 h-11 rounded-2xl shrink-0 flex items-center justify-center font-extrabold text-sm transition-colors ${
-            isActive ? iconChipActive : iconChipBase
-          }`}
-        >
-          {item.icon ? (
-            <UnifiedIcon icon={item.icon} size={20} />
-          ) : (
-            <span className="font-mono-tabular">{badge}</span>
-          )}
-        </div>
+        {showThumb ? (
+          <div
+            className={`w-14 h-14 rounded-2xl shrink-0 overflow-hidden border transition-all ${
+              isActive
+                ? "border-[#C9A227] ring-2 ring-[#C9A227]"
+                : "border-black/10 dark:border-white/10"
+            }`}
+          >
+            <img
+              src={item.imageUrl}
+              alt={item.title}
+              loading="lazy"
+              onError={() => setFailedTileImages((prev) => ({ ...prev, [item.id]: true }))}
+              className="w-full h-full object-cover"
+            />
+          </div>
+        ) : (
+          <div
+            className={`w-12 h-12 rounded-2xl shrink-0 flex items-center justify-center font-extrabold text-sm transition-colors ${
+              isActive ? iconChipActive : iconChipBase
+            }`}
+          >
+            {item.icon ? (
+              <UnifiedIcon icon={item.icon} size={20} />
+            ) : (
+              <span className="font-mono-tabular">{badge}</span>
+            )}
+          </div>
+        )}
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-[15px] font-bold leading-snug">{item.title}</h3>
@@ -177,7 +198,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   // ================= 1. HERO COVER =================
   if (slide.template === "hero_cover") {
     return (
-      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-2 pb-4 space-y-4">
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-4">
         {renderSectionKicker()}
 
         {/* Home-page 16:10 rounded media frame */}
@@ -215,7 +236,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   ) {
     const showMedia = Boolean(slide.media?.url && !/svg-diagram/i.test(slide.media.attribution || ""));
     return (
-      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-2 pb-4 space-y-3.5">
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-3.5">
         {renderSectionKicker()}
 
         {showMedia && (
@@ -282,7 +303,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   // ================= 3. SPLIT SPOTLIGHT =================
   if (slide.template === "split_spotlight") {
     return (
-      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-2 pb-4 space-y-3.5">
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-3.5">
         {renderSectionKicker()}
 
         <div className="w-full aspect-[16/10] max-h-56 rounded-[24px] overflow-hidden border border-black/10 dark:border-white/10 shadow-sm relative">
@@ -311,7 +332,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   if (slide.template === "stat_impact") {
     const showMedia = Boolean(slide.media?.url && !/svg-diagram/i.test(slide.media.attribution || ""));
     return (
-      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-2 pb-4 space-y-4">
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-4">
         {renderSectionKicker()}
 
         {showMedia && (
@@ -330,21 +351,23 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           </div>
         )}
 
-        <div className={`rounded-[24px] border p-6 text-center space-y-1.5 ${cardSurface}`}>
-          <div className="flex items-baseline justify-center gap-1.5">
-            <span className="text-5xl font-black tracking-tight text-[#C9A227] font-mono-tabular">
-              {slide.statValue || "100"}
-            </span>
-            {slide.statUnit && (
-              <span className="text-xl font-extrabold text-[#9A7815] dark:text-[#E0B93D]">
-                {slide.statUnit}
+        {slide.statValue && (
+          <div className={`rounded-[24px] border p-6 text-center space-y-1.5 ${cardSurface}`}>
+            <div className="flex items-baseline justify-center gap-1.5">
+              <span className="text-5xl font-black tracking-tight text-[#C9A227] font-mono-tabular">
+                {slide.statValue}
               </span>
+              {slide.statUnit && (
+                <span className="text-xl font-extrabold text-[#9A7815] dark:text-[#E0B93D]">
+                  {slide.statUnit}
+                </span>
+              )}
+            </div>
+            {slide.statLabel && (
+              <p className={`text-sm font-semibold ${mutedText}`}>{slide.statLabel}</p>
             )}
           </div>
-          {slide.statLabel && (
-            <p className={`text-sm font-semibold ${mutedText}`}>{slide.statLabel}</p>
-          )}
-        </div>
+        )}
 
         <div className="space-y-2.5">
           {items.map((item, idx) => renderPeebeeItemRow(item, idx))}
@@ -357,7 +380,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   if (slide.template === "myth_vs_fact") {
     const showMedia = Boolean(slide.media?.url && !/svg-diagram/i.test(slide.media.attribution || ""));
     return (
-      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-2 pb-4 space-y-3.5">
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-3.5">
         {renderSectionKicker()}
 
         {showMedia && (
@@ -380,28 +403,42 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           {items.map((item, idx) => {
             const isNegative = item.variant === "negative" || /myth|don't/i.test(item.badge || "");
             const isPositive = item.variant === "positive" || /fact|do\b/i.test(item.badge || "");
+            const showThumb = Boolean(item.imageUrl && !isDataSaver && !failedTileImages[item.id]);
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleCardClick(idx)}
-                className={`w-full text-left rounded-[22px] border p-4 space-y-1.5 ${getItemCardClass(idx)}`}
+                className={`w-full text-left rounded-[22px] border p-3.5 flex items-center gap-3.5 ${getItemCardClass(idx)}`}
               >
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase ${
-                    isNegative
-                      ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
-                      : isPositive
-                        ? "bg-[#1B7A4E]/15 text-[#1B7A4E] dark:text-[#3EC480]"
-                        : subtlePill
-                  }`}
-                >
-                  {isNegative ? "✗ Myth" : isPositive ? "✓ Fact" : item.badge || `Point ${idx + 1}`}
-                </span>
-                <h3 className="text-[15px] font-bold leading-snug">{item.title}</h3>
-                {item.subtitle && (
-                  <p className={`text-[13px] leading-relaxed ${mutedText}`}>{item.subtitle}</p>
+                {showThumb && (
+                  <div className="w-14 h-14 rounded-2xl shrink-0 overflow-hidden border border-black/10 dark:border-white/10">
+                    <img
+                      src={item.imageUrl}
+                      alt={item.title}
+                      loading="lazy"
+                      onError={() => setFailedTileImages((prev) => ({ ...prev, [item.id]: true }))}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
                 )}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase ${
+                      isNegative
+                        ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                        : isPositive
+                          ? "bg-[#1B7A4E]/15 text-[#1B7A4E] dark:text-[#3EC480]"
+                          : subtlePill
+                    }`}
+                  >
+                    {isNegative ? "✗ Myth" : isPositive ? "✓ Fact" : item.badge || `Point ${idx + 1}`}
+                  </span>
+                  <h3 className="text-[15px] font-bold leading-snug">{item.title}</h3>
+                  {item.subtitle && (
+                    <p className={`text-[13px] leading-relaxed ${mutedText}`}>{item.subtitle}</p>
+                  )}
+                </div>
               </button>
             );
           })}
@@ -416,7 +453,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
       slide.poll.options.reduce((s, o) => s + o.votes, 0) + (pollSelection ? 1 : 0);
 
     return (
-      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-2 pb-4 space-y-4">
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-4">
         {renderSectionKicker()}
 
         <div className={`rounded-[24px] border p-5 space-y-4 ${cardSurface}`}>
@@ -474,7 +511,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
         : null;
 
     return (
-      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-2 pb-4 space-y-4">
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-4">
         {renderSectionKicker()}
 
         {/* Final Exam / Quiz Result Summary Banner */}
@@ -623,7 +660,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
 
   // ================= 8. CHEAT SHEET & REFERENCES =================
   return (
-    <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-2 pb-4 space-y-4">
+    <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-4">
       <div className="flex items-start justify-between gap-2">
         {renderSectionKicker()}
         <button

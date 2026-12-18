@@ -202,6 +202,7 @@ export interface SlideItem {
   subtitle?: string;
   badge?: string;
   icon?: IconRef;
+  imageUrl?: string;
   variant?: "neutral" | "positive" | "negative";
   meta?: string;
 }
