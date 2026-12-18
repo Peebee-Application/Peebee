@@ -601,6 +601,7 @@ export function WalletScreen() {
   const [moveFrom, setMoveFrom] = useState("primary");
   const [moveTo, setMoveTo] = useState("");
   const [moveAmount, setMoveAmount] = useState("");
+  const moveKeyRef = useRef<string | null>(null);
   const [newName, setNewName] = useState("");
   const [rename, setRename] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -935,9 +936,11 @@ export function WalletScreen() {
 
   if (wallet.personalWalletActive === false) {
     return (
-      <div className="wallet-root w-canvas space-y-4 px-5 py-12">
-        <section className="w-card w-lift mx-auto max-w-xl space-y-4 p-5 text-center">
-          <h1 className="text-2xl font-extrabold">{t("wallet_personal_activate_title")}</h1>
+      <div className="wallet-root w-canvas space-y-4 px-5 py-6">
+        <header className="mx-auto max-w-xl">
+          <h1 className="page-title">{t("wallet_personal_activate_title")}</h1>
+        </header>
+        <section className="w-card w-lift mx-auto max-w-xl space-y-4 p-5">
           <p className="text-sm leading-6 text-ink-500">{t("wallet_personal_activate_note")}</p>
           {activationError && <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger-ink">{activationError}</p>}
           <button type="button" disabled={activationBusy} onClick={() => void activatePersonalWallet()} className="w-pill w-pill-send min-h-12 w-full disabled:opacity-50">
@@ -1610,20 +1613,20 @@ export function WalletScreen() {
       )}
 
       {sheet === "move" && (
-        <SheetFrame title={t("wallet_move")} onClose={() => setSheet(null)}>
+        <SheetFrame title={t("wallet_move")} onClose={() => { moveKeyRef.current = null; setSheet(null); }}>
           <label className="mb-2.5 block text-xs font-bold text-ink-500">
             {t("wallet_from")}
-            <Select sizing="stretch" className="mt-1 w-full rounded-2xl border border-[var(--border-faint)] px-3" value={moveFrom} onValueChange={(v) => setMoveFrom(v)}>
+            <Select sizing="stretch" className="mt-1 w-full rounded-2xl border border-[var(--border-faint)] px-3" value={moveFrom} onValueChange={(v) => { moveKeyRef.current = null; setMoveFrom(v); }}>
               {deckAccounts.map((w) => <option key={w.id} value={w.id} disabled={!!w.frozen}>{accountLabel(w.name, w.isPrimary, t)}</option>)}
             </Select>
           </label>
           <label className="mb-2.5 block text-xs font-bold text-ink-500">
             {t("wallet_to")}
-            <Select sizing="stretch" className="mt-1 w-full rounded-2xl border border-[var(--border-faint)] px-3" value={moveTo} onValueChange={(v) => setMoveTo(v)}>
+            <Select sizing="stretch" className="mt-1 w-full rounded-2xl border border-[var(--border-faint)] px-3" value={moveTo} onValueChange={(v) => { moveKeyRef.current = null; setMoveTo(v); }}>
               {deckAccounts.filter((w) => w.id !== moveFrom).map((w) => <option key={w.id} value={w.id}>{accountLabel(w.name, w.isPrimary, t)}</option>)}
             </Select>
           </label>
-          <input inputMode="numeric" aria-label={t("wallet_move")} value={moveAmount} onChange={(e) => setMoveAmount(e.target.value.replace(/[^\d]/g, ""))} placeholder="Amount in UGX" className="w-input mb-3" />
+          <input inputMode="numeric" aria-label={t("wallet_move")} value={moveAmount} onChange={(e) => { moveKeyRef.current = null; setMoveAmount(e.target.value.replace(/[^\d]/g, "")); }} placeholder="Amount in UGX" className="w-input mb-3" />
           {formError && <p className="mb-2 text-sm text-danger-ink" role="alert">{formError}</p>}
           <button
             type="button"
@@ -1631,7 +1634,13 @@ export function WalletScreen() {
             disabled={busy}
             onClick={async () => {
               setBusy(true); setFormError(null);
-              try { await api.transferBetweenWallets({ fromWalletId: moveFrom, toWalletId: moveTo, amount: Number(moveAmount), idempotencyKey: newKey() }); setSheet(null); await load(true); }
+              const key = (moveKeyRef.current ??= newKey());
+              try {
+                await api.transferBetweenWallets({ fromWalletId: moveFrom, toWalletId: moveTo, amount: Number(moveAmount), idempotencyKey: key });
+                moveKeyRef.current = null;
+                setSheet(null);
+                await load(true);
+              }
               catch (err) { setFormError(explain(err, t)); }
               finally { setBusy(false); }
             }}

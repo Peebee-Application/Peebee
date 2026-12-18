@@ -10,7 +10,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../auth/middleware.js";
-import { db } from "../db/client.js";
+import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasColumn } from "../lib/schema.js";
 import { getPlatformEnvironment, getWalletAccountSettings } from "../lib/settings.js";
@@ -135,7 +135,11 @@ walletsRoutes.patch("/wallets/:id", async (c) => {
 
   if (parsed.data.frozen != null) {
     const settings = await getWalletAccountSettings();
-    if (!settings.freezeEnabled) return c.json({ error: "freeze_off", message: "Freezing accounts is turned off." }, 403);
+    // Turning freeze off prevents *new* freezes, but customers who already
+    // have a frozen account must still be able to unfreeze it.
+    if (parsed.data.frozen === true && !settings.freezeEnabled) {
+      return c.json({ error: "freeze_off", message: "Freezing accounts is turned off." }, 403);
+    }
     if (parsed.data.frozen === false && parsed.data.confirm !== true) {
       return c.json({ error: "confirm_required", message: "Confirm to unfreeze this account." }, 400);
     }
@@ -180,25 +184,33 @@ walletsRoutes.patch("/wallets/:id", async (c) => {
 
 /** Only a secondary, empty (both live and sandbox balances zero) wallet
  * can be deleted — move any funds out first. Any shares on it are revoked
- * so a grantee doesn't keep pointing at a wallet that no longer exists. */
+ * atomically in the same batch so a concurrent transfer cannot lose funds. */
 walletsRoutes.delete("/wallets/:id", async (c) => {
   const user = c.get("user");
   const id = c.req.param("id");
   if (id === "primary") return c.json({ error: "cannot_delete_primary" }, 400);
 
-  const res = await db.execute({ sql: "SELECT * FROM wallets WHERE id = ? AND owner_id = ?", args: [id, user.sub] });
-  const wallet = res.rows[0] as Row | undefined;
-  if (!wallet) return c.json({ error: "not_found" }, 404);
-  if (Number(wallet.balance) !== 0 || Number(wallet.balance_sandbox) !== 0) {
+  try {
+    await executeBatch([
+      {
+        sql: "DELETE FROM wallets WHERE id = ? AND owner_id = ? AND balance = 0 AND balance_sandbox = 0",
+        args: [id, user.sub],
+      },
+      requireChangedRow,
+      {
+        sql: "UPDATE wallet_shares SET status = 'revoked', responded_at = datetime('now') WHERE wallet_id = ? AND status IN ('pending', 'active')",
+        args: [id],
+      },
+    ]);
+    return c.json({ ok: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err ?? "");
+    if (!msg.includes("abort_atomic_write") && !msg.includes("bad JSON path")) throw err;
+    const res = await db.execute({ sql: "SELECT balance, balance_sandbox FROM wallets WHERE id = ? AND owner_id = ?", args: [id, user.sub] });
+    const wallet = res.rows[0] as Row | undefined;
+    if (!wallet) return c.json({ error: "not_found" }, 404);
     return c.json({ error: "wallet_not_empty", message: "Move any funds out of this wallet before deleting it" }, 409);
   }
-
-  await db.execute({
-    sql: "UPDATE wallet_shares SET status = 'revoked', responded_at = datetime('now') WHERE wallet_id = ? AND status IN ('pending', 'active')",
-    args: [id],
-  });
-  await db.execute({ sql: "DELETE FROM wallets WHERE id = ?", args: [id] });
-  return c.json({ ok: true });
 });
 
 const walletRefSchema = z.string().min(1); // "primary" or a wallets.id
@@ -236,7 +248,7 @@ walletsRoutes.post("/wallets/transfer", async (c) => {
     user.sub,
     parsed.data.idempotencyKey,
     "move",
-    { toUserId: user.sub, amount, environment, note: "Between own accounts", fromWalletId: sourceId ?? null, toWalletId: toWalletId === "primary" ? null : toWalletId },
+    { fromUserId: user.sub, toUserId: user.sub, amount, environment, note: "Between own accounts", fromWalletId: sourceId ?? null, toWalletId: toWalletId === "primary" ? null : toWalletId },
     async () => {
       const moved = await transferBetweenOwnWallets({
         ownerId: user.sub,
@@ -306,18 +318,31 @@ walletsRoutes.get("/wallets/:id/report", async (c) => {
         ? "datetime('now', '-30 days')"
         : "datetime('now', '-100 years')";
 
-  const res = await db.execute({
-    sql: `SELECT type, COUNT(*) as count, COALESCE(SUM(amount), 0) as total
-          FROM wallet_ledger
-          WHERE user_id = ? AND environment = ? AND wallet_id ${id === "primary" ? "IS NULL" : "= ?"}
-                AND created_at >= ${since}
-          GROUP BY type`,
-    args: id === "primary" ? [user.sub, environment] : [user.sub, environment, id],
-  });
+  const whereArgs = id === "primary" ? [user.sub, environment] : [user.sub, environment, id];
+  const walletClause = `wallet_id ${id === "primary" ? "IS NULL" : "= ?"}`;
+  const [res, totalsRes] = await Promise.all([
+    db.execute({
+      sql: `SELECT type, COUNT(*) as count, COALESCE(SUM(amount), 0) as total
+            FROM wallet_ledger
+            WHERE user_id = ? AND environment = ? AND ${walletClause}
+                  AND created_at >= ${since}
+            GROUP BY type`,
+      args: whereArgs,
+    }),
+    db.execute({
+      sql: `SELECT COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) as total_in,
+                   COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END), 0) as total_out
+            FROM wallet_ledger
+            WHERE user_id = ? AND environment = ? AND ${walletClause}
+                  AND created_at >= ${since}`,
+      args: whereArgs,
+    }),
+  ]);
 
   const byType = res.rows as Row[];
-  const totalIn = byType.filter((r) => Number(r.total) > 0).reduce((sum, r) => sum + Number(r.total), 0);
-  const totalOut = byType.filter((r) => Number(r.total) < 0).reduce((sum, r) => sum + Math.abs(Number(r.total)), 0);
+  const totalsRow = totalsRes.rows[0] as Row | undefined;
+  const totalIn = Number(totalsRow?.total_in ?? 0);
+  const totalOut = Number(totalsRow?.total_out ?? 0);
 
   return c.json({
     period,

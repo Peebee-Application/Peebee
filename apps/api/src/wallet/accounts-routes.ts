@@ -10,7 +10,7 @@ import { markWalletAlertsRead } from "./alerts.js";
 import { frozenBody, walletIsFrozen } from "./freeze.js";
 import { runIdempotentTransfer } from "./idempotency.js";
 import { maskPhone } from "./mask.js";
-import { getWalletCap, resolveCustomerByIdentifier, transferWallet } from "./service.js";
+import { getTotalCustomerWalletBalance, getWalletCap, resolveCustomerByIdentifier, transferWallet } from "./service.js";
 import { findActiveUserWithRoleById } from "../auth/roles.js";
 import { requireActivePersonalWallet } from "./personal-wallet.js";
 import { personalWalletIsActive } from "./personal-wallet.js";
@@ -103,6 +103,10 @@ walletAccountRoutes.post("/wallet/contacts", async (c) => {
     return c.json({ error: "invalid_body", message: "Enter a phone number or email." }, 400);
   }
   const settings = await getWalletAccountSettings();
+  if (parsed.data.recipient) {
+    const quota = await consume(`wallet-lookup:${user.sub}`, settings.lookupPerHour, 60 * 60);
+    if (!quota.allowed) return tooManyRequests(c, quota, "Too many name checks just now. Please try again later.");
+  }
   const person = await resolvePerson(parsed.data);
   if (!person) return c.json({ error: "recipient_not_found", message: "We couldn't find a Peebee customer with that phone number or email." }, 404);
   if (person.id === user.sub) return c.json({ error: "self_contact", message: "You can't save yourself as a contact." }, 400);
@@ -336,10 +340,20 @@ walletAccountRoutes.post("/wallet/requests/:id/pay", async (c) => {
 
   const environment = await getPlatformEnvironment();
   const toWalletId = request.into_wallet_id ? String(request.into_wallet_id) : undefined;
+  if (toWalletId) {
+    const dest = await db.execute({
+      sql: "SELECT 1 FROM wallets WHERE id = ? AND owner_id = ?",
+      args: [toWalletId, String(request.requester_id)],
+    });
+    if (dest.rows.length === 0) {
+      return c.json({ error: "recipient_wallet_unavailable", message: "The account requested for this payment no longer exists." }, 409);
+    }
+  }
   const amount = Number(request.amount);
   const capBlock = await recipientCapBlock(String(request.requester_id), String(request.requester_name), amount, environment);
   if (capBlock) return c.json(capBlock, 400);
   const intent = {
+    fromUserId: owned.ownerId,
     toUserId: String(request.requester_id),
     amount,
     environment,
@@ -388,6 +402,15 @@ walletAccountRoutes.post("/wallet/requests/:id/pay", async (c) => {
         sql: "UPDATE wallet_requests SET status = ?, paid_at = NULL, updated_at = datetime('now') WHERE id = ? AND status = 'paid'",
         args: [priorStatus, String(request.id)],
       }).catch(() => {});
+      if (toWalletId) {
+        const dest = await db.execute({
+          sql: "SELECT 1 FROM wallets WHERE id = ? AND owner_id = ?",
+          args: [toWalletId, String(request.requester_id)],
+        });
+        if (dest.rows.length === 0) {
+          return { status: 409, body: { error: "recipient_wallet_unavailable", message: "The account requested for this payment no longer exists." } };
+        }
+      }
       const frozen = await walletIsFrozen(owned.ownerId, fromWalletId);
       return frozen
         ? { status: 409, body: frozenBody() }
@@ -457,13 +480,11 @@ export async function assertSpendSource(userId: string, fromWalletId: string | u
 }
 
 async function recipientCapBlock(userId: string, name: string, amount: number, environment: "live" | "sandbox") {
-  const column = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
-  const [{ cap }, balanceRes] = await Promise.all([
+  const [{ cap }, totalBalance] = await Promise.all([
     getWalletCap(userId),
-    db.execute({ sql: `SELECT ${column} as wallet_balance FROM users WHERE id = ?`, args: [userId] }),
+    getTotalCustomerWalletBalance(userId, environment),
   ]);
-  const balance = Number((balanceRes.rows[0] as Row)?.wallet_balance ?? 0);
-  if (balance + amount > cap) return { error: "recipient_cap_exceeded", message: `That would put ${name}'s account over their balance limit.` };
+  if (totalBalance + amount > cap) return { error: "recipient_cap_exceeded", message: `That would put ${name}'s account over their balance limit.` };
   return null;
 }
 

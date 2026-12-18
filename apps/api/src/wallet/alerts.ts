@@ -115,9 +115,18 @@ export function alertText(input: {
   };
 }
 
+const MAX_MEMORY_CLAIMS = 5_000;
+
 async function claim(transferId: string, userId: string, channel: string): Promise<boolean> {
   const key = `${transferId}\u0000${userId}\u0000${channel}`;
   if (memoryClaims.has(key)) return false;
+  if (memoryClaims.size >= MAX_MEMORY_CLAIMS) {
+    let removed = 0;
+    for (const old of memoryClaims) {
+      memoryClaims.delete(old);
+      if (++removed >= Math.floor(MAX_MEMORY_CLAIMS / 2)) break;
+    }
+  }
   memoryClaims.add(key);
   if (!(await hasTable("wallet_alert_sends"))) return true;
   try {

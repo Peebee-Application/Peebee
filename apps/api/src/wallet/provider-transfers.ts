@@ -9,8 +9,7 @@ import { newId } from "../lib/ids.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { getRiderReserveSettings, getPlatformEnvironment, getWalletAccountSettings, getSetting } from "../lib/settings.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
-import { getWalletCap } from "./service.js";
-import { walletIsFrozen, frozenBody } from "./freeze.js";
+import { getTotalCustomerWalletBalance, getWalletCap } from "./service.js";
 import { personalWalletIsActive } from "./personal-wallet.js";
 import { ensureProviderWorkWallet, providerWorkWalletBalance, type WorkWalletProviderType } from "./provider-work-wallet.js";
 
@@ -219,10 +218,14 @@ function sourceDebitStatement(
   userId: string,
   cap: number,
   reserveAmount: number,
-  frozenColumn: boolean,
+  hasWalletsTable: boolean,
 ): DbStatement {
   const userBalance = personalBalanceColumn(environment);
-  const recipientCanReceive = `EXISTS (SELECT 1 FROM users WHERE id=? AND ${userBalance} + ? <= ?${frozenColumn ? " AND primary_wallet_frozen_at IS NULL" : ""})`;
+  const secondaryCol = environment === "sandbox" ? "balance_sandbox" : "balance";
+  const secondarySum = hasWalletsTable
+    ? ` + COALESCE((SELECT SUM(${secondaryCol}) FROM wallets WHERE owner_id = users.id), 0)`
+    : "";
+  const recipientCanReceive = `EXISTS (SELECT 1 FROM users WHERE id=? AND ${userBalance}${secondarySum} + ? <= ?)`;
   if (source.providerType === "rider" || source.providerType === "taxipress") {
     const balance = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
     return {
@@ -284,17 +287,15 @@ providerTransferRoutes.post("/wallet/provider-transfers", requireAuth, async (c)
   if (source.providerType === "merchant" && (await getSetting("merchant_withdrawals_frozen")) === "1") {
     return c.json({ error: "merchant_withdrawals_frozen", message: "Merchant wallet transfers are temporarily paused." }, 409);
   }
-  if (await walletIsFrozen(user.sub)) return c.json(frozenBody(), 409);
 
   const walletSettings = await getWalletAccountSettings();
   const quota = await consume(`provider-wallet-transfer:${user.sub}`, walletSettings.transferPerHour, 60 * 60);
   if (!quota.allowed) return tooManyRequests(c, quota, "Too many wallet transfers just now. Please try again later.");
-  const [{ cap }, reserve, personalBalanceRes] = await Promise.all([
+  const [{ cap }, reserve, totalPersonalBalance] = await Promise.all([
     getWalletCap(user.sub), getRiderReserveSettings(),
-    db.execute({ sql: `SELECT ${personalBalanceColumn(environment)} AS balance FROM users WHERE id=?`, args: [user.sub] }),
+    getTotalCustomerWalletBalance(user.sub, environment),
   ]);
-  const personalBalance = Number((personalBalanceRes.rows[0] as Row | undefined)?.balance ?? 0);
-  if (personalBalance + parsed.data.amount > cap) {
+  if (totalPersonalBalance + parsed.data.amount > cap) {
     return c.json({ error: "personal_wallet_cap_exceeded", message: "That amount would put your personal wallet over its balance limit." }, 409);
   }
   const reserveAmount = (source.providerType === "rider" || source.providerType === "taxipress") && reserve.enabled ? reserve.amount : 0;
@@ -310,8 +311,14 @@ providerTransferRoutes.post("/wallet/provider-transfers", requireAuth, async (c)
   const ledgerTransactionId = newId("ltx");
   const walletLedgerId = newId("wl");
   const balanceColumn = personalBalanceColumn(environment);
-  const includeWalletIdempotency = await hasColumn("wallet_ledger", "idempotency_key");
-  const frozenColumn = await hasColumn("users", "primary_wallet_frozen_at");
+  const [includeWalletIdempotency, hasWalletsTable] = await Promise.all([
+    hasColumn("wallet_ledger", "idempotency_key"),
+    hasTable("wallets"),
+  ]);
+  const secondaryCol = environment === "sandbox" ? "balance_sandbox" : "balance";
+  const secondarySum = hasWalletsTable
+    ? ` + COALESCE((SELECT SUM(${secondaryCol}) FROM wallets WHERE owner_id = users.id), 0)`
+    : "";
   const providerLedgerEntry = source.providerType !== "rider" && source.providerType !== "taxipress" && source.providerType !== "merchant"
     ? {
         sql: `INSERT INTO provider_wallet_ledger
@@ -326,12 +333,12 @@ providerTransferRoutes.post("/wallet/provider-transfers", requireAuth, async (c)
 
   try {
     await executeBatch([
-      sourceDebitStatement(source, environment, parsed.data.amount, user.sub, cap, reserveAmount, frozenColumn),
+      sourceDebitStatement(source, environment, parsed.data.amount, user.sub, cap, reserveAmount, hasWalletsTable),
       requireChangedRow,
       ...(providerLedgerEntry ? [providerLedgerEntry] : []),
       {
         sql: `UPDATE users SET ${balanceColumn}=${balanceColumn}+?, updated_at=datetime('now')
-              WHERE id=? AND ${balanceColumn}+? <= ?${frozenColumn ? " AND primary_wallet_frozen_at IS NULL" : ""}`,
+              WHERE id=? AND ${balanceColumn}${secondarySum}+? <= ?`,
         args: [parsed.data.amount, user.sub, parsed.data.amount, cap],
       },
       requireChangedRow,
@@ -361,16 +368,18 @@ providerTransferRoutes.post("/wallet/provider-transfers", requireAuth, async (c)
     ]);
   } catch (error) {
     const raced = (await db.execute({ sql: "SELECT * FROM provider_wallet_transfers WHERE actor_user_id=? AND idempotency_key=?", args: [user.sub, idempotencyKey] })).rows[0] as Row | undefined;
-    if (raced && raced.provider_type === parsed.data.providerType && raced.provider_id === source.providerId && Number(raced.amount) === parsed.data.amount) {
-      return c.json({ transferId: raced.id, amount: raced.amount, environment: raced.environment, replayed: true });
+    if (raced) {
+      if (raced.provider_type === parsed.data.providerType && raced.provider_id === source.providerId && Number(raced.amount) === parsed.data.amount) {
+        return c.json({ transferId: raced.id, amount: raced.amount, environment: raced.environment, replayed: true });
+      }
+      return c.json({ error: "idempotency_key_reused", message: "That transfer key was already used for a different transfer." }, 409);
     }
     const latest = await currentBalance(source, environment);
     if (latest < parsed.data.amount + reserveAmount) {
       return c.json({ error: "insufficient_provider_wallet", available: Math.max(0, latest - reserveAmount) }, 409);
     }
-    if (await walletIsFrozen(user.sub)) return c.json(frozenBody(), 409);
-    const freshPersonal = await db.execute({ sql: `SELECT ${balanceColumn} AS balance FROM users WHERE id=?`, args: [user.sub] });
-    if (Number((freshPersonal.rows[0] as Row | undefined)?.balance ?? 0) + parsed.data.amount > cap) {
+    const freshTotal = await getTotalCustomerWalletBalance(user.sub, environment);
+    if (freshTotal + parsed.data.amount > cap) {
       return c.json({ error: "personal_wallet_cap_exceeded", message: "That amount would put your personal wallet over its balance limit." }, 409);
     }
     throw error;

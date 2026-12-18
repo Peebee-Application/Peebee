@@ -7,6 +7,8 @@ import { renewSubscriptions } from "./riders/subscription.js";
 import { renewProSubscriptions } from "./riders/pro-subscription.js";
 import { sweepProviderOperations } from "./payments/reconciliation.js";
 import { sweepPendingTopups } from "./wallet/topup-settle.js";
+import { sweepPendingCustomerWithdrawals } from "./wallet/customer-withdrawals.js";
+import { pruneWalletIdempotency } from "./wallet/idempotency.js";
 import { setR2Binding, type R2Bucket } from "./storage/r2.js";
 import { sweepExpiredOrders } from "./orders/expiry.js";
 import { sweepStuckFunding, sweepUnpaidAssignments } from "./orders/unpaid-release.js";
@@ -83,6 +85,8 @@ function heartbeatJobs(worldOn: boolean, sandboxOn: boolean): SweepJob[] {
     { name: "Combined delivery issue sweep", lane: "every", run: () => runOrBackoff("Combined delivery issue sweep failed:", () => sweepBundleIssues()) },
     { name: "Provider reconciliation sweep", lane: "every", run: () => runOrBackoff("Provider reconciliation sweep failed:", () => sweepProviderOperations(), (result) => console.log("Provider reconciliation sweep:", JSON.stringify(result))) },
     { name: "Wallet top-up sweep", lane: "every", run: () => runOrBackoff("Wallet top-up sweep failed:", () => sweepPendingTopups(), (result) => { const row = result as { checked: number }; if (row.checked > 0) console.log("Wallet top-up sweep:", JSON.stringify(result)); }) },
+    { name: "Customer withdrawal sweep", lane: "every", run: () => runOrBackoff("Customer withdrawal sweep failed:", () => sweepPendingCustomerWithdrawals(), (result) => { const row = result as { checked: number }; if (row.checked > 0) console.log("Customer withdrawal sweep:", JSON.stringify(result)); }) },
+    { name: "Wallet idempotency cleanup", lane: "rotating", run: () => runOrBackoff("Wallet idempotency cleanup failed:", () => pruneWalletIdempotency()) },
     { name: "Stuck funding release sweep", lane: "every", run: () => runOrBackoff("Stuck funding release sweep failed:", () => sweepStuckFunding(), (result) => console.log("Stuck funding release sweep:", JSON.stringify(result))) },
     { name: "Unpaid assignment release sweep", lane: "every", run: () => runOrBackoff("Unpaid assignment release sweep failed:", () => sweepUnpaidAssignments(), (result) => console.log("Unpaid assignment release sweep:", JSON.stringify(result))) },
     { name: "Provider identity retention", lane: "rotating", run: () => runOrBackoff("Identity cleanup failed", cleanIdentity) },
