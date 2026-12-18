@@ -274,8 +274,8 @@ export interface StageLesson {
 }
 
 export interface CourseStage {
-  stageNumber: number; // 1..11
-  moduleNumber: 1 | 2 | 3 | 4;
+  stageNumber: number;
+  moduleNumber: number;
   moduleTitle: string;
   title: string;
   shortTitle: string;

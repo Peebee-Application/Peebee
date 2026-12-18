@@ -27,6 +27,8 @@ type Request = <T>(path: string, init?: RequestInit, anonymous?: boolean) => Pro
 export type GenerateCourseInput = {
   topic: string;
   audience?: string;
+  learningGoal?: string;
+  misconceptions?: string;
   language?: string;
   depth?: CourseDepth;
   preset?: CoursePreset;
@@ -91,6 +93,8 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
         const form = new FormData();
         form.append("topic", input.topic);
         if (input.audience) form.append("audience", input.audience);
+        if (input.learningGoal) form.append("learningGoal", input.learningGoal);
+        if (input.misconceptions) form.append("misconceptions", input.misconceptions);
         if (input.language) form.append("language", input.language);
         if (input.depth) form.append("depth", input.depth);
         if (input.category) form.append("category", input.category);

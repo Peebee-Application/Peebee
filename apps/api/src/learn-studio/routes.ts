@@ -84,12 +84,15 @@ learnStudioRoutes.get("/config", async (c) => {
     minPayoutUgx: cfg.minPayoutUgx,
     providers: {
       text: cfg.textProvider,
+      outline: cfg.outlineProvider,
+      lesson: cfg.lessonProvider,
+      quiz: cfg.quizProvider,
       image: cfg.imageProvider,
       video: cfg.videoProvider,
       tts: cfg.ttsPrimary,
       stt: cfg.sttProvider,
     },
-    supportedLanguages: ["English", "Luganda", "Runyankole", "Acholi", "Ateso", "Swahili"],
+    supportedLanguages: cfg.activeLanguages,
   });
 });
 
@@ -229,9 +232,11 @@ authed.use("*", requireAuth);
 
 const generateSchema = z.object({
   topic: z.string().trim().min(2).max(2000),
-  audience: z.string().trim().max(200).default("Everyday learners"),
+  audience: z.string().trim().max(200).default("Curious adult reading for themselves"),
+  learningGoal: z.string().trim().max(500).optional(),
+  misconceptions: z.string().trim().max(500).optional(),
   language: z.string().trim().min(1).max(60).optional(),
-  depth: z.enum(["short", "standard", "deep"]).default("short"),
+  depth: z.enum(["short", "standard", "deep"]).default("standard"),
   preset: z.enum(["mobile_default", "strict_academic"]).default("mobile_default"),
   category: z.string().trim().max(80).optional(),
   difficulty: z.string().trim().max(40).optional(),
@@ -288,6 +293,8 @@ authed.post("/courses/generate", async (c) => {
     parsedInput = generateSchema.parse({
       topic: rawTopic,
       audience: form.get("audience") ? String(form.get("audience")) : undefined,
+      learningGoal: form.get("learningGoal") ? String(form.get("learningGoal")) : undefined,
+      misconceptions: form.get("misconceptions") ? String(form.get("misconceptions")) : undefined,
       language: form.get("language") ? String(form.get("language")) : undefined,
       depth: form.get("depth") ? String(form.get("depth")) : undefined,
       category: form.get("category") ? String(form.get("category")) : undefined,
@@ -349,6 +356,8 @@ authed.post("/courses/generate", async (c) => {
     userId: user.sub,
     topic: parsedInput.topic,
     audience: parsedInput.audience,
+    learningGoal: parsedInput.learningGoal,
+    misconceptions: parsedInput.misconceptions,
     language: resolvedLanguage,
     depth: parsedInput.depth,
     preset: parsedInput.preset,

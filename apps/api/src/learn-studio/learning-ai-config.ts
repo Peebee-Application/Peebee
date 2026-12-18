@@ -1,0 +1,341 @@
+import { decryptSecret, encryptSecret, isCredentialsEncryptionConfigured } from "../lib/crypto.js";
+import { getRawSetting, setRawSetting } from "../lib/settings.js";
+
+/**
+ * Dedicated, isolated AI configuration for Peebee Learn Studio.
+ *
+ * IMPORTANT: Learn Studio NEVER reads from the general Peebee `ai_api_keys` rotation
+ * pool or generic AI feature settings. It owns its own encrypted API keys, per-objective
+ * provider routing, and per-objective active language rules.
+ */
+
+export const LEARN_AI_OBJECTIVES = [
+  {
+    id: "research_outline",
+    label: "Research & Syllabus Design",
+    description: "Turns the learner brief + live research into a subject-native syllabus, concrete outcomes, and myth-busting plan.",
+    kind: "llm" as const,
+  },
+  {
+    id: "lesson_writing",
+    label: "Lesson & Lecturer Scripts",
+    description: "Writes conversational lecturer scripts, structured slides, synced captions, and myth-vs-fact explanations.",
+    kind: "llm" as const,
+  },
+  {
+    id: "quiz_assessment",
+    label: "Quizzes & Final Exam",
+    description: "Authors module checks and cumulative scenario questions that test what learners can actually DO afterwards.",
+    kind: "llm" as const,
+  },
+  {
+    id: "visuals",
+    label: "Visuals & Illustrations",
+    description: "Generates cover artwork and slide visuals (with Wikimedia Commons real-photo fallback).",
+    kind: "image" as const,
+  },
+  {
+    id: "narration_tts",
+    label: "Voice Narration (TTS)",
+    description: "Synthesizes spoken lesson narration audio for learners.",
+    kind: "tts" as const,
+  },
+  {
+    id: "voice_stt",
+    label: "Voice-to-Topic (STT)",
+    description: "Transcribes spoken topic prompts into text.",
+    kind: "stt" as const,
+  },
+] as const;
+
+export type LearnAiObjectiveId = (typeof LEARN_AI_OBJECTIVES)[number]["id"];
+
+export const LEARN_LLM_PROVIDERS = [
+  { value: "cf-llama-3.3-70b", label: "Llama 3.3 70B (Cloudflare Open Source)", openSource: true, keyKind: null },
+  { value: "cf-qwen-2.5-72b", label: "Qwen 2.5 32B/72B (Cloudflare Open Source)", openSource: true, keyKind: null },
+  { value: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Learn Gemini Key)", openSource: false, keyKind: "gemini" as const },
+  { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Learn Gemini Key)", openSource: false, keyKind: "gemini" as const },
+  { value: "groq-llama-3.3-70b", label: "Llama 3.3 70B (Learn Groq Key)", openSource: true, keyKind: "groq" as const },
+  { value: "openai-gpt-4o", label: "GPT-4o (Learn OpenAI Key)", openSource: false, keyKind: "openai" as const },
+  { value: "claude-sonnet", label: "Claude 3.7 Sonnet (Learn Anthropic Key)", openSource: false, keyKind: "anthropic" as const },
+] as const;
+
+export const LEARN_IMAGE_PROVIDERS = [
+  { value: "cf-flux-schnell", label: "FLUX.1 [schnell] (Cloudflare Open Source)", openSource: true },
+  { value: "wikimedia-only", label: "Wikimedia Commons Photos Only (Free / Fast)", openSource: true },
+  { value: "disabled", label: "Disabled (Icons & Clean Cards Only)", openSource: true },
+] as const;
+
+export const LEARN_TTS_PROVIDERS = [
+  { value: "kokoro-onnx", label: "Kokoro ONNX (Open Source TTS)", openSource: true },
+  { value: "piper", label: "Piper TTS (Open Source)", openSource: true },
+  { value: "coqui-xtts", label: "Coqui XTTS v2 (Voice Cloning)", openSource: true },
+  { value: "disabled", label: "Disabled (Browser Speech / Captions)", openSource: true },
+] as const;
+
+export const LEARN_STT_PROVIDERS = [
+  { value: "whisper-cf", label: "Whisper (Cloudflare Open Source)", openSource: true },
+  { value: "disabled", label: "Disabled", openSource: true },
+] as const;
+
+export const ALL_LEARN_LANGUAGES = [
+  "English",
+  "Luganda",
+  "Swahili",
+  "Runyankole",
+  "Acholi",
+  "Ateso",
+  "French",
+  "German",
+  "Arabic",
+  "Spanish",
+] as const;
+
+export type LearnAiKeyKind = "gemini" | "groq" | "openai" | "anthropic";
+
+export type LearnObjectiveConfig = {
+  provider: string;
+  /** "auto" matches the learner's chosen/prompt language; any explicit language overrides it for that objective. */
+  language: string;
+};
+
+export type LearnAiConfig = {
+  objectives: Record<LearnAiObjectiveId, LearnObjectiveConfig>;
+  activeLanguages: string[];
+  allowOpenSourceFallback: boolean;
+};
+
+export type LearnAiKeysMasked = Record<
+  LearnAiKeyKind,
+  { configured: boolean; hint: string | null }
+>;
+
+export type LearnAiKeysDecrypted = Record<LearnAiKeyKind, string | null>;
+
+const CONFIG_SETTING_KEY = "learn_ai_dedicated_config";
+const KEY_SETTING_PREFIX = "learn_ai_dedicated_key_";
+
+export const DEFAULT_LEARN_AI_CONFIG: LearnAiConfig = {
+  objectives: {
+    research_outline: { provider: "cf-llama-3.3-70b", language: "auto" },
+    lesson_writing: { provider: "cf-llama-3.3-70b", language: "auto" },
+    quiz_assessment: { provider: "cf-llama-3.3-70b", language: "auto" },
+    visuals: { provider: "cf-flux-schnell", language: "auto" },
+    narration_tts: { provider: "kokoro-onnx", language: "auto" },
+    voice_stt: { provider: "whisper-cf", language: "auto" },
+  },
+  activeLanguages: ["English", "Luganda", "Swahili", "Runyankole", "Acholi", "Ateso"],
+  allowOpenSourceFallback: true,
+};
+
+function mergeConfig(raw: unknown): LearnAiConfig {
+  const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const rawObjectives =
+    obj.objectives && typeof obj.objectives === "object"
+      ? (obj.objectives as Record<string, unknown>)
+      : {};
+
+  const objectives = { ...DEFAULT_LEARN_AI_CONFIG.objectives };
+  for (const def of LEARN_AI_OBJECTIVES) {
+    const entry = rawObjectives[def.id];
+    if (entry && typeof entry === "object") {
+      const e = entry as Record<string, unknown>;
+      objectives[def.id] = {
+        provider:
+          typeof e.provider === "string" && e.provider.trim()
+            ? e.provider.trim()
+            : DEFAULT_LEARN_AI_CONFIG.objectives[def.id].provider,
+        language:
+          typeof e.language === "string" && e.language.trim()
+            ? e.language.trim()
+            : "auto",
+      };
+    }
+  }
+
+  const rawLangs = Array.isArray(obj.activeLanguages)
+    ? obj.activeLanguages.filter((l): l is string => typeof l === "string" && l.trim().length > 0)
+    : [];
+  const activeLanguages =
+    rawLangs.length > 0 ? Array.from(new Set(rawLangs)) : [...DEFAULT_LEARN_AI_CONFIG.activeLanguages];
+
+  return {
+    objectives,
+    activeLanguages,
+    allowOpenSourceFallback:
+      typeof obj.allowOpenSourceFallback === "boolean"
+        ? obj.allowOpenSourceFallback
+        : DEFAULT_LEARN_AI_CONFIG.allowOpenSourceFallback,
+  };
+}
+
+export async function getLearnAiConfig(): Promise<LearnAiConfig> {
+  const raw = await getRawSetting(CONFIG_SETTING_KEY);
+  if (!raw) return mergeConfig(null);
+  try {
+    return mergeConfig(JSON.parse(raw));
+  } catch {
+    return mergeConfig(null);
+  }
+}
+
+export async function saveLearnAiConfig(next: Partial<LearnAiConfig>): Promise<LearnAiConfig> {
+  const current = await getLearnAiConfig();
+  const merged = mergeConfig({
+    ...current,
+    ...next,
+    objectives: {
+      ...current.objectives,
+      ...(next.objectives ?? {}),
+    },
+  });
+  await setRawSetting(CONFIG_SETTING_KEY, JSON.stringify(merged));
+  return merged;
+}
+
+type StoredKeyPayload = {
+  enc: string;
+  hint: string;
+  updatedAt: string;
+};
+
+function keyHint(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length <= 4) return "••••";
+  return `••••${trimmed.slice(-4)}`;
+}
+
+export async function setLearnAiKey(kind: LearnAiKeyKind, rawKey: string | null): Promise<void> {
+  const settingKey = `${KEY_SETTING_PREFIX}${kind}`;
+  const trimmed = rawKey?.trim() ?? "";
+  if (!trimmed) {
+    await setRawSetting(settingKey, "");
+    return;
+  }
+  if (!isCredentialsEncryptionConfigured()) {
+    throw new Error("CREDENTIALS_ENCRYPTION_KEY is not configured; cannot save encrypted Learn AI key.");
+  }
+  const enc = await encryptSecret(trimmed);
+  const payload: StoredKeyPayload = {
+    enc,
+    hint: keyHint(trimmed),
+    updatedAt: new Date().toISOString(),
+  };
+  await setRawSetting(settingKey, JSON.stringify(payload));
+}
+
+export async function getLearnAiKeysMasked(): Promise<LearnAiKeysMasked> {
+  const kinds: LearnAiKeyKind[] = ["gemini", "groq", "openai", "anthropic"];
+  const result = {} as LearnAiKeysMasked;
+  await Promise.all(
+    kinds.map(async (kind) => {
+      const raw = await getRawSetting(`${KEY_SETTING_PREFIX}${kind}`);
+      if (!raw) {
+        result[kind] = { configured: false, hint: null };
+        return;
+      }
+      try {
+        const parsed = JSON.parse(raw) as Partial<StoredKeyPayload>;
+        result[kind] = {
+          configured: Boolean(parsed.enc),
+          hint: typeof parsed.hint === "string" ? parsed.hint : "••••",
+        };
+      } catch {
+        result[kind] = { configured: false, hint: null };
+      }
+    }),
+  );
+  return result;
+}
+
+/**
+ * Returns decrypted Learn-dedicated API keys ONLY (never reads Peebee's general ai_api_keys rotation).
+ * Optionally falls back to LEARN_GEMINI_API_KEY / LEARN_GROQ_API_KEY / LEARN_OPENAI_API_KEY / LEARN_ANTHROPIC_API_KEY env vars if explicitly set.
+ */
+export async function getLearnAiKeysDecrypted(): Promise<LearnAiKeysDecrypted> {
+  const envMap: Record<LearnAiKeyKind, string | undefined> = {
+    gemini: process.env.LEARN_GEMINI_API_KEY,
+    groq: process.env.LEARN_GROQ_API_KEY,
+    openai: process.env.LEARN_OPENAI_API_KEY,
+    anthropic: process.env.LEARN_ANTHROPIC_API_KEY,
+  };
+  const kinds: LearnAiKeyKind[] = ["gemini", "groq", "openai", "anthropic"];
+  const result: LearnAiKeysDecrypted = { gemini: null, groq: null, openai: null, anthropic: null };
+
+  await Promise.all(
+    kinds.map(async (kind) => {
+      const raw = await getRawSetting(`${KEY_SETTING_PREFIX}${kind}`);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as Partial<StoredKeyPayload>;
+          if (parsed.enc) {
+            result[kind] = await decryptSecret(parsed.enc);
+            return;
+          }
+        } catch {
+          /* ignore corrupt key */
+        }
+      }
+      result[kind] = envMap[kind]?.trim() || null;
+    }),
+  );
+
+  return result;
+}
+
+export async function testLearnAiKey(
+  kind: LearnAiKeyKind,
+  rawKey: string,
+): Promise<{ ok: boolean; detail: string }> {
+  const key = rawKey.trim();
+  if (key.length < 10) return { ok: false, detail: "Key looks too short." };
+  try {
+    if (kind === "gemini") {
+      const res = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
+        { headers: { "x-goog-api-key": key }, signal: AbortSignal.timeout(10_000) },
+      );
+      if (res.ok) return { ok: true, detail: "Gemini key verified." };
+      return { ok: false, detail: `Google returned HTTP ${res.status}.` };
+    }
+    if (kind === "groq") {
+      const res = await fetch("https://api.groq.com/openai/v1/models", {
+        headers: { Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.ok) return { ok: true, detail: "Groq key verified." };
+      return { ok: false, detail: `Groq returned HTTP ${res.status}.` };
+    }
+    if (kind === "openai") {
+      const res = await fetch("https://api.openai.com/v1/models", {
+        headers: { Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.ok) return { ok: true, detail: "OpenAI key verified." };
+      return { ok: false, detail: `OpenAI returned HTTP ${res.status}.` };
+    }
+    if (kind === "anthropic") {
+      const res = await fetch("https://api.anthropic.com/v1/models", {
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.ok) return { ok: true, detail: "Anthropic key verified." };
+      return { ok: false, detail: `Anthropic returned HTTP ${res.status}.` };
+    }
+    return { ok: false, detail: "Unsupported provider." };
+  } catch (err) {
+    return {
+      ok: false,
+      detail: err instanceof Error ? err.message : "Network error testing key.",
+    };
+  }
+}
+
+export function resolveObjectiveLanguage(
+  objectiveLang: string | undefined,
+  learnerLang: string,
+): string {
+  const clean = objectiveLang?.trim();
+  if (!clean || clean.toLowerCase() === "auto") return learnerLang;
+  return clean;
+}

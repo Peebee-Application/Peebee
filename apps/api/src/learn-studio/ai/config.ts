@@ -1,14 +1,21 @@
 import { getOptions } from "../../lib/option-settings.js";
 import { LEARN_STUDIO_OPTIONS } from "../options.js";
+import { getLearnAiConfig, type LearnAiConfig } from "../learning-ai-config.js";
 
 export type LearnStudioResolvedConfig = {
   enabled: boolean;
   marketplaceEnabled: boolean;
   textProvider: string;
+  outlineProvider: string;
+  lessonProvider: string;
+  quizProvider: string;
   imageProvider: string;
   videoProvider: string;
   ttsPrimary: string;
   sttProvider: string;
+  activeLanguages: string[];
+  allowOpenSourceFallback: boolean;
+  learningAi: LearnAiConfig;
   platformFeePct: number;
   passScorePct: number;
   meritScorePct: number;
@@ -21,14 +28,20 @@ export type LearnStudioResolvedConfig = {
 };
 
 export async function getLearnStudioOptions(): Promise<LearnStudioResolvedConfig> {
-  const opts = await getOptions(LEARN_STUDIO_OPTIONS.map((o) => o.key));
+  const [opts, learningAi] = await Promise.all([
+    getOptions(LEARN_STUDIO_OPTIONS.map((o) => o.key)),
+    getLearnAiConfig(),
+  ]);
 
-  // Environment variables override admin selections for 1-line provider swaps without code changes.
-  const textProvider = (process.env.AI_TEXT_PROVIDER || String(opts.learn_studio_text_provider || "gemini-2.5-flash")).trim();
-  const imageProvider = (process.env.AI_IMAGE_PROVIDER || String(opts.learn_studio_image_provider || "cf-flux-schnell")).trim();
+  // Dedicated Learning AIs config drives each objective (open-source defaults preserved intact).
+  const outlineProvider = (process.env.AI_TEXT_PROVIDER || learningAi.objectives.research_outline.provider || "cf-llama-3.3-70b").trim();
+  const lessonProvider = (process.env.AI_TEXT_PROVIDER || learningAi.objectives.lesson_writing.provider || "cf-llama-3.3-70b").trim();
+  const quizProvider = (process.env.AI_TEXT_PROVIDER || learningAi.objectives.quiz_assessment.provider || "cf-llama-3.3-70b").trim();
+  const textProvider = lessonProvider;
+  const imageProvider = (process.env.AI_IMAGE_PROVIDER || learningAi.objectives.visuals.provider || "cf-flux-schnell").trim();
   const videoProvider = (process.env.AI_VIDEO_PROVIDER || String(opts.learn_studio_video_provider || "disabled")).trim();
-  const ttsPrimary = (process.env.AI_TTS_PRIMARY || String(opts.learn_studio_tts_primary || "kokoro-onnx")).trim();
-  const sttProvider = (process.env.AI_STT_PROVIDER || String(opts.learn_studio_stt_provider || "whisper-cf")).trim();
+  const ttsPrimary = (process.env.AI_TTS_PRIMARY || learningAi.objectives.narration_tts.provider || "kokoro-onnx").trim();
+  const sttProvider = (process.env.AI_STT_PROVIDER || learningAi.objectives.voice_stt.provider || "whisper-cf").trim();
 
   const passScorePct = Number(opts.learn_studio_pass_score_pct ?? 60);
   const meritScorePct = Math.max(passScorePct, Number(opts.learn_studio_merit_score_pct ?? 75));
@@ -38,10 +51,16 @@ export async function getLearnStudioOptions(): Promise<LearnStudioResolvedConfig
     enabled: Boolean(opts.learn_studio_enabled),
     marketplaceEnabled: Boolean(opts.learn_studio_marketplace_enabled),
     textProvider,
+    outlineProvider,
+    lessonProvider,
+    quizProvider,
     imageProvider,
     videoProvider,
     ttsPrimary,
     sttProvider,
+    activeLanguages: learningAi.activeLanguages,
+    allowOpenSourceFallback: learningAi.allowOpenSourceFallback,
+    learningAi,
     platformFeePct: Number(opts.learn_studio_platform_fee_pct ?? 15),
     passScorePct,
     meritScorePct,

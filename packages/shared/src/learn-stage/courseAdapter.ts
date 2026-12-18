@@ -30,7 +30,7 @@ function splitCaptions(script: string, itemCount: number): CaptionCue[] {
     return [
       {
         id: "cue-1",
-        text: "Review the key points highlighted on this slide.",
+        text: "Follow the key points highlighted on this slide.",
         highlightIndex: itemCount > 0 ? 0 : null,
         estSeconds: 4,
       },
@@ -70,14 +70,15 @@ function mapQuestionsToStageQuiz(
       text,
     }));
     const correctIdx = typeof q.correctIndex === "number" ? q.correctIndex : 0;
-    const correctOptionId = options[Math.min(correctIdx, Math.max(0, options.length - 1))]?.id ?? options[0]?.id ?? "opt-0-0";
+    const correctOptionId =
+      options[Math.min(correctIdx, Math.max(0, options.length - 1))]?.id ?? options[0]?.id ?? "opt-0-0";
     return {
       id: q.id || `q-${remediationStage}-${qi}`,
-      scenario: q.topicTag ? `Topic: ${q.topicTag}` : undefined,
+      scenario: q.topicTag ? q.topicTag : undefined,
       prompt: q.prompt,
       options,
       correctOptionId,
-      explanation: q.explanation || "Review the matching lesson slide to reinforce this concept.",
+      explanation: q.explanation || "Review the lesson to see the evidence behind this answer.",
       remediationStage,
       remediationLabel,
     };
@@ -88,7 +89,7 @@ function lessonSlideToV2(
   slide: LessonSlide,
   lesson: LearnStudioLesson,
   index: number,
-  stageTag: string,
+  moduleTag: string,
   defaultTemplate: SlideTemplate,
   theme: SlideTheme,
   resolveMediaUrl: (u: string | null | undefined) => string | null,
@@ -112,12 +113,25 @@ function lessonSlideToV2(
         }
       : undefined;
 
+  const template = slide.template || defaultTemplate;
   const items: SlideItem[] =
     slide.items && slide.items.length > 0
       ? slide.items
       : slide.bullets.slice(0, 4).map((b, bi) => {
-          const parts = b.split(/[:—-]\s+/);
-          const title = (parts[0] || b).trim().slice(0, 52);
+          if (template === "myth_vs_fact") {
+            const cleaned = b.replace(/^myth:\s*/i, "");
+            const split = cleaned.split(/\s*(?:—|--|\||fact:)\s*/i);
+            return {
+              id: `${slide.id}-item-${bi}`,
+              badge: bi % 2 === 0 ? "MYTH" : "FACT",
+              title: (split[0] || cleaned).trim().slice(0, 75),
+              subtitle: split.length > 1 ? split.slice(1).join(" — ").trim() : undefined,
+              icon: resolveIconFromKeywords(b),
+              variant: split.length > 1 ? "positive" : bi % 2 === 0 ? "negative" : "positive",
+            };
+          }
+          const parts = b.split(/[:—]\s+/);
+          const title = (parts[0] || b).trim().slice(0, 68);
           const subtitle = parts.length > 1 ? parts.slice(1).join(" — ").trim() : undefined;
           return {
             id: `${slide.id}-item-${bi}`,
@@ -128,14 +142,18 @@ function lessonSlideToV2(
           };
         });
 
-  const audioScript = slide.audioScript || lesson.audioScript || `${slide.heading}. ${slide.bullets.join(". ")}. ${slide.takeaway}`;
-  const captions = slide.captions && slide.captions.length > 0 ? slide.captions : splitCaptions(audioScript, items.length);
+  const audioScript =
+    slide.audioScript ||
+    lesson.audioScript ||
+    `${slide.heading}. ${slide.bullets.join(". ")}. ${slide.takeaway}`;
+  const captions =
+    slide.captions && slide.captions.length > 0 ? slide.captions : splitCaptions(audioScript, items.length);
 
   return {
     id: slide.id || `${lesson.id}-sl-${index}`,
-    template: slide.template || defaultTemplate,
+    template,
     theme: slide.theme || theme,
-    tag: slide.tag || stageTag,
+    tag: slide.tag || moduleTag,
     title: slide.heading || lesson.title,
     subtitle: slide.subtitle || slide.takeaway || undefined,
     statValue: slide.statValue,
@@ -153,9 +171,35 @@ function lessonSlideToV2(
   };
 }
 
+function extractSourcesFromNotes(lessons: LearnStudioLesson[]): Array<{ title: string; org: string; note: string }> {
+  const found: Array<{ title: string; org: string; note: string }> = [];
+  for (const l of lessons) {
+    const notes = l.content.studyNotes || "";
+    const idx = notes.indexOf("Sources & Further Reading:");
+    if (idx < 0) continue;
+    const lines = notes
+      .slice(idx + "Sources & Further Reading:".length)
+      .split("\n")
+      .map((s) => s.replace(/^[•\-*]\s*/, "").trim())
+      .filter(Boolean);
+    for (const line of lines) {
+      const [title, url] = line.split(/\s+—\s+/);
+      if (title) {
+        found.push({
+          title: title.trim(),
+          org: "Reference",
+          note: url?.trim() || "Verified reading source",
+        });
+      }
+    }
+  }
+  return found.slice(0, 6);
+}
+
 /**
- * Converts any backend `LearnStudioCourseDetail` into the unified 11-Stage Peebee Stage `CourseData`.
- * If the creator already saved Stage edits (`stageData` on the first lesson's content), those are hydrated directly.
+ * Converts a backend `LearnStudioCourseDetail` directly into a clean, authentic Peebee Stage `CourseData`
+ * preserving the course's real modules, real lesson titles, real opening poll, per-module checks, and final exam
+ * (with zero hardcoded 11-stage boilerplate).
  */
 export function courseDetailToStageData(
   detail: LearnStudioCourseDetail,
@@ -164,9 +208,9 @@ export function courseDetailToStageData(
   const depthLabel: CourseData["depth"] =
     detail.moduleLength === "short" ? "Quick" : detail.moduleLength === "deep" ? "Deep" : "Standard";
 
-  // Check if creator previously saved a full Peebee Stage snapshot
+  // Hydrate saved Studio edits directly if present
   const firstLesson = detail.modules[0]?.lessons[0];
-  if (firstLesson?.content?.stageData && firstLesson.content.stageData.length >= 4) {
+  if (firstLesson?.content?.stageData && firstLesson.content.stageData.length >= 2) {
     return {
       id: detail.id,
       title: detail.title,
@@ -177,9 +221,7 @@ export function courseDetailToStageData(
     };
   }
 
-  const allLessons = detail.modules.flatMap((m) =>
-    m.lessons.map((l) => ({ ...l, moduleTitle: m.title, moduleSummary: m.summary })),
-  );
+  const allLessons = detail.modules.flatMap((m) => m.lessons);
   const coverUrl = resolveMediaUrl(detail.coverImageUrl || allLessons[0]?.mediaUrl);
   const coverMedia: MediaAsset | undefined = coverUrl
     ? {
@@ -188,336 +230,261 @@ export function courseDetailToStageData(
         alt: detail.title,
         focalPoint: { x: 50, y: 45 },
         sourceProvider: "studio-curated",
-        attribution: detail.coverProvider ? `Course cover via ${detail.coverProvider}` : undefined,
+        attribution: detail.coverProvider ? `Visual via ${detail.coverProvider}` : undefined,
       }
     : undefined;
 
-  // Gather quizzes across lessons and final exam
-  const allLessonQuestions = allLessons.flatMap((l) => l.quiz?.questions ?? []);
-  const finalQuestions = detail.finalExam?.questions ?? [];
+  const stages: CourseStage[] = [];
+  let nextStageNum = 1;
 
-  const qStage4 = allLessonQuestions.slice(0, 3);
-  const qStage6 = allLessonQuestions.slice(3, 7);
-  const qStage8 = allLessonQuestions.slice(7, 12);
+  // 1. Clean Course Opening Slide (Real title + real outcomes + optional real subject poll)
+  const openingSlides: CourseSlideV2[] = [
+    {
+      id: `${detail.id}-cover`,
+      template: "hero_cover",
+      theme: "emerald",
+      tag: `${detail.category || "COURSE"} • ${depthLabel.toUpperCase()}`,
+      title: detail.title,
+      subtitle: detail.description || detail.promptTopic,
+      media: coverMedia,
+      items: [
+        {
+          id: "cov-1",
+          title: `${detail.modules.length} ${detail.modules.length === 1 ? "Module" : "Modules"}`,
+          badge: "SYLLABUS",
+          icon: resolveIconFromKeywords("book lesson"),
+        },
+        {
+          id: "cov-2",
+          title: `${allLessons.length} ${allLessons.length === 1 ? "Lesson" : "Lessons"}`,
+          badge: "GUIDED",
+          icon: resolveIconFromKeywords("check shield"),
+        },
+      ],
+      audioScript: `${detail.title}. ${detail.description || ""}`.trim(),
+      captions: splitCaptions(`${detail.title}. ${detail.description || ""}`.trim(), 2),
+      defaultSearchQuery: detail.title,
+    },
+  ];
 
-  // Stage 1: Intro
-  const stage1Slide: CourseSlideV2 = {
-    id: `${detail.id}-st1-1`,
-    template: "hero_cover",
-    theme: "emerald",
-    tag: "STAGE 1 • INTRODUCTION",
-    title: detail.title,
-    subtitle: detail.description || `Guided course for ${detail.audience || "everyday learners"}.`,
-    media: coverMedia,
-    items: [
-      { id: "s1-i1", title: `${detail.modules.length} Modules`, badge: "STRUCTURE", icon: resolveIconFromKeywords("book lesson") },
-      { id: "s1-i2", title: `${allLessons.length} Lessons`, badge: "GUIDED", icon: resolveIconFromKeywords("check shield") },
-      { id: "s1-i3", title: detail.language || "English", badge: "VOICE", icon: resolveIconFromKeywords("audio voice") },
-    ],
-    audioScript: `Welcome to ${detail.title}. ${detail.description || "In this interactive course, we will move step by step with visual slides, spoken narration, and quick mastery checks."}`,
-    captions: splitCaptions(
-      `Welcome to ${detail.title}. ${detail.description || "We will move step by step through crisp visual slides and quick knowledge checks."}`,
-      3,
-    ),
-    defaultSearchQuery: detail.title,
-  };
-
-  // Stage 2: What You'll Learn (3 outcome pointers from modules/lessons)
-  const outcomeItems: SlideItem[] = (detail.modules.length >= 3 ? detail.modules.slice(0, 3) : allLessons.slice(0, 3)).map(
-    (entry, idx) => ({
-      id: `s2-item-${idx}`,
-      badge: `0${idx + 1}`,
-      title: entry.title.slice(0, 42),
-      subtitle: ("summary" in entry && entry.summary ? entry.summary : "Build practical confidence step by step.").slice(0, 85),
-      icon: resolveIconFromKeywords(entry.title),
-    }),
-  );
-  if (outcomeItems.length === 0) {
-    outcomeItems.push({
-      id: "s2-item-0",
-      badge: "01",
-      title: "Core Foundations",
-      subtitle: "Master the essential principles and apply them immediately.",
-      icon: resolveIconFromKeywords(detail.title),
+  // Include the AI's subject-specific opening poll right after the cover if it exists
+  const openingPoll = firstLesson?.content.poll;
+  if (openingPoll && openingPoll.options && openingPoll.options.length >= 2) {
+    openingSlides.push({
+      id: `${detail.id}-opening-poll`,
+      template: "interactive_poll",
+      theme: "amber",
+      tag: "WARM-UP QUESTION",
+      title: openingPoll.question,
+      subtitle: openingPoll.reflectionPrompt || "Pick your instinct before we test it against the evidence.",
+      poll: {
+        question: openingPoll.question,
+        options: openingPoll.options.slice(0, 4).map((label, idx) => ({
+          id: `poll-opt-${idx}`,
+          label,
+          votes: [38, 31, 20, 11][idx] ?? 15,
+          followUpCaption: openingPoll.reflectionPrompt || `Good instinct — let's test "${label}" against the real evidence in Module 1.`,
+        })),
+      },
+      audioScript: `${openingPoll.question} ${openingPoll.reflectionPrompt || ""}`.trim(),
+      captions: splitCaptions(openingPoll.question, 0),
+      defaultSearchQuery: detail.title,
     });
   }
-  const stage2Slide: CourseSlideV2 = {
-    id: `${detail.id}-st2-1`,
-    template: "pointers_grid",
-    theme: "sky",
-    tag: "STAGE 2 • WHAT YOU'LL LEARN",
-    title: "Your Learning Roadmap",
-    subtitle: "Three core outcomes you will master in this course.",
-    items: outcomeItems,
-    audioScript: `Here is what you will master in ${detail.title}. ${outcomeItems.map((it, i) => `Outcome ${i + 1}: ${it.title}. ${it.subtitle || ""}`).join(" ")}`,
-    captions: splitCaptions(
-      `Here is what you will master in ${detail.title}. ${outcomeItems.map((it) => `${it.title}. ${it.subtitle || ""}`).join(" ")}`,
-      outcomeItems.length,
-    ),
-    defaultSearchQuery: detail.category || detail.title,
-  };
 
-  // Stage 3: Why This Matters + Interactive Poll
-  const firstPollLesson = allLessons.find((l) => l.content.poll && l.content.poll.options.length >= 2);
-  const pollOptions = (firstPollLesson?.content.poll?.options ?? [
-    "Build practical everyday skills",
-    "Prepare for work or business",
-    "Help my family or community",
-    "Earn a verified certificate",
-  ]).slice(0, 4);
-  const stage3Slide: CourseSlideV2 = {
-    id: `${detail.id}-st3-1`,
-    template: "interactive_poll",
-    theme: "amber",
-    tag: "STAGE 3 • WHY THIS MATTERS",
-    title: firstPollLesson?.content.poll?.question || `What is your main goal with ${detail.title}?`,
-    subtitle: "Tap an option to personalize your focus and see learner insights.",
-    poll: {
-      question: firstPollLesson?.content.poll?.question || `What brings you to ${detail.title} today?`,
-      options: pollOptions.map((label, idx) => ({
-        id: `poll-opt-${idx}`,
-        label,
-        votes: [42, 28, 19, 11][idx] ?? 15,
-        followUpCaption: `Great choice — keep "${label}" in mind as we move into the guided lessons.`,
-      })),
-    },
-    audioScript: `Before we dive in, take a second to answer this quick pulse check. ${firstPollLesson?.content.poll?.question || "Tell us what matters most to you in this course."}`,
-    captions: [
-      {
-        id: "s3-c1",
-        text: "Tap the option that best matches your current situation or goal.",
-        highlightIndex: null,
-        estSeconds: 5,
-      },
-    ],
-    defaultSearchQuery: detail.title,
-  };
-
-  // Stage 4: Purpose Check Quiz (5%)
-  const stage4Questions =
-    qStage4.length > 0
-      ? mapQuestionsToStageQuiz(qStage4, 2, "Stage 2: Outcomes")
-      : finalQuestions.length > 0
-        ? mapQuestionsToStageQuiz(finalQuestions.slice(0, 2), 2, "Stage 2: Outcomes")
-        : [
-            {
-              id: `${detail.id}-s4-q1`,
-              prompt: `What is the primary focus of "${detail.title}"?`,
-              options: [
-                { id: "a", label: "A", text: detail.description?.slice(0, 90) || "Applying structured practical steps safely" },
-                { id: "b", label: "B", text: "Memorizing unrelated trivia without practice" },
-                { id: "c", label: "C", text: "Skipping verification and safety checks" },
-                { id: "d", label: "D", text: "Ignoring real-world context" },
-              ],
-              correctOptionId: "a",
-              explanation: "Peebee Learn courses focus on clear, actionable understanding you can apply right away.",
-              remediationStage: 1,
-              remediationLabel: "Stage 1: Introduction",
-            },
-          ];
-
-  const stage4Slide: CourseSlideV2 = {
-    id: `${detail.id}-st4-1`,
-    template: "scenario_quiz",
-    theme: "indigo",
-    tag: "STAGE 4 • PURPOSE CHECK (5%)",
-    title: "Quick Purpose Check",
-    subtitle: "5% of your composite grade — verify your readiness before diving in.",
-    quiz: stage4Questions,
-    audioScript: "Let us do a quick readiness check worth five percent of your composite grade.",
-    captions: [
-      { id: "s4-c1", text: "Answer these quick questions to unlock your full momentum.", highlightIndex: null, estSeconds: 5 },
-    ],
-  };
-
-  // Split lessons between Stage 5 (Subject Overview) and Stage 7 (Deep Dive)
-  const splitIdx = Math.max(1, Math.ceil(allLessons.length / 2));
-  const overviewLessons = allLessons.slice(0, splitIdx);
-  const deepDiveLessons = allLessons.slice(splitIdx);
-
-  const overviewTemplates: SlideTemplate[] = ["process_flow", "split_spotlight", "stat_impact", "pointers_grid"];
-  const stage5Slides: CourseSlideV2[] = overviewLessons.flatMap((les, li) => {
-    const slides = les.content.slides.length > 0 ? les.content.slides : [
-      { id: `${les.id}-auto`, heading: les.title, bullets: [les.audioScript.slice(0, 90)], takeaway: les.moduleTitle },
-    ];
-    return slides.map((sl, si) =>
-      lessonSlideToV2(
-        sl,
-        les,
-        si,
-        `STAGE 5 • LESSON ${li + 1} OVERVIEW`,
-        overviewTemplates[(li + si) % overviewTemplates.length],
-        THEMES[(li + si) % THEMES.length],
-        resolveMediaUrl,
-      ),
-    );
+  stages.push({
+    stageNumber: nextStageNum++,
+    moduleNumber: 1,
+    moduleTitle: "Start",
+    title: detail.title,
+    shortTitle: "Start",
+    slides: openingSlides,
   });
 
-  // Stage 6: Overview Quiz (15%)
-  const stage6Questions =
-    qStage6.length > 0
-      ? mapQuestionsToStageQuiz(qStage6, 5, "Stage 5: Subject Overview")
-      : allLessonQuestions.length > 0
-        ? mapQuestionsToStageQuiz(allLessonQuestions.slice(0, 3), 5, "Stage 5: Subject Overview")
-        : stage4Questions.map((q, i) => ({ ...q, id: `${q.id}-ov-${i}`, remediationStage: 5, remediationLabel: "Stage 5: Subject Overview" }));
-
-  const stage6Slide: CourseSlideV2 = {
-    id: `${detail.id}-st6-1`,
-    template: "scenario_quiz",
-    theme: "sky",
-    tag: "STAGE 6 • OVERVIEW QUIZ (15%)",
-    title: "Foundational Overview Check",
-    subtitle: "15% of your composite grade — confirm the core concepts.",
-    quiz: stage6Questions,
-    audioScript: "Time for your overview quiz, worth fifteen percent of your final grade.",
-    captions: [
-      { id: "s6-c1", text: "Test your understanding of the core overview concepts.", highlightIndex: null, estSeconds: 5 },
-    ],
-  };
-
-  // Stage 7: Deep Dive
-  const deepTemplates: SlideTemplate[] = ["split_spotlight", "myth_vs_fact", "timeline_story", "process_flow"];
-  const effectiveDeepLessons = deepDiveLessons.length > 0 ? deepDiveLessons : overviewLessons;
-  const stage7Slides: CourseSlideV2[] = effectiveDeepLessons.flatMap((les, li) => {
-    const slides = les.content.slides.length > 0 ? les.content.slides : [
-      { id: `${les.id}-deep`, heading: les.title, bullets: [les.audioScript.slice(0, 90)], takeaway: les.moduleTitle },
-    ];
-    return slides.map((sl, si) =>
-      lessonSlideToV2(
-        sl,
-        les,
-        si,
-        `STAGE 7 • DEEP DIVE ${li + 1}`,
-        deepTemplates[(li + si) % deepTemplates.length],
-        THEMES[(li + si + 2) % THEMES.length],
-        resolveMediaUrl,
-      ),
-    );
-  });
-
-  // Stage 8: Mastery Quiz (20%)
-  const stage8Questions =
-    qStage8.length > 0
-      ? mapQuestionsToStageQuiz(qStage8, 7, "Stage 7: Deep Dive")
-      : allLessonQuestions.length > 1
-        ? mapQuestionsToStageQuiz(allLessonQuestions.slice(-3), 7, "Stage 7: Deep Dive")
-        : stage6Questions.map((q, i) => ({ ...q, id: `${q.id}-ms-${i}`, remediationStage: 7, remediationLabel: "Stage 7: Deep Dive" }));
-
-  const stage8Slide: CourseSlideV2 = {
-    id: `${detail.id}-st8-1`,
-    template: "scenario_quiz",
-    theme: "amber",
-    tag: "STAGE 8 • MASTERY QUIZ (20%)",
-    title: "Applied Mastery Check",
-    subtitle: "20% of your composite grade — apply what you learned to scenarios.",
-    quiz: stage8Questions,
-    audioScript: "Let us verify your applied mastery. This check counts for twenty percent of your grade.",
-    captions: [
-      { id: "s8-c1", text: "Apply your deep-dive skills to these practical scenarios.", highlightIndex: null, estSeconds: 5 },
-    ],
-  };
-
-  // Stage 9: Review Cheat Sheet
-  const keyTakeaways: SlideItem[] = allLessons.slice(0, 4).map((l, idx) => ({
-    id: `recap-${idx}`,
-    badge: `0${idx + 1}`,
-    title: l.title.slice(0, 42),
-    subtitle: (l.content.slides[0]?.takeaway || l.moduleSummary || "Key applied takeaway.").slice(0, 85),
-    icon: resolveIconFromKeywords(l.title),
-  }));
-  const stage9Slide: CourseSlideV2 = {
-    id: `${detail.id}-st9-1`,
-    template: "cheat_sheet",
-    theme: "emerald",
-    tag: "STAGE 9 • REVIEW CHEAT SHEET",
-    title: "Exam Readiness Recap",
-    subtitle: "Scan your core takeaways and check off each item before the Final Exam.",
-    items: keyTakeaways,
-    checklist: [
-      { id: "chk-1", text: "I can explain the core concepts in my own words." },
-      { id: "chk-2", text: "I know the key practical steps and warning signs." },
-      { id: "chk-3", text: "I am ready to score above the 40% Final Exam floor." },
-    ],
-    audioScript: "Before taking your final exam, review this one-page cheat sheet and check off your readiness items.",
-    captions: [
-      { id: "s9-c1", text: "Scan the key takeaways and tap each readiness checkbox.", highlightIndex: null, estSeconds: 5 },
-    ],
-  };
-
-  // Stage 10: Final Comprehensive Exam (60% weight, 40% hard floor)
-  const stage10Questions =
-    finalQuestions.length > 0
-      ? mapQuestionsToStageQuiz(finalQuestions, 7, "Stage 7: Deep Dive")
-      : allLessonQuestions.length > 0
-        ? mapQuestionsToStageQuiz(allLessonQuestions.slice(0, 6), 5, "Stage 5: Subject Overview")
-        : stage4Questions.map((q, i) => ({ ...q, id: `${q.id}-fn-${i}` }));
-
-  const stage10Slide: CourseSlideV2 = {
-    id: `${detail.id}-st10-1`,
-    template: "scenario_quiz",
-    theme: "rose",
-    tag: "STAGE 10 • FINAL EXAM (60% • 40% FLOOR)",
-    title: `${detail.title} — Final Exam`,
-    subtitle: "60% of your composite grade. You must score at least 40% here to qualify for certification.",
-    quiz: stage10Questions,
-    audioScript: "Welcome to the Final Comprehensive Exam. It carries sixty percent of your composite grade with a forty percent minimum floor.",
-    captions: [
-      { id: "s10-c1", text: "Complete all questions to calculate your weighted grade and certification status.", highlightIndex: null, estSeconds: 5 },
-    ],
-  };
-
-  // Stage 11: References, Attribution & Safety Disclaimer
-  const stage11Slide: CourseSlideV2 = {
-    id: `${detail.id}-st11-1`,
-    template: "cheat_sheet",
-    theme: "daylight",
-    tag: "STAGE 11 • REFERENCES & ATTRIBUTION",
-    title: "Sources, Media Credits & Notice",
-    subtitle: detail.safetyDisclaimer || "Educational reference guide curated via Peebee Learn Studio.",
-    items: [
-      {
-        id: "ref-1",
-        badge: "CREATOR",
-        title: detail.creatorName || "Peebee Learn Creator",
-        subtitle: `Category: ${detail.category} · Language: ${detail.language}`,
-        icon: resolveIconFromKeywords("certificate award"),
-      },
-      {
-        id: "ref-2",
-        badge: "NOTICE",
-        title: detail.safetyDisclaimer ? "Safety & Professional Notice" : "Educational Guidance",
-        subtitle:
-          detail.safetyDisclaimer ||
-          "Verify high-stakes medical, legal, or financial actions with a licensed professional.",
-        icon: resolveIconFromKeywords("warning shield"),
-      },
-    ],
-    sources: [
-      {
-        title: detail.title,
-        org: detail.creatorName || "Peebee Learn Studio",
-        note: `AI-assisted curriculum (${detail.llmProviderUsed || "Peebee Brain"}) reviewed for mobile-first learning.`,
-      },
-    ],
-    audioScript: "Thank you for completing this course. All open-license media credits and safety references are logged here automatically.",
-    captions: [
-      { id: "s11-c1", text: "Media attributions and course references are automatically tracked here.", highlightIndex: null, estSeconds: 5 },
-    ],
-  };
-
-  const stages: CourseStage[] = [
-    { stageNumber: 1, moduleNumber: 1, moduleTitle: "Orientation", title: "Introduction", shortTitle: "Intro", slides: [stage1Slide] },
-    { stageNumber: 2, moduleNumber: 1, moduleTitle: "Orientation", title: "What You'll Learn", shortTitle: "Outcomes", slides: [stage2Slide] },
-    { stageNumber: 3, moduleNumber: 1, moduleTitle: "Orientation", title: "Why This Matters", shortTitle: "Why / Poll", slides: [stage3Slide] },
-    { stageNumber: 4, moduleNumber: 1, moduleTitle: "Orientation", title: "Purpose Check Quiz", shortTitle: "Purpose Quiz", assessmentWeight: 5, slides: [stage4Slide] },
-    { stageNumber: 5, moduleNumber: 2, moduleTitle: "Foundations", title: "Subject Overview", shortTitle: "Overview", slides: stage5Slides },
-    { stageNumber: 6, moduleNumber: 2, moduleTitle: "Foundations", title: "Overview Quiz", shortTitle: "Overview Quiz", assessmentWeight: 15, slides: [stage6Slide] },
-    { stageNumber: 7, moduleNumber: 3, moduleTitle: "Mastery", title: "Deep Dive", shortTitle: "Deep Dive", slides: stage7Slides },
-    { stageNumber: 8, moduleNumber: 3, moduleTitle: "Mastery", title: "Mastery Quiz", shortTitle: "Mastery Quiz", assessmentWeight: 20, slides: [stage8Slide] },
-    { stageNumber: 9, moduleNumber: 4, moduleTitle: "Certification", title: "Review & Cheat Sheet", shortTitle: "Cheat Sheet", slides: [stage9Slide] },
-    { stageNumber: 10, moduleNumber: 4, moduleTitle: "Certification", title: "Final Comprehensive Test", shortTitle: "Final Test", assessmentWeight: 60, hardFloorPercent: 40, slides: [stage10Slide] },
-    { stageNumber: 11, moduleNumber: 4, moduleTitle: "Certification", title: "References & Disclaimer", shortTitle: "References", slides: [stage11Slide] },
+  // 2. Real Subject-Native Modules (1-to-1 with generated modules — zero flattening or artificial chopping)
+  const moduleTemplates: SlideTemplate[] = [
+    "split_spotlight",
+    "myth_vs_fact",
+    "timeline_story",
+    "process_flow",
+    "stat_impact",
+    "pointers_grid",
   ];
+
+  const modulesWithQuizzes = detail.modules.filter((m) =>
+    m.lessons.some((l) => (l.quiz?.questions?.length ?? 0) > 0),
+  ).length;
+  const perModuleWeight = modulesWithQuizzes > 0 ? Math.round(40 / modulesWithQuizzes) : 0;
+
+  detail.modules.forEach((mod, mi) => {
+    const lessonStageNumber = nextStageNum++;
+    const modSlides: CourseSlideV2[] = mod.lessons.flatMap((les, li) => {
+      const rawSlides =
+        les.content.slides.length > 0
+          ? les.content.slides
+          : [
+              {
+                id: `${les.id}-auto`,
+                heading: les.title,
+                bullets: [les.audioScript.slice(0, 120) || mod.summary || les.title],
+                takeaway: mod.summary || les.title,
+              },
+            ];
+      return rawSlides.map((sl, si) =>
+        lessonSlideToV2(
+          sl,
+          les,
+          si,
+          `MODULE ${mi + 1} • ${mod.title.slice(0, 34).toUpperCase()}`,
+          moduleTemplates[(mi + li + si) % moduleTemplates.length],
+          THEMES[(mi + li + si) % THEMES.length],
+          resolveMediaUrl,
+        ),
+      );
+    });
+
+    stages.push({
+      stageNumber: lessonStageNumber,
+      moduleNumber: mi + 1,
+      moduleTitle: mod.title,
+      title: mod.title,
+      shortTitle: mod.title.slice(0, 26),
+      slides: modSlides,
+    });
+
+    // Attach this module's check right after its lessons (deduplicated)
+    const seenPrompts = new Set<string>();
+    const modQuestions: LearnStudioQuestion[] = [];
+    for (const les of mod.lessons) {
+      for (const q of les.quiz?.questions ?? []) {
+        const key = q.prompt.trim().toLowerCase();
+        if (!seenPrompts.has(key)) {
+          seenPrompts.add(key);
+          modQuestions.push(q);
+        }
+      }
+    }
+
+    if (modQuestions.length > 0) {
+      const checkStageNumber = nextStageNum++;
+      const mappedQs = mapQuestionsToStageQuiz(
+        modQuestions.slice(0, 4),
+        lessonStageNumber,
+        mod.title,
+      );
+      stages.push({
+        stageNumber: checkStageNumber,
+        moduleNumber: mi + 1,
+        moduleTitle: mod.title,
+        title: `${mod.title} — Check`,
+        shortTitle: `M${mi + 1} Check`,
+        assessmentWeight: perModuleWeight,
+        slides: [
+          {
+            id: `${detail.id}-m${mi + 1}-check`,
+            template: "scenario_quiz",
+            theme: THEMES[mi % THEMES.length],
+            tag: `MODULE ${mi + 1} CHECK`,
+            title: `Check: ${mod.title}`,
+            subtitle: `Test your grasp of ${mod.title} before moving on.`,
+            quiz: mappedQs,
+            audioScript: `Let's test what you just covered in ${mod.title}.`,
+            captions: [
+              {
+                id: `m${mi + 1}-c1`,
+                text: `Check your understanding of ${mod.title}.`,
+                highlightIndex: null,
+                estSeconds: 4,
+              },
+            ],
+          },
+        ],
+      });
+    }
+  });
+
+  // 3. Final Mastery Exam (60% weight, 40% floor)
+  const finalQuestions = detail.finalExam?.questions ?? [];
+  if (finalQuestions.length > 0) {
+    const finalStageNum = nextStageNum++;
+    stages.push({
+      stageNumber: finalStageNum,
+      moduleNumber: detail.modules.length + 1,
+      moduleTitle: "Mastery",
+      title: "Final Mastery Assessment",
+      shortTitle: "Final Exam",
+      assessmentWeight: 60,
+      hardFloorPercent: 40,
+      slides: [
+        {
+          id: `${detail.id}-final-exam`,
+          template: "scenario_quiz",
+          theme: "rose",
+          tag: "FINAL ASSESSMENT",
+          title: `${detail.title} — Final Assessment`,
+          subtitle: "Apply everything you've learned across all modules.",
+          quiz: mapQuestionsToStageQuiz(finalQuestions, 2, detail.modules[0]?.title || "Module 1"),
+          audioScript: `Time to put it all together in the final assessment for ${detail.title}.`,
+          captions: [
+            {
+              id: "final-c1",
+              text: "Work through each scenario to complete your assessment.",
+              highlightIndex: null,
+              estSeconds: 5,
+            },
+          ],
+        },
+      ],
+    });
+  }
+
+  // 4. Key Takeaways & Verified Sources (only real takeaways & real research sources)
+  const parsedSources = extractSourcesFromNotes(allLessons);
+  const keyTakeaways: SlideItem[] = detail.modules.slice(0, 4).map((m, idx) => ({
+    id: `takeaway-${idx}`,
+    badge: `0${idx + 1}`,
+    title: m.title.slice(0, 56),
+    subtitle: (m.summary || m.lessons[0]?.content.slides[0]?.takeaway || "").slice(0, 110),
+    icon: resolveIconFromKeywords(m.title),
+  }));
+
+  stages.push({
+    stageNumber: nextStageNum++,
+    moduleNumber: detail.modules.length + 1,
+    moduleTitle: "Summary",
+    title: "Key Takeaways & Sources",
+    shortTitle: "Sources",
+    slides: [
+      {
+        id: `${detail.id}-summary`,
+        template: "cheat_sheet",
+        theme: "daylight",
+        tag: "KEY TAKEAWAYS & SOURCES",
+        title: "Summary & Further Reading",
+        subtitle: detail.safetyDisclaimer || `Core takeaways from ${detail.title}.`,
+        items: keyTakeaways,
+        sources:
+          parsedSources.length > 0
+            ? parsedSources
+            : [
+                {
+                  title: detail.title,
+                  org: detail.creatorName || "Peebee Learn",
+                  note: `Generated via ${detail.llmProviderUsed || "Peebee Learning AI"}.`,
+                },
+              ],
+        audioScript: `You've finished ${detail.title}. Here are your key takeaways and reading sources to revisit anytime.`,
+        captions: [
+          {
+            id: "sum-c1",
+            text: "Revisit these key takeaways and sources anytime.",
+            highlightIndex: null,
+            estSeconds: 4,
+          },
+        ],
+      },
+    ],
+  });
 
   return {
     id: detail.id,
@@ -532,8 +499,8 @@ export function courseDetailToStageData(
 }
 
 /**
- * Builds a `PATCH /v1/learn/courses/:id` payload that persists the edited Peebee Stage `CourseData`
- * cleanly inside the first lesson's `content.stageData` while keeping all existing modules/lessons intact.
+ * Builds a `PATCH /v1/learn/courses/:id` payload that persists edited Peebee Stage `CourseData`
+ * cleanly inside the first lesson's `content.stageData`.
  */
 export function buildCoursePatchFromStageData(
   detail: LearnStudioCourseDetail,

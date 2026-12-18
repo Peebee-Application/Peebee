@@ -1,11 +1,52 @@
 "use client";
 
-import { ChevronRight, Loader2, Mic, Square, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, Mic, SlidersHorizontal, Square, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { LearnStudioCourseSummary, LearnStudioJobStatus } from "./ai/providers.js";
+import type { CourseDepth, LearnStudioCourseSummary, LearnStudioJobStatus } from "./ai/providers.js";
 import { friendlyErrorMessage } from "./api-client.js";
 import type { learnStudioMethods } from "./learn-studio-client.js";
+
+const LEARNER_PROFILES = [
+  {
+    id: "self",
+    label: "Self-learner",
+    value: "Curious adult reading for themselves",
+    hint: "Engaging, clear, conversational depth",
+  },
+  {
+    id: "school",
+    label: "School class",
+    value: "Secondary school class",
+    hint: "Story-driven, clear scaffolding, vivid examples",
+  },
+  {
+    id: "university",
+    label: "University",
+    value: "University seminar",
+    hint: "Analytical, evidence-based, critical debate",
+  },
+  {
+    id: "community",
+    label: "Community",
+    value: "Church, fellowship, or community group",
+    hint: "Warm discussion hooks & shared reflection",
+  },
+  {
+    id: "business",
+    label: "Work team",
+    value: "Business or professional team",
+    hint: "Practical context, cultural literacy & decisions",
+  },
+] as const;
+
+const PACE_OPTIONS: Array<{ value: CourseDepth; label: string; sub: string }> = [
+  { value: "short", label: "Quick crash", sub: "~15 min" },
+  { value: "standard", label: "Standard", sub: "~45 min" },
+  { value: "deep", label: "Deep study", sub: "90 min+" },
+];
+
+const LANGUAGE_OPTIONS = ["Auto", "English", "Luganda", "Swahili", "Runyankole", "Acholi", "Ateso"] as const;
 
 type LearnStudioApi = ReturnType<typeof learnStudioMethods>;
 
@@ -72,6 +113,13 @@ export function LearnOneFormStudio({
   onGeneratingChange?: (generating: boolean) => void;
 }) {
   const [topic, setTopic] = useState(initialTopic);
+  const [audienceId, setAudienceId] = useState<(typeof LEARNER_PROFILES)[number]["id"]>("self");
+  const [depth, setDepth] = useState<CourseDepth>("standard");
+  const [learningGoal, setLearningGoal] = useState("");
+  const [misconceptions, setMisconceptions] = useState("");
+  const [language, setLanguage] = useState<string>("Auto");
+  const [availableLanguages, setAvailableLanguages] = useState<string[]>([...LANGUAGE_OPTIONS]);
+  const [showBriefFields, setShowBriefFields] = useState(!compact);
   const [courseId, setCourseId] = useState<string>("");
   const [job, setJob] = useState<LearnStudioJobStatus | null>(null);
   const [courses, setCourses] = useState<LearnStudioCourseSummary[]>([]);
@@ -106,6 +154,23 @@ export function LearnOneFormStudio({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [generating]);
+
+  // Load active course languages configured in Admin -> Learning AIs
+  useEffect(() => {
+    let active = true;
+    api
+      .learnStudioConfig()
+      .then((cfg) => {
+        if (!active) return;
+        if (Array.isArray(cfg.supportedLanguages) && cfg.supportedLanguages.length > 0) {
+          setAvailableLanguages(["Auto", ...cfg.supportedLanguages]);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [api]);
 
   // Load existing courses quietly in the background (full page mode only)
   useEffect(() => {
@@ -157,7 +222,16 @@ export function LearnOneFormStudio({
       setError(null);
       setJob(null);
       try {
-        const res = await api.learnStudioGenerateCourse({ topic: cleaned });
+        const selectedProfile =
+          LEARNER_PROFILES.find((p) => p.id === audienceId) ?? LEARNER_PROFILES[0];
+        const res = await api.learnStudioGenerateCourse({
+          topic: cleaned,
+          audience: selectedProfile.value,
+          depth,
+          ...(learningGoal.trim() ? { learningGoal: learningGoal.trim() } : {}),
+          ...(misconceptions.trim() ? { misconceptions: misconceptions.trim() } : {}),
+          ...(language !== "Auto" ? { language } : {}),
+        });
         setCourseId(res.courseId);
         setJob(res.job);
         if (res.job.status === "completed") {
@@ -172,7 +246,7 @@ export function LearnOneFormStudio({
         setError(friendlyErrorMessage(err));
       }
     },
-    [api, generating],
+    [api, audienceId, depth, generating, language, learningGoal, misconceptions],
   );
 
   useEffect(() => {
@@ -312,10 +386,10 @@ export function LearnOneFormStudio({
           </div>
         </section>
       ) : (
-        <form onSubmit={handleSubmit} className={compact ? "space-y-3" : `${cardCls} space-y-3 p-4 sm:p-5`}>
+        <form onSubmit={handleSubmit} className={compact ? "space-y-3.5" : `${cardCls} space-y-4 p-4 sm:p-5`}>
           <div className="field-box flex items-end gap-1 rounded-2xl border border-[var(--border-faint)] px-3 py-2">
             <textarea
-              rows={3}
+              rows={compact ? 2 : 3}
               value={topic}
               autoFocus={compact}
               onChange={(e) => setTopic(e.target.value)}
@@ -325,7 +399,7 @@ export function LearnOneFormStudio({
                   void startCourseGeneration(topic);
                 }
               }}
-              placeholder="What do you want to study?"
+              placeholder="What do you want to study? e.g. History of Germany"
               aria-label="What do you want to study?"
               className="w-full resize-none py-1.5 text-base text-ink"
             />
@@ -346,6 +420,140 @@ export function LearnOneFormStudio({
               </button>
             )}
           </div>
+
+          {/* 1. Who is learning */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-ink-500">
+                1. Who is learning?
+              </span>
+              <span className="truncate text-[11px] font-medium text-ink-500">
+                {(LEARNER_PROFILES.find((p) => p.id === audienceId) ?? LEARNER_PROFILES[0]).hint}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {LEARNER_PROFILES.map((profile) => {
+                const active = audienceId === profile.id;
+                return (
+                  <button
+                    key={profile.id}
+                    type="button"
+                    onClick={() => setAudienceId(profile.id)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                      active
+                        ? "bg-gold text-ink-gold shadow-sm"
+                        : "border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink hover:border-gold/60"
+                    }`}
+                  >
+                    {profile.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. How long / pace */}
+          <div className="space-y-1.5">
+            <span className="block text-xs font-extrabold uppercase tracking-wider text-ink-500">
+              2. Course length
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              {PACE_OPTIONS.map((opt) => {
+                const active = depth === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setDepth(opt.value)}
+                    className={`flex flex-col items-center justify-center rounded-2xl px-2 py-2 text-center transition ${
+                      active
+                        ? "border border-gold bg-gold/15 text-ink"
+                        : "border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink-500 hover:text-ink"
+                    }`}
+                  >
+                    <span className="text-xs font-extrabold text-ink">{opt.label}</span>
+                    <span className="text-[11px] font-medium text-ink-500">{opt.sub}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3 & 4. Optional goal, myths & language */}
+          <div className="space-y-2.5 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]/60 p-3">
+            <button
+              type="button"
+              onClick={() => setShowBriefFields((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 text-left"
+              aria-expanded={showBriefFields}
+            >
+              <span className="flex items-center gap-1.5 text-xs font-extrabold text-ink">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-gold" aria-hidden />
+                <span>Shape the outcome &amp; myths</span>
+                <span className="font-medium text-ink-500">(optional)</span>
+              </span>
+              <ChevronDown
+                className={`h-4 w-4 text-ink-500 transition-transform ${showBriefFields ? "rotate-180" : ""}`}
+                aria-hidden
+              />
+            </button>
+
+            {showBriefFields && (
+              <div className="space-y-3 pt-1">
+                <label className="block space-y-1">
+                  <span className="block text-xs font-bold text-ink">
+                    3. What should they be able to DO afterwards?
+                  </span>
+                  <input
+                    type="text"
+                    value={learningGoal}
+                    onChange={(e) => setLearningGoal(e.target.value)}
+                    maxLength={500}
+                    placeholder="e.g. Explain why Germany unified late, read historical cartoons, debate causes"
+                    className="min-h-11 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 text-sm text-ink placeholder:text-ink-500/80"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="block text-xs font-bold text-ink">
+                    4. What myths or assumptions should we challenge?
+                  </span>
+                  <input
+                    type="text"
+                    value={misconceptions}
+                    onChange={(e) => setMisconceptions(e.target.value)}
+                    maxLength={500}
+                    placeholder="e.g. Common stereotypes or shortcuts people already believe about this topic"
+                    className="min-h-11 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 text-sm text-ink placeholder:text-ink-500/80"
+                  />
+                </label>
+
+                <div className="space-y-1">
+                  <span className="block text-xs font-bold text-ink">Language</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {availableLanguages.map((lang) => {
+                      const active = language === lang;
+                      return (
+                        <button
+                          key={lang}
+                          type="button"
+                          onClick={() => setLanguage(lang)}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                            active
+                              ? "bg-gold text-ink-gold"
+                              : "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500 hover:text-ink"
+                          }`}
+                        >
+                          {lang}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="submit"
             disabled={topic.trim().length < 2}
@@ -437,7 +645,7 @@ export function LearnOneFormModal({
         }
       `}</style>
       <div
-        className="w-full max-w-xl rounded-t-[28px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[28px]"
+        className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[28px]"
         style={{ animation: "pbSheetUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both" }}
       >
         <div className="mx-auto mb-3 h-1.5 w-11 rounded-full bg-[rgb(var(--surface-muted))]" aria-hidden />

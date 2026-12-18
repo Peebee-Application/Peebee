@@ -24,6 +24,8 @@ export type GenerationJobInput = {
   userId: string;
   topic: string;
   audience: string;
+  learningGoal?: string;
+  misconceptions?: string;
   language: string;
   depth: CourseDepth;
   preset?: CoursePreset;
@@ -90,38 +92,28 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     }
 
     // Stage 1: Topic Research & Syllabus
-    logStage("research", "Researching topic and learning outcomes", ai.config.textProvider);
+    logStage("research", "Researching topic and learner brief", ai.config.outlineProvider);
     await updateJobProgress(input.jobId, "research", 20, "running", stageLog, providers);
 
-    logStage("outline", "Structuring modules and lesson outline", ai.config.textProvider);
+    logStage("outline", "Designing subject-native syllabus & modules", ai.config.lessonProvider);
     await updateJobProgress(input.jobId, "outline", 35, "running", stageLog, providers);
 
-    const preset: CoursePreset = input.preset ?? "mobile_default";
-    const scaling = COURSE_DEPTH_SCALING[input.depth];
+    const paceLabel =
+      input.depth === "short"
+        ? "Quick crash course (~15 min, 3 tight modules)"
+        : input.depth === "deep"
+          ? "Deep mastery study (90 min+, 4-5 rich modules)"
+          : "Standard guided study (~45 min, 4 focused modules)";
+
     const promptEnvelope = JSON.stringify({
       topic: effectiveTopic,
       audience: input.audience,
+      learningGoal: input.learningGoal || "",
+      misconceptions: input.misconceptions || "",
       language: input.language,
       depth: input.depth,
-      preset,
-      depthScaling: scaling,
-      gradingPolicy: DEFAULT_GRADING_POLICY,
-      skeleton: STANDARD_COURSE_SKELETON.modules.map((m) => ({
-        orderIndex: m.orderIndex,
-        title: m.title,
-        stages: m.items.map((it) => it.stage),
-      })),
-      maxModules: Math.max(4, depthModuleCount(input.depth, ai.config.maxModules)),
-      requirements: [
-        "Follow the 4-Module Hybrid 11-Stage Course Blueprint: Module 1 Orientation & Purpose (Intro, Outcomes, Why/Poll, Purpose Quiz 5%), Module 2 Foundations / Subject Overview (Overview lessons + Overview Quiz 15%), Module 3 Mastery / Deep Dive (Deep Dive lessons + Mastery Quiz 20%), Module 4 Certification (Review Cheat Sheet, Final Exam 60% with 40% floor, References & Disclaimer)",
-        `Scale lesson counts to depth=${input.depth}: ${scaling.overviewLessons} Overview lesson(s), ${scaling.deepDiveLessons} Deep Dive lesson(s), and ${scaling.finalExamQuestions} Final Exam questions`,
-        preset === "mobile_default"
-          ? "Preset mobile_default: keep Orientation tight (combined orientation card + context poll) and use crisp Teach -> Check micro-modules"
-          : "Preset strict_academic: separate Stages 1-4 clearly (Intro, Learning Objectives, Why It Matters/Poll, Purpose Check)",
-        "Include concise visual slides (heading <= 55 chars, bullets <= 85 chars, takeaway, visualPrompt) and synced captions[] with highlightIndex",
-        "Include natural spoken audioScript without markdown symbols or emojis",
-        "Include printable studyNotes and an interactive context poll",
-      ],
+      paceLabel,
+      maxModules: Math.min(5, Math.max(3, depthModuleCount(input.depth, ai.config.maxModules))),
     });
 
     const rawCourse = await ai.text.generateCourseText<GeneratedCoursePayload>(
@@ -129,7 +121,9 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       generatedCourseSchema,
     );
     const parsedCourse = generatedCourseSchema.parse(rawCourse);
-    providers.text = ai.config.textProvider;
+    providers.text = ai.config.lessonProvider;
+    providers.outline = ai.config.outlineProvider;
+    providers.quiz = ai.config.quizProvider;
 
     const safetyDisclaimer = inferSafetyDisclaimer(effectiveTopic, parsedCourse.safetyDisclaimer);
 
