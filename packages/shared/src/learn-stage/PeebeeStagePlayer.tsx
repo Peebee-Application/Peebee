@@ -113,11 +113,34 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   const [isTrailerMode, setIsTrailerMode] = useState<boolean>(initialTrailerMode);
   const [viewLayout, setViewLayout] = useState<ViewLayoutMode>("desktop");
   const [conditionMode, setConditionMode] = useState<ConditionMode>(() => {
-    if (typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "light") {
-      return "daylight";
-    }
-    return "standard";
+    if (typeof window === "undefined") return "standard";
+    const attr = document.documentElement.getAttribute("data-theme");
+    if (attr === "light") return "daylight";
+    if (attr === "dark") return "standard";
+    return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "daylight" : "standard";
   });
+
+  // Stay synced with the Peebee app's live Light / Dark mode setting
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncTheme = () => {
+      const attr = document.documentElement.getAttribute("data-theme");
+      setConditionMode((prev) => {
+        if (prev === "data_saver") return prev;
+        if (attr === "light") return "daylight";
+        if (attr === "dark") return "standard";
+        return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "daylight" : "standard";
+      });
+    };
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const mq = window.matchMedia?.("(prefers-color-scheme: light)");
+    mq?.addEventListener?.("change", syncTheme);
+    return () => {
+      observer.disconnect();
+      mq?.removeEventListener?.("change", syncTheme);
+    };
+  }, []);
   const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>("browser_tts");
 
   const [lessonsOpen, setLessonsOpen] = useState<boolean>(false);
@@ -581,27 +604,16 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         />
       </div>
 
-      {/* Compact Live Caption Strip Directly on Background */}
-      <div className="shrink-0 px-4 py-2 flex items-center gap-2.5">
-        <div className="flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
-          {[0, 1, 2, 3].map((b) => (
-            <span
-              key={b}
-              style={{ animationDelay: `${b * 140}ms` }}
-              className={`w-1 rounded-full ${
-                isPlaying ? "h-full bg-[#C9A227] eq-bar" : "h-1.5 bg-current opacity-30"
-              }`}
-            />
-          ))}
-        </div>
-        <p className="text-xs sm:text-[13px] leading-snug font-medium flex-1 line-clamp-2 opacity-90">
+      {/* Centered Balanced Caption Strip (No Sound Bars, No Counter) */}
+      <div className="shrink-0 px-6 py-2.5 flex items-center justify-center min-h-[48px]">
+        <p
+          style={{ textWrap: "balance" }}
+          className="text-xs sm:text-[13px] leading-snug font-medium text-center line-clamp-2 max-w-[38ch] opacity-90"
+        >
           {audioLoading
             ? "Preparing voice…"
             : captionOverride || activeCue?.text || currentSlide.subtitle || currentSlide.title}
         </p>
-        <span className="font-mono-tabular text-[11px] opacity-55 shrink-0">
-          {flatIndex + 1}/{flatSlides.length}
-        </span>
       </div>
     </div>
   );
