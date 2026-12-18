@@ -744,10 +744,10 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setMoreMenuOpen(false)} />
                 <div
-                  className={`absolute right-0 mt-1.5 w-60 rounded-2xl border shadow-2xl p-1.5 z-50 text-xs space-y-0.5 ${
+                  className={`absolute right-0 mt-2 w-72 rounded-[24px] border shadow-2xl p-2 z-50 space-y-1 ${
                     isDaylight
-                      ? "bg-white border-black/10 text-[#0A0A0A]"
-                      : "bg-[#1A1A1A] border-white/15 text-[#F5F5F5]"
+                      ? "bg-white border-black/[0.08] text-[#0A0A0A]"
+                      : "bg-[#1C1C1C] border-white/[0.12] text-[#F5F5F5]"
                   }`}
                 >
                   {isOwner && (
@@ -759,11 +759,13 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                         setToolsOpen(next === "studio");
                         setMoreMenuOpen(false);
                       }}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                      className="w-full min-h-[48px] flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
                     >
-                      <span className="inline-flex items-center gap-2">
-                        <Edit3 className="w-3.5 h-3.5 text-[#C9A227]" />
-                        {appMode === "studio" ? "Exit Studio Editor" : "Edit Slide (Studio)"}
+                      <span className="inline-flex items-center gap-3 min-w-0">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                          <Edit3 className="w-[18px] h-[18px]" />
+                        </span>
+                        <span className="truncate">{appMode === "studio" ? "Exit Studio" : "Edit Slide"}</span>
                       </span>
                     </button>
                   )}
@@ -775,10 +777,12 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                         setToolsOpen((v) => !v);
                         setMoreMenuOpen(false);
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                      className="w-full min-h-[48px] flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
                     >
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-[#C9A227]" />
-                      Slide Inspector Tools
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                        <SlidersHorizontal className="w-[18px] h-[18px]" />
+                      </span>
+                      <span>Slide Inspector</span>
                     </button>
                   )}
 
@@ -789,13 +793,17 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                         setMoreMenuOpen(false);
                         onOpenPublish();
                       }}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                      className="w-full min-h-[48px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
                     >
-                      <span className="inline-flex items-center gap-2">
-                        <Globe className="w-3.5 h-3.5 text-[#C9A227]" />
-                        Publish &amp; Visibility
+                      <span className="inline-flex items-center gap-3 min-w-0">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                          <Globe className="w-[18px] h-[18px]" />
+                        </span>
+                        <span className="truncate">Publish</span>
                       </span>
-                      <span className="opacity-65 capitalize">{visibility}</span>
+                      <span className="rounded-full bg-black/[0.06] dark:bg-white/[0.1] px-2.5 py-1 text-xs font-bold capitalize">
+                        {visibility}
+                      </span>
                     </button>
                   )}
 
@@ -803,16 +811,18 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                     type="button"
                     onClick={() => {
                       setVoiceEngine((v) =>
-                        v === "browser_tts" ? "server_tts" : v === "server_tts" ? "silent" : "browser_tts",
+                        v === "server_tts" ? "browser_tts" : v === "browser_tts" ? "silent" : "server_tts",
                       );
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                    className="w-full min-h-[48px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
                   >
-                    <span className="inline-flex items-center gap-2">
-                      {voiceEngine === "silent" ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-[#C9A227]" />}
-                      Voice
+                    <span className="inline-flex items-center gap-3 min-w-0">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                        {voiceEngine === "silent" ? <VolumeX className="w-[18px] h-[18px]" /> : <Volume2 className="w-[18px] h-[18px]" />}
+                      </span>
+                      <span>Voice</span>
                     </span>
-                    <span className="opacity-65">
+                    <span className="rounded-full bg-[#C9A227]/20 text-[#9A7815] dark:text-[#E0B93D] px-2.5 py-1 text-xs font-extrabold">
                       {voiceEngine === "browser_tts" ? "Web TTS" : voiceEngine === "server_tts" ? "AI Voice" : "Silent"}
                     </span>
                   </button>
@@ -823,13 +833,17 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                       setConditionMode((c) => (c === "daylight" ? "standard" : "daylight"));
                       setMoreMenuOpen(false);
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                    className="w-full min-h-[48px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
                   >
-                    <span className="inline-flex items-center gap-2">
-                      <Contrast className="w-3.5 h-3.5 text-[#C9A227]" />
-                      Appearance
+                    <span className="inline-flex items-center gap-3 min-w-0">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                        <Contrast className="w-[18px] h-[18px]" />
+                      </span>
+                      <span>Appearance</span>
                     </span>
-                    <span className="opacity-65">{isDaylight ? "Light" : "Dark"}</span>
+                    <span className="rounded-full bg-black/[0.06] dark:bg-white/[0.1] px-2.5 py-1 text-xs font-bold">
+                      {isDaylight ? "Light" : "Dark"}
+                    </span>
                   </button>
 
                   <button
@@ -838,13 +852,17 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                       setConditionMode((c) => (c === "data_saver" ? "standard" : "data_saver"));
                       setMoreMenuOpen(false);
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                    className="w-full min-h-[48px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
                   >
-                    <span className="inline-flex items-center gap-2">
-                      <WifiOff className="w-3.5 h-3.5 text-[#C9A227]" />
-                      Data Saver
+                    <span className="inline-flex items-center gap-3 min-w-0">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                        <WifiOff className="w-[18px] h-[18px]" />
+                      </span>
+                      <span>Data Saver</span>
                     </span>
-                    <span className="opacity-65">{conditionMode === "data_saver" ? "On" : "Off"}</span>
+                    <span className="rounded-full bg-black/[0.06] dark:bg-white/[0.1] px-2.5 py-1 text-xs font-bold">
+                      {conditionMode === "data_saver" ? "On" : "Off"}
+                    </span>
                   </button>
 
                   <button
@@ -853,10 +871,12 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                       replaySlide();
                       setMoreMenuOpen(false);
                     }}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                    className="w-full min-h-[48px] flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 text-[#C9A227]" />
-                    Replay lesson slide
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                      <RotateCcw className="w-[18px] h-[18px]" />
+                    </span>
+                    <span>Replay lesson</span>
                   </button>
 
                   <button
@@ -865,10 +885,12 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                       setMoreMenuOpen(false);
                       setShareModalOpen(true);
                     }}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                    className="w-full min-h-[48px] flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
                   >
-                    <Share2 className="w-3.5 h-3.5 text-[#C9A227]" />
-                    Preview link &amp; Offline
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                      <Share2 className="w-[18px] h-[18px]" />
+                    </span>
+                    <span>Share &amp; Offline</span>
                   </button>
 
                   <div className="hidden lg:block pt-1 mt-1 border-t border-black/10 dark:border-white/10">
@@ -1123,7 +1145,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
               }`}
             >
               <List className="w-[26px] h-[26px]" strokeWidth={2.5} />
-              <span className="text-[11px] leading-[1.2] font-black">Stages</span>
+              <span className="text-[11px] leading-[1.2] font-black">Lessons</span>
             </button>
 
             {isLastSlide && examHref ? (
