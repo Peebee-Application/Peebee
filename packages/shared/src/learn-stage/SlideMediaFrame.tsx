@@ -51,7 +51,10 @@ export const SlideMediaFrame: React.FC<SlideMediaFrameProps> = ({
 
   const isDataSaver = conditionMode === "data_saver";
   const isDaylight = conditionMode === "daylight" || theme === "daylight";
-  const showFallback = isDataSaver || !media?.url || media.kind === "icon_fallback" || imgError;
+  const isLegacyTextSvg = Boolean(
+    media?.attribution && /svg-diagram/i.test(media.attribution),
+  );
+  const showFallback = isDataSaver || !media?.url || media.kind === "icon_fallback" || isLegacyTextSvg || imgError;
 
   const focalX = media?.focalPoint?.x ?? 50;
   const focalY = media?.focalPoint?.y ?? 50;

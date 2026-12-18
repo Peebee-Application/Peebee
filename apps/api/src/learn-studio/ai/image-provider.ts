@@ -1,7 +1,64 @@
 import type { ImageProvider } from "@peebee/shared";
 import { getAiBinding, isAiConfigured } from "../../ai/binding.js";
-import { buildSvgDiagram } from "./curriculum-fallback.js";
 import { findCachedMedia, saveMediaAsset, sha256Hex } from "./media-store.js";
+
+async function findFreeWikimediaPhoto(prompt: string): Promise<{ url: string; attribution: string } | null> {
+  // Strip instructional boilerplate to get clean visual search keywords
+  const query = prompt
+    .replace(/^(Course cover illustration for:|Educational diagram illustrating|Educational illustration for:?|Visual overview diagram for|Step-by-step action checklist card for)/i, "")
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .slice(0, 4)
+    .join(" ");
+  if (!query) return null;
+
+  const params = new URLSearchParams({
+    action: "query",
+    format: "json",
+    origin: "*",
+    generator: "search",
+    gsrsearch: `${query} filetype:bitmap`,
+    gsrnamespace: "6",
+    gsrlimit: "5",
+    prop: "imageinfo",
+    iiprop: "url|mime|size",
+    iiurlwidth: "900",
+  });
+
+  try {
+    const res = await fetch(`https://commons.wikimedia.org/w/api.php?${params.toString()}`, {
+      headers: { "User-Agent": "PeebeeLearnStudio/1.0", Accept: "application/json" },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      query?: {
+        pages?: Record<
+          string,
+          {
+            title?: string;
+            imageinfo?: Array<{ url?: string; thumburl?: string; mime?: string }>;
+          }
+        >;
+      };
+    };
+    for (const page of Object.values(data.query?.pages ?? {})) {
+      const info = page.imageinfo?.[0];
+      const mime = info?.mime ?? "";
+      if (!mime.startsWith("image/") || mime.includes("svg") || mime.includes("tiff") || mime.includes("djvu")) continue;
+      const url = info?.thumburl || info?.url;
+      if (url && url.startsWith("https://")) {
+        return { url, attribution: `${(page.title || query).replace(/^File:/i, "")} via Wikimedia Commons` };
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
 
 export class SwappableImageProvider implements ImageProvider {
   public readonly name: string;
@@ -38,9 +95,9 @@ export class SwappableImageProvider implements ImageProvider {
             ? "@cf/stabilityai/stable-diffusion-xl-base-1.0"
             : "@cf/black-forest-labs/flux-1-schnell";
         const out = (await Promise.race([
-          ai.run(model, { prompt, num_steps: 4 }),
+          ai.run(model, { prompt: `${prompt}. Clean realistic photography, no embedded text, no watermarks.`, num_steps: 4 }),
           new Promise<never>((_, reject) => {
-            setTimeout(() => reject(new Error(`Image generation timed out (${model})`)), 7_000);
+            setTimeout(() => reject(new Error(`Image generation timed out (${model})`)), 15_000);
           }),
         ])) as
           | { image?: string }
@@ -116,17 +173,13 @@ export class SwappableImageProvider implements ImageProvider {
       console.warn(`Learn Studio ImageProvider (${this.name}) failed, falling back to SVG diagram:`, err);
     }
 
-    // Zero-cost, low-bandwidth educational SVG diagram fallback (never blocks course creation).
-    const svgBytes = buildSvgDiagram(prompt, context?.label ?? "Lesson Visual");
-    const svgKey = await sha256Hex(`img:svg-diagram:${prompt.trim()}`);
-    const saved = await saveMediaAsset({
-      cacheKey: svgKey,
-      kind: "image",
-      mimeType: "image/svg+xml",
-      bytes: svgBytes,
-      providerUsed: "svg-diagram",
-      courseId: context?.courseId ?? null,
-    });
-    return { url: saved.url, providerUsed: "svg-diagram" };
+    // Fallback 1: Free open-license real photograph from Wikimedia Commons (never crops text)
+    const wikiPhoto = await findFreeWikimediaPhoto(prompt);
+    if (wikiPhoto) {
+      return { url: wikiPhoto.url, providerUsed: "wikimedia" };
+    }
+
+    // Fallback 2: Let the Stage UI render its crisp gradient + vector icon centerpiece (never a cropped text SVG)
+    return { url: "", providerUsed: "icon-fallback" };
   }
 }

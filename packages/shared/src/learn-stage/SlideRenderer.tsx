@@ -276,12 +276,11 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
             <div className="text-[11px] font-semibold text-[#E5BD4B] mb-1">
               {slide.tag}
             </div>
-            <h2
-              style={{ textWrap: 'balance' }}
-              className="font-display font-bold cq-hero-title max-w-xl"
-            >
-              {slide.title}
-            </h2>
+            {slide.subtitle && (
+              <p className="cq-subtitle text-white/90 max-w-lg line-clamp-2">
+                {slide.subtitle}
+              </p>
+            )}
           </div>
         </div>
 
