@@ -1,5 +1,7 @@
 import type {
+  CaptionCue,
   CourseDepth,
+  CoursePreset,
   CourseStatus,
   CourseVisibility,
   LearnStudioCertificate,
@@ -12,7 +14,9 @@ import type {
   LearnStudioOfflineBundle,
   LearnStudioPayoutRequest,
   LessonContentPayload,
+  MediaSearchResult,
   MonetizationType,
+  SlideItem,
   STTResult,
   TTSResult,
   VoiceSampleResult,
@@ -25,6 +29,7 @@ export type GenerateCourseInput = {
   audience?: string;
   language?: string;
   depth?: CourseDepth;
+  preset?: CoursePreset;
   category?: string;
   difficulty?: string;
   includeImages?: boolean;
@@ -140,6 +145,21 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
     learnStudioUpdateCourse: (courseId: string, patch: UpdateLearnCourseInput) =>
       request<{ course: LearnStudioCourseDetail }>(`${root}/courses/${encodeURIComponent(courseId)}`, json(patch, "PATCH")),
 
+    learnStudioDeleteCourse: (courseId: string) =>
+      request<{ ok: boolean; deletedId: string }>(`${root}/courses/${encodeURIComponent(courseId)}`, { method: "DELETE" }),
+
+    learnStudioArchiveCourse: (courseId: string) =>
+      request<{ ok: boolean; archived: boolean; course: LearnStudioCourseDetail }>(
+        `${root}/courses/${encodeURIComponent(courseId)}/archive`,
+        json({}),
+      ),
+
+    learnStudioRestoreCourse: (courseId: string) =>
+      request<{ ok: boolean; archived: boolean; course: LearnStudioCourseDetail }>(
+        `${root}/courses/${encodeURIComponent(courseId)}/restore`,
+        json({}),
+      ),
+
     learnStudioRegenerateLessonMedia: (courseId: string, lessonId: string, kind: "image" | "audio" | "video") =>
       request<{ lessonId: string; mediaUrl: string | null; providerUsed: string }>(
         `${root}/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/regenerate-media`,
@@ -227,5 +247,57 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
 
     learnStudioOfflineBundle: (courseId: string) =>
       request<LearnStudioOfflineBundle>(`${root}/courses/${encodeURIComponent(courseId)}/offline-bundle`),
+
+    learnStudioPreviewCourse: (courseId: string) =>
+      request<{ course: LearnStudioCourseDetail; isTrailer: boolean }>(
+        `${root}/preview/${encodeURIComponent(courseId)}`,
+        undefined,
+        true,
+      ),
+
+    learnStudioMediaSearch: (query: string, provider: "all" | "wikimedia" | "openverse" = "all") => {
+      const qs = new URLSearchParams({ q: query, provider });
+      return request<{ query: string; results: MediaSearchResult[]; providersUsed: string[] }>(
+        `${root}/media/search?${qs.toString()}`,
+        undefined,
+        true,
+      );
+    },
+
+    learnStudioMediaGenerate: (input: {
+      prompt: string;
+      style?: string;
+      courseId?: string;
+      slideTag?: string;
+      count?: number;
+    }) =>
+      request<{
+        options: Array<{
+          id: string;
+          url: string;
+          thumbUrl: string;
+          alt: string;
+          sourceProvider: "flux-schnell";
+          attribution: string;
+          promptUsed: string;
+        }>;
+        providerUsed: string;
+      }>(`${root}/media/generate`, json(input)),
+
+    learnStudioCondenseSlide: (input: {
+      title: string;
+      subtitle?: string;
+      items?: SlideItem[];
+      audioScript?: string;
+      captions?: CaptionCue[];
+    }) =>
+      request<{
+        title: string;
+        subtitle: string;
+        items: SlideItem[];
+        audioScript: string;
+        captions: CaptionCue[];
+        source: "ai" | "heuristic";
+      }>(`${root}/ai/condense-slide`, json(input)),
   };
 }

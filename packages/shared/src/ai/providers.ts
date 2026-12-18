@@ -47,10 +47,97 @@ export type VoiceSampleResult = {
 };
 
 export type CourseDepth = "short" | "standard" | "deep";
+export type CoursePreset = "mobile_default" | "strict_academic";
 export type CourseStatus = "draft" | "generating" | "ready" | "published" | "failed";
 export type CourseVisibility = "private" | "unlisted" | "public";
 export type MonetizationType = "free" | "paid" | "certificate_paid";
 export type AssessmentRating = "Fail" | "Pass" | "Merit" | "Distinction";
+
+export interface CourseGradingPolicy {
+  quizWeightPct: 40;
+  finalExamWeightPct: 60;
+  minFinalExamFloorPct: 40;
+  weightsByStage: {
+    purpose_quiz: 5;
+    overview_quiz: 15;
+    mastery_quiz: 20;
+    final_exam: 60;
+  };
+  retakePolicy: {
+    lessonQuizzes: "unlimited";
+    finalExam: "randomized_pool_with_cooldown";
+  };
+}
+
+export const DEFAULT_GRADING_POLICY: CourseGradingPolicy = {
+  quizWeightPct: 40,
+  finalExamWeightPct: 60,
+  minFinalExamFloorPct: 40,
+  weightsByStage: {
+    purpose_quiz: 5,
+    overview_quiz: 15,
+    mastery_quiz: 20,
+    final_exam: 60,
+  },
+  retakePolicy: {
+    lessonQuizzes: "unlimited",
+    finalExam: "randomized_pool_with_cooldown",
+  },
+};
+
+export const COURSE_DEPTH_SCALING: Record<
+  CourseDepth,
+  { overviewLessons: number; deepDiveLessons: number; finalExamQuestions: number; estMinutes: string }
+> = {
+  short: { overviewLessons: 1, deepDiveLessons: 2, finalExamQuestions: 10, estMinutes: "20-25 min" },
+  standard: { overviewLessons: 2, deepDiveLessons: 3, finalExamQuestions: 15, estMinutes: "40-50 min" },
+  deep: { overviewLessons: 3, deepDiveLessons: 5, finalExamQuestions: 20, estMinutes: "75-90 min" },
+};
+
+export const STANDARD_COURSE_SKELETON = {
+  gradingPolicy: DEFAULT_GRADING_POLICY,
+  modules: [
+    {
+      orderIndex: 1 as const,
+      title: "Orientation & Purpose",
+      shortTitle: "Orientation",
+      items: [
+        { stageNumber: 1, stage: "intro", type: "lesson", lessonType: "slides", hasAudio: true },
+        { stageNumber: 2, stage: "objectives", type: "lesson", lessonType: "slides", hasNotes: true },
+        { stageNumber: 3, stage: "benefits", type: "lesson", lessonType: "poll", hasAudio: true, hasVoiceReflection: true },
+        { stageNumber: 4, stage: "purpose_quiz", type: "assessment", assessmentType: "lesson_quiz", questionCount: 3, weightPct: 5 },
+      ],
+    },
+    {
+      orderIndex: 2 as const,
+      title: "Subject Overview",
+      shortTitle: "Foundations",
+      items: [
+        { stageNumber: 5, stage: "overview", type: "lesson_group", minLessons: 1, maxLessons: 3 },
+        { stageNumber: 6, stage: "overview_quiz", type: "assessment", assessmentType: "lesson_quiz", questionCount: 5, weightPct: 15 },
+      ],
+    },
+    {
+      orderIndex: 3 as const,
+      title: "Deep Dive",
+      shortTitle: "Mastery",
+      items: [
+        { stageNumber: 7, stage: "deep_dive", type: "lesson_group", minLessons: 2, maxLessons: 5 },
+        { stageNumber: 8, stage: "mastery_quiz", type: "assessment", assessmentType: "lesson_quiz", questionCount: 6, weightPct: 20 },
+      ],
+    },
+    {
+      orderIndex: 4 as const,
+      title: "Review, Final Test & References",
+      shortTitle: "Certification",
+      items: [
+        { stageNumber: 9, stage: "review_assessment", type: "lesson", lessonType: "notes" },
+        { stageNumber: 10, stage: "final_exam", type: "assessment", assessmentType: "final_exam", questionCount: 15, weightPct: 60, hardFloorPct: 40 },
+        { stageNumber: 11, stage: "references", type: "lesson", lessonType: "notes", collapsible: true },
+      ],
+    },
+  ],
+} as const;
 export type LessonType = "slides" | "audio" | "poll" | "video" | "notes";
 export type GenerationStage =
   | "transcribe"
@@ -63,12 +150,208 @@ export type GenerationStage =
   | "ready"
   | "failed";
 
+export type SlideTemplate =
+  | "hero_cover"
+  | "pointers_grid"
+  | "process_flow"
+  | "split_spotlight"
+  | "stat_impact"
+  | "myth_vs_fact"
+  | "timeline_story"
+  | "interactive_poll"
+  | "scenario_quiz"
+  | "cheat_sheet";
+
+export type SlideTheme = "emerald" | "sky" | "amber" | "rose" | "indigo" | "daylight";
+export type IconPack = "health" | "phosphor" | "lucide" | "emoji";
+export type IconTone = "emerald" | "sky" | "amber" | "rose" | "indigo";
+
+export interface IconRef {
+  pack: IconPack;
+  name: string;
+  fallbackEmoji: string;
+  tone?: IconTone;
+}
+
+export interface MediaHotspot {
+  id: string;
+  x: number;
+  y: number;
+  label: string;
+  detail: string;
+}
+
+export interface MediaAsset {
+  kind: "stock" | "ai_generated" | "upload" | "icon_fallback";
+  url: string;
+  thumbUrl?: string;
+  alt: string;
+  focalPoint?: { x: number; y: number };
+  sourceProvider?: "wikimedia" | "pexels" | "unsplash" | "openverse" | "flux-schnell" | "studio-curated";
+  attribution?: string;
+  licenseUrl?: string;
+  hotspots?: MediaHotspot[];
+}
+
+export interface SlideItem {
+  id: string;
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  icon?: IconRef;
+  variant?: "neutral" | "positive" | "negative";
+  meta?: string;
+}
+
+export interface CaptionCue {
+  id: string;
+  text: string;
+  highlightIndex: number | null;
+  hotspotIndex?: number | null;
+  audioCueUrl?: string;
+  estSeconds: number;
+}
+
+export interface StageQuizQuestion {
+  id: string;
+  scenario?: string;
+  prompt: string;
+  options: { id: string; label: string; text: string }[];
+  correctOptionId: string;
+  explanation: string;
+  remediationStage: number;
+  remediationLabel: string;
+}
+
+export interface StagePollData {
+  question: string;
+  options: {
+    id: string;
+    label: string;
+    votes: number;
+    followUpCaption: string;
+  }[];
+}
+
+export interface DecisionScenario {
+  prompt: string;
+  choices: {
+    id: string;
+    label: string;
+    isBest: boolean;
+    feedback: string;
+  }[];
+}
+
+export interface CourseSlideV2 {
+  id: string;
+  template: SlideTemplate;
+  theme?: SlideTheme;
+  tag: string;
+  title: string;
+  subtitle?: string;
+  statValue?: string;
+  statUnit?: string;
+  statLabel?: string;
+  media?: MediaAsset;
+  items?: SlideItem[];
+  poll?: StagePollData;
+  quiz?: StageQuizQuestion[];
+  decision?: DecisionScenario;
+  checklist?: { id: string; text: string }[];
+  sources?: { title: string; org: string; note: string }[];
+  audioScript: string;
+  captions: CaptionCue[];
+  defaultSearchQuery?: string;
+  /** Optional back-reference when synced from a backend LearnStudioLesson */
+  lessonId?: string;
+}
+
+export interface StageLesson {
+  id: string;
+  title: string;
+  slides: CourseSlideV2[];
+}
+
+export interface CourseStage {
+  stageNumber: number; // 1..11
+  moduleNumber: 1 | 2 | 3 | 4;
+  moduleTitle: string;
+  title: string;
+  shortTitle: string;
+  assessmentWeight?: number; // 5, 15, 20, 60
+  hardFloorPercent?: number; // 40 for Stage 10 Final Exam
+  slides: CourseSlideV2[];
+  lessons?: StageLesson[];
+}
+
+export interface CourseData {
+  id: string;
+  title: string;
+  subtitle: string;
+  depth: "Quick" | "Standard" | "Deep";
+  preset?: CoursePreset;
+  gradingPolicy?: CourseGradingPolicy;
+  domain: string;
+  stages: CourseStage[];
+}
+
+export type AppMode = "learner" | "studio";
+export type ViewportPreset = "mobile" | "tablet" | "desktop";
+export type ConditionMode = "standard" | "data_saver" | "daylight";
+export type VoiceEngine = "browser_tts" | "server_tts" | "silent";
+export type InspectorTab = "layout" | "media" | "icons" | "sync";
+
+export interface SelectedElementTarget {
+  kind: "slide" | "item" | "media" | "hotspot" | "caption";
+  index?: number;
+}
+
+export interface AssessmentRecord {
+  stageNumber: number;
+  weight: number;
+  correct: number;
+  total: number;
+  answers: Record<string, string>;
+  submitted: boolean;
+}
+
+export interface MediaSearchResult {
+  id: string;
+  url: string;
+  thumbUrl: string;
+  alt: string;
+  sourceProvider: "wikimedia" | "openverse" | "pexels" | "unsplash";
+  photographer: string;
+  license: string;
+  licenseUrl: string;
+  attribution: string;
+  width?: number;
+  height?: number;
+}
+
 export type LessonSlide = {
   id: string;
   heading: string;
   bullets: string[];
   takeaway: string;
   visualPrompt?: string;
+  /** Optional Peebee Stage V2 rich slide fields (stored backward-compatibly in content_json) */
+  template?: SlideTemplate;
+  theme?: SlideTheme;
+  tag?: string;
+  subtitle?: string;
+  statValue?: string;
+  statUnit?: string;
+  statLabel?: string;
+  media?: MediaAsset;
+  items?: SlideItem[];
+  captions?: CaptionCue[];
+  audioScript?: string;
+  decision?: DecisionScenario;
+  checklist?: { id: string; text: string }[];
+  sources?: { title: string; org: string; note: string }[];
+  defaultSearchQuery?: string;
 };
 
 export type LessonPoll = {
@@ -82,6 +365,8 @@ export type LessonContentPayload = {
   studyNotes: string;
   poll?: LessonPoll | null;
   keyTerms?: string[];
+  /** Optional persisted full 11-stage Peebee Stage snapshot on the first lesson */
+  stageData?: CourseStage[];
 };
 
 export type LearnStudioConfig = {

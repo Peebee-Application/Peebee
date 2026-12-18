@@ -26,7 +26,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Accordion } from "../components/Accordion";
-import { isCourseOffline } from "../components/learn-studio/OfflineCourseManager";
+import { MyCoursesLibrary } from "../components/learn-studio/MyCoursesLibrary";
 import { Chip, EmptyState, LinkButton, Notice, Skeleton, cardCls } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { LearningCreatorLink } from "@peebee/shared/learning-creator-link";
@@ -66,6 +66,8 @@ function HostedHome() {
   const router = useRouter();
   const { user, activeStream, setActiveStream } = useLearnAuth();
   const [createOpen, setCreateOpen] = useState(false);
+  const [createdCourses, setCreatedCourses] = useState<LearnStudioCourseSummary[]>([]);
+  const [enrolledCourses, setEnrolledCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [schools, setSchools] = useState<StudioSchool[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -73,7 +75,13 @@ function HostedHome() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      setSchools((await api.studioSchools()).schools);
+      const [myRes, schoolRes] = await Promise.all([
+        api.learnStudioMyCourses().catch(() => ({ created: [], enrolled: [] })),
+        api.studioSchools(),
+      ]);
+      setCreatedCourses(myRes.created);
+      setEnrolledCourses(myRes.enrolled);
+      setSchools(schoolRes.schools);
     } catch (err) {
       setSchools([]);
       setError(errorMessage(err));
@@ -83,9 +91,14 @@ function HostedHome() {
     let active = true;
     (async () => {
       try {
-        const res = await api.studioSchools();
+        const [myRes, schoolRes] = await Promise.all([
+          api.learnStudioMyCourses().catch(() => ({ created: [], enrolled: [] })),
+          api.studioSchools(),
+        ]);
         if (active) {
-          setSchools(res.schools);
+          setCreatedCourses(myRes.created);
+          setEnrolledCourses(myRes.enrolled);
+          setSchools(schoolRes.schools);
           setError(null);
         }
       } catch (err) {
@@ -178,6 +191,12 @@ function HostedHome() {
               </button>
             </div>
           </Card>
+          <MyCoursesLibrary
+            createdCourses={createdCourses}
+            enrolledCourses={enrolledCourses}
+            currentUserId={user?.id}
+            onRefresh={load}
+          />
           {schools !== null && next && (
             <Card className="pv-card--stack">
               <p className="pv-kicker">Next step · {doneCount}/{steps.length}</p>
@@ -443,53 +462,13 @@ function StandaloneHome() {
         </Notice>
       )}
 
-      {!studioLoading && mergedStudioCourses.length > 0 && (
-        <section aria-labelledby="courses-heading" className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 id="courses-heading" className="text-xl font-extrabold text-ink">
-              Your courses
-            </h2>
-            <div className="flex items-center gap-3 text-sm font-bold text-gold">
-              <Link href="/explore" className="hover:underline">
-                Explore
-              </Link>
-              <Link href="/earnings" className="hover:underline">
-                Earnings
-              </Link>
-            </div>
-          </div>
-          <div className="flex gap-3 overflow-x-auto pb-2">
-            {mergedStudioCourses.slice(0, 6).map((course) => {
-              const offline = isCourseOffline(course.id);
-              const progress = course.progressPct ?? 0;
-              return (
-                <Link
-                  key={course.id}
-                  href={`/play/${encodeURIComponent(course.id)}`}
-                  className={`${cardCls} flex w-64 shrink-0 flex-col justify-between gap-3 p-4 transition hover:border-gold`}
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <Chip tone="gold">{course.category}</Chip>
-                      {offline && (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-green">
-                          <Download className="h-3.5 w-3.5" aria-hidden /> Offline
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="line-clamp-2 text-base font-extrabold text-ink">{course.title}</h3>
-                    <p className="text-xs text-ink-500">
-                      {course.moduleCount} modules · {course.lessonCount} lessons
-                    </p>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]">
-                    <div className="h-full rounded-full bg-gold transition-all" style={{ width: `${progress}%` }} />
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-        </section>
+      {!studioLoading && (
+        <MyCoursesLibrary
+          createdCourses={createdCourses}
+          enrolledCourses={enrolledCourses}
+          currentUserId={user?.id}
+          onRefresh={reload}
+        />
       )}
 
       {mergedStudioCourses.length === 0 && (

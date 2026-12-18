@@ -13,6 +13,7 @@ import { readMediaAsset, saveMediaAsset, sha256Hex } from "./ai/media-store.js";
 import { isAllowedAudioMime, MAX_STT_AUDIO_BYTES } from "./ai/stt-service.js";
 import { buildCertificateSvg } from "./certificate-svg.js";
 import { runCourseGenerationJob } from "./pipeline.js";
+import { learnStageRoutes } from "./stage-routes.js";
 import {
   LearnStudioError,
   computeAssessmentRating,
@@ -94,7 +95,7 @@ learnStudioRoutes.get("/config", async (c) => {
 
 // Gate all database-backed routes on migration 0207 readiness.
 learnStudioRoutes.use("*", async (c, next) => {
-  if (c.req.path.endsWith("/config")) return next();
+  if (c.req.path.endsWith("/config") || c.req.path.endsWith("/media/search")) return next();
   if (!(await learnStudioReady())) {
     return c.json(
       {
@@ -231,6 +232,7 @@ const generateSchema = z.object({
   audience: z.string().trim().max(200).default("Everyday learners"),
   language: z.string().trim().min(1).max(60).optional(),
   depth: z.enum(["short", "standard", "deep"]).default("short"),
+  preset: z.enum(["mobile_default", "strict_academic"]).default("mobile_default"),
   category: z.string().trim().max(80).optional(),
   difficulty: z.string().trim().max(40).optional(),
   includeImages: z.boolean().default(true),
@@ -349,6 +351,7 @@ authed.post("/courses/generate", async (c) => {
     audience: parsedInput.audience,
     language: resolvedLanguage,
     depth: parsedInput.depth,
+    preset: parsedInput.preset,
     category: parsedInput.category,
     difficulty: parsedInput.difficulty,
     includeImages: parsedInput.includeImages,
@@ -473,13 +476,15 @@ const patchCourseSchema = z.object({
             content: z
               .object({
                 slides: z.array(
-                  z.object({
-                    id: z.string(),
-                    heading: z.string().min(1).max(200),
-                    bullets: z.array(z.string().max(500)),
-                    takeaway: z.string().max(500),
-                    visualPrompt: z.string().max(500).optional(),
-                  }),
+                  z
+                    .object({
+                      id: z.string(),
+                      heading: z.string().min(1).max(200),
+                      bullets: z.array(z.string().max(500)),
+                      takeaway: z.string().max(500),
+                      visualPrompt: z.string().max(500).optional(),
+                    })
+                    .passthrough(),
                 ),
                 studyNotes: z.string().max(10000),
                 poll: z
@@ -491,7 +496,9 @@ const patchCourseSchema = z.object({
                   .nullable()
                   .optional(),
                 keyTerms: z.array(z.string().max(100)).optional(),
+                stageData: z.array(z.any()).optional(),
               })
+              .passthrough()
               .optional(),
           }),
         ),
@@ -589,6 +596,55 @@ authed.patch("/courses/:id", async (c) => {
 
   const updated = await getCourseDetail(courseId, user.sub, false);
   return c.json({ course: updated });
+});
+
+authed.post("/courses/:id/archive", async (c) => {
+  const user = c.get("user");
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (String(course.creator_id) !== user.sub && user.role !== "admin") {
+    throw new LearnStudioError(403, "forbidden", "Only the course creator can archive this course.");
+  }
+
+  await db.execute({
+    sql: "UPDATE learn_courses SET status = 'draft', visibility = 'private', updated_at = datetime('now') WHERE id = ?",
+    args: [courseId],
+  });
+
+  const updated = await getCourseDetail(courseId, user.sub, false);
+  return c.json({ ok: true, archived: true, course: updated });
+});
+
+authed.post("/courses/:id/restore", async (c) => {
+  const user = c.get("user");
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (String(course.creator_id) !== user.sub && user.role !== "admin") {
+    throw new LearnStudioError(403, "forbidden", "Only the course creator can restore this course.");
+  }
+
+  await db.execute({
+    sql: "UPDATE learn_courses SET status = 'ready', updated_at = datetime('now') WHERE id = ?",
+    args: [courseId],
+  });
+
+  const updated = await getCourseDetail(courseId, user.sub, false);
+  return c.json({ ok: true, archived: false, course: updated });
+});
+
+authed.delete("/courses/:id", async (c) => {
+  const user = c.get("user");
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (String(course.creator_id) !== user.sub && user.role !== "admin") {
+    throw new LearnStudioError(403, "forbidden", "Only the course creator can delete this course.");
+  }
+
+  await db.execute({ sql: "DELETE FROM learn_courses WHERE id = ?", args: [courseId] });
+  return c.json({ ok: true, deletedId: courseId });
 });
 
 authed.post("/courses/:id/lessons/:lessonId/regenerate-media", async (c) => {
@@ -1142,4 +1198,6 @@ authed.post("/creator/payouts", async (c) => {
   return c.json(res, 201);
 });
 
+// Mount Peebee Stage endpoints (/media/search, /media/generate, /ai/condense-slide, /preview/:id)
+learnStudioRoutes.route("/", learnStageRoutes);
 learnStudioRoutes.route("/", authed);

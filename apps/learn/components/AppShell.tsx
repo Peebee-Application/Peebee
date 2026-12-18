@@ -30,7 +30,14 @@ const AUTH_SCENE_PAGES = [...PUBLIC_PAGES, "/verify", ...UNGATED_PAGES];
 function isPublicLearnPath(pathname: string): boolean {
   if (pathname === "/explore") return true;
   if (pathname.startsWith("/c/")) return true;
+  if (pathname.startsWith("/preview/")) return true;
   if (pathname.startsWith("/verify/") && pathname !== "/verify/confirmed") return true;
+  return false;
+}
+
+function isFullBleedStagePath(pathname: string): boolean {
+  if (pathname.startsWith("/preview/")) return true;
+  if (pathname.startsWith("/play/") && !pathname.endsWith("/exam")) return true;
   return false;
 }
 
@@ -78,6 +85,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isPublicBrowse = isPublicLearnPath(pathname);
   const verified = isUserVerified(user);
   const isMeetingRoom = pathname.startsWith("/live/") && pathname !== "/live";
+  const isStageFullscreen = isFullBleedStagePath(pathname);
+  const hideChrome = isMeetingRoom || isStageFullscreen;
   const tabs = useLearnTabs();
   const availability = useLearnAvailability(providerHosted && !!user && verified);
 
@@ -96,6 +105,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (isPublic) return user ? null : <>{children}</>;
 
   if (!user && isPublicBrowse) {
+    if (isStageFullscreen) {
+      return (
+        <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>
+          {children}
+        </ModuleRouteGate>
+      );
+    }
     return (
       <div className="min-h-dvh bg-cream text-ink">
         <header className="customer-header sticky top-0 z-30 px-4 py-3 backdrop-blur">
@@ -134,14 +150,29 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   if (providerHosted) {
+    if (isStageFullscreen) {
+      return (
+        <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>
+          {children}
+        </ModuleRouteGate>
+      );
+    }
     // Inside Peebee Provider: the Provider header, drawer, gold-track navigation (black Home / Provider toggle) and
     // desktop rail, with the shared Online / Offline toggle. Account lives only on the Provider hub.
     const items = tabs.map(({ href, label, icon }) => ({ href, label, icon, active: isTabActive(href, pathname) }));
     return (
-      <ProviderZoneShell service="learn" context="Learn · Educator Studio" items={items} nav={!isMeetingRoom} availability={availability}>
+      <ProviderZoneShell service="learn" context="Learn · Educator Studio" items={items} nav={!hideChrome} availability={availability}>
         <PracticeModeFrame onExit={handleExitPractice} label="Educator Sandbox" />
         <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate>
       </ProviderZoneShell>
+    );
+  }
+
+  if (isStageFullscreen) {
+    return (
+      <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>
+        {children}
+      </ModuleRouteGate>
     );
   }
 
@@ -149,7 +180,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-dvh bg-cream text-ink">
       <PracticeModeFrame onExit={handleExitPractice} label="Educator Sandbox" />
 
-      {!isMeetingRoom && (
+      {!hideChrome && (
         <ProviderHeader service="learn" legacy={<header className="customer-header sticky top-0 z-30 px-4 py-3 backdrop-blur">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <Link href="/" className="flex min-w-0 items-center gap-2.5" aria-label="Peebee Learn home">
@@ -170,9 +201,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>} />
       )}
 
-      <main className={isMeetingRoom ? "mx-auto max-w-5xl" : "customer-nav-content-clearance mx-auto max-w-5xl px-4 py-5"}><ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate></main>
+      <main className={hideChrome ? "mx-auto max-w-5xl" : "customer-nav-content-clearance mx-auto max-w-5xl px-4 py-5"}><ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate></main>
 
-      {!isMeetingRoom && <BottomNav />}
+      {!hideChrome && <BottomNav />}
     </div>
   );
 }

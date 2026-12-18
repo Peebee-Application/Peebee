@@ -1,4 +1,4 @@
-import type { CourseDepth, LessonPoll, LessonSlide } from "@peebee/shared";
+import { COURSE_DEPTH_SCALING, type CourseDepth, type LessonPoll, type LessonSlide } from "@peebee/shared";
 
 export type GeneratedQuestionPayload = {
   topicTag: string;
@@ -884,66 +884,81 @@ export function buildFallbackCourse(input: {
         },
       ];
 
-  const targetCount = depthModuleCount(depth, maxModules);
-  const chosen = moduleBlueprints.slice(0, targetCount);
+  const scaling = COURSE_DEPTH_SCALING[depth];
+  const audience = input.audience?.trim() || "everyday learners";
 
-  const modules: GeneratedModulePayload[] = chosen.map((bp, idx) => {
-    const lessonTitle = `${bp.title}: Practical Guide`;
+  const makeLesson = (
+    title: string,
+    lessonType: GeneratedLessonPayload["lessonType"],
+    summary: string,
+    focus: string,
+    stageTag: string,
+    template: LessonSlide["template"],
+    questionCount: number,
+  ): GeneratedLessonPayload => {
     const slides: LessonSlide[] = [
-      makeSlide(
-        `Why ${bp.title} Matters`,
-        [
-          `Understand the core principles behind ${bp.focus}.`,
-          `Tailored for ${input.audience?.trim() || "everyday learners"} learning in ${language}.`,
-          `Clear, actionable steps you can apply immediately without complex jargon.`,
-        ],
-        `Mastering ${bp.title.toLowerCase()} builds confidence and reduces preventable errors.`,
-        `Visual overview diagram for ${bp.title}`,
-      ),
-      makeSlide(
-        "Step-by-Step Action Checklist",
-        [
-          `Start small: prepare your key checklist before starting any ${topic} task.`,
-          `Verify each milestone as you go instead of waiting until the end.`,
-          `Keep simple written or voice notes so progress is easy to review later.`,
-        ],
-        "Consistent small habits outperform occasional guesswork every time.",
-        `3-step action checklist card for ${bp.title}`,
-      ),
+      {
+        ...makeSlide(
+          title,
+          [
+            `Understand the core principles behind ${focus}.`,
+            `Tailored for ${audience} learning in ${language}.`,
+            `Clear, actionable steps you can apply immediately without jargon.`,
+          ],
+          `Mastering ${title.toLowerCase()} builds confidence and reduces preventable errors.`,
+          `Visual overview diagram for ${title} (${topic})`,
+        ),
+        template,
+        tag: stageTag,
+      },
+      {
+        ...makeSlide(
+          `${title}: Action Checklist`,
+          [
+            `Prepare your short checklist before starting any ${topic} task.`,
+            `Verify each milestone as you go instead of waiting until the end.`,
+            `Keep simple written or voice notes so progress stays easy to review.`,
+          ],
+          "Consistent small habits outperform occasional guesswork every time.",
+          `Step-by-step action checklist card for ${title}`,
+        ),
+        template: "pointers_grid",
+        tag: `${stageTag} • CHECKLIST`,
+      },
     ];
 
     const audioScript = toSpokenNarration(
-      `Welcome to Module ${idx + 1}: ${bp.title}. In this lesson, we explore ${bp.summary} Specifically, pay close attention to ${bp.focus}. Remember to break the process into clear steps, verify your results as you go, and reflect on how you will use this skill in your own routine this week.`,
+      `Welcome to ${title}. In this lesson, we explore ${summary} Pay close attention to ${focus}. Break the process into clear steps, verify your results as you go, and reflect on how you will use this skill in your own routine.`,
     );
 
-    const questions: GeneratedQuestionPayload[] = [
+    const baseQuestions: GeneratedQuestionPayload[] = [
       {
-        topicTag: bp.title,
-        prompt: `What is the primary goal of Module ${idx + 1} (${bp.title})?`,
+        topicTag: title,
+        prompt: `What is the primary goal of ${title}?`,
         options: [
-          `To guess results without checking`,
-          `To apply ${bp.focus} using clear, repeatable steps`,
-          `To skip preparation entirely`,
-          `To avoid keeping any record of progress`,
+          "To guess results without checking",
+          `To apply ${focus} using clear, repeatable steps`,
+          "To skip preparation entirely",
+          "To avoid keeping any record of progress",
         ],
         correctIndex: 1,
-        explanation: `Module ${idx + 1} focuses on structured application of ${bp.focus}.`,
+        explanation: `${title} focuses on structured application of ${focus}.`,
       },
       {
-        topicTag: bp.title,
-        prompt: `Which habit best reinforces ${bp.title} in everyday practice?`,
+        topicTag: title,
+        prompt: `Which habit best reinforces ${title} in everyday practice?`,
         options: [
-          `Reviewing a short checklist before and after each task`,
-          `Ignoring early warning signs`,
-          `Waiting months before checking results`,
-          `Mixing unrelated tasks without notes`,
+          "Reviewing a short checklist before and after each task",
+          "Ignoring early warning signs",
+          "Waiting months before checking results",
+          "Mixing unrelated tasks without notes",
         ],
         correctIndex: 0,
         explanation: "Short checklists catch mistakes early and lock in reliable habits.",
       },
       {
-        topicTag: bp.title,
-        prompt: `When something goes off track during ${bp.title}, what should you do first?`,
+        topicTag: title,
+        prompt: `When something goes off track during ${title}, what should you do first?`,
         options: [
           "Pause, identify which step deviated, and correct it calmly",
           "Abandon the entire goal permanently",
@@ -956,39 +971,148 @@ export function buildFallbackCourse(input: {
     ];
 
     return {
-      title: bp.title,
-      summary: bp.summary,
-      lessons: [
-        {
-          title: lessonTitle,
-          lessonType: idx % 2 === 0 ? "slides" : "audio",
-          estimatedMinutes: 6,
-          slides,
-          studyNotes: `${bp.title}\n\nSummary: ${bp.summary}\nFocus areas: ${bp.focus}\nAction tip: Apply one concrete step from this module within 24 hours.`,
-          poll: {
-            question: `How confident do you feel applying ${bp.title} right now?`,
-            options: [
-              "Ready to apply today",
-              "Need one more practice run",
-              "Still learning the basics",
-              "Want to teach someone else",
-            ],
-            reflectionPrompt: `Write or speak one real situation where you will use ${bp.title}.`,
-          },
-          audioScript,
-          visualPrompt: `Educational diagram illustrating ${bp.title} for ${topic}`,
-          questions,
-        },
-      ],
+      title,
+      lessonType,
+      estimatedMinutes: 6,
+      slides,
+      studyNotes: `${title}\n\nSummary: ${summary}\nFocus areas: ${focus}\nAction tip: Apply one concrete step from this lesson within 24 hours.`,
+      poll: {
+        question: `How confident do you feel applying ${title} right now?`,
+        options: [
+          "Ready to apply today",
+          "Need one more practice run",
+          "Still learning the basics",
+          "Want to teach someone else",
+        ],
+        reflectionPrompt: `Write or speak one real situation where you will use ${title}.`,
+      },
+      audioScript,
+      visualPrompt: `Educational diagram illustrating ${title} for ${topic}`,
+      questions: baseQuestions.slice(0, Math.max(1, questionCount)),
     };
-  });
+  };
 
-  const finalExam = modules.flatMap((m) => m.lessons.flatMap((l) => l.questions)).slice(0, 15);
-  while (finalExam.length < 10) {
+  // Follow the 4-Module Hybrid 11-Stage Standard Course Blueprint scaled by depth
+  const overviewBlueprints = [
+    {
+      title: `Core Concepts & Mental Model`,
+      summary: `Build a clear mental model of ${topic} and its core vocabulary.`,
+      focus: `foundational concepts, key terms, and how parts connect`,
+    },
+    {
+      title: `Essential Tools & Setup`,
+      summary: `Set up the basic tools and daily structure needed for ${topic}.`,
+      focus: `practical setup, simple tracking, and avoiding early friction`,
+    },
+    {
+      title: `Common Patterns & Frameworks`,
+      summary: `Recognize recurring patterns and frameworks used in ${topic}.`,
+      focus: `pattern recognition, flowcharts, and foundational best practices`,
+    },
+  ];
+
+  const deepDiveBlueprints = [
+    {
+      title: `Step-by-Step Daily Execution`,
+      summary: `Walk through the repeatable daily workflow for ${topic}.`,
+      focus: `daily routine, handoffs, and quality verification`,
+    },
+    {
+      title: `Worked Example & Case Study`,
+      summary: `Apply ${topic} to a realistic end-to-end worked example.`,
+      focus: `scenario walkthrough, calculations, and practical judgment`,
+    },
+    {
+      title: `Preventing Common Pitfalls`,
+      summary: `Spot warning signs early and fix the most frequent mistakes in ${topic}.`,
+      focus: `risk checks, troubleshooting, and safe recovery steps`,
+    },
+    {
+      title: `Adapting for Real-World Constraints`,
+      summary: `Tailor ${topic} to tight budgets, time limits, and local realities.`,
+      focus: `resourceful adaptation and sustainable habits`,
+    },
+    {
+      title: `Scaling & Team Coordination`,
+      summary: `Coordinate with family, peers, or staff to sustain ${topic} long term.`,
+      focus: `clear roles, review cadences, and shared accountability`,
+    },
+  ];
+
+  const modules: GeneratedModulePayload[] = [
+    {
+      title: "Orientation & Purpose",
+      summary: `Introduction, clear learning outcomes, why ${topic} matters, and a quick Purpose Check.`,
+      lessons: [
+        makeLesson(
+          `Orientation: Why ${topic} Matters`,
+          "poll",
+          `Discover what you will master in ${topic}, real-world benefits, and your personal goal.`,
+          `course scope, measurable learning outcomes, and everyday impact`,
+          "STAGE 1–3 • ORIENTATION",
+          "hero_cover",
+          3,
+        ),
+      ],
+    },
+    {
+      title: "Subject Overview",
+      summary: `Foundational mental models and core vocabulary for ${topic}.`,
+      lessons: overviewBlueprints
+        .slice(0, scaling.overviewLessons)
+        .map((bp, i) =>
+          makeLesson(
+            bp.title,
+            "slides",
+            bp.summary,
+            bp.focus,
+            `STAGE 5 • OVERVIEW ${i + 1}`,
+            i === 0 ? "process_flow" : "split_spotlight",
+            2,
+          ),
+        ),
+    },
+    {
+      title: "Deep Dive",
+      summary: `Step-by-step execution, worked examples, and applied mastery in ${topic}.`,
+      lessons: deepDiveBlueprints
+        .slice(0, scaling.deepDiveLessons)
+        .map((bp, i) =>
+          makeLesson(
+            bp.title,
+            i % 2 === 0 ? "slides" : "audio",
+            bp.summary,
+            bp.focus,
+            `STAGE 7 • DEEP DIVE ${i + 1}`,
+            i % 2 === 0 ? "split_spotlight" : "myth_vs_fact",
+            2,
+          ),
+        ),
+    },
+    {
+      title: "Review, Final Test & References",
+      summary: `One-page cheat sheet recap, readiness checklist, and verified references for ${topic}.`,
+      lessons: [
+        makeLesson(
+          `Review Cheat Sheet & References`,
+          "notes",
+          `Consolidate every takeaway from ${topic} into a printable 1-page reference before the Final Exam.`,
+          `key takeaways, readiness checklist, and trusted sources`,
+          "STAGE 9 & 11 • RECAP",
+          "cheat_sheet",
+          2,
+        ),
+      ],
+    },
+  ];
+
+  const targetFinalCount = scaling.finalExamQuestions;
+  const finalExam = modules.flatMap((m) => m.lessons.flatMap((l) => l.questions)).slice(0, targetFinalCount);
+  while (finalExam.length < targetFinalCount) {
     const num = finalExam.length + 1;
     finalExam.push({
       topicTag: "Synthesis",
-      prompt: `Review Question ${num}: Why is structured, verified practice important in ${topic}?`,
+      prompt: `Comprehensive Question ${num}: Why is structured, verified practice essential in ${topic}?`,
       options: [
         "It ensures consistent quality and measurable progress",
         "It makes tasks harder on purpose",
@@ -1002,7 +1126,7 @@ export function buildFallbackCourse(input: {
 
   return {
     title: topic.length > 72 ? topic.slice(0, 72) : topic,
-    description: `A practical ${depth}-depth course on ${topic} designed for ${input.audience?.trim() || "everyday learners"} in ${language}, featuring interactive slides, spoken lessons, quick polls, study notes, and certification.`,
+    description: `A ${depth}-depth course on ${topic} built on the 4-Module Hybrid 11-Stage Standard Template for ${audience} in ${language}, featuring narrated slides, polls, cheat sheets, weighted quizzes, and certification.`,
     category,
     difficulty: depth === "deep" ? "Intermediate" : "Beginner",
     safetyDisclaimer: inferSafetyDisclaimer(topic),

@@ -204,11 +204,11 @@ function StudioCourseEditor({ courseId }: { courseId: string }) {
             <span>{saving ? "Saving…" : "Save"}</span>
           </button>
           <Link
-            href={`/play/${encodeURIComponent(course.id)}`}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-4 text-sm font-bold text-ink"
+            href={`/play/${encodeURIComponent(course.id)}?mode=studio`}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-gold bg-gold/15 px-4 text-sm font-bold text-ink"
           >
-            <Eye className="h-4 w-4" aria-hidden />
-            <span>Preview</span>
+            <Eye className="h-4 w-4 text-gold" aria-hidden />
+            <span>Stage Studio</span>
           </Link>
           <button
             type="button"

@@ -1,4 +1,11 @@
-import type { CourseDepth, GenerationStage } from "@peebee/shared";
+import {
+  COURSE_DEPTH_SCALING,
+  DEFAULT_GRADING_POLICY,
+  STANDARD_COURSE_SKELETON,
+  type CourseDepth,
+  type CoursePreset,
+  type GenerationStage,
+} from "@peebee/shared";
 import { db, executeBatch, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { createLearnAiSuite } from "./ai/index.js";
@@ -19,6 +26,7 @@ export type GenerationJobInput = {
   audience: string;
   language: string;
   depth: CourseDepth;
+  preset?: CoursePreset;
   category?: string;
   difficulty?: string;
   includeImages: boolean;
@@ -88,18 +96,31 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     logStage("outline", "Structuring modules and lesson outline", ai.config.textProvider);
     await updateJobProgress(input.jobId, "outline", 35, "running", stageLog, providers);
 
+    const preset: CoursePreset = input.preset ?? "mobile_default";
+    const scaling = COURSE_DEPTH_SCALING[input.depth];
     const promptEnvelope = JSON.stringify({
       topic: effectiveTopic,
       audience: input.audience,
       language: input.language,
       depth: input.depth,
-      maxModules: depthModuleCount(input.depth, ai.config.maxModules),
+      preset,
+      depthScaling: scaling,
+      gradingPolicy: DEFAULT_GRADING_POLICY,
+      skeleton: STANDARD_COURSE_SKELETON.modules.map((m) => ({
+        orderIndex: m.orderIndex,
+        title: m.title,
+        stages: m.items.map((it) => it.stage),
+      })),
+      maxModules: Math.max(4, depthModuleCount(input.depth, ai.config.maxModules)),
       requirements: [
-        "Include 2 concise visual slides per lesson (heading, 3 bullets, takeaway)",
-        "Include concise natural spoken audioScript without markdown formatting",
-        "Include clear printable studyNotes",
-        "Include an interactive poll per lesson",
-        "Include 2-3 lesson quiz questions per lesson and 6-8 cumulative finalExam questions",
+        "Follow the 4-Module Hybrid 11-Stage Course Blueprint: Module 1 Orientation & Purpose (Intro, Outcomes, Why/Poll, Purpose Quiz 5%), Module 2 Foundations / Subject Overview (Overview lessons + Overview Quiz 15%), Module 3 Mastery / Deep Dive (Deep Dive lessons + Mastery Quiz 20%), Module 4 Certification (Review Cheat Sheet, Final Exam 60% with 40% floor, References & Disclaimer)",
+        `Scale lesson counts to depth=${input.depth}: ${scaling.overviewLessons} Overview lesson(s), ${scaling.deepDiveLessons} Deep Dive lesson(s), and ${scaling.finalExamQuestions} Final Exam questions`,
+        preset === "mobile_default"
+          ? "Preset mobile_default: keep Orientation tight (combined orientation card + context poll) and use crisp Teach -> Check micro-modules"
+          : "Preset strict_academic: separate Stages 1-4 clearly (Intro, Learning Objectives, Why It Matters/Poll, Purpose Check)",
+        "Include concise visual slides (heading <= 55 chars, bullets <= 85 chars, takeaway, visualPrompt) and synced captions[] with highlightIndex",
+        "Include natural spoken audioScript without markdown symbols or emojis",
+        "Include printable studyNotes and an interactive context poll",
       ],
     });
 

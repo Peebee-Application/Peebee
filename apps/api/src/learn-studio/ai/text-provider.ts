@@ -3,13 +3,41 @@ import { z } from "zod";
 import { getAiBinding, isAiConfigured } from "../../ai/binding.js";
 import { buildFallbackCourse, inferSafetyDisclaimer, toSpokenNarration, type GeneratedCoursePayload } from "./curriculum-fallback.js";
 
-const slideSchema = z.object({
-  id: z.string().default(() => crypto.randomUUID().replace(/-/g, "").slice(0, 10)),
-  heading: z.string().min(1).max(160),
-  bullets: z.array(z.string().min(1).max(400)).min(1).max(6),
-  takeaway: z.string().min(1).max(400),
-  visualPrompt: z.string().max(400).optional(),
-});
+const slideSchema = z
+  .object({
+    id: z.string().default(() => crypto.randomUUID().replace(/-/g, "").slice(0, 10)),
+    heading: z.string().min(1).max(160),
+    bullets: z.array(z.string().min(1).max(400)).min(1).max(6),
+    takeaway: z.string().min(1).max(400),
+    visualPrompt: z.string().max(400).optional(),
+    template: z
+      .enum([
+        "hero_cover",
+        "pointers_grid",
+        "process_flow",
+        "split_spotlight",
+        "stat_impact",
+        "myth_vs_fact",
+        "timeline_story",
+        "interactive_poll",
+        "scenario_quiz",
+        "cheat_sheet",
+      ])
+      .optional(),
+    tag: z.string().max(80).optional(),
+    subtitle: z.string().max(240).optional(),
+    captions: z
+      .array(
+        z.object({
+          id: z.string().default(() => crypto.randomUUID().replace(/-/g, "").slice(0, 8)),
+          text: z.string().min(1).max(300),
+          highlightIndex: z.number().int().min(0).max(10).nullable().default(null),
+          estSeconds: z.number().min(2).max(15).default(5),
+        }),
+      )
+      .optional(),
+  })
+  .passthrough();
 
 const questionSchema = z.object({
   topicTag: z.string().min(1).max(100).default("Core concept"),
@@ -119,7 +147,7 @@ export class SwappableTextProvider implements TextProvider {
 
     try {
       const system =
-        'You are an expert curriculum designer for Peebee Learn. Match the exact language of the user\'s topic prompt. Return ONLY raw valid JSON, no markdown fences, using this exact shape: { "title": string, "description": string, "category": string, "difficulty": string, "safetyDisclaimer": string, "modules": [{ "title": string, "summary": string, "lessons": [{ "title": string, "lessonType": "slides", "estimatedMinutes": 6, "slides": [{ "heading": string, "bullets": [string], "takeaway": string, "visualPrompt": string }], "studyNotes": string, "poll": { "question": string, "options": [string], "reflectionPrompt": string }, "audioScript": string, "visualPrompt": string, "questions": [{ "topicTag": string, "prompt": string, "options": [string], "correctIndex": 0, "explanation": string }] }] }], "finalExam": [{ "topicTag": string, "prompt": string, "options": [string], "correctIndex": 0, "explanation": string }] }. Never include markdown symbols (*, #, `) inside audioScript; include a brief safetyDisclaimer for health, medical, legal, or financial topics.';
+        'You are the Peebee Learn Course Architect — an expert instructional designer building zero-scroll, video-like narrated slide courses following the 4-Module Hybrid 11-Stage Standard Course Blueprint. Match the exact language of the user\'s topic prompt. STRUCTURE (4 MODULES): Module 1 Orientation & Purpose (Stages 1-4: Intro, What You\'ll Learn, Why This Matters + Poll, Purpose Check 5%); Module 2 Subject Overview (Stages 5-6: 1-3 dynamic overview lessons + Overview Quiz 15%); Module 3 Deep Dive (Stages 7-8: 2-5 dynamic applied lessons + Mastery Quiz 20%); Module 4 Review, Final Test & References (Stages 9-11: Cheat Sheet Recap, Final Exam 60% with 40% floor, References & Disclaimer). CORE RULES: (1) ZERO TEXT WALLS: headings <= 55 chars, bullets <= 85 chars; put the full warm explanation inside audioScript. (2) NATURAL SPOKEN SCRIPTS: never include markdown symbols (*, #, _, `) or emojis in audioScript. (3) SYNCED CAPTIONS: break narration into 8-16 word captions[] with highlightIndex (0-based integer or null). (4) VISUAL-FIRST: concrete photography-style visualPrompt with no embedded text + fitting template ("hero_cover", "pointers_grid", "process_flow", "split_spotlight", "stat_impact", "myth_vs_fact", "timeline_story", "cheat_sheet"). (5) Include 4-option scenario MCQs with clear explanations and a brief safetyDisclaimer for health, medical, legal, or financial topics. Return ONLY raw valid JSON, no markdown fences, using this exact shape: { "title": string, "description": string, "category": string, "difficulty": string, "safetyDisclaimer": string, "modules": [{ "title": string, "summary": string, "lessons": [{ "title": string, "lessonType": "slides", "estimatedMinutes": 6, "slides": [{ "heading": string, "template": "split_spotlight", "tag": string, "subtitle": string, "bullets": [string], "takeaway": string, "visualPrompt": string, "captions": [{ "text": string, "highlightIndex": 0, "estSeconds": 5 }] }], "studyNotes": string, "poll": { "question": string, "options": [string], "reflectionPrompt": string }, "audioScript": string, "visualPrompt": string, "questions": [{ "topicTag": string, "prompt": string, "options": [string], "correctIndex": 0, "explanation": string }] }] }], "finalExam": [{ "topicTag": string, "prompt": string, "options": [string], "correctIndex": 0, "explanation": string }] }.';
 
       const withTimeout = <R>(promise: Promise<R>, ms: number, label: string): Promise<R> =>
         Promise.race([
