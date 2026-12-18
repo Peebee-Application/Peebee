@@ -9,18 +9,23 @@
  * Only a provider answer of "successful" credits. "unknown" is treated as still pending, never as paid.
  */
 
-import { db } from "../db/client.js";
+import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { isD1Overloaded } from "../lib/d1-load.js";
+import { newId } from "../lib/ids.js";
 import { hasColumn } from "../lib/schema.js";
 import { grantCredit } from "../offers/credit.js";
 import { applyDepositBonus } from "../offers/deposit-bonus.js";
 import { planTopupFor } from "../offers/topup.js";
 import { checkPaymentStatus } from "../payments/service.js";
-import { creditWallet } from "./service.js";
 import { scheduleReceipt } from "../receipts/dispatcher.js";
 
 type Row = Record<string, unknown>;
 export type TopupResult = "pending" | "failed" | "successful";
+
+function isAtomicAbort(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return msg.includes("abort_atomic_write") || msg.includes("bad JSON path");
+}
 
 async function providerStatus(topup: Row): Promise<TopupResult> {
   const status = await checkPaymentStatus({
@@ -35,8 +40,8 @@ async function providerStatus(topup: Row): Promise<TopupResult> {
   return "pending";
 }
 
-/** A customer wallet top-up (table wallet_topups). Safe to call any number of times: only the call that flips pending to
- * successful credits the wallet. */
+/** A customer wallet top-up (table wallet_topups). Safe to call any number of times: only the call that atomically flips
+ * pending to successful credits the wallet and records the ledger entry in the same batch. */
 export async function settleCustomerTopup(topup: Row): Promise<TopupResult> {
   if (topup.status === "successful" || topup.status === "failed") return topup.status;
   const id = String(topup.id);
@@ -54,29 +59,56 @@ export async function settleCustomerTopup(topup: Row): Promise<TopupResult> {
     return "failed";
   }
 
-  // Race-guarded: a screen poll, the sweep and a webhook can arrive together, but only the one that actually flips
-  // pending to successful credits the wallet.
-  const updated = await db.execute({
-    sql: "UPDATE wallet_topups SET status = 'successful', updated_at = datetime('now') WHERE id = ? AND status = 'pending'",
-    args: [id],
-  });
-  if ((updated.rowsAffected ?? 0) > 0) {
-    const env = topup.environment === "sandbox" ? "sandbox" : "live";
-    // What the gateway took, and how much of it Peebee covers as credit (Admin → Wallet credit). With no gateway rate set up,
-    // or before migration 0148, the wallet gets the whole amount exactly as it always has.
-    const plan = (await hasColumn("wallet_topups", "gateway_fee")) ? await planTopupFor({ ...topup, user_id: userId }, env).catch(() => null) : null;
-    await creditWallet(userId, plan ? plan.cash : Number(topup.amount), {
-      type: "topup",
-      environment: env,
-      topupId: id,
-      note: plan && plan.gatewayFee > 0 ? `Wallet top-up (gateway fee ${plan.gatewayFee + plan.taxOnFee} deducted)` : "Wallet top-up",
-    });
-    if (plan) {
-      await db.execute({
-        sql: "UPDATE wallet_topups SET gateway_fee = ?, tax_on_fee = ?, fee_cover = ?, cash_credited = ? WHERE id = ?",
-        args: [plan.gatewayFee, plan.taxOnFee, plan.feeCover, plan.cash, id],
-      });
-      if (plan.feeCover > 0) await grantCredit({ userId, amount: plan.feeCover, kind: "fee_cover", env, topupId: id, expiryDays: 0, campaign: "fee_cover", note: "Fee on your top-up covered by Peebee" });
+  const env = topup.environment === "sandbox" ? "sandbox" : "live";
+  const col = env === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+  // What the gateway took, and how much of it Peebee covers as credit (Admin → Wallet credit). With no gateway rate set up,
+  // or before migration 0148, the wallet gets the whole amount exactly as it always has.
+  const hasFeeCols = await hasColumn("wallet_topups", "gateway_fee");
+  const plan = hasFeeCols ? await planTopupFor({ ...topup, user_id: userId }, env).catch(() => null) : null;
+  const cashAmount = plan ? plan.cash : Number(topup.amount);
+  const note = plan && plan.gatewayFee > 0 ? `Wallet top-up (gateway fee ${plan.gatewayFee + plan.taxOnFee} deducted)` : "Wallet top-up";
+
+  // Race-guarded & atomic: status flip, balance credit, and ledger entry commit together.
+  const statements: DbStatement[] = [
+    plan
+      ? {
+          sql: `UPDATE wallet_topups
+                SET status = 'successful', gateway_fee = ?, tax_on_fee = ?, fee_cover = ?, cash_credited = ?, updated_at = datetime('now')
+                WHERE id = ? AND status = 'pending'`,
+          args: [plan.gatewayFee, plan.taxOnFee, plan.feeCover, plan.cash, id],
+        }
+      : {
+          sql: "UPDATE wallet_topups SET status = 'successful', updated_at = datetime('now') WHERE id = ? AND status = 'pending'",
+          args: [id],
+        },
+    requireChangedRow,
+    ...(cashAmount > 0
+      ? [
+          {
+            sql: `UPDATE users SET ${col} = ${col} + ?, updated_at = datetime('now') WHERE id = ?`,
+            args: [cashAmount, userId],
+          },
+          requireChangedRow,
+          {
+            sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, order_id, topup_id, counterparty_id, note, actor_id, environment, wallet_id)
+                  SELECT ?, id, 'topup', ?, ${col}, NULL, ?, NULL, ?, NULL, ?, NULL FROM users WHERE id = ?`,
+            args: [newId("wl"), cashAmount, id, note, env, userId],
+          },
+        ]
+      : []),
+  ];
+
+  let won = false;
+  try {
+    await executeBatch(statements);
+    won = true;
+  } catch (err) {
+    if (!isAtomicAbort(err)) throw err;
+  }
+
+  if (won) {
+    if (plan && plan.feeCover > 0) {
+      await grantCredit({ userId, amount: plan.feeCover, kind: "fee_cover", env, topupId: id, expiryDays: 0, campaign: "fee_cover", note: "Fee on your top-up covered by Peebee" });
     }
     await applyDepositBonus({ userId, topupId: id, amount: Number(topup.amount), env });
     scheduleReceipt("wallet_topup", id, "successful");
@@ -84,7 +116,7 @@ export async function settleCustomerTopup(topup: Row): Promise<TopupResult> {
   return "successful";
 }
 
-/** A rider's wallet top-up (table rider_wallet_topups). Same guarantees as above. */
+/** A rider's wallet top-up (table rider_wallet_topups). Same atomic guarantees as above. */
 export async function settleRiderTopup(topup: Row): Promise<TopupResult> {
   if (topup.status === "successful" || topup.status === "failed") return topup.status;
   const id = String(topup.id);
@@ -99,16 +131,26 @@ export async function settleRiderTopup(topup: Row): Promise<TopupResult> {
     if ((failed.rowsAffected ?? 0) > 0) scheduleReceipt("rider_wallet_topup", id, "unsuccessful");
     return "failed";
   }
-  const updated = await db.execute({
-    sql: "UPDATE rider_wallet_topups SET status = 'successful', updated_at = datetime('now') WHERE id = ? AND status = 'pending'",
-    args: [id],
-  });
-  if ((updated.rowsAffected ?? 0) > 0) {
-    const balanceColumn = topup.environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
-    await db.execute({
-      sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} + ?, updated_at = datetime('now') WHERE user_id = ?`,
-      args: [Number(topup.amount), String(topup.rider_id)],
-    });
+  const balanceColumn = topup.environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+  let won = false;
+  try {
+    await executeBatch([
+      {
+        sql: "UPDATE rider_wallet_topups SET status = 'successful', updated_at = datetime('now') WHERE id = ? AND status = 'pending'",
+        args: [id],
+      },
+      requireChangedRow,
+      {
+        sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} + ?, updated_at = datetime('now') WHERE user_id = ?`,
+        args: [Number(topup.amount), String(topup.rider_id)],
+      },
+      requireChangedRow,
+    ]);
+    won = true;
+  } catch (err) {
+    if (!isAtomicAbort(err)) throw err;
+  }
+  if (won) {
     scheduleReceipt("rider_wallet_topup", id, "successful");
   }
   return "successful";

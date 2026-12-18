@@ -21,7 +21,7 @@ import { runIdempotentTransfer } from "./idempotency.js";
 import { loadLedger } from "./ledger-view.js";
 import { assertSpendSource } from "./accounts-routes.js";
 import { maskPhone } from "./mask.js";
-import { getWalletCap, resolveCustomerByIdentifier, transferWallet } from "./service.js";
+import { getTotalCustomerWalletBalance, getWalletCap, resolveCustomerByIdentifier, transferWallet } from "./service.js";
 import { settleCustomerTopup } from "./topup-settle.js";
 import { findActiveUserWithRoleById } from "../auth/roles.js";
 import { activatePersonalWallet, personalWalletIsActive, requireActivePersonalWallet } from "./personal-wallet.js";
@@ -87,17 +87,20 @@ walletRoutes.post("/wallet/topup", requireAuth, requireRole("customer"), require
   const msisdn = method === "card" ? undefined : parsed.data.msisdn;
 
   const environment = await getPlatformEnvironment();
-  const column = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
-  const [{ cap }, settings, balanceRes] = await Promise.all([
+  const [{ cap }, settings, totalBalance, pendingRes] = await Promise.all([
     getWalletCap(user.sub),
     getWalletSettings(),
-    db.execute({ sql: `SELECT ${column} as wallet_balance FROM users WHERE id = ?`, args: [user.sub] }),
+    getTotalCustomerWalletBalance(user.sub, environment),
+    db.execute({
+      sql: "SELECT COALESCE(SUM(amount), 0) as total FROM wallet_topups WHERE user_id = ? AND environment = ? AND status = 'pending'",
+      args: [user.sub, environment],
+    }),
   ]);
   if (amount > settings.maxTopup) {
     return c.json({ error: "topup_too_large", message: `A single top-up can't exceed UGX ${settings.maxTopup.toLocaleString()}` }, 400);
   }
-  const balance = Number((balanceRes.rows[0] as Row)?.wallet_balance ?? 0);
-  if (balance + amount > cap) {
+  const pendingTopups = Number((pendingRes.rows[0] as Row | undefined)?.total ?? 0);
+  if (totalBalance + pendingTopups + amount > cap) {
     return c.json(
       { error: "cap_exceeded", message: `That would put your wallet over its UGX ${cap.toLocaleString()} balance limit` },
       400,
@@ -189,7 +192,8 @@ walletRoutes.post("/wallet/transfer", requireAuth, requireRole("customer"), requ
   const target = recipientId
     ? await (async () => {
         const row = await findActiveUserWithRoleById(recipientId, "customer");
-        return row ? { id: row.id, name: row.name } : null;
+        if (!row || !(await personalWalletIsActive(row.id))) return null;
+        return { id: row.id, name: row.name };
       })()
     : await resolveCustomerByIdentifier(recipient ?? "");
   if (!target) {
@@ -204,13 +208,11 @@ walletRoutes.post("/wallet/transfer", requireAuth, requireRole("customer"), requ
   if (await walletIsFrozen(source.ownerId, fromWalletId)) return c.json(frozenBody(), 409);
 
   const environment = await getPlatformEnvironment();
-  const column = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
-  const [{ cap: recipientCap }, recipientBalanceRes] = await Promise.all([
+  const [{ cap: recipientCap }, recipientTotalBalance] = await Promise.all([
     getWalletCap(target.id),
-    db.execute({ sql: `SELECT ${column} as wallet_balance FROM users WHERE id = ?`, args: [target.id] }),
+    getTotalCustomerWalletBalance(target.id, environment),
   ]);
-  const recipientBalance = Number((recipientBalanceRes.rows[0] as Row)?.wallet_balance ?? 0);
-  if (recipientBalance + amount > recipientCap) {
+  if (recipientTotalBalance + amount > recipientCap) {
     return c.json(
       { error: "recipient_cap_exceeded", message: `That would put ${target.name}'s account over their balance limit.` },
       400,
@@ -221,7 +223,7 @@ walletRoutes.post("/wallet/transfer", requireAuth, requireRole("customer"), requ
     user.sub,
     idempotencyKey,
     "transfer",
-    { toUserId: target.id, amount, environment, note, fromWalletId: fromWalletId ?? null, toWalletId: null },
+    { fromUserId: source.ownerId, toUserId: target.id, amount, environment, note, fromWalletId: fromWalletId ?? null, toWalletId: null },
     async () => {
       const moved = await transferWallet({
         fromUserId: source.ownerId,
