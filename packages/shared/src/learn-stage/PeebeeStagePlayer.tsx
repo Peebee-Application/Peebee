@@ -529,36 +529,13 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
 
   const renderStageFrame = (isMobileSim = false) => (
     <div
-      className={`stage-container relative flex flex-col overflow-hidden rounded-[24px] border shadow-sm transition-all duration-300 ${
-        isDaylight
-          ? "bg-white border-black/10 text-[#0A0A0A]"
-          : "bg-[#161614] border-white/10 text-[#F5F5F5]"
-      } ${isMobileSim ? "w-[390px] max-w-full h-full max-h-[720px]" : "w-full h-full max-w-4xl"}`}
+      className={`stage-container relative flex flex-col overflow-hidden transition-all duration-300 ${
+        isMobileSim
+          ? `w-[390px] max-w-full h-full max-h-[720px] rounded-[24px] border ${isDaylight ? "border-black/10" : "border-white/10"}`
+          : "w-full h-full max-w-4xl"
+      }`}
     >
-      {/* Clean Segmented Progress Bar */}
-      <div className="px-3.5 pt-3 pb-1 flex items-center gap-1 shrink-0">
-        {flatSlides.map((ref, idx) => (
-          <button
-            key={ref.slideId}
-            type="button"
-            aria-label={`Jump to slide ${idx + 1}`}
-            onClick={() => navigateToSlide(ref.stageNumber, ref.slideIndex)}
-            className="flex-1 h-1.5 rounded-full overflow-hidden bg-black/10 dark:bg-white/15 transition-all"
-          >
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${
-                idx < flatIndex
-                  ? "w-full bg-[#C9A227]/65"
-                  : idx === flatIndex
-                    ? "w-full bg-[#C9A227]"
-                    : "w-0"
-              }`}
-            />
-          </button>
-        ))}
-      </div>
-
-      {/* Zero-Scroll Slide Canvas */}
+      {/* Zero-Scroll Slide Canvas (No Top Bars) */}
       <div className="relative flex-1 min-h-0 overflow-hidden">
         <SlideRenderer
           slide={currentSlide}
@@ -604,12 +581,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         />
       </div>
 
-      {/* Compact Live Caption Bar (always visible above bottom course nav) */}
-      <div
-        className={`shrink-0 border-t px-4 py-2.5 flex items-center gap-2.5 ${
-          isDaylight ? "bg-[#F7F5F0] border-black/8" : "bg-[#111110] border-white/10"
-        }`}
-      >
+      {/* Compact Live Caption Strip Directly on Background */}
+      <div className="shrink-0 px-4 py-2 flex items-center gap-2.5">
         <div className="flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
           {[0, 1, 2, 3].map((b) => (
             <span
@@ -636,241 +609,11 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   return (
     <div
       data-theme={isDaylight ? "light" : "dark"}
-      className={`h-[100dvh] w-full overflow-hidden flex flex-col select-none ${
+      className={`h-[100dvh] w-full overflow-hidden flex flex-col select-none safe-top ${
         isDaylight ? "bg-[#F5F3EE] text-[#0A0A0A]" : "bg-[#0E0E0E] text-[#F5F5F5]"
       }`}
     >
-      {/* SIMPLE, CLEAN PEEBEE HOME-STYLE HEADER */}
-      <header
-        className={`safe-top shrink-0 px-4 py-2.5 flex items-center justify-between gap-2 z-30 border-b ${
-          isDaylight ? "bg-white/95 border-black/8" : "bg-[#141414]/95 border-white/10"
-        }`}
-      >
-        <div className="min-w-0 flex-1">
-          <h1 className="text-sm sm:text-base font-extrabold truncate tracking-tight">
-            {course.title}
-          </h1>
-          <p className="text-[11px] opacity-60 truncate">
-            Stage {currentStageNumber} of 11 · {currentStage.shortTitle}
-            {isTrailerMode ? " · Trailer" : ""}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {isOwner && onSaveCourse && hasUnsavedChanges && (
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void handleSaveCourse()}
-              className="inline-flex items-center gap-1 rounded-full bg-[#1B7A4E] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{saving ? "Saving…" : "Save"}</span>
-            </button>
-          )}
-
-          {isOwner && (
-            <button
-              type="button"
-              onClick={() => {
-                const next = appMode === "studio" ? "learner" : "studio";
-                setAppMode(next);
-                setToolsOpen(next === "studio");
-              }}
-              className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                appMode === "studio"
-                  ? "bg-[#C9A227] text-[#0A0A0A]"
-                  : isDaylight
-                    ? "bg-black/5 text-[#0A0A0A]"
-                    : "bg-white/10 text-white"
-              }`}
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>{appMode === "studio" ? "Done" : "Edit"}</span>
-            </button>
-          )}
-
-          {isOwner && onOpenPublish && (
-            <button
-              type="button"
-              onClick={onOpenPublish}
-              className="inline-flex items-center gap-1 rounded-full bg-[#C9A227] px-3 py-1.5 text-xs font-bold text-[#0A0A0A]"
-            >
-              <Globe className="w-3.5 h-3.5" />
-              <span>{visibility === "private" ? "Share" : "Shared"}</span>
-            </button>
-          )}
-
-          {appMode === "studio" && (
-            <button
-              type="button"
-              onClick={() => setToolsOpen((v) => !v)}
-              aria-label="Slide tools"
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition ${
-                toolsOpen
-                  ? "bg-[#C9A227] text-[#0A0A0A]"
-                  : isDaylight
-                    ? "bg-black/5 text-[#0A0A0A]"
-                    : "bg-white/10 text-white"
-              }`}
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-            </button>
-          )}
-
-          {/* Clean Overflow Menu for Secondary Controls */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setMoreMenuOpen((v) => !v)}
-              aria-label="Course options"
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition ${
-                isDaylight ? "bg-black/5 text-[#0A0A0A]" : "bg-white/10 text-white"
-              }`}
-            >
-              <MoreHorizontal className="w-4 h-4" />
-            </button>
-
-            {moreMenuOpen && (
-              <>
-                <div className="fixed inset-0 z-40" onClick={() => setMoreMenuOpen(false)} />
-                <div
-                  className={`absolute right-0 mt-2 w-56 rounded-2xl border shadow-2xl p-1.5 z-50 text-xs space-y-0.5 ${
-                    isDaylight
-                      ? "bg-white border-black/10 text-[#0A0A0A]"
-                      : "bg-[#1A1A1A] border-white/15 text-[#F5F5F5]"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVoiceEngine((v) =>
-                        v === "browser_tts" ? "server_tts" : v === "server_tts" ? "silent" : "browser_tts",
-                      );
-                    }}
-                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      {voiceEngine === "silent" ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-[#C9A227]" />}
-                      Voice
-                    </span>
-                    <span className="opacity-65">
-                      {voiceEngine === "browser_tts" ? "Web TTS" : voiceEngine === "server_tts" ? "AI Voice" : "Silent"}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConditionMode((c) => (c === "daylight" ? "standard" : "daylight"));
-                      setMoreMenuOpen(false);
-                    }}
-                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Contrast className="w-3.5 h-3.5 text-[#C9A227]" />
-                      Theme
-                    </span>
-                    <span className="opacity-65">{isDaylight ? "Light" : "Dark"}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConditionMode((c) => (c === "data_saver" ? "standard" : "data_saver"));
-                      setMoreMenuOpen(false);
-                    }}
-                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <WifiOff className="w-3.5 h-3.5 text-[#C9A227]" />
-                      Data Saver
-                    </span>
-                    <span className="opacity-65">{conditionMode === "data_saver" ? "On" : "Off"}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      replaySlide();
-                      setMoreMenuOpen(false);
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 text-[#C9A227]" />
-                    Replay slide
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreMenuOpen(false);
-                      setShareModalOpen(true);
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
-                  >
-                    <Share2 className="w-3.5 h-3.5 text-[#C9A227]" />
-                    Share link &amp; Offline
-                  </button>
-
-                  {/* Desktop viewport simulator */}
-                  <div className="hidden lg:block pt-1 mt-1 border-t border-black/10 dark:border-white/10">
-                    <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider opacity-50">
-                      Preview Frame
-                    </div>
-                    <div className="flex gap-1 px-2 pb-1">
-                      {(
-                        [
-                          { id: "mobile", icon: Smartphone, label: "390px" },
-                          { id: "desktop", icon: Monitor, label: "Full" },
-                          { id: "compare", icon: Columns2, label: "Split" },
-                        ] as const
-                      ).map(({ id, icon: Icon, label }) => (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => {
-                            setViewLayout(id);
-                            setMoreMenuOpen(false);
-                          }}
-                          className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold ${
-                            viewLayout === id ? "bg-[#C9A227] text-[#0A0A0A]" : "bg-black/5 dark:bg-white/10"
-                          }`}
-                        >
-                          <Icon className="w-3 h-3" />
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {appMode === "studio" && (
-                    <div className="pt-1 mt-1 border-t border-black/10 dark:border-white/10">
-                      <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider opacity-50 flex items-center gap-1">
-                        <Sparkles className="w-3 h-3" /> State Simulator
-                      </div>
-                      <button type="button" onClick={() => simulateState("poll")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10">
-                        Stage 3 Poll
-                      </button>
-                      <button type="button" onClick={() => simulateState("remediation")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10">
-                        Quiz Remediation
-                      </button>
-                      <button type="button" onClick={() => simulateState("fail_floor")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-rose-500">
-                        Fail (&lt;40% Floor)
-                      </button>
-                      <button type="button" onClick={() => simulateState("distinction")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-emerald-600 dark:text-emerald-400">
-                        Distinction Certificate
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* MAIN STAGE BODY */}
+      {/* MAIN STAGE BODY (No top navigation bar — pure content on background) */}
       <div className="flex-1 min-h-0 flex relative overflow-hidden">
         {lessonsOpen && (
           <aside className="hidden lg:block w-64 shrink-0 h-full">
@@ -894,7 +637,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           </aside>
         )}
 
-        <main className="flex-1 min-w-0 h-full px-3 pt-2.5 pb-2 flex items-center justify-center gap-4 overflow-hidden">
+        <main className="flex-1 min-w-0 h-full flex items-center justify-center gap-4 overflow-hidden">
           {viewLayout === "compare" ? (
             <>
               <div className="flex-1 min-w-0 h-full flex items-center justify-center">{renderStageFrame(false)}</div>
@@ -994,44 +737,48 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         )}
       </div>
 
-      {/* INTEGRATED PEEBEE HOME-STYLE FLOATING BLACK & GOLD COURSE BOTTOM NAVIGATION */}
+      {/* STANDARD PEEBEE BOTTOM NAVIGATION (Equal to Customer/Home BottomNav: 78px height, 26px radius, 62px anchor, 20px gold track) */}
       <nav
         aria-label="Course navigation"
-        className="safe-bottom shrink-0 px-3 pb-3 pt-1 flex justify-center z-30"
+        className="safe-bottom shrink-0 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-1 flex justify-center z-30"
       >
-        <div className="w-full max-w-md rounded-full bg-[#111111] border border-white/10 p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.35)] flex items-center gap-1.5">
-          {/* Left Back Pill — matches Peebee Home `<` button */}
-          <Link
-            href={backHref}
-            aria-label="Back to Learn"
-            className="h-12 w-12 shrink-0 rounded-full flex items-center justify-center text-white hover:bg-white/10 active:scale-95 transition"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </Link>
+        <div className="w-full max-w-[540px] h-[78px] p-[6px] rounded-[26px] bg-[#0A0A0A] shadow-[0_12px_32px_-4px_rgba(10,10,10,0.28),0_4px_12px_rgba(10,10,10,0.14)] flex items-stretch">
+          {/* Left Back Anchor — identical 62px slot to Peebee BottomNav */}
+          <div className="w-[62px] flex-[0_0_62px] pr-[5px]">
+            <Link
+              href={backHref}
+              aria-label="Back to Learn"
+              className="flex w-full h-full flex-col items-center justify-center rounded-[20px] text-white hover:bg-white/10 active:scale-95 transition"
+            >
+              <ChevronLeft className="w-[26px] h-[26px]" strokeWidth={2.4} />
+            </Link>
+          </div>
 
-          {/* Right Gold Pill Bar — Course Navigation Controls */}
-          <div className="flex-1 rounded-full bg-[#C9A227] text-[#0A0A0A] grid grid-cols-4 items-center px-1 py-1">
+          {/* Right Gold Menu Track — identical 20px radius & 11px 900-weight Peebee BottomNav items */}
+          <div className="flex-1 min-w-0 rounded-[20px] bg-[#C9A227] overflow-hidden grid grid-cols-4 py-[3px]">
             <button
               type="button"
               disabled={flatIndex <= 0}
               onClick={goPrev}
-              className="flex flex-col items-center justify-center gap-0.5 py-1 rounded-full active:scale-95 transition disabled:opacity-35"
+              className="flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] hover:bg-white/15 active:scale-95 transition disabled:opacity-40"
             >
-              <ChevronLeft className="w-5 h-5 stroke-[2.4]" />
-              <span className="text-[11px] font-extrabold leading-none">Prev</span>
+              <ChevronLeft className="w-[26px] h-[26px]" strokeWidth={2.5} />
+              <span className="text-[11px] leading-[1.2] font-black">Prev</span>
             </button>
 
             <button
               type="button"
               onClick={() => setIsPlaying((v) => !v)}
-              className="flex flex-col items-center justify-center gap-0.5 py-1 rounded-full active:scale-95 transition"
+              className={`flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] active:scale-95 transition ${
+                isPlaying ? "bg-[#E0B93D]" : "hover:bg-white/15"
+              }`}
             >
               {isPlaying ? (
-                <Pause className="w-5 h-5 stroke-[2.4]" />
+                <Pause className="w-[26px] h-[26px]" strokeWidth={2.5} />
               ) : (
-                <Play className="w-5 h-5 stroke-[2.4] fill-current" />
+                <Play className="w-[26px] h-[26px] fill-current" strokeWidth={2.2} />
               )}
-              <span className="text-[11px] font-extrabold leading-none">
+              <span className="text-[11px] leading-[1.2] font-black">
                 {isPlaying ? "Pause" : "Play"}
               </span>
             </button>
@@ -1039,29 +786,31 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
             <button
               type="button"
               onClick={() => setLessonsOpen((v) => !v)}
-              className="flex flex-col items-center justify-center gap-0.5 py-1 rounded-full active:scale-95 transition"
+              className={`flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] active:scale-95 transition ${
+                lessonsOpen ? "bg-[#E0B93D]" : "hover:bg-white/15"
+              }`}
             >
-              <List className="w-5 h-5 stroke-[2.4]" />
-              <span className="text-[11px] font-extrabold leading-none">Stages</span>
+              <List className="w-[26px] h-[26px]" strokeWidth={2.5} />
+              <span className="text-[11px] leading-[1.2] font-black">Stages</span>
             </button>
 
             {isLastSlide && examHref ? (
               <Link
                 href={examHref}
-                className="flex flex-col items-center justify-center gap-0.5 py-1 rounded-full active:scale-95 transition"
+                className="flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] hover:bg-white/15 active:scale-95 transition"
               >
-                <Award className="w-5 h-5 stroke-[2.4]" />
-                <span className="text-[11px] font-extrabold leading-none">Exam</span>
+                <Award className="w-[26px] h-[26px]" strokeWidth={2.5} />
+                <span className="text-[11px] leading-[1.2] font-black">Exam</span>
               </Link>
             ) : (
               <button
                 type="button"
                 disabled={isLastSlide}
                 onClick={goNext}
-                className="flex flex-col items-center justify-center gap-0.5 py-1 rounded-full active:scale-95 transition disabled:opacity-35"
+                className="flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] hover:bg-white/15 active:scale-95 transition disabled:opacity-40"
               >
-                <ChevronRight className="w-5 h-5 stroke-[2.4]" />
-                <span className="text-[11px] font-extrabold leading-none">Next</span>
+                <ChevronRight className="w-[26px] h-[26px]" strokeWidth={2.5} />
+                <span className="text-[11px] leading-[1.2] font-black">Next</span>
               </button>
             )}
           </div>
