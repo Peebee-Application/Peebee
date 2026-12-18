@@ -418,7 +418,9 @@ authed.get("/courses", async (c) => {
 
   const [createdRes, enrolledRes] = await Promise.all([
     db.execute({
-      sql: `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
+      sql: `SELECT c.*,
+              COALESCE(NULLIF(c.cover_image_url, ''), (SELECT l.media_url FROM learn_lessons l WHERE l.course_id = c.id AND l.media_url IS NOT NULL AND l.media_url != '' ORDER BY l.order_index ASC LIMIT 1)) AS cover_image_url,
+              u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
               (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,
               (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id) AS lesson_count
             FROM learn_courses c
@@ -429,7 +431,9 @@ authed.get("/courses", async (c) => {
       args: [user.sub],
     }),
     db.execute({
-      sql: `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
+      sql: `SELECT c.*,
+              COALESCE(NULLIF(c.cover_image_url, ''), (SELECT l.media_url FROM learn_lessons l WHERE l.course_id = c.id AND l.media_url IS NOT NULL AND l.media_url != '' ORDER BY l.order_index ASC LIMIT 1)) AS cover_image_url,
+              u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
               e.progress_pct, 1 AS enrolled, e.has_paid_course, e.has_paid_certificate,
               (SELECT cert.verification_code FROM learn_certificates cert WHERE cert.enrollment_id = e.id LIMIT 1) AS certificate_code,
               (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,

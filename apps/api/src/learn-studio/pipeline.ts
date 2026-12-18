@@ -290,6 +290,29 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       await Promise.allSettled(mediaTasks);
     }
 
+    // Guarantee the course card thumbnail uses the first image created by the course
+    if (!coverImageUrl) {
+      for (const mod of preparedModules) {
+        for (const les of mod.lessons) {
+          if (les.mediaUrl) {
+            coverImageUrl = les.mediaUrl;
+            coverProvider = les.mediaProvider;
+            break;
+          }
+          for (const sl of les.rawContent.slides) {
+            const tileImg = (sl.items as Array<{ imageUrl?: string }> | undefined)?.find((it) => it.imageUrl)?.imageUrl;
+            if (tileImg) {
+              coverImageUrl = tileImg;
+              coverProvider = "tile-photo";
+              break;
+            }
+          }
+          if (coverImageUrl) break;
+        }
+        if (coverImageUrl) break;
+      }
+    }
+
     // Stage 3: 4-Tier Audio Narration Rendering (time-bounded so course creation stays fast)
     if (input.includeAudio) {
       logStage("audio", "Rendering spoken lesson narration via 4-tier TTS pipeline", ai.config.ttsPrimary);

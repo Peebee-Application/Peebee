@@ -175,12 +175,26 @@ export function MyCoursesLibrary({
               createdCourses.some((c) => c.id === course.id);
             const isBusy = busyId === course.id;
             const isArchived = course.status === "draft";
+            const thumbUrl = api.learnStudioMediaUrl(course.coverImageUrl);
 
             return (
               <div
                 key={course.id}
-                className={`${cardCls} flex flex-col justify-between gap-3 p-4 transition hover:border-gold`}
+                className={`${cardCls} flex flex-col justify-between overflow-hidden transition hover:border-gold`}
               >
+                {thumbUrl && (
+                  <Link href={`/play/${encodeURIComponent(course.id)}`} className="relative block aspect-[16/10] w-full overflow-hidden bg-[rgb(var(--surface-muted))]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={thumbUrl}
+                      alt={course.title}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.03]"
+                    />
+                  </Link>
+                )}
+
+                <div className="flex flex-1 flex-col justify-between gap-3 p-4">
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -316,6 +330,7 @@ export function MyCoursesLibrary({
                       )}
                     </>
                   )}
+                </div>
                 </div>
               </div>
             );

@@ -260,7 +260,12 @@ export class FourTierTTSService implements TTSService {
         ];
         for (const attempt of cfAttempts) {
           try {
-            const out = (await ai.run(attempt.model, attempt.args)) as
+            const out = (await Promise.race([
+              ai.run(attempt.model, attempt.args),
+              new Promise<never>((_, reject) => {
+                setTimeout(() => reject(new Error(`CF TTS timed out (${attempt.model})`)), 10_000);
+              }),
+            ])) as
               | Uint8Array
               | ArrayBuffer
               | ReadableStream

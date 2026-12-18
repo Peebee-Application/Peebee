@@ -312,6 +312,29 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     }
   };
 
+  // Pre-warm Cue #0 as soon as a slide appears so clicking Play starts with ~0ms wait
+  useEffect(() => {
+    if (voiceEngine !== "server_tts" || !currentSlide?.captions?.length) return;
+    const firstCue = currentSlide.captions[0];
+    if (!firstCue?.text) return;
+    const key = `${language}:${firstCue.text}`;
+    if (ttsCacheRef.current.has(key)) return;
+    let alive = true;
+    api
+      .learnStudioSynthesizeTts({ text: firstCue.text, lang: language, lessonId: currentSlide.lessonId })
+      .then((res) => {
+        if (!alive) return;
+        const resolved = api.learnStudioMediaUrl(res.audioUrl);
+        if (resolved && !res.fallbackToBrowser) {
+          ttsCacheRef.current.set(key, resolved);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [api, currentSlide, language, voiceEngine]);
+
   // Synced caption + audio playback engine
   useEffect(() => {
     if (!isPlaying || !currentSlide) {
@@ -374,19 +397,21 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     } else if (voiceEngine === "server_tts") {
       const cacheKey = `${language}:${cue.text}`;
       const prefetchNext = () => {
-        const nextCue = cues[activeCueIndex + 1];
-        if (!nextCue) return;
-        const nextKey = `${language}:${nextCue.text}`;
-        if (ttsCacheRef.current.has(nextKey)) return;
-        api
-          .learnStudioSynthesizeTts({ text: nextCue.text, lang: language, lessonId: currentSlide.lessonId })
-          .then((res) => {
-            const resolved = api.learnStudioMediaUrl(res.audioUrl);
-            if (resolved && !res.fallbackToBrowser) {
-              ttsCacheRef.current.set(nextKey, resolved);
-            }
-          })
-          .catch(() => undefined);
+        for (const offset of [1, 2]) {
+          const nextCue = cues[activeCueIndex + offset];
+          if (!nextCue) continue;
+          const nextKey = `${language}:${nextCue.text}`;
+          if (ttsCacheRef.current.has(nextKey)) continue;
+          api
+            .learnStudioSynthesizeTts({ text: nextCue.text, lang: language, lessonId: currentSlide.lessonId })
+            .then((res) => {
+              const resolved = api.learnStudioMediaUrl(res.audioUrl);
+              if (resolved && !res.fallbackToBrowser) {
+                ttsCacheRef.current.set(nextKey, resolved);
+              }
+            })
+            .catch(() => undefined);
+        }
       };
 
       const playUrl = (url: string) => {

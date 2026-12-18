@@ -572,12 +572,19 @@ export function LearnOneFormStudio({
           <div className="space-y-2">
             {courses.map((c) => {
               const pct = Math.min(100, Math.max(0, Math.round(c.progressPct ?? 0)));
+              const thumbUrl = api.learnStudioMediaUrl(c.coverImageUrl);
               return (
                 <Link
                   key={c.id}
                   href={playHref(c.id)}
                   className={`${cardCls} flex items-center justify-between gap-3 px-4 py-3.5 transition hover:border-gold`}
                 >
+                  {thumbUrl && (
+                    <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={thumbUrl} alt={c.title} loading="lazy" className="h-full w-full object-cover" />
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <p className="truncate text-base font-bold text-ink">{c.title}</p>
                     <p className="text-xs text-ink-500">
