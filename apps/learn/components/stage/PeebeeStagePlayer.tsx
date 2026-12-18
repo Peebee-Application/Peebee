@@ -857,14 +857,28 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         </div>
       </header>
 
-      {/* ROUNDED-TOP COURSE BODY SPACE RISING UNDER HEADER */}
+      {/* ROUNDED-TOP COURSE BODY SPACE RISING UNDER HEADER WITH AMBIENT GOLDEN BLOB */}
       <div
-        className={`flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[28px] transition-colors ${
+        className={`relative flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[28px] transition-colors ${
           isDaylight ? "bg-[#F5F3EE] text-[#0A0A0A]" : "bg-[#0E0E0E] text-[#F5F5F5]"
         }`}
       >
+        {/* Soft Ambient Golden Blob in Course Background */}
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute -top-20 -right-16 w-80 h-80 rounded-full blur-3xl ${
+            isDaylight ? "bg-[#C9A227]/25" : "bg-[#C9A227]/18"
+          }`}
+        />
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute bottom-20 -left-20 w-64 h-64 rounded-full blur-3xl ${
+            isDaylight ? "bg-[#E0B93D]/20" : "bg-[#C9A227]/10"
+          }`}
+        />
+
       {/* MAIN STAGE BODY (Pure cardless content on background) */}
-      <div className="flex-1 min-h-0 flex relative overflow-hidden pt-2">
+      <div className="flex-1 min-h-0 flex relative z-10 overflow-hidden pt-2">
         {lessonsOpen && (
           <aside className="hidden lg:block w-64 shrink-0 h-full">
             <LeftStageRail
