@@ -234,14 +234,6 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
       <div className={`text-[11px] font-semibold tracking-wide ${tokens.accentText} mb-0.5`}>
         {slide.tag}
       </div>
-      <h2
-        style={{ textWrap: 'balance' }}
-        className={`font-display font-bold tracking-tight ${tokens.headingText} ${
-          compact ? 'cq-title-lg' : 'cq-title-xl'
-        }`}
-      >
-        {slide.title}
-      </h2>
       {slide.subtitle && !compact && (
         <p className={`cq-subtitle ${tokens.mutedText} mt-0.5 max-w-xl line-clamp-1`}>
           {slide.subtitle}
