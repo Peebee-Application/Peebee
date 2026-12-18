@@ -618,18 +618,12 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   return (
     <div
       data-theme={isDaylight ? "light" : "dark"}
-      className={`h-[100dvh] w-full overflow-hidden flex flex-col select-none safe-top ${
-        isDaylight ? "bg-[#F5F3EE] text-[#0A0A0A]" : "bg-[#0E0E0E] text-[#F5F5F5]"
+      className={`h-[100dvh] w-full overflow-hidden flex flex-col select-none safe-top transition-colors ${
+        isDaylight ? "bg-[#C9A227] text-[#0A0A0A]" : "bg-[#222222] text-[#F5F5F5]"
       }`}
     >
       {/* MINIMAL LEARN HEADER: Golden in Light mode, Grayer in Dark mode */}
-      <header
-        className={`shrink-0 px-4 py-3 flex items-center justify-between gap-3 z-30 transition-colors ${
-          isDaylight
-            ? "bg-[#C9A227] text-[#0A0A0A]"
-            : "bg-[#222222] text-[#F5F5F5] border-b border-white/10"
-        }`}
-      >
+      <header className="shrink-0 px-4 pt-2.5 pb-3.5 flex items-center justify-between gap-3 z-30">
         <div className="min-w-0 flex-1">
           <p className={`text-[11px] font-semibold truncate ${isDaylight ? "text-[#0A0A0A]/75" : "text-[#BDBDBD]"}`}>
             {course.title}
@@ -863,8 +857,14 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         </div>
       </header>
 
+      {/* ROUNDED-TOP COURSE BODY SPACE RISING UNDER HEADER */}
+      <div
+        className={`flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[28px] transition-colors ${
+          isDaylight ? "bg-[#F5F3EE] text-[#0A0A0A]" : "bg-[#0E0E0E] text-[#F5F5F5]"
+        }`}
+      >
       {/* MAIN STAGE BODY (Pure cardless content on background) */}
-      <div className="flex-1 min-h-0 flex relative overflow-hidden">
+      <div className="flex-1 min-h-0 flex relative overflow-hidden pt-2">
         {lessonsOpen && (
           <aside className="hidden lg:block w-64 shrink-0 h-full">
             <LeftStageRail
@@ -1064,6 +1064,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           </div>
         </div>
       </nav>
+      </div>
 
       {/* Toast Notification */}
       {toastMessage && (
