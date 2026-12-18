@@ -1,7 +1,8 @@
 "use client";
 
-import { EDUCATION_STREAMS, type EducationStream, type FeeInvoice, type LearnEnrollment, type LearnerBadge, type LearnerLesson, type TvDevice } from "@peebee/shared";
+import { EDUCATION_STREAMS, type EducationStream, type FeeInvoice, type LearnEnrollment, type LearnStudioCourseSummary, type LearnerBadge, type LearnerLesson, type TvDevice } from "@peebee/shared";
 import { LearnOneFormModal } from "@peebee/shared/learn-one-form-studio";
+import { SharedMyCoursesLibrary } from "@peebee/shared/my-courses-library";
 import { LearnThumb } from "@peebee/shared/learn-thumb";
 import {
   ArrowRight,
@@ -292,6 +293,27 @@ function LearnHome() {
   const [hero, setHero] = useState<Hero | null>(null);
   const [hello, setHello] = useState("Learn");
   const [createOpen, setCreateOpen] = useState(false);
+  const [aiCreatedCourses, setAiCreatedCourses] = useState<LearnStudioCourseSummary[]>([]);
+  const [aiEnrolledCourses, setAiEnrolledCourses] = useState<LearnStudioCourseSummary[]>([]);
+
+  const reloadAiCourses = useCallback(async () => {
+    try {
+      const res = await api.learnStudioMyCourses();
+      setAiCreatedCourses(res.created);
+      setAiEnrolledCourses(res.enrolled);
+    } catch {
+      /* signed out or offline */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setAiCreatedCourses([]);
+      setAiEnrolledCourses([]);
+      return;
+    }
+    void reloadAiCourses();
+  }, [user, reloadAiCourses]);
 
   const searchParams = useSearchParams();
   const asked = searchParams.get("stream");
@@ -585,6 +607,20 @@ function LearnHome() {
               </span>
             </button>
           </section>
+
+          {(aiCreatedCourses.length > 0 || aiEnrolledCourses.length > 0) && (
+            <section className="ln-section">
+              <SharedMyCoursesLibrary
+                api={api}
+                createdCourses={aiCreatedCourses}
+                enrolledCourses={aiEnrolledCourses}
+                currentUserId={user?.id}
+                playHref={(id) => `/learn/play/${encodeURIComponent(id)}`}
+                shareBasePath="/learn/play"
+                onRefresh={reloadAiCourses}
+              />
+            </section>
+          )}
 
           <section aria-labelledby="levels-h" className="ln-section">
             <div className="ln-section-head">
