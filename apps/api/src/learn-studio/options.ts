@@ -54,14 +54,20 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
     label: "Course generation LLM (AI_TEXT_PROVIDER)",
     description:
       "Open-source-first LLM used for curriculum structuring, lessons, slides, quizzes, and exams. Environment variable AI_TEXT_PROVIDER overrides this when set.",
-    default: "cf-llama-3.3-70b",
+    default: "gemini-2.5-flash",
     options: [
+      {
+        value: "gemini-2.5-flash",
+        label: "Gemini 2.5 Flash (Google AI Key Pool)",
+        built: true,
+        recommended: true,
+        hint: "Uses Peebee Admin Google AI keys (learn_generation / shared pool) or GEMINI_API_KEY for NotebookLM-grade courses.",
+      },
       {
         value: "cf-llama-3.3-70b",
         label: "Llama 3.3 70B (Cloudflare Workers AI)",
         built: true,
-        recommended: true,
-        hint: "Open-source default via Workers AI binding (falls back cleanly to deterministic mock in local dev).",
+        hint: "Open-source fallback via Workers AI binding.",
       },
       {
         value: "cf-qwen-2.5-72b",

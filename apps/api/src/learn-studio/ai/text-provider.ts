@@ -1,6 +1,8 @@
 import type { TextProvider } from "@peebee/shared";
 import { z } from "zod";
 import { getAiBinding, isAiConfigured } from "../../ai/binding.js";
+import { withFeatureKey } from "../../ai/features.js";
+import { GeminiApiError } from "../../speech/ai-keys.js";
 import {
   buildFallbackCourse,
   inferSafetyDisclaimer,
@@ -8,6 +10,8 @@ import {
   type GeneratedCoursePayload,
 } from "./curriculum-fallback.js";
 import { researchTopicForCourse, type ResearchDossier } from "./research.js";
+
+const GEMINI_COURSE_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"] as const;
 
 const slideSchema = z
   .object({
@@ -349,31 +353,68 @@ export class SwappableTextProvider implements TextProvider {
         }),
       ]);
 
-    // Optional Gemini 2.5 Flash support when GEMINI_API_KEY is configured and selected
-    if ((this.name === "gemini" || this.name === "gemini-2.5-flash") && process.env.GEMINI_API_KEY) {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(45_000),
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: system }] },
-            contents: [{ role: "user", parts: [{ text: userMessage }] }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              temperature: 0.7,
-              maxOutputTokens: maxTokens,
-            },
-          }),
-        },
-      );
-      if (res.ok) {
-        const data = (await res.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        return data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+    // Primary: Google Gemini via Peebee's Admin AI Key Pool (learn_generation / shared) + GEMINI_API_KEY env fallback
+    if (this.name === "gemini" || this.name === "gemini-2.5-flash") {
+      for (const candidateModel of GEMINI_COURSE_MODELS) {
+        try {
+          const text = await withFeatureKey("learn_generation", candidateModel, async (apiKey) => {
+            const res = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent`,
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "x-goog-api-key": apiKey,
+                },
+                signal: AbortSignal.timeout(45_000),
+                body: JSON.stringify({
+                  systemInstruction: { parts: [{ text: system }] },
+                  contents: [{ role: "user", parts: [{ text: userMessage }] }],
+                  generationConfig: {
+                    responseMimeType: "application/json",
+                    temperature: 0.7,
+                    maxOutputTokens: Math.max(maxTokens, 8192),
+                  },
+                }),
+              },
+            );
+            if (!res.ok) {
+              const errBody = await res.text().catch(() => "");
+              throw new GeminiApiError(res.status, errBody, `learn course generation (${candidateModel})`);
+            }
+            const data = (await res.json()) as {
+              candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+            };
+            return data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+          });
+          if (text) return text;
+        } catch (err) {
+          console.warn(`Learn Studio Gemini (${candidateModel}) failed, trying next model:`, err);
+        }
       }
+
+      // If no Gemini key is available or all Gemini models fail, fall through to Cloudflare Llama 3.3 70B
+      if (isAiConfigured()) {
+        const ai = getAiBinding();
+        const res = (await withTimeout(
+          ai.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+            messages: [
+              { role: "system", content: system },
+              { role: "user", content: userMessage },
+            ],
+            max_tokens: maxTokens,
+            temperature: 0.65,
+          }),
+          42_000,
+          "Workers AI Llama 3.3 fallback",
+        )) as { response?: unknown };
+        return typeof res.response === "string"
+          ? res.response
+          : res.response
+            ? JSON.stringify(res.response)
+            : "";
+      }
+      return "";
     }
 
     if (this.name === "cf-llama-3.3-70b" || this.name === "cf-qwen-2.5-72b") {

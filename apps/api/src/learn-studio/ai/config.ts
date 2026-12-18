@@ -24,7 +24,7 @@ export async function getLearnStudioOptions(): Promise<LearnStudioResolvedConfig
   const opts = await getOptions(LEARN_STUDIO_OPTIONS.map((o) => o.key));
 
   // Environment variables override admin selections for 1-line provider swaps without code changes.
-  const textProvider = (process.env.AI_TEXT_PROVIDER || String(opts.learn_studio_text_provider || "cf-llama-3.3-70b")).trim();
+  const textProvider = (process.env.AI_TEXT_PROVIDER || String(opts.learn_studio_text_provider || "gemini-2.5-flash")).trim();
   const imageProvider = (process.env.AI_IMAGE_PROVIDER || String(opts.learn_studio_image_provider || "cf-flux-schnell")).trim();
   const videoProvider = (process.env.AI_VIDEO_PROVIDER || String(opts.learn_studio_video_provider || "disabled")).trim();
   const ttsPrimary = (process.env.AI_TTS_PRIMARY || String(opts.learn_studio_tts_primary || "kokoro-onnx")).trim();
