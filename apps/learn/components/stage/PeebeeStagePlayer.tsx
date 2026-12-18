@@ -857,23 +857,23 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         </div>
       </header>
 
-      {/* ROUNDED-TOP COURSE BODY SPACE RISING UNDER HEADER WITH AMBIENT GOLDEN BLOB */}
+      {/* ROUNDED-TOP COURSE BODY SPACE RISING UNDER HEADER (SOLID TOP EDGE + AMBIENT GOLDEN BLOB BELOW) */}
       <div
         className={`relative flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[28px] transition-colors ${
-          isDaylight ? "bg-[#F5F3EE] text-[#0A0A0A]" : "bg-[#0E0E0E] text-[#F5F5F5]"
+          isDaylight ? "bg-[#F7F3EE] text-[#0A0A0A]" : "bg-[#0E0E0E] text-[#F5F5F5]"
         }`}
       >
-        {/* Soft Ambient Golden Blob in Course Background */}
+        {/* Soft Ambient Golden Blob positioned away from the solid top edge */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute -top-20 -right-16 w-80 h-80 rounded-full blur-3xl ${
-            isDaylight ? "bg-[#C9A227]/25" : "bg-[#C9A227]/18"
+          className={`pointer-events-none absolute bottom-16 -right-16 w-72 h-72 rounded-full blur-3xl ${
+            isDaylight ? "bg-[#C9A227]/20" : "bg-[#C9A227]/14"
           }`}
         />
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute bottom-20 -left-20 w-64 h-64 rounded-full blur-3xl ${
-            isDaylight ? "bg-[#E0B93D]/20" : "bg-[#C9A227]/10"
+          className={`pointer-events-none absolute bottom-28 -left-20 w-56 h-56 rounded-full blur-3xl ${
+            isDaylight ? "bg-[#E0B93D]/15" : "bg-[#C9A227]/10"
           }`}
         />
 
