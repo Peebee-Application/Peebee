@@ -12,7 +12,7 @@ import {
   Globe,
   List,
   Monitor,
-  MoreHorizontal,
+  MoreVertical,
   Pause,
   Play,
   RotateCcw,
@@ -622,7 +622,242 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         isDaylight ? "bg-[#F5F3EE] text-[#0A0A0A]" : "bg-[#0E0E0E] text-[#F5F5F5]"
       }`}
     >
-      {/* MAIN STAGE BODY (No top navigation bar — pure content on background) */}
+      {/* MINIMAL LEARN HEADER: Course subtitle on top, Bold current lesson below, Share + Kebab on right */}
+      <header className="shrink-0 px-4 py-3 flex items-center justify-between gap-3 z-30">
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-semibold truncate opacity-65">
+            {course.title}
+          </p>
+          <h1 className="text-base sm:text-lg font-extrabold truncate leading-tight mt-0.5 tracking-tight">
+            {currentSlide.title || currentStage.title}
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {isOwner && onSaveCourse && hasUnsavedChanges && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSaveCourse()}
+              className="inline-flex items-center gap-1 rounded-full bg-[#1B7A4E] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50 mr-1"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{saving ? "Saving…" : "Save"}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            aria-label="Share course"
+            onClick={() => (isOwner && onOpenPublish ? onOpenPublish() : setShareModalOpen(true))}
+            className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition ${
+              isDaylight ? "hover:bg-black/5 text-[#0A0A0A]" : "hover:bg-white/10 text-[#F5F5F5]"
+            }`}
+          >
+            <Share2 className="w-5 h-5" strokeWidth={2.1} />
+          </button>
+
+          {/* Kebab Menu for Extended Options */}
+          <div className="relative">
+            <button
+              type="button"
+              aria-label="Extended options"
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition ${
+                isDaylight ? "hover:bg-black/5 text-[#0A0A0A]" : "hover:bg-white/10 text-[#F5F5F5]"
+              }`}
+            >
+              <MoreVertical className="w-5 h-5" strokeWidth={2.2} />
+            </button>
+
+            {moreMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setMoreMenuOpen(false)} />
+                <div
+                  className={`absolute right-0 mt-1.5 w-60 rounded-2xl border shadow-2xl p-1.5 z-50 text-xs space-y-0.5 ${
+                    isDaylight
+                      ? "bg-white border-black/10 text-[#0A0A0A]"
+                      : "bg-[#1A1A1A] border-white/15 text-[#F5F5F5]"
+                  }`}
+                >
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = appMode === "studio" ? "learner" : "studio";
+                        setAppMode(next);
+                        setToolsOpen(next === "studio");
+                        setMoreMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Edit3 className="w-3.5 h-3.5 text-[#C9A227]" />
+                        {appMode === "studio" ? "Exit Studio Editor" : "Edit Slide (Studio)"}
+                      </span>
+                    </button>
+                  )}
+
+                  {appMode === "studio" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsOpen((v) => !v);
+                        setMoreMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-[#C9A227]" />
+                      Slide Inspector Tools
+                    </button>
+                  )}
+
+                  {isOwner && onOpenPublish && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        onOpenPublish();
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Globe className="w-3.5 h-3.5 text-[#C9A227]" />
+                        Publish &amp; Visibility
+                      </span>
+                      <span className="opacity-65 capitalize">{visibility}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVoiceEngine((v) =>
+                        v === "browser_tts" ? "server_tts" : v === "server_tts" ? "silent" : "browser_tts",
+                      );
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {voiceEngine === "silent" ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-[#C9A227]" />}
+                      Voice
+                    </span>
+                    <span className="opacity-65">
+                      {voiceEngine === "browser_tts" ? "Web TTS" : voiceEngine === "server_tts" ? "AI Voice" : "Silent"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConditionMode((c) => (c === "daylight" ? "standard" : "daylight"));
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Contrast className="w-3.5 h-3.5 text-[#C9A227]" />
+                      Appearance
+                    </span>
+                    <span className="opacity-65">{isDaylight ? "Light" : "Dark"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConditionMode((c) => (c === "data_saver" ? "standard" : "data_saver"));
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <WifiOff className="w-3.5 h-3.5 text-[#C9A227]" />
+                      Data Saver
+                    </span>
+                    <span className="opacity-65">{conditionMode === "data_saver" ? "On" : "Off"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      replaySlide();
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-[#C9A227]" />
+                    Replay lesson slide
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setShareModalOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-[#C9A227]" />
+                    Preview link &amp; Offline
+                  </button>
+
+                  <div className="hidden lg:block pt-1 mt-1 border-t border-black/10 dark:border-white/10">
+                    <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider opacity-50">
+                      Preview Frame
+                    </div>
+                    <div className="flex gap-1 px-2 pb-1">
+                      {(
+                        [
+                          { id: "mobile", icon: Smartphone, label: "390px" },
+                          { id: "desktop", icon: Monitor, label: "Full" },
+                          { id: "compare", icon: Columns2, label: "Split" },
+                        ] as const
+                      ).map(({ id, icon: Icon, label }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setViewLayout(id);
+                            setMoreMenuOpen(false);
+                          }}
+                          className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold ${
+                            viewLayout === id ? "bg-[#C9A227] text-[#0A0A0A]" : "bg-black/5 dark:bg-white/10"
+                          }`}
+                        >
+                          <Icon className="w-3 h-3" />
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {appMode === "studio" && (
+                    <div className="pt-1 mt-1 border-t border-black/10 dark:border-white/10">
+                      <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider opacity-50 flex items-center gap-1">
+                        <Sparkles className="w-3 h-3" /> State Simulator
+                      </div>
+                      <button type="button" onClick={() => simulateState("poll")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10">
+                        Stage 3 Poll
+                      </button>
+                      <button type="button" onClick={() => simulateState("remediation")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10">
+                        Quiz Remediation
+                      </button>
+                      <button type="button" onClick={() => simulateState("fail_floor")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-rose-500">
+                        Fail (&lt;40% Floor)
+                      </button>
+                      <button type="button" onClick={() => simulateState("distinction")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-emerald-600 dark:text-emerald-400">
+                        Distinction Certificate
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* MAIN STAGE BODY (Pure cardless content on background) */}
       <div className="flex-1 min-h-0 flex relative overflow-hidden">
         {lessonsOpen && (
           <aside className="hidden lg:block w-64 shrink-0 h-full">
