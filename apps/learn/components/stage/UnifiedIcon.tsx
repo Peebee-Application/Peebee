@@ -121,32 +121,24 @@ export function resolveIconFromKeywords(text: string): IconRef {
   };
 }
 
+const PEEBEE_GOLD_TONE = {
+  fg: 'text-[#9A7815] dark:text-[#E0B93D]',
+  bg: 'bg-[#C9A227]/15 border-[#C9A227]/30',
+  duotone: 'fill-[#C9A227]/20 stroke-[#9A7815] dark:stroke-[#E0B93D]',
+};
+
+const PEEBEE_INK_TONE = {
+  fg: 'text-[#0A0A0A] dark:text-[#F5F5F5]',
+  bg: 'bg-black/[0.06] dark:bg-white/[0.1] border-black/10 dark:border-white/15',
+  duotone: 'fill-[#C9A227]/20 stroke-[#0A0A0A] dark:stroke-[#F5F5F5]',
+};
+
 const TONE_CLASSES: Record<IconTone, { fg: string; bg: string; duotone: string }> = {
-  emerald: {
-    fg: 'text-emerald-600 dark:text-emerald-400',
-    bg: 'bg-emerald-500/12 border-emerald-500/25',
-    duotone: 'fill-emerald-500/20 stroke-emerald-600 dark:stroke-emerald-400',
-  },
-  sky: {
-    fg: 'text-sky-600 dark:text-sky-400',
-    bg: 'bg-sky-500/12 border-sky-500/25',
-    duotone: 'fill-sky-500/20 stroke-sky-600 dark:stroke-sky-400',
-  },
-  amber: {
-    fg: 'text-amber-600 dark:text-amber-400',
-    bg: 'bg-amber-500/12 border-amber-500/25',
-    duotone: 'fill-amber-500/20 stroke-amber-600 dark:stroke-amber-400',
-  },
-  rose: {
-    fg: 'text-rose-600 dark:text-rose-400',
-    bg: 'bg-rose-500/12 border-rose-500/25',
-    duotone: 'fill-rose-500/20 stroke-rose-600 dark:stroke-rose-400',
-  },
-  indigo: {
-    fg: 'text-indigo-600 dark:text-indigo-400',
-    bg: 'bg-indigo-500/12 border-indigo-500/25',
-    duotone: 'fill-indigo-500/20 stroke-indigo-600 dark:stroke-indigo-400',
-  },
+  emerald: PEEBEE_GOLD_TONE,
+  sky: PEEBEE_GOLD_TONE,
+  amber: PEEBEE_GOLD_TONE,
+  rose: PEEBEE_INK_TONE,
+  indigo: PEEBEE_GOLD_TONE,
 };
 
 function renderHealthSvg(name: string, size: number) {
