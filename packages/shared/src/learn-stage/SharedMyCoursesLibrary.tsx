@@ -27,6 +27,9 @@ export function SharedMyCoursesLibrary({
   playHref = (id) => `/learn/play/${encodeURIComponent(id)}`,
   shareBasePath = "/learn/play",
   onRefresh,
+  layout = "grid",
+  maxItems,
+  seeAllHref,
 }: {
   api: LearnStudioApi;
   createdCourses: LearnStudioCourseSummary[];
@@ -35,6 +38,9 @@ export function SharedMyCoursesLibrary({
   playHref?: (courseId: string) => string;
   shareBasePath?: string;
   onRefresh: () => Promise<void> | void;
+  layout?: "carousel" | "grid";
+  maxItems?: number;
+  seeAllHref?: string;
 }) {
   const [tab, setTab] = useState<"active" | "archived">("active");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -59,8 +65,6 @@ export function SharedMyCoursesLibrary({
     () => createdCourses.filter((c) => c.status === "draft"),
     [createdCourses],
   );
-
-  const visibleCourses = tab === "active" ? activeCourses : archivedCourses;
 
   if (activeCourses.length === 0 && archivedCourses.length === 0) {
     return null;
@@ -115,6 +119,10 @@ export function SharedMyCoursesLibrary({
     }
   };
 
+  const isCarousel = layout === "carousel";
+  const baseVisible = isCarousel ? activeCourses : tab === "active" ? activeCourses : archivedCourses;
+  const visibleCourses = typeof maxItems === "number" ? baseVisible.slice(0, maxItems) : baseVisible;
+
   return (
     <section aria-labelledby="shared-ai-courses-heading" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -122,7 +130,7 @@ export function SharedMyCoursesLibrary({
           <h2 id="shared-ai-courses-heading" className="text-lg font-extrabold text-ink">
             Your AI courses
           </h2>
-          {archivedCourses.length > 0 && (
+          {!isCarousel && archivedCourses.length > 0 && (
             <div className="inline-flex rounded-xl bg-[rgb(var(--surface-muted))] p-0.5 text-xs font-bold">
               <button
                 type="button"
@@ -145,6 +153,14 @@ export function SharedMyCoursesLibrary({
             </div>
           )}
         </div>
+        {seeAllHref && (
+          <Link
+            href={seeAllHref}
+            className="text-sm font-bold text-gold hover:underline shrink-0"
+          >
+            See all
+          </Link>
+        )}
       </div>
 
       {error && (
@@ -158,7 +174,13 @@ export function SharedMyCoursesLibrary({
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div
+        className={
+          isCarousel
+            ? "flex gap-3.5 overflow-x-auto snap-x snap-mandatory pb-2 -mx-4 px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            : "grid gap-3 sm:grid-cols-2"
+        }
+      >
         {visibleCourses.map((course) => {
           const progress = course.progressPct ?? 0;
           const isCreator =
@@ -167,12 +189,15 @@ export function SharedMyCoursesLibrary({
           const isBusy = busyId === course.id;
           const isArchived = course.status === "draft";
           const href = playHref(course.id);
-          const thumbUrl = api.learnStudioMediaUrl(course.coverImageUrl);
+          const isLegacySvg = /svg-diagram/i.test(course.coverProvider || "");
+          const thumbUrl = isLegacySvg ? null : api.learnStudioMediaUrl(course.coverImageUrl);
 
           return (
             <div
               key={course.id}
-              className="rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] shadow-sm flex flex-col justify-between overflow-hidden transition hover:border-gold"
+              className={`rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] shadow-sm flex flex-col justify-between overflow-hidden transition hover:border-gold ${
+                isCarousel ? "w-[280px] sm:w-[300px] shrink-0 snap-start" : ""
+              }`}
             >
               {thumbUrl && (
                 <Link href={href} className="relative block aspect-[16/10] w-full overflow-hidden bg-[rgb(var(--surface-muted))]">

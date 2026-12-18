@@ -618,6 +618,9 @@ function LearnHome() {
                 playHref={(id) => `/learn/play/${encodeURIComponent(id)}`}
                 shareBasePath="/learn/play"
                 onRefresh={reloadAiCourses}
+                layout="carousel"
+                maxItems={5}
+                seeAllHref="/learn/ai-courses"
               />
             </section>
           )}

@@ -24,6 +24,9 @@ interface MyCoursesLibraryProps {
   enrolledCourses: LearnStudioCourseSummary[];
   currentUserId?: string;
   onRefresh: () => Promise<void> | void;
+  layout?: "carousel" | "grid";
+  maxItems?: number;
+  seeAllHref?: string;
 }
 
 export function MyCoursesLibrary({
@@ -31,6 +34,9 @@ export function MyCoursesLibrary({
   enrolledCourses,
   currentUserId,
   onRefresh,
+  layout = "grid",
+  maxItems,
+  seeAllHref,
 }: MyCoursesLibraryProps) {
   const [tab, setTab] = useState<"active" | "archived">("active");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -111,14 +117,20 @@ export function MyCoursesLibrary({
     }
   };
 
+  const isCarousel = layout === "carousel";
+  const displayCourses = (() => {
+    const base = isCarousel ? activeCourses : visibleCourses;
+    return typeof maxItems === "number" ? base.slice(0, maxItems) : base;
+  })();
+
   return (
     <section aria-labelledby="my-ai-courses-heading" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h2 id="my-ai-courses-heading" className="text-xl font-extrabold text-ink">
-            Your courses
+            Your AI courses
           </h2>
-          {archivedCourses.length > 0 && (
+          {!isCarousel && archivedCourses.length > 0 && (
             <div className="inline-flex rounded-xl bg-[rgb(var(--surface-muted))] p-0.5 text-xs font-bold">
               <button
                 type="button"
@@ -142,12 +154,20 @@ export function MyCoursesLibrary({
           )}
         </div>
         <div className="flex items-center gap-3 text-sm font-bold text-gold">
-          <Link href="/explore" className="hover:underline">
-            Explore
-          </Link>
-          <Link href="/earnings" className="hover:underline">
-            Earnings
-          </Link>
+          {seeAllHref ? (
+            <Link href={seeAllHref} className="hover:underline">
+              See all
+            </Link>
+          ) : (
+            <>
+              <Link href="/explore" className="hover:underline">
+                Explore
+              </Link>
+              <Link href="/earnings" className="hover:underline">
+                Earnings
+              </Link>
+            </>
+          )}
         </div>
       </div>
 
@@ -162,25 +182,34 @@ export function MyCoursesLibrary({
         </Notice>
       )}
 
-      {visibleCourses.length === 0 ? (
+      {displayCourses.length === 0 ? (
         <div className={`${cardCls} p-4 text-sm text-ink-500`}>
           {tab === "archived" ? "No archived courses." : "No active courses yet."}
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {visibleCourses.map((course) => {
+        <div
+          className={
+            isCarousel
+              ? "flex gap-3.5 overflow-x-auto snap-x snap-mandatory pb-2 -mx-4 px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              : "grid gap-3 sm:grid-cols-2"
+          }
+        >
+          {displayCourses.map((course) => {
             const offline = isCourseOffline(course.id);
             const progress = course.progressPct ?? 0;
             const isCreator = Boolean(currentUserId && course.creatorId === currentUserId) ||
               createdCourses.some((c) => c.id === course.id);
             const isBusy = busyId === course.id;
             const isArchived = course.status === "draft";
-            const thumbUrl = api.learnStudioMediaUrl(course.coverImageUrl);
+            const isLegacySvg = /svg-diagram/i.test(course.coverProvider || "");
+            const thumbUrl = isLegacySvg ? null : api.learnStudioMediaUrl(course.coverImageUrl);
 
             return (
               <div
                 key={course.id}
-                className={`${cardCls} flex flex-col justify-between overflow-hidden transition hover:border-gold`}
+                className={`${cardCls} flex flex-col justify-between overflow-hidden transition hover:border-gold ${
+                  isCarousel ? "w-[280px] sm:w-[300px] shrink-0 snap-start" : ""
+                }`}
               >
                 {thumbUrl && (
                   <Link href={`/play/${encodeURIComponent(course.id)}`} className="relative block aspect-[16/10] w-full overflow-hidden bg-[rgb(var(--surface-muted))]">

@@ -196,6 +196,9 @@ function HostedHome() {
             enrolledCourses={enrolledCourses}
             currentUserId={user?.id}
             onRefresh={load}
+            layout="carousel"
+            maxItems={5}
+            seeAllHref="/my-courses"
           />
           {schools !== null && next && (
             <Card className="pv-card--stack">
@@ -468,6 +471,9 @@ function StandaloneHome() {
           enrolledCourses={enrolledCourses}
           currentUserId={user?.id}
           onRefresh={reload}
+          layout="carousel"
+          maxItems={5}
+          seeAllHref="/my-courses"
         />
       )}
 
