@@ -138,7 +138,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       mq?.removeEventListener?.("change", syncTheme);
     };
   }, []);
-  const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>("browser_tts");
+  const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>("server_tts");
 
   const [lessonsOpen, setLessonsOpen] = useState<boolean>(false);
   const [toolsOpen, setToolsOpen] = useState<boolean>(false);
@@ -345,35 +345,56 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       }
     };
 
+    const speakWithBrowserFallback = (text: string) => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.rate = 0.98;
+          utter.onend = () => advance();
+          utter.onerror = () => {
+            timerRef.current = window.setTimeout(advance, Math.max(2500, cue.estSeconds * 1000));
+          };
+          window.speechSynthesis.speak(utter);
+          return;
+        } catch {
+          /* fall through to timer */
+        }
+      }
+      timerRef.current = window.setTimeout(advance, Math.max(2500, cue.estSeconds * 1000));
+    };
+
     if (voiceEngine === "silent") {
       timerRef.current = window.setTimeout(advance, Math.max(2500, cue.estSeconds * 1000));
-    } else if (voiceEngine === "browser_tts" && typeof window !== "undefined" && "speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(cue.text);
-        utter.rate = 0.98;
-        utter.onend = () => advance();
-        utter.onerror = () => {
-          timerRef.current = window.setTimeout(advance, Math.max(2500, cue.estSeconds * 1000));
-        };
-        window.speechSynthesis.speak(utter);
-      } catch {
-        timerRef.current = window.setTimeout(advance, Math.max(2500, cue.estSeconds * 1000));
-      }
+    } else if (voiceEngine === "browser_tts") {
+      speakWithBrowserFallback(cue.text);
     } else if (voiceEngine === "server_tts") {
       const cacheKey = `${language}:${cue.text}`;
+      const prefetchNext = () => {
+        const nextCue = cues[activeCueIndex + 1];
+        if (!nextCue) return;
+        const nextKey = `${language}:${nextCue.text}`;
+        if (ttsCacheRef.current.has(nextKey)) return;
+        api
+          .learnStudioSynthesizeTts({ text: nextCue.text, lang: language, lessonId: currentSlide.lessonId })
+          .then((res) => {
+            const resolved = api.learnStudioMediaUrl(res.audioUrl);
+            if (resolved && !res.fallbackToBrowser) {
+              ttsCacheRef.current.set(nextKey, resolved);
+            }
+          })
+          .catch(() => undefined);
+      };
+
       const playUrl = (url: string) => {
         if (cancelled) return;
+        prefetchNext();
         const audio = audioElRef.current ?? new Audio();
         audioElRef.current = audio;
         audio.src = url;
         audio.onended = () => advance();
-        audio.onerror = () => {
-          timerRef.current = window.setTimeout(advance, Math.max(2500, cue.estSeconds * 1000));
-        };
-        audio.play().catch(() => {
-          timerRef.current = window.setTimeout(advance, Math.max(2500, cue.estSeconds * 1000));
-        });
+        audio.onerror = () => speakWithBrowserFallback(cue.text);
+        audio.play().catch(() => speakWithBrowserFallback(cue.text));
       };
 
       const cached = ttsCacheRef.current.get(cacheKey);
@@ -391,13 +412,13 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
               ttsCacheRef.current.set(cacheKey, resolved);
               playUrl(resolved);
             } else {
-              timerRef.current = window.setTimeout(advance, Math.max(2500, cue.estSeconds * 1000));
+              speakWithBrowserFallback(cue.text);
             }
           })
           .catch(() => {
             if (cancelled) return;
             setAudioLoading(false);
-            timerRef.current = window.setTimeout(advance, Math.max(2500, cue.estSeconds * 1000));
+            speakWithBrowserFallback(cue.text);
           });
       }
     } else {

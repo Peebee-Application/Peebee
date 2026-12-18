@@ -10,7 +10,10 @@ export interface TextProvider {
 
 export interface ImageProvider {
   readonly name?: string;
-  generateImage(prompt: string): Promise<{ url: string; providerUsed: string }>;
+  generateImage(
+    prompt: string,
+    context?: { courseId?: string; label?: string },
+  ): Promise<{ url: string; providerUsed: string }>;
 }
 
 export interface VideoProvider {

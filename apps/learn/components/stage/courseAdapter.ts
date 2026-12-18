@@ -37,15 +37,17 @@ function splitCaptions(script: string, itemCount: number): CaptionCue[] {
     ];
   }
 
-  return sentences.slice(0, 6).map((text, idx) => {
+  return sentences.slice(0, 20).map((text, idx, arr) => {
     const words = text.split(/\s+/).length;
-    const estSeconds = Math.max(3, Math.min(8, Math.round(words / 2.6)));
+    const estSeconds = Math.max(3, Math.min(11, Math.round(words / 2.5)));
     let highlightIndex: number | null = null;
     if (itemCount > 0) {
-      if (idx === 0 && sentences.length > itemCount) {
+      if (idx === 0 && arr.length > itemCount) {
         highlightIndex = null;
       } else {
-        highlightIndex = Math.min(itemCount - 1, Math.max(0, idx - (sentences.length > itemCount ? 1 : 0)));
+        const progressed = idx - (arr.length > itemCount ? 1 : 0);
+        const span = Math.max(1, arr.length - (arr.length > itemCount ? 1 : 0));
+        highlightIndex = Math.min(itemCount - 1, Math.max(0, Math.floor((progressed / span) * itemCount)));
       }
     }
     return {
@@ -146,8 +148,11 @@ function lessonSlideToV2(
     slide.audioScript ||
     lesson.audioScript ||
     `${slide.heading}. ${slide.bullets.join(". ")}. ${slide.takeaway}`;
+  const storedCaptionsLen = (slide.captions ?? []).reduce((n, c) => n + c.text.length, 0);
   const captions =
-    slide.captions && slide.captions.length > 0 ? slide.captions : splitCaptions(audioScript, items.length);
+    slide.captions && slide.captions.length > 0 && storedCaptionsLen >= audioScript.length * 0.75
+      ? slide.captions
+      : splitCaptions(audioScript, items.length);
 
   return {
     id: slide.id || `${lesson.id}-sl-${index}`,

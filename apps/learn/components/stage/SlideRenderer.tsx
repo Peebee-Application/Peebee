@@ -309,9 +309,26 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
 
   // ================= 4. STAT IMPACT =================
   if (slide.template === "stat_impact") {
+    const showMedia = Boolean(slide.media?.url && !/svg-diagram/i.test(slide.media.attribution || ""));
     return (
       <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-2 pb-4 space-y-4">
         {renderSectionKicker()}
+
+        {showMedia && (
+          <div className="w-full aspect-[16/9] max-h-48 rounded-[22px] overflow-hidden border border-black/10 dark:border-white/10 relative">
+            <SlideMediaFrame
+              media={slide.media}
+              theme="amber"
+              conditionMode={conditionMode}
+              fallbackIcon={items[0]?.icon}
+              activeHotspotIndex={activeHotspotIndex}
+              onSelectHotspot={onSelectHotspot}
+              isStudioMode={isStudioMode}
+              onClickFrame={isStudioMode ? () => onSelectElement({ kind: "media" }) : undefined}
+              className="w-full h-full"
+            />
+          </div>
+        )}
 
         <div className={`rounded-[24px] border p-6 text-center space-y-1.5 ${cardSurface}`}>
           <div className="flex items-baseline justify-center gap-1.5">
@@ -338,9 +355,26 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
 
   // ================= 5. MYTH VS FACT =================
   if (slide.template === "myth_vs_fact") {
+    const showMedia = Boolean(slide.media?.url && !/svg-diagram/i.test(slide.media.attribution || ""));
     return (
       <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-2 pb-4 space-y-3.5">
         {renderSectionKicker()}
+
+        {showMedia && (
+          <div className="w-full aspect-[16/9] max-h-48 rounded-[22px] overflow-hidden border border-black/10 dark:border-white/10 relative">
+            <SlideMediaFrame
+              media={slide.media}
+              theme="amber"
+              conditionMode={conditionMode}
+              fallbackIcon={items[0]?.icon}
+              activeHotspotIndex={activeHotspotIndex}
+              onSelectHotspot={onSelectHotspot}
+              isStudioMode={isStudioMode}
+              onClickFrame={isStudioMode ? () => onSelectElement({ kind: "media" }) : undefined}
+              className="w-full h-full"
+            />
+          </div>
+        )}
 
         <div className="space-y-2.5">
           {items.map((item, idx) => {

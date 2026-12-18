@@ -1,7 +1,34 @@
 import type { TTSResult, TTSService } from "@peebee/shared";
 import { getAiBinding, isAiConfigured } from "../../ai/binding.js";
+import { getLearnAiKeysDecrypted } from "../learning-ai-config.js";
 import { toSpokenNarration } from "./curriculum-fallback.js";
 import { findCachedMedia, saveMediaAsset, sha256Hex } from "./media-store.js";
+
+function pcm16ToWav(pcm: Uint8Array, sampleRate = 24000, channels = 1): Uint8Array {
+  const header = new ArrayBuffer(44);
+  const view = new DataView(header);
+  const writeStr = (off: number, str: string) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+  };
+  const byteRate = sampleRate * channels * 2;
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + pcm.byteLength, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, channels * 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, pcm.byteLength, true);
+  const out = new Uint8Array(44 + pcm.byteLength);
+  out.set(new Uint8Array(header), 0);
+  out.set(pcm, 44);
+  return out;
+}
 
 const UGANDAN_LOCAL_LANGS = new Set([
   "lug",
@@ -181,25 +208,79 @@ export class FourTierTTSService implements TTSService {
       );
     }
 
+    if (tier === "gemini-tts") {
+      const keys = await getLearnAiKeysDecrypted();
+      if (!keys.gemini) return null;
+      const res = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": keys.gemini },
+          signal: AbortSignal.timeout(25_000),
+          body: JSON.stringify({
+            contents: [{ parts: [{ text }] }],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: "Kore" },
+                },
+              },
+            },
+          }),
+        },
+      );
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
+        }>;
+      };
+      const inline = data.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      if (!inline?.data) return null;
+      const bin = atob(inline.data);
+      const rawBytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+      if (rawBytes.byteLength === 0) return null;
+      const mime = inline.mimeType || "audio/L16;rate=24000";
+      if (/L16|pcm/i.test(mime)) {
+        const rateMatch = /rate=(\d+)/i.exec(mime);
+        const rate = rateMatch ? Number(rateMatch[1]) : 24000;
+        return { bytes: pcm16ToWav(rawBytes, rate, 1), mimeType: "audio/wav" };
+      }
+      return { bytes: rawBytes, mimeType: mime };
+    }
+
     if (tier === "deepgram-aura-cf") {
       if (isAiConfigured()) {
         const ai = getAiBinding();
-        const out = (await ai.run("@cf/deepgram/aura-2-en", {
-          text,
-          speaker: "asteria",
-        })) as Uint8Array | ArrayBuffer | ReadableStream | { audio?: string };
+        const cfAttempts: Array<{ model: string; args: Record<string, unknown> }> = [
+          { model: "@cf/deepgram/aura-2-en", args: { text, speaker: "asteria" } },
+          { model: "@cf/deepgram/aura-1", args: { text, speaker: "asteria" } },
+          { model: "@cf/myshell-ai/melotts", args: { prompt: text, lang: "en" } },
+        ];
+        for (const attempt of cfAttempts) {
+          try {
+            const out = (await ai.run(attempt.model, attempt.args)) as
+              | Uint8Array
+              | ArrayBuffer
+              | ReadableStream
+              | { audio?: string };
 
-        let bytes: Uint8Array | null = null;
-        if (out instanceof Uint8Array) bytes = out;
-        else if (out instanceof ArrayBuffer) bytes = new Uint8Array(out);
-        else if (out && typeof out === "object" && "audio" in out && typeof out.audio === "string") {
-          const bin = atob(out.audio);
-          bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
-        } else if (out && typeof (out as ReadableStream).getReader === "function") {
-          bytes = new Uint8Array(await new Response(out as ReadableStream).arrayBuffer());
-        }
-        if (bytes && bytes.byteLength > 0) {
-          return { bytes, mimeType: "audio/mpeg" };
+            let bytes: Uint8Array | null = null;
+            if (out instanceof Uint8Array) bytes = out;
+            else if (out instanceof ArrayBuffer) bytes = new Uint8Array(out);
+            else if (out && typeof out === "object" && "audio" in out && typeof out.audio === "string") {
+              const bin = atob(out.audio);
+              bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+            } else if (out && typeof (out as ReadableStream).getReader === "function") {
+              bytes = new Uint8Array(await new Response(out as ReadableStream).arrayBuffer());
+            }
+            if (bytes && bytes.byteLength > 0) {
+              return { bytes, mimeType: "audio/mpeg" };
+            }
+          } catch (err) {
+            console.warn(`Learn Studio CF TTS (${attempt.model}) failed, trying next:`, err);
+          }
         }
       }
       if (process.env.DEEPGRAM_API_KEY?.trim()) {

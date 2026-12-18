@@ -178,7 +178,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     if (input.includeImages && ai.config.imageProvider !== "disabled") {
       mediaTasks.push(
         ai.image
-          .generateImage(`Course cover illustration for: ${parsedCourse.title}`)
+          .generateImage(parsedCourse.title, { courseId: input.courseId, label: effectiveTopic })
           .then((cover) => {
             coverImageUrl = cover.url || null;
             coverProvider = cover.providerUsed;
@@ -189,23 +189,31 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
           }),
       );
 
+      // Source/generate a realistic photo or illustration for EVERY lesson (up to 10 parallel tasks)
       let lessonImagesScheduled = 0;
-      for (let mi = 0; mi < preparedModules.length && lessonImagesScheduled < 2; mi++) {
-        const firstLesson = preparedModules[mi]?.lessons[0];
-        if (!firstLesson) continue;
-        lessonImagesScheduled += 1;
-        mediaTasks.push(
-          ai.image
-            .generateImage(firstLesson.visualPrompt || `Educational diagram for ${firstLesson.title}`)
-            .then((img) => {
-              firstLesson.mediaUrl = img.url || null;
-              firstLesson.mediaProvider = img.providerUsed;
-              providers.image = img.providerUsed;
-            })
-            .catch(() => {
-              firstLesson.mediaUrl = null;
-            }),
-        );
+      for (const mod of preparedModules) {
+        for (const lesson of mod.lessons) {
+          if (lessonImagesScheduled >= 10) break;
+          lessonImagesScheduled += 1;
+          const imgPrompt =
+            lesson.visualPrompt ||
+            `${lesson.title} ${parsedCourse.title}`;
+          mediaTasks.push(
+            ai.image
+              .generateImage(imgPrompt, {
+                courseId: input.courseId,
+                label: `${lesson.title} ${effectiveTopic}`,
+              })
+              .then((img) => {
+                lesson.mediaUrl = img.url || null;
+                lesson.mediaProvider = img.providerUsed;
+                if (img.url) providers.image = img.providerUsed;
+              })
+              .catch(() => {
+                lesson.mediaUrl = null;
+              }),
+          );
+        }
       }
     }
 

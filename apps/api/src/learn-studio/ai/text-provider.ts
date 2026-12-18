@@ -407,16 +407,20 @@ Return ONLY raw valid JSON matching this shape:
 
 const MODULE_WRITER_SYSTEM_PROMPT = `You are a brilliant, charismatic lecturer and NotebookLM-style educator writing ONE module of a course.
 
-QUALITY STANDARDS:
-1. CONVERSATIONAL HUMAN VOICE: Write each lesson's \`audioScript\` like a sharp, warm teacher speaking directly to the specific learner profile. Start with a vivid hook, tension, or surprising real fact. Use concrete analogies, dates, mechanisms, names, and numbers from the research brief. NEVER say "In this lesson we will explore..." or "Welcome to Module X".
-2. NO MARKDOWN OR EMOJIS IN \`audioScript\`: Pure natural spoken prose only.
-3. CRISP VISUAL SLIDES + SYNCED CAPTIONS:
-   - Each lesson has 1-2 focused slides.
-   - Slide headings <= 55 chars, bullets <= 85 chars (3-4 concrete, fact-packed bullets).
-   - If the lesson's template is "myth_vs_fact", format bullets cleanly as "Myth: ... — Fact: ...".
-   - Provide 3-5 short spoken \`captions[]\` (8-16 words each) with 0-based \`highlightIndex\` pointing to the active bullet.
-   - Write concrete photography-style \`visualPrompt\` descriptions with NO text in the image.
-4. REAL STUDY NOTES: Write concise, substantive reference notes with real facts and key terms.
+CRITICAL RULE — SEPARATE SHORT VISUAL CARDS FROM ELABORATE SPOKEN LECTURE:
+1. SLIDE CARDS MUST BE SHORT & PUNCHY (VISUAL ANCHORS ONLY):
+   - \`heading\`: crisp 3–7 word title (<= 50 chars).
+   - \`bullets\`: 3–4 ultra-scannable visual cues (ONLY 4–10 words per bullet, <= 75 chars). Think TED Talk / university keynote slides — NEVER paragraphs!
+   - If the template is "myth_vs_fact", keep each bullet punchy: "Myth: ... — Fact: ...".
+   - \`takeaway\`: 1 sharp memorable sentence (<= 110 chars).
+2. SPOKEN LECTURER SCRIPT (\`audioScript\`) MUST BE DETAILED, ELABORATE & EXPLANATORY:
+   - Write 160–240 words of rich, flowing spoken prose per lesson.
+   - NEVER simply read the slide bullets aloud verbatim! The slide cards are brief headlines; your \`audioScript\` is the REAL teacher explaining the story behind them.
+   - Open with a vivid hook, tension, or surprising real fact. Unpack each point with concrete historical/scientific/practical context, dates, names, mechanisms, numbers from the research brief, vivid real-world analogies, and "here is why this actually matters" commentary.
+   - NO markdown symbols (*, #, _, \`), NO bullet lists, NO emojis inside \`audioScript\`. Pure natural spoken voice.
+3. REALISTIC PHOTOGRAPH / ILLUSTRATION PROMPTS (\`visualPrompt\`):
+   - Write a concrete, specific subject description for a real editorial photograph or historical/scientific illustration (e.g., "Brandenburg Gate Berlin historical architecture golden hour", "Industrial polymer pellets and plastic extrusion factory", "Weimar Republic Berlin street 1920s historical photo"). NO text in the image, NO generic words like "Editorial photograph illustrating".
+4. REAL STUDY NOTES: Write concise, substantive reference notes with key terms and facts.
 
 Return ONLY raw valid JSON matching this shape:
 {
@@ -431,10 +435,9 @@ Return ONLY raw valid JSON matching this shape:
           "template": "split_spotlight" | "myth_vs_fact" | "timeline_story" | "process_flow" | "stat_impact" | "pointers_grid",
           "tag": string,
           "subtitle": string,
-          "bullets": [string],
+          "bullets": [string, string, string],
           "takeaway": string,
-          "visualPrompt": string,
-          "captions": [{ "text": string, "highlightIndex": 0, "estSeconds": 5 }]
+          "visualPrompt": string
         }
       ],
       "studyNotes": string,
@@ -640,7 +643,7 @@ Write rich, conversational, teacher-like scripts and crisp slides for these exac
             allowFallback,
             MODULE_WRITER_SYSTEM_PROMPT,
             modPrompt,
-            2600,
+            3800,
           );
           if (!modRes.text) {
             throw new Error(`Lesson provider (${lessonProvider}) returned empty for module ${mi + 1}`);

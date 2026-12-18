@@ -67,8 +67,10 @@ export const LEARN_IMAGE_PROVIDERS = [
 ] as const;
 
 export const LEARN_TTS_PROVIDERS = [
-  { value: "kokoro-onnx", label: "Kokoro ONNX (Open Source TTS)", openSource: true },
-  { value: "piper", label: "Piper TTS (Open Source)", openSource: true },
+  { value: "deepgram-aura-cf", label: "Deepgram Aura Neural Voice (Cloudflare AI · Built-in)", openSource: true },
+  { value: "gemini-tts", label: "Gemini 2.5 Studio Narrator (Learn Gemini Key)", openSource: false },
+  { value: "kokoro-onnx", label: "Kokoro ONNX (Self-hosted TTS URL)", openSource: true },
+  { value: "piper", label: "Piper TTS (Self-hosted)", openSource: true },
   { value: "coqui-xtts", label: "Coqui XTTS v2 (Voice Cloning)", openSource: true },
   { value: "disabled", label: "Disabled (Browser Speech / Captions)", openSource: true },
 ] as const;
@@ -121,7 +123,7 @@ export const DEFAULT_LEARN_AI_CONFIG: LearnAiConfig = {
     lesson_writing: { provider: "cf-llama-3.3-70b", language: "auto" },
     quiz_assessment: { provider: "cf-llama-3.3-70b", language: "auto" },
     visuals: { provider: "cf-flux-schnell", language: "auto" },
-    narration_tts: { provider: "kokoro-onnx", language: "auto" },
+    narration_tts: { provider: "deepgram-aura-cf", language: "auto" },
     voice_stt: { provider: "whisper-cf", language: "auto" },
   },
   activeLanguages: ["English", "Luganda", "Swahili", "Runyankole", "Acholi", "Ateso"],
