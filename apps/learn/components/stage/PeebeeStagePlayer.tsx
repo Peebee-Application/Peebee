@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft,
   Award,
   ChevronLeft,
   ChevronRight,
@@ -11,8 +10,9 @@ import {
   Contrast,
   Edit3,
   Globe,
-  Menu,
+  List,
   Monitor,
+  MoreHorizontal,
   Pause,
   Play,
   RotateCcw,
@@ -83,7 +83,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   isOwner = false,
   initialMode = "learner",
   initialTrailerMode = false,
-  backHref = "/",
+  backHref = "/learn",
   examHref,
   onSaveCourse,
   onOpenPublish,
@@ -109,13 +109,18 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   const [appMode, setAppMode] = useState<AppMode>(isOwner ? initialMode : "learner");
   const [isTrailerMode, setIsTrailerMode] = useState<boolean>(initialTrailerMode);
   const [viewLayout, setViewLayout] = useState<ViewLayoutMode>("desktop");
-  const [conditionMode, setConditionMode] = useState<ConditionMode>("standard");
+  const [conditionMode, setConditionMode] = useState<ConditionMode>(() => {
+    if (typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "light") {
+      return "daylight";
+    }
+    return "standard";
+  });
   const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>("browser_tts");
 
   const [lessonsOpen, setLessonsOpen] = useState<boolean>(false);
   const [toolsOpen, setToolsOpen] = useState<boolean>(false);
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
-  const [simMenuOpen, setSimMenuOpen] = useState<boolean>(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState<boolean>(false);
 
   const [currentStageNumber, setCurrentStageNumber] = useState<number>(1);
   const [currentSlideIndex, setCurrentSlideIndex] = useState<number>(0);
@@ -273,7 +278,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     try {
       await onSaveCourse(course);
       setHasUnsavedChanges(false);
-      showToast("Stage changes saved to course.");
+      showToast("Saved changes to course.");
     } catch {
       showToast("Could not save changes. Please retry.");
     } finally {
@@ -382,7 +387,6 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     };
   }, [isPlaying, activeCueIndex, currentSlide, voiceEngine, language, stopPlaybackMedia]);
 
-  // Quiz handlers
   const handleSelectQuizAnswer = (stageNumber: number, questionId: string, optionId: string) => {
     setAssessments((prev) => {
       const stage = course.stages.find((s) => s.stageNumber === stageNumber);
@@ -436,12 +440,11 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     });
   };
 
-  // State Simulator presets
   const simulateState = (preset: "poll" | "remediation" | "fail_floor" | "distinction") => {
-    setSimMenuOpen(false);
+    setMoreMenuOpen(false);
     if (preset === "poll") {
       navigateToSlide(3, 0);
-      showToast("Simulated: Stage 3 Interactive Poll");
+      showToast("Simulated: Stage 3 Poll");
     } else if (preset === "remediation") {
       const stage6 = course.stages.find((s) => s.stageNumber === 6);
       const qs = stage6?.slides[0]?.quiz ?? [];
@@ -455,7 +458,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         6: { stageNumber: 6, weight: 15, correct: 0, total: qs.length, answers: wrongAnswers, submitted: true },
       }));
       navigateToSlide(6, 0);
-      showToast("Simulated: Quiz Remediation state");
+      showToast("Simulated: Quiz Remediation");
     } else if (preset === "fail_floor") {
       const next: Record<number, AssessmentRecord> = {};
       [4, 6, 8].forEach((sn) => {
@@ -477,7 +480,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       next[10] = { stageNumber: 10, weight: 60, correct: Math.min(1, qs10.length), total: qs10.length, answers: ans10, submitted: true };
       setAssessments(next);
       navigateToSlide(10, 0);
-      showToast("Simulated: <40% Final Exam Floor fail");
+      showToast("Simulated: <40% Final Exam Floor");
     } else if (preset === "distinction") {
       const next: Record<number, AssessmentRecord> = {};
       [4, 6, 8, 10].forEach((sn) => {
@@ -491,7 +494,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       });
       setAssessments(next);
       navigateToSlide(10, 0);
-      showToast("Simulated: Distinction Certificate (100%)");
+      showToast("Simulated: Distinction Certificate");
     }
   };
 
@@ -500,6 +503,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   const activeCue = currentSlide.captions[activeCueIndex] ?? currentSlide.captions[0] ?? null;
   const activeHighlightIndex = isPlaying || cueManuallyFocused ? (activeCue?.highlightIndex ?? null) : null;
   const isDaylight = conditionMode === "daylight";
+  const isLastSlide = flatIndex >= flatSlides.length - 1;
 
   const handleElementClickInStudio = (target: SelectedElementTarget) => {
     if (appMode !== "studio") return;
@@ -522,14 +526,14 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
 
   const renderStageFrame = (isMobileSim = false) => (
     <div
-      className={`stage-container relative flex flex-col overflow-hidden rounded-2xl border shadow-2xl transition-all duration-300 ${
+      className={`stage-container relative flex flex-col overflow-hidden rounded-[24px] border shadow-sm transition-all duration-300 ${
         isDaylight
-          ? "bg-[#FAF8F2] border-[#E0D8C3] text-[#141310]"
-          : "bg-[#141310] border-[#2B271E] text-[#F7F5EE]"
-      } ${isMobileSim ? "w-[390px] max-w-full h-full max-h-[760px]" : "w-full h-full max-w-5xl"}`}
+          ? "bg-white border-black/10 text-[#0A0A0A]"
+          : "bg-[#161614] border-white/10 text-[#F5F5F5]"
+      } ${isMobileSim ? "w-[390px] max-w-full h-full max-h-[720px]" : "w-full h-full max-w-4xl"}`}
     >
-      {/* Top Segmented Story Progress Bar */}
-      <div className="px-3 pt-2.5 pb-1 flex items-center gap-1 shrink-0">
+      {/* Clean Segmented Progress Bar */}
+      <div className="px-3.5 pt-3 pb-1 flex items-center gap-1 shrink-0">
         {flatSlides.map((ref, idx) => (
           <button
             key={ref.slideId}
@@ -541,9 +545,9 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
             <div
               className={`h-full rounded-full transition-all duration-300 ${
                 idx < flatIndex
-                  ? "w-full bg-[#C99D2B]/70"
+                  ? "w-full bg-[#C9A227]/65"
                   : idx === flatIndex
-                    ? "w-full bg-[#D6A931]"
+                    ? "w-full bg-[#C9A227]"
                     : "w-0"
               }`}
             />
@@ -551,7 +555,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         ))}
       </div>
 
-      {/* Main Zero-Scroll Slide Canvas */}
+      {/* Zero-Scroll Slide Canvas */}
       <div className="relative flex-1 min-h-0 overflow-hidden">
         <SlideRenderer
           slide={currentSlide}
@@ -595,101 +599,33 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           gradeSummary={gradeSummary}
           attributions={mediaAttributions}
         />
-
-        {/* Video-like Center Play/Pause Overlay (Learner Mode when paused on non-quiz slides) */}
-        {appMode === "learner" && !isPlaying && currentSlide.template !== "scenario_quiz" && currentSlide.template !== "interactive_poll" && (
-          <button
-            type="button"
-            aria-label="Play slide narration"
-            onClick={() => setIsPlaying(true)}
-            className="absolute right-4 bottom-4 z-30 flex items-center gap-2 rounded-full bg-[#C99D2B] hover:bg-[#D6A931] text-[#141310] px-4 py-2.5 text-xs font-bold shadow-xl transition-transform hover:scale-105"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            <span>Play Narration</span>
-          </button>
-        )}
       </div>
 
-      {/* Live Synced Caption Bar + Transport Controls */}
+      {/* Compact Live Caption Bar (always visible above bottom course nav) */}
       <div
-        className={`shrink-0 border-t px-3.5 py-2.5 flex flex-col gap-2 ${
-          isDaylight ? "bg-[#F3EFE4] border-[#E6E0D0]" : "bg-[#11100D] border-[#2B271E]"
+        className={`shrink-0 border-t px-4 py-2.5 flex items-center gap-2.5 ${
+          isDaylight ? "bg-[#F7F5F0] border-black/8" : "bg-[#111110] border-white/10"
         }`}
       >
-        <div className="flex items-center gap-2.5 min-h-[34px]">
-          <div className="flex items-end gap-0.5 h-4 shrink-0" aria-hidden="true">
-            {[0, 1, 2, 3].map((b) => (
-              <span
-                key={b}
-                style={{ animationDelay: `${b * 140}ms` }}
-                className={`w-1 rounded-full ${
-                  isPlaying ? "h-full bg-[#D6A931] eq-bar" : "h-1.5 bg-[#8C867A]/50"
-                }`}
-              />
-            ))}
-          </div>
-          <p className="text-xs sm:text-[13px] leading-snug font-medium flex-1 line-clamp-2">
-            {audioLoading
-              ? "Synthesizing narration…"
-              : captionOverride || activeCue?.text || currentSlide.subtitle || currentSlide.title}
-          </p>
+        <div className="flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
+          {[0, 1, 2, 3].map((b) => (
+            <span
+              key={b}
+              style={{ animationDelay: `${b * 140}ms` }}
+              className={`w-1 rounded-full ${
+                isPlaying ? "h-full bg-[#C9A227] eq-bar" : "h-1.5 bg-current opacity-30"
+              }`}
+            />
+          ))}
         </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setIsPlaying((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C99D2B] hover:bg-[#D6A931] text-[#141310] text-xs font-bold"
-            >
-              {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-              <span>{isPlaying ? "Pause" : "Play"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={replaySlide}
-              aria-label="Replay slide"
-              className="p-1.5 rounded-lg border border-black/10 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-            <span className="font-mono-tabular text-[11px] text-[#8C867A] ml-1">
-              {flatIndex + 1} / {flatSlides.length}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {examHref && currentStageNumber >= 10 && (
-              <Link
-                href={examHref}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
-              >
-                <Award className="w-3.5 h-3.5" />
-                <span>Official Exam</span>
-              </Link>
-            )}
-            <button
-              type="button"
-              disabled={flatIndex <= 0}
-              onClick={goPrev}
-              aria-label="Previous slide"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-black/10 dark:border-white/15 text-xs font-semibold disabled:opacity-35"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Prev</span>
-            </button>
-            <button
-              type="button"
-              disabled={flatIndex >= flatSlides.length - 1}
-              onClick={goNext}
-              aria-label="Next slide"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#141310] dark:bg-[#F7F5EE] text-[#F7F5EE] dark:text-[#141310] text-xs font-bold disabled:opacity-35"
-            >
-              <span>Next</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
+        <p className="text-xs sm:text-[13px] leading-snug font-medium flex-1 line-clamp-2 opacity-90">
+          {audioLoading
+            ? "Preparing voice…"
+            : captionOverride || activeCue?.text || currentSlide.subtitle || currentSlide.title}
+        </p>
+        <span className="font-mono-tabular text-[11px] opacity-55 shrink-0">
+          {flatIndex + 1}/{flatSlides.length}
+        </span>
       </div>
     </div>
   );
@@ -698,176 +634,56 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     <div
       data-theme={isDaylight ? "light" : "dark"}
       className={`h-[100dvh] w-full overflow-hidden flex flex-col select-none ${
-        isDaylight ? "bg-[#EFEAE0] text-[#141310]" : "bg-[#0B0A08] text-[#F7F5EE]"
+        isDaylight ? "bg-[#F5F3EE] text-[#0A0A0A]" : "bg-[#0E0E0E] text-[#F5F5F5]"
       }`}
     >
-      {/* TOP STUDIO BAR */}
-      <header className="h-14 shrink-0 px-3 border-b border-[#E6E0D0] dark:border-[#2B271E] bg-[#FAF8F2] dark:bg-[#141310] flex items-center justify-between gap-2 z-30">
-        <div className="flex items-center gap-2 min-w-0">
-          <Link
-            href={backHref}
-            aria-label="Back to Peebee Learn"
-            className="p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-          <button
-            type="button"
-            onClick={() => setLessonsOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#E6E0D0] dark:border-[#2B271E] text-xs font-semibold hover:border-[#C99D2B] shrink-0"
-          >
-            <Menu className="w-4 h-4 text-[#C99D2B]" />
-            <span className="hidden sm:inline">11 Stages</span>
-          </button>
-          <div className="min-w-0 hidden md:block">
-            <div className="text-xs font-bold truncate max-w-[220px]">{course.title}</div>
-            <div className="text-[10px] text-[#8C867A] truncate">
-              Depth: {course.depth} · Stage {currentStageNumber}/11
-              {isTrailerMode ? " · Trailer Preview" : ""}
-            </div>
-          </div>
+      {/* SIMPLE, CLEAN PEEBEE HOME-STYLE HEADER */}
+      <header
+        className={`safe-top shrink-0 px-4 py-2.5 flex items-center justify-between gap-2 z-30 border-b ${
+          isDaylight ? "bg-white/95 border-black/8" : "bg-[#141414]/95 border-white/10"
+        }`}
+      >
+        <div className="min-w-0 flex-1">
+          <h1 className="text-sm sm:text-base font-extrabold truncate tracking-tight">
+            {course.title}
+          </h1>
+          <p className="text-[11px] opacity-60 truncate">
+            Stage {currentStageNumber} of 11 · {currentStage.shortTitle}
+            {isTrailerMode ? " · Trailer" : ""}
+          </p>
         </div>
 
-        {/* Center Mode Switch & Device/Condition Simulator */}
-        <div className="flex items-center gap-1.5">
-          {isOwner && (
-            <div className="flex items-center p-0.5 rounded-xl bg-[#EFEAE0] dark:bg-[#1E1C16] border border-[#E6E0D0] dark:border-[#2B271E]">
-              <button
-                type="button"
-                onClick={() => setAppMode("learner")}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                  appMode === "learner" ? "bg-[#C99D2B] text-[#141310]" : "text-[#8C867A]"
-                }`}
-              >
-                <Play className="w-3 h-3" />
-                <span className="hidden sm:inline">Preview</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAppMode("studio");
-                  setToolsOpen(true);
-                }}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                  appMode === "studio" ? "bg-[#C99D2B] text-[#141310]" : "text-[#8C867A]"
-                }`}
-              >
-                <Edit3 className="w-3 h-3" />
-                <span className="hidden sm:inline">Edit Slide</span>
-              </button>
-            </div>
-          )}
-
-          {/* Device Viewport Simulator (desktop screens) */}
-          <div className="hidden lg:flex items-center p-0.5 rounded-xl bg-[#EFEAE0] dark:bg-[#1E1C16] border border-[#E6E0D0] dark:border-[#2B271E]">
-            {(
-              [
-                { id: "mobile", icon: Smartphone, label: "Mobile 390px" },
-                { id: "desktop", icon: Monitor, label: "Desktop" },
-                { id: "compare", icon: Columns2, label: "Compare" },
-              ] as const
-            ).map(({ id, icon: Icon, label }) => (
-              <button
-                key={id}
-                type="button"
-                title={label}
-                aria-label={label}
-                onClick={() => setViewLayout(id)}
-                className={`p-1.5 rounded-lg transition-colors ${
-                  viewLayout === id ? "bg-[#C99D2B] text-[#141310]" : "text-[#8C867A] hover:text-current"
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-              </button>
-            ))}
-          </div>
-
-          {/* Condition Simulator: Standard / Data Saver / Daylight */}
-          <div className="flex items-center p-0.5 rounded-xl bg-[#EFEAE0] dark:bg-[#1E1C16] border border-[#E6E0D0] dark:border-[#2B271E]">
-            <button
-              type="button"
-              title="Toggle Daylight High-Contrast"
-              onClick={() => setConditionMode((c) => (c === "daylight" ? "standard" : "daylight"))}
-              className={`p-1.5 rounded-lg transition-colors ${
-                conditionMode === "daylight" ? "bg-[#C99D2B] text-[#141310]" : "text-[#8C867A]"
-              }`}
-            >
-              <Contrast className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              title="Toggle Data Saver Vector Mode"
-              onClick={() => setConditionMode((c) => (c === "data_saver" ? "standard" : "data_saver"))}
-              className={`p-1.5 rounded-lg transition-colors ${
-                conditionMode === "data_saver" ? "bg-[#C99D2B] text-[#141310]" : "text-[#8C867A]"
-              }`}
-            >
-              <WifiOff className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Voice Engine Toggle */}
-          <button
-            type="button"
-            title={`Voice: ${voiceEngine}`}
-            onClick={() =>
-              setVoiceEngine((v) =>
-                v === "browser_tts" ? "server_tts" : v === "server_tts" ? "silent" : "browser_tts",
-              )
-            }
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#E6E0D0] dark:border-[#2B271E] text-xs font-semibold"
-          >
-            {voiceEngine === "silent" ? (
-              <VolumeX className="w-3.5 h-3.5 text-[#8C867A]" />
-            ) : (
-              <Volume2 className="w-3.5 h-3.5 text-[#C99D2B]" />
-            )}
-            <span className="hidden xl:inline">
-              {voiceEngine === "browser_tts" ? "Web TTS" : voiceEngine === "server_tts" ? "AI Voice" : "Silent"}
-            </span>
-          </button>
-        </div>
-
-        {/* Right Actions: State Simulator, Save, Publish, Share */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {appMode === "studio" && (
-            <div className="relative hidden sm:block">
-              <button
-                type="button"
-                onClick={() => setSimMenuOpen((v) => !v)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#E6E0D0] dark:border-[#2B271E] text-xs font-semibold hover:border-[#C99D2B]"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#C99D2B]" />
-                <span className="hidden xl:inline">Simulate</span>
-              </button>
-              {simMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-[#FAF8F2] dark:bg-[#171612] border border-[#E6E0D0] dark:border-[#2B271E] shadow-2xl p-1.5 z-50 text-xs">
-                  <button type="button" onClick={() => simulateState("poll")} className="w-full text-left px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10">
-                    Stage 3 Poll
-                  </button>
-                  <button type="button" onClick={() => simulateState("remediation")} className="w-full text-left px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10">
-                    Quiz Remediation
-                  </button>
-                  <button type="button" onClick={() => simulateState("fail_floor")} className="w-full text-left px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-rose-500">
-                    Fail (&lt;40% Floor)
-                  </button>
-                  <button type="button" onClick={() => simulateState("distinction")} className="w-full text-left px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-emerald-600 dark:text-emerald-400">
-                    Distinction Certificate
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
           {isOwner && onSaveCourse && hasUnsavedChanges && (
             <button
               type="button"
               disabled={saving}
               onClick={() => void handleSaveCourse()}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-full bg-[#1B7A4E] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
               <span>{saving ? "Saving…" : "Save"}</span>
+            </button>
+          )}
+
+          {isOwner && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = appMode === "studio" ? "learner" : "studio";
+                setAppMode(next);
+                setToolsOpen(next === "studio");
+              }}
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                appMode === "studio"
+                  ? "bg-[#C9A227] text-[#0A0A0A]"
+                  : isDaylight
+                    ? "bg-black/5 text-[#0A0A0A]"
+                    : "bg-white/10 text-white"
+              }`}
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>{appMode === "studio" ? "Done" : "Edit"}</span>
             </button>
           )}
 
@@ -875,45 +691,184 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
             <button
               type="button"
               onClick={onOpenPublish}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#C99D2B] hover:bg-[#D6A931] text-[#141310] text-xs font-bold"
+              className="inline-flex items-center gap-1 rounded-full bg-[#C9A227] px-3 py-1.5 text-xs font-bold text-[#0A0A0A]"
             >
               <Globe className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">
-                {visibility === "private" ? "Publish & Share" : visibility === "unlisted" ? "Shared Link" : "Public"}
-              </span>
+              <span>{visibility === "private" ? "Share" : "Shared"}</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => setShareModalOpen(true)}
-            aria-label="Share or save offline"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#E6E0D0] dark:border-[#2B271E] text-xs font-semibold hover:border-[#C99D2B]"
-          >
-            <Share2 className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Share</span>
-          </button>
 
           {appMode === "studio" && (
             <button
               type="button"
               onClick={() => setToolsOpen((v) => !v)}
-              aria-label="Toggle studio inspector"
-              className={`p-2 rounded-xl border transition-colors ${
+              aria-label="Slide tools"
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition ${
                 toolsOpen
-                  ? "bg-[#C99D2B] text-[#141310] border-[#C99D2B]"
-                  : "border-[#E6E0D0] dark:border-[#2B271E]"
+                  ? "bg-[#C9A227] text-[#0A0A0A]"
+                  : isDaylight
+                    ? "bg-black/5 text-[#0A0A0A]"
+                    : "bg-white/10 text-white"
               }`}
             >
               <SlidersHorizontal className="w-4 h-4" />
             </button>
           )}
+
+          {/* Clean Overflow Menu for Secondary Controls */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              aria-label="Course options"
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition ${
+                isDaylight ? "bg-black/5 text-[#0A0A0A]" : "bg-white/10 text-white"
+              }`}
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+
+            {moreMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setMoreMenuOpen(false)} />
+                <div
+                  className={`absolute right-0 mt-2 w-56 rounded-2xl border shadow-2xl p-1.5 z-50 text-xs space-y-0.5 ${
+                    isDaylight
+                      ? "bg-white border-black/10 text-[#0A0A0A]"
+                      : "bg-[#1A1A1A] border-white/15 text-[#F5F5F5]"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVoiceEngine((v) =>
+                        v === "browser_tts" ? "server_tts" : v === "server_tts" ? "silent" : "browser_tts",
+                      );
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {voiceEngine === "silent" ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-[#C9A227]" />}
+                      Voice
+                    </span>
+                    <span className="opacity-65">
+                      {voiceEngine === "browser_tts" ? "Web TTS" : voiceEngine === "server_tts" ? "AI Voice" : "Silent"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConditionMode((c) => (c === "daylight" ? "standard" : "daylight"));
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Contrast className="w-3.5 h-3.5 text-[#C9A227]" />
+                      Theme
+                    </span>
+                    <span className="opacity-65">{isDaylight ? "Light" : "Dark"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConditionMode((c) => (c === "data_saver" ? "standard" : "data_saver"));
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <WifiOff className="w-3.5 h-3.5 text-[#C9A227]" />
+                      Data Saver
+                    </span>
+                    <span className="opacity-65">{conditionMode === "data_saver" ? "On" : "Off"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      replaySlide();
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-[#C9A227]" />
+                    Replay slide
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setShareModalOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-[#C9A227]" />
+                    Share link &amp; Offline
+                  </button>
+
+                  {/* Desktop viewport simulator */}
+                  <div className="hidden lg:block pt-1 mt-1 border-t border-black/10 dark:border-white/10">
+                    <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider opacity-50">
+                      Preview Frame
+                    </div>
+                    <div className="flex gap-1 px-2 pb-1">
+                      {(
+                        [
+                          { id: "mobile", icon: Smartphone, label: "390px" },
+                          { id: "desktop", icon: Monitor, label: "Full" },
+                          { id: "compare", icon: Columns2, label: "Split" },
+                        ] as const
+                      ).map(({ id, icon: Icon, label }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setViewLayout(id);
+                            setMoreMenuOpen(false);
+                          }}
+                          className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold ${
+                            viewLayout === id ? "bg-[#C9A227] text-[#0A0A0A]" : "bg-black/5 dark:bg-white/10"
+                          }`}
+                        >
+                          <Icon className="w-3 h-3" />
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {appMode === "studio" && (
+                    <div className="pt-1 mt-1 border-t border-black/10 dark:border-white/10">
+                      <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider opacity-50 flex items-center gap-1">
+                        <Sparkles className="w-3 h-3" /> State Simulator
+                      </div>
+                      <button type="button" onClick={() => simulateState("poll")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10">
+                        Stage 3 Poll
+                      </button>
+                      <button type="button" onClick={() => simulateState("remediation")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10">
+                        Quiz Remediation
+                      </button>
+                      <button type="button" onClick={() => simulateState("fail_floor")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-rose-500">
+                        Fail (&lt;40% Floor)
+                      </button>
+                      <button type="button" onClick={() => simulateState("distinction")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-emerald-600 dark:text-emerald-400">
+                        Distinction Certificate
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* BODY: Collapsible Left Rail + Center 100dvh Stage + Contextual Right Inspector */}
+      {/* MAIN STAGE BODY */}
       <div className="flex-1 min-h-0 flex relative overflow-hidden">
-        {/* Desktop Left Rail */}
         {lessonsOpen && (
           <aside className="hidden lg:block w-64 shrink-0 h-full">
             <LeftStageRail
@@ -936,8 +891,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           </aside>
         )}
 
-        {/* Center Interactive Stage */}
-        <main className="flex-1 min-w-0 h-full p-2 sm:p-4 flex items-center justify-center gap-4 overflow-hidden">
+        <main className="flex-1 min-w-0 h-full px-3 pt-2.5 pb-2 flex items-center justify-center gap-4 overflow-hidden">
           {viewLayout === "compare" ? (
             <>
               <div className="flex-1 min-w-0 h-full flex items-center justify-center">{renderStageFrame(false)}</div>
@@ -948,7 +902,6 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           )}
         </main>
 
-        {/* Desktop Right Studio Inspector */}
         {appMode === "studio" && toolsOpen && (
           <aside className="hidden lg:block w-80 xl:w-96 shrink-0 h-full">
             <StudioInspector
@@ -972,7 +925,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           </aside>
         )}
 
-        {/* Mobile Left Rail Bottom Sheet (70dvh) */}
+        {/* Mobile 11-Stages Bottom Sheet */}
         {lessonsOpen && (
           <div
             onClick={() => setLessonsOpen(false)}
@@ -980,7 +933,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full h-[70dvh] rounded-t-3xl overflow-hidden shadow-2xl"
+              className="w-full h-[72dvh] rounded-t-3xl overflow-hidden shadow-2xl"
             >
               <LeftStageRail
                 course={course}
@@ -1002,7 +955,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           </div>
         )}
 
-        {/* Mobile Studio Inspector Bottom Sheet (70dvh) */}
+        {/* Mobile Studio Inspector Bottom Sheet */}
         {appMode === "studio" && toolsOpen && (
           <div
             onClick={() => setToolsOpen(false)}
@@ -1010,10 +963,10 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full h-[70dvh] rounded-t-3xl overflow-hidden shadow-2xl"
+              className="w-full h-[72dvh] rounded-t-3xl overflow-hidden shadow-2xl"
             >
               <StudioInspector
-                slide={currentSlide}
+                  slide={currentSlide}
                 activeTab={inspectorTab}
                 onChangeTab={setInspectorTab}
                 selectedTarget={selectedTarget}
@@ -1036,9 +989,83 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         )}
       </div>
 
+      {/* INTEGRATED PEEBEE HOME-STYLE FLOATING BLACK & GOLD COURSE BOTTOM NAVIGATION */}
+      <nav
+        aria-label="Course navigation"
+        className="safe-bottom shrink-0 px-3 pb-3 pt-1 flex justify-center z-30"
+      >
+        <div className="w-full max-w-md rounded-full bg-[#111111] border border-white/10 p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.35)] flex items-center gap-1.5">
+          {/* Left Back Pill — matches Peebee Home `<` button */}
+          <Link
+            href={backHref}
+            aria-label="Back to Learn"
+            className="h-12 w-12 shrink-0 rounded-full flex items-center justify-center text-white hover:bg-white/10 active:scale-95 transition"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </Link>
+
+          {/* Right Gold Pill Bar — Course Navigation Controls */}
+          <div className="flex-1 rounded-full bg-[#C9A227] text-[#0A0A0A] grid grid-cols-4 items-center px-1 py-1">
+            <button
+              type="button"
+              disabled={flatIndex <= 0}
+              onClick={goPrev}
+              className="flex flex-col items-center justify-center gap-0.5 py-1 rounded-full active:scale-95 transition disabled:opacity-35"
+            >
+              <ChevronLeft className="w-5 h-5 stroke-[2.4]" />
+              <span className="text-[11px] font-extrabold leading-none">Prev</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsPlaying((v) => !v)}
+              className="flex flex-col items-center justify-center gap-0.5 py-1 rounded-full active:scale-95 transition"
+            >
+              {isPlaying ? (
+                <Pause className="w-5 h-5 stroke-[2.4]" />
+              ) : (
+                <Play className="w-5 h-5 stroke-[2.4] fill-current" />
+              )}
+              <span className="text-[11px] font-extrabold leading-none">
+                {isPlaying ? "Pause" : "Play"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLessonsOpen((v) => !v)}
+              className="flex flex-col items-center justify-center gap-0.5 py-1 rounded-full active:scale-95 transition"
+            >
+              <List className="w-5 h-5 stroke-[2.4]" />
+              <span className="text-[11px] font-extrabold leading-none">Stages</span>
+            </button>
+
+            {isLastSlide && examHref ? (
+              <Link
+                href={examHref}
+                className="flex flex-col items-center justify-center gap-0.5 py-1 rounded-full active:scale-95 transition"
+              >
+                <Award className="w-5 h-5 stroke-[2.4]" />
+                <span className="text-[11px] font-extrabold leading-none">Exam</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled={isLastSlide}
+                onClick={goNext}
+                className="flex flex-col items-center justify-center gap-0.5 py-1 rounded-full active:scale-95 transition disabled:opacity-35"
+              >
+                <ChevronRight className="w-5 h-5 stroke-[2.4]" />
+                <span className="text-[11px] font-extrabold leading-none">Next</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </nav>
+
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-full bg-[#141310] text-[#F7F5EE] border border-[#C99D2B]/50 px-4 py-2 text-xs font-semibold shadow-2xl">
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 rounded-full bg-[#111111] text-white border border-[#C9A227]/50 px-4 py-2 text-xs font-semibold shadow-2xl">
           {toastMessage}
         </div>
       )}

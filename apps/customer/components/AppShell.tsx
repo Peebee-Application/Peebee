@@ -55,7 +55,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isSpotlight = pathname === "/spotlight" || pathname.startsWith("/spotlight/");
   // Going live (the camera, or a helper device) takes the whole screen, like Spotlight, with no header or menu.
   const isGoLive = pathname === "/live" || pathname.startsWith("/live/");
-  const isImmersiveFullscreen = isSingleProduct || isGoLive;
+  // Peebee Stage course player (/learn/play/<id>) uses its own integrated Peebee gold bottom course navigation.
+  const isLearnStage = pathname.startsWith("/learn/play/") && !pathname.endsWith("/exam");
+  const isImmersiveFullscreen = isSingleProduct || isGoLive || isLearnStage;
 
   const showHeader = !isAuthPage && !isChatThread && !isFoodDetail && !isImmersiveFullscreen && !isSpotlight;
   const showNav = !isAuthPage && !isChatThread && !isFoodDetail && !navigationOverlayOpen && !isImmersiveFullscreen;
