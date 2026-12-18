@@ -625,10 +625,16 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         isDaylight ? "bg-[#F5F3EE] text-[#0A0A0A]" : "bg-[#0E0E0E] text-[#F5F5F5]"
       }`}
     >
-      {/* MINIMAL LEARN HEADER: Course subtitle on top, Bold current lesson below, Share + Kebab on right */}
-      <header className="shrink-0 px-4 py-3 flex items-center justify-between gap-3 z-30">
+      {/* MINIMAL LEARN HEADER: Golden in Light mode, Grayer in Dark mode */}
+      <header
+        className={`shrink-0 px-4 py-3 flex items-center justify-between gap-3 z-30 transition-colors ${
+          isDaylight
+            ? "bg-[#C9A227] text-[#0A0A0A]"
+            : "bg-[#222222] text-[#F5F5F5] border-b border-white/10"
+        }`}
+      >
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold truncate opacity-65">
+          <p className={`text-[11px] font-semibold truncate ${isDaylight ? "text-[#0A0A0A]/75" : "text-[#BDBDBD]"}`}>
             {course.title}
           </p>
           <h1 className="text-base sm:text-lg font-extrabold truncate leading-tight mt-0.5 tracking-tight">
@@ -654,7 +660,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
             aria-label="Share course"
             onClick={() => (isOwner && onOpenPublish ? onOpenPublish() : setShareModalOpen(true))}
             className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition ${
-              isDaylight ? "hover:bg-black/5 text-[#0A0A0A]" : "hover:bg-white/10 text-[#F5F5F5]"
+              isDaylight ? "hover:bg-black/10 text-[#0A0A0A]" : "hover:bg-white/10 text-[#F5F5F5]"
             }`}
           >
             <Share2 className="w-5 h-5" strokeWidth={2.1} />
@@ -667,7 +673,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
               aria-label="Extended options"
               onClick={() => setMoreMenuOpen((v) => !v)}
               className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition ${
-                isDaylight ? "hover:bg-black/5 text-[#0A0A0A]" : "hover:bg-white/10 text-[#F5F5F5]"
+                isDaylight ? "hover:bg-black/10 text-[#0A0A0A]" : "hover:bg-white/10 text-[#F5F5F5]"
               }`}
             >
               <MoreVertical className="w-5 h-5" strokeWidth={2.2} />
