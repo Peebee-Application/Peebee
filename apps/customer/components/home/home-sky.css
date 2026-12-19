@@ -4,25 +4,103 @@
   min-height: 138px;
   padding: 15px 12px 34px;
   color: #122436;
+}
+/* Theme chooses the brightness. Local time chooses the scene. */
+.pb-sky {
   --sky: #a4cff4;
-  --low: #f7e4cc;
+  --low: #ffe8c2;
+  --dim-sky: #294360;
+  --dim-low: #866450;
 }
 .pb-sky[data-mode="noon"] {
-  --sky: #84cafa;
-  --low: #eefaff;
+  --sky: #85cdf8;
+  --low: #e1f6ff;
+  --dim-sky: #174562;
+  --dim-low: #386986;
 }
 .pb-sky[data-mode="evening"] {
-  --sky: #f3b28e;
-  --low: #ffe5ac;
-}
-.pb-sky[data-weather="neutral"] {
-  --sky: #d5e1eb;
-  --low: #edf3f7;
+  --sky: #e6a29e;
+  --low: #ffc16e;
+  --dim-sky: #49324e;
+  --dim-low: #aa542c;
 }
 .pb-sky[data-mode="night"] {
   --sky: #0b1834;
   --low: #314e76;
   color: white;
+}
+.pb-orb {
+  position: absolute;
+  left: 69%;
+  top: 37%;
+  width: 23px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: linear-gradient(#fffada, #ffd063);
+  box-shadow: 0 0 16px 5px #ffdb7b80;
+  opacity: var(--orb-opacity, 1);
+}
+[data-mode="noon"] .pb-orb {
+  top: 31%;
+  width: 19px;
+  background: #fff5b5;
+}
+[data-mode="evening"] .pb-orb {
+  top: 51%;
+  width: 29px;
+  background: linear-gradient(#ffcc60, #ff661e 75%);
+  box-shadow: 0 0 24px 8px #ff853f88;
+}
+[data-mode="night"] .pb-orb {
+  background: #fff4ce;
+  mask-image: radial-gradient(circle at 71% 30%, transparent 50%, black 54%);
+  box-shadow: none;
+}
+.pb-atmosphere {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    rgb(0 0 0 / 0.22) 43%,
+    black 67%
+  );
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: white;
+  opacity: var(--cloud-opacity, 0.76);
+  filter: blur(0.65px);
+}
+[data-mode="noon"] .pb-atmosphere {
+  opacity: var(--mist-opacity, 0.48);
+  filter: blur(2.6px);
+}
+[data-mode="evening"] .pb-atmosphere {
+  color: #ffe1b4;
+  opacity: var(--wave-opacity, 0.52);
+  filter: blur(1.2px);
+}
+[data-mode="night"] .pb-atmosphere {
+  mask-image:
+    linear-gradient(to right, transparent 36%, black 61%),
+    linear-gradient(transparent 9%, black 30%);
+  mask-composite: intersect;
+  opacity: 0.93;
+  filter: none;
+}
+.pb-sky:is([data-weather="rain"], [data-weather="cloud"]) .pb-orb {
+  opacity: 0.55;
+}
+.pb-sky[data-weather="neutral"] .pb-air::before {
+  filter: saturate(0.7);
+}
+.pb-sky[data-weather="hot"]:not([data-mode="night"]) .pb-orb {
+  box-shadow: 0 0 24px 9px #ffb64b70;
+}
+.pb-sky[data-large] .pb-orb,
+.pb-sky[data-large] .pb-atmosphere {
+  display: none;
 }
 .pb-air {
   position: absolute;
@@ -38,7 +116,6 @@
   position: absolute;
   inset: 0;
   background: linear-gradient(var(--sky), var(--low));
-  filter: var(--pb-day-filter, none);
 }
 .pb-land {
   position: absolute;
@@ -75,19 +152,6 @@
   to {
     background-position: 0 34px;
   }
-}
-[data-weather="hot"] .pb-air i,
-[data-weather="clear"]:not([data-mode="night"]) .pb-air i {
-  background: radial-gradient(
-    circle at 67% 38%,
-    #fff8bb 0 8px,
-    #ffe7a575 9px,
-    transparent 38px
-  );
-}
-[data-weather="hot"] .pb-air i {
-  filter: saturate(2);
-  opacity: var(--pb-day-weather, 0.85);
 }
 .pb-date {
   display: flex;
@@ -166,7 +230,9 @@
   height: auto;
   max-width: 286px;
   bottom: 3%;
-  mask-image: linear-gradient(to right, transparent, black 36%), linear-gradient(black 69%, transparent 94%);
+  mask-image:
+    linear-gradient(to right, transparent, black 36%),
+    linear-gradient(black 69%, transparent 94%);
   mask-composite: intersect;
 }
 .pb-sky[data-mode="night"] .pb-land.pb-city-art {
@@ -176,14 +242,24 @@
 /* Dim only the decorative layers. Preserve the time-of-day palette and full text contrast. */
 :root[data-theme="dark"] .pb-sky:not([data-mode="night"]) {
   color: rgb(var(--color-ink));
-  --pb-day-filter: brightness(0.26) saturate(1.45);
+  --sky: var(--dim-sky);
+  --low: var(--dim-low);
+  --orb-opacity: 0.88;
+  --cloud-opacity: 0.34;
+  --mist-opacity: 0.21;
+  --wave-opacity: 0.28;
   --pb-day-art: brightness(0.72);
   --pb-day-weather: 0.32;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .pb-sky:not([data-mode="night"]) {
     color: rgb(var(--color-ink));
-    --pb-day-filter: brightness(0.26) saturate(1.45);
+    --sky: var(--dim-sky);
+    --low: var(--dim-low);
+    --orb-opacity: 0.88;
+    --cloud-opacity: 0.34;
+    --mist-opacity: 0.21;
+    --wave-opacity: 0.28;
     --pb-day-art: brightness(0.72);
     --pb-day-weather: 0.32;
   }

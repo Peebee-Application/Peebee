@@ -16,7 +16,11 @@ import {
 } from "../../lib/home-sky";
 import { KAMPALA_DEFAULT_COORDINATES as defaultArea } from "../../lib/location";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
-import { DEFAULT_HOME_CITIES, isPracticeMode, validHomeCities } from "@peebee/shared";
+import {
+  DEFAULT_HOME_CITIES,
+  isPracticeMode,
+  validHomeCities,
+} from "@peebee/shared";
 import {
   getCustomerSettingsSnapshot,
   subscribeCustomerSettings,
@@ -45,14 +49,115 @@ function stored(): Area | undefined {
     } catch {}
   }
 }
+/** Time-of-day scenery stays independent of the live forecast and theme. */
+function SkyDetails({ mode }: { mode: string }) {
+  return (
+    <>
+      <span className="pb-orb" />
+      <svg
+        className="pb-atmosphere"
+        viewBox="0 0 400 138"
+        preserveAspectRatio="none"
+        fill="currentColor"
+      >
+        {mode === "morning" && (
+          <>
+            <path
+              opacity=".65"
+              d="M118 47Q133 39 148 41Q152 31 169 34C181 14 213 17 223 34Q240 30 248 43L270 47Z"
+            />
+            <path d="M203 69Q223 60 238 62Q241 49 258 55C268 43 284 48 289 57Q302 53 315 65L338 70Z" />
+            <path
+              opacity=".75"
+              d="M295 52Q311 45 321 46Q328 34 344 39C361 22 389 27 395 39L410 41V54Z"
+            />
+            <path
+              opacity=".55"
+              d="M-10 88Q23 73 47 80Q68 64 90 79Q101 74 125 87L-10 95Z"
+            />
+          </>
+        )}
+        {mode === "noon" && (
+          <>
+            <path d="M83 37C140 39 178 9 252 24C180 20 148 53 83 37Z" />
+            <path d="M283 66C321 68 360 39 423 43C362 49 331 77 283 66Z" />
+            <path opacity=".5" d="M139 45Q199 24 246 32Q211 32 139 45Z" />
+          </>
+        )}
+        {mode === "evening" && (
+          <>
+            <path d="M-8 29C59 4 108 54 182 27S292 37 355 24C278 46 252 15 183 38S55 10-8 37Z" />
+            <path d="M130 61C207 32 239 76 308 50S381 44 426 48C376 48 365 34 309 59S201 41 130 61Z" />
+            <path d="M25 91C126 54 188 99 257 77S340 84 423 60C357 93 312 67 260 85S108 67 25 91Z" />
+          </>
+        )}
+        {mode === "night" && (
+          <>
+            {[
+              [14, 14],
+              [54, 51],
+              [93, 9],
+              [136, 40],
+              [178, 17],
+              [198, 48],
+              [216, 28],
+              [240, 9],
+              [246, 62],
+              [268, 23],
+              [303, 8],
+              [318, 43],
+              [340, 60],
+              [368, 44],
+              [387, 13],
+              [389, 65],
+              [120, 82],
+              [162, 71],
+            ].map(([x, y], i) => (
+              <circle
+                key={x}
+                cx={x}
+                cy={y}
+                r={i % 3 === 0 ? 1.1 : 0.7}
+                opacity={i % 2 ? 0.65 : 0.95}
+              />
+            ))}
+            {[
+              [166, 14],
+              [229, 43],
+              [305, 39],
+              [378, 53],
+            ].map(([x, y]) => (
+              <path
+                key={x}
+                transform={`translate(${x} ${y})`}
+                d="M0 -3.5L.8 -.8 3 0 .8 .8 0 3.5 -.8 .8 -3 0 -.8 -.8Z"
+              />
+            ))}
+          </>
+        )}
+      </svg>
+    </>
+  );
+}
+
 function Landscape({ art }: { art: string }) {
-  const src = art === "shore"
-    ? "/home-cities/entebbe-airport.webp"
-    : art === "towers"
-      ? "/home-cities/kampala-skyline.webp"
-      : "/home-cities/other-cities.webp";
+  const src =
+    art === "shore"
+      ? "/home-cities/entebbe-airport.webp"
+      : art === "towers"
+        ? "/home-cities/kampala-skyline.webp"
+        : "/home-cities/other-cities.webp";
   // eslint-disable-next-line @next/next/no-img-element
-  return <img className="pb-land pb-city-art" src={src} width={960} height={411} alt="" decoding="async" />;
+  return (
+    <img
+      className="pb-land pb-city-art"
+      src={src}
+      width={960}
+      height={411}
+      alt=""
+      decoding="async"
+    />
+  );
 }
 export function HomeSky({
   title,
@@ -147,6 +252,7 @@ export function HomeSky({
       data-weather={weather ?? "neutral"}
     >
       <div className="pb-air" aria-hidden="true">
+        <SkyDetails mode={mode} />
         <i />
         <Landscape art={artwork(area, cities)} />
       </div>
