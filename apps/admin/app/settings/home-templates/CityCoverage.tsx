@@ -307,7 +307,7 @@ export function CityCoverage({
                   update({ art: e.target.value as HomeCity["art"] })
                 }
               >
-                <option value="urban">Generic skyline</option>
+                <option value="urban">Other cities – hillside</option>
                 <option value="towers">Kampala towers</option>
                 <option value="shore">Entebbe airport</option>
               </select>
