@@ -40,6 +40,10 @@ import { getPlatformEnvironment } from "../lib/settings.js";
 import { activeSubscription } from "../education/sales.js";
 import { getLearnStudioOptions, type LearnStudioResolvedConfig } from "./ai/config.js";
 import { hasCourseEntitlement, recordOutcomeEvent } from "./entitlements.js";
+import {
+  computeCourseNarrationReadiness,
+  mapCourseRowNarrationSummary,
+} from "./narration.js";
 
 type Row = Record<string, unknown>;
 
@@ -67,6 +71,7 @@ export class LearnStudioError extends Error {
     public readonly status: 400 | 402 | 403 | 404 | 409 | 429 | 503,
     public readonly code: string,
     message: string,
+    public readonly details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -246,6 +251,7 @@ export function mapCourseSummary(row: Row): LearnStudioCourseSummary {
     minorSafeguardsVerified: Boolean(Number(row.minor_safeguards_verified ?? 0) === 1),
     chatRoomEnabled: Boolean(Number(row.chat_room_enabled ?? 0) === 1),
     about: safeJsonParse<CourseAboutMetadata | null>(row.about_json, null),
+    narration: mapCourseRowNarrationSummary(row),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -283,6 +289,7 @@ export async function getCourseDetail(
   viewerUserId: string | null,
   bySlug = false,
   viewerRole: string | null = null,
+  opts?: { allowIncompleteForEditor?: boolean },
 ): Promise<LearnStudioCourseDetail> {
   const where = bySlug ? "c.slug = ?" : "c.id = ?";
   const hasSchoolCol = await hasColumn("learn_courses", "school_id");
@@ -392,6 +399,36 @@ export async function getCourseDetail(
       oneRow("SELECT * FROM learn_practical_tasks WHERE course_id = ? LIMIT 1", [courseId]).catch(() => null),
     ]);
 
+  const narration = await computeCourseNarrationReadiness(courseRow, lessonRows.rows as Row[], {
+    verifyAssets: true,
+    includeLessons: true,
+  });
+
+  // Enforce Admin "Require complete narration before opening AI-generated courses" gate uniformly
+  // across direct links, Customer, standalone Learn, and Provider-hosted Learn.
+  if (
+    narration.requireCompleteNarration &&
+    !narration.canOpenCourse &&
+    !(opts?.allowIncompleteForEditor && isOwner)
+  ) {
+    throw new LearnStudioError(
+      409,
+      "narration_incomplete",
+      narration.failedLessons > 0 && narration.pendingLessons === 0
+        ? "Some lesson narration failed to prepare and needs attention before opening this course."
+        : `Preparing narration (${narration.readyLessons} of ${narration.totalLessons} lessons). This course will open as soon as all lesson audio is ready.`,
+      {
+        courseId,
+        title: String(courseRow.title || ""),
+        status: String(courseRow.status || "generating"),
+        isOwner,
+        narration,
+      },
+    );
+  }
+
+  const lessonNarrationById = new Map((narration.lessons ?? []).map((entry) => [entry.lessonId, entry]));
+
   const progressMap = new Map<string, Row>();
   for (const r of progressRows.rows as Row[]) progressMap.set(String(r.lesson_id), r);
 
@@ -474,6 +511,8 @@ export async function getCourseDetail(
       studyNotes: "",
       poll: null,
     });
+    const narr = lessonNarrationById.get(lid);
+    const verifiedAudioUrl = narr?.playable ? narr.audioUrl : null;
     const item: LearnStudioLesson = {
       id: lid,
       moduleId: mid,
@@ -483,8 +522,15 @@ export async function getCourseDetail(
       lessonType: (l.lesson_type as LearnStudioLesson["lessonType"]) || "slides",
       content: canReadLesson ? rawContent : { slides: [], studyNotes: "", poll: null },
       audioScript: canReadLesson ? String(l.audio_script || "") : "",
-      audioUrl: canReadLesson ? (l.audio_url ? String(l.audio_url) : null) : null,
-      audioProvider: l.audio_provider ? String(l.audio_provider) : null,
+      audioUrl: canReadLesson ? verifiedAudioUrl : null,
+      audioProvider: verifiedAudioUrl ? (narr?.provider ?? (l.audio_provider ? String(l.audio_provider) : null)) : null,
+      narrationRequired: narr?.required ?? false,
+      narrationStatus: narr?.status ?? "not_required",
+      narrationPlayable: Boolean(canReadLesson && narr?.playable),
+      narrationError: narr?.error ?? null,
+      narrationLanguage: narr?.language ?? null,
+      narrationRevision: narr?.revision ?? narration.revision,
+      narrationAssetId: l.narration_asset_id ? String(l.narration_asset_id) : null,
       transcriptText: canReadLesson ? String(l.transcript_text || "") : "",
       transcriptProvider: l.transcript_provider ? String(l.transcript_provider) : null,
       mediaUrl: l.media_url ? String(l.media_url) : null,
@@ -588,6 +634,7 @@ export async function getCourseDetail(
 
   return {
     ...summary,
+    narration,
     isOwner,
     hasAccess,
     accessViaSchoolPass,
@@ -679,6 +726,19 @@ export async function getGenerationJobStatus(courseId: string, userId: string): 
   if (!row) {
     throw new LearnStudioError(404, "job_not_found", "No course generation job found for this course.");
   }
+  const [courseRow, lessonsRes] = await Promise.all([
+    oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]),
+    db.execute({
+      sql: "SELECT * FROM learn_lessons WHERE course_id = ? ORDER BY order_index ASC",
+      args: [courseId],
+    }),
+  ]);
+  const narration = courseRow
+    ? await computeCourseNarrationReadiness(courseRow, lessonsRes.rows as Row[], {
+        verifyAssets: true,
+        includeLessons: true,
+      })
+    : undefined;
   return {
     id: String(row.id),
     courseId: String(row.course_id),
@@ -689,6 +749,7 @@ export async function getGenerationJobStatus(courseId: string, userId: string): 
     errorMessage: row.error_message ? String(row.error_message) : null,
     providers: safeJsonParse<Record<string, string>>(row.providers_json, {}),
     courseStatus: row.course_status as CourseStatus,
+    narration,
     updatedAt: String(row.updated_at),
   };
 }

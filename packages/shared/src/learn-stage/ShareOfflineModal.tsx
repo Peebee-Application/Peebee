@@ -29,6 +29,7 @@ export const ShareOfflineModal: React.FC<ShareOfflineModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [caching, setCaching] = useState(false);
   const [cacheSummary, setCacheSummary] = useState<string | null>(null);
+  const [cacheFailed, setCacheFailed] = useState(false);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const shareUrl =
@@ -49,31 +50,74 @@ export const ShareOfflineModal: React.FC<ShareOfflineModalProps> = ({
   const handleOfflineDownload = async () => {
     setCaching(true);
     setCacheSummary(null);
+    setCacheFailed(false);
 
     try {
       if (onSaveOffline) {
         const msg = await onSaveOffline();
         if (msg) {
+          const failed = /incomplete|failed|cannot save|retry|unavailable/i.test(msg);
+          setCacheFailed(failed);
           setCacheSummary(msg);
           setCaching(false);
           return;
         }
       }
 
+      const slides = course.stages.flatMap((s) => s.slides);
+      const audioUrls = Array.from(
+        new Set(
+          slides
+            .filter((sl) => sl.narrationRequired !== false && sl.audioUrl)
+            .map((sl) => sl.audioUrl as string),
+        ),
+      );
+      const missingAudioCount = slides.filter(
+        (sl) => sl.narrationRequired && (!sl.audioUrl || sl.narrationPlayable === false),
+      ).length;
+
+      if (missingAudioCount > 0) {
+        setCacheFailed(true);
+        setCacheSummary(`Cannot mark Ready offline: ${missingAudioCount} narrated lesson(s) are still preparing.`);
+        setCaching(false);
+        return;
+      }
+
       const imageUrls = Array.from(
         new Set(
-          course.stages
-            .flatMap((s) => s.slides)
+          slides
             .map((sl) => sl.media?.url)
             .filter((u): u is string => Boolean(u && !u.startsWith("data:"))),
         ),
       );
 
-      localStorage.setItem(`peebee_offline_pack_${course.id}`, JSON.stringify(course));
-
+      let savedAudio = 0;
+      let failedAudio = 0;
       let cachedImages = 0;
+
       if ("caches" in window) {
         const cache = await caches.open(`peebee-stage-offline-${course.id}`);
+        for (const url of audioUrls) {
+          try {
+            const existing = await cache.match(url);
+            if (existing && existing.ok && (await existing.clone().arrayBuffer()).byteLength > 0) {
+              savedAudio += 1;
+              continue;
+            }
+            const resp = await fetch(url);
+            if (resp.ok && (await resp.clone().arrayBuffer()).byteLength > 0) {
+              await cache.put(url, resp);
+              if (await cache.match(url)) {
+                savedAudio += 1;
+                continue;
+              }
+            }
+            failedAudio += 1;
+          } catch {
+            failedAudio += 1;
+          }
+        }
+
         await Promise.all(
           imageUrls.map(async (url) => {
             try {
@@ -83,18 +127,31 @@ export const ShareOfflineModal: React.FC<ShareOfflineModalProps> = ({
                 cachedImages += 1;
               }
             } catch {
-              // Skip cross-origin restricted assets cleanly
+              // Skip cross-origin restricted images cleanly
             }
           }),
         );
+      } else if (audioUrls.length > 0) {
+        failedAudio = audioUrls.length;
       }
 
-      const jsonKb = Math.round(JSON.stringify(course).length / 1024);
+      if (failedAudio > 0) {
+        setCacheFailed(true);
+        setCacheSummary(
+          `Offline download incomplete (${savedAudio}/${audioUrls.length} lesson recordings saved). Tap Retry download to finish.`,
+        );
+        return;
+      }
+
+      localStorage.setItem(`peebee_offline_pack_${course.id}`, JSON.stringify(course));
       setCacheSummary(
-        `Offline pack ready: ${course.stages.length} stages (${jsonKb} KB JSON) + ${cachedImages}/${imageUrls.length} images stored in browser CacheStorage.`,
+        audioUrls.length > 0
+          ? `Ready offline: all ${savedAudio} lesson recordings saved and playable (+ ${cachedImages}/${imageUrls.length} images).`
+          : `Ready offline: ${course.stages.length} stages saved for offline study.`,
       );
     } catch {
-      setCacheSummary("Course JSON saved to localStorage for offline playback.");
+      setCacheFailed(true);
+      setCacheSummary("Offline download failed. Check your connection and tap Retry download.");
     } finally {
       setCaching(false);
     }
@@ -226,12 +283,19 @@ export const ShareOfflineModal: React.FC<ShareOfflineModalProps> = ({
                 ) : (
                   <Download className="w-3.5 h-3.5" />
                 )}
-                {caching ? "Saving..." : "Save Offline"}
+                {caching ? "Saving..." : cacheFailed ? "Retry download" : "Save Offline"}
               </button>
             </div>
 
             {cacheSummary && (
-              <div className="rounded-xl bg-[#C99D2B]/15 border border-[#C99D2B]/35 px-3 py-2 text-xs">
+              <div
+                role={cacheFailed ? "alert" : "status"}
+                className={`rounded-xl px-3 py-2 text-xs ${
+                  cacheFailed
+                    ? "bg-red-500/15 border border-red-500/35 text-red-700 dark:text-red-300"
+                    : "bg-[#C99D2B]/15 border border-[#C99D2B]/35"
+                }`}
+              >
                 {cacheSummary}
               </div>
             )}

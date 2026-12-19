@@ -4,7 +4,7 @@ import type { MediaSearchResult } from "@peebee/shared";
 import { requireAuth, resolveOptionalAuth } from "../auth/middleware.js";
 import { createLearnAiSuite } from "./ai/index.js";
 import { toSpokenNarration } from "./ai/curriculum-fallback.js";
-import { getCourseDetail } from "./service.js";
+import { LearnStudioError, getCourseDetail } from "./service.js";
 
 const stripHtml = (input: string): string =>
   input
@@ -272,9 +272,12 @@ learnStageRoutes.get("/preview/:id", async (c) => {
   const isSlug = !idOrSlug.startsWith("lcrs_");
   let course;
   try {
-    course = await getCourseDetail(idOrSlug, user?.sub ?? null, isSlug);
-  } catch {
-    course = await getCourseDetail(idOrSlug, user?.sub ?? null, !isSlug);
+    course = await getCourseDetail(idOrSlug, user?.sub ?? null, isSlug, user?.role ?? null);
+  } catch (err) {
+    if (err instanceof LearnStudioError && err.code === "narration_incomplete") {
+      throw err;
+    }
+    course = await getCourseDetail(idOrSlug, user?.sub ?? null, !isSlug, user?.role ?? null);
   }
   const isTrailer = !course.hasAccess;
   return c.json({ course, isTrailer });

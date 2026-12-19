@@ -12,7 +12,9 @@ import { createLearnAiSuite } from "./ai/index.js";
 import { getLearnStudioOptions } from "./ai/config.js";
 import { readMediaAsset, saveMediaAsset, sha256Hex } from "./ai/media-store.js";
 import { isAllowedAudioMime, MAX_STT_AUDIO_BYTES } from "./ai/stt-service.js";
+import { getLearnSettings } from "../education/settings.js";
 import { buildCertificateSvg } from "./certificate-svg.js";
+import { hasNarrationSchema, renderCourseNarration, syncCourseNarrationSummary } from "./narration.js";
 import { runCourseGenerationJob } from "./pipeline.js";
 import { learnStageRoutes } from "./stage-routes.js";
 import { professionalStudioRoutes } from "./professional-routes.js";
@@ -47,7 +49,7 @@ export const learnStudioRoutes = new Hono();
 
 learnStudioRoutes.onError((err, c) => {
   if (err instanceof LearnStudioError) {
-    return c.json({ error: err.code, message: err.message }, err.status);
+    return c.json({ error: err.code, message: err.message, ...(err.details ?? {}) }, err.status);
   }
   if (err instanceof z.ZodError) {
     return c.json(
@@ -81,7 +83,11 @@ async function readJson<T extends z.ZodTypeAny>(
 
 // Config is always reachable (even before migration 0207 lands) so the UI can report readiness cleanly.
 learnStudioRoutes.get("/config", async (c) => {
-  const [ready, cfg] = await Promise.all([learnStudioReady(), getLearnStudioOptions()]);
+  const [ready, cfg, learnSettings] = await Promise.all([
+    learnStudioReady(),
+    getLearnStudioOptions(),
+    getLearnSettings(),
+  ]);
   return c.json({
     enabled: cfg.enabled,
     ready,
@@ -103,6 +109,7 @@ learnStudioRoutes.get("/config", async (c) => {
       stt: cfg.sttProvider,
     },
     supportedLanguages: cfg.activeLanguages,
+    requireCompleteNarration: learnSettings.requireCompleteNarration,
   });
 });
 
@@ -133,13 +140,40 @@ learnStudioRoutes.get("/media/:id", async (c) => {
   }
   const asset = await readMediaAsset(mediaId);
   if (!asset) return c.json({ error: "media_not_found", message: "Media asset not found." }, 404);
+  const baseHeaders: Record<string, string> = {
+    ...uploadResponseHeaders(asset.mimeType, "application/octet-stream"),
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "Accept-Ranges": "bytes",
+  };
+  const rangeHeader = c.req.header("range");
+  if (rangeHeader && asset.body instanceof Uint8Array) {
+    const total = asset.body.byteLength;
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+    if (match) {
+      const start = match[1] ? Number(match[1]) : 0;
+      const end = match[2] ? Math.min(total - 1, Number(match[2])) : total - 1;
+      if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && start < total) {
+        const slice = asset.body.subarray(start, end + 1);
+        return new Response(Buffer.from(slice), {
+          status: 206,
+          headers: {
+            ...baseHeaders,
+            "Content-Range": `bytes ${start}-${end}/${total}`,
+            "Content-Length": String(slice.byteLength),
+          },
+        });
+      }
+      return new Response(null, {
+        status: 416,
+        headers: { "Content-Range": `bytes */${total}` },
+      });
+    }
+  }
+  if (asset.sizeBytes) {
+    baseHeaders["Content-Length"] = String(asset.sizeBytes);
+  }
   const body: BodyInit = asset.body instanceof Uint8Array ? Buffer.from(asset.body) : asset.body;
-  return new Response(body, {
-    headers: {
-      ...uploadResponseHeaders(asset.mimeType, "application/octet-stream"),
-      "Cache-Control": "public, max-age=31536000, immutable",
-    },
-  });
+  return new Response(body, { headers: baseHeaders });
 });
 
 learnStudioRoutes.get("/certificates/:code", async (c) => {
@@ -550,50 +584,104 @@ authed.post("/courses/generate", async (c) => {
     parsedInput = body.data;
   }
 
-  const creator = await ensureLearnUser(user.sub);
+  const [creator, learnSettings, schema] = await Promise.all([
+    ensureLearnUser(user.sub),
+    getLearnSettings(),
+    hasNarrationSchema(),
+  ]);
+  const requireCompleteNarration = learnSettings.requireCompleteNarration;
   const resolvedLanguage = inferPromptLanguage(parsedInput.topic, parsedInput.language);
   const courseId = newId("lcrs");
   const jobId = newId("ljob");
   const slug = slugifyCourseTopic(parsedInput.topic);
 
-  await db.execute({
-    sql: `INSERT INTO learn_courses
-          (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, price_amount, certificate_price_amount, platform_fee_pct, llm_provider_used, origin_mode, generation_profile, review_status)
-          VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'generating', 'private', 'free', 0, 0, ?, ?, 'explorer', 'explorer', 'not_required')`,
-    args: [
-      courseId,
-      creator.id,
-      parsedInput.topic.slice(0, 120),
-      slug,
-      parsedInput.topic,
-      parsedInput.category || "General",
-      parsedInput.difficulty || "Beginner",
-      resolvedLanguage,
-      parsedInput.audience,
-      parsedInput.depth as CourseDepth,
-      cfg.platformFeePct,
-      cfg.textProvider,
-    ],
+  if (schema.courseCols) {
+    await db.execute({
+      sql: `INSERT INTO learn_courses
+            (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, price_amount, certificate_price_amount, platform_fee_pct, llm_provider_used, origin_mode, generation_profile, review_status, require_complete_narration, narration_revision, narration_status)
+            VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'generating', 'private', 'free', 0, 0, ?, ?, 'explorer', 'explorer', 'not_required', ?, 1, ?)`,
+      args: [
+        courseId,
+        creator.id,
+        parsedInput.topic.slice(0, 120),
+        slug,
+        parsedInput.topic,
+        parsedInput.category || "General",
+        parsedInput.difficulty || "Beginner",
+        resolvedLanguage,
+        parsedInput.audience,
+        parsedInput.depth as CourseDepth,
+        cfg.platformFeePct,
+        cfg.textProvider,
+        requireCompleteNarration ? 1 : 0,
+        parsedInput.includeAudio ? "pending" : "not_required",
+      ],
+    });
+  } else {
+    await db.execute({
+      sql: `INSERT INTO learn_courses
+            (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, price_amount, certificate_price_amount, platform_fee_pct, llm_provider_used, origin_mode, generation_profile, review_status)
+            VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'generating', 'private', 'free', 0, 0, ?, ?, 'explorer', 'explorer', 'not_required')`,
+      args: [
+        courseId,
+        creator.id,
+        parsedInput.topic.slice(0, 120),
+        slug,
+        parsedInput.topic,
+        parsedInput.category || "General",
+        parsedInput.difficulty || "Beginner",
+        resolvedLanguage,
+        parsedInput.audience,
+        parsedInput.depth as CourseDepth,
+        cfg.platformFeePct,
+        cfg.textProvider,
+      ],
+    });
+  }
+
+  const durableJobPayload = JSON.stringify({
+    includeAudio: parsedInput.includeAudio,
+    useVoiceClone: parsedInput.useVoiceClone,
+    language: resolvedLanguage,
+    requireCompleteNarration,
   });
 
-  await db.execute({
-    sql: `INSERT INTO learn_generation_jobs
-          (id, course_id, user_id, stage, progress_pct, status, stage_log_json, providers_json)
-          VALUES (?, ?, ?, 'research', 5, 'queued', ?, ?)`,
-    args: [
-      jobId,
-      courseId,
-      user.sub,
-      JSON.stringify([{ stage: "queued", label: "Queued for AI generation", at: new Date().toISOString() }]),
-      JSON.stringify({ text: cfg.textProvider, image: cfg.imageProvider, tts: cfg.ttsPrimary, stt: cfg.sttProvider }),
-    ],
-  });
+  if (schema.jobCols) {
+    await db.execute({
+      sql: `INSERT INTO learn_generation_jobs
+            (id, course_id, user_id, stage, progress_pct, status, stage_log_json, providers_json, require_complete_narration, narration_revision, job_payload_json)
+            VALUES (?, ?, ?, 'research', 5, 'queued', ?, ?, ?, 1, ?)`,
+      args: [
+        jobId,
+        courseId,
+        user.sub,
+        JSON.stringify([{ stage: "queued", label: "Queued for AI generation", at: new Date().toISOString() }]),
+        JSON.stringify({ text: cfg.textProvider, image: cfg.imageProvider, tts: cfg.ttsPrimary, stt: cfg.sttProvider }),
+        requireCompleteNarration ? 1 : 0,
+        durableJobPayload,
+      ],
+    });
+  } else {
+    await db.execute({
+      sql: `INSERT INTO learn_generation_jobs
+            (id, course_id, user_id, stage, progress_pct, status, stage_log_json, providers_json)
+            VALUES (?, ?, ?, 'research', 5, 'queued', ?, ?)`,
+      args: [
+        jobId,
+        courseId,
+        user.sub,
+        JSON.stringify([{ stage: "queued", label: "Queued for AI generation", at: new Date().toISOString() }]),
+        JSON.stringify({ text: cfg.textProvider, image: cfg.imageProvider, tts: cfg.ttsPrimary, stt: cfg.sttProvider }),
+      ],
+    });
+  }
 
   const runPromise = runCourseGenerationJob({
     jobId,
     courseId,
     userId: user.sub,
     generationProfile: "explorer",
+    requireCompleteNarration,
     topic: parsedInput.topic,
     audience: parsedInput.audience,
     learningGoal: parsedInput.learningGoal,
@@ -641,6 +729,7 @@ authed.post("/courses/generate", async (c) => {
       jobId,
       course: courseRow ? mapCourseSummary(courseRow) : null,
       job,
+      narration: job.narration,
     },
     shouldWait ? 201 : 202,
   );
@@ -649,7 +738,96 @@ authed.post("/courses/generate", async (c) => {
 authed.get("/courses/:id/status", async (c) => {
   const user = c.get("user");
   const job = await getGenerationJobStatus(c.req.param("id"), user.sub);
-  return c.json({ job });
+  return c.json({ job, narration: job.narration });
+});
+
+authed.post("/courses/:id/narration/retry", async (c) => {
+  const user = c.get("user");
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (String(course.creator_id) !== user.sub && user.role !== "admin") {
+    throw new LearnStudioError(403, "forbidden", "Only the course creator can retry narration.");
+  }
+
+  const body = await readJson(
+    c,
+    z
+      .object({
+        lessonId: z.string().trim().min(1).max(120).optional(),
+        wait: z.boolean().optional(),
+      })
+      .default({}),
+  );
+  if (!body.ok) return body.res;
+
+  if (body.data.lessonId) {
+    const lesson = await oneRow("SELECT id FROM learn_lessons WHERE id = ? AND course_id = ? LIMIT 1", [
+      body.data.lessonId,
+      courseId,
+    ]);
+    if (!lesson) throw new LearnStudioError(404, "lesson_not_found", "Lesson not found.");
+  }
+
+  const latestJob = await oneRow(
+    "SELECT id, job_payload_json FROM learn_generation_jobs WHERE course_id = ? ORDER BY created_at DESC LIMIT 1",
+    [courseId],
+  );
+  const jobId = latestJob ? String(latestJob.id) : undefined;
+  let useVoiceClone = false;
+  if (typeof latestJob?.job_payload_json === "string" && latestJob.job_payload_json) {
+    try {
+      const parsed = JSON.parse(latestJob.job_payload_json) as { useVoiceClone?: boolean };
+      useVoiceClone = Boolean(parsed.useVoiceClone);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const shouldWait = body.data.wait === true;
+  const runPromise = renderCourseNarration({
+    courseId,
+    jobId,
+    userId: user.sub,
+    onlyLessonIds: body.data.lessonId ? [body.data.lessonId] : undefined,
+    useVoiceClone,
+  });
+
+  if (shouldWait) {
+    const result = await runPromise;
+    const job = jobId ? await getGenerationJobStatus(courseId, user.sub).catch(() => undefined) : undefined;
+    return c.json(
+      {
+        ok: true,
+        alreadyRunning: result.alreadyRunning,
+        ...(jobId ? { jobId } : {}),
+        ...(job ? { job } : {}),
+        narration: result.readiness,
+      },
+      result.alreadyRunning ? 202 : 200,
+    );
+  }
+
+  try {
+    c.executionCtx.waitUntil(runPromise);
+  } catch {
+    void runPromise;
+  }
+
+  const [job, readiness] = await Promise.all([
+    jobId ? getGenerationJobStatus(courseId, user.sub).catch(() => undefined) : Promise.resolve(undefined),
+    syncCourseNarrationSummary(courseId, { verifyAssets: true }),
+  ]);
+  return c.json(
+    {
+      ok: true,
+      alreadyRunning: false,
+      ...(jobId ? { jobId } : {}),
+      ...(job ? { job } : {}),
+      narration: readiness,
+    },
+    202,
+  );
 });
 
 authed.get("/courses", async (c) => {
@@ -696,7 +874,10 @@ authed.get("/courses", async (c) => {
 
 authed.get("/courses/:id", async (c) => {
   const user = c.get("user");
-  const course = await getCourseDetail(c.req.param("id"), user.sub, false, user.role);
+  const forEditor = c.req.query("forEditor") === "1";
+  const course = await getCourseDetail(c.req.param("id"), user.sub, false, user.role, {
+    allowIncompleteForEditor: forEditor,
+  });
   return c.json({ course });
 });
 
@@ -937,40 +1118,95 @@ authed.patch("/courses/:id", async (c) => {
       ? "published"
       : (String(course.status) as "draft" | "ready" | "published"));
 
+  const schema = await hasNarrationSchema();
+  const languageChanged =
+    Boolean(p.language) &&
+    p.language!.trim().toLowerCase() !== String(course.language || "English").trim().toLowerCase();
+
   await db.execute({
-    sql: `UPDATE learn_courses
-          SET title = COALESCE(?, title),
-              description = COALESCE(?, description),
-              category = COALESCE(?, category),
-              difficulty = COALESCE(?, difficulty),
-              language = COALESCE(?, language),
-              audience = COALESCE(?, audience),
-              status = ?,
-              visibility = ?,
-              monetization_type = ?,
-              price_amount = ?,
-              certificate_price_amount = ?,
-              current_revision = CASE WHEN ? = 1 THEN current_revision + 1 ELSE current_revision END,
-              review_status = CASE WHEN ? = 1 THEN 'draft' ELSE review_status END,
-              updated_at = datetime('now')
-          WHERE id = ?`,
-    args: [
-      p.title ?? null,
-      p.description ?? null,
-      p.category ?? null,
-      p.difficulty ?? null,
-      p.language ?? null,
-      p.audience ?? null,
-      nextStatus,
-      nextVisibility,
-      nextMonetization,
-      nextPrice,
-      nextCertPrice,
-      bumpPrivateRevision ? 1 : 0,
-      bumpPrivateRevision ? 1 : 0,
-      courseId,
-    ],
+    sql: schema.courseCols
+      ? `UPDATE learn_courses
+            SET title = COALESCE(?, title),
+                description = COALESCE(?, description),
+                category = COALESCE(?, category),
+                difficulty = COALESCE(?, difficulty),
+                language = COALESCE(?, language),
+                audience = COALESCE(?, audience),
+                status = ?,
+                visibility = ?,
+                monetization_type = ?,
+                price_amount = ?,
+                certificate_price_amount = ?,
+                current_revision = CASE WHEN ? = 1 THEN current_revision + 1 ELSE current_revision END,
+                review_status = CASE WHEN ? = 1 THEN 'draft' ELSE review_status END,
+                narration_revision = CASE WHEN ? = 1 THEN narration_revision + 1 ELSE narration_revision END,
+                updated_at = datetime('now')
+            WHERE id = ?`
+      : `UPDATE learn_courses
+            SET title = COALESCE(?, title),
+                description = COALESCE(?, description),
+                category = COALESCE(?, category),
+                difficulty = COALESCE(?, difficulty),
+                language = COALESCE(?, language),
+                audience = COALESCE(?, audience),
+                status = ?,
+                visibility = ?,
+                monetization_type = ?,
+                price_amount = ?,
+                certificate_price_amount = ?,
+                current_revision = CASE WHEN ? = 1 THEN current_revision + 1 ELSE current_revision END,
+                review_status = CASE WHEN ? = 1 THEN 'draft' ELSE review_status END,
+                updated_at = datetime('now')
+            WHERE id = ?`,
+    args: schema.courseCols
+      ? [
+          p.title ?? null,
+          p.description ?? null,
+          p.category ?? null,
+          p.difficulty ?? null,
+          p.language ?? null,
+          p.audience ?? null,
+          nextStatus,
+          nextVisibility,
+          nextMonetization,
+          nextPrice,
+          nextCertPrice,
+          bumpPrivateRevision ? 1 : 0,
+          bumpPrivateRevision ? 1 : 0,
+          languageChanged ? 1 : 0,
+          courseId,
+        ]
+      : [
+          p.title ?? null,
+          p.description ?? null,
+          p.category ?? null,
+          p.difficulty ?? null,
+          p.language ?? null,
+          p.audience ?? null,
+          nextStatus,
+          nextVisibility,
+          nextMonetization,
+          nextPrice,
+          nextCertPrice,
+          bumpPrivateRevision ? 1 : 0,
+          bumpPrivateRevision ? 1 : 0,
+          courseId,
+        ],
   });
+
+  if (languageChanged && schema.lessonCols) {
+    await db.execute({
+      sql: `UPDATE learn_lessons
+            SET audio_url = NULL,
+                audio_provider = NULL,
+                narration_asset_id = NULL,
+                narration_status = CASE WHEN narration_required = 1 THEN 'pending' ELSE narration_status END,
+                narration_error = NULL,
+                narration_updated_at = datetime('now')
+            WHERE course_id = ?`,
+      args: [courseId],
+    });
+  }
 
   if (p.modules) {
     for (const mod of p.modules) {
@@ -979,15 +1215,39 @@ authed.patch("/courses/:id", async (c) => {
         args: [mod.title, mod.summary ?? null, mod.orderIndex, mod.id, courseId],
       });
       for (const les of mod.lessons) {
+        let scriptChanged = false;
+        if (les.audioScript !== undefined && schema.lessonCols) {
+          const prevLes = await oneRow("SELECT audio_script FROM learn_lessons WHERE id = ? AND course_id = ?", [
+            les.id,
+            courseId,
+          ]);
+          scriptChanged = Boolean(prevLes && String(prevLes.audio_script || "") !== les.audioScript);
+        }
         await db.execute({
-          sql: `UPDATE learn_lessons
-                SET module_id = ?,
-                    title = ?,
-                    order_index = ?,
-                    estimated_minutes = COALESCE(?, estimated_minutes),
-                    audio_script = COALESCE(?, audio_script),
-                    content_json = COALESCE(?, content_json)
-                WHERE id = ? AND course_id = ?`,
+          sql:
+            scriptChanged && schema.lessonCols
+              ? `UPDATE learn_lessons
+                    SET module_id = ?,
+                        title = ?,
+                        order_index = ?,
+                        estimated_minutes = COALESCE(?, estimated_minutes),
+                        audio_script = COALESCE(?, audio_script),
+                        content_json = COALESCE(?, content_json),
+                        audio_url = NULL,
+                        audio_provider = NULL,
+                        narration_asset_id = NULL,
+                        narration_status = CASE WHEN narration_required = 1 THEN 'pending' ELSE narration_status END,
+                        narration_error = NULL,
+                        narration_updated_at = datetime('now')
+                    WHERE id = ? AND course_id = ?`
+              : `UPDATE learn_lessons
+                    SET module_id = ?,
+                        title = ?,
+                        order_index = ?,
+                        estimated_minutes = COALESCE(?, estimated_minutes),
+                        audio_script = COALESCE(?, audio_script),
+                        content_json = COALESCE(?, content_json)
+                    WHERE id = ? AND course_id = ?`,
           args: [
             mod.id,
             les.title,
@@ -1003,7 +1263,13 @@ authed.patch("/courses/:id", async (c) => {
     }
   }
 
-  const updated = await getCourseDetail(courseId, user.sub, false);
+  if (languageChanged || p.modules) {
+    await syncCourseNarrationSummary(courseId, { verifyAssets: false });
+  }
+
+  const updated = await getCourseDetail(courseId, user.sub, false, user.role, {
+    allowIncompleteForEditor: true,
+  });
   return c.json({ course: updated });
 });
 
@@ -1092,16 +1358,27 @@ authed.post("/courses/:id/lessons/:lessonId/regenerate-media", async (c) => {
     return c.json({ lessonId, mediaUrl: vid.url, providerUsed: vid.providerUsed });
   }
 
-  const tts = await ai.tts.synthesizeSpeech(
-    String(lesson.audio_script || lesson.title),
-    String(course.language || "English"),
-    learnUser.voiceSampleUrl ?? undefined,
-  );
-  await db.execute({
-    sql: "UPDATE learn_lessons SET audio_url = ?, audio_provider = ? WHERE id = ?",
-    args: [tts.audioUrl, tts.providerUsed, lessonId],
+  const schema = await hasNarrationSchema();
+  if (schema.lessonCols) {
+    await db.execute({
+      sql: "UPDATE learn_lessons SET narration_required = 1, narration_status = 'pending', narration_error = NULL WHERE id = ?",
+      args: [lessonId],
+    });
+  }
+  const { readiness } = await renderCourseNarration({
+    courseId,
+    userId: user.sub,
+    onlyLessonIds: [lessonId],
+    useVoiceClone: Boolean(learnUser.voiceSampleUrl),
+    skipLease: true,
   });
-  return c.json({ lessonId, mediaUrl: tts.audioUrl, providerUsed: tts.providerUsed });
+  const lesSummary = readiness.lessons?.find((l) => l.lessonId === lessonId);
+  return c.json({
+    lessonId,
+    mediaUrl: lesSummary?.audioUrl ?? null,
+    providerUsed: lesSummary?.provider ?? null,
+    narration: lesSummary ?? null,
+  });
 });
 
 authed.post("/courses/:id/enroll", async (c) => {
@@ -1152,16 +1429,22 @@ authed.post("/courses/:id/enroll", async (c) => {
 
 authed.get("/courses/:id/offline-bundle", async (c) => {
   const user = c.get("user");
-  const course = await getCourseDetail(c.req.param("id"), user.sub, false);
+  const course = await getCourseDetail(c.req.param("id"), user.sub, false, user.role);
   if (!course.hasAccess) {
     throw new LearnStudioError(403, "access_required", "Enroll in this course before downloading it for offline study.");
   }
   const mediaUrls = new Set<string>();
+  const requiredAudioUrls = new Set<string>();
   if (course.coverImageUrl) mediaUrls.add(course.coverImageUrl);
   for (const mod of course.modules) {
     for (const les of mod.lessons) {
       if (les.mediaUrl) mediaUrls.add(les.mediaUrl);
-      if (les.audioUrl) mediaUrls.add(les.audioUrl);
+      if (les.audioUrl) {
+        mediaUrls.add(les.audioUrl);
+        if (les.narrationRequired !== false) {
+          requiredAudioUrls.add(les.audioUrl);
+        }
+      }
     }
   }
   return c.json({
@@ -1169,6 +1452,7 @@ authed.get("/courses/:id/offline-bundle", async (c) => {
     downloadedAt: new Date().toISOString(),
     course,
     mediaUrls: [...mediaUrls],
+    requiredAudioUrls: [...requiredAudioUrls],
   });
 });
 
@@ -1463,19 +1747,8 @@ authed.post("/tts/synthesize", async (c) => {
   const voiceId = body.data.voiceId || learnUser.voiceSampleUrl || undefined;
   const result = await ai.tts.synthesizeSpeech(body.data.text, body.data.lang, voiceId);
 
-  if (body.data.lessonId && result.audioUrl) {
-    await db.execute({
-      sql: `UPDATE learn_lessons
-            SET audio_url = ?, audio_provider = ?
-            WHERE id = ?
-              AND EXISTS (
-                SELECT 1 FROM learn_courses c
-                WHERE c.id = learn_lessons.course_id AND c.creator_id = ?
-              )`,
-      args: [result.audioUrl, result.providerUsed, body.data.lessonId, user.sub],
-    });
-  }
-
+  // Preview/caption clips are kept strictly separate from canonical full-lesson recordings
+  // and must never overwrite learn_lessons.audio_url.
   return c.json(result);
 });
 

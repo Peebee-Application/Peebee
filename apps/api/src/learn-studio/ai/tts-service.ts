@@ -4,6 +4,9 @@ import { getLearnAiKeysDecrypted } from "../learning-ai-config.js";
 import { toSpokenNarration } from "./curriculum-fallback.js";
 import { findCachedMedia, saveMediaAsset, sha256Hex } from "./media-store.js";
 
+const DEFAULT_PROVIDER_TIMEOUT_MS = 15_000;
+const MAX_CHUNK_CHARS = 3200;
+
 function pcm16ToWav(pcm: Uint8Array, sampleRate = 24000, channels = 1): Uint8Array {
   const header = new ArrayBuffer(44);
   const view = new DataView(header);
@@ -30,19 +33,130 @@ function pcm16ToWav(pcm: Uint8Array, sampleRate = 24000, channels = 1): Uint8Arr
   return out;
 }
 
-const UGANDAN_LOCAL_LANGS = new Set([
-  "lug",
-  "luganda",
-  "nyn",
-  "runyankole",
-  "ach",
-  "acholi",
-  "teo",
-  "ateso",
-  "sw",
-  "swahili",
-  "kiswahili",
-]);
+/**
+ * Verified server-side TTS tiers per normalized course language.
+ * A language must NEVER fall back to a voice/provider that is not verified for that language
+ * (e.g., Luganda must never fall back to English-only Kokoro or Deepgram Aura-2-en).
+ */
+export const VERIFIED_TIERS_BY_LANGUAGE: Record<string, readonly string[]> = {
+  en: ["kokoro-onnx", "kyutai-pocket", "deepgram-aura-cf", "gemini-tts", "elevenlabs", "mms-tts"],
+  lug: ["sunbird-ug", "mms-tts"],
+  sw: ["sunbird-ug", "mms-tts", "gemini-tts", "elevenlabs"],
+  nyn: ["sunbird-ug", "mms-tts"],
+  ach: ["sunbird-ug", "mms-tts"],
+  teo: ["sunbird-ug", "mms-tts"],
+};
+
+export function normalizeNarrationLanguage(lang: string | null | undefined): string {
+  const l = (lang || "en").trim().toLowerCase();
+  if (!l || l === "auto" || l.startsWith("en")) return "en";
+  if (l.startsWith("lug")) return "lug";
+  if (l.startsWith("sw") || l.includes("kiswahili")) return "sw";
+  if (l.startsWith("nyn") || l.includes("nyankole")) return "nyn";
+  if (l.startsWith("ach")) return "ach";
+  if (l.startsWith("teo") || l.includes("teso")) return "teo";
+  return l;
+}
+
+export function getVerifiedTiersForLanguage(lang: string): readonly string[] {
+  const code = normalizeNarrationLanguage(lang);
+  return VERIFIED_TIERS_BY_LANGUAGE[code] ?? ["mms-tts", "gemini-tts", "elevenlabs"];
+}
+
+export function isTierVerifiedForLanguage(tier: string, lang: string): boolean {
+  if (tier === "web-speech") return false;
+  return getVerifiedTiersForLanguage(lang).includes(tier);
+}
+
+function toProviderLangCode(lang: string): string {
+  const code = normalizeNarrationLanguage(lang);
+  if (code === "sw") return "swa";
+  return code;
+}
+
+/**
+ * Splits a full lesson script into sentence-aligned chunks so the complete script is narrated
+ * without truncating after 4,000 characters.
+ */
+export function splitNarrationChunks(text: string, maxChars = MAX_CHUNK_CHARS): string[] {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  if (clean.length <= maxChars) return [clean];
+
+  const sentences = clean.split(/(?<=[.!?])\s+/).filter(Boolean);
+  const chunks: string[] = [];
+  let current = "";
+  for (const sentence of sentences) {
+    if (sentence.length > maxChars) {
+      if (current) {
+        chunks.push(current.trim());
+        current = "";
+      }
+      for (let i = 0; i < sentence.length; i += maxChars) {
+        chunks.push(sentence.slice(i, i + maxChars).trim());
+      }
+      continue;
+    }
+    if ((current ? `${current} ${sentence}` : sentence).length > maxChars) {
+      if (current) chunks.push(current.trim());
+      current = sentence;
+    } else {
+      current = current ? `${current} ${sentence}` : sentence;
+    }
+  }
+  if (current.trim()) chunks.push(current.trim());
+  return chunks;
+}
+
+function concatAudioBuffers(parts: Uint8Array[], mimeType: string): Uint8Array {
+  if (parts.length === 1) return parts[0];
+  // If RIFF WAV, strip subsequent 44-byte headers when all chunks are PCM WAV and update chunk sizes.
+  const isWav =
+    /wav/i.test(mimeType) &&
+    parts.every((p) => p.byteLength > 44 && p[0] === 0x52 && p[1] === 0x49 && p[2] === 0x46 && p[3] === 0x46);
+  if (isWav) {
+    const header = parts[0].slice(0, 44);
+    const pcmParts = parts.map((p) => p.slice(44));
+    const totalPcm = pcmParts.reduce((n, p) => n + p.byteLength, 0);
+    const out = new Uint8Array(44 + totalPcm);
+    out.set(header, 0);
+    const view = new DataView(out.buffer);
+    view.setUint32(4, 36 + totalPcm, true);
+    view.setUint32(40, totalPcm, true);
+    let offset = 44;
+    for (const p of pcmParts) {
+      out.set(p, offset);
+      offset += p.byteLength;
+    }
+    return out;
+  }
+  const total = parts.reduce((n, p) => n + p.byteLength, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const p of parts) {
+    out.set(p, offset);
+    offset += p.byteLength;
+  }
+  return out;
+}
+
+function withDeadline<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`Voice provider timed out (${label} after ${timeoutMs}ms)`));
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
 
 export type TtsTierAttempt = {
   tier: string;
@@ -50,6 +164,7 @@ export type TtsTierAttempt = {
     text: string;
     lang: string;
     voiceId?: string;
+    signal?: AbortSignal;
   }) => Promise<{ bytes: Uint8Array; mimeType: string } | null>;
 };
 
@@ -58,32 +173,50 @@ export type TtsTestHook = (args: {
   text: string;
   lang: string;
   voiceId?: string;
+  signal?: AbortSignal;
 }) => Promise<{ bytes: Uint8Array; mimeType: string } | null>;
 
-function isUgandanLocalLanguage(lang: string): boolean {
-  const normalized = lang.trim().toLowerCase();
-  return UGANDAN_LOCAL_LANGS.has(normalized);
-}
-
-function toLocalLangCode(lang: string): string {
-  const l = lang.trim().toLowerCase();
-  if (l.startsWith("lug")) return "lug";
-  if (l.startsWith("nyn") || l.includes("nyankole")) return "nyn";
-  if (l.startsWith("ach")) return "ach";
-  if (l.startsWith("teo") || l.includes("teso")) return "teo";
-  if (l.startsWith("sw")) return "swa";
-  return l || "en";
-}
+export type CanonicalNarrationResult =
+  | {
+      ok: true;
+      audioUrl: string;
+      assetId: string;
+      providerUsed: string;
+      languageCode: string;
+      sizeBytes: number;
+      mimeType: string;
+      scriptHash: string;
+      cached: boolean;
+      attemptedTiers: string[];
+    }
+  | {
+      ok: false;
+      audioUrl: null;
+      assetId: null;
+      providerUsed: null;
+      languageCode: string;
+      sizeBytes: 0;
+      mimeType: null;
+      scriptHash: string;
+      cached: false;
+      attemptedTiers: string[];
+      error: string;
+    };
 
 async function fetchAudioEndpoint(
   url: string,
   headers: Record<string, string>,
   body: unknown,
+  timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
+  const combinedSignal = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+    : AbortSignal.timeout(timeoutMs);
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...headers },
-    signal: AbortSignal.timeout(20_000),
+    signal: combinedSignal,
     body: JSON.stringify(body),
   });
   if (!res.ok) return null;
@@ -95,7 +228,7 @@ async function fetchAudioEndpoint(
       return { bytes: Uint8Array.from(bin, (ch) => ch.charCodeAt(0)), mimeType: "audio/wav" };
     }
     if (data.audio_url) {
-      const fetched = await fetch(data.audio_url, { signal: AbortSignal.timeout(20_000) });
+      const fetched = await fetch(data.audio_url, { signal: combinedSignal });
       if (!fetched.ok) return null;
       return {
         bytes: new Uint8Array(await fetched.arrayBuffer()),
@@ -112,195 +245,365 @@ export class FourTierTTSService implements TTSService {
   private readonly primary: string;
   private readonly courseId?: string;
   private readonly testHook?: TtsTestHook;
+  private readonly perProviderTimeoutMs: number;
 
-  constructor(opts: { primary: string; courseId?: string; testHook?: TtsTestHook }) {
+  constructor(opts: {
+    primary: string;
+    courseId?: string;
+    testHook?: TtsTestHook;
+    perProviderTimeoutMs?: number;
+  }) {
     this.primary = opts.primary;
     this.courseId = opts.courseId;
     this.testHook = opts.testHook;
+    this.perProviderTimeoutMs = Math.max(50, opts.perProviderTimeoutMs ?? DEFAULT_PROVIDER_TIMEOUT_MS);
+  }
+
+  /**
+   * Builds the ordered list of verified server-side voice tiers for the given language.
+   * Never includes tiers that are unverified for the target language.
+   */
+  buildVerifiedServerPlan(lang: string, voiceId?: string): string[] {
+    const langCode = normalizeNarrationLanguage(lang);
+    const verified = getVerifiedTiersForLanguage(langCode);
+    const plan: string[] = [];
+    const pushIfVerified = (tier: string) => {
+      if (!tier || tier === "web-speech") return;
+      if (!verified.includes(tier)) return;
+      if (tier === "kyutai-pocket" && !voiceId?.trim()) return;
+      if (!plan.includes(tier)) plan.push(tier);
+    };
+
+    // Custom creator voice clone only if verified for this language
+    if (voiceId && voiceId.trim()) {
+      if (this.primary === "elevenlabs") pushIfVerified("elevenlabs");
+      pushIfVerified("kyutai-pocket");
+    }
+
+    // Prefer configured primary if it is verified for this language
+    if (this.primary !== "web-speech") {
+      pushIfVerified(this.primary);
+    }
+
+    // Fall back ONLY to other verified voices in the exact same language
+    for (const tier of verified) {
+      pushIfVerified(tier);
+    }
+
+    return plan;
   }
 
   private buildTierPlan(lang: string, voiceId?: string): string[] {
     if (this.primary === "web-speech") return ["web-speech"];
-
-    const plan: string[] = [];
-    const pushUnique = (tier: string) => {
-      if (!plan.includes(tier)) plan.push(tier);
-    };
-
-    if (isUgandanLocalLanguage(lang)) {
-      if (this.primary === "sunbird-ug") {
-        pushUnique("sunbird-ug");
-        pushUnique("mms-tts");
-      } else if (this.primary === "mms-tts") {
-        pushUnique("mms-tts");
-        pushUnique("sunbird-ug");
-      } else {
-        pushUnique("sunbird-ug");
-        pushUnique("mms-tts");
-      }
-    }
-
-    if (voiceId && voiceId.trim()) {
-      // Tier 2 custom voice cloning takes precedence when creator voice sample is selected.
-      if (this.primary === "elevenlabs") pushUnique("elevenlabs");
-      pushUnique("kyutai-pocket");
-    }
-
-    pushUnique(this.primary);
-    pushUnique("kokoro-onnx");
-    if (voiceId && voiceId.trim()) pushUnique("kyutai-pocket");
-    pushUnique("deepgram-aura-cf");
-    pushUnique("web-speech");
+    const plan = this.buildVerifiedServerPlan(lang, voiceId);
+    plan.push("web-speech");
     return plan;
   }
 
-  private async runTier(tier: string, text: string, lang: string, voiceId?: string): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
-    if (this.testHook) {
-      return this.testHook({ tier, text, lang, voiceId });
-    }
-
-    if (tier === "kokoro-onnx") {
-      const endpoint = process.env.KOKORO_TTS_URL?.trim();
-      if (!endpoint) return null;
-      return fetchAudioEndpoint(
-        endpoint,
-        process.env.KOKORO_TTS_KEY ? { Authorization: `Bearer ${process.env.KOKORO_TTS_KEY}` } : {},
-        { model: "kokoro-82m-int8-onnx", text, lang, voice: "af_heart" },
-      );
-    }
-
-    if (tier === "kyutai-pocket") {
-      if (!voiceId?.trim()) return null;
-      const endpoint = process.env.KYUTAI_TTS_URL?.trim();
-      if (!endpoint) return null;
-      return fetchAudioEndpoint(
-        endpoint,
-        process.env.KYUTAI_TTS_KEY ? { Authorization: `Bearer ${process.env.KYUTAI_TTS_KEY}` } : {},
-        { model: "kyutai/pocket-tts", text, lang, voiceSampleRef: voiceId },
-      );
-    }
-
-    if (tier === "sunbird-ug") {
-      const apiKey = process.env.SUNBIRD_API_KEY?.trim();
-      if (!apiKey) return null;
-      const endpoint = process.env.SUNBIRD_TTS_URL?.trim() || "https://api.sunbird.ai/tasks/tts";
-      return fetchAudioEndpoint(
-        endpoint,
-        { Authorization: `Bearer ${apiKey}` },
-        { model: "sunbird-orpheus-tts", text, language: toLocalLangCode(lang) },
-      );
-    }
-
-    if (tier === "mms-tts") {
-      const endpoint = process.env.MMS_TTS_URL?.trim();
-      if (!endpoint) return null;
-      return fetchAudioEndpoint(endpoint, {}, { model: "facebook/mms-tts", text, language: toLocalLangCode(lang) });
-    }
-
-    if (tier === "elevenlabs") {
-      const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
-      if (!apiKey) return null;
-      const elVoice = voiceId?.startsWith("el_") ? voiceId.slice(3) : process.env.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM";
-      return fetchAudioEndpoint(
-        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(elVoice)}`,
-        { "xi-api-key": apiKey },
-        { text, model_id: "eleven_multilingual_v2" },
-      );
-    }
-
-    if (tier === "gemini-tts") {
-      const keys = await getLearnAiKeysDecrypted();
-      if (!keys.gemini) return null;
-      const res = await fetch(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": keys.gemini },
-          signal: AbortSignal.timeout(25_000),
-          body: JSON.stringify({
-            contents: [{ parts: [{ text }] }],
-            generationConfig: {
-              responseModalities: ["AUDIO"],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: "Kore" },
-                },
-              },
-            },
-          }),
-        },
-      );
-      if (!res.ok) return null;
-      const data = (await res.json()) as {
-        candidates?: Array<{
-          content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
-        }>;
-      };
-      const inline = data.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-      if (!inline?.data) return null;
-      const bin = atob(inline.data);
-      const rawBytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
-      if (rawBytes.byteLength === 0) return null;
-      const mime = inline.mimeType || "audio/L16;rate=24000";
-      if (/L16|pcm/i.test(mime)) {
-        const rateMatch = /rate=(\d+)/i.exec(mime);
-        const rate = rateMatch ? Number(rateMatch[1]) : 24000;
-        return { bytes: pcm16ToWav(rawBytes, rate, 1), mimeType: "audio/wav" };
+  private async runTier(
+    tier: string,
+    text: string,
+    lang: string,
+    voiceId: string | undefined,
+    timeoutMs: number,
+  ): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
+    const controller = new AbortController();
+    const run = async (): Promise<{ bytes: Uint8Array; mimeType: string } | null> => {
+      if (this.testHook) {
+        return this.testHook({ tier, text, lang, voiceId, signal: controller.signal });
       }
-      return { bytes: rawBytes, mimeType: mime };
-    }
 
-    if (tier === "deepgram-aura-cf") {
-      if (isAiConfigured()) {
-        const ai = getAiBinding();
-        const cfAttempts: Array<{ model: string; args: Record<string, unknown> }> = [
-          { model: "@cf/deepgram/aura-2-en", args: { text, speaker: "asteria" } },
-          { model: "@cf/deepgram/aura-1", args: { text, speaker: "asteria" } },
-          { model: "@cf/myshell-ai/melotts", args: { prompt: text, lang: "en" } },
-        ];
-        for (const attempt of cfAttempts) {
-          try {
-            const out = (await Promise.race([
-              ai.run(attempt.model, attempt.args),
-              new Promise<never>((_, reject) => {
-                setTimeout(() => reject(new Error(`CF TTS timed out (${attempt.model})`)), 10_000);
-              }),
-            ])) as
-              | Uint8Array
-              | ArrayBuffer
-              | ReadableStream
-              | { audio?: string };
-
-            let bytes: Uint8Array | null = null;
-            if (out instanceof Uint8Array) bytes = out;
-            else if (out instanceof ArrayBuffer) bytes = new Uint8Array(out);
-            else if (out && typeof out === "object" && "audio" in out && typeof out.audio === "string") {
-              const bin = atob(out.audio);
-              bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
-            } else if (out && typeof (out as ReadableStream).getReader === "function") {
-              bytes = new Uint8Array(await new Response(out as ReadableStream).arrayBuffer());
-            }
-            if (bytes && bytes.byteLength > 0) {
-              return { bytes, mimeType: "audio/mpeg" };
-            }
-          } catch (err) {
-            console.warn(`Learn Studio CF TTS (${attempt.model}) failed, trying next:`, err);
-          }
-        }
-      }
-      if (process.env.DEEPGRAM_API_KEY?.trim()) {
+      if (tier === "kokoro-onnx") {
+        const endpoint = process.env.KOKORO_TTS_URL?.trim();
+        if (!endpoint) return null;
         return fetchAudioEndpoint(
-          "https://api.deepgram.com/v1/speak?model=aura-2-asteria-en",
-          { Authorization: `Token ${process.env.DEEPGRAM_API_KEY.trim()}` },
-          { text },
+          endpoint,
+          process.env.KOKORO_TTS_KEY ? { Authorization: `Bearer ${process.env.KOKORO_TTS_KEY}` } : {},
+          { model: "kokoro-82m-int8-onnx", text, lang, voice: "af_heart" },
+          timeoutMs,
+          controller.signal,
         );
       }
-      return null;
-    }
 
-    return null;
+      if (tier === "kyutai-pocket") {
+        if (!voiceId?.trim()) return null;
+        const endpoint = process.env.KYUTAI_TTS_URL?.trim();
+        if (!endpoint) return null;
+        return fetchAudioEndpoint(
+          endpoint,
+          process.env.KYUTAI_TTS_KEY ? { Authorization: `Bearer ${process.env.KYUTAI_TTS_KEY}` } : {},
+          { model: "kyutai/pocket-tts", text, lang, voiceSampleRef: voiceId },
+          timeoutMs,
+          controller.signal,
+        );
+      }
+
+      if (tier === "sunbird-ug") {
+        const apiKey = process.env.SUNBIRD_API_KEY?.trim();
+        if (!apiKey) return null;
+        const endpoint = process.env.SUNBIRD_TTS_URL?.trim() || "https://api.sunbird.ai/tasks/tts";
+        return fetchAudioEndpoint(
+          endpoint,
+          { Authorization: `Bearer ${apiKey}` },
+          { model: "sunbird-orpheus-tts", text, language: toProviderLangCode(lang) },
+          timeoutMs,
+          controller.signal,
+        );
+      }
+
+      if (tier === "mms-tts") {
+        const endpoint = process.env.MMS_TTS_URL?.trim();
+        if (!endpoint) return null;
+        return fetchAudioEndpoint(
+          endpoint,
+          {},
+          { model: "facebook/mms-tts", text, language: toProviderLangCode(lang) },
+          timeoutMs,
+          controller.signal,
+        );
+      }
+
+      if (tier === "elevenlabs") {
+        const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
+        if (!apiKey) return null;
+        const elVoice = voiceId?.startsWith("el_")
+          ? voiceId.slice(3)
+          : process.env.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM";
+        return fetchAudioEndpoint(
+          `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(elVoice)}`,
+          { "xi-api-key": apiKey },
+          { text, model_id: "eleven_multilingual_v2" },
+          timeoutMs,
+          controller.signal,
+        );
+      }
+
+      if (tier === "gemini-tts") {
+        const keys = await getLearnAiKeysDecrypted();
+        if (!keys.gemini) return null;
+        const res = await fetch(
+          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": keys.gemini },
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]),
+            body: JSON.stringify({
+              contents: [{ parts: [{ text }] }],
+              generationConfig: {
+                responseModalities: ["AUDIO"],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: "Kore" },
+                  },
+                },
+              },
+            }),
+          },
+        );
+        if (!res.ok) return null;
+        const data = (await res.json()) as {
+          candidates?: Array<{
+            content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
+          }>;
+        };
+        const inline = data.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+        if (!inline?.data) return null;
+        const bin = atob(inline.data);
+        const rawBytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+        if (rawBytes.byteLength === 0) return null;
+        const mime = inline.mimeType || "audio/L16;rate=24000";
+        if (/L16|pcm/i.test(mime)) {
+          const rateMatch = /rate=(\d+)/i.exec(mime);
+          const rate = rateMatch ? Number(rateMatch[1]) : 24000;
+          return { bytes: pcm16ToWav(rawBytes, rate, 1), mimeType: "audio/wav" };
+        }
+        return { bytes: rawBytes, mimeType: mime };
+      }
+
+      if (tier === "deepgram-aura-cf") {
+        // Deepgram Aura-2-en is verified for English only.
+        if (normalizeNarrationLanguage(lang) !== "en") return null;
+        if (isAiConfigured()) {
+          const ai = getAiBinding();
+          const cfAttempts: Array<{ model: string; args: Record<string, unknown> }> = [
+            { model: "@cf/deepgram/aura-2-en", args: { text, speaker: "asteria" } },
+            { model: "@cf/deepgram/aura-1", args: { text, speaker: "asteria" } },
+            { model: "@cf/myshell-ai/melotts", args: { prompt: text, lang: "en" } },
+          ];
+          for (const attempt of cfAttempts) {
+            try {
+              const out = (await withDeadline(
+                ai.run(attempt.model, attempt.args),
+                Math.min(timeoutMs, 10_000),
+                attempt.model,
+              )) as Uint8Array | ArrayBuffer | ReadableStream | { audio?: string };
+
+              let bytes: Uint8Array | null = null;
+              if (out instanceof Uint8Array) bytes = out;
+              else if (out instanceof ArrayBuffer) bytes = new Uint8Array(out);
+              else if (out && typeof out === "object" && "audio" in out && typeof out.audio === "string") {
+                const bin = atob(out.audio);
+                bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+              } else if (out && typeof (out as ReadableStream).getReader === "function") {
+                bytes = new Uint8Array(await new Response(out as ReadableStream).arrayBuffer());
+              }
+              if (bytes && bytes.byteLength > 0) {
+                return { bytes, mimeType: "audio/mpeg" };
+              }
+            } catch (err) {
+              console.warn(`Learn Studio CF TTS (${attempt.model}) failed, trying next:`, err);
+            }
+          }
+        }
+        if (process.env.DEEPGRAM_API_KEY?.trim()) {
+          return fetchAudioEndpoint(
+            "https://api.deepgram.com/v1/speak?model=aura-2-asteria-en",
+            { Authorization: `Token ${process.env.DEEPGRAM_API_KEY.trim()}` },
+            { text },
+            timeoutMs,
+            controller.signal,
+          );
+        }
+        return null;
+      }
+
+      return null;
+    };
+
+    try {
+      return await withDeadline(run(), timeoutMs, tier);
+    } catch (err) {
+      controller.abort();
+      throw err;
+    }
   }
 
+  /**
+   * Canonical full-lesson narration synthesis:
+   * - Narrates the COMPLETE spoken script (chunking long scripts cleanly at sentence boundaries).
+   * - Uses only verified same-language server-side voices (never browser speech, never wrong-language fallback).
+   * - Applies real per-provider deadlines so a hung voice provider never stalls the lesson.
+   * - Saves the canonical recording under a separate cache namespace from preview/caption clips.
+   */
+  async synthesizeCanonicalNarration(input: {
+    text: string;
+    lang: string;
+    voiceId?: string;
+    timeoutMs?: number;
+  }): Promise<CanonicalNarrationResult> {
+    const cleanText = toSpokenNarration(input.text);
+    const langCode = normalizeNarrationLanguage(input.lang);
+    const normalizedVoice = (input.voiceId || "default").trim();
+    const scriptHash = await sha256Hex(`canonical:${cleanText}:${langCode}:${normalizedVoice}`);
+
+    if (!cleanText) {
+      return {
+        ok: false,
+        audioUrl: null,
+        assetId: null,
+        providerUsed: null,
+        languageCode: langCode,
+        sizeBytes: 0,
+        mimeType: null,
+        scriptHash,
+        cached: false,
+        attemptedTiers: [],
+        error: "Lesson has no narration script to synthesize.",
+      };
+    }
+
+    const plan = this.buildVerifiedServerPlan(langCode, input.voiceId);
+    const timeoutMs = Math.max(50, input.timeoutMs ?? this.perProviderTimeoutMs);
+    const chunks = splitNarrationChunks(cleanText, MAX_CHUNK_CHARS);
+    const attemptedTiers: string[] = [];
+    const errors: string[] = [];
+
+    for (const tier of plan) {
+      const cacheKey = await sha256Hex(`tts-canonical:v1:${scriptHash}:${tier}:${langCode}`);
+      const cached = await findCachedMedia(cacheKey);
+      if (cached && cached.sizeBytes > 0) {
+        return {
+          ok: true,
+          audioUrl: cached.url,
+          assetId: cached.id,
+          providerUsed: cached.providerUsed,
+          languageCode: langCode,
+          sizeBytes: cached.sizeBytes,
+          mimeType: cached.mimeType,
+          scriptHash,
+          cached: true,
+          attemptedTiers,
+        };
+      }
+
+      attemptedTiers.push(tier);
+      try {
+        const renderedChunks: Uint8Array[] = [];
+        let mimeType = "audio/mpeg";
+        let tierFailed = false;
+
+        for (const chunk of chunks) {
+          const audio = await this.runTier(tier, chunk, langCode, input.voiceId, timeoutMs);
+          if (!audio || audio.bytes.byteLength === 0) {
+            tierFailed = true;
+            break;
+          }
+          renderedChunks.push(audio.bytes);
+          mimeType = audio.mimeType || mimeType;
+        }
+
+        if (!tierFailed && renderedChunks.length === chunks.length) {
+          const merged = concatAudioBuffers(renderedChunks, mimeType);
+          const saved = await saveMediaAsset({
+            cacheKey,
+            kind: "audio",
+            mimeType,
+            bytes: merged,
+            providerUsed: tier,
+            courseId: this.courseId ?? null,
+          });
+          return {
+            ok: true,
+            audioUrl: saved.url,
+            assetId: saved.id,
+            providerUsed: tier,
+            languageCode: langCode,
+            sizeBytes: saved.sizeBytes,
+            mimeType: saved.mimeType,
+            scriptHash,
+            cached: false,
+            attemptedTiers,
+          };
+        }
+        errors.push(`${tier}: returned no audio`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(`${tier}: ${msg}`);
+        console.warn(`Learn Studio canonical TTS tier ${tier} (${langCode}) failed, advancing same-language fallback:`, msg);
+      }
+    }
+
+    return {
+      ok: false,
+      audioUrl: null,
+      assetId: null,
+      providerUsed: null,
+      languageCode: langCode,
+      sizeBytes: 0,
+      mimeType: null,
+      scriptHash,
+      cached: false,
+      attemptedTiers,
+      error:
+        errors.length > 0
+          ? `No verified ${input.lang || langCode} voice succeeded (${errors.join("; ")}).`
+          : `No verified ${input.lang || langCode} voice provider is configured.`,
+    };
+  }
+
+  /**
+   * Preview / ad-hoc speech synthesis (kept separate from canonical full-lesson recordings).
+   */
   async synthesizeSpeech(rawText: string, lang: string, voiceId?: string): Promise<TTSResult> {
     const cleanText = toSpokenNarration(rawText).slice(0, 4000);
     if (!cleanText) {
@@ -312,7 +615,7 @@ export class FourTierTTSService implements TTSService {
       };
     }
 
-    const normalizedLang = (lang || "en").trim().toLowerCase();
+    const normalizedLang = normalizeNarrationLanguage(lang);
     const normalizedVoice = (voiceId || "default").trim();
     const plan = this.buildTierPlan(normalizedLang, voiceId);
 
@@ -326,7 +629,7 @@ export class FourTierTTSService implements TTSService {
         };
       }
 
-      const cacheKey = await sha256Hex(`tts:${cleanText}:${normalizedVoice}:${tier}:${normalizedLang}`);
+      const cacheKey = await sha256Hex(`tts-preview:${cleanText}:${normalizedVoice}:${tier}:${normalizedLang}`);
       const cached = await findCachedMedia(cacheKey);
       if (cached) {
         return {
@@ -338,7 +641,7 @@ export class FourTierTTSService implements TTSService {
       }
 
       try {
-        const audio = await this.runTier(tier, cleanText, normalizedLang, voiceId);
+        const audio = await this.runTier(tier, cleanText, normalizedLang, voiceId, this.perProviderTimeoutMs);
         if (audio && audio.bytes.byteLength > 0) {
           const saved = await saveMediaAsset({
             cacheKey,

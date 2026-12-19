@@ -115,6 +115,7 @@ const settingsPatch = patchSchema(z
     jitsiRoomPrefix: z.string().max(40),
     jitsiStartMuted: z.boolean(),
     jitsiStartVideoOff: z.boolean(),
+    requireCompleteNarration: z.boolean(),
   }));
 
 educationAdminRoutes.get("/admin/learn-settings", requirePermission("settings.view"), async (c) => {

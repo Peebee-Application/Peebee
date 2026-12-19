@@ -224,10 +224,14 @@ test("Full Malaria course flow: generate -> edit -> publish (no phone leak) -> c
     learn_studio_distinction_score_pct: 90,
   });
 
-  // Force deterministic local fallback + SVG diagram
+  // Force deterministic local fallback + SVG diagram + mocked server TTS
   process.env.AI_TEXT_PROVIDER = "mock";
   process.env.AI_IMAGE_PROVIDER = "svg-diagram";
-  process.env.AI_TTS_PRIMARY = "web-speech";
+  process.env.AI_TTS_PRIMARY = "kokoro-onnx";
+  setLearnAiTestOverrides({
+    tts: async ({ tier }) =>
+      tier === "kokoro-onnx" ? { bytes: new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00]), mimeType: "audio/mpeg" } : null,
+  });
   t.after(() => {
     delete process.env.AI_TEXT_PROVIDER;
     delete process.env.AI_IMAGE_PROVIDER;

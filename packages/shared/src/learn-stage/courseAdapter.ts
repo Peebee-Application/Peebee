@@ -174,6 +174,13 @@ function lessonSlideToV2(
     captions,
     defaultSearchQuery: slide.defaultSearchQuery || slide.visualPrompt || slide.heading || lesson.title,
     lessonId: lesson.id,
+    audioUrl: lesson.narrationPlayable !== false && lesson.audioUrl ? resolveMediaUrl(lesson.audioUrl) : null,
+    narrationRequired: lesson.narrationRequired,
+    narrationStatus: lesson.narrationStatus,
+    narrationPlayable: Boolean(lesson.narrationPlayable && lesson.audioUrl),
+    narrationError: lesson.narrationError ?? null,
+    narrationProvider: lesson.audioProvider ?? null,
+    narrationLanguage: lesson.narrationLanguage ?? null,
   };
 }
 
@@ -501,6 +508,7 @@ export function courseDetailToStageData(
     gradingPolicy: DEFAULT_GRADING_POLICY,
     domain: detail.category || "General",
     stages,
+    narration: detail.narration,
   };
 }
 

@@ -160,30 +160,97 @@ export async function saveMediaAsset(input: {
   };
 }
 
+export function extractMediaAssetId(urlOrId: string | null | undefined): string | null {
+  if (!urlOrId) return null;
+  const trimmed = urlOrId.trim();
+  if (!trimmed) return null;
+  const match = /\/(?:v1|api)\/learn\/media\/([^/?#]+)/i.exec(trimmed);
+  if (match?.[1]) {
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return match[1];
+    }
+  }
+  if (/^lma_[a-zA-Z0-9_-]+$/.test(trimmed)) return trimmed;
+  return null;
+}
+
+export async function verifyStoredMediaAsset(urlOrId: string | null | undefined): Promise<{
+  exists: boolean;
+  assetId: string | null;
+  sizeBytes: number;
+  mimeType: string | null;
+}> {
+  const assetId = extractMediaAssetId(urlOrId);
+  if (!assetId) {
+    return { exists: false, assetId: null, sizeBytes: 0, mimeType: null };
+  }
+  if (!(await hasTable("learn_media_assets"))) {
+    const mem = memoryStore.get(assetId);
+    return mem && mem.bytes.byteLength > 0
+      ? { exists: true, assetId, sizeBytes: mem.bytes.byteLength, mimeType: mem.mimeType }
+      : { exists: false, assetId, sizeBytes: 0, mimeType: null };
+  }
+  const hasRemovedAt = await db
+    .execute({ sql: "PRAGMA table_info(learn_media_assets)", args: [] })
+    .then((r) => (r.rows as Array<{ name?: string }>).some((c) => c.name === "removed_at"))
+    .catch(() => false);
+  const res = await db.execute({
+    sql: hasRemovedAt
+      ? "SELECT id, r2_key, mime_type, size_bytes, removed_at FROM learn_media_assets WHERE id = ? LIMIT 1"
+      : "SELECT id, r2_key, mime_type, size_bytes FROM learn_media_assets WHERE id = ? LIMIT 1",
+    args: [assetId],
+  });
+  const row = res.rows[0] as Record<string, unknown> | undefined;
+  if (!row || row.removed_at) {
+    return { exists: false, assetId, sizeBytes: 0, mimeType: null };
+  }
+  const sizeBytes = Number(row.size_bytes ?? 0);
+  const mimeType = String(row.mime_type || "application/octet-stream");
+  if (sizeBytes <= 0) {
+    return { exists: false, assetId, sizeBytes: 0, mimeType };
+  }
+  if (r2IsReady()) {
+    const head = await getR2Bucket().head?.(String(row.r2_key));
+    if (head === null) {
+      return { exists: false, assetId, sizeBytes: 0, mimeType };
+    }
+    return { exists: true, assetId, sizeBytes, mimeType };
+  }
+  const mem = memoryStore.get(assetId);
+  if (!mem || mem.bytes.byteLength === 0) {
+    return { exists: false, assetId, sizeBytes: 0, mimeType };
+  }
+  return { exists: true, assetId, sizeBytes: mem.bytes.byteLength, mimeType: mem.mimeType };
+}
+
 export async function readMediaAsset(id: string): Promise<{
   body: ReadableStream | Uint8Array;
   mimeType: string;
+  sizeBytes?: number;
 } | null> {
   const mem = memoryStore.get(id);
   if (mem && !r2IsReady()) {
-    return { body: mem.bytes, mimeType: mem.mimeType };
+    return { body: mem.bytes, mimeType: mem.mimeType, sizeBytes: mem.bytes.byteLength };
   }
   if (!(await hasTable("learn_media_assets"))) {
-    return mem ? { body: mem.bytes, mimeType: mem.mimeType } : null;
+    return mem ? { body: mem.bytes, mimeType: mem.mimeType, sizeBytes: mem.bytes.byteLength } : null;
   }
   const res = await db.execute({
-    sql: "SELECT r2_key, mime_type FROM learn_media_assets WHERE id = ? LIMIT 1",
+    sql: "SELECT r2_key, mime_type, size_bytes FROM learn_media_assets WHERE id = ? LIMIT 1",
     args: [id],
   });
   const row = res.rows[0] as Record<string, unknown> | undefined;
-  if (!row) return mem ? { body: mem.bytes, mimeType: mem.mimeType } : null;
+  if (!row) return mem ? { body: mem.bytes, mimeType: mem.mimeType, sizeBytes: mem.bytes.byteLength } : null;
   const mimeType = String(row.mime_type || "application/octet-stream");
+  const sizeBytes = Number(row.size_bytes ?? 0) || undefined;
   if (r2IsReady()) {
     const obj = await getR2Bucket().get(String(row.r2_key));
     if (!obj) return null;
-    return { body: obj.body, mimeType: obj.httpMetadata?.contentType ?? mimeType };
+    return { body: obj.body, mimeType: obj.httpMetadata?.contentType ?? mimeType, sizeBytes };
   }
-  return mem ? { body: mem.bytes, mimeType: mem.mimeType } : null;
+  return mem ? { body: mem.bytes, mimeType: mem.mimeType, sizeBytes: mem.bytes.byteLength } : null;
 }
 
 export function clearMemoryMediaForTests(): void {

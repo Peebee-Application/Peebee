@@ -383,12 +383,60 @@ export interface CourseSlideV2 {
   defaultSearchQuery?: string;
   /** Optional back-reference when synced from a backend LearnStudioLesson */
   lessonId?: string;
+  /** Canonical saved full-lesson audio URL (never synthesized on playback) */
+  audioUrl?: string | null;
+  narrationRequired?: boolean;
+  narrationStatus?: LessonNarrationStatus;
+  narrationPlayable?: boolean;
+  narrationError?: string | null;
+  narrationProvider?: string | null;
+  narrationLanguage?: string | null;
+}
+
+export type LessonNarrationStatus = "not_required" | "pending" | "rendering" | "ready" | "failed";
+export type CourseNarrationStatus = "not_required" | "pending" | "rendering" | "ready" | "attention";
+export type LearnNarrationPhase =
+  | "creating_course"
+  | "preparing_narration"
+  | "ready_to_play"
+  | "needs_attention";
+
+export interface LearnLessonNarrationSummary {
+  lessonId: string;
+  title: string;
+  required: boolean;
+  status: LessonNarrationStatus;
+  playable: boolean;
+  audioUrl: string | null;
+  provider: string | null;
+  language: string | null;
+  error: string | null;
+  revision: number;
+}
+
+export interface LearnCourseNarrationReadiness {
+  requireCompleteNarration: boolean;
+  status: CourseNarrationStatus;
+  phase: LearnNarrationPhase;
+  totalLessons: number;
+  readyLessons: number;
+  pendingLessons: number;
+  failedLessons: number;
+  canOpenCourse: boolean;
+  revision: number;
+  failedLessonIds: string[];
+  lessons?: LearnLessonNarrationSummary[];
 }
 
 export interface StageLesson {
   id: string;
   title: string;
   slides: CourseSlideV2[];
+  audioUrl?: string | null;
+  narrationRequired?: boolean;
+  narrationStatus?: LessonNarrationStatus;
+  narrationPlayable?: boolean;
+  narrationError?: string | null;
 }
 
 export interface CourseStage {
@@ -412,6 +460,7 @@ export interface CourseData {
   gradingPolicy?: CourseGradingPolicy;
   domain: string;
   stages: CourseStage[];
+  narration?: LearnCourseNarrationReadiness;
 }
 
 export type AppMode = "learner" | "studio";
@@ -506,6 +555,7 @@ export type LearnStudioConfig = {
     stt: string;
   };
   supportedLanguages: string[];
+  requireCompleteNarration?: boolean;
 };
 
 export type LearnStudioQuestion = {
@@ -558,6 +608,13 @@ export type LearnStudioLesson = {
   audioScript: string;
   audioUrl: string | null;
   audioProvider: string | null;
+  narrationRequired?: boolean;
+  narrationStatus?: LessonNarrationStatus;
+  narrationPlayable?: boolean;
+  narrationError?: string | null;
+  narrationLanguage?: string | null;
+  narrationRevision?: number;
+  narrationAssetId?: string | null;
   transcriptText: string;
   transcriptProvider: string | null;
   mediaUrl: string | null;
@@ -653,6 +710,7 @@ export type LearnStudioCourseSummary = {
   minorSafeguardsVerified?: boolean;
   chatRoomEnabled?: boolean;
   about?: CourseAboutMetadata | null;
+  narration?: LearnCourseNarrationReadiness;
   createdAt: string;
   updatedAt: string;
 };
@@ -682,6 +740,7 @@ export type LearnStudioJobStatus = {
   errorMessage: string | null;
   providers: Record<string, string>;
   courseStatus: CourseStatus;
+  narration?: LearnCourseNarrationReadiness;
   updatedAt: string;
 };
 
@@ -789,4 +848,5 @@ export type LearnStudioOfflineBundle = {
   downloadedAt: string;
   course: LearnStudioCourseDetail;
   mediaUrls: string[];
+  requiredAudioUrls?: string[];
 };

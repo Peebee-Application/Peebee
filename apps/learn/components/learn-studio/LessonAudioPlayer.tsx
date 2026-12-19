@@ -49,81 +49,30 @@ export function LessonAudioPlayer({
   }, [speed]);
 
   useEffect(() => {
-    return () => {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
-      if (browserTimerRef.current) window.clearInterval(browserTimerRef.current);
-    };
-  }, []);
+    setAudioUrl(initialAudioUrl);
+  }, [initialAudioUrl]);
 
   const resolvedUrl = api.learnStudioMediaUrl(audioUrl);
 
-  const stopBrowserSpeech = () => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-    if (browserTimerRef.current) {
-      window.clearInterval(browserTimerRef.current);
-      browserTimerRef.current = null;
-    }
-    setPlaying(false);
-  };
-
-  const playBrowserSpeech = () => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      setError("Browser speech playback is unavailable on this device.");
-      return;
-    }
-    stopBrowserSpeech();
-    const utter = new SpeechSynthesisUtterance(`${title}. ${script}`);
-    utter.rate = speed;
-    utter.lang = language.toLowerCase().startsWith("sw") ? "sw" : "en-UG";
-
-    let idx = 0;
-    setActiveSentence(0);
-    setPlaying(true);
-    const estSeconds = Math.max(4, Math.round(script.split(/\s+/).length / (2.4 * speed)));
-    setDuration(estSeconds);
-    setCurrentTime(0);
-
-    const startedAt = Date.now();
-    browserTimerRef.current = window.setInterval(() => {
-      const elapsed = (Date.now() - startedAt) / 1000;
-      setCurrentTime(Math.min(estSeconds, elapsed));
-      const ratio = Math.min(1, elapsed / estSeconds);
-      const nextIdx = Math.min(sentences.length - 1, Math.floor(ratio * sentences.length));
-      if (nextIdx !== idx) {
-        idx = nextIdx;
-        setActiveSentence(nextIdx);
-      }
-    }, 300);
-
-    utter.onend = () => {
-      stopBrowserSpeech();
-      setCurrentTime(estSeconds);
-      setActiveSentence(-1);
-    };
-    utter.onerror = () => stopBrowserSpeech();
-    window.speechSynthesis.speak(utter);
-  };
-
   const togglePlay = () => {
     setError(null);
-    if (resolvedUrl && audioRef.current) {
-      if (playing) {
-        audioRef.current.pause();
-        setPlaying(false);
-      } else {
-        audioRef.current.playbackRate = speed;
-        void audioRef.current.play().then(() => setPlaying(true)).catch(() => {
-          playBrowserSpeech();
-        });
-      }
+    if (!resolvedUrl || !audioRef.current) {
+      setError("Saved narration audio is not available for this lesson yet.");
       return;
     }
-    if (playing) stopBrowserSpeech();
-    else playBrowserSpeech();
+    if (playing) {
+      audioRef.current.pause();
+      setPlaying(false);
+    } else {
+      audioRef.current.playbackRate = speed;
+      void audioRef.current
+        .play()
+        .then(() => setPlaying(true))
+        .catch(() => {
+          setPlaying(false);
+          setError("Could not play saved narration audio. Check your connection and try again.");
+        });
+    }
   };
 
   const handleRegenerateAudio = async () => {
@@ -136,8 +85,12 @@ export function LessonAudioPlayer({
         lang: language,
         lessonId,
       });
-      setAudioUrl(res.audioUrl);
-      onAudioUpdated?.(res.audioUrl, res.providerUsed);
+      if (res.audioUrl && !res.fallbackToBrowser) {
+        setAudioUrl(res.audioUrl);
+        onAudioUpdated?.(res.audioUrl, res.providerUsed);
+      } else {
+        setError("No verified voice recording was produced for this language.");
+      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -162,7 +115,9 @@ export function LessonAudioPlayer({
             <Volume2 className="h-5 w-5" aria-hidden />
           </span>
           <div>
-            <h3 className="text-sm font-bold text-ink">Audio Lesson</h3>
+            <h3 className="text-sm font-bold text-ink">
+              {resolvedUrl ? "Audio Lesson" : "Preparing narration"}
+            </h3>
           </div>
         </div>
         <button
@@ -200,12 +155,13 @@ export function LessonAudioPlayer({
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
+          disabled={!resolvedUrl}
           onClick={togglePlay}
-          className="inline-flex h-11 min-w-24 items-center justify-center gap-1.5 rounded-xl bg-gold px-4 text-sm font-bold text-ink-gold"
-          aria-label={playing ? "Pause audio lesson" : "Play audio lesson"}
+          className="inline-flex h-11 min-w-24 items-center justify-center gap-1.5 rounded-xl bg-gold px-4 text-sm font-bold text-ink-gold disabled:opacity-45"
+          aria-label={playing ? "Pause audio lesson" : resolvedUrl ? "Play audio lesson" : "Preparing narration"}
         >
           {playing ? <Pause className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
-          <span>{playing ? "Pause" : "Play"}</span>
+          <span>{playing ? "Pause" : resolvedUrl ? "Play" : "Preparing"}</span>
         </button>
 
         <div className="flex min-w-0 flex-1 items-center gap-2">

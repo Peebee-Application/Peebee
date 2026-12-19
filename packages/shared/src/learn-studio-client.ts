@@ -4,6 +4,7 @@ import type {
   CoursePreset,
   CourseStatus,
   CourseVisibility,
+  LearnCourseNarrationReadiness,
   LearnStudioCertificate,
   LearnStudioConfig,
   LearnStudioCourseDetail,
@@ -38,6 +39,7 @@ export type GenerateCourseInput = {
   includeAudio?: boolean;
   includeVideo?: boolean;
   useVoiceClone?: boolean;
+  wait?: boolean;
   audioFile?: File | Blob;
   audioFilename?: string;
 };
@@ -103,6 +105,7 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
         form.append("includeAudio", String(input.includeAudio ?? true));
         form.append("includeVideo", String(input.includeVideo ?? false));
         form.append("useVoiceClone", String(input.useVoiceClone ?? false));
+        if (input.wait !== undefined) form.append("wait", String(input.wait));
         form.append("audio", input.audioFile, input.audioFilename ?? "topic-note.webm");
         return request<{ courseId: string; jobId: string; course: LearnStudioCourseSummary; job: LearnStudioJobStatus }>(
           `${root}/courses/generate`,
@@ -116,7 +119,18 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
     },
 
     learnStudioCourseStatus: (courseId: string) =>
-      request<{ job: LearnStudioJobStatus }>(`${root}/courses/${encodeURIComponent(courseId)}/status`),
+      request<{ job: LearnStudioJobStatus; narration?: LearnCourseNarrationReadiness }>(
+        `${root}/courses/${encodeURIComponent(courseId)}/status`,
+      ),
+
+    learnStudioRetryNarration: (courseId: string, input?: { lessonId?: string; wait?: boolean }) =>
+      request<{
+        ok: boolean;
+        alreadyRunning?: boolean;
+        jobId?: string;
+        job?: LearnStudioJobStatus;
+        narration: LearnCourseNarrationReadiness;
+      }>(`${root}/courses/${encodeURIComponent(courseId)}/narration/retry`, json(input ?? {})),
 
     learnStudioMyCourses: () =>
       request<{ created: LearnStudioCourseSummary[]; enrolled: LearnStudioCourseSummary[] }>(`${root}/courses`),

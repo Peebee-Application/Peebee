@@ -1,7 +1,4 @@
 import {
-  COURSE_DEPTH_SCALING,
-  DEFAULT_GRADING_POLICY,
-  STANDARD_COURSE_SKELETON,
   type CourseDepth,
   type CoursePreset,
   type GenerationStage,
@@ -17,6 +14,13 @@ import {
   type GeneratedCoursePayload,
 } from "./ai/curriculum-fallback.js";
 import { generatedCourseSchema } from "./ai/text-provider.js";
+import {
+  acquireNarrationJobLease,
+  hasNarrationSchema,
+  releaseNarrationJobLease,
+  renderCourseNarration,
+  syncCourseNarrationSummary,
+} from "./narration.js";
 import { ensureLearnUser, oneRow } from "./service.js";
 
 export type GenerationJobInput = {
@@ -24,6 +28,7 @@ export type GenerationJobInput = {
   courseId: string;
   userId: string;
   generationProfile?: "explorer" | "professional";
+  requireCompleteNarration?: boolean;
   topic: string;
   audience: string;
   learningGoal?: string;
@@ -79,9 +84,17 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     stageLog.push({ stage, label, ...(provider ? { provider } : {}), at: new Date().toISOString() });
   };
 
+  const leaseAcquired = await acquireNarrationJobLease(input.jobId);
+  if (!leaseAcquired) {
+    return;
+  }
+
   try {
-    const ai = await createLearnAiSuite(input.courseId);
-    const learnUser = await ensureLearnUser(input.userId);
+    const [ai, schema] = await Promise.all([
+      createLearnAiSuite(input.courseId),
+      hasNarrationSchema(),
+    ]);
+    await ensureLearnUser(input.userId);
     let effectiveTopic = input.topic.trim();
 
     // Stage 0 (Optional): Audio-to-Topic Transcription
@@ -99,10 +112,10 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
 
     // Stage 1: Topic Research & Syllabus
     logStage("research", "Researching topic and learner brief", ai.config.outlineProvider);
-    await updateJobProgress(input.jobId, "research", 20, "running", stageLog, providers);
+    await updateJobProgress(input.jobId, "research", 18, "running", stageLog, providers);
 
     logStage("outline", "Designing subject-native syllabus & modules", ai.config.lessonProvider);
-    await updateJobProgress(input.jobId, "outline", 35, "running", stageLog, providers);
+    await updateJobProgress(input.jobId, "outline", 32, "running", stageLog, providers);
 
     const profile = input.generationProfile ?? "explorer";
     const paceLabel =
@@ -150,15 +163,16 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
 
     const safetyDisclaimer = inferSafetyDisclaimer(effectiveTopic, parsedCourse.safetyDisclaimer);
 
-    // Stage 2: Lesson Content, Cover, Illustrations & Optional Video (parallel & time-bounded)
-    logStage("slides", "Creating slides, study notes, polls, and visual diagrams", ai.config.imageProvider);
-    await updateJobProgress(input.jobId, "slides", 58, "running", stageLog, providers);
+    // Stage 2: Lesson Content, Full Narration Scripts, Cover, Illustrations & Optional Video
+    logStage("slides", "Creating slides, study notes, narration scripts, and visuals", ai.config.imageProvider);
+    await updateJobProgress(input.jobId, "slides", 48, "running", stageLog, providers);
 
     const preparedModules = parsedCourse.modules.map((mod, mi) => {
       const modId = newId("lmod");
       const preparedLessons = mod.lessons.map((les, li) => {
         const lessonId = newId("lles");
         const audioScript = toSpokenNarration(les.audioScript);
+        const narrationRequired = Boolean(input.includeAudio && audioScript.trim().length > 0);
         return {
           id: lessonId,
           moduleId: modId,
@@ -180,6 +194,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
             poll: les.poll,
           }),
           audioScript,
+          narrationRequired,
           audioUrl: null as string | null,
           audioProvider: null as string | null,
           transcriptText: audioScript,
@@ -220,7 +235,6 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
           }),
       );
 
-      // Source/generate a realistic photo or illustration for EVERY lesson (up to 10 parallel tasks)
       let lessonImagesScheduled = 0;
       for (const mod of preparedModules) {
         for (const lesson of mod.lessons) {
@@ -245,7 +259,6 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
               }),
           );
 
-          // Source a distinct illustrative thumbnail for each information card/tile on the lesson's slides
           mediaTasks.push(
             (async () => {
               const usedUrls = new Set<string>();
@@ -312,7 +325,6 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       await Promise.allSettled(mediaTasks);
     }
 
-    // Guarantee the course card thumbnail uses the first image created by the course
     if (!coverImageUrl) {
       for (const mod of preparedModules) {
         for (const les of mod.lessons) {
@@ -335,75 +347,90 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       }
     }
 
-    // Stage 3: 4-Tier Audio Narration Rendering (time-bounded so course creation stays fast)
-    if (input.includeAudio) {
-      logStage("audio", "Rendering spoken lesson narration via 4-tier TTS pipeline", ai.config.ttsPrimary);
-      await updateJobProgress(input.jobId, "audio", 78, "running", stageLog, providers);
+    // Save curriculum, full narration scripts, quizzes & exam to D1 BEFORE narration rendering
+    // so: (a) when Admin switch is OFF, the course is openable immediately while narration finishes;
+    // (b) when Admin switch is ON or server restarts, completed lessons are preserved durably.
+    logStage("quizzes", "Saving lessons, narration scripts, quizzes, and final exam", providers.text);
+    await updateJobProgress(input.jobId, "quizzes", 56, "running", stageLog, providers);
 
-      const voiceId =
-        input.useVoiceClone && learnUser.voiceSampleUrl
-          ? learnUser.voiceSampleUrl
-          : undefined;
+    const totalNarratedLessons = preparedModules.reduce(
+      (sum, mod) => sum + mod.lessons.filter((l) => l.narrationRequired).length,
+      0,
+    );
+    const existingCourse = await oneRow(
+      schema.courseCols
+        ? "SELECT require_complete_narration, narration_revision FROM learn_courses WHERE id = ? LIMIT 1"
+        : "SELECT id FROM learn_courses WHERE id = ? LIMIT 1",
+      [input.courseId],
+    );
+    const requireCompleteNarration =
+      input.requireCompleteNarration !== undefined
+        ? input.requireCompleteNarration
+        : schema.courseCols && existingCourse?.require_complete_narration !== null && existingCourse?.require_complete_narration !== undefined
+          ? Number(existingCourse.require_complete_narration) === 1
+          : true;
+    const narrationRevision = schema.courseCols
+      ? Math.max(1, Number(existingCourse?.narration_revision ?? 1))
+      : 1;
 
-      const ttsDeadline = Date.now() + 6_000;
-      let browserFallbackShortCircuit = false;
-      for (const mod of preparedModules) {
-        for (const les of mod.lessons) {
-          if (browserFallbackShortCircuit || Date.now() > ttsDeadline) {
-            les.audioUrl = null;
-            les.audioProvider = "web-speech";
-            continue;
-          }
-          try {
-            const ttsRes = await ai.tts.synthesizeSpeech(
-              les.audioScript,
-              input.language,
-              voiceId,
-            );
-            les.audioUrl = ttsRes.audioUrl;
-            les.audioProvider = ttsRes.providerUsed;
-            providers.tts = ttsRes.providerUsed;
-            if (ttsRes.fallbackToBrowser) {
-              browserFallbackShortCircuit = true;
-            }
-          } catch {
-            les.audioUrl = null;
-            les.audioProvider = "web-speech";
-            providers.tts = "web-speech";
-            browserFallbackShortCircuit = true;
-          }
-        }
-      }
-    }
-
-    // Stage 4: Quizzes & Final Comprehensive Exam
-    logStage("quizzes", "Building lesson mastery quizzes", ai.config.textProvider);
-    await updateJobProgress(input.jobId, "quizzes", 90, "running", stageLog, providers);
-
-    logStage("exam", "Building final comprehensive exam", ai.config.textProvider);
-    await updateJobProgress(input.jobId, "exam", 96, "running", stageLog, providers);
+    // If narration is required AND Admin switch is ON, keep course status 'generating' until all narration finishes.
+    // If Admin switch is OFF (or no lessons require narration), mark course 'ready' immediately so text can open!
+    const postContentStatus =
+      totalNarratedLessons > 0 && requireCompleteNarration ? "generating" : "ready";
+    const initialNarrationStatus = totalNarratedLessons > 0 ? "rendering" : "not_required";
 
     const statements: DbStatement[] = [
-      {
-        sql: `UPDATE learn_courses
-              SET title = ?, description = ?, prompt_topic = ?, category = ?, difficulty = ?,
-                  cover_image_url = ?, cover_provider = ?, safety_disclaimer = ?,
-                  status = 'ready', platform_fee_pct = ?, llm_provider_used = ?, updated_at = datetime('now')
-              WHERE id = ?`,
-        args: [
-          parsedCourse.title,
-          parsedCourse.description,
-          effectiveTopic,
-          input.category?.trim() || parsedCourse.category,
-          input.difficulty?.trim() || parsedCourse.difficulty,
-          coverImageUrl,
-          coverProvider,
-          safetyDisclaimer,
-          ai.config.platformFeePct,
-          providers.text || ai.config.textProvider,
-          input.courseId,
-        ],
-      },
+      schema.courseCols
+        ? {
+            sql: `UPDATE learn_courses
+                  SET title = ?, description = ?, prompt_topic = ?, category = ?, difficulty = ?,
+                      cover_image_url = ?, cover_provider = ?, safety_disclaimer = ?,
+                      status = ?, platform_fee_pct = ?, llm_provider_used = ?,
+                      require_complete_narration = ?, narration_revision = ?,
+                      narration_status = ?, narration_total_lessons = ?,
+                      narration_ready_lessons = 0, narration_failed_lessons = 0,
+                      updated_at = datetime('now')
+                  WHERE id = ?`,
+            args: [
+              parsedCourse.title,
+              parsedCourse.description,
+              effectiveTopic,
+              input.category?.trim() || parsedCourse.category,
+              input.difficulty?.trim() || parsedCourse.difficulty,
+              coverImageUrl,
+              coverProvider,
+              safetyDisclaimer,
+              postContentStatus,
+              ai.config.platformFeePct,
+              providers.text || ai.config.textProvider,
+              requireCompleteNarration ? 1 : 0,
+              narrationRevision,
+              initialNarrationStatus,
+              totalNarratedLessons,
+              input.courseId,
+            ],
+          }
+        : {
+            sql: `UPDATE learn_courses
+                  SET title = ?, description = ?, prompt_topic = ?, category = ?, difficulty = ?,
+                      cover_image_url = ?, cover_provider = ?, safety_disclaimer = ?,
+                      status = ?, platform_fee_pct = ?, llm_provider_used = ?, updated_at = datetime('now')
+                  WHERE id = ?`,
+            args: [
+              parsedCourse.title,
+              parsedCourse.description,
+              effectiveTopic,
+              input.category?.trim() || parsedCourse.category,
+              input.difficulty?.trim() || parsedCourse.difficulty,
+              coverImageUrl,
+              coverProvider,
+              safetyDisclaimer,
+              postContentStatus,
+              ai.config.platformFeePct,
+              providers.text || ai.config.textProvider,
+              input.courseId,
+            ],
+          },
       // Clear any prior outline if regenerating
       { sql: "DELETE FROM learn_modules WHERE course_id = ?", args: [input.courseId] },
       { sql: "DELETE FROM learn_assessments WHERE course_id = ?", args: [input.courseId] },
@@ -416,30 +443,60 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       });
 
       for (const les of mod.lessons) {
-        statements.push({
-          sql: `INSERT INTO learn_lessons
-                (id, module_id, course_id, title, order_index, lesson_type, content_json, audio_script, audio_url, audio_provider, transcript_text, transcript_provider, media_url, media_provider, video_url, video_provider, estimated_minutes)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          args: [
-            les.id,
-            les.moduleId,
-            input.courseId,
-            les.title,
-            les.orderIndex,
-            les.lessonType,
-            les.contentJson,
-            les.audioScript,
-            les.audioUrl,
-            les.audioProvider,
-            les.transcriptText,
-            les.transcriptProvider,
-            les.mediaUrl,
-            les.mediaProvider,
-            les.videoUrl,
-            les.videoProvider,
-            les.estimatedMinutes,
-          ],
-        });
+        if (schema.lessonCols) {
+          statements.push({
+            sql: `INSERT INTO learn_lessons
+                  (id, module_id, course_id, title, order_index, lesson_type, content_json, audio_script, audio_url, audio_provider, transcript_text, transcript_provider, media_url, media_provider, video_url, video_provider, estimated_minutes, narration_required, narration_status, narration_revision)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            args: [
+              les.id,
+              les.moduleId,
+              input.courseId,
+              les.title,
+              les.orderIndex,
+              les.lessonType,
+              les.contentJson,
+              les.audioScript,
+              null,
+              null,
+              les.transcriptText,
+              les.transcriptProvider,
+              les.mediaUrl,
+              les.mediaProvider,
+              les.videoUrl,
+              les.videoProvider,
+              les.estimatedMinutes,
+              les.narrationRequired ? 1 : 0,
+              les.narrationRequired ? "pending" : "not_required",
+              narrationRevision,
+            ],
+          });
+        } else {
+          statements.push({
+            sql: `INSERT INTO learn_lessons
+                  (id, module_id, course_id, title, order_index, lesson_type, content_json, audio_script, audio_url, audio_provider, transcript_text, transcript_provider, media_url, media_provider, video_url, video_provider, estimated_minutes)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            args: [
+              les.id,
+              les.moduleId,
+              input.courseId,
+              les.title,
+              les.orderIndex,
+              les.lessonType,
+              les.contentJson,
+              les.audioScript,
+              null,
+              null,
+              les.transcriptText,
+              les.transcriptProvider,
+              les.mediaUrl,
+              les.mediaProvider,
+              les.videoUrl,
+              les.videoProvider,
+              les.estimatedMinutes,
+            ],
+          });
+        }
 
         const quizId = newId("lass");
         statements.push({
@@ -496,8 +553,35 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
 
     await executeBatch(statements);
 
-    logStage("ready", "Course is ready to preview, study, and publish", providers.text);
-    await updateJobProgress(input.jobId, "ready", 100, "completed", stageLog, providers, null);
+    // Phase 2: Canonical Full-Lesson Narration Rendering (same-language verified voices, per-lesson durable saves)
+    if (totalNarratedLessons > 0) {
+      logStage("audio", `Preparing narration (0 of ${totalNarratedLessons} lessons)`, ai.config.ttsPrimary);
+      await updateJobProgress(input.jobId, "audio", 60, "running", stageLog, providers);
+
+      const { readiness } = await renderCourseNarration({
+        courseId: input.courseId,
+        jobId: input.jobId,
+        userId: input.userId,
+        useVoiceClone: input.useVoiceClone,
+        skipLease: true, // already holding lease for this job
+      });
+
+      const usedProvider = readiness.lessons?.find((l) => l.provider)?.provider;
+      if (usedProvider) providers.tts = usedProvider;
+
+      if (readiness.readyLessons === readiness.totalLessons) {
+        logStage("ready", "Ready to play", providers.tts || providers.text);
+        await updateJobProgress(input.jobId, "ready", 100, "completed", stageLog, providers, null);
+      } else {
+        const msg = `${readiness.failedLessons} of ${readiness.totalLessons} narrated lessons need attention. Retry missing audio.`;
+        logStage("audio", msg, providers.tts || ai.config.ttsPrimary);
+        await updateJobProgress(input.jobId, "audio", 95, "failed", stageLog, providers, msg);
+      }
+    } else {
+      await syncCourseNarrationSummary(input.courseId, { jobId: input.jobId, verifyAssets: false });
+      logStage("ready", "Ready to play", providers.text);
+      await updateJobProgress(input.jobId, "ready", 100, "completed", stageLog, providers, null);
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : "Course generation failed.";
     await db
@@ -510,6 +594,8 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     await updateJobProgress(input.jobId, "failed", 100, "failed", stageLog, providers, message).catch(
       () => undefined,
     );
+  } finally {
+    await releaseNarrationJobLease(input.jobId);
   }
 }
 

@@ -378,6 +378,8 @@ export interface LearnSettings {
   createsPerHour: number;
   /** A new course starts published. When off it starts as a draft and the educator publishes it. */
   publishByDefault: boolean;
+  /** Require complete verified lesson narration before newly generated AI courses can be opened or played. */
+  requireCompleteNarration: boolean;
   /** Learners can enrol in published courses. */
   enrolmentsEnabled: boolean;
   /** Peebee's share of every course sale and fee payment, in percent. */
@@ -592,6 +594,7 @@ export const DEFAULT_LEARN_SETTINGS: LearnSettings = {
   maxLessonMinutes: 240,
   createsPerHour: 60,
   publishByDefault: false,
+  requireCompleteNarration: true,
   enrolmentsEnabled: true,
   commissionPercent: 10,
   videoUploadsEnabled: true,

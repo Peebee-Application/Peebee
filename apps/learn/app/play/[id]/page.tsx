@@ -1,6 +1,7 @@
 "use client";
 
-import type { AppMode, CourseData, LearnStudioCourseDetail } from "@peebee/shared";
+import { ApiError, type AppMode, type CourseData, type LearnCourseNarrationReadiness, type LearnStudioCourseDetail } from "@peebee/shared";
+import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -17,6 +18,12 @@ import {
 import { Notice, Skeleton, cardCls } from "../../../components/ui";
 import { api, errorMessage } from "../../../lib/api";
 
+type BlockedNarrationState = {
+  title: string;
+  isOwner: boolean;
+  narration: LearnCourseNarrationReadiness;
+};
+
 function CoursePlayerInner() {
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
@@ -25,33 +32,73 @@ function CoursePlayerInner() {
   const requestedTrailer = searchParams.get("mode") === "trailer";
 
   const [course, setCourse] = useState<LearnStudioCourseDetail | null>(null);
+  const [blocked, setBlocked] = useState<BlockedNarrationState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [loading, setLoading] = useState(true);
   const [publishOpen, setPublishOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (!courseId) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.learnStudioCourseDetail(courseId);
-      setCourse(res.course);
-    } catch (err) {
-      const cached = getOfflineCourse(courseId);
-      if (cached) {
-        setCourse(cached.course);
-      } else {
-        setError(errorMessage(err));
+  const load = useCallback(
+    async (silent = false) => {
+      if (!courseId) return;
+      if (!silent) {
+        setLoading(true);
+        setError(null);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [courseId]);
+      try {
+        const res = await api.learnStudioCourseDetail(courseId);
+        setCourse(res.course);
+        setBlocked(null);
+        setError(null);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409 && err.code === "narration_incomplete") {
+          const details = err.details ?? {};
+          const narration = details.narration as LearnCourseNarrationReadiness | undefined;
+          if (narration) {
+            setCourse(null);
+            setBlocked({
+              title: typeof details.title === "string" && details.title ? details.title : "AI Course",
+              isOwner: Boolean(details.isOwner),
+              narration,
+            });
+            setError(null);
+            return;
+          }
+        }
+        const cached = getOfflineCourse(courseId);
+        if (cached) {
+          setCourse(cached.course);
+          setBlocked(null);
+        } else if (!silent) {
+          setError(errorMessage(err));
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [courseId],
+  );
 
   useEffect(() => {
-    void load();
+    void load(false);
   }, [load]);
+
+  useEffect(() => {
+    const blockedStillWorking =
+      Boolean(blocked) &&
+      blocked?.narration.phase !== "needs_attention" &&
+      !blocked?.narration.canOpenCourse;
+    const openStillRendering =
+      Boolean(course?.narration) &&
+      (course?.narration?.status === "pending" || course?.narration?.status === "rendering");
+
+    if (!blockedStillWorking && !openStillRendering) return;
+    const timer = window.setInterval(() => {
+      void load(true);
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [blocked, course, load]);
 
   const stageData = useMemo<CourseData | null>(
     () => (course ? courseDetailToStageData(course, (u) => api.learnStudioMediaUrl(u)) : null),
@@ -64,7 +111,7 @@ function CoursePlayerInner() {
     setError(null);
     try {
       await api.learnStudioEnroll(course.id);
-      await load();
+      await load(false);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -82,8 +129,25 @@ function CoursePlayerInner() {
   const handleSaveOffline = async (): Promise<string> => {
     if (!course) return "Course unavailable.";
     const bundle = await api.learnStudioOfflineBundle(course.id);
-    await saveCourseOffline(bundle, (p) => api.learnStudioMediaUrl(p));
-    return `Saved "${course.title}" (${bundle.mediaUrls.length} media assets) for offline study.`;
+    const result = await saveCourseOffline(bundle, (p) => api.learnStudioMediaUrl(p));
+    return result.message;
+  };
+
+  const handleRetryNarration = async (lessonId?: string) => {
+    if (retrying) return;
+    setRetrying(true);
+    setError(null);
+    try {
+      const res = await api.learnStudioRetryNarration(courseId, { lessonId, wait: false });
+      if (blocked && res.narration) {
+        setBlocked((prev) => (prev ? { ...prev, narration: res.narration } : prev));
+      }
+      await load(true);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setRetrying(false);
+    }
   };
 
   if (loading) {
@@ -91,6 +155,99 @@ function CoursePlayerInner() {
       <div className="min-h-dvh p-6 max-w-4xl mx-auto space-y-4">
         <Skeleton className="h-14" />
         <Skeleton className="h-[75dvh]" />
+      </div>
+    );
+  }
+
+  if (blocked) {
+    const n = blocked.narration;
+    const failedLessons = (n.lessons ?? []).filter((l) => l.required && l.status === "failed");
+    const heading =
+      n.phase === "creating_course"
+        ? "Creating course…"
+        : n.phase === "needs_attention"
+          ? "Narration needs attention"
+          : n.totalLessons > 0
+            ? `Preparing narration (${n.readyLessons} of ${n.totalLessons} lessons)`
+            : "Preparing narration…";
+    const pct =
+      n.phase === "creating_course"
+        ? 25
+        : n.totalLessons > 0
+          ? Math.max(15, Math.round((n.readyLessons / n.totalLessons) * 100))
+          : 40;
+
+    return (
+      <div className="min-h-dvh p-6 max-w-xl mx-auto flex items-center">
+        <section aria-live="polite" className={`${cardCls} w-full space-y-4 p-6`}>
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold/15 text-gold">
+              <Loader2 className={`h-5 w-5 ${n.phase === "needs_attention" ? "" : "animate-spin"}`} aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-wider text-gold">{blocked.title}</p>
+              <h1 className="text-lg font-black text-ink">{heading}</h1>
+            </div>
+          </div>
+
+          <p className="text-sm text-ink-500">
+            {n.phase === "needs_attention"
+              ? `${n.failedLessons} of ${n.totalLessons} narrated lessons could not be prepared yet. Completed recordings are preserved.`
+              : "Complete lesson narration is required before opening this course. It will open automatically as soon as every recording is verified."}
+          </p>
+
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]">
+            <div className="h-full rounded-full bg-gold transition-all duration-500" style={{ width: `${pct}%` }} />
+          </div>
+
+          {error && (
+            <Notice tone="error">
+              <p className="text-xs">{error}</p>
+            </Notice>
+          )}
+
+          {failedLessons.length > 0 && (
+            <ul className="space-y-2 rounded-2xl bg-[rgb(var(--surface-muted))] p-3.5 text-xs">
+              {failedLessons.map((les) => (
+                <li key={les.lessonId} className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-bold text-ink truncate">{les.title}</p>
+                    {les.error && <p className="text-ink-500 truncate">{les.error}</p>}
+                  </div>
+                  {blocked.isOwner && (
+                    <button
+                      type="button"
+                      disabled={retrying}
+                      onClick={() => void handleRetryNarration(les.lessonId)}
+                      className="shrink-0 rounded-xl border border-gold bg-gold/15 px-3 py-1.5 font-bold text-ink disabled:opacity-50"
+                    >
+                      Retry lesson
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            {blocked.isOwner && n.phase === "needs_attention" && (
+              <button
+                type="button"
+                disabled={retrying}
+                onClick={() => void handleRetryNarration()}
+                className="inline-flex min-h-11 items-center rounded-xl bg-gold px-4 text-sm font-extrabold text-ink-gold disabled:opacity-50"
+              >
+                {retrying ? "Retrying missing audio…" : "Retry missing audio"}
+              </button>
+            )}
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center rounded-xl border border-[var(--border-faint)] px-4 text-sm font-bold text-ink"
+            >
+              Back to Peebee Learn
+            </Link>
+          </div>
+        </section>
       </div>
     );
   }
@@ -159,6 +316,7 @@ function CoursePlayerInner() {
         onSaveCourse={course.isOwner ? handleSaveStage : undefined}
         onOpenPublish={course.isOwner ? () => setPublishOpen(true) : undefined}
         onSaveOffline={handleSaveOffline}
+        onRetryLessonNarration={course.isOwner ? (lessonId) => handleRetryNarration(lessonId) : undefined}
       />
 
       {publishOpen && (
