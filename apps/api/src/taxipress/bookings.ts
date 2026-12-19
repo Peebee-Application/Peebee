@@ -79,8 +79,107 @@ const SQL = `SELECT rr.*, b.id AS bk_id, b.order_id AS bk_order_id, b.queue_id, 
   JOIN relay_routes rr ON rr.id = t.relay_route_id
   LEFT JOIN users u ON u.id = b.driver_id`;
 
-async function toBooking(row: Row, forPassenger: boolean): Promise<TaxipressBooking> {
+type BookingBatchContext = {
+  settings: Awaited<ReturnType<typeof getTaxipressSettings>>;
+  lineByRoute: Map<string, Awaited<ReturnType<typeof lineOf>>>;
+  settlementByBooking: Map<string, string>;
+  refundByBooking: Map<string, NonNullable<TaxipressBooking["outcome"]>>;
+  serviceClassByQueue: Map<string, string>;
+  packageByBooking: Map<string, { id: string; leg: "outbound" | "return" }>;
+};
+
+async function buildBookingBatchContext(rows: Row[]): Promise<BookingBatchContext> {
   const settings = await getTaxipressSettings();
+  const lineByRoute = new Map<string, Awaited<ReturnType<typeof lineOf>>>();
+  const settlementByBooking = new Map<string, string>();
+  const refundByBooking = new Map<string, NonNullable<TaxipressBooking["outcome"]>>();
+  const serviceClassByQueue = new Map<string, string>();
+  const packageByBooking = new Map<string, { id: string; leg: "outbound" | "return" }>();
+  if (rows.length === 0) {
+    return { settings, lineByRoute, settlementByBooking, refundByBooking, serviceClassByQueue, packageByBooking };
+  }
+
+  const routeIds = [...new Set(
+    rows
+      .filter((r) => r.queue_status === "in_line" || r.queue_status === "boarding")
+      .map((r) => String(r.taxipress_route_id)),
+  )];
+  const settledIds = [...new Set(
+    rows
+      .filter((r) => r.bk_status === "boarded" || r.bk_status === "completed")
+      .map((r) => String(r.bk_id)),
+  )];
+  const refundIds = [...new Set(
+    rows
+      .filter((r) => r.bk_status !== "booked" && r.bk_status !== "boarded" && r.bk_status !== "completed")
+      .map((r) => String(r.bk_id)),
+  )];
+  const queueIds = [...new Set(rows.map((r) => String(r.queue_id)))];
+  const allBookingIds = [...new Set(rows.map((r) => String(r.bk_id)))];
+
+  const [hasSettlements, hasRefunds, hasServiceClass, hasReturnPkg] = await Promise.all([
+    settledIds.length > 0 ? hasTable("taxipress_settlements") : Promise.resolve(false),
+    refundIds.length > 0 ? hasTable("taxipress_refunds") : Promise.resolve(false),
+    hasColumn("taxipress_taxis", "service_class"),
+    hasColumn("taxipress_bookings", "return_package_id"),
+  ]);
+
+  await Promise.all([
+    ...routeIds.map(async (rid) => {
+      lineByRoute.set(rid, await lineOf(rid));
+    }),
+    hasSettlements
+      ? db.execute({
+          sql: `SELECT booking_id, id FROM taxipress_settlements WHERE booking_id IN (${settledIds.map(() => "?").join(",")})`,
+          args: settledIds,
+        }).then((res) => {
+          for (const r of res.rows as Row[]) settlementByBooking.set(String(r.booking_id), String(r.id));
+        })
+      : Promise.resolve(),
+    hasRefunds
+      ? db.execute({
+          sql: `SELECT booking_id, kind, refunded, fee FROM taxipress_refunds WHERE booking_id IN (${refundIds.map(() => "?").join(",")})`,
+          args: refundIds,
+        }).then((res) => {
+          for (const r of res.rows as Row[]) {
+            refundByBooking.set(String(r.booking_id), {
+              kind: r.kind as NonNullable<TaxipressBooking["outcome"]>["kind"],
+              refunded: Number(r.refunded),
+              fee: Number(r.fee),
+            });
+          }
+        })
+      : Promise.resolve(),
+    hasServiceClass && queueIds.length > 0
+      ? db.execute({
+          sql: `SELECT q.id AS queue_id, x.service_class FROM taxipress_taxis x JOIN taxipress_queue q ON q.taxi_id = x.id WHERE q.id IN (${queueIds.map(() => "?").join(",")})`,
+          args: queueIds,
+        }).then((res) => {
+          for (const r of res.rows as Row[]) {
+            if (r.service_class) serviceClassByQueue.set(String(r.queue_id), String(r.service_class));
+          }
+        })
+      : Promise.resolve(),
+    hasReturnPkg && allBookingIds.length > 0
+      ? db.execute({
+          sql: `SELECT id, return_package_id, return_leg FROM taxipress_bookings WHERE id IN (${allBookingIds.map(() => "?").join(",")}) AND return_package_id IS NOT NULL`,
+          args: allBookingIds,
+        }).then((res) => {
+          for (const r of res.rows as Row[]) {
+            packageByBooking.set(String(r.id), {
+              id: String(r.return_package_id),
+              leg: r.return_leg as "outbound" | "return",
+            });
+          }
+        })
+      : Promise.resolve(),
+  ]);
+
+  return { settings, lineByRoute, settlementByBooking, refundByBooking, serviceClassByQueue, packageByBooking };
+}
+
+async function toBooking(row: Row, forPassenger: boolean, ctx?: BookingBatchContext): Promise<TaxipressBooking> {
+  const settings = ctx ? ctx.settings : await getTaxipressSettings();
   const cancelled = row.bk_status === "cancelled" || row.order_stage === "Cancelled";
   // Cash is chosen on the checkout screen: the order moves to the cash ("float") rail.
   const cash = row.payment_method === "cash" || row.order_rail === "float";
@@ -89,7 +188,7 @@ async function toBooking(row: Row, forPassenger: boolean): Promise<TaxipressBook
   const aToB = row.direction === "a_to_b";
   const queueStatus = String(row.queue_status);
   const position = queueStatus === "in_line" || queueStatus === "boarding"
-    ? ((await lineOf(String(row.taxipress_route_id))).find((e) => e.id === String(row.queue_id))?.position ?? null)
+    ? ((ctx ? (ctx.lineByRoute.get(String(row.taxipress_route_id)) ?? []) : await lineOf(String(row.taxipress_route_id))).find((e) => e.id === String(row.queue_id))?.position ?? null)
     : null;
   const method: "app" | "cash" = cash ? "cash" : "app";
   const collected = method === "app" && row.bk_status === "booked" ? await collectedFor(String(row.bk_order_id)) : 0;
@@ -99,25 +198,38 @@ async function toBooking(row: Row, forPassenger: boolean): Promise<TaxipressBook
     settings,
   );
   let receiptRef: string | null = null;
-  if ((row.bk_status === "boarded" || row.bk_status === "completed") && (await hasTable("taxipress_settlements"))) {
+  if (ctx) {
+    receiptRef = ctx.settlementByBooking.get(String(row.bk_id)) ?? null;
+  } else if ((row.bk_status === "boarded" || row.bk_status === "completed") && (await hasTable("taxipress_settlements"))) {
     const settled = (await db.execute({ sql: "SELECT id FROM taxipress_settlements WHERE booking_id = ?", args: [String(row.bk_id)] })).rows[0] as Row | undefined;
     if (settled) receiptRef = String(settled.id);
   }
   let outcome: TaxipressBooking["outcome"] = null;
-  if (row.bk_status !== "booked" && row.bk_status !== "boarded" && row.bk_status !== "completed" && (await hasTable("taxipress_refunds"))) {
+  if (ctx) {
+    outcome = ctx.refundByBooking.get(String(row.bk_id)) ?? null;
+  } else if (row.bk_status !== "booked" && row.bk_status !== "boarded" && row.bk_status !== "completed" && (await hasTable("taxipress_refunds"))) {
     const r = (await db.execute({ sql: "SELECT kind, refunded, fee FROM taxipress_refunds WHERE booking_id = ?", args: [String(row.bk_id)] })).rows[0] as Row | undefined;
     if (r) outcome = { kind: r.kind as NonNullable<TaxipressBooking["outcome"]>["kind"], refunded: Number(r.refunded), fee: Number(r.fee) };
   }
-  let details: BookingDetails | null = null;
-  details = await loadDetails(String(row.bk_id));
-  const taxiClass = await hasColumn("taxipress_taxis", "service_class")
-    ? (await db.execute({ sql: "SELECT x.service_class FROM taxipress_taxis x JOIN taxipress_queue q ON q.taxi_id = x.id WHERE q.id = ?", args: [String(row.queue_id)] })).rows[0] as Row | undefined
-    : undefined;
+  const details: BookingDetails | null = await loadDetails(String(row.bk_id));
+  const serviceClass = ctx
+    ? (ctx.serviceClassByQueue.get(String(row.queue_id)) === "vip" ? "vip" : "standard")
+    : (await hasColumn("taxipress_taxis", "service_class")
+        ? ((await db.execute({ sql: "SELECT x.service_class FROM taxipress_taxis x JOIN taxipress_queue q ON q.taxi_id = x.id WHERE q.id = ?", args: [String(row.queue_id)] })).rows[0] as Row | undefined)?.service_class === "vip" ? "vip" : "standard"
+        : "standard");
   const createdMs = Date.parse(`${String(row.bk_created_at).replace(" ", "T")}Z`);
-  const packageRow=await hasColumn('taxipress_bookings','return_package_id') ? (await db.execute({sql:'SELECT return_package_id,return_leg FROM taxipress_bookings WHERE id = ?',args:[String(row.bk_id)]})).rows[0] : null;
+  let returnPackage: TaxipressBooking["returnPackage"] = null;
+  if (ctx) {
+    returnPackage = ctx.packageByBooking.get(String(row.bk_id)) ?? null;
+  } else if (await hasColumn("taxipress_bookings", "return_package_id")) {
+    const packageRow = (await db.execute({ sql: "SELECT return_package_id,return_leg FROM taxipress_bookings WHERE id = ?", args: [String(row.bk_id)] })).rows[0];
+    if (packageRow?.return_package_id) {
+      returnPackage = { id: String(packageRow.return_package_id), leg: packageRow.return_leg as "outbound" | "return" };
+    }
+  }
   return {
     id: String(row.bk_id),
-    returnPackage:packageRow?.return_package_id ? {id:String(packageRow.return_package_id),leg:packageRow.return_leg as 'outbound'|'return'} : null,
+    returnPackage,
     orderId: String(row.bk_order_id),
     status: row.bk_status as TaxipressBookingStatus,
     seats: Number(row.seats),
@@ -140,7 +252,7 @@ async function toBooking(row: Row, forPassenger: boolean): Promise<TaxipressBook
       queueId: String(row.queue_id),
       plate: String(row.plate),
       seatLayout: row.seat_layout === "18" ? "18" : "14",
-      serviceClass: taxiClass?.service_class === "vip" ? "vip" : "standard",
+      serviceClass,
       driverName: (row.driver_name as string | null) ?? null,
       driverPhone: (row.driver_phone as string | null) ?? null,
       status: queueStatus,
@@ -168,8 +280,8 @@ async function myVerifiedPhone(userId: string): Promise<{canonical:string;tail:s
   return canonical && tail.length === 9 ? {canonical,tail} : null;
 }
 
-async function asSent(row: Row): Promise<TaxipressBooking> {
-  const booking = await toBooking(row, true);
+async function asSent(row: Row, ctx?: BookingBatchContext): Promise<TaxipressBooking> {
+  const booking = await toBooking(row, true, ctx);
   const buyer = (await db.execute({ sql: "SELECT name FROM users WHERE id = ?", args: [String(row.passenger_id)] })).rows[0] as Row | undefined;
   return { ...booking, sharedWithMe: true, sentBy: String(buyer?.name ?? "").trim().split(/\s+/)[0] || null };
 }
@@ -179,11 +291,13 @@ export async function myBookings(passengerId: string): Promise<TaxipressBooking[
   if (!(await bookingsReady())) return [];
   await releaseStaleBookings();
   const rows = (await db.execute({ sql: `${SQL} WHERE b.passenger_id = ? ORDER BY b.created_at DESC LIMIT 50`, args: [passengerId] })).rows as Row[];
-  const own = await Promise.all(rows.map((row) => toBooking(row, true)));
   const phone = await myVerifiedPhone(passengerId);
-  if (!phone || !(await getTaxipressSettings()).ticketSharingEnabled) return own;
+  const ctx = await buildBookingBatchContext(rows);
+  const own = await Promise.all(rows.map((row) => toBooking(row, true, ctx)));
+  if (!phone || !ctx.settings.ticketSharingEnabled) return own;
   const sent = (await db.execute({ sql: `${SQL} WHERE ${SENT_TO_ME} ORDER BY b.created_at DESC LIMIT 20`, args: [passengerId, phone.tail] })).rows as Row[];
-  const received = (await Promise.all(sent.map(asSent))).filter((b) => normalizePhone(b.details?.travellerPhone || "") === phone.canonical && (b.paymentStatus === "paid" || b.paymentStatus === "pay_driver"));
+  const sentCtx = sent.length > 0 ? await buildBookingBatchContext(sent) : ctx;
+  const received = (await Promise.all(sent.map((row) => asSent(row, sentCtx)))).filter((b) => normalizePhone(b.details?.travellerPhone || "") === phone.canonical && (b.paymentStatus === "paid" || b.paymentStatus === "pay_driver"));
   return [...received, ...own].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 

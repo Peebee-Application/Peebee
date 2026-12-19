@@ -85,17 +85,21 @@ verifyRoutes.post("/verify/confirm", async (c) => {
 
   const codeHash = await hashCode(code);
   if (!timingSafeEqual(codeHash, otp.code_hash as string)) {
-    await db.execute({
-      sql: "UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?",
-      args: [otp.id as string],
+    const bumped = await db.execute({
+      sql: "UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ? AND consumed_at IS NULL AND attempts < ?",
+      args: [otp.id as string, MAX_ATTEMPTS],
     });
+    if ((bumped.rowsAffected ?? 0) === 0) return c.json({ error: "too_many_attempts" }, 429);
     return c.json({ error: "invalid_code" }, 400);
   }
 
-  await db.execute({
-    sql: "UPDATE otp_codes SET consumed_at = datetime('now') WHERE id = ?",
-    args: [otp.id as string],
+  const consumed = await db.execute({
+    sql: "UPDATE otp_codes SET consumed_at = datetime('now') WHERE id = ? AND consumed_at IS NULL AND attempts < ?",
+    args: [otp.id as string, MAX_ATTEMPTS],
   });
+  if ((consumed.rowsAffected ?? 0) === 0) {
+    return c.json({ error: "invalid_code" }, 409);
+  }
   const column = channel === "sms" ? "phone_verified_at" : "email_verified_at";
   await db.execute({
     sql: `UPDATE users SET ${column} = datetime('now'), updated_at = datetime('now') WHERE id = ?`,
