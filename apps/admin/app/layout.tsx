@@ -1,7 +1,16 @@
 import '@peebee/shared/auth.css';
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import Script from "next/script";
 import "./globals.css";
+
+const adminFont = localFont({
+  src: "../lib/fonts/roboto/Roboto.ttf",
+  weight: "100 900",
+  style: "normal",
+  display: "swap",
+  variable: "--font-admin-sans",
+});
 import { AppShell } from "../components/AppShell";
 import { InstallPrompt } from "../components/InstallPrompt";
 import { OfflineBanner } from "../components/OfflineBanner";
@@ -52,8 +61,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className="min-h-dvh bg-cream text-ink">
+    <html lang="en" className={adminFont.variable} suppressHydrationWarning>
+      <body className="min-h-dvh bg-cream text-ink font-sans">
         <Script id="theme-init" strategy="beforeInteractive">
           {THEME_INIT_SCRIPT}
         </Script>
