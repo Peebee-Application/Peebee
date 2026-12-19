@@ -1,10 +1,25 @@
 // node --experimental-strip-types --test scripts/home-discovery.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { artwork, skyMode, condition } from "../lib/home-sky.ts";
+import { artwork as resolveArt, skyMode, condition } from "../lib/home-sky.ts";
 import { searchHome } from "../lib/home-search.ts";
 import { repeatRide } from "../lib/home-routines.ts";
 
+const cities = [
+  { name: "Kampala", lat: 0.3476, lng: 32.5825, radius: 18, art: "towers" },
+  { name: "Entebbe", lat: 0.051, lng: 32.464, radius: 13, art: "shore" },
+];
+const artwork = (a) => resolveArt(a, cities);
+test("custom coverage respects nearest centre, radius, exact match and empty configuration", () => {
+  const a = { lat: 0, lng: 0, label: "Locality" };
+  const far = { name: "Far", lat: 0, lng: 0.05, radius: 8, art: "shore" };
+  const near = { name: "Near", lat: 0, lng: 0.02, radius: 4, art: "towers" };
+  assert.equal(resolveArt(a, [far, near]), "towers");
+  assert.equal(resolveArt(a, [near, far]), "towers");
+  assert.equal(resolveArt(a, [far, { ...near, radius: 1 }]), "shore");
+  assert.equal(resolveArt({ ...a, label: "Far" }, [near, far]), "shore");
+  assert.equal(resolveArt(a, []), "urban");
+});
 test("art never relabels the place", () => {
   const area = { lat: 0.06, lng: 32.49, label: "Katabi" };
   assert.equal(artwork(area), "shore");

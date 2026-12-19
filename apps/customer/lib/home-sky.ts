@@ -1,31 +1,27 @@
+import type { HomeCity } from "@peebee/shared";
 export type Area = { label: string; city?: string; lat: number; lng: number };
-export const registry = [
-  { name: "Kampala", lat: 0.3476, lng: 32.5825, radius: 18, art: "towers" },
-  { name: "Entebbe", lat: 0.051, lng: 32.464, radius: 13, art: "shore" },
-];
-export function artwork(a?: Area) {
+function distance(a: Area, c: HomeCity) {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((a.lat - c.lat) * rad) / 2) ** 2 +
+    Math.cos(a.lat * rad) *
+      Math.cos(c.lat * rad) *
+      Math.sin(((a.lng - c.lng) * rad) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+export function artwork(a: Area | undefined, registry: readonly HomeCity[]) {
   if (!a) return "urban";
-  const name = a.label.split(",")[0].trim().toLowerCase();
-  const exact = registry.find((c) => c.name.toLowerCase() === name);
+  const key = (name: string) => name.trim().normalize().toLowerCase();
+  const name = key(a.label.split(",")[0]);
+  const exact = registry.find((c) => key(c.name) === name);
   if (exact) return exact.art;
-  if (
-    a.city &&
-    !registry.some((c) => c.name.toLowerCase() === a.city?.toLowerCase())
-  )
+  if (a.city && !registry.some((c) => key(c.name) === key(a.city!)))
     return "urban";
   return (
     registry
-      .map((c) => ({
-        ...c,
-        d:
-          111.2 *
-          Math.hypot(
-            c.lat - a.lat,
-            (c.lng - a.lng) * Math.cos((a.lat * Math.PI) / 180),
-          ),
-      }))
+      .map((c) => ({ ...c, d: distance(a, c) }))
       .filter((c) => c.d <= c.radius)
-      .sort((a, b) => a.d - b.d || a.name.localeCompare(b.name))[0]?.art ??
+      .sort((a, b) => a.d - b.d || (a.name < b.name ? -1 : 1))[0]?.art ??
     "urban"
   );
 }

@@ -2,6 +2,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useSyncExternalStore,
   useRef,
   useState,
   type ReactNode,
@@ -14,6 +15,11 @@ import {
   type Area,
 } from "../../lib/home-sky";
 import { KAMPALA_DEFAULT_COORDINATES as defaultArea } from "../../lib/location";
+import { DEFAULT_HOME_CITIES, validHomeCities } from "@peebee/shared";
+import {
+  getCustomerSettingsSnapshot,
+  subscribeCustomerSettings,
+} from "../../lib/api";
 import "./home-sky.css";
 
 function stored(): Area | undefined {
@@ -76,6 +82,12 @@ export function HomeSky({
   children?: ReactNode;
   onOffset?: (seconds: number | undefined) => void;
 }) {
+  const configured = useSyncExternalStore(
+    subscribeCustomerSettings,
+    getCustomerSettingsSnapshot,
+    () => null,
+  )?.settings.homeTemplates?.cities;
+  const cities = validHomeCities(configured) ? configured : DEFAULT_HOME_CITIES;
   const [area, setArea] = useState<Area>();
   const [now, tick] = useState(0);
   const [report, setReport] = useState<Awaited<ReturnType<typeof forecast>>>();
@@ -155,7 +167,7 @@ export function HomeSky({
     >
       <div className="pb-air" aria-hidden="true">
         <i />
-        <Landscape art={artwork(area)} />
+        <Landscape art={artwork(area, cities)} />
       </div>
       <div className="pb-date">
         {children}

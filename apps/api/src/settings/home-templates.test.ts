@@ -125,3 +125,15 @@ test("settings persist in existing settings table, require permission, reach cus
     assert.deepEqual(await getHomeTemplatesSettings(), DEFAULT_HOME_TEMPLATES);
   } finally { setD1Binding(undefined); client.close(); }
 });
+
+test("city coverage validates coordinates and preserves an intentional empty registry", () => {
+  const city = { name: "  Jinja  ", lat: 0.44, lng: 33.2, radius: 6.5, art: "urban" };
+  const parse = (cities: unknown) => homeTemplatesSchema.safeParse({ ...DEFAULT_HOME_TEMPLATES, cities });
+  for (const patch of [{ name: " " }, { lat: 91 }, { lng: -181 }, { radius: 0 }, { radius: -3 }, { art: "unknown" }]) {
+    assert.equal(parse([{ ...city, ...patch }]).success, false);
+  }
+  assert.equal(parse([city, { ...city, name: "jinja" }]).success, false);
+  assert.deepEqual(resolveHomeTemplates(parse([]).data).cities, []);
+  assert.deepEqual(resolveHomeTemplates(parse(undefined).data).cities, DEFAULT_HOME_TEMPLATES.cities);
+  assert.deepEqual(resolveHomeTemplates(parse([city]).data).cities, [{ ...city, name: "Jinja" }]);
+});
