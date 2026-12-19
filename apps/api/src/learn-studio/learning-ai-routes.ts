@@ -312,7 +312,6 @@ learningAiAdminRoutes.post("/admin/learning-ai/global-seeds/generate", ...gate, 
               monetization_type = 'free',
               price_amount = 0,
               certificate_price_amount = 0,
-              published_at = COALESCE(published_at, datetime('now')),
               updated_at = datetime('now')
           WHERE id = ?`,
     args: [courseId],
