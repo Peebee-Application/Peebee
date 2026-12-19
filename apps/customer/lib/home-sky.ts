@@ -1,0 +1,97 @@
+export type Area = { label: string; city?: string; lat: number; lng: number };
+export const registry = [
+  { name: "Kampala", lat: 0.3476, lng: 32.5825, radius: 18, art: "towers" },
+  { name: "Entebbe", lat: 0.051, lng: 32.464, radius: 13, art: "shore" },
+];
+export function artwork(a?: Area) {
+  if (!a) return "urban";
+  const name = a.label.split(",")[0].trim().toLowerCase();
+  const exact = registry.find((c) => c.name.toLowerCase() === name);
+  if (exact) return exact.art;
+  if (
+    a.city &&
+    !registry.some((c) => c.name.toLowerCase() === a.city?.toLowerCase())
+  )
+    return "urban";
+  return (
+    registry
+      .map((c) => ({
+        ...c,
+        d:
+          111.2 *
+          Math.hypot(
+            c.lat - a.lat,
+            (c.lng - a.lng) * Math.cos((a.lat * Math.PI) / 180),
+          ),
+      }))
+      .filter((c) => c.d <= c.radius)
+      .sort((a, b) => a.d - b.d || a.name.localeCompare(b.name))[0]?.art ??
+    "urban"
+  );
+}
+export function skyMode(min: number, rise = 360, set = 1080) {
+  if (min < rise - 35 || min >= set + 45) return "night";
+  if (min >= set - 85) return "evening";
+  return min < Math.min(rise + 255, (rise + set) / 2) ? "morning" : "noon";
+}
+type Report = {
+  time: number;
+  temperature_2m: number;
+  weather_code: number;
+  rise: number;
+  set: number;
+  offset: number;
+};
+export function condition(w?: Report, now = Date.now()) {
+  if (
+    !w ||
+    !Number.isFinite(w.temperature_2m) ||
+    !Number.isFinite(w.weather_code) ||
+    !(now >= w.time * 1000 && now - w.time * 1000 < 1800000)
+  )
+    return;
+  return w.weather_code >= 51
+    ? "rain"
+    : w.weather_code >= 2
+      ? "cloud"
+      : w.temperature_2m >= 30
+        ? "hot"
+        : "clear";
+}
+const cache = new Map<
+  string,
+  { until: number; request: Promise<Report | undefined> }
+>();
+export function forecast(area: Area) {
+  // Coarse grid only. No label, address or account identifier leaves Home.
+  const key = new URLSearchParams({
+    latitude: area.lat.toFixed(1),
+    longitude: area.lng.toFixed(1),
+    timezone: "auto",
+    current: "temperature_2m,weather_code",
+    daily: "sunrise,sunset",
+    timeformat: "unixtime",
+    forecast_days: "1",
+  }).toString();
+  const cached = cache.get(key);
+  if (cached && cached.until > Date.now()) return cached.request;
+  const request = fetch("https://api.open-meteo.com/v1/forecast?" + key, {
+    signal: AbortSignal.timeout(6000),
+    referrerPolicy: "no-referrer",
+    credentials: "omit",
+  })
+    .then(async (r) => {
+      if (!r.ok) return;
+      const data = await r.json();
+      if (!Number.isFinite(data.utc_offset_seconds)) return;
+      return {
+        ...data.current,
+        offset: data.utc_offset_seconds,
+        rise: data.daily?.sunrise?.[0],
+        set: data.daily?.sunset?.[0],
+      } as Report;
+    })
+    .catch(() => undefined);
+  cache.set(key, { until: Date.now() + 600000, request });
+  return request;
+}

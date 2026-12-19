@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, type CSSProperties } from "react";
 import type { HomePersonalizationSettings } from "@peebee/shared";
+import {HomeSky} from "./HomeSky";
 import { homeClock, homeGreeting } from "../../lib/personalized-home";
 
 export function HomeClock({ rules, name }: { rules: HomePersonalizationSettings; name?: string }) {
@@ -18,12 +19,11 @@ export function HomeClock({ rules, name }: { rules: HomePersonalizationSettings;
     return () => { clearInterval(timer); media.removeEventListener("change", motion); document.removeEventListener("visibilitychange", update); };
   }, []);
   const value = now ? homeClock(now) : null;
-  return <div className="ph-greeting">
+  return <HomeSky title={(now ? homeGreeting(now,rules):"Hello")+(name?", "+name:"")+(now && homeGreeting(now,rules)==="Still up"?"?":"")}>
     {rules.clockEnabled && <div className={`ph-clock ${reduced ? "is-static" : ""}`} style={{ "--clock-cycle": `${rules.clockHoldSeconds * 2}s` } as CSSProperties}>
       <span className="sr-only">{value ? `${value.time}, ${value.date}` : "Local date and time"}</span>
       <span aria-hidden className="ph-clock-time">{value?.time ?? "\u00a0"}</span>
       <span aria-hidden className="ph-clock-date">{value?.date ?? "\u00a0"}</span>
     </div>}
-    <h1>{now ? homeGreeting(now, rules) : "Hello"}{name ? `, ${name}` : ""}{now && homeGreeting(now, rules) === "Still up" ? "?" : ""}</h1>
-  </div>;
+  </HomeSky>;
 }
