@@ -134,7 +134,20 @@ test("Env vars swap AI providers cleanly and 4-tier TTS fallback + R2/cache + Lu
   assert.equal(t4.fallbackToBrowser, true);
   assert.equal(t4.audioUrl, null);
 
-  // 5) Ugandan local language branch routes to Sunbird / MMS-TTS first
+  // 5) Non-English TTS is blocked for customers under default English-only rollout,
+  //    and routes to Sunbird / MMS-TTS once Admin enables Luganda.
+  const blockedLug = await req("/api/learn", user, "/tts/synthesize", "POST", { text: "Oli otya", lang: "Luganda" });
+  assert.equal(blockedLug.status, 400);
+  assert.equal((await json(blockedLug)).error, "language_not_available");
+
+  const admin = await addAdmin(db);
+  const enableLugRes = await app.request("/v1/admin/learning-ai", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${admin.token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ activeLanguages: ["English", "Luganda"] }),
+  });
+  assert.equal(enableLugRes.status, 200);
+
   attempts = [];
   setLearnAiTestOverrides({
     tts: async ({ tier }) => {

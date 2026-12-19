@@ -1701,7 +1701,7 @@ export function createEducationSimulation() {
         maxModules: 8,
         minPayoutUgx: 20000,
         providers: { text: "ai", image: "ai", video: "none", tts: "browser", stt: "browser" },
-        supportedLanguages: ["English", "Luganda", "Swahili"],
+        supportedLanguages: ["English"],
       });
     }
 

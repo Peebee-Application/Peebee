@@ -44,6 +44,7 @@ import {
   computeCourseNarrationReadiness,
   mapCourseRowNarrationSummary,
 } from "./narration.js";
+import { ENGLISH_ONLY_ENROLL_MESSAGE, isLanguageAllowed } from "./language-policy.js";
 
 type Row = Record<string, unknown>;
 
@@ -854,6 +855,13 @@ export async function processLearnCheckout(input: {
     input.buyerId,
     input.courseId,
   ]);
+  if (
+    !existingEnroll &&
+    input.purchaseKind === "course" &&
+    !isLanguageAllowed(String(course.language || "English"), config.activeLanguages)
+  ) {
+    throw new LearnStudioError(403, "language_not_available", ENGLISH_ONLY_ENROLL_MESSAGE);
+  }
   const enrollmentId = existingEnroll ? String(existingEnroll.id) : newId("lenr");
 
   const statements: DbStatement[] = [];

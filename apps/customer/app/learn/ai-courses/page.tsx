@@ -349,9 +349,6 @@ export default function AiCoursesArchivePage() {
                           <span className="rounded-full bg-gold/20 px-2.5 py-0.5 text-[11px] font-bold text-ink">
                             {course.category}
                           </span>
-                          <span className="rounded-full bg-[rgb(var(--surface-muted))] px-2.5 py-0.5 text-[11px] font-semibold text-ink-500">
-                            {course.language}
-                          </span>
                         </div>
 
                         <Link href={href} className="block group">

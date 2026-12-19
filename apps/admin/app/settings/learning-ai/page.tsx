@@ -32,6 +32,12 @@ type LearnAiPayload = {
   };
   keys: Record<KeyKind, { configured: boolean; hint: string | null }>;
   encryptionConfigured: boolean;
+  disabledLanguageAccessConflicts?: {
+    disabledCoursesCount: number;
+    enrolledLearnersCount: number;
+    paidLearnersCount: number;
+    languages: string[];
+  };
   providerStudioSubscription?: {
     required: boolean;
     priceUgx: number;
@@ -358,9 +364,21 @@ export default function LearningAiSettingsPage() {
                 Active Course Languages
               </h2>
               <p className="text-xs text-ink-500">
-                Select which languages learners can pick when creating courses in Peebee Learn.
+                Non-English languages are off by default for the current Customer rollout. While only English is active, language pickers stay hidden on the Customer side, new courses and dictation use English, and existing non-English courses are kept out of new discovery and enrolment without revoking existing learner access.
               </p>
             </div>
+            {data.disabledLanguageAccessConflicts &&
+              data.disabledLanguageAccessConflicts.enrolledLearnersCount > 0 && (
+                <div className="rounded-xl border border-gold/40 bg-gold/10 px-3.5 py-2.5 text-xs text-ink">
+                  <p className="font-bold">Existing non-English learner access flagged for review</p>
+                  <p className="mt-0.5 text-ink-500">
+                    {data.disabledLanguageAccessConflicts.disabledCoursesCount} existing course(s) in{" "}
+                    {data.disabledLanguageAccessConflicts.languages.join(", ")} have{" "}
+                    {data.disabledLanguageAccessConflicts.enrolledLearnersCount} enrolled learner(s) (
+                    {data.disabledLanguageAccessConflicts.paidLearnersCount} paid). Their existing access is preserved and has not been revoked; review before making any access changes.
+                  </p>
+                </div>
+              )}
             <div className="flex flex-wrap gap-2">
               {data.catalog.allLanguages.map((lang) => {
                 const on = activeLanguages.includes(lang);

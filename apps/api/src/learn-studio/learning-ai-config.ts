@@ -126,7 +126,9 @@ export const DEFAULT_LEARN_AI_CONFIG: LearnAiConfig = {
     narration_tts: { provider: "deepgram-aura-cf", language: "auto" },
     voice_stt: { provider: "whisper-cf", language: "auto" },
   },
-  activeLanguages: ["English", "Luganda", "Swahili", "Runyankole", "Acholi", "Ateso"],
+  // Non-English options are off by default for the English-only Customer rollout;
+  // Admin can re-enable any language in ALL_LEARN_LANGUAGES later.
+  activeLanguages: ["English"],
   allowOpenSourceFallback: true,
 };
 

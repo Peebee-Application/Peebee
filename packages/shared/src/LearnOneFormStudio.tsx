@@ -46,7 +46,7 @@ const PACE_OPTIONS: Array<{ value: CourseDepth; label: string; sub: string }> = 
   { value: "deep", label: "Deep study", sub: "90 min+" },
 ];
 
-const LANGUAGE_OPTIONS = ["Auto", "English", "Luganda", "Swahili", "Runyankole", "Acholi", "Ateso"] as const;
+const DEFAULT_ACTIVE_LANGUAGES = ["English"] as const;
 
 type LearnStudioApi = ReturnType<typeof learnStudioMethods>;
 
@@ -146,8 +146,8 @@ export function LearnOneFormStudio({
   const [depth, setDepth] = useState<CourseDepth>("standard");
   const [learningGoal, setLearningGoal] = useState("");
   const [misconceptions, setMisconceptions] = useState("");
-  const [language, setLanguage] = useState<string>("Auto");
-  const [availableLanguages, setAvailableLanguages] = useState<string[]>([...LANGUAGE_OPTIONS]);
+  const [language, setLanguage] = useState<string>("English");
+  const [availableLanguages, setAvailableLanguages] = useState<string[]>([...DEFAULT_ACTIVE_LANGUAGES]);
   const [showBriefFields, setShowBriefFields] = useState(!compact);
   const [courseId, setCourseId] = useState<string>("");
   const [job, setJob] = useState<LearnStudioJobStatus | null>(null);
@@ -216,8 +216,15 @@ export function LearnOneFormStudio({
       .learnStudioConfig()
       .then((cfg) => {
         if (!active) return;
-        if (Array.isArray(cfg.supportedLanguages) && cfg.supportedLanguages.length > 0) {
-          setAvailableLanguages(["Auto", ...cfg.supportedLanguages]);
+        const langs = Array.isArray(cfg.supportedLanguages)
+          ? cfg.supportedLanguages.map((l) => String(l).trim()).filter(Boolean)
+          : [];
+        if (langs.length > 1) {
+          setAvailableLanguages(["Auto", ...langs]);
+        } else {
+          const single = langs[0] || "English";
+          setAvailableLanguages([single]);
+          setLanguage(single);
         }
       })
       .catch(() => undefined);
@@ -294,7 +301,11 @@ export function LearnOneFormStudio({
           wait: false,
           ...(learningGoal.trim() ? { learningGoal: learningGoal.trim() } : {}),
           ...(misconceptions.trim() ? { misconceptions: misconceptions.trim() } : {}),
-          ...(language !== "Auto" ? { language } : {}),
+          ...(availableLanguages.length > 1
+            ? language !== "Auto"
+              ? { language }
+              : {}
+            : { language: availableLanguages[0] || "English" }),
         });
         setCourseId(res.courseId);
         setJob(res.job);
@@ -665,28 +676,30 @@ export function LearnOneFormStudio({
                   />
                 </label>
 
-                <div className="space-y-1">
-                  <span className="block text-xs font-bold text-ink">Language</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {availableLanguages.map((lang) => {
-                      const active = language === lang;
-                      return (
-                        <button
-                          key={lang}
-                          type="button"
-                          onClick={() => setLanguage(lang)}
-                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
-                            active
-                              ? "bg-gold text-ink-gold"
-                              : "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500 hover:text-ink"
-                          }`}
-                        >
-                          {lang}
-                        </button>
-                      );
-                    })}
+                {availableLanguages.length > 1 && (
+                  <div className="space-y-1">
+                    <span className="block text-xs font-bold text-ink">Language</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {availableLanguages.map((lang) => {
+                        const active = language === lang;
+                        return (
+                          <button
+                            key={lang}
+                            type="button"
+                            onClick={() => setLanguage(lang)}
+                            className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                              active
+                                ? "bg-gold text-ink-gold"
+                                : "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500 hover:text-ink"
+                            }`}
+                          >
+                            {lang}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             )}
           </div>

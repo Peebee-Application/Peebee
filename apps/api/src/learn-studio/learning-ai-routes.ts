@@ -30,12 +30,59 @@ import {
   type LearnAiObjectiveId,
 } from "./learning-ai-config.js";
 
+import { activeLanguageSqlValues } from "./language-policy.js";
+
 /**
  * Dedicated Admin API for Learning AIs (/v1/admin/learning-ai).
  * Completely isolated from Peebee's general AI key rotation and generic AI settings.
  */
 export const learningAiAdminRoutes = new Hono();
 const gate = [requireAuth, requireRole("admin"), requirePermission("settings.manage")] as const;
+
+async function getDisabledLanguageAccessConflicts(activeLanguages: string[]): Promise<{
+  disabledCoursesCount: number;
+  enrolledLearnersCount: number;
+  paidLearnersCount: number;
+  languages: string[];
+}> {
+  const allowed = activeLanguageSqlValues(activeLanguages);
+  const placeholders = allowed.map(() => "?").join(", ");
+  try {
+    const [courseRes, enrollRes] = await Promise.all([
+      db.execute({
+        sql: `SELECT language, COUNT(*) AS cnt
+              FROM learn_courses
+              WHERE LOWER(COALESCE(language, 'english')) NOT IN (${placeholders})
+              GROUP BY language`,
+        args: [...allowed],
+      }),
+      db.execute({
+        sql: `SELECT COUNT(*) AS enrolled_count,
+                SUM(CASE WHEN COALESCE(e.has_paid_course, 0) = 1 THEN 1 ELSE 0 END) AS paid_count
+              FROM learn_enrollments e
+              JOIN learn_courses c ON c.id = e.course_id
+              WHERE LOWER(COALESCE(c.language, 'english')) NOT IN (${placeholders})`,
+        args: [...allowed],
+      }),
+    ]);
+    let disabledCoursesCount = 0;
+    const languages: string[] = [];
+    for (const row of courseRes.rows as Array<Record<string, unknown>>) {
+      disabledCoursesCount += Number(row.cnt ?? 0);
+      const lang = String(row.language || "").trim();
+      if (lang) languages.push(lang);
+    }
+    const enrollRow = (enrollRes.rows[0] as Record<string, unknown> | undefined) ?? {};
+    return {
+      disabledCoursesCount,
+      enrolledLearnersCount: Number(enrollRow.enrolled_count ?? 0),
+      paidLearnersCount: Number(enrollRow.paid_count ?? 0),
+      languages,
+    };
+  } catch {
+    return { disabledCoursesCount: 0, enrolledLearnersCount: 0, paidLearnersCount: 0, languages: [] };
+  }
+}
 
 async function buildPayload() {
   const [config, keys, studioSubRequired, studioSubPriceUgx, studioSubDays, premiumImagesEnabled, premiumImageCreditCost] =
@@ -48,10 +95,12 @@ async function buildPayload() {
       getBoolSetting("learn_premium_image_providers_enabled", false),
       getNumSetting("learn_premium_image_credit_cost", 1),
     ]);
+  const disabledLanguageAccessConflicts = await getDisabledLanguageAccessConflicts(config.activeLanguages);
   return {
     config,
     keys,
     encryptionConfigured: isCredentialsEncryptionConfigured(),
+    disabledLanguageAccessConflicts,
     providerStudioSubscription: {
       required: studioSubRequired,
       priceUgx: studioSubPriceUgx,

@@ -15,6 +15,14 @@ import { isAllowedAudioMime, MAX_STT_AUDIO_BYTES } from "./ai/stt-service.js";
 import { getLearnSettings } from "../education/settings.js";
 import { buildCertificateSvg } from "./certificate-svg.js";
 import { hasNarrationSchema, renderCourseNarration, syncCourseNarrationSummary } from "./narration.js";
+import {
+  ENGLISH_ONLY_ENROLL_MESSAGE,
+  ENGLISH_ONLY_MESSAGE,
+  activeLanguageSqlValues,
+  isEnglishOnlyPolicy,
+  isLanguageAllowed,
+  resolveCustomerCourseLanguage,
+} from "./language-policy.js";
 import { runCourseGenerationJob } from "./pipeline.js";
 import { learnStageRoutes } from "./stage-routes.js";
 import { professionalStudioRoutes } from "./professional-routes.js";
@@ -223,6 +231,11 @@ learnStudioRoutes.get("/marketplace/courses", async (c) => {
   const conditions = ["c.visibility = 'public'", "c.status = 'published'"];
   const args: InArgs = [];
 
+  const allowedLangValues = activeLanguageSqlValues(cfg.activeLanguages);
+  const langPlaceholders = allowedLangValues.map(() => "?").join(", ");
+  conditions.push(`LOWER(COALESCE(c.language, 'english')) IN (${langPlaceholders})`);
+  args.push(...allowedLangValues);
+
   if (q) {
     const hasPeebeeCol = await hasColumn("learn_courses", "is_peebee_authored");
     conditions.push(
@@ -238,8 +251,8 @@ learnStudioRoutes.get("/marketplace/courses", async (c) => {
     args.push(category);
   }
   if (language && language !== "All") {
-    conditions.push("c.language = ?");
-    args.push(language);
+    conditions.push("LOWER(COALESCE(c.language, 'english')) = ?");
+    args.push(language.toLowerCase());
   }
   if (price === "free") {
     conditions.push("c.monetization_type = 'free'");
@@ -262,8 +275,8 @@ learnStudioRoutes.get("/marketplace/courses", async (c) => {
   });
 
   const catRes = await db.execute({
-    sql: "SELECT DISTINCT category FROM learn_courses WHERE visibility = 'public' AND status = 'published' ORDER BY category",
-    args: [],
+    sql: `SELECT DISTINCT category FROM learn_courses WHERE visibility = 'public' AND status = 'published' AND LOWER(COALESCE(language, 'english')) IN (${langPlaceholders}) ORDER BY category`,
+    args: [...allowedLangValues],
   });
 
   return c.json({
@@ -281,15 +294,18 @@ learnStudioRoutes.get("/courses/by-slug/:slug", async (c) => {
 learnStudioRoutes.get("/schools", async (c) => {
   const hasFlag = await hasColumn("edu_schools", "is_peebee_school");
   if (!hasFlag) return c.json({ schools: [] });
+  const cfg = await getLearnStudioOptions();
+  const allowedLangValues = activeLanguageSqlValues(cfg.activeLanguages);
+  const langPlaceholders = allowedLangValues.map(() => "?").join(", ");
 
   const schoolsRes = await db.execute({
     sql: `SELECT s.id, s.name, s.slug, s.tagline, s.bio, s.motto, s.badge, s.location,
-            (SELECT COUNT(*) FROM learn_courses c WHERE c.school_id = s.id AND c.status = 'published' AND c.visibility = 'public') AS published_course_count
+            (SELECT COUNT(*) FROM learn_courses c WHERE c.school_id = s.id AND c.status = 'published' AND c.visibility = 'public' AND LOWER(COALESCE(c.language, 'english')) IN (${langPlaceholders})) AS published_course_count
           FROM edu_schools s
           WHERE COALESCE(s.is_peebee_school, 0) = 1 AND s.status = 'active'
           ORDER BY s.created_at DESC
           LIMIT 60`,
-    args: [],
+    args: [...allowedLangValues],
   });
 
   const schools = await Promise.all(
@@ -347,7 +363,9 @@ learnStudioRoutes.get("/schools/:slug", async (c) => {
   }
 
   const schoolId = String(school.id);
-  const viewer = await resolveOptionalAuth(c);
+  const [viewer, cfg] = await Promise.all([resolveOptionalAuth(c), getLearnStudioOptions()]);
+  const allowedLangValues = activeLanguageSqlValues(cfg.activeLanguages);
+  const langPlaceholders = allowedLangValues.map(() => "?").join(", ");
 
   const [coursesRes, plansRes, activePass] = await Promise.all([
     db.execute({
@@ -358,9 +376,10 @@ learnStudioRoutes.get("/schools/:slug", async (c) => {
             FROM learn_courses c
             JOIN learn_users u ON u.id = c.creator_id
             WHERE c.school_id = ? AND c.status = 'published' AND c.visibility = 'public'
+              AND LOWER(COALESCE(c.language, 'english')) IN (${langPlaceholders})
             ORDER BY c.published_at DESC, c.updated_at DESC
             LIMIT 100`,
-      args: [String(school.name), String(school.slug), schoolId],
+      args: [String(school.name), String(school.slug), schoolId, ...allowedLangValues],
     }),
     db
       .execute({
@@ -411,13 +430,15 @@ learnStudioRoutes.get("/schools/:slug", async (c) => {
  */
 learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
   const courseId = c.req.param("id");
-  const source = await oneRow(
-    "SELECT id, title, prompt_topic, category, language FROM learn_courses WHERE id = ? LIMIT 1",
-    [courseId],
-  );
+  const [source, cfg] = await Promise.all([
+    oneRow("SELECT id, title, prompt_topic, category, language FROM learn_courses WHERE id = ? LIMIT 1", [courseId]),
+    getLearnStudioOptions(),
+  ]);
   if (!source) {
     return c.json({ recommendations: [] });
   }
+  const allowedLangValues = activeLanguageSqlValues(cfg.activeLanguages);
+  const langPlaceholders = allowedLangValues.map(() => "?").join(", ");
 
   const stopWords = new Set([
     "the", "and", "for", "with", "from", "that", "this", "into", "about", "your", "how",
@@ -444,9 +465,10 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
             AND c.withdrawal_state = 'active'
             AND c.monetization_type = 'paid'
             AND c.price_amount > 0
+            AND LOWER(COALESCE(c.language, 'english')) IN (${langPlaceholders})
           ORDER BY c.rating_avg DESC, c.enroll_count DESC, c.created_at DESC
           LIMIT 40`,
-    args: [courseId],
+    args: [courseId, ...allowedLangValues],
   });
 
   const scored = (res.rows as Row[])
@@ -520,19 +542,6 @@ const generateSchema = z.object({
   wait: z.boolean().optional(),
 });
 
-function inferPromptLanguage(topic: string, requested?: string): string {
-  const clean = requested?.trim();
-  if (clean && clean.toLowerCase() !== "auto") return clean;
-  const lower = topic.toLowerCase();
-  if (/\b(luganda|okuyiga|enkola|obusuubuzi|omusujja|ekitabo)\b/.test(lower)) {
-    return "Luganda";
-  }
-  if (/\b(kiswahili|kilimo|biashara|jinsi ya|elimu)\b/.test(lower)) {
-    return "Swahili";
-  }
-  return "English";
-}
-
 authed.post("/courses/generate", async (c) => {
   const user = c.get("user");
   const cfg = await getLearnStudioOptions();
@@ -584,13 +593,21 @@ authed.post("/courses/generate", async (c) => {
     parsedInput = body.data;
   }
 
+  const langCheck = resolveCustomerCourseLanguage(parsedInput.topic, parsedInput.language, cfg.activeLanguages);
+  if (!langCheck.ok) {
+    throw new LearnStudioError(400, "language_not_available", langCheck.message, {
+      requestedLanguage: langCheck.requested,
+      allowedLanguages: cfg.activeLanguages,
+    });
+  }
+  const resolvedLanguage = langCheck.language;
+
   const [creator, learnSettings, schema] = await Promise.all([
     ensureLearnUser(user.sub),
     getLearnSettings(),
     hasNarrationSchema(),
   ]);
   const requireCompleteNarration = learnSettings.requireCompleteNarration;
-  const resolvedLanguage = inferPromptLanguage(parsedInput.topic, parsedInput.language);
   const courseId = newId("lcrs");
   const jobId = newId("ljob");
   const slug = slugifyCourseTopic(parsedInput.topic);
@@ -1403,6 +1420,12 @@ authed.post("/courses/:id/enroll", async (c) => {
     user.sub,
     courseId,
   ]);
+  if (!existing && !isOwner && user.role !== "admin") {
+    const cfg = await getLearnStudioOptions();
+    if (!isLanguageAllowed(String(course.language || "English"), cfg.activeLanguages)) {
+      throw new LearnStudioError(403, "language_not_available", ENGLISH_ONLY_ENROLL_MESSAGE);
+    }
+  }
   const hasIndividualPay = Boolean(existing && Number(existing.has_paid_course) === 1);
   if (requiresCoursePay && !hasIndividualPay && !schoolPass) {
     throw new LearnStudioError(402, "payment_required", "Please purchase this course or an active school pass before enrolling.");
@@ -1742,10 +1765,19 @@ authed.post("/tts/synthesize", async (c) => {
   );
   if (!body.ok) return body.res;
 
+  if (user.role !== "admin" && !isLanguageAllowed(body.data.lang, cfg.activeLanguages)) {
+    throw new LearnStudioError(400, "language_not_available", ENGLISH_ONLY_MESSAGE, {
+      requestedLanguage: body.data.lang,
+      allowedLanguages: cfg.activeLanguages,
+    });
+  }
+  const effectiveLang =
+    user.role !== "admin" && isEnglishOnlyPolicy(cfg.activeLanguages) ? "English" : body.data.lang;
+
   const ai = await createLearnAiSuite();
   const learnUser = await ensureLearnUser(user.sub);
   const voiceId = body.data.voiceId || learnUser.voiceSampleUrl || undefined;
-  const result = await ai.tts.synthesizeSpeech(body.data.text, body.data.lang, voiceId);
+  const result = await ai.tts.synthesizeSpeech(body.data.text, effectiveLang, voiceId);
 
   // Preview/caption clips are kept strictly separate from canonical full-lesson recordings
   // and must never overwrite learn_lessons.audio_url.
@@ -1779,10 +1811,24 @@ authed.post("/stt/transcribe", async (c) => {
     );
   }
 
-  const lang = form?.get("lang") ? String(form.get("lang")) : undefined;
+  const rawLang = form?.get("lang") ? String(form.get("lang")).trim() : undefined;
+  if (
+    user.role !== "admin" &&
+    rawLang &&
+    rawLang.toLowerCase() !== "auto" &&
+    !isLanguageAllowed(rawLang, cfg.activeLanguages)
+  ) {
+    throw new LearnStudioError(400, "language_not_available", ENGLISH_ONLY_MESSAGE, {
+      requestedLanguage: rawLang,
+      allowedLanguages: cfg.activeLanguages,
+    });
+  }
+  const effectiveLang =
+    user.role !== "admin" && isEnglishOnlyPolicy(cfg.activeLanguages) ? "English" : rawLang;
+
   const ai = await createLearnAiSuite();
   try {
-    const res = await ai.stt.transcribeAudio(file, lang);
+    const res = await ai.stt.transcribeAudio(file, effectiveLang);
     return c.json(res);
   } catch (err) {
     return c.json(

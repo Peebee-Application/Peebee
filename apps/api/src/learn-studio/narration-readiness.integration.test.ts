@@ -439,7 +439,7 @@ test("Switch OFF: course text opens immediately while narration continues in bac
   }
 });
 
-test("Provider timeout & strict same-language fallback across English, Luganda, and Swahili (never falls back to wrong language or browser voice)", async (t) => {
+test("English provider timeout falls back cleanly to verified English voice (never browser voice or wrong language)", async (t) => {
   const db = await freshDatabase();
   const creator = await addUser(db, "lang_creator", "customer");
   clearMemoryMediaForTests();
@@ -453,7 +453,7 @@ test("Provider timeout & strict same-language fallback across English, Luganda, 
     else process.env.AI_TTS_PRIMARY = savedTts;
   });
 
-  // 1) English: kokoro-onnx hangs past deadline -> times out cleanly -> falls back to deepgram-aura-cf
+  // English: kokoro-onnx hangs past deadline -> times out cleanly -> falls back to deepgram-aura-cf
   const enAttempts: string[] = [];
   setLearnAiTestOverrides({
     ttsTimeoutMs: 60,
@@ -467,7 +467,6 @@ test("Provider timeout & strict same-language fallback across English, Luganda, 
     tts: async ({ tier }) => {
       enAttempts.push(tier);
       if (tier === "kokoro-onnx") {
-        // Hang longer than timeoutMs
         await new Promise((r) => setTimeout(r, 400));
         return { bytes: syntheticAudio(99), mimeType: "audio/mpeg" };
       }
@@ -488,86 +487,157 @@ test("Provider timeout & strict same-language fallback across English, Luganda, 
   });
   assert.equal(enGen.status, 201);
   const enCourse = (await json(await req(creator, `/v1/learn/courses/${(await json(enGen)).courseId}`))).course;
+  assert.equal(enCourse.language, "English");
   assert.equal(enCourse.narration.readyLessons, 3);
   assert.ok(enAttempts.includes("kokoro-onnx"));
+  assert.ok(!enAttempts.includes("sunbird-ug"), "English must never route to Luganda/Swahili voices");
   assert.equal(enCourse.modules[0].lessons[0].audioProvider, "deepgram-aura-cf");
+  assert.equal(enCourse.modules[0].lessons[0].narrationLanguage, "en");
+});
 
-  // 2) Luganda: sunbird-ug times out -> falls back ONLY to mms-tts (NEVER kokoro-onnx or deepgram-aura-cf!)
-  const lugAttempts: string[] = [];
+test("English-only Customer rollout: enforces English on generation & dictation, hides non-English from discovery/new enrolment, preserves existing paid access & flags conflicts for Admin", async (t) => {
+  const db = await freshDatabase();
+  const admin = await addAdmin(db);
+  const customer = await addUser(db, "en_customer", "customer");
+  const existingLearner = await addUser(db, "existing_sw_learner", "customer");
+  const newLearner = await addUser(db, "new_en_learner", "customer");
+  clearMemoryMediaForTests();
+
+  let sttSeenLang: string | undefined;
   setLearnAiTestOverrides({
-    ttsTimeoutMs: 60,
-    text: async () =>
-      makeSyntheticCourse("Luganda", [
-        "Essomo erisooka ku bulamu obulungi n'okukuuma amazzi amayonjo.",
-        "Essomo eryokubiri ku ngeri y'okwewala omusujja gw'ensiri.",
-        "Essomo eryokusatu ku kugenda mu ddwaliro amangu.",
-      ]),
-    image: async () => ({ url: "/v1/learn/media/stub-img", providerUsed: "svg-diagram" }),
-    tts: async ({ tier }) => {
-      lugAttempts.push(tier);
-      if (tier === "sunbird-ug") {
-        await new Promise((r) => setTimeout(r, 400));
-        return null;
-      }
-      if (tier === "mms-tts") {
-        return { bytes: syntheticAudio(31), mimeType: "audio/wav" };
-      }
-      return { bytes: syntheticAudio(99), mimeType: "audio/mpeg" };
+    stt: async ({ lang }) => {
+      sttSeenLang = lang;
+      return { text: "Poultry farming basics", providerUsed: "whisper-cf", language: lang || "English" };
     },
   });
+  t.after(() => {
+    setLearnAiTestOverrides(null);
+    clearMemoryMediaForTests();
+  });
 
-  const lugGen = await req(creator, "/v1/learn/courses/generate", "POST", {
-    topic: "Obulamu obulungi mu Luganda",
-    language: "Luganda",
+  // 1) Default config exposes English only to customers while Admin retains allLanguages catalog
+  const pubCfg = await json(await app.request("/v1/learn/config"));
+  assert.deepEqual(pubCfg.supportedLanguages, ["English"]);
+
+  const adminCfgRes = await req(admin.token, "/v1/admin/learning-ai");
+  assert.equal(adminCfgRes.status, 200);
+  const adminCfg = await json(adminCfgRes);
+  assert.deepEqual(adminCfg.config.activeLanguages, ["English"]);
+  assert.ok(adminCfg.catalog.allLanguages.includes("Luganda"));
+  assert.ok(adminCfg.catalog.allLanguages.includes("Swahili"));
+
+  // 2) Explicit non-English language parameter on generation returns clear English-only explanation
+  for (const lang of ["Luganda", "Swahili", "French"]) {
+    const res = await req(customer, "/v1/learn/courses/generate", "POST", {
+      topic: "Clean water basics",
+      language: lang,
+      depth: "short",
+    });
+    assert.equal(res.status, 400);
+    const body = await json(res);
+    assert.equal(body.error, "language_not_available");
+    assert.match(String(body.message), /currently produces courses in English/i);
+  }
+
+  // 3) Explicit non-English language in prompt text (even when language is omitted or "English") is explained, not silently generated
+  const promptReject = await req(customer, "/v1/learn/courses/generate", "POST", {
+    topic: "Teach me coffee farming in Swahili",
+    language: "English",
     depth: "short",
-    includeImages: false,
-    includeAudio: true,
-    wait: true,
   });
-  assert.equal(lugGen.status, 201);
-  const lugId = (await json(lugGen)).courseId;
-  const lugCourse = (await json(await req(creator, `/v1/learn/courses/${lugId}`))).course;
-  assert.equal(lugCourse.narration.readyLessons, 3);
-  assert.equal(lugCourse.modules[0].lessons[0].audioProvider, "mms-tts");
-  assert.equal(lugCourse.modules[0].lessons[0].narrationLanguage, "lug");
-  assert.ok(!lugAttempts.includes("kokoro-onnx"), "Luganda must never fall back to English-only kokoro-onnx");
-  assert.ok(!lugAttempts.includes("deepgram-aura-cf"), "Luganda must never fall back to English-only deepgram-aura-cf");
+  assert.equal(promptReject.status, 400);
+  const promptBody = await json(promptReject);
+  assert.equal(promptBody.error, "language_not_available");
+  assert.match(String(promptBody.message), /currently produces courses in English/i);
 
-  // 3) Swahili: sunbird-ug fails -> mms-tts succeeds; NEVER touches English-only voices
-  const swAttempts: string[] = [];
-  setLearnAiTestOverrides({
-    ttsTimeoutMs: 60,
-    text: async () =>
-      makeSyntheticCourse("Swahili", [
-        "Somo la kwanza kuhusu usafi wa maji na afya ya jamii.",
-        "Somo la pili kuhusu matumizi ya chandarua dhidi ya malaria.",
-        "Somo la tatu kuhusu kupata matibabu mapema hospitalini.",
-      ]),
-    image: async () => ({ url: "/v1/learn/media/stub-img", providerUsed: "svg-diagram" }),
-    tts: async ({ tier }) => {
-      swAttempts.push(tier);
-      if (tier === "sunbird-ug") return null;
-      if (tier === "mms-tts") return { bytes: syntheticAudio(41), mimeType: "audio/wav" };
-      return null;
-    },
+  // 4) Dictation defaults to English and rejects explicit non-English for customers
+  const enForm = new FormData();
+  enForm.append("audio", new File([new Uint8Array([1, 2, 3, 4])], "dictation.webm", { type: "audio/webm" }));
+  const sttOk = await app.request("/v1/learn/stt/transcribe", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${customer}` },
+    body: enForm,
+  });
+  assert.equal(sttOk.status, 200);
+  assert.equal(sttSeenLang, "English");
+
+  const swForm = new FormData();
+  swForm.append("audio", new File([new Uint8Array([1, 2, 3, 4])], "dictation.webm", { type: "audio/webm" }));
+  swForm.append("lang", "Swahili");
+  const sttBlocked = await app.request("/v1/learn/stt/transcribe", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${customer}` },
+    body: swForm,
+  });
+  assert.equal(sttBlocked.status, 400);
+  assert.equal((await json(sttBlocked)).error, "language_not_available");
+
+  // 5) Existing published non-English course with existing paid learner:
+  //    - Kept out of new Customer discovery & related-paid
+  //    - Blocked from NEW enrolment & NEW checkout
+  //    - Existing paid learner retains full access (not deleted, rewritten, or revoked)
+  //    - Flagged for Admin review in disabledLanguageAccessConflicts
+  await addUser(db, "existing_sw_creator", "customer");
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO learn_users (id, name, email, role)
+          VALUES
+            ('existing_sw_creator', 'Legacy Creator', 'legacy@test.ug', 'creator'),
+            ('existing_sw_learner', 'Existing Learner', 'existing@test.ug', 'learner')`,
+    args: [],
+  });
+  await db.execute({
+    sql: `INSERT INTO learn_courses
+          (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, price_amount, certificate_price_amount, platform_fee_pct, origin_mode, generation_profile, review_status, withdrawal_state, require_complete_narration, narration_revision, narration_status)
+          VALUES
+          ('lcrs_legacy_sw', 'existing_sw_creator', 'Kilimo cha Kahawa', 'kilimo-cha-kahawa', 'Coffee farming', 'Swahili coffee course', 'Agriculture', 'Beginner', 'Swahili', 'Farmers', 'short', 'published', 'public', 'paid', 25000, 0, 15, 'provider', 'professional', 'approved', 'active', 0, 1, 'ready'),
+          ('lcrs_active_en', 'existing_sw_creator', 'Coffee Farming Guide', 'coffee-farming-guide', 'Coffee farming', 'English coffee course', 'Agriculture', 'Beginner', 'English', 'Farmers', 'short', 'published', 'public', 'free', 0, 0, 15, 'provider', 'professional', 'approved', 'active', 0, 1, 'ready')`,
+    args: [],
+  });
+  await db.execute({
+    sql: `INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate)
+          VALUES ('lenr_legacy_sw', 'existing_sw_learner', 'lcrs_legacy_sw', 40, 1, 0)`,
+    args: [],
   });
 
-  const swGen = await req(creator, "/v1/learn/courses/generate", "POST", {
-    topic: "Afya ya jamii kwa Kiswahili",
-    language: "Swahili",
-    depth: "short",
-    includeImages: false,
-    includeAudio: true,
-    wait: true,
+  // Marketplace discovery excludes Swahili course and includes English course
+  const market = await json(await app.request("/v1/learn/marketplace/courses"));
+  const marketIds = market.courses.map((c: { id: string }) => c.id);
+  assert.ok(marketIds.includes("lcrs_active_en"));
+  assert.ok(!marketIds.includes("lcrs_legacy_sw"), "Disabled-language course must not appear in Customer discovery");
+
+  // Related-paid discovery excludes Swahili course
+  const related = await json(await app.request("/v1/learn/courses/lcrs_active_en/related-paid"));
+  const relatedIds = related.recommendations.map((c: { id: string }) => c.id);
+  assert.ok(!relatedIds.includes("lcrs_legacy_sw"));
+
+  // New learner cannot enroll or purchase disabled-language course
+  const newEnroll = await req(newLearner, "/v1/learn/courses/lcrs_legacy_sw/enroll", "POST");
+  assert.equal(newEnroll.status, 403);
+  assert.equal((await json(newEnroll)).error, "language_not_available");
+
+  const newCheckout = await req(newLearner, "/v1/learn/checkout", "POST", {
+    courseId: "lcrs_legacy_sw",
+    purchaseKind: "course",
+    paymentMethod: "wallet",
   });
-  assert.equal(swGen.status, 201);
-  const swId = (await json(swGen)).courseId;
-  const swCourse = (await json(await req(creator, `/v1/learn/courses/${swId}`))).course;
-  assert.equal(swCourse.narration.readyLessons, 3);
-  assert.equal(swCourse.modules[0].lessons[0].audioProvider, "mms-tts");
-  assert.equal(swCourse.modules[0].lessons[0].narrationLanguage, "sw");
-  assert.ok(!swAttempts.includes("kokoro-onnx"), "Swahili must never fall back to English-only kokoro-onnx");
-  assert.ok(!swAttempts.includes("deepgram-aura-cf"), "Swahili must never fall back to English-only deepgram-aura-cf");
+  assert.equal(newCheckout.status, 403);
+  assert.equal((await json(newCheckout)).error, "language_not_available");
+
+  // Existing paid learner retains full access and course row is untouched
+  const existingView = await req(existingLearner, "/v1/learn/courses/lcrs_legacy_sw");
+  assert.equal(existingView.status, 200);
+  const existingData = await json(existingView);
+  assert.equal(existingData.course.language, "Swahili");
+  assert.equal(existingData.course.hasAccess, true);
+  assert.equal(existingData.course.enrolled, true);
+
+  // Admin Learning AI payload flags the conflict for review
+  const adminConflictsRes = await req(admin.token, "/v1/admin/learning-ai");
+  const adminConflicts = (await json(adminConflictsRes)).disabledLanguageAccessConflicts;
+  assert.equal(adminConflicts.disabledCoursesCount, 1);
+  assert.equal(adminConflicts.enrolledLearnersCount, 1);
+  assert.equal(adminConflicts.paidLearnersCount, 1);
+  assert.deepEqual(adminConflicts.languages, ["Swahili"]);
 });
 
 test("Server-side recovery sweep resumes interrupted narration without duplicating completed lessons, and missing file or revision mismatch never counts as ready", async (t) => {

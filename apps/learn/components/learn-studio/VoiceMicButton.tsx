@@ -55,7 +55,7 @@ function languageToBcp47(language?: string): string {
 export function VoiceMicButton({
   onTranscript,
   onError,
-  language,
+  language = "English",
   inline = true,
   label = "Speak input",
 }: {

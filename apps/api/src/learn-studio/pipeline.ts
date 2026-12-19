@@ -140,6 +140,10 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       sources: input.sources || [],
       examples: input.examples || [],
       language: input.language,
+      languageDirective:
+        input.language.trim().toLowerCase() === "english"
+          ? "Write every title, slide, narration audioScript, caption, studyNote, poll, quiz question, answer option, and explanation in clear English."
+          : `Write all course content, narration audioScript, captions, studyNotes, and quizzes in ${input.language}.`,
       depth: input.depth,
       paceLabel,
       maxModules:
