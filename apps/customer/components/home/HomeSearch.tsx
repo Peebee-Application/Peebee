@@ -1,5 +1,14 @@
 "use client";
-import { useEffect, useSyncExternalStore, useRef, useState } from "react";
+import Link from "next/link";
+import { createPortal } from "react-dom";
+import { useRegisterNavBack } from "../../lib/nav-primary-action";
+import {
+  useEffect,
+  useLayoutEffect,
+  useSyncExternalStore,
+  useRef,
+  useState,
+} from "react";
 import {
   BedDouble,
   Bike,
@@ -9,12 +18,21 @@ import {
   ShoppingBasket,
   Utensils,
   ArrowRight,
+  ArrowLeft,
+  ArrowUpRight,
+  Clock3,
+  X,
+  SearchX,
+  Layers,
 } from "lucide-react";
 import {
   getCustomerSettingsSnapshot,
   subscribeCustomerSettings,
 } from "../../lib/api";
-import { customerDocumentUrl, isCustomerUiPractice } from "../../lib/practice/mode";
+import {
+  customerDocumentUrl,
+  isCustomerUiPractice,
+} from "../../lib/practice/mode";
 import {
   resolveHomeMenu,
   isPracticeMode,
@@ -23,6 +41,13 @@ import {
 import { useAuth } from "../../lib/auth-context";
 import { searchHome } from "../../lib/home-search";
 import "./home-search.css";
+
+const examples = [
+  { text: "Send a package", Icon: Package },
+  { text: "Find a boda", Icon: Bike },
+  { text: "Chicken", Icon: Utensils },
+  { text: "Hire a car", Icon: Car },
+];
 
 export function HomeSearch({ available }: { available: HomeShortcut[] }) {
   const { user } = useAuth();
@@ -64,7 +89,7 @@ function Panel({
   available: HomeShortcut[];
 }) {
   const trigger = useRef<HTMLButtonElement>(null),
-    dialog = useRef<HTMLDialogElement>(null),
+    panel = useRef<HTMLElement>(null),
     input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState("All"),
@@ -76,28 +101,47 @@ function Panel({
       ? ["All", ...new Set(results.map((s) => s.category))]
       : [];
   const selected = chips.includes(filter) ? filter : "All";
-  function show() {
-    const d = dialog.current!;
-    const bounds = trigger.current!.getBoundingClientRect();
-    d.style.setProperty(
-      "--anchor",
-      Math.max(12, Math.min(bounds.y, innerHeight * 0.28)) + "px",
+  const visible = results.filter(
+    (s) => selected === "All" || selected === s.category,
+  );
+  const suggestions = examples.filter(
+    ({ text }) => searchHome(text, available).length,
+  );
+  const [shell, setShell] = useState<HTMLElement | null>(null);
+  const savedTop = useRef(0);
+
+  function show(top = 0) {
+    savedTop.current = top;
+    setShell(
+      trigger.current?.closest<HTMLElement>(".customer-content-shell") ?? null,
     );
-    if (!d.open) d.showModal();
-    input.current?.focus();
   }
+
+  // Only Home becomes inactive. The shell header, drawers and dock remain available.
+  useLayoutEffect(() => {
+    if (!shell) return;
+    const pane = shell.querySelector<HTMLElement>(".customer-content-pane");
+    const previous = pane?.inert ?? false;
+    if (pane) pane.inert = true;
+    input.current?.focus({ preventScroll: true });
+    if (panel.current) panel.current.scrollTop = savedTop.current;
+    return () => {
+      if (pane) pane.inert = previous;
+    };
+  }, [shell]);
+
   useEffect(() => {
-    const d = dialog.current!;
     function restore() {
       const state = history.state?.pbSearch;
       if (state?.scope === scope) {
         setQuery(state.query);
         setFilter(state.filter);
-        show();
-        requestAnimationFrame(() => (d.scrollTop = state.top));
-      } else if (d.open) {
-        d.close();
-        trigger.current?.focus();
+        show(state.top);
+      } else if (panel.current) {
+        setShell(null);
+        requestAnimationFrame(() =>
+          trigger.current?.focus({ preventScroll: true }),
+        );
       }
     }
     const connection = () => setOffline(!navigator.onLine);
@@ -115,7 +159,6 @@ function Panel({
       window.removeEventListener("popstate", restore);
       window.removeEventListener("online", connection);
       window.removeEventListener("offline", connection);
-      d.close();
     };
   }, [scope, remember]);
   function save(list: string[]) {
@@ -126,20 +169,22 @@ function Panel({
     } catch {}
   }
   function change(q: string) {
+    if (panel.current) panel.current.scrollTop = 0;
     setQuery(q);
     setFilter("All");
     input.current?.focus();
   }
   function back() {
     if (history.state?.pbSearch?.scope === scope) history.back();
-    else dialog.current?.close();
+    else setShell(null);
   }
+  useRegisterNavBack(!!shell, back, 1);
   return (
     <>
       <button
         className="pb-find"
         ref={trigger}
-        aria-haspopup="dialog"
+        aria-expanded={!!shell}
         onClick={() => {
           setQuery("");
           setFilter("All");
@@ -154,134 +199,222 @@ function Panel({
         <Search aria-hidden />
         What are you looking for?
       </button>
-      <dialog
-        ref={dialog}
-        className="pb-results"
-        aria-label="Search Peebee"
-        onCancel={(e) => {
-          e.preventDefault();
-          back();
-        }}
-        onKeyDown={(e) => {
-          if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
-          const links = Array.from(dialog.current!.querySelectorAll("a"));
-          if (!links.length) return;
-          e.preventDefault();
-          const index =
-            links.indexOf(document.activeElement as HTMLAnchorElement) +
-            (e.key === "ArrowDown" ? 1 : -1);
-          if (index < 0) input.current?.focus();
-          else links[index % links.length].focus();
-        }}
-      >
-        <div className="pb-tools">
-          <button onClick={back}>Back</button>
-          <input
-            ref={input}
-            aria-label="Search services"
-            placeholder="What are you looking for?"
-            maxLength={150}
-            value={query}
-            onChange={(e) => change(e.target.value)}
-          />
-          <button onClick={() => change("")}>Clear</button>
-        </div>
-        {offline && (
-          <p role="status">Offline. We couldn’t check availability.</p>
-        )}
-        {!query.trim() ? (
-          <>
-            <h2>Try searching for</h2>
-            {["send a package", "go to town on a boda", "chicken", "hire a car"]
-              .filter((q) => searchHome(q, available).length)
-              .map((q) => (
-                <button key={q} onClick={() => change(q)}>
-                  {q}
-                </button>
-              ))}
-            {!!recent.length && (
-              <>
-                <h2>Recent searches</h2>
-                {recent.map((q) => (
-                  <button key={q} onClick={() => change(q)}>
-                    {q}
+      {shell &&
+        createPortal(
+          <section
+            ref={panel}
+            role="search"
+            className="pb-results"
+            aria-label="Search Peebee"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                back();
+                return;
+              }
+              if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+              const links = Array.from(panel.current!.querySelectorAll("a"));
+              if (!links.length) return;
+              e.preventDefault();
+              const index =
+                links.indexOf(document.activeElement as HTMLAnchorElement) +
+                (e.key === "ArrowDown" ? 1 : -1);
+              if (index < 0) input.current?.focus();
+              else links[index % links.length].focus();
+            }}
+          >
+            <div className="pb-tools">
+              <button
+                type="button"
+                className="pb-back"
+                onClick={back}
+                aria-label="Back"
+              >
+                <ArrowLeft size={22} aria-hidden />
+              </button>
+              <div className="field-box pb-query">
+                <Search size={20} aria-hidden />
+                <input
+                  ref={input}
+                  aria-label="Search services"
+                  placeholder="Search Peebee"
+                  maxLength={150}
+                  value={query}
+                  onChange={(e) => change(e.target.value)}
+                />
+                {query && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => change("")}
+                  >
+                    <X size={19} aria-hidden />
                   </button>
-                ))}
-                <button onClick={() => save([])}>Clear history</button>
+                )}
+              </div>
+            </div>
+            {offline && (
+              <p className="pb-offline" role="status">
+                Offline. We couldn’t check availability.
+              </p>
+            )}
+            {!query.trim() ? (
+              <>
+                {!!recent.length && (
+                  <section>
+                    <div className="pb-heading">
+                      <h2>Recent searches</h2>
+                      <button type="button" onClick={() => save([])}>
+                        Clear history
+                      </button>
+                    </div>
+                    <div className="pb-list">
+                      {recent.map((q) => (
+                        <button
+                          className="pb-row"
+                          type="button"
+                          key={q}
+                          onClick={() => change(q)}
+                        >
+                          <Clock3 size={19} aria-hidden />
+                          <span>{q}</span>
+                          <ArrowUpRight size={18} aria-hidden />
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {!!suggestions.length && (
+                  <section>
+                    <div className="pb-heading">
+                      <h2>Try searching for</h2>
+                    </div>
+                    <div className="pb-examples">
+                      {suggestions.map(({ text, Icon }) => (
+                        <button
+                          type="button"
+                          key={text}
+                          onClick={() => change(text)}
+                        >
+                          <span className="pb-symbol">
+                            <Icon size={22} aria-hidden />
+                          </span>
+                          <ArrowUpRight size={18} aria-hidden />
+                          <strong>{text}</strong>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {!suggestions.length && !recent.length && (
+                  <p role="status">
+                    Type a service or task to start searching.
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                {!!chips.length && (
+                  <div
+                    className="filter-bar pb-filters"
+                    role="group"
+                    aria-label="Filter results"
+                  >
+                    {chips.map((c) => (
+                      <button
+                        type="button"
+                        key={c}
+                        aria-pressed={c === selected}
+                        onClick={() => {
+                          setFilter(c);
+                          if (panel.current) panel.current.scrollTop = 0;
+                        }}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {visible.length ? (
+                  <div className="pb-heading">
+                    <h2>
+                      {results.length === 1 ? "Best match" : "Search results"}
+                    </h2>
+                    <span role="status">
+                      {visible.length}{" "}
+                      {visible.length === 1 ? "result" : "results"}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="pb-empty" role="status">
+                    <SearchX size={34} aria-hidden />
+                    <h2>No matching services</h2>
+                    <p>Check the spelling or try a different word.</p>
+                  </div>
+                )}
+                <div className="pb-list">
+                  {visible.map((s) => {
+                    const Icon =
+                      s.id === "stay"
+                        ? BedDouble
+                        : ((
+                            {
+                              bike: Bike,
+                              car: Car,
+                              parcel: Package,
+                              food: Utensils,
+                              basket: ShoppingBasket,
+                            } as Record<string, typeof Bike>
+                          )[s.icon] ?? Layers);
+                    const href = ["/food", "/groceries"].includes(s.href)
+                      ? s.href +
+                        "?homeQuery=" +
+                        encodeURIComponent(query.trim())
+                      : s.href;
+                    return (
+                      <Link
+                        className="pb-row"
+                        prefetch={false}
+                        key={s.id}
+                        href={customerDocumentUrl(href)}
+                        onClick={() => {
+                          history.replaceState(
+                            {
+                              pbSearch: {
+                                scope,
+                                query,
+                                filter: selected,
+                                top: panel.current!.scrollTop,
+                              },
+                            },
+                            "",
+                            location.href,
+                          );
+                          save(
+                            [
+                              query.trim(),
+                              ...recent.filter((q) => q !== query.trim()),
+                            ].slice(0, 5),
+                          );
+                        }}
+                      >
+                        <span className="pb-symbol">
+                          <Icon size={22} aria-hidden />
+                        </span>
+                        <span>
+                          <strong>{s.title}</strong>
+                          <small>{s.description}</small>
+                        </span>
+                        <ArrowRight size={19} aria-hidden />
+                      </Link>
+                    );
+                  })}
+                </div>
               </>
             )}
-          </>
-        ) : (
-          <>
-            {chips.map((c) => (
-              <button
-                key={c}
-                aria-pressed={c === selected}
-                onClick={() => setFilter(c)}
-              >
-                {c}
-              </button>
-            ))}
-            <p role="status">
-              {results.length
-                ? results.length + " matching actions"
-                : "No matching service. Try a different word."}
-            </p>
-            {results
-              .filter((s) => selected === "All" || selected === s.category)
-              .map((s) => {
-                const Icon =
-                  s.id === "stay"
-                    ? BedDouble
-                    : ((
-                        {
-                          bike: Bike,
-                          car: Car,
-                          parcel: Package,
-                          food: Utensils,
-                          basket: ShoppingBasket,
-                        } as Record<string, typeof Bike>
-                      )[s.icon] ?? ArrowRight);
-                const href = ["/food", "/groceries"].includes(s.href)
-                  ? s.href + "?homeQuery=" + encodeURIComponent(query.trim())
-                  : s.href;
-                return (
-                  <a
-                    key={s.id}
-                    href={customerDocumentUrl(href)}
-                    onClick={() => {
-                      history.replaceState(
-                        {
-                          pbSearch: {
-                            scope,
-                            query,
-                            filter: selected,
-                            top: dialog.current!.scrollTop,
-                          },
-                        },
-                        "",
-                        location.href,
-                      );
-                      save(
-                        [
-                          query.trim(),
-                          ...recent.filter((q) => q !== query.trim()),
-                        ].slice(0, 5),
-                      );
-                    }}
-                  >
-                    <Icon aria-hidden />
-                    <span>
-                      <strong>{s.title}</strong>
-                      <br />
-                      {s.description}
-                    </span>
-                  </a>
-                );
-              })}
-          </>
+          </section>,
+          shell,
         )}
-      </dialog>
     </>
   );
 }
