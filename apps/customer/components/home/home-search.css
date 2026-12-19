@@ -88,3 +88,23 @@
     border-radius: 22px;
   }
 }
+.pb-repeat button,
+.pb-repeat summary,
+.pb-repeat select,
+.pb-repeat input {
+  min-height: 44px;
+  padding: 10px;
+  cursor: pointer;
+}
+.pb-repeat select,
+.pb-repeat input {
+  display: block;
+  background: rgb(var(--surface-card));
+  max-width: 100%;
+}
+.pb-repeat summary {
+  font-weight: 600;
+}
+.ph-home:has(.pb-results[open]) .pb-repeat {
+  visibility: hidden;
+}
