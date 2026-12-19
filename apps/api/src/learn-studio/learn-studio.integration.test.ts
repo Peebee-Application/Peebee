@@ -234,22 +234,27 @@ test("Full Malaria course flow: generate -> edit -> publish (no phone leak) -> c
     delete process.env.AI_TTS_PRIMARY;
   });
 
-  // 1) Generate Malaria course via /api/learn/courses/generate
-  const genRes = await req("/api/learn", creatorToken, "/courses/generate", "POST", {
+  // 1) Activate Learn Provider role on the existing account and generate Malaria course via Provider Studio
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO edu_schools (id, owner_id, name, slug, kind, streams, status)
+          VALUES ('sch_malaria_1', 'creator_1', 'Community Health Academy', 'community-health-academy', 'academy', 'skills', 'active')`,
+    args: [],
+  });
+  const bpRes = await req("/api/learn", creatorToken, "/studio/blueprint", "POST", {
     topic: "Malaria: causes, prevention, symptoms, and treatment",
+    outcome: "Recognize malaria symptoms, apply prevention steps, and follow safe referral guidelines",
     audience: "Community health workers",
     language: "English",
-    depth: "standard",
+    pace: "standard",
+  });
+  assert.equal(bpRes.status, 201);
+  const courseId = (await json(bpRes)).courseId as string;
+
+  const expRes = await req("/api/learn", creatorToken, `/studio/courses/${courseId}/expand`, "POST", {
     includeImages: true,
     includeAudio: true,
-    wait: true,
   });
-  assert.equal(genRes.status, 201);
-  const genData = await json(genRes);
-  const courseId = genData.courseId as string;
-  assert.equal(genData.job.status, "completed");
-  assert.equal(genData.job.stage, "ready");
-  assert.equal(genData.job.progressPct, 100);
+  assert.equal(expRes.status, 200);
 
   // Check status endpoint on /v1/learn
   const statusRes = await json(await req("/v1/learn", creatorToken, `/courses/${courseId}/status`));
@@ -258,7 +263,7 @@ test("Full Malaria course flow: generate -> edit -> publish (no phone leak) -> c
   // Creator fetches full course (sees answer keys & safety disclaimer & clean audioScript)
   const ownerCourseRes = await json(await req("/api/learn", creatorToken, `/courses/${courseId}`));
   const ownerCourse = ownerCourseRes.course;
-  assert.equal(ownerCourse.modules.length, 5);
+  assert.ok(ownerCourse.modules.length >= 3);
   assert.match(ownerCourse.safetyDisclaimer, /qualified medical professional/i);
   assert.ok(ownerCourse.finalExam.questions.length >= 10);
   const firstLesson = ownerCourse.modules[0].lessons[0];
@@ -266,16 +271,26 @@ test("Full Malaria course flow: generate -> edit -> publish (no phone leak) -> c
   assert.ok(firstLesson.mediaUrl);
   assert.ok(typeof firstLesson.quiz.questions[0].correctIndex === "number", "owner sees answer key");
 
-  // 2) Edit title & publish as paid course (UGX 20,000) to marketplace
-  const patchRes = await req("/api/learn", creatorToken, `/courses/${courseId}`, "PATCH", {
+  // 2) Edit title, confirm rights, review & publish as paid course (UGX 20,000) to marketplace
+  await req("/api/learn", creatorToken, `/courses/${courseId}`, "PATCH", {
     title: "Malaria Prevention & Safe Treatment Mastery",
+  });
+  await req("/api/learn", creatorToken, `/studio/courses/${courseId}/about`, "PUT", {
+    intendedOutcome: "Recognize malaria symptoms and apply safe prevention & referral protocols",
+    rightsConfirmed: true,
+  });
+  await req("/api/learn", creatorToken, `/studio/courses/${courseId}/submit-review`, "POST", {});
+  await req("/api/learn", admin.token, `/studio/courses/${courseId}/review`, "POST", {
+    decision: "approved",
+    reviewerName: "Dr. Reviewer",
+  });
+  const pubRes = await req("/api/learn", creatorToken, `/studio/courses/${courseId}/publish`, "POST", {
     visibility: "public",
-    status: "published",
     monetizationType: "paid",
     priceAmount: 20000,
   });
-  assert.equal(patchRes.status, 200);
-  const publishedCourse = (await json(patchRes)).course;
+  assert.equal(pubRes.status, 200);
+  const publishedCourse = (await json(pubRes)).course;
   assert.equal(publishedCourse.status, "published");
   assert.equal(publishedCourse.visibility, "public");
 
@@ -417,20 +432,35 @@ test("Pay-per-certificate course stays free to study and issues certificate afte
     delete process.env.AI_TTS_PRIMARY;
   });
 
-  const genData = await json(
-    await req("/v1/learn", creatorToken, "/courses/generate", "POST", {
+  const admin = await addAdmin(db, "cert_admin");
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO edu_schools (id, owner_id, name, slug, kind, streams, status)
+          VALUES ('sch_cert_1', 'cert_creator', 'Bookkeeping Academy', 'bookkeeping-academy', 'academy', 'skills', 'active')`,
+    args: [],
+  });
+  const bpData = await json(
+    await req("/v1/learn", creatorToken, "/studio/blueprint", "POST", {
       topic: "Small shop bookkeeping",
-      depth: "short",
-      includeImages: false,
-      includeAudio: false,
-      wait: true,
+      outcome: "Maintain an accurate daily cash book and reconcile shop balances",
+      pace: "short",
     }),
   );
-  const courseId = genData.courseId as string;
-
-  await req("/v1/learn", creatorToken, `/courses/${courseId}`, "PATCH", {
+  const courseId = bpData.courseId as string;
+  await req("/v1/learn", creatorToken, `/studio/courses/${courseId}/expand`, "POST", {
+    includeImages: false,
+    includeAudio: false,
+  });
+  await req("/v1/learn", creatorToken, `/studio/courses/${courseId}/about`, "PUT", {
+    intendedOutcome: "Maintain an accurate daily cash book and reconcile shop balances",
+    rightsConfirmed: true,
+  });
+  await req("/v1/learn", creatorToken, `/studio/courses/${courseId}/submit-review`, "POST", {});
+  await req("/v1/learn", admin.token, `/studio/courses/${courseId}/review`, "POST", {
+    decision: "approved",
+    reviewerName: "Bookkeeping Reviewer",
+  });
+  await req("/v1/learn", creatorToken, `/studio/courses/${courseId}/publish`, "POST", {
     visibility: "public",
-    status: "published",
     monetizationType: "certificate_paid",
     certificatePriceAmount: 10000,
   });

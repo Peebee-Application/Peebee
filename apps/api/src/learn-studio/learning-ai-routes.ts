@@ -7,6 +7,8 @@ import { db } from "../db/client.js";
 import { isCredentialsEncryptionConfigured } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { clientIp } from "../lib/ratelimit.js";
+import { setRawSetting } from "../lib/settings.js";
+import { getBoolSetting, getNumSetting } from "./entitlements.js";
 import { getLearnStudioOptions } from "./ai/config.js";
 import { GLOBAL_LIBRARY_SEEDS } from "./global-catalog-seeds.js";
 import { runCourseGenerationJob } from "./pipeline.js";
@@ -36,11 +38,30 @@ export const learningAiAdminRoutes = new Hono();
 const gate = [requireAuth, requireRole("admin"), requirePermission("settings.manage")] as const;
 
 async function buildPayload() {
-  const [config, keys] = await Promise.all([getLearnAiConfig(), getLearnAiKeysMasked()]);
+  const [config, keys, studioSubRequired, studioSubPriceUgx, studioSubDays, premiumImagesEnabled, premiumImageCreditCost] =
+    await Promise.all([
+      getLearnAiConfig(),
+      getLearnAiKeysMasked(),
+      getBoolSetting("learn_provider_studio_subscription_required", false),
+      getNumSetting("learn_provider_studio_price_ugx", 50_000),
+      getNumSetting("learn_provider_studio_days", 30),
+      getBoolSetting("learn_premium_image_providers_enabled", false),
+      getNumSetting("learn_premium_image_credit_cost", 1),
+    ]);
   return {
     config,
     keys,
     encryptionConfigured: isCredentialsEncryptionConfigured(),
+    providerStudioSubscription: {
+      required: studioSubRequired,
+      priceUgx: studioSubPriceUgx,
+      durationDays: studioSubDays,
+    },
+    premiumImageProviders: {
+      enabled: premiumImagesEnabled,
+      creditCost: premiumImageCreditCost,
+      supportedProviders: ["openai-gpt-image-1", "gemini-imagen"],
+    },
     catalog: {
       objectives: LEARN_AI_OBJECTIVES,
       llmProviders: LEARN_LLM_PROVIDERS,
@@ -71,6 +92,19 @@ const putSchema = z.object({
       groq: z.string().max(300).nullable().optional(),
       openai: z.string().max(300).nullable().optional(),
       anthropic: z.string().max(300).nullable().optional(),
+    })
+    .optional(),
+  providerStudioSubscription: z
+    .object({
+      required: z.boolean().optional(),
+      priceUgx: z.number().int().min(0).max(50_000_000).optional(),
+      durationDays: z.number().int().min(1).max(365).optional(),
+    })
+    .optional(),
+  premiumImageProviders: z
+    .object({
+      enabled: z.boolean().optional(),
+      creditCost: z.number().int().min(1).max(100).optional(),
     })
     .optional(),
 });
@@ -111,17 +145,37 @@ learningAiAdminRoutes.put("/admin/learning-ai", ...gate, async (c) => {
   // Save or clear dedicated encrypted Learn AI keys (only when explicitly included in payload)
   const keyKinds: LearnAiKeyKind[] = ["gemini", "groq", "openai", "anthropic"];
   const updatedKeyLabels: string[] = [];
-  if (data.keys) {
-    for (const kind of keyKinds) {
-      const val = data.keys[kind];
-      if (val === undefined) continue;
-      if (val === null || val.trim() === "") {
-        await setLearnAiKey(kind, null);
-        updatedKeyLabels.push(`${kind}:cleared`);
-      } else {
-        await setLearnAiKey(kind, val);
-        updatedKeyLabels.push(`${kind}:updated`);
+    if (data.keys) {
+      for (const kind of keyKinds) {
+        const val = data.keys[kind];
+        if (val === undefined) continue;
+        if (val === null || val.trim() === "") {
+          await setLearnAiKey(kind, null);
+          updatedKeyLabels.push(`${kind}:cleared`);
+        } else {
+          await setLearnAiKey(kind, val);
+          updatedKeyLabels.push(`${kind}:updated`);
+        }
       }
+    }
+
+  if (data.providerStudioSubscription) {
+    if (typeof data.providerStudioSubscription.required === "boolean") {
+      await setRawSetting("learn_provider_studio_subscription_required", data.providerStudioSubscription.required ? "1" : "0");
+    }
+    if (typeof data.providerStudioSubscription.priceUgx === "number") {
+      await setRawSetting("learn_provider_studio_price_ugx", String(data.providerStudioSubscription.priceUgx));
+    }
+    if (typeof data.providerStudioSubscription.durationDays === "number") {
+      await setRawSetting("learn_provider_studio_days", String(data.providerStudioSubscription.durationDays));
+    }
+  }
+  if (data.premiumImageProviders) {
+    if (typeof data.premiumImageProviders.enabled === "boolean") {
+      await setRawSetting("learn_premium_image_providers_enabled", data.premiumImageProviders.enabled ? "1" : "0");
+    }
+    if (typeof data.premiumImageProviders.creditCost === "number") {
+      await setRawSetting("learn_premium_image_credit_cost", String(data.premiumImageProviders.creditCost));
     }
   }
 

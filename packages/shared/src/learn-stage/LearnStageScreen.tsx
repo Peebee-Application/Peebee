@@ -7,6 +7,8 @@ import { friendlyErrorMessage } from "../api-client.js";
 import type { learnStudioMethods } from "../learn-studio-client.js";
 import { PeebeeStagePlayer } from "./PeebeeStagePlayer.js";
 import { SharedPublishModal } from "./SharedPublishModal.js";
+import { GoDeeperPanel } from "./GoDeeperPanel.js";
+import { CourseCommunityPanels } from "./CourseCommunityPanels.js";
 import { buildCoursePatchFromStageData, courseDetailToStageData } from "./courseAdapter.js";
 
 type LearnStudioApi = ReturnType<typeof learnStudioMethods>;
@@ -32,6 +34,7 @@ export function LearnStageScreen({
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [communityOpen, setCommunityOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -136,6 +139,48 @@ export function LearnStageScreen({
         onSaveCourse={course.isOwner ? handleSaveStage : undefined}
         onOpenPublish={course.isOwner ? () => setPublishOpen(true) : undefined}
       />
+
+      <button
+        type="button"
+        onClick={() => setCommunityOpen(true)}
+        className="fixed bottom-20 right-4 z-50 rounded-full bg-gold px-4 py-2.5 text-xs font-black text-ink-gold shadow-lg"
+      >
+        {(course.originMode ?? "explorer") === "explorer" ? "Go deeper & Feedback" : "Task, Q&A & Feedback"}
+      </button>
+
+      {communityOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Course community, feedback, and next steps"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"
+        >
+          <div className="max-h-[88dvh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-3xl bg-[rgb(var(--surface-base))] p-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-black text-ink">{course.title}</h2>
+              <button
+                type="button"
+                onClick={() => setCommunityOpen(false)}
+                className="rounded-full bg-[rgb(var(--surface-muted))] px-3 py-1 text-xs font-bold text-ink"
+              >
+                Close
+              </button>
+            </div>
+            {(course.originMode ?? "explorer") === "explorer" && <GoDeeperPanel courseId={course.id} />}
+            <CourseCommunityPanels
+              courseId={course.id}
+              practicalTask={course.practicalTask ?? null}
+              hasAccess={course.hasAccess}
+              getAuthHeaders={() => {
+                const token = typeof window !== "undefined" ? localStorage.getItem("peebee_token") : null;
+                const hdrs: Record<string, string> = {};
+                if (token) hdrs.Authorization = `Bearer ${token}`;
+                return hdrs;
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {publishOpen && (
         <SharedPublishModal

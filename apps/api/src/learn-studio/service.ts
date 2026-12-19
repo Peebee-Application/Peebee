@@ -3,10 +3,17 @@ import {
   detectMobileMoneyNetwork,
   mobileMoneyNetworkLabel,
   normalizeUgandaMsisdn,
+  type AssessmentPlacement,
   type AssessmentRating,
+  type CourseAboutMetadata,
+  type CourseBlueprint,
   type CourseDepth,
+  type CourseOriginMode,
+  type CourseReviewStatus,
   type CourseStatus,
   type CourseVisibility,
+  type CourseWithdrawalState,
+  type GenerationProfile,
   type LearnStudioAssessment,
   type LearnStudioCertificate,
   type LearnStudioCourseDetail,
@@ -16,8 +23,14 @@ import {
   type LearnStudioLesson,
   type LearnStudioModule,
   type LearnStudioPayoutRequest,
+  type LearnStudioQuestionType,
+  type LessonAttachment,
   type LessonContentPayload,
   type MonetizationType,
+  type PracticalFeedbackMode,
+  type PracticalRubricItem,
+  type PracticalTask,
+  type ProfessionalTeachingBrief,
 } from "@peebee/shared";
 import type { InArgs } from "@libsql/client/web";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
@@ -26,6 +39,7 @@ import { hasColumn, tablesExist } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { activeSubscription } from "../education/sales.js";
 import { getLearnStudioOptions, type LearnStudioResolvedConfig } from "./ai/config.js";
+import { hasCourseEntitlement, recordOutcomeEvent } from "./entitlements.js";
 
 type Row = Record<string, unknown>;
 
@@ -208,6 +222,30 @@ export function mapCourseSummary(row: Row): LearnStudioCourseSummary {
     ...(row.certificate_code !== undefined
       ? { certificateCode: row.certificate_code ? String(row.certificate_code) : null }
       : {}),
+    originMode: (row.origin_mode as CourseOriginMode) || "explorer",
+    generationProfile: (row.generation_profile as GenerationProfile) || "explorer",
+    destinationSchoolId: row.destination_school_id ? String(row.destination_school_id) : null,
+    sourceExplorationId: row.source_exploration_id ? String(row.source_exploration_id) : null,
+    authorByline: row.author_byline
+      ? String(row.author_byline)
+      : String(row.origin_mode || "") === "admin"
+        ? "Course by Peebee"
+        : String(row.creator_name || "Peebee Creator"),
+    reviewStatus: (row.review_status as CourseReviewStatus) || "not_required",
+    reviewedBy: row.reviewed_by ? String(row.reviewed_by) : null,
+    reviewerName: row.reviewer_name ? String(row.reviewer_name) : null,
+    reviewedAt: row.reviewed_at ? String(row.reviewed_at) : null,
+    reviewerIsIndependent: Boolean(Number(row.reviewer_is_independent ?? 0) === 1),
+    publishedRevision: Number(row.published_revision ?? 0),
+    currentRevision: Number(row.current_revision ?? 1),
+    rightsConfirmedAt: row.rights_confirmed_at ? String(row.rights_confirmed_at) : null,
+    withdrawalState: (row.withdrawal_state as CourseWithdrawalState) || "active",
+    withdrawalReason: row.withdrawal_reason ? String(row.withdrawal_reason) : null,
+    refundGuidance: row.refund_guidance ? String(row.refund_guidance) : null,
+    allowsMinors: Boolean(Number(row.allows_minors ?? 0) === 1),
+    minorSafeguardsVerified: Boolean(Number(row.minor_safeguards_verified ?? 0) === 1),
+    chatRoomEnabled: Boolean(Number(row.chat_room_enabled ?? 0) === 1),
+    about: safeJsonParse<CourseAboutMetadata | null>(row.about_json, null),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -273,9 +311,10 @@ export async function getCourseDetail(
   }
 
   const courseId = String(courseRow.id);
+  const isAdmin = viewerRole === "admin";
   const isPeebee = isPeebeeAuthoredCourseRow(courseRow);
-  const isAdminPreview = viewerRole === "admin" && isPeebee;
-  const isOwner = Boolean(viewerUserId && viewerUserId === String(courseRow.creator_id)) || isAdminPreview;
+  const isAdminPreview = isAdmin && isPeebee;
+  const isOwner = Boolean(viewerUserId && viewerUserId === String(courseRow.creator_id)) || isAdmin || isAdminPreview;
 
   if (String(courseRow.visibility) === "private" && !isOwner) {
     throw new LearnStudioError(404, "course_not_found", "This course is private.");
@@ -295,21 +334,30 @@ export async function getCourseDetail(
       ? await getActiveSchoolPassForCourse(viewerUserId, courseSchoolId)
       : null;
 
+  const entitlement = await hasCourseEntitlement(courseRow, viewerUserId, isAdmin);
   const isFreeCourse =
+    String(courseRow.origin_mode || "explorer") === "explorer" ||
     String(courseRow.monetization_type) === "free" ||
     String(courseRow.monetization_type) === "certificate_paid" ||
     Number(courseRow.price_amount) <= 0;
   const hasIndividuallyPurchased = Boolean(enrollment && Number(enrollment.has_paid_course) === 1);
-  const accessViaSchoolPass = Boolean(schoolPass);
+  const accessViaSchoolPass = Boolean(schoolPass) || entitlement.viaSchoolSubscription;
   const hasPaidCourse = isOwner || isFreeCourse || hasIndividuallyPurchased || accessViaSchoolPass;
-  const hasAccess = isOwner || accessViaSchoolPass || (Boolean(enrollment) && (isFreeCourse || hasIndividuallyPurchased));
+  const hasAccess =
+    isOwner ||
+    (String(courseRow.withdrawal_state || "active") !== "access_revoked" &&
+      (accessViaSchoolPass || entitlement.hasAccess || (Boolean(enrollment) && (isFreeCourse || hasIndividuallyPurchased))));
   const hasPaidCertificate =
     isOwner ||
     String(courseRow.monetization_type) !== "certificate_paid" ||
     Number(courseRow.certificate_price_amount) <= 0 ||
     Boolean(enrollment && Number(enrollment.has_paid_certificate) === 1);
 
-  const [modRows, lessonRows, assessRows, questionRows, progressRows, attemptRows, certRow, pollRows] =
+  // If a published course has an approved immutable live snapshot and the viewer is not staff/owner,
+  // serve the approved live edition so unapproved draft edits stay strictly private.
+  const liveSnapshot = !isOwner ? safeJsonParse<Record<string, unknown> | null>(courseRow.live_snapshot_json, null) : null;
+
+  const [modRows, lessonRows, assessRows, questionRows, progressRows, attemptRows, certRow, pollRows, practicalTaskRow] =
     await Promise.all([
       db.execute({ sql: "SELECT * FROM learn_modules WHERE course_id = ? ORDER BY order_index ASC", args: [courseId] }),
       db.execute({ sql: "SELECT * FROM learn_lessons WHERE course_id = ? ORDER BY order_index ASC", args: [courseId] }),
@@ -341,6 +389,7 @@ export async function getCourseDetail(
               GROUP BY p.lesson_id, p.poll_response`,
         args: [courseId],
       }),
+      oneRow("SELECT * FROM learn_practical_tasks WHERE course_id = ? LIMIT 1", [courseId]).catch(() => null),
     ]);
 
   const progressMap = new Map<string, Row>();
@@ -368,8 +417,21 @@ export async function getCourseDetail(
       prompt: String(q.prompt),
       options: safeJsonParse<string[]>(q.options_json, []),
       orderIndex: Number(q.order_index ?? 0),
-      // Security: never expose correctIndex or explanation to learners before grading!
-      ...(isOwner ? { correctIndex: Number(q.correct_index), explanation: String(q.explanation || "") } : {}),
+      questionType: (q.question_type as LearnStudioQuestionType) || "single",
+      placement: (q.placement as AssessmentPlacement) || "end_of_lesson",
+      difficulty: (q.difficulty as "easy" | "medium" | "hard") || "medium",
+      aim: String(q.aim || "recall"),
+      gradingMode: (q.grading_mode as "auto" | "manual") || "auto",
+      ...(q.items_json ? { items: safeJsonParse<string[]>(q.items_json, []) } : {}),
+      ...(q.pairs_json ? { pairs: safeJsonParse<Array<{ left: string; right: string }>>(q.pairs_json, []) } : {}),
+      // Security: never expose correctIndex, acceptedAnswers, or explanation to learners before grading!
+      ...(isOwner
+        ? {
+            correctIndex: Number(q.correct_index),
+            explanation: String(q.explanation || ""),
+            ...(q.accepted_answers_json ? { acceptedAnswers: safeJsonParse<string[]>(q.accepted_answers_json, []) } : {}),
+          }
+        : {}),
     }));
     return {
       id: aid,
@@ -405,6 +467,8 @@ export async function getCourseDetail(
     const lid = String(l.id);
     const mid = String(l.module_id);
     const prog = progressMap.get(lid);
+    const isFreePreview = Boolean(Number(l.is_free_preview ?? 0) === 1);
+    const canReadLesson = hasAccess || isOwner || isFreePreview;
     const rawContent = safeJsonParse<LessonContentPayload>(l.content_json, {
       slides: [],
       studyNotes: "",
@@ -417,26 +481,30 @@ export async function getCourseDetail(
       title: String(l.title),
       orderIndex: Number(l.order_index ?? 0),
       lessonType: (l.lesson_type as LearnStudioLesson["lessonType"]) || "slides",
-      content: hasAccess || isOwner ? rawContent : { slides: rawContent.slides.slice(0, 1), studyNotes: "", poll: null },
-      audioScript: hasAccess || isOwner ? String(l.audio_script || "") : "",
-      audioUrl: hasAccess || isOwner ? (l.audio_url ? String(l.audio_url) : null) : null,
+      content: canReadLesson ? rawContent : { slides: [], studyNotes: "", poll: null },
+      audioScript: canReadLesson ? String(l.audio_script || "") : "",
+      audioUrl: canReadLesson ? (l.audio_url ? String(l.audio_url) : null) : null,
       audioProvider: l.audio_provider ? String(l.audio_provider) : null,
-      transcriptText: hasAccess || isOwner ? String(l.transcript_text || "") : "",
+      transcriptText: canReadLesson ? String(l.transcript_text || "") : "",
       transcriptProvider: l.transcript_provider ? String(l.transcript_provider) : null,
       mediaUrl: l.media_url ? String(l.media_url) : null,
       mediaProvider: l.media_provider ? String(l.media_provider) : null,
-      videoUrl: hasAccess || isOwner ? (l.video_url ? String(l.video_url) : null) : null,
+      videoUrl: canReadLesson ? (l.video_url ? String(l.video_url) : null) : null,
       videoProvider: l.video_provider ? String(l.video_provider) : null,
       estimatedMinutes: Number(l.estimated_minutes ?? 5),
       isCompleted: Boolean(prog && Number(prog.is_completed) === 1),
+      isFreePreview,
+      isLocked: !canReadLesson,
+      attachments: canReadLesson ? safeJsonParse<LessonAttachment[]>(l.attachments_json, []) : [],
+      teachingApproach: l.teaching_approach ? String(l.teaching_approach) : null,
       pollResponse: prog?.poll_response ? String(prog.poll_response) : null,
       reflectionResponse: prog?.reflection_response ? String(prog.reflection_response) : null,
-      quiz: quizByLesson.get(lid) ?? null,
+      quiz: canReadLesson ? (quizByLesson.get(lid) ?? null) : null,
     };
     lessonsByModule.set(mid, [...(lessonsByModule.get(mid) ?? []), item]);
   }
 
-  const modules: LearnStudioModule[] = (modRows.rows as Row[]).map((m) => ({
+  let modules: LearnStudioModule[] = (modRows.rows as Row[]).map((m) => ({
     id: String(m.id),
     courseId,
     title: String(m.title),
@@ -444,6 +512,52 @@ export async function getCourseDetail(
     orderIndex: Number(m.order_index ?? 0),
     lessons: lessonsByModule.get(String(m.id)) ?? [],
   }));
+
+  // Apply approved live snapshot overrides for non-owner viewers when draft edits are in progress
+  const effectiveRow: Row = liveSnapshot
+    ? {
+        ...courseRow,
+        title: typeof liveSnapshot.title === "string" ? liveSnapshot.title : courseRow.title,
+        description: typeof liveSnapshot.description === "string" ? liveSnapshot.description : courseRow.description,
+        about_json: liveSnapshot.about ? JSON.stringify(liveSnapshot.about) : courseRow.about_json,
+      }
+    : courseRow;
+
+  if (liveSnapshot && Array.isArray(liveSnapshot.modules)) {
+    const snapModules = liveSnapshot.modules as LearnStudioModule[];
+    modules = snapModules.map((sm) => ({
+      ...sm,
+      lessons: (sm.lessons ?? []).map((sl) => {
+        const prog = progressMap.get(sl.id);
+        const canRead = hasAccess || Boolean(sl.isFreePreview);
+        return {
+          ...sl,
+          content: canRead ? sl.content : { slides: [], studyNotes: "", poll: null },
+          audioScript: canRead ? sl.audioScript : "",
+          audioUrl: canRead ? sl.audioUrl : null,
+          transcriptText: canRead ? sl.transcriptText : "",
+          videoUrl: canRead ? sl.videoUrl : null,
+          isLocked: !canRead,
+          isCompleted: Boolean(prog && Number(prog.is_completed) === 1),
+          pollResponse: prog?.poll_response ? String(prog.poll_response) : null,
+          reflectionResponse: prog?.reflection_response ? String(prog.reflection_response) : null,
+        };
+      }),
+    }));
+  }
+
+  const practicalTask: PracticalTask | null = practicalTaskRow
+    ? {
+        id: String(practicalTaskRow.id),
+        courseId,
+        title: String(practicalTaskRow.title),
+        outcomeStatement: String(practicalTaskRow.outcome_statement),
+        instructions: String(practicalTaskRow.instructions),
+        rubric: safeJsonParse<PracticalRubricItem[]>(practicalTaskRow.rubric_json, []),
+        feedbackMode: (practicalTaskRow.feedback_mode as PracticalFeedbackMode) || "self_check",
+        sampleScenario: practicalTaskRow.sample_scenario ? String(practicalTaskRow.sample_scenario) : undefined,
+      }
+    : null;
 
   const pollResults: Record<string, Record<string, number>> = {};
   for (const r of pollRows.rows as Row[]) {
@@ -453,13 +567,24 @@ export async function getCourseDetail(
   }
 
   const summary = mapCourseSummary({
-    ...courseRow,
+    ...effectiveRow,
     progress_pct: enrollment ? Number(enrollment.progress_pct) : 0,
-    enrolled: Boolean(enrollment),
+    enrolled: Boolean(enrollment) || entitlement.viaSchoolSubscription,
     has_paid_course: hasPaidCourse ? 1 : 0,
     has_paid_certificate: hasPaidCertificate ? 1 : 0,
     certificate_code: certRow ? String(certRow.verification_code) : null,
   });
+
+  // Record privacy-safe preview analytics for non-owner viewing a paid course preview
+  if (!isOwner && !hasAccess && Number(courseRow.price_amount ?? 0) > 0 && String(courseRow.status) === "published") {
+    void recordOutcomeEvent({
+      eventType: "paid_preview_viewed",
+      courseId,
+      originMode: (courseRow.origin_mode as "explorer" | "provider" | "admin") || "provider",
+      topicSlug: String(courseRow.slug || ""),
+      courseVersion: Number(courseRow.published_revision || 1),
+    });
+  }
 
   return {
     ...summary,
@@ -470,6 +595,13 @@ export async function getCourseDetail(
     canClaimCertificate: hasPaidCertificate,
     modules,
     finalExam,
+    practicalTask,
+    ...(isOwner
+      ? {
+          blueprint: safeJsonParse<CourseBlueprint | null>(courseRow.blueprint_json, null),
+          teachingBrief: safeJsonParse<ProfessionalTeachingBrief | null>(courseRow.teaching_brief_json, null),
+        }
+      : {}),
     certificate: certRow ? mapCertificate(certRow) : null,
     pollResults,
   };
@@ -602,8 +734,32 @@ export async function processLearnCheckout(input: {
   if (creatorId === input.buyerId) {
     throw new LearnStudioError(400, "self_purchase", "You are already the creator of this course.");
   }
+  if (String(course.origin_mode || "explorer") === "explorer") {
+    throw new LearnStudioError(
+      403,
+      "explorer_cannot_monetize",
+      "Free Customer Explorer courses can never be priced or sold.",
+    );
+  }
+  if (String(course.withdrawal_state || "active") !== "active") {
+    throw new LearnStudioError(
+      409,
+      "course_withdrawn",
+      "This course has been withdrawn from new sales.",
+    );
+  }
   if (String(course.visibility) === "private") {
     throw new LearnStudioError(403, "course_private", "This course is not available for purchase.");
+  }
+  if (
+    String(course.origin_mode) !== "explorer" &&
+    String(course.review_status || "draft") !== "approved"
+  ) {
+    throw new LearnStudioError(
+      403,
+      "course_not_approved",
+      "This professional course has not completed expert review and approval yet.",
+    );
   }
 
   const grossAmount =
@@ -727,6 +883,16 @@ export async function processLearnCheckout(input: {
       }
     }
     throw err;
+  }
+
+  if (input.purchaseKind === "course") {
+    void recordOutcomeEvent({
+      eventType: "course_purchased",
+      courseId: input.courseId,
+      originMode: (course.origin_mode as "explorer" | "provider" | "admin") || "provider",
+      topicSlug: String(course.slug || ""),
+      courseVersion: Number(course.published_revision || 1),
+    });
   }
 
   let certificate: LearnStudioCertificate | null = null;
