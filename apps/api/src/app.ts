@@ -402,6 +402,8 @@ app.route("/v1/talent", talentRoutes);
 // Signed, expiring addresses for private Hire documents (owner and staff only); no session needed.
 app.route("/v1", talentFileRoutes);
 app.route("/v1/pharmacy", pharmacyRoutes);
+import { reconciliation } from "./education/checkout.js";
+app.route("/v1/learn-reconciliation",reconciliation);
 app.route("/v1/education", educationRoutes);
 app.route("/v1", educationAdminRoutes);
 app.route("/v1/tv", tvRoutes);

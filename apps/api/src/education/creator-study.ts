@@ -1,3 +1,4 @@
+import { verifiedSeat } from "./checkout-access.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { LearningDraft } from "@peebee/shared";
@@ -46,7 +47,7 @@ export async function publicationFor(
       "Start a private study version or publish this course first.",
     );
   const access = await courseAccess(userId, courseId);
-  const pinned = await one(
+  const pinned = await verifiedSeat(userId,courseId) ?? await one(
     "SELECT publication_id FROM edu_publication_access WHERE user_id=? AND course_id=?",
     [userId, courseId],
   );

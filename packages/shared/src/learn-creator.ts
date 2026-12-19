@@ -348,6 +348,10 @@ export function learningCreatorMethods(request: Request) {
           createdAt: string;
         }>;
       }>(`${root}/shares`),
+    checkoutIntent: (course:string,publication:string,price:number,payer?:string) =>
+      request<{id:string,account:string,product:string}>(`${root}/checkout/intent`,json({course,publication,price,payer})),
+    verifyCheckout: (id:string,token?:string) =>
+      request<{verified:boolean}>(`${root}/checkout/verify`,json({id,token})),
     buyLearningPublication: (
       courseId: string,
       publicationId: string,
@@ -361,6 +365,7 @@ export function learningCreatorMethods(request: Request) {
       ),
     learningEarnings: () =>
       request<{
+        sales?:Array<{id:string;course:string;channel:string;gross:number;share:number;fee:number|null;tax:number|null;platform_net:number|null;earnings:number;adjustment:number;state:string}>;
         purchases: Array<{
           id: string;
           title: string;

@@ -1,3 +1,4 @@
+import { android } from "./checkout-access.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { LearnSettings } from "@peebee/shared";
@@ -158,6 +159,7 @@ async function enrolInBundle(userId: string, schoolId: string, courseIds: string
 }
 
 salesLearnRoutes.post("/bundles/:id/buy", async (c) => {
+  if (android(c.req.header("user-agent"))) return c.json({error:"play_required"},403);
   const user = c.get("user");
   const settings = await getLearnSettings();
   if (!settings.bundlesEnabled || !settings.enrolmentsEnabled) return fail(c, { status: 503, error: "bundles_off", message: "Bundles are switched off right now." });
@@ -194,6 +196,7 @@ salesLearnRoutes.post("/bundles/:id/buy", async (c) => {
 });
 
 salesLearnRoutes.post("/plans/:id/subscribe", async (c) => {
+  if (android(c.req.header("user-agent"))) return c.json({error:"play_required"},403);
   const user = c.get("user");
   const settings = await getLearnSettings();
   if (!settings.subscriptionsEnabled || !settings.enrolmentsEnabled) return fail(c, { status: 503, error: "passes_off", message: "School passes are switched off right now." });

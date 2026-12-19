@@ -204,6 +204,9 @@ export default {
     ctx.waitUntil(
       (async () => {
         await runHeartbeat();
+        if (process.env.LEARN_TEST_DATABASE === "isolated") {
+          await (await import("./education/checkout.js")).sweepCheckout().catch(()=>console.warn("Learn sweep unavailable"));
+        }
         if (isDaily && !d1BackoffActive()) {
           await runDailyRenewals();
           await sweepSpaces();

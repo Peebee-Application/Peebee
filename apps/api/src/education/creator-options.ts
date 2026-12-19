@@ -29,6 +29,9 @@ const integer = (
   max,
 });
 export const LEARN_CREATOR_OPTIONS: SettingDef[] = [
+  bool("learn_dual_sandbox", "Course checkout sandbox", "Test purchases only on isolated sandbox databases."),
+  integer("learn_web_share", "Web educator share (% of gross)", 85, 0, 100),
+  integer("learn_play_share", "Play educator share (% of gross)", 70, 0, 100),
   {
     key: "learn_creator_tutor_mode",
     module: "lms",

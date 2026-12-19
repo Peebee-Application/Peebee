@@ -1109,3 +1109,187 @@ test("generated course enrollments preserve intake capacity, prerequisites and a
     200,
   );
 });
+
+test("sandbox checkout binds both providers, retries acknowledgement and reverses each sale once", async (t) => {
+  const s = await setup(),
+    w = await s.edit(await s.create(), { priceUgx: 10000 });
+  const publication = await s.publish(w);
+  await setPlatformEnvironment("sandbox");
+  await s.admin.setOptions({ learn_dual_sandbox: true });
+  await s.db.execute({
+    sql: "INSERT INTO edu_offers VALUES(?,?,?,?)",
+    args: [publication, "bookkeeping", 10000, "creator"],
+  });
+  const original = global.fetch;
+  const env = {
+    LEARN_TEST_DATABASE: "isolated",
+    LEARN_TEST_WEB_ORIGIN: "https://test.invalid",
+    LEARN_PLAY_TEST_ACCESS_TOKEN: "test",
+    LEARN_MTN_TEST_BASIC: "test",
+    LEARN_MTN_TEST_KEY: "test",
+    LEARN_TEST_RELAY_SECRET: "test",
+  };
+  const saved = { ...process.env };
+  Object.assign(process.env, env);
+  t.after(() => {
+    global.fetch = original;
+    for (const k of Object.keys(env))
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+  });
+  let state = "PENDING",
+    acks = 0,
+    account = "",
+    product = "bookkeeping",
+    amount = 1,
+    ref = "";
+  const payer = "256770000000";
+  global.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/token/"))
+      return Response.json({ access_token: "mock" });
+    if (path.endsWith("requesttopay"))
+      return new Response(null, { status: 202 });
+    if (path.includes("requesttopay/"))
+      return Response.json({
+        externalId: ref,
+        payer: { partyIdType: "MSISDN", partyId: payer },
+        amount,
+        currency: "EUR",
+        financialTransactionId: "abc",
+        status: "SUCCESSFUL",
+      });
+    if (path.endsWith(":acknowledge"))
+      return new Response(null, { status: ++acks === 1 ? 503 : 204 });
+    assert.match(
+      path,
+      /applications\/online.peebee.customer\/purchases\/productsv2\/tokens\/test$/,
+    );
+    return Response.json({
+      testPurchaseContext: {},
+      obfuscatedExternalAccountId: account,
+      productLineItem: [{ productId: product }],
+      purchaseStateContext: { purchaseState: state },
+    });
+  };
+  const body = { course: w.courseId, price: 10000, publication };
+  const androidHeaders = {
+    Authorization: "Bearer " + s.learner,
+    "User-Agent": "Android PeebeePlay",
+    "Content-Type": "application/json",
+  };
+  const library = async () =>
+    (
+      await json(
+        await app.request("/v1/education/learn/enrollments", {
+          headers: androidHeaders,
+        }),
+      )
+    ).enrollments.filter((r: { courseId: string }) => r.courseId === w.courseId)
+      .length;
+  for (const path of [
+    "creator/publications/" + w.courseId + "/buy",
+    "learn/bundles/demo/buy",
+    "learn/plans/demo/subscribe",
+  ])
+    assert.equal(
+      (
+        await app.request("/v1/education/" + path, {
+          method: "POST",
+          headers: androidHeaders,
+          body: "{}",
+        })
+      ).status,
+      403,
+    );
+  assert.equal(
+    (
+      await app.request("/v1/education/creator/checkout/intent", {
+        method: "POST",
+        headers: { ...androidHeaders, Origin: env.LEARN_TEST_WEB_ORIGIN },
+        body: JSON.stringify({ ...body, payer }),
+      })
+    ).status,
+    403,
+  );
+  const web = await app.request("/v1/education/creator/checkout/intent", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + s.learner,
+      Origin: env.LEARN_TEST_WEB_ORIGIN,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ ...body, payer }),
+  });
+  assert.equal(web.status, 200, await web.clone().text());
+  ref = (await json(web)).id;
+  const intent = await s.call(s.learner, "/checkout/intent", "POST", body);
+  assert.equal(intent.status, 200, await intent.clone().text());
+  const purchase = await json(intent);
+  const verify = (id: string, token?: string, user = s.learner) =>
+    s.call(user, "/checkout/verify", "POST", { id, token });
+  const seat = async () =>
+    (await json(await s.call(s.learner, "/publications/" + w.courseId)))
+      .publication.hasAccess;
+  assert.equal((await verify(purchase.id, "test", s.other)).status, 404);
+  await verify(ref);
+  await verify(purchase.id, "test");
+  account = purchase.account;
+  product = "wrong";
+  await verify(purchase.id, "test");
+  product = "bookkeeping";
+  assert.equal((await json(await verify(purchase.id, "test"))).verified, false);
+  assert.equal(await seat(), false);
+  state = "PURCHASED";
+  await verify(purchase.id, "test");
+  assert.equal(await seat(), true);
+  assert.equal((await json(await verify(purchase.id))).verified, true);
+  assert.equal(acks, 2);
+  amount = 10000;
+  for (let n = 0; n < 2; n++)
+    assert.equal((await json(await verify(ref))).verified, true);
+  assert.equal(await library(), 1);
+  const report = async () =>
+    (await s.db.execute("SELECT * FROM edu_sale_report ORDER BY channel")).rows;
+  assert.deepEqual(
+    (await report()).map((r) => r.earnings),
+    [7000, 8500],
+  );
+  const relay = (path: string, data: object) =>
+    app.request("/v1/learn-reconciliation/" + path, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer test",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(data),
+    });
+  for (let n = 0; n < 2; n++) {
+    assert.equal(
+      (
+        await relay("statement", {
+          id: ref,
+          reference: "line",
+          fee: 150,
+          tax: 20,
+          gross: 10000,
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (await relay("refund", { id: ref, proof: "mtn:abc" })).status,
+      200,
+    );
+  }
+  assert.equal(await seat(), true);
+  assert.equal(await library(), 1);
+  state = "CANCELLED";
+  await verify(purchase.id);
+  assert.equal(await seat(), false);
+  assert.equal(await library(), 0);
+  assert.deepEqual(
+    (await report()).map((r) => r.adjustment),
+    [-7000, -8500],
+  );
+});

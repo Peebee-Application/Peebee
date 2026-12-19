@@ -91,6 +91,8 @@ educationRoutes.route("/creator-public", creatorPublicRoutes);
 // ----------------------------------------------------
 const authed = new Hono();
 authed.use("*", requireAuth);
+import { checkout } from "./checkout.js";
+creatorRoutes.route("/checkout",checkout);
 creatorRoutes.route("/", creatorStudyRoutes);
 creatorRoutes.route("/", creatorResourceRoutes);
 creatorRoutes.route("/", creatorCommerceRoutes);
