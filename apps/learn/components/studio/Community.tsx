@@ -1,5 +1,6 @@
 "use client";
 
+import { DateTimePicker } from "@peebee/shared/date-time-picker";
 import type { CourseCommunity, QaQuestion, StudioCohort } from "@peebee/shared";
 import { MessageCircle, Plus, Star, Trash2, Users } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
@@ -132,8 +133,8 @@ export function Community({ courseId }: { courseId: string }) {
               <div className="grid gap-2 sm:grid-cols-2">
                 <Field label="Name" htmlFor={`${fid}-n`}><input id={`${fid}-n`} required maxLength={80} value={cohort.name} onChange={(e) => setCohort({ ...cohort, name: e.target.value })} className={controlCls} placeholder="March intake" /></Field>
                 <Field label="Seats (optional)" htmlFor={`${fid}-c`}><input id={`${fid}-c`} type="number" min={1} inputMode="numeric" value={cohort.capacity} onChange={(e) => setCohort({ ...cohort, capacity: e.target.value })} className={controlCls} /></Field>
-                <Field label="Starts" htmlFor={`${fid}-s`}><input id={`${fid}-s`} required type="datetime-local" value={cohort.startsAt} onChange={(e) => setCohort({ ...cohort, startsAt: e.target.value })} className={controlCls} /></Field>
-                <Field label="Join until (optional)" htmlFor={`${fid}-u`} hint="Defaults to the start date"><input id={`${fid}-u`} type="datetime-local" value={cohort.enrolUntil} onChange={(e) => setCohort({ ...cohort, enrolUntil: e.target.value })} className={controlCls} /></Field>
+                <Field label="Starts" htmlFor={`${fid}-s`}><DateTimePicker id={`${fid}-s`} required value={cohort.startsAt} onValueChange={(__val) => setCohort({ ...cohort, startsAt: __val })} className={controlCls} /></Field>
+                <Field label="Join until (optional)" htmlFor={`${fid}-u`} hint="Defaults to the start date"><DateTimePicker id={`${fid}-u`} value={cohort.enrolUntil} onValueChange={(__val) => setCohort({ ...cohort, enrolUntil: __val })} className={controlCls} /></Field>
               </div>
               <div className="flex gap-2"><Button type="submit" disabled={busy}>Save intake</Button><Button variant="secondary" onClick={() => setCohort(null)}>Cancel</Button></div>
             </form>

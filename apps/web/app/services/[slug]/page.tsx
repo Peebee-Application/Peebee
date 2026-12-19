@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker, TimePicker } from "@peebee/shared/date-time-picker";
 import {
   Briefcase,
   Calendar,
@@ -564,14 +565,7 @@ export default function DedicatedServiceSitePage() {
                   <div className="space-y-1">
                     <label className="font-bold text-ink">Choose Date *</label>
                     <div className="field-box rounded-xl">
-                      <input
-                        type="date"
-                        required
-                        min={new Date().toISOString().split("T")[0]}
-                        value={scheduledDate}
-                        onChange={(e) => setScheduledDate(e.target.value)}
-                        className="w-full p-2.5 text-xs text-ink outline-none"
-                      />
+                      <DatePicker required min={new Date().toISOString().split("T")[0]} value={scheduledDate} onValueChange={(__val) => setScheduledDate(__val)} className="w-full p-2.5 text-xs text-ink outline-none" />
                     </div>
                   </div>
 
@@ -598,7 +592,7 @@ export default function DedicatedServiceSitePage() {
                       )
                     ) : (
                       <div className="field-box rounded-xl">
-                        <input type="time" required value={scheduledTime} onChange={(e) => setScheduledTime(e.target.value)} className="w-full p-2.5 text-xs text-ink outline-none" />
+                        <TimePicker required value={scheduledTime} onValueChange={(__val) => setScheduledTime(__val)} className="w-full p-2.5 text-xs text-ink outline-none" />
                       </div>
                     )}
                   </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { Select } from "@peebee/shared/select";
+import { DatePicker } from "@peebee/shared/date-time-picker";
 import type { CarpoolTrip } from "@peebee/shared";
 import { CalendarDays, ChevronLeft, Crown, MapPin } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -141,7 +142,7 @@ export default function CarpoolPage() {
         <label className="flex items-center gap-2 text-xs font-semibold text-ink-500">
           <CalendarDays className="h-4 w-4" /> Departure date <span className="font-normal">(optional)</span>
         </label>
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
+        <DatePicker aria-label="Departure date" value={date} onValueChange={setDate} placeholder="Any date" className={field} />
       </form>
 
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}

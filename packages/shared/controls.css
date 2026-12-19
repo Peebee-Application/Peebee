@@ -1,0 +1,33 @@
+/* Shared Peebee baseline control standardization across all apps.
+   Aligns checkboxes, radios, range sliders, and narrow-screen tables
+   to the approved Customer Home gold/ink/surface token system. */
+
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"] {
+  accent-color: rgb(var(--color-gold, 201 162 39));
+}
+
+input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible,
+input[type="range"]:focus-visible {
+  outline: 2px solid rgb(var(--color-gold, 201 162 39));
+  outline-offset: 2px;
+}
+
+input[type="checkbox"]:disabled,
+input[type="radio"]:disabled,
+input[type="range"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Narrow-screen table safety: keep data tables horizontally scrollable inside
+   their card/container instead of widening the document viewport. */
+.peebee-table-wrap,
+.overflow-x-auto:has(> table) {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}

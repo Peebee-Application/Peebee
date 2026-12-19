@@ -1,4 +1,6 @@
 "use client";
+import { Select } from "@peebee/shared/select";
+import { TimePicker } from "@peebee/shared/date-time-picker";
 import { customerDocumentUrl } from "../../lib/practice/mode";
 import { useEffect, useRef, useState } from "react";
 import type {
@@ -218,31 +220,31 @@ export function RepeatRide({
           >
             <label>
               Completed ride
-              <select name="place" defaultValue={saved?.destination}>
+              <Select aria-label="Completed ride" sizing="stretch" name="place" defaultValue={saved?.destination}>
                 {[
                   ...new Set([
                     ...(saved ? [saved.destination] : []),
                     ...completed,
                   ]),
                 ].map((d) => (
-                  <option key={d}>{d}</option>
+                  <option key={d} value={d}>{d}</option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label>
               Day
-              <select name="day" defaultValue={saved?.day ?? now.getDay()}>
+              <Select aria-label="Day" sizing="stretch" name="day" defaultValue={saved?.day ?? now.getDay()}>
                 {days.map((d, i) => (
                   <option key={d} value={i}>
                     {d}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label>
               Approximate time
-              <input
-                type="time"
+              <TimePicker
+                aria-label="Approximate time"
                 name="time"
                 required
                 defaultValue={[Math.floor(time / 60), time % 60]

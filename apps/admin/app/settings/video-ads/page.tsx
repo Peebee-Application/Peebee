@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { Fold } from "../../../components/Fold";
 import {
   hasPermission,
@@ -351,11 +352,11 @@ export default function VideoAdsSettingsPage() {
                   <>
                     <div className="field-box flex flex-col rounded-2xl bg-[rgb(var(--surface-muted))] p-3">
                       <label htmlFor="new-model" className="mb-1 text-xs font-bold text-ink-500">Advertiser pays per</label>
-                      <select id="new-model" value={form.pricingModel} onChange={(e) => setForm((f) => ({ ...f, pricingModel: e.target.value as "cpm" | "cpv" | "cpc" }))} className="w-full text-sm text-ink outline-none">
+                      <Select sizing="stretch" id="new-model" value={form.pricingModel} onValueChange={(__val) => setForm((f) => ({ ...f, pricingModel: __val as "cpm" | "cpv" | "cpc" }))} className="w-full text-sm text-ink outline-none">
                         <option value="cpm">1,000 views (CPM)</option>
                         <option value="cpv">finished view (CPV)</option>
                         <option value="cpc">click (CPC)</option>
-                      </select>
+                      </Select>
                     </div>
                     <NumberField id="new-rate" label="Rate (UGX)" hint="Per 1,000 views, per finished view, or per click, as chosen above" value={form.rateUgx} min={0} max={100000000} step={100} disabled={false} onChange={(v) => setForm((f) => ({ ...f, rateUgx: v }))} />
                     <NumberField id="new-budget" label="Budget (UGX)" hint="The campaign stops when this is spent" value={form.budgetUgx} min={0} max={10000000000} step={1000} disabled={false} onChange={(v) => setForm((f) => ({ ...f, budgetUgx: v }))} />

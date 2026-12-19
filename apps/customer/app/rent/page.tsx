@@ -1,6 +1,7 @@
 "use client";
 
 import { useRegisterNavPrimaryAction, useRegisterNavBack } from "../../lib/nav-primary-action";
+import { DatePicker } from "@peebee/shared/date-time-picker";
 import type { Rental, RentalInspection, RentalVehicle, SelfDriveResidenceMethod, SelfDriveRenterKycProfile } from "@peebee/shared";
 import { ChevronLeft, Crown, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -309,7 +310,7 @@ export default function RentPage() {
                 <p className="text-xs text-ink-500">Return by {when(rentalEnd().toISOString())}. Rental time starts when the owner hands over the car.</p>
               </div>
               <label className="block space-y-1 text-xs font-semibold text-ink-500">Driving licence number<input required minLength={4} maxLength={30} value={licence} onChange={(e) => setLicence(e.target.value)} placeholder="Enter your licence number" className={field} /></label>
-              <label className="block space-y-1 text-xs font-semibold text-ink-500">Licence expiry date<input required type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} className={field} /></label>
+              <label className="block space-y-1 text-xs font-semibold text-ink-500">Licence expiry date<DatePicker aria-label="Licence expiry date" required value={expiry} onValueChange={setExpiry} className={field} /></label>
               <div className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3 text-sm">
                 <div className="flex justify-between gap-3"><span className="text-ink-500">Rental</span><b className="text-ink">{ugx(rentalQuote(selectedVehicle, periodType, hourCount))}</b></div>
                 <div className="mt-1 flex justify-between gap-3"><span className="text-ink-500">Refundable deposit</span><b className="text-ink">{ugx(selectedVehicle.deposit)}</b></div>
@@ -350,7 +351,7 @@ export default function RentPage() {
                 <p className="text-xs text-ink-500">The letter should confirm that you are a tenant and state the tenancy period.</p>
                 <label className="block space-y-1 text-xs font-semibold text-ink-500">Recent rent payment receipt<input required type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setRentReceiptFile(e.target.files?.[0] ?? null)} className={field} /></label>
                 <label className="block space-y-1 text-xs font-semibold text-ink-500">Landlord/landlady tenancy letter<input required type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setLandlordLetterFile(e.target.files?.[0] ?? null)} className={field} /></label>
-                <div className="grid grid-cols-2 gap-3"><label className="space-y-1 text-xs font-semibold text-ink-500">Agreement starts<input required type="date" value={tenancyStart} onChange={(e) => setTenancyStart(e.target.value)} className={field} /></label><label className="space-y-1 text-xs font-semibold text-ink-500">Agreement ends<input required type="date" value={tenancyEnd} onChange={(e) => setTenancyEnd(e.target.value)} className={field} /></label></div>
+                <div className="grid grid-cols-2 gap-3"><label className="space-y-1 text-xs font-semibold text-ink-500">Agreement starts<DatePicker aria-label="Agreement starts" required value={tenancyStart} onValueChange={setTenancyStart} className={field} /></label><label className="space-y-1 text-xs font-semibold text-ink-500">Agreement ends<DatePicker aria-label="Agreement ends" required value={tenancyEnd} onValueChange={setTenancyEnd} className={field} /></label></div>
               </> : <label className="block space-y-1 text-xs font-semibold text-ink-500">Bill in your name<input required type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setResidenceBillFile(e.target.files?.[0] ?? null)} className={field} /></label>}
               <p className="text-xs text-ink-500">Accepted: JPG, PNG, WebP or PDF, up to 8 MB each. Documents are submitted privately for manual review.</p>
               <button disabled={kycBusy} className="min-h-11 w-full rounded-full bg-gold px-3 text-sm font-bold text-ink-gold disabled:opacity-60">{kycBusy ? "Submitting…" : "Submit for verification"}</button>

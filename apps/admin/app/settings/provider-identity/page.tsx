@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "@peebee/shared/select";
 import { useEffect, useState } from "react";
 import { PROVIDER_TYPES } from "@peebee/shared/provider-workspaces";
 import { SettingsPageShell } from "../../../components/SettingsPageShell";
@@ -148,10 +149,10 @@ export default function IdentitySettings() {
                     <label key={k} className="grid gap-2">
                       {label}
                       {k === "vendor" ? (
-                        <select className={style} value={v} onChange={(e) => change(k, e.target.value)}>
+                        <Select sizing="stretch" className={style} value={v} onValueChange={(__val) => change(k, __val)}>
                           <option value="hybrid">Veriff ID and AWS repeat selfies</option>
                           <option value="veriff">Veriff every time</option>
-                        </select>
+                        </Select>
                       ) : k === "consentText" ? (
                         <textarea className={style} rows={5} required value={v} onChange={(e) => change(k, e.target.value)} />
                       ) : (

@@ -1,5 +1,6 @@
 "use client";
 
+import { TimePicker } from "@peebee/shared/date-time-picker";
 import {
   ArrowRight, Bike, Box, Building2, CalendarCheck, Camera, Check, ChevronRight, Clock, Copy, Crown, Download, Eye, FilePen, FileUp, Globe,
   ImagePlus, Images, KeyRound, Layers, Link2, Loader2, Lock, MapPin, Minus, Moon, Package, PackageOpen, Pencil, Plus, RotateCcw, Rocket,
@@ -714,8 +715,8 @@ export default function NewItemWizard() {
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <label className="block"><span className={label}>Opens</span><input type="time" value={openAt} onChange={(e) => setOpenAt(e.target.value)} className={`${field} min-h-14`} /></label>
-                <label className="block"><span className={label}>Closes</span><input type="time" value={closeAt} onChange={(e) => setCloseAt(e.target.value)} className={`${field} min-h-14`} /></label>
+                <label className="block"><span className={label}>Opens</span><TimePicker value={openAt} onValueChange={(__val) => setOpenAt(__val)} className={`${field} min-h-14`} /></label>
+                <label className="block"><span className={label}>Closes</span><TimePicker value={closeAt} onValueChange={(__val) => setCloseAt(__val)} className={`${field} min-h-14`} /></label>
               </div>
             </>
           )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { TimePicker } from "@peebee/shared/date-time-picker";
 import { AlignLeft, Check, Clock, Globe, Hand, Leaf, MapPin, MessageCircle, Phone, ShoppingBag, Smartphone, Store as StoreIcon, Truck, Wallet, ExternalLink, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ErrorNote, GRow, Group, SectionLabel, Toggle } from "../account/AccountUI";
@@ -180,9 +181,9 @@ export function StoreSettings({ store, canEdit, onBack, onSaved, logo, siteHost,
                     {d && (
                       <div className="mt-3 grid grid-cols-2 gap-2.5">
                         <label className="block"><span className="mb-1 block text-[14px] font-extrabold text-ink-500">Opens</span>
-                          <input type="time" value={d.open} onChange={(e) => setDays((prev) => prev.map((x, j) => (j === i && x ? { ...x, open: e.target.value || x.open } : x)))} className={fieldCls} aria-label={`${STORE_WEEKDAYS[i]} opens`} /></label>
+                          <TimePicker value={d.open} onValueChange={(__val) => setDays((prev) => prev.map((x, j) => (j === i && x ? { ...x, open: __val || x.open } : x)))} className={fieldCls} aria-label={`${STORE_WEEKDAYS[i]} opens`} /></label>
                         <label className="block"><span className="mb-1 block text-[14px] font-extrabold text-ink-500">Closes</span>
-                          <input type="time" value={d.close} onChange={(e) => setDays((prev) => prev.map((x, j) => (j === i && x ? { ...x, close: e.target.value || x.close } : x)))} className={fieldCls} aria-label={`${STORE_WEEKDAYS[i]} closes`} /></label>
+                          <TimePicker value={d.close} onValueChange={(__val) => setDays((prev) => prev.map((x, j) => (j === i && x ? { ...x, close: __val || x.close } : x)))} className={fieldCls} aria-label={`${STORE_WEEKDAYS[i]} closes`} /></label>
                       </div>
                     )}
                   </div>

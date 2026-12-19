@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { CURRICULUM_FRAMEWORKS, LESSON_CONTENT_TYPES, isAssessment, type CourseStudent, type LessonContentType, type StudioClass, type StudioCourseDetail, type StudioLesson, type StudioSchool } from "@peebee/shared";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { ArrowDown, ArrowUp, AudioLines, PenLine, BookOpenText, ClipboardCheck, Eye, EyeOff, GraduationCap, Layers, Pencil, Plus, Presentation, Radio, Trash2, Upload, Users, Video, type LucideIcon } from "lucide-react";
@@ -280,20 +281,14 @@ export default function CoursePage() {
               <label htmlFor="prereq" className="block text-base font-semibold text-ink-500">
                 Learners must finish this course first
               </label>
-              <select
-                id="prereq"
-                value={course.rules.prerequisiteCourseId ?? ""}
-                disabled={busy}
-                onChange={(e) => void run(() => api.studioSetCourseRules(id, { ...course.rules, prerequisiteCourseId: e.target.value || null }), "Rules saved.")}
-                className="w-full rounded-xl border border-[var(--border-faint)] text-lg text-ink"
-              >
+              <Select sizing="stretch" id="prereq" value={course.rules.prerequisiteCourseId ?? ""} disabled={busy} onValueChange={(__val) => void run(() => api.studioSetCourseRules(id, { ...course.rules, prerequisiteCourseId: __val || null }), "Rules saved.")} className="w-full rounded-xl border border-[var(--border-faint)] text-lg text-ink">
                 <option value="">None</option>
                 {course.prerequisiteOptions.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.title}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           )}
           {settings.certificatesEnabled && (
@@ -530,20 +525,14 @@ export default function CoursePage() {
                       {canBuild && editing.kind === "none" && (
                         <div className="flex shrink-0 flex-wrap justify-end gap-1">
                           {course.modules.length > 1 && (
-                            <select
-                              aria-label={`Move “${lesson.title}” to another section`}
-                              value=""
-                              disabled={busy}
-                              onChange={(e) => e.target.value && moveToSection(mod.id, lesson.id, e.target.value)}
-                              className="max-w-[7rem] rounded-lg border border-[var(--border-faint)] px-2 py-1 text-base text-ink-500"
-                            >
+                            <Select sizing="stretch" aria-label={`Move “${lesson.title}” to another section`} value="" disabled={busy} onValueChange={(__val) => __val && moveToSection(mod.id, lesson.id, __val)} className="max-w-[7rem] rounded-lg border border-[var(--border-faint)] px-2 py-1 text-base text-ink-500">
                               <option value="">Move to…</option>
                               {course.modules.filter((m) => m.id !== mod.id).map((m) => (
                                 <option key={m.id} value={m.id}>
                                   {m.title}
                                 </option>
                               ))}
-                            </select>
+                            </Select>
                           )}
                           <button type="button" aria-label={`Move “${lesson.title}” up`} disabled={li === 0 || busy} onClick={() => moveItem(mod.id, lesson.id, -1)} className="rounded-lg p-2 text-ink-500 hover:bg-[rgb(var(--surface-muted))] hover:text-ink disabled:opacity-30">
                             <ArrowUp className="h-4 w-4" />

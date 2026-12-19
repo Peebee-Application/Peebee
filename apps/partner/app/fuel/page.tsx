@@ -399,17 +399,13 @@ export default function PartnerFuelPage() {
               Car
             </label>
             {allVehicles.length > 0 ? (
-              <select
-                value={selectedVehiclePlate}
-                onChange={(e) => setSelectedVehiclePlate(e.target.value)}
-                className="min-h-14 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] px-3 text-lg font-bold text-ink outline-none"
-              >
+              <Select sizing="stretch" value={selectedVehiclePlate} onValueChange={(__val) => setSelectedVehiclePlate(__val)} className="min-h-14 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] px-3 text-lg font-bold text-ink outline-none">
                 {allVehicles.map((v) => (
                   <option key={v.id} value={v.plate}>
                     {v.plate} — {v.make ?? "Car"} {v.model ?? ""} ({v.category_name})
                   </option>
                 ))}
-              </select>
+              </Select>
             ) : (
               <div className="field-box flex items-center gap-2 p-3">
                 <CarFront className="h-4 w-4 text-gold" />

@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import type { LiveSessionSummary, StudioCourse, StudioSchool, TvDevice } from "@peebee/shared";
 import { Monitor, Play, Radio } from "lucide-react";
 import Link from "next/link";
@@ -152,26 +153,26 @@ export default function ClassroomPage() {
               <input id={`${id}-title`} required minLength={2} maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} className={controlCls} placeholder="e.g. Primary 4 Maths: Fractions" />
             </Field>
             <Field label="School" htmlFor={`${id}-school`}>
-              <select id={`${id}-school`} value={schoolId} onChange={(e) => setSchoolId(e.target.value)} className={controlCls}>
+              <Select sizing="stretch" id={`${id}-school`} value={schoolId} onValueChange={(__val) => setSchoolId(__val)} className={controlCls}>
                 {schools.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
             <Field label="Course (optional)" htmlFor={`${id}-course`} hint="Pick one to get a ready-made run sheet from its lessons">
-              <select id={`${id}-course`} value={courseId} onChange={(e) => setCourseId(e.target.value)} className={controlCls}>
+              <Select sizing="stretch" id={`${id}-course`} value={courseId} onValueChange={(__val) => setCourseId(__val)} className={controlCls}>
                 <option value="">No course, I'll build the run sheet</option>
                 {courses.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.title}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
             <Field label={allowed ? "TV screen" : "TV screen (Pro)"} htmlFor={`${id}-screen`} hint={!allowed ? "TV is a Pro feature. Your class can still run on students' phones." : devices.length === 0 ? "No screens connected yet. You can still run a phones-only class." : undefined}>
-              <select id={`${id}-screen`} value={screenId} disabled={!allowed} onChange={(e) => setScreenId(e.target.value)} className={controlCls}>
+              <Select sizing="stretch" id={`${id}-screen`} value={screenId} disabled={!allowed} onValueChange={(__val) => setScreenId(__val)} className={controlCls}>
                 <option value="">Phones only (no TV)</option>
                 {freeScreens.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -179,7 +180,7 @@ export default function ClassroomPage() {
                     {d.online ? "" : " (offline)"}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
             {courseId && (
               <label className="flex items-center gap-2 self-end pb-2 text-lg font-semibold text-ink">

@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@peebee/shared/date-time-picker";
 import { hasPermission } from "@peebee/shared";
 import { AlertCircle } from "lucide-react";
 import { useSearchParams } from "next/navigation";
@@ -301,7 +302,7 @@ function RatesTab({ canManage }: { canManage: boolean }) {
       {canManage && (
         <form onSubmit={add} className="space-y-3">
           <p className="text-sm font-bold text-ink">Add a rate</p>
-          <Field id="rt-from" label="Starts on" hint="A rate applies from this date until a newer one starts. Old rates are kept for the record."><input id="rt-from" type="date" required value={from} onChange={(e) => setFrom(e.target.value)} className="w-full text-sm text-ink outline-none" /></Field>
+          <Field id="rt-from" label="Starts on" hint="A rate applies from this date until a newer one starts. Old rates are kept for the record."><DatePicker id="rt-from" required value={from} onValueChange={(__val) => setFrom(__val)} className="w-full text-sm text-ink outline-none" /></Field>
           <Field id="rt-rate" label="UGX per 1,000 points"><input id="rt-rate" type="number" min={0} step={100} required value={rate} onChange={(e) => setRate(Number(e.target.value))} className="w-full text-sm text-ink outline-none" /></Field>
           <Field id="rt-note" label="Note (optional)"><input id="rt-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} className="w-full text-sm text-ink outline-none" /></Field>
           {err && <p className="text-xs text-red-600">{err}</p>}

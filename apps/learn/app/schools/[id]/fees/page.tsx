@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@peebee/shared/date-time-picker";
 import type { FeeInvoice, StudioSchool } from "@peebee/shared";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { Plus, Receipt } from "lucide-react";
@@ -135,7 +136,7 @@ export default function FeesPage() {
               <input id={`${fid}-amount`} required type="number" min={1} step={1} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} className={controlCls} />
             </Field>
             <Field label="Due date (optional)" htmlFor={`${fid}-due`}>
-              <input id={`${fid}-due`} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={controlCls} />
+              <DatePicker id={`${fid}-due`} value={dueDate} onValueChange={(__val) => setDueDate(__val)} className={controlCls} />
             </Field>
           </div>
           {formError && <Notice tone="error">{formError}</Notice>}

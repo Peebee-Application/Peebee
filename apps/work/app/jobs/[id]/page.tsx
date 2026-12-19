@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { providerHosted } from "@peebee/shared/provider-path";
 import {
   DEFAULT_TRADE_BLUEPRINTS,
@@ -313,10 +314,10 @@ export default function JobPage() {
       {owner && staff.length > 0 && ["assigned", "booked"].includes(job.status) && (
         <section className="pv-card pv-card--pad pv-card--stack">
           <Field label="Assign to a team member">
-            <select defaultValue="" disabled={busy} onChange={(e) => e.target.value && run(() => api.workAssignWorker(job.id, e.target.value))}>
+            <Select sizing="stretch" defaultValue="" disabled={busy} onValueChange={(__val) => __val && run(() => api.workAssignWorker(job.id, __val))}>
               <option value="" disabled>Choose…</option>
               {staff.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
-            </select>
+            </Select>
           </Field>
         </section>
       )}
@@ -345,15 +346,11 @@ export default function JobPage() {
                     <div key={idx} className="wk-line">
                       <div className="wk-line-top">
                         <label className="pv-field-box wk-select">
-                          <select
-                            value={line.kind}
-                            onChange={(e) => setLines(lines.map((l, i) => (i === idx ? { ...l, kind: e.target.value as WorkQuoteItemKind } : l)))}
-                            aria-label="Line type"
-                          >
+                          <Select sizing="stretch" value={line.kind} onValueChange={(__val) => setLines(lines.map((l, i) => (i === idx ? { ...l, kind: __val as WorkQuoteItemKind } : l)))} aria-label="Line type">
                             <option value="labour">Labour</option>
                             <option value="parts">Parts</option>
                             <option value="fee">Call-out / Fee</option>
-                          </select>
+                          </Select>
                           <ChevronDown className="h-4 w-4" aria-hidden />
                         </label>
                         {lines.length > 1 ? (
@@ -556,14 +553,10 @@ export default function JobPage() {
                   {revLines.map((rl, idx) => (
                     <div key={idx} className="wk-line">
                       <label className="pv-field-box wk-select" style={{ alignSelf: "flex-start" }}>
-                        <select
-                          value={rl.kind}
-                          onChange={(e) => setRevLines(revLines.map((x, i) => (i === idx ? { ...x, kind: e.target.value as WorkQuoteItemKind } : x)))}
-                          aria-label="Line type"
-                        >
+                        <Select sizing="stretch" value={rl.kind} onValueChange={(__val) => setRevLines(revLines.map((x, i) => (i === idx ? { ...x, kind: __val as WorkQuoteItemKind } : x)))} aria-label="Line type">
                           <option value="parts">Parts</option>
                           <option value="labour">Labour</option>
-                        </select>
+                        </Select>
                         <ChevronDown className="h-4 w-4" aria-hidden />
                       </label>
                       <Field label="Item" className="sm">

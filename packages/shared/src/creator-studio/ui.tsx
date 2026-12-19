@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { DatePicker, DateTimePicker, TimePicker } from "../DateTimePicker";
 
 /** Building blocks for the Creator Studio. Fields are one solid colour edge to edge (the `field-box` rule). */
 export function Card({ title, hint, children, className = "" }: { title?: string; hint?: string; children: ReactNode; className?: string }) {
@@ -13,12 +14,19 @@ export function Card({ title, hint, children, className = "" }: { title?: string
 }
 
 export function TextField({ id, label, hint, value, onChange, type = "text", ...rest }: { id: string; label: string; hint?: string; value: string | number; onChange: (v: string) => void; type?: string } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "onChange" | "value" | "id" | "type">) {
+  const picker =
+    type === "date" ? <DatePicker id={id} value={String(value)} onValueChange={onChange} min={rest.min ? String(rest.min) : undefined} max={rest.max ? String(rest.max) : undefined} required={rest.required} disabled={rest.disabled} aria-label={label} className="mt-1 min-h-12 rounded-2xl px-4 text-base font-normal" /> :
+    type === "time" ? <TimePicker id={id} value={String(value)} onValueChange={onChange} required={rest.required} disabled={rest.disabled} aria-label={label} className="mt-1 min-h-12 rounded-2xl px-4 text-base font-normal" /> :
+    type === "datetime-local" ? <DateTimePicker id={id} value={String(value)} onValueChange={onChange} min={rest.min ? String(rest.min) : undefined} max={rest.max ? String(rest.max) : undefined} required={rest.required} disabled={rest.disabled} aria-label={label} className="mt-1 min-h-12 rounded-2xl px-4 text-base font-normal" /> :
+    null;
   return (
     <label htmlFor={id} className="block text-xs font-bold text-ink-500">
       {label}
-      <span className="field-box border border-[var(--border-faint)] mt-1 flex items-center rounded-2xl px-4">
-        <input id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} className="h-12 w-full text-base font-normal text-ink outline-none" {...rest} />
-      </span>
+      {picker ?? (
+        <span className="field-box border border-[var(--border-faint)] mt-1 flex items-center rounded-2xl px-4">
+          <input id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} className="h-12 w-full text-base font-normal text-ink outline-none" {...rest} />
+        </span>
+      )}
       {hint && <span className="mt-1 block text-[11px] font-normal text-ink-500">{hint}</span>}
     </label>
   );

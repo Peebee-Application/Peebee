@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@peebee/shared/date-time-picker";
 import { ExistingDigitalPurchases } from "../../components/store/ExistingDigitalPurchases";
 import { LearningCreatorLink } from "@peebee/shared/learning-creator-link";
 import { SectionContentEditor } from "../../components/SectionContentEditor";
@@ -2141,12 +2142,7 @@ export default function MerchantProStorePage() {
 
                 <div>
                   <label htmlFor="store-field-20" className="text-xs font-semibold text-ink-500">Ends on (optional)</label>
-                  <input id="store-field-20"
-                    type="date"
-                    value={discExpires}
-                    onChange={(e) => setDiscExpires(e.target.value)}
-                    className="mt-1 w-full rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] px-3 py-2.5 text-xs text-ink"
-                  />
+                  <DatePicker id="store-field-20" value={discExpires} onValueChange={(__val) => setDiscExpires(__val)} className="mt-1 w-full rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] px-3 py-2.5 text-xs text-ink" />
                 </div>
 
                 <button
@@ -2709,16 +2705,12 @@ export default function MerchantProStorePage() {
                     </div>
                     <div>
                       <label htmlFor="store-field-30" className="block text-[11px] font-bold uppercase text-ink-500 mb-1">Product Kind</label>
-                      <select id="store-field-30"
-                        value={digKind}
-                        onChange={(e) => setDigKind(e.target.value as any)}
-                        className="w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] p-2.5 text-xs text-ink font-semibold"
-                      >
+                      <Select sizing="stretch" id="store-field-30" value={digKind} onValueChange={(__val) => setDigKind(__val as any)} className="w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] p-2.5 text-xs text-ink font-semibold">
                         <option value="download">File Download (PDF, ZIP, EPUB)</option>
                         <option value="license_key">Software License Key / Serial Code</option>
                         <option value="template">Spreadsheet / Design Template</option>
                         <option value="service">Digital Consultation / Coaching Session</option>
-                      </select>
+                      </Select>
                     </div>
                   </div>
 
@@ -3092,17 +3084,13 @@ export default function MerchantProStorePage() {
                     </div>
                     <div>
                       <label htmlFor="store-field-42" className="block text-[11px] font-bold uppercase text-ink-500 mb-1">Peebee Learn Stream</label>
-                      <select id="store-field-42"
-                        value={courseStream}
-                        onChange={(e) => setCourseStream(e.target.value as any)}
-                        className="w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] p-2.5 text-xs text-ink font-semibold"
-                      >
+                      <Select sizing="stretch" id="store-field-42" value={courseStream} onValueChange={(__val) => setCourseStream(__val as any)} className="w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] p-2.5 text-xs text-ink font-semibold">
                         <option value="skills">Skills & Vocational Mastery</option>
                         <option value="academy">Academy & High School Level</option>
                         <option value="compass">Compass Professional Career</option>
                         <option value="foundations">Foundations & Primary</option>
                         <option value="sprouts">Sprouts Early Learning</option>
-                      </select>
+                      </Select>
                     </div>
                   </div>
 
@@ -3339,19 +3327,14 @@ export default function MerchantProStorePage() {
                     <form onSubmit={handleEnrollStudent} className="space-y-3">
                       <div>
                         <label htmlFor="store-field-46" className="block text-[11px] font-bold uppercase text-ink-500 mb-1">Select Masterclass</label>
-                        <select id="store-field-46"
-                          required
-                          value={enrollCourseId}
-                          onChange={(e) => setEnrollCourseId(e.target.value)}
-                          className="w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] p-2.5 text-xs text-ink font-semibold"
-                        >
+                        <Select sizing="stretch" id="store-field-46" required value={enrollCourseId} onValueChange={(__val) => setEnrollCourseId(__val)} className="w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] p-2.5 text-xs text-ink font-semibold">
                           <option value="">Choose a course...</option>
                           {lmsCourses.map((c) => (
                             <option key={c.id} value={c.id}>
                               {c.title} ({ugx(c.price_ugx)})
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
 
                       <div>
@@ -3626,34 +3609,26 @@ export default function MerchantProStorePage() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       <div>
                         <label htmlFor="store-field-54" className="block text-[11px] font-bold text-ink-500 mb-1">Select Supplier</label>
-                        <select id="store-field-54"
-                          value={poSupplierId}
-                          onChange={(e) => setPoSupplierId(e.target.value)}
-                          className="w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 py-2 text-xs text-ink"
-                        >
+                        <Select sizing="stretch" id="store-field-54" value={poSupplierId} onValueChange={(__val) => setPoSupplierId(__val)} className="w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 py-2 text-xs text-ink">
                           <option value="">Direct Wholesaler / Unlisted</option>
                           {suppliers.map((s) => (
                             <option key={s.id} value={s.id}>
                               {s.name} {s.contact_person ? `(${s.contact_person})` : ""}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
 
                       <div>
                         <label htmlFor="store-field-55" className="block text-[11px] font-bold text-ink-500 mb-1">Destination Receiving Outlet</label>
-                        <select id="store-field-55"
-                          value={poOutletId}
-                          onChange={(e) => setPoOutletId(e.target.value)}
-                          className="w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 py-2 text-xs text-ink"
-                        >
+                        <Select sizing="stretch" id="store-field-55" value={poOutletId} onValueChange={(__val) => setPoOutletId(__val)} className="w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 py-2 text-xs text-ink">
                           <option value="">Master Central Warehouse</option>
                           {outlets.map((o) => (
                             <option key={o.id} value={o.id}>
                               {o.name} ({o.address || "Branch"})
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
                     </div>
 
@@ -3676,27 +3651,23 @@ export default function MerchantProStorePage() {
 
                       {poItems.map((it, idx) => (
                         <div key={idx} className="flex items-center gap-2 bg-[rgb(var(--surface-card))] p-2 rounded-xl text-xs">
-                          <select
-                            value={it.productId}
-                            onChange={(e) => {
-                              const found = products.find((p) => p.id === e.target.value);
+                          <Select sizing="stretch" value={it.productId} onValueChange={(__val) => {
+                              const found = products.find((p) => p.id === __val);
                               const updated = [...poItems];
                               updated[idx] = {
                                 ...updated[idx],
-                                productId: e.target.value,
+                                productId: __val,
                                 title: found?.title || "Product",
                                 unitCost: found ? Math.round(found.price * 0.7) : updated[idx].unitCost,
                               };
                               setPoItems(updated);
-                            }}
-                            className="flex-1 rounded-lg border border-[var(--border-faint)] bg-transparent px-2 py-1 text-xs text-ink"
-                          >
+                            }} className="flex-1 rounded-lg border border-[var(--border-faint)] bg-transparent px-2 py-1 text-xs text-ink">
                             {products.map((p) => (
                               <option key={p.id} value={p.id}>
                                 {p.title} (Stock: {p.inventory_quantity})
                               </option>
                             ))}
-                          </select>
+                          </Select>
 
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-ink-500">Qty:</span>
@@ -3997,26 +3968,22 @@ export default function MerchantProStorePage() {
 
                       {bundleItems.map((it, idx) => (
                         <div key={idx} className="flex items-center gap-2 bg-[rgb(var(--surface-card))] p-2 rounded-xl text-xs">
-                          <select
-                            value={it.productId}
-                            onChange={(e) => {
-                              const found = products.find((p) => p.id === e.target.value);
+                          <Select sizing="stretch" value={it.productId} onValueChange={(__val) => {
+                              const found = products.find((p) => p.id === __val);
                               const updated = [...bundleItems];
                               updated[idx] = {
                                 ...updated[idx],
-                                productId: e.target.value,
+                                productId: __val,
                                 title: found?.title || "Product",
                               };
                               setBundleItems(updated);
-                            }}
-                            className="flex-1 rounded-lg border border-[var(--border-faint)] bg-transparent px-2 py-1 text-xs text-ink"
-                          >
+                            }} className="flex-1 rounded-lg border border-[var(--border-faint)] bg-transparent px-2 py-1 text-xs text-ink">
                             {products.map((p) => (
                               <option key={p.id} value={p.id}>
                                 {p.title} ({ugx(p.price)})
                               </option>
                             ))}
-                          </select>
+                          </Select>
 
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-ink-500">Qty:</span>
@@ -4556,10 +4523,8 @@ export default function MerchantProStorePage() {
                     </div>
                     <div>
                       <label htmlFor="store-field-66" className="text-xs font-semibold text-ink-500">Alert Type</label>
-                      <select id="store-field-66"
-                        value={smsMessageType}
-                        onChange={(e) => {
-                          const val = e.target.value as any;
+                      <Select sizing="stretch" id="store-field-66" value={smsMessageType} onValueChange={(__val) => {
+                          const val = __val as any;
                           setSmsMessageType(val);
                           if (val === "pos_receipt") {
                             setSmsBody(`Thank you for shopping at ${store?.name || "our store"}! Your digital POS receipt code is #POS-0892. Amount: UGX 48,925. View receipt: https://${store?.slug || "store"}.peebee.online/receipts/0892`);
@@ -4568,14 +4533,12 @@ export default function MerchantProStorePage() {
                           } else if (val === "dispatch_alert") {
                             setSmsBody(`Peebee Dispatch Alert: Boda rider is en route with your package from ${store?.name || "our store"}. Keep your phone nearby.`);
                           }
-                        }}
-                        className="mt-1 w-full rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] px-3 py-2 text-xs font-bold text-ink"
-                      >
+                        }} className="mt-1 w-full rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] px-3 py-2 text-xs font-bold text-ink">
                         <option value="pos_receipt">Digital POS Receipt</option>
                         <option value="order_confirmation">Storefront Order Confirmation</option>
                         <option value="dispatch_alert">Boda Delivery Dispatch Alert</option>
                         <option value="abandoned_cart">Abandoned Cart SMS Recovery</option>
-                      </select>
+                      </Select>
                     </div>
                   </div>
 

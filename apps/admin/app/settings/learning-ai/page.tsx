@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { ArrowRight, BookOpen, CheckCircle2, KeyRound, Languages, Loader2, Save, ShieldCheck, Sparkles, Trash2, Zap } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -297,17 +298,13 @@ export default function LearningAiSettingsPage() {
                         <span className="text-[11px] font-bold uppercase tracking-wider text-ink-500">
                           Active AI Model
                         </span>
-                        <select
-                          value={current.provider}
-                          onChange={(e) => updateObjective(obj.id, { provider: e.target.value })}
-                          className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink"
-                        >
+                        <Select sizing="stretch" value={current.provider} onValueChange={(__val) => updateObjective(obj.id, { provider: __val })} className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink">
                           {options.map((opt) => (
                             <option key={opt.value} value={opt.value}>
                               {opt.label}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </label>
                     </div>
 
@@ -316,18 +313,14 @@ export default function LearningAiSettingsPage() {
                         <span className="text-[11px] font-bold uppercase tracking-wider text-ink-500">
                           Active Language
                         </span>
-                        <select
-                          value={current.language}
-                          onChange={(e) => updateObjective(obj.id, { language: e.target.value })}
-                          className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink"
-                        >
+                        <Select sizing="stretch" value={current.language} onValueChange={(__val) => updateObjective(obj.id, { language: __val })} className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink">
                           <option value="auto">Auto (Match learner)</option>
                           {data.catalog.allLanguages.map((lang) => (
                             <option key={lang} value={lang}>
                               {lang}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </label>
                     </div>
                   </div>

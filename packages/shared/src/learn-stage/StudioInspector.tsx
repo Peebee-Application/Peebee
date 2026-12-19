@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from 'react';
+import { Select } from '../Select';
 import {
   AlertTriangle,
   Crosshair,
@@ -1282,11 +1283,12 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                         <label className="text-[10px] text-slate-500 block mb-0.5">
                           Highlight Card
                         </label>
-                        <select
+                        <Select
+                          aria-label="Highlight Card"
+                          sizing="stretch"
                           value={cue.highlightIndex === null ? 'none' : String(cue.highlightIndex)}
-                          onChange={(e) => {
-                            const val =
-                              e.target.value === 'none' ? null : Number(e.target.value);
+                          onValueChange={(next) => {
+                            const val = next === 'none' ? null : Number(next);
                             onUpdateSlide((prev) => ({
                               ...prev,
                               captions: prev.captions.map((c) =>
@@ -1294,7 +1296,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                               ),
                             }));
                           }}
-                          className="w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
+                          className="min-h-9 rounded-lg px-2 py-1 text-[11px]"
                         >
                           <option value="none">None (Overview)</option>
                           {activeItems.map((it, idx) => (
@@ -1302,7 +1304,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                               Card 0{idx + 1} · {it.title.slice(0, 18)}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
 
                       <div>

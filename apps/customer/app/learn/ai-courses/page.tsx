@@ -157,7 +157,7 @@ export default function AiCoursesArchivePage() {
             <ChevronLeft className="h-5 w-5" />
           </Link>
           <div className="min-w-0">
-            <h1 className="truncate text-xl font-black text-ink">AI Courses</h1>
+            <h1 className="page-title">AI Courses</h1>
             <p className="text-xs text-ink-500">Your archive &amp; global community library</p>
           </div>
         </div>

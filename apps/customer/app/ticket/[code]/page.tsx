@@ -45,7 +45,7 @@ export default function TicketCodePage() {
             <Bus className="mx-auto h-9 w-9 text-gold" aria-hidden />
             <p className="text-xs font-bold uppercase tracking-wide text-ink-500">Taxipress ticket</p>
             <p className="font-mono text-4xl font-black tracking-widest text-ink">{ticket.code}</p>
-            <h1 className="text-2xl font-black text-ink">{taxipressTown(ticket.route.fromName)} → {taxipressTown(ticket.route.toName)}</h1>
+            <h1 className="page-title">{taxipressTown(ticket.route.fromName)} → {taxipressTown(ticket.route.toName)}</h1>
             <p className="text-base font-bold text-gold" role="status">{STATE[ticket.status]}</p>
           </section>
           <section className="home-card space-y-3 border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-6 text-base">
@@ -67,7 +67,7 @@ export default function TicketCodePage() {
       ) : (
         <section className="home-card space-y-2 border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-6 text-center">
           <TicketX className="mx-auto h-9 w-9 text-ink-500" aria-hidden />
-          <h1 className="text-xl font-black text-ink">Ticket not found</h1>
+          <h1 className="page-title">Ticket not found</h1>
           <p className="text-sm text-ink-500" role="alert">{error || "Ask the booker for a current secure ticket link."}</p>
         </section>
       )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@peebee/shared/date-time-picker";
 import { MONEY_MODULES, MONEY_MODULE_LABEL, hasPermission, type MoneyFlowConfig, type MoneyModule, type Waterfall } from "@peebee/shared";
 import { useEffect, useMemo, useState } from "react";
 import { Card, Field, Grid, NumberField, Notice, Pill, SelectField, TextField, Toggle, ugx } from "../../components/offers/fields";
@@ -98,7 +99,7 @@ export default function MoneyFlowPage() {
                     {r.type !== "percent" && <NumberField label="Fixed amount" suffix="UGX" value={r.flat} onChange={(v) => set({ flat: v })} />}
                     <NumberField label="At least" suffix="UGX" value={r.min} onChange={(v) => set({ min: v })} hint="0 = none" />
                     <NumberField label="At most" suffix="UGX" value={r.max} onChange={(v) => set({ max: v })} hint="0 = none" />
-                    <Field label="Rate in force from"><input type="date" value={r.effectiveFrom} onChange={(e) => set({ effectiveFrom: e.target.value })} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" /></Field>
+                    <Field label="Rate in force from"><DatePicker value={r.effectiveFrom} onValueChange={(__val) => set({ effectiveFrom: __val })} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" /></Field>
                   </Grid>
                   <button type="button" className="text-xs font-semibold text-red-600" onClick={() => setCfg({ ...cfg, providerFees: cfg.providerFees.filter((_, j) => j !== i) })}>Remove this rate</button>
                 </div>
@@ -152,7 +153,7 @@ export default function MoneyFlowPage() {
                   <Grid cols={3}>
                     <TextField label="Name" value={t.name} onChange={(v) => set({ name: v })} maxLength={80} />
                     <NumberField label="Rate" suffix="%" value={t.percent} onChange={(v) => set({ percent: v })} max={100} step={0.01} />
-                    <Field label="In force from"><input type="date" value={t.effectiveFrom} onChange={(e) => set({ effectiveFrom: e.target.value })} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" /></Field>
+                    <Field label="In force from"><DatePicker value={t.effectiveFrom} onValueChange={(__val) => set({ effectiveFrom: __val })} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" /></Field>
                   </Grid>
                   <Grid>
                     <SelectField label="Charged on" value={t.appliesTo} onChange={(v) => set({ appliesTo: v })} options={[{ value: "commission", label: "Peebee's commission" }, { value: "gateway_fee", label: "The gateway's fee" }, { value: "gross", label: "The whole payment" }, { value: "provider_payout", label: "The rider's or merchant's share" }]} />
