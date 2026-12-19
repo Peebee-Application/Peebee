@@ -228,7 +228,7 @@ export function mapCourseSummary(row: Row): LearnStudioCourseSummary {
     sourceExplorationId: row.source_exploration_id ? String(row.source_exploration_id) : null,
     authorByline: row.author_byline
       ? String(row.author_byline)
-      : String(row.origin_mode || "") === "admin"
+      : isPeebeeAuthoredCourseRow(row) || String(row.origin_mode || "") === "admin"
         ? "Course by Peebee"
         : String(row.creator_name || "Peebee Creator"),
     reviewStatus: (row.review_status as CourseReviewStatus) || "not_required",
@@ -336,7 +336,7 @@ export async function getCourseDetail(
 
   const entitlement = await hasCourseEntitlement(courseRow, viewerUserId, isAdmin);
   const isFreeCourse =
-    String(courseRow.origin_mode || "explorer") === "explorer" ||
+    (!isPeebee && String(courseRow.origin_mode || "explorer") === "explorer") ||
     String(courseRow.monetization_type) === "free" ||
     String(courseRow.monetization_type) === "certificate_paid" ||
     Number(courseRow.price_amount) <= 0;
@@ -734,7 +734,9 @@ export async function processLearnCheckout(input: {
   if (creatorId === input.buyerId) {
     throw new LearnStudioError(400, "self_purchase", "You are already the creator of this course.");
   }
-  if (String(course.origin_mode || "explorer") === "explorer") {
+  const isPeebeeCourse = isPeebeeAuthoredCourseRow(course);
+  const effectiveOrigin = isPeebeeCourse ? "admin" : String(course.origin_mode || "explorer");
+  if (effectiveOrigin === "explorer") {
     throw new LearnStudioError(
       403,
       "explorer_cannot_monetize",
@@ -751,10 +753,11 @@ export async function processLearnCheckout(input: {
   if (String(course.visibility) === "private") {
     throw new LearnStudioError(403, "course_private", "This course is not available for purchase.");
   }
-  if (
-    String(course.origin_mode) !== "explorer" &&
-    String(course.review_status || "draft") !== "approved"
-  ) {
+  const isApproved =
+    String(course.review_status || "draft") === "approved" ||
+    Boolean(course.approved_by_admin_id) ||
+    Boolean(course.approved_at);
+  if (effectiveOrigin !== "explorer" && !isApproved) {
     throw new LearnStudioError(
       403,
       "course_not_approved",

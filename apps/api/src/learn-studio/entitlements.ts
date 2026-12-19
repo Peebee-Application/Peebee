@@ -245,8 +245,9 @@ export async function hasCourseEntitlement(courseRow: Row, userId: string | null
   );
   const isVerifiedBuyer = Boolean(tx);
 
+  const isPeebeeAuthored = Number(courseRow.is_peebee_authored ?? 0) === 1 || String(courseRow.slug || "").startsWith("seed-");
   const isFreeCourse =
-    String(courseRow.origin_mode || "explorer") === "explorer" ||
+    (!isPeebeeAuthored && String(courseRow.origin_mode || "explorer") === "explorer") ||
     String(courseRow.monetization_type || "free") === "free" ||
     String(courseRow.monetization_type || "free") === "certificate_paid" ||
     Number(courseRow.price_amount ?? 0) <= 0;
