@@ -15,7 +15,8 @@ import {
   type Area,
 } from "../../lib/home-sky";
 import { KAMPALA_DEFAULT_COORDINATES as defaultArea } from "../../lib/location";
-import { DEFAULT_HOME_CITIES, validHomeCities } from "@peebee/shared";
+import { isCustomerUiPractice } from "../../lib/practice/mode";
+import { DEFAULT_HOME_CITIES, isPracticeMode, validHomeCities } from "@peebee/shared";
 import {
   getCustomerSettingsSnapshot,
   subscribeCustomerSettings,
@@ -98,7 +99,7 @@ export function HomeSky({
         a = stored();
       setArea(a);
       tick(Date.now());
-      if (!a) {
+      if (!a || isCustomerUiPractice() || isPracticeMode()) {
         setReport(undefined);
         return;
       }

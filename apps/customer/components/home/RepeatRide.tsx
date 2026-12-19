@@ -1,4 +1,5 @@
 "use client";
+import { customerDocumentUrl } from "../../lib/practice/mode";
 import { useEffect, useRef, useState } from "react";
 import type {
   HomeHistoryEntry,
@@ -155,7 +156,7 @@ export function RepeatRide({
           </p>
           <a
             className="ph-primary"
-            href="/ride?repeat=1"
+            href={customerDocumentUrl("/ride?repeat=1")}
             onClick={() => {
               countRide(scope, "taps");
               try {

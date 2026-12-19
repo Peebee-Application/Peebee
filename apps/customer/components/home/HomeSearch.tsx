@@ -14,7 +14,7 @@ import {
   getCustomerSettingsSnapshot,
   subscribeCustomerSettings,
 } from "../../lib/api";
-import { isCustomerUiPractice } from "../../lib/practice/mode";
+import { customerDocumentUrl, isCustomerUiPractice } from "../../lib/practice/mode";
 import {
   resolveHomeMenu,
   isPracticeMode,
@@ -248,7 +248,7 @@ function Panel({
                 return (
                   <a
                     key={s.id}
-                    href={href}
+                    href={customerDocumentUrl(href)}
                     onClick={() => {
                       history.replaceState(
                         {
