@@ -608,7 +608,7 @@ function LearnHome() {
             </button>
           </section>
 
-          {(aiCreatedCourses.length > 0 || aiEnrolledCourses.length > 0) && (
+          {aiCreatedCourses.length > 0 || aiEnrolledCourses.length > 0 ? (
             <section className="ln-section">
               <SharedMyCoursesLibrary
                 api={api}
@@ -622,6 +622,27 @@ function LearnHome() {
                 maxItems={5}
                 seeAllHref="/learn/ai-courses"
               />
+            </section>
+          ) : (
+            <section className="ln-section">
+              <div className="ln-section-head">
+                <h2>AI Courses</h2>
+                <Link href="/learn/ai-courses" className="ln-see-all">
+                  Browse library
+                </Link>
+              </div>
+              <Link
+                href="/learn/ai-courses"
+                className="flex items-center justify-between gap-3 rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 shadow-sm transition hover:border-gold"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-base font-extrabold text-ink">Global AI Course Library</p>
+                  <p className="text-xs text-ink-500">
+                    Study public AI courses created and shared by other Peebee learners.
+                  </p>
+                </div>
+                <ArrowRight className="h-5 w-5 shrink-0 text-gold" aria-hidden />
+              </Link>
             </section>
           )}
 
