@@ -1,4 +1,5 @@
 import {
+  PEEBEE_PUBLIC_AUTHOR_LABEL,
   detectMobileMoneyNetwork,
   mobileMoneyNetworkLabel,
   normalizeUgandaMsisdn,
@@ -21,8 +22,9 @@ import {
 import type { InArgs } from "@libsql/client/web";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
-import { tablesExist } from "../lib/schema.js";
+import { hasColumn, tablesExist } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
+import { activeSubscription } from "../education/sales.js";
 import { getLearnStudioOptions, type LearnStudioResolvedConfig } from "./ai/config.js";
 
 type Row = Record<string, unknown>;
@@ -152,12 +154,28 @@ function safeJsonParse<T>(raw: unknown, fallback: T): T {
   }
 }
 
+export function isPeebeeAuthoredCourseRow(row: Row): boolean {
+  if (Number(row.is_peebee_authored ?? 0) === 1) return true;
+  if (typeof row.slug === "string" && row.slug.startsWith("seed-")) return true;
+  return false;
+}
+
+export function resolvePublicCreatorName(row: Row): string {
+  if (isPeebeeAuthoredCourseRow(row)) return PEEBEE_PUBLIC_AUTHOR_LABEL;
+  return String(row.creator_name || "Peebee Creator");
+}
+
 export function mapCourseSummary(row: Row): LearnStudioCourseSummary {
+  const isPeebee = isPeebeeAuthoredCourseRow(row);
   return {
     id: String(row.id),
-    creatorId: String(row.creator_id),
-    creatorName: String(row.creator_name || "Peebee Creator"),
-    creatorHasVoiceClone: Boolean(row.creator_voice_sample_url),
+    creatorId: isPeebee ? "peebee" : String(row.creator_id),
+    creatorName: resolvePublicCreatorName(row),
+    isPeebeeAuthored: isPeebee,
+    schoolId: row.school_id ? String(row.school_id) : null,
+    ...(row.school_name !== undefined ? { schoolName: row.school_name ? String(row.school_name) : null } : {}),
+    ...(row.school_slug !== undefined ? { schoolSlug: row.school_slug ? String(row.school_slug) : null } : {}),
+    creatorHasVoiceClone: isPeebee ? false : Boolean(row.creator_voice_sample_url),
     title: String(row.title),
     slug: String(row.slug),
     promptTopic: String(row.prompt_topic),
@@ -212,16 +230,42 @@ export function mapCertificate(row: Row): LearnStudioCertificate {
   };
 }
 
-export async function getCourseDetail(courseIdOrSlug: string, viewerUserId: string | null, bySlug = false): Promise<LearnStudioCourseDetail> {
+export async function getActiveSchoolPassForCourse(
+  userId: string | null,
+  schoolId: string | null,
+): Promise<{ id: string; startedAt: string; expiresAt: string } | null> {
+  if (!userId || !schoolId) return null;
+  const school = await oneRow("SELECT id, status FROM edu_schools WHERE id = ? LIMIT 1", [schoolId]).catch(() => null);
+  if (!school || String(school.status) !== "active") return null;
+  return activeSubscription(userId, schoolId);
+}
+
+export async function getCourseDetail(
+  courseIdOrSlug: string,
+  viewerUserId: string | null,
+  bySlug = false,
+  viewerRole: string | null = null,
+): Promise<LearnStudioCourseDetail> {
   const where = bySlug ? "c.slug = ?" : "c.id = ?";
+  const hasSchoolCol = await hasColumn("learn_courses", "school_id");
   const courseRow = await oneRow(
-    `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
-      (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,
-      (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id) AS lesson_count
-     FROM learn_courses c
-     JOIN learn_users u ON u.id = c.creator_id
-     WHERE ${where}
-     LIMIT 1`,
+    hasSchoolCol
+      ? `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
+          s.name AS school_name, s.slug AS school_slug,
+          (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,
+          (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id) AS lesson_count
+         FROM learn_courses c
+         JOIN learn_users u ON u.id = c.creator_id
+         LEFT JOIN edu_schools s ON s.id = c.school_id
+         WHERE ${where}
+         LIMIT 1`
+      : `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
+          (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,
+          (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id) AS lesson_count
+         FROM learn_courses c
+         JOIN learn_users u ON u.id = c.creator_id
+         WHERE ${where}
+         LIMIT 1`,
     [courseIdOrSlug],
   );
   if (!courseRow) {
@@ -229,7 +273,9 @@ export async function getCourseDetail(courseIdOrSlug: string, viewerUserId: stri
   }
 
   const courseId = String(courseRow.id);
-  const isOwner = Boolean(viewerUserId && viewerUserId === String(courseRow.creator_id));
+  const isPeebee = isPeebeeAuthoredCourseRow(courseRow);
+  const isAdminPreview = viewerRole === "admin" && isPeebee;
+  const isOwner = Boolean(viewerUserId && viewerUserId === String(courseRow.creator_id)) || isAdminPreview;
 
   if (String(courseRow.visibility) === "private" && !isOwner) {
     throw new LearnStudioError(404, "course_not_found", "This course is private.");
@@ -242,12 +288,21 @@ export async function getCourseDetail(courseIdOrSlug: string, viewerUserId: stri
     ? await oneRow("SELECT * FROM learn_enrollments WHERE user_id = ? AND course_id = ?", [viewerUserId, courseId])
     : null;
 
+  const isPublishedPublic = String(courseRow.status) === "published" && String(courseRow.visibility) === "public";
+  const courseSchoolId = courseRow.school_id ? String(courseRow.school_id) : null;
+  const schoolPass =
+    viewerUserId && courseSchoolId && isPublishedPublic
+      ? await getActiveSchoolPassForCourse(viewerUserId, courseSchoolId)
+      : null;
+
   const isFreeCourse =
     String(courseRow.monetization_type) === "free" ||
     String(courseRow.monetization_type) === "certificate_paid" ||
     Number(courseRow.price_amount) <= 0;
-  const hasPaidCourse = isOwner || isFreeCourse || Boolean(enrollment && Number(enrollment.has_paid_course) === 1);
-  const hasAccess = isOwner || (Boolean(enrollment) && hasPaidCourse);
+  const hasIndividuallyPurchased = Boolean(enrollment && Number(enrollment.has_paid_course) === 1);
+  const accessViaSchoolPass = Boolean(schoolPass);
+  const hasPaidCourse = isOwner || isFreeCourse || hasIndividuallyPurchased || accessViaSchoolPass;
+  const hasAccess = isOwner || accessViaSchoolPass || (Boolean(enrollment) && (isFreeCourse || hasIndividuallyPurchased));
   const hasPaidCertificate =
     isOwner ||
     String(courseRow.monetization_type) !== "certificate_paid" ||
@@ -410,6 +465,8 @@ export async function getCourseDetail(courseIdOrSlug: string, viewerUserId: stri
     ...summary,
     isOwner,
     hasAccess,
+    accessViaSchoolPass,
+    schoolPassExpiresAt: schoolPass?.expiresAt ?? null,
     canClaimCertificate: hasPaidCertificate,
     modules,
     finalExam,
@@ -438,16 +495,20 @@ export async function issueCertificateForEnrollment(input: {
     return mapCertificate(existing);
   }
 
+  const hasPeebeeCol = await hasColumn("learn_courses", "is_peebee_authored");
   const [learner, course] = await Promise.all([
     ensureLearnUser(input.userId),
     oneRow(
-      "SELECT c.title, u.name AS creator_name FROM learn_courses c JOIN learn_users u ON u.id = c.creator_id WHERE c.id = ?",
+      hasPeebeeCol
+        ? "SELECT c.title, c.slug, c.is_peebee_authored, u.name AS creator_name FROM learn_courses c JOIN learn_users u ON u.id = c.creator_id WHERE c.id = ?"
+        : "SELECT c.title, c.slug, u.name AS creator_name FROM learn_courses c JOIN learn_users u ON u.id = c.creator_id WHERE c.id = ?",
       [input.courseId],
     ),
   ]);
   const code = generateVerificationCode();
   const id = newId("lcert");
   const svgUrl = `/v1/learn/certificates/${encodeURIComponent(code)}/svg`;
+  const publicCreator = course ? resolvePublicCreatorName(course) : "Peebee Learn Creator";
 
   await db.execute({
     sql: `INSERT INTO learn_certificates
@@ -461,7 +522,7 @@ export async function issueCertificateForEnrollment(input: {
       code,
       learner.name,
       String(course?.title || "Peebee Learn Course"),
-      String(course?.creator_name || "Peebee Learn Creator"),
+      publicCreator,
       input.scorePct,
       input.rating,
       svgUrl,

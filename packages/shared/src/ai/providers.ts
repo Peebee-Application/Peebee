@@ -457,10 +457,24 @@ export type LearnStudioModule = {
   lessons: LearnStudioLesson[];
 };
 
+export const PEEBEE_PUBLIC_AUTHOR_LABEL = "Course by Peebee" as const;
+
+export function formatCourseAuthorLabel(creatorName?: string | null, isPeebeeAuthored?: boolean): string {
+  const clean = (creatorName || "").trim();
+  if (isPeebeeAuthored || clean === PEEBEE_PUBLIC_AUTHOR_LABEL) {
+    return PEEBEE_PUBLIC_AUTHOR_LABEL;
+  }
+  return clean ? `By ${clean}` : "By Peebee Creator";
+}
+
 export type LearnStudioCourseSummary = {
   id: string;
   creatorId: string;
   creatorName: string;
+  isPeebeeAuthored?: boolean;
+  schoolId?: string | null;
+  schoolName?: string | null;
+  schoolSlug?: string | null;
   creatorHasVoiceClone?: boolean;
   title: string;
   slug: string;
@@ -499,6 +513,8 @@ export type LearnStudioCourseSummary = {
 export type LearnStudioCourseDetail = LearnStudioCourseSummary & {
   isOwner: boolean;
   hasAccess: boolean;
+  accessViaSchoolPass?: boolean;
+  schoolPassExpiresAt?: string | null;
   canClaimCertificate: boolean;
   modules: LearnStudioModule[];
   finalExam: LearnStudioAssessment | null;

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  PEEBEE_PUBLIC_AUTHOR_LABEL,
   detectMobileMoneyNetwork,
   mobileMoneyNetworkLabel,
   type LearnStudioCourseDetail,
@@ -134,6 +135,14 @@ export default function CourseSlugLandingPage() {
               <Chip tone="gold">{course.category}</Chip>
               <Chip tone="muted">{course.difficulty}</Chip>
               <Chip tone="muted">{course.language}</Chip>
+              {course.schoolSlug && course.schoolName && (
+                <Link
+                  href={`/peebee-schools/${encodeURIComponent(course.schoolSlug)}`}
+                  className="inline-flex items-center rounded-full border border-gold/50 bg-gold/15 px-3 py-0.5 text-xs font-extrabold text-ink hover:bg-gold/25"
+                >
+                  {course.schoolName}
+                </Link>
+              )}
             </div>
             <span className="inline-flex items-center gap-1 text-sm font-bold text-ink">
               <Star className="h-4 w-4 fill-gold text-gold" aria-hidden />
@@ -143,8 +152,10 @@ export default function CourseSlugLandingPage() {
 
           <h1 className="text-2xl font-black text-ink sm:text-3xl">{course.title}</h1>
           <p className="text-sm font-semibold text-ink-500">
-            Created by {course.creatorName} · {course.moduleCount} modules · {course.lessonCount} lessons ·{" "}
-            {course.enrollCount} enrolled
+            {course.isPeebeeAuthored || course.creatorName === PEEBEE_PUBLIC_AUTHOR_LABEL
+              ? PEEBEE_PUBLIC_AUTHOR_LABEL
+              : `Created by ${course.creatorName}`}{" "}
+            · {course.moduleCount} modules · {course.lessonCount} lessons · {course.enrollCount} enrolled
           </p>
           <p className="text-base leading-relaxed text-ink">{course.description}</p>
 

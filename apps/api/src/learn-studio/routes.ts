@@ -5,6 +5,7 @@ import type { CourseDepth, LearnStudioQuestionFeedback } from "@peebee/shared";
 import { requireAuth, resolveOptionalAuth } from "../auth/middleware.js";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
+import { hasColumn } from "../lib/schema.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { uploadResponseHeaders } from "../storage/r2.js";
 import { createLearnAiSuite } from "./ai/index.js";
@@ -18,6 +19,7 @@ import {
   LearnStudioError,
   computeAssessmentRating,
   ensureLearnUser,
+  getActiveSchoolPassForCourse,
   getCourseDetail,
   getCreatorEarnings,
   getGenerationJobStatus,
@@ -175,7 +177,12 @@ learnStudioRoutes.get("/marketplace/courses", async (c) => {
   const args: InArgs = [];
 
   if (q) {
-    conditions.push("(LOWER(c.title) LIKE ? OR LOWER(c.description) LIKE ? OR LOWER(c.prompt_topic) LIKE ? OR LOWER(u.name) LIKE ?)");
+    const hasPeebeeCol = await hasColumn("learn_courses", "is_peebee_authored");
+    conditions.push(
+      hasPeebeeCol
+        ? "(LOWER(c.title) LIKE ? OR LOWER(c.description) LIKE ? OR LOWER(c.prompt_topic) LIKE ? OR (CASE WHEN COALESCE(c.is_peebee_authored, 0) = 1 OR c.slug LIKE 'seed-%' THEN 'course by peebee' ELSE LOWER(u.name) END) LIKE ?)"
+        : "(LOWER(c.title) LIKE ? OR LOWER(c.description) LIKE ? OR LOWER(c.prompt_topic) LIKE ? OR (CASE WHEN c.slug LIKE 'seed-%' THEN 'course by peebee' ELSE LOWER(u.name) END) LIKE ?)",
+    );
     const pat = `%${q}%`;
     args.push(pat, pat, pat, pat);
   }
@@ -220,8 +227,134 @@ learnStudioRoutes.get("/marketplace/courses", async (c) => {
 
 learnStudioRoutes.get("/courses/by-slug/:slug", async (c) => {
   const user = await resolveOptionalAuth(c);
-  const course = await getCourseDetail(c.req.param("slug"), user?.sub ?? null, true);
+  const course = await getCourseDetail(c.req.param("slug"), user?.sub ?? null, true, user?.role ?? null);
   return c.json({ course });
+});
+
+learnStudioRoutes.get("/schools", async (c) => {
+  const hasFlag = await hasColumn("edu_schools", "is_peebee_school");
+  if (!hasFlag) return c.json({ schools: [] });
+
+  const schoolsRes = await db.execute({
+    sql: `SELECT s.id, s.name, s.slug, s.tagline, s.bio, s.motto, s.badge, s.location,
+            (SELECT COUNT(*) FROM learn_courses c WHERE c.school_id = s.id AND c.status = 'published' AND c.visibility = 'public') AS published_course_count
+          FROM edu_schools s
+          WHERE COALESCE(s.is_peebee_school, 0) = 1 AND s.status = 'active'
+          ORDER BY s.created_at DESC
+          LIMIT 60`,
+    args: [],
+  });
+
+  const schools = await Promise.all(
+    (schoolsRes.rows as Row[]).map(async (s) => {
+      const plansRes = await db
+        .execute({
+          sql: `SELECT id, title, summary, price_ugx, days
+                FROM edu_plans
+                WHERE school_id = ? AND status = 'published'
+                ORDER BY price_ugx ASC
+                LIMIT 10`,
+          args: [String(s.id)],
+        })
+        .catch(() => ({ rows: [] as Row[] }));
+      return {
+        id: String(s.id),
+        name: String(s.name),
+        slug: String(s.slug),
+        tagline: String(s.tagline || ""),
+        bio: String(s.bio || ""),
+        motto: String(s.motto || ""),
+        badge: String(s.badge || ""),
+        location: String(s.location || ""),
+        publishedCourseCount: Number(s.published_course_count ?? 0),
+        plans: (plansRes.rows as Row[]).map((p) => ({
+          id: String(p.id),
+          title: String(p.title),
+          summary: String(p.summary || ""),
+          priceUgx: Number(p.price_ugx ?? 0),
+          days: Number(p.days ?? 30),
+          autoRenew: false,
+        })),
+      };
+    }),
+  );
+
+  return c.json({ schools });
+});
+
+learnStudioRoutes.get("/schools/:slug", async (c) => {
+  const hasFlag = await hasColumn("edu_schools", "is_peebee_school");
+  if (!hasFlag) {
+    return c.json({ error: "not_found", message: "Peebee school not found." }, 404);
+  }
+  const slug = c.req.param("slug").trim();
+  const school = await oneRow(
+    `SELECT id, name, slug, tagline, bio, motto, badge, location, contact_email, contact_phone, status
+     FROM edu_schools
+     WHERE slug = ? AND COALESCE(is_peebee_school, 0) = 1 AND status = 'active'
+     LIMIT 1`,
+    [slug],
+  );
+  if (!school) {
+    return c.json({ error: "not_found", message: "Peebee school not found." }, 404);
+  }
+
+  const schoolId = String(school.id);
+  const viewer = await resolveOptionalAuth(c);
+
+  const [coursesRes, plansRes, activePass] = await Promise.all([
+    db.execute({
+      sql: `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
+              ? AS school_name, ? AS school_slug,
+              (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,
+              (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id) AS lesson_count
+            FROM learn_courses c
+            JOIN learn_users u ON u.id = c.creator_id
+            WHERE c.school_id = ? AND c.status = 'published' AND c.visibility = 'public'
+            ORDER BY c.published_at DESC, c.updated_at DESC
+            LIMIT 100`,
+      args: [String(school.name), String(school.slug), schoolId],
+    }),
+    db
+      .execute({
+        sql: `SELECT id, title, summary, price_ugx, days
+              FROM edu_plans
+              WHERE school_id = ? AND status = 'published'
+              ORDER BY price_ugx ASC
+              LIMIT 10`,
+        args: [schoolId],
+      })
+      .catch(() => ({ rows: [] as Row[] })),
+    viewer ? getActiveSchoolPassForCourse(viewer.sub, schoolId) : Promise.resolve(null),
+  ]);
+
+  return c.json({
+    school: {
+      id: schoolId,
+      name: String(school.name),
+      slug: String(school.slug),
+      tagline: String(school.tagline || ""),
+      bio: String(school.bio || ""),
+      motto: String(school.motto || ""),
+      badge: String(school.badge || ""),
+      location: String(school.location || ""),
+      contactEmail: String(school.contact_email || ""),
+      contactPhone: String(school.contact_phone || ""),
+      publishedCourseCount: coursesRes.rows.length,
+    },
+    plans: (plansRes.rows as Row[]).map((p) => ({
+      id: String(p.id),
+      title: String(p.title),
+      summary: String(p.summary || ""),
+      priceUgx: Number(p.price_ugx ?? 0),
+      days: Number(p.days ?? 30),
+      autoRenew: false,
+    })),
+    activeSubscription: activePass
+      ? { id: activePass.id, startedAt: activePass.startedAt, expiresAt: activePass.expiresAt, autoRenew: false }
+      : null,
+    courses: (coursesRes.rows as Row[]).map(mapCourseSummary),
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -456,7 +589,7 @@ authed.get("/courses", async (c) => {
 
 authed.get("/courses/:id", async (c) => {
   const user = c.get("user");
-  const course = await getCourseDetail(c.req.param("id"), user.sub, false);
+  const course = await getCourseDetail(c.req.param("id"), user.sub, false, user.role);
   return c.json({ course });
 });
 
@@ -719,22 +852,31 @@ authed.post("/courses/:id/enroll", async (c) => {
   if (String(course.visibility) === "private" && !isOwner) {
     throw new LearnStudioError(403, "course_private", "This course is private.");
   }
+  const isPublishedPublic = String(course.status) === "published" && String(course.visibility) === "public";
+  const schoolPass =
+    isPublishedPublic && course.school_id
+      ? await getActiveSchoolPassForCourse(user.sub, String(course.school_id))
+      : null;
   const requiresCoursePay =
     !isOwner && String(course.monetization_type) === "paid" && Number(course.price_amount) > 0;
   const existing = await oneRow("SELECT * FROM learn_enrollments WHERE user_id = ? AND course_id = ?", [
     user.sub,
     courseId,
   ]);
-  if (requiresCoursePay && (!existing || Number(existing.has_paid_course) !== 1)) {
-    throw new LearnStudioError(402, "payment_required", "Please purchase this course before enrolling.");
+  const hasIndividualPay = Boolean(existing && Number(existing.has_paid_course) === 1);
+  if (requiresCoursePay && !hasIndividualPay && !schoolPass) {
+    throw new LearnStudioError(402, "payment_required", "Please purchase this course or an active school pass before enrolling.");
   }
 
   if (!existing) {
     const freeCert = isOwner || String(course.monetization_type) !== "certificate_paid" ? 1 : 0;
+    // IMPORTANT: enrolling via a school pass on a paid course MUST keep has_paid_course = 0
+    // so when the school pass expires, access ends (while individual purchases stay permanent).
+    const paidFlag = !requiresCoursePay || isOwner ? 1 : 0;
     await db.execute({
       sql: `INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate)
-            VALUES (?, ?, ?, 0, 1, ?)`,
-      args: [newId("lenr"), user.sub, courseId, freeCert],
+            VALUES (?, ?, ?, 0, ?, ?)`,
+      args: [newId("lenr"), user.sub, courseId, paidFlag, freeCert],
     });
     await db.execute({
       sql: "UPDATE learn_courses SET enroll_count = enroll_count + 1 WHERE id = ?",
@@ -742,7 +884,7 @@ authed.post("/courses/:id/enroll", async (c) => {
     });
   }
 
-  return c.json({ ok: true, enrolled: true });
+  return c.json({ ok: true, enrolled: true, viaSchoolPass: Boolean(schoolPass && !hasIndividualPay) });
 });
 
 authed.get("/courses/:id/offline-bundle", async (c) => {
@@ -824,7 +966,7 @@ authed.post("/lessons/:id/complete", async (c) => {
   const lesson = await oneRow("SELECT * FROM learn_lessons WHERE id = ? LIMIT 1", [lessonId]);
   if (!lesson) throw new LearnStudioError(404, "lesson_not_found", "Lesson not found.");
   const courseId = String(lesson.course_id);
-  const detail = await getCourseDetail(courseId, user.sub, false);
+  const detail = await getCourseDetail(courseId, user.sub, false, user.role);
   if (!detail.hasAccess) {
     throw new LearnStudioError(403, "access_required", "Enroll or purchase this course first.");
   }
@@ -835,9 +977,10 @@ authed.post("/lessons/:id/complete", async (c) => {
   ]);
   if (!enrollment) {
     const eid = newId("lenr");
+    const isPaidViaPass = detail.monetizationType === "paid" && detail.priceAmount > 0 && !detail.isOwner && Boolean(detail.accessViaSchoolPass);
     await db.execute({
-      sql: "INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, 1, 1)",
-      args: [eid, user.sub, courseId],
+      sql: "INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, ?, 1)",
+      args: [eid, user.sub, courseId, isPaidViaPass ? 0 : 1],
     });
     enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE id = ?", [eid]);
   }

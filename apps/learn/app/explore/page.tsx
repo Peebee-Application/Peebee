@@ -1,6 +1,6 @@
 "use client";
 
-import type { LearnStudioCourseSummary } from "@peebee/shared";
+import { formatCourseAuthorLabel, type LearnStudioCourseSummary } from "@peebee/shared";
 import { BookOpen, Compass, Search, Star } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -168,7 +168,9 @@ export default function ExplorePage() {
                     <p className="line-clamp-2 text-xs text-ink-500">{course.description}</p>
                   </div>
                   <div className="flex items-center justify-between border-t border-[var(--border-faint)] pt-2.5 text-xs text-ink-500">
-                    <span className="truncate font-semibold text-ink">By {course.creatorName}</span>
+                    <span className="truncate font-semibold text-ink">
+                      {formatCourseAuthorLabel(course.creatorName, course.isPeebeeAuthored)}
+                    </span>
                     <span className="flex shrink-0 items-center gap-1 font-bold">
                       <Star className="h-3.5 w-3.5 fill-gold text-gold" aria-hidden />
                       {course.ratingCount > 0 ? `${course.ratingAvg} (${course.ratingCount})` : "New"} ·{" "}

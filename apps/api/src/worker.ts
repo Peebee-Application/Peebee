@@ -23,6 +23,7 @@ import { nudgeImporter } from "./stream-imports/search.js";
 import { sweepImportQueue } from "./stream-imports/service.js";
 import { sweepSupportChats } from "./support-chat/alerts.js";
 import { sweepLearningJobs } from "./education/creator-ai.js";
+import { sweepPeebeeCourseStudioJobs } from "./learn-studio/scheduled-jobs.js";
 import { expireStaleVouchers } from "./gas/vouchers.js";
 import {closeExpired as closeExpiredTravelVouchers} from './travel-credit/service.js';
 import { applyRounding } from "./costing/config.js";
@@ -87,6 +88,7 @@ function heartbeatJobs(worldOn: boolean, sandboxOn: boolean): SweepJob[] {
     { name: "Unpaid assignment release sweep", lane: "every", run: () => runOrBackoff("Unpaid assignment release sweep failed:", () => sweepUnpaidAssignments(), (result) => console.log("Unpaid assignment release sweep:", JSON.stringify(result))) },
     { name: "Provider identity retention", lane: "rotating", run: () => runOrBackoff("Identity cleanup failed", cleanIdentity) },
     { name: "Learning job recovery", lane: "rotating", run: () => runOrBackoff("Learning job recovery failed", () => sweepLearningJobs()) },
+    { name: "Peebee Course Studio scheduled jobs", lane: "rotating", run: () => runOrBackoff("Peebee Course Studio scheduled jobs failed:", () => sweepPeebeeCourseStudioJobs(), (result) => { const row = result as { ran: number }; if (row.ran > 0) console.log("Peebee Course Studio scheduled jobs:", JSON.stringify(result)); }) },
     { name: "Food hours sweep", lane: "rotating", run: () => runOrBackoff("Food hours sweep failed:", () => sweepFoodHours()) },
     { name: "Service payment sweep", lane: "rotating", run: () => runOrBackoff("Service payment sweep failed:", () => sweepServicePayments()) },
     { name: "Activation message retry", lane: "rotating", run: () => runOrBackoff("Activation message retry failed", () => sweepActivationMessages()) },
