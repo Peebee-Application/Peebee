@@ -12,6 +12,7 @@ import {
   condition,
   forecast,
   skyMode,
+  weatherCity,
   type Area,
 } from "../../lib/home-sky";
 import { KAMPALA_DEFAULT_COORDINATES as defaultArea } from "../../lib/location";
@@ -139,7 +140,7 @@ export function HomeSky({
     fit();
     return () => ro.disconnect();
   }, [title]);
-  const label = area?.label.split(",")[0];
+  const label = weatherCity(area, cities);
   return (
     <div
       className="pb-sky"

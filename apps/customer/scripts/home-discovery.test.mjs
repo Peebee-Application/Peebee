@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test scripts/home-discovery.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { artwork as resolveArt, skyMode, condition } from "../lib/home-sky.ts";
+import { weatherCity, artwork as resolveArt, skyMode, condition } from "../lib/home-sky.ts";
 import { searchHome } from "../lib/home-search.ts";
 import { repeatRide } from "../lib/home-routines.ts";
 
@@ -93,4 +93,16 @@ test("Sunday ride needs distinct recent weeks and permits explicit routines with
   assert.equal(match(now, history, { skip: now.toDateString() }), undefined);
   const saved = { day: 0, minutes: 540, destination: "Saved stop" };
   assert.equal(match(now, [], { saved }), saved);
+});
+
+test("only the weather label uses the covered city, preserving the original location", () => {
+  const area = Object.freeze({ label: "Kitaasa", lat: 0.06, lng: 32.49 });
+  assert.equal(weatherCity(area, cities), "Entebbe");
+  assert.equal(weatherCity({ ...area, city: "Kitaasa" }, cities), "Entebbe");
+  assert.equal(weatherCity({ ...area, label: "Kitaasa, Entebbe", city: "Entebbe" }, cities), "Entebbe");
+  assert.equal(area.label, "Kitaasa");
+  assert.equal(weatherCity({ ...area, label: "Kololo", lat: 0.34, lng: 32.59 }, cities), "Kampala");
+  assert.equal(weatherCity({ ...area, lat: 0.44, lng: 33.2, city: "Jinja" }, cities), "Jinja");
+  assert.equal(weatherCity({ ...area, lat: 10 }, cities), undefined);
+  assert.equal(weatherCity(undefined, cities), undefined);
 });
