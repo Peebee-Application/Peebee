@@ -12,11 +12,14 @@ import { useAuth } from "../../../lib/auth-context";
 
 type LibraryTab = "mine" | "global";
 
+const MY_COURSES_FILTER_THRESHOLD = 10;
+
 export default function AiCoursesArchivePage() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<LibraryTab>("mine");
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("All");
+  const [mineCategory, setMineCategory] = useState("All");
+  const [globalCategory, setGlobalCategory] = useState("All");
 
   const [createdCourses, setCreatedCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [enrolledCourses, setEnrolledCourses] = useState<LearnStudioCourseSummary[]>([]);
@@ -24,6 +27,15 @@ export default function AiCoursesArchivePage() {
   const [globalCategories, setGlobalCategories] = useState<string[]>([]);
   const [loadingMine, setLoadingMine] = useState(true);
   const [loadingGlobal, setLoadingGlobal] = useState(false);
+
+  const handleTabChange = useCallback(
+    (next: LibraryTab) => {
+      if (next === activeTab) return;
+      setActiveTab(next);
+      setQuery("");
+    },
+    [activeTab],
+  );
 
   const loadMine = useCallback(async () => {
     try {
@@ -62,32 +74,76 @@ export default function AiCoursesArchivePage() {
   useEffect(() => {
     if (activeTab !== "global") return;
     const timer = window.setTimeout(() => {
-      void loadGlobal(query, category);
+      void loadGlobal(query, globalCategory);
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [activeTab, query, category, loadGlobal]);
+  }, [activeTab, query, globalCategory, loadGlobal]);
+
+  const allMyCourses = useMemo(() => {
+    const seen = new Set<string>();
+    const list: LearnStudioCourseSummary[] = [];
+    for (const c of [...createdCourses, ...enrolledCourses]) {
+      if (!seen.has(c.id)) {
+        seen.add(c.id);
+        list.push(c);
+      }
+    }
+    return list;
+  }, [createdCourses, enrolledCourses]);
+
+  const showMineFilterBar = !loadingMine && allMyCourses.length >= MY_COURSES_FILTER_THRESHOLD;
+
+  const myCategoryTabs = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of allMyCourses) {
+      const cat = (c.category || "").trim();
+      if (cat && cat !== "All") set.add(cat);
+    }
+    return ["All", ...Array.from(set).sort((a, b) => a.localeCompare(b))].map((cat) => ({
+      id: cat,
+      label: cat,
+    }));
+  }, [allMyCourses]);
+
+  const globalCategoryTabs = useMemo(() => {
+    const unique = Array.from(
+      new Set(globalCategories.map((c) => c.trim()).filter((c) => c && c !== "All")),
+    );
+    return ["All", ...unique].map((cat) => ({
+      id: cat,
+      label: cat,
+    }));
+  }, [globalCategories]);
 
   const filteredCreated = useMemo(() => {
+    if (!showMineFilterBar) return createdCourses;
     const q = query.trim().toLowerCase();
-    if (!q) return createdCourses;
-    return createdCourses.filter(
-      (c) =>
+    return createdCourses.filter((c) => {
+      if (mineCategory !== "All" && (c.category || "").trim() !== mineCategory) return false;
+      if (!q) return true;
+      return (
         c.title.toLowerCase().includes(q) ||
         c.category.toLowerCase().includes(q) ||
-        (c.description || "").toLowerCase().includes(q),
-    );
-  }, [createdCourses, query]);
+        (c.description || "").toLowerCase().includes(q)
+      );
+    });
+  }, [createdCourses, showMineFilterBar, mineCategory, query]);
 
   const filteredEnrolled = useMemo(() => {
+    if (!showMineFilterBar) return enrolledCourses;
     const q = query.trim().toLowerCase();
-    if (!q) return enrolledCourses;
-    return enrolledCourses.filter(
-      (c) =>
+    return enrolledCourses.filter((c) => {
+      if (mineCategory !== "All" && (c.category || "").trim() !== mineCategory) return false;
+      if (!q) return true;
+      return (
         c.title.toLowerCase().includes(q) ||
         c.category.toLowerCase().includes(q) ||
-        (c.description || "").toLowerCase().includes(q),
-    );
-  }, [enrolledCourses, query]);
+        (c.description || "").toLowerCase().includes(q)
+      );
+    });
+  }, [enrolledCourses, showMineFilterBar, mineCategory, query]);
+
+  const hasMineActiveFilter = showMineFilterBar && (query.trim().length > 0 || mineCategory !== "All");
 
   return (
     <div className={`mx-auto max-w-4xl px-4 pb-32 pt-4 space-y-4 ${homeFont.className}`}>
@@ -114,24 +170,73 @@ export default function AiCoursesArchivePage() {
         </Link>
       </header>
 
-      {/* Exact Peebee Filter & Expanding Search Bar */}
-      <FilterSearchDock>
-        <FilterSearchBar
-          tabs={[
-            { id: "mine", label: "My AI courses", icon: <Sparkles aria-hidden /> },
-            { id: "global", label: "Global AI library", icon: <Globe aria-hidden /> },
-          ]}
-          activeId={activeTab}
-          onSelect={(id) => setActiveTab(id === "global" ? "global" : "mine")}
-          query={query}
-          onQueryChange={setQuery}
-          placeholder={
-            activeTab === "global" ? "Search global AI courses…" : "Search your AI courses…"
-          }
-          ariaLabel="AI course libraries"
-          searchAriaLabel="Search AI courses"
-        />
-      </FilterSearchDock>
+      {/* Primary Full-Width Two-Tab Navigation (distinct underline UI, no search) */}
+      <div
+        role="tablist"
+        aria-label="AI course libraries"
+        className="grid w-full grid-cols-2 border-b border-[var(--border-faint)]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "mine"}
+          onClick={() => handleTabChange("mine")}
+          className={`relative flex min-h-12 w-full items-center justify-center gap-2 px-3 pb-3 pt-2 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/70 ${
+            activeTab === "mine" ? "text-ink" : "text-ink-500 hover:text-ink"
+          }`}
+        >
+          <Sparkles
+            className={`h-4 w-4 shrink-0 ${activeTab === "mine" ? "text-gold" : ""}`}
+            aria-hidden
+          />
+          <span className="truncate">My AI courses</span>
+          {activeTab === "mine" && (
+            <span aria-hidden className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-gold" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "global"}
+          onClick={() => handleTabChange("global")}
+          className={`relative flex min-h-12 w-full items-center justify-center gap-2 px-3 pb-3 pt-2 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/70 ${
+            activeTab === "global" ? "text-ink" : "text-ink-500 hover:text-ink"
+          }`}
+        >
+          <Globe
+            className={`h-4 w-4 shrink-0 ${activeTab === "global" ? "text-gold" : ""}`}
+            aria-hidden
+          />
+          <span className="truncate">Global AI library</span>
+          {activeTab === "global" && (
+            <span aria-hidden className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-gold" />
+          )}
+        </button>
+      </div>
+
+      {/* Category Filter & Right-End Search Bar (always on Global; only on My AI courses when 10+ courses) */}
+      {(activeTab === "global" || showMineFilterBar) && (
+        <FilterSearchDock>
+          <FilterSearchBar
+            tabs={activeTab === "global" ? globalCategoryTabs : myCategoryTabs}
+            activeId={activeTab === "global" ? globalCategory : mineCategory}
+            onSelect={(id) => {
+              if (activeTab === "global") setGlobalCategory(id);
+              else setMineCategory(id);
+            }}
+            query={query}
+            onQueryChange={setQuery}
+            placeholder={
+              activeTab === "global" ? "Search global AI courses…" : "Search your AI courses…"
+            }
+            ariaLabel="Filter by category"
+            searchAriaLabel={
+              activeTab === "global" ? "Search global AI courses" : "Search your AI courses"
+            }
+          />
+        </FilterSearchDock>
+      )}
 
       {activeTab === "mine" ? (
         loadingMine ? (
@@ -141,24 +246,41 @@ export default function AiCoursesArchivePage() {
         ) : filteredCreated.length === 0 && filteredEnrolled.length === 0 ? (
           <div className="rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-6 text-center space-y-3">
             <p className="text-base font-bold text-ink">
-              {query.trim() ? `No courses matching "${query.trim()}"` : "No AI courses yet"}
+              {hasMineActiveFilter
+                ? query.trim()
+                  ? `No courses matching "${query.trim()}"`
+                  : `No courses in ${mineCategory}`
+                : "No AI courses yet"}
             </p>
             <p className="text-sm text-ink-500">
-              {query.trim()
-                ? "Try another keyword or explore the Global AI library."
+              {hasMineActiveFilter
+                ? "Try clearing your filter or explore the Global AI library."
                 : "Create your first AI-powered course in seconds and it will appear here."}
             </p>
             <div className="flex flex-wrap justify-center gap-2">
-              <Link
-                href="/learn/create"
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-2xl bg-gold px-5 text-sm font-extrabold text-ink-gold"
-              >
-                <Plus className="h-4 w-4" aria-hidden />
-                <span>Create a course</span>
-              </Link>
+              {hasMineActiveFilter ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setMineCategory("All");
+                  }}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-2xl bg-gold px-5 text-sm font-extrabold text-ink-gold"
+                >
+                  <span>Clear filters</span>
+                </button>
+              ) : (
+                <Link
+                  href="/learn/create"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-2xl bg-gold px-5 text-sm font-extrabold text-ink-gold"
+                >
+                  <Plus className="h-4 w-4" aria-hidden />
+                  <span>Create a course</span>
+                </Link>
+              )}
               <button
                 type="button"
-                onClick={() => setActiveTab("global")}
+                onClick={() => handleTabChange("global")}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-4 text-sm font-bold text-ink"
               >
                 <Globe className="h-4 w-4 text-gold" aria-hidden />
@@ -180,22 +302,6 @@ export default function AiCoursesArchivePage() {
         )
       ) : (
         <section className="space-y-4">
-          {globalCategories.length > 0 && (
-            <div className="filter-bar" role="tablist" aria-label="Filter by category">
-              {["All", ...globalCategories].map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  role="tab"
-                  aria-selected={category === cat}
-                  onClick={() => setCategory(cat)}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-          )}
-
           {loadingGlobal ? (
             <div className="rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-6 text-sm text-ink-500">
               Loading Global AI library…
