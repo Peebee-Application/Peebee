@@ -152,3 +152,15 @@
 .pb-sky[data-mode="night"] .pb-air i {
   opacity: 0.5;
 }
+/* The airport artwork includes transparent sky and open space to the left. */
+.pb-sky .pb-air .pb-land.pb-airport {
+  width: 70%;
+  height: auto;
+  max-width: 286px;
+  bottom: 3%;
+  mask-image: linear-gradient(to right, transparent, black 36%), linear-gradient(black 69%, transparent 94%);
+  mask-composite: intersect;
+}
+.pb-sky[data-mode="night"] .pb-land.pb-airport {
+  filter: brightness(0.87);
+}

@@ -309,7 +309,7 @@ export function CityCoverage({
               >
                 <option value="urban">Generic skyline</option>
                 <option value="towers">Kampala towers</option>
-                <option value="shore">Entebbe shoreline</option>
+                <option value="shore">Entebbe airport</option>
               </select>
             </label>
           </div>
