@@ -2,23 +2,25 @@
  * Car inside Peebee Provider (provider.peebee.online/car). Loaded after Car's globals.css and the shared
  * provider-zone-content.css. Everything is scoped to html:has(.pv-zone) / .pv-zone, so partner.peebee.online keeps its look.
  */
-html:has(.pv-zone) { --color-cream: 247 243 238; --color-cream-50: 247 243 238; --color-cream-100: 241 238 228; --cream: 247 243 238; }
+html:has(.pv-zone) { --color-cream: 250 248 239; --color-cream-50: 255 255 255; --color-cream-100: 241 238 228; --cream: 250 248 239; }
 html:has(.pv-zone)[data-theme="dark"] { --color-cream: 14 14 14; --color-cream-50: 14 14 14; --color-cream-100: 26 26 26; --cream: 14 14 14; }
 @media (prefers-color-scheme: dark) {
   html:has(.pv-zone):not([data-theme="light"]) { --color-cream: 14 14 14; --color-cream-50: 14 14 14; --color-cream-100: 26 26 26; --cream: 14 14 14; }
 }
 
 /* Legacy Car cards (home-card) take the kit card. */
-.pv-zone-content .home-card { background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); border-radius: 20px; box-shadow: var(--shadow-card); padding: 16px; }
+.pv-zone-content .home-card { background: rgb(var(--surface-card)); border: 1px solid var(--border-faint); border-radius: var(--radius-card); box-shadow: var(--shadow-card); padding: 18px; }
 .pv-zone-content :is(button, a)[class*="min-h-14"], .pv-zone-content :is(button, a)[class*="min-h-16"] { min-height: 48px; font-size: 16px; }
 .pv-zone-content h1 { font-size: 28px; line-height: 1.15; }
+@media (min-width: 375px) { .pv-zone-content h1 { font-size: 30px; } }
 
 /* ---- Car page pieces (layout only) ---- */
 .pc-mode { margin: 12px 16px 0; }
 @media (min-width: 768px) { .pc-mode { margin: 16px 24px 0; } }
-.pc-stack { display: grid; gap: 14px; align-content: start; min-width: 0; }
-.pc-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.pc-cards { display: grid; gap: 14px; list-style: none; margin: 0; padding: 0; }
+.pc-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; min-width: 0; }
+.pc-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
+.pc-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; list-style: none; margin: 0; padding: 0; min-width: 0; }
+.pc-cards > * { min-width: 0; }
 @media (min-width: 768px) {
   .pv-zone .pc-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .pv-zone .pc-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
