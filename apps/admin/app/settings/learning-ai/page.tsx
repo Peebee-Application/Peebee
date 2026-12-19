@@ -146,7 +146,7 @@ export default function LearningAiSettingsPage() {
     try {
       await adminRequest("/admin/learning-ai/global-seeds/generate", {
         method: "POST",
-        body: JSON.stringify({ slug, force }),
+        body: { slug, force },
       });
       await loadSeeds();
       return true;
@@ -227,12 +227,12 @@ export default function LearningAiSettingsPage() {
 
       const res = await adminRequest<LearnAiPayload>("/admin/learning-ai", {
         method: "PUT",
-        body: JSON.stringify({
+        body: {
           objectives,
           activeLanguages,
           allowOpenSourceFallback,
           ...(Object.keys(keysPayload).length > 0 ? { keys: keysPayload } : {}),
-        }),
+        },
       });
       applyPayload(res);
       setKeyDrafts({ gemini: "", groq: "", openai: "", anthropic: "" });
@@ -250,7 +250,7 @@ export default function LearningAiSettingsPage() {
     try {
       const res = await adminRequest<{ ok: boolean; detail: string }>("/admin/learning-ai/test-key", {
         method: "POST",
-        body: JSON.stringify({ kind, key: keyDrafts[kind].trim() || undefined }),
+        body: { kind, key: keyDrafts[kind].trim() || undefined },
       });
       setTestResults((prev) => ({ ...prev, [kind]: res }));
     } catch (e) {
