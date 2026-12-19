@@ -224,6 +224,10 @@ export function EatHome() {
   const [radiusKm, setRadiusKm] = useState<number>(5);
   const [chip, setChip] = useState<EatChipId>("all");
   const [query, setQuery] = useState("");
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("homeQuery");
+    if (q) setQuery(q.slice(0, 150));
+  }, []);
   const [term, setTerm] = useState("");
   const [distanceOpen, setDistanceOpen] = useState(false);
   const [rates, setRates] = useState<{ ratePerKm: number; minimum: number } | null>(null);
@@ -378,3 +382,4 @@ export function EatHome() {
     </EatQuickContext.Provider>
   );
 }
+
