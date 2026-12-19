@@ -152,8 +152,8 @@
 .pb-sky[data-mode="night"] .pb-air i {
   opacity: 0.5;
 }
-/* The airport artwork includes transparent sky and open space to the left. */
-.pb-sky .pb-air .pb-land.pb-airport {
+/* The city artwork includes transparent sky and open space to the left. */
+.pb-sky .pb-air .pb-land.pb-city-art {
   width: 70%;
   height: auto;
   max-width: 286px;
@@ -161,6 +161,6 @@
   mask-image: linear-gradient(to right, transparent, black 36%), linear-gradient(black 69%, transparent 94%);
   mask-composite: intersect;
 }
-.pb-sky[data-mode="night"] .pb-land.pb-airport {
+.pb-sky[data-mode="night"] .pb-land.pb-city-art {
   filter: brightness(0.87);
 }

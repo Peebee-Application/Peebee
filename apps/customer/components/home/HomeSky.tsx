@@ -46,18 +46,16 @@ function stored(): Area | undefined {
   }
 }
 function Landscape({ art }: { art: string }) {
-  if (art === "shore") {
+  if (art === "shore" || art === "towers") {
+    const src = art === "shore" ? "/home-cities/entebbe-airport.webp" : "/home-cities/kampala-skyline.webp";
     // eslint-disable-next-line @next/next/no-img-element
-    return <img className="pb-land pb-airport" src="/home-cities/entebbe-airport.webp" width={960} height={411} alt="" decoding="async" />;
+    return <img className="pb-land pb-city-art" src={src} width={960} height={411} alt="" decoding="async" />;
   }
   return (
     <svg className="pb-land" viewBox="0 0 200 90" aria-hidden="true">
       <path fill="#648496" d="M0 60Q42 28 91 50T200 42V90H0" />
       <g fill="#294c64">
-            <path d="M0 82L24 65H48V52H60V39H77V62H88V29H107V53H118V43H134V61H149V32H165V65H181V49H200V90H0" />
-            {art === "towers" && (
-              <path d="M115 68V25L130 10V2H132V12L140 25V68M36 65V39L39 28L42 39V65M44 59Q56 34 69 59V69H44" />
-            )}
+        <path d="M0 82L24 65H48V52H60V39H77V62H88V29H107V53H118V43H134V61H149V32H165V65H181V49H200V90H0" />
       </g>
       <path
         stroke="#ffd886"
