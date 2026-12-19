@@ -56,7 +56,7 @@ export default function LiveMeetingsDirectoryPage() {
       )}
 
       {/* Search & Stream Filter */}
-      <div className="space-y-2">
+      <div className="min-w-0 space-y-2">
         <div className="field-box px-3 py-2.5">
           <Search className="mr-2 h-4 w-4 text-ink-500" />
           <input
@@ -68,7 +68,7 @@ export default function LiveMeetingsDirectoryPage() {
           />
         </div>
 
-        <div className="filter-bar flex gap-1.5 overflow-x-auto pb-1">
+        <div className="filter-bar flex max-w-full gap-1.5 overflow-x-auto pb-1">
           <button
             onClick={() => setSelectedStream("all")}
             className={`shrink-0 rounded-xl px-3 py-1.5 text-base font-bold transition-all ${

@@ -110,9 +110,9 @@
 .pv-text-button { border: 0; background: transparent; padding: 6px 0; color: rgb(var(--color-ink)); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 /* ---------- Tabs = the customer filter bar (filter-bar.css). Add .pv-tabs for the provider spacing. ---------- */
-.pv-tabs.filter-bar { width: 100%; }
+.pv-tabs.filter-bar { width: 100%; max-width: 100%; min-width: 0; }
 .pv-tabs--grid.filter-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
-.pv-tabs--grid.filter-bar > :is(button, a) { min-width: 0; white-space: normal; }
+.pv-tabs--grid.filter-bar > :is(button, a) { min-width: 0; white-space: normal; text-align: center; padding-inline: 10px; }
 .pv-tabs.filter-bar > :is(button, a) { flex: 1 0 auto; min-height: 44px; font-size: 14.5px; cursor: pointer; }
 .pv-tabs.filter-bar > :is(button, a) svg { width: 17px; height: 17px; }
 .filter-bar > :is(button, a, [role="tab"]):hover:not([aria-selected="true"], [aria-pressed="true"], .is-active, .is-on, :disabled) { color: rgb(var(--color-ink)); }
