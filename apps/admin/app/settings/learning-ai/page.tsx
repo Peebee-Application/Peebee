@@ -1,7 +1,7 @@
 "use client";
 
-import { CheckCircle2, KeyRound, Languages, Loader2, Save, ShieldCheck, Sparkles, Trash2, Zap } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { BookOpen, CheckCircle2, Globe, KeyRound, Languages, Loader2, Play, Save, ShieldCheck, Sparkles, Square, Trash2, Zap } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SettingsPageShell } from "../../../components/SettingsPageShell";
 import { Switch } from "../../../components/ui/Switch";
 import { adminRequest, requestErrorMessage } from "../../../lib/admin-request";
@@ -39,6 +39,23 @@ type LearnAiPayload = {
     sttProviders: ProviderOption[];
     allLanguages: string[];
   };
+};
+
+type GlobalSeedItem = {
+  index: number;
+  slug: string;
+  topic: string;
+  category: string;
+  difficulty: string;
+  depth: "short" | "standard" | "deep";
+  courseId: string | null;
+  published: boolean;
+};
+
+type GlobalSeedsPayload = {
+  total: number;
+  publishedCount: number;
+  seeds: GlobalSeedItem[];
 };
 
 const KEY_LABELS: Array<{ kind: KeyKind; name: string; placeholder: string; hint: string }> = [
@@ -88,6 +105,22 @@ export default function LearningAiSettingsPage() {
   const [testingKey, setTestingKey] = useState<KeyKind | null>(null);
   const [testResults, setTestResults] = useState<Partial<Record<KeyKind, { ok: boolean; detail: string }>>>({});
 
+  // Global AI Library 20-course seeder state
+  const [seedsData, setSeedsData] = useState<GlobalSeedsPayload | null>(null);
+  const [seedingAll, setSeedingAll] = useState(false);
+  const [activeSeedSlug, setActiveSeedSlug] = useState<string | null>(null);
+  const [seedErrors, setSeedErrors] = useState<Record<string, string>>({});
+  const stopSeedingRef = useRef(false);
+
+  const loadSeeds = useCallback(async () => {
+    try {
+      const res = await adminRequest<GlobalSeedsPayload>("/admin/learning-ai/global-seeds");
+      setSeedsData(res);
+    } catch {
+      /* ignore if migration pending */
+    }
+  }, []);
+
   const applyPayload = useCallback((res: LearnAiPayload) => {
     setData(res);
     setObjectives(res.config.objectives);
@@ -100,7 +133,48 @@ export default function LearningAiSettingsPage() {
       .then(applyPayload)
       .catch((e) => setError(requestErrorMessage(e)))
       .finally(() => setLoading(false));
-  }, [applyPayload]);
+    void loadSeeds();
+  }, [applyPayload, loadSeeds]);
+
+  async function generateOneSeed(slug: string, force = false): Promise<boolean> {
+    setActiveSeedSlug(slug);
+    setSeedErrors((prev) => {
+      const next = { ...prev };
+      delete next[slug];
+      return next;
+    });
+    try {
+      await adminRequest("/admin/learning-ai/global-seeds/generate", {
+        method: "POST",
+        body: JSON.stringify({ slug, force }),
+      });
+      await loadSeeds();
+      return true;
+    } catch (e) {
+      setSeedErrors((prev) => ({ ...prev, [slug]: requestErrorMessage(e) }));
+      return false;
+    } finally {
+      setActiveSeedSlug(null);
+    }
+  }
+
+  async function generateAllMissingSeeds() {
+    if (!seedsData || seedingAll) return;
+    stopSeedingRef.current = false;
+    setSeedingAll(true);
+    setNotice(null);
+    const missing = seedsData.seeds.filter((s) => !s.published);
+    let created = 0;
+    for (const item of missing) {
+      if (stopSeedingRef.current) break;
+      const ok = await generateOneSeed(item.slug, false);
+      if (ok) created += 1;
+    }
+    setSeedingAll(false);
+    if (created > 0) {
+      setNotice(`Published ${created} new free AI ${created === 1 ? "course" : "courses"} to the Global AI Library.`);
+    }
+  }
 
   function providersFor(kind: ObjectiveKind): ProviderOption[] {
     if (!data) return [];
@@ -437,6 +511,115 @@ export default function LearningAiSettingsPage() {
               })}
             </div>
           </section>
+
+          {/* 20 Free High-Demand Self-Taught Courses — Global AI Library Seeder */}
+          {seedsData && (
+            <section className="admin-card space-y-4 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <h2 className="flex items-center gap-2 text-base font-extrabold text-ink">
+                    <Globe className="h-4 w-4 text-gold" />
+                    Global AI Course Library ({seedsData.publishedCount}/{seedsData.total} Published)
+                  </h2>
+                  <p className="text-xs text-ink-500">
+                    20 curated, high-demand free courses for self-taught learners (mix of Quick ~15m, Standard ~45m, and Deep 90m+ across 10 categories). Generated live with your active Learning AIs and published free for all Peebee users.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {seedingAll ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopSeedingRef.current = true;
+                      }}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 px-4 text-xs font-extrabold text-red-600 dark:text-red-400"
+                    >
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                      <span>Stop after current</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={seedsData.publishedCount >= seedsData.total || Boolean(activeSeedSlug)}
+                      onClick={() => void generateAllMissingSeeds()}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-gold px-4 text-xs font-extrabold text-ink-gold disabled:opacity-50"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>
+                        {seedsData.publishedCount >= seedsData.total
+                          ? "All 20 published"
+                          : `Generate all missing (${seedsData.total - seedsData.publishedCount})`}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]">
+                <div
+                  className="h-full rounded-full bg-gold transition-all duration-300"
+                  style={{ width: `${Math.round((seedsData.publishedCount / Math.max(1, seedsData.total)) * 100)}%` }}
+                />
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {seedsData.seeds.map((item) => {
+                  const isRunning = activeSeedSlug === item.slug;
+                  const errMsg = seedErrors[item.slug];
+                  return (
+                    <div
+                      key={item.slug}
+                      className="flex flex-col justify-between gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]/40 p-3.5"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="rounded-full bg-gold/20 px-2 py-0.5 text-[10px] font-bold text-ink">
+                            {item.category}
+                          </span>
+                          <span className="text-[11px] font-semibold text-ink-500 capitalize">
+                            {item.depth === "short" ? "Quick · 15m" : item.depth === "deep" ? "Deep · 90m+" : "Standard · 45m"} · Free
+                          </span>
+                        </div>
+                        <p className="text-sm font-bold leading-snug text-ink">
+                          {item.index + 1}. {item.topic}
+                        </p>
+                        {errMsg && <p className="text-[11px] font-semibold text-red-600 dark:text-red-400">{errMsg}</p>}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        {item.published ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Published in Global Library</span>
+                          </span>
+                        ) : isRunning ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gold">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>Generating with AI…</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs text-ink-500">
+                            <BookOpen className="h-3.5 w-3.5" />
+                            <span>Not generated yet</span>
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={seedingAll || Boolean(activeSeedSlug)}
+                          onClick={() => void generateOneSeed(item.slug, item.published)}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-2.5 text-[11px] font-bold text-ink disabled:opacity-40"
+                        >
+                          <span>{item.published ? "Regenerate" : "Generate"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
       )}
     </SettingsPageShell>
