@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { SlideChartRenderer } from "@peebee/shared/learn-stage/SlideChartRenderer";
@@ -265,16 +266,12 @@ export default function ProviderLessonWorkspacePage() {
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-xs font-bold">
                 <span>Chart Type</span>
-                <select
-                  value={chartType}
-                  onChange={(e) => setChartType(e.target.value as "bar" | "pie" | "donut" | "line")}
-                  className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] px-3"
-                >
+                <Select sizing="stretch" value={chartType} onValueChange={(__val) => setChartType(__val as "bar" | "pie" | "donut" | "line")} className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] px-3">
                   <option value="bar">Bar chart</option>
                   <option value="pie">Pie chart</option>
                   <option value="donut">Donut chart</option>
                   <option value="line">Line chart</option>
-                </select>
+                </Select>
               </label>
               <label className="space-y-1 text-xs font-bold">
                 <span>Title</span>

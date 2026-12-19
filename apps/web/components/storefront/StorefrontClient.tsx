@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import {
   Building2,
   Check,
@@ -1608,16 +1609,12 @@ export default function StorefrontClient({ overrideSlug, initial }: { overrideSl
                 </div>
                 <div>
                   <label className="block font-bold mb-1">Payment Terms</label>
-                  <select
-                    value={b2bTerms}
-                    onChange={(e) => setB2bTerms(e.target.value as any)}
-                    className="w-full rounded-xl"
-                  >
+                  <Select sizing="stretch" value={b2bTerms} onValueChange={(__val) => setB2bTerms(__val as any)} className="w-full rounded-xl">
                     <option value="immediate">Immediate on Delivery</option>
                     <option value="net_7">Net 7 Days</option>
                     <option value="net_14">Net 14 Days</option>
                     <option value="net_30">Net 30 Days</option>
-                  </select>
+                  </Select>
                 </div>
               </div>
 

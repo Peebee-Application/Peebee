@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "@peebee/shared/select";
 import { providerHosted } from "@peebee/shared/provider-path";
 
 import { isPracticeMode, isProSubscriptionCurrent, type MerchantPayment, type OrderDetail } from "@peebee/shared";
@@ -783,15 +784,15 @@ export default function JobDetailPage() {
               ))}
               {order.store_id && order.payment_rail==="escrow" && !detail.bundleIssues?.length && !detail.bundleStops?.some(stop=>stop.id===order.id && stop.collected) && <>
                 <label className="block text-sm font-semibold" htmlFor="bundle-issue-kind">Report a pickup problem</label>
-                <select id="bundle-issue-kind" value={bundleIssueKind} onChange={e => setBundleIssueKind(e.target.value as typeof bundleIssueKind)} className="w-full rounded-xl px-3 py-2">
+                <Select sizing="stretch" id="bundle-issue-kind" value={bundleIssueKind} onValueChange={(__val) => setBundleIssueKind(__val as typeof bundleIssueKind)} className="w-full rounded-xl px-3 py-2">
                   <option value="delay">Store delayed</option><option value="unavailable">Item unavailable</option>
-                </select>
+                </Select>
                 {bundleIssueKind === "unavailable" && <>
                   <label className="block text-sm font-semibold" htmlFor="bundle-issue-item">Unavailable item</label>
-                  <select id="bundle-issue-item" value={bundleIssueItem} onChange={e => setBundleIssueItem(e.target.value)} className="w-full rounded-xl px-3 py-2">
+                  <Select sizing="stretch" id="bundle-issue-item" value={bundleIssueItem} onValueChange={(__val) => setBundleIssueItem(__val)} className="w-full rounded-xl px-3 py-2">
                     <option value="">Choose an item</option>
                     {items.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.quantity}</option>)}
-                  </select>
+                  </Select>
                   <label className="block text-sm font-semibold" htmlFor="bundle-issue-quantity">Unavailable quantity</label>
                   <input id="bundle-issue-quantity" type="number" min={1} max={items.find((item) => item.id === bundleIssueItem)?.quantity ?? 1} value={bundleIssueQuantity} onChange={e => setBundleIssueQuantity(e.target.value)} className="w-full rounded-xl px-3 py-2" />
                 </>}

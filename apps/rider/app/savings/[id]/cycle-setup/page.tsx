@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker, DateTimePicker } from "@peebee/shared/date-time-picker";
 import { Select } from "@peebee/shared/select";
 
 import type { StageDetail, StageFineSchedule, StageFineType, StageLoanApprovalWorkflowRow, StageMemberRole } from "@peebee/shared";
@@ -224,13 +225,7 @@ export default function CycleSetupPage() {
                 <label className="text-xs font-semibold text-ink-500" htmlFor="end-date">
                   End date
                 </label>
-                <input
-                  id="end-date"
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm font-semibold text-ink outline-none focus:border-gold"
-                />
+                <DatePicker id="end-date" value={endDate} onValueChange={(__val) => setEndDate(__val)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm font-semibold text-ink outline-none focus:border-gold" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Share price (UGX)" value={sharePrice} onChange={setSharePrice} />
@@ -277,13 +272,7 @@ export default function CycleSetupPage() {
             <label className="text-xs font-semibold text-ink-500" htmlFor="start-date">
               Start date
             </label>
-            <input
-              id="start-date"
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm font-semibold text-ink outline-none focus:border-gold"
-            />
+            <DatePicker id="start-date" value={startDate} onValueChange={(__val) => setStartDate(__val)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm font-semibold text-ink outline-none focus:border-gold" />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -319,13 +308,7 @@ export default function CycleSetupPage() {
                 <label className="text-xs font-semibold text-ink-500" htmlFor="nomination-deadline">
                   Applications close
                 </label>
-                <input
-                  id="nomination-deadline"
-                  type="datetime-local"
-                  value={nominationDeadline}
-                  onChange={(e) => setNominationDeadline(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm font-semibold text-ink outline-none focus:border-gold"
-                />
+                <DateTimePicker id="nomination-deadline" value={nominationDeadline} onValueChange={(__val) => setNominationDeadline(__val)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm font-semibold text-ink outline-none focus:border-gold" />
               </div>
             )}
           </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import type { WorkPhoto } from "@peebee/shared";
 import { Camera } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -68,11 +69,11 @@ export function JobPhotos({ jobId, canAdd, maxPhotos }: { jobId: string; canAdd:
       {photos.length > 0 && <div className="grid grid-cols-3 gap-2">{photos.map((p) => <Thumb key={p.id} photo={p} />)}</div>}
       {canAdd && (!maxPhotos || photos.length < maxPhotos) && (
         <div className="flex items-center gap-2">
-          <select value={phase} onChange={(e) => setPhase(e.target.value as "before" | "parts" | "after")} aria-label="Photo type" className="rounded-full border border-[var(--border-faint)] px-3 py-2 text-base font-bold text-ink outline-none">
+          <Select sizing="stretch" value={phase} onValueChange={(__val) => setPhase(__val as "before" | "parts" | "after")} aria-label="Photo type" className="rounded-full border border-[var(--border-faint)] px-3 py-2 text-base font-bold text-ink outline-none">
             <option value="before">Before</option>
             <option value="parts">Parts</option>
             <option value="after">After</option>
-          </select>
+          </Select>
           <button type="button" disabled={busy} onClick={() => input.current?.click()} className="flex flex-1 items-center justify-center gap-2 min-h-14 rounded-2xl bg-gold text-lg font-black text-ink-gold transition active:scale-[0.98] disabled:opacity-50">
             <Camera className="h-4 w-4" aria-hidden />{busy ? "Uploading…" : "Add a photo"}
           </button>

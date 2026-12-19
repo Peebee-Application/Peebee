@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { Building2, KeyRound, ShieldCheck, UserCheck, Briefcase } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -127,11 +128,7 @@ export default function LoginPage() {
           <label className="text-xs font-bold text-ink-500">Petrol Station Outlet</label>
           <div className="field-box mt-1.5 flex items-center gap-2 px-3 py-2">
             <Building2 className="h-4 w-4 text-ink-500 shrink-0" />
-            <select
-              value={selectedOutletId}
-              onChange={(e) => setSelectedOutletId(e.target.value)}
-              className="w-full text-xs font-bold text-ink bg-transparent outline-none cursor-pointer"
-            >
+            <Select sizing="stretch" value={selectedOutletId} onValueChange={(__val) => setSelectedOutletId(__val)} className="w-full text-xs font-bold text-ink bg-transparent outline-none cursor-pointer">
               <option value="">
                 {selectedRole === "manager" ? "Select Petrol Station" : "Auto-detect from Attendant Badge"}
               </option>
@@ -140,7 +137,7 @@ export default function LoginPage() {
                   {o.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
 

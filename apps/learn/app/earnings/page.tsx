@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import {
   detectMobileMoneyNetwork,
   mobileMoneyNetworkLabel,
@@ -237,14 +238,10 @@ export default function EarningsPage() {
               </label>
               <label className="block space-y-1 text-xs font-bold text-ink-500">
                 <span>Destination</span>
-                <select
-                  value={destType}
-                  onChange={(e) => setDestType(e.target.value as "mobile_money" | "bank")}
-                  className="min-h-12 w-full rounded-xl border border-[var(--border-faint)] text-sm text-ink"
-                >
+                <Select sizing="stretch" value={destType} onValueChange={(__val) => setDestType(__val as "mobile_money" | "bank")} className="min-h-12 w-full rounded-xl border border-[var(--border-faint)] text-sm text-ink">
                   <option value="mobile_money">Mobile Money</option>
                   <option value="bank">Bank Account</option>
-                </select>
+                </Select>
               </label>
               <label className="block space-y-1 text-xs font-bold text-ink-500">
                 <span>

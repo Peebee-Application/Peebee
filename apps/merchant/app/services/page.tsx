@@ -1,5 +1,7 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
+import { DatePicker, TimePicker } from "@peebee/shared/date-time-picker";
 import { OpeningHours } from "../../components/services/OpeningHours";
 import { TabBar } from "../../components/TabBar";
 import {
@@ -896,15 +898,11 @@ export default function ServicesPlatformPage() {
               <div className="space-y-1">
                 <label className="font-bold text-ink">Primary Category *</label>
                 <div className="field-box rounded-xl">
-                  <select
-                    value={launchCategory}
-                    onChange={(e) => setLaunchCategory(e.target.value as ServiceBusinessCategory)}
-                    className="w-full p-2.5 text-xs text-ink outline-none bg-transparent"
-                  >
+                  <Select sizing="stretch" value={launchCategory} onValueChange={(__val) => setLaunchCategory(__val as ServiceBusinessCategory)} className="w-full p-2.5 text-xs text-ink outline-none bg-transparent">
                     {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
                       <option key={k} value={k}>{v}</option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               </div>
 
@@ -1036,31 +1034,23 @@ export default function ServicesPlatformPage() {
                 <div className="space-y-1">
                   <label className="font-bold text-ink">Pricing Model *</label>
                   <div className="field-box rounded-xl">
-                    <select
-                      value={offeringPricingType}
-                      onChange={(e) => setOfferingPricingType(e.target.value as ServicePricingModel)}
-                      className="w-full p-2.5 text-xs text-ink outline-none bg-transparent"
-                    >
+                    <Select sizing="stretch" value={offeringPricingType} onValueChange={(__val) => setOfferingPricingType(__val as ServicePricingModel)} className="w-full p-2.5 text-xs text-ink outline-none bg-transparent">
                       <option value="fixed">Fixed Price</option>
                       <option value="hourly">Hourly Rate</option>
                       <option value="custom_quote">Free Custom Quote</option>
                       <option value="deposit">Deposit Required</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
                 <div className="space-y-1">
                   <label className="font-bold text-ink">Location / Delivery Mode *</label>
                   <div className="field-box rounded-xl">
-                    <select
-                      value={offeringLocation}
-                      onChange={(e) => setOfferingLocation(e.target.value as ServiceLocationModel)}
-                      className="w-full p-2.5 text-xs text-ink outline-none bg-transparent"
-                    >
+                    <Select sizing="stretch" value={offeringLocation} onValueChange={(__val) => setOfferingLocation(__val as ServiceLocationModel)} className="w-full p-2.5 text-xs text-ink outline-none bg-transparent">
                       <option value="in_facility">At Provider Facility / Studio</option>
                       <option value="client_site">At Client Location / Home Visit</option>
                       <option value="virtual">Virtual Online Video Call</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
               </div>
@@ -1302,17 +1292,13 @@ export default function ServicesPlatformPage() {
               <div className="space-y-1">
                 <label className="font-bold text-ink">Select Service Offering *</label>
                 <div className="field-box rounded-xl">
-                  <select
-                    value={bkServiceId}
-                    onChange={(e) => setBkServiceId(e.target.value)}
-                    className="w-full p-2.5 text-xs text-ink outline-none bg-transparent"
-                  >
+                  <Select sizing="stretch" value={bkServiceId} onValueChange={(__val) => setBkServiceId(__val)} className="w-full p-2.5 text-xs text-ink outline-none bg-transparent">
                     {offerings.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.title} — {ugx(o.price_ugx)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               </div>
 
@@ -1350,26 +1336,14 @@ export default function ServicesPlatformPage() {
                 <div className="space-y-1">
                   <label className="font-bold text-ink">Scheduled Date *</label>
                   <div className="field-box rounded-xl">
-                    <input
-                      type="date"
-                      required
-                      value={bkDate}
-                      onChange={(e) => setBkDate(e.target.value)}
-                      className="w-full p-2.5 text-xs text-ink outline-none"
-                    />
+                    <DatePicker required value={bkDate} onValueChange={(__val) => setBkDate(__val)} className="w-full p-2.5 text-xs text-ink outline-none" />
                   </div>
                 </div>
 
                 <div className="space-y-1">
                   <label className="font-bold text-ink">Scheduled Time *</label>
                   <div className="field-box rounded-xl">
-                    <input
-                      type="time"
-                      required
-                      value={bkTime}
-                      onChange={(e) => setBkTime(e.target.value)}
-                      className="w-full p-2.5 text-xs text-ink outline-none"
-                    />
+                    <TimePicker required value={bkTime} onValueChange={(__val) => setBkTime(__val)} className="w-full p-2.5 text-xs text-ink outline-none" />
                   </div>
                 </div>
               </div>

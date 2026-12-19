@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { CUE_LABELS, CUE_TARGETS, type ConsoleCue, type ConsoleView, type CueKind, type CueTarget, type StudioLesson } from "@peebee/shared";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { Eye, Hand, Monitor, Pause, Play, Plus, Smartphone, Square, Trash2, Users } from "lucide-react";
@@ -345,13 +346,13 @@ function AddCue({ lessons, onAdd, onCancel }: { lessons: StudioLesson[]; onAdd: 
   return (
     <form onSubmit={submit} className={`${cardCls} space-y-3 p-4`}>
       <Field label="Type of item" htmlFor={`${uid}-kind`}>
-        <select id={`${uid}-kind`} value={kind} onChange={(e) => setKind(e.target.value as CueKind)} className={controlCls}>
+        <Select sizing="stretch" id={`${uid}-kind`} value={kind} onValueChange={(__val) => setKind(__val as CueKind)} className={controlCls}>
           {kinds.map((k) => (
             <option key={k} value={k}>
               {CUE_LABELS[k]}
             </option>
           ))}
-        </select>
+        </Select>
       </Field>
 
       {(kind === "slide" || kind === "exam") && (
@@ -371,14 +372,14 @@ function AddCue({ lessons, onAdd, onCancel }: { lessons: StudioLesson[]; onAdd: 
       )}
       {kind === "lesson" && (
         <Field label="Lesson" htmlFor={`${uid}-lesson`} hint="Plays the lesson's video or audio on the TV or on students' phones">
-          <select id={`${uid}-lesson`} required value={lessonId} onChange={(e) => setLessonId(e.target.value)} className={controlCls}>
+          <Select sizing="stretch" id={`${uid}-lesson`} required value={lessonId} onValueChange={(__val) => setLessonId(__val)} className={controlCls}>
             <option value="">Choose a lesson</option>
             {lessons.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.title}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
       )}
       {kind === "announcement" && (

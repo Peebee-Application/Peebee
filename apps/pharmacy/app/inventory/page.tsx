@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import {
   AlertCircle,
   Calendar,
@@ -387,33 +388,25 @@ export default function PharmacyInventoryPage() {
                 <div className="space-y-1">
                   <label className="text-base font-bold text-ink-500">Therapeutic Category</label>
                   <div className="field-box rounded-2xl border border-[var(--border-faint)]">
-                    <select
-                      value={newCategory}
-                      onChange={(e) => setNewCategory(e.target.value)}
-                      className="w-full bg-transparent px-3 py-2 text-base text-ink focus:outline-none"
-                    >
+                    <Select sizing="stretch" value={newCategory} onValueChange={(__val) => setNewCategory(__val)} className="w-full bg-transparent px-3 py-2 text-base text-ink focus:outline-none">
                       {CATEGORIES.filter((c) => c !== "All").map((c) => (
                         <option key={c} value={c}>{c}</option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-base font-bold text-ink-500">Dosage Form</label>
                   <div className="field-box rounded-2xl border border-[var(--border-faint)]">
-                    <select
-                      value={newForm}
-                      onChange={(e) => setNewForm(e.target.value)}
-                      className="w-full bg-transparent px-3 py-2 text-base text-ink focus:outline-none"
-                    >
+                    <Select sizing="stretch" value={newForm} onValueChange={(__val) => setNewForm(__val)} className="w-full bg-transparent px-3 py-2 text-base text-ink focus:outline-none">
                       <option value="Tablets">Tablets</option>
                       <option value="Capsules">Capsules</option>
                       <option value="Syrup">Syrup</option>
                       <option value="Inhaler">Inhaler</option>
                       <option value="Drops">Drops</option>
                       <option value="Topical Cream">Topical Cream</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
               </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@peebee/shared/date-time-picker";
 import {
   HIRE_CATEGORIES, hireRoleDbId, searchHireRoles,
   type HireDocument, type HireDocumentKind, type HireMyCv, type HireResidenceType, type HireReusable, type TalentRateType,
@@ -538,7 +539,7 @@ function DocCard({ doc, reusable, reload, run }: { doc: HireDocument; reusable: 
               <button type="button" className={`cv-dd ${type ? "" : "is-ph"}`} onClick={() => setTypeSheet(true)}>{type ? RESIDENCE.find((r) => r.key === type)?.label : "Choose"}<ChevronDown size={20} aria-hidden /></button>
             </div>
           ) : null}
-          {doc.kind === "residence" && needsDate ? <label className="cv-field"><span className="cv-lab">Date on it</span><input className="cv-input" type="date" max={today()} value={issued} onChange={(e) => setIssued(e.target.value)} /></label> : null}
+          {doc.kind === "residence" && needsDate ? <label className="cv-field"><span className="cv-lab">Date on it</span><DatePicker className="cv-input" max={today()} value={issued} onValueChange={(__val) => setIssued(__val)} /></label> : null}
           {doc.kind !== "referee" ? (
             <div className="cv-docs" style={doc.kind === "national_id" ? undefined : { gridTemplateColumns: "1fr" }}>
               <PickTile label={doc.kind === "national_id" ? "Front" : doc.kind === "lc1_letter" ? "Letter" : "Photo"} file={file} onPick={setFile} />

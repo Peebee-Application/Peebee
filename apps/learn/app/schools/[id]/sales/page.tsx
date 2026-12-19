@@ -1,5 +1,7 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
+import { DateTimePicker } from "@peebee/shared/date-time-picker";
 import type { SalesOverview, StudioBundle, StudioCourse, StudioPlan, StudioSchool } from "@peebee/shared";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { Tabs } from "@peebee/shared/provider-ui";
@@ -144,25 +146,25 @@ export default function SalesPage() {
                 <input id={`${fid}-code`} required maxLength={40} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className={controlCls} placeholder="WELCOME20" />
               </Field>
               <Field label="Takes off" htmlFor={`${fid}-kind`}>
-                <select id={`${fid}-kind`} value={kind} onChange={(e) => setKind(e.target.value as "percent" | "amount")} className={controlCls}>
+                <Select sizing="stretch" id={`${fid}-kind`} value={kind} onValueChange={(__val) => setKind(__val as "percent" | "amount")} className={controlCls}>
                   <option value="percent">A percentage</option>
                   <option value="amount">A fixed amount (UGX)</option>
-                </select>
+                </Select>
               </Field>
               <Field label={kind === "percent" ? `Percent (up to ${settings.maxCouponPercent})` : "Amount (UGX)"} htmlFor={`${fid}-off`}>
                 <input id={`${fid}-off`} required type="number" min={1} inputMode="numeric" value={off} onChange={(e) => setOff(e.target.value)} className={controlCls} />
               </Field>
               <Field label="For" htmlFor={`${fid}-for`}>
-                <select id={`${fid}-for`} value={couponCourse} onChange={(e) => setCouponCourse(e.target.value)} className={controlCls}>
+                <Select sizing="stretch" id={`${fid}-for`} value={couponCourse} onValueChange={(__val) => setCouponCourse(__val)} className={controlCls}>
                   <option value="">Any course of this school</option>
                   {courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
-                </select>
+                </Select>
               </Field>
               <Field label="Uses in total (optional)" htmlFor={`${fid}-max`}>
                 <input id={`${fid}-max`} type="number" min={1} inputMode="numeric" value={maxUses} onChange={(e) => setMaxUses(e.target.value)} className={controlCls} />
               </Field>
               <Field label="Last day (optional)" htmlFor={`${fid}-exp`}>
-                <input id={`${fid}-exp`} type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} className={controlCls} />
+                <DateTimePicker id={`${fid}-exp`} value={expires} onValueChange={(__val) => setExpires(__val)} className={controlCls} />
               </Field>
             </div>
             <Button type="submit" disabled={busy}><Plus className="h-4 w-4" aria-hidden /> Create coupon</Button>

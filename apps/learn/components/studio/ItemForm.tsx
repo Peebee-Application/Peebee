@@ -1,5 +1,7 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
+import { DateTimePicker } from "@peebee/shared/date-time-picker";
 import {
   LESSON_CONTENT_TYPES,
   QUESTION_TYPE_LABELS,
@@ -142,13 +144,13 @@ function QuestionEditor({ id, n, d, onChange, onRemove, canRemove }: { id: strin
       <legend className="px-1 text-base font-semibold text-gold">Question {n}</legend>
       <div className="grid gap-2 sm:grid-cols-3">
         <Field label="Type" htmlFor={`${id}-t`} className="sm:col-span-2">
-          <select id={`${id}-t`} value={d.type} onChange={(e) => onChange({ ...blank(e.target.value as QuestionType), id: d.id, question: d.question, explanation: d.explanation, points: d.points })} className={controlCls}>
+          <Select sizing="stretch" id={`${id}-t`} value={d.type} onValueChange={(__val) => onChange({ ...blank(__val as QuestionType), id: d.id, question: d.question, explanation: d.explanation, points: d.points })} className={controlCls}>
             {QUESTION_TYPE_LABELS.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.label}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
         <Field label="Points" htmlFor={`${id}-p`}>
           <input id={`${id}-p`} type="number" min={1} max={100} inputMode="numeric" value={d.points} onChange={(e) => onChange({ points: e.target.value })} className={controlCls} />
@@ -451,7 +453,7 @@ export function ItemForm({
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Starts" htmlFor={`${id}-at`} hint="Learners can open the join button a little before this.">
-              <input id={`${id}-at`} type="datetime-local" required value={startsAt} onChange={(e) => setStartsAt(e.target.value)} className={controlCls} />
+              <DateTimePicker id={`${id}-at`} required value={startsAt} onValueChange={(__val) => setStartsAt(__val)} className={controlCls} />
             </Field>
             <Field label="Meeting link" htmlFor={`${id}-lu`} hint={`From: ${settings.liveLessonHosts.split(",").join(", ")}`}>
               <input id={`${id}-lu`} type="url" inputMode="url" required maxLength={500} value={liveUrl} onChange={(e) => setLiveUrl(e.target.value)} className={controlCls} placeholder="https://meet.jit.si/…" />
@@ -476,7 +478,7 @@ export function ItemForm({
               <input id={`${id}-ap`} type="number" min={0} max={100} inputMode="numeric" value={passPercent} onChange={(e) => setPassPercent(e.target.value)} className={controlCls} />
             </Field>
             <Field label="Deadline (optional)" htmlFor={`${id}-due`}>
-              <input id={`${id}-due`} type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} className={controlCls} />
+              <DateTimePicker id={`${id}-due`} value={dueAt} onValueChange={(__val) => setDueAt(__val)} className={controlCls} />
             </Field>
           </div>
           <label className="flex items-center gap-2 text-lg text-ink">

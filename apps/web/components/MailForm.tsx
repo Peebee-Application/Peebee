@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "@peebee/shared/select";
 import { useState, type FormEvent } from "react";
 import { Send } from "lucide-react";
 
@@ -25,10 +26,10 @@ export function MailForm({ to, subject, fields, cta }: { to: string; subject: st
           {f.type === "textarea" ? (
             <textarea name={f.name} rows={5} required={f.required} />
           ) : f.type === "select" ? (
-            <select name={f.name} required={f.required} defaultValue="">
+            <Select sizing="stretch" name={f.name} required={f.required} defaultValue="">
               <option value="" disabled>Choose one</option>
               {f.options?.map((o) => <option key={o}>{o}</option>)}
-            </select>
+            </Select>
           ) : (
             <input name={f.name} type={f.type ?? "text"} required={f.required} autoComplete={f.autoComplete} />
           )}

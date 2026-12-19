@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import type { ProviderDirectory } from "@peebee/shared/provider-workspaces";
@@ -90,21 +91,16 @@ export function PharmacyApplication({
         <>
           <label className="pv-field">
             <span>Pharmacy store</span>
-            <select
-              id="pharmacy-store"
-              disabled={busy}
-              value={selected.id}
-              onChange={(e) => {
-                setChoice(e.target.value);
+            <Select sizing="stretch" id="pharmacy-store" disabled={busy} value={selected.id} onValueChange={(__val) => {
+                setChoice(__val);
                 setError("");
-              }}
-            >
+              }}>
               {stores.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <p className="pv-note">
             Business · {selected.business.replaceAll("_", " ")}　Store · {selected.store.replaceAll("_", " ")}
