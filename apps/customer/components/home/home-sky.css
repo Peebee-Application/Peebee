@@ -79,7 +79,7 @@
 [data-mode="evening"] .pb-atmosphere {
   color: #ffe1b4;
   opacity: var(--wave-opacity, 0.52);
-  filter: blur(1.2px);
+  filter: blur(3.8px);
 }
 [data-mode="night"] .pb-atmosphere {
   mask-image:
