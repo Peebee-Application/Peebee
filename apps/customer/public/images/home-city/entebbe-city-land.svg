@@ -95,28 +95,57 @@
         <path d="M1898 190h30v5h-30z"/><path d="M1980 198h30v5h-30z"/><path d="M2062 205h30v5h-30z"/>
       </g>
 
-      <!-- Fan-shaped tubular column groups. Slender angled steel members converge
-           into rounded shared bases, echoing the terminal's distinctive supports. -->
-      <g stroke="#737e82" stroke-width="2" stroke-linejoin="round">
-        <path d="M1370 251Q1370 239 1384 239Q1398 239 1399 251Q1436 331 1558 420Q1576 434 1562 447Q1550 459 1535 445Q1407 350 1370 251Z" fill="url(#pillar)"/>
-        <path d="M1504 179Q1504 166 1520 166Q1536 166 1536 179L1582 424Q1586 441 1568 446Q1550 450 1546 432L1504 179Z" fill="url(#pillar)"/>
-        <path d="M1674 141Q1676 128 1690 130Q1704 132 1702 145Q1680 300 1590 441Q1578 457 1564 444Q1550 432 1564 417Q1647 286 1674 141Z" fill="url(#pillar)"/>
+      <!-- The real terminal uses heavy tubular columns arranged as repeated
+           three-leg fans. Each set springs from spaced canopy points and bends
+           into one broad shared footing rather than forming a thin truss. -->
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <g stroke="#667277" stroke-width="66">
+          <path d="M1378 250C1400 326 1460 389 1551 432"/>
+          <path d="M1510 174C1512 266 1526 356 1551 432"/>
+          <path d="M1679 140C1654 250 1606 368 1551 432"/>
+        </g>
+        <g stroke="url(#pillar)" stroke-width="58">
+          <path d="M1378 250C1400 326 1460 389 1551 432"/>
+          <path d="M1510 174C1512 266 1526 356 1551 432"/>
+          <path d="M1679 140C1654 250 1606 368 1551 432"/>
+        </g>
+        <g stroke="#fffaf0" stroke-width="6" opacity=".88">
+          <path d="M1367 253C1394 328 1451 385 1538 425"/>
+          <path d="M1501 178C1505 267 1519 352 1540 419"/>
+          <path d="M1668 145C1642 253 1598 362 1562 411"/>
+        </g>
 
-        <path d="M1381 257Q1428 335 1549 427" fill="none" stroke="#fbf8ef" stroke-width="6" stroke-linecap="round" opacity=".86"/>
-        <path d="M1515 184Q1524 285 1564 423" fill="none" stroke="#fffaf0" stroke-width="6" stroke-linecap="round" opacity=".88"/>
-        <path d="M1688 145Q1672 294 1577 424" fill="none" stroke="#fbf8ef" stroke-width="6" stroke-linecap="round" opacity=".84"/>
+        <!-- Repeated fan support, narrower in perspective along the frontage. -->
+        <g opacity=".92">
+          <g stroke="#667277" stroke-width="54">
+            <path d="M1782 150C1794 247 1830 345 1908 432"/>
+            <path d="M1886 158C1888 256 1898 352 1908 432"/>
+            <path d="M1992 168C1976 264 1945 360 1908 432"/>
+          </g>
+          <g stroke="url(#pillar)" stroke-width="47">
+            <path d="M1782 150C1794 247 1830 345 1908 432"/>
+            <path d="M1886 158C1888 256 1898 352 1908 432"/>
+            <path d="M1992 168C1976 264 1945 360 1908 432"/>
+          </g>
+          <g stroke="#fffaf0" stroke-width="5" opacity=".83">
+            <path d="M1774 154C1789 251 1822 341 1897 422"/>
+            <path d="M1878 162C1881 259 1891 349 1897 419"/>
+            <path d="M1984 172C1968 267 1940 355 1919 408"/>
+          </g>
+        </g>
 
-        <!-- Subtle collar bands reinforce the curved, tubular metal construction. -->
-        <path d="M1378 268Q1385 263 1392 269" fill="none" stroke="#7e898d" stroke-width="3"/>
-        <path d="M1510 211Q1520 205 1531 210M1517 251Q1527 245 1537 250" fill="none" stroke="#7e898d" stroke-width="3"/>
-        <path d="M1670 176Q1680 179 1690 185M1661 218Q1671 222 1681 228" fill="none" stroke="#7e898d" stroke-width="3"/>
-
-        <!-- A second, narrower fan recedes along the terminal frontage. -->
-        <path d="M1783 151Q1784 140 1796 140Q1808 140 1808 152Q1822 312 1902 421Q1913 437 1899 446Q1885 455 1875 439Q1792 280 1783 151Z" fill="url(#pillar)" opacity=".94"/>
-        <path d="M1890 160Q1891 149 1903 149Q1915 149 1915 161L1921 431Q1921 446 1903 446Q1885 446 1885 431L1890 160Z" fill="url(#pillar)" opacity=".94"/>
-        <path d="M1992 169Q1994 157 2006 160Q2018 163 2015 175Q1998 327 1933 440Q1924 456 1909 446Q1895 437 1905 421Q1967 282 1992 169Z" fill="url(#pillar)" opacity=".94"/>
-        <path d="M1793 156Q1807 288 1887 426M1898 166L1903 426M2006 175Q1983 290 1917 427" fill="none" stroke="#fffaf0" stroke-width="5" stroke-linecap="round" opacity=".78"/>
+        <!-- Fine joint bands follow the members' angles like the metal sleeves in the photo. -->
+        <g stroke="#879194" stroke-width="2.5" opacity=".85">
+          <path d="M1388 284L1438 270M1408 333L1453 311M1450 380L1488 350"/>
+          <path d="M1500 218L1521 217M1503 268L1527 267M1511 321L1535 320"/>
+          <path d="M1657 202L1685 208M1640 255L1674 263M1618 312L1651 321"/>
+          <path d="M1787 198L1812 194M1801 256L1824 250M1820 316L1844 308"/>
+          <path d="M1882 211L1908 211M1885 267L1910 267M1890 323L1915 323"/>
+          <path d="M1978 220L2005 226M1968 277L1995 283M1950 333L1976 341"/>
+        </g>
       </g>
+      <ellipse cx="1551" cy="438" rx="65" ry="12" fill="url(#silver)" stroke="#727d81" stroke-width="3"/>
+      <ellipse cx="1908" cy="438" rx="51" ry="10" fill="url(#silver)" stroke="#727d81" stroke-width="2.5" opacity=".92"/>
 
       <path d="M1260 449L2160 466" stroke="#f6f2e8" stroke-width="7"/>
       <path d="M1257 462L2160 481" stroke="#9b9d95" stroke-width="3" opacity=".62"/>
