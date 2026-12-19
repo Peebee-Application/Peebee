@@ -23,10 +23,15 @@ export type GenerationJobInput = {
   jobId: string;
   courseId: string;
   userId: string;
+  generationProfile?: "explorer" | "professional";
   topic: string;
   audience: string;
   learningGoal?: string;
   misconceptions?: string;
+  priorKnowledge?: string;
+  teachingApproach?: string;
+  sources?: string[];
+  examples?: string[];
   language: string;
   depth: CourseDepth;
   preset?: CoursePreset;
@@ -99,22 +104,39 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     logStage("outline", "Designing subject-native syllabus & modules", ai.config.lessonProvider);
     await updateJobProgress(input.jobId, "outline", 35, "running", stageLog, providers);
 
+    const profile = input.generationProfile ?? "explorer";
     const paceLabel =
-      input.depth === "short"
-        ? "Quick crash course (~15 min, 3 tight modules)"
-        : input.depth === "deep"
-          ? "Deep mastery study (90 min+, 4-5 rich modules)"
-          : "Standard guided study (~45 min, 4 focused modules)";
+      profile === "explorer"
+        ? input.depth === "short"
+          ? "Concise free exploration (~10-15 min, adaptable modules, no forced opening poll or final exam)"
+          : "Accurate beginner-friendly exploration (~20-30 min, adaptable to the topic, optional basic checks)"
+        : input.depth === "short"
+          ? "Focused outcome-driven professional course (~25 min, worked examples & practical task)"
+          : input.depth === "deep"
+            ? "Deep mastery professional course (90 min+, worked steps, common mistakes, practice & capstone)"
+            : "Standard professional course (~45-60 min, concrete outcome, worked examples & practical task)";
 
     const promptEnvelope = JSON.stringify({
+      generationProfile: profile,
       topic: effectiveTopic,
       audience: input.audience,
       learningGoal: input.learningGoal || "",
       misconceptions: input.misconceptions || "",
+      priorKnowledge: input.priorKnowledge || "",
+      teachingApproach: input.teachingApproach || "",
+      sources: input.sources || [],
+      examples: input.examples || [],
       language: input.language,
       depth: input.depth,
       paceLabel,
-      maxModules: Math.min(5, Math.max(3, depthModuleCount(input.depth, ai.config.maxModules))),
+      maxModules:
+        profile === "explorer"
+          ? Math.min(3, Math.max(2, depthModuleCount(input.depth, ai.config.maxModules)))
+          : Math.min(5, Math.max(3, depthModuleCount(input.depth, ai.config.maxModules))),
+      profileDirectives:
+        profile === "explorer"
+          ? "Free Customer Explorer: keep concise, accurate, beginner-friendly, adaptable to the topic; no mandatory opening poll, final exam, or stock overview cards; optional basic single-answer MCQs."
+          : "Professional Course: design for a concrete learner outcome with subject-specific worked examples, common mistakes, meaningful practice, assessments, and evidence of reaching the outcome. Never invent citations, credentials, original data, or promises of personal feedback.",
     });
 
     const rawCourse = await ai.text.generateCourseText<GeneratedCoursePayload>(

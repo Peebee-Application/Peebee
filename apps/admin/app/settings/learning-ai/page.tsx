@@ -32,6 +32,16 @@ type LearnAiPayload = {
   };
   keys: Record<KeyKind, { configured: boolean; hint: string | null }>;
   encryptionConfigured: boolean;
+  providerStudioSubscription?: {
+    required: boolean;
+    priceUgx: number;
+    durationDays: number;
+  };
+  premiumImageProviders?: {
+    enabled: boolean;
+    creditCost: number;
+    supportedProviders: string[];
+  };
   catalog: {
     objectives: ObjectiveDef[];
     llmProviders: ProviderOption[];
@@ -79,6 +89,11 @@ export default function LearningAiSettingsPage() {
   const [objectives, setObjectives] = useState<Record<string, { provider: string; language: string }>>({});
   const [activeLanguages, setActiveLanguages] = useState<string[]>([]);
   const [allowOpenSourceFallback, setAllowOpenSourceFallback] = useState(true);
+  const [studioSubRequired, setStudioSubRequired] = useState(false);
+  const [studioSubPriceUgx, setStudioSubPriceUgx] = useState(50000);
+  const [studioSubDays, setStudioSubDays] = useState(30);
+  const [premiumImagesEnabled, setPremiumImagesEnabled] = useState(false);
+  const [premiumImageCreditCost, setPremiumImageCreditCost] = useState(1);
 
   const [keyDrafts, setKeyDrafts] = useState<Record<KeyKind, string>>({
     gemini: "",
@@ -94,6 +109,15 @@ export default function LearningAiSettingsPage() {
     setObjectives(res.config.objectives);
     setActiveLanguages(res.config.activeLanguages);
     setAllowOpenSourceFallback(res.config.allowOpenSourceFallback);
+    if (res.providerStudioSubscription) {
+      setStudioSubRequired(res.providerStudioSubscription.required);
+      setStudioSubPriceUgx(res.providerStudioSubscription.priceUgx);
+      setStudioSubDays(res.providerStudioSubscription.durationDays);
+    }
+    if (res.premiumImageProviders) {
+      setPremiumImagesEnabled(res.premiumImageProviders.enabled);
+      setPremiumImageCreditCost(res.premiumImageProviders.creditCost);
+    }
   }, []);
 
   useEffect(() => {
@@ -158,6 +182,15 @@ export default function LearningAiSettingsPage() {
           objectives,
           activeLanguages,
           allowOpenSourceFallback,
+          providerStudioSubscription: {
+            required: studioSubRequired,
+            priceUgx: studioSubPriceUgx,
+            durationDays: studioSubDays,
+          },
+          premiumImageProviders: {
+            enabled: premiumImagesEnabled,
+            creditCost: premiumImageCreditCost,
+          },
           ...(Object.keys(keysPayload).length > 0 ? { keys: keysPayload } : {}),
         },
       });
@@ -457,6 +490,69 @@ export default function LearningAiSettingsPage() {
               <span>Open Course Studio</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
+          </section>
+
+          {/* Provider Studio Subscription & Optional Premium Image Providers */}
+          <section className="space-y-4 rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5">
+            <div>
+              <h2 className="text-base font-black text-ink">Provider Studio Access &amp; Optional Premium Image Providers</h2>
+              <p className="text-xs text-ink-500">
+                Keep Provider Studio subscriptions separate from learner school subscriptions and AI credits. Open-source defaults (Llama 3.3 70B &amp; FLUX.1 schnell) run without premium credentials and never silently switch to proprietary APIs.
+              </p>
+            </div>
+            <div className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--border-faint)] p-3.5">
+              <div>
+                <p className="text-sm font-bold text-ink">Require Provider Studio subscription</p>
+                <p className="text-xs text-ink-500">
+                  Off by default so eligible Learn Providers can use base Studio free. Expiry never deletes drafts, removes published courses, or revokes buyer purchases. Admin staff are never gated.
+                </p>
+              </div>
+              <Switch checked={studioSubRequired} onChange={(e) => setStudioSubRequired(e.target.checked)} aria-label="Require Provider Studio subscription" />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-xs font-bold text-ink">
+                <span>Provider Studio Price (UGX)</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={studioSubPriceUgx}
+                  onChange={(e) => setStudioSubPriceUgx(Number(e.target.value) || 0)}
+                  className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] px-3 text-sm"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-bold text-ink">
+                <span>Billing Duration (Days)</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={studioSubDays}
+                  onChange={(e) => setStudioSubDays(Number(e.target.value) || 30)}
+                  className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] px-3 text-sm"
+                />
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--border-faint)] p-3.5">
+              <div>
+                <p className="text-sm font-bold text-ink">Enable optional premium image providers (OpenAI / Gemini)</p>
+                <p className="text-xs text-ink-500">
+                  Off by default. Requires separate premium image credits and explicit creator confirmation before every spend.
+                </p>
+              </div>
+              <Switch checked={premiumImagesEnabled} onChange={(e) => setPremiumImagesEnabled(e.target.checked)} aria-label="Enable optional premium image providers" />
+            </div>
+            <label className="block max-w-xs space-y-1 text-xs font-bold text-ink">
+              <span>Credits per premium image</span>
+              <input
+                type="number"
+                min={1}
+                max={100}
+                value={premiumImageCreditCost}
+                onChange={(e) => setPremiumImageCreditCost(Number(e.target.value) || 1)}
+                className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] px-3 text-sm"
+              />
+            </label>
           </section>
         </div>
       )}
