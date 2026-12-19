@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { getStoredToken } from "../../../lib/api";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000";
 
 type InboxQuestion = {
   id: string;
@@ -25,10 +28,10 @@ export default function InstructorQaInboxPage() {
   const [replyByQ, setReplyByQ] = useState<Record<string, string>>({});
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  const getToken = () => (typeof window !== "undefined" ? localStorage.getItem("peebee_token") || "" : "");
+  const getToken = () => getStoredToken() || "";
 
   const loadInbox = () => {
-    fetch(`/v1/learn/studio/qa/inbox?status=${filter}`, {
+    fetch(`${API_BASE}/v1/learn/studio/qa/inbox?status=${filter}`, {
       headers: { Authorization: `Bearer ${getToken()}` },
     })
       .then((r) => (r.ok ? r.json() : { items: [] }))
@@ -44,7 +47,7 @@ export default function InstructorQaInboxPage() {
     const body = (replyByQ[q.id] || "").trim();
     if (!body) return;
     const res = await fetch(
-      `/v1/learn/courses/${encodeURIComponent(q.courseId)}/qa/questions/${encodeURIComponent(q.id)}/answers`,
+      `${API_BASE}/v1/learn/courses/${encodeURIComponent(q.courseId)}/qa/questions/${encodeURIComponent(q.id)}/answers`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
@@ -54,7 +57,7 @@ export default function InstructorQaInboxPage() {
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.answerId) {
       await fetch(
-        `/v1/learn/courses/${encodeURIComponent(q.courseId)}/qa/questions/${encodeURIComponent(q.id)}/accept-answer`,
+        `${API_BASE}/v1/learn/courses/${encodeURIComponent(q.courseId)}/qa/questions/${encodeURIComponent(q.id)}/accept-answer`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
@@ -63,7 +66,7 @@ export default function InstructorQaInboxPage() {
       );
       if (pinAfter) {
         await fetch(
-          `/v1/learn/courses/${encodeURIComponent(q.courseId)}/qa/questions/${encodeURIComponent(q.id)}/pin`,
+          `${API_BASE}/v1/learn/courses/${encodeURIComponent(q.courseId)}/qa/questions/${encodeURIComponent(q.id)}/pin`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },

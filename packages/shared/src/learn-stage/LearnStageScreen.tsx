@@ -166,13 +166,22 @@ export function LearnStageScreen({
                 Close
               </button>
             </div>
-            {(course.originMode ?? "explorer") === "explorer" && <GoDeeperPanel courseId={course.id} />}
+            {(course.originMode ?? "explorer") === "explorer" && (
+              <GoDeeperPanel
+                courseId={course.id}
+                apiBase={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1/learn`}
+              />
+            )}
             <CourseCommunityPanels
               courseId={course.id}
               practicalTask={course.practicalTask ?? null}
               hasAccess={course.hasAccess}
+              apiBase={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1/learn`}
               getAuthHeaders={() => {
-                const token = typeof window !== "undefined" ? localStorage.getItem("peebee_token") : null;
+                const token =
+                  typeof window !== "undefined"
+                    ? localStorage.getItem("peebee_learn_token") || localStorage.getItem("peebee_token")
+                    : null;
                 const hdrs: Record<string, string> = {};
                 if (token) hdrs.Authorization = `Bearer ${token}`;
                 return hdrs;

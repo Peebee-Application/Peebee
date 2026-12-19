@@ -4,6 +4,9 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { SlideChartRenderer } from "@peebee/shared/learn-stage/SlideChartRenderer";
 import type { SlideChartData } from "@peebee/shared";
+import { getStoredToken } from "../../../../../lib/api";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000";
 
 type AssistProposal = {
   proposalId: string;
@@ -62,19 +65,19 @@ export default function ProviderLessonWorkspacePage() {
     series: parsedSeries,
   };
 
-  const getToken = () => (typeof window !== "undefined" ? localStorage.getItem("peebee_token") || "" : "");
+  const getToken = () => getStoredToken() || "";
 
   const requestProposal = async () => {
     if (!prompt.trim()) return;
     setLoading(true);
     setStatusMsg(null);
     try {
-      const res = await fetch(`/v1/learn/studio/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/assist`, {
+      const res = await fetch(`${API_BASE}/v1/learn/studio/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/assist`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
         body: JSON.stringify({ action, prompt, selectedMaterials: [] }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setStatusMsg(data.message || "Could not generate proposal.");
       } else {
@@ -89,7 +92,7 @@ export default function ProviderLessonWorkspacePage() {
     if (!proposal) return;
     setStatusMsg(null);
     const res = await fetch(
-      `/v1/learn/studio/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/apply-proposal`,
+      `${API_BASE}/v1/learn/studio/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/apply-proposal`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
@@ -99,7 +102,7 @@ export default function ProviderLessonWorkspacePage() {
         }),
       },
     );
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
       setUndoSnapshot(data.undoSnapshot ?? null);
       setProposal(null);
@@ -112,7 +115,7 @@ export default function ProviderLessonWorkspacePage() {
   const handleUndo = async () => {
     if (!undoSnapshot) return;
     const res = await fetch(
-      `/v1/learn/studio/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/apply-proposal`,
+      `${API_BASE}/v1/learn/studio/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/apply-proposal`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
@@ -235,7 +238,7 @@ export default function ProviderLessonWorkspacePage() {
     <div className="min-h-screen bg-[rgb(var(--surface-base))] text-ink">
       <div className="mx-auto flex max-w-7xl flex-col lg:flex-row">
         {/* Main Lesson Editor Canvas */}
-        <main className="flex-1 space-y-6 p-4 sm:p-6">
+        <main className="flex-1 space-y-6 p-4 pb-24 sm:p-6 sm:pb-24">
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-ink-500">Peebee Provider Studio · Private Draft</p>
