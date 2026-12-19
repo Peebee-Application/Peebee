@@ -1,6 +1,7 @@
 "use client";
 
 import type { FeeInvoice, StudioSchool } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { Plus, Receipt } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
@@ -81,12 +82,12 @@ export default function FeesPage() {
     }
   }
 
-  if (invoices === null) return <Skeleton className="h-64" />;
+  if (invoices === null) return <div className={providerHosted ? "pz-page" : ""}><Skeleton className="h-64" /></div>;
   const totalOwed = invoices.filter((i) => i.status !== "cancelled").reduce((n, i) => n + i.balanceUgx, 0);
   const totalPaid = invoices.reduce((n, i) => n + i.paidUgx, 0);
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className={providerHosted ? "pz-page" : "space-y-5 pb-6"}>
       <Crumbs items={[{ label: "Schools", href: "/schools" }, { label: school?.name ?? "School", href: `/schools/${id}` }, { label: "Fees" }]} />
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>

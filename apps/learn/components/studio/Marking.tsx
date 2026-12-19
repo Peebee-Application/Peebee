@@ -1,6 +1,7 @@
 "use client";
 
 import type { Gradebook, StudioAssignment, StudioSubmission } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { Download } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
@@ -122,8 +123,8 @@ export function GradebookTable({ courseId, refreshKey }: { courseId: string; ref
       ) : book.rows.length === 0 ? (
         <p className="text-base text-ink-500">Marks appear here once learners enrol.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-left text-base">
+        <div className={providerHosted ? "pv-table-wrap" : "overflow-x-auto"}>
+          <table className={providerHosted ? "pv-table" : "min-w-full text-left text-base"}>
             <thead>
               <tr className="border-b border-[var(--border-faint)] text-ink-500">
                 <th className="sticky left-0 bg-[rgb(var(--surface-card))] py-2 pr-3 font-semibold">Learner</th>

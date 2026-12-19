@@ -5,33 +5,33 @@
  * from the kit (provider-ui.css); this file maps Learn's older markup onto the kit and holds Learn's own arrangements.
  */
 
-/* Learn's standalone palette paints a white canvas; inside Provider the canvas is the brand cream, as in every zone. */
-html:has(.pv-zone) { --color-cream: 247 243 238; --color-cream-50: 247 243 238; --color-cream-100: 241 238 228; }
+/* Learn's standalone palette paints a white canvas; inside Provider the canvas is the Customer soft ivory cream. */
+html:has(.pv-zone) { --color-cream: 250 248 239; --color-cream-50: 255 255 255; --color-cream-100: 241 238 228; }
 html:has(.pv-zone)[data-theme="dark"] { --color-cream: 14 14 14; --color-cream-50: 14 14 14; --color-cream-100: 26 26 26; }
 @media (prefers-color-scheme: dark) {
   html:has(.pv-zone):not([data-theme="light"]) { --color-cream: 14 14 14; --color-cream-50: 14 14 14; --color-cream-100: 26 26 26; }
 }
 
-/* Legacy Learn cards (cardCls = rounded-2xl border) take the kit card. */
-.pv-zone-content :is(div, section, article, li, form, a).rounded-2xl[class*="border"] { box-shadow: var(--shadow-card); }
-/* Legacy Learn buttons are 56px tall rounded-2xl; the kit uses 48px capsules. */
-.pv-zone-content :is(button, a)[class*="min-h-14"], .pv-zone-content :is(button, a)[class*="min-h-16"] { min-height: 48px; font-size: 16px; }
-.pv-zone-content :is(button, a)[class*="rounded-2xl"]:not([class*="bg-gold"], .select-card, [role="tab"]) { border-radius: var(--radius-capsule); }
+/* Legacy Learn cards (cardCls = rounded-2xl border) take the kit card radius & shadow without turning link cards into capsules. */
+.pv-zone-content :is(div, section, article, li, form, a).rounded-2xl[class*="border"] { border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
 /* Legacy notices become the kit info box. */
 .pv-zone-content :is(div)[role="alert"][class*="rounded-xl"], .pv-zone-content :is(div)[role="status"][class*="rounded-xl"][class*="border"] { border-radius: var(--radius-md); }
 /* Legacy chips become kit badges. */
 .pv-zone-content span.rounded-full[class*="px-3"][class*="text-sm"] { min-height: 24px; padding: 2px 10px; font-size: 12px; font-weight: 700; }
 /* Page titles: the Provider heading weight and tracking. */
 .pv-zone-content h1 { font-size: 28px; line-height: 1.15; }
+@media (min-width: 375px) { .pv-zone-content h1 { font-size: 30px; } }
 .pv-zone-content .text-gold:is(h1) { color: rgb(var(--color-ink)); }
 
-/* ---- Learn page pieces (layout only) ---- */
-.ln-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
-.ln-stack { display: grid; gap: 12px; align-content: start; min-width: 0; }
-.ln-schools { display: grid; gap: 14px; list-style: none; margin: 0; padding: 0; }
-.ln-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.ln-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.ln-aside, .ln-main { display: grid; gap: 16px; align-content: start; min-width: 0; }
+/* ---- Learn page pieces (layout only; minmax(0, 1fr) prevents narrow-phone overflow) ---- */
+.ln-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; min-width: 0; }
+.ln-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; min-width: 0; }
+.ln-schools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; list-style: none; margin: 0; padding: 0; min-width: 0; }
+.ln-schools > * { min-width: 0; }
+.ln-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
+.ln-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; min-width: 0; }
+.ln-tools > * { min-width: 0; border-radius: var(--radius-md) !important; }
+.ln-aside, .ln-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; }
 
 /* Tablet 768–1099: two columns of cards and a side panel where a screen has one. */
 @media (min-width: 768px) {
@@ -49,5 +49,6 @@ html:has(.pv-zone)[data-theme="dark"] { --color-cream: 14 14 14; --color-cream-5
   .pv-zone :is(.ln-school-detail, .ln-live) > .ln-aside { position: sticky; top: 16px; }
 }
 /* Chat threads: two columns on desktop, one below. */
-.ln-threads { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.ln-threads { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; list-style: none; margin: 0; padding: 0; min-width: 0; }
+.ln-threads > * { min-width: 0; }
 @media (min-width: 1100px) { .pv-zone .ln-threads { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

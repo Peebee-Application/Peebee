@@ -1,6 +1,8 @@
 "use client";
 
 import { formatCourseAuthorLabel, type LearnStudioCourseSummary } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { PageHeader } from "@peebee/shared/provider-ui";
 import { BookOpen, Compass, Search, Star } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -48,13 +50,17 @@ export default function ExplorePage() {
   }, [load]);
 
   return (
-    <div className="space-y-5 pb-8">
-      <header className="space-y-1">
-        <h1 className="text-2xl font-black text-ink sm:text-3xl">Explore Courses</h1>
-        <p className="text-sm text-ink-500">
-          Learn practical skills, earn verifiable certificates, or build and publish your own course.
-        </p>
-      </header>
+    <div className={providerHosted ? "pz-page" : "space-y-5 pb-8"}>
+      {providerHosted ? (
+        <PageHeader kicker="Learn" title="Explore Courses" />
+      ) : (
+        <header className="space-y-1">
+          <h1 className="text-2xl font-black text-ink sm:text-3xl">Explore Courses</h1>
+          <p className="text-sm text-ink-500">
+            Learn practical skills, earn verifiable certificates, or build and publish your own course.
+          </p>
+        </header>
+      )}
 
       <div className="field-box min-h-14 px-2">
         <Search className="ml-2 h-5 w-5 shrink-0 text-ink-500" aria-hidden />

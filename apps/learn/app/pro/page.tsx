@@ -1,6 +1,8 @@
 "use client";
 
 import type { LearnProStatus } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { PageHeader } from "@peebee/shared/provider-ui";
 import { Monitor, Smartphone, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -40,13 +42,17 @@ export default function ProPage() {
   const needsFunds = error ? /wallet/i.test(error) : false;
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className={providerHosted ? "pz-page pz-narrow" : "space-y-5 pb-6"}>
       <Crumbs items={[{ label: "Home", href: "/" }, { label: "Learn Pro" }]} />
-      <header className="space-y-1">
-        <p className="text-base font-bold uppercase tracking-wider text-gold">Peebee Learn</p>
-        <h2 className="font-display text-2xl font-semibold text-ink">Learn Pro</h2>
-        <p className="text-lg text-ink-500">Everything for teaching a whole room from one screen.</p>
-      </header>
+      {providerHosted ? (
+        <PageHeader kicker="Peebee Learn" title="Learn Pro" />
+      ) : (
+        <header className="space-y-1">
+          <p className="text-base font-bold uppercase tracking-wider text-gold">Peebee Learn</p>
+          <h2 className="font-display text-2xl font-semibold text-ink">Learn Pro</h2>
+          <p className="text-lg text-ink-500">Everything for teaching a whole room from one screen.</p>
+        </header>
+      )}
 
       {error && (
         <Notice tone="error">
