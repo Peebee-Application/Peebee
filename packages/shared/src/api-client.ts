@@ -696,6 +696,19 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       });
     },
 
+    /** Whether the signed-in customer can delete their account now, and if not, why. */
+    async accountDeletionStatus() {
+      return request<{ enabled: boolean; blocker: string | null }>("/v1/users/me/deletion");
+    },
+
+    /** Permanently deletes the signed-in customer's account. `password` is required unless the account has none (Google sign-in). */
+    async deleteAccount(password?: string) {
+      return request<{ deleted: boolean }>("/v1/users/me/delete", {
+        method: "POST",
+        body: JSON.stringify({ confirm: "DELETE", password }),
+      });
+    },
+
     // Lists
     async createList(body: CreateListBody = {}) {
       return request<CreateListResponse>("/v1/lists", { method: "POST", body: JSON.stringify(body) });

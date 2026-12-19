@@ -38,6 +38,10 @@ const DEFAULTS = {
   website_maintenance_notify_pending: "0",
   /** Over-the-air updates for the mobile apps: the master switch, whether a newly published version goes live by itself,
    * and each app's published versions with the one phones get. See ../app-updates. */
+  /** Self-service account deletion (Google Play User Data policy). Admin → Account deletion. */
+  account_deletion_enabled: "1",
+  /** Deletion is refused while the wallet holds more than this (UGX). 0 = the wallet must be empty. */
+  account_deletion_max_wallet_balance: "0",
   app_updates_enabled: "1",
   app_updates_auto_live: "1",
   app_updates_customer: '{"live":null,"versions":[]}',

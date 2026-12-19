@@ -59,7 +59,7 @@ export default function PrivacyPage() {
           <section>
             <h2>7. Your choices</h2>
             <p>
-              You can contact us to ask about your information, request updates, or ask for account support. Some information may need to be retained where required for safety, legal, payment, or operational reasons.
+              You can delete your account yourself in the Peebee app (Account, Settings, Delete my account) or by following the steps at <a href="/delete-account">peebee.online/delete-account</a>. You can also contact us to ask about your information, request updates, or ask for account support. Some information may need to be retained where required for safety, legal, payment, or operational reasons.
             </p>
           </section>
 
