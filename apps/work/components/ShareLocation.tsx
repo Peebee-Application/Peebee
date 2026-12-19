@@ -16,26 +16,27 @@ type WakeLockSentinelLike = { release: () => Promise<void> };
  */
 export function ShareLocation({ jobId, active }: { jobId: string; active: boolean }) {
   const [on, setOn] = useState(true);
-  const [state, setState] = useState<"idle" | "sharing" | "denied" | "unavailable">("idle");
+  const [geoError, setGeoError] = useState<"denied" | "unavailable" | null>(null);
   const [quiet, setQuiet] = useState(false);
   const lastSent = useRef(0);
   const lastFix = useRef(0);
+  const supported = typeof navigator !== "undefined" && !!navigator.geolocation;
+  const state: "idle" | "sharing" | "denied" | "unavailable" = !active || !on ? "idle" : !supported ? "unavailable" : (geoError ?? "sharing");
 
   useEffect(() => {
-    if (!active || !on) { setState("idle"); setQuiet(false); return; }
-    if (typeof navigator === "undefined" || !navigator.geolocation) { setState("unavailable"); return; }
-    setState("sharing");
+    if (!active || !on || !supported) return;
     lastFix.current = Date.now();
     const id = navigator.geolocation.watchPosition(
       (pos) => {
         const now = Date.now();
         lastFix.current = now;
+        setGeoError(null);
         setQuiet(false);
         if (now - lastSent.current < 8000) return;
         lastSent.current = now;
         api.workShareLocation(jobId, pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy).catch(() => {});
       },
-      (err) => setState(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable"),
+      (err) => setGeoError(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable"),
       { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 },
     );
 
@@ -54,7 +55,7 @@ export function ShareLocation({ jobId, active }: { jobId: string; active: boolea
       window.clearInterval(watchdog);
       lock?.release().catch(() => {});
     };
-  }, [jobId, active, on]);
+  }, [jobId, active, on, supported]);
 
   if (!active) return null;
   return (
@@ -66,7 +67,7 @@ export function ShareLocation({ jobId, active }: { jobId: string; active: boolea
             {state === "sharing" ? "The customer can see where you are. Your location is recorded during the job, and cancelling after a long stay at the address can be reviewed by Peebee." : state === "denied" ? "Location is blocked. Allow it in your browser settings so the customer can follow you." : state === "unavailable" ? "Your location isn't available right now." : "Location sharing is off."}
           </p>
         </div>
-        <button type="button" onClick={() => setOn((v) => !v)} className="shrink-0 rounded-full border border-[var(--border-faint)] px-3 py-1.5 text-base font-black text-ink">{on ? "Stop" : "Share"}</button>
+        <button type="button" onClick={() => { setGeoError(null); setQuiet(false); setOn((v) => !v); }} className="shrink-0 rounded-full border border-[var(--border-faint)] px-3 py-1.5 text-base font-black text-ink">{on ? "Stop" : "Share"}</button>
       </div>
       {state === "sharing" && quiet && (
         <p className="rounded-xl bg-gold/15 p-2.5 text-base font-bold text-ink" role="status">

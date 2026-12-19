@@ -1,10 +1,32 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 export type ThemeMode = "light" | "dark" | "auto";
 
 const STORAGE_KEY = "peebee-theme";
+const listeners = new Set<() => void>();
+
+function readStoredMode(): ThemeMode {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    return stored === "light" || stored === "dark" || stored === "auto" ? stored : "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+function subscribeThemeMode(onStoreChange: () => void) {
+  listeners.add(onStoreChange);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === STORAGE_KEY) onStoreChange();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(onStoreChange);
+    window.removeEventListener("storage", onStorage);
+  };
+}
 
 function computeTheme(mode: ThemeMode): "light" | "dark" {
   if (mode !== "auto") return mode;
@@ -18,18 +40,9 @@ function apply(mode: ThemeMode) {
 
 /** Reads/writes the appearance preference and keeps the DOM in sync */
 export function useThemeMode() {
-  const [mode, setModeState] = useState<ThemeMode | null>(null);
+  const mode = useSyncExternalStore<ThemeMode>(subscribeThemeMode, readStoredMode, () => "auto");
 
   useEffect(() => {
-    let stored: string | null = null;
-    try {
-      stored = localStorage.getItem(STORAGE_KEY);
-    } catch {}
-    setModeState(stored === "light" || stored === "dark" || stored === "auto" ? stored : "auto");
-  }, []);
-
-  useEffect(() => {
-    if (!mode) return;
     apply(mode);
     if (mode !== "auto") return;
     const interval = setInterval(() => apply(mode), 60000);
@@ -37,13 +50,13 @@ export function useThemeMode() {
   }, [mode]);
 
   function setMode(next: ThemeMode) {
-    setModeState(next);
     try {
       localStorage.setItem(STORAGE_KEY, next);
     } catch {}
+    listeners.forEach((l) => l());
   }
 
-  return { mode: mode ?? "auto", setMode };
+  return { mode, setMode };
 }
 
 /** The theme actually on screen right now ("auto" already resolved) */
