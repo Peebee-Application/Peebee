@@ -1,5 +1,6 @@
 @import "../../../packages/shared/filter-bar.css";
 @import "../../../packages/shared/select.css";
+@import "../../../packages/shared/learn-stage.css";
 
 @tailwind base;
 @tailwind components;

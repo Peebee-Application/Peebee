@@ -175,11 +175,7 @@ export function SharedMyCoursesLibrary({
       )}
 
       <div
-        className={
-          isCarousel
-            ? "flex gap-3.5 overflow-x-auto snap-x snap-mandatory pb-2 -mx-4 px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            : "grid gap-3 sm:grid-cols-2"
-        }
+        className={isCarousel ? "pb-ai-rail" : "grid gap-3 sm:grid-cols-2"}
       >
         {visibleCourses.map((course) => {
           const progress = course.progressPct ?? 0;
@@ -196,7 +192,7 @@ export function SharedMyCoursesLibrary({
             <div
               key={course.id}
               className={`rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] shadow-sm flex flex-col justify-between overflow-hidden transition hover:border-gold ${
-                isCarousel ? "w-[280px] sm:w-[300px] shrink-0 snap-start" : ""
+                isCarousel ? "pb-ai-rail-card" : ""
               }`}
             >
               {thumbUrl && (

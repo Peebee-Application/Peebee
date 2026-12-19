@@ -88,3 +88,30 @@
 .studio-scroll::-webkit-scrollbar-track { background: transparent; }
 .studio-scroll::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.28); border-radius: 9999px; }
 .studio-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.45); }
+
+/* Horizontal sliding AI Courses rail on Learn Home (guaranteed across all apps) */
+.pb-ai-rail {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x mandatory;
+  scroll-padding-left: 16px;
+  padding: 2px 16px 10px;
+  margin-left: -16px;
+  margin-right: -16px;
+  scrollbar-width: none;
+  touch-action: pan-x pan-y;
+}
+.pb-ai-rail::-webkit-scrollbar {
+  display: none;
+}
+.pb-ai-rail-card {
+  flex: 0 0 82%;
+  min-width: 260px;
+  max-width: 300px;
+  scroll-snap-align: start;
+}
