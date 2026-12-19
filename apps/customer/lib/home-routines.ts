@@ -1,4 +1,4 @@
-import type { HomeHistoryEntry } from "@peebee/shared";
+import type { HomeHistoryEntry, HomePersonalizationSettings } from "@peebee/shared";
 export type Routine = { destination: string; day: number; minutes: number };
 export type Choices = { saved?: Routine; skip?: string; blocked?: string[] };
 export const minutes = (d: Date) => d.getHours() * 60 + d.getMinutes();
@@ -8,6 +8,17 @@ export const tripDate = (s: string) =>
   new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(s) ? s : s.replace(" ", "T") + "Z");
 export function matches(r: Routine, now: Date) {
   return now.getDay() === r.day && Math.abs(minutes(now) - r.minutes) <= 60;
+}
+export function routineForHome(
+  now: Date,
+  history: HomeHistoryEntry[],
+  choices: Choices,
+  rules: HomePersonalizationSettings,
+  personalize: boolean,
+) {
+  if (!rules.rideSuggestions) return;
+  const past = personalize && rules.historyEnabled ? history : [];
+  return repeatRide(now, past, choices, rules.routineMinTrips, rules.historyDays);
 }
 export function repeatRide(
   now: Date,

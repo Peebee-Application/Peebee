@@ -6,7 +6,7 @@ import type {
   HomePersonalizationSettings,
 } from "@peebee/shared";
 import {
-  repeatRide,
+  routineForHome,
   normalizePlace,
   countRide,
   tripDate,
@@ -51,7 +51,7 @@ export function RepeatRide({
   ];
   const saved = choices.saved;
   const candidate = ready
-    ? repeatRide(now, past, choices, rules.routineMinTrips, rules.historyDays)
+    ? routineForHome(now, history, choices, rules, personalize)
     : undefined;
   const name = candidate?.destination;
   useEffect(() => {
