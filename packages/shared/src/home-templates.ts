@@ -60,7 +60,28 @@ export const HOME_SHORTCUT_IDS = HOME_SHORTCUTS.map((s) => s.id) as [HomeShortcu
 
 /** Bounds protect timers and renderable layouts; all operating values below are editable in Admin. */
 export const HOME_TEMPLATE_LIMITS = { minSeconds: 10, maxSeconds: 86400, maxShortcuts: 6, maxWeight: 20, maxInteractionSeconds: 120, maxExploreWelcomeDays: 365 } as const;
+export const HOME_CITY_ART = ["urban", "towers", "shore"] as const;
+export type HomeCity = { name: string; lat: number; lng: number; radius: number; art: typeof HOME_CITY_ART[number] };
+export const DEFAULT_HOME_CITIES: HomeCity[] = [
+  { name: "Kampala", lat: 0.3476, lng: 32.5825, radius: 18, art: "towers" },
+  { name: "Entebbe", lat: 0.051, lng: 32.464, radius: 13, art: "shore" },
+];
+export const HOME_CITY_LIMIT = 200;
+export function validHomeCities(rows: unknown): rows is HomeCity[] {
+  if (!Array.isArray(rows) || rows.length > HOME_CITY_LIMIT) return false;
+  const names = new Set<string>();
+  for (const row of rows) {
+    if (!row || typeof row.name !== "string" || !row.name.trim() || row.name.length > 80 ||
+        !Number.isFinite(row.lat) || Math.abs(row.lat) > 85 || !Number.isFinite(row.lng) || Math.abs(row.lng) > 180 ||
+        !Number.isFinite(row.radius) || row.radius <= 0 || row.radius > 20000 || !HOME_CITY_ART.includes(row.art)) return false;
+    const key = row.name.trim().normalize().toLowerCase();
+    if (names.has(key)) return false;
+    names.add(key);
+  }
+  return true;
+}
 export type HomeTemplatesSettings = {
+  cities?: HomeCity[];
   personalization: HomePersonalizationSettings;
   enabled: boolean;
   rotateOnReturn: boolean;
@@ -78,6 +99,7 @@ export type HomeTemplatesSettings = {
   exploreLines: { module: "ride" | "eat" | "buy" | "work" | "learn"; text: string }[];
 };
 export const DEFAULT_HOME_TEMPLATES: HomeTemplatesSettings = {
+  cities: DEFAULT_HOME_CITIES,
   personalization: { ...DEFAULT_HOME_PERSONALIZATION },
   enabled: true,
   rotateOnReturn: false,
@@ -121,7 +143,7 @@ export function resolveHomeTemplates(value: unknown): HomeTemplatesSettings {
   if (v.exploreHoldSeconds !== undefined && !integer(v.exploreHoldSeconds, 2, 30)) return fallback();
   if (v.exploreWelcomeAfterDays !== undefined && !integer(v.exploreWelcomeAfterDays, 1, HOME_TEMPLATE_LIMITS.maxExploreWelcomeDays)) return fallback();
   if (v.exploreLines !== undefined && (!Array.isArray(v.exploreLines) || v.exploreLines.length < 1 || v.exploreLines.length > 30 || !v.exploreLines.every((entry) => entry && typeof entry === "object" && ["ride", "eat", "buy", "work", "learn"].includes(entry.module) && typeof entry.text === "string" && entry.text.trim().length > 0 && entry.text.length <= 120))) return fallback();
-  return structuredClone({ ...v, personalization: resolveHomePersonalization(v.personalization), rotateOnReturn: v.rotateOnReturn ?? false, exploreTypeMs: v.exploreTypeMs ?? DEFAULT_HOME_TEMPLATES.exploreTypeMs,
+  return structuredClone({ ...v, cities: validHomeCities(v.cities) ? v.cities : DEFAULT_HOME_CITIES, personalization: resolveHomePersonalization(v.personalization), rotateOnReturn: v.rotateOnReturn ?? false, exploreTypeMs: v.exploreTypeMs ?? DEFAULT_HOME_TEMPLATES.exploreTypeMs,
     exploreHoldSeconds: v.exploreHoldSeconds ?? DEFAULT_HOME_TEMPLATES.exploreHoldSeconds,
     exploreWelcomeAfterDays: v.exploreWelcomeAfterDays ?? DEFAULT_HOME_TEMPLATES.exploreWelcomeAfterDays,
     exploreLines: v.exploreLines ?? DEFAULT_HOME_TEMPLATES.exploreLines }) as HomeTemplatesSettings;

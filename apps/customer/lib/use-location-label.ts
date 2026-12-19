@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 const CACHE_KEY = "peebee-location-label";
 const CACHE_MAX_AGE_MS = 30 * 60 * 1000;
 
-type Cached = { label: string; lat: number; lng: number; at: number };
+type Cached = { city?: string; label: string; lat: number; lng: number; at: number };
 
 function readCache(): Cached | null {
   try {
@@ -20,6 +20,7 @@ function readCache(): Cached | null {
 function writeCache(entry: Cached) {
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify(entry));
+    window.dispatchEvent(new Event("peebee:area"));
   } catch {}
 }
 
@@ -76,7 +77,7 @@ export function useLocationLabel(enabled = true) {
           const area = pickArea(data?.address);
           const city = pickCity(data?.address);
           const resolved = [area, city].filter(Boolean).join(", ") || area || city || "Your area";
-          writeCache({ label: resolved, lat, lng, at: Date.now() });
+          writeCache({ city:data?.address?.city || data?.address?.town, label: resolved, lat, lng, at: Date.now() });
           setLabel(resolved);
           setStatus("done");
         } catch {
@@ -90,3 +91,4 @@ export function useLocationLabel(enabled = true) {
 
   return { label, status };
 }
+

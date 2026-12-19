@@ -1,6 +1,7 @@
 "use client";
 
-import { travelMinutes } from "@peebee/shared";
+import {useAuth} from "../../lib/auth-context";
+import { isPracticeMode, travelMinutes } from "@peebee/shared";
 import { RoundedNote } from "../RoundedNote";
 import type { CarCategory, CarConfig, FareCounter, FareOffer, OrderRow, RidePassenger, RideQuote, RideStop, SavedPassenger } from "@peebee/shared";
 import type { LucideIcon } from "lucide-react";
@@ -118,7 +119,19 @@ export function RideHome() {
   const [route, setRoute] = useState<PlaceResult | null>(null);
   const [bookingPromptOpen, setBookingPromptOpen] = useState(false);
   const [promptRoute, setPromptRoute] = useState<PlaceResult | null>(null);
-  const [placeFlow, setPlaceFlow] = useState<{ pickup?: Place | null; destination?: Place | null } | null>(null);
+  const {user: repeatUser} = useAuth();
+  useEffect(() => {
+    if (!repeatUser || new URLSearchParams(location.search).get("repeat") !== "1") return;
+    const key = `peebee:home-preferences:${isPracticeMode()?"practice":"live"}:${repeatUser.id}:ride:review`;
+    try {
+      const data = JSON.parse(sessionStorage.getItem(key) || "null");
+      sessionStorage.removeItem(key);
+      if (typeof data?.destination === "string" && Date.now()-data.at < 120000) {
+        setPlaceFlow({destinationQuery:data.destination});
+      }
+    } catch {}
+  }, [repeatUser]);
+  const [placeFlow, setPlaceFlow] = useState<{ destinationQuery?: string; pickup?: Place | null; destination?: Place | null } | null>(null);
   const [handoff, setHandoff] = useState<Handoff | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [carSize, setCarSize] = useState<CarSize>("normal");
@@ -782,7 +795,7 @@ export function RideHome() {
       {placeFlow && (
         <PlaceFlow
           concept="ride"
-          initial={{ pickup: placeFlow.pickup ?? null, destination: placeFlow.destination ?? null, passenger }}
+          initial={{ destinationQuery: placeFlow.destinationQuery, pickup: placeFlow.pickup ?? null, destination: placeFlow.destination ?? null, passenger }}
           onClose={() => setPlaceFlow(null)}
           onBack={() => setPlaceFlow(null)}
           onDone={(r) => {
@@ -840,3 +853,4 @@ export function RideHome() {
     </div>
   );
 }
+

@@ -984,7 +984,11 @@ settingsRoutes.put(
     if (parsed.data.homeMenu) await setSetting("home_menu_config", JSON.stringify(parsed.data.homeMenu));
     if(parsed.data.spaces) await setSetting("spaces_config",JSON.stringify(parsed.data.spaces));
     if (parsed.data.stay) await setSetting("stay_config", JSON.stringify(parsed.data.stay));
-    if (parsed.data.homeTemplates) await setSetting("home_templates_config", JSON.stringify(parsed.data.homeTemplates));
+    if (parsed.data.homeTemplates) {
+      // Older admin clients omit cities. Keep configured coverage on template-only updates.
+      const config = parsed.data.homeTemplates;
+      await setSetting("home_templates_config", JSON.stringify({ ...config, cities: config.cities ?? before.homeTemplates?.cities }));
+    }
     if (parsed.data.rideTracking) await setSetting("ride_tracking", JSON.stringify(parsed.data.rideTracking));
     if (parsed.data.jobExpiry) await setJobExpirySettings(parsed.data.jobExpiry);
     if (parsed.data.bidding) await setBiddingSettings(parsed.data.bidding);

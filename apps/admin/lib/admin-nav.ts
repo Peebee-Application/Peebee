@@ -190,7 +190,7 @@ export const NAV_GROUPS: NavGroup[] = [
     description: "Home screen layout, guest access, loading, and audio",
     items: [
       { href: "/settings/home-menu", label: "Home menu", icon: Home, hint: "Names and Hive shortcuts", visible: can("settings.manage") },
-      { href: "/settings/home-templates", label: "Home templates", icon: Home, hint: "Dynamic designs, timing and most-used submodules", keywords: "random rotation sticky notes diary ticket", visible: can("settings.manage") },
+      { href: "/settings/home-templates", label: "Home templates & cities", icon: Home, hint: "City maps, coverage, designs and timing", keywords: "cities city radius map coordinates coverage artwork skyline random rotation sticky notes diary ticket", visible: can("settings.manage") },
       { href: "/settings/guest", label: "Guest access", icon: UserRound, hint: "Browsing, shared links and alerts" },
       { href: "/settings/loading", label: "App loading", icon: Activity, hint: "Customer read timeout", visible: can("settings.manage") },
       { href: "/settings/voice", label: "Voice notes", icon: Mic, hint: "Max duration" },

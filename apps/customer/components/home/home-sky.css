@@ -1,0 +1,166 @@
+.pb-sky {
+  isolation: isolate;
+  position: relative;
+  min-height: 138px;
+  padding: 15px 12px 34px;
+  color: #122436;
+  --sky: #a4cff4;
+  --low: #f7e4cc;
+}
+.pb-sky[data-mode="noon"] {
+  --sky: #84cafa;
+  --low: #eefaff;
+}
+.pb-sky[data-mode="evening"] {
+  --sky: #f3b28e;
+  --low: #ffe5ac;
+}
+.pb-sky[data-weather="neutral"] {
+  --sky: #d5e1eb;
+  --low: #edf3f7;
+}
+.pb-sky[data-mode="night"] {
+  --sky: #0b1834;
+  --low: #314e76;
+  color: white;
+}
+.pb-air {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+  border-radius: 22px 22px 0 0;
+  background: linear-gradient(var(--sky), var(--low));
+  mask-image: linear-gradient(black 76%, transparent);
+}
+.pb-land {
+  position: absolute;
+  width: 39%;
+  max-width: 220px;
+  right: 0;
+  bottom: 6%;
+  mask-image: linear-gradient(to right, transparent, black 24%);
+}
+.pb-sky[data-mode="night"] .pb-land {
+  filter: brightness(0.72);
+}
+.pb-air i {
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.6s;
+}
+[data-weather="cloud"] .pb-air i {
+  background: radial-gradient(
+    ellipse 36% 14% at 73% 38%,
+    #ffffff60,
+    transparent
+  );
+}
+[data-weather="rain"] .pb-air i {
+  background:
+    repeating-linear-gradient(106deg, #69869c33 0 1px, transparent 1px 17px),
+    #627b9522;
+  background-size: 100% 34px;
+  animation: pb-drip 2.5s linear infinite;
+}
+@keyframes pb-drip {
+  to {
+    background-position: 0 34px;
+  }
+}
+[data-weather="hot"] .pb-air i,
+[data-weather="clear"]:not([data-mode="night"]) .pb-air i {
+  background: radial-gradient(
+    circle at 67% 38%,
+    #fff8bb 0 8px,
+    #ffe7a575 9px,
+    transparent 38px
+  );
+}
+[data-weather="hot"] .pb-air i {
+  filter: saturate(2);
+  opacity: 0.85;
+}
+.pb-date {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 30px;
+  font-size: 0.85rem;
+}
+.pb-date .ph-clock,
+.pb-date .ph-clock .ph-clock-date {
+  color: inherit;
+  font-size: 0.84rem;
+  flex: 1;
+}
+.pb-date > span {
+  margin-left: auto;
+  max-width: 45%;
+  overflow-wrap: anywhere;
+}
+.pb-sky h1 {
+  width: 61%;
+  margin: 8px 0 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  color: inherit;
+}
+.pb-sky[data-large] .pb-land {
+  display: none;
+}
+.pb-sky[data-large] h1 {
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pb-air i {
+    animation: none;
+    transition: none;
+  }
+}
+.ph-home:has(> .pb-sky) {
+  padding-top: 0;
+}
+.ph-home > .pb-sky {
+  margin-inline: -20px;
+  padding-inline: 20px;
+  margin-bottom: -42px;
+}
+.ph-home > .pb-sky .pb-land {
+  bottom: 15%;
+  max-width: 175px;
+}
+.ph-home > .pb-sky .pb-air {
+  mask-image: linear-gradient(black 68%, transparent);
+}
+.pb-sky[data-mode="night"] .pb-land {
+  filter: brightness(1.55);
+}
+.pb-land {
+  mask-image:
+    linear-gradient(to right, transparent, black 24%),
+    linear-gradient(black 65%, transparent 100%);
+  mask-composite: intersect;
+}
+.pb-sky[data-mode="night"] .pb-air i {
+  opacity: 0.5;
+}
+/* The city artwork includes transparent sky and open space to the left. */
+.pb-sky .pb-air .pb-land.pb-city-art {
+  width: 70%;
+  height: auto;
+  max-width: 286px;
+  bottom: 3%;
+  mask-image: linear-gradient(to right, transparent, black 36%), linear-gradient(black 69%, transparent 94%);
+  mask-composite: intersect;
+}
+.pb-sky[data-mode="night"] .pb-land.pb-city-art {
+  filter: brightness(0.87);
+}

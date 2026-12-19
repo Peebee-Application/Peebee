@@ -202,7 +202,7 @@ export function PlaceFlow({
   labels,
 }: {
   concept: PlaceConcept;
-  initial?: { pickup?: Place | null; destination?: Place | null; passenger?: RidePassenger | null };
+  initial?: { destinationQuery?: string; pickup?: Place | null; destination?: Place | null; passenger?: RidePassenger | null };
   onDone: (result: PlaceResult) => void;
   onClose: () => void;
   /** Nav Back out of the picker; defaults to onClose. */
@@ -213,12 +213,12 @@ export function PlaceFlow({
   const t = useTranslate();
   const route = concept === "ride" || concept === "parcel";
   const [mounted, setMounted] = useState(false);
-  const [view, setView] = useState<View>("landing");
+  const [view, setView] = useState<View>(initial?.destinationQuery ? "search" : "landing");
   const [returnTo, setReturnTo] = useState<"landing" | "map">("landing");
   const [active, setActive] = useState<Field>("destination");
   const [pickup, setPickup] = useState<Place | null>(initial?.pickup ?? null);
   const [destination, setDestination] = useState<Place | null>(initial?.destination ?? null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initial?.destinationQuery ?? "");
   const [results, setResults] = useState<Place[]>([]);
   const [searching, setSearching] = useState(false);
   const [data, setData] = useState<PlacesBootstrap>({ saved: [], recent: [] });
@@ -608,3 +608,4 @@ export function PlaceFlow({
     document.body,
   );
 }
+

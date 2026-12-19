@@ -1,4 +1,6 @@
 "use client";
+import {RepeatRide} from "./RepeatRide";
+import {HomeSearch} from "./HomeSearch";
 import { availableHomeShortcuts, isModuleOn, isPracticeMode, resolveHomeMenu, type DeliverySettings, type HomeHistoryEntry, type HomeTemplatesSettings, type LearnEnrollment } from "@peebee/shared";
 import { BookOpen, BriefcaseBusiness, Building2, ChevronRight, CloudOff, MoreHorizontal, Route, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import Link from "next/link";
@@ -98,7 +100,10 @@ export function PersonalizedHome({ settings, config, urgent, children }: { setti
   return <HomeLaunch startClosed><div className={`ph-home ${homeFont.className}`}>
     <HomeClock rules={rules} name={user?.name?.trim().split(/\s+/)[0]} />
     {urgent}
+    <HomeSearch available={available}/>
     {!now ? <div className="ph-skeleton ph-hero-skeleton" aria-label="Loading suggestions" /> : suggestion ? <SuggestionCard suggestion={suggestion} onOptions={() => setSheet(true)} /> : <section className="ph-empty"><BookOpen size={36} aria-hidden /><h2>Make today your own</h2><button type="button" className="ph-secondary" onClick={() => setSheet(true)}>Your preferences</button></section>}
+    {now && user && preferencesReady && rules.rideSuggestions && available.some(s=>s.id==="boda"||s.id==="car") &&
+      <RepeatRide key={key} scope={key+":ride"} now={now} history={history} rules={rules} personalize={preferences.enabled} preferences={()=>setSheet(true)} />}
     {contextError && rules.historyEnabled && preferences.enabled && <div className="ph-context-error"><CloudOff size={20} aria-hidden /><span>Personal suggestions couldn’t load.</span><button type="button" onClick={() => { setLoading(true); setReload(v => v + 1); }}>Try again</button></div>}
     <section className="ph-services"><div className="ph-section-heading"><h2>Explore Peebee</h2><button type="button" aria-label="Personalize Home" onClick={() => setSheet(true)}><MoreHorizontal size={24} aria-hidden /></button></div>
       <div className="ph-service-grid">{services.map(({ id, label, href, Icon }) => <Link key={id} href={href}><span className="ph-icon-chip"><Icon size={28} strokeWidth={2} aria-hidden /></span><span>{id === "buy" ? menu.clusters.shopping.label : id === "eat" ? menu.clusters.food.label : id === "work" ? menu.clusters.hive.label : menu.clusters[id].label || label}</span></Link>)}
@@ -112,3 +117,4 @@ export function PersonalizedHome({ settings, config, urgent, children }: { setti
     <HomePreferencesSheet open={sheet} onClose={() => setSheet(false)} preferences={preferences} suggestion={suggestion} onSave={save} />
   </div></HomeLaunch>;
 }
+

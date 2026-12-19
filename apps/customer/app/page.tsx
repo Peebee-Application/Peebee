@@ -6,13 +6,14 @@ import { ExplorePeebeeCard, HomeLaunch } from "../components/home/HomeScreensave
 import { OrderTypeCards } from "../components/home/OrderTypeCards";
 import { RecentLists } from "../components/home/RecentLists";
 import { WalletCard } from "../components/home/WalletCard";
-import { HomeExperience } from "../components/home/HomeTemplates";
+import { HomeExperience, LegacySearch } from "../components/home/HomeTemplates";
 
 export default function HomePage() {
   return (
     <HomeExperience legacy={<HomeLaunch>
       <div className="space-y-6 px-4 pb-6 pt-2">
         <Greeting />
+        <LegacySearch />
         <ExplorePeebeeCard />
         <OrderTypeCards />
         <FeeProposalCard />
@@ -28,3 +29,4 @@ export default function HomePage() {
     </HomeExperience>
   );
 }
+

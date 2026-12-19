@@ -87,6 +87,10 @@ export default function GroceriesPage() {
   const [featuredProducts, setFeaturedProducts] = useState<ProductItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("homeQuery");
+    if (q) setSearchQuery(q.slice(0, 150));
+  }, []);
   const [error, setError] = useState("");
 
   // Live Stream modal state
@@ -416,3 +420,4 @@ export default function GroceriesPage() {
     </div>
   );
 }
+
