@@ -55,6 +55,116 @@ export type CourseStatus = "draft" | "generating" | "ready" | "published" | "fai
 export type CourseVisibility = "private" | "unlisted" | "public";
 export type MonetizationType = "free" | "paid" | "certificate_paid";
 export type AssessmentRating = "Fail" | "Pass" | "Merit" | "Distinction";
+export type CourseOriginMode = "explorer" | "provider" | "admin";
+export type GenerationProfile = "explorer" | "professional";
+export type CourseReviewStatus = "not_required" | "draft" | "pending_review" | "changes_requested" | "approved";
+export type CourseWithdrawalState = "active" | "withdrawn_from_sale" | "access_revoked";
+export type LearnStudioQuestionType = "single" | "short_answer" | "fill_blank" | "ordering" | "matching" | "open_ended";
+export type AssessmentPlacement = "in_lesson" | "between_lessons" | "end_of_module" | "final";
+export type PracticalFeedbackMode = "self_check" | "automated" | "educator_reviewed";
+
+export interface SlideChartData {
+  type: "bar" | "pie" | "donut" | "line";
+  title: string;
+  unit?: string;
+  source?: string;
+  isIllustrative?: boolean;
+  showLegend?: boolean;
+  accessibleSummary: string;
+  series: Array<{ label: string; value: number; color?: string }>;
+}
+
+export interface LessonAttachment {
+  id: string;
+  assetId?: string;
+  kind: "video" | "image" | "document" | "slide_deck" | "audio";
+  title: string;
+  url: string;
+  mimeType: string;
+  rightsConfirmed: boolean;
+  note?: string;
+}
+
+export interface CourseAboutMetadata {
+  intendedOutcome: string;
+  creatorBio?: string;
+  credentials?: Array<{
+    label: string;
+    verificationStatus: "self_reported" | "verified";
+  }>;
+  reviewerName?: string | null;
+  reviewerIsIndependent?: boolean;
+  reviewedAt?: string | null;
+  aiAssistanceNote?: string;
+  materialsIncluded?: string[];
+}
+
+export interface PracticalRubricItem {
+  id: string;
+  criterion: string;
+  required: boolean;
+}
+
+export interface PracticalTask {
+  id: string;
+  courseId: string;
+  title: string;
+  outcomeStatement: string;
+  instructions: string;
+  rubric: PracticalRubricItem[];
+  feedbackMode: PracticalFeedbackMode;
+  sampleScenario?: string;
+}
+
+export interface ProfessionalTeachingBrief {
+  topic: string;
+  outcome: string;
+  audience: string;
+  priorKnowledge?: string;
+  level?: string;
+  pace?: CourseDepth;
+  language?: string;
+  sources?: string[];
+  examples?: string[];
+  misconceptions?: string[];
+  teachingApproach?: string;
+  suppliedAssets?: string[];
+  destinationSchoolId?: string | null;
+  category?: string;
+}
+
+export interface CourseBlueprintLesson {
+  id: string;
+  title: string;
+  objective: string;
+  teachingApproach?: string;
+  estimatedMinutes: number;
+  isFreePreview?: boolean;
+}
+
+export interface CourseBlueprintModule {
+  id: string;
+  title: string;
+  summary: string;
+  orderIndex: number;
+  lessons: CourseBlueprintLesson[];
+  assessmentPlan?: string;
+}
+
+export interface CourseBlueprint {
+  title: string;
+  subtitle: string;
+  outcome: string;
+  teachingApproach: string;
+  modules: CourseBlueprintModule[];
+  practicalTaskOutline?: {
+    title: string;
+    outcomeStatement: string;
+    feedbackMode: PracticalFeedbackMode;
+    rubric: string[];
+  };
+  qualityWarnings?: string[];
+}
 
 export interface CourseGradingPolicy {
   quizWeightPct: 40;
@@ -163,7 +273,10 @@ export type SlideTemplate =
   | "timeline_story"
   | "interactive_poll"
   | "scenario_quiz"
-  | "cheat_sheet";
+  | "cheat_sheet"
+  | "chart_visual"
+  | "text_image_split"
+  | "cards_group";
 
 export type SlideTheme = "emerald" | "sky" | "amber" | "rose" | "indigo" | "daylight";
 export type IconPack = "health" | "phosphor" | "lucide" | "emoji";
@@ -264,6 +377,7 @@ export interface CourseSlideV2 {
   decision?: DecisionScenario;
   checklist?: { id: string; text: string }[];
   sources?: { title: string; org: string; note: string }[];
+  chart?: SlideChartData;
   audioScript: string;
   captions: CaptionCue[];
   defaultSearchQuery?: string;
@@ -355,6 +469,7 @@ export type LessonSlide = {
   decision?: DecisionScenario;
   checklist?: { id: string; text: string }[];
   sources?: { title: string; org: string; note: string }[];
+  chart?: SlideChartData;
   defaultSearchQuery?: string;
 };
 
@@ -400,6 +515,14 @@ export type LearnStudioQuestion = {
   prompt: string;
   options: string[];
   orderIndex: number;
+  questionType?: LearnStudioQuestionType;
+  placement?: AssessmentPlacement;
+  difficulty?: "easy" | "medium" | "hard";
+  aim?: string;
+  gradingMode?: "auto" | "manual";
+  acceptedAnswers?: string[];
+  items?: string[];
+  pairs?: Array<{ left: string; right: string }>;
   /** Present only for course creators editing their own course; omitted for learners. */
   correctIndex?: number;
   /** Present only for creators editing; learners receive explanations upon submission. */
@@ -443,6 +566,10 @@ export type LearnStudioLesson = {
   videoProvider: string | null;
   estimatedMinutes: number;
   isCompleted: boolean;
+  isFreePreview?: boolean;
+  isLocked?: boolean;
+  attachments?: LessonAttachment[];
+  teachingApproach?: string | null;
   pollResponse: string | null;
   reflectionResponse: string | null;
   quiz: LearnStudioAssessment | null;
@@ -506,6 +633,26 @@ export type LearnStudioCourseSummary = {
   hasPaidCourse?: boolean;
   hasPaidCertificate?: boolean;
   certificateCode?: string | null;
+  originMode?: CourseOriginMode;
+  generationProfile?: GenerationProfile;
+  destinationSchoolId?: string | null;
+  sourceExplorationId?: string | null;
+  authorByline?: string;
+  reviewStatus?: CourseReviewStatus;
+  reviewedBy?: string | null;
+  reviewerName?: string | null;
+  reviewedAt?: string | null;
+  reviewerIsIndependent?: boolean;
+  publishedRevision?: number;
+  currentRevision?: number;
+  rightsConfirmedAt?: string | null;
+  withdrawalState?: CourseWithdrawalState;
+  withdrawalReason?: string | null;
+  refundGuidance?: string | null;
+  allowsMinors?: boolean;
+  minorSafeguardsVerified?: boolean;
+  chatRoomEnabled?: boolean;
+  about?: CourseAboutMetadata | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -518,6 +665,9 @@ export type LearnStudioCourseDetail = LearnStudioCourseSummary & {
   canClaimCertificate: boolean;
   modules: LearnStudioModule[];
   finalExam: LearnStudioAssessment | null;
+  practicalTask?: PracticalTask | null;
+  blueprint?: CourseBlueprint | null;
+  teachingBrief?: ProfessionalTeachingBrief | null;
   certificate: LearnStudioCertificate | null;
   pollResults?: Record<string, Record<string, number>>;
 };

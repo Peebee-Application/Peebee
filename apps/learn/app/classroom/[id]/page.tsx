@@ -1,6 +1,7 @@
 "use client";
 
 import { CUE_LABELS, CUE_TARGETS, type ConsoleCue, type ConsoleView, type CueKind, type CueTarget, type StudioLesson } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { Eye, Hand, Monitor, Pause, Play, Plus, Smartphone, Square, Trash2, Users } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from "react";
@@ -89,7 +90,7 @@ export default function ClassroomConsolePage() {
   const leaders = [...members].sort((a, b) => b.points - a.points).slice(0, 10);
 
   return (
-    <div className="space-y-5 pb-8">
+    <div className={providerHosted ? "pz-page" : "space-y-5 pb-8"}>
       <Crumbs items={[{ label: "Live classroom", href: "/classroom" }, { label: session.title }]} />
 
       <header className={`${cardCls} flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5`}>

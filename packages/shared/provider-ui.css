@@ -11,8 +11,9 @@
 /* ---------- Tokens (one set; zone globals must not redefine these) ---------- */
 :root {
   color-scheme: light;
-  --color-cream: 247 243 238; --cream: 247 243 238; --frost: 247 243 238;
-  --color-cream-50: 247 243 238; --color-cream-100: 241 238 228;
+  /* Soft ivory canvas matching Customer homepage (--color-cream: 250 248 239). */
+  --color-cream: 250 248 239; --cream: 250 248 239; --frost: 250 248 239;
+  --color-cream-50: 255 255 255; --color-cream-100: 241 238 228;
   --color-ink: 10 10 10; --ink: 10 10 10; --color-ink-900: 10 10 10;
   --color-ink-500: 92 102 112; --ink-muted: 92 102 112;
   --color-ink-gold: 10 10 10;
@@ -109,9 +110,9 @@
 .pv-text-button { border: 0; background: transparent; padding: 6px 0; color: rgb(var(--color-ink)); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 /* ---------- Tabs = the customer filter bar (filter-bar.css). Add .pv-tabs for the provider spacing. ---------- */
-.pv-tabs.filter-bar { width: 100%; }
+.pv-tabs.filter-bar { width: 100%; max-width: 100%; min-width: 0; }
 .pv-tabs--grid.filter-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
-.pv-tabs--grid.filter-bar > :is(button, a) { min-width: 0; white-space: normal; }
+.pv-tabs--grid.filter-bar > :is(button, a) { min-width: 0; white-space: normal; text-align: center; padding-inline: 10px; }
 .pv-tabs.filter-bar > :is(button, a) { flex: 1 0 auto; min-height: 44px; font-size: 14.5px; cursor: pointer; }
 .pv-tabs.filter-bar > :is(button, a) svg { width: 17px; height: 17px; }
 .filter-bar > :is(button, a, [role="tab"]):hover:not([aria-selected="true"], [aria-pressed="true"], .is-active, .is-on, :disabled) { color: rgb(var(--color-ink)); }
@@ -374,3 +375,44 @@ a.pv-card:hover, button.pv-card:hover, .pv-card--interactive:hover { box-shadow:
 .pv-switch-line.is-on .pv-toggle { background: rgb(var(--color-green)); }
 .pv-switch-line:disabled { opacity: .55; cursor: default; }
 .pv-switch-line:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
+
+/* ---------- Breadcrumbs (calm, non-shouty trail) ---------- */
+.pv-breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: rgb(var(--color-ink-500)); line-height: 1.4; }
+.pv-breadcrumbs a { color: rgb(var(--color-ink-500)); text-decoration: none; transition: color .16s ease; }
+.pv-breadcrumbs a:hover { color: rgb(var(--color-ink)); text-decoration: underline; text-underline-offset: 3px; }
+.pv-breadcrumbs a:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; border-radius: 6px; }
+.pv-breadcrumbs [aria-current="page"] { color: rgb(var(--color-ink)); font-weight: 700; overflow-wrap: anywhere; }
+.pv-breadcrumbs-sep { opacity: .45; user-select: none; }
+
+/* ---------- Data tables (contained horizontal scroll; never widens the page) ---------- */
+.pv-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; border: 1px solid var(--border-faint); border-radius: var(--radius-card); background: rgb(var(--surface-card)); box-shadow: var(--shadow-card); }
+.pv-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; font-variant-numeric: tabular-nums; }
+.pv-table thead th { padding: 12px 16px; border-bottom: 1px solid var(--border-faint); background: rgb(var(--color-cream-100) / .6); color: rgb(var(--color-ink-500)); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.pv-table tbody td { padding: 13px 16px; border-bottom: 1px solid var(--border-faint); color: rgb(var(--color-ink)); vertical-align: middle; }
+.pv-table tbody tr:last-child td { border-bottom: 0; }
+.pv-table tbody tr:hover td { background: rgb(var(--surface-muted) / .45); }
+.pv-table .pv-table-num { text-align: right; white-space: nowrap; }
+.pv-table .pv-table-actions { text-align: right; white-space: nowrap; }
+
+/* ---------- Modals & Drawers (24px dialog / 28px bottom sheet) ---------- */
+.pv-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgb(10 10 10 / .56); backdrop-filter: blur(4px); }
+.pv-modal { display: flex; flex-direction: column; width: min(100%, 560px); max-height: min(90dvh, 760px); overflow: hidden; border: 1px solid var(--border-faint); border-radius: var(--radius-card); background: rgb(var(--surface-card)); color: rgb(var(--color-ink)); box-shadow: var(--shadow-float); }
+.pv-modal--lg { width: min(100%, 720px); }
+.pv-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--border-faint); }
+.pv-modal-head h2 { margin: 0; font-size: 20px; font-weight: 750; letter-spacing: -.015em; }
+.pv-modal-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px; display: grid; gap: 14px; align-content: start; }
+.pv-modal-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border-faint); background: rgb(var(--color-cream) / .65); }
+@media (max-width: 639px) {
+  .pv-backdrop--sheet { align-items: end; padding: 0; }
+  .pv-backdrop--sheet .pv-modal { width: 100%; max-height: 92dvh; border-radius: var(--radius-drawer) var(--radius-drawer) 0 0; }
+  .pv-backdrop--sheet .pv-modal-foot { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+}
+
+/* ---------- Action menus (dropdowns with 44px touch targets) ---------- */
+.pv-menu { display: grid; gap: 2px; min-width: 196px; padding: 6px; border: 1px solid var(--border-faint); border-radius: var(--radius-md); background: rgb(var(--surface-card)); box-shadow: var(--shadow-float); }
+.pv-menu-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--radius-sm); background: transparent; color: rgb(var(--color-ink)); font: inherit; font-size: 14px; font-weight: 600; text-align: left; text-decoration: none; cursor: pointer; transition: background-color .14s ease; }
+.pv-menu-item:hover:not(:disabled) { background: rgb(var(--surface-muted)); }
+.pv-menu-item:focus-visible { outline: 2px solid rgb(var(--color-gold)); outline-offset: -2px; }
+.pv-menu-item:disabled { opacity: .45; cursor: not-allowed; }
+.pv-menu-item--danger { color: rgb(var(--color-danger)); }
+.pv-menu-item--danger:hover:not(:disabled) { background: rgb(var(--color-danger) / .1); }

@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ButtonLink, PageHeader } from "@peebee/shared/provider-ui";
 import {
   PRACTICE_JOURNEYS,
   startPracticeMode,
@@ -91,50 +93,73 @@ export default function LearnPracticePage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className={providerHosted ? "pz-page" : "space-y-5"}>
       {/* Sandbox Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl border-2 border-gold/40 bg-gradient-to-br from-gold/20 via-cream to-cream p-5 shadow-sm dark:from-gold/10 dark:via-black-700 dark:to-black-900">
-        <div className="flex items-center justify-between">
-          <span className="flex items-center gap-1.5 rounded-full bg-gold px-3 py-1 text-base font-black uppercase text-black shadow-sm">
-            <Sparkles className="h-3.5 w-3.5" />
-            Sandbox & Practice Environment
-          </span>
-          <span className="text-base font-bold text-ink-500">
-            Safe Mode • Zero Live Production Impact
-          </span>
+      {providerHosted ? (
+        <>
+          <PageHeader
+            kicker="Sandbox & Practice · Safe Mode"
+            title={JOURNEY.heading}
+            actions={
+              <div className="pv-actions">
+                <ButtonLink href="/live/live_fintech_101" variant="primary" size="sm">
+                  <Video className="h-4 w-4" aria-hidden /> Launch Classroom
+                </ButtonLink>
+                <ButtonLink href="/chat" variant="outline" size="sm">
+                  <MessageSquare className="h-4 w-4" aria-hidden /> Live Tutor Chat
+                </ButtonLink>
+                <button type="button" onClick={handleResetSandbox} className="pv-button pv-button--quiet pv-button--sm">
+                  <RotateCcw className="h-4 w-4" aria-hidden /> Reset Demo
+                </button>
+              </div>
+            }
+          />
+          <p className="pv-muted max-w-2xl">{JOURNEY.introduction}</p>
+        </>
+      ) : (
+        <div className="relative overflow-hidden rounded-3xl border-2 border-gold/40 bg-gradient-to-br from-gold/20 via-cream to-cream p-5 shadow-sm dark:from-gold/10 dark:via-black-700 dark:to-black-900">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 rounded-full bg-gold px-3 py-1 text-base font-black uppercase text-black shadow-sm">
+              <Sparkles className="h-3.5 w-3.5" />
+              Sandbox & Practice Environment
+            </span>
+            <span className="text-base font-bold text-ink-500">
+              Safe Mode • Zero Live Production Impact
+            </span>
+          </div>
+
+          <h1 className="mt-2.5 text-xl font-black text-ink">{JOURNEY.heading}</h1>
+          <p className="mt-1 text-base text-ink-500 leading-relaxed max-w-xl">
+            {JOURNEY.introduction}
+          </p>
+
+          {/* Quick action bar */}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Link
+              href="/live/live_fintech_101"
+              className="flex items-center gap-1.5 rounded-2xl bg-gold px-4 py-2 text-base font-black text-black shadow-sm transition hover:opacity-90 active:scale-95"
+            >
+              <Video className="h-3.5 w-3.5" />
+              Launch Zoom Classroom
+            </Link>
+
+            <Link
+              href="/chat"
+              className="flex items-center gap-1.5 rounded-2xl border border-[var(--border-faint)] bg-cream px-3.5 py-2 text-base font-bold text-ink hover:border-gold dark:bg-black/40"
+            >
+              <MessageSquare className="h-3.5 w-3.5 text-gold" />
+              Live Tutor Chat
+            </Link>
+
+            <button
+              onClick={handleResetSandbox}
+              className="flex items-center gap-1 text-base font-bold text-ink-500 hover:text-ink ml-auto"
+            >
+              <RotateCcw className="h-3 w-3" /> Reset Demo
+            </button>
+          </div>
         </div>
-
-        <h1 className="mt-2.5 text-xl font-black text-ink">{JOURNEY.heading}</h1>
-        <p className="mt-1 text-base text-ink-500 leading-relaxed max-w-xl">
-          {JOURNEY.introduction}
-        </p>
-
-        {/* Quick action bar */}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Link
-            href="/live/live_fintech_101"
-            className="flex items-center gap-1.5 rounded-2xl bg-gold px-4 py-2 text-base font-black text-black shadow-sm transition hover:opacity-90 active:scale-95"
-          >
-            <Video className="h-3.5 w-3.5" />
-            Launch Zoom Classroom
-          </Link>
-
-          <Link
-            href="/chat"
-            className="flex items-center gap-1.5 rounded-2xl border border-[var(--border-faint)] bg-cream px-3.5 py-2 text-base font-bold text-ink hover:border-gold dark:bg-black/40"
-          >
-            <MessageSquare className="h-3.5 w-3.5 text-gold" />
-            Live Tutor Chat
-          </Link>
-
-          <button
-            onClick={handleResetSandbox}
-            className="flex items-center gap-1 text-base font-bold text-ink-500 hover:text-ink ml-auto"
-          >
-            <RotateCcw className="h-3 w-3" /> Reset Demo
-          </button>
-        </div>
-      </div>
+      )}
 
       {/* Interactive Step Navigator */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

@@ -1,0 +1,34 @@
+/*
+ * Pharmacy inside Peebee Provider (provider.peebee.online/pharmacy).
+ * Scoped to html:has(.pv-zone) / .pv-zone so standalone pharmacy.peebee.online keeps its own look.
+ */
+html:has(.pv-zone) {
+  --color-cream: 250 248 239;
+  --cream: 250 248 239;
+  --color-cream-50: 255 255 255;
+  --color-cream-100: 241 238 228;
+}
+html:has(.pv-zone)[data-theme="dark"] {
+  --color-cream: 14 14 14;
+  --cream: 14 14 14;
+  --color-cream-50: 14 14 14;
+  --color-cream-100: 26 26 26;
+}
+@media (prefers-color-scheme: dark) {
+  html:has(.pv-zone):not([data-theme="light"]) {
+    --color-cream: 14 14 14;
+    --cream: 14 14 14;
+    --color-cream-50: 14 14 14;
+    --color-cream-100: 26 26 26;
+  }
+}
+
+.pv-zone-content > main:not(.pz-page),
+.pv-zone-content > div:not(.pz-page, .pv-deskbar, .pv-availability-note, .pv-info) {
+  min-width: 0;
+  max-width: 1120px;
+  margin-inline: auto;
+}
+.pv-zone-content table {
+  max-width: 100%;
+}

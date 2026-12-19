@@ -1,6 +1,7 @@
 "use client";
 
 import { CURRICULUM_FRAMEWORKS, LESSON_CONTENT_TYPES, isAssessment, type CourseStudent, type LessonContentType, type StudioClass, type StudioCourseDetail, type StudioLesson, type StudioSchool } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { ArrowDown, ArrowUp, AudioLines, PenLine, BookOpenText, ClipboardCheck, Eye, EyeOff, GraduationCap, Layers, Pencil, Plus, Presentation, Radio, Trash2, Upload, Users, Video, type LucideIcon } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -118,10 +119,10 @@ export default function CoursePage() {
     setFormError(null);
   };
 
-  if (!loaded) return <Skeleton className="h-64" />;
+  if (!loaded) return <div className={providerHosted ? "pz-page" : ""}><Skeleton className="h-64" /></div>;
   if (!course || !cls || !school) {
     return (
-      <div className="space-y-4">
+      <div className={providerHosted ? "pz-page" : "space-y-4"}>
         <Crumbs items={[{ label: "Schools", href: "/schools" }, { label: "Not found" }]} />
         <Notice tone="error">{error ?? "That course wasn't found."}</Notice>
       </div>
@@ -173,7 +174,7 @@ export default function CoursePage() {
   }
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className={providerHosted ? "pz-page" : "space-y-5 pb-6"}>
       <Crumbs
         items={[
           { label: "Schools", href: "/schools" },

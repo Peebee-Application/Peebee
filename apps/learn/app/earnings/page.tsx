@@ -6,6 +6,8 @@ import {
   type LearnStudioEarnings,
 } from "@peebee/shared";
 import { LearningEarnings } from "@peebee/shared/learning-earnings";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ButtonLink, PageHeader, Tabs } from "@peebee/shared/provider-ui";
 import { ArrowUpRight, Banknote, BookOpen, Pencil, Settings, TrendingUp, Users } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -85,45 +87,70 @@ export default function EarningsPage() {
   const detectedNet = destType === "mobile_money" && destAccount ? detectMobileMoneyNetwork(destAccount) : null;
 
   return (
-    <div className="space-y-5 pb-8">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-black text-ink sm:text-3xl">Creator Earnings</h1>
-          <p className="text-sm text-ink-500">Track enrollments, course sales, net payouts, and withdrawals.</p>
-        </div>
-        <Link
-          href="/account"
-          className="inline-flex min-h-11 items-center gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-4 text-sm font-bold text-ink"
-        >
-          <Settings className="h-4 w-4 text-gold" aria-hidden />
-          <span>Account &amp; Sandbox</span>
-        </Link>
-      </header>
+    <div className={providerHosted ? "pz-page" : "space-y-5 pb-8"}>
+      {providerHosted ? (
+        <PageHeader
+          kicker="Learn"
+          title="Creator Earnings"
+          actions={
+            <ButtonLink href="/account" variant="outline" size="sm">
+              <Settings className="h-4 w-4" aria-hidden /> Account &amp; Sandbox
+            </ButtonLink>
+          }
+        />
+      ) : (
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-black text-ink sm:text-3xl">Creator Earnings</h1>
+            <p className="text-sm text-ink-500">Track enrollments, course sales, net payouts, and withdrawals.</p>
+          </div>
+          <Link
+            href="/account"
+            className="inline-flex min-h-11 items-center gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-4 text-sm font-bold text-ink"
+          >
+            <Settings className="h-4 w-4 text-gold" aria-hidden />
+            <span>Account &amp; Sandbox</span>
+          </Link>
+        </header>
+      )}
 
-      <div role="tablist" aria-label="Earnings view" className="filter-bar flex gap-2 rounded-2xl bg-[rgb(var(--surface-muted))] p-1">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "studio"}
-          onClick={() => setTab("studio")}
-          className={`min-h-11 flex-1 rounded-xl px-4 text-sm font-extrabold ${
-            tab === "studio" ? "bg-gold text-ink-gold shadow-sm" : "text-ink-500"
-          }`}
-        >
-          AI Course Studio
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "lms"}
-          onClick={() => setTab("lms")}
-          className={`min-h-11 flex-1 rounded-xl px-4 text-sm font-extrabold ${
-            tab === "lms" ? "bg-gold text-ink-gold shadow-sm" : "text-ink-500"
-          }`}
-        >
-          School &amp; LMS Sales
-        </button>
-      </div>
+      {providerHosted ? (
+        <Tabs
+          ariaLabel="Earnings view"
+          activeId={tab}
+          onSelect={(id) => setTab(id as "studio" | "lms")}
+          className="pv-tabs--grid"
+          tabs={[
+            { id: "studio", label: "AI Course Studio" },
+            { id: "lms", label: "School & LMS Sales" },
+          ]}
+        />
+      ) : (
+        <div role="tablist" aria-label="Earnings view" className="filter-bar flex gap-2 rounded-2xl bg-[rgb(var(--surface-muted))] p-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "studio"}
+            onClick={() => setTab("studio")}
+            className={`min-h-11 flex-1 rounded-xl px-4 text-sm font-extrabold ${
+              tab === "studio" ? "bg-gold text-ink-gold shadow-sm" : "text-ink-500"
+            }`}
+          >
+            AI Course Studio
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "lms"}
+            onClick={() => setTab("lms")}
+            className={`min-h-11 flex-1 rounded-xl px-4 text-sm font-extrabold ${
+              tab === "lms" ? "bg-gold text-ink-gold shadow-sm" : "text-ink-500"
+            }`}
+          >
+            School &amp; LMS Sales
+          </button>
+        </div>
+      )}
 
       {error && (
         <Notice tone="error" onClose={() => setError(null)}>

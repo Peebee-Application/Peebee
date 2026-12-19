@@ -1,11 +1,25 @@
 "use client";
 
+import { providerHosted } from "@peebee/shared/provider-path";
 import type { LucideIcon } from "lucide-react";
 
 export type TabItem<T extends string> = { id: T; label: string; icon: LucideIcon; count?: number };
 
 /** Big segmented tabs: an icon and one word each, so a screen shows one thing at a time instead of one long scroll. */
 export function TabBar<T extends string>({ tabs, active, onChange, label }: { tabs: TabItem<T>[]; active: T; onChange: (id: T) => void; label: string }) {
+  if (providerHosted) {
+    return (
+      <div role="tablist" aria-label={label} className={`filter-bar pv-tabs ${tabs.length === 2 ? "pv-tabs--grid" : ""}`}>
+        {tabs.map(({ id, label: text, icon: Icon, count }) => (
+          <button key={id} type="button" role="tab" aria-selected={active === id} onClick={() => onChange(id)}>
+            <Icon aria-hidden />
+            <span>{text}</span>
+            {count != null && count > 0 && <span aria-hidden> · {count}</span>}
+          </button>
+        ))}
+      </div>
+    );
+  }
   // Two tabs sit side by side; three or more stack the icon over the word so no label is cut off.
   const stacked = tabs.length > 2;
   return (

@@ -15,6 +15,14 @@ import { isAllowedAudioMime, MAX_STT_AUDIO_BYTES } from "./ai/stt-service.js";
 import { buildCertificateSvg } from "./certificate-svg.js";
 import { runCourseGenerationJob } from "./pipeline.js";
 import { learnStageRoutes } from "./stage-routes.js";
+import { professionalStudioRoutes } from "./professional-routes.js";
+import { learnCommunityRoutes } from "./community-routes.js";
+import {
+  getProviderCapabilities,
+  recordOutcomeEvent,
+  requireProviderSellAccess,
+  requireProviderStudioAccess,
+} from "./entitlements.js";
 import {
   LearnStudioError,
   computeAssessmentRating,
@@ -118,7 +126,12 @@ learnStudioRoutes.use("*", async (c, next) => {
 // ---------------------------------------------------------------------------
 
 learnStudioRoutes.get("/media/:id", async (c) => {
-  const asset = await readMediaAsset(c.req.param("id"));
+  const mediaId = c.req.param("id");
+  const removed = await oneRow("SELECT removed_at FROM learn_media_assets WHERE id = ? LIMIT 1", [mediaId]).catch(() => null);
+  if (removed?.removed_at) {
+    return c.json({ error: "asset_removed", message: "This media asset has been removed by Peebee Admin." }, 410);
+  }
+  const asset = await readMediaAsset(mediaId);
   if (!asset) return c.json({ error: "media_not_found", message: "Media asset not found." }, 404);
   const body: BodyInit = asset.body instanceof Uint8Array ? Buffer.from(asset.body) : asset.body;
   return new Response(body, {
@@ -357,6 +370,99 @@ learnStudioRoutes.get("/schools/:slug", async (c) => {
   });
 });
 
+/**
+ * "Go deeper" discovery: returns genuinely relevant published, approved, active paid courses
+ * from Learn Providers (or Peebee) matching the free exploration's topic/category/outcome.
+ * Never returns private drafts, unpublished courses, or unrelated filler.
+ */
+learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
+  const courseId = c.req.param("id");
+  const source = await oneRow(
+    "SELECT id, title, prompt_topic, category, language FROM learn_courses WHERE id = ? LIMIT 1",
+    [courseId],
+  );
+  if (!source) {
+    return c.json({ recommendations: [] });
+  }
+
+  const stopWords = new Set([
+    "the", "and", "for", "with", "from", "that", "this", "into", "about", "your", "how",
+    "what", "when", "where", "why", "guide", "intro", "introduction", "basics", "course", "learn",
+  ]);
+  const rawTokens = `${String(source.title || "")} ${String(source.prompt_topic || "")} ${String(source.category || "")}`
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, " ")
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !stopWords.has(t));
+  const keywords = [...new Set(rawTokens)].slice(0, 8);
+  const sourceCategory = String(source.category || "").trim().toLowerCase();
+
+  const res = await db.execute({
+    sql: `SELECT c.*, u.name AS creator_name,
+            (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id AND l.is_free_preview = 1) AS free_preview_count
+          FROM learn_courses c
+          JOIN learn_users u ON u.id = c.creator_id
+          WHERE c.id != ?
+            AND c.origin_mode IN ('provider', 'admin')
+            AND c.status = 'published'
+            AND c.visibility = 'public'
+            AND c.review_status = 'approved'
+            AND c.withdrawal_state = 'active'
+            AND c.monetization_type = 'paid'
+            AND c.price_amount > 0
+          ORDER BY c.rating_avg DESC, c.enroll_count DESC, c.created_at DESC
+          LIMIT 40`,
+    args: [courseId],
+  });
+
+  const scored = (res.rows as Row[])
+    .map((row) => {
+      const haystack = `${String(row.title || "")} ${String(row.prompt_topic || "")} ${String(row.description || "")} ${String(row.category || "")} ${String(row.about_json || "")}`.toLowerCase();
+      let score = 0;
+      for (const kw of keywords) {
+        if (haystack.includes(kw)) score += 3;
+      }
+      if (sourceCategory && sourceCategory !== "general" && String(row.category || "").toLowerCase() === sourceCategory) {
+        score += 2;
+      }
+      let intendedOutcome = String(row.description || "").slice(0, 220);
+      if (typeof row.about_json === "string" && row.about_json.trim()) {
+        try {
+          const about = JSON.parse(row.about_json) as { intendedOutcome?: string };
+          if (about.intendedOutcome) intendedOutcome = about.intendedOutcome;
+        } catch {
+          // ignore
+        }
+      }
+      return {
+        score,
+        item: {
+          id: String(row.id),
+          slug: String(row.slug),
+          title: String(row.title),
+          creatorName:
+            String(row.origin_mode) === "admin"
+              ? "Course by Peebee"
+              : String(row.author_byline || row.creator_name || "Learn Provider"),
+          intendedOutcome,
+          priceAmount: Number(row.price_amount ?? 0),
+          currency: String(row.currency || "UGX"),
+          hasFreePreview: Number(row.free_preview_count ?? 0) > 0,
+          coverImageUrl: row.cover_image_url ? String(row.cover_image_url) : null,
+          ratingAvg: Number(row.rating_avg ?? 0),
+          ratingCount: Number(row.rating_count ?? 0),
+          category: String(row.category || "General"),
+        },
+      };
+    })
+    .filter((entry) => entry.score >= 2)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4)
+    .map((entry) => entry.item);
+
+  return c.json({ recommendations: scored });
+});
+
 // ---------------------------------------------------------------------------
 // Authenticated Endpoints
 // ---------------------------------------------------------------------------
@@ -452,8 +558,8 @@ authed.post("/courses/generate", async (c) => {
 
   await db.execute({
     sql: `INSERT INTO learn_courses
-          (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, platform_fee_pct, llm_provider_used)
-          VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'generating', 'private', 'free', ?, ?)`,
+          (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, price_amount, certificate_price_amount, platform_fee_pct, llm_provider_used, origin_mode, generation_profile, review_status)
+          VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'generating', 'private', 'free', 0, 0, ?, ?, 'explorer', 'explorer', 'not_required')`,
     args: [
       courseId,
       creator.id,
@@ -487,6 +593,7 @@ authed.post("/courses/generate", async (c) => {
     jobId,
     courseId,
     userId: user.sub,
+    generationProfile: "explorer",
     topic: parsedInput.topic,
     audience: parsedInput.audience,
     learningGoal: parsedInput.learningGoal,
@@ -593,6 +700,116 @@ authed.get("/courses/:id", async (c) => {
   return c.json({ course });
 });
 
+authed.get("/capabilities", async (c) => {
+  const user = c.get("user");
+  const caps = await getProviderCapabilities(user);
+  return c.json(caps);
+});
+
+/**
+ * Explicit free sharing for Customer Explorer courses (share with Peebee friends or free online).
+ * Never requires payment or triggers checkout.
+ */
+authed.post("/courses/:id/share", async (c) => {
+  const user = c.get("user");
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (String(course.creator_id) !== user.sub && user.role !== "admin") {
+    throw new LearnStudioError(403, "forbidden", "Only the course creator can share this course.");
+  }
+
+  const body = await readJson(
+    c,
+    z.object({
+      channel: z.enum(["peebee_friend", "public_link"]).default("peebee_friend"),
+      visibility: z.enum(["unlisted", "public"]).optional(),
+      recipientUserId: z.string().trim().min(1).max(120).optional(),
+      note: z.string().trim().max(400).default(""),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const targetVisibility = body.data.visibility ?? (body.data.channel === "public_link" ? "public" : "unlisted");
+  const cfg = await getLearnStudioOptions();
+  if (targetVisibility === "public" && !cfg.marketplaceEnabled) {
+    throw new LearnStudioError(403, "marketplace_disabled", "Public publishing is currently turned off by Admin.");
+  }
+
+  if (String(course.origin_mode || "explorer") === "explorer") {
+    await db.execute({
+      sql: `UPDATE learn_courses
+            SET visibility = ?, status = 'published', monetization_type = 'free', price_amount = 0, certificate_price_amount = 0, updated_at = datetime('now')
+            WHERE id = ?`,
+      args: [targetVisibility, courseId],
+    });
+  }
+
+  const shareId = newId("lshr");
+  await db.execute({
+    sql: `INSERT INTO learn_course_shares (id, course_id, shared_by, recipient_user_id, share_channel, note)
+          VALUES (?, ?, ?, ?, ?, ?)`,
+    args: [shareId, courseId, user.sub, body.data.recipientUserId ?? null, body.data.channel, body.data.note],
+  });
+
+  const updated = await getCourseDetail(courseId, user.sub, false, user.role);
+  return c.json({
+    ok: true,
+    shareId,
+    shareUrl: `/c/${updated.slug}`,
+    requiresPayment: false,
+    course: updated,
+  });
+});
+
+/**
+ * Start a brand-new, separate Professional Provider draft from an existing Explorer topic.
+ * Never alters or unlocks the original Explorer course for sale.
+ */
+authed.post("/courses/:id/start-professional-draft", async (c) => {
+  const user = c.get("user");
+  await requireProviderStudioAccess(user);
+  const sourceId = c.req.param("id");
+  const source = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [sourceId]);
+  if (!source) throw new LearnStudioError(404, "course_not_found", "Source exploration not found.");
+  if (String(source.creator_id) !== user.sub && user.role !== "admin") {
+    throw new LearnStudioError(403, "forbidden", "You can only branch your own exploration into a professional draft.");
+  }
+
+  await ensureLearnUser(user.sub);
+  const newCourseId = newId("lcrs");
+  const slug = slugifyCourseTopic(String(source.title || source.prompt_topic));
+  const originMode = user.role === "admin" ? "admin" : "provider";
+  const byline = user.role === "admin" ? "Course by Peebee" : "";
+
+  await db.execute({
+    sql: `INSERT INTO learn_courses
+          (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, price_amount, certificate_price_amount, platform_fee_pct, llm_provider_used, origin_mode, generation_profile, source_exploration_id, author_byline, review_status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 'private', 'free', 0, 0, ?, ?, ?, 'professional', ?, ?, 'draft')`,
+    args: [
+      newCourseId,
+      user.sub,
+      String(source.title),
+      slug,
+      String(source.prompt_topic),
+      String(source.description || ""),
+      String(source.category || "General"),
+      String(source.difficulty || "Intermediate"),
+      String(source.language || "English"),
+      String(source.audience || "Learners aiming for a concrete practical result"),
+      String(source.module_length || "standard"),
+      Number(source.platform_fee_pct ?? 15),
+      String(source.llm_provider_used || "cf-llama-3.3-70b"),
+      originMode,
+      sourceId,
+      byline,
+    ],
+  });
+
+  const draft = await getCourseDetail(newCourseId, user.sub, false, user.role);
+  return c.json({ ok: true, course: draft, sourceExplorationId: sourceId }, 201);
+});
+
 const patchCourseSchema = z.object({
   title: z.string().trim().min(2).max(180).optional(),
   description: z.string().trim().max(3000).optional(),
@@ -671,7 +888,49 @@ authed.patch("/courses/:id", async (c) => {
     throw new LearnStudioError(403, "marketplace_disabled", "Public marketplace publishing is currently turned off by Admin.");
   }
 
+  const originMode = String(course.origin_mode || "explorer");
+  const wantsMonetization =
+    (p.monetizationType !== undefined && p.monetizationType !== "free") ||
+    (p.priceAmount !== undefined && p.priceAmount > 0) ||
+    (p.certificatePriceAmount !== undefined && p.certificatePriceAmount > 0);
+
+  // Server-side hard enforcement: Customer Explorer courses can NEVER be priced, sold, or moved into paid catalogues,
+  // even if the creator later activates Learn Provider access on their account.
+  if (originMode === "explorer" && wantsMonetization) {
+    throw new LearnStudioError(
+      403,
+      "explorer_cannot_monetize",
+      "Free Customer Explorer courses cannot be priced or sold. Start a separate Professional Provider draft from this topic instead.",
+    );
+  }
+
+  if (originMode !== "explorer" && wantsMonetization) {
+    await requireProviderSellAccess(user);
+  }
+
   const nextVisibility = p.visibility ?? (String(course.visibility) as "private" | "unlisted" | "public");
+  const nextMonetization = originMode === "explorer" ? "free" : (p.monetizationType ?? String(course.monetization_type || "free"));
+  const nextPrice = originMode === "explorer" ? 0 : (p.priceAmount ?? Number(course.price_amount ?? 0));
+  const nextCertPrice = originMode === "explorer" ? 0 : (p.certificatePriceAmount ?? Number(course.certificate_price_amount ?? 0));
+  const isPublishingPaid =
+    originMode !== "explorer" &&
+    (nextVisibility === "public" || p.status === "published") &&
+    (nextMonetization !== "free" || nextPrice > 0 || nextCertPrice > 0);
+
+  if (isPublishingPaid && String(course.review_status || "draft") !== "approved") {
+    throw new LearnStudioError(
+      403,
+      "review_required_before_paid_publish",
+      "Paid professional courses require expert review and approval of the exact edition before publication.",
+    );
+  }
+
+  // If editing a published professional course, bump working revision & reset review_status to 'draft'
+  // while keeping live_snapshot_json intact so existing learners continue seeing the approved live version!
+  const hasContentMutation = Boolean(p.title || p.description || p.modules);
+  const bumpPrivateRevision =
+    originMode !== "explorer" && String(course.status) === "published" && hasContentMutation && !isPublishingPaid;
+
   const nextStatus =
     p.status ??
     (nextVisibility === "public" || nextVisibility === "unlisted"
@@ -688,9 +947,11 @@ authed.patch("/courses/:id", async (c) => {
               audience = COALESCE(?, audience),
               status = ?,
               visibility = ?,
-              monetization_type = COALESCE(?, monetization_type),
-              price_amount = COALESCE(?, price_amount),
-              certificate_price_amount = COALESCE(?, certificate_price_amount),
+              monetization_type = ?,
+              price_amount = ?,
+              certificate_price_amount = ?,
+              current_revision = CASE WHEN ? = 1 THEN current_revision + 1 ELSE current_revision END,
+              review_status = CASE WHEN ? = 1 THEN 'draft' ELSE review_status END,
               updated_at = datetime('now')
           WHERE id = ?`,
     args: [
@@ -702,9 +963,11 @@ authed.patch("/courses/:id", async (c) => {
       p.audience ?? null,
       nextStatus,
       nextVisibility,
-      p.monetizationType ?? null,
-      p.priceAmount ?? null,
-      p.certificatePriceAmount ?? null,
+      nextMonetization,
+      nextPrice,
+      nextCertPrice,
+      bumpPrivateRevision ? 1 : 0,
+      bumpPrivateRevision ? 1 : 0,
       courseId,
     ],
   });
@@ -1025,6 +1288,16 @@ authed.post("/lessons/:id/complete", async (c) => {
           WHERE id = ?`,
     args: [progressPct, progressPct, enrollmentId],
   });
+
+  if (progressPct >= 100 && detail.originMode === "explorer") {
+    void recordOutcomeEvent({
+      eventType: "exploration_completed",
+      courseId,
+      originMode: "explorer",
+      topicSlug: detail.slug,
+      courseVersion: detail.publishedRevision || 1,
+    });
+  }
 
   return c.json({ ok: true, progressPct, completedLessons, totalLessons });
 });
@@ -1356,4 +1629,8 @@ authed.post("/creator/payouts", async (c) => {
 
 // Mount Peebee Stage endpoints (/media/search, /media/generate, /ai/condense-slide, /preview/:id)
 learnStudioRoutes.route("/", learnStageRoutes);
+// Mount Professional Provider Studio routes (/studio/*)
+learnStudioRoutes.route("/studio", professionalStudioRoutes);
+// Mount Community, Feedback, Verified Reviews, Q&A, Shared Chat & Outcomes routes
+learnStudioRoutes.route("/", learnCommunityRoutes);
 learnStudioRoutes.route("/", authed);

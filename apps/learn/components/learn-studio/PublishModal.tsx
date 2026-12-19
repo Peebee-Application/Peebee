@@ -16,10 +16,11 @@ export function PublishModal({
   onClose: () => void;
   onSaved: (updated: LearnStudioCourseDetail) => void;
 }) {
+  const isExplorer = (course.originMode ?? "explorer") === "explorer";
   const [visibility, setVisibility] = useState<CourseVisibility>(course.visibility);
-  const [monetizationType, setMonetizationType] = useState<MonetizationType>(course.monetizationType);
-  const [priceAmount, setPriceAmount] = useState<number>(course.priceAmount || 15000);
-  const [certPriceAmount, setCertPriceAmount] = useState<number>(course.certificatePriceAmount || 10000);
+  const [monetizationType, setMonetizationType] = useState<MonetizationType>(isExplorer ? "free" : course.monetizationType);
+  const [priceAmount, setPriceAmount] = useState<number>(isExplorer ? 0 : (course.priceAmount || 15000));
+  const [certPriceAmount, setCertPriceAmount] = useState<number>(isExplorer ? 0 : (course.certificatePriceAmount || 10000));
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,9 +46,9 @@ export function PublishModal({
       const res = await api.learnStudioUpdateCourse(course.id, {
         visibility,
         status: visibility === "private" ? "ready" : "published",
-        monetizationType,
-        priceAmount: monetizationType === "paid" ? Math.max(0, Math.round(priceAmount)) : 0,
-        certificatePriceAmount: monetizationType === "certificate_paid" ? Math.max(0, Math.round(certPriceAmount)) : 0,
+        monetizationType: isExplorer ? "free" : monetizationType,
+        priceAmount: !isExplorer && monetizationType === "paid" ? Math.max(0, Math.round(priceAmount)) : 0,
+        certificatePriceAmount: !isExplorer && monetizationType === "certificate_paid" ? Math.max(0, Math.round(certPriceAmount)) : 0,
       });
       onSaved(res.course);
       onClose();
@@ -62,7 +63,7 @@ export function PublishModal({
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Publish and Monetize">
       <div className="max-h-[90dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 shadow-xl">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xl font-black text-ink">Publish &amp; Monetize</h2>
+          <h2 className="text-xl font-black text-ink">{isExplorer ? "Share Free Exploration" : "Publish & Monetize"}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))] text-ink">
             <X className="h-4 w-4" />
           </button>
@@ -73,8 +74,8 @@ export function PublishModal({
           <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Course visibility">
             {[
               { id: "private" as const, label: "Private", icon: Lock },
-              { id: "unlisted" as const, label: "Shared Link", icon: Link2 },
-              { id: "public" as const, label: "Marketplace", icon: Globe },
+              { id: "unlisted" as const, label: isExplorer ? "Peebee Friends" : "Shared Link", icon: Link2 },
+              { id: "public" as const, label: isExplorer ? "Free Online" : "Marketplace", icon: Globe },
             ].map((opt) => {
               const Icon = opt.icon;
               const selected = visibility === opt.id;
@@ -97,29 +98,38 @@ export function PublishModal({
           </div>
         </div>
 
-        <div className="space-y-2">
-          <p className="text-xs font-bold uppercase tracking-wider text-ink-500">Pricing model</p>
-          <div className="filter-bar flex gap-2 overflow-x-auto rounded-2xl bg-[rgb(var(--surface-muted))] p-1" role="tablist" aria-label="Pricing model">
-            {[
-              { id: "free" as const, label: "Free" },
-              { id: "paid" as const, label: "One-Time Purchase" },
-              { id: "certificate_paid" as const, label: "Pay-Per-Certificate" },
-            ].map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                role="tab"
-                aria-selected={monetizationType === opt.id}
-                onClick={() => setMonetizationType(opt.id)}
-                className={`min-h-10 flex-1 whitespace-nowrap rounded-xl px-3 text-xs font-bold ${
-                  monetizationType === opt.id ? "bg-gold text-ink-gold" : "text-ink-500"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+        {isExplorer ? (
+          <div className="rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-3.5 text-xs text-ink-500">
+            <p className="font-bold text-ink">Free Peebee Explorer Course</p>
+            <p className="mt-1">
+              Customer explorations are always free to share and study—opening a shared link never requires checkout. To build and sell a professional course on this topic, start a separate Professional Provider draft.
+            </p>
           </div>
-        </div>
+        ) : (
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wider text-ink-500">Pricing model</p>
+            <div className="filter-bar flex gap-2 overflow-x-auto rounded-2xl bg-[rgb(var(--surface-muted))] p-1" role="tablist" aria-label="Pricing model">
+              {[
+                { id: "free" as const, label: "Free" },
+                { id: "paid" as const, label: "One-Time Purchase" },
+                { id: "certificate_paid" as const, label: "Pay-Per-Certificate" },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={monetizationType === opt.id}
+                  onClick={() => setMonetizationType(opt.id)}
+                  className={`min-h-10 flex-1 whitespace-nowrap rounded-xl px-3 text-xs font-bold ${
+                    monetizationType === opt.id ? "bg-gold text-ink-gold" : "text-ink-500"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {monetizationType !== "free" && (
           <div className="space-y-3">

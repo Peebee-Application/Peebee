@@ -1,6 +1,8 @@
 "use client";
 
 import type { LearnStudioCourseSummary } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { ButtonLink, PageHeader, Tabs } from "@peebee/shared/provider-ui";
 import { ChevronLeft, Globe, Play, Plus, Search, Sparkles, User, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -144,74 +146,99 @@ export default function MyCoursesArchivePage() {
   const expanded = searchOpen || query.trim().length > 0;
 
   return (
-    <div className="mx-auto max-w-4xl px-4 pb-24 pt-4 space-y-4">
-      <header className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Link
-            href="/"
-            aria-label="Back to Learn"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </Link>
-          <div className="min-w-0">
-            <h1 className="truncate text-xl font-black text-ink">AI Courses</h1>
-            <p className="text-xs text-ink-500">Your archive &amp; global community library</p>
+    <div className={providerHosted ? "pz-page" : "mx-auto max-w-4xl px-4 pb-24 pt-4 space-y-4"}>
+      {providerHosted ? (
+        <PageHeader
+          kicker="Learn"
+          title="AI Courses"
+          actions={
+            <ButtonLink href="/create" variant="primary">
+              <Plus className="h-5 w-5" aria-hidden /> New course
+            </ButtonLink>
+          }
+        />
+      ) : (
+        <header className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Link
+              href="/"
+              aria-label="Back to Learn"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </Link>
+            <div className="min-w-0">
+              <h1 className="truncate text-xl font-black text-ink">AI Courses</h1>
+              <p className="text-xs text-ink-500">Your archive &amp; global community library</p>
+            </div>
           </div>
+          <Link
+            href="/create"
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-2xl bg-gold px-3.5 text-xs font-extrabold text-ink-gold"
+          >
+            <Plus className="h-4 w-4" aria-hidden />
+            <span>New course</span>
+          </Link>
+        </header>
+      )}
+
+      {/* Primary Two-Tab Navigation */}
+      {providerHosted ? (
+        <Tabs
+          ariaLabel="AI course libraries"
+          activeId={activeTab}
+          onSelect={(id) => handleTabChange(id as LibraryTab)}
+          className="pv-tabs--grid"
+          tabs={[
+            { id: "mine", label: "My AI courses", icon: <Sparkles aria-hidden /> },
+            { id: "global", label: "Global AI library", icon: <Globe aria-hidden /> },
+          ]}
+        />
+      ) : (
+        <div
+          role="tablist"
+          aria-label="AI course libraries"
+          className="grid w-full grid-cols-2 border-b border-[var(--border-faint)]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "mine"}
+            onClick={() => handleTabChange("mine")}
+            className={`relative flex min-h-12 w-full items-center justify-center gap-2 px-3 pb-3 pt-2 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/70 ${
+              activeTab === "mine" ? "text-ink" : "text-ink-500 hover:text-ink"
+            }`}
+          >
+            <Sparkles
+              className={`h-4 w-4 shrink-0 ${activeTab === "mine" ? "text-gold" : ""}`}
+              aria-hidden
+            />
+            <span className="truncate">My AI courses</span>
+            {activeTab === "mine" && (
+              <span aria-hidden className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-gold" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "global"}
+            onClick={() => handleTabChange("global")}
+            className={`relative flex min-h-12 w-full items-center justify-center gap-2 px-3 pb-3 pt-2 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/70 ${
+              activeTab === "global" ? "text-ink" : "text-ink-500 hover:text-ink"
+            }`}
+          >
+            <Globe
+              className={`h-4 w-4 shrink-0 ${activeTab === "global" ? "text-gold" : ""}`}
+              aria-hidden
+            />
+            <span className="truncate">Global AI library</span>
+            {activeTab === "global" && (
+              <span aria-hidden className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-gold" />
+            )}
+          </button>
         </div>
-        <Link
-          href="/create"
-          className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-2xl bg-gold px-3.5 text-xs font-extrabold text-ink-gold"
-        >
-          <Plus className="h-4 w-4" aria-hidden />
-          <span>New course</span>
-        </Link>
-      </header>
-
-      {/* Primary Full-Width Two-Tab Navigation (distinct underline UI, no search) */}
-      <div
-        role="tablist"
-        aria-label="AI course libraries"
-        className="grid w-full grid-cols-2 border-b border-[var(--border-faint)]"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "mine"}
-          onClick={() => handleTabChange("mine")}
-          className={`relative flex min-h-12 w-full items-center justify-center gap-2 px-3 pb-3 pt-2 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/70 ${
-            activeTab === "mine" ? "text-ink" : "text-ink-500 hover:text-ink"
-          }`}
-        >
-          <Sparkles
-            className={`h-4 w-4 shrink-0 ${activeTab === "mine" ? "text-gold" : ""}`}
-            aria-hidden
-          />
-          <span className="truncate">My AI courses</span>
-          {activeTab === "mine" && (
-            <span aria-hidden className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-gold" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "global"}
-          onClick={() => handleTabChange("global")}
-          className={`relative flex min-h-12 w-full items-center justify-center gap-2 px-3 pb-3 pt-2 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/70 ${
-            activeTab === "global" ? "text-ink" : "text-ink-500 hover:text-ink"
-          }`}
-        >
-          <Globe
-            className={`h-4 w-4 shrink-0 ${activeTab === "global" ? "text-gold" : ""}`}
-            aria-hidden
-          />
-          <span className="truncate">Global AI library</span>
-          {activeTab === "global" && (
-            <span aria-hidden className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-gold" />
-          )}
-        </button>
-      </div>
+      )}
 
       {/* Category Filter & Right-End Expanding Search Bar (always on Global; only on My AI courses when 10+ courses) */}
       {(activeTab === "global" || showMineFilterBar) && (
