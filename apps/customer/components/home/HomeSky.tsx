@@ -13,6 +13,7 @@ import {
   skyMode,
   type Area,
 } from "../../lib/home-sky";
+import { KAMPALA_DEFAULT_COORDINATES as defaultArea } from "../../lib/location";
 import "./home-sky.css";
 
 function stored(): Area | undefined {
@@ -20,6 +21,11 @@ function stored(): Area | undefined {
     try {
       const a = JSON.parse(localStorage.getItem(key) || "null");
       if (key === "peebee-location-label" && !(Date.now() - a.at < 1800000))
+        continue;
+      if (
+        key === "peebee-customer-coordinates" &&
+        a?.label === defaultArea.label
+      )
         continue;
       if (Number.isFinite(a?.lat) && Number.isFinite(a?.lng))
         return {
@@ -64,9 +70,11 @@ function Landscape({ art }: { art: string }) {
 export function HomeSky({
   title,
   children,
+  onOffset,
 }: {
   title: string;
   children?: ReactNode;
+  onOffset?: (seconds: number | undefined) => void;
 }) {
   const [area, setArea] = useState<Area>();
   const [now, tick] = useState(0);
@@ -99,6 +107,9 @@ export function HomeSky({
       window.removeEventListener("peebee:area", change);
     };
   }, []);
+  useEffect(() => {
+    onOffset?.(report?.offset);
+  }, [report?.offset, onOffset]);
   const weather = condition(report, now);
   const local = (seconds: number) =>
     Math.floor((seconds + (report?.offset ?? 0)) / 60 + 1440) % 1440;

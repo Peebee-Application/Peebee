@@ -26,6 +26,11 @@ import "./spaces.css";
 const ugx = formatUgx;
 
 export function StayCatalogue() {
+  const [requestedHours, setRequestedHours] = useState<number | null>(null);
+  useEffect(() => {
+    const n = Number(new URLSearchParams(window.location.search).get("homeHours"));
+    if (Number.isInteger(n) && n > 0 && n <= 24) setRequestedHours(n);
+  }, []);
   const [host, setHost] = useState(false);
   const [selected, setSelected] = useState<StayListing | null>(null);
   const [area, setArea] = useState("");
@@ -56,15 +61,17 @@ export function StayCatalogue() {
   const visible = useMemo(() => {
     if (!listings) return null;
     const q = query.trim().toLowerCase();
-    if (!q) return listings;
-    return listings.filter((l) => `${l.title} ${l.area}`.toLowerCase().includes(q));
-  }, [listings, query]);
+    const options = requestedHours ? listings.filter(l => l.hourlyUgx != null && l.minimumHours <= requestedHours) : listings;
+    if (!q) return options;
+    return options.filter((l) => `${l.title} ${l.area}`.toLowerCase().includes(q));
+  }, [listings, query, requestedHours]);
 
   if (host) return <HostStays close={() => setHost(false)} />;
-  if (selected) return <StayDetail listing={selected} close={() => setSelected(null)} />;
+  if (selected) return <StayDetail requestedHours={requestedHours} listing={selected} close={() => setSelected(null)} />;
 
   return (
     <div className="sp-stack">
+      {requestedHours && <button type="button" className="min-h-11" onClick={() => setRequestedHours(null)}>Hourly · {requestedHours} h × Clear</button>}
       <FilterSearchDock>
         <FilterSearchBar
           tabs={areaTabs}
@@ -173,8 +180,8 @@ export function StayCatalogue() {
   );
 }
 
-function StayDetail({ listing, close }: { listing: StayListing; close: () => void }) {
-  const [mode, setMode] = useState<StaySelection["mode"]>(listing.nightlyUgx == null ? "hourly" : "nightly");
+function StayDetail({ listing, close, requestedHours }: { requestedHours: number | null; listing: StayListing; close: () => void }) {
+  const [mode, setMode] = useState<StaySelection["mode"]>(requestedHours || listing.nightlyUgx == null ? "hourly" : "nightly");
   const [quote, setQuote] = useState<{ quote: StayQuote; selection: StaySelection; key: string } | null>(null);
   const [checkoutEnabled, setCheckoutEnabled] = useState(false);
   const [reserving, setReserving] = useState(false);
@@ -345,7 +352,7 @@ function StayDetail({ listing, close }: { listing: StayListing; close: () => voi
                   type="number"
                   min={listing.minimumHours}
                   max={24}
-                  defaultValue={listing.minimumHours}
+                  defaultValue={requestedHours ?? listing.minimumHours}
                   required
                   className="sp-field"
                 />

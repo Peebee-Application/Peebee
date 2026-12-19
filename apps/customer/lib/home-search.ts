@@ -1,5 +1,6 @@
 import type { HomeShortcut } from "@peebee/shared";
 const aliases: Record<string, string> = {
+  stay: "room accommodation hotel lodge overnight hourly rooms",
   parcel: "send a package deliver courier parcel luggage paka",
   boda: "motorcycle boda boda bodaboda bike go to town piki piki",
   car: "taxi cab car with driver",
@@ -60,23 +61,34 @@ export function searchHome(input: string, directory: HomeShortcut[]) {
           "find",
         ].includes(t),
     );
-  const intent = /without (a )?driver|self ?drive/.test(q)
-    ? ["selfdrive"]
-    : /car with (a )?driver/.test(q)
-      ? ["car"]
-      : /hire (a )?car|car hire/.test(q)
-        ? ["selfdrive", "car"]
-        : /\b(boda|bodaboda|motorbike)\b/.test(q)
-          ? ["boda"]
-          : /package|parcel|courier/.test(q)
-            ? ["parcel"]
-            : /\b(chicken|chiken|matooke|matoke|rice|beef|fish|eggs|milk|bread|beans|chapati|posho|kuku)\b/.test(
-                  q,
-                )
-              ? ["restaurants", "groceries"]
-              : /\bride$/.test(q)
-                ? ["boda", "car", "carpool"]
-                : null;
+  const duration = q.match(
+    /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2}) ?(?:hours?|hrs?)\b/,
+  )?.[1];
+  const hours =
+    Number(duration) ||
+    "zero one two three four five six seven eight nine ten eleven twelve"
+      .split(" ")
+      .indexOf(duration ?? "");
+  const hourly = hours > 0 && hours <= 24;
+  const intent = /\b(room|rooms|stay|hotel|lodge)\b/.test(q)
+    ? ["stay"]
+    : /without (a )?driver|self ?drive/.test(q)
+      ? ["selfdrive"]
+      : /car with (a )?driver/.test(q)
+        ? ["car"]
+        : /hire (a )?car|car hire/.test(q)
+          ? ["selfdrive", "car"]
+          : /\b(boda|bodaboda|motorbike)\b/.test(q)
+            ? ["boda"]
+            : /package|parcel|courier/.test(q)
+              ? ["parcel"]
+              : /\b(chicken|chiken|matooke|matoke|rice|beef|fish|eggs|milk|bread|beans|chapati|posho|kuku)\b/.test(
+                    q,
+                  )
+                ? ["restaurants", "groceries"]
+                : /\bride$/.test(q)
+                  ? ["boda", "car", "carpool"]
+                  : null;
   const results = directory
     .filter((s) => s.id !== "ambulance")
     .map((s) => {
@@ -121,7 +133,12 @@ export function searchHome(input: string, directory: HomeShortcut[]) {
         ...s,
         score,
         title,
-        href: meal ? "/food" : s.href,
+        href:
+          s.id === "stay" && hourly
+            ? "/spaces/stay?homeHours=" + hours
+            : meal
+              ? "/food"
+              : s.href,
         category: meal ? "Food" : grocery ? "Groceries" : title,
       };
     })

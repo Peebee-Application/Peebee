@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useSyncExternalStore, useRef, useState } from "react";
 import {
+  BedDouble,
   Bike,
   Car,
   Package,
@@ -9,16 +10,48 @@ import {
   Utensils,
   ArrowRight,
 } from "lucide-react";
-import { isPracticeMode, type HomeShortcut } from "@peebee/shared";
+import {
+  getCustomerSettingsSnapshot,
+  subscribeCustomerSettings,
+} from "../../lib/api";
+import { isCustomerUiPractice } from "../../lib/practice/mode";
+import {
+  resolveHomeMenu,
+  isPracticeMode,
+  type HomeShortcut,
+} from "@peebee/shared";
 import { useAuth } from "../../lib/auth-context";
 import { searchHome } from "../../lib/home-search";
 import "./home-search.css";
 
 export function HomeSearch({ available }: { available: HomeShortcut[] }) {
   const { user } = useAuth();
+  const settings = useSyncExternalStore(
+    subscribeCustomerSettings,
+    getCustomerSettingsSnapshot,
+    () => null,
+  )?.settings;
+  const stay =
+    settings?.stay?.catalogueEnabled &&
+    settings.spaces?.enabled &&
+    resolveHomeMenu(settings.homeMenu).navigation.spacesEnabled &&
+    (isCustomerUiPractice() || !isPracticeMode());
+  const directory: HomeShortcut[] = stay
+    ? [
+        ...available,
+        {
+          id: "stay",
+          label: "Stay",
+          description: "Browse hourly and overnight rooms",
+          href: "/spaces/stay",
+          icon: "store",
+          module: "spaces",
+        },
+      ]
+    : available;
   const scope = "pb-search:" + isPracticeMode() + ":" + (user?.id ?? "guest");
   return (
-    <Panel key={scope} scope={scope} remember={!!user} available={available} />
+    <Panel key={scope} scope={scope} remember={!!user} available={directory} />
   );
 }
 function Panel({
@@ -198,15 +231,17 @@ function Panel({
               .filter((s) => selected === "All" || selected === s.category)
               .map((s) => {
                 const Icon =
-                  (
-                    {
-                      bike: Bike,
-                      car: Car,
-                      parcel: Package,
-                      food: Utensils,
-                      basket: ShoppingBasket,
-                    } as Record<string, typeof Bike>
-                  )[s.icon] ?? ArrowRight;
+                  s.id === "stay"
+                    ? BedDouble
+                    : ((
+                        {
+                          bike: Bike,
+                          car: Car,
+                          parcel: Package,
+                          food: Utensils,
+                          basket: ShoppingBasket,
+                        } as Record<string, typeof Bike>
+                      )[s.icon] ?? ArrowRight);
                 const href = ["/food", "/groceries"].includes(s.href)
                   ? s.href + "?homeQuery=" + encodeURIComponent(query.trim())
                   : s.href;

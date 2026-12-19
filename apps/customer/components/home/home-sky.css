@@ -125,8 +125,30 @@
     transition: none;
   }
 }
-.ph-home:has(>.pb-sky){padding-top:0}
-.ph-home>.pb-sky{margin-inline:-20px;padding-inline:20px;margin-bottom:-42px}
-.ph-home>.pb-sky .pb-land{bottom:15%;max-width:175px}
-.ph-home>.pb-sky .pb-air{mask-image:linear-gradient(black 68%,transparent)}
-.pb-sky[data-mode=night] .pb-land{filter:brightness(1.55)}
+.ph-home:has(> .pb-sky) {
+  padding-top: 0;
+}
+.ph-home > .pb-sky {
+  margin-inline: -20px;
+  padding-inline: 20px;
+  margin-bottom: -42px;
+}
+.ph-home > .pb-sky .pb-land {
+  bottom: 15%;
+  max-width: 175px;
+}
+.ph-home > .pb-sky .pb-air {
+  mask-image: linear-gradient(black 68%, transparent);
+}
+.pb-sky[data-mode="night"] .pb-land {
+  filter: brightness(1.55);
+}
+.pb-land {
+  mask-image:
+    linear-gradient(to right, transparent, black 24%),
+    linear-gradient(black 65%, transparent 100%);
+  mask-composite: intersect;
+}
+.pb-sky[data-mode="night"] .pb-air i {
+  opacity: 0.5;
+}
