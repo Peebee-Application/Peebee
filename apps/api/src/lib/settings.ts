@@ -643,6 +643,7 @@ const DEFAULTS = {
   learn_max_lesson_minutes: "240",
   learn_creates_per_hour: "60",
   learn_publish_by_default: "0",
+  learn_require_complete_narration: "1",
   learn_enrolments_enabled: "1",
   learn_commission_percent: "10",
   learn_video_uploads_enabled: "1",

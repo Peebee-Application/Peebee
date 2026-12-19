@@ -50,7 +50,7 @@ export function MyCoursesLibrary({
     const seen = new Set<string>();
     const list: LearnStudioCourseSummary[] = [];
     for (const c of [...createdCourses, ...enrolledCourses]) {
-      if (!seen.has(c.id) && (c.status === "ready" || c.status === "published")) {
+      if (!seen.has(c.id) && (c.status === "ready" || c.status === "published" || c.status === "generating")) {
         seen.add(c.id);
         list.push(c);
       }
@@ -261,23 +261,52 @@ export function MyCoursesLibrary({
                           )}
                         </span>
                       )}
+                      {course.narration && course.narration.status !== "not_required" && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                            course.narration.phase === "needs_attention"
+                              ? "bg-red-500/15 text-red-600 dark:text-red-300"
+                              : course.narration.phase === "ready_to_play"
+                                ? "bg-green/15 text-green"
+                                : "bg-gold/20 text-ink"
+                          }`}
+                        >
+                          {course.narration.phase === "creating_course"
+                            ? "Creating course"
+                            : course.narration.phase === "preparing_narration"
+                              ? `Preparing narration (${course.narration.readyLessons} of ${course.narration.totalLessons})`
+                              : course.narration.phase === "needs_attention"
+                                ? "Narration needs attention"
+                                : "Ready to play"}
+                        </span>
+                      )}
                     </div>
                     {offline && (
                       <span className="inline-flex items-center gap-1 text-xs font-bold text-green">
-                        <Download className="h-3.5 w-3.5" aria-hidden /> Offline
+                        <Download className="h-3.5 w-3.5" aria-hidden /> Ready offline
                       </span>
                     )}
                   </div>
 
-                  <Link href={`/play/${encodeURIComponent(course.id)}`} className="block group">
-                    <h3 className="line-clamp-2 text-base font-extrabold text-ink group-hover:text-gold transition">
-                      {course.title}
-                    </h3>
-                    <p className="mt-0.5 text-xs text-ink-500">
-                      {course.moduleCount} modules · {course.lessonCount} lessons
-                      {course.enrollCount > 0 ? ` · ${course.enrollCount} learners` : ""}
-                    </p>
-                  </Link>
+                  {course.narration && !course.narration.canOpenCourse ? (
+                    <div className="block">
+                      <h3 className="line-clamp-2 text-base font-extrabold text-ink">{course.title}</h3>
+                      <p className="mt-0.5 text-xs text-ink-500">
+                        {course.moduleCount} modules · {course.lessonCount} lessons
+                        {course.enrollCount > 0 ? ` · ${course.enrollCount} learners` : ""}
+                      </p>
+                    </div>
+                  ) : (
+                    <Link href={`/play/${encodeURIComponent(course.id)}`} className="block group">
+                      <h3 className="line-clamp-2 text-base font-extrabold text-ink group-hover:text-gold transition">
+                        {course.title}
+                      </h3>
+                      <p className="mt-0.5 text-xs text-ink-500">
+                        {course.moduleCount} modules · {course.lessonCount} lessons
+                        {course.enrollCount > 0 ? ` · ${course.enrollCount} learners` : ""}
+                      </p>
+                    </Link>
+                  )}
 
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]">
                     <div className="h-full rounded-full bg-gold transition-all" style={{ width: `${progress}%` }} />
@@ -285,13 +314,44 @@ export function MyCoursesLibrary({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[var(--border-faint)]">
-                  <Link
-                    href={`/play/${encodeURIComponent(course.id)}`}
-                    className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-gold px-3 text-xs font-extrabold text-ink-gold"
-                  >
-                    <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
-                    <span>Study</span>
-                  </Link>
+                  {course.narration && !course.narration.canOpenCourse ? (
+                    course.narration.phase === "needs_attention" && isCreator ? (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={async () => {
+                          setBusyId(course.id);
+                          setError(null);
+                          try {
+                            await api.learnStudioRetryNarration(course.id, { wait: false });
+                            setNotice("Retrying missing lesson narration…");
+                            await onRefresh();
+                          } catch (err) {
+                            setError(errorMessage(err));
+                          } finally {
+                            setBusyId(null);
+                          }
+                        }}
+                        className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-gold px-3 text-xs font-extrabold text-ink-gold disabled:opacity-50"
+                      >
+                        <span>{isBusy ? "Retrying…" : "Retry missing audio"}</span>
+                      </button>
+                    ) : (
+                      <span className="inline-flex min-h-9 items-center rounded-xl bg-[rgb(var(--surface-muted))] px-3 text-xs font-bold text-ink-500">
+                        {course.narration.phase === "creating_course"
+                          ? "Creating course…"
+                          : `Preparing narration (${course.narration.readyLessons}/${course.narration.totalLessons})`}
+                      </span>
+                    )
+                  ) : (
+                    <Link
+                      href={`/play/${encodeURIComponent(course.id)}`}
+                      className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-gold px-3 text-xs font-extrabold text-ink-gold"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
+                      <span>Study</span>
+                    </Link>
+                  )}
 
                   {isCreator && (
                     <>

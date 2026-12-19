@@ -72,22 +72,51 @@ function getSpeechCtor(): SpeechRecognitionCtor | null {
 
 const emptySubscribe = () => () => {};
 
-function stageSummary(stage?: string): string {
-  switch (stage) {
+const ACTIVE_GEN_STORAGE_KEY = "peebee_learn_active_gen_course_v1";
+
+function narrationStageHeading(job: LearnStudioJobStatus | null): string {
+  const n = job?.narration;
+  if (n?.phase === "needs_attention") return "Narration needs attention";
+  if (n?.phase === "ready_to_play") return "Ready to play";
+  if (n?.phase === "preparing_narration") {
+    return n.totalLessons > 0
+      ? `Preparing narration (${n.readyLessons} of ${n.totalLessons} lessons)`
+      : "Preparing narration…";
+  }
+  return "Creating course…";
+}
+
+function stageSummary(job: LearnStudioJobStatus | null, elapsedSec: number): string {
+  const n = job?.narration;
+  if (n?.phase === "needs_attention") {
+    return `${n.failedLessons} of ${n.totalLessons} narrated lessons failed. Completed recordings are preserved — retry only the missing audio.`;
+  }
+  if (n?.phase === "preparing_narration") {
+    return n.totalLessons > 0
+      ? `Rendering saved server narration (${n.readyLessons} of ${n.totalLessons} lessons complete). Safe to refresh or reconnect.`
+      : "Rendering saved server narration…";
+  }
+  if (n?.phase === "ready_to_play") {
+    return "All lesson recordings are verified and ready to play.";
+  }
+  switch (job?.stage) {
     case "transcribe":
     case "research":
     case "outline":
       return "Planning modules…";
     case "slides":
-      return "Writing lessons…";
+      return "Writing lessons and full narration scripts…";
     case "audio":
-    case "video":
-      return "Adding visuals and audio…";
-    case "assessment":
-    case "finalizing":
-      return "Preparing quiz and exam…";
+      return "Preparing narration…";
+    case "quizzes":
+    case "exam":
+      return "Saving lessons, quizzes, and exam…";
     default:
-      return "Planning modules…";
+      return elapsedSec < 4
+        ? "Planning modules…"
+        : elapsedSec < 9
+          ? "Writing lessons…"
+          : "Saving course content…";
   }
 }
 
@@ -124,6 +153,7 @@ export function LearnOneFormStudio({
   const [job, setJob] = useState<LearnStudioJobStatus | null>(null);
   const [courses, setCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [generating, setGenerating] = useState(false);
+  const [retryingAudio, setRetryingAudio] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -146,7 +176,31 @@ export function LearnOneFormStudio({
     onGeneratingChange?.(generating);
   }, [generating, onGeneratingChange]);
 
-  // Smooth client-side progress tick while waiting on synchronous course generation
+  // Resume an in-progress generation job after page refresh or reconnect
+  useEffect(() => {
+    if (typeof window === "undefined" || autoStart) return;
+    try {
+      const savedId = window.sessionStorage.getItem(ACTIVE_GEN_STORAGE_KEY);
+      if (!savedId) return;
+      api
+        .learnStudioCourseStatus(savedId)
+        .then((res) => {
+          if (res.job.narration?.canOpenCourse || res.job.status === "completed") {
+            window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);
+            return;
+          }
+          setCourseId(savedId);
+          setJob(res.job);
+          setGenerating(true);
+        })
+        .catch(() => {
+          window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);
+        });
+    } catch {
+      /* ignore */
+    }
+  }, [api, autoStart]);
+
   useEffect(() => {
     if (!generating) return;
     const timer = window.setInterval(() => {
@@ -183,7 +237,7 @@ export function LearnOneFormStudio({
         const seen = new Set<string>();
         const combined: LearnStudioCourseSummary[] = [];
         for (const item of [...res.enrolled, ...res.created]) {
-          if (!seen.has(item.id) && (item.status === "ready" || item.status === "published")) {
+          if (!seen.has(item.id) && (item.status === "ready" || item.status === "published" || item.status === "generating")) {
             seen.add(item.id);
             combined.push(item);
           }
@@ -209,6 +263,15 @@ export function LearnOneFormStudio({
     };
   }, []);
 
+  const clearSavedGeneration = () => {
+    if (typeof window === "undefined") return;
+    try {
+      window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+  };
+
   const startCourseGeneration = useCallback(
     async (rawTopic: string) => {
       const cleaned = rawTopic.trim();
@@ -228,20 +291,32 @@ export function LearnOneFormStudio({
           topic: cleaned,
           audience: selectedProfile.value,
           depth,
+          wait: false,
           ...(learningGoal.trim() ? { learningGoal: learningGoal.trim() } : {}),
           ...(misconceptions.trim() ? { misconceptions: misconceptions.trim() } : {}),
           ...(language !== "Auto" ? { language } : {}),
         });
         setCourseId(res.courseId);
         setJob(res.job);
-        if (res.job.status === "completed") {
+        if (typeof window !== "undefined") {
+          try {
+            window.sessionStorage.setItem(ACTIVE_GEN_STORAGE_KEY, res.courseId);
+          } catch {
+            /* ignore */
+          }
+        }
+        const canOpenNow = res.job.narration ? res.job.narration.canOpenCourse : res.job.status === "completed";
+        if (canOpenNow) {
+          clearSavedGeneration();
           completedSentRef.current = true;
           onReadyRef.current(res.courseId);
-        } else if (res.job.status === "failed") {
+        } else if (res.job.status === "failed" && res.job.narration?.phase !== "needs_attention") {
+          clearSavedGeneration();
           setGenerating(false);
           setError(res.job.errorMessage || "Could not create this course. Please try again.");
         }
       } catch (err) {
+        clearSavedGeneration();
         setGenerating(false);
         setError(friendlyErrorMessage(err));
       }
@@ -256,42 +331,62 @@ export function LearnOneFormStudio({
     }
   }, [autoStart, initialTopic, startCourseGeneration]);
 
-  // Poll job status if backend returned an async job (with 45s safety timeout)
+  // Poll durable job status (survives transient network blips; pauses polling only when ready or needs user retry)
   useEffect(() => {
     if (!generating || !courseId) return;
-    if (job && (job.status === "completed" || job.status === "failed")) return;
+    const isNeedsAttention = job?.narration?.phase === "needs_attention" && job.status === "failed";
+    if (isNeedsAttention) return;
+    if (job && (job.narration?.canOpenCourse || (job.status === "completed" && !job.narration))) return;
 
     let active = true;
-    const startedAt = Date.now();
-    const timer = window.setInterval(() => {
-      if (Date.now() - startedAt > 45_000) {
-        setGenerating(false);
-        setError("Creating this course took longer than expected. Please try again.");
-        return;
-      }
+    const poll = () => {
       api
         .learnStudioCourseStatus(courseId)
         .then((res) => {
           if (!active) return;
           setJob(res.job);
-          if (res.job.status === "completed" && !completedSentRef.current) {
+          const canOpenNow = res.job.narration
+            ? res.job.narration.canOpenCourse
+            : res.job.status === "completed";
+          if (canOpenNow && !completedSentRef.current) {
+            clearSavedGeneration();
             completedSentRef.current = true;
             onReadyRef.current(courseId);
-          } else if (res.job.status === "failed") {
+          } else if (res.job.status === "failed" && res.job.narration?.phase !== "needs_attention") {
+            clearSavedGeneration();
             setGenerating(false);
             setError(res.job.errorMessage || "Could not create this course. Please try again.");
           }
         })
         .catch(() => {
-          /* keep polling cleanly on transient network blips */
+          /* keep polling cleanly on transient weak-connection blips */
         });
-    }, 2000);
+    };
 
+    const timer = window.setInterval(poll, 2000);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
   }, [api, generating, courseId, job]);
+
+  const handleRetryMissingAudio = async (lessonId?: string) => {
+    if (!courseId || retryingAudio) return;
+    setRetryingAudio(true);
+    setError(null);
+    try {
+      const res = await api.learnStudioRetryNarration(courseId, { lessonId, wait: false });
+      if (res.job) setJob(res.job);
+      else {
+        const latest = await api.learnStudioCourseStatus(courseId);
+        setJob(latest.job);
+      }
+    } catch (err) {
+      setError(friendlyErrorMessage(err));
+    } finally {
+      setRetryingAudio(false);
+    }
+  };
 
   const toggleVoice = () => {
     if (listening) {
@@ -333,6 +428,9 @@ export function LearnOneFormStudio({
   const cardCls =
     "rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] shadow-sm";
 
+  const failedLessons = (job?.narration?.lessons ?? []).filter((l) => l.required && l.status === "failed");
+  const isNeedsAttention = job?.narration?.phase === "needs_attention";
+
   return (
     <div className={compact ? "space-y-3" : "mx-auto max-w-2xl space-y-6 pb-8"}>
       {!compact && (
@@ -356,23 +454,14 @@ export function LearnOneFormStudio({
         <section className={compact ? "space-y-4 py-2" : `${cardCls} space-y-4 p-6`} aria-live="polite">
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold/15 text-gold">
-              <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+              <Loader2 className={`h-5 w-5 ${isNeedsAttention ? "" : "animate-spin"}`} aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
-              <h2 className="text-lg font-extrabold text-ink">Creating your course…</h2>
-              <p className="text-sm text-ink-500">
-                {job?.stage
-                  ? stageSummary(job.stage)
-                  : elapsedSec < 4
-                    ? "Planning modules…"
-                    : elapsedSec < 9
-                      ? "Writing lessons…"
-                      : elapsedSec < 14
-                        ? "Adding visuals and audio…"
-                        : "Preparing quiz and exam…"}
-              </p>
+              <h2 className="text-lg font-extrabold text-ink">{narrationStageHeading(job)}</h2>
+              <p className="text-sm text-ink-500">{stageSummary(job, elapsedSec)}</p>
             </div>
           </div>
+
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]">
             <div
               className="h-full rounded-full bg-gold transition-all duration-500"
@@ -384,6 +473,54 @@ export function LearnOneFormStudio({
               }}
             />
           </div>
+
+          {isNeedsAttention && (
+            <div className="space-y-3 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-4">
+              <p className="text-xs font-bold text-ink">
+                Lessons needing narration ({failedLessons.length})
+              </p>
+              <ul className="space-y-2">
+                {failedLessons.map((les) => (
+                  <li key={les.lessonId} className="flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-ink truncate">{les.title}</p>
+                      {les.error && <p className="text-ink-500 truncate">{les.error}</p>}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={retryingAudio}
+                      onClick={() => void handleRetryMissingAudio(les.lessonId)}
+                      className="shrink-0 rounded-xl border border-gold bg-gold/15 px-3 py-1.5 font-bold text-ink disabled:opacity-50"
+                    >
+                      Retry lesson
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={retryingAudio}
+                  onClick={() => void handleRetryMissingAudio()}
+                  className="inline-flex min-h-10 items-center rounded-xl bg-gold px-4 text-xs font-extrabold text-ink-gold disabled:opacity-50"
+                >
+                  {retryingAudio ? "Retrying missing audio…" : "Retry missing audio"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearSavedGeneration();
+                    setGenerating(false);
+                    setJob(null);
+                    setCourseId("");
+                  }}
+                  className="inline-flex min-h-10 items-center rounded-xl border border-[var(--border-faint)] px-3.5 text-xs font-bold text-ink"
+                >
+                  Start another course
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       ) : (
         <form onSubmit={handleSubmit} className={compact ? "space-y-3.5" : `${cardCls} space-y-4 p-4 sm:p-5`}>

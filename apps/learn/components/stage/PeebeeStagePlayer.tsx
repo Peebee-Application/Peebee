@@ -74,6 +74,7 @@ export interface PeebeeStagePlayerProps {
   onSaveCourse?: (course: CourseData) => Promise<void>;
   onOpenPublish?: () => void;
   onSaveOffline?: () => Promise<string | void>;
+  onRetryLessonNarration?: (lessonId: string) => Promise<void> | void;
 }
 
 export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
@@ -88,12 +89,20 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   onSaveCourse,
   onOpenPublish,
   onSaveOffline,
+  onRetryLessonNarration,
 }) => {
   const assessStorageKey = `peebee_stage_assess_${initialCourse.id}`;
 
   const [course, setCourse] = useState<CourseData>(initialCourse);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [retryingLessonId, setRetryingLessonId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) {
+      setCourse(initialCourse);
+    }
+  }, [initialCourse, hasUnsavedChanges]);
 
   const [assessments, setAssessments] = useState<Record<number, AssessmentRecord>>(() => {
     if (typeof window === "undefined") return {};
@@ -309,30 +318,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     }
   };
 
-  // Pre-warm Cue #0 as soon as a slide appears so clicking Play starts with ~0ms wait
-  useEffect(() => {
-    if (voiceEngine !== "server_tts" || !currentSlide?.captions?.length) return;
-    const firstCue = currentSlide.captions[0];
-    if (!firstCue?.text) return;
-    const key = `${language}:${firstCue.text}`;
-    if (ttsCacheRef.current.has(key)) return;
-    let alive = true;
-    api
-      .learnStudioSynthesizeTts({ text: firstCue.text, lang: language, lessonId: currentSlide.lessonId })
-      .then((res) => {
-        if (!alive) return;
-        const resolved = api.learnStudioMediaUrl(res.audioUrl);
-        if (resolved && !res.fallbackToBrowser) {
-          ttsCacheRef.current.set(key, resolved);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [api, currentSlide, language, voiceEngine]);
-
-  // Synced caption + audio playback engine
+  // Saved canonical audio playback engine — NEVER triggers AI speech requests on open, Play, or slide change,
+  // and NEVER substitutes a browser voice for missing server narration.
   useEffect(() => {
     if (!isPlaying || !currentSlide) {
       stopPlaybackMedia();
@@ -340,121 +327,88 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     }
 
     const cues = currentSlide.captions;
-    if (!cues || cues.length === 0) {
-      setIsPlaying(false);
-      return;
-    }
-
-    const cue = cues[activeCueIndex];
-    if (!cue) {
-      setIsPlaying(false);
-      return;
-    }
-
-    if (typeof cue.hotspotIndex === "number") {
-      setActiveHotspotIndex(cue.hotspotIndex);
-    } else {
-      setActiveHotspotIndex(null);
-    }
-
+    const savedAudioUrl = currentSlide.narrationPlayable !== false ? currentSlide.audioUrl : null;
     let cancelled = false;
 
-    const advance = () => {
+    if (voiceEngine === "silent") {
+      if (!cues || cues.length === 0) {
+        setIsPlaying(false);
+        return;
+      }
+      const cue = cues[activeCueIndex];
+      if (!cue) {
+        setIsPlaying(false);
+        return;
+      }
+      setActiveHotspotIndex(typeof cue.hotspotIndex === "number" ? cue.hotspotIndex : null);
+      timerRef.current = window.setTimeout(() => {
+        if (cancelled) return;
+        if (activeCueIndex < cues.length - 1) setActiveCueIndex((i) => i + 1);
+        else setIsPlaying(false);
+      }, Math.max(2500, cue.estSeconds * 1000));
+      return () => {
+        cancelled = true;
+        stopPlaybackMedia();
+      };
+    }
+
+    if (!savedAudioUrl) {
+      setIsPlaying(false);
+      return;
+    }
+
+    const audio = audioElRef.current ?? new Audio();
+    audioElRef.current = audio;
+    audio.preload = "metadata";
+    audio.src = savedAudioUrl;
+    setAudioLoading(true);
+
+    const onCanPlay = () => {
+      if (!cancelled) setAudioLoading(false);
+    };
+    const onTimeUpdate = () => {
+      if (cancelled || !cues || cues.length === 0) return;
+      const dur = audio.duration;
+      if (!Number.isFinite(dur) || dur <= 0) return;
+      const ratio = Math.min(0.9999, Math.max(0, audio.currentTime / dur));
+      const nextIdx = Math.min(cues.length - 1, Math.floor(ratio * cues.length));
+      setActiveCueIndex(nextIdx);
+      const nextCue = cues[nextIdx];
+      setActiveHotspotIndex(typeof nextCue?.hotspotIndex === "number" ? nextCue.hotspotIndex : null);
+    };
+    const onEnded = () => {
       if (cancelled) return;
-      if (activeCueIndex < cues.length - 1) {
-        setActiveCueIndex((i) => i + 1);
-      } else {
+      setAudioLoading(false);
+      setIsPlaying(false);
+    };
+    const onError = () => {
+      if (cancelled) return;
+      setAudioLoading(false);
+      setIsPlaying(false);
+      showToast("Could not stream saved audio. Check your connection and try again.");
+    };
+
+    audio.addEventListener("canplay", onCanPlay);
+    audio.addEventListener("timeupdate", onTimeUpdate);
+    audio.addEventListener("ended", onEnded);
+    audio.addEventListener("error", onError);
+
+    void audio.play().catch(() => {
+      if (!cancelled) {
+        setAudioLoading(false);
         setIsPlaying(false);
       }
-    };
-
-    const speakWithBrowserFallback = (text: string) => {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        try {
-          window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(text);
-          utter.rate = 0.98;
-          utter.onend = () => advance();
-          utter.onerror = () => {
-            timerRef.current = window.setTimeout(advance, Math.max(2500, cue.estSeconds * 1000));
-          };
-          window.speechSynthesis.speak(utter);
-          return;
-        } catch {
-          /* fall through to timer */
-        }
-      }
-      timerRef.current = window.setTimeout(advance, Math.max(2500, cue.estSeconds * 1000));
-    };
-
-    if (voiceEngine === "silent") {
-      timerRef.current = window.setTimeout(advance, Math.max(2500, cue.estSeconds * 1000));
-    } else if (voiceEngine === "browser_tts") {
-      speakWithBrowserFallback(cue.text);
-    } else if (voiceEngine === "server_tts") {
-      const cacheKey = `${language}:${cue.text}`;
-      const prefetchNext = () => {
-        for (const offset of [1, 2]) {
-          const nextCue = cues[activeCueIndex + offset];
-          if (!nextCue) continue;
-          const nextKey = `${language}:${nextCue.text}`;
-          if (ttsCacheRef.current.has(nextKey)) continue;
-          api
-            .learnStudioSynthesizeTts({ text: nextCue.text, lang: language, lessonId: currentSlide.lessonId })
-            .then((res) => {
-              const resolved = api.learnStudioMediaUrl(res.audioUrl);
-              if (resolved && !res.fallbackToBrowser) {
-                ttsCacheRef.current.set(nextKey, resolved);
-              }
-            })
-            .catch(() => undefined);
-        }
-      };
-
-      const playUrl = (url: string) => {
-        if (cancelled) return;
-        prefetchNext();
-        const audio = audioElRef.current ?? new Audio();
-        audioElRef.current = audio;
-        audio.src = url;
-        audio.onended = () => advance();
-        audio.onerror = () => speakWithBrowserFallback(cue.text);
-        audio.play().catch(() => speakWithBrowserFallback(cue.text));
-      };
-
-      const cached = ttsCacheRef.current.get(cacheKey);
-      if (cached) {
-        playUrl(cached);
-      } else {
-        setAudioLoading(true);
-        api
-          .learnStudioSynthesizeTts({ text: cue.text, lang: language, lessonId: currentSlide.lessonId })
-          .then((res) => {
-            if (cancelled) return;
-            setAudioLoading(false);
-            const resolved = api.learnStudioMediaUrl(res.audioUrl);
-            if (resolved && !res.fallbackToBrowser) {
-              ttsCacheRef.current.set(cacheKey, resolved);
-              playUrl(resolved);
-            } else {
-              speakWithBrowserFallback(cue.text);
-            }
-          })
-          .catch(() => {
-            if (cancelled) return;
-            setAudioLoading(false);
-            speakWithBrowserFallback(cue.text);
-          });
-      }
-    } else {
-      timerRef.current = window.setTimeout(advance, Math.max(2500, cue.estSeconds * 1000));
-    }
+    });
 
     return () => {
       cancelled = true;
+      audio.removeEventListener("canplay", onCanPlay);
+      audio.removeEventListener("timeupdate", onTimeUpdate);
+      audio.removeEventListener("ended", onEnded);
+      audio.removeEventListener("error", onError);
       stopPlaybackMedia();
     };
-  }, [isPlaying, activeCueIndex, currentSlide, voiceEngine, language, stopPlaybackMedia]);
+  }, [isPlaying, currentSlide, voiceEngine, stopPlaybackMedia, showToast, activeCueIndex]);
 
   const handleSelectQuizAnswer = (stageNumber: number, questionId: string, optionId: string) => {
     setAssessments((prev) => {
@@ -810,9 +764,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setVoiceEngine((v) =>
-                        v === "server_tts" ? "browser_tts" : v === "browser_tts" ? "silent" : "server_tts",
-                      );
+                      setVoiceEngine((v) => (v === "server_tts" ? "silent" : "server_tts"));
                     }}
                     className="w-full min-h-[48px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
                   >
@@ -820,10 +772,10 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
                         {voiceEngine === "silent" ? <VolumeX className="w-[18px] h-[18px]" /> : <Volume2 className="w-[18px] h-[18px]" />}
                       </span>
-                      <span>Voice</span>
+                      <span>Audio</span>
                     </span>
                     <span className="rounded-full bg-[#C9A227]/20 text-[#9A7815] dark:text-[#E0B93D] px-2.5 py-1 text-xs font-extrabold">
-                      {voiceEngine === "browser_tts" ? "Web TTS" : voiceEngine === "server_tts" ? "AI Voice" : "Silent"}
+                      {voiceEngine === "silent" ? "Muted" : "Saved audio"}
                     </span>
                   </button>
 
@@ -1091,6 +1043,38 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         )}
       </div>
 
+      {currentSlide && (currentSlide.narrationStatus === "pending" || currentSlide.narrationStatus === "rendering" || currentSlide.narrationStatus === "failed") && (
+        <div className="shrink-0 px-3 pb-1 flex justify-center z-30">
+          <div
+            role="status"
+            aria-live="polite"
+            className="w-full max-w-[540px] rounded-2xl border border-[#C9A227]/35 bg-[#FAF8F2] dark:bg-[#171612] px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
+          >
+            <span className="font-semibold text-[#141310] dark:text-[#F7F5EE] truncate">
+              {currentSlide.narrationStatus === "failed"
+                ? `Narration needs attention${currentSlide.narrationError ? `: ${currentSlide.narrationError}` : ""}`
+                : "Preparing narration for this lesson…"}
+            </span>
+            {currentSlide.narrationStatus === "failed" && isOwner && currentSlide.lessonId && onRetryLessonNarration && (
+              <button
+                type="button"
+                disabled={retryingLessonId === currentSlide.lessonId}
+                onClick={() => {
+                  if (!currentSlide.lessonId) return;
+                  setRetryingLessonId(currentSlide.lessonId);
+                  Promise.resolve(onRetryLessonNarration(currentSlide.lessonId)).finally(() =>
+                    setRetryingLessonId(null),
+                  );
+                }}
+                className="shrink-0 rounded-xl bg-[#C9A227] px-3 py-1 font-extrabold text-[#141310] disabled:opacity-50"
+              >
+                {retryingLessonId === currentSlide.lessonId ? "Retrying…" : "Retry audio"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* STANDARD PEEBEE BOTTOM NAVIGATION (Equal to Customer/Home BottomNav: 78px height, 26px radius, 62px anchor, 20px gold track) */}
       <nav
         aria-label="Course navigation"
@@ -1120,22 +1104,43 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
               <span className="text-[11px] leading-[1.2] font-black">Prev</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setIsPlaying((v) => !v)}
-              className={`flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] active:scale-95 transition ${
-                isPlaying ? "bg-[#E0B93D]" : "hover:bg-white/15"
-              }`}
-            >
-              {isPlaying ? (
-                <Pause className="w-[26px] h-[26px]" strokeWidth={2.5} />
-              ) : (
-                <Play className="w-[26px] h-[26px] fill-current" strokeWidth={2.2} />
-              )}
-              <span className="text-[11px] leading-[1.2] font-black">
-                {isPlaying ? "Pause" : "Play"}
-              </span>
-            </button>
+            {(() => {
+              const hasSavedAudio = Boolean(currentSlide?.narrationPlayable !== false && currentSlide?.audioUrl);
+              const isPreparing =
+                currentSlide?.narrationStatus === "pending" || currentSlide?.narrationStatus === "rendering";
+              const isFailed = currentSlide?.narrationStatus === "failed";
+              const canPlay = voiceEngine === "silent" ? true : hasSavedAudio;
+              const playLabel = isPlaying
+                ? "Pause"
+                : isPreparing
+                  ? "Preparing"
+                  : isFailed
+                    ? "No audio"
+                    : !canPlay
+                      ? "Text only"
+                      : "Play";
+              return (
+                <button
+                  type="button"
+                  disabled={!canPlay}
+                  aria-label={isPlaying ? "Pause narration" : playLabel}
+                  onClick={() => {
+                    if (!canPlay) return;
+                    setIsPlaying((v) => !v);
+                  }}
+                  className={`flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] active:scale-95 transition disabled:opacity-45 ${
+                    isPlaying ? "bg-[#E0B93D]" : "hover:bg-white/15"
+                  }`}
+                >
+                  {isPlaying ? (
+                    <Pause className="w-[26px] h-[26px]" strokeWidth={2.5} />
+                  ) : (
+                    <Play className="w-[26px] h-[26px] fill-current" strokeWidth={2.2} />
+                  )}
+                  <span className="text-[11px] leading-[1.2] font-black">{playLabel}</span>
+                </button>
+              );
+            })()}
 
             <button
               type="button"

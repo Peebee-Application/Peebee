@@ -11,6 +11,7 @@ export type LearnAiTestOverrides = {
   image?: (prompt: string) => Promise<{ url: string; providerUsed: string }>;
   video?: (prompt: string) => Promise<{ url: string | null; providerUsed: string }>;
   tts?: TtsTestHook;
+  ttsTimeoutMs?: number;
   stt?: SttTestHook;
 };
 
@@ -26,7 +27,7 @@ export async function createLearnAiSuite(courseId?: string): Promise<{
   text: TextProvider;
   image: ImageProvider;
   video: VideoProvider;
-  tts: TTSService;
+  tts: FourTierTTSService;
   stt: STTService;
 }> {
   const config = await getLearnStudioOptions();
@@ -39,6 +40,7 @@ export async function createLearnAiSuite(courseId?: string): Promise<{
       primary: config.ttsPrimary,
       courseId,
       testHook: testOverrides?.tts,
+      perProviderTimeoutMs: testOverrides?.ttsTimeoutMs,
     }),
     stt: new SwappableSTTService({
       provider: config.sttProvider,

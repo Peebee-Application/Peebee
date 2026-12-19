@@ -55,7 +55,7 @@ export async function getLearnSettings(): Promise<LearnSettings> {
   const keys = [
     "learn_enabled", "learn_streams", "learn_masterclasses_enabled", "learn_paid_courses_enabled", "learn_max_course_price_ugx",
     "learn_max_schools_per_user", "learn_max_classes_per_school", "learn_max_courses_per_class", "learn_max_modules_per_course",
-    "learn_max_lessons_per_module", "learn_max_quiz_questions", "learn_max_lesson_minutes", "learn_creates_per_hour", "learn_publish_by_default",
+    "learn_max_lessons_per_module", "learn_max_quiz_questions", "learn_max_lesson_minutes", "learn_creates_per_hour", "learn_publish_by_default", "learn_require_complete_narration",
     "learn_enrolments_enabled", "learn_commission_percent", "learn_video_uploads_enabled", "learn_max_video_mb", "learn_max_cover_mb", "learn_quiz_attempts_per_hour", "learn_fees_enabled", "learn_exam_pass_percent",
     "learn_live_enabled", "learn_live_max_participants", "learn_live_poll_seconds", "learn_live_max_cues", "learn_live_question_seconds", "learn_live_max_exam_minutes", "learn_max_screens_per_user", "learn_screen_pair_minutes",
     "learn_trial_classes_enabled", "learn_trial_code_a", "learn_trial_code_b", "learn_demo_visible",
@@ -87,6 +87,7 @@ export async function getLearnSettings(): Promise<LearnSettings> {
     maxLessonMinutes: int(v.learn_max_lesson_minutes, 240, 1, 1440),
     createsPerHour: int(v.learn_creates_per_hour, 60, 1, 1000),
     publishByDefault: v.learn_publish_by_default === "1",
+    requireCompleteNarration: v.learn_require_complete_narration !== "0",
     enrolmentsEnabled: v.learn_enrolments_enabled !== "0",
     commissionPercent: int(v.learn_commission_percent, 10, 0, 60),
     videoUploadsEnabled: v.learn_video_uploads_enabled !== "0",
@@ -181,6 +182,7 @@ export async function setLearnSettings(next: Partial<LearnSettings>): Promise<vo
   if (next.maxLessonMinutes != null) put("learn_max_lesson_minutes", String(next.maxLessonMinutes));
   if (next.createsPerHour != null) put("learn_creates_per_hour", String(next.createsPerHour));
   if (next.publishByDefault != null) put("learn_publish_by_default", next.publishByDefault ? "1" : "0");
+  if (next.requireCompleteNarration != null) put("learn_require_complete_narration", next.requireCompleteNarration ? "1" : "0");
   if (next.enrolmentsEnabled != null) put("learn_enrolments_enabled", next.enrolmentsEnabled ? "1" : "0");
   if (next.commissionPercent != null) put("learn_commission_percent", String(next.commissionPercent));
   if (next.videoUploadsEnabled != null) put("learn_video_uploads_enabled", next.videoUploadsEnabled ? "1" : "0");
