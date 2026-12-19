@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import {
   CheckCircle2,
   ExternalLink,
@@ -386,20 +387,14 @@ export function SchoolsTab({
                   {/* Assign existing Peebee course */}
                   {unassignedCourses.length > 0 && school.status === "active" && (
                     <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-faint)] pt-3">
-                      <select
-                        value={assignCourseBySchool[school.id] || ""}
-                        onChange={(e) =>
-                          setAssignCourseBySchool((prev) => ({ ...prev, [school.id]: e.target.value }))
-                        }
-                        className="min-h-9 flex-1 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 text-xs text-ink"
-                      >
+                      <Select sizing="stretch" value={assignCourseBySchool[school.id] || ""} onValueChange={(__val) => setAssignCourseBySchool((prev) => ({ ...prev, [school.id]: __val }))} className="min-h-9 flex-1 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 text-xs text-ink">
                         <option value="">Assign an existing Peebee course to {school.name}…</option>
                         {unassignedCourses.map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.title} ({c.status === "published" && c.visibility === "public" ? "Published" : "Draft"})
                           </option>
                         ))}
-                      </select>
+                      </Select>
                       <button
                         type="button"
                         disabled={!assignCourseBySchool[school.id] || busyId === `assign:${school.id}`}

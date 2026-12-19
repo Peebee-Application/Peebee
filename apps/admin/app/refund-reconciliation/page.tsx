@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { hasPermission } from "@peebee/shared";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../../lib/auth-context";
@@ -75,7 +76,7 @@ export default function RefundReconciliationPage() {
       <details open><summary className="cursor-pointer font-bold">Purchase and ledger postings</summary><pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify({purchase: evidence.purchase, transactions: evidence.transactions}, null, 2)}</pre></details>
       <details><summary className="cursor-pointer font-bold">Possible legacy credits · {evidence.legacyCreditCandidates.length}</summary><p className="text-sm">These share the buyer and amount but are not linked to this purchase. Verify their source before any correction.{evidence.candidatesTruncated ? " More than 50 candidates exist; this export is incomplete." : ""}</p><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(evidence.legacyCreditCandidates, null, 2)}</pre></details>
       <form className="space-y-3" onSubmit={event => {event.preventDefault(); void review();}}>
-        <label className="block"><span className="block text-sm font-bold">Review decision</span><select value={decision} onChange={event => setDecision(event.target.value)} className="mt-1 w-full rounded-xl p-3"><option value="investigate">Needs investigation</option><option value="correction_required">Correction required</option><option value="externally_reconciled">Reconciled with external evidence</option></select></label>
+        <label className="block"><span className="block text-sm font-bold">Review decision</span><Select sizing="stretch" value={decision} onValueChange={(__val) => setDecision(__val)} className="mt-1 w-full rounded-xl p-3"><option value="investigate">Needs investigation</option><option value="correction_required">Correction required</option><option value="externally_reconciled">Reconciled with external evidence</option></Select></label>
         <label className="block"><span className="block text-sm font-bold">Transaction or support-case reference{decision === "externally_reconciled" ? " (required)" : ""}</span><input value={reference} onChange={event => setReference(event.target.value)} maxLength={300} required={decision === "externally_reconciled"} className="mt-1 w-full rounded-xl p-3" /></label>
         <label className="block"><span className="block text-sm font-bold">Evidence and reasoning</span><textarea value={note} onChange={event => setNote(event.target.value)} required minLength={10} maxLength={2000} rows={4} className="mt-1 w-full rounded-xl p-3" /></label>
         <button className={button} disabled={busy}>Record review</button>

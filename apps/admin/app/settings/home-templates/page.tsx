@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { useEffect, useState } from "react";
 import { CityCoverage } from "./CityCoverage";
 import { validHomeCities, DEFAULT_HOME_TEMPLATES, HOME_SHORTCUTS, HOME_TEMPLATES, HOME_TEMPLATE_LIMITS, resolveHomeTemplates, type HomeShortcutId, type HomeTemplateId, type HomeTemplatesSettings } from "@peebee/shared";
@@ -126,7 +127,7 @@ export default function HomeTemplatesPage() {
               <legend className="text-sm font-semibold">Explore animated lines</legend>
               <p className="text-xs text-ink-500">Lines play in this order for enabled modules. The module also selects the photograph.</p>
               {config.exploreLines.map((entry, index) => <div key={index} className="flex flex-wrap items-end gap-2">
-                <label className="text-xs font-semibold">Module<select className={field} value={entry.module} onChange={(e) => change({ exploreLines: config.exploreLines.map((line, i) => i === index ? { ...line, module: e.target.value as typeof entry.module } : line) })}>{["ride", "eat", "buy", "work", "learn"].map((module) => <option key={module} value={module}>{module}</option>)}</select></label>
+                <label className="text-xs font-semibold">Module<Select sizing="stretch" className={field} value={entry.module} onValueChange={(__val) => change({ exploreLines: config.exploreLines.map((line, i) => i === index ? { ...line, module: __val as typeof entry.module } : line) })}>{["ride", "eat", "buy", "work", "learn"].map((module) => <option key={module} value={module}>{module}</option>)}</Select></label>
                 <label className="min-w-[180px] flex-1 text-xs font-semibold">Line {index + 1}<input required maxLength={120} className={field} value={entry.text} onChange={(e) => change({ exploreLines: config.exploreLines.map((line, i) => i === index ? { ...line, text: e.target.value } : line) })} /></label>
                 <button type="button" className="min-h-11 px-3 text-sm font-semibold" disabled={config.exploreLines.length === 1} onClick={() => change({ exploreLines: config.exploreLines.filter((_, i) => i !== index) })}>Remove line {index + 1}</button>
               </div>)}

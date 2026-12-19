@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { useCallback, useEffect, useState } from "react";
 import { Badge, ConfirmDialog, ErrorNote, Field, inputCls, label, ugx, useWorkPermissions } from "../../../components/work/ui";
 import { api, errorMessage } from "../../../lib/api";
@@ -318,15 +319,10 @@ export default function AdminLaundryPage() {
                     <span className="text-xs font-bold text-ink capitalize">{svc.replace("_", " & ")}</span>
                     <p className="text-[10px] text-ink-500">{settings.pricing[svc] === "fixed" ? "Admin sets exact price" : "Customer can make offer"}</p>
                   </div>
-                  <select
-                    value={settings.pricing[svc]}
-                    onChange={(e) => void saveSettings({ pricing: { ...settings.pricing, [svc]: e.target.value as any } })}
-                    disabled={!canManage || saving}
-                    className="w-32 text-xs"
-                  >
+                  <Select sizing="stretch" value={settings.pricing[svc]} onValueChange={(__val) => void saveSettings({ pricing: { ...settings.pricing, [svc]: __val as any } })} disabled={!canManage || saving} className="w-32 text-xs">
                     <option value="fixed">Fixed</option>
                     <option value="estimate">Estimate (Offer)</option>
-                  </select>
+                  </Select>
                 </div>
               ))}
             </div>
@@ -387,15 +383,10 @@ export default function AdminLaundryPage() {
                       {settings.commissionTiming === "at_checkout" ? "Taken immediately at customer checkout" : "Withheld from provider payout"}
                     </p>
                   </div>
-                  <select
-                    value={settings.commissionTiming}
-                    onChange={(e) => void saveSettings({ commissionTiming: e.target.value as any })}
-                    disabled={!canManage || saving}
-                    className="w-36 text-xs"
-                  >
+                  <Select sizing="stretch" value={settings.commissionTiming} onValueChange={(__val) => void saveSettings({ commissionTiming: __val as any })} disabled={!canManage || saving} className="w-36 text-xs">
                     <option value="on_payout">On Payout</option>
                     <option value="at_checkout">At Checkout</option>
-                  </select>
+                  </Select>
                 </div>
               </div>
 
@@ -407,15 +398,10 @@ export default function AdminLaundryPage() {
                       {settings.cancelCommission === "refund" ? "Full refund to customer" : "Peebee keeps checkout fees"}
                     </p>
                   </div>
-                  <select
-                    value={settings.cancelCommission}
-                    onChange={(e) => void saveSettings({ cancelCommission: e.target.value as any })}
-                    disabled={!canManage || saving}
-                    className="w-32 text-xs"
-                  >
+                  <Select sizing="stretch" value={settings.cancelCommission} onValueChange={(__val) => void saveSettings({ cancelCommission: __val as any })} disabled={!canManage || saving} className="w-32 text-xs">
                     <option value="refund">Refund All</option>
                     <option value="keep">Keep Fees</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="flex items-center justify-between rounded-xl border border-[var(--border-faint)] p-3">
@@ -438,28 +424,18 @@ export default function AdminLaundryPage() {
             <h2 className="text-sm font-bold text-ink">Logistics & Rider Ride Fees</h2>
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Pickup Ride Payer">
-                <select
-                  value={settings.ridePayerPickup}
-                  onChange={(e) => void saveSettings({ ridePayerPickup: e.target.value as any })}
-                  disabled={!canManage || saving}
-                  className="w-full text-xs"
-                >
+                <Select sizing="stretch" value={settings.ridePayerPickup} onValueChange={(__val) => void saveSettings({ ridePayerPickup: __val as any })} disabled={!canManage || saving} className="w-full text-xs">
                   <option value="customer">Customer Pays</option>
                   <option value="provider">Provider Pays</option>
                   <option value="split">Split</option>
-                </select>
+                </Select>
               </Field>
               <Field label="Delivery Ride Payer">
-                <select
-                  value={settings.ridePayerDelivery}
-                  onChange={(e) => void saveSettings({ ridePayerDelivery: e.target.value as any })}
-                  disabled={!canManage || saving}
-                  className="w-full text-xs"
-                >
+                <Select sizing="stretch" value={settings.ridePayerDelivery} onValueChange={(__val) => void saveSettings({ ridePayerDelivery: __val as any })} disabled={!canManage || saving} className="w-full text-xs">
                   <option value="customer">Customer Pays</option>
                   <option value="provider">Provider Pays</option>
                   <option value="split">Split</option>
-                </select>
+                </Select>
               </Field>
               <Field label="Ride Fee (UGX per leg)">
                 <input
@@ -489,16 +465,11 @@ export default function AdminLaundryPage() {
                 />
               </Field>
               <Field label="Pickup slot length (minutes)">
-                <select
-                  value={settings.pickupSlotMinutes}
-                  onChange={(e) => void saveSettings({ pickupSlotMinutes: Number(e.target.value) })}
-                  disabled={!canManage || saving}
-                  className="w-full text-xs"
-                >
+                <Select sizing="stretch" value={settings.pickupSlotMinutes} onValueChange={(__val) => void saveSettings({ pickupSlotMinutes: Number(__val) })} disabled={!canManage || saving} className="w-full text-xs">
                   <option value={30}>30 minutes</option>
                   <option value={60}>1 hour</option>
                   <option value={120}>2 hours</option>
-                </select>
+                </Select>
               </Field>
               <Field label="Turnaround (days)">
                 <input
@@ -679,17 +650,13 @@ export default function AdminLaundryPage() {
                 />
               </Field>
               <Field label="Category (customer filter chip)">
-                <select
-                  value={itemForm.category}
-                  onChange={(e) => setItemForm({ ...itemForm, category: e.target.value })}
-                  className={inputCls}
-                >
+                <Select sizing="stretch" value={itemForm.category} onValueChange={(__val) => setItemForm({ ...itemForm, category: __val })} className={inputCls}>
                   {[...ITEM_CATEGORIES, ...(ITEM_CATEGORIES.some((c) => c.id === itemForm.category) ? [] : [{ id: itemForm.category, label: itemForm.category }])].map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </Field>
               <div className="grid grid-cols-3 gap-2">
                 <Field label="Wash (UGX)">

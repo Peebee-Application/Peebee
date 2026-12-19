@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { Fold } from "../../../components/Fold";
 import { ModuleState } from "../../../components/ModuleState";
 import { hasPermission, type MarketplaceSettings } from "@peebee/shared";
@@ -806,16 +807,11 @@ export default function MarketplaceSettingsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
               <label className="block text-xs font-semibold text-ink">
                 SMS Provider Gateway
-                <select
-                  disabled={!canManage}
-                  value={smsProvider}
-                  onChange={(e) => setSmsProvider(e.target.value as any)}
-                  className="mt-1 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] p-2.5 text-xs font-bold text-ink"
-                >
+                <Select sizing="stretch" disabled={!canManage} value={smsProvider} onValueChange={(__val) => setSmsProvider(__val as any)} className="mt-1 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] p-2.5 text-xs font-bold text-ink">
                   <option value="simulator">SMS Simulator + WhatsApp Web (Zero Carrier Cost)</option>
                   <option value="africas_talking">Africa's Talking Uganda Gateway</option>
                   <option value="twilio">Twilio Global SMS</option>
-                </select>
+                </Select>
               </label>
 
               <label className="block text-xs font-semibold text-ink">

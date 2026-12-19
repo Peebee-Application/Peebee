@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "@peebee/shared/select";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 type Permission = Awaited<
@@ -86,27 +87,19 @@ export function LearningCreatorPermissions({
         </label>
         <label className="text-xs font-semibold">
           Permission
-          <select
-            className={field}
-            value={permission}
-            onChange={(e) => setPermission(e.target.value)}
-          >
+          <Select sizing="stretch" className={field} value={permission} onValueChange={(__val) => setPermission(__val)}>
             <option value="publish">Publish content</option>
             <option value="sell">Sell content</option>
             <option value="review">Verified educator review</option>
             <option value="school_approve">Approve school publication</option>
-          </select>
+          </Select>
         </label>
         <label className="text-xs font-semibold">
           Decision
-          <select
-            className={field}
-            value={active ? "grant" : "revoke"}
-            onChange={(e) => setActive(e.target.value === "grant")}
-          >
+          <Select sizing="stretch" className={field} value={active ? "grant" : "revoke"} onValueChange={(__val) => setActive(__val === "grant")}>
             <option value="grant">Grant</option>
             <option value="revoke">Revoke</option>
-          </select>
+          </Select>
         </label>
         <label className="text-xs font-semibold sm:col-span-2">
           Verification basis / decision reason

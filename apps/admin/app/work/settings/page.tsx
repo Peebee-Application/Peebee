@@ -1,5 +1,6 @@
 "use client";
 
+import { TimePicker } from "@peebee/shared/date-time-picker";
 import { Fold } from "../../../components/Fold";
 import { ModuleState } from "../../../components/ModuleState";
 import { Select } from "../../../components/ui/Select";
@@ -383,7 +384,7 @@ export default function WorkSettingsPage() {
         </Field>
         <Toggle managed label="Offer “Tomorrow”" hint="The following day, at the time below (the customer's local time)." checked={form.scheduleTomorrowEnabled} disabled={ro} onChange={(v) => setBool("scheduleTomorrowEnabled", v)} />
         <Field label="Tomorrow at" hint="Shown to customers with the time, like “Tomorrow 9:00 am”.">
-          <input type="time" disabled={ro} value={form.scheduleTomorrowTime} onChange={(e) => { setSaved(false); setForm({ ...form, scheduleTomorrowTime: e.target.value }); }} className={inputCls} />
+          <TimePicker disabled={ro} value={form.scheduleTomorrowTime} onValueChange={(__val) => { setSaved(false); setForm({ ...form, scheduleTomorrowTime: __val }); }} className={inputCls} />
         </Field>
       </Fold>
 

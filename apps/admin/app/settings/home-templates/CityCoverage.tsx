@@ -1,3 +1,4 @@
+import { Select } from "@peebee/shared/select";
 import { useState } from "react";
 import { HOME_CITY_LIMIT, type HomeCity } from "@peebee/shared";
 import { MapPin, Plus, Trash2 } from "lucide-react";
@@ -274,18 +275,14 @@ export function CityCoverage({
         <>
           <label className="block text-sm font-bold">
             Edit city
-            <select
-              className={field}
-              value={index}
-              onChange={(e) => choose(Number(e.target.value))}
-            >
+            <Select sizing="stretch" className={field} value={index} onValueChange={(__val) => choose(Number(__val))}>
               {cities.map((c, i) => (
                 <option key={i} value={i}>
                   {c.name || "New city"} ·{" "}
                   {Number.isFinite(c.radius) ? c.radius : "—"} km
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">
@@ -300,17 +297,11 @@ export function CityCoverage({
             </label>
             <label className="text-sm">
               Home artwork
-              <select
-                className={field}
-                value={city.art}
-                onChange={(e) =>
-                  update({ art: e.target.value as HomeCity["art"] })
-                }
-              >
+              <Select sizing="stretch" className={field} value={city.art} onValueChange={(__val) => update({ art: __val as HomeCity["art"] })}>
                 <option value="urban">Other cities – hillside</option>
                 <option value="towers">Kampala towers</option>
                 <option value="shore">Entebbe airport</option>
-              </select>
+              </Select>
             </label>
           </div>
           {duplicate && <p role="alert">This city name is already in use.</p>}

@@ -1,5 +1,6 @@
 "use client";
 
+import { DateTimePicker } from "@peebee/shared/date-time-picker";
 import { hasPermission, OFFER_KINDS, OFFER_KIND_INFO, OFFER_SERVICES, OFFER_SERVICE_LABEL, type Offer, type OfferKind } from "@peebee/shared";
 import { useCallback, useEffect, useState } from "react";
 import { Card, Field, Grid, NumberField, Notice, Pill, SelectField, TextField, Toggle, WindowsEditor, ZonesEditor, inputClass, ugx, useOffersConfig } from "../../components/offers/fields";
@@ -282,8 +283,8 @@ function OfferEditor({ initial, onCancel, onSaved }: { initial: OfferForm; onCan
           <NumberField label="Budget" suffix="UGX" value={o.budgetTotal} onChange={(v) => set({ budgetTotal: v })} hint="Most Peebee will spend on this offer. 0 = no cap" />
         </Grid>
         <Grid>
-          <Field label="Starts"><input type="datetime-local" value={o.startsAt ? o.startsAt.slice(0, 16) : ""} onChange={(e) => set({ startsAt: e.target.value ? new Date(e.target.value).toISOString() : null })} className={inputClass} /></Field>
-          <Field label="Ends"><input type="datetime-local" value={o.endsAt ? o.endsAt.slice(0, 16) : ""} onChange={(e) => set({ endsAt: e.target.value ? new Date(e.target.value).toISOString() : null })} className={inputClass} /></Field>
+          <Field label="Starts"><DateTimePicker value={o.startsAt ? o.startsAt.slice(0, 16) : ""} onValueChange={(__val) => set({ startsAt: __val ? new Date(__val).toISOString() : null })} className={inputClass} /></Field>
+          <Field label="Ends"><DateTimePicker value={o.endsAt ? o.endsAt.slice(0, 16) : ""} onValueChange={(__val) => set({ endsAt: __val ? new Date(__val).toISOString() : null })} className={inputClass} /></Field>
         </Grid>
         <SelectField label="Who pays for the discount" value={o.funder} onChange={(v) => set({ funder: v })} options={[{ value: "platform", label: "Peebee — the rider is compensated through the discount wallet" }, { value: "rider", label: "The rider — no compensation" }]} />
         <Toggle label="Applies by itself when the customer qualifies" hint="Off means the customer must type the code (or hold a pack)." checked={o.autoApply} onChange={(v) => set({ autoApply: v })} disabled={o.kind === "promo_code"} />

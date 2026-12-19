@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { CHANNELS_FIELDS, CHANNELS_SECTIONS, hasPermission, sanitizeChannelsConfig, type ChannelsConfig, type ChannelsField, type ChannelsSectionId } from "@peebee/shared";
 import { AlertCircle, CheckCircle2, ClipboardCheck, Clapperboard } from "lucide-react";
 import Link from "next/link";
@@ -36,9 +37,9 @@ function FieldControl({ field, value, disabled, onChange }: { field: ChannelsFie
     case "enum":
       return (
         <Field id={id} label={field.label} hint={field.hint}>
-          <select id={id} disabled={disabled} value={String(value)} onChange={(e) => onChange(e.target.value)} className="w-full text-sm text-ink outline-none">
+          <Select sizing="stretch" id={id} disabled={disabled} value={String(value)} onValueChange={(__val) => onChange(__val)} className="w-full text-sm text-ink outline-none">
             {field.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+          </Select>
         </Field>
       );
     case "text":

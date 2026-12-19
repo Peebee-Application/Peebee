@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import {
   AlertCircle,
   BookOpen,
@@ -592,18 +593,14 @@ export default function PeebeeCourseStudioPage() {
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="block space-y-1">
                   <span className="text-xs font-bold text-ink">Destination</span>
-                  <select
-                    value={destinationSchoolId}
-                    onChange={(e) => setDestinationSchoolId(e.target.value)}
-                    className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink"
-                  >
+                  <Select sizing="stretch" value={destinationSchoolId} onValueChange={(__val) => setDestinationSchoolId(__val)} className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink">
                     <option value="">Standalone (no school)</option>
                     {activeSchools.map((s) => (
                       <option key={s.id} value={s.id}>
                         Peebee School: {s.name} ({s.publishedCourses} published)
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
 
                 <label className="block space-y-1">
@@ -654,74 +651,54 @@ export default function PeebeeCourseStudioPage() {
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <label className="block space-y-1">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Audience</span>
-                  <select
-                    value={audience}
-                    onChange={(e) => setAudience(e.target.value)}
-                    className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink"
-                  >
+                  <Select sizing="stretch" value={audience} onValueChange={(__val) => setAudience(__val)} className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink">
                     {AUDIENCE_PROFILES.map((p) => (
                       <option key={p.id} value={p.value}>
                         {p.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
 
                 <label className="block space-y-1">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Depth</span>
-                  <select
-                    value={depth}
-                    onChange={(e) => setDepth(e.target.value as CourseDepth)}
-                    className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink"
-                  >
+                  <Select sizing="stretch" value={depth} onValueChange={(__val) => setDepth(__val as CourseDepth)} className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink">
                     {DEPTH_OPTIONS.map((d) => (
                       <option key={d.value} value={d.value}>
                         {d.label} — {d.hint}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
 
                 <label className="block space-y-1">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Language</span>
-                  <select
-                    value={language}
-                    onChange={(e) => setLanguage(e.target.value)}
-                    className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink"
-                  >
+                  <Select sizing="stretch" value={language} onValueChange={(__val) => setLanguage(__val)} className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink">
                     {(overview.options.languages.length > 0 ? overview.options.languages : ["English", "Luganda", "Swahili"]).map((lang) => (
                       <option key={lang} value={lang}>
                         {lang}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
 
                 <label className="block space-y-1">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Category &amp; Level</span>
                   <div className="flex gap-1.5">
-                    <select
-                      value={category}
-                      onChange={(e) => setCategory(e.target.value)}
-                      className="min-h-10 w-3/5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-2 text-xs font-semibold text-ink"
-                    >
+                    <Select sizing="stretch" value={category} onValueChange={(__val) => setCategory(__val)} className="min-h-10 w-3/5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-2 text-xs font-semibold text-ink">
                       {CATEGORIES.map((c) => (
                         <option key={c} value={c}>
                           {c}
                         </option>
                       ))}
-                    </select>
-                    <select
-                      value={difficulty}
-                      onChange={(e) => setDifficulty(e.target.value)}
-                      className="min-h-10 w-2/5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-2 text-xs font-semibold text-ink"
-                    >
+                    </Select>
+                    <Select sizing="stretch" value={difficulty} onValueChange={(__val) => setDifficulty(__val)} className="min-h-10 w-2/5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-2 text-xs font-semibold text-ink">
                       {DIFFICULTIES.map((d) => (
                         <option key={d} value={d}>
                           {d}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 </label>
               </div>
@@ -935,11 +912,7 @@ export default function PeebeeCourseStudioPage() {
                     className="min-h-9 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] pl-8 pr-3 text-xs text-ink"
                   />
                 </div>
-                <select
-                  value={courseSchoolFilter}
-                  onChange={(e) => setCourseSchoolFilter(e.target.value)}
-                  className="min-h-9 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-2.5 text-xs font-semibold text-ink"
-                >
+                <Select sizing="stretch" value={courseSchoolFilter} onValueChange={(__val) => setCourseSchoolFilter(__val)} className="min-h-9 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-2.5 text-xs font-semibold text-ink">
                   <option value="all">All destinations</option>
                   <option value="standalone">Standalone only</option>
                   {overview.schools.map((s) => (
@@ -947,7 +920,7 @@ export default function PeebeeCourseStudioPage() {
                       {s.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -1148,18 +1121,14 @@ export default function PeebeeCourseStudioPage() {
 
                   <label className="block space-y-1">
                     <span className="text-xs font-bold text-ink">Destination School</span>
-                    <select
-                      value={editingCourse.schoolId || ""}
-                      onChange={(e) => setEditingCourse({ ...editingCourse, schoolId: e.target.value || null })}
-                      className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink"
-                    >
+                    <Select sizing="stretch" value={editingCourse.schoolId || ""} onValueChange={(__val) => setEditingCourse({ ...editingCourse, schoolId: __val || null })} className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink">
                       <option value="">Standalone (no school)</option>
                       {activeSchools.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
 
                   <label className="block space-y-1">
@@ -1174,17 +1143,11 @@ export default function PeebeeCourseStudioPage() {
 
                   <label className="block space-y-1">
                     <span className="text-xs font-bold text-ink">Pricing model</span>
-                    <select
-                      value={editingCourse.monetizationType}
-                      onChange={(e) =>
-                        setEditingCourse({ ...editingCourse, monetizationType: e.target.value as MonetizationType })
-                      }
-                      className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink"
-                    >
+                    <Select sizing="stretch" value={editingCourse.monetizationType} onValueChange={(__val) => setEditingCourse({ ...editingCourse, monetizationType: __val as MonetizationType })} className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink">
                       <option value="free">Free</option>
                       <option value="paid">Paid individual course</option>
                       <option value="certificate_paid">Free study · Paid certificate</option>
-                    </select>
+                    </Select>
                   </label>
 
                   <label className="block space-y-1">

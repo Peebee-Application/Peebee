@@ -1,5 +1,6 @@
 "use client";
 
+import { DateTimePicker } from "@peebee/shared/date-time-picker";
 import { hasPermission } from "@peebee/shared";
 import { useCallback, useEffect, useState } from "react";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
@@ -136,7 +137,7 @@ export default function WebsiteMaintenancePage() {
             </div>
             <div className="space-y-1">
               <label className="text-xs font-semibold text-ink-500" htmlFor="wm-eta">Expected back (Kampala time, optional)</label>
-              <input id="wm-eta" type="datetime-local" value={eta} onChange={(e) => setEta(e.target.value)} className={fieldClass} />
+              <DateTimePicker id="wm-eta" value={eta} onValueChange={(__val) => setEta(__val)} className={fieldClass} />
               <p className="text-xs text-ink-500">Shown on the page and sent to search engines as Retry-After.</p>
             </div>
           </section>

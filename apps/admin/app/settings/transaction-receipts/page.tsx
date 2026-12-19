@@ -1,5 +1,6 @@
 "use client";
 
+import { Select as PeebeeSelect } from "@peebee/shared/select";
 import {
   hasPermission,
   type TransactionReceiptAddonItem,
@@ -268,9 +269,9 @@ function Select({ id, label, value, onChange, options }: { id: string; label: st
   return (
     <div className="space-y-1">
       <label className="text-xs font-semibold text-ink-500" htmlFor={id}>{label}</label>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px]">
+      <PeebeeSelect sizing="stretch" id={id} value={value} onValueChange={(__val) => onChange(__val)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px]">
         {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
+      </PeebeeSelect>
     </div>
   );
 }

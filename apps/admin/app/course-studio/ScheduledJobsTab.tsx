@@ -1,5 +1,7 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
+import { TimePicker } from "@peebee/shared/date-time-picker";
 import {
   AlertCircle,
   CalendarClock,
@@ -210,18 +212,14 @@ export function ScheduledJobsTab({
 
             <label className="block space-y-1">
               <span className="text-xs font-bold text-ink">Destination</span>
-              <select
-                value={schoolId}
-                onChange={(e) => setSchoolId(e.target.value)}
-                className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink"
-              >
+              <Select sizing="stretch" value={schoolId} onValueChange={(__val) => setSchoolId(__val)} className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink">
                 <option value="">Standalone (no school)</option>
                 {activeSchools.map((s) => (
                   <option key={s.id} value={s.id}>
                     Peebee School: {s.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           </div>
 
@@ -240,26 +238,17 @@ export function ScheduledJobsTab({
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="block space-y-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Schedule</span>
-              <select
-                value={scheduleKind}
-                onChange={(e) => setScheduleKind(e.target.value as ScheduleKind)}
-                className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink"
-              >
+              <Select sizing="stretch" value={scheduleKind} onValueChange={(__val) => setScheduleKind(__val as ScheduleKind)} className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-semibold text-ink">
                 <option value="daily">Daily</option>
                 <option value="weekdays">Weekdays (Mon–Fri)</option>
                 <option value="weekly">Weekly</option>
-              </select>
+              </Select>
             </label>
 
             <label className="block space-y-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Time &amp; Time zone</span>
               <div className="flex gap-1.5">
-                <input
-                  type="time"
-                  value={scheduleTime}
-                  onChange={(e) => setScheduleTime(e.target.value)}
-                  className="min-h-10 w-24 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-2 text-xs text-ink"
-                />
+                <TimePicker value={scheduleTime} onValueChange={(__val) => setScheduleTime(__val)} className="min-h-10 w-24 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-2 text-xs text-ink" />
                 <input
                   type="text"
                   value={timezone}
@@ -296,26 +285,18 @@ export function ScheduledJobsTab({
             <label className="block space-y-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Language &amp; Depth</span>
               <div className="flex gap-1.5">
-                <select
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  className="min-h-10 w-1/2 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-2 text-xs text-ink"
-                >
+                <Select sizing="stretch" value={language} onValueChange={(__val) => setLanguage(__val)} className="min-h-10 w-1/2 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-2 text-xs text-ink">
                   {(languages.length > 0 ? languages : ["English", "Luganda", "Swahili"]).map((l) => (
                     <option key={l} value={l}>
                       {l}
                     </option>
                   ))}
-                </select>
-                <select
-                  value={depth}
-                  onChange={(e) => setDepth(e.target.value as CourseDepth)}
-                  className="min-h-10 w-1/2 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-2 text-xs text-ink"
-                >
+                </Select>
+                <Select sizing="stretch" value={depth} onValueChange={(__val) => setDepth(__val as CourseDepth)} className="min-h-10 w-1/2 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-2 text-xs text-ink">
                   <option value="short">Quick</option>
                   <option value="standard">Standard</option>
                   <option value="deep">Deep</option>
-                </select>
+                </Select>
               </div>
             </label>
           </div>
@@ -323,11 +304,7 @@ export function ScheduledJobsTab({
           {scheduleKind === "weekly" && (
             <label className="block max-w-xs space-y-1">
               <span className="text-xs font-bold text-ink">Day of week</span>
-              <select
-                value={scheduleWeekday}
-                onChange={(e) => setScheduleWeekday(Number(e.target.value))}
-                className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs text-ink"
-              >
+              <Select sizing="stretch" value={scheduleWeekday} onValueChange={(__val) => setScheduleWeekday(Number(__val))} className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs text-ink">
                 <option value={1}>Monday</option>
                 <option value={2}>Tuesday</option>
                 <option value={3}>Wednesday</option>
@@ -335,7 +312,7 @@ export function ScheduledJobsTab({
                 <option value={5}>Friday</option>
                 <option value={6}>Saturday</option>
                 <option value={7}>Sunday</option>
-              </select>
+              </Select>
             </label>
           )}
 
