@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { DatePicker, DateTimePicker, TimePicker } from "../DateTimePicker";
 
 /** Building blocks for the Creator Studio inner screens (styles in @peebee/shared/creator-studio.css). */
 export function CsNotice({ tone, children }: { tone: "error" | "ok" | "info"; children: ReactNode }) {
@@ -10,13 +11,20 @@ export function CsNotice({ tone, children }: { tone: "error" | "ok" | "info"; ch
 type FieldProps = { id: string; label: string; hint?: ReactNode; prefix?: string; value: string | number; onChange: (v: string) => void; className?: string };
 
 export function CsField({ id, label, hint, prefix, value, onChange, className = "", type = "text", ...rest }: FieldProps & { type?: string } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "onChange" | "value" | "id" | "type" | "prefix">) {
+  const picker =
+    type === "date" ? <DatePicker id={id} value={String(value)} onValueChange={onChange} min={rest.min ? String(rest.min) : undefined} max={rest.max ? String(rest.max) : undefined} required={rest.required} disabled={rest.disabled} aria-label={label} /> :
+    type === "time" ? <TimePicker id={id} value={String(value)} onValueChange={onChange} required={rest.required} disabled={rest.disabled} aria-label={label} /> :
+    type === "datetime-local" ? <DateTimePicker id={id} value={String(value)} onValueChange={onChange} min={rest.min ? String(rest.min) : undefined} max={rest.max ? String(rest.max) : undefined} required={rest.required} disabled={rest.disabled} aria-label={label} /> :
+    null;
   return (
     <label htmlFor={id} className={`cs-field ${className}`}>
       <span className="cs-label">{label}</span>
-      <span className="cs-box">
-        {prefix && <span className="cs-pre" aria-hidden>{prefix}</span>}
-        <input id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} {...rest} />
-      </span>
+      {picker ?? (
+        <span className="cs-box">
+          {prefix && <span className="cs-pre" aria-hidden>{prefix}</span>}
+          <input id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} {...rest} />
+        </span>
+      )}
       {hint && <span className="cs-hint">{hint}</span>}
     </label>
   );

@@ -1,5 +1,7 @@
 @import "../../../packages/shared/filter-bar.css";
 @import "../../../packages/shared/select.css";
+@import "../../../packages/shared/date-time-picker.css";
+@import "../../../packages/shared/controls.css";
 
 @tailwind base;
 @tailwind components;
@@ -7,8 +9,9 @@
 
 :root {
   color-scheme: light;
-  --color-cream: 255 255 255;
-  --cream: 255 255 255;
+  --color-cream: 250 248 239;
+  --cream: 250 248 239;
+  --color-cream-100: 241 238 228;
   --color-ink: 10 10 10;
   --ink: 10 10 10;
   --color-ink-muted: 102 102 102;
@@ -83,7 +86,9 @@
 html { font-size: 17px; }
 body { background: rgb(var(--cream)); color: rgb(var(--ink)); line-height: 1.55; }
 .home-card { border: 1px solid var(--border-faint); border-radius: 22px; background: rgb(var(--surface)); padding: 24px; box-shadow: 0 5px 18px rgba(8, 20, 38, 0.07); }
-input, select, textarea { background: rgb(var(--surface-input)); }
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea { background-color: rgb(var(--surface-input)); }
+.field-box { background-color: rgb(var(--surface-input)); }
+.field-box :is(input, select, textarea):not([type="checkbox"], [type="radio"]) { background-color: transparent; }
 .sales-input { display:block; width:100%; border:1px solid var(--border-faint); border-radius:12px; padding:14px 16px; min-height:56px; font-size:18px; color:rgb(var(--ink)); background:rgb(var(--surface-input)); font-weight:400; outline:none; }
 .sales-input:focus-visible { border-color:rgb(var(--gold)); box-shadow:0 0 0 2px rgb(var(--gold) / .18); }
 .sales-primary { display:flex; justify-content:center; align-items:center; gap:10px; border-radius:999px; background:rgb(var(--gold)); color:rgb(var(--color-ink-gold, var(--ink-gold, 10 10 10))); padding:14px 24px; min-height:60px; font-size:19px; font-weight:800; }

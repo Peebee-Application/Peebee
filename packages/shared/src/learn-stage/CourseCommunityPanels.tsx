@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { PracticalTask } from "../ai/providers.js";
+import { Select } from "../Select";
 
 type AuthHeadersFn = () => Record<string, string>;
 
@@ -478,10 +479,12 @@ export function CourseCommunityPanels({
               Flag factual errors, broken media, or rights/safety concerns at any time—even before completing the course.
             </p>
           </div>
-          <select
+          <Select
+            aria-label="Report category"
+            sizing="stretch"
             value={reportCategory}
-            onChange={(e) => setReportCategory(e.target.value)}
-            className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] px-3 text-sm"
+            onValueChange={setReportCategory}
+            className="min-h-10 rounded-xl text-sm"
           >
             <option value="factual_error">Factual error</option>
             <option value="broken_media">Broken media or link</option>
@@ -489,7 +492,7 @@ export function CourseCommunityPanels({
             <option value="copyright">Copyright / rights concern</option>
             <option value="safety">Safety concern</option>
             <option value="other">Other</option>
-          </select>
+          </Select>
           <textarea
             rows={3}
             value={reportDesc}

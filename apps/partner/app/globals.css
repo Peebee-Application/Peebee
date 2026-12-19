@@ -1,5 +1,7 @@
 @import "../../../packages/shared/filter-bar.css";
 @import "../../../packages/shared/select.css";
+@import "../../../packages/shared/date-time-picker.css";
+@import "../../../packages/shared/controls.css";
 
 @tailwind base;
 @tailwind components;
@@ -16,10 +18,10 @@
 
 :root {
   color-scheme: light;
-  --cream: 255 255 255;
-  --color-cream: 255 255 255;
+  --cream: 250 248 239;
+  --color-cream: 250 248 239;
   --color-cream-50: 255 255 255;
-  --color-cream-100: 245 245 245;
+  --color-cream-100: 241 238 228;
   --ink: 10 10 10;
   --color-ink: 10 10 10;
   --ink-muted: 92 102 112;
