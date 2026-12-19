@@ -1,6 +1,24 @@
 name: Deploy unified Provider
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - package.json
+      - .npmrc
+      - packages/**
+      - scripts/provider.mjs
+      - apps/provider/**
+      - apps/merchant/**
+      - apps/restaurant/**
+      - apps/work/**
+      - apps/learn/**
+      - apps/partner/**
+      - apps/rider/**
+      - apps/pharmacy/**
+      - apps/gas/**
 concurrency:
   group: provider-live
   cancel-in-progress: false
