@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { providerHosted } from "@peebee/shared/provider-path";
+import { PageHeader } from "@peebee/shared/provider-ui";
 import {
   Video,
   Radio,
@@ -37,17 +39,21 @@ export default function LiveMeetingsDirectoryPage() {
   const scheduled = filteredMeetings.filter((m) => !m.isLiveNow);
 
   return (
-    <div className="space-y-5">
+    <div className={providerHosted ? "pz-page" : "space-y-5"}>
       {/* Page Header */}
-      <div>
-        <p className="text-sm font-black uppercase tracking-wider text-gold">
-          Interactive Live Video
-        </p>
-        <h1 className="text-xl font-black text-ink">Live Classrooms & Masterclasses</h1>
-        <p className="mt-1 text-base text-ink-500">
-          Join synchronous Zoom-style video lectures, whiteboard workshops, and peer revision rooms.
-        </p>
-      </div>
+      {providerHosted ? (
+        <PageHeader kicker="Interactive Live Video" title="Live Classrooms & Masterclasses" />
+      ) : (
+        <div>
+          <p className="text-sm font-black uppercase tracking-wider text-gold">
+            Interactive Live Video
+          </p>
+          <h1 className="text-xl font-black text-ink">Live Classrooms & Masterclasses</h1>
+          <p className="mt-1 text-base text-ink-500">
+            Join synchronous Zoom-style video lectures, whiteboard workshops, and peer revision rooms.
+          </p>
+        </div>
+      )}
 
       {/* Search & Stream Filter */}
       <div className="space-y-2">

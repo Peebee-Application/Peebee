@@ -1,6 +1,7 @@
 "use client";
 
 import type { TvDevice } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { Monitor, Pencil, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Button, Chip, EmptyState, Field, Notice, Skeleton, cardCls, controlCls } from "../../components/ui";
@@ -86,7 +87,7 @@ export default function ScreensPage() {
   const full = (devices?.length ?? 0) >= settings.maxScreensPerUser;
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className={providerHosted ? "pz-page pz-narrow" : "space-y-5 pb-6"}>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="flex items-center gap-2 text-base font-bold uppercase tracking-wider text-gold">

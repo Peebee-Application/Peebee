@@ -1,6 +1,7 @@
 "use client";
 
 import type { LearnStudioCourseDetail, LearnStudioCourseSummary } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
 import {
   Archive,
   ArchiveRestore,
@@ -131,26 +132,37 @@ export function MyCoursesLibrary({
             Your AI courses
           </h2>
           {!isCarousel && archivedCourses.length > 0 && (
-            <div className="inline-flex rounded-xl bg-[rgb(var(--surface-muted))] p-0.5 text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setTab("active")}
-                className={`rounded-lg px-2.5 py-1 transition ${
-                  tab === "active" ? "bg-gold text-ink-gold" : "text-ink-500"
-                }`}
-              >
-                Active ({activeCourses.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab("archived")}
-                className={`rounded-lg px-2.5 py-1 transition ${
-                  tab === "archived" ? "bg-gold text-ink-gold" : "text-ink-500"
-                }`}
-              >
-                Archived ({archivedCourses.length})
-              </button>
-            </div>
+            providerHosted ? (
+              <div role="tablist" aria-label="Course status" className="filter-bar">
+                <button type="button" role="tab" aria-selected={tab === "active"} onClick={() => setTab("active")}>
+                  Active ({activeCourses.length})
+                </button>
+                <button type="button" role="tab" aria-selected={tab === "archived"} onClick={() => setTab("archived")}>
+                  Archived ({archivedCourses.length})
+                </button>
+              </div>
+            ) : (
+              <div className="inline-flex rounded-xl bg-[rgb(var(--surface-muted))] p-0.5 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setTab("active")}
+                  className={`rounded-lg px-2.5 py-1 transition ${
+                    tab === "active" ? "bg-gold text-ink-gold" : "text-ink-500"
+                  }`}
+                >
+                  Active ({activeCourses.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("archived")}
+                  className={`rounded-lg px-2.5 py-1 transition ${
+                    tab === "archived" ? "bg-gold text-ink-gold" : "text-ink-500"
+                  }`}
+                >
+                  Archived ({archivedCourses.length})
+                </button>
+              </div>
+            )
           )}
         </div>
         <div className="flex items-center gap-3 text-sm font-bold text-gold">
