@@ -452,5 +452,5 @@ export const UnifiedIcon: React.FC<UnifiedIconProps> = ({
     );
   }
 
-  return <span className={`inline-flex items-center justify-center shrink-0 ${tone.fg} ${className}`}>{glyph}</span>;
+  return <span className={`inline-flex items-center justify-center shrink-0 ${className || tone.fg}`}>{glyph}</span>;
 };

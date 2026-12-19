@@ -77,10 +77,25 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   attributions,
 }) => {
   const [cheatTab, setCheatTab] = useState<"takeaways" | "checklist" | "sources">("takeaways");
-  const [failedTileImages, setFailedTileImages] = useState<Record<string, boolean>>({});
+  const [tappedIndex, setTappedIndex] = useState<number | null>(null);
+  const [lastSlideId, setLastSlideId] = useState<string>(slide.id);
+  if (lastSlideId !== slide.id) {
+    setLastSlideId(slide.id);
+    setTappedIndex(null);
+  }
   const isLight = conditionMode === "daylight";
-  const isDataSaver = conditionMode === "data_saver";
   const items = slide.items ?? [];
+  const effectiveActiveIndex = activeHighlightIndex ?? tappedIndex;
+
+  // When a card is active (via narration or tap), switch the main hero image above to that card's image
+  const activeItem = effectiveActiveIndex !== null ? items[effectiveActiveIndex] : null;
+  const displayMedia = activeItem?.imageUrl
+    ? {
+        ...(slide.media ?? { kind: "stock" as const, alt: activeItem.title, focalPoint: { x: 50, y: 50 } }),
+        url: activeItem.imageUrl,
+        alt: activeItem.title,
+      }
+    : slide.media;
 
   // Native Peebee Home Page UI tokens (matches apps/customer & apps/learn home screens)
   const cardSurface = isLight
@@ -91,7 +106,8 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
     : "bg-[#221D10] border-[#C9A227] ring-2 ring-[#C9A227] text-[#F5F5F5] shadow-[0_8px_22px_-8px_rgba(201,162,39,0.45)]";
   const mutedText = isLight ? "text-[#5C6670]" : "text-[#A6A6A6]";
   const subtlePill = isLight ? "bg-black/[0.05] text-[#5C6670]" : "bg-white/[0.08] text-[#BDBDBD]";
-  const iconChipBase = isLight ? "bg-[#C9A227]/15 text-[#9A7815]" : "bg-[#C9A227]/15 text-[#E0B93D]";
+  // Strictly Peebee Black or Gold icons depending on mode & active state
+  const iconChipBase = isLight ? "bg-[#C9A227]/15 text-[#0A0A0A]" : "bg-[#C9A227]/15 text-[#C9A227]";
   const iconChipActive = "bg-[#C9A227] text-[#0A0A0A]";
 
   const handleCardClick = (index: number) => {
@@ -102,13 +118,14 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
         onSelectElement({ kind: "item", index });
       }
     } else {
+      setTappedIndex(index);
       onJumpToCueByHighlight?.(index);
     }
   };
 
   const getItemCardClass = (index: number) => {
-    const isActive = activeHighlightIndex === index;
-    const isDimmed = activeHighlightIndex !== null && activeHighlightIndex !== index;
+    const isActive = effectiveActiveIndex === index;
+    const isDimmed = effectiveActiveIndex !== null && effectiveActiveIndex !== index;
     const base = isActive ? cardActive : cardSurface;
     return `${base} ${isDimmed ? "opacity-60" : "opacity-100"} transition-all duration-200 ${
       isStudioMode && bindingCueId ? "cursor-crosshair hover:ring-2 hover:ring-[#C9A227]" : "cursor-pointer"
@@ -137,45 +154,30 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   );
 
   const renderPeebeeItemRow = (item: SlideItem, idx: number, badgeOverride?: string) => {
-    const isActive = activeHighlightIndex === idx;
+    const isActive = effectiveActiveIndex === idx;
     const badge = badgeOverride ?? item.badge ?? String(idx + 1).padStart(2, "0");
-    const showThumb = Boolean(item.imageUrl && !isDataSaver && !failedTileImages[item.id]);
     return (
       <button
         key={item.id}
         type="button"
         onClick={() => handleCardClick(idx)}
-        className={`w-full text-left rounded-[22px] border p-3.5 flex items-center gap-3.5 ${getItemCardClass(idx)}`}
+        className={`w-full text-left rounded-[22px] border p-4 flex items-center gap-3.5 ${getItemCardClass(idx)}`}
       >
-        {showThumb ? (
-          <div
-            className={`w-14 h-14 rounded-2xl shrink-0 overflow-hidden border transition-all ${
-              isActive
-                ? "border-[#C9A227] ring-2 ring-[#C9A227]"
-                : "border-black/10 dark:border-white/10"
-            }`}
-          >
-            <img
-              src={item.imageUrl}
-              alt={item.title}
-              loading="lazy"
-              onError={() => setFailedTileImages((prev) => ({ ...prev, [item.id]: true }))}
-              className="w-full h-full object-cover"
+        <div
+          className={`w-11 h-11 rounded-2xl shrink-0 flex items-center justify-center font-extrabold text-sm transition-colors ${
+            isActive ? iconChipActive : iconChipBase
+          }`}
+        >
+          {item.icon ? (
+            <UnifiedIcon
+              icon={item.icon}
+              size={20}
+              className={isActive ? "text-[#0A0A0A]" : isLight ? "text-[#0A0A0A]" : "text-[#C9A227]"}
             />
-          </div>
-        ) : (
-          <div
-            className={`w-12 h-12 rounded-2xl shrink-0 flex items-center justify-center font-extrabold text-sm transition-colors ${
-              isActive ? iconChipActive : iconChipBase
-            }`}
-          >
-            {item.icon ? (
-              <UnifiedIcon icon={item.icon} size={20} />
-            ) : (
-              <span className="font-mono-tabular">{badge}</span>
-            )}
-          </div>
-        )}
+          ) : (
+            <span className="font-mono-tabular">{badge}</span>
+          )}
+        </div>
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-[15px] font-bold leading-snug">{item.title}</h3>
@@ -204,7 +206,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
         {/* Home-page 16:10 rounded media frame */}
         <div className="w-full aspect-[16/10] max-h-60 rounded-[24px] overflow-hidden border border-black/10 dark:border-white/10 shadow-sm relative">
           <SlideMediaFrame
-            media={slide.media}
+            media={displayMedia}
             theme="amber"
             conditionMode={conditionMode}
             fallbackIcon={items[0]?.icon}
@@ -234,7 +236,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
     slide.template === "process_flow" ||
     slide.template === "timeline_story"
   ) {
-    const showMedia = Boolean(slide.media?.url && !/svg-diagram/i.test(slide.media.attribution || ""));
+    const showMedia = Boolean(displayMedia?.url && !/svg-diagram/i.test(displayMedia.attribution || ""));
     return (
       <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-3.5">
         {renderSectionKicker()}
@@ -242,7 +244,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
         {showMedia && (
           <div className="w-full aspect-[16/9] max-h-48 rounded-[22px] overflow-hidden border border-black/10 dark:border-white/10 relative">
             <SlideMediaFrame
-              media={slide.media}
+              media={displayMedia}
               theme="amber"
               conditionMode={conditionMode}
               fallbackIcon={items[0]?.icon}
@@ -308,7 +310,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
 
         <div className="w-full aspect-[16/10] max-h-56 rounded-[24px] overflow-hidden border border-black/10 dark:border-white/10 shadow-sm relative">
           <SlideMediaFrame
-            media={slide.media}
+            media={displayMedia}
             theme="amber"
             conditionMode={conditionMode}
             fallbackIcon={items[0]?.icon}
@@ -330,7 +332,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
 
   // ================= 4. STAT IMPACT =================
   if (slide.template === "stat_impact") {
-    const showMedia = Boolean(slide.media?.url && !/svg-diagram/i.test(slide.media.attribution || ""));
+    const showMedia = Boolean(displayMedia?.url && !/svg-diagram/i.test(displayMedia.attribution || ""));
     return (
       <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-4">
         {renderSectionKicker()}
@@ -338,7 +340,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
         {showMedia && (
           <div className="w-full aspect-[16/9] max-h-48 rounded-[22px] overflow-hidden border border-black/10 dark:border-white/10 relative">
             <SlideMediaFrame
-              media={slide.media}
+              media={displayMedia}
               theme="amber"
               conditionMode={conditionMode}
               fallbackIcon={items[0]?.icon}
@@ -378,7 +380,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
 
   // ================= 5. MYTH VS FACT =================
   if (slide.template === "myth_vs_fact") {
-    const showMedia = Boolean(slide.media?.url && !/svg-diagram/i.test(slide.media.attribution || ""));
+    const showMedia = Boolean(displayMedia?.url && !/svg-diagram/i.test(displayMedia.attribution || ""));
     return (
       <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-3.5">
         {renderSectionKicker()}
@@ -386,7 +388,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
         {showMedia && (
           <div className="w-full aspect-[16/9] max-h-48 rounded-[22px] overflow-hidden border border-black/10 dark:border-white/10 relative">
             <SlideMediaFrame
-              media={slide.media}
+              media={displayMedia}
               theme="amber"
               conditionMode={conditionMode}
               fallbackIcon={items[0]?.icon}
@@ -401,27 +403,31 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
 
         <div className="space-y-2.5">
           {items.map((item, idx) => {
+            const isActive = effectiveActiveIndex === idx;
             const isNegative = item.variant === "negative" || /myth|don't/i.test(item.badge || "");
             const isPositive = item.variant === "positive" || /fact|do\b/i.test(item.badge || "");
-            const showThumb = Boolean(item.imageUrl && !isDataSaver && !failedTileImages[item.id]);
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleCardClick(idx)}
-                className={`w-full text-left rounded-[22px] border p-3.5 flex items-center gap-3.5 ${getItemCardClass(idx)}`}
+                className={`w-full text-left rounded-[22px] border p-4 flex items-center gap-3.5 ${getItemCardClass(idx)}`}
               >
-                {showThumb && (
-                  <div className="w-14 h-14 rounded-2xl shrink-0 overflow-hidden border border-black/10 dark:border-white/10">
-                    <img
-                      src={item.imageUrl}
-                      alt={item.title}
-                      loading="lazy"
-                      onError={() => setFailedTileImages((prev) => ({ ...prev, [item.id]: true }))}
-                      className="w-full h-full object-cover"
+                <div
+                  className={`w-11 h-11 rounded-2xl shrink-0 flex items-center justify-center font-extrabold text-sm transition-colors ${
+                    isActive ? iconChipActive : iconChipBase
+                  }`}
+                >
+                  {item.icon ? (
+                    <UnifiedIcon
+                      icon={item.icon}
+                      size={20}
+                      className={isActive ? "text-[#0A0A0A]" : isLight ? "text-[#0A0A0A]" : "text-[#C9A227]"}
                     />
-                  </div>
-                )}
+                  ) : (
+                    <span>{isNegative ? "✗" : isPositive ? "✓" : idx + 1}</span>
+                  )}
+                </div>
                 <div className="min-w-0 flex-1 space-y-1">
                   <span
                     className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase ${
