@@ -12,6 +12,7 @@ import {
   type StaySelection,
 } from "@peebee/shared";
 import { Select } from "@peebee/shared/select";
+import { DatePicker, TimePicker } from "@peebee/shared/date-time-picker";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
@@ -337,13 +338,13 @@ function StayDetail({ listing, close, requestedHours }: { requestedHours: number
         <fieldset disabled={loading || reserving} className="grid gap-3 sm:grid-cols-2">
           <label className="sp-label">
             Arrival date
-            <input name="arrival" type="date" min={today} required className="sp-field" />
+            <DatePicker aria-label="Arrival date" name="arrival" min={today} required className="sp-field" />
           </label>
           {mode === "hourly" ? (
             <>
               <label className="sp-label">
                 Start time (EAT)
-                <input name="time" type="time" required className="sp-field" />
+                <TimePicker aria-label="Start time (EAT)" name="time" required className="sp-field" />
               </label>
               <label className="sp-label">
                 Hours
@@ -361,7 +362,7 @@ function StayDetail({ listing, close, requestedHours }: { requestedHours: number
           ) : (
             <label className="sp-label">
               Departure date
-              <input name="departure" type="date" min={today} required className="sp-field" />
+              <DatePicker aria-label="Departure date" name="departure" min={today} required className="sp-field" />
             </label>
           )}
           <label className="sp-label">
@@ -619,11 +620,11 @@ function HostStays({ close }: { close: () => void }) {
               ))}
               <label className="sp-label">
                 Check-in time (EAT)
-                <input className="sp-field" name="checkIn" type="time" defaultValue="14:00" required />
+                <TimePicker aria-label="Check-in time (EAT)" className="sp-field" name="checkIn" defaultValue="14:00" required />
               </label>
               <label className="sp-label">
                 Check-out time (EAT)
-                <input className="sp-field" name="checkOut" type="time" defaultValue="11:00" required />
+                <TimePicker aria-label="Check-out time (EAT)" className="sp-field" name="checkOut" defaultValue="11:00" required />
               </label>
               <label className="sp-label">
                 Optional extra
@@ -737,19 +738,19 @@ function HostCalendar({ listing, close }: { listing: HostStayListing; close: () 
         <fieldset disabled={busy} className="grid grid-cols-2 gap-3">
           <label className="sp-label">
             Start date
-            <input type="date" name="startDate" className="sp-field" required />
+            <DatePicker aria-label="Start date" name="startDate" className="sp-field" required />
           </label>
           <label className="sp-label">
             Start time
-            <input type="time" name="startTime" className="sp-field" required />
+            <TimePicker aria-label="Start time" name="startTime" className="sp-field" required />
           </label>
           <label className="sp-label">
             End date
-            <input type="date" name="endDate" className="sp-field" required />
+            <DatePicker aria-label="End date" name="endDate" className="sp-field" required />
           </label>
           <label className="sp-label">
             End time
-            <input type="time" name="endTime" className="sp-field" required />
+            <TimePicker aria-label="End time" name="endTime" className="sp-field" required />
           </label>
         </fieldset>
         <button className="ph-primary" disabled={busy}>

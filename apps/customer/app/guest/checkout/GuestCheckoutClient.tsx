@@ -107,7 +107,7 @@ export function GuestCheckoutClient() {
   if (!config.enabled) {
     return (
       <div className="mx-auto max-w-md space-y-4 px-4 pt-8 text-ink">
-        <h1 className="text-2xl font-black">Please sign in to order</h1>
+        <h1 className="page-title">Please sign in to order</h1>
         <p className="text-sm text-ink-500">Guest checkout isn&apos;t available right now.</p>
         <Link href="/login" className="flex min-h-12 items-center justify-center rounded-full bg-gold px-6 text-sm font-bold text-ink-gold">Sign in</Link>
       </div>
@@ -117,9 +117,8 @@ export function GuestCheckoutClient() {
   return (
     <div className="mx-auto max-w-md space-y-6 px-4 pb-32 pt-4 text-ink">
       <Link href={`/product/${productId}`} className="inline-flex items-center gap-1 text-sm font-semibold text-ink-500"><ArrowLeft className="h-4 w-4" aria-hidden /> Back to product</Link>
-      <header className="space-y-1">
-        <h1 className="text-2xl font-black">Checkout as a guest</h1>
-        <p className="text-sm text-ink-500">No account needed. You get a tracking code and updates about your delivery.</p>
+      <header>
+        <h1 className="page-title">Checkout as a guest</h1>
       </header>
 
       <section className="home-card space-y-3" aria-label="Your item">

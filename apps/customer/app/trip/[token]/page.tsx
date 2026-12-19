@@ -44,7 +44,7 @@ export default function TripPage() {
   return (
     <div className="space-y-4 px-4 py-6">
       <div className="space-y-1">
-        <h1 className="text-2xl font-bold text-ink">{t("trip_page_title")}</h1>
+        <h1 className="page-title">{t("trip_page_title")}</h1>
         {trip.passengerName && <p className="text-base text-ink-500">{trip.passengerName}</p>}
       </div>
 

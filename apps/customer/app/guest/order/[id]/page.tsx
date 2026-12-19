@@ -84,7 +84,7 @@ export default function GuestOrderPage() {
   if (!session || !client) {
     return (
       <div className="mx-auto max-w-md space-y-4 px-4 pt-10 text-ink">
-        <h1 className="text-2xl font-black">Find your order</h1>
+        <h1 className="page-title">Find your order</h1>
         <p className="text-sm text-ink-500">This order was placed on another device. Enter your tracking code to continue.</p>
         <Link href="/guest/track" className="flex min-h-12 items-center justify-center rounded-full bg-gold px-6 text-sm font-bold text-ink-gold">Track with my code</Link>
       </div>

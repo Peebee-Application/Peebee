@@ -254,8 +254,9 @@ function TimeColumns({
 }
 
 export type DatePickerProps = {
-  value: string;
-  onValueChange: (value: string) => void;
+  value?: string;
+  defaultValue?: string;
+  onValueChange?: (value: string) => void;
   min?: string;
   max?: string;
   placeholder?: string;
@@ -273,6 +274,7 @@ export type DatePickerProps = {
 /** Shared Peebee-styled date picker: desktop popover + mobile bottom sheet. */
 export function DatePicker({
   value,
+  defaultValue = "",
   onValueChange,
   min,
   max,
@@ -287,6 +289,12 @@ export function DatePicker({
   "aria-labelledby": ariaLabelledBy,
   "data-testid": dataTestId,
 }: DatePickerProps) {
+  const [localValue, setLocalValue] = useState(defaultValue);
+  const current = value === undefined ? localValue : value;
+  const commit = (next: string) => {
+    if (value === undefined) setLocalValue(next);
+    onValueChange?.(next);
+  };
   const [open, setOpen] = useState(false);
   const dialogId = useId();
   const close = useCallback(() => setOpen(false), []);
@@ -297,7 +305,7 @@ export function DatePicker({
 
   return (
     <span className="peebee-dt-wrapper">
-      {name ? <input type="hidden" name={name} value={value} /> : null}
+      {name ? <input type="hidden" name={name} value={current} /> : null}
       <button
         ref={triggerRef}
         id={id}
@@ -309,13 +317,13 @@ export function DatePicker({
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
         data-state={open ? "open" : "closed"}
-        data-placeholder={!value || undefined}
+        data-placeholder={!current || undefined}
         data-testid={dataTestId}
         className={`peebee-dt-trigger ${className}`}
         onClick={() => setOpen((prev) => !prev)}
       >
         <CalendarDays size={16} className="peebee-dt-leading-icon" aria-hidden />
-        <span className="peebee-dt-value">{value ? formatDateDisplay(value) : placeholder}</span>
+        <span className="peebee-dt-value">{current ? formatDateDisplay(current) : placeholder}</span>
         <ChevronDown size={16} className="peebee-dt-chevron" aria-hidden />
       </button>
       {open && typeof document !== "undefined"
@@ -338,11 +346,11 @@ export function DatePicker({
                   </button>
                 </div>
                 <CalendarGrid
-                  value={value}
+                  value={current}
                   min={min}
                   max={max}
                   onSelect={(iso) => {
-                    onValueChange(iso);
+                    commit(iso);
                     close();
                     triggerRef.current?.focus();
                   }}
@@ -353,7 +361,7 @@ export function DatePicker({
                       type="button"
                       className="peebee-dt-ghost-btn"
                       onClick={() => {
-                        onValueChange(today);
+                        commit(today);
                         close();
                         triggerRef.current?.focus();
                       }}
@@ -361,12 +369,12 @@ export function DatePicker({
                       Today
                     </button>
                   ) : <span />}
-                  {canClear && value ? (
+                  {canClear && current ? (
                     <button
                       type="button"
                       className="peebee-dt-ghost-btn"
                       onClick={() => {
-                        onValueChange("");
+                        commit("");
                         close();
                         triggerRef.current?.focus();
                       }}
@@ -385,8 +393,9 @@ export function DatePicker({
 }
 
 export type TimePickerProps = {
-  value: string;
-  onValueChange: (value: string) => void;
+  value?: string;
+  defaultValue?: string;
+  onValueChange?: (value: string) => void;
   stepMinutes?: number;
   placeholder?: string;
   disabled?: boolean;
@@ -403,6 +412,7 @@ export type TimePickerProps = {
 /** Shared Peebee-styled time picker (HH:mm): desktop popover + mobile bottom sheet. */
 export function TimePicker({
   value,
+  defaultValue = "",
   onValueChange,
   stepMinutes = 1,
   placeholder = "Choose time",
@@ -416,26 +426,32 @@ export function TimePicker({
   "aria-labelledby": ariaLabelledBy,
   "data-testid": dataTestId,
 }: TimePickerProps) {
+  const [localValue, setLocalValue] = useState(defaultValue);
+  const current = value === undefined ? localValue : value;
+  const commit = (next: string) => {
+    if (value === undefined) setLocalValue(next);
+    onValueChange?.(next);
+  };
   const [open, setOpen] = useState(false);
   const dialogId = useId();
   const close = useCallback(() => setOpen(false), []);
   const { triggerRef, panelRef, style } = usePickerPopover(open, close);
   const canClear = allowClear ?? !required;
 
-  const [draftHour, setDraftHour] = useState(() => (value && /^\d{2}:\d{2}/.test(value) ? value.slice(0, 2) : "09"));
-  const [draftMinute, setDraftMinute] = useState(() => (value && /^\d{2}:\d{2}/.test(value) ? value.slice(3, 5) : "00"));
+  const [draftHour, setDraftHour] = useState(() => (current && /^\d{2}:\d{2}/.test(current) ? current.slice(0, 2) : "09"));
+  const [draftMinute, setDraftMinute] = useState(() => (current && /^\d{2}:\d{2}/.test(current) ? current.slice(3, 5) : "00"));
 
   const handleOpen = () => {
     if (!open) {
-      setDraftHour(value && /^\d{2}:\d{2}/.test(value) ? value.slice(0, 2) : "09");
-      setDraftMinute(value && /^\d{2}:\d{2}/.test(value) ? value.slice(3, 5) : "00");
+      setDraftHour(current && /^\d{2}:\d{2}/.test(current) ? current.slice(0, 2) : "09");
+      setDraftMinute(current && /^\d{2}:\d{2}/.test(current) ? current.slice(3, 5) : "00");
     }
     setOpen((prev) => !prev);
   };
 
   return (
     <span className="peebee-dt-wrapper">
-      {name ? <input type="hidden" name={name} value={value} /> : null}
+      {name ? <input type="hidden" name={name} value={current} /> : null}
       <button
         ref={triggerRef}
         id={id}
@@ -447,13 +463,13 @@ export function TimePicker({
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
         data-state={open ? "open" : "closed"}
-        data-placeholder={!value || undefined}
+        data-placeholder={!current || undefined}
         data-testid={dataTestId}
         className={`peebee-dt-trigger ${className}`}
         onClick={handleOpen}
       >
         <Clock size={16} className="peebee-dt-leading-icon" aria-hidden />
-        <span className="peebee-dt-value">{value ? value.slice(0, 5) : placeholder}</span>
+        <span className="peebee-dt-value">{current ? current.slice(0, 5) : placeholder}</span>
         <ChevronDown size={16} className="peebee-dt-chevron" aria-hidden />
       </button>
       {open && typeof document !== "undefined"
@@ -481,20 +497,20 @@ export function TimePicker({
                   minuteStep={stepMinutes}
                   onPickHour={(h) => {
                     setDraftHour(h);
-                    onValueChange(`${h}:${draftMinute}`);
+                    commit(`${h}:${draftMinute}`);
                   }}
                   onPickMinute={(m) => {
                     setDraftMinute(m);
-                    onValueChange(`${draftHour}:${m}`);
+                    commit(`${draftHour}:${m}`);
                   }}
                 />
                 <div className="peebee-dt-footer">
-                  {canClear && value ? (
+                  {canClear && current ? (
                     <button
                       type="button"
                       className="peebee-dt-ghost-btn"
                       onClick={() => {
-                        onValueChange("");
+                        commit("");
                         close();
                         triggerRef.current?.focus();
                       }}
@@ -506,7 +522,7 @@ export function TimePicker({
                     type="button"
                     className="peebee-dt-apply-btn"
                     onClick={() => {
-                      onValueChange(`${draftHour}:${draftMinute}`);
+                      commit(`${draftHour}:${draftMinute}`);
                       close();
                       triggerRef.current?.focus();
                     }}
@@ -524,8 +540,9 @@ export function TimePicker({
 }
 
 export type DateTimePickerProps = {
-  value: string;
-  onValueChange: (value: string) => void;
+  value?: string;
+  defaultValue?: string;
+  onValueChange?: (value: string) => void;
   min?: string;
   max?: string;
   stepMinutes?: number;
@@ -544,6 +561,7 @@ export type DateTimePickerProps = {
 /** Shared Peebee-styled date & time picker (YYYY-MM-DDTHH:mm): desktop popover + mobile bottom sheet. */
 export function DateTimePicker({
   value,
+  defaultValue = "",
   onValueChange,
   min,
   max,
@@ -559,6 +577,12 @@ export function DateTimePicker({
   "aria-labelledby": ariaLabelledBy,
   "data-testid": dataTestId,
 }: DateTimePickerProps) {
+  const [localValue, setLocalValue] = useState(defaultValue);
+  const current = value === undefined ? localValue : value;
+  const commit = (next: string) => {
+    if (value === undefined) setLocalValue(next);
+    onValueChange?.(next);
+  };
   const [open, setOpen] = useState(false);
   const dialogId = useId();
   const close = useCallback(() => setOpen(false), []);
@@ -573,14 +597,14 @@ export function DateTimePicker({
     return { dateVal, hourVal, minuteVal };
   };
 
-  const init = parseDraft(value);
+  const init = parseDraft(current);
   const [draftDate, setDraftDate] = useState(init.dateVal);
   const [draftHour, setDraftHour] = useState(init.hourVal);
   const [draftMinute, setDraftMinute] = useState(init.minuteVal);
 
   const handleOpen = () => {
     if (!open) {
-      const next = parseDraft(value);
+      const next = parseDraft(current);
       setDraftDate(next.dateVal);
       setDraftHour(next.hourVal);
       setDraftMinute(next.minuteVal);
@@ -590,7 +614,7 @@ export function DateTimePicker({
 
   return (
     <span className="peebee-dt-wrapper">
-      {name ? <input type="hidden" name={name} value={value} /> : null}
+      {name ? <input type="hidden" name={name} value={current} /> : null}
       <button
         ref={triggerRef}
         id={id}
@@ -602,13 +626,13 @@ export function DateTimePicker({
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
         data-state={open ? "open" : "closed"}
-        data-placeholder={!value || undefined}
+        data-placeholder={!current || undefined}
         data-testid={dataTestId}
         className={`peebee-dt-trigger ${className}`}
         onClick={handleOpen}
       >
         <CalendarDays size={16} className="peebee-dt-leading-icon" aria-hidden />
-        <span className="peebee-dt-value">{value ? formatDateTimeDisplay(value) : placeholder}</span>
+        <span className="peebee-dt-value">{current ? formatDateTimeDisplay(current) : placeholder}</span>
         <ChevronDown size={16} className="peebee-dt-chevron" aria-hidden />
       </button>
       {open && typeof document !== "undefined"
@@ -646,12 +670,12 @@ export function DateTimePicker({
                   />
                 </div>
                 <div className="peebee-dt-footer">
-                  {canClear && value ? (
+                  {canClear && current ? (
                     <button
                       type="button"
                       className="peebee-dt-ghost-btn"
                       onClick={() => {
-                        onValueChange("");
+                        commit("");
                         close();
                         triggerRef.current?.focus();
                       }}
@@ -663,7 +687,7 @@ export function DateTimePicker({
                     type="button"
                     className="peebee-dt-apply-btn"
                     onClick={() => {
-                      onValueChange(`${draftDate}T${draftHour}:${draftMinute}`);
+                      commit(`${draftDate}T${draftHour}:${draftMinute}`);
                       close();
                       triggerRef.current?.focus();
                     }}

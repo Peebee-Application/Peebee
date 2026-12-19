@@ -66,7 +66,7 @@ export function GuestTrackClient() {
 
   return (
     <div className="mx-auto max-w-md space-y-5 px-4 pb-24 pt-6 text-ink">
-      <h1 className="text-2xl font-black">Track your order</h1>
+      <h1 className="page-title">Track your order</h1>
       <form onSubmit={(e) => { e.preventDefault(); void lookup(); }} className="space-y-3">
         <label className="block space-y-1 text-sm font-semibold">Tracking code
           <input value={code} onChange={(e) => setCode(tidyCode(e.target.value))} placeholder="PB-XXXXXXXX" autoCapitalize="characters" autoComplete="off" className="min-h-12 w-full rounded-xl px-3 text-base font-normal tracking-wider" />

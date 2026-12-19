@@ -1,6 +1,7 @@
 "use client";
 
 import { Building2, ChevronDown, ChevronRight, ChevronUp, MapPin, Navigation, Plus, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { DateTimePicker } from "@peebee/shared/date-time-picker";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -257,7 +258,7 @@ function Request({ row, done }: { row: Space; done: () => void }) {
       )}
       <label className="sp-label">
         Start in Uganda (EAT)
-        <input type="datetime-local" name="start" required className="sp-field" />
+        <DateTimePicker aria-label="Start in Uganda (EAT)" name="start" required className="sp-field" />
       </label>
       {view ? (
         <input name="units" type="hidden" value="1" />
