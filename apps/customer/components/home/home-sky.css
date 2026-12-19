@@ -31,8 +31,14 @@
   pointer-events: none;
   z-index: -1;
   border-radius: 22px 22px 0 0;
-  background: linear-gradient(var(--sky), var(--low));
   mask-image: linear-gradient(black 76%, transparent);
+}
+.pb-air::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(var(--sky), var(--low));
+  filter: var(--pb-day-filter, none);
 }
 .pb-land {
   position: absolute;
@@ -48,6 +54,7 @@
 .pb-air i {
   position: absolute;
   inset: 0;
+  opacity: var(--pb-day-weather, 1);
   transition: opacity 0.6s;
 }
 [data-weather="cloud"] .pb-air i {
@@ -80,7 +87,7 @@
 }
 [data-weather="hot"] .pb-air i {
   filter: saturate(2);
-  opacity: 0.85;
+  opacity: var(--pb-day-weather, 0.85);
 }
 .pb-date {
   display: flex;
@@ -154,6 +161,7 @@
 }
 /* The city artwork includes transparent sky and open space to the left. */
 .pb-sky .pb-air .pb-land.pb-city-art {
+  filter: var(--pb-day-art, none);
   width: 70%;
   height: auto;
   max-width: 286px;
@@ -163,4 +171,20 @@
 }
 .pb-sky[data-mode="night"] .pb-land.pb-city-art {
   filter: brightness(0.87);
+}
+
+/* Dim only the decorative layers. Preserve the time-of-day palette and full text contrast. */
+:root[data-theme="dark"] .pb-sky:not([data-mode="night"]) {
+  color: rgb(var(--color-ink));
+  --pb-day-filter: brightness(0.26) saturate(1.45);
+  --pb-day-art: brightness(0.72);
+  --pb-day-weather: 0.32;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pb-sky:not([data-mode="night"]) {
+    color: rgb(var(--color-ink));
+    --pb-day-filter: brightness(0.26) saturate(1.45);
+    --pb-day-art: brightness(0.72);
+    --pb-day-weather: 0.32;
+  }
 }
