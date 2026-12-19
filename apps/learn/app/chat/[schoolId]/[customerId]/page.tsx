@@ -1,6 +1,7 @@
 "use client";
 
 import { SchoolChat } from "@peebee/shared/school-chat";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api, errorMessage } from "../../../../lib/api";
@@ -21,7 +22,7 @@ export default function StudentChatPage() {
   const send = useCallback((body: string) => api.replySchoolChat(schoolId, customerId, body), [schoolId, customerId]);
   const markRead = useCallback(() => api.markStudioSchoolChatRead(schoolId, customerId), [schoolId, customerId]);
 
-  return (
+  const content = (
     <SchoolChat
       me="school"
       title={names?.person ?? "Messages"}
@@ -34,4 +35,6 @@ export default function StudentChatPage() {
       errorMessage={errorMessage}
     />
   );
+
+  return providerHosted ? <div className="pz-page pz-narrow">{content}</div> : content;
 }

@@ -6,6 +6,7 @@ import type { Metadata, Viewport } from "next";
 import "@peebee/shared/provider-chrome.css";
 import "./globals.css";
 import "@peebee/shared/provider-zone-content.css";
+import "./gas-provider.css";
 import { AppShell } from "../components/AppShell";
 import { AuthProvider } from "../lib/auth-context";
 import { ServiceWorkerRegister } from "../components/ServiceWorkerRegister";

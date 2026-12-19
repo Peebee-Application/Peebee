@@ -1,6 +1,7 @@
 "use client";
 
 import type { LearnStudioCourseDetail } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { LearnOneFormStudio } from "@peebee/shared/learn-one-form-studio";
 import { LearningCreator } from "@peebee/shared/learning-creator";
 import {
@@ -512,9 +513,10 @@ function CreateRouter() {
 }
 
 export default function CreatePage() {
-  return (
+  const inner = (
     <Suspense fallback={<p className="p-4 text-sm text-ink-500">Loading…</p>}>
       <CreateRouter />
     </Suspense>
   );
+  return providerHosted ? <div className="pz-page">{inner}</div> : inner;
 }

@@ -19,6 +19,7 @@ import type {
   SlideItem,
 } from "../ai/providers.js";
 import type { AttributionEntry, GradeSummary } from "./grading.js";
+import { SlideChartRenderer } from "./SlideChartRenderer.js";
 import { SlideMediaFrame } from "./SlideMediaFrame.js";
 import { UnifiedIcon } from "./UnifiedIcon.js";
 
@@ -196,6 +197,17 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
       </button>
     );
   };
+
+  // ================= 0. EDITABLE CHART VISUAL =================
+  if (slide.template === "chart_visual" && slide.chart) {
+    return (
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-4">
+        {renderSectionKicker()}
+        <SlideChartRenderer chart={slide.chart} />
+        {slide.subtitle && <p className={`text-sm leading-relaxed ${mutedText}`}>{slide.subtitle}</p>}
+      </div>
+    );
+  }
 
   // ================= 1. HERO COVER =================
   if (slide.template === "hero_cover") {

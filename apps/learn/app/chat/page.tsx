@@ -71,18 +71,23 @@ export default function ChatPage() {
         <ul className={providerHosted ? "ln-threads" : "space-y-2"}>
           {threads.map((t) => (
             <li key={`${t.schoolId}-${t.customerId}`}>
-              <Link href={`/chat/${encodeURIComponent(t.schoolId)}/${encodeURIComponent(t.customerId)}`} className={`${cardCls} flex min-h-20 items-center gap-3 p-3`}>
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gold/15 text-gold">
-                  <UserRound className="h-6 w-6" aria-hidden />
+              <Link
+                href={`/chat/${encodeURIComponent(t.schoolId)}/${encodeURIComponent(t.customerId)}`}
+                className={providerHosted ? "pv-card pv-card--interactive flex min-h-20 items-center gap-3 p-4" : `${cardCls} flex min-h-20 items-center gap-3 p-3`}
+              >
+                <span className={providerHosted ? "pv-well pv-well--gold" : "flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gold/15 text-gold"}>
+                  <UserRound className="h-5 w-5" aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xl font-bold text-ink">{t.customerName ?? "Someone"}</span>
-                  <span className="block truncate text-base text-ink-500">{t.schoolName}</span>
-                  <span className={`block truncate text-lg ${t.unread ? "font-bold text-ink" : "text-ink-500"}`}>{t.lastMessagePreview}</span>
+                  <span className={providerHosted ? "block truncate text-base font-bold text-ink" : "block truncate text-xl font-bold text-ink"}>{t.customerName ?? "Someone"}</span>
+                  <span className={providerHosted ? "block truncate text-sm text-ink-500" : "block truncate text-base text-ink-500"}>{t.schoolName}</span>
+                  {t.lastMessagePreview && (
+                    <span className={`block truncate ${providerHosted ? "text-sm" : "text-lg"} ${t.unread ? "font-bold text-ink" : "text-ink-500"}`}>{t.lastMessagePreview}</span>
+                  )}
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-1.5">
-                  <span className="text-base text-ink-500">{when(t.lastMessageAt)}</span>
-                  {t.unread && <span className="h-3 w-3 rounded-full bg-gold" aria-label="Unread" />}
+                  <span className={providerHosted ? "text-xs font-semibold text-ink-500" : "text-base text-ink-500"}>{when(t.lastMessageAt)}</span>
+                  {t.unread && <span className="h-2.5 w-2.5 rounded-full bg-gold" aria-label="Unread" />}
                 </span>
               </Link>
             </li>

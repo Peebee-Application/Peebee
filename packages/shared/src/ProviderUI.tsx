@@ -337,3 +337,72 @@ export function AvailabilityToggle({ online, busy, lockedReason, onToggle, class
     <span className={cx("pv-toggle", on && "is-on")} aria-hidden />
   </button>;
 }
+
+/* ---------- Breadcrumbs ---------- */
+export function Breadcrumbs({ items, className }: { items: { label: string; href?: string }[]; className?: string }) {
+  return (
+    <nav aria-label="Breadcrumb" className={cx("pv-breadcrumbs", className)}>
+      {items.map((item, index) => (
+        <span key={`${item.label}-${index}`} className="inline-flex items-center gap-1.5 min-w-0">
+          {index > 0 && <span className="pv-breadcrumbs-sep" aria-hidden>›</span>}
+          {item.href ? <Link href={item.href}>{item.label}</Link> : <span aria-current="page">{item.label}</span>}
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+/* ---------- Contained data table wrapper ---------- */
+export function DataTableWrap({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx("pv-table-wrap", className)}>{children}</div>;
+}
+
+/* ---------- Modal / Sheet dialog ---------- */
+export function Modal({
+  open,
+  onClose,
+  title,
+  children,
+  footer,
+  size = "md",
+  sheetOnMobile = true,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+  size?: "md" | "lg";
+  sheetOnMobile?: boolean;
+}) {
+  const titleId = useId();
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+  return (
+    <div
+      className={cx("pv-backdrop", sheetOnMobile && "pv-backdrop--sheet")}
+      role="presentation"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className={cx("pv-modal", size === "lg" && "pv-modal--lg")}
+      >
+        <div className="pv-modal-head">
+          <h2 id={titleId}>{title}</h2>
+          <IconButton label="Close dialog" onClick={onClose}><X size={18} aria-hidden /></IconButton>
+        </div>
+        <div className="pv-modal-body">{children}</div>
+        {footer && <div className="pv-modal-foot">{footer}</div>}
+      </div>
+    </div>
+  );
+}

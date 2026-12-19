@@ -8,6 +8,7 @@ import Script from "next/script";
 import "@peebee/shared/provider-chrome.css";
 import "./globals.css";
 import "@peebee/shared/provider-zone-content.css";
+import "./rider-provider.css";
 import { AppShell } from "../components/AppShell";
 import { CallOverlay } from "../components/CallOverlay";
 import { JobAvailabilityWatcher } from "../components/JobAvailabilityWatcher";

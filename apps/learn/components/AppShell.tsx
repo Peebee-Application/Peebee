@@ -6,8 +6,8 @@ import { MODULE_ROUTES } from "../lib/module-routes";
 import { useModules } from "../lib/modules";
 
 import { exitPracticeMode, isUserVerified } from "@peebee/shared";
-import { PracticeModeFrame, usePracticeModeActive } from "@peebee/shared/practice-ui";
-import { FlaskConical } from "lucide-react";
+import { PracticeModeFrame } from "@peebee/shared/practice-ui";
+import { UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -79,7 +79,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const moduleOn = useModules();
   const router = useRouter();
   const { user, ready } = useLearnAuth();
-  const isPracticeActive = usePracticeModeActive();
+  const isAccountActive = ["/account", "/earnings", "/practice", "/streams", "/screens", "/pro"].some((p) => pathname.startsWith(p));
   const isPublic = PUBLIC_PAGES.includes(pathname);
   const isUngated = UNGATED_PAGES.includes(pathname);
   const isPublicBrowse = isPublicLearnPath(pathname);
@@ -191,11 +191,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               </div>
             </Link>
             <Link
-              href="/practice"
-              className={`customer-header-toggle flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${isPracticeActive ? "ring-2 ring-current" : ""}`}
+              href="/account"
+              aria-current={isAccountActive ? "page" : undefined}
+              className={`customer-header-toggle flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${isAccountActive ? "ring-2 ring-gold" : ""}`}
             >
-              <FlaskConical className="h-3.5 w-3.5" aria-hidden />
-              <span>{isPracticeActive ? "Sandbox on" : "Sandbox"}</span>
+              <UserRound className="h-3.5 w-3.5" aria-hidden />
+              <span>Account</span>
             </Link>
           </div>
         </header>} />

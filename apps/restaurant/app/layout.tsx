@@ -10,6 +10,7 @@ import Script from "next/script";
 import "./globals.css";
 // Inside Peebee Provider, Food's screens follow the Provider design (Roboto, cream canvas, field-box fields, page kit).
 import "@peebee/shared/provider-zone-content.css";
+import "./restaurant-provider.css";
 import "@peebee/shared/colour-scenes.css";
 import { AppShell } from "../components/AppShell";
 import { CallOverlay } from "../components/CallOverlay";
