@@ -112,10 +112,10 @@ export function SpotlightCard({ item, isMuted, practice, carouselIdx, topInset, 
         {/* Carousel controls */}
         {item.type === "carousel" && carouselList.length > 1 && (
           <>
-            <button type="button" onClick={() => props.onCarouselNav("prev", carouselList.length)} aria-label="Previous image" className="absolute left-3 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/25 text-white/90 backdrop-blur-md">
+            <button type="button" onClick={() => onCarouselNav("prev", carouselList.length)} aria-label="Previous image" className="absolute left-3 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/25 text-white/90 backdrop-blur-md">
               <ChevronLeft className="h-5 w-5" aria-hidden />
             </button>
-            <button type="button" onClick={() => props.onCarouselNav("next", carouselList.length)} aria-label="Next image" className="absolute right-[72px] top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/25 text-white/90 backdrop-blur-md">
+            <button type="button" onClick={() => onCarouselNav("next", carouselList.length)} aria-label="Next image" className="absolute right-[72px] top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/25 text-white/90 backdrop-blur-md">
               <ChevronRight className="h-5 w-5" aria-hidden />
             </button>
           </>
