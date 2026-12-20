@@ -11,7 +11,7 @@ import { useAuth } from "../../lib/auth-context";
 import { useSpecialCarServices } from "../../lib/special-car";
 import { useTaxipress } from "../../lib/taxipress";
 import { useHireAvailability } from "../../lib/home-menu";
-import { homeSuggestions, parseHomePreferences, type HomePreferences, type HomeSuggestion } from "../../lib/personalized-home";
+import { homeHeroImage, homeSuggestions, parseHomePreferences, type HomePreferences, type HomeSuggestion } from "../../lib/personalized-home";
 import { HomePreferences as HomePreferencesSheet } from "./HomePreferences";
 import { HomeClock } from "./HomeClock";
 import { homeFont } from "./home-font";
@@ -25,27 +25,21 @@ const SERVICES = [
   { id: "work", label: "Work", href: "/services", module: "hive", Icon: BriefcaseBusiness },
 ] as const;
 
-function HomeWatermark() {
-  return (
-    <svg className="ph-deck-mark" viewBox="0 0 1260 1260" aria-hidden="true" fill="none">
-      <path stroke="currentColor" strokeWidth="88" strokeLinecap="round" strokeLinejoin="round" d="M458,92 C900,60 1160,350 1160,655 C1160,955 900,1168 600,1168 C300,1168 105,950 105,700 C105,430 320,218 580,218 C760,218 910,320 975,470" />
-      <path stroke="currentColor" strokeWidth="80" strokeLinecap="round" strokeLinejoin="round" d="M570,352 C690,345 790,410 842,492" />
-      <path fill="currentColor" d="M305,680 C305,540 410,435 550,435 C690,435 790,540 790,670 C790,780 720,850 600,885 C500,915 435,990 435,1060 C435,1100 465,1118 500,1124 L420,1160 L342,1050 C320,980 305,850 305,680 Z" />
-      <circle cx="549" cy="671" r="131" fill="currentColor" opacity="0.45" />
-    </svg>
-  );
-}
-
-function SuggestionCard({ suggestion, index, count, onSwitch, onOptions }: {
-  suggestion: HomeSuggestion;
+function SuggestionCard({ deck, index, onSwitch, onOptions }: {
+  deck: HomeSuggestion[];
   index: number;
-  count: number;
   onSwitch: (step: number) => void;
   onOptions: () => void;
 }) {
   const start = useRef<{ x: number; y: number } | null>(null);
-  const service = SERVICES.find(s => s.id === suggestion.interest)!;
-  const Icon = service.Icon;
+  const count = deck.length;
+  const suggestion = deck[index]!;
+  const behind = [1, 2].filter(depth => depth < count);
+  const [direction, setDirection] = useState(1);
+  function advance(step: number) {
+    setDirection(step);
+    onSwitch(step);
+  }
   return (
     <section className="ph-deck" aria-label="Suggested next move" data-stacked={count > 1}
       onTouchStart={e => {
@@ -60,32 +54,32 @@ function SuggestionCard({ suggestion, index, count, onSwitch, onOptions }: {
         const touch = e.changedTouches[0];
         const dx = touch.clientX - from.x;
         if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(touch.clientY - from.y) * 1.5)
-          onSwitch(dx < 0 ? 1 : -1);
+          advance(dx < 0 ? 1 : -1);
       }}
       onKeyDown={e => {
         if (count > 1 && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
           e.preventDefault();
-          onSwitch(e.key === "ArrowLeft" ? -1 : 1);
+          advance(e.key === "ArrowLeft" ? -1 : 1);
         }
       }}>
-      <article className="ph-deck-face" aria-label={`Suggestion ${index + 1} of ${count}`} data-band={index % 2 === 1}>
-        <HomeWatermark />
-        <div className="ph-deck-head">
-          <Icon size={21} aria-hidden />
-          <strong>{service.label}</strong>
-          <span>{index + 1} / {count}</span>
-          <button type="button" aria-label="Suggestion preferences" onClick={onOptions}><MoreHorizontal size={22} aria-hidden /></button>
-        </div>
-        <div className="ph-deck-copy" aria-live="polite" aria-atomic="true">
-          <h2 key={suggestion.id}>{suggestion.title}</h2>
-          <p key={suggestion.detail}>{suggestion.detail}</p>
-          <small key={suggestion.reason}>{suggestion.reason}</small>
-        </div>
-        <Link className="ph-deck-action" href={suggestion.href}>
-          {suggestion.action}<ChevronRight size={20} aria-hidden />
-        </Link>
-      </article>
-      {count > 1 && <button type="button" className="ph-deck-switch" aria-label="Swipe to switch or tap for the next suggestion" onClick={() => onSwitch(1)}>Swipe to switch</button>}
+      <div className="ph-stack" data-layers={behind.length} data-direction={direction}>
+        {behind.map(depth => {
+          const next = deck[(index + depth) % count]!;
+          return <div key={depth} className="ph-stack-back" data-depth={depth} aria-hidden="true"
+            style={{ backgroundImage: `url("${homeHeroImage(next.image)}")` }} />;
+        })}
+        <article key={suggestion.id} aria-label={`Suggestion ${index + 1} of ${count}`}
+          className={`ph-hero ${homeHeroImage(suggestion.image).startsWith("/home-hero/") ? "ph-hero--photographic" : ""}`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={homeHeroImage(suggestion.image)} alt="" fetchPriority="high" />
+          <div className="ph-hero-shade" />
+          <button type="button" aria-label="Suggestion preferences" className="ph-hero-options" onClick={onOptions}><MoreHorizontal size={26} aria-hidden /></button>
+          <div className="ph-hero-copy"><h2>{suggestion.title}</h2><p className="ph-hero-detail">{suggestion.detail}</p><p className="ph-hero-reason">{suggestion.reason}</p></div>
+          <Link className="ph-primary" href={suggestion.href}>{suggestion.action}</Link>
+        </article>
+      </div>
+      <span className="sr-only" aria-live="polite">{suggestion.title}, {index + 1} of {count}</span>
+      {count > 1 && <button type="button" className="ph-deck-switch" aria-label="Swipe to switch or tap for the next suggestion" onClick={() => advance(1)}>Swipe to switch</button>}
     </section>
   );
 }
@@ -159,7 +153,7 @@ export function PersonalizedHome({ settings, config, urgent, children }: { setti
     <HomeClock rules={rules} name={user?.name?.trim().split(/\s+/)[0]} />
     {urgent}
     <HomeSearch available={available}/>
-    {!now ? <div className="ph-skeleton ph-hero-skeleton" aria-label="Loading suggestions" /> : suggestion ? <SuggestionCard suggestion={suggestion} index={index} count={deck.length} onSwitch={step => setSelectedId(deck[(index + step + deck.length) % deck.length].id)} onOptions={() => setSheet(true)} /> : <section className="ph-empty"><BookOpen size={36} aria-hidden /><h2>Make today your own</h2><button type="button" className="ph-secondary" onClick={() => setSheet(true)}>Your preferences</button></section>}
+    {!now ? <div className="ph-skeleton ph-hero-skeleton" aria-label="Loading suggestions" /> : suggestion ? <SuggestionCard deck={deck} index={index} onSwitch={step => setSelectedId(deck[(index + step + deck.length) % deck.length].id)} onOptions={() => setSheet(true)} /> : <section className="ph-empty"><BookOpen size={36} aria-hidden /><h2>Make today your own</h2><button type="button" className="ph-secondary" onClick={() => setSheet(true)}>Your preferences</button></section>}
     {now && user && preferencesReady && rules.rideSuggestions && available.some(s=>s.id==="boda"||s.id==="car") &&
       <RepeatRide key={key} scope={key+":ride"} now={now} history={history} rules={rules} personalize={preferences.enabled} />}
     {contextError && rules.historyEnabled && preferences.enabled && <div className="ph-context-error"><CloudOff size={20} aria-hidden /><span>Personal suggestions couldn’t load.</span><button type="button" onClick={() => { setLoading(true); setReload(v => v + 1); }}>Try again</button></div>}
