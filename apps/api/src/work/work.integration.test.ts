@@ -916,6 +916,9 @@ test("work: suspension — straight away if admin chooses, or after enough flags
   assert.match(String(row.status_note), /Under review/);
   assert.equal((await call(`/admin/providers/${pro.providerId}/reinstate`, { token: admin, body: { note: "Cleared" } })).status, 200);
   assert.equal(await status(), "approved");
+  // Reinstatement restores eligibility, not consent to take new work.
+  assert.equal((await call(`/provider/jobs/${next}/accept`, { token: pro.token, body: {} })).json.error, "provider_offline");
+  assert.equal((await call("/provider/me", { method: "PUT", token: pro.token, body: { online: true, ...KAMPALA } })).status, 200);
 
   // With the action set to "suspend", a single flagged cancellation suspends straight away.
   await setWorkSettings({ onsiteSuspendAfterFlags: 0, onsiteAction: "suspend" });
