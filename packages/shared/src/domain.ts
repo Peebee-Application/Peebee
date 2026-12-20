@@ -947,6 +947,9 @@ export type DeliverySettings = {
   voiceNoteMaxSeconds: number;
   /** Customer GET deadline; optional while an older API is still deployed. */
   clientReadTimeoutSeconds?: number;
+  /** Whether customers may delete their own account, and the wallet balance (UGX) above which it is refused. Optional while an older API is deployed. */
+  accountDeletionEnabled?: boolean;
+  accountDeletionMaxWalletBalance?: number;
   /** Floor a rider's own withdrawal always leaves behind in their wallet
    * (UGX) when enabled — doesn't apply to closing the account, which pays
    * out everything. See POST /riders/me/wallet/withdraw. */

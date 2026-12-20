@@ -9,6 +9,7 @@ import { ChangePasswordPanel } from "../../components/ChangePasswordPanel";
 import { LanguageSettings } from "../../components/LanguageSettings";
 import { MatchingPreference } from "../../components/MatchingPreference";
 import { NotificationSettings } from "../../components/NotificationSettings";
+import { DeleteAccountPanel } from "../../components/DeleteAccountPanel";
 import { PracticeModeCard } from "../../components/PracticeMode";
 
 export default function SettingsPage() {
@@ -26,6 +27,12 @@ export default function SettingsPage() {
         <ChevronRight className="h-4 w-4 shrink-0 text-ink-500/60" strokeWidth={1.75} aria-hidden />
       </Link>
       <ChangePasswordPanel />
+      <DeleteAccountPanel />
+      <p className="flex justify-center gap-4 pb-2 text-xs text-ink-500">
+        <a href="https://peebee.online/privacy" target="_blank" rel="noopener noreferrer" className="underline">Privacy policy</a>
+        <a href="https://peebee.online/terms" target="_blank" rel="noopener noreferrer" className="underline">Terms</a>
+        <a href="https://peebee.online/delete-account" target="_blank" rel="noopener noreferrer" className="underline">Delete account help</a>
+      </p>
     </div>
   );
 }

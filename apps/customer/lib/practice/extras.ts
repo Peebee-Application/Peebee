@@ -83,6 +83,8 @@ export function createExtraSimulation() {
     }
     if (path === "/v1/users/me/profile") { const user = JSON.parse(window.localStorage.getItem("peebee_customer_user")!); user.name = String(body.name ?? user.name); window.localStorage.setItem("peebee_customer_user", JSON.stringify(user)); return json({ name: user.name }); }
     if (path === "/v1/users/me/profile-photo") return json({ hasProfilePhoto: method !== "DELETE" });
+    if (path === "/v1/users/me/deletion") return json({ enabled: true, blocker: null });
+    if (path === "/v1/users/me/delete") return json({ deleted: true });
     if (path === "/v1/food/signature-dishes") {
       const type = url.searchParams.get("type") ?? "restaurant";
       const dishes = PRACTICE_FOOD_RESTAURANTS.filter((restaurant) => (restaurant.business_type ?? "restaurant") === type).flatMap((restaurant) =>
