@@ -69,6 +69,23 @@ function practiceDistanceKm(lat1: number, lng1: number, lat2: number, lng2: numb
   if (![lat1, lng1, lat2, lng2].every(Number.isFinite)) return 0;
   return 6371 * 2 * Math.asin(Math.sqrt(Math.sin(((lat2 - lat1) * Math.PI) / 360) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(((lng2 - lng1) * Math.PI) / 360) ** 2));
 }
+function sampleParcelQuote(lat: number, lng: number, toLat: number, toLng: number) {
+  const distanceKm = practiceDistanceKm(lat, lng, toLat, toLng);
+  const boda = { distanceKm, fee: practiceDeliveryFee(lat, lng, toLat, toLng) };
+  if (distanceKm < 25) return { boda, relay: null };
+  const station = { name: "Practice Entebbe Station", address: "Entebbe" };
+  const meet = { id: "practice-parcel-meet", name: "Practice Kitoro Stage", distanceKm: 2.5, isStation: false };
+  return { boda, relay: {
+    planKey: "practice-parcel-relay-v1", routeName: "Practice Kampala–Entebbe", direction: "Practice relay",
+    total: 18_000, collectTotal: 14_000, station, dropMode: "station" as const, choiceAtOrder: true, meetStages: [meet],
+    legs: [
+      { leg: 1 as const, kind: "boda" as const, fromName: "Practice pickup", toName: "Practice loading stage", distanceKm: 4, fee: 5500 },
+      { leg: 2 as const, kind: "matatu" as const, fromName: "Practice loading stage", toName: station.name, distanceKm: 26, fee: 8500 },
+      { leg: 3 as const, kind: "boda" as const, fromName: station.name, toName: "Practice destination", distanceKm: 3.8, fee: 4000 },
+    ],
+  } };
+}
+
 /** A boda delivery fee from the shop to the customer; a shop in Kampala means the long way (relay). */
 function practiceDeliveryFee(fromLat: number | null, fromLng: number | null, toLat: number, toLng: number) {
   if (fromLat == null || fromLng == null) return 5_000;
@@ -353,6 +370,9 @@ type PracticeState = {
   riderIdx?: number;
   pickupArea?: string | null;
   listTitle?: string;
+  parcelDraftKey?: string;
+  parcelRequest?: string;
+  parcelRelay?: import("./relay.js").OrderRelay | null;
   stageTimes?: Record<string, number>;
   rating?: OrderRating | null;
   chatMessages?: ChatMessage[];
@@ -638,7 +658,7 @@ function deliveryChat(state: PracticeState): ChatMessage[] {
 const STAGES = ["Create", "Match", "Fund", "Shop", "Deliver", "Arrived", "Handover", "Settle"];
 
 function orderDetail(state: PracticeState) {
-  return { ...orderDetailBase(state), ...((state.stops ?? []).length ? { rideStops: practiceStops(state) } : {}), ...(state.fareOffer != null ? { fareOffer: practiceOfferSummary(state) } : {}) };
+  return { ...orderDetailBase(state), ...(state.orderType === "parcel" && !state.isRide && state.parcelRelay ? { relay: state.parcelRelay } : {}), ...((state.stops ?? []).length ? { rideStops: practiceStops(state) } : {}), ...(state.fareOffer != null ? { fareOffer: practiceOfferSummary(state) } : {}) };
 }
 
 function orderDetailBase(state: PracticeState) {
@@ -912,7 +932,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const coordinates = ["pickupLat", "pickupLng", "destinationLat", "destinationLng"].map((key) => query.has(key) ? Number(query.get(key)) : NaN);
     if (!coordinates.every(Number.isFinite)) return practiceError("Choose the parcel pickup and delivery locations first.");
     const [lat, lng, toLat, toLng] = coordinates;
-    return jsonResponse({ relay: null, boda: { distanceKm: practiceDistanceKm(lat, lng, toLat, toLng), fee: practiceDeliveryFee(lat, lng, toLat, toLng) } });
+    return jsonResponse(sampleParcelQuote(lat, lng, toLat, toLng));
   }
 
   if (role === "customer" && path.startsWith("/v1/guest/")) return practiceGuestRequest(path, method, body);
@@ -1216,15 +1236,44 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
   if (method === "POST" && path === "/v1/lists") {
     const rawItems = Array.isArray(body.items) ? body.items as Array<Record<string, unknown>> : [];
     const items = rawItems.length > 0 ? rawItems.map((item, index) => ({ id: `practice-item-${index + 1}`, name: String(item.name ?? `Item ${index + 1}`), quantity: Number(item.quantity ?? 1), unitPrice: Number(item.unitCost ?? 0), note: typeof item.note === "string" ? item.note : null })) : DEFAULT_ITEMS;
-    save({ items, listTitle: String(body.title ?? "Shopping list") });
+    if (typeof body.parcelDraftKey === "string") {
+      if (state.parcelDraftKey !== body.parcelDraftKey) save({ items: rawItems.length ? items : [], parcelDraftKey: body.parcelDraftKey, listTitle: "Parcel delivery" });
+    } else {
+      save({ items, parcelDraftKey: undefined, listTitle: String(body.title ?? "Shopping list") });
+    }
     return jsonResponse({ id: PRACTICE_LIST_ID, listId: PRACTICE_LIST_ID, title: String(body.title ?? "Practice shopping list"), status: "draft", itemCount: items.length, createdAt: nowIso(), nextPath: `/orders/lists/${PRACTICE_LIST_ID}` });
   }
   if (method === "POST" && path === "/v1/orders") {
     const type = body.type === "parcel" ? "parcel" : "shopping";
     const estimated = Number(body.estimatedTotal ?? 30_000);
-    const deliveryFee = type === "parcel" ? roundFare(estimated, 3_000) : 5_000;
+    let deliveryFee = type === "parcel" ? roundFare(estimated, 3_000) : 5_000;
     const coordinate = (value: unknown) => value != null && Number.isFinite(Number(value)) ? Number(value) : null;
-    save({ hasOrder: true, riderClaimed: false, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, vendor: null, carCategoryId: null, demoCarRiderId: null, stage: "Create", orderType: type, isRide: body.isRide === true, paymentRail: body.paymentRail === "float" ? "float" : "escrow", total: type === "shopping" ? estimated + deliveryFee : deliveryFee, deliveryFee, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), pickupArea: body.pickupArea == null ? null : String(body.pickupArea), pickupAddress: body.pickupAddress == null ? null : String(body.pickupAddress), pickupLat: coordinate(body.pickupLat), pickupLng: coordinate(body.pickupLng), destinationLat: coordinate(body.destinationLat), destinationLng: coordinate(body.destinationLng), items: type === "parcel" ? [] : state.items, merchantPaymentStatus: "none", autoAdvanceAt: null });
+    const review = type === "parcel" && !body.isRide ? body.parcelReview as { amount: number; relayPlanKey?: string; lastMile?: string } | undefined : undefined;
+    const parcelRequest = review ? JSON.stringify([state.parcelDraftKey, body]) : undefined;
+    if (parcelRequest && state.parcelRequest === parcelRequest && state.hasOrder) return jsonResponse({ order: orderFor(state) });
+    let parcelRelay: PracticeState["parcelRelay"] = null;
+    if (review) {
+      const lat = coordinate(body.pickupLat), lng = coordinate(body.pickupLng);
+      const toLat = coordinate(body.destinationLat), toLng = coordinate(body.destinationLng);
+      const quote = lat == null || lng == null || toLat == null || toLng == null ? null : sampleParcelQuote(lat, lng, toLat, toLng);
+      const relay = body.deliveryMode === "relay" ? quote?.relay : null;
+      const meet = review.lastMile === "meet" ? relay?.meetStages.find(s => s.id === body.relayMeetStageId) : null;
+      const collect = review.lastMile === "collect" || !!meet;
+      deliveryFee = relay ? (collect ? relay.collectTotal : relay.total) : quote?.boda.fee ?? deliveryFee;
+      if (review.amount !== deliveryFee || (body.deliveryMode === "relay" && (!relay || review.relayPlanKey !== relay.planKey || (review.lastMile === "meet" && !meet)))) {
+        return jsonResponse({ error: "parcel_quote_changed", message: "Review the latest practice parcel price and route." }, 409);
+      }
+      if (relay) parcelRelay = {
+        routeName: relay.routeName, direction: relay.direction, dropMode: "station", lastMile: collect ? "collect" : "door",
+        station: { ...relay.station, lat: null, lng: null, phone: null },
+        meetStage: meet ? { name: meet.name, lat: null, lng: null } : null,
+        legs: relay.legs.filter(l => !collect || l.leg < 3).map(l => ({
+          ...l, toName: l.leg === 2 && meet ? meet.name : l.toName, id: `practice-parcel-leg-${l.leg}`,
+          fromLat: null, fromLng: null, toLat: null, toLng: null, status: "waiting", providerName: null, vehiclePlate: null, startedAt: null, handedOverAt: null,
+        })),
+      };
+    }
+    save({ hasOrder: true, riderClaimed: false, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, vendor: null, carCategoryId: null, demoCarRiderId: null, stage: "Create", orderType: type, isRide: body.isRide === true, paymentRail: body.paymentRail === "float" ? "float" : "escrow", total: type === "shopping" ? estimated + deliveryFee : deliveryFee, deliveryFee, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), pickupArea: body.pickupArea == null ? null : String(body.pickupArea), pickupAddress: body.pickupAddress == null ? null : String(body.pickupAddress), pickupLat: coordinate(body.pickupLat), pickupLng: coordinate(body.pickupLng), destinationLat: coordinate(body.destinationLat), destinationLng: coordinate(body.destinationLng), items: type === "parcel" && !review ? [] : state.items, parcelRequest, parcelRelay, merchantPaymentStatus: "none", autoAdvanceAt: null });
     return jsonResponse({ order: orderFor(state) });
   }
   if (role === "customer" && method === "POST" && path === "/v1/marketplace/checkout") {

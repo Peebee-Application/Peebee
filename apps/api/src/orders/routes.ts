@@ -93,7 +93,8 @@ import { stepSandboxRelay } from "../relay/sandbox-demo.js";
 import { isSubscriptionCurrent } from "../riders/subscription.js";
 import { guestStageHook } from "../guest/notify.js";
 import { isGuestOrder, guestReturnUrl } from "../guest/service.js";
-import { insertRelayLegs, planRelay, relayChargeFor, resolveLastMile, type RelayLastMile, type RelayMeet, relayAwaitingCollection, relayBlocksFinalSteps, relayPaysBeforeRider, relayView, settleRelayPayouts, type RelayPlan } from "../relay/service.js";
+import { getRelaySettings } from "../relay/settings.js";
+import { insertRelayLegs, parcelPlanKey, planRelay, relayChargeFor, relayLegStatements, resolveLastMile, type RelayLastMile, type RelayMeet, relayAwaitingCollection, relayBlocksFinalSteps, relayPaysBeforeRider, relayView, settleRelayPayouts, type RelayPlan } from "../relay/service.js";
 import {
   activateMerchantAllocationsForFundedOrder,
   refundUnusedOrderPrincipal,
@@ -235,6 +236,7 @@ orderRoutes.use("*", async (c, next) => {
 // ---------------------------------------------------------------------------
 
 const createListSchema = z.object({
+  parcelDraftKey: z.string().uuid().optional(),
   title: z.string().min(1).max(120).optional(),
   items: z
     .array(
@@ -253,6 +255,27 @@ orderRoutes.post("/lists", async (c) => {
   const parsed = createListSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
 
+  if (parsed.data.parcelDraftKey) {
+    const environment = await getPlatformEnvironment();
+    const listId = `list_${parsed.data.parcelDraftKey.replaceAll("-", "")}`;
+    const note = parsed.data.items[0]?.note?.trim() || null;
+    const title = "Parcel delivery";
+    await executeBatch([
+      { sql: "INSERT INTO lists (id, customer_id, title, status, environment) VALUES (?, ?, ?, 'draft', ?) ON CONFLICT(id) DO NOTHING", args: [listId, user.sub, title, environment] },
+      {
+        sql: `INSERT INTO list_items (id,list_id,name,quantity,note)
+              SELECT ?,id,'Parcel',1,? FROM lists WHERE id=? AND customer_id=? AND environment=? AND title=? AND status='draft'
+              ON CONFLICT(id) DO NOTHING`,
+        args: [`item_${parsed.data.parcelDraftKey.replaceAll("-", "")}`, note, listId, user.sub, environment, title],
+      },
+    ]);
+    const row = (await db.execute({
+      sql: `SELECT l.created_at,i.note FROM lists l LEFT JOIN list_items i ON i.list_id=l.id
+            WHERE l.id=? AND l.customer_id=? AND l.environment=? AND l.title=?`, args: [listId,user.sub,environment,title],
+    })).rows[0];
+    if (!row || (row.note ?? null) !== note) return c.json({ error: "parcel_draft_conflict", message: "This parcel draft has different details." }, 409);
+    return c.json({ id: listId, listId, title, status: "draft", itemCount: 1, createdAt: row.created_at, nextPath: `/orders/${listId}/create` }, 201);
+  }
   const listId = newId("list");
   const title = parsed.data.title?.trim() || "New shopping list";
   await db.execute({
@@ -384,6 +407,11 @@ const createOrderSchema = z.object({
   relayMeetStageId: z.string().max(80).optional(),
   /** A long goods parcel: by matatu relay (the default when one is offered) or one boda all the way. */
   deliveryMode: z.enum(["rider", "relay"]).optional(),
+  parcelReview: z.object({
+    amount: z.number().int().positive(),
+    relayPlanKey: z.string().max(80).optional(),
+    lastMile: z.enum(["door", "collect", "meet", "pending"]).optional(),
+  }).optional(),
 });
 
 orderRoutes.post("/orders", async (c) => {
@@ -533,6 +561,19 @@ export async function createOrderFromInput(
         estimatedTotal = relayChargeFor(relayPlan, relayLastMile);
       }
     }
+    if (!isRide && d.parcelReview) {
+      const review = d.parcelReview;
+      const actualMode = relayPlan ? "relay" : "rider";
+      const actualLastMile = relayMeet ? "meet" : relayLastMile;
+      const reviewedMeet = review.lastMile !== "meet" || (relayMeet != null && relayMeet.id === d.relayMeetStageId);
+      const planMatches = !relayPlan || (
+        review.lastMile === actualLastMile && reviewedMeet &&
+        review.relayPlanKey === await parcelPlanKey(relayPlan, (await getRelaySettings()).lastMileChoice === "order")
+      );
+      if (d.deliveryMode !== actualMode || review.amount !== estimatedTotal || !planMatches) {
+        return c.json({ error: "parcel_quote_changed", message: "The parcel price or route changed. Review the latest quote and confirm again." }, 409);
+      }
+    }
     if (isRide && extras && stops.length > 0) {
       // Multi-stop: the distance runs through every stop, plus a flat fee per stop.
       const engineCfg = await getPricingConfig();
@@ -653,7 +694,14 @@ export async function createOrderFromInput(
   let createdOrder: { rowsAffected: number };
   try {
     if (requestOrderId) {
-      const changes = await executeBatch([creation, requireChangedRow, { sql: "INSERT INTO order_events(id,order_id,stage,note,actor_id) VALUES(?,?,'Create','Order created',?)", args: [`create-request:${requestOrderId}:${fingerprint}`,orderId,user.sub] }]);
+      const reviewedParcel = d.type === "parcel" && !isRide && d.parcelReview != null;
+      const reviewedLegs = reviewedParcel && relayPlan ? await relayLegStatements(orderId, relayPlan, relayLastMile, relayMeet) : [];
+      const changes = await executeBatch([
+        creation, requireChangedRow,
+        { sql: "INSERT INTO order_events(id,order_id,stage,note,actor_id) VALUES(?,?,'Create','Order created',?)", args: [`create-request:${requestOrderId}:${fingerprint}`,orderId,user.sub] },
+        ...reviewedLegs,
+        ...(reviewedParcel ? [{ sql: "UPDATE lists SET status='active', updated_at=datetime('now') WHERE id=?", args: [d.listId] }] : []),
+      ]);
       createdOrder = { rowsAffected: changes[0] };
     } else createdOrder = await db.execute(creation);
   } catch (error) {
@@ -674,7 +722,7 @@ export async function createOrderFromInput(
   if (!requestOrderId) await logEvent(orderId, initialStage, car?.deferredMatching ? "Scheduled service order created" : "Order created", user.sub);
   await saveFareBreakdown(orderId, fareBreakdown);
   if (relayPlan) {
-    await insertRelayLegs(orderId, relayPlan, relayLastMile, relayMeet);
+    if (!requestOrderId || !d.parcelReview) await insertRelayLegs(orderId, relayPlan, relayLastMile, relayMeet);
     await logEvent(
       orderId,
       "Create",

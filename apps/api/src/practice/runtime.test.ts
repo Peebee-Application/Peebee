@@ -601,3 +601,31 @@ test("list purchase practice keeps merchant money pending until receipt without 
  assert.equal((await post('/orders/practice-order/handover',{pin:'2468'})).status,200);
  const received=await read('/rider/orders/practice-order/merchant-purchases');assert.equal(received.purchases[0].purchase_status,'released');assert.equal(received.purchases[0].status,'available');
 });
+
+test("Practice parcel offers a relay, validates the chosen option and retains the reviewed meet point", async () => {
+  installStorage();
+  const fetcher = createPracticeFetch("customer", (async () => { throw Error("No live parcel requests"); }) as typeof fetch);
+  startPracticeMode("customer");
+  const coords = { pickupLat: 0.33, pickupLng: 32.59, destinationLat: 0.06, destinationLng: 32.47 };
+  const params = new URLSearchParams(Object.entries(coords).map(([k,v]) => [k, String(v)]));
+  const get = (path: string) => fetcher(`https://api.test/v1${path}`);
+  const post = (path: string, body: object) => fetcher(`https://api.test/v1${path}`, { method: "POST", body: JSON.stringify(body) });
+  const { relay, boda } = await (await get(`/relay/quote?${params}`)).json();
+  assert.equal(relay.total, 18_000);
+  assert.equal(relay.collectTotal, 14_000);
+  assert.equal(boda.fee, 18_000);
+  const draft = { parcelDraftKey: "synthetic-parcel", items: [{ name: "Parcel", note: "Sample books" }] };
+  const { listId } = await (await post("/lists", draft)).json();
+  const input = { listId, type: "parcel", ...coords, destinationAddress: "Practice Garden", deliveryMode: "relay", relayLastMile: "meet", relayMeetStageId: relay.meetStages[0].id };
+  const review = { amount: 14_000, relayPlanKey: relay.planKey, lastMile: "meet" };
+  assert.equal((await post("/orders", { ...input, parcelReview: { ...review, amount: 12_000 } })).status, 409);
+  const started = (await (await post("/orders", { ...input, parcelReview: review })).json()).order;
+  const again = (await (await post("/orders", { ...input, parcelReview: review })).json()).order;
+  assert.deepEqual(again, started);
+  assert.equal(started.estimated_total, 14_000);
+  const detail = await (await get(`/orders/${started.id}`)).json();
+  assert.equal(detail.order.destination_address, "Practice Garden");
+  assert.equal(detail.items[0].note, "Sample books");
+  assert.equal(detail.relay.meetStage.name, relay.meetStages[0].name);
+  assert.equal(detail.relay.legs.length, 2);
+});

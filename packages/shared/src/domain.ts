@@ -2482,6 +2482,7 @@ export type PaymentProviderInfo = {
 };
 
 export type CreateListBody = {
+  parcelDraftKey?: string;
   title?: string;
   items?: Array<{ name: string; quantity?: number; unitCost?: number; note?: string }>;
 };

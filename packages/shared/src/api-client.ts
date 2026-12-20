@@ -784,8 +784,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       deliveryMode?: "rider" | "relay";
       /** With relayLastMile "meet": the stage where the customer meets the matatu. */
       relayMeetStageId?: string;
-    }) {
-      return request<{ order: OrderRow }>("/v1/orders", { method: "POST", body: JSON.stringify(input) });
+      parcelReview?: { amount: number; relayPlanKey?: string; lastMile?: "door" | "collect" | "meet" | "pending" };
+    }, requestKey?: string) {
+      return request<{ order: OrderRow }>("/v1/orders", { method: "POST", body: JSON.stringify(input), ...(requestKey ? { headers: { "Idempotency-Key": requestKey } } : {}) });
     },
     async getActiveOrder() {
       return request<{

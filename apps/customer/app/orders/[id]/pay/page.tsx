@@ -226,7 +226,9 @@ function OrderPaymentPage({ id }: { id: string }) {
   // The final pay step is the bottom nav's gold right capsule (both themes),
   // wired to the same pay() with the same disabled rules.
   // Pay step: nav Back returns to the order.
-  useRegisterNavBack(true, () => goBackOr(router, afterPay(id, ticketId.current)));
+  const isGoodsParcel = detail?.order.type === "parcel" && !isRide && !ticketId.current;
+  const parcelDescription = isGoodsParcel ? detail?.items.find(item => item.name === "Parcel")?.note : null;
+  useRegisterNavBack(true, () => isGoodsParcel ? router.replace(`/orders/${id}`) : goBackOr(router, afterPay(id, ticketId.current)));
   useRegisterNavPrimaryAction({
     tone: "gold",
     confirmation: !waitingForRider,
@@ -240,6 +242,15 @@ function OrderPaymentPage({ id }: { id: string }) {
 
   return (
     <PaymentScreen>
+      {detail && isGoodsParcel && (
+        <section className="rounded-xl border border-[var(--border-faint)] p-3 text-sm text-ink" aria-label="Parcel delivery details">
+          <p className="font-bold">{detail.relay ? "Relay parcel" : "Direct parcel"}</p>
+          {parcelDescription && <p>{parcelDescription}</p>}
+          <p>Pickup: {detail.order.pickup_address || detail.order.pickup_area || "Not specified"}</p>
+          <p>Deliver to: {detail.order.destination_address || detail.order.destination_area || "Not specified"}</p>
+          {detail.relay?.meetStage ? <p>Meet at: {detail.relay.meetStage.name}</p> : detail.relay?.station && detail.relay.lastMile !== "door" ? <p>Station: {detail.relay.station.name}</p> : null}
+        </section>
+      )}
       {detail && !detail.order.rider_id && payFirst && (
         <p className="rounded-xl bg-gold/10 p-3 text-sm leading-6 text-ink">{detail.order.is_ride ? "Pay now. Your money is held safely, and the first rider to take your ride heads to you. If nobody does, you are refunded." : "Pay now. We\u2019ll assign your riders and matatu for same-day delivery."}</p>
       )}

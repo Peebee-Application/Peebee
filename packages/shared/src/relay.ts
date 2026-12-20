@@ -8,6 +8,8 @@ export type RelayDropMode = "stage" | "station";
 export type RelayLastMile = "door" | "collect" | "pending";
 
 export type RelayQuote = {
+  /** Revision of the parcel itinerary reviewed before checkout. */
+  planKey?: string;
   /** The route's full name (older clients); show `direction` instead. */
   routeName: string;
   /** This trip's way along the route, written like a ticket: "KLA - EBB" or "EBB - KLA". */
