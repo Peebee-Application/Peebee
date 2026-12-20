@@ -3,7 +3,7 @@
 import { roundFare } from "@peebee/shared";
 import type { CarCategory } from "@peebee/shared";
 import { Minus, Phone, Plus } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 
 /** What a Luxury or Ambulance category costs for a trip, matching the server: distance × rate (never below the minimum), plus hours of hire for Luxury. */
@@ -33,13 +33,18 @@ type Props = {
   /** The Now / Later choice, for Luxury only. */
   schedule: React.ReactNode;
   later: boolean;
+  vipNearby?: number | "failed" | null;
+  retryVipNearby?: () => void;
+  canScheduleVip?: boolean;
+  selectedVipFare?: number | null;
 };
 
 /** The Luxury (weddings, parties, red carpet) and Ambulance (emergency) panels of the ride screen. */
 export function SpecialCarServices(p: Props) {
   const selected = p.categories.find((c) => c.id === p.selectedId) ?? p.categories[0];
   const { lat, lng } = p.pickup;
-  const checkNearby = p.kind === "ambulance" || !p.later;
+  const checkNearby = p.kind === "ambulance";
+  const [pendingTripOnlyId, setPendingTripOnlyId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!selected || lat == null || lng == null || !checkNearby) { p.onNearby(null); return; }
@@ -89,23 +94,44 @@ export function SpecialCarServices(p: Props) {
     );
   }
 
-  const hourly = Number(selected.rate_per_hour ?? 0) > 0;
+  const hourly = p.selectedId === selected.id && Number(selected.rate_per_hour ?? 0) > 0;
+  const pendingTripOnly = p.categories.find((category) => category.id === pendingTripOnlyId);
   return (
     <div className="space-y-3">
       {p.schedule}
       <div role="group" aria-label="Choose a luxury car" className="grid grid-cols-1 gap-2">
-        {p.categories.map((cat) => (
-          <button key={cat.id} type="button" aria-pressed={cat.id === selected.id} onClick={() => p.onSelect(cat.id)}
+        {p.categories.map((cat) => {
+          const trip = specialFare(cat, p.distanceKm);
+          const rate = Math.max(0, cat.rate_per_hour ?? 0);
+          const displayedFare = specialFare(cat, p.distanceKm, p.hireHours);
+          const total = cat.id === p.selectedId && p.selectedVipFare != null ? p.selectedVipFare : displayedFare;
+          return (
+          <button key={cat.id} type="button" aria-pressed={cat.id === p.selectedId} onClick={() => {
+            if (p.hireHours > 0 && rate === 0) { setPendingTripOnlyId(cat.id); return; }
+            setPendingTripOnlyId(null);
+            p.onSelect(cat.id);
+          }}
             className="select-card text-left">
             <span className="flex w-full min-w-0 items-center justify-between gap-2">
               <span className="select-card__title min-w-0 flex-1 text-sm text-ink">{cat.name}</span>
-              <span className="shrink-0 whitespace-nowrap text-sm font-bold text-ink">{money(specialFare(cat, p.distanceKm, cat.id === selected.id ? p.hireHours : 0))}</span>
+              <span className="shrink-0 whitespace-nowrap text-sm font-bold text-ink">{money(total)}</span>
             </span>
+            {rate === 0 ? <span className="select-card__sub">Trip only · hourly hire not offered</span> : p.hireHours > 0 && total === displayedFare && <span className="select-card__sub">{money(trip)} trip + {p.hireHours} h × {money(rate)}</span>}
             {cat.description && <span className="select-card__sub">{cat.description}</span>}
             <span className="select-card__sub">{cat.seats ? `${cat.seats} seats · ` : ""}{cat.size_label ?? "Chauffeur driven"}</span>
           </button>
-        ))}
+          );
+        })}
       </div>
+      {pendingTripOnly && p.hireHours > 0 && (
+        <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3" aria-label="Confirm trip-only booking">
+          <p role="status" className="text-sm text-ink">{pendingTripOnly.name} is trip only. Switch and remove the {p.hireHours} hours of hire?</p>
+          <div className="flex gap-3">
+            <button type="button" className="min-h-10 font-bold text-ink" onClick={() => setPendingTripOnlyId(null)}>Keep current car</button>
+            <button type="button" className="min-h-10 rounded-full bg-gold px-3 font-bold text-ink-gold" onClick={() => { p.onHireHours(0); p.onSelect(pendingTripOnly.id); setPendingTripOnlyId(null); }}>Switch to trip only</button>
+          </div>
+        </div>
+      )}
       {hourly && (
         <div className="space-y-1 rounded-2xl border border-[var(--border-faint)] p-3">
           <div className="flex items-center justify-between gap-3">
@@ -128,10 +154,15 @@ export function SpecialCarServices(p: Props) {
         <input id="lux-note" type="text" maxLength={300} value={p.note} onChange={(e) => p.onNote(e.target.value)} placeholder="e.g. Wedding, red carpet arrival, birthday party"
           className="w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 py-2.5 text-[15px] outline-none focus:border-gold" />
       </div>
-      {!p.later && (
-        <p className="text-xs text-ink-500" role="status">
-          {p.nearby == null ? "Checking for cars near you…" : p.nearby > 0 ? `${p.nearby} ${selected.name.toLowerCase()} available near you.` : "None of these is free near you right now. Choose Later to book it for a set time."}
-        </p>
+      {!p.selectedId ? <p role="status" className="text-xs text-ink-500">Choose an available VIP car to continue.</p> : p.later ? (
+        <p className="text-xs text-ink-500">This reserves the pickup time. A driver has not yet accepted the booking.</p>
+      ) : (
+        <div className="space-y-1">
+          <p className="text-xs text-ink-500" role="status">
+            {p.vipNearby === "failed" ? "We couldn’t check availability. Try checking again." : p.vipNearby == null ? "Checking for this car near you…" : p.vipNearby > 0 ? `${p.vipNearby} ${selected.name.toLowerCase()} available near you.` : `No ${selected.name.toLowerCase()} is free near you right now.${p.canScheduleVip ? " Try Later to schedule a pickup." : ""}`}
+          </p>
+          {(p.vipNearby === "failed" || p.vipNearby === 0) && <button className="min-h-10 text-sm font-bold text-ink" type="button" onClick={p.retryVipNearby}>Retry availability</button>}
+        </div>
       )}
     </div>
   );

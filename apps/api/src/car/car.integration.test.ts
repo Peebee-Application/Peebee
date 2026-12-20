@@ -832,6 +832,38 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
   const listInDb = (await client.execute({ sql: "SELECT title FROM lists WHERE id = (SELECT list_id FROM orders WHERE id = ?)", args: [cargoBody.order.id] })).rows[0];
   assert.ok(String(listInDb.title).includes("Cargo"), "list title indicates cargo");
 
+  await t.test("VIP keeps the quoted hire, private note and scheduled time on the same order", async () => {
+    const input = {
+      categoryId: "peebee-luxury-limo",
+      vipRequestId: "a64829e7-b7af-44b4-b9f5-34591110c30d",
+      hireHours: 2, note: "Fictional ceremony rehearsal",
+      scheduledFor: new Date(Date.now() + 86_400_000).toISOString(),
+      pickupLat: 0.06, pickupLng: 32.46, pickupAddress: "Practice pickup",
+      destinationLat: 0.07, destinationLng: 32.47, destinationAddress: "Practice venue",
+    };
+    const { fare } = await json(await call("POST", "/car/quote", "cust", input));
+    assert.equal(fare, 440_000);
+    const stale = await call("POST", "/car/bookings", "cust", { ...input, vipExpectedFare: 200_000 });
+    assert.equal(stale.status, 409);
+    assert.equal((await json(stale)).error, "vip_fare_changed");
+    const booking = await call("POST", "/car/bookings", "cust", { ...input, vipExpectedFare: fare });
+    assert.equal(booking.status, 201);
+    const order = (await json(booking)).order;
+    assert.equal(order.estimated_total, fare);
+    assert.equal(order.rider_id, null);
+    const retry = await call("POST", "/car/bookings", "cust", { ...input, vipExpectedFare: fare });
+    assert.equal(retry.status, 200);
+    assert.equal((await json(retry)).order.id, order.id);
+    const info = await json(await call("GET", `/car/bookings/${order.id}/info`, "cust"));
+    assert.equal(info.serviceGroup, "luxury");
+    assert.equal(info.hireHours, 2);
+    assert.equal(info.eventNote, input.note);
+    assert.equal(Date.parse(info.scheduledFor), Math.floor(Date.parse(input.scheduledFor) / 1000) * 1000);
+    const list = (await client.execute({ sql: "SELECT title FROM lists WHERE id = ?", args: [order.list_id] })).rows[0];
+    assert.doesNotMatch(String(list.title), /rehearsal/);
+    assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM car_bookings WHERE category_id='peebee-luxury-limo'")).rows[0].n), 1);
+  });
+
   // 2. Self-Drive Rental with Deposit Escrow Hold
   const now = Date.now();
   const startsAt = new Date(now + 86400000).toISOString();

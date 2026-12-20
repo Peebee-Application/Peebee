@@ -6,11 +6,11 @@ import { useChatDrawer } from "../../lib/chat-drawer";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useCalls } from "../../lib/calls-context";
-import { stageLabel } from "../../lib/order-display";
+import { formatUgx, stageLabel } from "../../lib/order-display";
 import { rideProgress, whenLabel, toLocalInput } from "../../lib/ride-home";
 import { RiderProfileModal } from "../RiderProfileModal";
 
-type CarInfo = { scheduledFor: string | null; categoryName?: string | null; vehicleKind?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; driverName?: string };
+type CarInfo = { scheduledFor: string | null; categoryName?: string | null; vehicleKind?: string | null; hireHours?: number; eventNote?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; driverName?: string };
 type RiderFacts = { verified: boolean; vehicleInfo: string | null; rating: number | null };
 
 /** Extra fields some order payloads carry (Peebee Car joins, practice mode). */
@@ -46,6 +46,26 @@ export function useRideTripDetails(order: OrderRow | null) {
   }, [orderId, riderId]);
 
   return { car: carResult?.orderId === orderId ? carResult.car : null, rider, vehicleKnown: carResult?.orderId === orderId && carResult.known };
+}
+
+export function VipBookingSummary({ order, car }: { order: OrderRow; car: CarInfo | null }) {
+  if (car?.serviceGroup !== "luxury") return null;
+  const pickupTime = car.scheduledFor && Number.isFinite(Date.parse(car.scheduledFor))
+    ? new Intl.DateTimeFormat("en-UG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Kampala" }).format(new Date(car.scheduledFor))
+    : "As soon as a driver is ready";
+  const facts = [
+    ["Vehicle", car.categoryName], ["Pickup", order.pickup_address || order.pickup_area],
+    ["Destination", order.destination_address || order.destination_area], ["Pickup time (Uganda)", pickupTime],
+    ["Chauffeur hire", car.hireHours ? `${car.hireHours} h after the trip` : "Trip only"],
+    ["Booked fare", formatUgx(Number(order.estimated_total ?? 0))],
+    ["Private event note", car.eventNote],
+  ];
+  return <section className="home-card" aria-label="VIP booking details">
+    <h2 className="mb-2 text-sm font-bold text-ink">VIP booking details</h2>
+    <dl className="space-y-1 text-sm">
+      {facts.map(([label, fact]) => fact ? <div key={label} className="flex justify-between gap-3"><dt className="shrink-0 text-ink-500">{label}</dt><dd className="min-w-0 break-words text-right text-ink">{fact}</dd></div> : null)}
+    </dl>
+  </section>;
 }
 
 /** Concept 3's live-trip card: who's coming, in what, and one-tap chat / call / share. */

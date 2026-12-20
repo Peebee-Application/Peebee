@@ -1,0 +1,8 @@
+# VIP launch verification
+
+- Review comparable trip-plus-hire totals. A trip-only option requires explicitly giving up the hours. Changing the category, route or duration invalidates the displayed availability. The booking endpoint also checks the fare last shown and rejects a changed one before creating an order.
+- The customer's payment and private order views show the category, route, pickup time and agreed hours. The event note stays with the booking and the authorized driver job. Live scheduling, when allowed by Admin, still controls when a ride is offered.
+- The same open form resends the same unchanged booking attempt. The resulting order can be resumed from payment Back. Cross-device recovery or an edited attempt is not intended as a replacement for a saved order.
+- Practice only: the future limousine waits for the demo dispatch window, matches the limousine, and returns a cancelled demo wallet payment once. This does not certify settlement with a live payment provider.
+- Verify a delayed Now response arriving after a selection change, a retry when the availability request fails, an unavailable chauffeur, a trip-only switch and a changed price. Use isolated staging with synthetic data and a signed Android build in both themes; verify eligible driver sees the note while public links and receipts do not. No new migration; existing scheduling and note/hour columns are required for those details.
+- This is independent of the Move draft PR #757. Reconcile overlaps in shared customer ride/payment screens, car booking and Practice simulator during integration, without affecting standard Car or Ambulance.

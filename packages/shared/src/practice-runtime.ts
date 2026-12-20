@@ -59,7 +59,8 @@ const PRACTICE_CAR_CATEGORY_ID = "practice-car-comfort";
 const PRACTICE_SPECIAL_CATEGORIES: readonly {id: string; kind: string; service_group: "luxury" | "ambulance"; name: string; seats: number; rate_per_km: number; minimum_fare: number; rate_per_hour: number; description: string; has_vehicles: number; rider: string}[] = [
   { id: "practice-luxury-sedan", kind: "passenger", service_group: "luxury", name: "Luxury Sedan", seats: 4, rate_per_km: 5_000, minimum_fare: 60_000, rate_per_hour: 40_000, description: "Executive sedan with a professional chauffeur - weddings, airport pickups and VIP events.", has_vehicles: 1, rider: "practice-car-driver-lux-1" },
   { id: "practice-luxury-suv", kind: "passenger", service_group: "luxury", name: "Luxury SUV", seats: 6, rate_per_km: 7_000, minimum_fare: 90_000, rate_per_hour: 60_000, description: "Premium SUV for bridal parties and celebrity transport.", has_vehicles: 1, rider: "practice-car-driver-lux-2" },
-  { id: "practice-luxury-limo", kind: "passenger", service_group: "luxury", name: "Stretch Limousine", seats: 8, rate_per_km: 12_000, minimum_fare: 200_000, rate_per_hour: 120_000, description: "Red-carpet arrivals, proms and parties.", has_vehicles: 1, rider: "practice-car-driver-lux-2" },
+  { id: "practice-luxury-limo", kind: "passenger", service_group: "luxury", name: "Stretch Limousine", seats: 8, rate_per_km: 12_000, minimum_fare: 200_000, rate_per_hour: 120_000, description: "Red-carpet arrivals, proms and parties.", has_vehicles: 1, rider: "practice-car-driver-lux-3" },
+  { id: "practice-luxury-transfer", kind: "passenger", service_group: "luxury", name: "Executive Transfer", seats: 4, rate_per_km: 4_000, minimum_fare: 45_000, rate_per_hour: 0, description: "Point-to-point chauffeur service only.", has_vehicles: 1, rider: "practice-car-driver-lux-4" },
   { id: "practice-ambulance-basic", kind: "passenger", service_group: "ambulance", name: "Basic Ambulance", seats: 2, rate_per_km: 4_000, minimum_fare: 50_000, rate_per_hour: 0, description: "Patient transport with a trained crew.", has_vehicles: 1, rider: "practice-car-driver-amb-1" },
   { id: "practice-ambulance-icu", kind: "passenger", service_group: "ambulance", name: "ICU Ambulance", seats: 2, rate_per_km: 8_000, minimum_fare: 120_000, rate_per_hour: 0, description: "Fully equipped intensive-care ambulance.", has_vehicles: 1, rider: "practice-car-driver-amb-1" },
 ];
@@ -76,6 +77,9 @@ function practiceDeliveryFee(fromLat: number | null, fromLng: number | null, toL
   if (km > 15) return 18_000;
   return Math.max(3_000, Math.round((3_000 + km * 800) / 500) * 500);
 }
+const PRACTICE_VIP_OPEN_LEAD_MS = 60 * 60_000;
+const practiceVipNearby = (lat: number, lng: number) => practiceDistanceKm(lat, lng, PRACTICE_ENTEBBE.lat, PRACTICE_ENTEBBE.lng) <= 20 ? 1 : 0;
+
 function practiceSpecialFare(category: PracticeSpecialCategory, distanceKm: number, hireHours: unknown) {
   const hours = category.service_group === "luxury" ? Math.min(24, Math.max(0, Math.floor(Number(hireHours) || 0))) : 0;
   return roundFare(distanceKm * category.rate_per_km, category.minimum_fare) + hours * category.rate_per_hour;
@@ -83,6 +87,8 @@ function practiceSpecialFare(category: PracticeSpecialCategory, distanceKm: numb
 const PRACTICE_SPECIAL_RIDERS = [
   { id: "practice-car-driver-lux-1", name: "James Kiggundu", make: "Mercedes-Benz", model: "S-Class", size: "normal", tier: "comfort", plate: "UBA 001L" },
   { id: "practice-car-driver-lux-2", name: "Brenda Nalwoga", make: "Range Rover", model: "Vogue", size: "large", tier: "comfort", plate: "UBA 002L" },
+  { id: "practice-car-driver-lux-3", name: "Peter Lutaaya", make: "Lincoln", model: "Town Car Stretch Limousine", size: "large", tier: "comfort", plate: "UBA 003L" },
+  { id: "practice-car-driver-lux-4", name: "Esther Namuli", make: "Lexus", model: "ES 300h", size: "normal", tier: "comfort", plate: "UBB 004L" },
   { id: "practice-car-driver-amb-1", name: "Dr. Moses Opio", make: "Toyota", model: "HiAce Ambulance", size: "large", tier: "comfort", plate: "UBA 999A" },
 ] as const;
 const PRACTICE_CAR_RIDERS = [
@@ -315,6 +321,7 @@ type PracticeState = {
   orderType: "shopping" | "parcel";
   isRide: boolean;
   carCategoryId: string | null;
+  vipBooking?: { categoryId: string; scheduledFor: string | null; hireHours: number; eventNote: string | null; requestId: string | null; fingerprint: string; walletPaid: number };
   carServiceTier: "convenient" | "comfort";
   carVehicleSize: "normal" | "large";
   demoCarRiderId: string | null;
@@ -905,6 +912,12 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     saveState(state);
   };
 
+  const currentVip = () => state.isRide && state.vipBooking?.categoryId === state.carCategoryId ? state.vipBooking : null;
+  const vip = currentVip();
+  if (state.hasOrder && vip?.scheduledFor && state.stage === "Create" && Date.parse(vip.scheduledFor) - PRACTICE_VIP_OPEN_LEAD_MS <= Date.now()) {
+    save({ riderClaimed: true, stage: "Match" });
+  }
+
   const paused = practiceModuleGate(path, method, body);
   if (paused) return paused;
 
@@ -929,7 +942,13 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
       { id: "practice-car-large", kind: "passenger", name: "Large · Minivan", seats: 7, cargo_type: null, size_label: null, reference_image_key: null, rate_per_km: 3_000, minimum_fare: 12_000 },
       ...PRACTICE_SPECIAL_CATEGORIES.filter((category) => practiceModuleOn(category.service_group === "luxury" ? "ride.luxury" : "ride.ambulance")).map(({ rider: _rider, ...category }) => ({ ...category, cargo_type: null, size_label: null, reference_image_key: null })),
     ] });
-    if (path === "/v1/car/category-nearby") return jsonResponse({ nearby: practiceSpecialCategory(query.get("categoryId")) ? 1 : 2 });
+    if (path === "/v1/car/category-nearby") {
+      const special = practiceSpecialCategory(query.get("categoryId"));
+      if (special?.service_group === "luxury") {
+        return jsonResponse({ nearby: query.has("lat") && query.has("lng") && practiceModuleOn("ride.luxury") ? practiceVipNearby(Number(query.get("lat")), Number(query.get("lng"))) : 0 });
+      }
+      return jsonResponse({ nearby: special ? 1 : 2 });
+    }
     if (path === "/v1/car/carpool/trips") return jsonResponse({ trips: practiceRideshareTrips(query), maxSeatsPerBooking: 3 });
     if (path === "/v1/car/service-options") {
       const lat1 = Number(query.get("pickupLat")), lng1 = Number(query.get("pickupLng")), lat2 = Number(query.get("destinationLat")), lng2 = Number(query.get("destinationLng"));
@@ -1151,6 +1170,11 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     return jsonResponse({ order: orderFor(state), fareCounters: practiceCounters(state) });
   }
   if (role === "customer" && method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/customer-cancel`) {
+    const vip = currentVip();
+    if (vip?.walletPaid && state.hasOrder && !["Cancelled", "Settle"].includes(state.stage)) {
+      practiceWalletRefund(vip.walletPaid, "Cancelled VIP booking");
+      save({ vipBooking: { ...vip, walletPaid: 0 } });
+    }
     save({ stage: "Cancelled", hasOrder: false, fareOffer: null, fareQuote: null, counters: [], stops: [] });
     return jsonResponse({ order: orderFor(state) });
   }
@@ -1315,6 +1339,44 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const category = practiceSpecialCategory(body.categoryId)!;
     const km = practiceDistanceKm(Number(body.pickupLat), Number(body.pickupLng), Number(body.destinationLat), Number(body.destinationLng));
     const fare = practiceSpecialFare(category, km, body.hireHours);
+    if (category.service_group === "luxury") {
+      const previous = currentVip();
+      if (!practiceModuleOn("ride.luxury")) return jsonResponse({ error: "service_paused", message: "VIP is switched off in Practice." }, 403);
+      const requestId = typeof body.vipRequestId === "string" ? body.vipRequestId : null;
+      const fingerprint = JSON.stringify({ ...body, vipExpectedFare: undefined });
+      if (requestId && previous?.requestId === requestId) {
+        return previous.fingerprint === fingerprint ? jsonResponse({ order: orderFor(state) }, 200)
+          : jsonResponse({ error: "idempotency_key_reused", message: "This VIP request already has a different booking." }, 409);
+      }
+      const coords = [body.pickupLat, body.pickupLng, body.destinationLat, body.destinationLng];
+      if (!coords.every((coord) => typeof coord === "number" && Number.isFinite(coord))) return practiceError("Choose both locations on the map.");
+      const hours = body.hireHours == null ? 0 : Number(body.hireHours);
+      if (!Number.isInteger(hours) || hours < 0 || hours > 24 || (hours > 0 && category.rate_per_hour <= 0)) {
+        return jsonResponse({ error: "hire_not_offered", message: "This option doesn’t offer the requested hire time." }, 400);
+      }
+      if (typeof body.vipExpectedFare === "number" && body.vipExpectedFare !== fare) {
+        return jsonResponse({ error: "vip_fare_changed", fare, message: "The VIP fare changed. Review the updated price before continuing." }, 409);
+      }
+      const time = typeof body.scheduledFor === "string" ? Date.parse(body.scheduledFor) : null;
+      const delta = time == null ? null : time - Date.now();
+      if (delta != null && (!Number.isFinite(delta) || delta < 30 * 60_000 || delta > 72 * 3_600_000 || !practiceModuleOn("ride.car.scheduled"))) {
+        return practiceError("Choose a valid Practice pickup time.");
+      }
+      if (time == null && !practiceVipNearby(Number(body.pickupLat), Number(body.pickupLng))) {
+        return jsonResponse({ error: "no_nearby_car", message: "No VIP car of this type is free near your pickup." }, 409);
+      }
+      const scheduledFor = time == null ? null : new Date(time).toISOString();
+      const matchNow = delta == null || delta <= PRACTICE_VIP_OPEN_LEAD_MS;
+      const eventNote = typeof body.note === "string" ? body.note.trim().slice(0, 300) || null : null;
+      save({ hasOrder: true, riderClaimed: matchNow, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, vendor: null, stage: matchNow ? "Match" : "Create", orderType: "parcel", isRide: true, carCategoryId: category.id, carVehicleSize: "normal", carServiceTier: "comfort", demoCarRiderId: category.rider, paymentRail: "escrow", total: fare, deliveryFee: fare, autoAdvanceAt: null, listTitle: category.name, items: [],
+        vipBooking: { categoryId: category.id, scheduledFor, hireHours: hours, eventNote, requestId, fingerprint, walletPaid: 0 },
+        pickupArea: typeof body.pickupArea === "string" ? body.pickupArea : null,
+        pickupAddress: typeof body.pickupAddress === "string" ? body.pickupAddress : null,
+        pickupLat: Number(body.pickupLat), pickupLng: Number(body.pickupLng),
+        destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), destinationLat: Number(body.destinationLat), destinationLng: Number(body.destinationLng),
+      });
+      return jsonResponse({ order: orderFor(state) }, 201);
+    }
     save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, carCategoryId: category.id, carVehicleSize: "normal", carServiceTier: "comfort", demoCarRiderId: category.rider, paymentRail: "escrow", total: fare, deliveryFee: fare, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), autoAdvanceAt: null });
     return jsonResponse({ order: orderFor(state) }, 201);
   }
@@ -1332,6 +1394,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     return jsonResponse({ order: orderFor(state) }, 201);
   }
   if (role === "customer" && method === "POST" && path === "/v1/car/bookings") {
+    if (body.vipRequestId || String(body.categoryId ?? "").startsWith("practice-luxury-")) return jsonResponse({ error: "invalid_category", message: "Choose an available VIP car." }, 400);
     const vehicleSize = body.vehicleSize === "large" ? "large" : "normal";
     const serviceTier = body.serviceTier === "comfort" ? "comfort" : "convenient";
     const lat1 = Number(body.pickupLat), lng1 = Number(body.pickupLng), lat2 = Number(body.destinationLat), lng2 = Number(body.destinationLng);
@@ -1363,9 +1426,16 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     // A Name-your-fare ride is a boda, not a car booking (the live API answers 404 too).
     if (!state.carCategoryId || state.acceptedRiderName || state.fareOffer != null) return jsonResponse({ error: "not_found" }, 404);
     const car = practiceCar(state.demoCarRiderId);
+    const vipInfo = currentVip();
+    if (vipInfo) return jsonResponse({
+      car: true, scheduledFor: vipInfo.scheduledFor, serviceGroup: "luxury", vehicleKind: "passenger", categoryName: practiceSpecialCategory(vipInfo.categoryId)?.name,
+      hireHours: vipInfo.hireHours, eventNote: vipInfo.eventNote,
+      ...(state.riderClaimed ? { vehicleName: `${car.make} ${car.model}`, plate: car.plate, ownerName: car.owner, driverName: car.driver } : {}),
+    });
     return jsonResponse({ car: true, scheduledFor: null, serviceGroup: practiceSpecialCategory(state.carCategoryId)?.service_group ?? "standard", vehicleKind: PRACTICE_CARGO_RIDERS.some((rider) => rider.id === state.demoCarRiderId || rider.category === state.carCategoryId) ? "cargo" : "passenger", categoryName: car.name, vehicleName: `${car.make} ${car.model}`, plate: car.plate, ownerName: car.owner, driverName: car.driver });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/match`) {
+    if (currentVip()?.scheduledFor && !state.riderClaimed) return jsonResponse({ order: orderFor(state) });
     save({ riderClaimed: true, stage: "Match" });
     return jsonResponse({ order: orderFor(state) });
   }
@@ -1374,12 +1444,15 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     return jsonResponse({ order: orderFor(state) });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/fund`) {
+    const vip = currentVip();
+    if (vip?.scheduledFor && state.hasOrder && !state.riderClaimed) return jsonResponse({ error: "dispatch_not_open", message: "The scheduled VIP ride will match nearer pickup." }, 409);
     if (state.autoAdvanceAt != null || !["Create", "Match", "Fund"].includes(state.stage)) return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail });
     if (role === "customer" && body.paymentMethod === "wallet") {
       // Anything paid from the wallet really spends the practice wallet: shop and food orders, rides, cars and trucks.
       const label = state.vendor ? `${state.vendor.name} order` : state.isRide ? (state.carCategoryId?.startsWith("peebee-cargo-") ? "Peebee move" : "Peebee ride") : "Peebee order";
       if (!practiceWalletSpend(state.total, label)) return jsonResponse({ error: "insufficient_funds", message: `Your practice wallet has UGX ${practiceWalletBalance().toLocaleString("en-UG")}. This order needs UGX ${state.total.toLocaleString("en-UG")}.` }, 409);
     }
+    if (vip && role === "customer" && body.paymentMethod === "wallet") save({ vipBooking: { ...vip, walletPaid: state.total } });
     save({ stage: state.isRide ? "Deliver" : "Shop", paymentRail: body.paymentMethod === "cash" ? "float" : "escrow", autoAdvanceAt: Date.now() });
     return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail, payment: { id: "practice-collection", status: "successful", network: "mtn" } });
   }

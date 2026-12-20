@@ -2933,6 +2933,9 @@ export type CarBookingInput = {
   passenger?: RidePassenger;
   /** Cargo/moving items description (for cargo and truck bookings). */
   cargoDescription?: string;
+  /** Reuse a VIP form attempt and verify the displayed fare before creating an order. */
+  vipRequestId?: string;
+  vipExpectedFare?: number;
   /** Luxury: hours of hire on top of the trip. */
   hireHours?: number;
   /** What is happening (Ambulance) or the occasion (Luxury); shown to the driver. */
