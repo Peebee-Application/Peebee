@@ -1,3 +1,4 @@
+import { spaceBookingStart, spaceBookingTerms, spacesDefaults } from "@peebee/shared";
 import type {
   Cluster,
   HostStayListing,
@@ -503,6 +504,8 @@ export function createSpacesSimulation() {
     { ...spaces[2], status: "verified" },
   ];
   const bookings = seedBookings();
+  const spaceRequests = new Map<string, { fingerprint: string; id: string }>();
+  const practiceTerms = spacesDefaults;
   const uploadedMedia = new Map<string, string>(Object.entries(DEMO_PHOTOS));
 
   return function handle(url: URL, method: string, body: Record<string, unknown>): Response | null {
@@ -671,58 +674,55 @@ export function createSpacesSimulation() {
 
     if (p === "/v1/spaces/bookings" && method === "POST") {
       const space = spaces.find((s) => s.id === body.space);
-      if (!space) return json({ error: "not_found", message: "Space not found." }, 404);
-      const kind = String(body.kind ?? "booking");
-      const units = Math.max(1, Number(body.units ?? 1));
-      const rate = Number(space.data.rate ?? 100_000);
-      const deposit = kind === "viewing" ? 0 : Number(space.data.deposit ?? 0);
-      const total = kind === "viewing" ? 0 : rate * units + deposit;
-      const fee = Math.round(total * 0.07);
-      const starts = body.start ? Date.parse(String(body.start)) || Date.now() + 86_400_000 : Date.now() + 86_400_000;
-      const unitMs =
-        space.data.unit === "hour"
-          ? 3_600_000
-          : space.data.unit === "day"
-            ? 86_400_000
-            : space.data.unit === "week"
-              ? 7 * 86_400_000
-              : 30 * 86_400_000;
+      if (!space || space.cluster === "stay") return json({ error: "not_found", message: "Space not found." }, 404);
+      const kind = body.kind;
+      const viewing = kind === "viewing";
+      const starts = spaceBookingStart(String(body.start ?? ""));
+      const units = Number(body.units);
+      const quantity = Number(body.quantity ?? 1);
+      const extra = Number(body.extra ?? 0);
+      const home = space.cluster === "homes";
+      const office = space.cluster === "offices";
+      const storage = space.cluster === "storage";
+      const data = space.data;
+      if ((kind !== "booking" && !viewing) || !Number.isFinite(starts) || starts <= Date.now()
+        || !Number.isInteger(units) || units < 1 || !Number.isInteger(quantity) || quantity < 1
+        || !Number.isInteger(extra) || extra < 0 || (viewing && !home)
+        || (home && !viewing && units < Number(data.minimum_months))
+        || (storage && (!body.category || body.permitted !== "yes" || quantity > Number(data.capacity)))
+        || (body.kit && (!home || viewing || data.furnishing === "furnished")) || (office && !!body.company !== !!body.tin)) {
+        return json({ error: "terms", message: "Check the start, minimum term, company details and permitted goods." }, 400);
+      }
+      const details = { kind, units, quantity, extra, projector: body.projector === "yes" ? "yes" : undefined, refreshments: body.refreshments === "yes" ? "yes" : undefined };
+      const fingerprint = JSON.stringify([space.id, starts, details, body.category, body.kit, body.company, body.tin]);
+      const requestKey = typeof body.requestKey === "string" ? body.requestKey : undefined;
+      const previous = requestKey ? spaceRequests.get(requestKey) : undefined;
+      if (previous) return previous.fingerprint === fingerprint
+        ? json({ id: previous.id })
+        : json({ error: "booking_request_conflict", message: "Start a new request for different booking details." }, 409);
+      const { end, periodRate, base, deposit, projector, refreshments, extraHours, subtotal, fee, total, unit } =
+        spaceBookingTerms(space.cluster, data, details, starts, practiceTerms, 1);
+      if (!Number.isSafeInteger(end) || end <= starts || !Number.isSafeInteger(total) || !Number.isSafeInteger(subtotal * practiceTerms.feeBps)) {
+        return json({ error: "range", message: "Check the dates and quantities." }, 400);
+      }
       const created: Reservation = {
-        id: `sb_${hex20(++seq)}`,
-        cluster: space.cluster,
-        title: space.data.title,
-        status: kind === "viewing" ? "confirmed" : "accepted",
-        role: "customer",
-        starts,
-        ends: starts + (kind === "viewing" ? 1_800_000 : units * unitMs),
+        id: `sb_${hex20(++seq)}`, cluster: space.cluster, title: data.title, status: "requested", role: "customer", starts, ends: end,
         detail: {
-          environment: "live",
-          currency: space.data.pricing_currency || "UGX",
-          total: String(total),
-          deposit: String(deposit),
-          included_platform_fee: String(fee),
-          unit: space.data.unit ?? "month",
-          units: String(units),
-          kind,
+          environment: "practice", currency: data.pricing_currency || "UGX",
+          total: String(total), base: String(base), deposit: String(deposit), period_rate: String(periodRate),
+          included_platform_fee: String(fee), unit: viewing ? "viewing" : unit, units: String(viewing ? 1 : units),
+          quantity: String(storage ? quantity : 1), projector: String(projector), refreshments: String(refreshments), extra_hours: String(extraHours), kind,
           ...(body.kit ? { kit: String(body.kit) } : {}),
         },
-        events: [
-          {
-            id: `ev_${++seq}`,
-            kind: "chat",
-            mine: false,
-            recorded_at: new Date().toISOString().slice(0, 16).replace("T", " "),
-            payload: {
-              message:
-                kind === "viewing"
-                  ? "Viewing confirmed in Practice Mode."
-                  : "Request accepted in Practice Mode. Tap Review payment to continue.",
-            },
-          },
-        ],
+        events: [{
+          id: `ev_${++seq}`, kind: "chat", mine: false,
+          recorded_at: new Date().toISOString().slice(0, 16).replace("T", " "),
+          payload: { message: "Practice request sent. Waiting for host approval." },
+        }],
       };
       bookings.unshift(created);
-      return json(created);
+      if (requestKey) spaceRequests.set(requestKey, { fingerprint, id: created.id });
+      return json({ id: created.id });
     }
 
     const bookingActionMatch = p.match(/^\/v1\/spaces\/bookings\/([^/]+)$/);

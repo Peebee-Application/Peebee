@@ -59,6 +59,8 @@ jobs:
         run: python3 -m unittest discover -s tools/stream-importer -p 'test_*.py'
       - name: Stream Studio player boundaries
         run: pnpm --filter api exec tsx --test ../admin/lib/video-preview.test.ts
+      - name: Customer Spaces Practice booking terms tests
+        run: pnpm --filter api exec tsx --test ../customer/lib/practice/spaces-bookings.test.ts
       - name: Menu editor save and retry tests
         run: pnpm --filter api exec tsx --test ../restaurant/lib/menu-editor.test.ts
       - name: Website maintenance gate tests

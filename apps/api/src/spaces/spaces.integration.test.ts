@@ -315,8 +315,16 @@ test("Verification, booking and custody boundaries", async () => {
     const home = await approve("homes", homeFields);
     const lease = { space: home, kind: "booking", start: "2035-01-31T10:00", units: 3, kit: "cutlery" };
     assert.equal((await post("/bookings", other, { ...lease, units: 1 })).status, 400);
-    const leaseId = (await (await post("/bookings", other, lease)).json()).id;
-    assert.equal((await bookings(other))[0].detail.total, "7000");
+    const retryLease = { ...lease, requestKey: "bf079fef-7698-4f5c-8550-af55bbb2cd1a" };
+    const requestResults = await Promise.all([post("/bookings", other, retryLease), post("/bookings", other, retryLease)]);
+    assert.ok(requestResults.every(response => response.ok));
+    const [leaseId, duplicateId] = await Promise.all(requestResults.map(async response => (await response.json()).id));
+    assert.equal(duplicateId, leaseId);
+    assert.equal((await post("/bookings", other, { ...retryLease, units: 4 })).status, 409);
+    const requests = (await bookings(other)).filter((row: { id: string }) => row.id === leaseId);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].detail.booking_request_fingerprint, undefined);
+    assert.equal(requests[0].detail.total, "7000");
     assert.equal((await post("/bookings/" + leaseId, host, { kind: "accept", payload: {} })).status, 200);
     assert.equal(
       (await post("/bookings/" + leaseId, other, { kind: "pay", payload: { method: "MTN MoMo" } })).status,
