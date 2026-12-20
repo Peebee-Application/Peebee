@@ -343,13 +343,15 @@ test("Cars and trucks practice: Entebbe drivers, a truck for a move, wallet paym
   assert.equal((await get("/v1/wallet")).balance, beforeRide - rideOrder.estimated_total);
 
   // Self-drive hire: rent and deposit leave the wallet, the deposit comes back on return.
-  const listings = (await get("/v1/car/rentals/listings")).vehicles as Array<{ id: string; category: string; notes: string; hourlyEnabled: boolean; deposit: number }>;
+  const start = new Date().toISOString();
+  const at = (hours: number) => new Date(Date.parse(start) + hours * 3_600_000).toISOString();
+  const search = (startsAt: string, endsAt: string) => get(`/v1/car/rentals/listings?${new URLSearchParams({ startsAt, endsAt })}`);
+  const listings = (await search(start, at(24))).vehicles as Array<{ id: string; category: string; notes: string; hourlyEnabled: boolean; halfDayEnabled: boolean; deposit: number; dailyPrice: number; hourlyPrice: number; halfDayPrice: number }>;
   assert.ok(listings.some((v) => v.category === "Pickup") && listings.some((v) => v.category === "Van"), "a pickup and a van for hire");
   assert.ok(listings.every((v) => !/demo/i.test(v.notes)));
   const car = listings.find((v) => v.id === "practice-rent-dmax")!;
   const cash = (await get("/v1/wallet")).balance as number;
-  const start = new Date().toISOString();
-  const rented = await post("/v1/car/rentals", { vehicleId: car.id, periodType: "full_day", startsAt: start, endsAt: new Date(Date.now() + 86_400_000).toISOString(), licenceNumber: "CM12345", licenceExpiry: "2030-01-01" });
+  const rented = await post("/v1/car/rentals", { vehicleId: car.id, periodType: "full_day", startsAt: start, endsAt: at(24), licenceNumber: "TEST12345", licenceExpiry: "2030-01-01" });
   assert.equal(rented.status, 201);
   const rental = (await rented.json()) as { id: string; rent: number; deposit: number };
   assert.equal((await get("/v1/wallet")).balance, cash - rental.rent - rental.deposit);
@@ -359,12 +361,43 @@ test("Cars and trucks practice: Entebbe drivers, a truck for a move, wallet paym
   assert.equal((await post(`/v1/car/rentals/${rental.id}/demo-return`)).status, 200);
   assert.equal((await get("/v1/wallet")).balance, cash - rental.rent, "returning twice does not refund twice");
 
-  // Not enough in the wallet: nothing is taken.
-  const hourly = listings.find((v) => v.hourlyEnabled)!;
+  const pass = listings.find((v) => v.dailyPrice === 100_000 && v.hourlyEnabled && v.halfDayEnabled)!;
+  assert.ok(pass);
   const before = (await get("/v1/wallet")).balance as number;
-  const tooMuch = await post("/v1/car/rentals", { vehicleId: hourly.id, periodType: "hourly", startsAt: start, endsAt: new Date(Date.now() + 100_000 * 3_600_000).toISOString() });
-  assert.equal(tooMuch.status, 409);
-  assert.equal(((await tooMuch.json()) as { error: string }).error, "insufficient_funds");
+  const future = { vehicleId: pass.id, periodType: "full_day", startsAt: at(48), endsAt: at(96) };
+  const quoted = await search(future.startsAt, future.endsAt);
+  assert.equal(quoted.days, 2);
+  assert.equal((quoted.vehicles as Array<{ id: string; rent: number }>).find((v) => v.id === pass.id)?.rent, 200_000);
+  const advanceResponse = await post("/v1/car/rentals", future);
+  assert.equal(advanceResponse.status, 201);
+  const advance = (await advanceResponse.json()) as { id: string; status: string; days: number; rent: number; deposit: number };
+  assert.equal(advance.status, "approved");
+  assert.equal(advance.days, 2);
+  assert.equal(advance.rent, 200_000);
+  const saved = (await get("/v1/car/rentals/mine")).rentals[0];
+  assert.equal(saved.starts_at, future.startsAt);
+  assert.equal(saved.ends_at, future.endsAt);
+  assert.equal(saved.handed_over_at, null);
+  assert.equal((await post(`/v1/car/rentals/${advance.id}/demo-return`)).status, 409);
+  assert.equal((await post("/v1/car/rentals", future)).status, 409);
+  assert.equal((await get("/v1/wallet")).balance, before - 200_000 - advance.deposit);
+  assert.ok(!(await search(at(49), at(50))).vehicles.some((v: { id: string }) => v.id === pass.id));
+  assert.ok((await search(at(96), at(97))).vehicles.some((v: { id: string }) => v.id === pass.id), "adjacent booking window is allowed");
+  assert.equal((await post(`/v1/car/rentals/${advance.id}/cancel`)).status, 200);
+  assert.equal((await post(`/v1/car/rentals/${advance.id}/cancel`)).status, 200);
+  assert.equal((await get("/v1/wallet")).balance, before);
+  assert.ok((await search(at(49), at(50))).vehicles.some((v: { id: string }) => v.id === pass.id));
+
+  for (const [periodType, hours, rent] of [["hourly", 1, pass.hourlyPrice], ["half_day", 6, pass.halfDayPrice]] as const) {
+    const response = await post("/v1/car/rentals", { vehicleId: pass.id, periodType, startsAt: at(48), endsAt: at(48 + hours) });
+    assert.equal(response.status, 201);
+    const sample = (await response.json()) as { id: string; rent: number };
+    assert.equal(sample.rent, rent);
+    assert.equal((await post(`/v1/car/rentals/${sample.id}/cancel`)).status, 200);
+  }
+  const invalid = await post("/v1/car/rentals", { vehicleId: pass.id, periodType: "hourly", startsAt: start, endsAt: at(100_000) });
+  assert.equal(invalid.status, 400);
+  assert.equal(((await invalid.json()) as { error: string }).error, "invalid_period");
   assert.equal((await get("/v1/wallet")).balance, before);
 });
 

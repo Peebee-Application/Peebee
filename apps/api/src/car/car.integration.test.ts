@@ -478,6 +478,31 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal((await call("POST", `/car/rentals/${rentalId}/decision`, "cust", { approve: true })).status, 404, "only the owner answers");
     assert.equal((await call("POST", `/car/rentals/${rentalId}/decision`, "owner", { approve: true })).status, 200);
     assert.equal((await call("POST", `/car/rentals/${rentalId}/decision`, "owner", { approve: true })).status, 409, "answered once");
+    const sqlTime = (ms: number) => new Date(rentalClock + ms).toISOString().slice(0, 19).replace("T", " ");
+    // Bring the original test rental close to pickup. Its booked end touches (but
+    // does not cross) the next slot; shifting the one-hour rental to now does.
+    await client.execute({
+      sql: "UPDATE rentals SET starts_at = ?, ends_at = ? WHERE id = ?",
+      args: [sqlTime(-1_800_000), sqlTime(1_800_000), rentalId],
+    });
+    await client.execute({
+      sql: `INSERT INTO rentals (id, vehicle_id, owner_id, renter_id, starts_at, ends_at, days, daily_price, rent_amount, deposit_amount, platform_percent, licence_number, licence_expiry, environment, status)
+            SELECT 'adjacent-rental', vehicle_id, owner_id, 'p2', ?, ?, days, daily_price, rent_amount, deposit_amount, platform_percent, 'TEST000', licence_expiry, environment, 'approved'
+            FROM rentals WHERE id = ?`,
+      args: [sqlTime(1_800_000), sqlTime(5_400_000), rentalId],
+    });
+    const blocked = await call("POST", `/car/rentals/${rentalId}/handover`, "owner");
+    assert.equal(blocked.status, 409);
+    assert.equal((await json(blocked)).error, "handover_conflict");
+    const stillApproved = (await client.execute({ sql: "SELECT status, starts_at, ends_at, handed_over_at FROM rentals WHERE id = ?", args: [rentalId] })).rows[0];
+    assert.equal(stillApproved.status, "approved");
+    assert.equal(stillApproved.starts_at, sqlTime(-1_800_000));
+    assert.equal(stillApproved.ends_at, sqlTime(1_800_000));
+    assert.equal(stillApproved.handed_over_at, null);
+    assert.equal(await balance("cust"), 50000, "conflict did not change the original hold");
+    const ownerView = await json(await call("GET", "/car/rentals/my-vehicles", "owner"));
+    assert.equal(ownerView.rentals.find((r: { id: string }) => r.id === rentalId).licence_number, "••••56");
+    await client.execute("DELETE FROM rentals WHERE id = 'adjacent-rental'");
     assert.equal((await call("POST", `/car/rentals/${rentalId}/handover`, "owner")).status, 200);
     assert.equal((await call("POST", `/car/rentals/${rentalId}/cancel`, "cust")).status, 409, "can't cancel once handed over");
 
@@ -515,6 +540,34 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal(await balance("cust") - custHeld, 40000, "deposit 50,000 minus 10,000 damage");
     assert.equal(await carBalance("owner") - ownerMid, 90000 + 10000, "rent after Peebee's cut plus the damage awarded");
     assert.equal((await call("POST", `/admin/car/rentals/${fourth.id}/resolve`, "admin", { damageAmount: 10000 })).status, 404, "settled once");
+
+    // A local write failure must not show a refund that never reached the wallet.
+    await client.execute("UPDATE users SET wallet_balance = 300000 WHERE id = 'cust'");
+    const fifthResponse = await call("POST", "/car/rentals", "cust", { ...body, startsAt: at(16), endsAt: at(17) });
+    assert.equal(fifthResponse.status, 201);
+    const fifth = await json(fifthResponse);
+    assert.equal((await call("POST", `/car/rentals/${fifth.id}/decision`, "owner", { approve: true })).status, 200);
+    assert.equal((await call("POST", `/car/rentals/${fifth.id}/handover`, "owner")).status, 200);
+    await client.execute(`CREATE TRIGGER test_unavailable_rental_wallet BEFORE INSERT ON wallet_ledger
+      WHEN NEW.user_id = 'cust' AND NEW.note = 'Self-drive deposit returned'
+      BEGIN SELECT RAISE(ABORT, 'simulated wallet write failure'); END`);
+    try {
+      assert.equal((await call("POST", `/car/rentals/${fifth.id}/return`, "owner", {})).status, 500);
+    } finally {
+      await client.execute("DROP TRIGGER test_unavailable_rental_wallet");
+    }
+    const pending = (await json(await call("GET", "/car/rentals/mine", "cust"))).rentals.find((r: { id: string }) => r.id === fifth.id);
+    assert.equal(pending.settlement_pending, true);
+    const staff = await json(await call("GET", "/admin/car/rentals", "admin"));
+    assert.equal(staff.rentals.find((r: { id: string }) => r.id === fifth.id).settlement_pending, true);
+    assert.equal(pending.refund_amount, null);
+    assert.equal(pending.deposit_status, "held");
+    const afterFailedReturn = await balance("cust");
+    assert.equal(afterFailedReturn, 150000, "failed credit rolled back");
+    const ownerAfterFailedReturn = await carBalance("owner");
+    assert.equal((await call("POST", `/car/rentals/${fifth.id}/return`, "owner", {})).status, 409);
+    assert.equal(await balance("cust"), afterFailedReturn, "retry did not credit the wallet without reconciliation");
+    assert.equal(await carBalance("owner"), ownerAfterFailedReturn, "retry did not pay the owner again");
   });
 
   await t.test("owners add vehicle photos (at least 6), only they and staff can see them, and approval can require a minimum", async () => {

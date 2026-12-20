@@ -251,7 +251,31 @@ function practiceRideshareTrips(query: URLSearchParams) {
   })));
 }
 const PRACTICE_RENTAL_PLATES = ["UBR 118A", "UBS 340B", "UBT 592C", "UBU 706D", "UBV 214E", "UBW 468F", "UBX 931G", "UAY 175H"] as const;
+const PRACTICE_RENTAL_MAX_DAYS = 7;
 const PRACTICE_RENTALS_KEY = "peebee_practice_selfdrive_rentals_v1";
+function practiceRentalWindow(start: unknown, end: unknown) {
+  if (typeof start !== "string" || typeof end !== "string") return null;
+  const starts = Date.parse(start);
+  const ends = Date.parse(end);
+  if (!Number.isFinite(starts) || !Number.isFinite(ends) || ends <= starts) return null;
+  const duration = (ends - starts) / 3_600_000;
+  return { starts, ends, duration, hours: Math.ceil(duration), days: Math.ceil(duration / 24) };
+}
+function storedPracticeRentals() {
+  return canUseStorage() ? JSON.parse(window.localStorage.getItem(PRACTICE_RENTALS_KEY) ?? "[]") as Array<Record<string, unknown>> : [];
+}
+function currentPracticeRentals() {
+  return storedPracticeRentals().map((rental): Record<string, unknown> =>
+    rental.status === "approved" && Date.parse(String(rental.starts_at)) <= Date.now()
+      ? { ...rental, status: "active", handed_over_at: rental.starts_at }
+      : rental
+  );
+}
+function practiceRentalUnavailable(rentals: Array<Record<string, unknown>>, vehicleId: string, { starts, ends }: NonNullable<ReturnType<typeof practiceRentalWindow>>) {
+  return rentals.some((rental) => rental.vehicle_id === vehicleId && ["approved", "active"].includes(String(rental.status))
+    && Date.parse(String(rental.starts_at)) < ends && Date.parse(String(rental.ends_at)) > starts);
+}
+
 const PRACTICE_RENTAL_CARS = [
   ...CAR_MODEL_CATALOG.map((model, i) => {
     const dailyPrice = model.townDailyUgx ?? model.standardDailyUgx;
@@ -921,10 +945,17 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
   if (role === "customer" && (path.startsWith("/v1/taxipress/") || path.startsWith("/v1/taxipress-ticket/") || path.startsWith("/v1/orders/practice-tp-order-") || path.startsWith("/v1/public/receipts/practice-"))) return practiceTaxipressRequest(path, method, body);
 
   if (role === "customer" && method === "GET") {
-    if (path === "/v1/car/rentals/listings") return jsonResponse({ days: 1, vehicles: PRACTICE_RENTAL_CARS });
-    if (path === "/v1/car/rentals/mine") return jsonResponse({ rentals: canUseStorage() ? JSON.parse(window.localStorage.getItem(PRACTICE_RENTALS_KEY) ?? "[]") : [] });
+    if (path === "/v1/car/rentals/listings") {
+      const window = practiceRentalWindow(query.get("startsAt"), query.get("endsAt"));
+      if (!window) return jsonResponse({ error: "invalid_dates", message: "Choose a valid pickup and return time." }, 400);
+      const rentals = currentPracticeRentals();
+      return jsonResponse({ days: window.days, vehicles: PRACTICE_RENTAL_CARS
+        .filter((car) => !practiceRentalUnavailable(rentals, car.id, window))
+        .map((car) => ({ ...car, rent: car.dailyPrice * window.days })) });
+    }
+    if (path === "/v1/car/rentals/mine") return jsonResponse({ rentals: currentPracticeRentals() });
     if (path === "/v1/car/rentals/renter-profile") return jsonResponse({ status: "approved", isSimulated: true, ninMasked: "••••••••••0000", residentialAddress: "Practice address · Entebbe", residenceMethod: "bill", hasNationalId: true, hasRentReceipt: false, hasLandlordLetter: false, hasResidenceBill: true, tenancyStart: null, tenancyEnd: null, reviewNotes: null });
-    if (path === "/v1/car/config") return jsonResponse({ onDemandEnabled: practiceModuleOn("ride.car.ondemand"), matchingMode: "first_to_claim", emergencyNumber: "999", maxHireHours: 24, scheduled: practiceModuleOn("ride.car.scheduled") ? { maxAdvanceHours: 72, minLeadMinutes: 30 } : null, carpool: practiceModuleOn("ride.car.carpool") ? { maxSeatsPerBooking: 3, maxRepeatWeeks: 0 } : null, selfDrive: practiceModuleOn("ride.car.selfdrive") ? { maxDays: 7 } : null, serviceTiers: { ratePerKm: 2_000, minimumFare: 8_000, comfortPremiumPercent: 30, xlPremiumPercent: 50, xlMinSeats: 6 }, vehiclePhotos: false, kyc: null, deals: null, categories: [
+    if (path === "/v1/car/config") return jsonResponse({ onDemandEnabled: practiceModuleOn("ride.car.ondemand"), matchingMode: "first_to_claim", emergencyNumber: "999", maxHireHours: 24, scheduled: practiceModuleOn("ride.car.scheduled") ? { maxAdvanceHours: 72, minLeadMinutes: 30 } : null, carpool: practiceModuleOn("ride.car.carpool") ? { maxSeatsPerBooking: 3, maxRepeatWeeks: 0 } : null, selfDrive: practiceModuleOn("ride.car.selfdrive") ? { maxDays: PRACTICE_RENTAL_MAX_DAYS } : null, serviceTiers: { ratePerKm: 2_000, minimumFare: 8_000, comfortPremiumPercent: 30, xlPremiumPercent: 50, xlMinSeats: 6 }, vehiclePhotos: false, kyc: null, deals: null, categories: [
       { id: PRACTICE_CAR_CATEGORY_ID, kind: "passenger", name: "Normal · Saloon", seats: 4, cargo_type: null, size_label: null, reference_image_key: null, rate_per_km: 2_000, minimum_fare: 8_000 },
       { id: "practice-car-large", kind: "passenger", name: "Large · Minivan", seats: 7, cargo_type: null, size_label: null, reference_image_key: null, rate_per_km: 3_000, minimum_fare: 12_000 },
       ...PRACTICE_SPECIAL_CATEGORIES.filter((category) => practiceModuleOn(category.service_group === "luxury" ? "ride.luxury" : "ride.ambulance")).map(({ rider: _rider, ...category }) => ({ ...category, cargo_type: null, size_label: null, reference_image_key: null })),
@@ -1030,31 +1061,42 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
   if (role === "customer" && method === "POST" && path === "/v1/car/rentals") {
     const car = PRACTICE_RENTAL_CARS.find((vehicle) => vehicle.id === body.vehicleId);
     if (!car) return practiceError("Choose one of the demo cars to continue.");
-    const start = String(body.startsAt ?? nowIso());
-    const end = String(body.endsAt ?? nowIso(3_600_000));
+    const booked = practiceRentalWindow(body.startsAt, body.endsAt);
+    if (!booked || booked.starts < Date.now() - 300_000) return jsonResponse({ error: "invalid_dates", message: "Choose a valid pickup and return time." }, 400);
     const period = body.periodType === "hourly" || body.periodType === "half_day" ? body.periodType : "full_day";
     if ((period === "hourly" && !car.hourlyEnabled) || (period === "half_day" && !car.halfDayEnabled) || (period === "full_day" && !car.fullDayEnabled)) return practiceError("That demo owner does not offer this rental period.");
-    const hours = Math.max(1, Math.ceil((new Date(end).getTime() - new Date(start).getTime()) / 3_600_000));
-    const rent = period === "hourly" ? car.hourlyPrice * hours : period === "half_day" ? car.halfDayPrice : car.dailyPrice;
-    // Rent and the refundable deposit come out of the practice wallet; the deposit comes back when the car is returned.
+    if ((period === "hourly" && (booked.duration < 1 || booked.duration > 24.1)) || (period === "half_day" && Math.abs(booked.duration - 6) > 0.1) || (period === "full_day" && (booked.duration < 24 || Math.abs(booked.duration - 24 * Math.round(booked.duration / 24)) > 0.1))) {
+      return jsonResponse({ error: "invalid_period", message: "Hourly bookings are 1–24 hours; half-day is 6 hours and full-day rentals use whole 24-hour blocks." }, 400);
+    }
+    if (booked.days > PRACTICE_RENTAL_MAX_DAYS) return jsonResponse({ error: "too_long", message: `Demo rentals can last up to ${PRACTICE_RENTAL_MAX_DAYS} days.` }, 400);
+    const saved = currentPracticeRentals();
+    if (practiceRentalUnavailable(saved, car.id, booked)) return jsonResponse({ error: "not_available", message: "That vehicle is booked during this demo rental period." }, 409);
+    const rent = period === "hourly" ? car.hourlyPrice * booked.hours : period === "half_day" ? car.halfDayPrice : car.dailyPrice * booked.days;
     if (!practiceWalletSpend(rent + car.deposit, `${car.name}: rent and deposit`)) return jsonResponse({ error: "insufficient_funds", message: `Your practice wallet has UGX ${practiceWalletBalance().toLocaleString("en-UG")}. This rental needs UGX ${(rent + car.deposit).toLocaleString("en-UG")} (rent and a refundable deposit).` }, 409);
-    const id = `practice-rental-${Date.now()}`;
-    const handover = new Date();
-    const elapsed = new Date(end).getTime() - new Date(start).getTime();
-    const rental = { id, vehicle_id: car.id, vehicle: car.name, plate: PRACTICE_RENTAL_PLATES[Math.max(0, PRACTICE_RENTAL_CARS.indexOf(car)) % PRACTICE_RENTAL_PLATES.length], renter_name: "You", owner_name: car.ownerName, starts_at: handover.toISOString(), ends_at: new Date(handover.getTime() + elapsed).toISOString(), days: 1, rent_amount: rent, deposit_amount: car.deposit, status: "active", damage_claim: 0, licence_number: String(body.licenceNumber ?? "DEMO"), licence_expiry: String(body.licenceExpiry ?? ""), owner_amount: null, refund_amount: null, period_type: period, handed_over_at: handover.toISOString(), overtime_amount: 0, hourly_price: car.hourlyPrice };
-    const saved = canUseStorage() ? JSON.parse(window.localStorage.getItem(PRACTICE_RENTALS_KEY) ?? "[]") as unknown[] : [];
+    const id = `practice-rental-${crypto.randomUUID()}`;
+    const startsAt = new Date(booked.starts).toISOString();
+    const endsAt = new Date(booked.ends).toISOString();
+    const status = booked.starts <= Date.now() ? "active" : "approved";
+    const rental = { id, vehicle_id: car.id, vehicle: car.name, plate: ("plate" in car ? car.plate : null) ?? PRACTICE_RENTAL_PLATES[PRACTICE_RENTAL_CARS.indexOf(car) % PRACTICE_RENTAL_PLATES.length], renter_name: "You", owner_name: car.ownerName, starts_at: startsAt, ends_at: endsAt, days: booked.days, rent_amount: rent, deposit_amount: car.deposit, deposit_status: "held", status, damage_claim: 0, licence_number: "DEMO", licence_expiry: String(body.licenceExpiry ?? ""), owner_amount: null, refund_amount: null, period_type: period, handed_over_at: status === "active" ? startsAt : null, overtime_amount: 0, hourly_price: car.hourlyPrice };
     if (canUseStorage()) window.localStorage.setItem(PRACTICE_RENTALS_KEY, JSON.stringify([rental, ...saved]));
-    return jsonResponse({ id, days: 1, rent, deposit: car.deposit, periodType: period, status: "active" }, 201);
+    return jsonResponse({ id, days: booked.days, rent, deposit: car.deposit, periodType: period, status }, 201);
   }
   if (role === "customer" && method === "POST" && path === "/v1/car/rentals/renter-profile") return jsonResponse({ ok: true, status: "approved" }, 201);
-  const demoRentalReturn = path.match(/^\/v1\/car\/rentals\/(practice-rental-\d+)\/demo-return$/);
-  if (role === "customer" && method === "POST" && demoRentalReturn) {
-    const stored = canUseStorage() ? JSON.parse(window.localStorage.getItem(PRACTICE_RENTALS_KEY) ?? "[]") as Array<Record<string, unknown>> : [];
-    const returning = stored.find((rental) => rental.id === demoRentalReturn[1] && rental.status === "active");
-    if (returning) practiceWalletRefund(Number(returning.deposit_amount), "Rental deposit returned");
-    const rentals = stored.map((rental) => rental.id === demoRentalReturn[1] ? { ...rental, status: "completed", returned_at: nowIso(), refund_amount: Number(rental.deposit_amount), owner_amount: Number(rental.rent_amount) } : rental);
-    if (canUseStorage()) window.localStorage.setItem(PRACTICE_RENTALS_KEY, JSON.stringify(rentals));
-    return jsonResponse({ ok: true, status: "completed" });
+  const demoRentalAction = path.match(/^\/v1\/car\/rentals\/(practice-rental-[\da-f-]+)\/(demo-return|cancel)$/);
+  if (role === "customer" && method === "POST" && demoRentalAction) {
+    const stored = currentPracticeRentals();
+    const rental = stored.find((entry) => entry.id === demoRentalAction[1]);
+    if (!rental) return jsonResponse({ error: "not_found" }, 404);
+    const cancel = demoRentalAction[2] === "cancel";
+    const status = cancel ? "cancelled" : "completed";
+    if (rental.status === status) return jsonResponse({ ok: true, status });
+    if (rental.status !== (cancel ? "approved" : "active")) return jsonResponse({ error: "invalid_status", message: cancel ? "Only an upcoming rental can be cancelled." : "The demo rental must be in progress before you return the car." }, 409);
+    const deposit = Number(rental.deposit_amount);
+    const rent = Number(rental.rent_amount);
+    practiceWalletRefund(deposit + (cancel ? rent : 0), cancel ? "Demo rental and deposit returned" : "Rental deposit returned");
+    const updated = { ...rental, status, deposit_status: "released", refund_amount: deposit, owner_amount: cancel ? 0 : rent, ...(!cancel ? { returned_at: nowIso() } : {}) };
+    if (canUseStorage()) window.localStorage.setItem(PRACTICE_RENTALS_KEY, JSON.stringify(stored.map((entry) => entry.id === rental.id ? updated : entry)));
+    return jsonResponse({ ok: true, status });
   }
 
   // ---- Name your fare + multi-stop (practice stand-ins) -----------------

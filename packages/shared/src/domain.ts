@@ -3076,6 +3076,7 @@ export type Rental = {
   overtime_amount?: number;
   hourly_price?: number;
   deposit_status?: "held" | "released" | "partly_forfeited" | "forfeited";
+  settlement_pending?: boolean;
   pickup_inspection?: RentalInspection | null;
   return_inspection?: RentalInspection | null;
 };
@@ -3101,6 +3102,7 @@ export type OwnerRentalVehicle = {
 
 export type AdminRental = {
   id: string;
+  settlement_pending?: boolean;
   status: RentalStatus;
   rent_amount: number;
   deposit_amount: number;
