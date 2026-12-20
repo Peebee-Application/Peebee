@@ -5,7 +5,6 @@ import { ModuleOnly } from "../components/ModuleOnly";
 import { ExplorePeebeeCard, HomeLaunch } from "../components/home/HomeScreensaver";
 import { OrderTypeCards } from "../components/home/OrderTypeCards";
 import { RecentLists } from "../components/home/RecentLists";
-import { WalletCard } from "../components/home/WalletCard";
 import { HomeExperience, LegacySearch } from "../components/home/HomeTemplates";
 
 export default function HomePage() {
@@ -19,13 +18,11 @@ export default function HomePage() {
         <FeeProposalCard />
         <ActiveOrderCard />
         <ModuleOnly any={["buy.shopping"]}><RecentLists /></ModuleOnly>
-        <WalletCard />
       </div>
     </HomeLaunch>} urgent={<><FeeProposalCard /><ActiveOrderCard /></>}>
       <ModuleOnly any={["buy.shopping"]}>
         <RecentLists personalized />
       </ModuleOnly>
-      <WalletCard personalized />
     </HomeExperience>
   );
 }
