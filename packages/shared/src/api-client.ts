@@ -2047,8 +2047,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       options: Array<{
         name: string;
         required?: boolean;
+        id?: string;
         multiSelect?: boolean;
-        choices: Array<{ name: string; priceDelta?: number }>;
+        choices: Array<{ id?: string; name: string; priceDelta?: number }>;
       }>,
     ) {
       return request<{ options: MenuItemOption[] }>(`/v1/restaurants/me/menu/items/${itemId}/options`, {

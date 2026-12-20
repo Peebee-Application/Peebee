@@ -29,11 +29,13 @@ const key = () => crypto.randomUUID();
 const optionDrafts = (item: MenuItem | null): OptionDraft[] =>
   item?.options.map((option) => ({
     key: option.id,
+    id: option.id,
     name: option.name,
     required: !!option.required,
     multiSelect: !!option.multi_select,
     choices: option.choices.map((choice) => ({
       key: choice.id,
+      id: choice.id,
       name: choice.name,
       priceDelta: String(choice.price_delta),
     })),

@@ -37,7 +37,7 @@ function formatAmount(n: number): string {
 }
 
 function toCustomerRestaurant(row: Row): Row {
-  const { phone: _phone, owner_id: _ownerId, ...rest } = row;
+  const { phone: _phone, owner_id: _ownerId, manual_availability_at: _manual, ...rest } = row;
   return rest;
 }
 
@@ -86,11 +86,18 @@ async function activeRestaurantRow(id: string, environment: string): Promise<Row
  * whose cart is combined into one delivery) it is the fee for the whole route:
  * that restaurant -> this restaurant -> the customer.
  */
+const restaurantClosed = (restaurant: Row) => ({
+  error: "restaurant_closed", message: `${restaurant.name} is currently closed`,
+});
+
 customerRestaurantRoutes.get("/restaurants/:id/delivery-quote", requireAuth, async (c) => {
+  if (!(await isServiceEnabled("food"))) return servicePaused(c, "food");
   const id = c.req.param("id") as string;
   const environment = await getPlatformEnvironment();
-  const restaurant = await activeRestaurantRow(id, environment);
-  if (!restaurant) return c.json({ error: "not_found" }, 404);
+  const candidate = await activeRestaurantRow(id, environment);
+  if (!candidate) return c.json({ error: "not_found" }, 404);
+  const restaurant = await reconcileFoodHours(candidate);
+  if (!Number(restaurant.is_open)) return c.json(restaurantClosed(restaurant), 409);
   const lat = Number(c.req.query("lat")), lng = Number(c.req.query("lng"));
   const hasDestination = c.req.query("lat") != null && c.req.query("lng") != null && Number.isFinite(lat) && Number.isFinite(lng);
   const alsoFromId = c.req.query("alsoFrom");
@@ -112,7 +119,9 @@ customerRestaurantRoutes.get("/restaurants/:id/delivery-quote", requireAuth, asy
       })).rows[0] as Row | undefined;
       if (prior?.pickup_lat != null && prior.pickup_lng != null) first = { lat: Number(prior.pickup_lat), lng: Number(prior.pickup_lng), name: String(prior.name ?? "Your first order"), fee: Number(prior.delivery_fee ?? 0) };
     } else {
-      const other = await activeRestaurantRow(alsoFromId!, environment);
+      const candidate = await activeRestaurantRow(alsoFromId!, environment);
+      const other = candidate ? await reconcileFoodHours(candidate) : null;
+      if (other && !Number(other.is_open)) return c.json(restaurantClosed(other), 409);
       if (other?.lat != null && other.lng != null) first = { lat: Number(other.lat), lng: Number(other.lng), name: String(other.name), fee: null };
     }
     if (!first || restaurantLat == null || restaurantLng == null || !hasDestination) {
@@ -235,9 +244,7 @@ customerRestaurantRoutes.post("/restaurants/:id/order", requireAuth, requireRole
   let restaurant = restaurantRes.rows[0] as Row | undefined;
   if (!restaurant) return c.json({ error: "not_found" }, 404);
   if (!demoRestaurant) restaurant = await reconcileFoodHours(restaurant);
-  if (!restaurant.is_open) {
-    return c.json({ error: "restaurant_closed", message: `${restaurant.name} is currently closed` }, 409);
-  }
+  if (!Number(restaurant.is_open)) return c.json(restaurantClosed(restaurant), 409);
 
   let bundleWith: Row | undefined;
   let deliveryBundleId: string | null = null;
@@ -283,12 +290,18 @@ customerRestaurantRoutes.post("/restaurants/:id/order", requireAuth, requireRole
     let unitPrice = item.price as number;
     const chosenNames: string[] = [];
 
-    for (const option of options) {
+    const optionChoices = await Promise.all(options.map(async option => {
       const choicesRes = demoItems ? { rows: (option.choices as Row[]) } : await db.execute({
         sql: "SELECT * FROM menu_item_option_choices WHERE option_id = ? ORDER BY sort_order",
         args: [option.id as string],
       });
-      const choices = choicesRes.rows as Row[];
+      return { option, choices: choicesRes.rows as Row[] };
+    }));
+    const menuChoiceIds = new Set(optionChoices.flatMap(({ choices }) => choices.map(choice => String(choice.id))));
+    if ([...requestedChoiceIds].some(id => !menuChoiceIds.has(id))) {
+      return c.json({ error: "menu_choice_changed", message: `A choice for ${item.name} is no longer available. Open that dish to choose again; the rest of your bag stays as it is.` }, 409);
+    }
+    for (const { option, choices } of optionChoices) {
       const selected = choices.filter((ch) => requestedChoiceIds.has(ch.id as string));
       if (option.required && selected.length === 0) {
         return c.json({ error: "missing_required_option", message: `"${option.name}" is required on ${item.name}` }, 400);
@@ -299,11 +312,7 @@ customerRestaurantRoutes.post("/restaurants/:id/order", requireAuth, requireRole
       for (const choice of selected) {
         unitPrice += choice.price_delta as number;
         chosenNames.push(choice.name as string);
-        requestedChoiceIds.delete(choice.id as string);
       }
-    }
-    if (requestedChoiceIds.size > 0) {
-      return c.json({ error: "invalid_choice", message: "One of the selected options doesn't belong to this item" }, 400);
     }
 
     lineItems.push({
