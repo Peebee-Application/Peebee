@@ -112,7 +112,7 @@ function ReportsTab({ canModerate }: { canModerate: boolean }) {
 }
 
 /** An ID photo, fetched with the staff sign-in (it is never available on a public address). */
-function IdPhoto({ userId, which }: { userId: string; which: "front" | "back" | "selfie" }) {
+function IdPhoto({ userId, which }: { userId: string; which: "front" | "back" | "selfie" | "address" | "company" }) {
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -160,16 +160,22 @@ function KycTab({ canReview }: { canReview: boolean }) {
           {open === k.userId && detail && (
             <div className="mt-3 space-y-3">
               <dl className="grid grid-cols-2 gap-2 text-sm">
-                <dt className="text-ink-500">ID number</dt><dd className="font-mono text-ink">{detail.idNumber}</dd>
+                <dt className="text-ink-500">Account type</dt><dd className="capitalize text-ink">{detail.accountType ?? "individual"}</dd>
+                {detail.companyName && <><dt className="text-ink-500">Company name</dt><dd className="font-semibold text-ink">{detail.companyName}</dd></>}
+                {detail.companyRegNumber && <><dt className="text-ink-500">Company URSB / TIN</dt><dd className="font-mono text-ink">{detail.companyRegNumber}</dd></>}
+                <dt className="text-ink-500">ID / NIN number</dt><dd className="font-mono text-ink">{detail.idNumber}</dd>
                 <dt className="text-ink-500">Date of birth</dt><dd className="text-ink">{detail.dateOfBirth} (age {detail.age})</dd>
+                <dt className="text-ink-500">Verified phone</dt><dd className="font-mono text-ink">{detail.phoneNumber || detail.phone}</dd>
                 <dt className="text-ink-500">Payout accounts</dt>
-                <dd className="text-ink">{detail.payoutAccounts.length ? detail.payoutAccounts.map((a) => `${a.name} · ${a.number}`).join("; ") : "none yet"}</dd>
+                <dd className="text-ink">{detail.payoutAccounts.length ? detail.payoutAccounts.map((a) => `${a.type === "bank" ? `[Bank: ${a.network ?? ""}] ` : ""}${a.name} · ${a.number}`).join("; ") : "none yet"}</dd>
               </dl>
-              <p className="text-xs text-ink-500">Check the name on the ID matches the full name, the photo matches the selfie, and the payout account is in the same name.</p>
+              <p className="text-xs text-ink-500">Verify the ID/NIN, phone registration name (or company KYC), proof of address, and that the bank or mobile money payout account matches.</p>
               <div className="flex flex-wrap gap-3">
                 <IdPhoto userId={k.userId} which="front" />
                 {detail.hasBack && <IdPhoto userId={k.userId} which="back" />}
                 {detail.hasSelfie && <IdPhoto userId={k.userId} which="selfie" />}
+                {detail.hasProofOfAddress && <IdPhoto userId={k.userId} which="address" />}
+                {detail.hasCompanyDoc && <IdPhoto userId={k.userId} which="company" />}
               </div>
               {canReview && k.status === "pending" && (
                 <div className="flex flex-wrap gap-2">
