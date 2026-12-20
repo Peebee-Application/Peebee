@@ -26,7 +26,7 @@ test("art never relabels the place", () => {
   assert.equal(area.label, "Katabi");
   assert.equal(artwork({ ...area, label: "Kampala" }), "towers");
   assert.equal(artwork({ ...area, label: "Entebbe" }), "shore");
-  assert.equal(artwork({ ...area, city: "Other" }), "urban");
+  assert.equal(artwork({ ...area, city: "Other" }), "shore");
   assert.equal(artwork({ ...area, lat: 10 }), "urban");
   assert.equal(artwork(), "urban");
 });
@@ -95,11 +95,17 @@ test("Sunday ride needs distinct recent weeks and permits explicit routines with
   assert.equal(match(now, [], { saved }), saved);
 });
 
-test("only the weather label uses the covered city, preserving the original location", () => {
+test("weather and artwork use the covered city, preserving the original location", () => {
   const area = Object.freeze({ label: "Kitaasa", lat: 0.06, lng: 32.49 });
   assert.equal(weatherCity(area, cities), "Entebbe");
   assert.equal(weatherCity({ ...area, city: "Kitaasa" }, cities), "Entebbe");
   assert.equal(weatherCity({ ...area, label: "Kitaasa, Entebbe", city: "Entebbe" }, cities), "Entebbe");
+  assert.equal(artwork({ ...area, city: "Kitaasa" }), "shore");
+  assert.equal(artwork({ ...area, city: "Kitaasa", lat: 10 }), "urban");
+  assert.equal(artwork({ ...area, city: "Entebbe", lat: 10 }), "shore");
+  const custom = [{ ...cities[1], name: "Test Municipality", art: "towers" }];
+  assert.equal(weatherCity(area, custom), "Test Municipality");
+  assert.equal(resolveArt(area, custom), "towers");
   assert.equal(area.label, "Kitaasa");
   assert.equal(weatherCity({ ...area, label: "Kololo", lat: 0.34, lng: 32.59 }, cities), "Kampala");
   assert.equal(weatherCity({ ...area, lat: 0.44, lng: 33.2, city: "Jinja" }, cities), "Jinja");
