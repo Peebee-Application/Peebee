@@ -394,12 +394,13 @@ export interface CourseSlideV2 {
 }
 
 export type LessonNarrationStatus = "not_required" | "pending" | "rendering" | "ready" | "failed";
-export type CourseNarrationStatus = "not_required" | "pending" | "rendering" | "ready" | "attention";
+export type CourseNarrationStatus = "not_required" | "pending" | "rendering" | "ready" | "attention" | "setup_pending";
 export type LearnNarrationPhase =
   | "creating_course"
   | "preparing_narration"
   | "ready_to_play"
-  | "needs_attention";
+  | "needs_attention"
+  | "setup_pending";
 
 export interface LearnLessonNarrationSummary {
   lessonId: string;
@@ -425,6 +426,8 @@ export interface LearnCourseNarrationReadiness {
   canOpenCourse: boolean;
   revision: number;
   failedLessonIds: string[];
+  setupPending?: boolean;
+  setupMessage?: string | null;
   lessons?: LearnLessonNarrationSummary[];
 }
 

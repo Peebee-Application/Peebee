@@ -224,17 +224,17 @@ test("Full Malaria course flow: generate -> edit -> publish (no phone leak) -> c
     learn_studio_distinction_score_pct: 90,
   });
 
-  // Force deterministic local fallback + SVG diagram + mocked server TTS
+  // Force deterministic local fallback + known image fixture + mocked server TTS
+  const FIXTURE_IMAGE_URL = "https://fixtures.peebee.test/learn/malaria-prevention.jpg";
   process.env.AI_TEXT_PROVIDER = "mock";
-  process.env.AI_IMAGE_PROVIDER = "svg-diagram";
   process.env.AI_TTS_PRIMARY = "kokoro-onnx";
   setLearnAiTestOverrides({
+    image: async () => ({ url: FIXTURE_IMAGE_URL, providerUsed: "fixture-photo" }),
     tts: async ({ tier }) =>
       tier === "kokoro-onnx" ? { bytes: new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00]), mimeType: "audio/mpeg" } : null,
   });
   t.after(() => {
     delete process.env.AI_TEXT_PROVIDER;
-    delete process.env.AI_IMAGE_PROVIDER;
     delete process.env.AI_TTS_PRIMARY;
   });
 
@@ -272,7 +272,8 @@ test("Full Malaria course flow: generate -> edit -> publish (no phone leak) -> c
   assert.ok(ownerCourse.finalExam.questions.length >= 10);
   const firstLesson = ownerCourse.modules[0].lessons[0];
   assert.ok(!/[#*`]/.test(firstLesson.audioScript), "audioScript must not contain markdown symbols");
-  assert.ok(firstLesson.mediaUrl);
+  assert.equal(firstLesson.mediaUrl, FIXTURE_IMAGE_URL);
+  assert.equal(ownerCourse.coverImageUrl, FIXTURE_IMAGE_URL);
   assert.ok(typeof firstLesson.quiz.questions[0].correctIndex === "number", "owner sees answer key");
 
   // 2) Edit title, confirm rights, review & publish as paid course (UGX 20,000) to marketplace
@@ -343,8 +344,28 @@ test("Full Malaria course flow: generate -> edit -> publish (no phone leak) -> c
   );
   assert.equal(payReplay.transactionId, payData.transactionId);
 
-  // Enrolled buyer sees lessons & questions, WITHOUT correctIndex
-  const buyerCourse = (await json(await req("/api/learn", buyerToken, `/courses/${courseId}`))).course;
+  // Duplicate purchase with a NEW paymentRef is blocked (409 already_purchased) — no double charge or credit
+  const dupPayRes = await req("/api/learn", buyerToken, "/checkout", "POST", {
+    courseId,
+    purchaseKind: "course",
+    paymentMethod: "mobile_money",
+    phoneNumber: "0772123456",
+    paymentRef: "pay_malaria_002_dup",
+  });
+  assert.equal(dupPayRes.status, 409);
+  assert.equal((await json(dupPayRes)).error, "already_purchased");
+
+  // Exactly one entitlement in My Courses for the buyer
+  const myCourses = await json(await req("/api/learn", buyerToken, "/courses"));
+  const matchingEnrolled = (myCourses.enrolled as any[]).filter((c) => c.id === courseId);
+  assert.equal(matchingEnrolled.length, 1);
+
+  // Enrolled buyer sees lessons & questions, WITHOUT correctIndex and WITHOUT creator phone
+  const buyerCourseRes = await req("/api/learn", buyerToken, `/courses/${courseId}`);
+  assert.equal(buyerCourseRes.status, 200);
+  const buyerCourseRaw = await buyerCourseRes.text();
+  assert.ok(!buyerCourseRaw.includes(creatorPhone), "creator phone must never appear in enrolled course payload");
+  const buyerCourse = JSON.parse(buyerCourseRaw).course;
   assert.equal(buyerCourse.hasAccess, true);
   assert.equal(buyerCourse.finalExam.questions[0].correctIndex, undefined, "answer key must be stripped for learners");
 
@@ -496,4 +517,45 @@ test("Pay-per-certificate course stays free to study and issues certificate afte
   assert.equal(payCert.ok, true);
   assert.equal(payCert.creatorNet, 8500);
   assert.ok(payCert.certificate?.verificationCode);
+});
+
+test("Course generation handles no-photo case deterministically without failing or injecting retired SVG placeholders", async (t) => {
+  const db = await freshDatabase();
+  const creatorToken = await addUser(db, "nophoto_creator");
+  clearMemoryMediaForTests();
+  process.env.AI_TEXT_PROVIDER = "mock";
+  process.env.AI_IMAGE_PROVIDER = "disabled";
+  process.env.AI_TTS_PRIMARY = "kokoro-onnx";
+  setLearnAiTestOverrides({
+    tts: async ({ tier }) =>
+      tier === "kokoro-onnx" ? { bytes: new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00]), mimeType: "audio/mpeg" } : null,
+  });
+  t.after(() => {
+    setLearnAiTestOverrides(null);
+    clearMemoryMediaForTests();
+    delete process.env.AI_TEXT_PROVIDER;
+    delete process.env.AI_IMAGE_PROVIDER;
+    delete process.env.AI_TTS_PRIMARY;
+  });
+
+  const genRes = await req("/v1/learn", creatorToken, "/courses/generate", "POST", {
+    topic: "Clean drinking water habits",
+    language: "English",
+    depth: "short",
+    includeImages: true,
+    includeAudio: true,
+    wait: true,
+  });
+  assert.equal(genRes.status, 201);
+  const genData = await json(genRes);
+  assert.equal(genData.job.status, "completed");
+
+  const detailRes = await req("/v1/learn", creatorToken, `/courses/${genData.courseId}`);
+  assert.equal(detailRes.status, 200);
+  const course = (await json(detailRes)).course;
+  assert.equal(course.coverImageUrl, null);
+  assert.ok(course.modules.length >= 1);
+  assert.equal(course.modules[0].lessons[0].mediaUrl, null);
+  assert.equal(course.narration.phase, "ready_to_play");
+  assert.equal(course.narration.canOpenCourse, true);
 });

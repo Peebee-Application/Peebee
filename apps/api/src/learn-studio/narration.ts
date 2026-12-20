@@ -6,6 +6,7 @@ import type {
   LessonNarrationStatus,
 } from "@peebee/shared";
 import { db } from "../db/client.js";
+import { getLearnSettings } from "../education/settings.js";
 import { hasColumn } from "../lib/schema.js";
 import { createLearnAiSuite } from "./ai/index.js";
 import { extractMediaAssetId, verifyStoredMediaAsset } from "./ai/media-store.js";
@@ -13,6 +14,9 @@ import { normalizeNarrationLanguage } from "./ai/tts-service.js";
 import { ensureLearnUser, oneRow } from "./service.js";
 
 type Row = Record<string, unknown>;
+
+export const NARRATION_SETUP_PENDING_MESSAGE =
+  "Narration setup is pending database migration (0212). Complete lesson narration cannot be verified yet.";
 
 export async function hasNarrationSchema(): Promise<{
   courseCols: boolean;
@@ -25,6 +29,14 @@ export async function hasNarrationSchema(): Promise<{
     hasColumn("learn_generation_jobs", "running_lock_until"),
   ]);
   return { courseCols, lessonCols, jobCols };
+}
+
+export function isNarrationSchemaReady(schema: {
+  courseCols: boolean;
+  lessonCols: boolean;
+  jobCols: boolean;
+}): boolean {
+  return schema.courseCols && schema.lessonCols && schema.jobCols;
 }
 
 export function isBrowserVoiceProvider(provider: string | null | undefined): boolean {
@@ -44,12 +56,18 @@ export async function evaluateLessonNarration(
   lessonRow: Row,
   courseRevision: number,
   verifyAsset: boolean,
+  opts?: { schemaLessonCols?: boolean },
 ): Promise<LearnLessonNarrationSummary> {
   const lessonId = String(lessonRow.id);
   const title = String(lessonRow.title || "Lesson");
   const hasExplicitRequired =
     lessonRow.narration_required !== undefined && lessonRow.narration_required !== null;
-  const required = hasExplicitRequired ? Number(lessonRow.narration_required) === 1 : false;
+  const inferFromScript = opts?.schemaLessonCols === false;
+  const required = hasExplicitRequired
+    ? Number(lessonRow.narration_required) === 1
+    : inferFromScript
+      ? Boolean(String(lessonRow.audio_script || "").trim())
+      : false;
 
   const rawStatus =
     typeof lessonRow.narration_status === "string" && lessonRow.narration_status
@@ -124,10 +142,92 @@ export async function computeCourseNarrationReadiness(
   lessonRows: Row[],
   opts?: { verifyAssets?: boolean; includeLessons?: boolean },
 ): Promise<LearnCourseNarrationReadiness> {
-  const requireCompleteNarration = resolveCourseRequireCompleteNarration(courseRow);
+  const schema = await hasNarrationSchema();
+  const schemaReady = isNarrationSchemaReady(schema);
   const revision = Math.max(1, Number(courseRow.narration_revision ?? 1));
   const verifyAssets = opts?.verifyAssets ?? true;
   const courseStatus = String(courseRow.status || "draft");
+  const hasSavedLessons = lessonRows.length > 0;
+
+  if (!schemaReady) {
+    const learnSettings = await getLearnSettings();
+    const isPublished = courseStatus === "published";
+    const requireCompleteNarration = isPublished ? false : learnSettings.requireCompleteNarration;
+
+    const evaluated = await Promise.all(
+      lessonRows.map((l) =>
+        evaluateLessonNarration(l, revision, verifyAssets, { schemaLessonCols: schema.lessonCols }),
+      ),
+    );
+
+    const requiredLessons = evaluated.filter((l) => l.required);
+    const totalLessons = requiredLessons.length;
+    const readyLessons = requiredLessons.filter((l) => l.status === "ready" && l.playable).length;
+    const failedLessonIds = requiredLessons.filter((l) => l.status === "failed").map((l) => l.lessonId);
+    const failedLessons = failedLessonIds.length;
+    const pendingLessons = Math.max(0, totalLessons - readyLessons - failedLessons);
+
+    if (!hasSavedLessons && courseStatus === "generating") {
+      return {
+        requireCompleteNarration,
+        status: "pending",
+        phase: "creating_course",
+        totalLessons: 0,
+        readyLessons: 0,
+        pendingLessons: 0,
+        failedLessons: 0,
+        canOpenCourse: false,
+        revision,
+        failedLessonIds: [],
+        setupPending: true,
+        setupMessage: NARRATION_SETUP_PENDING_MESSAGE,
+        ...(opts?.includeLessons ? { lessons: evaluated } : {}),
+      };
+    }
+
+    if (totalLessons > 0 && readyLessons < totalLessons) {
+      return {
+        requireCompleteNarration,
+        status: "setup_pending",
+        phase: "setup_pending",
+        totalLessons,
+        readyLessons,
+        pendingLessons,
+        failedLessons,
+        canOpenCourse:
+          courseStatus === "failed"
+            ? false
+            : isPublished
+              ? hasSavedLessons
+              : !requireCompleteNarration && hasSavedLessons,
+        revision,
+        failedLessonIds,
+        setupPending: true,
+        setupMessage: NARRATION_SETUP_PENDING_MESSAGE,
+        ...(opts?.includeLessons ? { lessons: evaluated } : {}),
+      };
+    }
+
+    const status: CourseNarrationStatus = totalLessons === 0 ? "not_required" : "ready";
+    const phase: LearnNarrationPhase = courseStatus === "failed" ? "needs_attention" : "ready_to_play";
+    return {
+      requireCompleteNarration,
+      status,
+      phase,
+      totalLessons,
+      readyLessons,
+      pendingLessons: 0,
+      failedLessons: 0,
+      canOpenCourse: courseStatus !== "failed" && hasSavedLessons,
+      revision,
+      failedLessonIds: [],
+      setupPending: true,
+      setupMessage: null,
+      ...(opts?.includeLessons ? { lessons: evaluated } : {}),
+    };
+  }
+
+  const requireCompleteNarration = resolveCourseRequireCompleteNarration(courseRow);
 
   const evaluated = await Promise.all(
     lessonRows.map((l) => evaluateLessonNarration(l, revision, verifyAssets)),
@@ -141,8 +241,6 @@ export async function computeCourseNarrationReadiness(
   const pendingLessons = requiredLessons.filter(
     (l) => l.status === "pending" || l.status === "rendering",
   ).length;
-
-  const hasSavedLessons = lessonRows.length > 0;
 
   let status: CourseNarrationStatus;
   let phase: LearnNarrationPhase;
@@ -198,14 +296,66 @@ export async function computeCourseNarrationReadiness(
  * Fast summary readiness from denormalized columns on learn_courses (for list views).
  */
 export function mapCourseRowNarrationSummary(courseRow: Row): LearnCourseNarrationReadiness {
+  const lessonCount = Number(courseRow.lesson_count ?? 0);
+  const courseStatus = String(courseRow.status || "draft");
+  const hasCourseNarrationCols =
+    "narration_status" in courseRow && "require_complete_narration" in courseRow;
+
+  if (!hasCourseNarrationCols) {
+    if (courseStatus === "published") {
+      return {
+        requireCompleteNarration: false,
+        status: "not_required",
+        phase: "ready_to_play",
+        totalLessons: 0,
+        readyLessons: 0,
+        pendingLessons: 0,
+        failedLessons: 0,
+        canOpenCourse: lessonCount > 0,
+        revision: 1,
+        failedLessonIds: [],
+        setupPending: true,
+        setupMessage: null,
+      };
+    }
+    if (courseStatus === "generating") {
+      return {
+        requireCompleteNarration: true,
+        status: "setup_pending",
+        phase: "setup_pending",
+        totalLessons: lessonCount,
+        readyLessons: 0,
+        pendingLessons: lessonCount,
+        failedLessons: 0,
+        canOpenCourse: false,
+        revision: 1,
+        failedLessonIds: [],
+        setupPending: true,
+        setupMessage: NARRATION_SETUP_PENDING_MESSAGE,
+      };
+    }
+    return {
+      requireCompleteNarration: false,
+      status: lessonCount > 0 ? "setup_pending" : "not_required",
+      phase: courseStatus === "failed" ? "needs_attention" : lessonCount > 0 ? "setup_pending" : "ready_to_play",
+      totalLessons: lessonCount,
+      readyLessons: 0,
+      pendingLessons: lessonCount,
+      failedLessons: 0,
+      canOpenCourse: courseStatus !== "failed" && lessonCount > 0,
+      revision: 1,
+      failedLessonIds: [],
+      setupPending: true,
+      setupMessage: lessonCount > 0 ? NARRATION_SETUP_PENDING_MESSAGE : null,
+    };
+  }
+
   const requireCompleteNarration = resolveCourseRequireCompleteNarration(courseRow);
   const revision = Math.max(1, Number(courseRow.narration_revision ?? 1));
   const totalLessons = Number(courseRow.narration_total_lessons ?? 0);
   const readyLessons = Number(courseRow.narration_ready_lessons ?? 0);
   const failedLessons = Number(courseRow.narration_failed_lessons ?? 0);
   const pendingLessons = Math.max(0, totalLessons - readyLessons - failedLessons);
-  const lessonCount = Number(courseRow.lesson_count ?? 0);
-  const courseStatus = String(courseRow.status || "draft");
   const rawStatus = (courseRow.narration_status as CourseNarrationStatus | undefined) || "not_required";
 
   let status: CourseNarrationStatus = rawStatus;

@@ -14,6 +14,7 @@ import { readMediaAsset, saveMediaAsset, sha256Hex } from "./ai/media-store.js";
 import { isAllowedAudioMime, MAX_STT_AUDIO_BYTES } from "./ai/stt-service.js";
 import { getLearnSettings } from "../education/settings.js";
 import { buildCertificateSvg } from "./certificate-svg.js";
+import { resolveAllowedCourseLanguage } from "./learning-ai-config.js";
 import { hasNarrationSchema, renderCourseNarration, syncCourseNarrationSummary } from "./narration.js";
 import { runCourseGenerationJob } from "./pipeline.js";
 import { learnStageRoutes } from "./stage-routes.js";
@@ -520,17 +521,13 @@ const generateSchema = z.object({
   wait: z.boolean().optional(),
 });
 
-function inferPromptLanguage(topic: string, requested?: string): string {
-  const clean = requested?.trim();
-  if (clean && clean.toLowerCase() !== "auto") return clean;
-  const lower = topic.toLowerCase();
-  if (/\b(luganda|okuyiga|enkola|obusuubuzi|omusujja|ekitabo)\b/.test(lower)) {
-    return "Luganda";
-  }
-  if (/\b(kiswahili|kilimo|biashara|jinsi ya|elimu)\b/.test(lower)) {
-    return "Swahili";
-  }
-  return "English";
+function inferPromptLanguage(
+  topic: string,
+  requested: string | undefined,
+  activeLanguages: string[],
+  isAdmin = false,
+): string {
+  return resolveAllowedCourseLanguage(topic, requested, activeLanguages, isAdmin);
 }
 
 authed.post("/courses/generate", async (c) => {
@@ -590,7 +587,12 @@ authed.post("/courses/generate", async (c) => {
     hasNarrationSchema(),
   ]);
   const requireCompleteNarration = learnSettings.requireCompleteNarration;
-  const resolvedLanguage = inferPromptLanguage(parsedInput.topic, parsedInput.language);
+  const resolvedLanguage = inferPromptLanguage(
+    parsedInput.topic,
+    parsedInput.language,
+    cfg.activeLanguages,
+    user.role === "admin",
+  );
   const courseId = newId("lcrs");
   const jobId = newId("ljob");
   const slug = slugifyCourseTopic(parsedInput.topic);
@@ -769,13 +771,16 @@ authed.post("/courses/:id/narration/retry", async (c) => {
     if (!lesson) throw new LearnStudioError(404, "lesson_not_found", "Lesson not found.");
   }
 
+  const schema = await hasNarrationSchema();
   const latestJob = await oneRow(
-    "SELECT id, job_payload_json FROM learn_generation_jobs WHERE course_id = ? ORDER BY created_at DESC LIMIT 1",
+    schema.jobCols
+      ? "SELECT id, job_payload_json FROM learn_generation_jobs WHERE course_id = ? ORDER BY created_at DESC LIMIT 1"
+      : "SELECT id FROM learn_generation_jobs WHERE course_id = ? ORDER BY created_at DESC LIMIT 1",
     [courseId],
   );
   const jobId = latestJob ? String(latestJob.id) : undefined;
   let useVoiceClone = false;
-  if (typeof latestJob?.job_payload_json === "string" && latestJob.job_payload_json) {
+  if (schema.jobCols && typeof latestJob?.job_payload_json === "string" && latestJob.job_payload_json) {
     try {
       const parsed = JSON.parse(latestJob.job_payload_json) as { useVoiceClone?: boolean };
       useVoiceClone = Boolean(parsed.useVoiceClone);
@@ -1119,9 +1124,24 @@ authed.patch("/courses/:id", async (c) => {
       : (String(course.status) as "draft" | "ready" | "published"));
 
   const schema = await hasNarrationSchema();
+  let nextLanguage = p.language ?? null;
+  if (nextLanguage && user.role !== "admin") {
+    const cfg = await getLearnStudioOptions();
+    const matched = cfg.activeLanguages.find(
+      (l) => l.trim().toLowerCase() === nextLanguage!.trim().toLowerCase(),
+    );
+    if (!matched) {
+      throw new LearnStudioError(
+        400,
+        "language_not_enabled",
+        "Non-English course languages are currently switched off by Admin.",
+      );
+    }
+    nextLanguage = matched;
+  }
   const languageChanged =
-    Boolean(p.language) &&
-    p.language!.trim().toLowerCase() !== String(course.language || "English").trim().toLowerCase();
+    Boolean(nextLanguage) &&
+    nextLanguage!.trim().toLowerCase() !== String(course.language || "English").trim().toLowerCase();
 
   await db.execute({
     sql: schema.courseCols
@@ -1164,7 +1184,7 @@ authed.patch("/courses/:id", async (c) => {
           p.description ?? null,
           p.category ?? null,
           p.difficulty ?? null,
-          p.language ?? null,
+          nextLanguage,
           p.audience ?? null,
           nextStatus,
           nextVisibility,
@@ -1181,7 +1201,7 @@ authed.patch("/courses/:id", async (c) => {
           p.description ?? null,
           p.category ?? null,
           p.difficulty ?? null,
-          p.language ?? null,
+          nextLanguage,
           p.audience ?? null,
           nextStatus,
           nextVisibility,

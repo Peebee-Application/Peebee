@@ -411,20 +411,20 @@ export async function getCourseDetail(
     !narration.canOpenCourse &&
     !(opts?.allowIncompleteForEditor && isOwner)
   ) {
-    throw new LearnStudioError(
-      409,
-      "narration_incomplete",
-      narration.failedLessons > 0 && narration.pendingLessons === 0
-        ? "Some lesson narration failed to prepare and needs attention before opening this course."
-        : `Preparing narration (${narration.readyLessons} of ${narration.totalLessons} lessons). This course will open as soon as all lesson audio is ready.`,
-      {
-        courseId,
-        title: String(courseRow.title || ""),
-        status: String(courseRow.status || "generating"),
-        isOwner,
-        narration,
-      },
-    );
+    const blockedMessage =
+      narration.phase === "setup_pending"
+        ? narration.setupMessage ||
+          "Narration setup is pending. Complete lesson audio cannot be verified until setup finishes."
+        : narration.failedLessons > 0 && narration.pendingLessons === 0
+          ? "Some lesson narration failed to prepare and needs attention before opening this course."
+          : `Preparing narration (${narration.readyLessons} of ${narration.totalLessons} lessons). This course will open as soon as all lesson audio is ready.`;
+    throw new LearnStudioError(409, "narration_incomplete", blockedMessage, {
+      courseId,
+      title: String(courseRow.title || ""),
+      status: String(courseRow.status || "generating"),
+      isOwner,
+      narration,
+    });
   }
 
   const lessonNarrationById = new Map((narration.lessons ?? []).map((entry) => [entry.lessonId, entry]));
@@ -854,6 +854,19 @@ export async function processLearnCheckout(input: {
     input.buyerId,
     input.courseId,
   ]);
+  if (
+    existingEnroll &&
+    ((input.purchaseKind === "course" && Number(existingEnroll.has_paid_course) === 1) ||
+      (input.purchaseKind === "certificate" && Number(existingEnroll.has_paid_certificate) === 1))
+  ) {
+    throw new LearnStudioError(
+      409,
+      "already_purchased",
+      input.purchaseKind === "certificate"
+        ? "You already own the certificate for this course."
+        : "You already own this course.",
+    );
+  }
   const enrollmentId = existingEnroll ? String(existingEnroll.id) : newId("lenr");
 
   const statements: DbStatement[] = [];

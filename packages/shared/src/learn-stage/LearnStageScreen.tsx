@@ -95,6 +95,7 @@ export function LearnStageScreen({
     const blockedStillWorking =
       Boolean(blocked) &&
       blocked?.narration.phase !== "needs_attention" &&
+      blocked?.narration.phase !== "setup_pending" &&
       !blocked?.narration.canOpenCourse;
     const openStillRendering =
       Boolean(course?.narration) &&
@@ -161,20 +162,27 @@ export function LearnStageScreen({
   if (blocked) {
     const n = blocked.narration;
     const failedLessons = (n.lessons ?? []).filter((l) => l.required && l.status === "failed");
+    const isStopped = n.phase === "needs_attention" || n.phase === "setup_pending";
     const heading =
-      n.phase === "creating_course"
-        ? "Creating course…"
-        : n.phase === "needs_attention"
-          ? "Narration needs attention"
-          : n.totalLessons > 0
-            ? `Preparing narration (${n.readyLessons} of ${n.totalLessons} lessons)`
-            : "Preparing narration…";
+      n.phase === "setup_pending"
+        ? "Narration setup pending"
+        : n.phase === "creating_course"
+          ? "Creating course…"
+          : n.phase === "needs_attention"
+            ? "Narration needs attention"
+            : n.totalLessons > 0
+              ? `Preparing narration (${n.readyLessons} of ${n.totalLessons} lessons)`
+              : "Preparing narration…";
     const pct =
       n.phase === "creating_course"
         ? 25
-        : n.totalLessons > 0
-          ? Math.max(15, Math.round((n.readyLessons / n.totalLessons) * 100))
-          : 40;
+        : n.phase === "setup_pending"
+          ? n.totalLessons > 0
+            ? Math.round((n.readyLessons / n.totalLessons) * 100)
+            : 0
+          : n.totalLessons > 0
+            ? Math.max(15, Math.round((n.readyLessons / n.totalLessons) * 100))
+            : 40;
 
     return (
       <div className="min-h-dvh p-6 max-w-xl mx-auto flex items-center">
@@ -184,7 +192,7 @@ export function LearnStageScreen({
         >
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold/15 text-gold">
-              <Loader2 className={`h-5 w-5 ${n.phase === "needs_attention" ? "" : "animate-spin"}`} aria-hidden />
+              <Loader2 className={`h-5 w-5 ${isStopped ? "" : "animate-spin"}`} aria-hidden />
             </span>
             <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-wider text-gold">{blocked.title}</p>
@@ -193,9 +201,12 @@ export function LearnStageScreen({
           </div>
 
           <p className="text-sm text-ink-500">
-            {n.phase === "needs_attention"
-              ? `${n.failedLessons} of ${n.totalLessons} narrated lessons could not be prepared yet. Completed recordings are preserved.`
-              : "Complete lesson narration is required before opening this course. It will open automatically as soon as every recording is verified."}
+            {n.phase === "setup_pending"
+              ? n.setupMessage ||
+                "Narration setup is pending. Complete lesson audio cannot be verified until setup finishes."
+              : n.phase === "needs_attention"
+                ? `${n.failedLessons} of ${n.totalLessons} narrated lessons could not be prepared yet. Completed recordings are preserved.`
+                : "Complete lesson narration is required before opening this course. It will open automatically as soon as every recording is verified."}
           </p>
 
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]">
