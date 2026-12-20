@@ -28,7 +28,7 @@ pnpm apk:customer
 
 ### Android internal-test candidate (`.aab`)
 
-Use JDK 17 or later, the repository Gradle wrapper, and Android SDK Platform 36.
+Use JDK 21, the repository Gradle wrapper, and Android SDK Platform 36.
 On Linux/macOS (or WSL with the SDK installed there):
 
 ```bash
