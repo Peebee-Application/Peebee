@@ -1868,6 +1868,7 @@ authed.post("/users/me/voice-sample", async (c) => {
 });
 
 authed.post("/checkout", async (c) => {
+  if ((await import("../education/checkout-access.js")).android(c.req.header("user-agent"))) return c.json({error:"play_required"},403);
   const user = c.get("user");
   const body = await readJson(
     c,

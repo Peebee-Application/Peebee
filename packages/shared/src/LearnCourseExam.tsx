@@ -360,7 +360,8 @@ export function LearnCourseExam({
             )}
           </section>
 
-          {result.requiresCertificateCheckout && !cert && (
+          {result.requiresCertificateCheckout && !cert &&
+            !(typeof window !== "undefined" && (window as Window & {Capacitor?:{getPlatform():string}}).Capacitor?.getPlatform()==="android") && (
             <section className={`${cardCls} space-y-4 p-5`}>
               <div className="flex items-center gap-2">
                 <Award className="h-5 w-5 text-gold" aria-hidden />

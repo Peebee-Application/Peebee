@@ -462,6 +462,22 @@ function StudioCourseEditor({ courseId }: { courseId: string }) {
         </Link>
       </div>
 
+      {course.status==="published" && course.visibility!=="private" && course.slug && (
+        <div className="flex flex-wrap gap-3">
+          {(["Copy course link","Share course"] as const).map(label=>(
+            <button key={label} type="button" className="min-h-12 rounded-xl border border-[var(--border-faint)] px-4 font-bold"
+              onClick={async()=>{
+                const url=new URL("/c/"+encodeURIComponent(course.slug),window.location.origin).href;
+                try {
+                  if(label==="Share course" && navigator.share) await navigator.share({title:course.title,url});
+                  else {await navigator.clipboard.writeText(url);setNotice("Course link copied.");}
+                } catch(error){
+                  if(!(error instanceof DOMException && error.name==="AbortError"))setNotice(url);
+                }
+              }}>{label}</button>
+          ))}
+        </div>
+      )}
       {publishOpen && (
         <PublishModal
           course={course}

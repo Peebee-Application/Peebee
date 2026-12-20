@@ -1,3 +1,4 @@
+import { sandbox, verifiedSeat, android } from "./checkout-access.js";
 import { Hono, type Context } from "hono";
 import { SignJWT, jwtVerify } from "jose";
 import { z } from "zod";
@@ -462,7 +463,7 @@ export async function courseAccess(userId: string, courseId: string): Promise<Ac
   if (school.owner_id === userId || (await isCoTeacher(userId, courseId))) return { course, school, owner: true };
   if (course.status !== "published" || school.status !== "active") return null;
   const enrolled = await one("SELECT 1 AS yes FROM edu_enrollments WHERE course_id = ? AND user_id = ? AND status = 'active'", [courseId, userId]);
-  if (enrolled) return { course, school, owner: false };
+  if (enrolled || await verifiedSeat(userId,courseId)) return { course, school, owner: false };
   // A school pass opens every published course of that school while it lasts.
   return (await activeSubscription(userId, String(school.id))) ? { course, school, owner: false } : null;
 }
@@ -591,6 +592,17 @@ learnRoutes.get("/enrollments", async (c) => {
     args: [c.get("user").sub],
   });
   const rows = res.rows as Row[];
+  if (await sandbox()) {
+    const seats = await db.execute({
+      sql: `SELECT MIN(v.id) AS id,v.course AS course_id,MIN(v.verified) AS created_at,c.title,c.stream,c.status AS course_status,s.name AS school_name,
+        (SELECT COUNT(*) FROM edu_lessons WHERE course_id=c.id) AS lessons,
+        (SELECT COUNT(*) FROM edu_lesson_progress WHERE course_id=c.id AND user_id=v.buyer) AS done
+        FROM edu_verified v JOIN edu_courses c ON c.id=v.course JOIN edu_schools s ON s.id=c.school_id
+        WHERE v.buyer=? AND c.status='published' AND s.status='active' GROUP BY v.course`,
+      args:[c.get("user").sub],
+    });
+    for(const seat of seats.rows) if(!rows.some(r=>r.course_id===seat.course_id)) rows.push(seat as Row);
+  }
   // Courses reached through a school pass appear too, while the pass lasts.
   if (await salesReady()) {
     const have = new Set(rows.map((r) => String(r.course_id)));
@@ -658,6 +670,7 @@ learnRoutes.post("/courses/:id/enroll", async (c) => {
   if (listPrice > 0 && (await activeSubscription(user.sub, String(school.id)))) {
     return c.json({ ok: true, enrolled: true, paidUgx: 0, viaPass: true });
   }
+  if (listPrice && android(c.req.header("user-agent"))) return c.json({error:"play_required"},403);
   let coupon: Coupon | null = null;
   let price = listPrice;
   const payload = (await c.req.json().catch(() => null)) as { coupon?: unknown; cohortId?: unknown } | null;

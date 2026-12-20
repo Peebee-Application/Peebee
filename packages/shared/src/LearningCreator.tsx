@@ -1426,7 +1426,8 @@ export function LearningCreator({
               </p>
             ))}
           </section>
-          {ws.publishedVersion && (
+          {ws.publishedVersion && typeof window !== "undefined" &&
+            !(window as Window & {Capacitor?:{isNativePlatform():boolean}}).Capacitor?.isNativePlatform() && (
             <section className={`${card} space-y-3`}>
               <h2 className="font-semibold">Published learning link</h2>
               <a className="break-all text-sm text-gold underline" href={link}>

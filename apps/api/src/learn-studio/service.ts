@@ -762,9 +762,16 @@ export async function processLearnCheckout(input: {
   phoneNumber?: string;
   paymentRef?: string;
 }) {
+  if (input.paymentMethod !== "wallet") {
+    throw new LearnStudioError(409, "verification_required", "External checkout requires a verified publication.");
+  }
   const paymentRef = input.paymentRef?.trim() || newId("lref");
   const existingTx = await oneRow("SELECT * FROM learn_transactions WHERE payment_ref = ? LIMIT 1", [paymentRef]);
   if (existingTx) {
+    if (existingTx.buyer_id !== input.buyerId || existingTx.course_id !== input.courseId ||
+        existingTx.purchase_kind !== input.purchaseKind || existingTx.status !== "completed" ||
+        existingTx.payment_method !== input.paymentMethod)
+      throw new LearnStudioError(409, "reference_conflict", "Invalid payment reference.");
     const cert = await oneRow("SELECT * FROM learn_certificates WHERE user_id = ? AND course_id = ? LIMIT 1", [
       input.buyerId,
       input.courseId,
@@ -835,16 +842,7 @@ export async function processLearnCheckout(input: {
     throw new LearnStudioError(400, "invalid_price", "This item does not require payment.");
   }
 
-  let mobileNetwork: string | null = null;
-  if (input.paymentMethod === "mobile_money") {
-    const msisdn = normalizeUgandaMsisdn(input.phoneNumber || "");
-    if (!msisdn) {
-      throw new LearnStudioError(400, "invalid_phone", "Enter a valid Ugandan Mobile Money number (MTN or Airtel).");
-    }
-    const net = detectMobileMoneyNetwork(msisdn);
-    mobileNetwork = mobileMoneyNetworkLabel(net);
-  }
-
+  const mobileNetwork = null;
   const feePct = Number(course.platform_fee_pct ?? config.platformFeePct);
   const platformFee = Math.floor((grossAmount * feePct) / 100);
   const creatorNet = grossAmount - platformFee;
@@ -904,7 +902,7 @@ export async function processLearnCheckout(input: {
         creatorNet,
         String(course.currency || "UGX"),
         input.paymentMethod,
-        input.paymentMethod === "wallet" ? "float" : "escrow",
+        "float",
         mobileNetwork,
         paymentRef,
       ],

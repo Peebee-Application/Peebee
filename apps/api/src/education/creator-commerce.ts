@@ -1,3 +1,4 @@
+import { android, sandbox } from "./checkout-access.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { creatorDb as db } from "./creator-db.js";
@@ -549,6 +550,7 @@ export async function refundLearningPurchase(
 
 export const creatorCommerceRoutes = new Hono();
 creatorCommerceRoutes.post("/publications/:id/buy", async (c) => {
+  if (android(c.req.header("user-agent"))) return c.json({error:"play_required"},403);
   const parsed = await readBody(
     c,
     z.object({
@@ -572,7 +574,8 @@ creatorCommerceRoutes.get("/earnings", async (c) => {
     sql: "SELECT p.*,c.title FROM edu_creator_purchases p JOIN edu_courses c ON c.id=p.course_id JOIN edu_schools s ON s.id=c.school_id WHERE s.owner_id=? ORDER BY p.created_at DESC LIMIT 200",
     args: [user],
   });
-  return c.json({ purchases: rows.rows });
+  const sales = await sandbox() ? (await db.execute({sql:"SELECT * FROM edu_sale_report WHERE educator=?",args:[user]})).rows : [];
+  return c.json({ purchases: rows.rows, sales });
 });
 creatorCommerceRoutes.post("/purchases/:id/refund", async (c) => {
   const r = await one(

@@ -17,6 +17,7 @@ export function LearningEarnings({
     currency: string;
   };
 }) {
+  const [sales,setSales]=useState<NonNullable<Awaited<ReturnType<Api["learningEarnings"]>>["sales"]>>([]);
   const [rows, setRows] = useState<Purchase[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -25,7 +26,7 @@ export function LearningEarnings({
     let active = true;
     api
       .learningEarnings()
-      .then((r) => active && setRows(r.purchases))
+      .then((r) => {if(active){setRows(r.purchases);setSales(r.sales??[])}})
       .catch(
         (e) =>
           active &&
@@ -67,7 +68,15 @@ export function LearningEarnings({
         </div>
       )}
       {error && <p role="alert">{error}</p>}
-      {rows.length === 0 && <p className="text-sm">No course sales yet.</p>}
+      {sales.map(s=>(
+        <article key={s.id} className="space-y-2 border-t border-[var(--border-faint)] pt-3 text-sm">
+          <h3>Sandbox · {s.channel==="web_momo"?"Mobile Money":"Google Play"} · {s.state}</h3>
+          <p>Course {s.course} · Receipt {s.id}</p>
+          <p>Gross UGX {s.gross.toLocaleString()} · Educator {s.share}% · Earnings {s.earnings.toLocaleString()} · Adjustment {s.adjustment.toLocaleString()}</p>
+          <p>Fees {s.fee??"pending"} · Tax {s.tax??"pending"} · Peebee net {s.platform_net??"pending"}</p>
+        </article>
+      ))}
+      {sales.length===0 && rows.length === 0 && <p className="text-sm">No course sales yet.</p>}
       {rows.map((r) => (
         <article
           key={r.id}

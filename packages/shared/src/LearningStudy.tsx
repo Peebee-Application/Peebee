@@ -133,7 +133,23 @@ export function LearningStudy({
     [feedback, setFeedback] = useState<Record<string, string>>({}),
     [recipient, setRecipient] = useState(""),
     [note, setNote] = useState("");
-  const purchaseRequest = useRef<string | null>(null);
+  const [payer,setPayer]=useState("");
+  const [reference,setReference]=useState("");
+  const cap = typeof window === "undefined" ? undefined : (window as Window & {
+    Capacitor?: {getPlatform():string;nativePromise(plugin:string,method:string,args:object):Promise<{token:string}>}
+  }).Capacitor;
+  const native=cap?.getPlatform()==="android";
+  const testing=process.env.NEXT_PUBLIC_LEARN_CHECKOUT_TEST==="1";
+  async function checkout(restore=false) {
+    if(!publication)return;
+    if(!signedIn){onSignIn?.();return}
+    const intent=await api.checkoutIntent(courseId,publication.id,publication.priceUgx,native?undefined:payer.trim());
+    if(!native)setReference(intent.id);
+    const purchase=native?await cap!.nativePromise("CourseBilling","purchase",{...intent,restore}):undefined;
+    const result=await api.verifyCheckout(intent.id,purchase?.token);
+    if(result.verified)await load();
+    else setNotice("Payment unconfirmed. Check again after approval.");
+  }
   const load = useCallback(async () => {
     const r = signedIn
       ? await api.learningPublication(courseId)
@@ -257,6 +273,9 @@ export function LearningStudy({
           {notice}
         </p>
       )}
+      {publication.hasAccess && !native && reference && (
+        <a href={`https://app.peebee.online/learn/study/${encodeURIComponent(courseId)}`} className={button}>Open in Peebee</a>
+      )}
       {!publication.hasAccess && (
         <section className={`${card} space-y-3`}>
           <h2 className="font-semibold">
@@ -286,40 +305,30 @@ export function LearningStudy({
               </Select>
             </label>
           )}
-          <button
-            disabled={busy}
-            className={`${button} bg-gold text-ink-gold`}
-            onClick={() =>
-              void run(async () => {
-                if (!signedIn) {
-                  onSignIn?.();
-                  return;
-                }
-                if (publication.priceUgx > 0) {
-                  purchaseRequest.current ??= crypto.randomUUID();
-                  await api.buyLearningPublication(
-                    courseId,
-                    publication.id,
-                    publication.priceUgx,
-                    purchaseRequest.current,
-                    cohortId || undefined,
-                  );
-                } else
-                  await api.joinLearningPublication(
-                    courseId,
-                    cohortId || undefined,
-                  );
-                await load();
-              })
-            }
-          >
-            {publication.priceUgx > 0
-              ? "Pay from my Peebee wallet"
-              : "Enroll and begin"}
-          </button>
-          <a className="ml-3 text-sm text-gold underline" href="/wallet">
-            Open wallet
-          </a>
+          {publication.priceUgx === 0 ? (
+            <button disabled={busy} className={button} onClick={()=>void run(async()=>{
+              if(!signedIn){onSignIn?.();return}
+              await api.joinLearningPublication(courseId,cohortId||undefined);
+              await load();
+            })}>Enroll and begin</button>
+          ) : !testing || publication.cohorts?.length ? (
+            <p>Purchases are unavailable for this course.</p>
+          ) : native ? (
+            <div className="flex flex-wrap gap-2">
+              <button className={button} disabled={busy} onClick={()=>void run(()=>checkout())}>Buy with Google Play</button>
+              <button className={button} disabled={busy} onClick={()=>void run(()=>checkout(true))}>Restore purchase</button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <label className="block">MTN Mobile Money test number
+                <input type="tel" className={field} value={payer} placeholder="256…" disabled={!!reference}
+                  onChange={event=>setPayer(event.target.value)}/>
+              </label>
+              <button className={button} disabled={busy||!/^256[0-9]{9}$/.test(payer)} onClick={()=>void run(()=>checkout())}>
+                {reference?"Check payment":"Request sandbox payment"}
+              </button>
+            </div>
+          )}
         </section>
       )}
       <section className={`${card} space-y-2`}>
@@ -554,7 +563,7 @@ export function LearningStudy({
           </section>
         )}
       {signedIn &&
-        publication.sharingEnabled !== false &&
+        !native && publication.sharingEnabled !== false &&
         publication.visibility !== "private" && (
           <section className={`${card} space-y-3`}>
             <h2 className="font-semibold">Share this learning journey</h2>

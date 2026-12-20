@@ -201,6 +201,8 @@ export default function LearnCoursePage() {
     }
   }
 
+  const playBuild = typeof window !== "undefined" &&
+    (window as Window & {Capacitor?:{getPlatform():string}}).Capacitor?.getPlatform()==="android";
   async function buy(kind: "bundle" | "plan", targetId: string) {
     setBusy(true);
     setEnrolError(null);
@@ -318,7 +320,7 @@ export default function LearnCoursePage() {
                 </fieldset>
               )}
 
-              {preview.priceUgx > 0 && (
+              {!playBuild && preview.priceUgx > 0 && (
                 <div className="space-y-1.5">
                   <div className="field-box ln-field !min-h-[50px]">
                     <input
@@ -355,9 +357,9 @@ export default function LearnCoursePage() {
                 </p>
               )}
 
-              <button type="button" onClick={enrol} disabled={busy} className="ph-primary disabled:opacity-50">
+              {playBuild && preview.priceUgx > 0 ? <p>Purchases unavailable for this course.</p> : <button type="button" onClick={enrol} disabled={busy} className="ph-primary disabled:opacity-50">
                 {busy ? "Enrolling…" : preview.priceUgx > 0 ? `Enrol for ${ugx(quote?.valid ? quote.finalUgx : preview.priceUgx)}` : "Enrol for free"}
-              </button>
+              </button>}
 
               {preview.schoolId && (
                 <button type="button" onClick={() => openThread({ type: "school", id: preview.schoolId! })} className="ph-secondary !min-h-[48px] !text-base">
@@ -367,7 +369,7 @@ export default function LearnCoursePage() {
             </div>
           </section>
 
-          {(offers.bundles.length > 0 || offers.plans.length > 0) && (
+          {!playBuild && (offers.bundles.length > 0 || offers.plans.length > 0) && (
             <section className="ln-section">
               <h2 className="ln-section-title">Better value</h2>
               <ul className="ph-list-rows">

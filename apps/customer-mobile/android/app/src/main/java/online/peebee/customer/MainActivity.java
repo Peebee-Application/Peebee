@@ -32,6 +32,21 @@ public class MainActivity extends BridgeActivity {
     private static final String GOOGLE_WEB_CLIENT_ID =
         "800078968934-7va1llsnhh3rdegsk6k65sq59iligtsg.apps.googleusercontent.com";
 
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openStudy(intent);
+    }
+
+    private void openStudy(Intent intent) {
+        Uri uri = intent.getData();
+        if (uri == null || !"https".equals(uri.getScheme()) ||
+            !"app.peebee.online".equals(uri.getAuthority()) ||
+            uri.getPath() == null || !uri.getPath().matches("/learn/study/[a-zA-Z0-9_-]+/?")) return;
+        WebView web = getBridge().getWebView();
+        web.post(() -> web.loadUrl("https://app.peebee.online" + uri.getPath()));
+    }
+
     private WebView popupWebView;
     private GoogleSignInClient googleSignInClient;
     private ActivityResultLauncher<Intent> googleSignInLauncher;
@@ -39,6 +54,7 @@ public class MainActivity extends BridgeActivity {
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(CourseBilling.class);
         super.onCreate(savedInstanceState);
 
         GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
@@ -83,7 +99,7 @@ public class MainActivity extends BridgeActivity {
         String ua = settings.getUserAgentString();
         if (ua != null) {
             final String cleanUa = ua.replace("; wv", "");
-            settings.setUserAgentString(cleanUa);
+            settings.setUserAgentString(cleanUa + " PeebeePlay");
         }
 
         CookieManager cookieManager = CookieManager.getInstance();
