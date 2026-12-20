@@ -63,6 +63,8 @@ jobs:
         run: pnpm --filter api exec tsx --test ../restaurant/lib/menu-editor.test.ts
       - name: Website maintenance gate tests
         run: pnpm --filter api exec tsx --test ../web/lib/maintenance.test.ts
+      - name: Clarion Practice cycle and progress tests
+        run: pnpm --filter api exec tsx --test ../customer/lib/clarion-circles.test.ts
       - name: Personalized customer home tests
         run: pnpm --filter api exec tsx --test ../customer/lib/personalized-home.test.ts ../customer/lib/home-rotation.test.ts ../customer/lib/active-order-card.test.ts ../customer/lib/home-wallet.test.ts
       - name: Customer cart and card pricing tests

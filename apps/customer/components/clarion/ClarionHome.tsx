@@ -66,7 +66,7 @@ export function ClarionHome() {
       <div className="clr-titlerow"><h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1></div>
       {!workspace && !singleView && <FilterSearchDock className="mt-4">
         <FilterSearchBar
-          tabs={TABS}
+          tabs={practice ? TABS : TABS.filter(tab => tab.id === "all" || tab.id === "campaigns" || tab.id === "projects")}
           activeId={onHome ? "all" : section}
           onSelect={id => router.push(id === "all" ? "/clarion" : CLARION_SECTIONS.find(item => item.id === id)!.href)}
           query={query}
@@ -134,7 +134,7 @@ function ClarionLive({ section, onHome, query }: { section: ClarionSection; onHo
   if (campaignsTab) return <ClarionLiveCampaigns />;
   if (!onHome && section !== "projects") {
     const { icon: Icon } = CLARION_SECTIONS.find(item => item.id === section)!;
-    return <p className="clr-empty clr-empty--card"><span className="ph-icon-chip"><Icon size={24} aria-hidden /></span>Coming soon</p>;
+    return <p className="clr-empty clr-empty--card"><span className="ph-icon-chip"><Icon size={24} aria-hidden /></span>This section is available in Practice only.</p>;
   }
   const q = query.trim().toLowerCase();
   const causes = projects.status === "ready" ? projects.causes.filter(cause => !q || cause.title.toLowerCase().includes(q)) : [];

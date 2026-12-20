@@ -147,3 +147,14 @@ export const DEMO_ACTIONS = {
   join: { label: "Join group", confirm: "Join group", done: "Welcome to the group.", selected: "Member" },
   paid: { label: "Join", confirm: "Join", done: "Membership active.", selected: "Member" },
 } satisfies Record<DemoAction, { label: string; confirm: string; done: string; selected: string }>;
+
+/** One set of confirmed totals for Practice cards, detail, and milestone previews. */
+export function withPracticeListingResponses(listing: DemoListing, responses?: Partial<Record<DemoAction, number>>): DemoListing {
+  const counted = listing.section === "petitions" ? responses?.sign
+    : listing.section === "groups" ? Number(!!(responses?.join || responses?.paid)) : Number(!!responses?.give);
+  return {
+    ...listing,
+    raised: listing.raised != null ? listing.raised + (responses?.give ?? 0) : undefined,
+    supporters: listing.supporters + (counted ?? 0),
+  };
+}

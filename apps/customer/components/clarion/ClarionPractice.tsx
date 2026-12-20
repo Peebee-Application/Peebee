@@ -6,14 +6,14 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { CLARION_SECTIONS, type ClarionSection } from "../../lib/clarion-nav";
-import { initialGroups, type DsLaGroup } from "../../lib/dsla-practice";
+import { initialGroups, ME, type DsLaGroup } from "../../lib/dsla-practice";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { BottomDrawer } from "../BottomDrawer";
 import { AvatarStack, CampaignCard, CircleCard, GoldBar, GroupCard, PetitionCard, ProjectCard } from "./ClarionCards";
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { useClarionSingleView } from "./clarion-single-view";
 import { circleCardProps, DsLaPractice } from "./DsLaPractice";
-import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, type DemoAction, type DemoListing } from "./clarion-practice-data";
+import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, withPracticeListingResponses, type DemoAction, type DemoListing } from "./clarion-practice-data";
 import { ClarionMilestonesSetup } from "./ClarionMilestonesSetup";
 import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "./ClarionUpdates";
 import { practiceMilestoneUnit, practiceUpdatesFor, PRACTICE_DEFAULT_MILESTONES } from "./clarion-updates-practice";
@@ -106,7 +106,7 @@ function SectionHeading({ id, children }: { id: ClarionSection; children: ReactN
 
 function ClarionPracticeHome({ query, responses, published, groups, open }: { query: string; responses: Responses; published: DemoListing[]; groups: DsLaGroup[]; open: (section: ClarionSection, id: string) => void }) {
   const listings = [...published, ...DEMO_LISTINGS].filter(item => matches(query, item.title, item.area, item.tag));
-  const circles = groups.filter(g => matches(query, g.name));
+  const circles = groups.filter(g => g.members.includes(ME) && matches(query, g.name));
   return (
     <div className="clr-home">
       {CLARION_SECTIONS.map(({ id, label }) => {
@@ -121,7 +121,7 @@ function ClarionPracticeHome({ query, responses, published, groups, open }: { qu
         return (
           <section key={id} aria-label={label}>
             <SectionHeading id={id}>{label}</SectionHeading>
-            <div className={`clr-rail ${id === "petitions" ? "clr-rail--wide" : ""}`}>{items.map(item => <ListingCard key={item.id} listing={item} signed={!!responses[item.id]?.sign} onOpen={() => open(id, item.id)} />)}</div>
+            <div className={`clr-rail ${id === "petitions" ? "clr-rail--wide" : ""}`}>{items.map(item => <ListingCard key={item.id} listing={withPracticeListingResponses(item, responses[item.id])} signed={!!responses[item.id]?.sign} onOpen={() => open(id, item.id)} />)}</div>
           </section>
         );
       })}
@@ -215,24 +215,23 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     </section>
   );
 
-  if (opened) return <ListingDetail listing={opened} responses={responses[opened.id]} action={action} amount={amount} setAmount={setAmount} feedback={feedback}
+  if (opened) return <ListingDetail listing={withPracticeListingResponses(opened, responses[opened.id])} action={action} amount={amount} setAmount={setAmount} feedback={feedback}
     secondary={pendingActions.filter(kind => kind !== main)} run={run} onAction={main ? () => run(main) : undefined} />;
 
   const listings = all.filter(listing => listing.section === section && matches(query, listing.title, listing.area, listing.tag));
   return (
     <ul className="clr-list" aria-label={CLARION_SECTIONS.find(item => item.id === section)!.label}>
-      {listings.map(listing => <li key={listing.id}><ListingCard listing={listing} signed={!!responses[listing.id]?.sign} onOpen={() => open(listing)} /></li>)}
+      {listings.map(listing => <li key={listing.id}><ListingCard listing={withPracticeListingResponses(listing, responses[listing.id])} signed={!!responses[listing.id]?.sign} onOpen={() => open(listing)} /></li>)}
       {!listings.length && <li className="clr-empty">No matches</li>}
     </ul>
   );
 }
 
-function ListingDetail({ listing, responses, action, amount, setAmount, feedback, secondary, run, onAction }: {
-  listing: DemoListing; responses?: Responses[string]; action: DemoAction | null; amount: number; setAmount: (value: number) => void;
+function ListingDetail({ listing, action, amount, setAmount, feedback, secondary, run, onAction }: {
+  listing: DemoListing; action: DemoAction | null; amount: number; setAmount: (value: number) => void;
   feedback: string; secondary: DemoAction[]; run: (kind: DemoAction) => void; onAction?: () => void;
 }) {
-  const raised = (listing.raised ?? 0) + (responses?.give ?? 0);
-  const supporters = listing.supporters + Number(Boolean(responses && Object.keys(responses).length));
+  const { raised = 0, supporters } = listing;
   const value = listing.goal ? Math.min(100, Math.round((raised / listing.goal) * 100)) : listing.target ? Math.min(100, Math.round((supporters / listing.target) * 100)) : 0;
   const sheet = useUpdatesSheet();
   const source = {
