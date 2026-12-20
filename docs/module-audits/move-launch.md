@@ -1,0 +1,6 @@
+# Move launch checks
+
+- Draft and review use the selected catalog category; there is no automatic substitution if the catalog changes. The booking API compares a Move fare when the client sends the amount it reviewed. Older clients remain compatible.
+- New Move attempts carry a request key while the form remains open. Retrying the unchanged request reuses its order and attaches the same booking. Payment Back returns to the existing order; refreshing or closing the form before receiving an order ID is not intended as a cross-device draft recovery mechanism.
+- The customer order and payment details show the booking's category, route, scheduled pickup and cargo note. Keep the load note out of share links, public receipts and generic lists. Driver jobs use the booking note field. No new migration; the existing trip note and scheduling columns must be available for those details to persist.
+- Staging with synthetic accounts: change the vehicle catalogue and price while the form is open; confirm a future truck stays out of dispatch until its window; check the note from an eligible cargo driver account; return from payment and resume the same order; verify one cancellation/refund, in both themes on signed Android. Local Practice covers scheduled wait and cancellation credit, not a payment-provider reconciliation.

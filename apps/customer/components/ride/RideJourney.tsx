@@ -13,7 +13,7 @@ import { BottomDrawer } from "../BottomDrawer";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { formatUgx } from "../../lib/order-display";
 import { RideStopsList } from "./RideStopsList";
-import { RideTripCard, useRideTripDetails } from "./RideTripCard";
+import { MoveBookingSummary, RideTripCard, useRideTripDetails } from "./RideTripCard";
 
 /** The four things a rider-passenger cares about, in order. Everything before the rider is moving is "finding". */
 export type RideMoment = "finding" | "ready" | "onway" | "here" | "riding" | "arrived";
@@ -164,6 +164,7 @@ export function RideJourney({
 
       {(moment === "onway" || moment === "here" || moment === "riding") && <LiveTrackingMap order={order} events={detail.events} />}
 
+      <MoveBookingSummary order={order} car={trip.car} />
       {(order.rider_id || scheduled) && moment !== "arrived" && (
         <RideTripCard order={order} car={trip.car} rider={trip.rider} stops={detail.rideStops ?? []} />
       )}

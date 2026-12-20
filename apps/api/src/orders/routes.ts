@@ -400,14 +400,14 @@ export async function createOrderFromInput(
   d: z.infer<typeof createOrderSchema>,
   /** Set only by the Peebee Car booking route: the category fare replaces the
    * boda ride rate and the order uses the car matching mode. */
-  car?: { fare: number; matchingMode: MatchingMode; matchingDeadlineAt?: string; /** Seat tickets and rides booked for later may sit beside an on-demand ride. */ allowConcurrent?: boolean; /** Keep the order out of rider matching until its service-specific reservation is attached. */ deferredMatching?: boolean },
+  car?: { fare: number; matchingMode: MatchingMode; matchingDeadlineAt?: string; /** Seat tickets and rides booked for later may sit beside an on-demand ride. */ allowConcurrent?: boolean; /** Keep the order out of rider matching until its service-specific reservation is attached. */ deferredMatching?: boolean; /** Only Move supplies a stable key and booking fields. */ request?: { key: string; extra: ReadonlyArray<string | null> } },
 ) {
   const user = c.get("user");
-  const requestKey = !car && c.req.path === "/v1/orders" ? c.req.header("Idempotency-Key")?.trim() : undefined;
+  const requestKey = car?.request?.key ?? (!car && c.req.path === "/v1/orders" ? c.req.header("Idempotency-Key")?.trim() : undefined);
   if (requestKey && requestKey.length > 120) return c.json({ error: "invalid_idempotency_key" }, 400);
   const digest = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))).map(byte => byte.toString(16).padStart(2,"0")).join("");
   const requestOrderId = requestKey ? `ord_${await digest(`${user.sub}:${requestKey}`)}` : null;
-  const fingerprint = requestKey ? await digest(JSON.stringify(d)) : null;
+  const fingerprint = requestKey ? await digest(JSON.stringify(car?.request ? [d, car.request.extra] : d)) : null;
   const replayCreation = async () => {
     if (!requestOrderId) return null;
     const saved = await getOrder(requestOrderId);

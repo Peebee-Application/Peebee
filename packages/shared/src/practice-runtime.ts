@@ -103,6 +103,10 @@ const PRACTICE_CARGO_RIDERS = [
   { id: "practice-car-driver-cargo-truck-7t", category: "peebee-cargo-truck-7t", label: "Heavy Truck (7 Ton)", name: "Fred Tumusiime", make: "Hino", model: "500 heavy truck", size: "large", tier: "convenient", plate: "UBQ 097H", owner: "Lake Region Transporters" },
 ] as const;
 /** Cargo categories RideModal falls back to (rate per km, minimum fare). */
+const PRACTICE_MOVE_DISPATCH_LEAD_MS = 60 * 60_000;
+const PRACTICE_CARGO_SIZE = [
+  ["van", "Up to 800 kg"], ["pickup", "Up to 1 Ton"], ["truck_3t", "Up to 3 Ton"], ["truck_7t", "Up to 7 Ton"],
+] as const;
 const PRACTICE_CARGO_RATES: Record<string, readonly [number, number]> = {
   "peebee-cargo-van": [2_500, 15_000],
   "peebee-cargo-pickup": [3_500, 25_000],
@@ -315,6 +319,7 @@ type PracticeState = {
   orderType: "shopping" | "parcel";
   isRide: boolean;
   carCategoryId: string | null;
+  moveBooking?: { categoryId: string; scheduledFor: string | null; cargoDescription: string | null; requestId: string | null; fingerprint: string; walletPaid: number };
   carServiceTier: "convenient" | "comfort";
   carVehicleSize: "normal" | "large";
   demoCarRiderId: string | null;
@@ -905,6 +910,12 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     saveState(state);
   };
 
+  const activeMove = () => state.isRide && state.moveBooking?.categoryId === state.carCategoryId ? state.moveBooking : null;
+  const move = activeMove();
+  if (state.hasOrder && move?.scheduledFor && state.stage === "Create" && Date.parse(move.scheduledFor) - PRACTICE_MOVE_DISPATCH_LEAD_MS <= Date.now()) {
+    save({ riderClaimed: true, stage: "Match" });
+  }
+
   const paused = practiceModuleGate(path, method, body);
   if (paused) return paused;
 
@@ -927,6 +938,10 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     if (path === "/v1/car/config") return jsonResponse({ onDemandEnabled: practiceModuleOn("ride.car.ondemand"), matchingMode: "first_to_claim", emergencyNumber: "999", maxHireHours: 24, scheduled: practiceModuleOn("ride.car.scheduled") ? { maxAdvanceHours: 72, minLeadMinutes: 30 } : null, carpool: practiceModuleOn("ride.car.carpool") ? { maxSeatsPerBooking: 3, maxRepeatWeeks: 0 } : null, selfDrive: practiceModuleOn("ride.car.selfdrive") ? { maxDays: 7 } : null, serviceTiers: { ratePerKm: 2_000, minimumFare: 8_000, comfortPremiumPercent: 30, xlPremiumPercent: 50, xlMinSeats: 6 }, vehiclePhotos: false, kyc: null, deals: null, categories: [
       { id: PRACTICE_CAR_CATEGORY_ID, kind: "passenger", name: "Normal · Saloon", seats: 4, cargo_type: null, size_label: null, reference_image_key: null, rate_per_km: 2_000, minimum_fare: 8_000 },
       { id: "practice-car-large", kind: "passenger", name: "Large · Minivan", seats: 7, cargo_type: null, size_label: null, reference_image_key: null, rate_per_km: 3_000, minimum_fare: 12_000 },
+      ...(practiceModuleOn("ride.move") ? PRACTICE_CARGO_RIDERS.map((truck, index) => ({
+        id: truck.category, kind: "cargo", name: truck.label, seats: 2, cargo_type: PRACTICE_CARGO_SIZE[index][0],
+        size_label: PRACTICE_CARGO_SIZE[index][1], reference_image_key: null, rate_per_km: PRACTICE_CARGO_RATES[truck.category][0], minimum_fare: PRACTICE_CARGO_RATES[truck.category][1],
+      })) : []),
       ...PRACTICE_SPECIAL_CATEGORIES.filter((category) => practiceModuleOn(category.service_group === "luxury" ? "ride.luxury" : "ride.ambulance")).map(({ rider: _rider, ...category }) => ({ ...category, cargo_type: null, size_label: null, reference_image_key: null })),
     ] });
     if (path === "/v1/car/category-nearby") return jsonResponse({ nearby: practiceSpecialCategory(query.get("categoryId")) ? 1 : 2 });
@@ -1151,6 +1166,11 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     return jsonResponse({ order: orderFor(state), fareCounters: practiceCounters(state) });
   }
   if (role === "customer" && method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/customer-cancel`) {
+    const move = activeMove();
+    if (move?.walletPaid && state.hasOrder && !["Cancelled", "Settle"].includes(state.stage)) {
+      practiceWalletRefund(move.walletPaid, "Cancelled Move booking");
+      save({ moveBooking: { ...move, walletPaid: 0 } });
+    }
     save({ stage: "Cancelled", hasOrder: false, fareOffer: null, fareQuote: null, counters: [], stops: [] });
     return jsonResponse({ order: orderFor(state) });
   }
@@ -1320,18 +1340,39 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
   }
   const cargoTruck = PRACTICE_CARGO_RIDERS.find((entry) => entry.category === body.categoryId);
   if (role === "customer" && method === "POST" && path === "/v1/car/bookings" && cargoTruck) {
+    if (!practiceModuleOn("ride.move")) return jsonResponse({ error: "service_paused", message: "Move is switched off in Practice right now." }, 403);
+    const prior = activeMove();
+    const requestId = typeof body.cargoRequestId === "string" ? body.cargoRequestId : null;
+    const fingerprint = JSON.stringify(body);
+    if (requestId && requestId === prior?.requestId) {
+      return fingerprint === prior.fingerprint ? jsonResponse({ order: orderFor(state) }, 200)
+        : jsonResponse({ error: "idempotency_key_reused", message: "This Move request already has a different booking." }, 409);
+    }
     const rate = PRACTICE_CARGO_RATES[cargoTruck.category]!;
+    const coords = [body.pickupLat, body.pickupLng, body.destinationLat, body.destinationLng];
+    if (!coords.every((coord) => typeof coord === "number" && Number.isFinite(coord))) return practiceError("Choose both locations on the map.");
     const km = practiceDistanceKm(Number(body.pickupLat), Number(body.pickupLng), Number(body.destinationLat), Number(body.destinationLng));
     const fare = roundFare(km * rate[0], rate[1]);
-    const load = String(body.cargoDescription ?? "").trim();
-    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, carCategoryId: cargoTruck.category, carVehicleSize: "large", carServiceTier: "convenient", demoCarRiderId: cargoTruck.id, paymentRail: "escrow", total: fare, deliveryFee: fare,
-      items: [{ id: "practice-item-1", name: load || "Moving load", quantity: 1, unitPrice: 0, note: null }],
-      pickupAddress: typeof body.pickupAddress === "string" ? body.pickupAddress : null, pickupLat: Number.isFinite(Number(body.pickupLat)) ? Number(body.pickupLat) : null, pickupLng: Number.isFinite(Number(body.pickupLng)) ? Number(body.pickupLng) : null,
+    if (typeof body.cargoExpectedFare === "number" && body.cargoExpectedFare !== fare) {
+      return jsonResponse({ error: "cargo_fare_changed", fare, message: "The fare changed. Review the updated price before continuing." }, 409);
+    }
+    const time = typeof body.scheduledFor === "string" ? Date.parse(body.scheduledFor) : null;
+    if (time != null && (!Number.isFinite(time) || time <= Date.now())) return practiceError("Choose a future pickup time.");
+    const scheduledFor = time == null ? null : new Date(time).toISOString();
+    const matchNow = time == null || time - PRACTICE_MOVE_DISPATCH_LEAD_MS <= Date.now();
+    const load = String(body.cargoDescription ?? "").trim().slice(0, 300);
+    save({ hasOrder: true, riderClaimed: matchNow, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, vendor: null, stage: matchNow ? "Match" : "Create", orderType: "parcel", isRide: true, carCategoryId: cargoTruck.category, carVehicleSize: "large", carServiceTier: "convenient", demoCarRiderId: cargoTruck.id, paymentRail: "escrow", total: fare, deliveryFee: fare,
+      moveBooking: { categoryId: cargoTruck.category, scheduledFor, cargoDescription: load || null, requestId, fingerprint, walletPaid: 0 },
+      items: [], listTitle: cargoTruck.label, pickupArea: typeof body.pickupArea === "string" ? body.pickupArea : null,
+      pickupAddress: typeof body.pickupAddress === "string" ? body.pickupAddress : null, pickupLat: Number(body.pickupLat), pickupLng: Number(body.pickupLng),
       destinationArea: String(body.destinationArea ?? "Entebbe"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road, Entebbe"),
-      destinationLat: Number.isFinite(Number(body.destinationLat)) ? Number(body.destinationLat) : null, destinationLng: Number.isFinite(Number(body.destinationLng)) ? Number(body.destinationLng) : null, autoAdvanceAt: null });
+      destinationLat: Number(body.destinationLat), destinationLng: Number(body.destinationLng), autoAdvanceAt: null });
     return jsonResponse({ order: orderFor(state) }, 201);
   }
   if (role === "customer" && method === "POST" && path === "/v1/car/bookings") {
+    if (body.cargoRequestId || String(body.categoryId ?? "").startsWith("peebee-cargo-")) {
+      return jsonResponse({ error: "invalid_category", message: "Choose an available Move vehicle." }, 400);
+    }
     const vehicleSize = body.vehicleSize === "large" ? "large" : "normal";
     const serviceTier = body.serviceTier === "comfort" ? "comfort" : "convenient";
     const lat1 = Number(body.pickupLat), lng1 = Number(body.pickupLng), lat2 = Number(body.destinationLat), lng2 = Number(body.destinationLng);
@@ -1363,9 +1404,14 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     // A Name-your-fare ride is a boda, not a car booking (the live API answers 404 too).
     if (!state.carCategoryId || state.acceptedRiderName || state.fareOffer != null) return jsonResponse({ error: "not_found" }, 404);
     const car = practiceCar(state.demoCarRiderId);
-    return jsonResponse({ car: true, scheduledFor: null, serviceGroup: practiceSpecialCategory(state.carCategoryId)?.service_group ?? "standard", vehicleKind: PRACTICE_CARGO_RIDERS.some((rider) => rider.id === state.demoCarRiderId || rider.category === state.carCategoryId) ? "cargo" : "passenger", categoryName: car.name, vehicleName: `${car.make} ${car.model}`, plate: car.plate, ownerName: car.owner, driverName: car.driver });
+    const moveInfo = activeMove();
+    const isCargo = PRACTICE_CARGO_RIDERS.some((rider) => rider.id === state.demoCarRiderId || rider.category === state.carCategoryId);
+    return jsonResponse({ car: true, scheduledFor: moveInfo?.scheduledFor ?? null, serviceGroup: practiceSpecialCategory(state.carCategoryId)?.service_group ?? "standard", vehicleKind: isCargo ? "cargo" : "passenger",
+      categoryName: car.name, ...(isCargo ? { cargoDescription: moveInfo?.cargoDescription ?? null } : {}),
+      ...(!isCargo || state.riderClaimed ? { vehicleName: `${car.make} ${car.model}`, plate: car.plate, ownerName: car.owner, driverName: car.driver } : {}) });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/match`) {
+    if (activeMove()?.scheduledFor && !state.riderClaimed) return jsonResponse({ order: orderFor(state) });
     save({ riderClaimed: true, stage: "Match" });
     return jsonResponse({ order: orderFor(state) });
   }
@@ -1374,12 +1420,15 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     return jsonResponse({ order: orderFor(state) });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/fund`) {
+    const move = activeMove();
+    if (move?.scheduledFor && !state.riderClaimed && state.hasOrder) return jsonResponse({ error: "dispatch_not_open", message: "The scheduled Move will match nearer pickup." }, 409);
     if (state.autoAdvanceAt != null || !["Create", "Match", "Fund"].includes(state.stage)) return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail });
     if (role === "customer" && body.paymentMethod === "wallet") {
       // Anything paid from the wallet really spends the practice wallet: shop and food orders, rides, cars and trucks.
       const label = state.vendor ? `${state.vendor.name} order` : state.isRide ? (state.carCategoryId?.startsWith("peebee-cargo-") ? "Peebee move" : "Peebee ride") : "Peebee order";
       if (!practiceWalletSpend(state.total, label)) return jsonResponse({ error: "insufficient_funds", message: `Your practice wallet has UGX ${practiceWalletBalance().toLocaleString("en-UG")}. This order needs UGX ${state.total.toLocaleString("en-UG")}.` }, 409);
     }
+    if (move && role === "customer" && body.paymentMethod === "wallet") save({ moveBooking: { ...move, walletPaid: state.total } });
     save({ stage: state.isRide ? "Deliver" : "Shop", paymentRail: body.paymentMethod === "cash" ? "float" : "escrow", autoAdvanceAt: Date.now() });
     return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail, payment: { id: "practice-collection", status: "successful", network: "mtn" } });
   }

@@ -320,19 +320,35 @@ test("Cars and trucks practice: Entebbe drivers, a truck for a move, wallet paym
   // A move: the right truck and its driver come, not a passenger car.
   const quote = (await (await post("/v1/car/quote", { categoryId: "peebee-cargo-truck-3t", ...entebbe, ...kampala })).json()) as { fare: number };
   assert.ok(quote.fare >= 45_000);
-  const booked = await post("/v1/car/bookings", { categoryId: "peebee-cargo-truck-3t", ...entebbe, ...kampala, cargoDescription: "Sofa, bed and ten boxes" });
+  const scheduledFor = new Date(Date.now() + 86_400_000).toISOString();
+  const input = { categoryId: "peebee-cargo-truck-3t", ...entebbe, ...kampala, scheduledFor, cargoDescription: "Sofa, bed and ten boxes", cargoRequestId: "655bf9a0-94a9-4402-9275-2a26f8944021", cargoExpectedFare: quote.fare };
+  const booked = await post("/v1/car/bookings", input);
   assert.equal(booked.status, 201);
-  const { order } = (await booked.json()) as { order: any };
-  assert.equal(order.rider_id, "practice-car-driver-cargo-truck-3t");
-  assert.equal(order.stage, "Match");
-  assert.equal(order.estimated_total, quote.fare, "the booking costs what the quote said");
-  assert.equal(order.pickup_address, "Kitoro Road, Entebbe");
+  const order = ((await booked.json()) as { order: any }).order;
+  assert.equal(order.rider_id, null, "scheduled Move is not assigned early");
+  assert.equal(order.estimated_total, quote.fare);
+  assert.match(order.car_model, /box truck/i);
+  assert.equal((await post("/v1/car/bookings", input)).status, 200, "retry reuses the Move");
   const info = await get("/v1/car/bookings/practice-order/info");
-  assert.deepEqual([info.categoryName, info.vehicleName, info.plate, info.driverName], ["Box Truck (3 Ton)", "Isuzu NPR box truck", "UBP 631T", "George Mwesigwa"]);
-  assert.equal((await get("/v1/orders/practice-order")).items[0].name, "Sofa, bed and ten boxes");
+  assert.equal(info.scheduledFor, scheduledFor);
+  assert.equal(info.cargoDescription, input.cargoDescription);
+  assert.equal(info.driverName, undefined);
+  const match = await post("/v1/orders/practice-order/match");
+  assert.equal(((await match.json()) as { order: any }).order.rider_id, null, "payment polling does not dispatch a truck");
   const wallet = (await get("/v1/wallet")).balance as number;
-  assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet", useWallet: true })).status, 200);
-  assert.equal((await get("/v1/wallet")).balance, wallet - quote.fare, "the move was paid from the practice wallet");
+  assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet" })).status, 409);
+  assert.equal((await get("/v1/wallet")).balance, wallet);
+  const clock = Date.now;
+  try {
+    Date.now = () => Date.parse(scheduledFor) - 30 * 60_000;
+    const opened = await get("/v1/orders/practice-order");
+    assert.equal(opened.order.rider_id, "practice-car-driver-cargo-truck-3t");
+    assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet", useWallet: true })).status, 200);
+    assert.equal((await get("/v1/wallet")).balance, wallet - quote.fare);
+    await post("/v1/orders/practice-order/customer-cancel");
+    await post("/v1/orders/practice-order/customer-cancel");
+    assert.equal((await get("/v1/wallet")).balance, wallet, "Practice cancellation refunds the wallet once");
+  } finally { Date.now = clock; }
 
   // A car ride in Entebbe: a real-looking plate, paid from the wallet.
   const ride = await post("/v1/car/bookings", { vehicleSize: "normal", serviceTier: "convenient", ...entebbe, destinationLat: 0.0424, destinationLng: 32.4435, destinationArea: "Entebbe Airport", destinationAddress: "Entebbe International Airport" });

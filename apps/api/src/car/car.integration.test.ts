@@ -814,23 +814,40 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
   });
 
   // 1. Cargo Booking
-  const cargoRes = await call("POST", "/car/bookings", "cust", {
-    categoryId: "peebee-cargo-van",
+  const cargoRequestId = "af8cc387-1a4e-486e-9598-6440f18bd66b";
+  const cargo = {
+    categoryId: "peebee-cargo-van", cargoRequestId,
     cargoDescription: "Boxes of books and furniture",
-    pickupArea: "Kololo",
-    pickupAddress: "Plot 1, Kololo",
-    pickupLat: 0.32,
-    pickupLng: 32.58,
-    destinationArea: "Nakawa",
-    destinationAddress: "Plot 5, Nakawa",
-    destinationLat: 0.33,
-    destinationLng: 32.61,
-  });
+    scheduledFor: new Date(Date.now() + 86_400_000).toISOString(),
+    pickupArea: "Kololo", pickupAddress: "Plot 1, Kololo", pickupLat: 0.32, pickupLng: 32.58,
+    destinationArea: "Nakawa", destinationAddress: "Plot 5, Nakawa", destinationLat: 0.33, destinationLng: 32.61,
+  };
+  const quote = await json(await call("POST", "/car/quote", "cust", cargo));
+  const changed = await call("POST", "/car/bookings", "cust", { ...cargo, cargoExpectedFare: quote.fare + 500 });
+  assert.equal(changed.status, 409);
+  assert.equal((await json(changed)).error, "cargo_fare_changed");
+  assert.equal(Number((await client.execute("SELECT COUNT(*) AS count FROM car_bookings")).rows[0].count), 0);
+  const input = { ...cargo, cargoExpectedFare: quote.fare };
+  const cargoRes = await call("POST", "/car/bookings", "cust", input);
   assert.equal(cargoRes.status, 201, "cargo booking created successfully");
   const cargoBody = await json(cargoRes);
-  assert.ok(cargoBody.order.id);
-  const listInDb = (await client.execute({ sql: "SELECT title FROM lists WHERE id = (SELECT list_id FROM orders WHERE id = ?)", args: [cargoBody.order.id] })).rows[0];
-  assert.ok(String(listInDb.title).includes("Cargo"), "list title indicates cargo");
+  const orderId = cargoBody.order.id;
+  assert.ok(orderId);
+  assert.equal(cargoBody.order.rider_id, null, "future Move is not matched at booking");
+  const listInDb = (await client.execute({ sql: "SELECT title FROM lists WHERE id = (SELECT list_id FROM orders WHERE id = ?)", args: [orderId] })).rows[0];
+  assert.match(String(listInDb.title), /Cargo/);
+  assert.doesNotMatch(String(listInDb.title), /Boxes/, "cargo text stays out of generic titles");
+  const details = await json(await call("GET", `/car/bookings/${orderId}/info`, "cust"));
+  assert.equal(details.cargoDescription, cargo.cargoDescription);
+  assert.equal(details.vehicleKind, "cargo");
+  assert.equal(Date.parse(details.scheduledFor), Math.floor(Date.parse(cargo.scheduledFor) / 1000) * 1000);
+  const row = (await client.execute({ sql: "SELECT trip_note FROM car_bookings WHERE order_id = ?", args: [orderId] })).rows[0];
+  assert.equal(row.trip_note, cargo.cargoDescription, "the driver job uses the persisted trip note");
+  const retry = await call("POST", "/car/bookings", "cust", input);
+  assert.equal(retry.status, 200);
+  assert.equal((await json(retry)).order.id, orderId);
+  assert.equal((await call("POST", "/car/bookings", "cust", { ...input, cargoDescription: "Different load" })).status, 409);
+  assert.equal(Number((await client.execute("SELECT COUNT(*) AS count FROM car_bookings")).rows[0].count), 1);
 
   // 2. Self-Drive Rental with Deposit Escrow Hold
   const now = Date.now();
