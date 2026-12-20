@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { loadActivity, type Activity } from "../../lib/notification-activity";
-import { useLanguage } from "../../lib/i18n";
 import { useThemeMode, type ThemeMode } from "../../lib/theme";
 import { walletTabHref } from "../../lib/wallet-tab";
 import Link from "next/link";
@@ -160,7 +159,6 @@ const APPEARANCE: { mode: ThemeMode; label: string }[] = [
 
 export function SettingsPreview({ onOpen }: { onOpen: () => void }) {
   const { mode, setMode } = useThemeMode();
-  const { language, setLanguage } = useLanguage();
   return (
     <div className="customer-preview">
       <div>
@@ -181,10 +179,7 @@ export function SettingsPreview({ onOpen }: { onOpen: () => void }) {
       </div>
       <div>
         <p className="customer-preview-kicker">Language</p>
-        <div className="customer-preview-seg" role="group" aria-label="Language">
-          <button type="button" aria-pressed={language === "en"} className={language === "en" ? "is-on" : ""} onClick={() => setLanguage("en")}>English</button>
-          <button type="button" aria-pressed={language === "lg"} className={language === "lg" ? "is-on" : ""} onClick={() => setLanguage("lg")}>Luganda</button>
-        </div>
+        <p className="text-sm text-ink-500">English</p>
       </div>
       <button type="button" className="customer-preview-row" onClick={onOpen}>
         <Bell size={16} strokeWidth={1.9} aria-hidden />

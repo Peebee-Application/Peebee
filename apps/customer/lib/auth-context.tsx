@@ -49,6 +49,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const persist = useCallback((token: string, nextUser: AuthUser, showExploreWelcome = false) => {
     // Every successful sign-in starts live. A practice backup is revoked, not restored.
     const previous = window.localStorage.getItem(TOKEN_KEY);
+    let previousUserId: string | null = null;
+    try { previousUserId = (JSON.parse(window.localStorage.getItem(USER_KEY) ?? "null") as AuthUser | null)?.id ?? null; }
+    catch { /* An invalid saved session is replaced. */ }
+    if (previousUserId && previousUserId !== nextUser.id) {
+      void clearPersonalStale(previousUserId);
+      navigator.serviceWorker?.controller?.postMessage("clear-runtime-cache");
+    }
     leavePracticeForLiveSession(TOKEN_KEY, token);
     if (previous && previous !== token) revokeToken(previous);
     resetNotificationSnapshots();

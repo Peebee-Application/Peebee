@@ -74,6 +74,14 @@ test("maintenance off, exempt paths and an unreadable status all serve the norma
   assert.equal(await gate("https://peebee.online/site/mama-shop", ON), null);
 });
 
+test("public deletion, privacy and terms help remain reachable during maintenance", async () => {
+  for (const path of ["/delete-account", "/delete-account/", "/privacy", "/terms"]) {
+    assert.equal(await gate(`https://peebee.online${path}`, ON), null);
+  }
+  assert.equal((await gate("https://peebee.online/delete-account/private", ON))?.status, 503);
+  assert.equal((await gate("https://peebee.online/buy", ON))?.status, 503);
+});
+
 test("owner preview link sets a cookie that shows the real site", async () => {
   const key = "owner-preview-key-1234567890abcdef";
   const status = { ...ON, bypassHash: await sha256Hex(key) };

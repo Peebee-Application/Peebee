@@ -1,10 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, type ReactNode } from "react";
 
 export type Language = "en" | "lg";
-
-const STORAGE_KEY = "peebee-language";
 
 // Starter dictionary — covers the always-visible chrome (nav, header,
 // account). Translating every screen in both apps is a much bigger job;
@@ -623,34 +621,12 @@ const STRINGS: Record<string, { en: string; lg: string }> = {
 
 export type TranslationKey = keyof typeof STRINGS;
 
-function readStored(): Language {
-  try {
-    const v = localStorage.getItem(STORAGE_KEY);
-    if (v === "en" || v === "lg") return v;
-  } catch {}
-  return "en";
-}
-
-const LanguageContext = createContext<{ language: Language; setLanguage: (l: Language) => void }>({
-  language: "en",
-  setLanguage: () => {},
-});
+// Customer launch is English-only. Keep other dictionary entries for a later rollout.
+const LanguageContext = createContext<{ language: Language }>({ language: "en" });
+const customerLanguage: { language: Language } = { language: "en" };
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguageState] = useState<Language>("en");
-
-  useEffect(() => {
-    setLanguageState(readStored());
-  }, []);
-
-  function setLanguage(next: Language) {
-    setLanguageState(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, next);
-    } catch {}
-  }
-
-  return <LanguageContext.Provider value={{ language, setLanguage }}>{children}</LanguageContext.Provider>;
+  return <LanguageContext.Provider value={customerLanguage}>{children}</LanguageContext.Provider>;
 }
 
 export function useLanguage() {
