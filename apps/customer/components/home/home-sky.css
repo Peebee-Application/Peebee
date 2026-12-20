@@ -112,7 +112,22 @@
   pointer-events: none;
   z-index: -1;
   border-radius: 22px 22px 0 0;
-  mask-image: linear-gradient(black 76%, transparent);
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent 3%,
+      rgb(0 0 0 / 8%) 14%,
+      rgb(0 0 0 / 50%) 34%,
+      rgb(0 0 0 / 92%) 54%,
+      black 65%
+    ),
+    linear-gradient(black var(--sky-bottom-fade, 76%), transparent);
+  mask-composite: intersect;
+}
+/* On light backgrounds the night sky fades to cream behind the greeting. */
+.pb-sky[data-mode="night"] :is(h1, .pb-date > .ph-clock) {
+  color: rgb(var(--color-ink));
+  text-shadow: 0 0 5px rgb(var(--color-cream)), 0 0 2px rgb(var(--color-cream));
 }
 .pb-air::before {
   content: "";
@@ -212,7 +227,7 @@
   max-width: 175px;
 }
 .ph-home > .pb-sky .pb-air {
-  mask-image: linear-gradient(black 68%, transparent);
+  --sky-bottom-fade: 68%;
 }
 .pb-sky[data-mode="night"] .pb-land {
   filter: brightness(1.55);
