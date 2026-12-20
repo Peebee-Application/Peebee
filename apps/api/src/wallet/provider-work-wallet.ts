@@ -40,6 +40,7 @@ export async function providerWalletCreditStatements(input: {
   amount: number;
   environment: PlatformEnvironment;
   idempotencyKey: string;
+  kind?: "earning" | "withdrawal_return";
   referenceType?: string;
   referenceId?: string;
   actorId?: string;
@@ -64,9 +65,9 @@ export async function providerWalletCreditStatements(input: {
       sql: `INSERT INTO provider_wallet_ledger
             (id, provider_type, provider_id, environment, kind, amount, balance_after,
              reference_type, reference_id, idempotency_key, actor_id, note)
-            SELECT ?, ?, ?, ?, 'earning', ?, balance, ?, ?, ?, ?, ? FROM provider_wallets
+            SELECT ?, ?, ?, ?, ?, ?, balance, ?, ?, ?, ?, ? FROM provider_wallets
             WHERE provider_type=? AND provider_id=? AND environment=?`,
-      args: [entryId, input.providerType, input.providerId, input.environment, input.amount,
+      args: [entryId, input.providerType, input.providerId, input.environment, input.kind ?? "earning", input.amount,
         input.referenceType ?? null, input.referenceId ?? null, input.idempotencyKey, input.actorId ?? null,
         input.note ?? null, input.providerType, input.providerId, input.environment],
     },
@@ -80,6 +81,7 @@ export async function providerWalletDebitStatements(input: {
   amount: number;
   environment: PlatformEnvironment;
   idempotencyKey: string;
+  kind?: "adjustment" | "withdrawal";
   referenceType?: string;
   referenceId?: string;
   actorId?: string;
@@ -99,9 +101,9 @@ export async function providerWalletDebitStatements(input: {
       sql: `INSERT INTO provider_wallet_ledger
             (id, provider_type, provider_id, environment, kind, amount, balance_after,
              reference_type, reference_id, idempotency_key, actor_id, note)
-            SELECT ?, ?, ?, ?, 'adjustment', ?, balance, ?, ?, ?, ?, ? FROM provider_wallets
+            SELECT ?, ?, ?, ?, ?, ?, balance, ?, ?, ?, ?, ? FROM provider_wallets
             WHERE provider_type=? AND provider_id=? AND environment=?`,
-      args: [entryId, input.providerType, input.providerId, input.environment, -input.amount,
+      args: [entryId, input.providerType, input.providerId, input.environment, input.kind ?? "adjustment", -input.amount,
         input.referenceType ?? null, input.referenceId ?? null, input.idempotencyKey, input.actorId ?? null,
         input.note ?? null, input.providerType, input.providerId, input.environment],
     },
