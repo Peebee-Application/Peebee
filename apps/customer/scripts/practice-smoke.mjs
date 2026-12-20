@@ -224,7 +224,8 @@ try {
   await tabs.getByRole("tab", { name: "All", exact: true }).waitFor();
   await imagesLoaded("Clarion home");
   await page.locator(".clr-home .clr-card, .clr button.clr-card").filter({ hasText: "A borehole for Katabi" }).first().click();
-  await page.getByRole("article", { name: "A borehole for Katabi", exact: true }).waitFor();
+  const boreholeProject = page.getByRole("article", { name: "A borehole for Katabi", exact: true });
+  await boreholeProject.waitFor();
   const navAction = (name) => dock.getByRole("button", { name: new RegExp(`^${name}`) });
   await navAction("Donate").click();
   await page.getByRole("button", { name: "UGX 25,000", exact: true }).click();
@@ -246,11 +247,11 @@ try {
   }
   await navAction("Continue").click();
   await checkout("Project donation", "UGX 25,000", { cancel: true });
-  await page.getByText("UGX 2,450,000", { exact: true }).waitFor();
+  await boreholeProject.getByText("UGX 2,450,000", { exact: true }).waitFor();
   await navAction("Continue").click();
   await checkout("Project donation", "UGX 25,000", { mobile: true });
   await page.getByText("Thank you for your donation.", { exact: true }).waitFor();
-  await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
+  await boreholeProject.getByText("UGX 2,475,000", { exact: true }).waitFor();
 
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Petitions");
@@ -366,7 +367,7 @@ try {
   await navBack().click(); // leave the circle: its page has no filter bar
   await selectClarion("Projects");
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
-  await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
+  await boreholeProject.getByText("UGX 2,475,000", { exact: true }).waitFor();
   await navBack().click();
   await navAction("Start a Project").click();
   await page.getByRole("heading", { name: "New project", exact: true }).waitFor();
@@ -419,7 +420,7 @@ try {
   await tabs.getByRole("tab", { name: "All", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: /A reading corner for our classroom/ }).count(), 0);
   await page.getByRole("button", { name: /A borehole for Katabi/ }).first().click();
-  await page.getByText("UGX 2,450,000", { exact: true }).waitFor();
+  await boreholeProject.getByText("UGX 2,450,000", { exact: true }).waitFor();
   await assertIsolated("Clarion reload");
   await open("/clarion/circles");
   await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
