@@ -10,7 +10,7 @@ import { walletIsFrozen } from "../wallet/freeze.js";
 import { scheduleMoneyAlert } from "../wallet/alerts.js";
 import { creditWallet, debitWallet } from "../wallet/service.js";
 import { absUrl, addDays, ChannelsError, requireChannels, sqlTime, type Row } from "./common.js";
-import { getChannelById, getMyChannel } from "./channels.js";
+import { ensureClarionChannel, getChannelById } from "./channels.js";
 import { kycState } from "./kyc.js";
 import { ownMediaPath } from "./media.js";
 import { creditCreator } from "./money.js";
@@ -81,11 +81,10 @@ function checkCause(input: CauseInput, cfg: ChannelsConfig) {
 
 export async function createCause(userId: string, input: CauseInput): Promise<CauseRow> {
   const cfg = await requireCauses();
-  const channel = await getMyChannel(userId);
-  if (!channel || channel.status !== "active") throw new ChannelsError("no_channel", "Open a channel first.", 404);
+  const channel = await ensureClarionChannel(userId);
   const v = checkCause(input, cfg);
-  const active = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM causes WHERE channel_id = ? AND status IN ('draft', 'submitted', 'live')", args: [channel.id] })).rows[0] as Row).n);
-  if (active >= cfg.causes.maxActivePerChannel) throw new ChannelsError("too_many_causes", `You can have up to ${cfg.causes.maxActivePerChannel} causes open at once.`, 400);
+  const active = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM causes WHERE owner_id = ? AND status IN ('draft', 'submitted', 'live')", args: [userId] })).rows[0] as Row).n);
+  if (active >= cfg.causes.maxActivePerChannel) throw new ChannelsError("too_many_causes", `You can have up to ${cfg.causes.maxActivePerChannel} calls open at once.`, 400);
   const id = newId("cau");
   await db.execute({
     sql: `INSERT INTO causes (id, channel_id, owner_id, slug, title, story, cover_url, beneficiary, goal_ugx, ends_at, funding_mode, environment)
@@ -94,7 +93,9 @@ export async function createCause(userId: string, input: CauseInput): Promise<Ca
   });
   await saveMilestones(id, input.milestones, v.goal);
   await saveCommentPolicy(id, input.commentPolicy);
-  return (await getCauseById(id))!;
+  const created = (await getCauseById(id))!;
+  // Every Clarion call goes live immediately; full KYC verification is enforced when withdrawing funds.
+  return goLive(created, cfg, null);
 }
 
 export async function updateCause(userId: string, causeId: string, input: Partial<CauseInput>): Promise<CauseRow> {
@@ -128,27 +129,18 @@ export async function updateCause(userId: string, causeId: string, input: Partia
   return (await getCauseById(causeId))!;
 }
 
-/** Sends a draft for approval (or, when approval is switched off, straight live). */
+/** Sends any draft/rejected call straight live. Full verification is enforced at withdrawal time. */
 export async function submitCause(userId: string, causeId: string): Promise<CauseRow> {
   const cfg = await requireCauses();
   const cause = await getCauseById(causeId);
   if (!cause || cause.owner_id !== userId) throw new ChannelsError("not_found", "Cause not found.", 404);
+  if (cause.status === "live") return cause;
   if (!["draft", "rejected"].includes(cause.status)) throw new ChannelsError("already_submitted", "This cause has already been sent.", 409);
-  if (cfg.causes.requireApproval) {
-    await db.execute({ sql: "UPDATE causes SET status = 'submitted', rejection_reason = NULL, updated_at = datetime('now') WHERE id = ?", args: [causeId] });
-    return (await getCauseById(causeId))!;
-  }
   return goLive(cause, cfg, null);
 }
 
-async function goLive(cause: CauseRow, cfg: ChannelsConfig, reviewerId: string | null): Promise<CauseRow> {
-  if (cfg.causes.requireKycAboveGoalUgx > 0 && Number(cause.goal_ugx) > cfg.causes.requireKycAboveGoalUgx) {
-    const kyc = await kycState(cause.owner_id, cfg);
-    if (kyc.status !== "approved") {
-      throw new ChannelsError("kyc_required_for_goal", `Causes above UGX ${cfg.causes.requireKycAboveGoalUgx.toLocaleString()} need the creator to be verified before they go live.`, 409, { kycStatus: kyc.status });
-    }
-  }
-  // The clock starts when it goes live, so the creator does not lose days waiting for review.
+async function goLive(cause: CauseRow, _cfg: ChannelsConfig, reviewerId: string | null): Promise<CauseRow> {
+  // The clock starts when it goes live, so the organizer does not lose days.
   const days = Math.max(1, Math.ceil((new Date(`${cause.ends_at.replace(" ", "T")}Z`).getTime() - new Date(`${String(cause.created_at).replace(" ", "T")}Z`).getTime()) / 86_400_000));
   await db.execute({
     sql: `UPDATE causes SET status = 'live', published_at = COALESCE(published_at, datetime('now')), ends_at = CASE WHEN published_at IS NULL THEN ? ELSE ends_at END,
