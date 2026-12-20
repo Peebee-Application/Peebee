@@ -411,22 +411,34 @@ enrichmentRoutes.post("/jobs/:id/revisions/:revId/decide", async (c) => {
 enrichmentRoutes.get("/provider/jobs/saved", async (c) => {
   const ctx = await providerFor(c.get("user").sub);
   if (!ctx) return c.json({ error: "not_a_provider", message: "Register as a provider first." }, 404);
-  if (!(await hasTable("work_saved_jobs"))) return c.json({ jobs: [] });
+  if (ctx.role !== "owner") return c.json({ jobs: [] });
   const settings = await getWorkSettings();
   if (!canWork(ctx.provider, settings)) return c.json({ jobs: [] });
 
-  const savedIds = new Set(
-    ((await db.execute({ sql: "SELECT job_id FROM work_saved_jobs WHERE provider_id = ? ORDER BY created_at DESC LIMIT 50", args: [ctx.provider.id] })).rows as Row[])
-      .map((r) => String(r.job_id)),
-  );
-  if (savedIds.size === 0) return c.json({ jobs: [] });
-  const open = (await openJobsFor(ctx.provider, settings)).filter((j) => savedIds.has(String(j.id)));
+  const [saved, offers] = await Promise.all([
+    hasTable("work_saved_jobs").then(async (exists) => exists ? (await db.execute({
+      sql: "SELECT job_id FROM work_saved_jobs WHERE provider_id = ? ORDER BY created_at DESC LIMIT 50", args: [ctx.provider.id],
+    })).rows as Row[] : []),
+    db.execute({
+      sql: "SELECT job_id, price_ugx, eta_minutes, status FROM work_offers WHERE provider_id = ? AND status = 'pending'",
+      args: [ctx.provider.id],
+    }).then((result) => result.rows as Row[]),
+  ]);
+  const savedIds = new Set(saved.map((row) => String(row.job_id)));
+  const pending = new Map(offers.map((row) => [String(row.job_id), {
+    price_ugx: Number(row.price_ugx),
+    eta_minutes: row.eta_minutes == null ? null : Number(row.eta_minutes),
+    status: String(row.status),
+  }]));
+  if (savedIds.size === 0 && pending.size === 0) return c.json({ jobs: [] });
+  const open = (await openJobsFor(ctx.provider, settings)).filter((j) => savedIds.has(String(j.id)) || pending.has(String(j.id)));
   const providerCoords = ctx.provider.lat != null && ctx.provider.lng != null
     ? { lat: Number(ctx.provider.lat), lng: Number(ctx.provider.lng) }
     : null;
   const jobs = await Promise.all(open.map(async (j) => ({
     ...(await jobView(j, "provider", { providerId: String(ctx.provider.id), providerCoords })),
-    savedByMe: true,
+    savedByMe: savedIds.has(String(j.id)),
+    myOffer: pending.get(String(j.id)) ?? null,
   })));
   return c.json({ jobs });
 });

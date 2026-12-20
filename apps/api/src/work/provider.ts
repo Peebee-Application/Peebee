@@ -435,6 +435,7 @@ providerRoutes.get("/provider/jobs/open", async (c) => {
   const w = await working(c);
   if ("error" in w) return c.json(w.error, w.status);
   if (w.ctx.role !== "owner") return c.json({ error: "forbidden", message: "Only the account owner can take new jobs." }, 403);
+  if (Number(w.ctx.provider.online) !== 1) return c.json({ jobs: [], quoteWindowMinutes: w.settings.fixQuoteWindowMinutes, minQuoteUgx: w.settings.fixMinQuoteUgx });
   const jobs = await openJobsFor(w.ctx.provider, w.settings);
   const [hasBreakdown, hasSaved] = await Promise.all([
     hasColumn("work_offers", "quote_breakdown"),
@@ -516,7 +517,12 @@ providerRoutes.get("/provider/jobs/:id", async (c) => {
   const id = c.req.param("id") as string;
   let job = await myJob(ctx, c.get("user").sub, id);
   if (!job && ctx.role === "owner" && canWork(ctx.provider, settings)) {
-    job = (await openJobsFor(ctx.provider, settings)).find((j) => j.id === id) ?? null;
+    // Going offline stops new discovery, not saved leads or ongoing offer conversations.
+    const [offer, saved] = Number(ctx.provider.online) === 1 ? [null, null] : await Promise.all([
+      db.execute({ sql: "SELECT 1 FROM work_offers WHERE job_id = ? AND provider_id = ? AND status = 'pending'", args: [id, ctx.provider.id] }).then((r) => r.rows[0]),
+      hasTable("work_saved_jobs").then(async (exists) => exists ? (await db.execute({ sql: "SELECT 1 FROM work_saved_jobs WHERE job_id = ? AND provider_id = ?", args: [id, ctx.provider.id] })).rows[0] : null),
+    ]);
+    if (Number(ctx.provider.online) === 1 || offer || saved) job = (await openJobsFor(ctx.provider, settings)).find((j) => j.id === id) ?? null;
   }
   if (!job) return c.json({ error: "not_found", message: "Job not found." }, 404);
   const [hasBreakdown, hasQuestions, hasSaved] = await Promise.all([
@@ -565,6 +571,7 @@ providerRoutes.post("/provider/jobs/:id/accept", async (c) => {
   const w = await working(c);
   if ("error" in w) return c.json(w.error, w.status);
   if (w.ctx.role !== "owner") return c.json({ error: "forbidden", message: "Only the account owner can take new jobs." }, 403);
+  if (Number(w.ctx.provider.online) !== 1) return c.json({ error: "provider_offline", message: "Go online to take new jobs or send a new offer." }, 409);
   const job = await getJob(c.req.param("id") as string);
   if (!job || job.status !== "open") return c.json({ error: "not_open", message: "That job has already been taken or closed." }, 409);
   if (job.matching_mode !== "broadcast") return c.json({ error: "wrong_mode", message: job.matching_mode === "customer_picks" ? "Send an offer; the customer chooses." : "Peebee assigns this job." }, 409);
@@ -636,6 +643,7 @@ providerRoutes.post("/provider/jobs/:id/offer", async (c) => {
   const w = await working(c);
   if ("error" in w) return c.json(w.error, w.status);
   if (w.ctx.role !== "owner") return c.json({ error: "forbidden", message: "Only the account owner can send offers." }, 403);
+  if (Number(w.ctx.provider.online) !== 1) return c.json({ error: "provider_offline", message: "Go online to take new jobs or send a new offer." }, 409);
   const parsed = offerSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   const job = await getJob(c.req.param("id") as string);

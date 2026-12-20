@@ -21,6 +21,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { api, errorMessage } from "../../../lib/api";
+import { useAuth } from "../../../lib/auth-context";
 import { JobChat } from "../../../components/JobChat";
 import { JobPhotos } from "../../../components/JobPhotos";
 import { ShareLocation } from "../../../components/ShareLocation";
@@ -38,6 +39,7 @@ const PARTS_POLICY_COPY: Record<string, string> = {
 };
 
 export default function JobPage() {
+  const { provider } = useAuth();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [job, setJob] = useState<WorkJob | null>(null);
@@ -150,7 +152,7 @@ export default function JobPage() {
   }
 
   const showComposer =
-    owner && ((job.status === "open" && job.matchingMode === "customer_picks" && job.pricingMode === "quote") || (job.status === "assigned" && job.pricingMode === "quote"));
+    owner && ((provider?.online && job.status === "open" && job.matchingMode === "customer_picks" && job.pricingMode === "quote") || (job.status === "assigned" && job.pricingMode === "quote"));
   const showFinish = job.status === "in_progress" && !laundry;
   const finishCodeNeeded = job.service.type === "fix" && flags?.fixFinishCodeRequired !== false;
   const offerDisabled = busy || !quoteNum || (job.service.type === "fix" && !!flags?.fixMinQuoteUgx && quoteNum < flags.fixMinQuoteUgx) || !!job.quotesFull;

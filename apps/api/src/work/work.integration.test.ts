@@ -105,6 +105,30 @@ test("work: split of held money always adds up", () => {
   }
 });
 
+test("work: Offline hides new jobs but keeps booked jobs, saved leads and sent offers", async () => {
+  const { call, mkUser, mkProvider, book } = await setup();
+  const customer = await mkUser("offline_fixture_customer", { wallet: 500_000 });
+  const pro = await mkProvider("offline_fixture_provider");
+  const fixed = await book(customer);
+  const known = await book(customer, { matchingMode: "customer_picks" });
+  const newJob = await book(customer);
+  const booked = String(fixed.json.job.id);
+  const saved = String(known.json.job.id);
+  const unseen = String(newJob.json.job.id);
+  assert.equal((await call(`/provider/jobs/${booked}/accept`, { token: pro.token, body: {} })).status, 200);
+  assert.equal((await call(`/provider/jobs/${saved}/offer`, { token: pro.token, body: {} })).status, 200);
+  assert.equal((await call("/provider/me", { method: "PUT", token: pro.token, body: { online: false } })).status, 200);
+
+  assert.deepEqual((await call("/provider/jobs/open", { token: pro.token })).json.jobs, []);
+  assert.equal((await call(`/provider/jobs/${unseen}`, { token: pro.token })).status, 404);
+  assert.equal((await call(`/provider/jobs/${unseen}/accept`, { token: pro.token, body: {} })).json.error, "provider_offline");
+  assert.equal((await call(`/provider/jobs/${saved}/offer`, { token: pro.token, body: {} })).json.error, "provider_offline");
+  assert.equal((await call(`/provider/jobs/${saved}`, { token: pro.token })).status, 200);
+  assert.equal((await call("/provider/jobs/saved", { token: pro.token })).json.jobs.find((job: Json) => job.id === saved)?.myOffer.status, "pending");
+  assert.equal((await call("/provider/jobs", { token: pro.token })).json.jobs.some((job: Json) => job.id === booked), true);
+  assert.equal((await call(`/provider/jobs/${booked}/start`, { token: pro.token, body: {} })).status, 200);
+});
+
 test("work: fixed price + broadcast — pay, accept, do, confirm, rate", async () => {
   const { call, mkUser, mkProvider, wallet, earnings, book, dbJob } = await setup();
   const customer = await mkUser("cust_1", { wallet: 200000 });
