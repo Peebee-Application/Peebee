@@ -49,6 +49,54 @@ const examples = [
   { text: "Hire a car", Icon: Car },
 ];
 
+const searchPrompts = [
+  ["buy.shopping", "What are you looking for?"],
+  ["learn", "What will you learn?"],
+  ["buy.food", "What are you craving?"],
+  ["ride", "Where are you going?"],
+  ["deliver", "What are you sending?"],
+  ["hive.work", "Need help with a task?"],
+  ["buy.pharmacy", "Looking for a pharmacy?"],
+  ["spaces", "Need a place to stay?"],
+  ["hive.hire", "Who do you need to hire?"],
+  ["channels", "What’s new on Spotlight?"],
+  ["buy.marketplace", "Looking for a local store?"],
+] as const;
+
+function SearchPrompt({ available }: { available: HomeShortcut[] }) {
+  const prompts = searchPrompts.filter(([key]) =>
+    available.some(({ module }) => module === key || module.startsWith(key + ".")),
+  );
+  const [index, setIndex] = useState(0);
+  const count = prompts.length;
+  useEffect(() => {
+    if (count < 2) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let timer: number | undefined;
+    function sync() {
+      window.clearInterval(timer);
+      if (!motion.matches && !document.hidden) {
+        timer = window.setInterval(() => setIndex(i => (i + 1) % count), 4000);
+      }
+    }
+    sync();
+    motion.addEventListener("change", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearInterval(timer);
+      motion.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [count]);
+
+  const prompt = count ? prompts[index % count][1] : "Search Peebee";
+  return (
+    <span key={prompt} className="pb-search-prompt" aria-hidden>
+      {prompt}
+    </span>
+  );
+}
+
 export function HomeSearch({ available }: { available: HomeShortcut[] }) {
   const { user } = useAuth();
   const settings = useSyncExternalStore(
@@ -183,6 +231,7 @@ function Panel({
     <>
       <button
         className="pb-find"
+        aria-label="Search Peebee"
         ref={trigger}
         aria-expanded={!!shell}
         onClick={() => {
@@ -197,7 +246,7 @@ function Panel({
         }}
       >
         <Search aria-hidden />
-        What are you looking for?
+        {!shell && <SearchPrompt available={available} />}
       </button>
       {shell &&
         createPortal(

@@ -18,6 +18,22 @@
   font-weight: 650;
   text-align: left;
 }
+.pb-search-prompt {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pb-search-prompt {
+    animation: pb-prompt-in 320ms ease-out;
+  }
+}
+@keyframes pb-prompt-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
 .pb-find svg {
   flex: none;
 }
