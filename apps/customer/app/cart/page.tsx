@@ -422,6 +422,7 @@ function CartCheckout() {
                             <button
                               type="button"
                               onClick={() => removeItem(item.id)}
+                              aria-label={`Remove ${item.variantTitle ? `${item.title}, ${item.variantTitle}` : item.title}`}
                               className="text-[11px] font-semibold text-ink-500 hover:text-red-500 mt-1 transition"
                             >
                               Remove
@@ -433,7 +434,7 @@ function CartCheckout() {
                               type="button"
                               onClick={() => updateQuantity(item.id, -1)}
                               className="h-11 w-11 rounded-full flex items-center justify-center text-ink active:scale-95"
-                              aria-label={`Decrease quantity of ${item.title}`}
+                              aria-label={`Decrease quantity of ${item.variantTitle ? `${item.title}, ${item.variantTitle}` : item.title}`}
                             >
                               <Minus className="w-4 h-4" />
                             </button>
@@ -444,7 +445,7 @@ function CartCheckout() {
                               type="button"
                               onClick={() => updateQuantity(item.id, 1)}
                               className="h-11 w-11 rounded-full flex items-center justify-center text-ink active:scale-95"
-                              aria-label={`Increase quantity of ${item.title}`}
+                              aria-label={`Increase quantity of ${item.variantTitle ? `${item.title}, ${item.variantTitle}` : item.title}`}
                             >
                               <Plus className="w-4 h-4" />
                             </button>
@@ -526,9 +527,9 @@ function CartCheckout() {
                     <p className="text-[12px] font-semibold text-ink-500">UGX {item.price.toLocaleString()} each</p>
                   </div>
                   <div className="field-box inline-flex items-center rounded-full px-1">
-                    <button type="button" className="h-11 w-11" aria-label={`Decrease quantity of ${item.title}`} onClick={() => updateQuantity(item.id, -1)}><Minus className="mx-auto h-4 w-4" /></button>
+                    <button type="button" className="h-11 w-11" aria-label={`Decrease quantity of ${item.variantTitle ? `${item.title}, ${item.variantTitle}` : item.title}`} onClick={() => updateQuantity(item.id, -1)}><Minus className="mx-auto h-4 w-4" /></button>
                     <span className="w-5 text-center text-sm font-semibold" aria-live="polite">{item.quantity}</span>
-                    <button type="button" className="h-11 w-11" aria-label={`Increase quantity of ${item.title}`} onClick={() => updateQuantity(item.id, 1)}><Plus className="mx-auto h-4 w-4" /></button>
+                    <button type="button" className="h-11 w-11" aria-label={`Increase quantity of ${item.variantTitle ? `${item.title}, ${item.variantTitle}` : item.title}`} onClick={() => updateQuantity(item.id, 1)}><Plus className="mx-auto h-4 w-4" /></button>
                   </div>
                 </li>
               ))}

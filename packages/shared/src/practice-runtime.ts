@@ -1227,23 +1227,69 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     save({ hasOrder: true, riderClaimed: false, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, vendor: null, carCategoryId: null, demoCarRiderId: null, stage: "Create", orderType: type, isRide: body.isRide === true, paymentRail: body.paymentRail === "float" ? "float" : "escrow", total: type === "shopping" ? estimated + deliveryFee : deliveryFee, deliveryFee, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), pickupArea: body.pickupArea == null ? null : String(body.pickupArea), pickupAddress: body.pickupAddress == null ? null : String(body.pickupAddress), pickupLat: coordinate(body.pickupLat), pickupLng: coordinate(body.pickupLng), destinationLat: coordinate(body.destinationLat), destinationLng: coordinate(body.destinationLng), items: type === "parcel" ? [] : state.items, merchantPaymentStatus: "none", autoAdvanceAt: null });
     return jsonResponse({ order: orderFor(state) });
   }
-  if (role === "customer" && method === "POST" && path === "/v1/marketplace/checkout") {
-    const rawItems = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : [];
-    const items = rawItems.map((item, index) => ({
-      id: `practice-item-${index + 1}`,
-      name: String(item.title ?? `Item ${index + 1}`),
-      quantity: Number(item.quantity ?? 1),
-      unitPrice: Number(item.price ?? 0),
-      note: typeof item.variantTitle === "string" ? item.variantTitle : null,
-    }));
+  // Quote and simulated submission share catalogue prices and fee allocation.
+  if (role === "customer" && method === "POST" && (path === "/v1/marketplace/checkout/quote" || path === "/v1/marketplace/checkout")) {
+    const rawItems = Array.isArray(body.items) ? body.items as Array<Record<string, unknown>> : [];
+    const toLat = typeof body.destinationLat === "number" ? body.destinationLat : null;
+    const toLng = typeof body.destinationLng === "number" ? body.destinationLng : null;
+    if (!rawItems.length || toLat == null || toLng == null || !Number.isFinite(toLat) || !Number.isFinite(toLng)) {
+      return practiceError("Add items and choose a practice delivery location.");
+    }
+    const items: Array<{ id: string; name: string; quantity: number; unitPrice: number; note: string | null }> = [];
+    const stores = new Map<string, {storeId: string; storeName: string; itemsTotal: number; deliveryFee: number; lat: number | null; lng: number | null}>();
+    for (const [index, row] of rawItems.entries()) {
+      const store = DEMO_MARKETPLACE_STORES.find((entry) => entry.id === row.storeId);
+      const product = store && DEMO_MARKETPLACE_PRODUCTS[store.id]?.find((entry) => entry.id === row.productId);
+      const variant = product?.variants.find((entry) => entry.id === row.variantId);
+      const quantity = Number(row.quantity);
+      if (!store || !product || (row.variantId && !variant) ||
+          (product.variants.length > 0 && !variant) || !Number.isInteger(quantity) || quantity < 1) {
+        return practiceError("Check the items and options in your practice bag.");
+      }
+      const unitPrice = variant?.price ?? product.price;
+      items.push({ id: `practice-item-${index + 1}`, name: product.title, quantity, unitPrice, note: variant?.title ?? null });
+      const stop = stores.get(store.id) ?? { storeId: store.id, storeName: store.name, itemsTotal: 0, deliveryFee: 0, lat: store.lat ?? null, lng: store.lng ?? null };
+      stop.itemsTotal += unitPrice * quantity;
+      stores.set(store.id, stop);
+    }
     const estimated = items.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
-    const storeId = String(rawItems[0]?.storeId ?? "pe_lakeside_mart");
-    const demoStore = DEMO_MARKETPLACE_STORES.find((s) => s.id === storeId);
-    const vendor = { kind: "store" as const, id: storeId, name: demoStore?.name ?? "Marketplace Store", address: demoStore?.address ?? "Entebbe", lat: demoStore?.lat ?? null, lng: demoStore?.lng ?? null };
-    const destLat = Number(body.destinationLat), destLng = Number(body.destinationLng);
-    const toLat = Number.isFinite(destLat) && body.destinationLat != null ? destLat : PRACTICE_ENTEBBE.lat;
-    const toLng = Number.isFinite(destLng) && body.destinationLng != null ? destLng : PRACTICE_ENTEBBE.lng;
-    const deliveryFee = practiceDeliveryFee(vendor.lat, vendor.lng, toLat, toLng);
+    const stops = [...stores.values()];
+    const round1 = (value: number) => Math.round(value * 10) / 10;
+    const distanceToDoor = (stop: typeof stops[number]) => practiceDistanceKm(stop.lat!, stop.lng!, toLat, toLng);
+    let trip = null;
+    let deliveryFee = 5_000;
+    if (stops.every((stop) => stop.lat != null && stop.lng != null)) {
+      // Demo routes use fixture coordinates and never call a directions service.
+      stops.sort((a, b) => distanceToDoor(b) - distanceToDoor(a) || a.storeId.localeCompare(b.storeId));
+      const legs = stops.map((stop, i) => {
+        const next = stops[i + 1];
+        return { fromName: stop.storeName, toName: next?.storeName ?? "You", km: next
+          ? practiceDistanceKm(stop.lat!, stop.lng!, next.lat!, next.lng!) : distanceToDoor(stop) };
+      });
+      const directKm = distanceToDoor(stops[0]!);
+      const totalKm = legs.reduce((sum, leg) => sum + leg.km, 0);
+      const directFee = practiceDeliveryFee(stops[0]!.lat, stops[0]!.lng, toLat, toLng);
+      deliveryFee = Math.max(directFee, totalKm > 15 ? 18_000 : Math.max(3_000, Math.round((3_000 + totalKm * 800) / 500) * 500));
+      const addedFee = deliveryFee - directFee;
+      const additionalKm = legs.slice(0, -1).reduce((sum, leg) => sum + leg.km, 0);
+      let assignedExtra = 0;
+      stops.forEach((stop, i) => {
+        stop.deliveryFee = i === 0 ? directFee : i === stops.length - 1 ? addedFee - assignedExtra
+          : additionalKm > 0 ? Math.floor((addedFee * legs[i - 1]!.km) / additionalKm / 500) * 500 : 0;
+        if (i > 0) assignedExtra += stop.deliveryFee;
+      });
+      trip = { legs: legs.map((leg) => ({ ...leg, km: round1(leg.km) })), totalKm: round1(totalKm), directKm: round1(directKm),
+        directFee, addedKm: round1(Math.max(0, totalKm - directKm)), addedFee, fee: deliveryFee };
+    } else {
+      stops[0]!.deliveryFee = deliveryFee;
+    }
+    if (path.endsWith("/quote")) {
+      return jsonResponse({ itemsTotal: estimated, rawItemsTotal: estimated, discountAmount: 0, deliveryFee, total: estimated + deliveryFee,
+        deliveryMode: "rider", options: { rider: deliveryFee, relay: null }, stores: stops.map(({ storeId, storeName, itemsTotal, deliveryFee }) => ({ storeId, storeName, itemsTotal, deliveryFee })), trip, relay: null });
+    }
+    const storeId = stops[0]!.storeId;
+    const demoStore = DEMO_MARKETPLACE_STORES.find((store) => store.id === storeId)!;
+    const vendor = { kind: "store" as const, id: storeId, name: demoStore.name, address: demoStore.address ?? "Entebbe", lat: demoStore.lat ?? null, lng: demoStore.lng ?? null };
     // The rider is found for you, as in the live app, so the order is ready to pay straight away.
     save({
       items,

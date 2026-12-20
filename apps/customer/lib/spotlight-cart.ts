@@ -34,6 +34,8 @@ export interface SpotlightVariant {
   title: string;
   price: number;
   compare_at_price?: number | null;
+  inventory_quantity?: number | null;
+  image_url?: string | null;
 }
 
 export type AddToCartInput = Omit<CartItem, "id" | "quantity" | "selected"> & { quantity?: number };
@@ -50,13 +52,13 @@ export function spotlightCartLine(item: SpotlightCartSource, variant?: Spotlight
     variantTitle: variant?.title,
     price: variant?.price ?? p.price,
     compareAtPrice: (variant?.compare_at_price ?? p.compare_at_price) || undefined,
-    imageUrl: p.image_url || undefined,
+    imageUrl: variant?.image_url || p.image_url || undefined,
     category: item.store_category,
     quantity: 1,
   };
 }
 
-type FetchProduct = (id: string) => Promise<{ product?: { variants?: SpotlightVariant[] | null } | null } | null | undefined>;
+type FetchProduct = (id: string) => Promise<{ product?: { price?: number; has_variants?: number | boolean; inventory_quantity?: number | null; variants?: SpotlightVariant[] | null } | null } | null | undefined>;
 
 /**
  * Adds a Spotlight product to the shared cart, using the product's default
@@ -83,4 +85,38 @@ export async function addSpotlightItemToCart(
   const line = spotlightCartLine(item, variant);
   addToCart(line);
   return line;
+}
+
+/** Buy Home must never replace the featured offer with the first variant or a stale fallback. */
+export async function addFeaturedBuyOffer(
+  item: SpotlightCartSource,
+  fetchProduct: FetchProduct,
+  timeoutMs = 2500,
+): Promise<AddToCartInput | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const details = await Promise.race([
+      fetchProduct(item.product.id),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); }),
+    ]);
+    const product = details?.product;
+    if (!product || !Array.isArray(product.variants)) return null;
+    const price = Number(item.product.price);
+    const matches = product.variants.filter((variant) => Number(variant.price) === price);
+    if (product.variants.length > 0 || product.has_variants) {
+      const variant = matches.length === 1 ? matches[0] : undefined;
+      if (!variant || (variant.inventory_quantity != null && variant.inventory_quantity <= 0)) return null;
+      const line = spotlightCartLine(item, variant);
+      addToCart(line);
+      return line;
+    }
+    if (product.price == null || Number(product.price) !== price || product.inventory_quantity === 0) return null;
+    const line = spotlightCartLine(item);
+    addToCart(line);
+    return line;
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
