@@ -296,7 +296,7 @@ carRoutes.post("/car/driver/online", async (c) => {
       args: parsed.data.vehicleId ? [user.sub, parsed.data.vehicleId] : [user.sub],
     });
     vehicleId = (assigned.rows[0]?.id as string | undefined) ?? null;
-    if (!vehicleId) return c.json({ error: "no_vehicle", message: "No approved vehicle has been assigned to you yet." }, 409);
+    if (!vehicleId) return c.json({ error: "no_vehicle", message: parsed.data.vehicleId ? "That car is no longer available to drive. Review your assignments in Driving and choose again." : "No approved vehicle has been assigned to you yet." }, 409);
   }
   await db.execute({
     sql: `INSERT INTO car_driver_state (driver_id, vehicle_id, online, lat, lng) VALUES (?, ?, ?, ?, ?)

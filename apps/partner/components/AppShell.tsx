@@ -15,6 +15,7 @@ import { providerHosted } from "@peebee/shared/provider-path";
 import { ProviderZoneShell } from "@peebee/shared/provider-zone-shell";
 import { useAuth } from "../lib/auth-context";
 import { api } from "../lib/api";
+import { resolveDriverVehicle } from "../lib/car-availability";
 import { AuthGate } from "./AuthGate";
 import { BottomNav, isTabActive, useCarTabs } from "./BottomNav";
 import { ServiceBanner } from "./ServiceBanner";
@@ -35,30 +36,32 @@ function currentPosition(): Promise<{ lat: number; lng: number } | undefined> {
  *  "Go online" button on the driver Home. Online means the driver gets ride requests and can take rides. It does not
  *  change self-drive listings (each car's Listed / Paused switch) or which cars are offered to drivers. */
 function useCarAvailability(): AvailabilityAdapter | null {
-  const { user, me, meReady, refreshMe } = useAuth();
+  const { user, me, meReady, refreshMe, vehicleChoice } = useAuth();
   return useMemo<AvailabilityAdapter | null>(() => {
     if (!providerHosted || !user || !meReady) return null;
     if (!me) return { online: null, setOnline: async () => { await refreshMe(); } };
     const driver = me.driverStatus === "approved";
-    const hasCar = me.assignedVehicles.length > 0;
+    const selection = resolveDriverVehicle(me.assignedVehicles, vehicleChoice);
     return {
       online: driver ? me.online : false,
       setOnline: async (next) => {
+        if (next && selection.reason) throw new Error(selection.reason);
         const position = next ? await currentPosition() : undefined;
-        await api.carDriverOnline(next, position);
-        await refreshMe();
+        try {
+          await api.carDriverOnline(next, position, next ? selection.vehicle?.id : undefined);
+        } finally {
+          await refreshMe();
+        }
         window.dispatchEvent(new Event("peebee-car-availability"));
       },
       lockedReason: !driver
         ? me.ownerStatus === "approved" || me.ownerStatus === "pending"
           ? "Online / Offline is for drivers taking ride requests. Your self-drive listings and cars offered to drivers keep their own switches in Business settings."
           : "Get approved as a driver to go online for ride requests."
-        : !hasCar
-          ? "No approved car is assigned to you yet, so you can't go online."
-          : null,
+        : me.online ? null : selection.reason,
       offlineNote: "You're offline, so you won't get new ride requests. Self-drive bookings for your listed cars and rides already under way aren't affected.",
     };
-  }, [user, me, meReady, refreshMe]);
+  }, [user, me, meReady, refreshMe, vehicleChoice]);
 }
 
 /** Driver / Owner switch, which the standalone header carries; inside Provider it sits at the top of the content. */
