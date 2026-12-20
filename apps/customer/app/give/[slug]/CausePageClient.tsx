@@ -31,6 +31,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PublicFrame } from "../../../components/channels/PublicFrame";
+import { ClarionDesktopFooter, ClarionDesktopHeader } from "../../../components/clarion/ClarionDesktopChrome";
+import { ClarionCampaignDesktop, ClarionProjectDesktop } from "../../../components/clarion/ClarionDesktopViews";
 import { ClarionCommentsDrawer, useClarionEngagement } from "../../../components/clarion/ClarionEngagement";
 import { ClarionProjectDetail, type ProjectDetailModel } from "../../../components/clarion/ClarionProjectDetail";
 import { ClarionUpdatesSheet, useUpdatesSheet } from "../../../components/clarion/ClarionUpdates";
@@ -436,19 +438,45 @@ export function CausePageClient({ slug, initialKind }: { slug: string; initialKi
     : null;
 
   return (
-    <PublicFrame returnTo={`/give/${slug}`}>
+    <PublicFrame returnTo={`/give/${slug}`} wide>
+      <ClarionDesktopHeader returnTo={`/give/${slug}${isProject ? "?kind=project" : ""}`} />
+
       {isProject && projectModel ? (
-        <div className="px-4 pt-3">
-          <ClarionProjectDetail
+        <>
+          {/* Mobile Project View */}
+          <div className="px-4 pt-3 md:hidden">
+            <ClarionProjectDetail
+              project={projectModel}
+              updatesSource={{ mode: "live", entityType: "cause", id: cause.id }}
+              updatesCount={totalUpdates}
+              shareInfo={{
+                url: `/give/${cause.slug}?kind=project`,
+                title: cause.title,
+                text: `${cause.title}. ${ugx(cause.raisedUgx)} raised of ${ugx(cause.goalUgx)}.`,
+              }}
+              enabledFilters={enabledFilters}
+              onBack={() => router.back()}
+              onShare={() => setShareOpen(true)}
+              onFund={accepting ? () => (needsSignIn ? signIn() : setGiveOpen(true)) : undefined}
+              onReport={() => {
+                setReportSent(false);
+                setReportError(null);
+                setReportOpen(true);
+              }}
+              onSignIn={signIn}
+              fundLabel={accepting ? (needsSignIn ? "Sign in to fund" : "Fund project") : statusLabel}
+              fundDisabled={!accepting}
+            />
+          </div>
+
+          {/* Dedicated Desktop & Tablet Project View */}
+          <ClarionProjectDesktop
             project={projectModel}
             updatesSource={{ mode: "live", entityType: "cause", id: cause.id }}
-            updatesCount={totalUpdates}
-            shareInfo={{
-              url: `/give/${cause.slug}?kind=project`,
-              title: cause.title,
-              text: `${cause.title}. ${ugx(cause.raisedUgx)} raised of ${ugx(cause.goalUgx)}.`,
-            }}
             enabledFilters={enabledFilters}
+            engagement={engagement}
+            fundLabel={accepting ? (needsSignIn ? "Sign in to fund" : "Fund project") : statusLabel}
+            fundDisabled={!accepting}
             onBack={() => router.back()}
             onShare={() => setShareOpen(true)}
             onFund={accepting ? () => (needsSignIn ? signIn() : setGiveOpen(true)) : undefined}
@@ -458,12 +486,33 @@ export function CausePageClient({ slug, initialKind }: { slug: string; initialKi
               setReportOpen(true);
             }}
             onSignIn={signIn}
-            fundLabel={accepting ? (needsSignIn ? "Sign in to fund" : "Fund project") : statusLabel}
-            fundDisabled={!accepting}
           />
-        </div>
+        </>
       ) : (
       <>
+      {/* Dedicated Desktop & Tablet Campaign View */}
+      <ClarionCampaignDesktop
+        cause={cause}
+        accepting={accepting}
+        statusLabel={statusLabel}
+        needsSignIn={needsSignIn}
+        organizerName={organizerName}
+        organizerVerified={organizerVerified}
+        enabledFilters={enabledFilters}
+        engagement={engagement}
+        onBack={() => router.back()}
+        onGive={() => setGiveOpen(true)}
+        onShare={() => setShareOpen(true)}
+        onReport={() => {
+          setReportSent(false);
+          setReportError(null);
+          setReportOpen(true);
+        }}
+        onSignIn={signIn}
+      />
+
+      {/* Mobile Campaign View */}
+      <div className="md:hidden">
       <article className="cp-page">
         {/* Two-piece top stack */}
         <section className="cp-stack" aria-label={cause.title}>
@@ -922,8 +971,11 @@ export function CausePageClient({ slug, initialKind }: { slug: string; initialKi
         onAction={accepting ? () => (needsSignIn ? signIn() : setGiveOpen(true)) : undefined}
         onSignIn={signIn}
       />
+      </div>
       </>
       )}
+
+      <ClarionDesktopFooter />
 
       {/* Share Bottom Sheet */}
       {shareOpen && (
