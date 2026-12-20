@@ -1371,8 +1371,13 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         withdrawals: Array<{ id: string; amount: number; status: string; msisdn: string; review_reason: string | null; created_at: string }>;
       }>("/v1/wallet/withdrawals");
     },
-    async withdrawCustomerWallet(input: { amount: number; msisdn: string }) {
+    async withdrawCustomerWallet(input: { amount: number; msisdn: string; attemptKey?: string }) {
       return request<{ id: string; status: string; message?: string }>("/v1/wallet/withdraw", { method: "POST", body: JSON.stringify(input) });
+    },
+    async refreshCustomerWithdrawal(id: string) {
+      return request<{ withdrawal: { id: string; amount: number; status: string; created_at: string } }>(
+        `/v1/wallet/withdrawals/${encodeURIComponent(id)}/refresh`,
+      );
     },
     /** What the order page shows: items, subtotal and delivery for the whole combined delivery (or the order), at any stage. */
     async getOrderBreakdown(orderId: string) {
@@ -2412,8 +2417,8 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getPersonalWalletStatus() {
       return request<{ walletType: "personal"; active: boolean; activationAvailable: boolean }>("/v1/personal-wallet/status");
     },
-    async topUpWallet(input: { amount: number; msisdn?: string; method?: "mobile_money" | "card"; card?: CardInput }) {
-      return request<{ topupId: string; status: "pending"; network: string | null; redirectUrl?: string; nextAction?: PaymentNextAction }>(
+    async topUpWallet(input: { amount: number; msisdn?: string; method?: "mobile_money" | "card"; card?: CardInput; attemptKey?: string }) {
+      return request<{ topupId: string; status: WalletTopup["status"]; network: string | null; redirectUrl?: string; nextAction?: PaymentNextAction; recoveryPending?: boolean; replay?: boolean }>(
         "/v1/wallet/topup",
         { method: "POST", body: JSON.stringify(input) },
       );
@@ -2429,8 +2434,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         { method: "POST", body: JSON.stringify(input) },
       );
     },
+    async getCustomerTopups() {
+      return request<{ topups: Pick<WalletTopup, "id" | "amount" | "method" | "status" | "created_at">[] }>("/v1/wallet/topups");
+    },
     async refreshTopup(id: string) {
-      return request<{ topup: WalletTopup }>(`/v1/wallet/topups/${id}/refresh`);
+      return request<{ topup: Pick<WalletTopup, "id" | "amount" | "method" | "status" | "created_at"> }>(`/v1/wallet/topups/${encodeURIComponent(id)}/refresh`);
     },
     /** Sends money straight into another customer's wallet by phone/email. */
     async transferWallet(input: { recipient?: string; recipientId?: string; amount: number; note?: string; fromWalletId?: string; idempotencyKey?: string }) {

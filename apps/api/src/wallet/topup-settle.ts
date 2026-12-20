@@ -27,14 +27,17 @@ function isAtomicAbort(err: unknown): boolean {
   return msg.includes("abort_atomic_write") || msg.includes("bad JSON path");
 }
 
-async function providerStatus(topup: Row): Promise<TopupResult> {
+async function providerStatus(topup: Row, customer = false): Promise<TopupResult> {
+  if (topup.environment === "sandbox" && !String(topup.provider).endsWith("_mock")) return "pending";
   const status = await checkPaymentStatus({
     provider: String(topup.provider),
     provider_ref: (topup.provider_ref as string | null) ?? null,
     created_at: String(topup.created_at),
+    type: "collection",
+    ...(customer ? { walletExternalReference: String(topup.id) } : {}),
     expectedAmount: Number(topup.amount),
     expectedCurrency: "UGX",
-  });
+  }).catch(() => "unknown" as const);
   if (status === "successful") return "successful";
   if (status === "failed") return "failed";
   return "pending";
@@ -47,7 +50,7 @@ export async function settleCustomerTopup(topup: Row): Promise<TopupResult> {
   const id = String(topup.id);
   const userId = String(topup.user_id);
 
-  const result = await providerStatus(topup);
+  const result = await providerStatus(topup, true);
   if (result === "pending") {
     // Remember when it was last checked, so the sweep can back off on top-ups that stay pending.
     await db.execute({ sql: "UPDATE wallet_topups SET updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [id] });
@@ -165,7 +168,7 @@ export async function sweepPendingTopups(limit = 50): Promise<{ checked: number;
   const out = { checked: 0, credited: 0, failed: 0, errors: 0 };
   const due = (table: "wallet_topups" | "rider_wallet_topups") => db.execute({
     sql: `SELECT * FROM ${table}
-          WHERE status = 'pending' AND provider_ref IS NOT NULL
+          WHERE status = 'pending' AND (provider_ref IS NOT NULL ${table === "wallet_topups" ? "OR provider = 'yo'" : ""})
             AND created_at <= datetime('now', '-1 minutes')
             AND (created_at > datetime('now', '-60 minutes')
                  OR (created_at > datetime('now', '-1 days') AND updated_at <= datetime('now', '-10 minutes'))
@@ -197,9 +200,12 @@ export async function sweepPendingTopups(limit = 50): Promise<{ checked: number;
 
 /** A provider webhook names a transaction reference; settle the wallet top-up it belongs to, if there is one.
  * Returns whether a top-up matched. */
-export async function settleTopupByReference(reference: string): Promise<boolean> {
+export async function settleTopupByReference(reference: string, provider?: string): Promise<boolean> {
   for (const [table, settle] of [["wallet_topups", settleCustomerTopup], ["rider_wallet_topups", settleRiderTopup]] as const) {
-    const res = await db.execute({ sql: `SELECT * FROM ${table} WHERE id = ? OR provider_ref = ? LIMIT 1`, args: [reference, reference] }).catch(() => null);
+    const res = await db.execute({
+      sql: `SELECT * FROM ${table} WHERE (id = ? OR provider_ref = ?) ${provider ? "AND provider = ? AND environment = 'live'" : ""} LIMIT 1`,
+      args: provider ? [reference, reference, provider] : [reference, reference],
+    }).catch(() => null);
     const row = res?.rows[0] as Row | undefined;
     if (row) {
       await settle(row);
