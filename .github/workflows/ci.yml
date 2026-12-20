@@ -97,6 +97,7 @@ jobs:
             if curl -fsS http://localhost:3110/practice > /dev/null; then break; fi
             sleep 1
           done
+          pnpm --filter customer exec node scripts/spotlight-feed-smoke.mjs
           pnpm --filter customer exec node scripts/ride-emergency-smoke.mjs
           pnpm --filter customer exec node scripts/ride-details-smoke.mjs
           pnpm --filter customer exec node scripts/ride-boda-smoke.mjs
