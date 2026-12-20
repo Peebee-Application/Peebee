@@ -53,6 +53,9 @@
   box-shadow: 0 0 24px 8px #ff853f88;
 }
 [data-mode="night"] .pb-orb {
+  left: min(69%, 100% - 126px);
+  top: calc(37% - 30px);
+  width: 17px;
   background: #fff4ce;
   mask-image: radial-gradient(circle at 71% 30%, transparent 50%, black 54%);
   box-shadow: none;
