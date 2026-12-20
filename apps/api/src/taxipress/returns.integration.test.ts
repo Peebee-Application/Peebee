@@ -13,6 +13,7 @@ import {relayRoutes} from '../relay/routes.js';
 import {publicTaxipressRoutes,taxipressRoutes} from './routes.js';
 import {kampalaDate} from './returns.js';
 import {reconcilePayment} from '../payments/reconciliation.js';
+import {activatePersonalWallet} from '../wallet/personal-wallet.js';
 
 test('prepaid returns: one payment, two entitlements, redemption and partial refunds',async t=>{
   const client=createClient({url:'file::memory:'}),oldSecret=process.env.JWT_SECRET;
@@ -27,6 +28,7 @@ test('prepaid returns: one payment, two entitlements, redemption and partial ref
       await client.execute({sql:"INSERT INTO users(id,name,phone,password_hash,role,admin_role) VALUES(?,?,?,'hash',?,?)",args:[id,id,id,role,id==='staff'?'super_admin':null]});
       tokens[id]=await signToken({sub:id,role} as never);
     }
+    for (const shopper of ['a','b']) assert.equal(await activatePersonalWallet(shopper), true);
     const app=new Hono().route('/v1',publicTaxipressRoutes).route('/v1',orderRoutes).route('/v1',relayRoutes).route('/v1',taxipressRoutes);
     const call=(who:string,path:string,body?:object,method=body?'POST':'GET')=>app.request('/v1/'+path,{method,headers:{...(tokens[who]?{Authorization:`Bearer ${tokens[who]}`}:{}) ,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
     const json=async(r:Response)=>await r.json() as any;
@@ -66,7 +68,10 @@ test('prepaid returns: one payment, two entitlements, redemption and partial ref
       assert.equal((await call('a',`orders/${first.orderId}/fund`,{paymentMethod:'wallet',useWallet:true,offerCode:'STACK'})).status,409);
     });
     await t.test('insufficient funds leave neither leg part-paid; retry charges each allocation exactly once',async()=>{
-      assert.equal((await fund(first)).status,409);assert.equal((await balance()),0);
+      const unpaid = await fund(first);
+      assert.equal(unpaid.status,409);
+      assert.equal((await json(unpaid)).error,'insufficient_wallet_balance');
+      assert.equal((await balance()),0);
       await client.execute("UPDATE users SET wallet_balance=100000 WHERE id='a'");
       assert.equal((await fund(first)).status,200);
       assert.equal(await balance(),100000-first.checkout.wallet);
