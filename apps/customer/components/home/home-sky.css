@@ -226,12 +226,12 @@
 /* The city artwork includes transparent sky and open space to the left. */
 .pb-sky .pb-air .pb-land.pb-city-art {
   filter: var(--pb-day-art, none);
-  width: 70%;
+  width: 80%;
   height: auto;
-  max-width: 286px;
+  max-width: 328px;
   bottom: 3%;
   mask-image:
-    linear-gradient(to right, transparent, black 36%),
+    linear-gradient(to right, transparent 18%, rgb(0 0 0 / 20%) 35%, black 65%),
     linear-gradient(black 69%, transparent 94%);
   mask-composite: intersect;
 }
