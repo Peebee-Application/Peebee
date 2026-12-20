@@ -193,7 +193,7 @@ try {
   await tabs.getByRole("tab", { name: "All", exact: true }).waitFor();
   await imagesLoaded("Clarion home");
   await page.locator(".clr-home .clr-card, .clr button.clr-card").filter({ hasText: "A borehole for Katabi" }).first().click();
-  await page.locator(".clr-detail").waitFor();
+  await page.getByRole("article", { name: "A borehole for Katabi" }).waitFor();
   const navAction = (name) => dock.getByRole("button", { name: new RegExp(`^${name}`) });
   await navAction("Donate").click();
   await page.getByRole("button", { name: "UGX 25,000", exact: true }).click();
