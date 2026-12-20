@@ -328,6 +328,15 @@ async function learnersIn(courseIds: string, args: unknown[]): Promise<number> {
                  WHERE c.id IN (${courseIds}) AND sub.expires_at > datetime('now') AND ${entitled}`, args);
 }
 
+/** Existing editorial deletion remains available on published courses.
+ * A delisted course, however, must retain the content left for its learners.
+ */
+async function hasRetainedLearners(courseId: unknown): Promise<boolean> {
+  if (!(await delistingReady())) return false;
+  const course = await one("SELECT delisted_at FROM edu_courses WHERE id = ?", [courseId]);
+  return course?.delisted_at != null && (await learnersIn("SELECT ?", [courseId])) > 0;
+}
+
 const hasLearnersResponse = (c: Context) =>
   fail(c, { status: 409, error: "has_learners", message: "Learners still have access, so it can't be deleted. Stop new enrolments to take the course out of the catalogue without interrupting them." });
 
@@ -1049,7 +1058,7 @@ studioRoutes.patch("/modules/:id", async (c) => {
 studioRoutes.delete("/modules/:id", async (c) => {
   const mod = await ownedModule(c.get("user").sub, c.req.param("id"));
   if (!mod) return notFound(c, "module");
-  if ((await learnersIn("SELECT ?", [mod.course_id])) > 0) return hasLearnersResponse(c);
+  if (await hasRetainedLearners(mod.course_id)) return hasLearnersResponse(c);
   await db.execute({ sql: "DELETE FROM edu_module_drip WHERE module_id = ?", args: [mod.id as string] }).catch((err) => {
     if (!/no such table/i.test(String(err))) throw err;
   });
@@ -1233,7 +1242,7 @@ studioRoutes.patch("/lessons/:id", async (c) => {
 studioRoutes.delete("/lessons/:id", async (c) => {
   const lesson = await ownedLesson(c.get("user").sub, c.req.param("id"));
   if (!lesson) return notFound(c, "lesson");
-  if ((await learnersIn("SELECT ?", [lesson.course_id])) > 0) return hasLearnersResponse(c);
+  if (await hasRetainedLearners(lesson.course_id)) return hasLearnersResponse(c);
   await purgeLessonData("SELECT ?", [lesson.id]);
   await db.execute({ sql: "DELETE FROM edu_lessons WHERE id = ?", args: [lesson.id as string] });
   // A published course with nothing left to teach goes back to draft.
