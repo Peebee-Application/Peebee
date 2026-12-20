@@ -18,7 +18,8 @@ import {
   type StudioQuiz,
   type StudioSchool,
 } from "@peebee/shared";
-import { db } from "../db/client.js";
+import { db, executeBatch } from "../db/client.js";
+import { delistingReady, publicOrGrandfatheredPass } from "./delisting.js";
 import { newId } from "../lib/ids.js";
 import { getR2Bucket } from "../storage/r2.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
@@ -320,11 +321,15 @@ export async function count(sql: string, args: unknown[]): Promise<number> {
 /** Active learners in the courses selected by `courseIds` (a SELECT of course ids). Deleting would take away what they paid for. */
 async function learnersIn(courseIds: string, args: unknown[]): Promise<number> {
   if (!(await learningReady())) return 0;
-  return count(`SELECT COUNT(*) AS n FROM edu_enrollments WHERE status = 'active' AND course_id IN (${courseIds})`, args);
+  const direct = await count(`SELECT COUNT(*) AS n FROM edu_enrollments WHERE status='active' AND course_id IN (${courseIds})`, args);
+  if (direct || !(await hasTable("edu_subscriptions"))) return direct;
+  const entitled = (await delistingReady()) ? publicOrGrandfatheredPass("c", "sub") : "c.status='published'";
+  return count(`SELECT COUNT(*) AS n FROM edu_courses c JOIN edu_subscriptions sub ON sub.school_id=c.school_id
+                 WHERE c.id IN (${courseIds}) AND sub.expires_at > datetime('now') AND ${entitled}`, args);
 }
 
 const hasLearnersResponse = (c: Context) =>
-  fail(c, { status: 409, error: "has_learners", message: "Learners are enrolled here, so it can't be deleted. Unpublish the course instead and it will stop appearing in the catalogue." });
+  fail(c, { status: 409, error: "has_learners", message: "Learners still have access, so it can't be deleted. Stop new enrolments to take the course out of the catalogue without interrupting them." });
 
 /** Removes lesson media, progress, attempts and leftover claims for the given lessons (a SELECT of lesson ids), and the stored files. */
 async function purgeLessonData(lessonIds: string, args: unknown[]): Promise<void> {
@@ -466,6 +471,7 @@ const courseShape = (r: Row): StudioCourse => ({
   framework: String(r.framework) as StudioCourse["framework"],
   outcomes: parseOutcomes(r.outcomes_json),
   status: r.status === "published" ? "published" : "draft",
+  delisted: r.delisted_at != null,
   moduleCount: Number(r.module_count ?? 0),
   lessonCount: Number(r.lesson_count ?? 0),
   createdAt: String(r.created_at),
@@ -957,8 +963,28 @@ studioRoutes.patch("/courses/:id", async (c) => {
   if (d.priceUgx !== undefined) put("price_ugx", d.priceUgx);
   if (d.framework !== undefined) put("framework", d.framework);
   if (d.outcomes !== undefined) put("outcomes_json", JSON.stringify(d.outcomes));
+  const retiring = d.status === "draft" && course.status === "published";
+  const delistReady = await delistingReady();
+  if (retiring && !delistReady) {
+    return fail(c, { status: 503, error: "delisting_not_ready", message: "Stopping new course enrolments isn't available yet. Existing learners keep access." });
+  }
   if (d.status !== undefined) put("status", d.status);
-  if (sets.length) await db.execute({ sql: `UPDATE edu_courses SET ${sets.join(", ")}, updated_at = datetime('now') WHERE id = ?`, args: [...args, course.id] as never });
+  if (retiring) sets.push("delisted_at = datetime('now')");
+  if (d.status === "published" && delistReady) put("delisted_at", null);
+  if (sets.length) {
+    const update = { sql: `UPDATE edu_courses SET ${sets.join(", ")}, updated_at = datetime('now') WHERE id = ?`, args: [...args, course.id] };
+    if (retiring && (await hasTable("edu_subscriptions"))) {
+      await executeBatch([
+        {
+          sql: `INSERT OR IGNORE INTO edu_delisted_course_passes (course_id, subscription_id)
+                SELECT c.id, sub.id FROM edu_courses c JOIN edu_subscriptions sub ON sub.school_id=c.school_id
+                WHERE c.id=? AND c.status='published' AND sub.expires_at > datetime('now')`,
+          args: [course.id],
+        },
+        update,
+      ]);
+    } else await db.execute({ ...update, args: update.args as never });
+  }
   return c.json({ ok: true, course: await loadCourse(String(course.id)) });
 });
 
@@ -1023,6 +1049,7 @@ studioRoutes.patch("/modules/:id", async (c) => {
 studioRoutes.delete("/modules/:id", async (c) => {
   const mod = await ownedModule(c.get("user").sub, c.req.param("id"));
   if (!mod) return notFound(c, "module");
+  if ((await learnersIn("SELECT ?", [mod.course_id])) > 0) return hasLearnersResponse(c);
   await db.execute({ sql: "DELETE FROM edu_module_drip WHERE module_id = ?", args: [mod.id as string] }).catch((err) => {
     if (!/no such table/i.test(String(err))) throw err;
   });
@@ -1206,6 +1233,7 @@ studioRoutes.patch("/lessons/:id", async (c) => {
 studioRoutes.delete("/lessons/:id", async (c) => {
   const lesson = await ownedLesson(c.get("user").sub, c.req.param("id"));
   if (!lesson) return notFound(c, "lesson");
+  if ((await learnersIn("SELECT ?", [lesson.course_id])) > 0) return hasLearnersResponse(c);
   await purgeLessonData("SELECT ?", [lesson.id]);
   await db.execute({ sql: "DELETE FROM edu_lessons WHERE id = ?", args: [lesson.id as string] });
   // A published course with nothing left to teach goes back to draft.

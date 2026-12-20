@@ -222,3 +222,59 @@ test("before migration 0119: single-course payment is untouched and sales say 'u
   assert.equal((await ctx.request(`/v1/education/catalog/courses/${A.course.id}`)).status, 200);
   assert.deepEqual((await k.me("/learn/enrollments")).json.enrollments.length, 1);
 });
+
+test("delisting keeps explicit course, bundle and existing-pass access without expanding new passes", async () => {
+  const ctx = await setup();
+  const k = await shop(ctx);
+  const course = await k.make("The course being delisted", 8000);
+  const companion = await k.make("Another course stays listed", 8000);
+  const courseId = String(course.course.id);
+  const plan = await k.edu(`/studio/schools/${k.sc.id}/plans`, {
+    body: { title: "Monthly Access", priceUgx: 5000, days: 30, status: "published" },
+  });
+  const bundle = await k.edu(`/studio/schools/${k.sc.id}/bundles`, {
+    body: { title: "Study pair", priceUgx: 12_000, courseIds: [courseId, companion.course.id], status: "published" },
+  });
+  const passBefore = await ctx.mk("pass_before_delist");
+  const passAfter = await ctx.mk("pass_after_delist");
+  await ctx.client.execute("UPDATE users SET wallet_balance=10000 WHERE id IN ('pass_before_delist', 'pass_after_delist')");
+  const passPath = `/v1/education/learn/plans/${plan.json.id}/subscribe`;
+  const coursePath = `/learn/courses/${courseId}`;
+  assert.equal((await k.me(coursePath + "/enroll", { body: {} })).status, 200);
+  assert.equal((await k.them(`/learn/bundles/${bundle.json.id}/buy`, { body: {} })).status, 200);
+  assert.equal((await ctx.request(passPath, { token: passBefore, body: {} })).status, 200);
+  assert.equal((await k.me(`/learn/lessons/${course.lesson.id}/complete`, { body: {} })).status, 200);
+  const stopped = await k.edu(`/studio/courses/${courseId}`, { method: "PATCH", body: { status: "draft" } });
+  assert.equal(stopped.status, 200, JSON.stringify(stopped.json));
+  assert.equal(stopped.json.course.delisted, true);
+  assert.equal((await ctx.request(`/v1/education/catalog/courses/${courseId}`)).status, 404);
+  assert.equal((await k.me(coursePath)).status, 200);
+  assert.equal((await k.them(coursePath)).status, 200);
+  const opened = await ctx.request(`/v1/education${coursePath}`, { token: passBefore });
+  assert.equal(opened.status, 200);
+  const mine = await ctx.request("/v1/education/learn/enrollments", { token: passBefore });
+  assert.ok(mine.json.enrollments.some((enrolled: Json) => enrolled.courseId === courseId));
+  const progress = await k.me("/learn/enrollments");
+  assert.equal(progress.json.enrollments.find((enrolled: Json) => enrolled.courseId === courseId)?.completedLessons, 1);
+  assert.equal((await ctx.request(passPath, { token: passAfter, body: {} })).status, 200);
+  assert.equal((await ctx.request(`/v1/education${coursePath}`, { token: passAfter })).status, 403);
+  assert.equal((await ctx.request(`/v1/education${coursePath}/enroll`, { token: passAfter, body: {} })).status, 404);
+  assert.equal((await k.edu(`/studio/courses/${courseId}`, { method: "DELETE" })).json.error, "has_learners");
+  assert.equal((await k.edu(`/studio/lessons/${course.lesson.id}`, { method: "DELETE" })).json.error, "has_learners");
+
+  await ctx.client.execute("UPDATE edu_subscriptions SET expires_at=datetime('now','-1 day') WHERE user_id='pass_before_delist'");
+  assert.equal((await ctx.request(`/v1/education${coursePath}`, { token: passBefore })).status, 403);
+  assert.equal((await k.me(coursePath)).status, 200, "direct course access does not depend on any pass");
+});
+
+test("before the delisting migration, educators cannot close a course in a way that interrupts existing learners", async () => {
+  const ctx = await setup(["0223_"]);
+  const k = await shop(ctx);
+  const course = await k.make("Course while upgrade pending", 8000);
+  const id = String(course.course.id);
+  assert.equal((await k.me(`/learn/courses/${id}/enroll`, { body: {} })).status, 200);
+  const stopped = await k.edu(`/studio/courses/${id}`, { method: "PATCH", body: { status: "draft" } });
+  assert.equal(stopped.status, 503);
+  assert.equal(stopped.json.error, "delisting_not_ready");
+  assert.equal((await k.me(`/learn/courses/${id}`)).status, 200);
+});
