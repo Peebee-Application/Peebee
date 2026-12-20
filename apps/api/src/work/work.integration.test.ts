@@ -8,7 +8,7 @@ import { signToken } from "../auth/jwt.js";
 import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
-import { splitHeld } from "./service.js";
+import { candidateNoticeBody, splitHeld } from "./service.js";
 import { resetWorkSchemaCache } from "./service.js";
 import { sweepWork } from "./scheduled.js";
 import { setWorkSettings } from "./settings.js";
@@ -312,6 +312,43 @@ test("work: booking checks — wallet, location, schedule, quantity, double subm
   assert.equal(twice[0].json.job.id, twice[1].json.job.id, "the same booking");
   assert.equal(before - (await wallet("cust_c")), 70000, "charged once");
   assert.equal((await call("/jobs", { token: customer })).json.jobs.length, 2);
+});
+
+test("clean: a typed address is enough for customer picks, not broadcast; candidates see no private location", async () => {
+  const { call, mkUser, mkProvider, book, wallet } = await setup();
+  const customer = await mkUser("clean_privacy_customer", { wallet: 300_000 });
+  const candidate = await mkProvider("clean_privacy_candidate");
+  const typed = { address: "Plot 4 Example Street", area: "Private building name", details: "Gate instructions for Example Street", lat: undefined, lng: undefined };
+  const rejected = await book(customer, { ...typed, matchingMode: "broadcast" });
+  assert.equal(rejected.status, 400);
+  assert.equal(rejected.json.error, "location_required");
+  assert.equal(await wallet("clean_privacy_customer"), 300_000);
+
+  const pick = await book(customer, { ...typed, serviceId: WINDOW, matchingMode: "customer_picks", idempotencyKey: "clean-address-no-pin" });
+  assert.equal(pick.status, 201, JSON.stringify(pick.json));
+  assert.equal(pick.json.job.address, typed.address);
+  assert.equal(pick.json.job.heldUgx, 10_000, "only the call-out is held for a quote");
+  assert.equal((await book(customer, { ...typed, serviceId: WINDOW, matchingMode: "customer_picks", idempotencyKey: "clean-address-no-pin" })).json.job.id, pick.json.job.id);
+  assert.equal(await wallet("clean_privacy_customer"), 290_000);
+
+  const direct = await book(customer, { ...typed, ...KAMPALA, matchingMode: "broadcast" });
+  assert.equal(direct.status, 201, JSON.stringify(direct.json));
+  assert.equal(direct.json.job.priceUgx, 70_000);
+  const id = direct.json.job.id as string;
+  const open = await call("/provider/jobs/open", { token: candidate.token });
+  const fromList = (open.json.jobs as Json[]).find(j => j.id === id);
+  assert.ok(fromList);
+  const fromDetail = await call(`/provider/jobs/${id}`, { token: candidate.token });
+  assert.equal(fromDetail.status, 200);
+  for (const card of [fromList, fromDetail.json.job]) {
+    assert.deepEqual([card.area, card.address, card.lat, card.lng, card.details, card.customer], [null, "", null, null, "", null]);
+    assert.equal(Number.isInteger(card.distanceKm), true);
+  }
+  assert.equal(candidateNoticeBody({ service_type: "clean", ...typed, urgent_bonus_ugx: 2000 }), "Nearby job · +UGX 2,000 bonus");
+  assert.equal((await call(`/provider/jobs/${id}/accept`, { token: candidate.token, body: {} })).status, 200);
+  const assigned = await call(`/provider/jobs/${id}`, { token: candidate.token });
+  assert.deepEqual([assigned.json.job.address, assigned.json.job.lat, assigned.json.job.lng], [typed.address, KAMPALA.lat, KAMPALA.lng]);
+  assert.match(assigned.json.job.details, /Gate instructions/);
 });
 
 test("work: cancelling — refunds, late fee, provider cancel, and the point of no return", async () => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  categoryPrice, CLEAN_BOOK, cleanBookHref, cleanDays, clusterOfHour, dayKey, hourlySlots, readBookPrefill, slotOpen, slotPillLabel, tilePriceLabel,
+  categoryPrice, CLEAN_BOOK, cleanBookHref, cleanDays, cleanMatchingNeedsPin, clusterOfHour, dayKey, hourlySlots, readBookPrefill, slotOpen, slotPillLabel, tilePriceLabel,
 } from "./clean-home";
 
 const svc = (category: string, pricingMode: "fixed" | "quote", unitPriceUgx: number, calloutFeeUgx = 0) => ({ category, pricingMode, unitPriceUgx, calloutFeeUgx });
@@ -79,4 +79,16 @@ test("the prefill reader ignores junk", () => {
   assert.deepEqual(readBookPrefill("?category=../../etc&lat=abc&lng=1&address=%20%20"), {});
   assert.deepEqual(readBookPrefill("?lat=99&lng=10"), {});
   assert.equal(readBookPrefill("?address=" + "x".repeat(500)).address?.length, 200);
+});
+
+test("only First to accept blocks review without the current Clean pin", () => {
+  const saved = readBookPrefill("?address=Saved+place&lat=0.3136&lng=32.5811");
+  assert.equal(cleanMatchingNeedsPin("broadcast", saved.coords ?? null), false);
+  // The form clears the previous coordinates when the customer types a different address.
+  assert.equal(cleanMatchingNeedsPin("broadcast", null), true);
+  assert.equal(cleanMatchingNeedsPin("broadcast", { lat: 0.31, lng: NaN }), true);
+  assert.equal(cleanMatchingNeedsPin("broadcast", { lat: 91, lng: 32.5 }), true);
+  assert.equal(cleanMatchingNeedsPin("customer_picks", null), false);
+  assert.equal(cleanMatchingNeedsPin("admin_assigns", null), false);
+  assert.equal(cleanMatchingNeedsPin("broadcast", { lat: 0.352, lng: 32.61 }), false);
 });
