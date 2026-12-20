@@ -429,6 +429,7 @@ export function ClarionCampaignDesktop({
   organizerVerified,
   enabledFilters,
   engagement,
+  updatesSource,
   receiptNode,
   onBack,
   onGive,
@@ -444,6 +445,7 @@ export function ClarionCampaignDesktop({
   organizerVerified: boolean;
   enabledFilters: SupporterFilter[];
   engagement: EngagementState;
+  updatesSource?: UpdatesSource;
   receiptNode?: ReactNode;
   onBack: () => void;
   onGive: () => void;
@@ -657,7 +659,7 @@ export function ClarionCampaignDesktop({
 
           {/* In-Page Updates & Comments Tabbed Card */}
           <DesktopEngagementTabs
-            updatesSource={{ mode: "live", entityType: "cause", id: cause.id }}
+            updatesSource={updatesSource ?? { mode: "live", entityType: "cause", id: cause.id }}
             fallbackUpdates={cause.updates}
             engagement={engagement}
             onSignIn={onSignIn}

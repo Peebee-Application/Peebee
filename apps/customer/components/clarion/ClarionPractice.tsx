@@ -1,15 +1,17 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { CalendarClock, HandHeart, MapPin, Plus, Send, UsersRound } from "lucide-react";
+import { ArrowUpDown, Bell, CalendarClock, Check, ChevronDown, Clock, HandHeart, Heart, MapPin, MessageCircle, Plus, Send, ShieldCheck, Sparkles, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { CLARION_SECTIONS, type ClarionSection } from "../../lib/clarion-nav";
 import { initialGroups, ME, type DsLaGroup } from "../../lib/dsla-practice";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { BottomDrawer } from "../BottomDrawer";
 import { AvatarStack, CampaignCard, CircleCard, GoldBar, GroupCard, PetitionCard, ProjectCard } from "./ClarionCards";
+import { ClarionDesktopFooter } from "./ClarionDesktopChrome";
+import { ClarionCampaignDesktop, ClarionProjectDesktop } from "./ClarionDesktopViews";
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { useClarionSingleView } from "./clarion-single-view";
 import { circleCardProps, DsLaPractice } from "./DsLaPractice";
@@ -18,9 +20,9 @@ import { ClarionMilestonesSetup } from "./ClarionMilestonesSetup";
 import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "./ClarionUpdates";
 import { ClarionProjectDetail, type ProjectDetailModel } from "./ClarionProjectDetail";
 import { practiceMilestoneUnit, practiceUpdatesFor, PRACTICE_DEFAULT_MILESTONES } from "./clarion-updates-practice";
-import type { ClarionCommentPolicy } from "@peebee/shared";
+import type { CauseView, ClarionCommentPolicy } from "@peebee/shared";
 import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "../../lib/practice/clarion-engagement";
-import { ClarionCommentRules, ClarionEngagementBar, type ClarionKind } from "./ClarionEngagement";
+import { ClarionCommentRules, ClarionCommentsDrawer, ClarionEngagementBar, useClarionEngagement, type ClarionKind } from "./ClarionEngagement";
 
 const AMOUNTS = [5_000, 10_000, 25_000];
 const money = (amount: number) => `UGX ${amount.toLocaleString("en-UG")}`;
@@ -219,76 +221,32 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   if (opened) {
     const withResp = withPracticeListingResponses(opened, responses[opened.id]);
     if (opened.section === "projects") {
-      const raised = withResp.raised ?? 0;
-      const goal = withResp.goal ?? 1_000_000;
-      const step = withResp.step ?? ([2, 4] as const);
-      const stages = [
-        { n: 1, name: "Site Survey & Permit", budgetUgx: Math.round(goal * 0.18), status: step[0] > 1 ? "done" as const : "active" as const, note: "Initial site verification & community sign-off" },
-        { n: 2, name: withResp.stage ?? "Core Delivery", budgetUgx: Math.round(goal * 0.40), status: step[0] > 2 ? "done" as const : step[0] === 2 ? "active" as const : "upcoming" as const, note: "Active funding stage · escrow-protected contractor payout" },
-        { n: 3, name: "Finishing & Equipment", budgetUgx: Math.round(goal * 0.28), status: step[0] > 3 ? "done" as const : step[0] === 3 ? "active" as const : "upcoming" as const, note: "Escrow locked until prior stage proof is verified" },
-        { n: 4, name: "Inspection & Handover", budgetUgx: Math.round(goal * 0.14), status: step[0] >= 4 ? "done" as const : "upcoming" as const, note: "Final quality audit & public community launch" },
-      ];
-      const projectModel: ProjectDetailModel = {
-        id: withResp.id,
-        entityType: "project",
-        title: withResp.title,
-        category: withResp.tag,
-        location: withResp.area,
-        image: withResp.image,
-        stage: withResp.stage ?? "In progress",
-        step,
-        lead: withResp.organizer,
-        leadVerified: true,
-        leadBadge: "KYC Verified",
-        contractor: "Verified Local Contractor",
-        goalUgx: goal,
-        raisedUgx: raised,
-        releasedUgx: Math.round(goal * 0.18),
-        releasedLabel: "Stage 1",
-        contributorCount: withResp.supporters,
-        daysLeft: withResp.daysLeft ?? 21,
-        aboutParagraphs: [
-          withResp.summary,
-          `Funds for ${withResp.title} are released strictly stage by stage in Peebee Escrow. Each delivery milestone requires photo evidence and community sign-off before the next tranche is unlocked.`,
-        ],
-        stages,
-        gallery: [
-          { id: `${withResp.id}-g1`, url: withResp.image, title: withResp.title, date: "Stage 1", tag: "Cover", caption: withResp.summary },
-          { id: `${withResp.id}-g2`, url: withResp.updateImage, title: "Latest Site Progress", date: "Recent", tag: withResp.stage ?? "Update", caption: withResp.update },
-        ],
-        contributors: [
-          { id: "p1", seq: 3, name: "Joseph Mugisha", amountUgx: 500_000, message: "Standing with the community!", timeLabel: "45m ago", repeat: true },
-          { id: "p2", seq: 2, name: "Dorothy Nankya", amountUgx: 250_000, message: "Great milestone transparency.", timeLabel: "3h ago", repeat: true },
-          { id: "p3", seq: 1, name: "Hassan Mukasa", amountUgx: 150_000, message: null, timeLabel: "1d ago", repeat: false },
-        ],
-        volunteerCount: 12,
-        canVolunteer: withResp.actions.includes("volunteer"),
-      };
-      const updatesSource = {
-        mode: "practice" as const,
-        key: withResp.id,
-        seed: () => practiceUpdatesFor({ id: withResp.id, kind: withResp.section, title: withResp.title, tag: withResp.tag, update: withResp.update, image: withResp.image, updateImage: withResp.updateImage, raised, goal, supporters: withResp.supporters }),
-      };
       return (
-        <ClarionProjectDetail
-          project={projectModel}
-          updatesSource={updatesSource}
-          updatesCount={2}
-          shareInfo={{ url: `/clarion/projects?open=${encodeURIComponent(withResp.id)}`, title: withResp.title, text: `${withResp.title} · ${withResp.area}. Join in on Peebee Clarion.` }}
-          showDock={false}
+        <PracticeProjectView
+          listing={withResp}
+          action={action}
+          amount={amount}
+          setAmount={setAmount}
+          feedback={feedback}
+          volunteered={!!responses[opened.id]?.volunteer}
+          onBack={browse}
           onFund={main ? () => run(main) : undefined}
           onVolunteerToggle={() => run("volunteer")}
-          volunteered={!!responses[opened.id]?.volunteer}
-          extraContent={
-            <>
-              {action === "give" && (
-                <div className="clr-amounts" role="group" aria-label="Amount">
-                  {AMOUNTS.map(option => <button key={option} type="button" aria-pressed={option === amount} onClick={() => setAmount(option)}>{money(option)}</button>)}
-                </div>
-              )}
-              {feedback && <p role="status" className="clr-feedback">{feedback}</p>}
-            </>
-          }
+        />
+      );
+    }
+    if (opened.section === "campaigns") {
+      return (
+        <PracticeCampaignView
+          listing={withResp}
+          action={action}
+          amount={amount}
+          setAmount={setAmount}
+          feedback={feedback}
+          secondary={pendingActions.filter(kind => kind !== main)}
+          run={run}
+          onBack={browse}
+          onGive={main ? () => run(main) : undefined}
         />
       );
     }
@@ -346,5 +304,396 @@ function ListingDetail({ listing, action, amount, setAmount, feedback, secondary
         <div className="clr-secondary">{secondary.map(kind => <button key={kind} type="button" onClick={() => run(kind)}>{DEMO_ACTIONS[kind].label}</button>)}</div>
       )}
     </article>
+  );
+}
+
+/** Practice mode Project view: renders the new mobile Project UI on mobile and the dedicated Desktop/Tablet Project UI on md+. */
+function PracticeProjectView({
+  listing,
+  action,
+  amount,
+  setAmount,
+  feedback,
+  volunteered,
+  onBack,
+  onFund,
+  onVolunteerToggle,
+}: {
+  listing: DemoListing;
+  action: DemoAction | null;
+  amount: number;
+  setAmount: (v: number) => void;
+  feedback: string;
+  volunteered: boolean;
+  onBack: () => void;
+  onFund?: () => void;
+  onVolunteerToggle: () => void;
+}) {
+  const engagement = useClarionEngagement("project", listing.id);
+  const raised = listing.raised ?? 0;
+  const goal = listing.goal ?? 1_000_000;
+  const step = listing.step ?? ([2, 4] as const);
+  const stages = [
+    { n: 1, name: "Site Survey & Permit", budgetUgx: Math.round(goal * 0.18), status: step[0] > 1 ? ("done" as const) : ("active" as const), note: "Initial site verification & community sign-off" },
+    { n: 2, name: listing.stage ?? "Core Delivery", budgetUgx: Math.round(goal * 0.40), status: step[0] > 2 ? ("done" as const) : step[0] === 2 ? ("active" as const) : ("upcoming" as const), note: "Active funding stage · escrow-protected contractor payout" },
+    { n: 3, name: "Finishing & Equipment", budgetUgx: Math.round(goal * 0.28), status: step[0] > 3 ? ("done" as const) : step[0] === 3 ? ("active" as const) : ("upcoming" as const), note: "Escrow locked until prior stage proof is verified" },
+    { n: 4, name: "Inspection & Handover", budgetUgx: Math.round(goal * 0.14), status: step[0] >= 4 ? ("done" as const) : ("upcoming" as const), note: "Final quality audit & public community launch" },
+  ];
+  const projectModel: ProjectDetailModel = {
+    id: listing.id,
+    entityType: "project",
+    title: listing.title,
+    category: listing.tag,
+    location: listing.area,
+    image: listing.image,
+    stage: listing.stage ?? "In progress",
+    step,
+    lead: listing.organizer,
+    leadVerified: true,
+    leadBadge: "KYC Verified",
+    contractor: "Verified Local Contractor",
+    goalUgx: goal,
+    raisedUgx: raised,
+    releasedUgx: Math.round(goal * 0.18),
+    releasedLabel: "Stage 1",
+    contributorCount: listing.supporters,
+    daysLeft: listing.daysLeft ?? 21,
+    aboutParagraphs: [
+      listing.summary,
+      `Funds for ${listing.title} are released strictly stage by stage in Peebee Escrow. Each delivery milestone requires photo evidence and community sign-off before the next tranche is unlocked.`,
+    ],
+    stages,
+    gallery: [
+      { id: `${listing.id}-g1`, url: listing.image, title: listing.title, date: "Stage 1", tag: "Cover", caption: listing.summary },
+      { id: `${listing.id}-g2`, url: listing.updateImage, title: "Latest Site Progress", date: "Recent", tag: listing.stage ?? "Update", caption: listing.update },
+    ],
+    contributors: [
+      { id: "p1", seq: 3, name: "Joseph Mugisha", amountUgx: 500_000, message: "Standing with the community!", timeLabel: "45m ago", repeat: true },
+      { id: "p2", seq: 2, name: "Dorothy Nankya", amountUgx: 250_000, message: "Great milestone transparency.", timeLabel: "3h ago", repeat: true },
+      { id: "p3", seq: 1, name: "Hassan Mukasa", amountUgx: 150_000, message: null, timeLabel: "1d ago", repeat: false },
+    ],
+    volunteerCount: 12,
+    canVolunteer: listing.actions.includes("volunteer"),
+  };
+  const updatesSource = {
+    mode: "practice" as const,
+    key: listing.id,
+    seed: () => practiceUpdatesFor({ id: listing.id, kind: listing.section, title: listing.title, tag: listing.tag, update: listing.update, image: listing.image, updateImage: listing.updateImage, raised, goal, supporters: listing.supporters }),
+  };
+  const shareInfo = { url: `/clarion/projects?open=${encodeURIComponent(listing.id)}`, title: listing.title, text: `${listing.title} · ${listing.area}. Join in on Peebee Clarion.` };
+
+  return (
+    <>
+      <div className="md:hidden">
+        <ClarionProjectDetail
+          project={projectModel}
+          updatesSource={updatesSource}
+          updatesCount={2}
+          shareInfo={shareInfo}
+          showDock={false}
+          onBack={onBack}
+          onFund={onFund}
+          onVolunteerToggle={onVolunteerToggle}
+          volunteered={volunteered}
+          extraContent={
+            <>
+              {action === "give" && (
+                <div className="clr-amounts" role="group" aria-label="Amount">
+                  {AMOUNTS.map((option) => (
+                    <button key={option} type="button" aria-pressed={option === amount} onClick={() => setAmount(option)}>
+                      {money(option)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {feedback && <p role="status" className="clr-feedback">{feedback}</p>}
+            </>
+          }
+        />
+      </div>
+
+      <ClarionProjectDesktop
+        project={projectModel}
+        updatesSource={updatesSource}
+        enabledFilters={["recent", "top", "repeat", "order", "alpha"]}
+        engagement={engagement}
+        volunteered={volunteered}
+        onBack={onBack}
+        onFund={onFund}
+        onShare={() => void engagement.share(shareInfo)}
+        onVolunteerToggle={onVolunteerToggle}
+      />
+      <ClarionDesktopFooter />
+    </>
+  );
+}
+
+/** Practice mode Campaign view: renders the new two-piece mobile Campaign UI on mobile and the dedicated Desktop/Tablet Campaign UI on md+. */
+function PracticeCampaignView({
+  listing,
+  action,
+  amount,
+  setAmount,
+  feedback,
+  secondary,
+  run,
+  onBack,
+  onGive,
+}: {
+  listing: DemoListing;
+  action: DemoAction | null;
+  amount: number;
+  setAmount: (v: number) => void;
+  feedback: string;
+  secondary: DemoAction[];
+  run: (kind: DemoAction) => void;
+  onBack: () => void;
+  onGive?: () => void;
+}) {
+  const engagement = useClarionEngagement("campaign", listing.id);
+  const updatesSheet = useUpdatesSheet();
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [trustOpen, setTrustOpen] = useState(false);
+  const [storyOpen, setStoryOpen] = useState(false);
+  const [supportersOpen, setSupportersOpen] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<"recent" | "top" | "repeat" | "order" | "alpha">("recent");
+  const [orderAsc, setOrderAsc] = useState(false);
+  const [alphaAsc, setAlphaAsc] = useState(true);
+
+  const raised = listing.raised ?? 0;
+  const goal = listing.goal ?? 1_500_000;
+  const pct = goal > 0 ? Math.min(100, Math.round((raised / goal) * 100)) : 0;
+  const releasedUgx = Math.round(raised * 0.35);
+
+  const practiceDonors = useMemo(
+    () => [
+      { seq: 3, name: "Dr. Kenneth M.", amountUgx: 250_000, message: "Standing with Kigungu!", createdAt: new Date(Date.now() - 18 * 60_000).toISOString(), repeat: true },
+      { seq: 2, name: "Amina N.", amountUgx: 100_000, message: "Count us in this Saturday.", createdAt: new Date(Date.now() - 90 * 60_000).toISOString(), repeat: true },
+      { seq: 1, name: "Brian Kato", amountUgx: 50_000, message: null, createdAt: new Date(Date.now() - 5 * 3600_000).toISOString(), repeat: false },
+    ],
+    [],
+  );
+
+  const displayedDonors = useMemo(() => {
+    const arr = [...practiceDonors];
+    if (activeFilter === "top") return arr.sort((a, b) => b.amountUgx - a.amountUgx);
+    if (activeFilter === "repeat") return arr.filter((d) => d.repeat);
+    if (activeFilter === "order") return arr.sort((a, b) => (orderAsc ? a.seq - b.seq : b.seq - a.seq));
+    if (activeFilter === "alpha") return arr.sort((a, b) => (alphaAsc ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name)));
+    return arr;
+  }, [practiceDonors, activeFilter, orderAsc, alphaAsc]);
+
+  const causeModel: CauseView = {
+    id: listing.id,
+    slug: listing.id,
+    title: listing.title,
+    story: `${listing.summary}\n\n${listing.update}\n\nEvery contribution is held safely in Peebee Escrow and released transparently to ${listing.organizer}.`,
+    coverUrl: listing.image,
+    beneficiary: listing.area,
+    goalUgx: goal,
+    raisedUgx: raised,
+    percent: pct,
+    donorCount: listing.supporters,
+    todayDonorCount: 12,
+    endsAt: new Date(Date.now() + (listing.daysLeft ?? 14) * 86_400_000).toISOString(),
+    daysLeft: listing.daysLeft ?? 14,
+    status: "live",
+    fundingMode: "keep",
+    publishedAt: new Date().toISOString(),
+    organizerVerified: true,
+    organizerAccountType: "individual",
+    releasedUgx,
+    channel: { handle: listing.id, displayName: listing.organizer, avatarUrl: null, verified: true },
+    updates: [{ id: `${listing.id}-u1`, body: listing.update, createdAt: new Date().toISOString() }],
+    donors: practiceDonors,
+  };
+
+  const updatesSource = {
+    mode: "practice" as const,
+    key: listing.id,
+    seed: () => practiceUpdatesFor({ id: listing.id, kind: listing.section, title: listing.title, tag: listing.tag, update: listing.update, image: listing.image, updateImage: listing.updateImage, raised, goal, supporters: listing.supporters }),
+  };
+  const shareInfo = { url: `/clarion/campaigns?open=${encodeURIComponent(listing.id)}`, title: listing.title, text: `${listing.title} · ${listing.area}. Join in on Peebee Clarion.` };
+  const e = engagement.engagement;
+  const liked = !!e?.liked;
+
+  return (
+    <>
+      {/* Mobile Campaign View */}
+      <div className="md:hidden">
+        <article className="cp-page !px-0 !pt-2" aria-labelledby="clr-practice-camp-title">
+          <section className="cp-stack">
+            <div className="cp-top">
+              <div className="cp-cover">
+                <img src={listing.image} alt="" />
+                <div className="cp-cover-scrim" aria-hidden />
+                <div className="cp-cover-overlay">
+                  <span className="cp-live-pill">
+                    <span className="cp-live-dot" aria-hidden />
+                    Live · {listing.area}
+                  </span>
+                  <h1 id="clr-practice-camp-title" className="cp-cover-title">{listing.title}</h1>
+                </div>
+              </div>
+              <div className="cp-progress">
+                <div className="cp-money-head">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="cp-raised">{money(raised)}</span>
+                    <span className="cp-goal">raised of {money(goal)}</span>
+                  </div>
+                  <span className="cp-pct-tag">{pct}%</span>
+                </div>
+                <GoldBar value={pct} label="Funding progress" />
+                <div className="cp-stats-row">
+                  <span className="cp-stat-item"><Users size={15} aria-hidden />{listing.supporters} donors</span>
+                  <span className="cp-today-pill"><Sparkles size={13} aria-hidden />12 today</span>
+                  <span className="cp-stat-item"><Clock size={15} aria-hidden />{listing.daysLeft ?? 14}d left</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="cp-trust">
+              <button type="button" className="cp-trust-trigger" aria-expanded={trustOpen} onClick={() => setTrustOpen((v) => !v)}>
+                <span className="cp-trust-left">
+                  <span className="cp-trust-icon" aria-hidden><ShieldCheck size={17} /></span>
+                  <span>Verified &amp; Protected</span>
+                </span>
+                <ChevronDown className="cp-trust-chev" data-open={trustOpen ? "true" : undefined} aria-hidden />
+              </button>
+              <div className="cp-trust-panel" data-open={trustOpen ? "true" : undefined}>
+                <div className="cp-trust-inner">
+                  <div className="cp-trust-rows">
+                    <div className="cp-trust-row">
+                      <span className="cp-trust-label">Organizer</span>
+                      <div className="cp-trust-val">
+                        <span>{listing.organizer}</span>
+                        <span className="cp-vbadge cp-vbadge--ok"><Check size={11} aria-hidden />NIN Verified</span>
+                      </div>
+                    </div>
+                    <div className="cp-trust-row">
+                      <span className="cp-trust-label">Beneficiary</span>
+                      <div className="cp-trust-val"><span>{listing.area}</span></div>
+                    </div>
+                    <div className="cp-trust-row">
+                      <span className="cp-trust-label">Amount released</span>
+                      <div className="cp-trust-val"><span>{money(releasedUgx)}</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <div className="cp-eng-bar" role="group" aria-label="Updates, likes and comments">
+            <button type="button" className="cp-eng-pill" onClick={updatesSheet.show}>
+              <Bell aria-hidden /><span>Updates</span><span className="cp-eng-pill__badge">2</span>
+            </button>
+            <button type="button" className="cp-eng-pill" aria-pressed={liked} disabled={!e} onClick={() => void engagement.toggleLike()}>
+              <Heart aria-hidden /><span>{e?.likes ?? 0}</span>
+            </button>
+            <button type="button" className="cp-eng-pill" onClick={() => setCommentsOpen(true)}>
+              <MessageCircle aria-hidden /><span>Comments</span><span className="cp-eng-pill__badge">{e?.comments ?? 0}</span>
+            </button>
+          </div>
+
+          <section className="cp-card">
+            <h2 className="cp-card-title">About</h2>
+            <div className="cp-story-wrap" data-clamped={!storyOpen ? "true" : undefined}>
+              <p className="whitespace-pre-wrap break-words text-[16px] leading-[1.6] text-ink">{causeModel.story}</p>
+              {!storyOpen && <div className="cp-story-fade" aria-hidden />}
+            </div>
+            <button type="button" className="cp-story-toggle" onClick={() => setStoryOpen((v) => !v)}>
+              {storyOpen ? "Show less" : "Read more"}
+            </button>
+          </section>
+
+          <section className="cp-sup-card">
+            <button type="button" className="cp-sup-trigger" aria-expanded={supportersOpen} onClick={() => setSupportersOpen((v) => !v)}>
+              <div className="cp-sup-left">
+                <strong>Supporters</strong>
+                <span>{listing.supporters} people have given</span>
+              </div>
+              <div className="cp-sup-right">
+                <AvatarStack people={listing.people} count={listing.supporters} size="sm" />
+                <ChevronDown className="cp-trust-chev" data-open={supportersOpen ? "true" : undefined} aria-hidden />
+              </div>
+            </button>
+            <div className="cp-sup-panel" data-open={supportersOpen ? "true" : undefined}>
+              <div className="cp-sup-inner">
+                <div className="cp-sup-body">
+                  <div className="cp-sup-filters">
+                    {(["recent", "top", "repeat"] as const).map((k) => (
+                      <button key={k} type="button" className="cp-sup-chip" aria-pressed={activeFilter === k} onClick={() => setActiveFilter(k)}>
+                        {k === "recent" ? "Recent" : k === "top" ? "Top" : "Repeat"}
+                      </button>
+                    ))}
+                    <button type="button" className="cp-sup-chip cp-sup-chip--icon" aria-pressed={activeFilter === "order"} aria-label="Sort by order" onClick={() => { if (activeFilter === "order") setOrderAsc((v) => !v); else { setActiveFilter("order"); setOrderAsc(true); } }}>
+                      <ArrowUpDown size={15} aria-hidden />
+                    </button>
+                    <button type="button" className="cp-sup-chip" aria-pressed={activeFilter === "alpha"} onClick={() => { if (activeFilter === "alpha") setAlphaAsc((v) => !v); else { setActiveFilter("alpha"); setAlphaAsc(true); } }}>
+                      {alphaAsc ? "A–Z" : "Z–A"}
+                    </button>
+                  </div>
+                  <div className="cp-sup-list">
+                    {displayedDonors.map((d) => (
+                      <div key={d.seq} className="cp-sup-row">
+                        <span className="cp-sup-av">{d.name.slice(0, 1)}</span>
+                        <div className="cp-sup-info">
+                          <span className="cp-sup-name">{d.name}{d.repeat && <span className="cp-sup-tag">Repeat</span>}</span>
+                          {d.message && <p className="cp-sup-msg">“{d.message}”</p>}
+                        </div>
+                        <span className="cp-sup-amt">{money(d.amountUgx)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {action === "give" && (
+            <div className="clr-amounts" role="group" aria-label="Amount">
+              {AMOUNTS.map((option) => (
+                <button key={option} type="button" aria-pressed={option === amount} onClick={() => setAmount(option)}>
+                  {money(option)}
+                </button>
+              ))}
+            </div>
+          )}
+          {feedback && <p role="status" className="clr-feedback">{feedback}</p>}
+          {secondary.length > 0 && !action && (
+            <div className="clr-secondary">
+              {secondary.map((kind) => (
+                <button key={kind} type="button" onClick={() => run(kind)}>
+                  {DEMO_ACTIONS[kind].label}
+                </button>
+              ))}
+            </div>
+          )}
+        </article>
+
+        <ClarionUpdatesSheet open={updatesSheet.open} onClose={updatesSheet.hide} title={listing.title} source={updatesSource} />
+        <ClarionCommentsDrawer open={commentsOpen} onClose={() => setCommentsOpen(false)} title={listing.title} kind="campaign" state={engagement} onAction={onGive} />
+      </div>
+
+      {/* Dedicated Desktop & Tablet Campaign View */}
+      <ClarionCampaignDesktop
+        cause={causeModel}
+        accepting={true}
+        statusLabel={`Live · ${listing.area}`}
+        needsSignIn={false}
+        organizerName={listing.organizer}
+        organizerVerified={true}
+        enabledFilters={["recent", "top", "repeat", "order", "alpha"]}
+        engagement={engagement}
+        updatesSource={updatesSource}
+        onBack={onBack}
+        onGive={() => onGive?.()}
+        onShare={() => void engagement.share(shareInfo)}
+        onReport={() => {}}
+        onSignIn={() => {}}
+      />
+      <ClarionDesktopFooter />
+    </>
   );
 }
