@@ -218,6 +218,9 @@ export function HomeSky({
     report?.rise ? local(report.rise) : undefined,
     report?.set ? local(report.set) : undefined,
   );
+  const split = title.lastIndexOf(", ");
+  const greeting = split < 0 ? title : title.slice(0, split + 1);
+  const name = split < 0 ? "" : title.slice(split + 2);
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     const h = heading.current!;
@@ -227,17 +230,11 @@ export function HomeSky({
       );
       const large = rem > 19;
       h.parentElement!.toggleAttribute("data-large", large);
-      for (const line of [
-        title,
-        title.includes(", ")
-          ? "Hi, " + title.split(", ").slice(1).join(", ")
-          : title,
-      ]) {
-        h.textContent = line;
-        for (let size = 26; size >= 18; size--) {
-          h.style.fontSize = size / 16 + "rem";
-          if (large || h.scrollWidth <= h.clientWidth) return;
-        }
+      h.removeAttribute("data-wrap");
+      for (let size = name ? 20 : 26; size >= 16; size--) {
+        h.style.fontSize = size / 16 + "rem";
+        if (large || h.scrollWidth <= h.clientWidth) break;
+        if (size === 16) h.setAttribute("data-wrap", "");
       }
     }
     const ro = new ResizeObserver(fit);
@@ -269,7 +266,8 @@ export function HomeSky({
         )}
       </div>
       <h1 ref={heading} aria-label={title}>
-        {title}
+        {greeting}
+        {name && <span className="pb-greeting-name">{name}</span>}
       </h1>
     </div>
   );

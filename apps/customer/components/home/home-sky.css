@@ -182,8 +182,20 @@
   letter-spacing: -0.03em;
   color: inherit;
 }
+.pb-sky h1:has(.pb-greeting-name) {
+  line-height: 1.1;
+}
+.pb-greeting-name {
+  display: block;
+  font-size: 1.5em;
+  letter-spacing: -0.035em;
+}
 .pb-sky[data-large] .pb-land {
   display: none;
+}
+.pb-sky h1[data-wrap] {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .pb-sky[data-large] h1 {
   width: 100%;
