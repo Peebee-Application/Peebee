@@ -4084,8 +4084,8 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
   const paymentRail = d.paymentRail ?? (d.paymentMethod === "cod" ? "float" : "escrow");
   const stage = paymentRail === "float" ? "Match" : "Create";
 
-  const pricing = await priceCheckoutItems(d.items, (await demoCatalogAllowed()) ? DEMO_MARKETPLACE_PRODUCTS : {});
-  if (!pricing.ok) return c.json({ error: pricing.error, message: pricing.message, productId: pricing.productId }, pricing.status);
+  const pricing = await priceCheckoutItems(d.items, (await demoCatalogAllowed()) ? DEMO_MARKETPLACE_PRODUCTS : {}, true);
+  if (!pricing.ok) return c.json({ error: pricing.error, message: pricing.message, productId: pricing.productId, storeId: pricing.storeId, shortfallUgx: pricing.shortfallUgx }, pricing.status);
   const refused = await webStoreRefusal(pricing.items, d.salesChannel);
   if (refused) return c.json(refused, 403);
   const bag = await planMarketplaceDelivery(pricing.items, d, environment);
@@ -4285,8 +4285,8 @@ const quoteSchema = marketplaceCheckoutSchema.pick({ items: true, destinationLat
 marketplaceRoutes.post("/marketplace/checkout/quote", requireAuth, async (c) => {
   const parsed = quoteSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
-  const pricing = await priceCheckoutItems(parsed.data.items, (await demoCatalogAllowed()) ? DEMO_MARKETPLACE_PRODUCTS : {});
-  if (!pricing.ok) return c.json({ error: pricing.error, message: pricing.message, productId: pricing.productId }, pricing.status);
+  const pricing = await priceCheckoutItems(parsed.data.items, (await demoCatalogAllowed()) ? DEMO_MARKETPLACE_PRODUCTS : {}, true);
+  if (!pricing.ok) return c.json({ error: pricing.error, message: pricing.message, productId: pricing.productId, storeId: pricing.storeId, shortfallUgx: pricing.shortfallUgx }, pricing.status);
   const refused = await webStoreRefusal(pricing.items, parsed.data.salesChannel);
   if (refused) return c.json(refused, 403);
   const bag = await planMarketplaceDelivery(pricing.items, parsed.data, await getPlatformEnvironment());

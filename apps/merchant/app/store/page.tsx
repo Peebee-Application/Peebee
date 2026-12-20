@@ -4809,6 +4809,7 @@ export default function MerchantProStorePage() {
 
       {activeTab === "settings" && (
         <StoreSettings
+          key={store.id}
           store={store}
           canEdit={merchant?.member_role === "owner" || merchant?.member_role === "manager"}
           onBack={backHome}

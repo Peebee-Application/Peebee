@@ -1,6 +1,7 @@
 import { db } from "../db/client.js";
 import { findPublicStore } from "./public.js";
 import { hasTable } from "../lib/schema.js";
+import { parseOpeningHours, storeOpenState } from "@peebee/shared";
 
 type Row = Record<string, unknown>;
 
@@ -15,7 +16,7 @@ export type ClientCheckoutItem = {
   imageUrl?: string;
 };
 
-export type PricingFailure = { ok: false; status: 400 | 409; error: string; message: string; productId: string };
+export type PricingFailure = { ok: false; status: 400 | 409; error: string; message: string; productId: string; storeId?: string; shortfallUgx?: number };
 export type PricingSuccess<T extends ClientCheckoutItem> = { ok: true; items: T[] };
 
 /**
@@ -29,12 +30,14 @@ export type PricingSuccess<T extends ClientCheckoutItem> = { ok: true; items: T[
 export async function priceCheckoutItems<T extends ClientCheckoutItem>(
   items: T[],
   demoCatalog: Record<string, Row[]>,
+  retailCheckout = false,
 ): Promise<PricingSuccess<T> | PricingFailure> {
   const haveTables = (await hasTable("store_products")) && (await hasTable("stores"));
   const priced: T[] = [];
   // Quantity already claimed per product/variant within this bag, so two lines can't both take the last unit.
   const claimed = new Map<string, number>();
-  const sellableStores = new Map<string, boolean>();
+  const sellableStores = new Map<string, Row | null>();
+  const now = new Date();
 
   for (const item of items) {
     const fail = (status: 400 | 409, error: string, message: string): PricingFailure => ({ ok: false, status, error, message, productId: item.productId });
@@ -51,8 +54,19 @@ export async function priceCheckoutItems<T extends ClientCheckoutItem>(
       });
       product = (res.rows[0] as Row | undefined) ?? null;
       if (product) {
-        if (!sellableStores.has(item.storeId)) sellableStores.set(item.storeId, !!await findPublicStore(item.storeId));
-        if (!sellableStores.get(item.storeId)) return fail(409, "store_unavailable", "This store is not accepting new online orders.");
+        if (!sellableStores.has(item.storeId)) sellableStores.set(item.storeId, await findPublicStore(item.storeId));
+        const store = sellableStores.get(item.storeId);
+        if (!store) return fail(409, "store_unavailable", "This store is not accepting new online orders.");
+        if (retailCheckout) {
+          const hours = parseOpeningHours(store.opening_hours_json);
+          const paused = store.is_open != null && Number(store.is_open) !== 1;
+          if (paused || (hours && !storeOpenState(hours, now).open)) {
+            return {
+              ...fail(409, "store_closed", `${String(store.name)} is not accepting new orders right now.`),
+              storeId: item.storeId,
+            };
+          }
+        }
         fromDb = true;
         const vRes = await db.execute({ sql: "SELECT * FROM store_product_variants WHERE product_id = ?", args: [item.productId] });
         variants = vRes.rows as Row[];
@@ -101,6 +115,28 @@ export async function priceCheckoutItems<T extends ClientCheckoutItem>(
       variantTitle,
       imageUrl: product.image_url ? String(product.image_url) : undefined,
     });
+  }
+
+  if (retailCheckout) {
+    // Apply the minimum to each store's priced merchandise before any discount, delivery fee, or loyalty credit.
+    const subtotal = new Map<string, number>();
+    for (const item of priced) {
+      subtotal.set(item.storeId, (subtotal.get(item.storeId) ?? 0) + item.price * item.quantity);
+    }
+    for (const [storeId, store] of sellableStores) {
+      const minimum = Number(store?.min_order_amount ?? 0);
+      const shortfallUgx = minimum - (subtotal.get(storeId) ?? 0);
+      if (!Number.isFinite(shortfallUgx) || shortfallUgx <= 0) continue;
+      return {
+        ok: false,
+        status: 400,
+        error: "store_minimum_not_met",
+        message: `Add UGX ${shortfallUgx.toLocaleString("en-UG")} of items from ${String(store?.name)} to meet this store’s minimum.`,
+        productId: priced.find((item) => item.storeId === storeId)!.productId,
+        storeId,
+        shortfallUgx,
+      };
+    }
   }
 
   return { ok: true, items: priced };
