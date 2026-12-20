@@ -47,6 +47,39 @@ export async function getMyChannel(userId: string): Promise<ChannelRow | null> {
   return (res.rows[0] as unknown as ChannelRow | undefined) ?? null;
 }
 
+/**
+ * Ensures any signed-in user can create a Clarion call without having to become a creator first.
+ * Reuses their existing channel if they have one, or creates a lightweight personal organizer record.
+ */
+export async function ensureClarionChannel(userId: string): Promise<ChannelRow> {
+  const existing = await getMyChannel(userId);
+  if (existing) {
+    if (existing.status !== "active") throw new ChannelsError("channel_suspended", "Your account is currently suspended from posting calls.", 403);
+    return existing;
+  }
+  const userRow = (await db.execute({ sql: "SELECT name FROM users WHERE id = ?", args: [userId] })).rows[0] as Row | undefined;
+  const displayName = String(userRow?.name ?? "Peebee Member").trim().slice(0, 60) || "Peebee Member";
+  const base = displayName.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 18) || "member";
+  const env = await getPlatformEnvironment();
+  const id = newId("chn");
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const suffix = Math.random().toString(36).slice(2, 7);
+    const handle = `${base}_${suffix}`;
+    try {
+      await db.execute({
+        sql: `INSERT INTO channels (id, owner_id, handle, display_name, bio, category, links_json, environment)
+              VALUES (?, ?, ?, ?, NULL, 'community', '[]', ?)`,
+        args: [id, userId, handle, displayName, env],
+      });
+      return (await getChannelById(id))!;
+    } catch {
+      const raced = await getMyChannel(userId);
+      if (raced) return raced;
+    }
+  }
+  throw new ChannelsError("create_failed", "Could not prepare your organizer profile. Please try again.", 503);
+}
+
 function cleanLinks(raw: unknown, max: number): Array<{ label: string; url: string }> {
   if (!Array.isArray(raw)) return [];
   const out: Array<{ label: string; url: string }> = [];
