@@ -26,13 +26,13 @@ import "./spaces.css";
 
 const ugx = formatUgx;
 
-export function StayCatalogue() {
+export function StayCatalogue({ initialHost = false, onHostClose }: { initialHost?: boolean; onHostClose?: () => void } = {}) {
   const [requestedHours, setRequestedHours] = useState<number | null>(null);
   useEffect(() => {
     const n = Number(new URLSearchParams(window.location.search).get("homeHours"));
     if (Number.isInteger(n) && n > 0 && n <= 24) setRequestedHours(n);
   }, []);
-  const [host, setHost] = useState(false);
+  const [host, setHost] = useState(initialHost);
   const [selected, setSelected] = useState<StayListing | null>(null);
   const [area, setArea] = useState("");
   const [query, setQuery] = useState("");
@@ -67,7 +67,7 @@ export function StayCatalogue() {
     return options.filter((l) => `${l.title} ${l.area}`.toLowerCase().includes(q));
   }, [listings, query, requestedHours]);
 
-  if (host) return <HostStays close={() => setHost(false)} />;
+  if (host) return <HostStays close={onHostClose ?? (() => setHost(false))} />;
   if (selected) return <StayDetail requestedHours={requestedHours} listing={selected} close={() => setSelected(null)} />;
 
   return (
@@ -94,7 +94,7 @@ export function StayCatalogue() {
 
       <div className="sp-subbar">
         <span>
-          {visible ? `${visible.length} ${visible.length === 1 ? "stay" : "stays"} available` : "Checking Uganda EAT pricing…"}
+          {visible ? `${visible.length} ${visible.length === 1 ? "stay" : "stays"} listed` : "Checking Uganda EAT pricing…"}
         </span>
         <button type="button" className="sp-btn-sm" onClick={() => setHost(true)}>
           <Plus size={15} aria-hidden /> Host a stay

@@ -4,6 +4,8 @@ import {
   formatVehicleSpec,
   parseFixBrief,
   parseFixTrades,
+  workFixUpfrontMatches,
+  workFixUpfrontTotal,
   type FixBrief,
   type FixTrade,
   type WorkBoostConfig,
@@ -110,6 +112,11 @@ const postSchema = z.object({
   }).nullable().optional(),
   accessNotes: z.string().max(240).optional(),
   calloutGuarantee: z.boolean().optional(),
+  expectedUpfront: z.object({
+    inspectionUgx: z.number().int().nonnegative(),
+    expressUgx: z.number().int().nonnegative(),
+    spotlightUgx: z.number().int().nonnegative(),
+  }).optional(),
   boostTier: z.enum(["none", "priority", "wide_invite"]).optional(),
   urgentBonusUgx: z.number().int().min(0).max(1_000_000).optional(),
   note: z.string().max(500).optional(),
@@ -162,14 +169,6 @@ fixRoutes.post("/fix/jobs", async (c) => {
     scheduledFor = toDb(when);
   }
 
-  const limit = await consume(`work-book:${user.sub}`, settings.jobsPerHour, 3600);
-  if (!limit.allowed) return c.json({ error: "too_many_requests", message: "You've posted several jobs already. Try again later.", retryAfterSeconds: limit.retryAfterSeconds }, 429);
-
-  const service = await ensureTradeService(trade);
-  const environment = await getPlatformEnvironment();
-  const id = newId("wjob");
-  const details = detailText(brief);
-  const expires = toDb(new Date(Date.now() + settings.fixQuoteWindowMinutes * 60_000));
   const [briefColumn, boostColumn] = await Promise.all([
     hasColumn("work_jobs", "fix_brief"),
     hasColumn("work_jobs", "boost_tier"),
@@ -184,7 +183,19 @@ fixRoutes.post("/fix/jobs", async (c) => {
   const boostTier = settings.boostEnabled && boostColumn && d.boostTier && d.boostTier !== "none" ? d.boostTier : "none";
   const boostFee = boostTier === "wide_invite" ? settings.boostWideInviteFeeUgx : boostTier === "priority" ? settings.boostPriorityFeeUgx : 0;
   const escrowHold = calloutHold + bonusHold;
-  const totalUpfront = escrowHold + boostFee;
+  const upfront = { inspectionUgx: calloutHold, expressUgx: bonusHold, spotlightUgx: boostFee };
+  const totalUpfront = workFixUpfrontTotal(upfront);
+  if (!workFixUpfrontMatches(d.expectedUpfront, upfront)) {
+    return c.json({ error: "fix_upfront_changed", message: "The upfront costs changed. Review the updated amounts before posting.", upfront }, 409);
+  }
+  const limit = await consume(`work-book:${user.sub}`, settings.jobsPerHour, 3600);
+  if (!limit.allowed) return c.json({ error: "too_many_requests", message: "You've posted several jobs already. Try again later.", retryAfterSeconds: limit.retryAfterSeconds }, 429);
+
+  const service = await ensureTradeService(trade);
+  const environment = await getPlatformEnvironment();
+  const id = newId("wjob");
+  const details = detailText(brief);
+  const expires = toDb(new Date(Date.now() + settings.fixQuoteWindowMinutes * 60_000));
   const boostedUntil = boostTier !== "none" ? inMinutes(Math.max(settings.fixQuoteWindowMinutes, 120)) : null;
 
   try {

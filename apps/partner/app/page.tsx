@@ -15,6 +15,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 import { filterByModule, useModules } from "../lib/modules";
 import { LAST_ARM_KEY } from "../lib/car-arms";
+import { ownerSnapshotRefresher } from "../lib/car-availability";
 
 type ArmStatus = { tone: "gold" | "green" | "red" | "neutral"; text: string };
 type Arm = {
@@ -35,12 +36,12 @@ const roleStatus = (s: string): ArmStatus | null =>
   s === "pending" ? { tone: "gold", text: "Pending review" } : s === "rejected" ? { tone: "red", text: "Not approved" } : s === "suspended" ? { tone: "red", text: "Paused" } : null;
 
 function CarLanding() {
-  const { me, meReady, setMode } = useAuth();
+  const { me, meReady, setMode, user } = useAuth();
   const moduleOn = useModules();
   const router = useRouter();
   const [last, setLast] = useState<string | null>(null);
   const [jobs, setJobs] = useState<number | null>(null);
-  const [ownerRequests, setOwnerRequests] = useState<number | null>(null);
+  const [ownerSnapshot, setOwnerSnapshot] = useState<{ userId: string; count: number } | null>(null);
   const [dealRequests, setDealRequests] = useState<number | null>(null);
   const [rentals, setRentals] = useState<number | null>(null);
   const [taxi, setTaxi] = useState<{ status: string; line: boolean } | null | undefined>(undefined);
@@ -50,6 +51,8 @@ function CarLanding() {
   const owner = me?.ownerStatus ?? "none";
   const driverOk = driver === "approved";
   const ownerOk = owner === "approved";
+  const userId = user?.id;
+  const ownerRequests = ownerSnapshot && ownerSnapshot.userId === userId ? ownerSnapshot.count : null;
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -62,14 +65,32 @@ function CarLanding() {
     if (!meReady || !me) return;
     if (driverOk && me.online) api.carDriverJobs().then((r) => setJobs(r.jobs.length)).catch(() => {});
     if (driverOk) api.dealsMy().then((r) => setDealRequests(r.requests.filter((q) => q.status === "pending").length)).catch(() => {});
-    if (ownerOk) {
-      api.carOwnerRides().then((r) => setOwnerRequests((n) => (n ?? 0) + r.rides.filter((x) => x.status === "requested").length)).catch(() => {});
-      api.ownerRentals().then((r) => setRentals(r.rentals.filter((x) => x.status === "requested").length)).catch(() => {});
-    }
     api.getTaxipressTaxiMe().then((v) => setTaxi(v.taxi ? { status: v.taxi.status, line: !!v.entry } : null)).catch(() => setTaxi(null));
     api.getRelayOperatorMe().then((r) => setRelay(r.operator?.status ?? null)).catch(() => setRelay(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meReady, driverOk, ownerOk, me?.online]);
+  }, [meReady, driverOk, me?.online]);
+
+  // Owner workload is independent of driver availability. Refresh on return to the app
+  // and replace the whole snapshot, even when no requests remain.
+  useEffect(() => {
+    if (!meReady || !ownerOk || !userId) return;
+    const owner = ownerSnapshotRefresher(() => api.carOwnerRides(), (count) => setOwnerSnapshot({ userId, count }));
+    void owner.refresh();
+    window.addEventListener("focus", owner.refresh);
+    return () => {
+      window.removeEventListener("focus", owner.refresh);
+      owner.invalidate();
+    };
+  }, [meReady, ownerOk, userId]);
+
+  useEffect(() => {
+    if (!meReady || !ownerOk || !userId) return;
+    let live = true;
+    api.ownerRentals().then((r) => {
+      if (live) setRentals(r.rentals.filter((x) => x.status === "requested").length);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [meReady, ownerOk, userId]);
 
   if (!meReady) return null;
 

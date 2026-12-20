@@ -126,9 +126,13 @@ export function FixJob({ detail, settings, onChanged }: { detail: Detail; settin
           ok = true;
         } catch (err) {
           if (err instanceof ApiError && err.code === "quote_changed") {
-            const price = Number(err.details?.priceUgx);
-            const version = Number(err.details?.version);
-            if (price > 0) setChosen({ ...seen, priceUgx: price, version: Number.isFinite(version) ? version : seen.version });
+            // Never combine the new total with stale scope. The busy lock
+            // stays on through this fetch; if it fails, go back to the list.
+            try {
+              const fresh = await api.workJob(job.id);
+              setChosen(fresh.job.status === "open" ? fresh.offers.find((offer) => offer.id === seen.id) ?? null : null);
+            } catch { setChosen(null); }
+            setTopUp(null);
           }
           throw err;
         }
@@ -143,8 +147,8 @@ export function FixJob({ detail, settings, onChanged }: { detail: Detail; settin
   const extraOnConfirm = chosen ? Math.max(0, chosen.priceUgx + (job.urgentBonusUgx ?? 0) - job.heldUgx) : 0;
   const confirmNav = holding
     ? reduce
-      ? { tone: "gold" as const, label: busy ? "Holding…" : "Confirm & hold", detail: formatUgx(extraOnConfirm || chosen.priceUgx), disabled: busy, busy, onClick: () => void hold() }
-      : { tone: "gold" as const, confirmation: true, label: "Confirm & hold", confirmationLabel: "Slide to confirm", detail: formatUgx(extraOnConfirm || chosen.priceUgx), disabled: busy, busy, onClick: () => void hold() }
+      ? { tone: "gold" as const, label: busy ? "Holding…" : "Confirm & hold", detail: formatUgx(extraOnConfirm), disabled: busy, busy, onClick: () => void hold() }
+      : { tone: "gold" as const, confirmation: true, label: "Confirm & hold", confirmationLabel: "Slide to confirm", detail: formatUgx(extraOnConfirm), disabled: busy, busy, onClick: () => void hold() }
     : null;
   useRegisterNavPrimaryAction(confirmNav);
 
@@ -700,13 +704,15 @@ function Confirm({ offer, job, balance, busy, reduce, settings, onHold }: { offe
 
       {qb && qb.items.length > 0 ? (
         <div className="space-y-1.5 rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 text-xs">
-          <p className="font-bold uppercase tracking-wider text-ink-500">Approved scope (v1)</p>
+          <p className="font-bold uppercase tracking-wider text-ink-500">Quote scope (v{offer.version ?? 1})</p>
           {qb.items.map((item, idx) => (
             <div key={idx} className="flex justify-between gap-2">
               <span>{item.label}{item.qty !== 1 ? ` × ${item.qty}` : ""}</span>
               <span className="font-semibold">{formatUgx(Math.round(item.qty * item.unitUgx))}</span>
             </div>
           ))}
+          {qb.includes.length > 0 ? <p>Includes: {qb.includes.join(", ")}</p> : null}
+          {qb.excludes.length > 0 ? <p>Excludes: {qb.excludes.join(", ")}</p> : null}
           {qb.warrantyDays ? <p className="pt-1 text-gold font-semibold">{qb.warrantyDays}-day workmanship warranty included</p> : null}
         </div>
       ) : null}

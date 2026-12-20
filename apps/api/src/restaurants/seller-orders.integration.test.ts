@@ -186,7 +186,7 @@ test("Food seller inbox isolates businesses/environments, paginates and excludes
       ((await blocked.json()) as { error: string }).error,
       "restaurant_closed",
     );
-    await client.execute("UPDATE restaurants SET open_time='09:00',close_time='18:00',updated_at='2026-10-06 05:00:00' WHERE id='food-a'");
+    await client.execute("UPDATE restaurants SET open_time='09:00',close_time='18:00',manual_availability_at=NULL,updated_at='2026-10-06 05:00:00' WHERE id='food-a'");
     const beforeHours = (await client.execute("SELECT * FROM restaurants WHERE id='food-a'")).rows[0];
     const openedByHours = await reconcileFoodHours(beforeHours, new Date("2026-10-06T06:00:00Z"));
     assert.equal(openedByHours.is_open, 1, "opening time persists an open business even without a seller session");

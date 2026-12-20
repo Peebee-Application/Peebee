@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getPaymentAdapter } from "../payments/service.js";
 import { carpoolDayBounds, kampalaCarpoolDate } from "@peebee/shared";
 import { turnOffIncentives } from "../test-support/no-incentives.js";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -295,13 +296,51 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal((await call("POST", "/car/wallet/withdraw", "owner", { amount: 2000 })).status, 409, "needs a saved number");
 
     await client.execute("INSERT INTO saved_mobile_numbers (id, owner_id, purpose, phone, label, is_primary) VALUES ('n1', 'owner', 'withdrawal', '0772000001', 'mine', 1)");
-    const ok = await call("POST", "/car/wallet/withdraw", "owner", { amount: 2000 });
+    const idempotencyKey = "74bf654e-67f6-4a56-9aef-b94522823195";
+    const request = { amount: 2000, idempotencyKey };
+    // A failed receipt write causes the whole reserve to fail without changing either balance.
+    await client.execute("CREATE TRIGGER fail_test_car_reserve BEFORE INSERT ON car_withdrawals BEGIN SELECT RAISE(ABORT, 'synthetic reserve write failure'); END");
+    assert.equal((await call("POST", "/car/wallet/withdraw", "owner", request)).status, 500);
+    const afterFailedReserve = await json(await call("GET", "/car/wallet", "owner"));
+    assert.equal(afterFailedReserve.withdrawable, 3000);
+    assert.equal(afterFailedReserve.history.length, 0);
+    await client.execute("DROP TRIGGER fail_test_car_reserve");
+
+    // A provider can accept before its returned reference is saved: the existing receipt must survive.
+    await client.execute("CREATE TRIGGER fail_test_car_reference BEFORE UPDATE OF provider_ref ON car_withdrawals BEGIN SELECT RAISE(ABORT, 'synthetic reference write failure'); END");
+    const ok = await call("POST", "/car/wallet/withdraw", "owner", request);
     assert.equal(ok.status, 201);
+    const receipt = await json(ok);
+    assert.equal(receipt.status, "pending");
     const after = await json(await call("GET", "/car/wallet", "owner"));
-    assert.equal(after.balance, 1000);
-    assert.equal((await client.execute("SELECT wallet_balance_sandbox FROM users WHERE id='owner'")).rows[0].wallet_balance_sandbox, 10000);
     assert.equal(after.withdrawable, 1000, "the pending withdrawal counts against what's left");
-    assert.equal((await call("POST", "/car/wallet/withdraw", "owner", { amount: 2000 })).status, 409);
+    assert.equal(after.history[0].id, receipt.withdrawalId);
+    assert.equal((await json(await call("POST", "/car/wallet/withdraw", "owner", request))).withdrawalId, receipt.withdrawalId);
+    assert.equal((await call("POST", "/car/wallet/withdraw", "owner", { amount: 1000 })).status, 409, "can't dispatch a second payout while the first is unknown");
+    await client.execute("DROP TRIGGER fail_test_car_reference");
+
+    // Simulate a provider-confirmed failure in the existing mock rail. A failed return stays pending.
+    const booking = (await client.execute({ sql: "SELECT provider FROM car_withdrawals WHERE id=?", args: [receipt.withdrawalId] })).rows[0];
+    assert.match(String(booking.provider), /_mock$/);
+    const adapter = getPaymentAdapter(String(booking.provider))!;
+    const original = adapter.checkStatus;
+    adapter.checkStatus = async (ref) => ({ transactionReference: ref, status: "FAILED" });
+    try {
+      await client.execute({ sql: "UPDATE car_withdrawals SET provider_ref='synthetic-car-reference' WHERE id=?", args: [receipt.withdrawalId] });
+      await client.execute("CREATE TRIGGER fail_test_car_return BEFORE INSERT ON provider_wallet_ledger WHEN NEW.kind='withdrawal_return' BEGIN SELECT RAISE(ABORT, 'synthetic return ledger failure'); END");
+      const path = `/car/wallet/withdrawals/${receipt.withdrawalId}/refresh`;
+      assert.equal((await call("GET", path, "owner")).status, 502);
+      const beforeReturn = await json(await call("GET", "/car/wallet", "owner"));
+      assert.equal(beforeReturn.history[0].status, "pending");
+      assert.equal(beforeReturn.withdrawable, 1000);
+      await client.execute("DROP TRIGGER fail_test_car_return");
+      await Promise.all([call("GET", path, "owner"), call("GET", path, "owner")]);
+      const returned = await json(await call("GET", "/car/wallet", "owner"));
+      assert.equal(returned.history[0].status, "failed");
+      assert.equal(returned.withdrawable, 3000, "the same work-wallet debit is reversed exactly once");
+    } finally {
+      adapter.checkStatus = original;
+    }
 
     await setCarSettings({ enabled: true, onDemandEnabled: true, matchingMode: "customer_selects", shares: { owner: 60, driver: 30, platform: 10 }, maxPickupKm: 10, withdrawalsEnabled: false, withdrawalMinAmount: 1000, scheduled: SCHEDULED, carpool: CARPOOL, selfDrive: SELFDRIVE, vehiclePhotos: PHOTOS, kyc: KYC, deals: DEALS });
     assert.equal((await call("POST", "/car/wallet/withdraw", "owner", { amount: 1000 })).status, 403, "closed when the admin switches it off");

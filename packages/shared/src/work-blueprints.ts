@@ -994,6 +994,25 @@ export type WorkScopeRevision = {
   decidedAt: string | null;
 };
 
+/** The three independently reviewed charges on a new Fix post. */
+export type WorkFixUpfront = { inspectionUgx: number; expressUgx: number; spotlightUgx: number };
+
+export function readWorkFixUpfront(value: unknown): WorkFixUpfront | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Partial<WorkFixUpfront>;
+  return [v.inspectionUgx, v.expressUgx, v.spotlightUgx].every((n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
+    ? { inspectionUgx: v.inspectionUgx!, expressUgx: v.expressUgx!, spotlightUgx: v.spotlightUgx! } : null;
+}
+
+export function workFixUpfrontTotal(v: WorkFixUpfront): number {
+  return v.inspectionUgx + v.expressUgx + v.spotlightUgx;
+}
+
+export function workFixUpfrontMatches(expected: WorkFixUpfront | null | undefined, actual: WorkFixUpfront): boolean {
+  return expected ? expected.inspectionUgx === actual.inspectionUgx && expected.expressUgx === actual.expressUgx
+    && expected.spotlightUgx === actual.spotlightUgx : workFixUpfrontTotal(actual) === 0;
+}
+
 export type WorkBoostTier = "none" | "priority" | "wide_invite";
 
 export type WorkBoostConfig = {

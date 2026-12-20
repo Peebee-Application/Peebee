@@ -35,13 +35,13 @@ function HostedFrame({ children }: { children: React.ReactNode }) {
   const moduleOn = useModules();
   const { merchant, user } = useAuth();
   const tabs = useMerchantTabs();
-  const { storeOpen, setStoreOpen } = useMerchantPlan();
+  const { storeOpen, savingStoreOpen, setStoreOpen } = useMerchantPlan();
   // The shared Online / Offline toggle: Online means the store accepts new orders (stores.is_open).
   const canEdit = merchant?.member_role === "owner" || merchant?.member_role === "manager";
   const availability: AvailabilityAdapter | null = merchant ? {
     online: storeOpen === undefined ? false : storeOpen,
     setOnline: setStoreOpen,
-    lockedReason: storeOpen === undefined ? "Set up your store first to take orders." : !canEdit ? "Only owners and managers can change this." : null,
+    lockedReason: savingStoreOpen ? "Saving store status." : storeOpen === undefined ? "Set up your store first to take orders." : !canEdit ? "Only owners and managers can change this." : null,
     offlineNote: `${merchant.display_name} is closed to new orders. Payments and your other tabs still work.`,
   } : null;
   if (pathname === "/activate" || pathname === "/login" || pathname === "/forgot-password") return <AuthGate>{children}</AuthGate>;

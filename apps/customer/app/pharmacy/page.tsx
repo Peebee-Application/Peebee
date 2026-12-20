@@ -253,6 +253,7 @@ export default function PharmacyPage() {
                       </span>
                     </span>
                   </div>
+                  {rx.status === "priced_ready" && <p className="mt-2 text-xs text-ink-500">Quote only. No payment has been taken and delivery has not been booked.</p>}
                   {rx.status === "priced_ready" && (rx.dosageInstructions || rx.pharmacistNotes) && (
                     <p className="mt-2 line-clamp-2 border-t border-[var(--border-faint)] pt-2 text-xs text-ink-500">{rx.dosageInstructions || rx.pharmacistNotes}</p>
                   )}

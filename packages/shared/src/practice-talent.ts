@@ -1,3 +1,4 @@
+import { validTalentDay } from "./talent-dates.js";
 /**
  * Peebee Hire in practice mode: a browser-local simulator of /v1/talent.
  *
@@ -223,10 +224,12 @@ function advance(s: State) {
 const workerById = (id: string) => WORKERS.find((w) => w.id === id);
 const employerName = (id: string) => (id === ME ? "You" : EMPLOYERS.find((e) => e.id === id)?.name ?? "Employer");
 
+const demoWorkerAvailability = (id: string): "available" | "busy" => id === "pw_david" || id === "pw_grace" ? "busy" : "available";
+
 function workerView(w: Json, opts: { phone?: boolean; km?: number | null } = {}) {
   return {
     id: w.id, name: w.name, headline: w.headline, bio: w.bio, skills: w.skills, languages: ["English", "Luganda"], categories: (w.categories as string[]).map(catName), area: w.area, remote: Boolean(w.remote), radiusKm: 20,
-    rateType: w.rateType, rateUgx: w.rateUgx, experienceYears: w.years, portfolio: [], availability: "available", verified: Boolean(w.verified), featured: w.id === "pw_sarah", rating: w.rating, ratingCount: w.count, jobsCompleted: w.done,
+    rateType: w.rateType, rateUgx: w.rateUgx, experienceYears: w.years, portfolio: [], availability: demoWorkerAvailability(w.id), verified: Boolean(w.verified), featured: w.id === "pw_sarah", rating: w.rating, ratingCount: w.count, jobsCompleted: w.done,
     distanceKm: opts.km ?? null, phone: opts.phone ? w.phone : null, isRider: Boolean(w.rider),
   };
 }
@@ -235,7 +238,7 @@ function jobView(s: State, j: Json, extra: Json = {}) {
   const e = j.employerId === ME ? { rating: s.employer?.rating ?? null, count: 0, verified: false } : EMPLOYERS.find((x) => x.id === j.employerId) ?? {};
   return {
     id: j.id, type: j.type, title: j.title, description: j.description, status: j.status, category: { id: j.categoryId, name: catName(j.categoryId) }, area: j.area, address: j.address, lat: j.lat, lng: j.lng, remote: j.remote, skills: j.skills,
-    startsAt: j.startsAt, deadline: j.deadline, budgetMinUgx: j.budgetMin, budgetMaxUgx: j.budgetMax, paymentMode: j.mode, workersNeeded: j.need, employmentType: j.employment, boosted: Boolean(j.boostedUntil && j.boostedUntil > dbTime()),
+    startsAt: j.startsAt, plannedEndDay: j.plannedEndDay ?? null, deadline: j.deadline, budgetMinUgx: j.budgetMin, budgetMaxUgx: j.budgetMax, paymentMode: j.mode, workersNeeded: j.need, employmentType: j.employment, boosted: Boolean(j.boostedUntil && j.boostedUntil > dbTime()),
     applicationCount: s.apps.filter((a) => a.jobId === j.id).length + (j.employerId === ME ? 0 : j.applied), expiresAt: j.expiresAt, createdAt: j.createdAt,
     employer: { id: j.employerId, name: j.employerId === ME ? (s.employer?.businessName ?? "You") : employerName(j.employerId), verified: Boolean(e.verified), rating: e.rating ?? null, ratingCount: e.count ?? 0 },
     ...extra,
@@ -308,12 +311,15 @@ function contractDetail(s: State, c: Json) {
   };
 }
 
-function tryAccept(s: State, app: Json, milestones?: { title: string; amountUgx: number }[]): Response {
+function tryAccept(s: State, app: Json, milestones?: { title: string; amountUgx: number }[], expected?: Json): Response {
   const job = s.jobs.find((j) => j.id === app.jobId)!;
   const price = app.bid > 0 ? app.bid : job.budgetMax;
   const parts = milestones?.length ? milestones : [{ title: job.title, amountUgx: price }];
   if (parts.reduce((t, m) => t + m.amountUgx, 0) !== price) return err(400, "milestones_mismatch", `The milestones must add up to ${ugx(price)}.`);
   const held = job.mode === "escrow" ? Math.round(price * (1 + EMPLOYER_FEE)) : 0;
+  if (expected && (expected.priceUgx !== price || expected.heldUgx !== held || expected.employerFeeUgx !== Math.round(price * EMPLOYER_FEE))) {
+    return err(409, "contract_price_changed", "Review the updated offer and fees before accepting.");
+  }
   if (held > s.wallet) return err(402, "insufficient_funds", `Your wallet needs ${ugx(held)} to hold for this job. Top up and try again.`, { needed: held });
   s.wallet -= held;
   const w = workerById(app.workerId);
@@ -395,7 +401,9 @@ export function practiceTalentRequest(path: string, method: string, body: Json, 
       if (q.get("segment") && !w.categories.some((c: string) => [q.get("segment"), "both"].includes(catSegment(c)))) return false;
       if (q.get("remote") === "1" && !w.remote) return false;
       if (q.get("minRating") && (w.rating ?? 0) < Number(q.get("minRating"))) return false;
-      if (q.get("maxRate") && w.rateUgx > Number(q.get("maxRate"))) return false;
+      if (q.get("rateType") && w.rateType !== q.get("rateType")) return false;
+      if (q.get("maxRate") && (w.rateUgx > Number(q.get("maxRate")) || (q.get("rateType") && w.rateUgx <= 0))) return false;
+      if (q.get("availableNow") === "1" && demoWorkerAvailability(w.id) !== "available") return false;
       if (q.get("verifiedOnly") === "1" && !w.verified) return false;
       const text = q.get("q")?.toLowerCase();
       if (text && !`${w.name} ${w.headline} ${w.bio} ${w.skills.join(" ")} ${w.categories.map(catName).join(" ")}`.toLowerCase().includes(text)) return false;
@@ -436,14 +444,29 @@ export function practiceTalentRequest(path: string, method: string, body: Json, 
     return ok({ jobs: mine.map((j) => jobView(s, j, { pendingApplications: s.apps.filter((a) => a.jobId === j.id && ["applied", "shortlisted"].includes(a.status)).length })) });
   }
   if (method === "POST" && p === "/jobs") {
+    const existing = body.idempotencyKey && s.jobs.find((j) => j.employerId === ME && j.practicePostKey === body.idempotencyKey);
+    if (existing) return ok({ job: jobView(s, existing), charged: 0, needsReview: false, autoInvited: existing.autoInvitedWorkerIds?.length ?? 0, repeated: true });
+    const first = typeof body.startsAt === "string" ? body.startsAt.slice(0, 10) : null;
+    const last = typeof body.plannedEndDay === "string" ? body.plannedEndDay : null;
+    const deadline = typeof body.deadline === "string" ? body.deadline.slice(0, 10) : null;
+    if ([first, last, deadline].some((day) => day != null && !validTalentDay(day))) return err(400, "invalid_date", "Choose a valid calendar day.");
+    if ((last && (!first || last < first)) || (body.type !== "hiring" && deadline && first && deadline < first)) {
+      return err(400, "invalid_date_range", "The planned last day or due date cannot be before work starts.");
+    }
     const id = uid("pj");
-    const job: Json = { id, employerId: ME, type: body.type, title: body.title, description: body.description, status: "open", categoryId: body.categoryId, area: body.area ?? null, address: body.address ?? null, lat: body.lat ?? null, lng: body.lng ?? null, remote: Boolean(body.remote), skills: body.skills ?? [], startsAt: null, deadline: null, budgetMin: body.budgetMinUgx ?? body.budgetMaxUgx ?? 0, budgetMax: body.budgetMaxUgx ?? 0, mode: body.type === "hiring" ? "none" : body.paymentMode ?? "escrow", need: body.workersNeeded ?? 1, employment: body.employmentType ?? null, boostedUntil: null, applied: 0, createdAt: dbTime(), expiresAt: dbTime(30 * 86_400_000) };
+    const job: Json = { id, employerId: ME, type: body.type, title: body.title, description: body.description, status: "open", categoryId: body.categoryId, area: body.area ?? null, address: body.address ?? null, lat: body.lat ?? null, lng: body.lng ?? null, remote: Boolean(body.remote), skills: body.skills ?? [], startsAt: first ? new Date(`${first}T00:00:00+03:00`).toISOString() : null, plannedEndDay: last, deadline: deadline ? new Date(`${deadline}T23:59:59+03:00`).toISOString() : null, budgetMin: body.budgetMinUgx ?? body.budgetMaxUgx ?? 0, budgetMax: body.budgetMaxUgx ?? 0, mode: body.type === "hiring" ? "none" : body.paymentMode ?? "escrow", need: body.workersNeeded ?? 1, employment: body.employmentType ?? null, boostedUntil: null, applied: 0, createdAt: dbTime(), expiresAt: dbTime(30 * 86_400_000) };
+    job.practicePostKey = body.idempotencyKey ?? null;
+    job.autoInvitedWorkerIds = body.autoInviteTop ? WORKERS.filter((w) => {
+      const km = distance(w, job.lat, job.lng);
+      return w.verified && w.categories.includes(job.categoryId) && demoWorkerAvailability(w.id) === "available"
+        && (job.remote ? w.remote : km != null && km <= 30);
+    }).slice(0, 5).map((w) => w.id) : [];
     s.jobs.unshift(job);
     // Interested workers reply with a couple of applications.
     const matches = WORKERS.filter((w) => w.categories.includes(job.categoryId) || w.remote).slice(0, 2);
     matches.forEach((w, i) => s.apps.push({ id: uid("pa"), jobId: id, workerId: w.id, message: i === 0 ? "I'm interested and available this week. Happy to discuss." : "I have done similar work many times. Let me know the details.", bid: job.type === "hiring" ? 0 : Math.round((job.budgetMax || 100000) * (i ? 0.95 : 1)), status: "applied", createdAt: dbTime(-60_000 * (i + 1)) }));
     save(s);
-    return ok({ job: jobView(s, job), charged: 0, needsReview: false }, 201);
+    return ok({ job: jobView(s, job), charged: 0, needsReview: false, autoInvited: job.autoInvitedWorkerIds.length }, 201);
   }
   if (method === "GET" && (r = m(/^\/jobs\/([^/]+)$/))) {
     const j = s.jobs.find((x) => x.id === r![1]);
@@ -484,13 +507,31 @@ export function practiceTalentRequest(path: string, method: string, body: Json, 
     const rows = s.apps.filter((a) => a.jobId === r![1] && a.status !== "withdrawn" && a.workerId !== ME);
     return ok({ applicants: rows.map((a) => { const w = workerById(a.workerId)!; const c = s.contracts.find((x) => x.appId === a.id); const open = ["accepted", "hired"].includes(a.status) || s.unlocked.includes(w.id); return { id: a.id, status: a.status, message: a.message, bidUgx: a.bid, appliedAt: a.createdAt, contractId: c?.id ?? null, contractStatus: c?.status ?? null, worker: workerView(w, { phone: open }), phoneLocked: !open }; }) });
   }
+  if (method === "GET" && (r = m(/^\/applications\/([^/]+)\/accept-review$/))) {
+    const a = s.apps.find((x) => x.id === r![1]);
+    const job = a && s.jobs.find((x) => x.id === a.jobId && x.employerId === ME);
+    if (!a || !job || job.status !== "open" || !["applied", "shortlisted"].includes(a.status)) return err(409, "not_acceptable", "This offer is no longer open for acceptance.");
+    const priceUgx = a.bid > 0 ? a.bid : job.budgetMax;
+    return ok({ priceUgx, employerFeeUgx: Math.round(priceUgx * EMPLOYER_FEE),
+      heldUgx: job.mode === "escrow" ? Math.round(priceUgx * (1 + EMPLOYER_FEE)) : 0, paymentMode: job.mode });
+  }
   if (method === "POST" && (r = m(/^\/applications\/([^/]+)\/(shortlist|reject|hire|accept)$/))) {
     const a = s.apps.find((x) => x.id === r![1]);
     if (!a) return err(404, "not_found", "Not found");
     if (r[2] === "shortlist") a.status = "shortlisted";
     else if (r[2] === "reject") a.status = "rejected";
-    else if (r[2] === "hire") { a.status = "hired"; const j = s.jobs.find((x) => x.id === a.jobId); if (j) j.status = "filled"; save(s); return ok({ ok: true, charged: 0, workerPhone: workerById(a.workerId)?.phone ?? "" }); }
-    else return tryAccept(s, a, body.milestones);
+    else if (r[2] === "hire") {
+      const j = s.jobs.find((x) => x.id === a.jobId && x.employerId === ME && x.type === "hiring");
+      if (!j) return err(404, "not_found", "Job not found.");
+      if (a.status === "hired") return ok({ ok: true, charged: 0, repeated: true, workerPhone: workerById(a.workerId)?.phone ?? "" });
+      const hired = s.apps.filter((item) => item.jobId === j.id && item.status === "hired").length;
+      if (j.status !== "open" || hired >= j.need || !["applied", "shortlisted"].includes(a.status)) return err(409, "not_hireable", "No hiring slot is available for this candidate.");
+      a.status = "hired";
+      if (hired + 1 >= j.need) j.status = "filled";
+      save(s);
+      return ok({ ok: true, charged: 0, workerPhone: workerById(a.workerId)?.phone ?? "" });
+    }
+    else return tryAccept(s, a, body.milestones, body.expected);
     save(s);
     return ok({ ok: true });
   }

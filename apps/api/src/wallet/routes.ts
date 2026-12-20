@@ -9,7 +9,7 @@ import { hasTable } from "../lib/schema.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { getPlatformEnvironment, getWalletAccountSettings, getWalletSettings } from "../lib/settings.js";
 import {
-  initiateCollection,
+  prepareWalletDispatch,
   paymentProviderErrorResponse,
   paymentProviderHttpStatus,
   UnsupportedNetworkError,
@@ -23,6 +23,7 @@ import { assertSpendSource } from "./accounts-routes.js";
 import { maskPhone } from "./mask.js";
 import { getTotalCustomerWalletBalance, getWalletCap, resolveCustomerByIdentifier, transferWallet } from "./service.js";
 import { settleCustomerTopup } from "./topup-settle.js";
+import { walletMovementId } from "./movement-attempt.js";
 import { findActiveUserWithRoleById } from "../auth/roles.js";
 import { activatePersonalWallet, personalWalletIsActive, requireActivePersonalWallet } from "./personal-wallet.js";
 
@@ -77,89 +78,111 @@ const topupSchema = z.object({
   method: z.enum(["mobile_money", "card"]).optional(),
   // Only sent when the admin has Peebee's own card form switched on (Flutterwave direct card).
   card: cardSchema.optional(),
+  attemptKey: z.string().trim().min(8).max(80).optional(),
 });
 
 walletRoutes.post("/wallet/topup", requireAuth, requireRole("customer"), requireActivePersonalWallet, async (c) => {
   const user = c.get("user");
   const parsed = topupSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
-  const { amount, method, card } = parsed.data;
-  const msisdn = method === "card" ? undefined : parsed.data.msisdn;
-
+  const { amount, card, attemptKey } = parsed.data;
+  const method = parsed.data.method ?? "mobile_money";
+  const msisdn = method === "card" ? null : parsed.data.msisdn?.trim() ?? null;
   const environment = await getPlatformEnvironment();
-  const [{ cap }, settings, totalBalance, pendingRes] = await Promise.all([
-    getWalletCap(user.sub),
-    getWalletSettings(),
-    getTotalCustomerWalletBalance(user.sub, environment),
-    db.execute({
-      sql: "SELECT COALESCE(SUM(amount), 0) as total FROM wallet_topups WHERE user_id = ? AND environment = ? AND status = 'pending'",
-      args: [user.sub, environment],
-    }),
+  const id = await walletMovementId("wtu", user.sub, environment, attemptKey);
+  const current = async () => (await db.execute({
+    sql: `SELECT id, amount, method, msisdn, status, network FROM wallet_topups
+          WHERE user_id = ? AND environment = ? AND (id = ? OR
+            (status = 'pending' AND amount = ? AND method = ? AND msisdn IS ?))
+          ORDER BY id = ? DESC, created_at ASC LIMIT 1`,
+    args: [user.sub, environment, id, amount, method, msisdn, id],
+  })).rows[0] as Row | undefined;
+  const replay = (row: Row) =>
+    Number(row.amount) === amount && row.method === method && (row.msisdn ?? null) === msisdn
+      ? c.json({ topupId: row.id, status: row.status, network: row.network, replay: true }, row.status === "pending" ? 202 : 200)
+      : c.json({ error: "idempotency_key_reused", message: "That top-up attempt already belongs to different payment details." }, 409);
+  const existing = await current();
+  if (existing) return replay(existing);
+
+  const [{ cap }, settings, namedWallets] = await Promise.all([
+    getWalletCap(user.sub), getWalletSettings(), hasTable("wallets"),
   ]);
   if (amount > settings.maxTopup) {
     return c.json({ error: "topup_too_large", message: `A single top-up can't exceed UGX ${settings.maxTopup.toLocaleString()}` }, 400);
   }
-  const pendingTopups = Number((pendingRes.rows[0] as Row | undefined)?.total ?? 0);
-  if (totalBalance + pendingTopups + amount > cap) {
-    return c.json(
-      { error: "cap_exceeded", message: `That would put your wallet over its UGX ${cap.toLocaleString()} balance limit` },
-      400,
-    );
-  }
+  if (await walletIsFrozen(user.sub)) return c.json(frozenBody(), 409);
 
-  const topupId = newId("wtu");
+  let dispatch: Awaited<ReturnType<typeof prepareWalletDispatch>>;
   try {
-    const initiated = await initiateCollection({
-      referenceId: topupId,
-      msisdn,
-      amount,
-      name: user.name,
-      method,
-      card,
-      returnUrl: providerReturnUrl(`/wallet?topup_return=${topupId}`, `${appBaseUrl("customer")}/wallet?topup_return=${topupId}`),
+    dispatch = await prepareWalletDispatch("collection", {
+      referenceId: id, msisdn: msisdn ?? undefined, amount, name: user.name, method, card,
+      returnUrl: providerReturnUrl(`/wallet?topup_return=${id}`, `${appBaseUrl("customer")}/wallet?topup_return=${id}`),
       forceMock: environment === "sandbox",
     });
-
-    await db.execute({
-      sql: `INSERT INTO wallet_topups (id, user_id, amount, provider, provider_ref, method, msisdn, network, status, environment)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
-      args: [
-        topupId,
-        user.sub,
-        amount,
-        initiated.provider,
-        initiated.providerRef,
-        method ?? (initiated.network ? "mobile_money" : "card"),
-        msisdn ?? null,
-        initiated.network,
-        environment,
-      ],
-    });
-
-    return c.json({ topupId, status: "pending", network: initiated.network, redirectUrl: initiated.redirectUrl, nextAction: initiated.nextAction }, 201);
   } catch (err) {
-    if (err instanceof UnsupportedNetworkError) {
-      return c.json({ error: "unsupported_network", message: err.message }, 400);
-    }
-    console.error("Wallet top-up request failed:", err);
-    return c.json(
-      paymentProviderErrorResponse(err, "Couldn't start that top-up just now. Please try again."),
-      paymentProviderHttpStatus(err),
-    );
+    if (err instanceof UnsupportedNetworkError) return c.json({ error: "unsupported_network", message: err.message }, 400);
+    return c.json(paymentProviderErrorResponse(err, "Couldn't prepare the top-up. No collection was started."), paymentProviderHttpStatus(err));
   }
+
+  // The pending reservation is made with the cap/duplicate checks in ONE SQLite write.
+  // Racing requests cannot both consume the same headroom or dispatch the same attempt.
+  const primary = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+  const secondary = environment === "sandbox" ? "balance_sandbox" : "balance";
+  const reserved = await db.execute({
+    sql: `INSERT INTO wallet_topups (id, user_id, amount, provider, provider_ref, method, msisdn, network, status, environment)
+          SELECT ?, id, ?, ?, ?, ?, ?, ?, 'pending', ? FROM users WHERE id = ?
+            AND NOT EXISTS (SELECT 1 FROM wallet_topups WHERE user_id = ? AND environment = ? AND status = 'pending'
+              AND amount = ? AND method = ? AND msisdn IS ?)
+            AND ${primary}
+              ${namedWallets ? `+ (SELECT COALESCE(SUM(${secondary}), 0) FROM wallets WHERE owner_id = users.id)` : ""}
+              + (SELECT COALESCE(SUM(amount), 0) FROM wallet_topups WHERE user_id = users.id AND environment = ? AND status = 'pending')
+              + ? <= ?
+          ON CONFLICT(id) DO NOTHING`,
+    args: [id, amount, dispatch.provider, dispatch.providerRef, method, msisdn, dispatch.network, environment,
+      user.sub, user.sub, environment, amount, method, msisdn, environment, amount, cap],
+  });
+  if (!reserved.rowsAffected) {
+    const raced = await current();
+    if (raced) return replay(raced);
+    return c.json({ error: "cap_exceeded", message: `That would put your wallet over its UGX ${cap.toLocaleString()} balance limit` }, 400);
+  }
+
+  try {
+    const initiated = await dispatch.start();
+    if (initiated.providerRef) {
+      await db.execute({
+        sql: "UPDATE wallet_topups SET provider_ref = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ? AND environment = ? AND status = 'pending'",
+        args: [initiated.providerRef, id, user.sub, environment],
+      });
+    }
+    return c.json({ topupId: id, status: "pending", network: initiated.network, redirectUrl: initiated.redirectUrl, nextAction: initiated.nextAction }, 201);
+  } catch {
+    // A transport or local write error does not mean that no collection happened.
+    console.warn("Wallet top-up awaiting provider reconciliation:", id, dispatch.provider);
+    return c.json({ topupId: id, status: "pending", network: dispatch.network, recoveryPending: true }, 202);
+  }
+});
+
+walletRoutes.get("/wallet/topups", requireAuth, requireRole("customer"), requireActivePersonalWallet, async (c) => {
+  const user = c.get("user");
+  const result = await db.execute({
+    sql: "SELECT id, amount, method, status, created_at FROM wallet_topups WHERE user_id = ? AND environment = ? ORDER BY created_at DESC LIMIT 20",
+    args: [user.sub, await getPlatformEnvironment()],
+  });
+  return c.json({ topups: result.rows });
 });
 
 walletRoutes.get("/wallet/topups/:id/refresh", requireAuth, requireRole("customer"), requireActivePersonalWallet, async (c) => {
   const id = c.req.param("id") as string;
   const user = c.get("user");
-  const res = await db.execute({ sql: "SELECT * FROM wallet_topups WHERE id = ? AND user_id = ?", args: [id, user.sub] });
+  const res = await db.execute({
+    sql: "SELECT * FROM wallet_topups WHERE id = ? AND user_id = ? AND environment = ?",
+    args: [id, user.sub, await getPlatformEnvironment()],
+  });
   const topup = res.rows[0] as Row | undefined;
   if (!topup) return c.json({ error: "not_found" }, 404);
-  if (topup.status !== "pending") return c.json({ topup });
-
-  // The same settlement the background sweep and the provider webhooks use (./topup-settle.ts).
-  const status = await settleCustomerTopup(topup);
-  return c.json({ topup: { ...topup, status } });
+  const status = topup.status === "pending" ? await settleCustomerTopup(topup) : topup.status;
+  return c.json({ topup: { id, amount: topup.amount, method: topup.method, created_at: topup.created_at, status } });
 });
 
 // ---------------------------------------------------------------------------

@@ -29,9 +29,9 @@ import {
 } from "./gateway.js";
 import { flutterwaveAdapter } from "./flutterwave/wire.js";
 import { mockFlutterwaveAdapter } from "./flutterwave/mock.js";
-import { yoAdapter } from "./yo/wire.js";
+import { checkStatusByExternalReference, yoAdapter } from "./yo/wire.js";
 import { mockYoAdapter } from "./yo/mock.js";
-import { mtnAdapter } from "./mtn/wire.js";
+import { momoReference, mtnAdapter } from "./mtn/wire.js";
 import { mockMtnAdapter } from "./mtn/mock.js";
 import { airtelAdapter } from "./airtel/wire.js";
 import { mockAirtelAdapter } from "./airtel/mock.js";
@@ -228,11 +228,12 @@ type InitiateResult = {
   nextAction?: PaymentNextAction;
 };
 
-async function initiate(
+/** Select the adapter before touching the wallet, then persist its lookup key before start(). */
+export async function prepareWalletDispatch(
   capability: "collection" | "disbursement",
   input: InitiateInput,
-  defaultNarrative: string,
-): Promise<InitiateResult> {
+  defaultNarrative = capability === "collection" ? "Peebee wallet top-up" : "Peebee wallet withdrawal",
+) {
   const provider = await resolveProvider(capability, { forceMock: input.forceMock, directPushOnly: input.directPushOnly, cardCapable: input.method === "card", network: input.msisdn ? detectMobileMoneyNetwork(input.msisdn) : null });
   const adapter = ADAPTERS[provider];
 
@@ -243,23 +244,34 @@ async function initiate(
     network = detectMobileMoneyNetwork(input.msisdn);
   }
 
-  const fn = capability === "collection" ? adapter.depositFunds : adapter.withdrawFunds;
-  const result: GatewayResult = await fn({
-    referenceId: input.referenceId,
-    amount: input.amount,
-    currency: input.currency ?? "UGX",
-    msisdn: input.msisdn,
-    network: network ?? undefined,
-    email: input.email,
-    name: input.name,
-    narrative: input.narrative ?? defaultNarrative,
-    returnUrl: input.returnUrl,
-    method: input.method,
-    card: input.card,
-    cardAuthorization: input.cardAuthorization,
-  });
+  const start = async (): Promise<InitiateResult> => {
+    const fn = capability === "collection" ? adapter.depositFunds : adapter.withdrawFunds;
+    const result: GatewayResult = await fn({
+      referenceId: input.referenceId,
+      amount: input.amount,
+      currency: input.currency ?? "UGX",
+      msisdn: input.msisdn,
+      network: network ?? undefined,
+      email: input.email,
+      name: input.name,
+      narrative: input.narrative ?? defaultNarrative,
+      returnUrl: input.returnUrl,
+      method: input.method,
+      card: input.card,
+      cardAuthorization: input.cardAuthorization,
+    });
+    return { provider, providerRef: result.transactionReference, network, redirectUrl: result.redirectUrl, nextAction: result.nextAction };
+  };
+  // Mock lookups synthesize a result even if a mock dispatch never ran.
+  // Yo's provider-assigned reference is not known until initiation returns.
+  const providerRef = provider === "mtn" ? await momoReference(input.referenceId)
+    : provider === "airtel" || provider === "flutterwave" ? input.referenceId
+    : null;
+  return { provider, providerRef, network, start };
+}
 
-  return { provider, providerRef: result.transactionReference, network, redirectUrl: result.redirectUrl, nextAction: result.nextAction };
+async function initiate(capability: "collection" | "disbursement", input: InitiateInput, defaultNarrative: string) {
+  return (await prepareWalletDispatch(capability, input, defaultNarrative)).start();
 }
 
 /** Collections: pulls funds from the customer into escrow (or a wallet top-up). */
@@ -288,12 +300,22 @@ export async function checkPaymentStatus(payment: {
   type?: "collection" | "disbursement" | "refund";
   expectedAmount?: number;
   expectedCurrency?: string;
+  /** Only for a durable Wallet row whose request already carried this identifier. */
+  walletExternalReference?: string;
 }): Promise<DbPaymentStatus> {
-  if (!payment.provider_ref) return "pending";
+  if (!payment.provider_ref) {
+    if (payment.provider !== "yo" || !payment.walletExternalReference) return "pending";
+    const lookup = await checkStatusByExternalReference(payment.walletExternalReference);
+    // A missing/ambiguous response is not authorization to refund or resend.
+    if (!lookup.transactionReference || (lookup.status === "SUCCEEDED" &&
+      (lookup.amount !== payment.expectedAmount || !lookup.currency || lookup.currency.toUpperCase() !== payment.expectedCurrency?.toUpperCase()))) return "unknown";
+    return toDbStatus(lookup.status);
+  }
   const adapter = ADAPTERS[payment.provider as PaymentsProvider];
   if (!adapter) return "pending";
   const result = await adapter.checkStatus(payment.provider_ref, payment.created_at, payment.type);
-  if (payment.provider === "flutterwave" && (result.status === "SUCCEEDED" || result.status === "FAILED")) {
+  if ((payment.provider === "flutterwave" || (payment.walletExternalReference && ["mtn", "yo"].includes(payment.provider)))
+    && (result.status === "SUCCEEDED" || result.status === "FAILED")) {
     const proof = result.verification;
     // Flutterwave's webhook is only a signal to re-query. A terminal
     // provider result is accepted only when the verification response names

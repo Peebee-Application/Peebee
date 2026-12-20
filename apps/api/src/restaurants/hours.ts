@@ -14,17 +14,26 @@ export function scheduledOpen(business: Business, now = new Date()): boolean | n
     return today <= now.getTime() ? today : today - 24 * 60 * 60 * 1000;
   };
   const opened = boundary(open), closed = boundary(close);
-  const raw = String(business.updated_at ?? "");
+  // Before the column is deployed, retain the legacy timestamp behavior.
+  const haveManualTimestamp = Object.hasOwn(business, "manual_availability_at");
+  const raw = String((haveManualTimestamp ? business.manual_availability_at : business.updated_at) ?? "");
   const updated = Date.parse(raw.includes("T") ? raw : raw.replace(" ", "T") + "Z");
-  if (!Number.isFinite(updated) || updated >= Math.max(opened, closed)) return null;
+  if (Number.isFinite(updated) && updated >= Math.max(opened, closed)) return null;
+  if (!haveManualTimestamp && !Number.isFinite(updated)) return null;
   return opened > closed;
 }
 
 export async function reconcileFoodHours(business: Business, now = new Date()): Promise<Business> {
   const next = scheduledOpen(business, now);
   if (next === null || Number(business.is_open) === Number(next)) return business;
-  // Compare the timestamp as well: a concurrent manual toggle wins over this stale read.
-  await db.execute({sql: "UPDATE restaurants SET is_open = ?, updated_at = ? WHERE id = ? AND updated_at = ? AND status = 'active'", args: [Number(next), now.toISOString(), String(business.id), String(business.updated_at)]});
+  // An in-flight reconciliation cannot overwrite a newer manual switch or schedule edit.
+  const haveManualTimestamp = Object.hasOwn(business, "manual_availability_at");
+  const versionColumn = haveManualTimestamp ? "manual_availability_at" : "updated_at";
+  const nullableText = (value: unknown) => value == null ? null : String(value);
+  await db.execute({
+    sql: `UPDATE restaurants SET is_open = ?, updated_at = ? WHERE id = ? AND ${versionColumn} IS ? AND open_time IS ? AND close_time IS ? AND status = 'active'`,
+    args: [Number(next), now.toISOString(), String(business.id), nullableText(business[versionColumn]), nullableText(business.open_time), nullableText(business.close_time)],
+  });
   const result = await db.execute({sql:"SELECT * FROM restaurants WHERE id = ?", args:[String(business.id)]});
   return result.rows[0] ?? business;
 }

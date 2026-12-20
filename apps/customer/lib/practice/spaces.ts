@@ -1,3 +1,4 @@
+import { DEFAULT_STAY_SETTINGS, quoteStayWindow, stayEatInstant, spaceBookingStart, spaceBookingTerms, spacesDefaults } from "@peebee/shared";
 import type {
   Cluster,
   HostStayListing,
@@ -5,7 +6,6 @@ import type {
   Space,
   StayBlock,
   StayCheckoutTarget,
-  StayListing,
   StayQuote,
   StaySelection,
   Values,
@@ -39,62 +39,19 @@ function hex20(seed: number): string {
   return base.slice(0, 20).padEnd(20, "0");
 }
 
-function eatTimestamp(dateStr: string, timeStr: string): number {
-  const parsed = Date.parse(`${dateStr}T${timeStr || "14:00"}:00+03:00`);
-  return Number.isFinite(parsed) ? parsed : Date.now() + 86_400_000;
+function parseStaySelection(value: unknown): StaySelection | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { mode, arrival, departure, time, hours, guests, extras } = value as Record<string, unknown>;
+  if ((mode !== "hourly" && mode !== "nightly") || typeof arrival !== "string" || typeof departure !== "string"
+    || stayEatInstant(arrival, "00:00") == null || stayEatInstant(departure, "00:00") == null
+    || (time !== undefined && (typeof time !== "string" || stayEatInstant(arrival, time) == null))
+    || (hours !== undefined && (typeof hours !== "number" || !Number.isInteger(hours) || hours < 1 || hours > 24))
+    || typeof guests !== "number" || !Number.isInteger(guests) || guests < 1 || guests > 50
+    || !Array.isArray(extras) || extras.length > 12 || !extras.every((item) => Number.isInteger(item) && item >= 0 && item <= 11)) return null;
+  return { mode, arrival, departure, time, hours, guests, extras };
 }
 
-function buildStayQuote(listing: StayListing, selection: StaySelection): StayQuote {
-  const lines: { label: string; amountUgx: number }[] = [];
-  let startsAt: number;
-  let endsAt: number;
-  let unitCount = 1;
-
-  if (selection.mode === "hourly") {
-    const rate = listing.hourlyUgx ?? 45_000;
-    const hours = Math.max(listing.minimumHours, Math.min(24, Number(selection.hours) || listing.minimumHours));
-    unitCount = hours;
-    startsAt = eatTimestamp(selection.arrival, selection.time || "12:00");
-    endsAt = startsAt + hours * 3_600_000;
-    lines.push({ label: `${hours} ${hours === 1 ? "hour" : "hours"}`, amountUgx: rate * hours });
-  } else {
-    const rate = listing.nightlyUgx ?? 180_000;
-    startsAt = eatTimestamp(selection.arrival, listing.checkIn || "14:00");
-    const dep = eatTimestamp(selection.departure || selection.arrival, listing.checkOut || "11:00");
-    const nights = Math.max(1, Math.round((dep - startsAt) / 86_400_000) || 1);
-    unitCount = nights;
-    endsAt = startsAt + nights * 86_400_000 - 3 * 3_600_000;
-    const base = rate * nights;
-    lines.push({ label: `${nights} ${nights === 1 ? "night" : "nights"}`, amountUgx: base });
-    const discountPct =
-      nights >= 28
-        ? listing.monthlyDiscountPercent
-        : nights >= 7
-          ? listing.weeklyDiscountPercent
-          : 0;
-    if (discountPct > 0) {
-      lines.push({
-        label: `${nights >= 28 ? "Monthly" : "Weekly"} discount (${discountPct}%)`,
-        amountUgx: -Math.round((base * discountPct) / 100),
-      });
-    }
-  }
-
-  for (const idx of selection.extras ?? []) {
-    const extra = listing.extras[idx];
-    if (!extra) continue;
-    const mult =
-      extra.unit === "guest"
-        ? Math.max(1, selection.guests || 1)
-        : extra.unit === "hour" || extra.unit === "night"
-          ? unitCount
-          : 1;
-    lines.push({ label: extra.label, amountUgx: extra.priceUgx * mult });
-  }
-
-  const totalUgx = Math.max(0, lines.reduce((sum, l) => sum + l.amountUgx, 0));
-  return { startsAt, endsAt, lines, totalUgx };
-}
+type DemoStayHold = { target: StayCheckoutTarget; listingId: string; blockedUntil: number };
 
 function seedStays(): HostStayListing[] {
   return [
@@ -481,7 +438,7 @@ function seedBookings(): Reservation[] {
   ];
 }
 
-export function createSpacesSimulation() {
+export function createSpacesSimulation({ now = Date.now }: { now?: () => number } = {}) {
   let seq = 10;
   const stays = seedStays();
   const stayBlocks = new Map<string, StayBlock[]>([
@@ -490,19 +447,36 @@ export function createSpacesSimulation() {
       [
         {
           id: "blk_demo_1",
-          startsAt: Date.now() + 10 * 86_400_000,
-          endsAt: Date.now() + 12 * 86_400_000,
+          startsAt: now() + 10 * 86_400_000,
+          endsAt: now() + 12 * 86_400_000,
         },
       ],
     ],
   ]);
-  const stayCheckouts = new Map<string, StayCheckoutTarget>();
+  const stayCheckouts = new Map<string, DemoStayHold>();
+  const stayRequests = new Map<string, { request: string; id: string }>();
+  const practiceStayFee = (total: number) => Math.round(total * DEFAULT_STAY_SETTINGS.hostFeeBps / 10_000);
+  const viewStay = (hold: DemoStayHold): StayCheckoutTarget => {
+    const status = hold.target.status === "held" && hold.target.holdUntil <= now() ? "expired" : hold.target.status;
+    return { ...hold.target, status, paymentAvailable: status === "held" || status === "confirmed" };
+  };
+  function stayConflict(listingId: string, startsAt: number, blockedUntil: number) {
+    const overlaps = (start: number, end: number) => start < blockedUntil && end > startsAt;
+    const blocks = stayBlocks.get(listingId) ?? [];
+    return blocks.some(b => overlaps(b.startsAt, b.endsAt)) || [...stayCheckouts.values()].some(hold => {
+      const target = viewStay(hold);
+      return hold.listingId === listingId && (target.status === "held" || target.status === "confirmed")
+        && overlaps(target.quote.startsAt, hold.blockedUntil);
+    });
+  }
   const spaces = seedSpaces();
   const mySpaces: Space[] = [
     { ...spaces[0], status: "verified" },
     { ...spaces[2], status: "verified" },
   ];
   const bookings = seedBookings();
+  const spaceRequests = new Map<string, { fingerprint: string; id: string }>();
+  const practiceTerms = spacesDefaults;
   const uploadedMedia = new Map<string, string>(Object.entries(DEMO_PHOTOS));
 
   return function handle(url: URL, method: string, body: Record<string, unknown>): Response | null {
@@ -517,9 +491,14 @@ export function createSpacesSimulation() {
 
     const stayQuoteMatch = p.match(/^\/v1\/stay\/listings\/([^/]+)\/quote$/);
     if (stayQuoteMatch && method === "POST") {
-      const listing = stays.find((s) => s.id === decodeURIComponent(stayQuoteMatch[1]));
-      if (!listing) return json({ error: "not_found", message: "Stay listing not found." }, 404);
-      const quote = buildStayQuote(listing, body as unknown as StaySelection);
+      const listing = stays.find((s) => s.id === decodeURIComponent(stayQuoteMatch[1]) && s.status === "published");
+      if (!listing) return json({ error: "stay_not_found", message: "That stay is not available." }, 404);
+      const selection = parseStaySelection(body);
+      const quote = selection && quoteStayWindow(listing, selection, now());
+      if (!quote) return json({ error: "invalid_stay", message: "Choose a valid stay window and eligible extras." }, 400);
+      if (stayConflict(listing.id, quote.startsAt, quote.endsAt + listing.bufferMinutes * 60_000)) {
+        return json({ error: "stay_unavailable", message: "That time is already taken. Try another window." }, 409);
+      }
       return json({ quote });
     }
 
@@ -529,33 +508,49 @@ export function createSpacesSimulation() {
 
     const stayCheckoutCreateMatch = p.match(/^\/v1\/stay\/listings\/([^/]+)\/checkout$/);
     if (stayCheckoutCreateMatch && method === "POST") {
-      const listing = stays.find((s) => s.id === decodeURIComponent(stayCheckoutCreateMatch[1]));
-      if (!listing) return json({ error: "not_found", message: "Stay listing not found." }, 404);
-      const selection = body.selection as StaySelection;
-      const quote = buildStayQuote(listing, selection);
+      const listingId = decodeURIComponent(stayCheckoutCreateMatch[1]);
+      const { requestKey, acceptedAmountUgx } = body;
+      const selection = parseStaySelection(body.selection);
+      if (typeof requestKey !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestKey)
+        || typeof acceptedAmountUgx !== "number" || !Number.isSafeInteger(acceptedAmountUgx) || acceptedAmountUgx <= 0 || !selection) {
+        return json({ error: "invalid_stay_checkout", message: "Check the stay details and price." }, 400);
+      }
+      const request = JSON.stringify({ listingId, acceptedAmountUgx, selection });
+      const previous = stayRequests.get(requestKey);
+      if (previous) {
+        if (previous.request !== request) return json({ error: "stay_checkout_request_conflict", message: "Start a new checkout for changed stay details." }, 409);
+        const hold = stayCheckouts.get(previous.id);
+        if (hold) return json({ checkout: viewStay(hold) });
+      }
+      const listing = stays.find((s) => s.id === listingId && s.status === "published");
+      if (!listing) return json({ error: "stay_not_found", message: "That stay is not available." }, 404);
+      const quote = quoteStayWindow(listing, selection, now());
+      if (!quote) return json({ error: "invalid_stay", message: "Choose a valid stay window and eligible extras." }, 400);
+      if (quote.totalUgx !== acceptedAmountUgx) return json({ error: "stay_price_changed", message: "The price changed. Check the latest quote before continuing." }, 409);
+      const blockedUntil = quote.endsAt + listing.bufferMinutes * 60_000;
+      if (stayConflict(listingId, quote.startsAt, blockedUntil)) return json({ error: "stay_unavailable", message: "That time is already taken. Try another window." }, 409);
+      if ([...stayCheckouts.values()].some(hold => viewStay(hold).status === "held")) {
+        return json({ error: "stay_checkout_changed", message: "Return to your current checkout or release that hold first." }, 409);
+      }
       const id = `staybk_${hex20(++seq)}`;
       const target: StayCheckoutTarget = {
-        kind: "stay",
-        id,
-        title: listing.title,
-        quote,
-        currency: "UGX",
-        holdUntil: Date.now() + 15 * 60_000,
-        status: "held",
-        paymentAvailable: true,
+        kind: "stay", id, title: listing.title, quote, currency: "UGX",
+        holdUntil: Math.min(now() + DEFAULT_STAY_SETTINGS.checkoutHoldMinutes * 60_000, quote.startsAt),
+        status: "held", paymentAvailable: true,
       };
-      stayCheckouts.set(id, target);
-      return json({ checkout: target });
+      stayCheckouts.set(id, { target, listingId, blockedUntil });
+      stayRequests.set(requestKey, { request, id });
+      return json({ checkout: target }, 201);
     }
 
     const stayCheckoutMatch = p.match(/^\/v1\/stay\/checkout\/([^/]+)$/);
     if (stayCheckoutMatch) {
       const id = decodeURIComponent(stayCheckoutMatch[1]);
-      const target = stayCheckouts.get(id);
-      if (!target) return json({ error: "not_found", message: "Stay checkout not found." }, 404);
-      if (method === "GET") return json({ checkout: target });
+      const hold = stayCheckouts.get(id);
+      if (!hold) return json({ error: "stay_checkout_not_found", message: "This Stay checkout was not found." }, 404);
+      if (method === "GET") return json({ checkout: viewStay(hold) });
       if (method === "DELETE") {
-        target.status = "released";
+        if (viewStay(hold).status === "held") hold.target.status = "released";
         return json({ ok: true });
       }
     }
@@ -598,11 +593,13 @@ export function createSpacesSimulation() {
       const id = decodeURIComponent(stayBlocksMatch[1]);
       if (method === "GET") return json({ blocks: stayBlocks.get(id) ?? [] });
       if (method === "POST") {
-        const block: StayBlock = {
-          id: `blk_${++seq}`,
-          startsAt: eatTimestamp(String(body.startDate ?? ""), String(body.startTime ?? "12:00")),
-          endsAt: eatTimestamp(String(body.endDate ?? ""), String(body.endTime ?? "12:00")),
-        };
+        const startsAt = stayEatInstant(String(body.startDate ?? ""), String(body.startTime ?? ""));
+        const endsAt = stayEatInstant(String(body.endDate ?? ""), String(body.endTime ?? ""));
+        if (startsAt == null || endsAt == null || startsAt <= now() || endsAt <= startsAt) {
+          return json({ error: "invalid_stay", message: "Choose a valid future block." }, 400);
+        }
+        if (stayConflict(id, startsAt, endsAt)) return json({ error: "stay_unavailable", message: "That time is already taken." }, 409);
+        const block: StayBlock = { id: `blk_${++seq}`, startsAt, endsAt };
         const current = stayBlocks.get(id) ?? [];
         current.push(block);
         stayBlocks.set(id, current);
@@ -671,58 +668,55 @@ export function createSpacesSimulation() {
 
     if (p === "/v1/spaces/bookings" && method === "POST") {
       const space = spaces.find((s) => s.id === body.space);
-      if (!space) return json({ error: "not_found", message: "Space not found." }, 404);
-      const kind = String(body.kind ?? "booking");
-      const units = Math.max(1, Number(body.units ?? 1));
-      const rate = Number(space.data.rate ?? 100_000);
-      const deposit = kind === "viewing" ? 0 : Number(space.data.deposit ?? 0);
-      const total = kind === "viewing" ? 0 : rate * units + deposit;
-      const fee = Math.round(total * 0.07);
-      const starts = body.start ? Date.parse(String(body.start)) || Date.now() + 86_400_000 : Date.now() + 86_400_000;
-      const unitMs =
-        space.data.unit === "hour"
-          ? 3_600_000
-          : space.data.unit === "day"
-            ? 86_400_000
-            : space.data.unit === "week"
-              ? 7 * 86_400_000
-              : 30 * 86_400_000;
+      if (!space || space.cluster === "stay") return json({ error: "not_found", message: "Space not found." }, 404);
+      const kind = body.kind;
+      const viewing = kind === "viewing";
+      const starts = spaceBookingStart(String(body.start ?? ""));
+      const units = Number(body.units);
+      const quantity = Number(body.quantity ?? 1);
+      const extra = Number(body.extra ?? 0);
+      const home = space.cluster === "homes";
+      const office = space.cluster === "offices";
+      const storage = space.cluster === "storage";
+      const data = space.data;
+      if ((kind !== "booking" && !viewing) || !Number.isFinite(starts) || starts <= Date.now()
+        || !Number.isInteger(units) || units < 1 || !Number.isInteger(quantity) || quantity < 1
+        || !Number.isInteger(extra) || extra < 0 || (viewing && !home)
+        || (home && !viewing && units < Number(data.minimum_months))
+        || (storage && (!body.category || body.permitted !== "yes" || quantity > Number(data.capacity)))
+        || (body.kit && (!home || viewing || data.furnishing === "furnished")) || (office && !!body.company !== !!body.tin)) {
+        return json({ error: "terms", message: "Check the start, minimum term, company details and permitted goods." }, 400);
+      }
+      const details = { kind, units, quantity, extra, projector: body.projector === "yes" ? "yes" : undefined, refreshments: body.refreshments === "yes" ? "yes" : undefined };
+      const fingerprint = JSON.stringify([space.id, starts, details, body.category, body.kit, body.company, body.tin]);
+      const requestKey = typeof body.requestKey === "string" ? body.requestKey : undefined;
+      const previous = requestKey ? spaceRequests.get(requestKey) : undefined;
+      if (previous) return previous.fingerprint === fingerprint
+        ? json({ id: previous.id })
+        : json({ error: "booking_request_conflict", message: "Start a new request for different booking details." }, 409);
+      const { end, periodRate, base, deposit, projector, refreshments, extraHours, subtotal, fee, total, unit } =
+        spaceBookingTerms(space.cluster, data, details, starts, practiceTerms, 1);
+      if (!Number.isSafeInteger(end) || end <= starts || !Number.isSafeInteger(total) || !Number.isSafeInteger(subtotal * practiceTerms.feeBps)) {
+        return json({ error: "range", message: "Check the dates and quantities." }, 400);
+      }
       const created: Reservation = {
-        id: `sb_${hex20(++seq)}`,
-        cluster: space.cluster,
-        title: space.data.title,
-        status: kind === "viewing" ? "confirmed" : "accepted",
-        role: "customer",
-        starts,
-        ends: starts + (kind === "viewing" ? 1_800_000 : units * unitMs),
+        id: `sb_${hex20(++seq)}`, cluster: space.cluster, title: data.title, status: "requested", role: "customer", starts, ends: end,
         detail: {
-          environment: "live",
-          currency: space.data.pricing_currency || "UGX",
-          total: String(total),
-          deposit: String(deposit),
-          included_platform_fee: String(fee),
-          unit: space.data.unit ?? "month",
-          units: String(units),
-          kind,
+          environment: "practice", currency: data.pricing_currency || "UGX",
+          total: String(total), base: String(base), deposit: String(deposit), period_rate: String(periodRate),
+          included_platform_fee: String(fee), unit: viewing ? "viewing" : unit, units: String(viewing ? 1 : units),
+          quantity: String(storage ? quantity : 1), projector: String(projector), refreshments: String(refreshments), extra_hours: String(extraHours), kind,
           ...(body.kit ? { kit: String(body.kit) } : {}),
         },
-        events: [
-          {
-            id: `ev_${++seq}`,
-            kind: "chat",
-            mine: false,
-            recorded_at: new Date().toISOString().slice(0, 16).replace("T", " "),
-            payload: {
-              message:
-                kind === "viewing"
-                  ? "Viewing confirmed in Practice Mode."
-                  : "Request accepted in Practice Mode. Tap Review payment to continue.",
-            },
-          },
-        ],
+        events: [{
+          id: `ev_${++seq}`, kind: "chat", mine: false,
+          recorded_at: new Date().toISOString().slice(0, 16).replace("T", " "),
+          payload: { message: "Practice request sent. Waiting for host approval." },
+        }],
       };
       bookings.unshift(created);
-      return json(created);
+      if (requestKey) spaceRequests.set(requestKey, { fingerprint, id: created.id });
+      return json({ id: created.id });
     }
 
     const bookingActionMatch = p.match(/^\/v1\/spaces\/bookings\/([^/]+)$/);
@@ -777,8 +771,11 @@ export function createSpacesSimulation() {
     const checkoutMatch = p.match(/^\/v1\/spaces\/checkout\/([^/]+)$/);
     if (checkoutMatch) {
       const id = decodeURIComponent(checkoutMatch[1]);
-      const stayTarget = stayCheckouts.get(id);
-      if (stayTarget) {
+      const stayHold = stayCheckouts.get(id);
+      if (stayHold) {
+        const stayTarget = viewStay(stayHold);
+        if (method === "POST" && stayTarget.status === "confirmed") return json({ ok: true });
+        if (stayTarget.status !== "held") return json({ error: "stay_checkout_changed", message: "This hold is no longer payable. Check availability again." }, 409);
         if (method === "GET") {
           return json({
             title: stayTarget.title,
@@ -786,12 +783,13 @@ export function createSpacesSimulation() {
             item: "initial",
             amount: stayTarget.quote.totalUgx,
             deposit: 0,
-            fee: Math.round(stayTarget.quote.totalUgx * 0.07),
+            fee: practiceStayFee(stayTarget.quote.totalUgx),
             currency: "UGX",
           });
         }
         if (method === "POST") {
-          stayTarget.status = "confirmed";
+          if (body.amount !== stayTarget.quote.totalUgx) return json({ error: "stay_price_changed", message: "Confirm the latest stay total." }, 409);
+          stayHold.target.status = "confirmed";
           bookings.unshift({
             id: stayTarget.id,
             cluster: "stay",
@@ -801,11 +799,11 @@ export function createSpacesSimulation() {
             starts: stayTarget.quote.startsAt,
             ends: stayTarget.quote.endsAt,
             detail: {
-              environment: "live",
+              environment: "practice",
               currency: "UGX",
               total: String(stayTarget.quote.totalUgx),
               deposit: "0",
-              included_platform_fee: String(Math.round(stayTarget.quote.totalUgx * 0.07)),
+              included_platform_fee: String(practiceStayFee(stayTarget.quote.totalUgx)),
               unit: "stay",
             },
             access: {

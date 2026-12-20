@@ -1,3 +1,4 @@
+import { kampalaTalentDay, shiftTalentDay, validTalentDay } from "@peebee/shared";
 /** Pure helpers for the Hire home: the dates pill, "My hires" progress, and filtering the nearby people list. */
 import { hireCategoryKeywords, hireRoleKeywords, type TalentContractSummary, type TalentWorker } from "@peebee/shared";
 import { shortUgx } from "./hive-home";
@@ -18,39 +19,29 @@ export const HIRE_LENGTHS: HireLength[] = [
 /** A start day (local YYYY-MM-DD) and how many days the hire lasts. */
 export type HirePlan = { start: string; days: number };
 
-const pad = (n: number) => String(n).padStart(2, "0");
-export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const fromKey = (k: string) => new Date(`${k}T12:00:00`);
+export const dayKey = kampalaTalentDay;
+const fromKey = (k: string) => new Date(`${k}T12:00:00+03:00`);
 
 export function defaultPlan(now: Date): HirePlan {
-  const start = new Date(now);
-  start.setDate(start.getDate() + 1);
-  return { start: dayKey(start), days: 14 };
+  return { start: shiftTalentDay(dayKey(now), 1)!, days: 14 };
 }
 
-/** Today and the next days, for the start-day row. */
+/** Today and the next days in Kampala, independent of the phone timezone. */
 export function startDays(now: Date, count = 14): Date[] {
-  return Array.from({ length: count }, (_, i) => {
-    const d = new Date(now);
-    d.setHours(12, 0, 0, 0);
-    d.setDate(d.getDate() + i);
-    return d;
-  });
+  return Array.from({ length: count }, (_, i) => fromKey(shiftTalentDay(dayKey(now), i)!));
 }
 
 /** The last day of the hire: the start day counts as day one. */
 export function planEnd(plan: HirePlan): Date {
-  const d = fromKey(plan.start);
-  d.setDate(d.getDate() + Math.max(1, plan.days) - 1);
-  return d;
+  return fromKey(shiftTalentDay(plan.start, Math.max(1, plan.days) - 1) ?? plan.start);
 }
 
 export function lengthShort(days: number): string {
   return HIRE_LENGTHS.find((l) => l.days === days)?.short ?? `${days} days`;
 }
 
-const dayMonth = (d: Date) => d.toLocaleDateString("en-UG", { day: "numeric", month: "short" });
-const weekdayDayMonth = (d: Date) => d.toLocaleDateString("en-UG", { weekday: "short", day: "numeric", month: "short" });
+const dayMonth = (d: Date) => d.toLocaleDateString("en-UG", { day: "numeric", month: "short", timeZone: "Africa/Kampala" });
+const weekdayDayMonth = (d: Date) => d.toLocaleDateString("en-UG", { weekday: "short", day: "numeric", month: "short", timeZone: "Africa/Kampala" });
 
 /** "8 Dec · 2 wks", the pill on the search bar. */
 export const planPill = (plan: HirePlan): string => `${dayMonth(fromKey(plan.start))} · ${lengthShort(plan.days)}`;
@@ -66,7 +57,7 @@ export function parsePlan(search: string): HirePlan | null {
   const q = new URLSearchParams(search);
   const start = q.get("start") ?? "";
   const days = Number(q.get("days"));
-  if (!/^\d{4}-\d\d-\d\d$/.test(start) || !Number.isInteger(days) || days < 1 || days > 365) return null;
+  if (!validTalentDay(start) || !Number.isInteger(days) || days < 1 || days > 365) return null;
   return { start, days };
 }
 
@@ -117,7 +108,7 @@ export function applyFilters(workers: TalentWorker[], f: HireFilters, text = "")
     isAvailable(w) &&
     matchesText(w, text) &&
     matchesKind(w, f.kind) &&
-    (f.maxKm == null || w.distanceKm == null || w.distanceKm <= f.maxKm) &&
+    (f.maxKm == null || (w.distanceKm != null && w.distanceKm <= f.maxKm)) &&
     (f.maxRateUgx == null || w.rateType === "negotiable" || w.rateUgx <= f.maxRateUgx) &&
     (!f.verifiedOnly || w.verified));
 }
@@ -138,9 +129,9 @@ export const initialOf = (name: string): string => (name.trim()[0] ?? "?").toUpp
 export type HireProgress = { pct: number; label: string; ends: string | null };
 
 const DAY = 86_400_000;
-/** Progress to the end date from the job's start and deadline; without dates, the share already paid. */
-export function hireProgress(c: Pick<TalentContractSummary, "priceUgx" | "paidToWorkerUgx">, job: { startsAt: Date | null; deadline: Date | null } | null, now: Date): HireProgress {
-  const start = job?.startsAt, end = job?.deadline;
+/** Progress to the end date from the job's start and planned end; without dates, the share already paid. */
+export function hireProgress(c: Pick<TalentContractSummary, "priceUgx" | "paidToWorkerUgx">, job: { startsAt: Date | null; plannedEnd: Date | null } | null, now: Date): HireProgress {
+  const start = job?.startsAt, end = job?.plannedEnd;
   if (start && end && end > start) {
     const total = Math.max(1, Math.round((end.getTime() - start.getTime()) / DAY));
     const done = Math.min(total, Math.max(0, Math.floor((now.getTime() - start.getTime()) / DAY) + 1));

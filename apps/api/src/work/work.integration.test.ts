@@ -105,6 +105,30 @@ test("work: split of held money always adds up", () => {
   }
 });
 
+test("work: Offline hides new jobs but keeps booked jobs, saved leads and sent offers", async () => {
+  const { call, mkUser, mkProvider, book } = await setup();
+  const customer = await mkUser("offline_fixture_customer", { wallet: 500_000 });
+  const pro = await mkProvider("offline_fixture_provider");
+  const fixed = await book(customer);
+  const known = await book(customer, { matchingMode: "customer_picks" });
+  const newJob = await book(customer);
+  const booked = String(fixed.json.job.id);
+  const saved = String(known.json.job.id);
+  const unseen = String(newJob.json.job.id);
+  assert.equal((await call(`/provider/jobs/${booked}/accept`, { token: pro.token, body: {} })).status, 200);
+  assert.equal((await call(`/provider/jobs/${saved}/offer`, { token: pro.token, body: {} })).status, 200);
+  assert.equal((await call("/provider/me", { method: "PUT", token: pro.token, body: { online: false } })).status, 200);
+
+  assert.deepEqual((await call("/provider/jobs/open", { token: pro.token })).json.jobs, []);
+  assert.equal((await call(`/provider/jobs/${unseen}`, { token: pro.token })).status, 404);
+  assert.equal((await call(`/provider/jobs/${unseen}/accept`, { token: pro.token, body: {} })).json.error, "provider_offline");
+  assert.equal((await call(`/provider/jobs/${saved}/offer`, { token: pro.token, body: {} })).json.error, "provider_offline");
+  assert.equal((await call(`/provider/jobs/${saved}`, { token: pro.token })).status, 200);
+  assert.equal((await call("/provider/jobs/saved", { token: pro.token })).json.jobs.find((job: Json) => job.id === saved)?.myOffer.status, "pending");
+  assert.equal((await call("/provider/jobs", { token: pro.token })).json.jobs.some((job: Json) => job.id === booked), true);
+  assert.equal((await call(`/provider/jobs/${booked}/start`, { token: pro.token, body: {} })).status, 200);
+});
+
 test("work: fixed price + broadcast — pay, accept, do, confirm, rate", async () => {
   const { call, mkUser, mkProvider, wallet, earnings, book, dbJob } = await setup();
   const customer = await mkUser("cust_1", { wallet: 200000 });
@@ -892,6 +916,9 @@ test("work: suspension — straight away if admin chooses, or after enough flags
   assert.match(String(row.status_note), /Under review/);
   assert.equal((await call(`/admin/providers/${pro.providerId}/reinstate`, { token: admin, body: { note: "Cleared" } })).status, 200);
   assert.equal(await status(), "approved");
+  // Reinstatement restores eligibility, not consent to take new work.
+  assert.equal((await call(`/provider/jobs/${next}/accept`, { token: pro.token, body: {} })).json.error, "provider_offline");
+  assert.equal((await call("/provider/me", { method: "PUT", token: pro.token, body: { online: true, ...KAMPALA } })).status, 200);
 
   // With the action set to "suspend", a single flagged cancellation suspends straight away.
   await setWorkSettings({ onsiteSuspendAfterFlags: 0, onsiteAction: "suspend" });
@@ -1071,4 +1098,26 @@ test("work: gaps in the trail while on site are counted for the reviewer", () =>
   assert.equal(d.gaps, 1);
   assert.equal(d.longestGapMinutes, 19);
   assert.equal(dwellAt([p(0), p(1), p(2)], home, 150).gaps, 0);
+});
+
+
+test("Provider Work uses the same express bonus earnings for the job card, Coming up and posted payout", async () => {
+  const { call, mkUser, mkProvider, earnings, book } = await setup();
+  await setWorkSettings({ commissionPercent: 10, boostEnabled: true, urgentBonusCommissionPercent: 20, urgentBonusOptionsUgx: [5000] });
+  const customer = await mkUser("express_fixture_customer", { wallet: 200_000 });
+  const pro = await mkProvider("express_fixture_provider");
+  const booked = await book(customer, { quantity: 1, urgentBonusUgx: 5000 });
+  assert.equal(booked.status, 201, JSON.stringify(booked.json));
+  const jobId = String(booked.json.job.id);
+  // UGX 35,000 labour at 10% plus UGX 5,000 express at 20%.
+  const expected = 35_500;
+  const open = await call("/provider/jobs/open", { token: pro.token });
+  assert.deepEqual(open.json.jobs.find((job: Json) => job.id === jobId)?.providerEarnings, { amountUgx: expected, status: "estimated" });
+  assert.equal((await call(`/provider/jobs/${jobId}/accept`, { token: pro.token, body: {} })).status, 200);
+  assert.equal((await call("/provider/earnings", { token: pro.token })).json.upcomingUgx, expected);
+  assert.equal((await call(`/provider/jobs/${jobId}/start`, { token: pro.token, body: {} })).status, 200);
+  assert.equal((await call(`/provider/jobs/${jobId}/complete`, { token: pro.token, body: {} })).status, 200);
+  assert.equal((await call(`/jobs/${jobId}/confirm`, { token: customer, body: {} })).status, 200);
+  assert.equal(await earnings("express_fixture_provider"), expected);
+  assert.deepEqual((await call(`/provider/jobs/${jobId}`, { token: pro.token })).json.job.providerEarnings, { amountUgx: expected, status: "paid" });
 });

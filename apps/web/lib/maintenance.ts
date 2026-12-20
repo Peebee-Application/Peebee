@@ -30,11 +30,14 @@ const EDGE_TTL_SECONDS = 30;
 const STATUS_TIMEOUT_MS = 2_000;
 
 /** Paths that are not the marketing website, or are files the maintenance page itself needs. */
+const ALWAYS_PUBLIC_LEGAL_PATHS = new Set(["/delete-account", "/privacy", "/terms"]);
 const EXEMPT_PREFIXES = ["/_next", "/portal", "/site", "/d", "/services", "/brand", "/icons", "/images", "/photos", "/fonts", "/app-shots", "/.well-known", "/cdn-cgi"];
 
 export function isExempt(url: URL): boolean {
   if (!MAINTENANCE_HOSTS.includes(url.hostname.toLowerCase())) return true;
   const path = url.pathname;
+  // App-store and in-app help links must keep serving these static public notices.
+  if (ALWAYS_PUBLIC_LEGAL_PATHS.has(path.replace(/\/$/, ""))) return true;
   if (EXEMPT_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))) return true;
   // Static files at the root: sw.js, manifest.webmanifest, favicon.svg, logo.svg, offline.html, robots.txt ...
   const last = path.slice(path.lastIndexOf("/") + 1);

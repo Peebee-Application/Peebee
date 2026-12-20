@@ -2,35 +2,12 @@
 import { ListRows, ListRow, Badge } from "@peebee/shared/provider-ui";
 import { providerHosted } from "@peebee/shared/provider-path";
 
-import {
-  AlertCircle,
-  ArrowRight,
-  CheckCircle2,
-  Clock,
-  ExternalLink,
-  Eye,
-  FileCheck,
-  FileText,
-  HeartPulse,
-  PackageCheck,
-  Pill,
-  Plus,
-  ShieldCheck,
-  Thermometer,
-  TrendingUp,
-  Truck,
-  UserCheck,
-  LifeBuoy,
-  ChevronRight,
-} from "lucide-react";
+import { ArrowRight, ChevronRight, FileText, LifeBuoy, Pill, ShieldCheck, TrendingUp, UserCheck } from "lucide-react";
 import Link from "next/link";
 import type { PharmacyPrescription } from "@peebee/shared";
 import { useEffect, useState } from "react";
-import { Accordion } from "../components/Accordion";
 import { useAuth } from "../lib/auth-context";
 import { api } from "../lib/api";
-
-const ugx = (val: number) => `UGX ${val.toLocaleString()}`;
 
 const timeAgo = (iso: string) => {
   const then = new Date(iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`).getTime();
@@ -41,48 +18,41 @@ const timeAgo = (iso: string) => {
   return `${Math.round(mins / 1440)} d ago`;
 };
 
-const RECENT_DISPENSED_ORDERS = [
-  {
-    id: "ord_pharma_881",
-    customer: "David Otim",
-    items: "Panadol Extra (24s), Redoxon Vit C 1000mg",
-    amount: 34500,
-    status: "Ready for Pickup",
-    time: "10 mins ago",
-  },
-  {
-    id: "ord_pharma_880",
-    customer: "Grace Nakato",
-    items: "Piriton 4mg, Strepsils Honey & Lemon",
-    amount: 17500,
-    status: "Rider En Route",
-    time: "25 mins ago",
-  },
-  {
-    id: "ord_pharma_879",
-    customer: "Arthur Ssemwanga",
-    items: "Savlon Antiseptic 250ml, Bandages",
-    amount: 21500,
-    status: "Delivered",
-    time: "48 mins ago",
-  },
-];
-
 export default function PharmacyDashboardPage() {
   const { pharmacy, pharmacist } = useAuth();
+  if (!pharmacy || !pharmacist) return null;
+  return <PharmacyDashboard key={`${pharmacy.id}:${pharmacist.id}`} pharmacy={pharmacy} pharmacist={pharmacist} />;
+}
+
+function PharmacyDashboard({ pharmacy, pharmacist }: {
+  pharmacy: NonNullable<ReturnType<typeof useAuth>["pharmacy"]>;
+  pharmacist: NonNullable<ReturnType<typeof useAuth>["pharmacist"]>;
+}) {
   const [prescriptions, setPrescriptions] = useState<PharmacyPrescription[]>([]);
-  const [rxLoaded, setRxLoaded] = useState(false);
+  const [rxState, setRxState] = useState<"loading" | "loaded" | "error">("loading");
+  const pharmacyId = pharmacy?.id;
 
   useEffect(() => {
+    if (!pharmacyId) return;
+    let current = true;
     api
       .getPharmacistPrescriptions("pending_review")
-      .then((res) => setPrescriptions(res.prescriptions))
-      .catch(() => setPrescriptions([]))
-      .finally(() => setRxLoaded(true));
-  }, []);
+      .then((res) => {
+        if (!current) return;
+        setPrescriptions(res.prescriptions.filter((rx) => rx.pharmacyId === pharmacyId));
+        setRxState("loaded");
+      })
+      .catch(() => {
+        if (!current) return;
+        setPrescriptions([]);
+        setRxState("error");
+      });
+    return () => { current = false; };
+  }, [pharmacyId, pharmacist?.id]);
 
+  const availableRx = prescriptions.filter((rx) => rx.pharmacyId === pharmacyId);
   const [showAllRx, setShowAllRx] = useState(false);
-  const shownRx = showAllRx ? prescriptions : prescriptions.slice(0, 3);
+  const shownRx = showAllRx ? availableRx : availableRx.slice(0, 3);
 
   return (
     <div className={providerHosted ? "pz-col pz-dash" : "space-y-4"}>
@@ -94,9 +64,9 @@ export default function PharmacyDashboardPage() {
           <p className="pv-muted">{pharmacist?.role === "owner" ? "Owner" : "Manager"} · {pharmacy?.ndaLicenseNumber}</p>
         </header>
         <ListRows>
-          <ListRow href="/prescriptions" icon={<FileText />} title="Prescriptions" subtitle="Review incoming requests" trailing={<Badge tone="gold">{prescriptions.length}</Badge>} />
-          <ListRow href="/inventory" icon={<Pill />} title="Medicines" subtitle="Browse your inventory" />
-          <ListRow href="/wallet" icon={<TrendingUp />} title="Wallet" subtitle="View balances and transactions" />
+          <ListRow href="/prescriptions" icon={<FileText />} title="Prescriptions" subtitle="Review incoming requests" trailing={<Badge tone="gold">{rxState === "loaded" ? availableRx.length : "—"}</Badge>} />
+          <ListRow href="/inventory" icon={<Pill />} title="Medicines" subtitle="Live inventory not connected" />
+          <ListRow href="/wallet" icon={<TrendingUp />} title="Wallet" subtitle="Payouts unavailable" />
           <ListRow href="/license" icon={<ShieldCheck />} title="Pharmacy licence" subtitle="View licence details" />
         </ListRows>
       </> : <>
@@ -114,23 +84,23 @@ export default function PharmacyDashboardPage() {
       <section className="grid grid-cols-2 gap-3">
         <Link href="/prescriptions" className="home-card !p-4 active:scale-[0.98]">
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gold/15 text-gold"><FileText className="h-6 w-6" aria-hidden /></span>
-          <p className="mt-3 text-3xl font-black text-ink">{prescriptions.length}</p>
+          <p className="mt-3 text-3xl font-black text-ink">{rxState === "loaded" ? availableRx.length : "—"}</p>
           <p className="text-lg font-bold text-ink-500">To review</p>
         </Link>
         <Link href="/inventory" className="home-card !p-4 active:scale-[0.98]">
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gold/15 text-gold"><Pill className="h-6 w-6" aria-hidden /></span>
-          <p className="mt-3 text-3xl font-black text-ink">45</p>
+          <p className="mt-3 text-3xl font-black text-ink">—</p>
           <p className="text-lg font-bold text-ink-500">Medicines</p>
         </Link>
         <Link href="/wallet" className="home-card !p-4 active:scale-[0.98]">
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-green-600/15 text-green-600"><TrendingUp className="h-6 w-6" aria-hidden /></span>
-          <p className="mt-3 text-xl font-black text-ink">{ugx(485000)}</p>
-          <p className="text-lg font-bold text-ink-500">Today (sample)</p>
+          <p className="mt-3 text-xl font-black text-ink">Unavailable</p>
+          <p className="text-lg font-bold text-ink-500">Wallet</p>
         </Link>
         <Link href="/license" className="home-card !p-4 active:scale-[0.98]">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-500/15 text-blue-500"><Thermometer className="h-6 w-6" aria-hidden /></span>
-          <p className="mt-3 text-3xl font-black text-ink">4.2°C</p>
-          <p className="text-lg font-bold text-ink-500">Fridge · normal</p>
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-500/15 text-blue-500"><ShieldCheck className="h-6 w-6" aria-hidden /></span>
+          <p className="mt-3 text-3xl font-black text-ink">Details</p>
+          <p className="text-lg font-bold text-ink-500">Pharmacy licence</p>
         </Link>
       </section>
 
@@ -142,7 +112,8 @@ export default function PharmacyDashboardPage() {
           <h2 className="text-xl font-black text-ink">Prescriptions</h2>
           <Link href="/prescriptions" className="flex min-h-12 items-center text-lg font-black text-gold">See all</Link>
         </div>
-        {rxLoaded && prescriptions.length === 0 && (
+        {rxState === "error" && <p role="status" className="home-card !p-5 text-base text-ink-500">Couldn’t load prescriptions. Open the inbox to retry.</p>}
+        {rxState === "loaded" && availableRx.length === 0 && (
           <p className="home-card !p-5 text-center text-lg text-ink-500">None waiting</p>
         )}
         {shownRx.map((rx) => (
@@ -154,30 +125,15 @@ export default function PharmacyDashboardPage() {
                 <p className="truncate text-base text-ink-500">{[rx.patientAge != null ? `${rx.patientAge} yrs` : null, rx.patientGender, timeAgo(rx.createdAt)].filter(Boolean).join(" · ")}</p>
               </div>
             </div>
-            <Link href={`/prescriptions?id=${rx.id}`} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-gold text-lg font-black text-ink-gold active:scale-95">
+            <Link href={`/prescriptions?id=${encodeURIComponent(rx.id)}`} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-gold text-lg font-black text-ink-gold active:scale-95">
               Review <ArrowRight className="h-5 w-5" aria-hidden />
             </Link>
           </article>
         ))}
-        {prescriptions.length > 3 && !showAllRx && (
-          <button type="button" onClick={() => setShowAllRx(true)} className="flex min-h-14 w-full items-center justify-center text-lg font-bold text-gold">Show all {prescriptions.length}</button>
+        {availableRx.length > 3 && !showAllRx && (
+          <button type="button" onClick={() => setShowAllRx(true)} className="flex min-h-14 w-full items-center justify-center text-lg font-bold text-gold">Show all {availableRx.length}</button>
         )}
       </section>
-
-      {!providerHosted && <Accordion title="Recent orders" icon={PackageCheck} summary="sample">
-        <p className="text-base text-ink-500">Sample data, not connected yet.</p>
-        <div className="divide-y divide-[var(--border-faint)]">
-          {RECENT_DISPENSED_ORDERS.map((ord) => (
-            <div key={ord.id} className="flex items-center justify-between gap-3 py-3">
-              <div className="min-w-0">
-                <p className="truncate text-lg font-bold text-ink">{ord.customer}</p>
-                <p className="text-base text-ink-500">{ord.status} · {ord.time}</p>
-              </div>
-              <span className="shrink-0 font-mono text-lg font-black text-ink">{ugx(ord.amount)}</span>
-            </div>
-          ))}
-        </div>
-      </Accordion>}
 
       <Link href="/help" className="flex min-h-16 items-center gap-3 home-card !p-4 text-xl font-bold text-ink">
         <LifeBuoy className="h-7 w-7 text-gold" strokeWidth={1.75} aria-hidden />

@@ -16,6 +16,7 @@ import { OwnerDealsPanel } from "../../components/OwnerDeals";
 import { CarPracticeDemo } from "../../components/CarPracticeDemo";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
+import { resolveDriverVehicle } from "../../lib/car-availability";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { Badge, Card, InfoBox, ListRow, ListRows, PageHeader, SectionTitle, Stat, Stats } from "@peebee/shared/provider-ui";
 
@@ -52,9 +53,8 @@ function Earned({ label, amount }: { label: string; amount: number }) {
 }
 
 function DriverHome() {
-  const { me, refreshMe } = useAuth();
+  const { me, refreshMe, vehicleChoice, chooseVehicle } = useAuth();
   const [data, setData] = useState<CarDriverActive | null>(null);
-  const [vehicleChoice, setVehicleChoice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -86,20 +86,27 @@ function DriverHome() {
 
   async function toggle() {
     if (!me) return;
+    if (!me.online && selection.reason) {
+      setError(selection.reason);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       const position = me.online ? undefined : await currentPosition();
-      await api.carDriverOnline(!me.online, position, vehicleChoice || undefined);
-      await refreshMe();
+      await api.carDriverOnline(!me.online, position, me.online ? undefined : selection.vehicle?.id);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
+      await refreshMe();
       setBusy(false);
     }
   }
 
-  const vehicle = me.assignedVehicles[0];
+  const selection = resolveDriverVehicle(me.assignedVehicles, vehicleChoice);
+  const vehicle = me.online ? me.assignedVehicles.find((car) => car.id === me.activeVehicleId) : selection.vehicle;
+  const showCarPicker = !me.online && (me.assignedVehicles.length > 1 || (me.assignedVehicles.length > 0 && !!vehicleChoice && !selection.vehicle));
+  const noCarLabel = me.online ? "Active car unavailable" : me.assignedVehicles.length ? "Choose your car" : "No car yet";
   if (providerHosted) {
     return (
       <div className="pz-page">
@@ -113,12 +120,12 @@ function DriverHome() {
             {!data?.active && (
               <Card className="pv-card--stack">
                 <div className="flex items-center justify-between gap-3">
-                  <p className="flex items-center gap-2 text-lg font-bold text-ink"><CarFront className="h-6 w-6 text-gold" aria-hidden />{vehicle ? vehicle.plate + " · " + vehicle.category_name : "No car yet"}</p>
+                  <p className="flex items-center gap-2 text-lg font-bold text-ink"><CarFront className="h-6 w-6 text-gold" aria-hidden />{vehicle ? vehicle.plate + " · " + vehicle.category_name : noCarLabel}</p>
                   <Badge tone={me.online ? "green" : "neutral"} dot>{me.online ? "Online" : "Offline"}</Badge>
                 </div>
                 <p className="text-ink-500">{me.online ? "You're online for ride requests. Use the Online / Offline switch at the top to stop." : "Go online with the Online / Offline switch at the top to get ride requests."}</p>
-                {!me.online && me.assignedVehicles.length > 1 && (
-                  <Select value={vehicleChoice} onValueChange={(value) => setVehicleChoice(value)} aria-label="Which car" className="min-h-12 w-full">
+                {showCarPicker && (
+                  <Select value={selection.vehicle?.id ?? ""} onValueChange={chooseVehicle} aria-label="Which car" className="min-h-12 w-full">
                     <option value="">Which car?</option>
                     {me.assignedVehicles.map((v) => <option key={v.id} value={v.id}>{v.plate} · {v.category_name}</option>)}
                   </Select>
@@ -166,16 +173,16 @@ function DriverHome() {
         <section className="home-card space-y-4 text-center">
           <p className="flex items-center justify-center gap-2 text-xl font-bold text-ink">
             <CarFront className="h-6 w-6 text-gold" aria-hidden />
-            {vehicle ? `${vehicle.plate} · ${vehicle.category_name}` : "No car yet"}
+            {vehicle ? `${vehicle.plate} · ${vehicle.category_name}` : noCarLabel}
           </p>
-          {!me.online && me.assignedVehicles.length > 1 && (
-            <Select value={vehicleChoice} onValueChange={(value) => setVehicleChoice(value)} aria-label="Which car" className="min-h-14 w-full rounded-xl border border-[var(--border-faint)] px-3 text-lg">
+          {showCarPicker && (
+            <Select value={selection.vehicle?.id ?? ""} onValueChange={chooseVehicle} aria-label="Which car" className="min-h-14 w-full rounded-xl border border-[var(--border-faint)] px-3 text-lg">
               <option value="">Which car?</option>
               {me.assignedVehicles.map((v) => <option key={v.id} value={v.id}>{v.plate} · {v.category_name}</option>)}
             </Select>
           )}
           <button
-            disabled={busy || !vehicle}
+            disabled={busy || (!me.online && !vehicle)}
             onClick={toggle}
             className={`flex min-h-20 w-full items-center justify-center gap-3 rounded-full text-2xl font-extrabold disabled:opacity-50 ${me.online ? "bg-green/15 text-green" : "bg-gold text-ink-gold shadow-[0_6px_16px_rgba(201,162,39,0.35)]"}`}
           >

@@ -7,15 +7,21 @@ import { getGasSettings } from "../lib/settings.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { requirePermission } from "../admin/permissions.js";
 import { logActivity } from "../admin/activity.js";
-import { executeBatch } from "../db/client.js";
+import { executeBatch, requireChangedRow } from "../db/client.js";
 import { consume } from "../lib/ratelimit.js";
 import { randomInt } from "../lib/random.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { generatePin, hashPin, pinAttemptGuard, pinMatches, requireAttendant, requireManager, signGasToken, validatePinFormat } from "./auth.js";
 import { burnPinCheck } from "./auth.js";
-import { closeVoucher, expireStaleVouchers, findVoucher, holdForVoucher, normalizeVoucherCode, refundToRider, vouchersReady, voucherEnvironment } from "./vouchers.js";
+import { closeVoucher, expireStaleVouchers, findVoucher, holdForVoucher, normalizeVoucherCode, refundToRider, settleVoucherRefund, voucherRefundsReady, vouchersReady, voucherEnvironment } from "./vouchers.js";
 
 export const gasRoutes = new Hono();
+gasRoutes.use("*", async (c, next) => {
+  if (/\/gas\/(?:me|dispenses|shift\/|rider\/|manager\/)/.test(c.req.path)) {
+    c.header("Cache-Control", "private, no-store");
+  }
+  await next();
+});
 
 // Fallback products and outlets metadata
 const FALLBACK_PRODUCTS = [
@@ -643,6 +649,22 @@ gasRoutes.post("/attendants/change-pin", requireAttendant, async (c) => {
 });
 
 /** Looks up a voucher the customer is showing. Only a signed-in attendant can do this, and only for their own outlet. */
+/** Recover a completed sale without exposing another attendant's receipt. */
+async function previousFuelReceipt(voucher: Row, actor: { id: string; outletId: string; name: string }) {
+  const environment = await getPlatformEnvironment();
+  if (voucherEnvironment(voucher) !== environment) return null;
+  const row = (await db.execute({
+    sql: `SELECT d.*, o.name AS outlet_name, s.brand_name AS station_name, p.name AS product_name
+          FROM fuel_dispenses d JOIN fuel_station_outlets o ON o.id = d.outlet_id
+          JOIN fuel_stations s ON s.id = o.station_id JOIN fuel_products p ON p.id = d.product_id
+          WHERE d.code_id = ? AND d.outlet_id = ? AND d.attendant_id = ? AND d.environment = ? LIMIT 1`,
+    args: [voucher.id, actor.outletId, actor.id, environment],
+  })).rows[0] as Row | undefined;
+  if (!row) return null;
+  const refund = await voucherRefundsReady() ? await settleVoucherRefund(String(voucher.id)) : null;
+  return { ...row, status: "completed", attendant_name: actor.name, rider_name: "Peebee customer", refund_pending: refund?.refund_pending ?? false };
+}
+
 gasRoutes.post("/verify-code", requireAttendant, async (c) => {
   const actor = c.get("gasActor");
   const body = (await c.req.json().catch(() => ({}))) as Row;
@@ -660,6 +682,12 @@ gasRoutes.post("/verify-code", requireAttendant, async (c) => {
   let voucher = await findVoucher(code);
   if (!voucher) return c.json({ error: "not_found", message: "Invalid or unknown fuel voucher code. Please check the code with the customer." }, 404);
 
+  if (voucherEnvironment(voucher) !== await getPlatformEnvironment()) return c.json({ error: "not_found", message: "Unknown fuel voucher." }, 404);
+  if (voucher.status === "dispensed" && body.recoverReceipt === true) {
+    const receipt = await previousFuelReceipt(voucher, actor);
+    if (receipt) return c.json({ valid: false, receipt, outlet_prices: [] });
+  }
+  if (!actor.onDuty) return c.json({ error: "off_duty", message: "Go on duty before opening a new voucher. You can still view previous receipts." }, 409);
   if (voucher.status === "active" && String(voucher.expires_at) <= nowIso()) {
     await closeVoucher(String(voucher.id), "expired", "Fuel voucher expired — hold released");
     voucher = (await findVoucher(code)) as Row;
@@ -716,9 +744,9 @@ gasRoutes.post("/verify-code", requireAttendant, async (c) => {
 /**
  * Redeems a voucher. The sequence that makes this safe to repeat or race:
  *  1. price comes from this outlet's price list, never from the request;
- *  2. the voucher is claimed with one conditional UPDATE — only one request can win;
- *  3. the sale and shift totals are written together in one batch (undone by re-opening the voucher if it fails);
- *  4. whatever was held but not pumped goes back to the rider's wallet.
+ *  2. the voucher, sale, shift and refund obligation are committed together;
+ *  3. only the original attendant can recover an existing receipt from the voucher;
+ *  4. unused value is settled once to the original wallet or reported as pending.
  */
 gasRoutes.post("/dispense", requireAttendant, async (c) => {
   const actor = c.get("gasActor");
@@ -731,6 +759,8 @@ gasRoutes.post("/dispense", requireAttendant, async (c) => {
       pumpNumber: z.number().int().min(1).max(50).default(1),
       litres: z.number().positive().max(1000).optional(),
       totalUgx: z.number().int().positive().max(100_000_000).optional(),
+      expectedPricePerLitre: z.number().int().positive().max(1_000_000).optional(),
+      recoverReceipt: z.boolean().optional(),
     })
     .safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "bad_request", message: "Invalid dispense parameters" }, 400);
@@ -740,6 +770,16 @@ gasRoutes.post("/dispense", requireAttendant, async (c) => {
   if (!code) return c.json({ error: "invalid_code", message: "Voucher codes are six digits." }, 400);
   const voucher = await findVoucher(code);
   if (!voucher) return c.json({ error: "not_found", message: "Fuel voucher code not found." }, 404);
+  if (voucherEnvironment(voucher) !== await getPlatformEnvironment()) return c.json({ error: "not_found", message: "Unknown fuel voucher." }, 404);
+  if (voucher.status === "dispensed" && parsed.data.recoverReceipt) {
+    const receipt = await previousFuelReceipt(voucher, actor);
+    if (receipt) return c.json({ ok: true, repeated: true, refund_pending: receipt.refund_pending, receipt });
+  }
+  if (!actor.onDuty) return c.json({ error: "off_duty", message: "Go on duty before recording a dispense. Completed receipts remain available." }, 409);
+  if (voucher.status !== "active" || String(voucher.expires_at) <= nowIso()) {
+    return c.json({ error: "already_used", message: "This voucher is no longer valid (used, cancelled or expired)." }, 409);
+  }
+
 
   if (voucher.outlet_id && voucher.outlet_id !== actor.outletId) return c.json({ error: "wrong_outlet", message: "This voucher is for a different station." }, 403);
   if (voucher.fuel_product_id && voucher.fuel_product_id !== productId) {
@@ -766,6 +806,9 @@ gasRoutes.post("/dispense", requireAttendant, async (c) => {
   ).rows[0] as Row | undefined;
   if (!priced) return c.json({ error: "product_not_sold", message: "This station has no price set for that product." }, 400);
   const pricePerLitre = Number(priced.price_per_unit);
+  if (parsed.data.expectedPricePerLitre != null && parsed.data.expectedPricePerLitre !== pricePerLitre) {
+    return c.json({ error: "fuel_price_changed", message: "The price changed. Review the updated quote before confirming.", pricePerLitre }, 409);
+  }
 
   let { litres, totalUgx } = parsed.data;
   if (litres == null && totalUgx == null) return c.json({ error: "bad_request", message: "Specify either litres or total UGX" }, 400);
@@ -788,19 +831,22 @@ gasRoutes.post("/dispense", requireAttendant, async (c) => {
     }, 400);
   }
 
-  // Claim. Exactly one concurrent request can change active -> dispensed.
-  const claim = await db.execute({
-    sql: "UPDATE fuel_codes SET status = 'dispensed', dispensed_at = datetime('now') WHERE id = ? AND status = 'active' AND expires_at > ?",
-    args: [voucher.id, nowIso()],
-  });
-  if ((claim.rowsAffected ?? 0) !== 1) {
-    return c.json({ error: "already_used", message: "This voucher is no longer valid (used, cancelled or expired)." }, 409);
-  }
-
+  const durableRefund = await voucherRefundsReady();
+  const unused = authorized - totalUgx;
   const dispenseId = `fdisp_${crypto.randomUUID()}`;
   const receiptRef = `RCP-GAS-${Date.now().toString(36).toUpperCase()}-${1000 + randomInt(9000)}`;
   try {
+    // The price must still match at the moment of the write; a racing change
+    // cannot silently record a sale at a different price.
     await executeBatch([
+      {
+        sql: `UPDATE fuel_codes SET status = 'dispensed', dispensed_at = datetime('now')${durableRefund ? ", refund_due_ugx = ?" : ""}
+              WHERE id = ? AND status = 'active' AND expires_at > ? AND EXISTS (
+                SELECT 1 FROM fuel_station_prices WHERE outlet_id = ? AND product_id = ? AND price_per_unit = ?
+              )`,
+        args: [...(durableRefund ? [unused] : []), voucher.id, nowIso(), actor.outletId, productId, pricePerLitre],
+      },
+      requireChangedRow,
       {
         sql: `INSERT INTO fuel_dispenses (id, code_id, outlet_id, attendant_id, rider_id, vehicle_plate, product_id, price_per_litre,
                 litres_dispensed, total_ugx, pump_number, receipt_ref, environment, created_at)
@@ -809,26 +855,38 @@ gasRoutes.post("/dispense", requireAttendant, async (c) => {
       },
       {
         sql: `UPDATE fuel_attendant_shifts SET total_dispenses = total_dispenses + 1, total_litres = total_litres + ?, total_amount_ugx = total_amount_ugx + ?
-              WHERE attendant_id = ? AND outlet_id = ? AND status = 'open' AND date(opened_at) = date('now')`,
+              WHERE attendant_id = ? AND outlet_id = ? AND status = 'open' AND date(opened_at, '+3 hours') = date('now', '+3 hours')`,
         args: [litres, totalUgx, actor.id, actor.outletId],
       },
     ]);
   } catch (err) {
-    // The sale was not recorded, so the voucher goes back to being usable.
-    await db.execute({ sql: "UPDATE fuel_codes SET status = 'active', dispensed_at = NULL WHERE id = ?", args: [voucher.id] }).catch(() => {});
-    console.error("[gas] dispense failed, voucher re-opened:", err);
-    return c.json({ error: "dispense_failed", message: "Couldn't record the sale. Nothing was charged — try again." }, 500);
+    try {
+      const current = await findVoucher(code);
+      if (current?.status === "dispensed" && parsed.data.recoverReceipt) {
+        const receipt = await previousFuelReceipt(current, actor);
+        if (receipt) return c.json({ ok: true, repeated: true, refund_pending: receipt.refund_pending, receipt });
+      }
+      if (current?.status !== "active" || String(current.expires_at) <= nowIso()) return c.json({ error: "already_used", message: "This voucher is no longer valid (used, cancelled or expired)." }, 409);
+      const updated = (await db.execute({ sql: "SELECT price_per_unit FROM fuel_station_prices WHERE outlet_id = ? AND product_id = ?", args: [actor.outletId, productId] })).rows[0];
+      if (updated && Number(updated.price_per_unit) !== pricePerLitre) {
+        return c.json({ error: "fuel_price_changed", message: "The price changed. Review and confirm again.", pricePerLitre: Number(updated.price_per_unit) }, 409);
+      }
+    } catch { /* An uncertain response still does not authorise another dispense. */ }
+    console.error("[gas] couldn't confirm the dispense:", err);
+    return c.json({ error: "dispense_unconfirmed", message: "Couldn’t confirm the receipt. Reopen the same voucher to check before dispensing again." }, 503);
   }
 
-  // Held money that wasn't pumped goes back to the rider.
-  const refundOk = await refundToRider(voucher, authorized - totalUgx, `Unused fuel voucher balance (${voucher.code})`);
+  const refundPending = durableRefund
+    ? (await settleVoucherRefund(String(voucher.id))).refund_pending
+    : !(await refundToRider(voucher, unused, `Unused fuel voucher balance (${voucher.code})`));
 
   const rider = (await db.execute({ sql: "SELECT name FROM users WHERE id = ?", args: [voucher.rider_id] })).rows[0] as Row | undefined;
   return c.json({
     ok: true,
-    ...(refundOk ? {} : { refund_pending: true }),
+    refund_pending: refundPending,
     receipt: {
       id: dispenseId,
+      refund_pending: refundPending,
       receipt_ref: receiptRef,
       code_id: voucher.id,
       outlet_id: actor.outletId,
@@ -861,8 +919,8 @@ gasRoutes.get("/dispenses", requireAttendant, async (c) => {
           JOIN fuel_stations s ON s.id = o.station_id
           JOIN fuel_products p ON p.id = d.product_id
           LEFT JOIN users u ON u.id = d.rider_id
-          WHERE d.outlet_id = ? ORDER BY d.created_at DESC LIMIT 50`,
-    args: [actor.outletId],
+          WHERE d.outlet_id = ? AND d.environment = ? ORDER BY d.created_at DESC LIMIT 50`,
+    args: [actor.outletId, await getPlatformEnvironment()],
   });
   return c.json({ dispenses: res.rows });
 });
@@ -870,18 +928,19 @@ gasRoutes.get("/dispenses", requireAttendant, async (c) => {
 /** Today's totals at the attendant's own outlet. */
 gasRoutes.get("/shift/summary", requireAttendant, async (c) => {
   const actor = c.get("gasActor");
+  const environment = await getPlatformEnvironment();
   const totals = (
     await db.execute({
       sql: `SELECT COUNT(*) AS total_dispenses, COALESCE(SUM(litres_dispensed), 0) AS total_litres, COALESCE(SUM(total_ugx), 0) AS total_ugx
-            FROM fuel_dispenses WHERE outlet_id = ? AND date(created_at) = date('now')`,
-      args: [actor.outletId],
+            FROM fuel_dispenses WHERE outlet_id = ? AND environment = ? AND date(created_at, '+3 hours') = date('now', '+3 hours')`,
+      args: [actor.outletId, environment],
     })
   ).rows[0] as Row;
   const recent = await db.execute({
     sql: `SELECT d.*, p.name AS product_name, u.name AS rider_name
           FROM fuel_dispenses d JOIN fuel_products p ON p.id = d.product_id LEFT JOIN users u ON u.id = d.rider_id
-          WHERE d.outlet_id = ? AND date(d.created_at) = date('now') ORDER BY d.created_at DESC LIMIT 10`,
-    args: [actor.outletId],
+          WHERE d.outlet_id = ? AND d.environment = ? AND date(d.created_at, '+3 hours') = date('now', '+3 hours') ORDER BY d.created_at DESC LIMIT 10`,
+    args: [actor.outletId, environment],
   });
   return c.json({
     summary: {
@@ -949,16 +1008,16 @@ gasRoutes.post("/rider/generate-code", requireAuth, async (c) => {
 
   // Release anything stale or superseded first, so its hold is back in the wallet.
   await expireStaleVouchers(user.sub);
-  const open = await db.execute({ sql: "SELECT id FROM fuel_codes WHERE rider_id = ? AND status = 'active'", args: [user.sub] });
+  const open = await db.execute({ sql: "SELECT id FROM fuel_codes WHERE rider_id = ? AND environment = ? AND status = 'active'", args: [user.sub, environment] });
   for (const r of open.rows as Row[]) await closeVoucher(String(r.id), "cancelled", "Replaced by a new fuel voucher — hold released");
 
   if (settings.dailyLimitUgx > 0) {
     const used = (
       await db.execute({
         sql: `SELECT
-                COALESCE((SELECT SUM(total_ugx) FROM fuel_dispenses WHERE rider_id = ? AND environment = ? AND date(created_at) = date('now')), 0)
-              + COALESCE((SELECT SUM(authorized_amount_ugx) FROM fuel_codes WHERE rider_id = ? AND status = 'active'), 0) AS used`,
-        args: [user.sub, environment, user.sub],
+                COALESCE((SELECT SUM(total_ugx) FROM fuel_dispenses WHERE rider_id = ? AND environment = ? AND date(created_at, '+3 hours') = date('now', '+3 hours')), 0)
+              + COALESCE((SELECT SUM(authorized_amount_ugx) FROM fuel_codes WHERE rider_id = ? AND environment = ? AND status = 'active'), 0) AS used`,
+        args: [user.sub, environment, user.sub, environment],
       })
     ).rows[0] as Row;
     if (Number(used.used) + amountUgx > settings.dailyLimitUgx) {
@@ -969,21 +1028,23 @@ gasRoutes.post("/rider/generate-code", requireAuth, async (c) => {
     }
   }
 
-  if (!(await holdForVoucher(user.sub, amountUgx, environment))) {
+  const durableRefund = await voucherRefundsReady();
+  const walletKind = await holdForVoucher(user.sub, amountUgx, environment);
+  if (!walletKind) {
     return c.json({ error: "insufficient_wallet", message: `You need UGX ${amountUgx.toLocaleString()} in your wallet for this voucher. Top up and try again.` }, 402);
   }
 
   const expiresAt = new Date(Date.now() + settings.voucherExpiryMinutes * 60_000).toISOString();
-  const giveBack = (note: string) => refundToRider({ held: 1, rider_id: user.sub, environment }, amountUgx, note);
+  const giveBack = (note: string) => refundToRider({ held: 1, rider_id: user.sub, environment, hold_wallet_kind: walletKind }, amountUgx, note);
 
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const sixDigit = String(100000 + randomInt(900000));
     const id = `fcode_${crypto.randomUUID()}`;
     try {
       await db.execute({
-        sql: `INSERT INTO fuel_codes (id, code, rider_id, vehicle_plate, authorized_amount_ugx, fuel_product_id, outlet_id, status, source, expires_at, held, environment, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, 'active', 'rider_wallet', ?, 1, ?, datetime('now'))`,
-        args: [id, `PBGAS-${sixDigit}`, user.sub, plate, amountUgx, productId, outletId ?? null, expiresAt, environment],
+        sql: `INSERT INTO fuel_codes (id, code, rider_id, vehicle_plate, authorized_amount_ugx, fuel_product_id, outlet_id, status, source, expires_at, held, environment, created_at${durableRefund ? ", hold_wallet_kind" : ""})
+              VALUES (?, ?, ?, ?, ?, ?, ?, 'active', 'rider_wallet', ?, 1, ?, datetime('now')${durableRefund ? ", ?" : ""})`,
+        args: [id, `PBGAS-${sixDigit}`, user.sub, plate, amountUgx, productId, outletId ?? null, expiresAt, environment, ...(durableRefund ? [walletKind] : [])],
       });
       return c.json({
         ok: true,
@@ -1009,9 +1070,11 @@ gasRoutes.post("/rider/generate-code", requireAuth, async (c) => {
         return c.json({ error: "voucher_in_progress", message: "You already have a fuel voucher being created." }, 409);
       }
       if (isUniqueError(err, "code")) continue; // six digits collided; draw again
-      await giveBack("Fuel voucher could not be created — hold released");
+      const released = await giveBack("Fuel voucher could not be created — hold released");
       console.error("[gas] voucher insert failed:", err);
-      return c.json({ error: "voucher_failed", message: "Couldn't create the voucher. You were not charged." }, 500);
+      return c.json({ error: "voucher_failed", message: released
+        ? "Couldn’t create the voucher. The wallet hold was returned."
+        : "Couldn’t confirm the voucher or release of its hold. Check your wallet before trying again." }, 500);
     }
   }
   await giveBack("Fuel voucher could not be created — hold released");
@@ -1026,8 +1089,8 @@ gasRoutes.get("/rider/active-code", requireAuth, async (c) => {
   const row = (
     await db.execute({
       sql: `SELECT c.*, u.name AS rider_name FROM fuel_codes c LEFT JOIN users u ON u.id = c.rider_id
-            WHERE c.rider_id = ? AND c.status = 'active' AND c.expires_at > ? ORDER BY c.created_at DESC LIMIT 1`,
-      args: [user.sub, nowIso()],
+            WHERE c.rider_id = ? AND c.environment = ? AND c.status = 'active' AND c.expires_at > ? ORDER BY c.created_at DESC LIMIT 1`,
+      args: [user.sub, await getPlatformEnvironment(), nowIso()],
     })
   ).rows[0] as Row | undefined;
   return c.json({ code: row ? { ...row, short_code: String(row.code).replace(/^PBGAS-/, "") } : null });
@@ -1036,27 +1099,35 @@ gasRoutes.get("/rider/active-code", requireAuth, async (c) => {
 /** The signed-in customer's own fuel receipts. */
 gasRoutes.get("/rider/dispenses", requireAuth, async (c) => {
   const user = c.get("user");
+  const environment = await getPlatformEnvironment();
+  const durable = await voucherRefundsReady();
+  await expireStaleVouchers(user.sub);
   const res = await db.execute({
-    sql: `SELECT d.*, o.name AS outlet_name, s.brand_name AS station_name, p.name AS product_name
-          FROM fuel_dispenses d
+    sql: `SELECT d.*${durable ? ", (c.refund_due_ugx > 0 AND c.refund_posted_at IS NULL) AS refund_pending" : ""}, o.name AS outlet_name, s.brand_name AS station_name, p.name AS product_name
+          FROM fuel_dispenses d ${durable ? "LEFT JOIN fuel_codes c ON c.id = d.code_id" : ""}
           JOIN fuel_station_outlets o ON o.id = d.outlet_id
           JOIN fuel_stations s ON s.id = o.station_id
           JOIN fuel_products p ON p.id = d.product_id
-          WHERE d.rider_id = ? ORDER BY d.created_at DESC LIMIT 30`,
-    args: [user.sub],
+          WHERE d.rider_id = ? AND d.environment = ? ORDER BY d.created_at DESC LIMIT 30`,
+    args: [user.sub, environment],
   });
-  return c.json({ dispenses: res.rows });
+  const refunds = durable ? (await db.execute({
+    sql: `SELECT id, status, refund_due_ugx FROM fuel_codes
+          WHERE rider_id = ? AND environment = ? AND refund_due_ugx > 0 AND refund_posted_at IS NULL ORDER BY created_at DESC LIMIT 30`,
+    args: [user.sub, environment],
+  })).rows : [];
+  return c.json({ dispenses: res.rows, refunds });
 });
 
 /** Cancels the customer's unused voucher and returns the held amount to their wallet. */
 gasRoutes.post("/rider/cancel-code", requireAuth, async (c) => {
   const user = c.get("user");
   if (!(await vouchersReady())) return c.json({ error: "gas_upgrade_pending", message: "Fuel vouchers are being upgraded." }, 503);
-  const row = (await db.execute({ sql: "SELECT id, authorized_amount_ugx FROM fuel_codes WHERE rider_id = ? AND status = 'active' LIMIT 1", args: [user.sub] })).rows[0] as Row | undefined;
+  const row = (await db.execute({ sql: "SELECT id FROM fuel_codes WHERE rider_id = ? AND environment = ? AND status = 'active' LIMIT 1", args: [user.sub, await getPlatformEnvironment()] })).rows[0] as Row | undefined;
   if (!row) return c.json({ error: "not_found", message: "You have no active fuel voucher." }, 404);
   const closed = await closeVoucher(String(row.id), "cancelled", "Fuel voucher cancelled — hold released");
   if (!closed) return c.json({ error: "already_used", message: "That voucher was just used." }, 409);
-  return c.json({ ok: true, refunded_ugx: Number(row.authorized_amount_ugx) });
+  return c.json({ ok: true, ...closed });
 });
 
 // =========================================================================
@@ -1311,7 +1382,7 @@ gasRoutes.get("/manager/sales-summary", requireManager, async (c) => {
     period === "week" ? "datetime(d.created_at) >= datetime('now', '-7 days')"
     : period === "month" ? "datetime(d.created_at) >= datetime('now', '-30 days')"
     : period === "all" ? "1=1"
-    : "date(d.created_at) = date('now')";
+    : "date(d.created_at, '+3 hours') = date('now', '+3 hours')";
 
   const outlet = (await db.execute({ sql: "SELECT name FROM fuel_station_outlets WHERE id = ?", args: [actor.outletId] })).rows[0] as Row | undefined;
   const totals = (await db.execute({

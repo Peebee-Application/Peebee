@@ -31,6 +31,7 @@ export default function RiderFuelPage() {
   const [stations, setStations] = useState<FuelStationOutlet[]>([]);
   const [products, setProducts] = useState<FuelProduct[]>([]);
   const [dispenses, setDispenses] = useState<FuelReceipt[]>([]);
+  const [refunds, setRefunds] = useState<{ id: string; status: string; refund_due_ugx: number }[]>([]);
   const [copied, setCopied] = useState(false);
   const [tab, setTab] = useState<"voucher" | "stations" | "receipts">("voucher");
 
@@ -52,13 +53,14 @@ export default function RiderFuelPage() {
         api.getActiveRiderFuelCode().catch(() => ({ code: null })),
         api.gasStations().catch(() => ({ outlets: [] })),
         api.gasProducts().catch(() => ({ products: [] })),
-        api.gasRiderDispenses().catch(() => ({ dispenses: [] })),
+        api.gasRiderDispenses().catch(() => ({ dispenses: [], refunds: [] })),
       ]);
 
       setActiveCode(codeRes.code);
       setStations(stationsRes.outlets);
       setProducts(productsRes.products);
       setDispenses(dispensesRes.dispenses);
+      setRefunds(dispensesRes.refunds ?? []);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -389,6 +391,10 @@ export default function RiderFuelPage() {
 
       {tab === "receipts" && (
         <div className="space-y-4" role="tabpanel" aria-label="Receipts">
+          {refunds.length > 0 && <section className="home-card !p-4 space-y-1" aria-label="Pending fuel refunds">
+            <h2 className="font-bold text-ink">Refunds pending</h2>
+            {refunds.map((refund) => <p key={refund.id} className="text-sm text-ink-500">UGX {refund.refund_due_ugx.toLocaleString()} · {refund.status === "dispensed" ? "Unused fuel balance" : "Unused voucher"}</p>)}
+          </section>}
           {dispenses.length === 0 ? (
             <div className="home-card flex flex-col items-center gap-2 py-10 text-center">
               <Receipt className="h-12 w-12 text-ink-500" aria-hidden />
@@ -423,7 +429,7 @@ export default function RiderFuelPage() {
                     UGX {d.total_ugx.toLocaleString()}
                   </div>
                   <span className="text-[10px] text-ink-500 font-mono">
-                    Pump #{d.pump_number}
+                    Pump #{d.pump_number}{d.refund_pending ? " · Refund pending" : ""}
                   </span>
                 </div>
               </div>

@@ -6,9 +6,10 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { CAR_MODEL_CATALOG } from "@peebee/shared";
 import { requireAuth } from "../auth/middleware.js";
-import { db } from "../db/client.js";
+import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { haversineKm } from "../lib/geo.js";
 import { newId } from "../lib/ids.js";
+import { hashKey } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { resolveCarMatchingMode } from "./matching-choice.js";
 import { getCarSettings, getMatchingSettings, getPlatformEnvironment, getWalletAccountSettings, isServiceEnabled } from "../lib/settings.js";
@@ -19,9 +20,8 @@ import { isInLine } from "../taxipress/queue.js";
 import { computeBidding, loadBiddingContext, validateBid } from "../orders/bidding.js";
 import { currentVisibilityRadiusKm, orderMatchPoint } from "../orders/matching.js";
 import { createOrderFromInput } from "../orders/routes.js";
-import { checkPaymentStatus, initiateDisbursement, UnsupportedNetworkError } from "../payments/service.js";
-import { creditWallet, debitWallet } from "../wallet/service.js";
-import { ensureProviderWorkWallet, providerWorkWalletBalance, creditProviderWorkWallet, debitProviderWorkWallet } from "../wallet/provider-work-wallet.js";
+import { checkPaymentStatus, prepareWalletDispatch, UnsupportedNetworkError } from "../payments/service.js";
+import { ensureProviderWorkWallet, providerWorkWalletBalance, providerWalletCreditStatements, providerWalletDebitStatements } from "../wallet/provider-work-wallet.js";
 import { passengerSchema } from "../passengers/routes.js";
 import { ensureSandboxCarDrivers } from "./sandbox-demo.js";
 import { categoryFare, endAssignment, MAX_HIRE_HOURS, nearbyCategoryDrivers, quoteFare } from "./service.js";
@@ -296,7 +296,7 @@ carRoutes.post("/car/driver/online", async (c) => {
       args: parsed.data.vehicleId ? [user.sub, parsed.data.vehicleId] : [user.sub],
     });
     vehicleId = (assigned.rows[0]?.id as string | undefined) ?? null;
-    if (!vehicleId) return c.json({ error: "no_vehicle", message: "No approved vehicle has been assigned to you yet." }, 409);
+    if (!vehicleId) return c.json({ error: "no_vehicle", message: parsed.data.vehicleId ? "That car is no longer available to drive. Review your assignments in Driving and choose again." : "No approved vehicle has been assigned to you yet." }, 409);
   }
   await db.execute({
     sql: `INSERT INTO car_driver_state (driver_id, vehicle_id, online, lat, lng) VALUES (?, ?, ?, ?, ?)
@@ -733,30 +733,40 @@ async function withdrawable(userId: string, environment: string): Promise<{ bala
   const rentalEarned = (await hasTable("rentals"))
     ? Number(((await db.execute({ sql: "SELECT COALESCE(SUM(owner_amount), 0) AS total FROM rentals WHERE owner_id = ? AND status = 'completed' AND environment = ?", args: [userId, environment] })).rows[0] as Row)?.total ?? 0)
     : 0;
-  const withdrawn = Number(
+  const withdrawn = (await hasTable("car_withdrawals")) ? Number(
     ((await db.execute({
       sql: "SELECT COALESCE(SUM(amount), 0) AS total FROM car_withdrawals WHERE user_id = ? AND environment = ? AND status IN ('pending', 'successful')",
       args: [userId, environment],
     })).rows[0] as Row)?.total ?? 0,
-  );
+  ) : 0;
   return { balance, earned: earned + rentalEarned, withdrawn, available: Math.max(0, Math.min(balance, earned + rentalEarned - withdrawn)) };
+}
+
+async function carCashoutReady(): Promise<boolean> {
+  return (await hasTable("car_withdrawals")) && (await hasColumn("car_withdrawals", "wallet_source"))
+    && (await hasTable("provider_wallets")) && (await hasTable("provider_wallet_ledger"));
+}
+
+function isCarWalletRace(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("abort_atomic_write") || message.includes("bad JSON path");
 }
 
 carRoutes.get("/car/wallet", async (c) => {
   const user = c.get("user");
-  const [settings, environment, ready, walletSettings, personalWalletActive, transferSchemaReady, personalWalletActivationAvailable] = await Promise.all([
+  const [settings, environment, historyReady, walletSettings, personalWalletActive, transferSchemaReady, personalWalletActivationAvailable, cashoutReady] = await Promise.all([
     getCarSettings(), getPlatformEnvironment(), hasTable("car_withdrawals"), getWalletAccountSettings(),
-    personalWalletIsActive(user.sub), hasTable("provider_wallet_transfers"), hasTable("personal_wallets"),
+    personalWalletIsActive(user.sub), hasTable("provider_wallet_transfers"), hasTable("personal_wallets"), carCashoutReady(),
   ]);
   const figures = await withdrawable(user.sub, environment);
-  const history = ready
-    ? (await db.execute({ sql: "SELECT id, amount, status, msisdn, created_at FROM car_withdrawals WHERE user_id = ? AND environment = ? ORDER BY created_at DESC LIMIT 20", args: [user.sub, environment] })).rows
+  const history = historyReady
+    ? (await db.execute({ sql: "SELECT id, amount, status, msisdn, created_at FROM car_withdrawals WHERE user_id = ? AND environment = ? ORDER BY (status = 'pending') DESC, created_at DESC LIMIT 20", args: [user.sub, environment] })).rows
     : [];
   return c.json({
     walletType: "car_work",
     balance: figures.balance,
-    withdrawable: ready ? figures.available : 0,
-    withdrawalsEnabled: settings.withdrawalsEnabled && ready,
+    withdrawable: cashoutReady ? figures.available : 0,
+    withdrawalsEnabled: settings.withdrawalsEnabled && cashoutReady,
     personalWalletActive,
     personalWalletActivationAvailable,
     providerWalletTransfersEnabled: walletSettings.providerTransfersEnabled && transferSchemaReady,
@@ -765,21 +775,27 @@ carRoutes.get("/car/wallet", async (c) => {
   });
 });
 
-const withdrawSchema = z.object({ amount: z.number().int().positive(), mobileNumberId: z.string().optional() });
+const withdrawSchema = z.object({ amount: z.number().int().positive(), mobileNumberId: z.string().optional(), idempotencyKey: z.string().uuid().optional() });
 
 carRoutes.post("/car/wallet/withdraw", async (c) => {
   const user = c.get("user");
   const parsed = withdrawSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const environment = await getPlatformEnvironment();
+  if (!(await carCashoutReady())) return c.json({ error: "withdrawals_unavailable", message: "Cash-out isn't ready yet." }, 503);
+  const withdrawalId = parsed.data.idempotencyKey
+    ? `cwd_${await hashKey(JSON.stringify([user.sub, environment, parsed.data.idempotencyKey]))}`
+    : newId("cwd");
+  const read = () => db.execute({ sql: "SELECT id, amount, status FROM car_withdrawals WHERE id=? AND user_id=? AND environment=?", args: [withdrawalId, user.sub, environment] }).then((r) => r.rows[0] as Row | undefined);
+  const prior = await read();
+  if (prior) return c.json({ withdrawalId, amount: Number(prior.amount), status: String(prior.status) }, 201);
   const settings = await getCarSettings();
   if (!settings.withdrawalsEnabled) return c.json({ error: "withdrawals_off", message: "Cash-out isn't open yet." }, 403);
-  if (!(await hasTable("car_withdrawals"))) return c.json({ error: "withdrawals_unavailable", message: "Cash-out isn't ready yet." }, 503);
 
   const { amount } = parsed.data;
   if (amount < settings.withdrawalMinAmount) {
     return c.json({ error: "below_minimum", message: `The smallest withdrawal is UGX ${settings.withdrawalMinAmount.toLocaleString("en-UG")}.` }, 400);
   }
-  const environment = await getPlatformEnvironment();
   const figures = await withdrawable(user.sub, environment);
   if (amount > figures.available) {
     return c.json({ error: "amount_too_high", message: `You can withdraw up to UGX ${figures.available.toLocaleString("en-UG")} of your ride earnings.` }, 409);
@@ -798,64 +814,110 @@ carRoutes.post("/car/wallet/withdraw", async (c) => {
   const numberBlocked = await withdrawalNumberBlocked(user.sub, msisdn);
   if (numberBlocked) return c.json(numberBlocked, 409);
 
-  // Debit first (atomic: refuses if the balance dropped meanwhile), then pay out, and give the money back if the payout can't start.
-  const withdrawalId = newId("cwd");
-  const providerWalletReady = await hasTable("provider_wallets");
-  const debited = await debitProviderWorkWallet({
+  let dispatch: Awaited<ReturnType<typeof prepareWalletDispatch>>;
+  try {
+    dispatch = await prepareWalletDispatch("disbursement", { referenceId: withdrawalId, msisdn, amount, forceMock: environment === "sandbox" }, "Peebee Car earnings withdrawal");
+  } catch (err) {
+    // Preparation only resolves the adapter and reference; no request or debit has occurred.
+    if (err instanceof UnsupportedNetworkError) return c.json({ error: "unsupported_network", message: err.message }, 400);
+    return c.json({ error: "withdrawal_request_failed", message: "Cash-out isn't available just now. No money was taken." }, 502);
+  }
+
+  const debit = await providerWalletDebitStatements({
     providerType: "car", providerId: user.sub, amount, environment, kind: "withdrawal",
     referenceType: "car_withdrawal", referenceId: withdrawalId, idempotencyKey: `car-withdrawal:${withdrawalId}`,
-    legacyUserId: user.sub, actorId: user.sub, note: "Withdrawal to mobile money",
+    actorId: user.sub, note: "Withdrawal to mobile money",
   });
-  if (debited === null) return c.json({ error: "balance_changed", message: "Your balance just changed — reopen and try again." }, 409);
-
-  let initiated;
+  if (!debit) return c.json({ error: "withdrawals_unavailable", message: "Cash-out isn't ready yet." }, 503);
   try {
-    initiated = await initiateDisbursement({ referenceId: withdrawalId, msisdn, amount, forceMock: environment === "sandbox" });
-  } catch (err) {
-    if (providerWalletReady) {
-      await creditProviderWorkWallet({ providerType: "car", providerId: user.sub, amount, environment, kind: "withdrawal_return", referenceType: "car_withdrawal", referenceId: withdrawalId, idempotencyKey: `car-withdrawal-return:${withdrawalId}`, actorId: user.sub, note: "Withdrawal could not start — returned" });
-    } else {
-      await creditWallet(user.sub, amount, { type: "adjustment", environment, actorId: user.sub, note: "Withdrawal could not start — returned" });
-    }
-    if (err instanceof UnsupportedNetworkError) return c.json({ error: "unsupported_network", message: err.message }, 400);
-    console.error("Car withdrawal request failed:", err);
-    return c.json({ error: "withdrawal_request_failed", message: "Couldn't reach mobile money. Please try again." }, 502);
+    await executeBatch([
+      {
+        sql: `INSERT INTO car_withdrawals (id,user_id,amount,provider,provider_ref,msisdn,network,status,environment,wallet_source)
+              SELECT ?, ?, ?, ?, ?, ?, ?, 'pending', ?, 'provider_work'
+              WHERE NOT EXISTS (SELECT 1 FROM car_withdrawals WHERE user_id=? AND environment=? AND status='pending')`,
+        args: [withdrawalId, user.sub, amount, dispatch.provider, dispatch.providerRef, msisdn, dispatch.network, environment, user.sub, environment],
+      },
+      requireChangedRow,
+      ...debit,
+    ]);
+  } catch (error) {
+    const existing = await read();
+    if (existing) return c.json({ withdrawalId, amount: Number(existing.amount), status: String(existing.status) }, 201);
+    if (!isCarWalletRace(error)) throw error;
+    const pending = await db.execute({ sql: "SELECT id FROM car_withdrawals WHERE user_id=? AND environment=? AND status='pending' LIMIT 1", args: [user.sub, environment] });
+    return pending.rows.length
+      ? c.json({ error: "withdrawal_pending", message: "Your earlier withdrawal is still being confirmed. Check its status before starting another." }, 409)
+      : c.json({ error: "balance_changed", message: "Your balance just changed — reopen and try again." }, 409);
   }
-  const hasWalletSource = await hasColumn("car_withdrawals", "wallet_source");
-  await db.execute({
-    sql: `INSERT INTO car_withdrawals (id, user_id, amount, provider, provider_ref, msisdn, network, status, environment${hasWalletSource ? ", wallet_source" : ""})
-          VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?${hasWalletSource ? ", ?" : ""})`,
-    args: [withdrawalId, user.sub, amount, initiated.provider, initiated.providerRef, msisdn, initiated.network, environment,
-      ...(hasWalletSource ? [providerWalletReady ? "provider_work" : "legacy_personal"] : [])],
-  });
+
+  try {
+    const initiated = await dispatch.start();
+    await db.execute({
+      sql: "UPDATE car_withdrawals SET provider_ref=?, updated_at=datetime('now') WHERE id=? AND status='pending'",
+      args: [initiated.providerRef, withdrawalId],
+    });
+  } catch {
+    // Acceptance is uncertain. Keep the original receipt/funds under reconciliation;
+    // automatically refunding or sending again could pay twice.
+    console.warn("Car payout awaiting confirmation", { withdrawalId, provider: dispatch.provider });
+  }
   return c.json({ withdrawalId, amount, status: "pending" }, 201);
 });
 
-/** Polled by the app until the payout settles; a failed payout returns the money to the wallet. */
+/** Commit a confirmed failure and its exact wallet return together. */
+async function settleCarWithdrawal(row: Row, status: "successful" | "failed"): Promise<void> {
+  const id = String(row.id);
+  const userId = String(row.user_id);
+  const environment = row.environment === "sandbox" ? "sandbox" : "live";
+  const amount = Number(row.amount);
+  const note = "Withdrawal failed — returned";
+  let credit: DbStatement[] = [];
+  if (status === "failed") {
+    if (row.wallet_source === "provider_work") {
+      const statements = await providerWalletCreditStatements({ providerType: "car", providerId: userId, amount, environment,
+        kind: "withdrawal_return", referenceType: "car_withdrawal", referenceId: id, idempotencyKey: `car-withdrawal-return:${id}`,
+        actorId: userId, note });
+      if (!statements) throw new Error("Car work wallet unavailable for pending return");
+      credit = statements;
+    } else {
+      // Existing pre-0176 receipts must be returned to the wallet originally used.
+      const col = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+      credit = [
+        { sql: `UPDATE users SET ${col} = ${col} + ?, updated_at=datetime('now') WHERE id=?`, args: [amount, userId] },
+        requireChangedRow,
+        { sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, note, environment)
+                 SELECT ?, id, 'adjustment', ?, ${col}, ?, ? FROM users WHERE id=?`, args: [newId("wl"), amount, note, environment, userId] },
+      ];
+    }
+  }
+  try {
+    await executeBatch([
+      { sql: "UPDATE car_withdrawals SET status=?, updated_at=datetime('now') WHERE id=? AND status='pending'", args: [status, id] },
+      requireChangedRow,
+      ...credit,
+    ]);
+  } catch (error) {
+    if (!isCarWalletRace(error)) throw error;
+  }
+}
+
 carRoutes.get("/car/wallet/withdrawals/:id/refresh", async (c) => {
   const id = c.req.param("id") as string;
   const user = c.get("user");
-  const row = (await db.execute({ sql: "SELECT * FROM car_withdrawals WHERE id = ? AND user_id = ?", args: [id, user.sub] })).rows[0] as Row | undefined;
+  const environment = await getPlatformEnvironment();
+  const read = () => db.execute({ sql: "SELECT * FROM car_withdrawals WHERE id=? AND user_id=? AND environment=?", args: [id, user.sub, environment] }).then((r) => r.rows[0] as Row | undefined);
+  const row = await read();
   if (!row) return c.json({ error: "not_found" }, 404);
   if (row.status !== "pending") return c.json({ withdrawal: row });
   try {
-    const status = await checkPaymentStatus({ provider: String(row.provider), provider_ref: row.provider_ref as string | null, created_at: String(row.created_at), type: "disbursement", expectedAmount: Number(row.amount), expectedCurrency: "UGX" });
-    if (status === "successful" || status === "failed") {
-      // Only the request that flips pending -> final may refund, so a double poll can't pay twice.
-      const flipped = await db.execute({ sql: "UPDATE car_withdrawals SET status = ?, updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [status, id] });
-      if (status === "failed" && flipped.rowsAffected > 0) {
-        const withdrawalEnvironment = row.environment === "sandbox" ? "sandbox" : "live";
-        if (row.wallet_source === "provider_work") {
-          await creditProviderWorkWallet({ providerType: "car", providerId: user.sub, amount: Number(row.amount), environment: withdrawalEnvironment, kind: "withdrawal_return", referenceType: "car_withdrawal", referenceId: id, idempotencyKey: `car-withdrawal-return:${id}`, actorId: user.sub, note: "Withdrawal failed — returned" });
-        } else {
-          await creditWallet(user.sub, Number(row.amount), { type: "adjustment", environment: withdrawalEnvironment, actorId: user.sub, note: "Withdrawal failed — returned" });
-        }
-      }
-    }
-    return c.json({ withdrawal: (await db.execute({ sql: "SELECT * FROM car_withdrawals WHERE id = ?", args: [id] })).rows[0] });
-  } catch (err) {
-    console.error("Car withdrawal status check failed:", err);
-    return c.json({ error: "status_check_failed", message: "Couldn't check the payout just now. Please try again." }, 502);
+    const status = await checkPaymentStatus({
+      provider: String(row.provider), provider_ref: row.provider_ref as string | null, created_at: String(row.created_at),
+      type: "disbursement", expectedAmount: Number(row.amount), expectedCurrency: "UGX", walletExternalReference: id,
+    });
+    if (status === "successful" || status === "failed") await settleCarWithdrawal(row, status);
+    return c.json({ withdrawal: await read() });
+  } catch {
+    return c.json({ error: "status_check_failed", message: "Couldn't check the payout just now. Your original withdrawal is still pending." }, 502);
   }
 });
 
