@@ -34,7 +34,7 @@ function statusPillClass(status: string) {
   return "sp-pill sp-pill--gold";
 }
 
-export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean }) {
+export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean }) {
   const [rows, set] = useState<Reservation[]>([]);
   const [msg, show] = useState("");
   const [filter, setFilter] = useState<"all" | "active" | "pending" | "owner">("all");
@@ -58,7 +58,7 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
     void load();
   }, []);
 
-  const clusterRows = rows.filter((r) => r.cluster === cluster);
+  const clusterRows = rows.filter((r) => !cluster || r.cluster === cluster);
   const visibleRows = clusterRows.filter((r) => {
     if (filter === "active") return r.status === "confirmed";
     if (filter === "pending") return r.status === "requested" || r.status === "accepted";
@@ -99,7 +99,7 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
           (r) =>
             r.role === "owner" &&
             r.status === "confirmed" &&
-            r.cluster === cluster &&
+            (!cluster || r.cluster === cluster) &&
             r.detail.currency === currency,
         );
         if (!owned.length) return null;
@@ -192,7 +192,7 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
           const client = r.role === "customer";
           const manager = r.role === "manager";
           const paid = r.status === "confirmed";
-          const storage = cluster === "storage";
+          const storage = r.cluster === "storage";
           const intake = r.events.find((e) => e.kind === "intake");
           const receiptOpen = Boolean(openReceipts[r.id]);
 
@@ -228,6 +228,7 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
                 <div className="flex flex-wrap gap-1.5">
                   <span className={`${statusPillClass(r.status)} capitalize`}>{r.status}</span>
                   <span className="sp-pill sp-pill--muted capitalize">{r.role}</span>
+                  {!cluster && <span className="sp-pill sp-pill--muted capitalize">{r.cluster}</span>}
                 </div>
               </div>
 
@@ -289,7 +290,7 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
                       </div>
                     ))}
 
-                  {!paid && cluster !== "stay" && (
+                  {!paid && r.cluster !== "stay" && (
                     <button type="button" className="ph-secondary" onClick={() => void act("cancel")}>
                       Cancel
                     </button>
@@ -457,7 +458,7 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
                     </form>
                   )}
 
-                  {paid && client && cluster !== "stay" && r.detail.kind !== "viewing" && (
+                  {paid && client && r.cluster !== "stay" && r.detail.kind !== "viewing" && (
                     <form
                       className="sp-divider sp-stack-sm pt-3"
                       onSubmit={(e) => {
@@ -474,7 +475,7 @@ export function Reservations({ cluster, low }: { cluster: Cluster; low: boolean 
                   )}
 
                   {paid &&
-                    cluster !== "offices" &&
+                    r.cluster !== "offices" &&
                     r.detail.kind !== "viewing" &&
                     (!intake || intake.confirmed_at) &&
                     !r.events.some((e) => e.kind === "release") && (

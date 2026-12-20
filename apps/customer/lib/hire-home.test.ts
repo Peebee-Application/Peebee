@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HIRE_CATEGORIES, hireCategoryKeywords, searchHireRoles, type TalentWorker } from "@peebee/shared";
-import { applyFilters, defaultPlan, durationLabel, mediaSrc, periodLabel, rateDetail, matchesText, hireProgress, matchesKind, NO_FILTERS, parsePlan, planEnd, planPill, planQuery, planSentence, rateParts, startDays, workerHref } from "./hire-home";
+import { applyFilters, dayKey, defaultPlan, durationLabel, mediaSrc, periodLabel, rateDetail, matchesText, hireProgress, matchesKind, NO_FILTERS, parsePlan, planEnd, planPill, planQuery, planSentence, rateParts, startDays, workerHref } from "./hire-home";
 
 const worker = (over: Partial<TalentWorker> = {}): TalentWorker => ({
   id: "w1", name: "Grace N.", headline: "Housekeeper and cook", bio: "", skills: ["cleaning"], languages: [], categories: ["Home help"], area: null, remote: false, radiusKm: 10,
@@ -67,12 +67,12 @@ test("rate shows two short lines", () => {
 
 test("progress runs to the end date, else shows how much is paid", () => {
   const c = { priceUgx: 1_000_000, paidToWorkerUgx: 250_000 };
-  const p = hireProgress(c, { startsAt: new Date("2026-12-01T00:00:00Z"), deadline: new Date("2026-12-31T00:00:00Z") }, new Date("2026-12-13T12:00:00Z"));
+  const p = hireProgress(c, { startsAt: new Date("2026-12-01T00:00:00Z"), plannedEnd: new Date("2026-12-31T00:00:00Z") }, new Date("2026-12-13T12:00:00Z"));
   assert.equal(p.label, "Week 2 of 5");
   assert.equal(p.pct, 42);
   assert.equal(p.ends, "Ends 31 Dec");
   assert.deepEqual(hireProgress(c, null, new Date()), { pct: 25, label: "25% paid", ends: null });
-  const short = hireProgress(c, { startsAt: new Date("2026-12-01T00:00:00Z"), deadline: new Date("2026-12-15T00:00:00Z") }, new Date("2026-12-04T06:00:00Z"));
+  const short = hireProgress(c, { startsAt: new Date("2026-12-01T00:00:00Z"), plannedEnd: new Date("2026-12-15T00:00:00Z") }, new Date("2026-12-04T06:00:00Z"));
   assert.equal(short.label, "Day 4 of 14");
 });
 
@@ -88,4 +88,12 @@ test("profile helpers: the rate on the Hire button, media addresses and dates", 
   assert.equal(durationLabel(24), "0:24");
   assert.equal(durationLabel(null), "");
   assert.equal(periodLabel("2022-01", null, true), "Jan 2022 – now");
+});
+
+test("Kampala hire dates stay literal and an unknown distance cannot meet a maximum", () => {
+  assert.equal(parsePlan("start=2031-02-31&days=1"), null);
+  assert.equal(dayKey(planEnd({ start: "2030-12-31", days: 90 })), "2031-03-30");
+  assert.equal(dayKey(planEnd({ start: "2030-12-31", days: 1 })), "2030-12-31");
+  assert.equal(dayKey(new Date("2030-12-30T21:01:00Z")), "2030-12-31");
+  assert.deepEqual(applyFilters([worker({ distanceKm: null })], { ...NO_FILTERS, maxKm: 5 }), []);
 });

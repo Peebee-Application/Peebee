@@ -18,10 +18,10 @@ import { clientIp, consume, tooManyRequests } from "../lib/ratelimit.js";
 import { hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment, getWalletAccountSettings, type PlatformEnvironment } from "../lib/settings.js";
 import { getCreditConfig } from "../offers/config.js";
-import { checkPaymentStatus, initiateDisbursement, paymentProviderErrorResponse, paymentProviderHttpStatus, UnsupportedNetworkError } from "../payments/service.js";
+import { checkPaymentStatus, prepareWalletDispatch, paymentProviderErrorResponse, paymentProviderHttpStatus, UnsupportedNetworkError } from "../payments/service.js";
 import { frozenBody, walletIsFrozen } from "./freeze.js";
-import { creditWallet } from "./service.js";
 import { requireActivePersonalWallet } from "./personal-wallet.js";
+import { walletMovementId } from "./movement-attempt.js";
 
 type Row = Record<string, unknown>;
 
@@ -78,7 +78,7 @@ customerWithdrawalRoutes.get("/wallet/withdrawals", requireAuth, requireRole("cu
   return c.json({ ...allowance, minAmount: cfg.withdrawal.minAmount, withdrawals: list.rows });
 });
 
-const withdrawSchema = z.object({ amount: z.number().int().positive().max(100_000_000), msisdn: z.string().trim().min(6).max(20) });
+const withdrawSchema = z.object({ amount: z.number().int().positive().max(100_000_000), msisdn: z.string().trim().min(6).max(20), attemptKey: z.string().trim().min(8).max(80).optional() });
 
 customerWithdrawalRoutes.post("/wallet/withdraw", requireAuth, requireRole("customer"), requireActivePersonalWallet, async (c) => {
   const user = c.get("user");
@@ -86,6 +86,21 @@ customerWithdrawalRoutes.post("/wallet/withdraw", requireAuth, requireRole("cust
   const parsed = withdrawSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   const env = await getPlatformEnvironment();
+  const { amount, msisdn, attemptKey } = parsed.data;
+  const id = await walletMovementId("cwd", user.sub, env, attemptKey);
+  const current = async () => (await db.execute({
+    sql: `SELECT id, status, amount, msisdn FROM customer_withdrawals WHERE user_id = ? AND environment = ?
+          AND (id = ? OR (amount = ? AND msisdn = ? AND status IN ('review', 'pending')))
+          ORDER BY id = ? DESC, created_at ASC LIMIT 1`,
+    args: [user.sub, env, id, amount, msisdn, id],
+  })).rows[0] as Row | undefined;
+  const replay = (row: Row) => (
+    Number(row.amount) === amount && row.msisdn === msisdn
+      ? c.json({ id: row.id, status: row.status, replay: true }, row.status === "pending" || row.status === "review" ? 202 : 200)
+      : c.json({ error: "idempotency_key_reused", message: "This withdrawal attempt is already used for another amount or number." }, 409)
+  );
+  const existing = await current();
+  if (existing) return replay(existing);
   const [cfg, accountSettings] = await Promise.all([getCreditConfig(), getWalletAccountSettings()]);
   const w = cfg.withdrawal;
   if (!cfg.enabled || !w.enabled) return c.json({ error: "not_available", message: "Cashing out isn't available. Your wallet balance can be spent on Peebee." }, 403);
@@ -95,7 +110,6 @@ customerWithdrawalRoutes.post("/wallet/withdraw", requireAuth, requireRole("cust
   if (!quota.allowed) return tooManyRequests(c, quota, "Too many withdrawal requests just now. Please try again later.");
 
   const allowance = await withdrawalAllowance(user.sub, env);
-  const { amount, msisdn } = parsed.data;
   if (amount < w.minAmount) return c.json({ error: "below_minimum", message: `The smallest withdrawal is UGX ${w.minAmount.toLocaleString("en-UG")}.` }, 409);
   if (amount > allowance.allowed) {
     const why = allowance.locked > 0 && allowance.cash - allowance.locked < amount
@@ -116,13 +130,22 @@ customerWithdrawalRoutes.post("/wallet/withdraw", requireAuth, requireRole("cust
 
   if (await walletIsFrozen(user.sub)) return c.json(frozenBody(), 409);
   const col = colFor(env);
-  const id = newId("cwd");
+  let dispatch: Awaited<ReturnType<typeof prepareWalletDispatch>> | undefined;
+  if (!review) {
+    try {
+      dispatch = await prepareWalletDispatch("disbursement", { referenceId: id, msisdn, amount, forceMock: env === "sandbox" });
+    } catch (err) {
+      if (err instanceof UnsupportedNetworkError) return c.json({ error: "unsupported_network", message: err.message }, 400);
+      return c.json(paymentProviderErrorResponse(err, "Couldn't prepare the withdrawal. Your balance has not changed."), paymentProviderHttpStatus(err));
+    }
+  }
   const note = review ? "Withdrawal (awaiting review)" : "Withdrawal to mobile money";
   // Atomically debit the balance, re-check deposit lock / daily limit / max share,
   // log the wallet ledger entry, and insert customer_withdrawals in one batch so
   // concurrent requests cannot bypass lockDays, dailyLimit, or maxSharePercent.
-  const limitClauses: string[] = [`${col} >= ?`, `${col} - ? >= ?`];
-  const limitArgs: unknown[] = [amount, amount, allowance.locked];
+  const limitClauses: string[] = [`${col} >= ?`, `${col} - ? >= ?`,
+    "NOT EXISTS (SELECT 1 FROM customer_withdrawals WHERE user_id = ? AND environment = ? AND amount = ? AND msisdn = ? AND status IN ('review', 'pending'))"];
+  const limitArgs: unknown[] = [amount, amount, allowance.locked, user.sub, env, amount, msisdn];
   if (w.dailyLimit > 0) {
     limitClauses.push(
       `(SELECT COALESCE(SUM(amount), 0) FROM customer_withdrawals WHERE user_id = ? AND environment = ? AND status IN ('review', 'pending', 'successful') AND created_at >= datetime('now', 'start of day')) + ? <= ?`,
@@ -146,11 +169,13 @@ customerWithdrawalRoutes.post("/wallet/withdraw", requireAuth, requireRole("cust
         args: [newId("wl"), -amount, note, env, user.sub],
       },
       {
-        sql: `INSERT INTO customer_withdrawals (id, user_id, amount, msisdn, status, review_reason, environment) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        args: [id, user.sub, amount, msisdn, review ? "review" : "pending", review ? `Bonus received in the last ${w.reviewIfWithinDays} days` : null, env],
+        sql: `INSERT INTO customer_withdrawals (id, user_id, amount, msisdn, status, review_reason, environment, provider, provider_ref, network) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [id, user.sub, amount, msisdn, review ? "review" : "pending", review ? `Bonus received in the last ${w.reviewIfWithinDays} days` : null, env, dispatch?.provider ?? null, dispatch?.providerRef ?? null, dispatch?.network ?? null],
       },
     ]);
   } catch {
+    const raced = await current();
+    if (raced) return replay(raced);
     if (await walletIsFrozen(user.sub)) return c.json(frozenBody(), 409);
     const fresh = await withdrawalAllowance(user.sub, env);
     if (amount > fresh.allowed) {
@@ -160,16 +185,17 @@ customerWithdrawalRoutes.post("/wallet/withdraw", requireAuth, requireRole("cust
   }
   const balance = Number(((await db.execute({ sql: `SELECT ${col} AS b FROM users WHERE id = ?`, args: [user.sub] })).rows[0] as Row | undefined)?.b ?? 0);
   if (review) return c.json({ id, status: "review", message: "Your withdrawal is being checked. It usually takes a short while.", balance }, 202);
-  return disburse(c, id, user.sub, amount, msisdn, env, balance);
+  return disburse(c, id, env, balance, dispatch!);
 });
 
-async function failAndRefundWithdrawal(id: string, userId: string, amount: number, env: PlatformEnvironment, note: string): Promise<boolean> {
+async function failAndRefundWithdrawal(id: string, userId: string, amount: number, env: PlatformEnvironment, note: string, reviewedBy?: string): Promise<boolean> {
   const col = colFor(env);
   try {
     await executeBatch([
       {
-        sql: "UPDATE customer_withdrawals SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'",
-        args: [id],
+        sql: `UPDATE customer_withdrawals SET status = ?, reviewed_by = COALESCE(?, reviewed_by), updated_at = datetime('now')
+              WHERE id = ? AND user_id = ? AND environment = ? AND status = ?`,
+        args: [reviewedBy ? "rejected" : "failed", reviewedBy ?? null, id, userId, env, reviewedBy ? "review" : "pending"],
       },
       requireChangedRow,
       {
@@ -190,51 +216,56 @@ async function failAndRefundWithdrawal(id: string, userId: string, amount: numbe
   }
 }
 
-async function disburse(c: { json: (b: unknown, s?: 200 | 202 | 400 | 409 | 422 | 502) => Response }, id: string, userId: string, amount: number, msisdn: string, env: PlatformEnvironment, balance: number) {
-  let initiated: Awaited<ReturnType<typeof initiateDisbursement>>;
+async function disburse(c: { json: (b: unknown, s?: 202) => Response }, id: string, env: PlatformEnvironment, balance: number, dispatch: Awaited<ReturnType<typeof prepareWalletDispatch>>) {
   try {
-    initiated = await initiateDisbursement({ referenceId: id, msisdn, amount, forceMock: env === "sandbox" });
-  } catch (err) {
-    // The provider refused before taking the money: atomically mark failed and refund once.
-    await failAndRefundWithdrawal(id, userId, amount, env, "Withdrawal could not be sent");
-    if (err instanceof UnsupportedNetworkError) return c.json({ error: "unsupported_network", message: err.message }, 400);
-    console.error("Customer withdrawal failed to start:", err);
-    return c.json(paymentProviderErrorResponse(err, "Couldn't reach mobile money just now. Please try again."), paymentProviderHttpStatus(err));
-  }
-  // Disbursement was already accepted by the provider; never refund if saving provider_ref fails.
-  try {
-    await db.execute({
-      sql: "UPDATE customer_withdrawals SET provider = ?, provider_ref = ?, network = ?, updated_at = datetime('now') WHERE id = ?",
-      args: [initiated.provider, initiated.providerRef, initiated.network, id],
-    });
-  } catch (err) {
-    console.error("Customer withdrawal dispatched but failed to persist provider_ref:", id, initiated.providerRef, err);
+    const initiated = await dispatch.start();
+    if (initiated.providerRef) {
+      await db.execute({
+        sql: "UPDATE customer_withdrawals SET provider_ref = ?, updated_at = datetime('now') WHERE id = ? AND environment = ? AND provider = ? AND status = 'pending'",
+        args: [initiated.providerRef, id, env, dispatch.provider],
+      });
+    }
+  } catch {
+    // The provider call may have happened even when the transport or final local write failed.
+    // Keep the debit and the pre-saved lookup reference; only verified terminal failure refunds.
+    console.warn("Customer withdrawal awaiting provider reconciliation:", id, dispatch.provider);
   }
   return c.json({ id, status: "pending", balance }, 202);
 }
 
 customerWithdrawalRoutes.get("/wallet/withdrawals/:id/refresh", requireAuth, requireRole("customer"), requireActivePersonalWallet, async (c) => {
   const user = c.get("user");
-  const row = (await db.execute({ sql: "SELECT * FROM customer_withdrawals WHERE id = ? AND user_id = ?", args: [c.req.param("id") as string, user.sub] })).rows[0] as Row | undefined;
+  const row = (await db.execute({ sql: "SELECT * FROM customer_withdrawals WHERE id = ? AND user_id = ? AND environment = ?", args: [c.req.param("id") as string, user.sub, await getPlatformEnvironment()] })).rows[0] as Row | undefined;
   if (!row) return c.json({ error: "not_found" }, 404);
-  return c.json({ withdrawal: await settleWithdrawalStatus(row) });
+  const settled = await settleWithdrawalStatus(row);
+  return c.json({ withdrawal: { id: settled.id, amount: settled.amount, status: settled.status, created_at: settled.created_at } });
 });
 
 /** Looks at the provider and finishes a pending withdrawal: success is final, failure atomically puts the money back once. */
 export async function settleWithdrawalStatus(row: Row): Promise<Row> {
-  if (row.status !== "pending" || !row.provider_ref) return row;
-  const status = await checkPaymentStatus({ provider: String(row.provider), provider_ref: String(row.provider_ref), created_at: String(row.created_at), type: "disbursement", expectedAmount: Number(row.amount), expectedCurrency: "UGX" });
+  if (row.status !== "pending" || !row.provider || (row.environment === "sandbox" && !String(row.provider).endsWith("_mock"))) return row;
+  const status = await checkPaymentStatus({
+    provider: String(row.provider), provider_ref: typeof row.provider_ref === "string" ? row.provider_ref : null,
+    walletExternalReference: String(row.id), created_at: String(row.created_at), type: "disbursement",
+    expectedAmount: Number(row.amount), expectedCurrency: "UGX",
+  }).catch(() => "unknown" as const);
   if (status !== "successful" && status !== "failed") {
     await db.execute({ sql: "UPDATE customer_withdrawals SET updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [String(row.id)] });
     return row;
   }
   if (status === "failed") {
     const env: PlatformEnvironment = row.environment === "sandbox" ? "sandbox" : "live";
-    await failAndRefundWithdrawal(String(row.id), String(row.user_id), Number(row.amount), env, "Withdrawal failed — returned to your wallet");
-    return { ...row, status: "failed" };
+    const changed = await failAndRefundWithdrawal(String(row.id), String(row.user_id), Number(row.amount), env, "Withdrawal failed — returned to your wallet");
+    if (changed) return { ...row, status: "failed" };
+  } else {
+    const changed = await db.execute({
+      sql: "UPDATE customer_withdrawals SET status = 'successful', updated_at = datetime('now') WHERE id = ? AND environment = ? AND status = 'pending'",
+      args: [String(row.id), String(row.environment)],
+    });
+    if (changed.rowsAffected) return { ...row, status: "successful" };
   }
-  await db.execute({ sql: "UPDATE customer_withdrawals SET status = 'successful', updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [String(row.id)] });
-  return { ...row, status: "successful" };
+  const latest = await db.execute({ sql: "SELECT status FROM customer_withdrawals WHERE id = ? AND environment = ?", args: [String(row.id), String(row.environment)] });
+  return { ...row, status: latest.rows[0]?.status ?? row.status };
 }
 
 /** Background sweep for pending customer withdrawals so failed disbursements automatically refund even if the user closed the app. */
@@ -243,7 +274,7 @@ export async function sweepPendingCustomerWithdrawals(limit = 50): Promise<{ che
   if (!(await hasTable("customer_withdrawals"))) return out;
   const due = await db.execute({
     sql: `SELECT * FROM customer_withdrawals
-          WHERE status = 'pending' AND provider_ref IS NOT NULL
+          WHERE status = 'pending' AND (provider_ref IS NOT NULL OR provider = 'yo')
             AND created_at <= datetime('now', '-1 minutes')
             AND (created_at > datetime('now', '-60 minutes')
                  OR (created_at > datetime('now', '-1 days') AND updated_at <= datetime('now', '-10 minutes'))
@@ -270,16 +301,16 @@ export async function sweepPendingCustomerWithdrawals(limit = 50): Promise<{ che
 }
 
 /** Settle a pending customer withdrawal referenced by a payment provider webhook. */
-export async function settleCustomerWithdrawalByReference(reference: string): Promise<boolean> {
-  if (!(await hasTable("customer_withdrawals"))) return false;
+export async function settleCustomerWithdrawalByReference(reference: string, provider: string): Promise<{ matched: boolean; settled: boolean }> {
+  if (!(await hasTable("customer_withdrawals"))) return { matched: false, settled: false };
   const res = await db.execute({
-    sql: "SELECT * FROM customer_withdrawals WHERE id = ? OR provider_ref = ? LIMIT 1",
-    args: [reference, reference],
+    sql: "SELECT * FROM customer_withdrawals WHERE (id = ? OR provider_ref = ?) AND (provider = ? OR (provider IS NULL AND id = ?)) AND environment = 'live' LIMIT 1",
+    args: [reference, reference, provider, reference],
   }).catch(() => null);
   const row = res?.rows[0] as Row | undefined;
-  if (!row) return false;
-  await settleWithdrawalStatus(row);
-  return true;
+  if (!row) return { matched: false, settled: false };
+  const settled = await settleWithdrawalStatus(row);
+  return { matched: true, settled: settled.status === "successful" || settled.status === "failed" };
 }
 
 // --- admin review ----------------------------------------------------------------------------
@@ -308,20 +339,41 @@ customerWithdrawalAdminRoutes.get("/admin/wallet-withdrawals", async (c) => {
 customerWithdrawalAdminRoutes.post("/admin/wallet-withdrawals/:id/approve", async (c) => {
   const row = (await db.execute({ sql: "SELECT * FROM customer_withdrawals WHERE id = ? AND status = 'review'", args: [c.req.param("id") as string] })).rows[0] as Row | undefined;
   if (!row) return c.json({ error: "not_found" }, 404);
-  const claimed = await db.execute({ sql: "UPDATE customer_withdrawals SET status = 'pending', reviewed_by = ?, updated_at = datetime('now') WHERE id = ? AND status = 'review'", args: [c.get("user").sub, String(row.id)] });
-  if (!claimed.rowsAffected) return c.json({ error: "already_handled" }, 409);
-  await logActivity({ actor: c.get("user"), action: "wallet.withdrawal.approve", summary: `Approved a customer withdrawal of UGX ${Number(row.amount).toLocaleString("en-UG")}`, entityType: "customer_withdrawal", entityId: String(row.id), ip: clientIp(c) });
   const env: PlatformEnvironment = row.environment === "sandbox" ? "sandbox" : "live";
+  let dispatch: Awaited<ReturnType<typeof prepareWalletDispatch>>;
+  try {
+    dispatch = await prepareWalletDispatch("disbursement", { referenceId: String(row.id), amount: Number(row.amount), msisdn: String(row.msisdn), forceMock: env === "sandbox" });
+  } catch (err) {
+    if (err instanceof UnsupportedNetworkError) return c.json({ error: "unsupported_network", message: err.message }, 400);
+    return c.json(paymentProviderErrorResponse(err, "Couldn't prepare the withdrawal; it remains in review."), paymentProviderHttpStatus(err));
+  }
+  const claimed = await db.execute({
+    sql: "UPDATE customer_withdrawals SET status = 'pending', reviewed_by = ?, provider = ?, provider_ref = ?, network = ?, updated_at = datetime('now') WHERE id = ? AND environment = ? AND status = 'review'",
+    args: [c.get("user").sub, dispatch.provider, dispatch.providerRef, dispatch.network, String(row.id), env],
+  });
+  if (!claimed.rowsAffected) return c.json({ error: "already_handled" }, 409);
+  await logActivity({ actor: c.get("user"), action: "wallet.withdrawal.approve", summary: `Approved a customer withdrawal of UGX ${Number(row.amount).toLocaleString("en-UG")}`, entityType: "customer_withdrawal", entityId: String(row.id), ip: clientIp(c) }).catch(() => {});
   const bal = Number(((await db.execute({ sql: `SELECT ${colFor(env)} AS b FROM users WHERE id = ?`, args: [String(row.user_id)] })).rows[0] as Row | undefined)?.b ?? 0);
-  return disburse(c, String(row.id), String(row.user_id), Number(row.amount), String(row.msisdn), env, bal);
+  return disburse(c, String(row.id), env, bal, dispatch);
+});
+
+customerWithdrawalAdminRoutes.post("/admin/wallet-withdrawals/:id/refresh", async (c) => {
+  if (!(await hasTable("customer_withdrawals"))) return c.json({ error: "migration_pending" }, 503);
+  const row = (await db.execute({
+    sql: "SELECT * FROM customer_withdrawals WHERE id = ?",
+    args: [c.req.param("id") as string],
+  })).rows[0] as Row | undefined;
+  if (!row) return c.json({ error: "not_found" }, 404);
+  const settled = await settleWithdrawalStatus(row);
+  return c.json({ id: settled.id, status: settled.status, needsManualReview: settled.status === "pending" && !settled.provider_ref && settled.provider !== "yo" });
 });
 
 customerWithdrawalAdminRoutes.post("/admin/wallet-withdrawals/:id/reject", async (c) => {
   const row = (await db.execute({ sql: "SELECT * FROM customer_withdrawals WHERE id = ? AND status = 'review'", args: [c.req.param("id") as string] })).rows[0] as Row | undefined;
   if (!row) return c.json({ error: "not_found" }, 404);
-  const claimed = await db.execute({ sql: "UPDATE customer_withdrawals SET status = 'rejected', reviewed_by = ?, updated_at = datetime('now') WHERE id = ? AND status = 'review'", args: [c.get("user").sub, String(row.id)] });
-  if (!claimed.rowsAffected) return c.json({ error: "already_handled" }, 409);
-  await creditWallet(String(row.user_id), Number(row.amount), { type: "adjustment", environment: row.environment === "sandbox" ? "sandbox" : "live", note: "Withdrawal declined — returned to your wallet" });
+  const claimed = await failAndRefundWithdrawal(String(row.id), String(row.user_id), Number(row.amount),
+    row.environment === "sandbox" ? "sandbox" : "live", "Withdrawal declined — returned to your wallet", c.get("user").sub);
+  if (!claimed) return c.json({ error: "already_handled" }, 409);
   await logActivity({ actor: c.get("user"), action: "wallet.withdrawal.reject", summary: `Declined a customer withdrawal of UGX ${Number(row.amount).toLocaleString("en-UG")}`, entityType: "customer_withdrawal", entityId: String(row.id), ip: clientIp(c) });
   return c.json({ ok: true });
 });

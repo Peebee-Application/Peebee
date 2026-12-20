@@ -3,7 +3,7 @@
 import { Building2, ChevronDown, ChevronRight, ChevronUp, MapPin, Navigation, Plus, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { DateTimePicker } from "@peebee/shared/date-time-picker";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   commonFields,
   formats,
@@ -27,6 +27,21 @@ import "./spaces.css";
 
 function formatFieldTitle(key: string): string {
   return key.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function listingTerm(key: string, value: string, currency: string) {
+  const priceTerms: Record<string, string> = {
+    deposit: "Refundable deposit",
+    move_out_cleaning: "Move-out cleaning fee",
+    projector: "Projector add-on",
+    refreshments: "Refreshments add-on",
+    extra_hour: "Extra hour",
+  };
+  const amount = Number(value);
+  if (priceTerms[key] && value.trim() && Number.isFinite(amount)) {
+    return { label: priceTerms[key], value: `${currency} ${amount.toLocaleString("en-UG")}${key === "deposit" ? " · due with first rent" : key === "move_out_cleaning" ? " · at move-out" : ""}` };
+  }
+  return { label: key.replaceAll("_", " "), value: value.replaceAll("_", " ") };
 }
 
 function formatOptionLabel(value: string): string {
@@ -221,6 +236,9 @@ function Editor({ cluster, row, done }: { cluster: Cluster; row?: Space; done: (
 function Request({ row, done }: { row: Space; done: () => void }) {
   const [view, set] = useState(false);
   const [message, show] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const intent = useRef<{ body: string; key: string } | null>(null);
   const d = row.data;
   const home = row.cluster === "homes";
 
@@ -229,15 +247,24 @@ function Request({ row, done }: { row: Space; done: () => void }) {
       className="sp-stack-sm pt-2"
       onSubmit={async (e) => {
         e.preventDefault();
+        if (inFlight.current) return;
+        const payload = {
+          ...Object.fromEntries([...new FormData(e.currentTarget)].filter(([, v]) => v)),
+          space: row.id, kind: view ? "viewing" : "booking",
+        };
+        const body = JSON.stringify(payload);
+        if (intent.current?.body !== body) intent.current = { body, key: crypto.randomUUID() };
+        inFlight.current = true;
+        setBusy(true);
+        show("");
         try {
-          await api.spaces("/bookings", {
-            ...Object.fromEntries([...new FormData(e.currentTarget)].filter(([, v]) => v)),
-            space: row.id,
-            kind: view ? "viewing" : "booking",
-          });
+          await api.spaces("/bookings", { ...payload, requestKey: intent.current.key });
           done();
         } catch (err) {
           show(errorMessage(err));
+        } finally {
+          inFlight.current = false;
+          setBusy(false);
         }
       }}
     >
@@ -319,21 +346,27 @@ function Request({ row, done }: { row: Space; done: () => void }) {
           {message}
         </div>
       )}
-      <button className="ph-primary">Send request and review price</button>
+      <p className="text-xs text-ink-500">
+        {view ? "The host will receive a viewing request. The time isn’t confirmed yet, and there’s no payment."
+          : "The host will receive a booking request. You can review the amount in Bookings before paying once the host accepts."}
+      </p>
+      <button className="ph-primary" disabled={busy}>{busy ? "Sending…" : view ? "Send viewing request" : "Send booking request"}</button>
     </form>
   );
 }
 
-export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
+export function SpaceCatalogue({ cluster, initialHost = false }: { cluster: Cluster; initialHost?: boolean }) {
   const [tab, select] = useState(() =>
     typeof window !== "undefined" && new URLSearchParams(window.location.search).has("bookings")
       ? "Bookings"
-      : cluster === "stay"
+      : cluster === "stay" || initialHost
         ? "Host"
         : "Explore",
   );
   const [rows, setRows] = useState<Space[]>([]);
   const [message, show] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
   const [edit, setEdit] = useState<Space | null>();
   const [low, toggle] = useState(true);
   const [q, search] = useState("");
@@ -349,6 +382,7 @@ export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
     let live = true;
     setRows([]);
     show("");
+    setLoading(tab !== "Bookings");
     if (tab !== "Bookings")
       api
         .spaces<Space[]>(tab === "Host" ? "/mine" : "?cluster=" + cluster)
@@ -357,11 +391,12 @@ export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
         })
         .catch((e) => {
           if (live) show(errorMessage(e));
-        });
+        })
+        .finally(() => { if (live) setLoading(false); });
     return () => {
       live = false;
     };
-  }, [cluster, tab, edit]);
+  }, [cluster, tab, edit, retry]);
 
   const tabOptions = useMemo(
     () =>
@@ -430,7 +465,7 @@ export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
 
       {message && (
         <div role="alert" className="sp-banner sp-banner--danger">
-          {message}
+          {message} <button type="button" className="font-semibold underline" onClick={() => setRetry(n => n + 1)}>Retry</button>
         </div>
       )}
 
@@ -476,11 +511,11 @@ export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
                   </li>
                 ))}
               </ul>
-            ) : (
+            ) : !message ? (
               <div className="ph-empty">
-                <p className="text-sm text-ink-500">No listings in this category yet.</p>
+                <p role="status" className="text-sm text-ink-500">{loading ? "Loading listings…" : "No listings in this category yet."}</p>
               </div>
-            )}
+            ) : null}
           </div>
         )
       ) : tab === "Bookings" ? (
@@ -565,7 +600,7 @@ export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
               <span className="ph-icon-chip">
                 <Building2 size={22} aria-hidden />
               </span>
-              <p className="text-sm text-ink-500">No verified spaces match your search.</p>
+              <p role="status" className="text-sm text-ink-500">{loading ? "Loading verified spaces…" : "No verified spaces match your search."}</p>
             </div>
           )}
 
@@ -642,12 +677,10 @@ export function SpaceCatalogue({ cluster }: { cluster: Cluster }) {
                         <dl className="sp-kv-list">
                           {Object.entries(r.data)
                             .filter(([k]) => !["photos", "title", "rate"].includes(k))
-                            .map(([k, v]) => (
-                              <div className="sp-kv-row" key={k}>
-                                <dt>{k.replaceAll("_", " ")}</dt>
-                                <dd>{v.replaceAll("_", " ")}</dd>
-                              </div>
-                            ))}
+                            .map(([k, v]) => {
+                              const term = listingTerm(k, v, r.data.pricing_currency || "UGX");
+                              return <div className="sp-kv-row" key={k}><dt>{term.label}</dt><dd>{term.value}</dd></div>;
+                            })}
                         </dl>
                         {getStoredToken() ? (
                           <Request row={r} done={() => select("Bookings")} />

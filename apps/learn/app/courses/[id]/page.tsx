@@ -206,14 +206,15 @@ export default function CoursePage() {
               <Button
                 variant={published ? "secondary" : "primary"}
                 disabled={busy || (!published && totals.lessons === 0)}
-                onClick={() => run(() => api.studioUpdateCourse(id, { status: published ? "draft" : "published" }), published ? "The course is now a draft and hidden from learners." : "Published. Learners can now find this course.")}
+                onClick={() => run(() => api.studioUpdateCourse(id, { status: published ? "draft" : "published" }), published ? "New enrolments have stopped. Learners who already have this course can keep studying." : "Published. Learners can now find this course.")}
               >
                 {published ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
-                {published ? "Unpublish" : "Publish"}
+                {published ? "Stop new enrolments" : course.delisted ? "Reopen enrolment" : "Publish"}
               </Button>
             </div>
           )}
         </div>
+        {course.delisted && <p className="text-ink-500">Closed to new learners. Current learners keep access.</p>}
         {course.summary && <p className="text-lg text-ink-500">{course.summary}</p>}
         {course.outcomes.length > 0 && (
           <div className="space-y-1 border-t border-[var(--border-faint)] pt-3">

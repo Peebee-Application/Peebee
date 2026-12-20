@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
+import { usePracticeOnly } from "../../lib/use-practice-only";
 
 const ugx = (val: number) => `UGX ${val.toLocaleString()}`;
 
@@ -146,6 +147,19 @@ const CATEGORIES = [
 ];
 
 export default function PharmacyInventoryPage() {
+  const practice = usePracticeOnly();
+  if (!practice) return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-black text-ink">Medicines</h1>
+      <section className="home-card !p-5 text-base text-ink-500">
+        Live inventory is not connected. Sample stock and editing are available only in Practice and do not change real inventory.
+      </section>
+    </div>
+  );
+  return <PracticeInventory />;
+}
+
+function PracticeInventory() {
   const [medicines, setMedicines] = useState<MedicineItem[]>(INITIAL_MEDICINES);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [search, setSearch] = useState("");
@@ -214,6 +228,7 @@ export default function PharmacyInventoryPage() {
 
   return (
     <div className="space-y-4">
+      <p role="status" className="home-card !p-4 text-sm text-ink-500"><strong>Practice only.</strong> Use fictional medicines and stock. Changes are not saved and never update a store.</p>
       {/* Header & Add Button */}
       <div className="flex items-center justify-between">
         <h1 className="flex items-center gap-2 text-2xl font-black text-ink"><Pill className="h-7 w-7 text-gold" aria-hidden /> Medicines</h1>

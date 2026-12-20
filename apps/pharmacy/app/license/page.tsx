@@ -1,18 +1,14 @@
 "use client";
 
 import {
-  Award,
   CheckCircle2,
-  FileCheck2,
-  Lock,
-  Plus,
-  ShieldAlert,
   ShieldCheck,
   Thermometer,
   UserCheck,
 } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "../../lib/auth-context";
+import { usePracticeOnly } from "../../lib/use-practice-only";
 
 interface TempLog {
   id: string;
@@ -31,6 +27,7 @@ const INITIAL_LOGS: TempLog[] = [
 
 export default function PharmacyLicensePage() {
   const { pharmacy, pharmacist } = useAuth();
+  const practice = usePracticeOnly();
   const [logs, setLogs] = useState<TempLog[]>(INITIAL_LOGS);
   const [newTemp, setNewTemp] = useState("");
   const [logNotice, setLogNotice] = useState<string | null>(null);
@@ -60,7 +57,7 @@ export default function PharmacyLicensePage() {
       {/* Header */}
       <h1 className="flex items-center gap-2 text-2xl font-black text-ink"><ShieldCheck className="h-7 w-7 text-gold" aria-hidden /> Licence</h1>
 
-      {logNotice && (
+      {practice && logNotice && (
         <div className="rounded-2xl bg-gold/15 p-3 text-base font-bold text-ink flex items-center gap-2 animate-fade-in">
           <CheckCircle2 className="h-4 w-4 text-gold shrink-0" />
           <span>{logNotice}</span>
@@ -122,7 +119,8 @@ export default function PharmacyLicensePage() {
       </section>
 
       {/* Cold Chain & Vaccine Refrigerator Log */}
-      <section className="home-card !p-4 shadow-sm space-y-3">
+      {practice ? <section className="home-card !p-4 shadow-sm space-y-3">
+        <p className="text-sm text-ink-500"><strong>Practice only.</strong> Fictional temperatures are not saved as compliance records.</p>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500/15 text-blue-500">
@@ -185,7 +183,7 @@ export default function PharmacyLicensePage() {
         {logs.length > 5 && !showAllLogs && (
           <button type="button" onClick={() => setShowAllLogs(true)} className="flex min-h-14 w-full items-center justify-center text-lg font-bold text-gold">Show all {logs.length}</button>
         )}
-      </section>
+      </section> : <section className="home-card !p-4 text-base text-ink-500">Temperature logging is not connected. Keep your required compliance records separately.</section>}
     </div>
   );
 }

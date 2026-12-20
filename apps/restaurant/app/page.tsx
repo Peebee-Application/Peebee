@@ -61,20 +61,34 @@ function OrderCard({
       className={`home-card food-order-card space-y-3 !p-4${selected ? " is-selected" : ""}`}
       data-selected={selected || undefined}
     >
-      <div
-        className={`flex items-start justify-between gap-3${onSelect ? " cursor-pointer" : ""}`}
-        onClick={onSelect}
-      >
-        <div className="min-w-0">
-          <h2 className="truncate text-xl font-extrabold">{order.customerName}</h2>
-          <p className="text-base text-ink-500" title={order.id}>
-            #{order.id.slice(-6).toUpperCase()} · {orderTime(order.createdAt)}
-          </p>
+      {onSelect ? (
+        <button type="button" className="flex w-full items-start justify-between gap-3 text-left"
+          onClick={onSelect} aria-pressed={selected}>
+          <span className="min-w-0">
+            <span className="block truncate text-xl font-extrabold">{order.customerName}</span>
+            <span className="block text-base text-ink-500" title={order.id}>
+              #{order.id.slice(-6).toUpperCase()} · {orderTime(order.createdAt)}
+            </span>
+          </span>
+          <span className="pv-badge pv-badge--gold max-w-[45%] whitespace-normal py-1 text-right leading-tight">
+            {foodOrderStatus(order.stage)}
+          </span>
+        </button>
+      ) : (
+        <div
+          className="flex items-start justify-between gap-3"
+        >
+          <div className="min-w-0">
+            <h2 className="truncate text-xl font-extrabold">{order.customerName}</h2>
+            <p className="text-base text-ink-500" title={order.id}>
+              #{order.id.slice(-6).toUpperCase()} · {orderTime(order.createdAt)}
+            </p>
+          </div>
+          <span className="pv-badge pv-badge--gold max-w-[45%] whitespace-normal py-1 text-right leading-tight">
+            {foodOrderStatus(order.stage)}
+          </span>
         </div>
-        <span className="pv-badge pv-badge--gold max-w-[45%] whitespace-normal py-1 text-right leading-tight">
-          {foodOrderStatus(order.stage)}
-        </span>
-      </div>
+      )}
       {awaiting && (
         <p className="pv-info pv-info--neutral">
           <Clock className="h-5 w-5 shrink-0" aria-hidden /> Do not prepare yet: waiting for confirmation.
@@ -274,7 +288,7 @@ function OrdersInbox() {
         <div className="pv-stat"><span>{view === "active" ? "Active" : "Shown"}</span><strong>{view === "active" ? (feed?.counts.active ?? orders.length) : orders.length}</strong></div>
         <div className="pv-stat"><span>Waiting</span><strong>{awaitingCount}</strong></div>
         <div className="pv-stat"><span>With rider</span><strong>{withRider}</strong></div>
-        <div className="pv-stat pv-stat--wide pv-stat--ink"><span>Order value</span><strong>{money(value)}</strong></div>
+        <div className="pv-stat pv-stat--wide pv-stat--ink"><span>Item subtotal for orders shown</span><strong>{money(value)}</strong></div>
       </div>
       {selected ? (
         <OrderCard order={selected} history={view === "history"} detail />

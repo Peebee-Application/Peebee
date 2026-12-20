@@ -102,3 +102,7 @@ For live classroom sign-off, check Jitsi configuration and signing-key
 presence without viewing or logging key material. A demo educator and learner
 must join the same staging class and verify two-way audio/video and host
 controls. Practice Mode does not certify real classroom video.
+
+### Customer Talent planned dates
+
+Apply reviewed `0222_talent_planned_end.sql` only after checking `talent_jobs.planned_end_day` and the migration history. Older databases can still post without a planned end; the API refuses to silently discard an explicitly supplied planned end. The existing deadline retains its separate meaning.

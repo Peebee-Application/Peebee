@@ -1,12 +1,11 @@
 "use client";
 
-import { isPracticeMode, type PostView, type PublisherType } from "@peebee/shared";
+import { isPracticeMode, type PostView } from "@peebee/shared";
 import { Plus, Radio, Volume2, VolumeX } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { api, errorMessage } from "../../lib/api";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { api } from "../../lib/api";
 import { useCart } from "../../lib/cart";
-import { addSpotlightItemToCart } from "../../lib/spotlight-cart";
 import { CartDrawer } from "../../components/CartDrawer";
 import { SpotlightCard, type SpotlightItem } from "../../components/spotlight/SpotlightCard";
 import { PostSpotlightCard } from "../../components/channels/PostSpotlightCard";
@@ -14,27 +13,12 @@ import { useAuth } from "../../lib/auth-context";
 import { useChannelsConfig } from "../../lib/channels";
 import { setSpotlightFilter, useSpotlightFilter, type SpotlightFilter } from "../../lib/spotlight-filter";
 import "../../components/spotlight/spotlight.css";
-import { useCartPushReveal } from "../../components/cart-push/CartPushReveal";
+import { useSpotlightFeed } from "../../lib/use-spotlight-feed";
 
 const ugx = (val: number) => `UGX ${Number(val).toLocaleString()}`;
 
 /** Room the floating menu takes at the bottom of each card. */
 const NAV_CLEARANCE = 96;
-
-/** Which publishers each menu button shows. "For you" shows everyone; the rest are narrower. */
-const PUBLISHERS: Record<SpotlightFilter, PublisherType[] | null> = {
-  foryou: null,
-  following: null,
-  creators: ["channel", "personal"],
-  market: ["store", "restaurant"],
-  learn: ["learn"],
-  other: ["driver"],
-};
-/** Store products (with a Buy button) belong to For you and Market. */
-const SHOWS_STORE_ITEMS: Record<SpotlightFilter, boolean> = { foryou: true, following: false, creators: false, market: true, learn: false, other: false };
-/** A filtered feed is cut from ranked pages, so it keeps reading pages until it has enough to fill the screen. */
-const MIN_POSTS = 6;
-const MAX_PAGES = 5;
 
 /** One thing in the feed: a store's post (with a product to buy) or a post from anyone else on Peebee. */
 type FeedEntry = { kind: "store"; item: SpotlightItem } | { kind: "post"; post: PostView };
@@ -51,128 +35,29 @@ function interleave(posts: PostView[], stores: SpotlightItem[]): FeedEntry[] {
 }
 
 export default function SpotlightPage() {
-  const [items, setItems] = useState<SpotlightItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const filter = useSpotlightFilter();
   const { user } = useAuth();
   const { config: channelsConfig } = useChannelsConfig();
   // Practice mode has its own demo posts from every kind of publisher, so the feed is on there even though real Channels are not.
   const practice = useSyncExternalStore(() => () => undefined, isPracticeMode, () => false);
   const channelsOn = channelsConfig?.enabled === true || practice;
-  const [posts, setPosts] = useState<PostView[]>([]);
-  const [nextCursor, setNextCursor] = useState<number | null>(null);
+  const { feed, reload, more, disabled, showsStores } = useSpotlightFeed(filter, channelsOn, user?.id ?? null, practice);
   const [followed, setFollowed] = useState<Set<string>>(new Set());
-  const loadingMore = useRef(false);
   const [isMuted, setIsMuted] = useState(true);
-
-  // Likes and comments state per item
-  const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
-  const [likeCounts, setLikeCounts] = useState<Record<string, number>>({});
-  // Item whose comments drawer is open (VOD / images only; live shows comments inline).
-  const [activeCommentsId, setActiveCommentsId] = useState<string | null>(null);
-  const [itemComments, setItemComments] = useState<Record<string, Array<{ user: string; text: string }>>>({});
-
-  // Quick buy writes to the shared marketplace cart (lib/cart.ts), the same
-  // one the cart drawer and /cart read. It used to be local page state.
   const { totalQuantity: cartItemCount, total: cartTotal } = useCart();
-  const cartPush = useCartPushReveal();
   const [cartOpen, setCartOpen] = useState(false);
-
-  // Carousel current indexes per item
   const [carouselIndices, setCarouselIndices] = useState<Record<string, number>>({});
 
   useEffect(() => {
-    loadSpotlight();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter, channelsOn]);
-
-  // Who the viewer already follows, so the follow button only shows for new channels.
-  useEffect(() => {
-    if (!channelsOn || !user) return;
-    api.followingChannels().then((r) => setFollowed(new Set(r.channels.map((c) => c.id)))).catch(() => undefined);
+    let current = true;
+    setFollowed(new Set());
+    if (channelsOn && user) {
+      void api.followingChannels().then((r) => {
+        if (current) setFollowed(new Set(r.channels.map((c) => c.id)));
+      }).catch(() => undefined);
+    }
+    return () => { current = false; };
   }, [channelsOn, user]);
-
-  const loadMorePosts = useCallback(async () => {
-    if (nextCursor === null || loadingMore.current) return;
-    loadingMore.current = true;
-    try {
-      const more = await readPosts(filter, nextCursor, 2);
-      setPosts((prev) => [...prev, ...more.posts.filter((p) => !prev.some((x) => x.id === p.id))]);
-      setNextCursor(more.nextCursor);
-    } finally {
-      loadingMore.current = false;
-    }
-  }, [nextCursor, filter]);
-
-  /** Reads feed pages for one menu button, keeping only that button's publishers, until there is enough to show. */
-  async function readPosts(which: SpotlightFilter, from: number, maxPages: number): Promise<{ posts: PostView[]; nextCursor: number | null }> {
-    const allowed = PUBLISHERS[which];
-    const out: PostView[] = [];
-    let cursor: number | null = from;
-    for (let page = 0; page < maxPages && cursor !== null; page++) {
-      const feed = await api.spotlightFeed(which === "following" ? "following" : "all", cursor);
-      out.push(...feed.posts.filter((p) => !allowed || (p.publisher !== null && allowed.includes(p.publisher.type))));
-      cursor = feed.nextCursor;
-      if (out.length >= MIN_POSTS) break;
-    }
-    return { posts: out, nextCursor: cursor };
-  }
-
-  async function loadSpotlight() {
-    setLoading(true);
-    setError("");
-    try {
-      // Posts from creators and every other publisher come from the shared feed; stores keep their own.
-      const feedPromise = channelsOn ? readPosts(filter, 0, MAX_PAGES).catch(() => null) : Promise.resolve(null);
-      const res = SHOWS_STORE_ITEMS[filter] ? await api.getMarketplaceSpotlight("all") : { spotlight: [] as SpotlightItem[] };
-      const feed = await feedPromise;
-      setPosts(feed ? feed.posts : []);
-      setNextCursor(feed ? feed.nextCursor : null);
-      const list: SpotlightItem[] = res.spotlight || [];
-      setItems(list);
-
-      // Initialize like counts
-      const counts: Record<string, number> = {};
-      const comments: Record<string, Array<{ user: string; text: string }>> = {};
-      list.forEach((item) => {
-        counts[item.id] = item.likes_count || 120;
-        comments[item.id] = [
-          { user: item.store_name, text: "Welcome! Tap the product card to buy with same-day dispatch ⚡" },
-          { user: "Amina K.", text: "Is this currently in stock in Kampala?" },
-          { user: "Kato P.", text: "Love the quality of this! Super clean." },
-        ];
-      });
-      setLikeCounts(counts);
-      setItemComments(comments);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function handleToggleLike(id: string) {
-    const isCurrentlyLiked = likedMap[id];
-    setLikedMap((prev) => ({ ...prev, [id]: !isCurrentlyLiked }));
-    setLikeCounts((prev) => ({
-      ...prev,
-      [id]: (prev[id] || 0) + (isCurrentlyLiked ? -1 : 1),
-    }));
-  }
-
-  function handleAddComment(itemId: string, text: string) {
-    if (!text.trim()) return;
-    setItemComments((prev) => ({
-      ...prev,
-      [itemId]: [...(prev[itemId] || []), { user: "You", text: text.trim() }],
-    }));
-  }
-
-  async function handleQuickBuy(item: SpotlightItem) {
-    const line = await addSpotlightItemToCart(item, (id) => api.getMarketplaceProduct(id));
-    cartPush.reveal(`${line.productId}:${line.variantId || "default"}`);
-  }
 
   function handleCarouselNav(itemId: string, direction: "prev" | "next", total: number) {
     setCarouselIndices((prev) => {
@@ -186,9 +71,14 @@ export default function SpotlightPage() {
   const bottomPad = NAV_CLEARANCE + (cartItemCount > 0 ? 72 : 0);
 
   // A store that is live on camera already has its live post in the feed: drop its store card so it is not shown twice.
+  const posts = feed?.posts ?? [];
+  const items = feed?.items ?? [];
+  const loading = feed == null || feed.loading;
+  const failed = !!(feed?.postsFailed || feed?.storesFailed);
+  const offline = (failed || feed?.pageFailed) && typeof navigator !== "undefined" && !navigator.onLine;
   const liveStores = new Set(posts.filter((p) => p.liveStatus === "live" && p.publisher?.type === "store").map((p) => p.publisher!.id));
   const storeItems = items.filter((i) => !liveStores.has(i.store_id));
-  const entries: FeedEntry[] = SHOWS_STORE_ITEMS[filter] ? interleave(posts, storeItems) : posts.map((post) => ({ kind: "post" as const, post }));
+  const entries: FeedEntry[] = showsStores ? interleave(posts, storeItems) : posts.map((post) => ({ kind: "post" as const, post }));
 
   const topControls = (
     <div className="flex items-center justify-end gap-3 px-4">
@@ -215,7 +105,7 @@ export default function SpotlightPage() {
 
   return (
     <div className="sl-root relative h-dvh w-full overflow-hidden bg-black text-white">
-      {loading ? (
+      {loading && entries.length === 0 ? (
         <div className="flex h-full w-full items-center justify-center">
           <div className="flex flex-col items-center gap-3">
             <div className="h-9 w-9 animate-spin rounded-full border-2 border-gold border-t-transparent" />
@@ -226,21 +116,25 @@ export default function SpotlightPage() {
         <div className="flex h-full w-full flex-col">
           <div className="pt-3">{topControls}</div>
           <div className="flex flex-1 flex-col items-center justify-center space-y-3 p-6 text-center">
-            <h2 className="text-base font-semibold">Nothing in Stream yet</h2>
+            <h2 className="text-base font-semibold">{offline ? "You’re offline" : failed ? "Stream couldn’t load" : disabled ? (filter === "following" && !user && channelsOn ? "Sign in to see Following" : "This part of Stream is unavailable") : filter === "following" ? "No posts from channels you follow" : "Nothing in Stream yet"}</h2>
             <p className="max-w-xs text-xs text-white/60">
-              {error || "Try another button on the menu or check back shortly for new posts."}
+              {failed ? "Check your connection and try again." : "Try another button on the menu or check back shortly for new posts."}
             </p>
-            <button type="button" onClick={() => setSpotlightFilter("foryou")} className="rounded-full bg-gold px-5 py-2.5 text-xs font-semibold text-ink-gold">
-              Show everything
-            </button>
+            {filter === "following" && !user && !practice && channelsOn ? (
+              <Link href="/login" className="rounded-full bg-gold px-5 py-2.5 text-xs font-semibold text-ink-gold">Sign in</Link>
+            ) : (
+              <button type="button" onClick={() => failed ? void reload() : (feed?.nextCursor != null ? void more(true) : setSpotlightFilter("foryou"))} className="rounded-full bg-gold px-5 py-2.5 text-xs font-semibold text-ink-gold">
+                {failed || feed?.pageFailed ? "Retry" : feed?.nextCursor != null ? "Look for more posts" : "Show everything"}
+              </button>
+            )}
           </div>
         </div>
       ) : (
         <div
-          className={`no-scrollbar h-full w-full snap-y snap-mandatory ${activeCommentsId ? "overflow-hidden" : "overflow-y-scroll"}`}
+          className="no-scrollbar h-full w-full snap-y snap-mandatory overflow-y-scroll"
           onScroll={(e) => {
             const el = e.currentTarget;
-            if (el.scrollTop + el.clientHeight * 2.5 >= el.scrollHeight) void loadMorePosts();
+            if (el.scrollTop + el.clientHeight * 2.5 >= el.scrollHeight) void more();
           }}
         >
           {entries.map((entry) =>
@@ -256,28 +150,21 @@ export default function SpotlightPage() {
               />
             ) : (
               <SpotlightCard
-                key={entry.item.id}
+                key={`${entry.item.id}:${entry.item.media_url}`}
                 item={entry.item}
                 isMuted={isMuted}
-                liked={!!likedMap[entry.item.id]}
-                likeCount={likeCounts[entry.item.id] || 0}
-                comments={itemComments[entry.item.id] || []}
+                practice={practice}
                 carouselIdx={carouselIndices[entry.item.id] || 0}
-                drawerOpen={activeCommentsId === entry.item.id}
                 topInset={topControls}
                 bottomPad={bottomPad}
-                onToggleLike={() => handleToggleLike(entry.item.id)}
                 onCarouselNav={(dir, total) => handleCarouselNav(entry.item.id, dir, total)}
-                onQuickBuy={() => void handleQuickBuy(entry.item)}
-                onAddComment={(text) => handleAddComment(entry.item.id, text)}
-                onDrawerChange={(open) => setActiveCommentsId(open ? entry.item.id : null)}
               />
             ),
           )}
         </div>
       )}
 
-      {cartItemCount > 0 && !activeCommentsId && (
+      {cartItemCount > 0 && (
         <div className="absolute inset-x-4 z-40 mx-auto max-w-md animate-slide-up" style={{ bottom: `calc(env(safe-area-inset-bottom, 0px) + ${NAV_CLEARANCE + 12}px)` }}>
           <button
             type="button"
@@ -291,6 +178,13 @@ export default function SpotlightPage() {
             </span>
             <span className="text-sm font-bold">{ugx(cartTotal)}</span>
           </button>
+        </div>
+      )}
+
+      {entries.length > 0 && (failed || feed?.pageFailed) && (
+        <div role="status" className="absolute inset-x-4 top-20 z-30 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-2xl bg-black/80 p-3 text-xs">
+          <span>{offline ? "You’re offline." : failed ? "Some of Stream couldn’t load." : "Couldn’t load more posts."}</span>
+          <button type="button" onClick={() => failed ? void reload() : void more(true)} className="rounded-full bg-gold px-4 py-2 font-semibold text-ink-gold">Retry</button>
         </div>
       )}
 

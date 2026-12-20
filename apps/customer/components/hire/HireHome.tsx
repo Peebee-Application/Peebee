@@ -1,5 +1,6 @@
 "use client";
 
+import { talentDayTime } from "@peebee/shared";
 import { HIRE_CATEGORIES, searchHireRoles, type TalentContractSummary, type TalentWorker } from "@peebee/shared";
 import { BadgeCheck, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, ArrowUpRight, Search, SlidersHorizontal, Star, UserPlus } from "lucide-react";
 import Link from "next/link";
@@ -83,7 +84,7 @@ export function HireHome() {
         const running = r.contracts.filter(isRunning).slice(0, 3);
         const now = new Date();
         const rows = await Promise.all(running.map(async (contract) => {
-          const job = await api.talentJob(contract.jobId).then((j) => ({ startsAt: parseWorkDate(j.job.startsAt), deadline: parseWorkDate(j.job.deadline) })).catch(() => null);
+          const job = await api.talentJob(contract.jobId).then((j) => ({ startsAt: parseWorkDate(j.job.startsAt), plannedEnd: j.job.plannedEndDay ? talentDayTime(j.job.plannedEndDay, true) : null })).catch(() => null);
           return { contract, progress: hireProgress(contract, job, now) };
         }));
         if (live) setHires(rows);
@@ -159,11 +160,12 @@ export function HireHome() {
       ) : (
         <>
           <div className="hr-count">
-            <h2>{searchOff ? "Hire" : workers === null ? "Finding people" : `${count} free for your dates`}</h2>
+            <h2>{searchOff ? "Hire" : workers === null ? "Finding people" : `${count} open to work`}</h2>
             <button type="button" className="hr-filterbtn" onClick={() => setFilterOpen(true)}>
               <SlidersHorizontal size={18} strokeWidth={2.2} aria-hidden />Filter{nFilters > 0 ? <b>{nFilters}</b> : null}
             </button>
           </div>
+          {!searchOff ? <p className="text-xs text-ink-500">Confirm your dates with the worker. Their calendar has not been checked.</p> : null}
           {activeText ? (
             <div className="hr-active"><span>{activeText}</span><button type="button" onClick={() => setFilters(NO_FILTERS)}>Clear</button></div>
           ) : null}
@@ -177,8 +179,8 @@ export function HireHome() {
               <div className="hr-empty"><h3>Couldn&apos;t load people</h3><p>{failure.message}</p></div>
             ) : count === 0 ? (
               <div className="hr-empty">
-                <h3>No one free for these dates</h3>
-                <p>Try other dates, or post a job and let people apply.</p>
+                <h3>No matching workers open to work</h3>
+                <p>Try fewer filters, or post a job and let people apply.</p>
                 {nFilters > 0 || text ? <button type="button" className="ph-secondary" onClick={() => { setFilters(NO_FILTERS); setText(""); }}>Clear filters</button> : <Link href="/services/hire/post" className="ph-secondary">Post a job</Link>}
               </div>
             ) : (

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { FilterSearchBar } from "../../components/FilterSearchBar";
 import { StatusBadge } from "../../components/StatusBadge";
 import { api, errorMessage } from "../../lib/api";
-import { estimatedEarnings, timeAgo, ugx, whenLabel } from "../../lib/format";
+import { providerEarningsLabel, timeAgo, ugx, whenLabel } from "../../lib/format";
 
 const GROUPS: Record<string, WorkJob["status"][]> = {
   active: ["assigned", "quoted", "booked", "in_progress", "disputed"],
@@ -95,7 +95,7 @@ export default function JobsPage() {
               <p className="wk-meta"><MapPin className="h-5 w-5" aria-hidden />{selected.area || selected.address}</p>
               <p className="wk-meta"><Clock className="h-5 w-5" aria-hidden />{whenLabel(selected.scheduledFor)}</p>
               {selected.details && <p className="wk-dl">{selected.details}</p>}
-              <div className="wk-total"><span>You earn about</span><b>{ugx(estimatedEarnings(selected))}</b></div>
+              <div className="wk-total"><span>Provider earnings</span><b>{providerEarningsLabel(selected)}</b></div>
               {selected.customer && <p className="wk-dl"><b>Customer:</b> {selected.customer.name}</p>}
               {selected.workerName && <p className="wk-dl"><b>Assigned to:</b> {selected.workerName}</p>}
               <Link href={`/jobs/${selected.id}`} className="pv-button pv-button--primary pv-button--block">Open job</Link>

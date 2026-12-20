@@ -18,6 +18,9 @@ import { useTranslate, type TranslationKey } from "../../lib/i18n";
 import { useNetworkStatus } from "../../lib/use-network-status";
 import { backspace, commitExpr, emptyExpr, evalWhole, exprAmount, pressDigit, pressOp, type Expr, type Op } from "../../lib/wallet-calc";
 import { CreditSection } from "./CreditSection";
+import { WalletMovementHistory } from "./WalletMovementHistory";
+import { useAuth } from "../../lib/auth-context";
+import { clearWalletAttempt, isMovementPending, walletAttemptKey, walletMovementStatus } from "../../lib/wallet-movement";
 import { Select } from "@peebee/shared/select";
 
 type Tab = WalletTab;
@@ -549,6 +552,7 @@ export function WalletScreen() {
   const router = useRouter();
   const search = useSearchParams();
   const online = useNetworkStatus();
+  const ownerId = useAuth().user?.id;
   const savedCopy = useSyncExternalStore(subscribeStale, staleSnapshot, serverStaleSnapshot);
   const tab = useSyncExternalStore(subscribeWalletTab, getWalletTab, () => "central" as Tab);
   const [wallet, setWallet] = useState<CustomerWallet | null>(null);
@@ -588,6 +592,9 @@ export function WalletScreen() {
   const [cardStep, setCardStep] = useState<{ topupId: string; card: CardInput; action: PaymentNextAction } | null>(null);
   const [pendingTopup, setPendingTopup] = useState<string | null>(null);
   const [topError, setTopError] = useState<string | null>(null);
+  const [movementNotice, setMovementNotice] = useState<string | null>(null);
+  const [topups, setTopups] = useState<Awaited<ReturnType<typeof api.getCustomerTopups>>["topups"]>([]);
+  const movementCheck = useRef(false);
   const [busy, setBusy] = useState(false);
   const [filter] = useState<"all" | "saved" | "recent" | "shared" | "mine">("all");
   const [query, setQuery] = useState("");
@@ -610,7 +617,7 @@ export function WalletScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [cashAmount, setCashAmount] = useState("");
   const [cashPhone, setCashPhone] = useState("");
-  const [cashInfo, setCashInfo] = useState<{ enabled: boolean; allowed: number; lockDays: number } | null>(null);
+  const [cashInfo, setCashInfo] = useState<Awaited<ReturnType<typeof api.getCustomerWithdrawals>> | null>(null);
   const [payRequest, setPayRequest] = useState<WalletMoneyRequest | null>(null);
   const [requestAmount, setRequestAmount] = useState("");
   const [intoId, setIntoId] = useState("primary");
@@ -697,11 +704,18 @@ export function WalletScreen() {
     }
   }
 
+  const loadMovements = useCallback(async () => {
+    await Promise.allSettled([
+      api.getCustomerTopups().then((r) => setTopups(r.topups)),
+      api.getCustomerWithdrawals().then(setCashInfo),
+    ]);
+  }, []);
+
   useEffect(() => {
     void load();
     api.getPaymentOptions().then(setPayOptions).catch(() => undefined);
-    api.getCustomerWithdrawals().then((c) => setCashInfo({ enabled: c.enabled, allowed: c.allowed, lockDays: c.lockDays ?? 0 })).catch(() => undefined);
-  }, [load]);
+    void loadMovements();
+  }, [load, loadMovements, ownerId]);
   useEffect(() => {
     const space = search.get("space");
     const item = search.get("item");
@@ -717,25 +731,47 @@ export function WalletScreen() {
     setSheet("topup");
     router.replace("/wallet");
   }, [search, router]);
+  const checkTopup = useCallback(async (id: string, interactive = false) => {
+    if (movementCheck.current || !online) return;
+    movementCheck.current = true;
+    try {
+      const { topup } = await api.refreshTopup(id);
+      if (interactive || topup.status !== "pending") setMovementNotice(walletMovementStatus("topup", topup.status));
+      if (topup.status === "pending") return;
+      setPendingTopup((active) => active === id ? null : active);
+      clearWalletAttempt("topup", ownerId);
+      const key = "spaceTopup:" + id;
+      let dest: string | null = null;
+      try { dest = sessionStorage.getItem(key); sessionStorage.removeItem(key); } catch { /* outcome still visible */ }
+      if (topup.status === "successful" && dest && /^\/orders\/(sb|staybk)_[a-f0-9]{20}\/pay\?item=[a-zA-Z0-9_]+$/.test(dest)) {
+        router.replace(dest);
+        return;
+      }
+      await Promise.all([load(true), loadMovements()]);
+    } catch {
+      if (interactive) setMovementNotice("Status is unavailable. Check again before starting another top-up.");
+    } finally { movementCheck.current = false; }
+  }, [load, loadMovements, online, ownerId, router]);
+
+  const checkCashout = useCallback(async (id: string) => {
+    if (movementCheck.current || !online) return;
+    movementCheck.current = true;
+    try {
+      const { withdrawal } = await api.refreshCustomerWithdrawal(id);
+      setMovementNotice(walletMovementStatus("cashout", withdrawal.status));
+      if (!isMovementPending(withdrawal.status)) clearWalletAttempt("cashout", ownerId);
+      await Promise.all([load(true), loadMovements()]);
+    } catch {
+      setMovementNotice("Status is unavailable. Check again before requesting another withdrawal.");
+    } finally { movementCheck.current = false; }
+  }, [load, loadMovements, online, ownerId]);
+
   useEffect(() => {
-    if (!pendingTopup) return;
-    const timer = setInterval(() => {
-      api.refreshTopup(pendingTopup).then((res) => {
-        if (res.topup.status !== "pending") {
-          setPendingTopup(null);
-          const key = "spaceTopup:" + pendingTopup;
-          const dest = sessionStorage.getItem(key);
-          sessionStorage.removeItem(key);
-          if (res.topup.status === "successful" && dest && /^\/orders\/(sb|staybk)_[a-f0-9]{20}\/pay\?item=[a-zA-Z0-9_]+$/.test(dest)) {
-            router.replace(dest);
-            return;
-          }
-          void load();
-        }
-      }).catch(() => undefined);
-    }, 3000);
+    if (!pendingTopup || !online) return;
+    void checkTopup(pendingTopup);
+    const timer = setInterval(() => { void checkTopup(pendingTopup); }, 3000);
     return () => clearInterval(timer);
-  }, [pendingTopup, load, router]);
+  }, [pendingTopup, online, checkTopup]);
 
   const deckAccounts: CustomerWalletSummary[] = useMemo(() => {
     if (wallets.length > 0) return wallets;
@@ -1500,14 +1536,19 @@ export function WalletScreen() {
         <SheetFrame title={t("wallet_top_up")} onClose={() => { setSheet(null); if (tab === "topup") openTab("central"); }}>
           <p className="mb-3 text-xs text-ink-500">{t("wallet_topup_main")}</p>
           {topError && <p className="mb-3 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger-ink" role="alert">{topError}</p>}
-          {pendingTopup ? (
-            <p className="text-sm text-ink-500">{t("wallet_confirming_topup")}</p>
+          {movementNotice && <p className="mb-3 text-sm text-ink-500" role="status">{movementNotice}</p>}
+          <WalletMovementHistory topups={topups} topupCheck={(id) => void checkTopup(id, true)} busy={!online || busy} />
+          {pendingTopup || (topups.some((row) => row.status === "pending") && !cardStep) ? (
+            <div className="space-y-2">
+              <p className="text-sm text-ink-500">{t("wallet_confirming_topup")}</p>
+              {pendingTopup && <button type="button" className="w-cta w-full" disabled={!online} onClick={() => void checkTopup(pendingTopup, true)}>Check status</button>}
+            </div>
           ) : cardStep ? (
             <CardPaymentSteps
               paymentId={cardStep.topupId}
               card={cardStep.card}
               initial={cardStep.action}
-              onCancel={() => { setCardStep(null); setCardForm(emptyCard); }}
+              onCancel={() => { setPendingTopup(cardStep.topupId); setCardStep(null); setCardForm(emptyCard); void loadMovements(); }}
               onPending={() => { setPendingTopup(cardStep.topupId); setCardStep(null); setTopAmount(""); }}
             />
           ) : (
@@ -1516,12 +1557,19 @@ export function WalletScreen() {
               onSubmit={async (e) => {
                 e.preventDefault();
                 const parsed = Number(topAmount);
-                if (!parsed) { setTopError(t("wallet_err_short")); return; }
-                setBusy(true); setTopError(null);
+                if (!Number.isSafeInteger(parsed) || parsed <= 0) { setTopError("Enter a top-up amount."); return; }
+                setBusy(true); setTopError(null); setMovementNotice(null);
                 try {
                   const useCard = topMethod === "card" && cardAvailable;
                   const input = cardFromForm(cardForm);
-                  const res = await api.topUpWallet(useCard ? { amount: parsed, method: "card", ...(cardDirect && input ? { card: input } : {}) } : { amount: parsed, msisdn: msisdn || undefined });
+                  const attemptKey = walletAttemptKey("topup", ownerId);
+                  const res = await api.topUpWallet(useCard ? { amount: parsed, method: "card", attemptKey, ...(cardDirect && input ? { card: input } : {}) } : { amount: parsed, msisdn: msisdn || undefined, attemptKey });
+                  if (res.status !== "pending") {
+                    clearWalletAttempt("topup", ownerId);
+                    setMovementNotice(walletMovementStatus("topup", res.status));
+                    await Promise.all([load(true), loadMovements()]);
+                    return;
+                  }
                   const space = search.get("space");
                   const item = search.get("item");
                   if (space && /^(sb|staybk)_[a-f0-9]{20}$/.test(space) && item && /^[a-zA-Z0-9_]+$/.test(item)) {
@@ -1529,7 +1577,9 @@ export function WalletScreen() {
                   }
                   if (res.redirectUrl) { window.location.href = res.redirectUrl; return; }
                   if (useCard && cardDirect && input && res.nextAction) { setCardStep({ topupId: res.topupId, card: input, action: res.nextAction }); return; }
-                  setPendingTopup(res.topupId); setTopAmount("");
+                  setPendingTopup(res.topupId); setTopAmount(""); setCardForm(emptyCard);
+                  if (res.recoveryPending || res.replay) setMovementNotice("We’re checking the original top-up. Don’t start another payment.");
+                  await loadMovements();
                 } catch (err) { setTopError(explain(err, t)); } finally { setBusy(false); }
               }}
             >
@@ -1592,17 +1642,26 @@ export function WalletScreen() {
       {sheet === "cashout" && cashInfo && (
         <SheetFrame title={t("wallet_cash_out")} onClose={() => setSheet(null)}>
           {wallet.frozen && <p className="mb-2 rounded-xl bg-ink-500/10 px-3 py-2 text-sm font-semibold">{t("wallet_frozen_banner", { name: t("wallet_main_account") })}</p>}
-          <p className="mb-3 text-sm text-ink-500">UGX {whole(cashInfo.allowed)}{cashInfo.lockDays ? ` · ${cashInfo.lockDays}d` : ""}</p>
+          <p className="mb-3 text-sm text-ink-500">Available to withdraw: UGX {whole(cashInfo.allowed)}{cashInfo.locked ? ` · Locked cash: UGX ${whole(cashInfo.locked)}` : ""}. Bonus credit cannot be withdrawn.</p>
+          {movementNotice && <p className="mb-3 text-sm text-ink-500" role="status">{movementNotice}</p>}
+          <WalletMovementHistory withdrawals={cashInfo.withdrawals} cashoutCheck={(id) => void checkCashout(id)} busy={!online || busy} />
+          {Number(cashAmount) > 0 && <p className="mb-2 text-xs text-ink-500">Peebee fee: UGX 0 · Expected payout: UGX {whole(Number(cashAmount))}</p>}
           <input inputMode="numeric" aria-label={t("wallet_cash_out")} value={cashAmount} onChange={(e) => setCashAmount(e.target.value.replace(/[^\d]/g, ""))} placeholder="Amount in UGX" className="w-input mb-2.5" />
           <input aria-label="Mobile money number" value={cashPhone} onChange={(e) => setCashPhone(e.target.value)} className="w-input mb-3" placeholder="07…" />
           {formError && <p className="mb-2 text-sm text-danger-ink" role="alert">{formError}</p>}
           <button
             type="button"
             className="w-cta w-full"
-            disabled={busy || !!wallet.frozen}
+            disabled={busy || !online || !!wallet.frozen || !Number(cashAmount) || cashPhone.trim().length < 6 || cashInfo.withdrawals.some((row) => isMovementPending(row.status))}
             onClick={async () => {
-              setBusy(true); setFormError(null);
-              try { await api.withdrawCustomerWallet({ amount: Number(cashAmount), msisdn: cashPhone.trim() }); setSheet(null); await load(true); }
+              setBusy(true); setFormError(null); setMovementNotice(null);
+              try {
+                const res = await api.withdrawCustomerWallet({ amount: Number(cashAmount), msisdn: cashPhone.trim(), attemptKey: walletAttemptKey("cashout", ownerId) });
+                setMovementNotice(walletMovementStatus("cashout", res.status));
+                if (!isMovementPending(res.status)) clearWalletAttempt("cashout", ownerId);
+                setCashAmount(""); setCashPhone("");
+                await Promise.all([load(true), loadMovements()]);
+              }
               catch (err) { setFormError(explain(err, t)); }
               finally { setBusy(false); }
             }}
@@ -1670,6 +1729,8 @@ export function WalletScreen() {
             <div className="rounded-xl bg-danger/10 py-2"><p className="text-ink-500">{t("wallet_out")}</p><p className="font-extrabold text-danger">{whole(spending?.totalOut ?? 0)}</p></div>
             <div className="rounded-xl bg-green/10 py-2"><p className="text-ink-500">{t("wallet_in")}</p><p className="font-extrabold text-green">{whole(spending?.totalIn ?? 0)}</p></div>
           </div>
+          {movementNotice && <p className="mb-3 text-sm text-ink-500" role="status">{movementNotice}</p>}
+          <WalletMovementHistory topups={topups} withdrawals={cashInfo?.withdrawals} topupCheck={(id) => void checkTopup(id, true)} cashoutCheck={(id) => void checkCashout(id)} busy={!online || busy} />
           <TxList rows={ledger} t={t} />
         </SheetFrame>
       )}

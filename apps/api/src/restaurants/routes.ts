@@ -188,7 +188,10 @@ restaurantRoutes.patch("/restaurants/me", requireAuth, requireRole("customer"), 
   if (d.address != null) fields.address = d.address;
   if (d.lat != null) fields.lat = d.lat;
   if (d.lng != null) fields.lng = d.lng;
-  if (d.isOpen != null) fields.is_open = d.isOpen ? 1 : 0;
+  if (d.isOpen != null) {
+    fields.is_open = d.isOpen ? 1 : 0;
+    if (await hasColumn("restaurants", "manual_availability_at")) fields.manual_availability_at = new Date().toISOString();
+  }
   if (d.openTime !== undefined) fields.open_time = d.openTime;
   if (d.closeTime !== undefined) fields.close_time = d.closeTime;
 

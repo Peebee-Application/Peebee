@@ -102,6 +102,25 @@ test("learn availability: Online / Offline is about chat and live lessons, never
   assert.equal((await call("/classroom/sessions", { token: owner, body: { title: "Live", schoolId: school.id, autoCues: false } })).status, 201);
 });
 
+test("learn availability: choose one school without changing its enrolment or ending an existing classroom", async () => {
+  const { mk, call } = await setup();
+  const owner = await mk("two_school_owner");
+  const learner = await mk("two_school_learner");
+  const { school } = await publishedCourse(call, owner);
+  const secondary = (await call("/studio/schools", { token: owner, body: { name: "Second fictional school", kind: "school", streams: ["foundations"] } })).json.school;
+  const session = await call("/classroom/sessions", { token: owner, body: { title: "Existing live room", schoolId: school.id, autoCues: false } });
+  assert.equal(session.status, 201, JSON.stringify(session.json));
+  const generic = await call("/studio/availability", { method: "PUT", token: owner, body: { online: false } });
+  assert.equal(generic.json.error, "school_choice_required");
+  const individual = await call("/studio/availability", { method: "PUT", token: owner, body: { online: false, schoolId: school.id } });
+  assert.equal(individual.status, 200, JSON.stringify(individual.json));
+  assert.equal(individual.json.online, true, "the other school is still online");
+  assert.equal(individual.json.acceptingEnrolment, true);
+  assert.equal((await call(`/messages/schools/${school.id}`, { token: learner })).json.availableToChat, false);
+  assert.equal((await call(`/messages/schools/${secondary.id}`, { token: learner })).json.availableToChat, true);
+  assert.equal((await call(`/classroom/sessions/${session.json.session.id}`, { token: owner })).status, 200);
+});
+
 test("learn enrolment: Accepting enrolment is a separate switch that only stops new students", async () => {
   const { mk, call } = await setup();
   const owner = await mk("owner_b");

@@ -32,6 +32,7 @@ export type GasActor = {
   id: string;
   outletId: string;
   name: string;
+  onDuty?: boolean;
 };
 
 declare module "hono" {
@@ -117,7 +118,7 @@ export async function requireAttendant(c: Context, next: Next) {
     return unauthorized(c);
   }
   if (c.req.path.endsWith("/toggle-duty") && (await c.req.json().catch(() => null))?.onDuty && await gasCheck("fuel_pump_attendants", row.id)) return blocked(c);
-  c.set("gasActor", { kind: "attendant", id: row.id, outletId: row.outlet_id, name: row.full_name });
+  c.set("gasActor", { kind: "attendant", id: row.id, outletId: row.outlet_id, name: row.full_name, onDuty: row.status === "on_duty" });
   await next();
 }
 

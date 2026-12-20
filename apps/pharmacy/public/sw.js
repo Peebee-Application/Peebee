@@ -9,7 +9,7 @@ const ASSET_CACHE = "peebee-pharmacy-assets-v1";
 // How long a page waits for the server before showing the stored copy.
 const PAGE_WAIT_MS = 4000;
 const PAGE_CACHE = "peebee-pharmacy-pages-v2";
-const RUNTIME_CACHE = "peebee-pharmacy-runtime-v1";
+const RUNTIME_CACHE = "peebee-pharmacy-runtime-v2";
 const KEEP_CACHES = [ASSET_CACHE, PAGE_CACHE, RUNTIME_CACHE];
 const OFFLINE_URL = "/offline.html";
 const SHELL_URLS = ["/", "/login"];
@@ -168,6 +168,13 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const sameOrigin = url.origin === self.location.origin;
+
+  // Medical cases, slips and Pharmacy workspace identity always require a fresh authorization check.
+  // Cache Storage does not enforce HTTP Cache-Control rules on its own.
+  if (url.pathname.startsWith("/v1/pharmacy/") && url.pathname !== "/v1/pharmacy/pharmacies") {
+    event.respondWith(fetch(request, { cache: "no-store" }));
+    return;
+  }
 
   if (/^\/v1\/users\/[^/]+\/photo$/.test(url.pathname)) { event.respondWith(fetch(request)); return; }
   if (/^\/v1\/restaurants\/.*\/(cover|logo|reviews|insights)$/.test(url.pathname)) { event.respondWith(fetch(request)); return; }

@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { durationLabel, HIRE_HOME, mediaSrc, parsePlan, periodLabel, planEndLabel, planQuery, planStartLabel, rateDetail, workerPhotoSrc } from "../../lib/hire-home";
-import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { EmptyState, FailureNote, secondaryBtn } from "./JobsUI";
 import { jobsFailure, type JobsFailure } from "./jobs-utils";
 
@@ -24,6 +24,10 @@ export function WorkerDetail({ id }: { id: string }) {
   const router = useRouter();
   const search = useSearchParams();
   const forJob = search.get("forJob");
+  const directory = search.get("from") === "workers";
+  const backToDirectory = `/services/hire/workers?resume=1${forJob ? `&forJob=${encodeURIComponent(forJob)}` : ""}`;
+  const leave = () => { if (directory) router.push(backToDirectory, { scroll: false }); else if (window.history.length > 1) router.back(); else router.push(HIRE_HOME); };
+  useRegisterNavBack(directory, leave);
   const plan = parsePlan(search.toString());
   const [invited, setInvited] = useState(false);
   const [data, setData] = useState<Detail | null>(null);
@@ -99,7 +103,7 @@ export function WorkerDetail({ id }: { id: string }) {
 
   return (
     <main className="hp">
-      <Hero w={worker} role={role} onShare={share} />
+      <Hero w={worker} role={role} onShare={share} onBack={leave} />
 
       <section className="hp-card hp-stats" aria-label="At a glance">
         <div><b>{worker.experienceYears || "–"}</b><span>Years</span></div>
@@ -140,8 +144,7 @@ export function WorkerDetail({ id }: { id: string }) {
 /** Full-bleed portrait. The photo drifts at ~0.45x the scroll and grows to 1.08x (transform only).
  *  Browsers with scroll-driven animations do it in CSS; others get one requestAnimationFrame per frame.
  *  Off when the phone asks for reduced motion. */
-function Hero({ w, role, onShare }: { w: TalentWorker; role: string; onShare: () => void }) {
-  const router = useRouter();
+function Hero({ w, role, onShare, onBack }: { w: TalentWorker; role: string; onShare: () => void; onBack: () => void }) {
   const img = useRef<HTMLImageElement | null>(null);
   const photo = workerPhotoSrc(w) ?? mediaSrc(w.coverUrl);
   const hasRating = w.rating != null && w.ratingCount > 0;
@@ -181,7 +184,7 @@ function Hero({ w, role, onShare }: { w: TalentWorker; role: string; onShare: ()
     <section className="hp-hero">
       {photo ? <img ref={img} className="hp-hero-img" src={photo} alt="" /> : <div className="hp-hero-fallback" aria-hidden>{w.name.slice(0, 1).toUpperCase()}</div>}
       <div className="hp-top">
-        <button type="button" className="hp-circle" aria-label="Back" onClick={() => (window.history.length > 1 ? router.back() : router.push(HIRE_HOME))}><ArrowLeft size={20} aria-hidden /></button>
+        <button type="button" className="hp-circle" aria-label="Back" onClick={onBack}><ArrowLeft size={20} aria-hidden /></button>
         <div><button type="button" className="hp-circle" aria-label="Share" onClick={onShare}><Share2 size={20} aria-hidden /></button></div>
       </div>
       <div className="hp-info">

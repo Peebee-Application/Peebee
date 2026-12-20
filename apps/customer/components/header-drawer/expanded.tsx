@@ -1,5 +1,7 @@
 "use client";
 
+import { LanguageSettings } from "../LanguageSettings";
+import { AccountPrivacySettings } from "../AccountPrivacySettings";
 import type { WalletLedgerEntry } from "@peebee/shared";
 import {
   MATCHING_MODE_DESCRIPTIONS,
@@ -34,7 +36,7 @@ import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useChannelsConfig } from "../../lib/channels";
 import { useHeaderDrawer } from "../../lib/header-drawer";
-import { useLanguage, useTranslate } from "../../lib/i18n";
+import { useTranslate } from "../../lib/i18n";
 import { useMapStylePref, type MapStylePref } from "../../lib/mapStyle";
 import { loadActivity, type Activity } from "../../lib/notification-activity";
 import { pushSupported, subscribeToPush } from "../../lib/push";
@@ -161,21 +163,6 @@ function DrawerAppearanceSettings() {
       />
       <MapStyleBlock />
     </>
-  );
-}
-
-function DrawerLanguage() {
-  const { language, setLanguage } = useLanguage();
-  return (
-    <Seg
-      label="Language"
-      value={language}
-      options={[
-        { id: "en", label: "English" },
-        { id: "lg", label: "Luganda" },
-      ]}
-      onChange={(id) => setLanguage(id as "en" | "lg")}
-    />
   );
 }
 
@@ -564,7 +551,7 @@ export function SettingsExpanded() {
     <div className="d-stack">
       <h1 className="d-title">Settings</h1>
       <DrawerAppearanceSettings />
-      <DrawerLanguage />
+      <LanguageSettings />
       <DrawerPush />
       <DrawerMatching />
       <div className="d-card">
@@ -579,6 +566,7 @@ export function SettingsExpanded() {
       </div>
       <DrawerPractice />
       <DrawerPassword />
+      <AccountPrivacySettings />
     </div>
   );
 }

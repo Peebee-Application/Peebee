@@ -26,7 +26,13 @@ function bind(client: Client) {
       return { results: r.rows, success: true, meta: { changes: r.rowsAffected, last_row_id: Number(r.lastInsertRowid ?? 0) } };
     },
   });
-  setD1Binding({ prepare, async batch(st: { all(): Promise<unknown> }[]) { const o = []; for (const s of st) o.push(await s.all()); return o; } } as unknown as D1Database);
+  setD1Binding({
+    prepare,
+    async batch(statements: ReturnType<typeof prepare>[]) {
+      const result = await client.batch(statements.map(({ sql, args }) => ({ sql, args: args as InArgs })), "write");
+      return result.map((r) => ({ results: r.rows, success: true, meta: { changes: r.rowsAffected, last_row_id: Number(r.lastInsertRowid ?? 0) } }));
+    },
+  } as unknown as D1Database);
 }
 
 async function setup(skip: string[] = []) {
@@ -209,6 +215,51 @@ test("school passes: every course opens while the pass lasts, then closes", asyn
   assert.equal((await k.me(`/learn/plans/${plan.json.id}/subscribe`, { body: {} })).json.error, "passes_off");
 });
 
+test("legacy sales: a failed pass save posts neither wallet entry and the same request can safely retry", async () => {
+  const ctx = await setup();
+  const k = await shop(ctx);
+  await setLearnSettings({ commissionPercent: 10 });
+  const plan = await k.edu(`/studio/schools/${k.sc.id}/plans`, { body: { title: "Atomic test pass", priceUgx: 20_000, days: 30, status: "published" } });
+  assert.equal(plan.status, 201);
+  await ctx.client.execute("CREATE TRIGGER fail_test_pass BEFORE INSERT ON edu_subscriptions BEGIN SELECT RAISE(ABORT, 'synthetic pass write failure'); END");
+  const path = `/learn/plans/${plan.json.id}/subscribe`;
+  const attempt = { idempotencyKey: "818bd922-49af-4d8d-8f3c-1d7852545f60" };
+  assert.ok((await k.me(path, { body: attempt })).status >= 500);
+  assert.equal(await k.balance("l_1"), 100_000);
+  assert.equal(await k.educatorEarnings(), 0);
+  assert.deepEqual((await k.me("/learn/subscriptions")).json.subscriptions, []);
+  await ctx.client.execute("DROP TRIGGER fail_test_pass");
+
+  const paid = await k.me(path, { body: attempt });
+  assert.equal(paid.status, 200);
+  const replay = await k.me(path, { body: attempt });
+  assert.deepEqual(replay.json, paid.json);
+  assert.equal(await k.balance("l_1"), 80_000);
+  assert.equal(await k.educatorEarnings(), 18_000);
+  const renewed = await k.me(path, { body: { idempotencyKey: "d4997c22-ec32-4ec7-95c0-fd93110c3fa2" } });
+  assert.ok(renewed.json.expiresAt > paid.json.expiresAt);
+  assert.equal(await k.balance("l_1"), 60_000);
+});
+
+test("legacy sales: bundle grant failure rolls back the entire sale", async () => {
+  const ctx = await setup();
+  const k = await shop(ctx);
+  const A = await k.make("Atomic part one", 8_000);
+  const B = await k.make("Atomic part two", 8_000);
+  const made = await k.edu(`/studio/schools/${k.sc.id}/bundles`, { body: { title: "Atomic bundle", priceUgx: 15_000, courseIds: [A.course.id, B.course.id], status: "published" } });
+  assert.equal(made.status, 201);
+  await ctx.client.execute("CREATE TRIGGER fail_test_bundle BEFORE INSERT ON edu_enrollments BEGIN SELECT RAISE(ABORT, 'synthetic course grant failure'); END");
+  const path = `/learn/bundles/${made.json.id}/buy`;
+  assert.ok((await k.me(path, { body: {} })).status >= 500);
+  assert.equal(await k.balance("l_1"), 100_000);
+  assert.equal(await k.educatorEarnings(), 0);
+  assert.deepEqual((await k.me("/learn/enrollments")).json.enrollments, []);
+  await ctx.client.execute("DROP TRIGGER fail_test_bundle");
+  assert.equal((await k.me(path, { body: {} })).status, 200);
+  assert.equal(await k.balance("l_1"), 85_000);
+  assert.equal((await k.me("/learn/enrollments")).json.enrollments.length, 2);
+});
+
 test("before migration 0119: single-course payment is untouched and sales say 'upgrade pending'", async () => {
   const ctx = await setup(["0119_"]);
   const k = await shop(ctx);
@@ -221,4 +272,60 @@ test("before migration 0119: single-course payment is untouched and sales say 'u
   assert.equal(await k.balance("l_1"), 95_000);
   assert.equal((await ctx.request(`/v1/education/catalog/courses/${A.course.id}`)).status, 200);
   assert.deepEqual((await k.me("/learn/enrollments")).json.enrollments.length, 1);
+});
+
+test("delisting keeps explicit course, bundle and existing-pass access without expanding new passes", async () => {
+  const ctx = await setup();
+  const k = await shop(ctx);
+  const course = await k.make("The course being delisted", 8000);
+  const companion = await k.make("Another course stays listed", 8000);
+  const courseId = String(course.course.id);
+  const plan = await k.edu(`/studio/schools/${k.sc.id}/plans`, {
+    body: { title: "Monthly Access", priceUgx: 5000, days: 30, status: "published" },
+  });
+  const bundle = await k.edu(`/studio/schools/${k.sc.id}/bundles`, {
+    body: { title: "Study pair", priceUgx: 12_000, courseIds: [courseId, companion.course.id], status: "published" },
+  });
+  const passBefore = await ctx.mk("pass_before_delist");
+  const passAfter = await ctx.mk("pass_after_delist");
+  await ctx.client.execute("UPDATE users SET wallet_balance=10000 WHERE id IN ('pass_before_delist', 'pass_after_delist')");
+  const passPath = `/v1/education/learn/plans/${plan.json.id}/subscribe`;
+  const coursePath = `/learn/courses/${courseId}`;
+  assert.equal((await k.me(coursePath + "/enroll", { body: {} })).status, 200);
+  assert.equal((await k.them(`/learn/bundles/${bundle.json.id}/buy`, { body: {} })).status, 200);
+  assert.equal((await ctx.request(passPath, { token: passBefore, body: {} })).status, 200);
+  assert.equal((await k.me(`/learn/lessons/${course.lesson.id}/complete`, { body: {} })).status, 200);
+  const stopped = await k.edu(`/studio/courses/${courseId}`, { method: "PATCH", body: { status: "draft" } });
+  assert.equal(stopped.status, 200, JSON.stringify(stopped.json));
+  assert.equal(stopped.json.course.delisted, true);
+  assert.equal((await ctx.request(`/v1/education/catalog/courses/${courseId}`)).status, 404);
+  assert.equal((await k.me(coursePath)).status, 200);
+  assert.equal((await k.them(coursePath)).status, 200);
+  const opened = await ctx.request(`/v1/education${coursePath}`, { token: passBefore });
+  assert.equal(opened.status, 200);
+  const mine = await ctx.request("/v1/education/learn/enrollments", { token: passBefore });
+  assert.ok(mine.json.enrollments.some((enrolled: Json) => enrolled.courseId === courseId));
+  const progress = await k.me("/learn/enrollments");
+  assert.equal(progress.json.enrollments.find((enrolled: Json) => enrolled.courseId === courseId)?.completedLessons, 1);
+  assert.equal((await ctx.request(passPath, { token: passAfter, body: {} })).status, 200);
+  assert.equal((await ctx.request(`/v1/education${coursePath}`, { token: passAfter })).status, 403);
+  assert.equal((await ctx.request(`/v1/education${coursePath}/enroll`, { token: passAfter, body: {} })).status, 404);
+  assert.equal((await k.edu(`/studio/courses/${courseId}`, { method: "DELETE" })).json.error, "has_learners");
+  assert.equal((await k.edu(`/studio/lessons/${course.lesson.id}`, { method: "DELETE" })).json.error, "has_learners");
+
+  await ctx.client.execute("UPDATE edu_subscriptions SET expires_at=datetime('now','-1 day') WHERE user_id='pass_before_delist'");
+  assert.equal((await ctx.request(`/v1/education${coursePath}`, { token: passBefore })).status, 403);
+  assert.equal((await k.me(coursePath)).status, 200, "direct course access does not depend on any pass");
+});
+
+test("before the delisting migration, educators cannot close a course in a way that interrupts existing learners", async () => {
+  const ctx = await setup(["0223_"]);
+  const k = await shop(ctx);
+  const course = await k.make("Course while upgrade pending", 8000);
+  const id = String(course.course.id);
+  assert.equal((await k.me(`/learn/courses/${id}/enroll`, { body: {} })).status, 200);
+  const stopped = await k.edu(`/studio/courses/${id}`, { method: "PATCH", body: { status: "draft" } });
+  assert.equal(stopped.status, 503);
+  assert.equal(stopped.json.error, "delisting_not_ready");
+  assert.equal((await k.me(`/learn/courses/${id}`)).status, 200);
 });
