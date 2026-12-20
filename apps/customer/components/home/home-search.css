@@ -7,7 +7,8 @@
 }
 .pb-find {
   position: relative;
-  top: -15px;
+  /* Keep the search position and leave 17px of the 32px home gap. */
+  margin-block: -15px;
   width: 100%;
   display: flex;
   align-items: center;
