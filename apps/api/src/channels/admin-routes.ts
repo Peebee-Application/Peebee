@@ -240,19 +240,25 @@ channelsAdminRoutes.get("/admin/channels/kyc/:userId", ...kycGate, async (c) => 
   const userId = c.req.param("userId") as string;
   const k = (await db.execute({ sql: "SELECT k.*, u.name AS account_name, u.phone FROM creator_kyc k JOIN users u ON u.id = k.user_id WHERE k.user_id = ?", args: [userId] })).rows[0] as Row | undefined;
   if (!k) return c.json({ error: "not_found" }, 404);
-  const accounts = (await db.execute({ sql: "SELECT account_name, network, account_ref FROM creator_payout_accounts WHERE user_id = ? AND status = 'active'", args: [userId] })).rows as Row[];
+  const accounts = (await db.execute({ sql: "SELECT type, account_name, network, account_ref FROM creator_payout_accounts WHERE user_id = ? AND status = 'active'", args: [userId] })).rows as Row[];
   await logActivity({ actor: c.get("user"), action: "channels.kyc.view", entityType: "user", entityId: userId, summary: "Opened a verification check", ip: clientIp(c) });
   return c.json({
-    userId, fullName: k.full_name, idType: k.id_type, idNumber: k.id_number, dateOfBirth: k.date_of_birth, age: ageOn(String(k.date_of_birth ?? "")),
+    userId,
+    accountType: k.account_type === "company" ? "company" : "individual",
+    fullName: k.full_name, idType: k.id_type, idNumber: k.id_number, dateOfBirth: k.date_of_birth, age: ageOn(String(k.date_of_birth ?? "")),
+    phoneNumber: (k.phone_number as string | null) ?? null,
+    companyName: (k.company_name as string | null) ?? null,
+    companyRegNumber: (k.company_reg_number as string | null) ?? null,
     status: k.status, reviewNotes: k.review_notes, submittedAt: k.submitted_at, accountName: k.account_name, phone: k.phone,
     hasBack: !!k.id_back_key, hasSelfie: !!k.selfie_key,
-    payoutAccounts: accounts.map((a) => ({ name: String(a.account_name), network: (a.network as string) ?? null, number: String(a.account_ref) })),
+    hasProofOfAddress: !!k.proof_of_address_key, hasCompanyDoc: !!k.company_doc_key,
+    payoutAccounts: accounts.map((a) => ({ type: String(a.type ?? "momo"), name: String(a.account_name), network: (a.network as string) ?? null, number: String(a.account_ref) })),
   });
 });
 
 channelsAdminRoutes.get("/admin/channels/kyc/:userId/document/:which", ...kycGate, async (c) => {
-  const k = (await db.execute({ sql: "SELECT id_front_key, id_back_key, selfie_key FROM creator_kyc WHERE user_id = ?", args: [c.req.param("userId") as string] })).rows[0] as Row | undefined;
-  const key = k ? ({ front: k.id_front_key, back: k.id_back_key, selfie: k.selfie_key } as Record<string, unknown>)[c.req.param("which") as string] : null;
+  const k = (await db.execute({ sql: "SELECT * FROM creator_kyc WHERE user_id = ?", args: [c.req.param("userId") as string] })).rows[0] as Row | undefined;
+  const key = k ? ({ front: k.id_front_key, back: k.id_back_key, selfie: k.selfie_key, address: k.proof_of_address_key, company: k.company_doc_key } as Record<string, unknown>)[c.req.param("which") as string] : null;
   if (typeof key !== "string") return c.json({ error: "not_found" }, 404);
   const object = await getR2Bucket().get(key);
   if (!object) return c.json({ error: "not_found" }, 404);
