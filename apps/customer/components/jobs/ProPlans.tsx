@@ -12,6 +12,10 @@ const WAIVED: Record<string, string> = {
   hire_fee: "no hiring fee", contact_unlock: "free contact unlocks", employer_commission: "no employer fee", worker_commission: "no worker fee",
 };
 
+// Native builds do not offer wallet-billed digital plans or link to outside checkout.
+const nativeBundle = process.env.NEXT_PUBLIC_PEEBEE_NATIVE_BUNDLE === "1";
+const estimatedTrialEnd = (days: number) => new Date(Date.now() + days * 86_400_000)
+  .toLocaleDateString("en-UG", { timeZone: "Africa/Kampala", day: "numeric", month: "short", year: "numeric" });
 export function ProPlans() {
   const [plans, setPlans] = useState<TalentPlan[] | null>(null);
   const [freeAccess, setFreeAccess] = useState(false);
@@ -27,6 +31,7 @@ export function ProPlans() {
   useEffect(load, [load]);
 
   async function subscribe(p: TalentPlan) {
+    if (nativeBundle && p.priceUgx > 0) return;
     setBusy(p.id);
     setFailure(null);
     setDone(null);
@@ -64,7 +69,8 @@ export function ProPlans() {
         </section>
       ) : null}
 
-      {plans?.map((p) => (
+      {nativeBundle && plans?.some((p) => p.priceUgx > 0) ? <Notice tone="info" text="Purchasing paid Hire plans isn’t available in this app. Existing plans and renewal controls still work." /> : null}
+      {plans?.filter((p) => !nativeBundle || p.priceUgx === 0).map((p) => (
         <section key={p.id} className={`${cardClass} space-y-3`}>
           <div className="flex items-start justify-between gap-2">
             <div><span className="text-[10px] font-bold uppercase tracking-wider text-gold">{p.audience === "worker" ? "For workers" : "For employers"}</span><h2 className="text-lg font-bold">{p.name}</h2></div>
@@ -77,6 +83,9 @@ export function ProPlans() {
             {p.workerCommissionPercent != null ? <li className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden />Only {p.workerCommissionPercent}% fee on jobs you do</li> : null}
             {p.employerCommissionPercent != null ? <li className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden />Only {p.employerCommissionPercent}% fee on jobs you pay for</li> : null}
           </ul>
+          {!p.subscribed && p.priceUgx > 0 ? (
+            <p className="text-xs text-ink-500">{p.trialAvailable ? `Free for ${p.trialDays} days, until about ${estimatedTrialEnd(p.trialDays)}. The first ${formatUgx(p.priceUgx)} charge is due when the trial ends.` : `${formatUgx(p.priceUgx)} is due when you subscribe.`} Renews every {p.periodDays} days. Stop renewing any time under Your plans.</p>
+          ) : null}
           {p.subscribed ? <p className="rounded-xl bg-gold/10 p-2 text-center text-xs font-bold text-gold">You&apos;re on this plan</p> : (
             <BusyButton busy={busy === p.id} className={primaryBtn} onClick={() => subscribe(p)}>{p.trialAvailable && p.priceUgx > 0 ? `Start ${p.trialDays}-day free trial` : p.priceUgx === 0 ? "Get this plan" : `Choose ${p.name}`}</BusyButton>
           )}

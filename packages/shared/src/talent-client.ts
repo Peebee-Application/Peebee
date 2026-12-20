@@ -175,6 +175,7 @@ export type TalentJob = {
   remote: boolean;
   skills: string[];
   startsAt: string | null;
+  plannedEndDay?: string | null;
   deadline: string | null;
   budgetMinUgx: number;
   budgetMaxUgx: number;
@@ -209,6 +210,7 @@ export type TalentJobInput = {
   skills?: string[];
   perks?: string[];
   startsAt?: string;
+  plannedEndDay?: string;
   deadline?: string;
   budgetMinUgx?: number;
   budgetMaxUgx?: number;

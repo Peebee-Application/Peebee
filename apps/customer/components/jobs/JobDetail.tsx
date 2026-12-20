@@ -1,6 +1,7 @@
 "use client";
 import { customerDocumentUrl } from "../../lib/practice/mode";
 
+import { formatTalentDate } from "@peebee/shared";
 import type { TalentApplicant, TalentConfig, TalentJob } from "@peebee/shared";
 import { BadgeCheck, Flag, MapPin, MessageCircle, Rocket, UserPlus } from "lucide-react";
 import Link from "next/link";
@@ -45,7 +46,9 @@ export function JobDetail({ id }: { id: string }) {
               {job.employmentType ? <li>{EMPLOYMENT[job.employmentType]}</li> : null}
               {job.paymentMode !== "none" ? <li>{job.paymentMode === "escrow" ? "Protected payment through Peebee" : "Paid directly to the worker"}</li> : null}
               {job.workersNeeded > 1 ? <li>{job.workersNeeded} people needed</li> : null}
-              {job.deadline ? <li>Needed by {formatWorkDate(job.deadline)}</li> : null}
+              {job.startsAt ? <li>First workday: {formatTalentDate(job.startsAt)}</li> : null}
+              {job.plannedEndDay ? <li>Planned last workday: {formatTalentDate(job.plannedEndDay)}</li> : null}
+              {job.deadline ? <li>{job.type === "hiring" ? "Applications close" : "Needed by"} {formatTalentDate(job.deadline)}</li> : null}
             </ul>
             <p className="whitespace-pre-line text-sm leading-relaxed text-ink">{job.description}</p>
             {job.perks && job.perks.length > 0 ? (

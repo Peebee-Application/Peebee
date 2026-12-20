@@ -405,3 +405,5 @@ export * from "./clarion-updates.js";
 export * from "./ai/providers.js";
 export * from "./learn-studio-client.js";
 export * from "./carpool-time.js";
+
+export * from "./talent-dates.js";

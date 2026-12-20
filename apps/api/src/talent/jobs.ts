@@ -1,12 +1,15 @@
+import { kampalaTalentDay, talentDayTime, validTalentDay } from "@peebee/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { db, executeBatch, type DbStatement } from "../db/client.js";
 import { haversineKm } from "../lib/geo.js";
 import { newId } from "../lib/ids.js";
+import { hasColumn } from "../lib/schema.js";
 import { consume } from "../lib/ratelimit.js";
 import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
 import { blockedMessage, queueForReview, screenText } from "./moderation.js";
 import { charge, contractFees, allocate, hasFeature, hasProPerk, overDueLimit, proRequired, startTrial } from "./monetization.js";
+import { commitHire } from "./hiring.js";
 import { createContract } from "./engine.js";
 import { holdFromEmployer, inDays, logEvent, parseList, ratingOf, tell, toDb, ugx, type Row } from "./service.js";
 import { getTalentSettings, type TalentSettings } from "./settings.js";
@@ -45,6 +48,7 @@ export function jobView(j: Row, extra: Record<string, unknown> = {}) {
     skills,
     perks,
     startsAt: j.starts_at ? String(j.starts_at) : null,
+    plannedEndDay: j.planned_end_day ? String(j.planned_end_day) : null,
     deadline: j.deadline ? String(j.deadline) : null,
     budgetMinUgx: Number(j.budget_min_ugx),
     budgetMaxUgx: Number(j.budget_max_ugx),
@@ -136,6 +140,7 @@ const postSchema = z.object({
   skills: z.array(z.string().trim().min(1).max(40)).max(30).default([]),
   perks: z.array(z.string().trim().min(1).max(60)).max(10).default([]),
   startsAt: z.string().max(40).optional(),
+  plannedEndDay: z.string().max(10).optional(),
   deadline: z.string().max(40).optional(),
   budgetMinUgx: z.number().int().min(0).max(10_000_000_000).default(0),
   budgetMaxUgx: z.number().int().min(0).max(10_000_000_000).default(0),
@@ -149,10 +154,11 @@ const postSchema = z.object({
   acceptRules: z.literal(true, { error: "Confirm that this work is lawful." }),
 });
 
-const isoOrNull = (v?: string) => {
+const isoOrNull = (v?: string, end = false) => {
   if (!v) return null;
-  const t = new Date(v);
-  return Number.isNaN(t.getTime()) ? "invalid" : toDb(t);
+  if (!validTalentDay(v.slice(0, 10))) return "invalid";
+  const t = v.length === 10 ? talentDayTime(v, end) : new Date(v);
+  return !t || Number.isNaN(t.getTime()) ? "invalid" : toDb(t);
 };
 
 jobRoutes.post("/jobs", async (c) => {
@@ -177,8 +183,15 @@ jobRoutes.post("/jobs", async (c) => {
   if (!d.remote && !d.area) return c.json({ error: "location_required", message: "Say where the work is, or mark it as remote." }, 400);
 
   const startsAt = isoOrNull(d.startsAt);
-  const deadline = isoOrNull(d.deadline);
+  const deadline = isoOrNull(d.deadline, true);
   if (startsAt === "invalid" || deadline === "invalid") return c.json({ error: "invalid_date", message: "That date isn't valid." }, 400);
+  if (d.plannedEndDay && (!validTalentDay(d.plannedEndDay) || !startsAt)) return c.json({ error: "invalid_date", message: "Choose a valid start and planned end date." }, 400);
+  if (d.plannedEndDay && startsAt && d.plannedEndDay < kampalaTalentDay(new Date(startsAt.replace(" ", "T") + "Z"))) {
+    return c.json({ error: "invalid_date_range", message: "The planned end cannot be before the first day." }, 400);
+  }
+  if (d.type !== "hiring" && startsAt && deadline && deadline < startsAt) return c.json({ error: "invalid_date_range", message: "The due date cannot be before the first day." }, 400);
+  const plannedEndReady = await hasColumn("talent_jobs", "planned_end_day");
+  if (d.plannedEndDay && !plannedEndReady) return c.json({ error: "talent_upgrade_pending", message: "Saving a planned end is being set up. You can post without an end date." }, 503);
 
   // Money rules by kind of job.
   let budgetMin = d.budgetMinUgx;
@@ -218,12 +231,12 @@ jobRoutes.post("/jobs", async (c) => {
   const status = needsReview ? "pending_review" : "open";
   await db.execute({
     sql: `INSERT INTO talent_jobs (id, employer_id, type, category_id, title, description, status, area, address, lat, lng, remote, skills, starts_at, deadline,
-            budget_min_ugx, budget_max_ugx, payment_mode, workers_needed, employment_type, moderation_state, idempotency_key, expires_at, published_at, environment)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            budget_min_ugx, budget_max_ugx, payment_mode, workers_needed, employment_type, moderation_state, idempotency_key, expires_at, published_at, environment${plannedEndReady ? ", planned_end_day" : ""})
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${plannedEndReady ? ", ?" : ""})`,
     args: [
       id, user.sub, d.type, d.categoryId, d.title, d.description, status, d.area ?? null, d.address ?? null, d.lat ?? null, d.lng ?? null, d.remote ? 1 : 0, JSON.stringify(storedTags),
       startsAt, deadline, budgetMin, budgetMax, paymentMode, d.workersNeeded, d.employmentType ?? null, screen.state === "review" ? "review" : "clear",
-      d.idempotencyKey ?? null, inDays(s.jobExpiryDays), needsReview ? null : toDb(), env,
+      d.idempotencyKey ?? null, inDays(s.jobExpiryDays), needsReview ? null : toDb(), env, ...(plannedEndReady ? [d.plannedEndDay ?? null] : []),
     ],
   });
 
@@ -395,7 +408,7 @@ jobRoutes.patch("/jobs/:id", async (c) => {
   const d = parsed.data;
   const screen = await screenText(d.title ?? j.title, d.description ?? j.description, (d.skills ?? parseList(j.skills)).join(" "));
   if (screen.state === "blocked") return c.json({ error: "prohibited_work", message: blockedMessage(screen) }, 422);
-  const deadline = isoOrNull(d.deadline);
+  const deadline = isoOrNull(d.deadline, true);
   if (deadline === "invalid") return c.json({ error: "invalid_date" }, 400);
   await db.execute({
     sql: `UPDATE talent_jobs SET title = COALESCE(?, title), description = COALESCE(?, description), deadline = COALESCE(?, deadline), skills = COALESCE(?, skills),
@@ -611,24 +624,16 @@ jobRoutes.post("/applications/:id/hire", async (c) => {
   const owned = await ownedApplication(c.req.param("id"), user.sub);
   if (!owned) return c.json({ error: "not_found" }, 404);
   if (owned.job.type !== "hiring") return c.json({ error: "not_hiring", message: "Use 'accept' for gigs and projects." }, 400);
-  if (owned.job.status !== "open") return c.json({ error: "not_open", message: "This post is no longer open." }, 409);
-  if (!["applied", "shortlisted"].includes(String(owned.app.status))) return c.json({ error: "not_hireable", message: "This candidate can't be hired now." }, 409);
-  const fee = await charge({ userId: user.sub, audience: "employer", kind: "hire_fee", jobType: "hiring", base: Number(owned.job.budget_max_ugx), jobId: String(owned.job.id), idempotencyKey: `hire:${owned.app.id}`, environment: await getPlatformEnvironment(), settings: s });
-  if (!fee.ok) return c.json({ error: fee.error, needed: fee.needed, message: fee.message }, 402);
-  const stmts: DbStatement[] = [
-    { sql: "UPDATE talent_applications SET status = 'hired', contact_unlocked = 1, updated_at = datetime('now') WHERE id = ? AND status IN ('applied', 'shortlisted')", args: [owned.app.id] },
-    {
-      sql: `UPDATE talent_jobs SET status = CASE WHEN (SELECT COUNT(*) FROM talent_applications WHERE job_id = ? AND status = 'hired') >= workers_needed THEN 'filled' ELSE status END,
-              closed_at = CASE WHEN (SELECT COUNT(*) FROM talent_applications WHERE job_id = ? AND status = 'hired') >= workers_needed THEN datetime('now') ELSE closed_at END,
-              updated_at = datetime('now') WHERE id = ? AND status = 'open'`,
-      args: [owned.job.id, owned.job.id, owned.job.id],
-    },
-  ];
-  await executeBatch(stmts);
-  tell(String(owned.app.worker_id), "You're hired!", `${employerName(owned.job)} chose you for "${String(owned.job.title)}".`, `/services/hire/${owned.job.id}`);
-  await logEvent({ jobId: String(owned.job.id), actorId: user.sub, kind: "employer", action: "hired", detail: { workerId: owned.app.worker_id } });
+  const environment = await getPlatformEnvironment();
+  if (owned.job.environment !== environment) return c.json({ error: "not_found" }, 404);
+  const placement = await commitHire(owned.job, owned.app, user.sub, environment, s);
+  if (!placement.ok) return c.json({ error: placement.error, needed: placement.needed, message: placement.message }, placement.status);
+  if (!placement.repeated) {
+    tell(String(owned.app.worker_id), "You're hired!", `${employerName(owned.job)} chose you for "${String(owned.job.title)}".`, `/services/hire/${owned.job.id}`);
+    await logEvent({ jobId: String(owned.job.id), actorId: user.sub, kind: "employer", action: "hired", detail: { workerId: owned.app.worker_id } });
+  }
   const phone = (await db.execute({ sql: "SELECT phone FROM users WHERE id = ?", args: [owned.app.worker_id] })).rows[0] as Row;
-  return c.json({ ok: true, charged: fee.amount, workerPhone: String(phone.phone) });
+  return c.json({ ok: true, charged: placement.charged, repeated: placement.repeated, workerPhone: String(phone.phone) });
 });
 
 // ---------------------------------------------------------------------------

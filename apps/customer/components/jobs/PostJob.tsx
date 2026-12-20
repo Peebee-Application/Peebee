@@ -10,9 +10,10 @@ import {
 import { ArrowRight, Rocket, ShieldCheck, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
-import { parsePlan, planSentence } from "../../lib/hire-home";
+import { DatePicker } from "@peebee/shared/date-time-picker";
+import { dayKey, parsePlan, planEnd } from "../../lib/hire-home";
 import { BusyButton, Chip, cardClass, FailureNote, Field, JobsPage, primaryBtn, secondaryBtn, Spinner, Unavailable } from "./JobsUI";
 import { EMPLOYMENT, fieldClass, formatUgx, JOB_TYPE, jobsFailure, newKey, type JobsFailure } from "./jobs-utils";
 import { useJobsConfig } from "./useJobsConfig";
@@ -33,7 +34,27 @@ export function PostJob() {
   const [step, setStep] = useState(0);
   const [type, setType] = useState<TalentJobType>("gig");
   const [title, setTitle] = useState("");
-  const [description, setDescription] = useState(() => { const plan = parsePlan(params.toString()); return plan ? `${planSentence(plan)} ` : ""; });
+  const [description, setDescription] = useState("");
+  const [startsAt, setStartsAt] = useState(() => parsePlan(params.toString())?.start ?? "");
+  const [plannedEndDay, setPlannedEndDay] = useState(() => { const plan = parsePlan(params.toString()); return plan ? dayKey(planEnd(plan)) : ""; });
+  const [deadline, setDeadline] = useState("");
+  type Invitation = { jobId: string; needsReview: boolean; outcome: "sent" | "waiting" | "failed" };
+  const invitationKey = invite ? `peebee_hire_invitation_result_${invite}` : null;
+  const [invitation, setInvitation] = useState<Invitation | null>(null);
+  useEffect(() => {
+    if (invitationKey) {
+      try {
+        const saved = sessionStorage.getItem(invitationKey);
+        if (saved) setInvitation(JSON.parse(saved) as Invitation);
+      } catch { /* storage can be disabled */ }
+    }
+  }, [invitationKey]);
+  function rememberInvitation(value: Invitation) {
+    setInvitation(value);
+    if (invitationKey) {
+      try { sessionStorage.setItem(invitationKey, JSON.stringify(value)); } catch { /* same-page retry still works */ }
+    }
+  }
   const [categoryId, setCategoryId] = useState("");
   const [perks, setPerks] = useState<string[]>([]);
   const [daysCount, setDaysCount] = useState(1);
@@ -94,10 +115,12 @@ export function PostJob() {
   }
 
   const canNext0 = Boolean(effectiveType);
-  const canNext1 = title.trim().length >= 3 && description.trim().length >= 10 && Boolean(categoryId) && (remote || area.trim().length >= 2);
+  const datesOk = (!plannedEndDay || Boolean(startsAt && startsAt <= plannedEndDay)) && (effectiveType === "hiring" || !startsAt || !deadline || startsAt <= deadline);
+  const canNext1 = datesOk && title.trim().length >= 3 && description.trim().length >= 10 && Boolean(categoryId) && (remote || area.trim().length >= 2);
   const money = effectiveType === "hiring" || budgetNum > 0;
 
   async function submit() {
+    if (!datesOk) return;
     setBusy(true);
     setFailure(null);
     try {
@@ -108,6 +131,9 @@ export function PostJob() {
         categoryId,
         remote,
         area: area.trim() || undefined,
+        startsAt: startsAt || undefined,
+        plannedEndDay: plannedEndDay || undefined,
+        deadline: deadline || undefined,
         lat: coords?.lat,
         lng: coords?.lng,
         skills: skills.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20),
@@ -123,13 +149,48 @@ export function PostJob() {
             : { budgetMaxUgx: budgetNum, paymentMode: pay, workersNeeded: workersCount }),
       };
       const r = await api.talentPostJob(input);
-      if (invite) await api.talentInvite(r.job.id, invite).catch(() => {});
+      if (invite) {
+        if (r.needsReview) {
+          rememberInvitation({ jobId: r.job.id, needsReview: true, outcome: "waiting" });
+        } else {
+          try {
+            await api.talentInvite(r.job.id, invite);
+            rememberInvitation({ jobId: r.job.id, needsReview: false, outcome: "sent" });
+          } catch (error) {
+            setFailure(jobsFailure(error));
+            rememberInvitation({ jobId: r.job.id, needsReview: false, outcome: "failed" });
+          }
+        }
+        setBusy(false);
+        return;
+      }
       router.replace(`/services/hire/${encodeURIComponent(r.job.id)}${r.needsReview ? "?review=1" : ""}`);
     } catch (err) {
       setFailure(jobsFailure(err));
       setBusy(false);
     }
   }
+
+  if (invitation) return (
+    <JobsPage eyebrow="Peebee Hire" title={invitation.needsReview ? "Job awaiting review" : "Job posted"} backHref="/services/hire" backLabel="Back to Hire">
+      <p role="status">{invitation.outcome === "sent" ? "Your selected worker was invited."
+        : invitation.outcome === "waiting" ? "Invitation not sent. The job has to clear review first."
+        : "Invitation not sent. Your job is already posted."}</p>
+      <FailureNote failure={failure} />
+      {invitation.outcome !== "sent" && invite ? <BusyButton busy={busy} className={secondaryBtn} onClick={async () => {
+        setBusy(true);
+        setFailure(null);
+        try {
+          await api.talentInvite(invitation.jobId, invite);
+          rememberInvitation({ ...invitation, needsReview: false, outcome: "sent" });
+        } catch (error) { setFailure(jobsFailure(error)); }
+        finally { setBusy(false); }
+      }}>Retry invitation only</BusyButton> : null}
+      <Link href={`/services/hire/${encodeURIComponent(invitation.jobId)}${invitation.needsReview ? "?review=1" : ""}`} className={primaryBtn} onClick={() => {
+        if (invitationKey) { try { sessionStorage.removeItem(invitationKey); } catch { /* optional */ } }
+      }}>View job</Link>
+    </JobsPage>
+  );
 
   return (
     <JobsPage eyebrow="Peebee Hire" title="Post a job" backHref="/services/hire" backLabel="Back to Hire">
@@ -193,6 +254,12 @@ export function PostJob() {
               <button type="button" onClick={locate} disabled={locating} className="mt-1 min-h-[40px] text-xs font-bold text-gold underline">{locating ? "Locating…" : coords ? "Location attached" : "Use my current location"}</button>
             </Field>
           ) : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="First workday (optional)"><DatePicker aria-label="First workday" value={startsAt} onValueChange={setStartsAt} allowClear /></Field>
+            <Field label="Planned last workday (optional)"><DatePicker aria-label="Planned last workday" value={plannedEndDay} onValueChange={setPlannedEndDay} min={startsAt || undefined} allowClear /></Field>
+            <Field label={effectiveType === "hiring" ? "Applications close (optional)" : "Needed by (optional)"}><DatePicker aria-label="Deadline" value={deadline} onValueChange={setDeadline} allowClear /></Field>
+          </div>
+          {!datesOk ? <p role="alert" className="text-sm text-ink-500">Choose the first workday before the last workday or due date.</p> : null}
           <Field label="Skills wanted (optional)" hint="Separate with commas"><input value={skills} onChange={(e) => setSkills(e.target.value)} className={fieldClass} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <button type="button" onClick={() => setStep(0)} className={secondaryBtn}>Back</button>
@@ -338,6 +405,12 @@ export function PostJob() {
             </label>
           </div>
 
+          {startsAt || plannedEndDay || deadline ? (
+            <p className="rounded-2xl border border-[var(--border-faint)] p-3 text-xs">
+              Kampala dates: {[startsAt ? `first day ${startsAt}` : "", plannedEndDay ? `planned last day ${plannedEndDay}` : "", deadline ? `${effectiveType === "hiring" ? "applications close" : "needed by"} ${deadline}` : ""].filter(Boolean).join(" · ")}
+              {" "}<button type="button" className="font-bold text-gold" onClick={() => setStep(1)}>Edit dates</button>
+            </p>
+          ) : null}
           {!config.freeAccess && fee ? <p className="rounded-2xl border border-gold/40 bg-gold/10 p-3 text-xs">Posting this costs {fee.model === "flat" ? formatUgx(fee.flatUgx) : `${fee.percent}% of the pay`}{fee.freeFirstN ? ` (your first ${fee.freeFirstN} each month are free)` : ""}.</p> : null}
           {config.freeAccess ? <p className="rounded-2xl border border-gold/40 bg-gold/10 p-3 text-xs">Posting is free right now.</p> : null}
 
@@ -348,7 +421,7 @@ export function PostJob() {
           <FailureNote failure={failure} />
           <div className="grid grid-cols-2 gap-3">
             <button type="button" onClick={() => setStep(1)} className={secondaryBtn}>Back</button>
-            <BusyButton busy={busy} disabled={!rules || !money || (effectiveType !== "hiring" && budgetNum <= 0)} onClick={submit} className={primaryBtn}>Post job</BusyButton>
+            <BusyButton busy={busy} disabled={!datesOk || !rules || !money || (effectiveType !== "hiring" && budgetNum <= 0)} onClick={submit} className={primaryBtn}>Post job</BusyButton>
           </div>
           <Link href="/services/hire" className="block text-center text-xs font-semibold text-ink-500 underline">Cancel</Link>
         </section>

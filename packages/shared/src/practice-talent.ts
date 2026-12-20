@@ -1,3 +1,4 @@
+import { validTalentDay } from "./talent-dates.js";
 /**
  * Peebee Hire in practice mode: a browser-local simulator of /v1/talent.
  *
@@ -235,7 +236,7 @@ function jobView(s: State, j: Json, extra: Json = {}) {
   const e = j.employerId === ME ? { rating: s.employer?.rating ?? null, count: 0, verified: false } : EMPLOYERS.find((x) => x.id === j.employerId) ?? {};
   return {
     id: j.id, type: j.type, title: j.title, description: j.description, status: j.status, category: { id: j.categoryId, name: catName(j.categoryId) }, area: j.area, address: j.address, lat: j.lat, lng: j.lng, remote: j.remote, skills: j.skills,
-    startsAt: j.startsAt, deadline: j.deadline, budgetMinUgx: j.budgetMin, budgetMaxUgx: j.budgetMax, paymentMode: j.mode, workersNeeded: j.need, employmentType: j.employment, boosted: Boolean(j.boostedUntil && j.boostedUntil > dbTime()),
+    startsAt: j.startsAt, plannedEndDay: j.plannedEndDay ?? null, deadline: j.deadline, budgetMinUgx: j.budgetMin, budgetMaxUgx: j.budgetMax, paymentMode: j.mode, workersNeeded: j.need, employmentType: j.employment, boosted: Boolean(j.boostedUntil && j.boostedUntil > dbTime()),
     applicationCount: s.apps.filter((a) => a.jobId === j.id).length + (j.employerId === ME ? 0 : j.applied), expiresAt: j.expiresAt, createdAt: j.createdAt,
     employer: { id: j.employerId, name: j.employerId === ME ? (s.employer?.businessName ?? "You") : employerName(j.employerId), verified: Boolean(e.verified), rating: e.rating ?? null, ratingCount: e.count ?? 0 },
     ...extra,
@@ -436,8 +437,15 @@ export function practiceTalentRequest(path: string, method: string, body: Json, 
     return ok({ jobs: mine.map((j) => jobView(s, j, { pendingApplications: s.apps.filter((a) => a.jobId === j.id && ["applied", "shortlisted"].includes(a.status)).length })) });
   }
   if (method === "POST" && p === "/jobs") {
+    const first = typeof body.startsAt === "string" ? body.startsAt.slice(0, 10) : null;
+    const last = typeof body.plannedEndDay === "string" ? body.plannedEndDay : null;
+    const deadline = typeof body.deadline === "string" ? body.deadline.slice(0, 10) : null;
+    if ([first, last, deadline].some((day) => day != null && !validTalentDay(day))) return err(400, "invalid_date", "Choose a valid calendar day.");
+    if ((last && (!first || last < first)) || (body.type !== "hiring" && deadline && first && deadline < first)) {
+      return err(400, "invalid_date_range", "The planned last day or due date cannot be before work starts.");
+    }
     const id = uid("pj");
-    const job: Json = { id, employerId: ME, type: body.type, title: body.title, description: body.description, status: "open", categoryId: body.categoryId, area: body.area ?? null, address: body.address ?? null, lat: body.lat ?? null, lng: body.lng ?? null, remote: Boolean(body.remote), skills: body.skills ?? [], startsAt: null, deadline: null, budgetMin: body.budgetMinUgx ?? body.budgetMaxUgx ?? 0, budgetMax: body.budgetMaxUgx ?? 0, mode: body.type === "hiring" ? "none" : body.paymentMode ?? "escrow", need: body.workersNeeded ?? 1, employment: body.employmentType ?? null, boostedUntil: null, applied: 0, createdAt: dbTime(), expiresAt: dbTime(30 * 86_400_000) };
+    const job: Json = { id, employerId: ME, type: body.type, title: body.title, description: body.description, status: "open", categoryId: body.categoryId, area: body.area ?? null, address: body.address ?? null, lat: body.lat ?? null, lng: body.lng ?? null, remote: Boolean(body.remote), skills: body.skills ?? [], startsAt: first ? new Date(`${first}T00:00:00+03:00`).toISOString() : null, plannedEndDay: last, deadline: deadline ? new Date(`${deadline}T23:59:59+03:00`).toISOString() : null, budgetMin: body.budgetMinUgx ?? body.budgetMaxUgx ?? 0, budgetMax: body.budgetMaxUgx ?? 0, mode: body.type === "hiring" ? "none" : body.paymentMode ?? "escrow", need: body.workersNeeded ?? 1, employment: body.employmentType ?? null, boostedUntil: null, applied: 0, createdAt: dbTime(), expiresAt: dbTime(30 * 86_400_000) };
     s.jobs.unshift(job);
     // Interested workers reply with a couple of applications.
     const matches = WORKERS.filter((w) => w.categories.includes(job.categoryId) || w.remote).slice(0, 2);
@@ -489,7 +497,17 @@ export function practiceTalentRequest(path: string, method: string, body: Json, 
     if (!a) return err(404, "not_found", "Not found");
     if (r[2] === "shortlist") a.status = "shortlisted";
     else if (r[2] === "reject") a.status = "rejected";
-    else if (r[2] === "hire") { a.status = "hired"; const j = s.jobs.find((x) => x.id === a.jobId); if (j) j.status = "filled"; save(s); return ok({ ok: true, charged: 0, workerPhone: workerById(a.workerId)?.phone ?? "" }); }
+    else if (r[2] === "hire") {
+      const j = s.jobs.find((x) => x.id === a.jobId && x.employerId === ME && x.type === "hiring");
+      if (!j) return err(404, "not_found", "Job not found.");
+      if (a.status === "hired") return ok({ ok: true, charged: 0, repeated: true, workerPhone: workerById(a.workerId)?.phone ?? "" });
+      const hired = s.apps.filter((item) => item.jobId === j.id && item.status === "hired").length;
+      if (j.status !== "open" || hired >= j.need || !["applied", "shortlisted"].includes(a.status)) return err(409, "not_hireable", "No hiring slot is available for this candidate.");
+      a.status = "hired";
+      if (hired + 1 >= j.need) j.status = "filled";
+      save(s);
+      return ok({ ok: true, charged: 0, workerPhone: workerById(a.workerId)?.phone ?? "" });
+    }
     else return tryAccept(s, a, body.milestones);
     save(s);
     return ok({ ok: true });
