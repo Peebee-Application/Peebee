@@ -126,9 +126,47 @@ export const DEFAULT_LEARN_AI_CONFIG: LearnAiConfig = {
     narration_tts: { provider: "deepgram-aura-cf", language: "auto" },
     voice_stt: { provider: "whisper-cf", language: "auto" },
   },
-  activeLanguages: ["English", "Luganda", "Swahili", "Runyankole", "Acholi", "Ateso"],
+  activeLanguages: ["English"],
   allowOpenSourceFallback: true,
 };
+
+/**
+ * Resolves the effective course language against Admin-configured activeLanguages.
+ * Non-English languages are Admin-only and off by default: Customer Learn always stays English
+ * unless Admin explicitly enables additional languages.
+ */
+export function resolveAllowedCourseLanguage(
+  topic: string,
+  requested: string | undefined,
+  activeLanguages: string[],
+  isAdmin = false,
+): string {
+  const allowed = activeLanguages.length > 0 ? activeLanguages : ["English"];
+  const findAllowed = (candidate: string): string | null => {
+    const low = candidate.trim().toLowerCase();
+    return allowed.find((l) => l.trim().toLowerCase() === low) ?? null;
+  };
+  const fallback = findAllowed("English") ?? allowed[0] ?? "English";
+
+  const clean = requested?.trim();
+  if (clean && clean.toLowerCase() !== "auto") {
+    const matched = findAllowed(clean);
+    if (matched) return matched;
+    if (isAdmin) return clean;
+    return fallback;
+  }
+
+  const lower = topic.toLowerCase();
+  if (/\b(luganda|okuyiga|enkola|obusuubuzi|omusujja|ekitabo)\b/.test(lower)) {
+    const lug = findAllowed("Luganda");
+    if (lug) return lug;
+  }
+  if (/\b(kiswahili|kilimo|biashara|jinsi ya|elimu)\b/.test(lower)) {
+    const sw = findAllowed("Swahili");
+    if (sw) return sw;
+  }
+  return fallback;
+}
 
 function mergeConfig(raw: unknown): LearnAiConfig {
   const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};

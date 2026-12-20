@@ -569,7 +569,14 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       const usedProvider = readiness.lessons?.find((l) => l.provider)?.provider;
       if (usedProvider) providers.tts = usedProvider;
 
-      if (readiness.readyLessons === readiness.totalLessons) {
+      if (readiness.phase === "setup_pending") {
+        const msg =
+          readiness.setupMessage ||
+          "Narration setup is pending database migration (0212). Complete lesson narration cannot be verified yet.";
+        logStage("audio", msg, providers.tts || ai.config.ttsPrimary);
+        const pct = Math.min(95, 60 + Math.round((readiness.readyLessons / Math.max(1, readiness.totalLessons)) * 35));
+        await updateJobProgress(input.jobId, "audio", pct, "failed", stageLog, providers, msg);
+      } else if (readiness.totalLessons > 0 && readiness.readyLessons === readiness.totalLessons) {
         logStage("ready", "Ready to play", providers.tts || providers.text);
         await updateJobProgress(input.jobId, "ready", 100, "completed", stageLog, providers, null);
       } else {

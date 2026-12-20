@@ -18,6 +18,7 @@ import { getBoolSetting, getNumSetting } from "./entitlements.js";
 import { createLearnAiSuite } from "./ai/index.js";
 import { getLearnStudioOptions } from "./ai/config.js";
 import { saveMediaAsset, sha256Hex } from "./ai/media-store.js";
+import { resolveAllowedCourseLanguage } from "./learning-ai-config.js";
 import { runCourseGenerationJob } from "./pipeline.js";
 import {
   getActiveProviderStudioSubscription,
@@ -288,6 +289,13 @@ async function createProfessionalDraftWithBlueprint(params: {
     ],
   };
 
+  const resolvedLanguage = resolveAllowedCourseLanguage(
+    params.brief.topic,
+    params.brief.language,
+    cfg.activeLanguages,
+    params.originMode === "admin",
+  );
+
   await db.execute({
     sql: `INSERT INTO learn_courses
           (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length,
@@ -303,7 +311,7 @@ async function createProfessionalDraftWithBlueprint(params: {
       params.brief.outcome,
       params.brief.category || "General",
       params.brief.level || "Intermediate",
-      params.brief.language || "English",
+      resolvedLanguage,
       params.brief.audience,
       (params.brief.pace || "standard") as CourseDepth,
       cfg.platformFeePct,

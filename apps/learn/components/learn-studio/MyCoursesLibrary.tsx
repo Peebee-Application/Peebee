@@ -271,13 +271,15 @@ export function MyCoursesLibrary({
                                 : "bg-gold/20 text-ink"
                           }`}
                         >
-                          {course.narration.phase === "creating_course"
-                            ? "Creating course"
-                            : course.narration.phase === "preparing_narration"
-                              ? `Preparing narration (${course.narration.readyLessons} of ${course.narration.totalLessons})`
-                              : course.narration.phase === "needs_attention"
-                                ? "Narration needs attention"
-                                : "Ready to play"}
+                          {course.narration.phase === "setup_pending"
+                            ? "Narration setup pending"
+                            : course.narration.phase === "creating_course"
+                              ? "Creating course"
+                              : course.narration.phase === "preparing_narration"
+                                ? `Preparing narration (${course.narration.readyLessons} of ${course.narration.totalLessons})`
+                                : course.narration.phase === "needs_attention"
+                                  ? "Narration needs attention"
+                                  : "Ready to play"}
                         </span>
                       )}
                     </div>
@@ -338,9 +340,11 @@ export function MyCoursesLibrary({
                       </button>
                     ) : (
                       <span className="inline-flex min-h-9 items-center rounded-xl bg-[rgb(var(--surface-muted))] px-3 text-xs font-bold text-ink-500">
-                        {course.narration.phase === "creating_course"
-                          ? "Creating course…"
-                          : `Preparing narration (${course.narration.readyLessons}/${course.narration.totalLessons})`}
+                        {course.narration.phase === "setup_pending"
+                          ? "Narration setup pending"
+                          : course.narration.phase === "creating_course"
+                            ? "Creating course…"
+                            : `Preparing narration (${course.narration.readyLessons}/${course.narration.totalLessons})`}
                       </span>
                     )
                   ) : (

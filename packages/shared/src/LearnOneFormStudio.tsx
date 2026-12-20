@@ -46,7 +46,7 @@ const PACE_OPTIONS: Array<{ value: CourseDepth; label: string; sub: string }> = 
   { value: "deep", label: "Deep study", sub: "90 min+" },
 ];
 
-const LANGUAGE_OPTIONS = ["Auto", "English", "Luganda", "Swahili", "Runyankole", "Acholi", "Ateso"] as const;
+const LANGUAGE_OPTIONS = ["English"] as const;
 
 type LearnStudioApi = ReturnType<typeof learnStudioMethods>;
 
@@ -76,6 +76,7 @@ const ACTIVE_GEN_STORAGE_KEY = "peebee_learn_active_gen_course_v1";
 
 function narrationStageHeading(job: LearnStudioJobStatus | null): string {
   const n = job?.narration;
+  if (n?.phase === "setup_pending") return "Narration setup pending";
   if (n?.phase === "needs_attention") return "Narration needs attention";
   if (n?.phase === "ready_to_play") return "Ready to play";
   if (n?.phase === "preparing_narration") {
@@ -88,6 +89,12 @@ function narrationStageHeading(job: LearnStudioJobStatus | null): string {
 
 function stageSummary(job: LearnStudioJobStatus | null, elapsedSec: number): string {
   const n = job?.narration;
+  if (n?.phase === "setup_pending") {
+    return (
+      n.setupMessage ||
+      "Narration setup is pending. Complete lesson audio cannot be verified until setup finishes."
+    );
+  }
   if (n?.phase === "needs_attention") {
     return `${n.failedLessons} of ${n.totalLessons} narrated lessons failed. Completed recordings are preserved — retry only the missing audio.`;
   }
@@ -146,7 +153,7 @@ export function LearnOneFormStudio({
   const [depth, setDepth] = useState<CourseDepth>("standard");
   const [learningGoal, setLearningGoal] = useState("");
   const [misconceptions, setMisconceptions] = useState("");
-  const [language, setLanguage] = useState<string>("Auto");
+  const [language, setLanguage] = useState<string>("English");
   const [availableLanguages, setAvailableLanguages] = useState<string[]>([...LANGUAGE_OPTIONS]);
   const [showBriefFields, setShowBriefFields] = useState(!compact);
   const [courseId, setCourseId] = useState<string>("");
@@ -209,15 +216,19 @@ export function LearnOneFormStudio({
     return () => window.clearInterval(timer);
   }, [generating]);
 
-  // Load active course languages configured in Admin -> Learning AIs
+  // Load active course languages configured in Admin -> Learning AIs (English-only unless Admin turns others on)
   useEffect(() => {
     let active = true;
     api
       .learnStudioConfig()
       .then((cfg) => {
         if (!active) return;
-        if (Array.isArray(cfg.supportedLanguages) && cfg.supportedLanguages.length > 0) {
+        if (Array.isArray(cfg.supportedLanguages) && cfg.supportedLanguages.length > 1) {
           setAvailableLanguages(["Auto", ...cfg.supportedLanguages]);
+        } else {
+          const single = cfg.supportedLanguages?.[0] || "English";
+          setAvailableLanguages([single]);
+          setLanguage(single);
         }
       })
       .catch(() => undefined);
@@ -306,11 +317,13 @@ export function LearnOneFormStudio({
           }
         }
         const canOpenNow = res.job.narration ? res.job.narration.canOpenCourse : res.job.status === "completed";
+        const isNarrationHold =
+          res.job.narration?.phase === "needs_attention" || res.job.narration?.phase === "setup_pending";
         if (canOpenNow) {
           clearSavedGeneration();
           completedSentRef.current = true;
           onReadyRef.current(res.courseId);
-        } else if (res.job.status === "failed" && res.job.narration?.phase !== "needs_attention") {
+        } else if (res.job.status === "failed" && !isNarrationHold) {
           clearSavedGeneration();
           setGenerating(false);
           setError(res.job.errorMessage || "Could not create this course. Please try again.");
@@ -334,8 +347,10 @@ export function LearnOneFormStudio({
   // Poll durable job status (survives transient network blips; pauses polling only when ready or needs user retry)
   useEffect(() => {
     if (!generating || !courseId) return;
-    const isNeedsAttention = job?.narration?.phase === "needs_attention" && job.status === "failed";
-    if (isNeedsAttention) return;
+    const isNarrationStopped =
+      (job?.narration?.phase === "needs_attention" || job?.narration?.phase === "setup_pending") &&
+      job.status === "failed";
+    if (isNarrationStopped) return;
     if (job && (job.narration?.canOpenCourse || (job.status === "completed" && !job.narration))) return;
 
     let active = true;
@@ -348,11 +363,13 @@ export function LearnOneFormStudio({
           const canOpenNow = res.job.narration
             ? res.job.narration.canOpenCourse
             : res.job.status === "completed";
+          const isHold =
+            res.job.narration?.phase === "needs_attention" || res.job.narration?.phase === "setup_pending";
           if (canOpenNow && !completedSentRef.current) {
             clearSavedGeneration();
             completedSentRef.current = true;
             onReadyRef.current(courseId);
-          } else if (res.job.status === "failed" && res.job.narration?.phase !== "needs_attention") {
+          } else if (res.job.status === "failed" && !isHold) {
             clearSavedGeneration();
             setGenerating(false);
             setError(res.job.errorMessage || "Could not create this course. Please try again.");
@@ -430,6 +447,7 @@ export function LearnOneFormStudio({
 
   const failedLessons = (job?.narration?.lessons ?? []).filter((l) => l.required && l.status === "failed");
   const isNeedsAttention = job?.narration?.phase === "needs_attention";
+  const isSetupPending = job?.narration?.phase === "setup_pending";
 
   return (
     <div className={compact ? "space-y-3" : "mx-auto max-w-2xl space-y-6 pb-8"}>
@@ -454,7 +472,7 @@ export function LearnOneFormStudio({
         <section className={compact ? "space-y-4 py-2" : `${cardCls} space-y-4 p-6`} aria-live="polite">
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold/15 text-gold">
-              <Loader2 className={`h-5 w-5 ${isNeedsAttention ? "" : "animate-spin"}`} aria-hidden />
+              <Loader2 className={`h-5 w-5 ${isNeedsAttention || isSetupPending ? "" : "animate-spin"}`} aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
               <h2 className="text-lg font-extrabold text-ink">{narrationStageHeading(job)}</h2>
@@ -665,28 +683,30 @@ export function LearnOneFormStudio({
                   />
                 </label>
 
-                <div className="space-y-1">
-                  <span className="block text-xs font-bold text-ink">Language</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {availableLanguages.map((lang) => {
-                      const active = language === lang;
-                      return (
-                        <button
-                          key={lang}
-                          type="button"
-                          onClick={() => setLanguage(lang)}
-                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
-                            active
-                              ? "bg-gold text-ink-gold"
-                              : "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500 hover:text-ink"
-                          }`}
-                        >
-                          {lang}
-                        </button>
-                      );
-                    })}
+                {availableLanguages.length > 1 && (
+                  <div className="space-y-1">
+                    <span className="block text-xs font-bold text-ink">Language</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {availableLanguages.map((lang) => {
+                        const active = language === lang;
+                        return (
+                          <button
+                            key={lang}
+                            type="button"
+                            onClick={() => setLanguage(lang)}
+                            className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                              active
+                                ? "bg-gold text-ink-gold"
+                                : "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500 hover:text-ink"
+                            }`}
+                          >
+                            {lang}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             )}
           </div>
