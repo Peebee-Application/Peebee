@@ -175,7 +175,9 @@ try {
       assert.ok(src && src.startsWith("/clarion/"), `${tab} card ${i + 1} has no cover`);
       covers.push(src);
       await cards.nth(i).click();
-      const update = page.locator(".clr-update-img").first();
+      const update = tab === "Projects"
+        ? page.locator('.clr-proj-gal-tile img[alt="Latest Site Progress"]')
+        : page.locator(".clr-update-img").first();
       await update.waitFor();
       await expectBar(`${tab} detail ${i + 1}`, false);
       await imagesLoaded(`${tab} detail ${i + 1}`);
