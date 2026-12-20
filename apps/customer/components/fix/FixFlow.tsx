@@ -6,6 +6,7 @@ import type {
   WorkBoostConfig,
   WorkCareReminder,
   WorkJob,
+  WorkFixUpfront,
   WorkPartsPolicy,
 } from "@peebee/shared";
 import {
@@ -14,6 +15,9 @@ import {
   DEFAULT_WORK_BOOST_CONFIG,
   computeFixReadinessScore,
   formatVehicleSpec,
+  readWorkFixUpfront,
+  workFixUpfrontTotal,
+  ApiError,
 } from "@peebee/shared";
 import {
   AlertTriangle,
@@ -345,6 +349,7 @@ function FixWizard({ trade, config, initialSubId }: { trade: FixTrade; config: C
   const [draft, setDraft] = useState<FixDraft>(() => emptyDraft(trade.id));
   const [ready, setReady] = useState(false);
   const [failure, setFailure] = useState<WorkFailure | null>(null);
+  const [updatedUpfront, setUpdatedUpfront] = useState<{ key: string; amount: WorkFixUpfront } | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [placeFlowOpen, setPlaceFlowOpen] = useState(false);
@@ -440,9 +445,13 @@ function FixWizard({ trade, config, initialSubId }: { trade: FixTrade; config: C
     : draft.boostTier === "priority"
       ? boostCfg.priorityFeeUgx
       : 0;
-  const upfrontTotalUgx =
-    (draft.calloutGuarantee && boostCfg.calloutGuaranteeEnabled ? calloutAmount : 0) +
-    (boostCfg.enabled ? draft.urgentBonusUgx + boostFee : 0);
+  const upfrontKey = JSON.stringify([trade.id, activeSub?.id, draft.calloutGuarantee, draft.boostTier, draft.urgentBonusUgx]);
+  const upfront = updatedUpfront?.key === upfrontKey ? updatedUpfront.amount : {
+    inspectionUgx: draft.calloutGuarantee && boostCfg.calloutGuaranteeEnabled ? calloutAmount : 0,
+    expressUgx: boostCfg.enabled ? draft.urgentBonusUgx : 0,
+    spotlightUgx: boostCfg.enabled ? boostFee : 0,
+  };
+  const upfrontTotalUgx = workFixUpfrontTotal(upfront);
 
   const readiness = useMemo(
     () =>
@@ -490,6 +499,7 @@ function FixWizard({ trade, config, initialSubId }: { trade: FixTrade; config: C
           utilities: bp?.allowUtilities ? draft.utilities : undefined,
           accessNotes: draft.accessNotes.trim() || undefined,
           calloutGuarantee: draft.calloutGuarantee || undefined,
+          expectedUpfront: upfront,
           boostTier: draft.boostTier !== "none" ? draft.boostTier : undefined,
           urgentBonusUgx: draft.urgentBonusUgx > 0 ? draft.urgentBonusUgx : undefined,
           note: draft.note.trim(),
@@ -524,6 +534,16 @@ function FixWizard({ trade, config, initialSubId }: { trade: FixTrade; config: C
       clearDraft();
       router.push(`/services/work/${encodeURIComponent(jobId)}`);
     } catch (err) {
+      const revised = err instanceof ApiError && err.code === "fix_upfront_changed"
+        ? readWorkFixUpfront(err.details?.upfront) : null;
+      if (revised) {
+        setUpdatedUpfront({ key: upfrontKey, amount: revised });
+        setTopUp(null);
+        setLocalError(`The upfront cost changed from ${formatUgx(upfrontTotalUgx)} to ${formatUgx(workFixUpfrontTotal(revised))}. Nothing was charged or posted. Review each amount and confirm again.`);
+        posting.current = false;
+        setBusy(false);
+        return;
+      }
       const f = workFailure(err);
       setFailure(f);
       if (f.topUp && upfrontTotalUgx > 0) {
@@ -1007,9 +1027,17 @@ function FixWizard({ trade, config, initialSubId }: { trade: FixTrade; config: C
           <p className="flex gap-2 rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 text-sm leading-relaxed">
             {upfrontTotalUgx > 0 ? <Rocket className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden /> : <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-gold" aria-hidden />}
             {upfrontTotalUgx > 0
-              ? `${formatUgx(upfrontTotalUgx)} will be charged now from your Peebee wallet (${draft.calloutGuarantee ? "call-out guarantee counts toward your chosen quote; " : ""}express bonus is refunded in full if nobody takes the job).`
+              ? `${formatUgx(upfrontTotalUgx)} will be taken now from your Peebee wallet.`
               : "No payment yet. You pay only when you accept a quote, and Peebee holds it in escrow until you confirm the job is done."}
           </p>
+          {upfrontTotalUgx > 0 && <div className="space-y-2 text-sm text-ink-500">
+            <dl className="space-y-1">
+              <div className="flex justify-between gap-2"><dt>Inspection hold</dt><dd>{formatUgx(upfront.inspectionUgx)}</dd></div>
+              <div className="flex justify-between gap-2"><dt>Express bonus hold</dt><dd>{formatUgx(upfront.expressUgx)}</dd></div>
+              <div className="flex justify-between gap-2"><dt>Spotlight visibility fee</dt><dd>{formatUgx(upfront.spotlightUgx)}</dd></div>
+            </dl>
+            <p>Inspection credit counts toward the selected quote. Held amounts are returned if the request ends without a provider; the visibility fee is separate.</p>
+          </div>}
 
           {topUp ? <WorkTopUp key={topUp.nonce} neededUgx={topUp.needed} onCredited={() => void post()} /> : null}
 

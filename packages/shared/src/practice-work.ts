@@ -6,8 +6,9 @@
  */
 
 import { DEFAULT_FIX_TRADES } from "./fix-trades.js";
+import { practiceWalletRefund, practiceWalletSpend } from "./practice-wallet.js";
 import { practiceModuleOn } from "./modules.js";
-import { DEFAULT_CLEAN_UTILITY_FEES, DEFAULT_TRADE_BLUEPRINTS, DEFAULT_WORK_BOOST_CONFIG } from "./work-blueprints.js";
+import { DEFAULT_CLEAN_UTILITY_FEES, DEFAULT_TRADE_BLUEPRINTS, DEFAULT_WORK_BOOST_CONFIG, readWorkFixUpfront, workFixUpfrontMatches, workFixUpfrontTotal } from "./work-blueprints.js";
 
 type Json = Record<string, any>;
 const KEY = "peebee_practice_work_v1";
@@ -110,7 +111,14 @@ export function practiceWorkRequest(path: string, method: string, body: Json, qu
   }
 
   const state = load();
-  state.jobs = state.jobs.map(advance);
+  state.jobs = state.jobs.map((job) => {
+    if (job.practiceFixFunds && job.status === "open" && Date.parse(job.expiresAt ?? "") <= Date.now()) {
+      const held = Number(job.heldUgx || 0);
+      if (held > 0) practiceWalletRefund(held, "Practice Fix: quote window expired");
+      return { ...job, status: "expired", heldUgx: 0, cancelReason: "The quote window ended." };
+    }
+    return advance(job);
+  });
   save(state);
 
   if (method === "GET" && path === "/v1/work/care-reminders") return ok({ reminders: state.reminders ?? [] });
@@ -178,6 +186,8 @@ export function practiceWorkRequest(path: string, method: string, body: Json, qu
     });
   }
   if (method === "POST" && path === "/v1/work/fix/jobs") {
+    const existing = body.idempotencyKey && state.jobs.find((job) => job.practiceFixRequestKey === body.idempotencyKey);
+    if (existing) return ok({ job: existing, actions: actionsFor(existing), repeated: true });
     const trade = DEFAULT_FIX_TRADES.find((t) => t.id === body.tradeId) ?? DEFAULT_FIX_TRADES[0];
     const bp = trade ? DEFAULT_TRADE_BLUEPRINTS[trade.id] : undefined;
     const sub = body.subserviceId ? bp?.subservices.find((s) => s.id === body.subserviceId) : undefined;
@@ -211,10 +221,19 @@ export function practiceWorkRequest(path: string, method: string, body: Json, qu
         questions: [],
       },
     ];
-    const bonus = Number(body.urgentBonusUgx) || 0;
-    const calloutHold = body.calloutGuarantee ? (sub?.calloutUgx ?? trade?.calloutDefaultUgx ?? 20_000) : 0;
+    const boost = DEFAULT_WORK_BOOST_CONFIG;
+    const bonus = boost.enabled && Number.isSafeInteger(body.urgentBonusUgx) ? Math.max(0, Number(body.urgentBonusUgx)) : 0;
+    const calloutHold = body.calloutGuarantee && boost.calloutGuaranteeEnabled ? (sub?.calloutUgx ?? trade?.calloutDefaultUgx ?? 0) : 0;
+    const boostFee = !boost.enabled ? 0 : body.boostTier === "wide_invite" ? boost.wideInviteFeeUgx
+      : body.boostTier === "priority" ? boost.priorityFeeUgx : 0;
+    const upfront = { inspectionUgx: calloutHold, expressUgx: bonus, spotlightUgx: boostFee };
+    if (!workFixUpfrontMatches(readWorkFixUpfront(body.expectedUpfront), upfront)) {
+      return ok({ error: "fix_upfront_changed", message: "Review the updated Practice amounts before posting.", upfront }, 409);
+    }
+    const due = workFixUpfrontTotal(upfront);
+    if (due && !practiceWalletSpend(due, "Practice Fix: inspection, express bonus and visibility")) return err(402, "insufficient_wallet", "Your Practice wallet cannot cover the upfront costs.");
     const job = {
-      id: `practice-fix-${Date.now().toString(36)}`, status: "open", customer: null, service: { id: trade?.serviceId ?? "wsv_fix_plumbing", type: "fix", name: trade?.name ?? "Plumbing" },
+      id: `practice-fix-${crypto.randomUUID()}`, status: "open", practiceFixFunds: true, practiceFixRequestKey: body.idempotencyKey ?? null, boostFeeUgx: boostFee, customer: null, service: { id: trade?.serviceId ?? "wsv_fix_plumbing", type: "fix", name: trade?.name ?? "Plumbing" },
       pricingMode: "quote", matchingMode: "customer_picks", quantity: 1, details: String(body.note ?? ""),
       address: String(body.address ?? "Kisaasi, Kampala"), area: body.area ?? "Kisaasi", lat: body.lat ?? null, lng: body.lng ?? null,
       scheduledFor: body.scheduledFor ?? null, unitPriceUgx: 0, calloutFeeUgx: calloutHold, priceUgx: 0, heldUgx: calloutHold + bonus,
@@ -294,12 +313,34 @@ export function practiceWorkRequest(path: string, method: string, body: Json, qu
     if (method === "POST" && picked) {
       const offer = (job.offers ?? []).find((o: Json) => o.id === decodeURIComponent(picked[1] ?? ""));
       if (!offer) return err(404, "offer_not_found", "That offer is no longer available.");
+      if (job.practiceFixFunds) {
+        if (job.practiceSelectedOffer === offer.id && job.status === "booked") return ok({ ok: true, job, repeated: true });
+        if (job.status !== "open") return err(409, "not_open", "This job is no longer open.");
+        if (body.priceUgx !== offer.priceUgx || body.version !== offer.version) {
+          return ok({ error: "quote_changed", message: "Review the latest Practice quote before confirming.", priceUgx: offer.priceUgx, version: offer.version }, 409);
+        }
+        const total = Number(offer.priceUgx) + Number(job.urgentBonusUgx || 0);
+        const held = Number(job.heldUgx || 0);
+        const extra = Math.max(0, total - held);
+        if (extra && !practiceWalletSpend(extra, "Practice Fix: balance of selected quote")) return err(402, "insufficient_wallet", "Your Practice wallet cannot cover this quote.");
+        return update({ status: "booked", heldUgx: held + extra, priceUgx: total, practiceSelectedOffer: offer.id, provider: offer.provider, finishCode: "4821", assignedAt: iso(), bookedAt: iso() });
+      }
       const total = Number(offer.priceUgx) + Number(job.urgentBonusUgx || 0);
       return update({ status: "booked", heldUgx: total, priceUgx: total, provider: offer.provider, finishCode: "4821", assignedAt: iso(), bookedAt: iso() });
     }
     if (method === "GET" && (sub === "photos")) return ok({ photos: [] });
     if (method === "GET" && sub.startsWith("messages")) return ok({ messages: [] });
-    if (method === "POST" && sub === "cancel") return update({ status: "cancelled", cancelledBy: "customer", cancelReason: body.reason ?? null });
+    if (method === "POST" && sub === "cancel") {
+      if (!job.practiceFixFunds) return update({ status: "cancelled", cancelledBy: "customer", cancelReason: body.reason ?? null });
+      if (job.status === "cancelled") return ok({ ok: true, job, repeated: true });
+      if (!["open", "booked", "in_progress"].includes(job.status)) return err(409, "cannot_cancel", "This job can no longer be cancelled.");
+      const held = Number(job.heldUgx || 0);
+      const policy = settings();
+      const late = job.status !== "open" && Date.now() - Date.parse(job.assignedAt ?? "") > policy.freeCancelMinutes * 60_000;
+      const refund = held - (late ? Math.round(held * policy.lateCancelFeePercent / 100) : 0);
+      if (refund > 0) practiceWalletRefund(refund, "Practice Fix: job cancelled");
+      return update({ status: "cancelled", heldUgx: 0, cancelledBy: "customer", cancelReason: body.reason ?? null });
+    }
     if (method === "POST" && sub === "quote/accept") return update({ status: "booked", heldUgx: job.priceUgx });
     if (method === "POST" && sub === "quote/decline") return update({ status: "cancelled", cancelledBy: "customer" });
     if (method === "POST" && sub === "confirm") return update({ status: "settled", settledAt: iso() });

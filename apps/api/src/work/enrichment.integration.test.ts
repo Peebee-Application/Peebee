@@ -9,7 +9,8 @@ import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { resetWorkSchemaCache, splitHeldWithBonus } from "./service.js";
-import { setWorkSettings } from "./settings.js";
+import { activatePersonalWallet } from "../wallet/personal-wallet.js";
+import { getWorkSettings, setWorkSettings } from "./settings.js";
 
 process.env.JWT_SECRET = "work-enrichment-test-secret";
 
@@ -529,4 +530,47 @@ test("enrichment: pre-migration safety when 0187 has not been applied yet", asyn
   const remList = await call("/care-reminders", { token: cust });
   assert.equal(remList.status, 200);
   assert.deepEqual(remList.json.reminders, []);
+});
+
+test("Fix rejects an unreviewed or changed upfront breakdown before posting or charging", async () => {
+  const w = await setup();
+  const token = await w.mkUser("fix-review-customer", { wallet: 200_000 });
+  await activatePersonalWallet("fix-review-customer");
+  const config = await w.call("/fix/config", { token });
+  const trade = (config.json.trades as Json[]).find((item) => item.id === "plumbing")!;
+  const answers = Object.fromEntries((trade.questions as Json[]).map((question) => [question.id, question.chips[0].id]));
+  const body = {
+    tradeId: trade.id, answers, address: "Practice address", ...KAMPALA, timeBand: "asap",
+    calloutGuarantee: true, urgentBonusUgx: 10_000, boostTier: "priority", idempotencyKey: "fix-upfront-review",
+  };
+  const post = (expectedUpfront?: object) => w.call("/fix/jobs", { token, body: { ...body, expectedUpfront } });
+  const withoutReview = await post();
+  assert.equal(withoutReview.status, 409);
+  assert.equal(withoutReview.json.error, "fix_upfront_changed");
+  const original = withoutReview.json.upfront;
+  assert.ok(original.inspectionUgx > 0);
+  assert.equal(original.expressUgx, 10_000);
+  assert.equal(original.spotlightUgx, 5_000);
+
+  // Move value between the visible fee and held money: an unchanged total still requires review.
+  const cfg = await getWorkSettings();
+  await setWorkSettings({ ...cfg, boostPriorityFeeUgx: 9_000,
+    fixTrades: cfg.fixTrades.map((item) => item.id === trade.id ? { ...item, calloutDefaultUgx: original.inspectionUgx - 4_000 } : item),
+  });
+  const stale = await post(original);
+  assert.equal(stale.status, 409);
+  const revised = stale.json.upfront;
+  assert.equal(revised.spotlightUgx, 9_000);
+  assert.equal(revised.inspectionUgx, original.inspectionUgx - 4_000);
+  assert.equal(await w.wallet("fix-review-customer"), 200_000);
+  assert.equal((await w.call("/jobs", { token })).json.jobs.length, 0);
+
+  const ok = await post(revised);
+  assert.equal(ok.status, 201, JSON.stringify(ok.json));
+  assert.equal(ok.json.job.heldUgx, revised.inspectionUgx + revised.expressUgx);
+  assert.equal(await w.wallet("fix-review-customer"), 200_000 - revised.inspectionUgx - revised.expressUgx - revised.spotlightUgx);
+  const replay = await post(original);
+  assert.equal(replay.status, 200);
+  assert.equal(replay.json.job.id, ok.json.job.id);
+  assert.equal(await w.wallet("fix-review-customer"), 200_000 - revised.inspectionUgx - revised.expressUgx - revised.spotlightUgx);
 });

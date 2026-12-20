@@ -410,6 +410,7 @@ export function workMethods(request: Request) {
       utilities?: import("./work-blueprints.js").WorkSiteUtilities | null;
       accessNotes?: string;
       calloutGuarantee?: boolean;
+      expectedUpfront?: import("./work-blueprints.js").WorkFixUpfront;
       boostTier?: import("./work-blueprints.js").WorkBoostTier;
       urgentBonusUgx?: number;
       note?: string;
