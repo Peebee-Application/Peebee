@@ -1,6 +1,6 @@
 "use client";
 
-import { receiptUrl, type FuelCode, type FuelOutletPrice, type FuelReceipt } from "@peebee/shared";
+import { ApiError, receiptUrl, type FuelCode, type FuelOutletPrice, type FuelReceipt } from "@peebee/shared";
 import { QrCode } from "@peebee/shared/qr-code";
 import {
   AlertCircle,
@@ -37,6 +37,7 @@ function DispenseContent() {
   const [inputMode, setInputMode] = useState<"ugx" | "litres">("ugx");
   const [dispensing, setDispensing] = useState(false);
   const [completedReceipt, setCompletedReceipt] = useState<FuelReceipt | null>(null);
+  const [recovered, setRecovered] = useState(false);
 
   const ugx = (amount: number) => `UGX ${Number(amount).toLocaleString()}`;
 
@@ -51,12 +52,20 @@ function DispenseContent() {
       return;
     }
 
+    let current = true;
     async function load() {
       setLoading(true);
       setError(null);
+      setCodeData(null);
+      setCompletedReceipt(null);
+      setRecovered(false);
       try {
-        const res = await api.verifyGasCode(rawCode, outlet?.id);
-        if (res.valid) {
+        const res = await api.verifyGasCode(rawCode, outlet?.id, true);
+        if (!current) return;
+        if (res.receipt) {
+          setRecovered(true);
+          setCompletedReceipt(res.receipt);
+        } else if (res.valid) {
           setCodeData(res.code);
           setPrices(res.outlet_prices);
           if (res.code.fuel_product_id) {
@@ -65,17 +74,20 @@ function DispenseContent() {
           // Default amount: either code authorized amount or preset 20,000
           const initialUgx = Math.min(20000, res.code.authorized_amount_ugx);
           setAmountUgx(String(initialUgx));
-          setLitres((initialUgx / unitPrice).toFixed(2));
+          const initialPrice = res.outlet_prices.find((row) => row.product_id === res.code.fuel_product_id)?.price_per_unit ?? res.outlet_prices[0]?.price_per_unit;
+          setLitres(initialPrice ? (initialUgx / initialPrice).toFixed(2) : "");
+          setInputMode("ugx");
         }
       } catch (e) {
-        setError(errorMessage(e));
+        if (current) setError(errorMessage(e));
       } finally {
-        setLoading(false);
+        if (current) setLoading(false);
       }
     }
 
     void load();
-  }, [rawCode, outlet?.id, router, unitPrice]);
+    return () => { current = false; };
+  }, [rawCode, outlet?.id, router]);
 
   // Recalculate when amount or product changes
   function handleUgxChange(newAmount: string) {
@@ -115,7 +127,7 @@ function DispenseContent() {
   }
 
   async function handleConfirmDispense() {
-    if (!codeData) return;
+    if (!codeData || !activeProduct || !outlet) return;
     const finalAmount = Number(amountUgx);
     if (!finalAmount || finalAmount <= 0) {
       setError("Please enter a valid fuel amount.");
@@ -133,20 +145,30 @@ function DispenseContent() {
     try {
       const res = await api.dispenseGas({
         code: codeData.code,
-        outletId: outlet?.id ?? "fout_total_lugogo",
-        productId: selectedProductId,
-        totalUgx: finalAmount,
-        litres: Number(litres),
+        outletId: outlet.id,
+        productId: activeProduct.product_id,
+        ...(inputMode === "ugx" ? { totalUgx: finalAmount } : { litres: Number(litres) }),
+        expectedPricePerLitre: unitPrice,
+        recoverReceipt: true,
         pumpNumber,
         attendantName: attendant?.name ?? "Pump Attendant",
       });
 
       if (res.ok) {
-        setCompletedReceipt(res.receipt);
+        setRecovered(!!res.repeated);
+        setCompletedReceipt({ ...res.receipt, refund_pending: res.refund_pending ?? res.receipt.refund_pending });
         void refreshShift();
       }
     } catch (e) {
-      setError(errorMessage(e));
+      const updated = e instanceof ApiError && e.code === "fuel_price_changed" ? Number(e.details?.pricePerLitre) : NaN;
+      if (Number.isFinite(updated) && updated > 0) {
+        setPrices((prev) => prev.map((row) => row.product_id === activeProduct.product_id ? { ...row, price_per_unit: updated } : row));
+        if (inputMode === "ugx") setLitres((finalAmount / updated).toFixed(2));
+        else setAmountUgx(String(Math.round(Number(litres) * updated)));
+        setError("The price changed. Review the new amount and confirm again.");
+      } else {
+        setError(errorMessage(e));
+      }
     } finally {
       setDispensing(false);
     }
@@ -169,11 +191,13 @@ function DispenseContent() {
       <div className="space-y-4 pb-6">
         <div className="rounded-2xl border border-green/30 bg-green/10 p-4 text-center dark:bg-green/20">
           <CheckCircle2 className="mx-auto h-10 w-10 text-green" />
-          <h1 className="mt-2 text-xl font-black text-ink">Fuel Dispensed Successfully</h1>
+          <h1 className="mt-2 text-xl font-black text-ink">{recovered ? "Existing fuel receipt" : "Fuel sale recorded"}</h1>
           <p className="text-xs font-semibold text-green">
-            Digital receipt signed & authorized
+            {recovered ? "This sale was already recorded. Do not dispense again." : "Receipt saved for this voucher."}
           </p>
         </div>
+
+        {!!completedReceipt.refund_pending && <p role="status" className="home-card !p-4 text-base text-ink-500">Refund pending. The unused amount has not reached the customer’s wallet yet.</p>}
 
         {/* Printable / Shareable Digital Receipt */}
         <section className="home-card space-y-4 border-2 border-gold/40">
@@ -360,7 +384,7 @@ function DispenseContent() {
 
         <div className="grid grid-cols-2 gap-3">
           <div className="field-box flex-col items-start p-2.5">
-            <span className="text-[10px] font-bold uppercase text-ink-500">Amount (UGX)</span>
+            <span className="text-[10px] font-bold uppercase text-ink-500">Amount (UGX){inputMode === "litres" ? " · calculated" : ""}</span>
             <input
               type="text"
               inputMode="numeric"
@@ -372,7 +396,7 @@ function DispenseContent() {
           </div>
 
           <div className="field-box flex-col items-start p-2.5">
-            <span className="text-[10px] font-bold uppercase text-ink-500">Litres (L)</span>
+            <span className="text-[10px] font-bold uppercase text-ink-500">Litres (L){inputMode === "ugx" ? " · estimated" : ""}</span>
             <input
               type="number"
               step="0.01"

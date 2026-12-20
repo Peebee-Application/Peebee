@@ -4050,10 +4050,10 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         body: JSON.stringify({ prices }),
       });
     },
-    async verifyGasCode(code: string, outletId?: string) {
-      return request<{ valid: boolean; code: FuelCode; outlet_prices: FuelOutletPrice[] }>("/v1/gas/verify-code", {
+    async verifyGasCode(code: string, outletId?: string, recoverReceipt = false) {
+      return request<{ valid: boolean; code: FuelCode; outlet_prices: FuelOutletPrice[]; receipt?: FuelReceipt }>("/v1/gas/verify-code", {
         method: "POST",
-        body: JSON.stringify({ code, outletId }),
+        body: JSON.stringify({ code, outletId, recoverReceipt }),
       });
     },
     async dispenseGas(input: {
@@ -4065,8 +4065,10 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       pumpNumber?: number;
       attendantName?: string;
       odometer?: number;
+      expectedPricePerLitre?: number;
+      recoverReceipt?: boolean;
     }) {
-      return request<{ ok: true; receipt: FuelReceipt }>("/v1/gas/dispense", {
+      return request<{ ok: true; receipt: FuelReceipt; refund_pending?: boolean; repeated?: boolean }>("/v1/gas/dispense", {
         method: "POST",
         body: JSON.stringify(input),
       });
@@ -4077,14 +4079,14 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
     /** The signed-in customer's own fuel receipts. */
     async gasRiderDispenses() {
-      return request<{ dispenses: FuelReceipt[] }>("/v1/gas/rider/dispenses");
+      return request<{ dispenses: FuelReceipt[]; refunds?: { id: string; status: string; refund_due_ugx: number }[] }>("/v1/gas/rider/dispenses");
     },
     async gasShiftSummary(outletId?: string) {
       const q = outletId ? `?outletId=${encodeURIComponent(outletId)}` : "";
       return request<{ summary: FuelShiftSummary }>(`/v1/gas/shift/summary${q}`);
     },
     async cancelRiderFuelCode() {
-      return request<{ ok: true; refunded_ugx: number }>("/v1/gas/rider/cancel-code", { method: "POST", body: JSON.stringify({}) });
+      return request<{ ok: true; refunded_ugx: number; refund_pending?: boolean; refund_due_ugx?: number }>("/v1/gas/rider/cancel-code", { method: "POST", body: JSON.stringify({}) });
     },
     async generateRiderFuelCode(input: {
       vehiclePlate?: string;

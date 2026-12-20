@@ -363,3 +363,69 @@ test("gas: dispense uses the pump price and the voucher's own limits", async () 
   assert.equal(ok.json.receipt.price_per_litre, 5450, "price comes from the outlet's list");
   assert.equal(ok.json.receipt.total_ugx, 5450);
 });
+
+test("gas refund queue: a failed cancellation remains pending and retries only to the wallet that funded it", async () => {
+  const { client, call, mkUser } = await setup();
+  const customer = await mkUser("sample_fuel_customer", "customer", 50000);
+  await client.execute("INSERT INTO personal_wallets (user_id) VALUES ('sample_fuel_customer')");
+  const gen = await call("/rider/generate-code", { token: customer, body: { vehiclePlate: "UFE 729P", amountUgx: 15000 } });
+  assert.equal(gen.status, 200, JSON.stringify(gen.json));
+  // Changing role membership after a hold must not change the refund destination.
+  await client.execute("INSERT INTO riders (user_id, wallet_balance) VALUES ('sample_fuel_customer', 0)");
+  await client.execute(`CREATE TRIGGER mock_credit_unavailable BEFORE UPDATE OF wallet_balance ON users
+    WHEN OLD.id = 'sample_fuel_customer' AND NEW.wallet_balance > OLD.wallet_balance
+    BEGIN SELECT RAISE(ABORT, 'simulated unavailable wallet credit'); END`);
+  const cancelled = await call("/rider/cancel-code", { token: customer, body: {} });
+  assert.equal(cancelled.status, 200);
+  assert.equal(cancelled.json.refunded_ugx, 0);
+  assert.equal(cancelled.json.refund_pending, true);
+  assert.equal(cancelled.json.refund_due_ugx, 15000);
+  const pending = await call("/rider/dispenses", { token: customer });
+  assert.deepEqual(pending.json.refunds.map((refund: Json) => refund.refund_due_ugx), [15000]);
+
+  await client.execute("DROP TRIGGER mock_credit_unavailable");
+  const { expireStaleVouchers } = await import("./vouchers.js");
+  await Promise.all([expireStaleVouchers(), expireStaleVouchers()]);
+  assert.equal(Number((await client.execute("SELECT wallet_balance AS balance FROM users WHERE id = 'sample_fuel_customer'")).rows[0].balance), 50000);
+  assert.equal(Number((await client.execute("SELECT wallet_balance AS balance FROM riders WHERE user_id = 'sample_fuel_customer'")).rows[0].balance), 0);
+  assert.equal(Number((await client.execute("SELECT count(*) AS n FROM wallet_ledger WHERE user_id = 'sample_fuel_customer' AND type = 'refund'")).rows[0].n), 1);
+  assert.deepEqual((await call("/rider/dispenses", { token: customer })).json.refunds, []);
+});
+
+test("gas reviewed amount: price change requires reconfirmation, recovery returns one receipt, and partial refund retries", async () => {
+  const { client, call, mkUser, wallet, loginAttendant } = await setup();
+  const rider = await mkUser("sample_amount_rider", "rider", 50000);
+  const attendant = await loginAttendant();
+  const gen = await call("/rider/generate-code", { token: rider, body: { vehiclePlate: "UFE 731P", amountUgx: 15000 } });
+  assert.equal(gen.status, 200);
+  await client.execute("UPDATE fuel_station_prices SET price_per_unit = 5200 WHERE outlet_id = 'fout_total_lugogo' AND product_id = 'prod_petrol'");
+  const request = { code: gen.json.code.code, totalUgx: 10000, recoverReceipt: true };
+  const changed = await call("/dispense", { token: attendant, body: { ...request, expectedPricePerLitre: 5000 } });
+  assert.equal(changed.status, 409);
+  assert.equal(changed.json.error, "fuel_price_changed");
+  assert.equal(changed.json.pricePerLitre, 5200);
+  await client.execute(`CREATE TRIGGER mock_rider_credit_unavailable BEFORE UPDATE OF wallet_balance ON riders
+    WHEN OLD.user_id = 'sample_amount_rider' AND NEW.wallet_balance > OLD.wallet_balance
+    BEGIN SELECT RAISE(ABORT, 'simulated unavailable wallet credit'); END`);
+  const confirmed = await call("/dispense", { token: attendant, body: { ...request, expectedPricePerLitre: 5200 } });
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.json));
+  assert.equal(confirmed.json.receipt.total_ugx, 10000);
+  assert.equal(confirmed.json.receipt.litres_dispensed, 1.92);
+  assert.equal(confirmed.json.refund_pending, true);
+  assert.equal(await wallet("sample_amount_rider"), 35000);
+  assert.equal((await call("/rider/dispenses", { token: rider })).json.refunds[0].refund_due_ugx, 5000);
+
+  await client.execute("DROP TRIGGER mock_rider_credit_unavailable");
+  const repeat = await call("/dispense", { token: attendant, body: { ...request, expectedPricePerLitre: 5200 } });
+  assert.equal(repeat.json.receipt.id, confirmed.json.receipt.id);
+  assert.equal(repeat.json.repeated, true);
+  assert.equal(repeat.json.refund_pending, false);
+  assert.equal(await wallet("sample_amount_rider"), 40000);
+  assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM fuel_dispenses WHERE rider_id = 'sample_amount_rider'")).rows[0].n), 1);
+  await call("/attendants/toggle-duty", { token: attendant, body: { onDuty: false } });
+  assert.equal((await call("/verify-code", { token: attendant, body: { code: request.code, recoverReceipt: true } })).json.receipt.id, confirmed.json.receipt.id);
+  assert.equal((await call("/dispenses", { token: attendant })).json.dispenses.length, 1);
+  await client.execute(`UPDATE fuel_dispenses SET created_at = datetime(date('now','+3 hours'),'-3 hours','+5 minutes') WHERE id = '${confirmed.json.receipt.id}'`);
+  const day = await call("/shift/summary", { token: attendant });
+  assert.equal(day.json.summary.total_ugx, 10000, "Kampala midnight starts on the previous UTC day");
+});

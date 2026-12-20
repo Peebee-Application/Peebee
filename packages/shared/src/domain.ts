@@ -3400,6 +3400,7 @@ export type FuelReceipt = {
   id: string;
   receipt_ref: string;
   code_id?: string;
+  refund_pending?: boolean | number;
   outlet_id: string;
   outlet_name: string;
   station_name: string;
