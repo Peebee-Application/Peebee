@@ -36,6 +36,14 @@ test("retail quotes enforce each visible store's configured minimum and recheck 
   assert.equal(failure.error, "store_minimum_not_met");
   assert.equal(failure.storeId, first.storeId);
   assert.equal(failure.shortfallUgx, 6000);
+  // A disabled website channel must still reject both quote and submit, even under the store minimum.
+  await db.execute({ sql: "UPDATE stores SET web_store_enabled = 0 WHERE id = ?", args: [first.storeId] });
+  for (const suffix of ["/quote", ""] as const) {
+    const storefront = await send(suffix, [milk], "dedicated_storefront");
+    assert.equal(storefront.status, 403);
+    assert.equal((await storefront.json() as Record<string, unknown>).error, "web_store_off");
+  }
+
   const atMinimum = [ { ...milk, quantity: 2 }, eggs ];
   assert.equal((await send("/quote", atMinimum)).status, 200);
   assert.equal((await send("/quote", [eggs], "dedicated_storefront")).status, 200);
