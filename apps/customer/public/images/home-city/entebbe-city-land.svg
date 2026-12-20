@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2160" height="540" viewBox="0 0 2160 540" fill="none" role="img" aria-label="Entebbe airport terminal, lakeside vegetation and low-rise buildings">
+  <style>
+    .theme-day { --lake-color: #8fb8c5; }
+    .theme-night { --lake-color: #243b56; }
+    #lake { fill: var(--lake-color, #8fb8c5); }
+  </style>
+  <defs>
+    <linearGradient id="silver" x1="0" y1="0" x2="0.94" y2="1">
+      <stop stop-color="#f4f3ee"/>
+      <stop offset=".18" stop-color="#c7cbca"/>
+      <stop offset=".36" stop-color="#f0eee7"/>
+      <stop offset=".57" stop-color="#9da5a7"/>
+      <stop offset=".78" stop-color="#e0dfd8"/>
+      <stop offset="1" stop-color="#929b9e"/>
+    </linearGradient>
+    <linearGradient id="pillar" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#737e82"/>
+      <stop offset=".18" stop-color="#c4c8c5"/>
+      <stop offset=".42" stop-color="#f5f1e8"/>
+      <stop offset=".66" stop-color="#bbc0bf"/>
+      <stop offset=".84" stop-color="#858f92"/>
+      <stop offset="1" stop-color="#d4d4ce"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#7899a0"/>
+      <stop offset="1" stop-color="#314d56"/>
+    </linearGradient>
+    <linearGradient id="groundFade" x1="0" y1=".52" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity="1"/>
+      <stop offset=".68" stop-color="#fff" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="groundMask">
+      <rect width="2160" height="540" fill="url(#groundFade)"/>
+    </mask>
+  </defs>
+
+  <g class="theme-day">
+    <!-- A slim lake band and distant green shoreline, kept independent for recolouring. -->
+    <path id="lake" d="M0 335 Q170 325 326 333 T642 331 Q790 329 936 337 L1030 352 L0 365Z"/>
+    <path d="M0 347 Q170 338 324 345 T633 343 Q809 339 976 350 L1026 360 L0 368Z" fill="#dce3d9" opacity=".44"/>
+
+    <g mask="url(#groundMask)">
+      <!-- Distant Entebbe low-rise settlement among lakeside trees. -->
+      <path d="M0 365 Q188 345 356 356 Q505 342 670 357 Q829 346 1012 364 L1164 387H0Z" fill="#617b59"/>
+      <g fill="#49674d">
+        <circle cx="72" cy="354" r="20"/><circle cx="119" cy="351" r="25"/><circle cx="178" cy="356" r="18"/>
+        <circle cx="247" cy="350" r="25"/><circle cx="309" cy="356" r="20"/><circle cx="395" cy="349" r="24"/>
+        <circle cx="465" cy="352" r="21"/><circle cx="553" cy="350" r="25"/><circle cx="622" cy="354" r="19"/>
+        <circle cx="713" cy="350" r="24"/><circle cx="788" cy="357" r="18"/><circle cx="863" cy="352" r="22"/>
+        <circle cx="947" cy="358" r="23"/>
+      </g>
+      <g fill="#c9b89b">
+        <path d="M153 344h48v19h-48z"/><path d="M162 339l15-9 16 9z" fill="#a66f55"/>
+        <path d="M322 347h55v18h-55z"/><path d="M333 342l17-10 19 10z" fill="#bd815d"/>
+        <path d="M500 343h45v17h-45z"/><path d="M508 338l14-9 17 9z" fill="#ad775a"/>
+        <path d="M670 347h55v19h-55z"/><path d="M681 342l16-10 18 10z" fill="#bf8865"/>
+        <path d="M828 349h44v17h-44z"/><path d="M836 344l14-9 16 9z" fill="#a96e51"/>
+      </g>
+      <path d="M0 372 Q282 365 533 371 T1032 373 L1220 410H0Z" fill="#97a978"/>
+      <path d="M0 390 Q318 379 620 391 T1200 393 L1390 452H0Z" fill="#6f8a59"/>
+      <path d="M0 440 Q376 424 772 440 T1398 435 L1620 540H0Z" fill="#748b5c"/>
+
+      <!-- Runway-side strip and access road. -->
+      <path d="M0 394 L1184 391 L1224 405 L0 415Z" fill="#c7c4b4"/>
+      <path d="M0 402 L1196 399" stroke="#e7e1cf" stroke-width="3"/>
+      <path d="M1004 467 Q1370 430 1728 451 L2160 482V522 Q1754 493 1384 489 L999 507Z" fill="#737779"/>
+      <path d="M1102 480 Q1460 457 1730 469" stroke="#e8d9ac" stroke-width="4" stroke-dasharray="30 28" opacity=".83"/>
+
+      <!-- Tropical planting in layered, restrained silhouettes. -->
+      <g fill="#3e6548">
+        <path d="M1080 421q-20-41-4-67 7 33 13 45 2-40 19-56-8 41-7 57 18-30 38-34-24 24-31 44 23-19 43-17-29 12-47 34z"/>
+        <path d="M1212 414q-17-34-3-57 5 27 12 40 0-34 14-48-6 34-4 49 15-25 32-29-20 20-25 38 20-16 36-14-25 10-40 28z"/>
+        <path d="M1370 421q-18-38-2-63 5 31 13 43 1-37 16-51-7 37-5 52 16-27 35-31-22 22-28 41 20-18 38-15-26 10-43 31z"/>
+      </g>
+      <g fill="#8a9b56"><circle cx="1065" cy="474" r="27"/><circle cx="1112" cy="466" r="31"/><circle cx="1181" cy="474" r="24"/><circle cx="1282" cy="467" r="29"/></g>
+      <g fill="#a45142"><path d="M1141 487q-3-31 14-38-4 19-2 26 8-19 18-21-10 17-10 29z"/><path d="M1317 476q-2-28 13-35-3 17-1 24 7-17 16-18-9 15-9 26z"/></g>
+
+      <!-- Terminal glass hall and silver cladding. -->
+      <path d="M1512 236L2160 258V457L1510 440Z" fill="#d4d3cb"/>
+      <path d="M1534 274L2160 292V410L1533 396Z" fill="url(#glass)"/>
+      <path d="M1534 275L2160 293" stroke="#f4f0e7" stroke-width="6" opacity=".85"/>
+      <path d="M1545 281L1542 398M1609 283L1607 399M1674 285L1672 401M1738 287L1737 402M1803 289L1801 404M1867 291L1866 405M1932 293L1930 407M1996 295L1995 408M2061 297L2059 410M2125 299L2124 411" stroke="#c5c8c3" stroke-width="5"/>
+      <path d="M1512 418L2160 434V463L1503 447Z" fill="url(#silver)"/>
+      <path d="M1511 418L2160 434" stroke="#f7f4eb" stroke-width="5"/>
+
+      <!-- Broad silver canopy with polished bands. -->
+      <path d="M1260 248L1532 47Q1542 40 1554 42L2160 103V176L1557 122L1308 296Z" fill="url(#silver)" stroke="#899397" stroke-width="4"/>
+      <path d="M1260 248L1532 47Q1542 40 1554 42L2160 103" stroke="#fbf8ef" stroke-width="8" opacity=".85"/>
+      <path d="M1308 296L1557 122L2160 176" stroke="#747e82" stroke-width="7"/>
+      <path d="M1338 280L1560 127L2160 180" stroke="#dfe0d9" stroke-width="4" opacity=".8"/>
+      <path d="M1330 287L1554 135L2154 188V204L1558 151L1346 300Z" fill="#545b5d" opacity=".9"/>
+      <g fill="#e7ad59" opacity=".9">
+        <path d="M1652 167h30v5h-30z"/><path d="M1734 175h30v5h-30z"/><path d="M1816 182h30v5h-30z"/>
+        <path d="M1898 190h30v5h-30z"/><path d="M1980 198h30v5h-30z"/><path d="M2062 205h30v5h-30z"/>
+      </g>
+
+      <!-- The real terminal uses heavy tubular columns arranged as repeated
+           three-leg fans. Each set springs from spaced canopy points and bends
+           into one broad shared footing rather than forming a thin truss. -->
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <g stroke="#667277" stroke-width="66">
+          <path d="M1378 250C1400 326 1460 389 1551 432"/>
+          <path d="M1510 174C1512 266 1526 356 1551 432"/>
+          <path d="M1679 140C1654 250 1606 368 1551 432"/>
+        </g>
+        <g stroke="url(#pillar)" stroke-width="58">
+          <path d="M1378 250C1400 326 1460 389 1551 432"/>
+          <path d="M1510 174C1512 266 1526 356 1551 432"/>
+          <path d="M1679 140C1654 250 1606 368 1551 432"/>
+        </g>
+        <g stroke="#fffaf0" stroke-width="6" opacity=".88">
+          <path d="M1367 253C1394 328 1451 385 1538 425"/>
+          <path d="M1501 178C1505 267 1519 352 1540 419"/>
+          <path d="M1668 145C1642 253 1598 362 1562 411"/>
+        </g>
+
+        <!-- Repeated fan support, narrower in perspective along the frontage. -->
+        <g opacity=".92">
+          <g stroke="#667277" stroke-width="54">
+            <path d="M1782 150C1794 247 1830 345 1908 432"/>
+            <path d="M1886 158C1888 256 1898 352 1908 432"/>
+            <path d="M1992 168C1976 264 1945 360 1908 432"/>
+          </g>
+          <g stroke="url(#pillar)" stroke-width="47">
+            <path d="M1782 150C1794 247 1830 345 1908 432"/>
+            <path d="M1886 158C1888 256 1898 352 1908 432"/>
+            <path d="M1992 168C1976 264 1945 360 1908 432"/>
+          </g>
+          <g stroke="#fffaf0" stroke-width="5" opacity=".83">
+            <path d="M1774 154C1789 251 1822 341 1897 422"/>
+            <path d="M1878 162C1881 259 1891 349 1897 419"/>
+            <path d="M1984 172C1968 267 1940 355 1919 408"/>
+          </g>
+        </g>
+
+        <!-- Fine joint bands follow the members' angles like the metal sleeves in the photo. -->
+        <g stroke="#879194" stroke-width="2.5" opacity=".85">
+          <path d="M1388 284L1438 270M1408 333L1453 311M1450 380L1488 350"/>
+          <path d="M1500 218L1521 217M1503 268L1527 267M1511 321L1535 320"/>
+          <path d="M1657 202L1685 208M1640 255L1674 263M1618 312L1651 321"/>
+          <path d="M1787 198L1812 194M1801 256L1824 250M1820 316L1844 308"/>
+          <path d="M1882 211L1908 211M1885 267L1910 267M1890 323L1915 323"/>
+          <path d="M1978 220L2005 226M1968 277L1995 283M1950 333L1976 341"/>
+        </g>
+      </g>
+      <ellipse cx="1551" cy="438" rx="65" ry="12" fill="url(#silver)" stroke="#727d81" stroke-width="3"/>
+      <ellipse cx="1908" cy="438" rx="51" ry="10" fill="url(#silver)" stroke="#727d81" stroke-width="2.5" opacity=".92"/>
+
+      <path d="M1260 449L2160 466" stroke="#f6f2e8" stroke-width="7"/>
+      <path d="M1257 462L2160 481" stroke="#9b9d95" stroke-width="3" opacity=".62"/>
+    </g>
+  </g>
+</svg>
