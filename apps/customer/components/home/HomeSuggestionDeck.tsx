@@ -28,6 +28,13 @@ function dragPose(x: number) {
 type Flight = { cards: HomeSuggestion[]; from: number; to: number; side: number; start: string };
 type Drag = { id: number; x: number; y: number; dx: number; horizontal: boolean };
 
+function HeroTitle({ title, titleKeyword }: Pick<HomeSuggestion, "title" | "titleKeyword">) {
+  const start = titleKeyword ? title.indexOf(titleKeyword) : -1;
+  if (start < 0) return <h2>{title}</h2>;
+  const end = start + titleKeyword.length;
+  return <h2>{title.slice(0, start)}<span className="ph-hero-keyword">{title.slice(start, end)}</span>{title.slice(end)}</h2>;
+}
+
 export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: {
   suggestions: HomeSuggestion[];
   index: number;
@@ -206,7 +213,7 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
               <div className="ph-hero-shade" />
               <span className="ph-deck-tint" aria-hidden="true" style={tint(depth)} />
               <button type="button" aria-label="Suggestion preferences" className="ph-hero-options" onClick={onOptions}><MoreHorizontal size={26} aria-hidden /></button>
-              <div className="ph-hero-copy"><h2>{card.title}</h2><p className="ph-hero-detail">{card.detail}</p><p className="ph-hero-reason">{card.reason}</p></div>
+              <div className="ph-hero-copy"><HeroTitle title={card.title} titleKeyword={card.titleKeyword} /><p className="ph-hero-detail">{card.detail}</p><p className="ph-hero-reason">{card.reason}</p></div>
               <Link className="ph-primary" href={card.href} draggable={false}>{card.action}</Link>
             </article>
           );

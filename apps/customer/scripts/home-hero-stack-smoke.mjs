@@ -7,6 +7,20 @@ const browser = await chromium.launch(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? {
 const section = "Suggested next move";
 const waitForFront = (deck, title) => deck.getByRole("heading", { name: title, exact: true }).waitFor();
 
+async function assertKeyword(front, expected) {
+  const title = front.locator("h2");
+  const keyword = title.locator(".ph-hero-keyword");
+  assert.equal(await keyword.count(), 1);
+  assert.equal(await keyword.textContent(), expected);
+  const colors = await keyword.evaluate(node => ({
+    gold: getComputedStyle(node).getPropertyValue("--color-gold-400").trim().replace(/\s+/g, ", "),
+    keyword: getComputedStyle(node).color,
+    rest: getComputedStyle(node.parentElement).color,
+  }));
+  assert.equal(colors.keyword, `rgb(${colors.gold})`);
+  assert.equal(colors.rest, "rgb(255, 255, 255)");
+}
+
 async function visit(width, reducedMotion, dark = false) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, timezoneId: "Africa/Kampala", reducedMotion });
   await context.route("**/*", route => {
@@ -55,7 +69,8 @@ try {
   assert.equal(await deck.getByRole("link").count(), 1);
   assert.equal(await deck.getByRole("link").innerText(), "Find a boda");
   await page.waitForFunction(() => [...document.querySelectorAll(".ph-deck img")].every(img => img.complete && img.naturalWidth > 0));
-  assert.match(await front.locator("h2").innerText(), /Heading out this morning/);
+  await waitForFront(deck, "Heading out this morning?");
+  await assertKeyword(front, "morning");
   if (process.env.HERO_SCREENSHOT_DIR) await region.screenshot({ path: `${process.env.HERO_SCREENSHOT_DIR}/hero-390.png` });
   const nextTitle = await middle.locator("h2").textContent();
   const switcher = region.getByRole("button", { name: /Swipe to switch/ });
@@ -63,6 +78,9 @@ try {
   assert.equal(await front.evaluate(card => card.getAnimations().some(a => a.effect.getTiming().duration === 760)), true, "use the Wallet shuffle timing");
   await waitForFront(deck, nextTitle);
   assert.ok(await front.locator("img").getAttribute("src") === shot[1].image);
+  const nextKeyword = await front.locator("h2 .ph-hero-keyword").textContent();
+  assert.notEqual(nextKeyword, "morning");
+  await assertKeyword(front, nextKeyword);
   await deck.focus();
   await deck.press("ArrowLeft");
   await waitForFront(deck, "Heading out this morning?");
@@ -80,6 +98,7 @@ try {
   for (const width of [320, 1280]) {
     const dark = width === 320;
     const { page, region, deck } = await visit(width, "reduce", dark);
+    await assertKeyword(deck.locator('[data-depth="0"]'), "morning");
     const next = await deck.locator('[data-depth="1"] h2').textContent();
     await region.getByRole("button", { name: /Swipe to switch/ }).click();
     await waitForFront(deck, next);
@@ -87,7 +106,7 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "carousel created horizontal overflow");
     if (process.env.HERO_SCREENSHOT_DIR) await region.screenshot({ path: `${process.env.HERO_SCREENSHOT_DIR}/hero-${width}.png` });
   }
-  console.log("Home hero: original photo and text, opaque cards, 50%/70% gray overlays, Wallet shuffle, drag and reduced motion passed.");
+  console.log("Home hero: original photo and text with gold keywords, opaque cards, 50%/70% gray overlays, Wallet shuffle, drag and reduced motion passed.");
 } finally {
   await browser.close();
 }
