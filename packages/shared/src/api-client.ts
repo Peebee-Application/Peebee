@@ -772,6 +772,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       destinationLng?: number;
       paymentRail?: "escrow" | "float";
       estimatedTotal?: number;
+      expectedFare?: number;
       /** A ride booked for someone else. */
       passenger?: RidePassenger;
       /** Boda rides: ordered stops between pickup and destination. */

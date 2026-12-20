@@ -601,3 +601,54 @@ test("list purchase practice keeps merchant money pending until receipt without 
  assert.equal((await post('/orders/practice-order/handover',{pin:'2468'})).status,200);
  const received=await read('/rider/orders/practice-order/merchant-purchases');assert.equal(received.purchases[0].purchase_status,'released');assert.equal(received.purchases[0].status,'available');
 });
+
+test("Practice preserves Boda and Car identity through booking, matching, payment and history", async (t) => {
+  installStorage();
+  const fetcher = createPracticeFetch("customer", (async () => { throw new Error("No live rides or rails"); }) as typeof fetch);
+  startPracticeMode("customer");
+  const call = async (path: string, body?: object) => {
+    const response = await fetcher(`https://api.test/v1${path}`, body ? { method: "POST", body: JSON.stringify(body) } : {});
+    assert.ok(response.ok, `${path}: ${response.status}`);
+    return response.json() as Promise<any>;
+  };
+  const route = { type: "parcel", isRide: true, pickupLat: 0.0512, pickupLng: 32.4637, destinationLat: 0.0712, destinationLng: 32.4837, stops: [{ area: "Fictional Work", lat: 0.0612, lng: 32.4737 }] };
+  const assertBoda = (order: any) => {
+    assert.equal(order.car_make, null);
+    assert.equal(order.car_model, null);
+    assert.equal(order.car_category_name, null);
+    assert.ok(!order.rider_id || order.rider_id === "practice-rider");
+  };
+  for (const kind of ["fixed", "counter", "car", "fixed-after-car"]) {
+    if (kind === "car") {
+      const { order } = await call("/car/bookings", { ...route, serviceTier: "comfort", vehicleSize: "large" });
+      assert.ok(order.car_model);
+      assert.match(order.rider_id, /^practice-car-driver-/);
+      assert.equal((await call("/lists/recent")).lists[0].title, "Practice car ride");
+      await call("/orders/practice-order/settle", {});
+      continue;
+    }
+    const query = new URLSearchParams({ pickupLat: String(route.pickupLat), pickupLng: String(route.pickupLng), destinationLat: String(route.destinationLat), destinationLng: String(route.destinationLng), stops: "0.0612,32.4737" });
+    const q = await call(`/rides/quote?${query}`);
+    const offer = kind === "counter" ? q.offers.min : undefined;
+    assertBoda((await call("/orders", { ...route, ...(offer ? { fareOffer: offer } : {}), expectedFare: offer ?? q.quote })).order);
+    let expected = q.quote;
+    if (offer) {
+      const now = Date.now();
+      t.mock.method(Date, "now", () => now + 5000);
+      const { counters } = await call("/orders/practice-order/fare-counters");
+      assert.ok(counters.length);
+      expected = counters[0].amount;
+      assertBoda((await call(`/orders/practice-order/fee-proposals/${counters[0].id}/decision`, { approve: true })).order);
+      t.mock.restoreAll();
+    } else assertBoda((await call("/orders/practice-order/match", {})).order);
+    assert.equal((await call("/orders/practice-order/checkout")).baseAmount, expected);
+    assertBoda((await call("/orders/practice-order/fund", { paymentMethod: "wallet" })).order);
+    assertBoda((await call("/orders/practice-order")).order);
+    const carInfo = await fetcher("https://api.test/v1/car/bookings/practice-order/info");
+    assert.equal(carInfo.status, 404);
+    await call("/orders/practice-order/settle", {});
+    const recent = (await call("/lists/recent")).lists[0];
+    assert.equal(recent.title, "Practice boda ride");
+    assert.equal(recent.riderId, "practice-rider");
+  }
+});

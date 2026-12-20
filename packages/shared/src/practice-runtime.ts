@@ -314,6 +314,7 @@ type PracticeState = {
   autoAdvanceAt: number | null;
   orderType: "shopping" | "parcel";
   isRide: boolean;
+  rideService?: "boda" | "car" | null;
   carCategoryId: string | null;
   carServiceTier: "convenient" | "comfort";
   carVehicleSize: "normal" | "large";
@@ -544,11 +545,15 @@ function nowIso(offsetMs = 0) {
   return new Date(Date.now() + offsetMs).toISOString();
 }
 
+function isPracticeCar(state: PracticeState) {
+  // Older snapshots have category identity; an unnamed rider never implies Car.
+  return state.isRide && (state.rideService === "car" || (state.rideService == null && !!state.carCategoryId));
+}
+
 function orderFor(state: PracticeState) {
   const riderAssigned = state.riderClaimed;
   const location = deliveryLocation(state);
-  // A Name-your-fare boda ride is matched to the rider whose counter was accepted, not a demo car.
-  const car = state.isRide && !state.acceptedRiderName;
+  const car = isPracticeCar(state);
   return {
     id: PRACTICE_ORDER_ID,
     list_id: PRACTICE_LIST_ID,
@@ -1100,7 +1105,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const q = practiceRideQuote({ lat: num("pickupLat"), lng: num("pickupLng") }, { lat: num("destinationLat"), lng: num("destinationLng") }, stops);
     return jsonResponse({ quote: q.quote, base: q.base, stopFees: q.stopFees, stopFee: PRACTICE_RIDE.stopFee, stops: stops.length, distanceKm: Math.round(q.km * 10) / 10, maxStops: PRACTICE_RIDE.maxStops, offers: { min: q.min, max: q.max, ttlMinutes: PRACTICE_RIDE.offerTtlMs / 60_000, maxRaises: PRACTICE_RIDE.maxRaises } });
   }
-  if (role === "customer" && method === "POST" && path === "/v1/orders" && body.isRide === true && (Array.isArray(body.stops) || body.fareOffer != null) && body.pickupLat != null && body.destinationLat != null) {
+  if (role === "customer" && method === "POST" && path === "/v1/orders" && body.isRide === true && body.pickupLat != null && body.destinationLat != null) {
     const stops = (Array.isArray(body.stops) ? body.stops as Array<Record<string, unknown>> : []).slice(0, PRACTICE_RIDE.maxStops).map((st) => ({ area: typeof st.area === "string" ? st.area : null, address: typeof st.address === "string" ? st.address : null, lat: Number(st.lat), lng: Number(st.lng) }));
     const pickup = { lat: Number(body.pickupLat), lng: Number(body.pickupLng) };
     const destination = { lat: Number(body.destinationLat), lng: Number(body.destinationLng) };
@@ -1112,8 +1117,9 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
       if (offer < q.min || offer > q.max) return jsonResponse({ error: "offer_out_of_range", message: `Your offer must be between UGX ${q.min.toLocaleString("en-UG")} and UGX ${q.max.toLocaleString("en-UG")}.` }, 400);
       total = offer;
     }
+    if (body.expectedFare != null && Number(body.expectedFare) !== total) return jsonResponse({ error: "fare_changed", message: `The fare is now UGX ${total.toLocaleString("en-UG")}. Review it and confirm again.`, quote: total }, 409);
     save({
-      hasOrder: true, riderClaimed: false, acceptedRiderName: null, stage: "Create", orderType: "parcel", isRide: true, paymentRail: "escrow", total, deliveryFee: total,
+      hasOrder: true, riderClaimed: false, acceptedRiderName: null, stage: "Create", orderType: "parcel", isRide: true, rideService: "boda", carCategoryId: null, demoCarRiderId: null, vendor: null, paymentRail: "escrow", total, deliveryFee: total,
       destinationArea: String(body.destinationArea ?? "Destination"), destinationAddress: String(body.destinationAddress ?? ""),
       pickupAddress: typeof body.pickupAddress === "string" ? body.pickupAddress : null, pickupLat: pickup.lat, pickupLng: pickup.lng, destinationLat: destination.lat, destinationLng: destination.lng,
       merchantPaymentStatus: "none", autoAdvanceAt: null, stops,
@@ -1210,8 +1216,8 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     });
   }
   if (method === "GET" && path.startsWith("/v1/lists/recent")) {
-    const driver = state.isRide ? practiceCar(state.demoCarRiderId) : null;
-    return jsonResponse({ lists: state.hasOrder ? [{ id: PRACTICE_LIST_ID, listId: PRACTICE_LIST_ID, title: state.isRide ? "Practice car ride" : state.vendor?.name ?? state.listTitle ?? (state.orderType === "parcel" ? "Parcel delivery" : "Shopping list"), status: state.stage === "Settle" ? "delivered" : "active", itemCount: state.items.length, updatedAt: orderFor(state).updated_at, riderFirstName: state.riderClaimed || role === "customer" ? state.acceptedRiderName ?? driver?.driver ?? "Daniel" : null, riderId: state.riderClaimed || role === "customer" ? state.demoCarRiderId ?? "practice-rider" : null, riderHasPhoto: false, area: state.destinationArea, orderId: PRACTICE_ORDER_ID }] : [] });
+    const driver = isPracticeCar(state) ? practiceCar(state.demoCarRiderId) : null;
+    return jsonResponse({ lists: state.hasOrder ? [{ id: PRACTICE_LIST_ID, listId: PRACTICE_LIST_ID, title: state.isRide ? (isPracticeCar(state) ? "Practice car ride" : "Practice boda ride") : state.vendor?.name ?? state.listTitle ?? (state.orderType === "parcel" ? "Parcel delivery" : "Shopping list"), status: state.stage === "Settle" ? "delivered" : "active", itemCount: state.items.length, updatedAt: orderFor(state).updated_at, riderFirstName: state.riderClaimed || role === "customer" ? state.acceptedRiderName ?? driver?.driver ?? "Daniel" : null, riderId: state.riderClaimed || role === "customer" ? (isPracticeCar(state) ? state.demoCarRiderId : null) ?? "practice-rider" : null, riderHasPhoto: false, area: state.destinationArea, orderId: PRACTICE_ORDER_ID }] : [] });
   }
   if (method === "POST" && path === "/v1/lists") {
     const rawItems = Array.isArray(body.items) ? body.items as Array<Record<string, unknown>> : [];
@@ -1224,7 +1230,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const estimated = Number(body.estimatedTotal ?? 30_000);
     const deliveryFee = type === "parcel" ? roundFare(estimated, 3_000) : 5_000;
     const coordinate = (value: unknown) => value != null && Number.isFinite(Number(value)) ? Number(value) : null;
-    save({ hasOrder: true, riderClaimed: false, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, vendor: null, carCategoryId: null, demoCarRiderId: null, stage: "Create", orderType: type, isRide: body.isRide === true, paymentRail: body.paymentRail === "float" ? "float" : "escrow", total: type === "shopping" ? estimated + deliveryFee : deliveryFee, deliveryFee, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), pickupArea: body.pickupArea == null ? null : String(body.pickupArea), pickupAddress: body.pickupAddress == null ? null : String(body.pickupAddress), pickupLat: coordinate(body.pickupLat), pickupLng: coordinate(body.pickupLng), destinationLat: coordinate(body.destinationLat), destinationLng: coordinate(body.destinationLng), items: type === "parcel" ? [] : state.items, merchantPaymentStatus: "none", autoAdvanceAt: null });
+    save({ hasOrder: true, riderClaimed: false, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, vendor: null, carCategoryId: null, demoCarRiderId: null, stage: "Create", orderType: type, isRide: body.isRide === true, rideService: body.isRide === true ? "boda" : null, paymentRail: body.paymentRail === "float" ? "float" : "escrow", total: type === "shopping" ? estimated + deliveryFee : deliveryFee, deliveryFee, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), pickupArea: body.pickupArea == null ? null : String(body.pickupArea), pickupAddress: body.pickupAddress == null ? null : String(body.pickupAddress), pickupLat: coordinate(body.pickupLat), pickupLng: coordinate(body.pickupLng), destinationLat: coordinate(body.destinationLat), destinationLng: coordinate(body.destinationLng), items: type === "parcel" ? [] : state.items, merchantPaymentStatus: "none", autoAdvanceAt: null });
     return jsonResponse({ order: orderFor(state) });
   }
   if (role === "customer" && method === "POST" && path === "/v1/marketplace/checkout") {
@@ -1315,7 +1321,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const category = practiceSpecialCategory(body.categoryId)!;
     const km = practiceDistanceKm(Number(body.pickupLat), Number(body.pickupLng), Number(body.destinationLat), Number(body.destinationLng));
     const fare = practiceSpecialFare(category, km, body.hireHours);
-    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, carCategoryId: category.id, carVehicleSize: "normal", carServiceTier: "comfort", demoCarRiderId: category.rider, paymentRail: "escrow", total: fare, deliveryFee: fare, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), autoAdvanceAt: null });
+    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, rideService: "car", carCategoryId: category.id, carVehicleSize: "normal", carServiceTier: "comfort", demoCarRiderId: category.rider, paymentRail: "escrow", total: fare, deliveryFee: fare, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), autoAdvanceAt: null });
     return jsonResponse({ order: orderFor(state) }, 201);
   }
   const cargoTruck = PRACTICE_CARGO_RIDERS.find((entry) => entry.category === body.categoryId);
@@ -1324,7 +1330,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const km = practiceDistanceKm(Number(body.pickupLat), Number(body.pickupLng), Number(body.destinationLat), Number(body.destinationLng));
     const fare = roundFare(km * rate[0], rate[1]);
     const load = String(body.cargoDescription ?? "").trim();
-    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, carCategoryId: cargoTruck.category, carVehicleSize: "large", carServiceTier: "convenient", demoCarRiderId: cargoTruck.id, paymentRail: "escrow", total: fare, deliveryFee: fare,
+    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, rideService: "car", carCategoryId: cargoTruck.category, carVehicleSize: "large", carServiceTier: "convenient", demoCarRiderId: cargoTruck.id, paymentRail: "escrow", total: fare, deliveryFee: fare,
       items: [{ id: "practice-item-1", name: load || "Moving load", quantity: 1, unitPrice: 0, note: null }],
       pickupAddress: typeof body.pickupAddress === "string" ? body.pickupAddress : null, pickupLat: Number.isFinite(Number(body.pickupLat)) ? Number(body.pickupLat) : null, pickupLng: Number.isFinite(Number(body.pickupLng)) ? Number(body.pickupLng) : null,
       destinationArea: String(body.destinationArea ?? "Entebbe"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road, Entebbe"),
@@ -1341,7 +1347,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const fare = roundFare(baseFare * (vehicleSize === "large" ? 1.5 : 1) * (serviceTier === "comfort" ? 1.3 : 1), 0);
     const eligible = PRACTICE_CAR_RIDERS.filter((rider) => rider.size === vehicleSize && rider.tier === serviceTier);
     const demoRider = eligible[Math.floor(Math.random() * eligible.length)] ?? PRACTICE_CAR_RIDERS[0];
-    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, carCategoryId: vehicleSize === "large" ? "practice-car-large" : PRACTICE_CAR_CATEGORY_ID, carVehicleSize: vehicleSize, carServiceTier: serviceTier, demoCarRiderId: demoRider.id, paymentRail: "escrow", total: fare, deliveryFee: fare, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), autoAdvanceAt: null });
+    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, rideService: "car", carCategoryId: vehicleSize === "large" ? "practice-car-large" : PRACTICE_CAR_CATEGORY_ID, carVehicleSize: vehicleSize, carServiceTier: serviceTier, demoCarRiderId: demoRider.id, paymentRail: "escrow", total: fare, deliveryFee: fare, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), autoAdvanceAt: null });
     return jsonResponse({ order: orderFor(state) }, 201);
   }
   const rideshareBooking = path.match(/^\/v1\/car\/carpool\/trips\/(practice-rideshare-[^/]+)\/seats$/);
@@ -1349,7 +1355,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const trip = practiceRideshareTrip(rideshareBooking[1]);
     const seats = Number(body.seats);
     if (!trip || !Number.isInteger(seats) || seats < 1 || seats > 3) return practiceError("Choose an available demo trip and one to three seats.");
-    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, carCategoryId: PRACTICE_CAR_CATEGORY_ID,
+    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, rideService: "car", carCategoryId: PRACTICE_CAR_CATEGORY_ID,
       carVehicleSize: trip.driver.size === "large" ? "large" : "normal", carServiceTier: "convenient", demoCarRiderId: trip.driver.id,
       paymentRail: "escrow", total: trip.price * seats, deliveryFee: trip.price * seats, pickupAddress: trip.from[0], pickupLat: trip.from[1], pickupLng: trip.from[2],
       destinationArea: trip.to[0], destinationAddress: trip.to[0], destinationLat: trip.to[1], destinationLng: trip.to[2], autoAdvanceAt: null });
@@ -1361,7 +1367,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
   if (method === "GET" && path === `/v1/orders/${PRACTICE_ORDER_ID}/checkout`) return jsonResponse({ baseAmount: state.total, mobileMoney: state.total, wallet: state.total, cash: state.total });
   if (method === "GET" && path === `/v1/car/bookings/${PRACTICE_ORDER_ID}/info`) {
     // A Name-your-fare ride is a boda, not a car booking (the live API answers 404 too).
-    if (!state.carCategoryId || state.acceptedRiderName || state.fareOffer != null) return jsonResponse({ error: "not_found" }, 404);
+    if (!isPracticeCar(state)) return jsonResponse({ error: "not_found" }, 404);
     const car = practiceCar(state.demoCarRiderId);
     return jsonResponse({ car: true, scheduledFor: null, serviceGroup: practiceSpecialCategory(state.carCategoryId)?.service_group ?? "standard", vehicleKind: PRACTICE_CARGO_RIDERS.some((rider) => rider.id === state.demoCarRiderId || rider.category === state.carCategoryId) ? "cargo" : "passenger", categoryName: car.name, vehicleName: `${car.make} ${car.model}`, plate: car.plate, ownerName: car.owner, driverName: car.driver });
   }

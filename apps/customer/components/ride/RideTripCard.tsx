@@ -17,19 +17,22 @@ type RiderFacts = { verified: boolean; vehicleInfo: string | null; rating: numbe
 type CarFields = { car_plate?: string | null; car_make?: string | null; car_model?: string | null };
 
 export function useRideTripDetails(order: OrderRow | null) {
-  const [carResult, setCarResult] = useState<{ orderId: string; car: CarInfo | null; known: boolean } | null>(null);
-  const [rider, setRider] = useState<RiderFacts | null>(null);
+  const [carResult, setCarResult] = useState<{ key: string; car: CarInfo | null; known: boolean } | null>(null);
+  const [riderResult, setRider] = useState<{ key: string; facts: RiderFacts } | null>(null);
   const orderId = order?.id ?? null;
   const riderId = order?.rider_id ?? null;
+  // Practice reuses the order ID between bookings; scope cached details to the
+  // assigned rider too so a previous Car cannot appear on the next Boda.
+  const key = JSON.stringify([orderId, riderId]);
 
   useEffect(() => {
     if (!orderId) return;
     let live = true;
     api.carBookingInfo(orderId)
-      .then((info) => { if (live) setCarResult({ orderId, car: info, known: true }); })
-      .catch((error) => { if (live) setCarResult({ orderId, car: null, known: error?.status === 404 }); });
+      .then((info) => { if (live) setCarResult({ key, car: info, known: true }); })
+      .catch((error) => { if (live) setCarResult({ key, car: null, known: error?.status === 404 }); });
     return () => { live = false; };
-  }, [orderId]);
+  }, [orderId, key]);
 
   // Riders who offered to take the ride have a public track record; others don't, and that's fine.
   useEffect(() => {
@@ -39,13 +42,13 @@ export function useRideTripDetails(order: OrderRow | null) {
       .then((p) => {
         if (!live) return;
         const ratings = p.reviews.map((r) => r.rating).filter((r) => Number.isFinite(r));
-        setRider({ verified: p.verified, vehicleInfo: p.vehicleInfo, rating: ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null });
+        setRider({ key, facts: { verified: p.verified, vehicleInfo: p.vehicleInfo, rating: ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null } });
       })
       .catch(() => live && setRider(null));
     return () => { live = false; };
-  }, [orderId, riderId]);
+  }, [orderId, riderId, key]);
 
-  return { car: carResult?.orderId === orderId ? carResult.car : null, rider, vehicleKnown: carResult?.orderId === orderId && carResult.known };
+  return { car: carResult?.key === key ? carResult.car : null, rider: riderResult?.key === key ? riderResult.facts : null, vehicleKnown: carResult?.key === key && carResult.known };
 }
 
 /** Concept 3's live-trip card: who's coming, in what, and one-tap chat / call / share. */

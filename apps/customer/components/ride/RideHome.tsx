@@ -846,6 +846,7 @@ export function RideHome() {
           initialPickupAt={whenAt ?? undefined}
           serviceLocked
           autoBook={handoff.autoBook}
+          initialFare={handoff.mode === "boda" ? chosen?.fare ?? undefined : undefined}
           initialStops={handoff.mode === "boda" && stopInputs.length ? stopInputs : undefined}
           onClose={() => setHandoff(null)}
         />

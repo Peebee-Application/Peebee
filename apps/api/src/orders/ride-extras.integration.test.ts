@@ -8,6 +8,8 @@ import { Hono } from "hono";
 import { signToken } from "../auth/jwt.js";
 import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
+import { DEFAULT_PRICING_CONFIG } from "@peebee/shared";
+import { setSetting } from "../lib/settings.js";
 import { setMatchingModesEnabled } from "../lib/settings.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { orderRoutes } from "./routes.js";
@@ -90,6 +92,37 @@ test("name your fare + multi-stop rides", async (t) => {
     assert.equal((await call("GET", q(`&stops=1,2;1,2;1,2;1,2`), "cust")).status, 400, "max 3 stops");
   });
 
+  await t.test("demand-enabled quote and booking share the full route and persist stop fees", async () => {
+    const cfg = structuredClone(DEFAULT_PRICING_CONFIG);
+    cfg.multipliers.demand = { enabled: true, levels: [{ ratio: 1, percent: 50 }] };
+    await setSetting("pricing_config", JSON.stringify(cfg));
+    await client.execute("INSERT INTO lists (id, customer_id, title) VALUES ('demand-list', 'cust', 'fixture')");
+    await client.execute("INSERT INTO orders (id, list_id, customer_id, type, stage, environment) VALUES ('demand-fixture-1', 'demand-list', 'cust', 'parcel', 'Match', 'live'), ('demand-fixture-2', 'demand-list', 'cust', 'parcel', 'Match', 'live')");
+    try {
+      const q = await call("GET", `/rides/quote?pickupLat=${pickup.pickupLat}&pickupLng=${pickup.pickupLng}&destinationLat=${destination.destinationLat}&destinationLng=${destination.destinationLng}&stops=${stop.lat},${stop.lng}`, "cust");
+      assert.equal(q.status, 200);
+      assert.ok(q.body.quote > quoteWithStop, "demand changes the fixture fare");
+      const before = Number((await client.execute("SELECT COUNT(*) AS n FROM orders")).rows[0].n);
+      const changed = await call("POST", "/orders", "cust", rideBody("l1", { stops: [stop], expectedFare: quoteWithStop }));
+      assert.equal(changed.status, 409);
+      assert.equal(changed.body.error, "fare_changed");
+      assert.equal(changed.body.quote, q.body.quote);
+      assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM orders")).rows[0].n), before, "no booking before reconfirmation");
+      const booked = await call("POST", "/orders", "cust", rideBody("l1", { stops: [stop], expectedFare: q.body.quote }));
+      assert.equal(booked.status, 201, JSON.stringify(booked.body));
+      assert.equal(booked.body.order.estimated_total, q.body.quote);
+      const saved = (await client.execute({ sql: "SELECT fare_breakdown, distance_km FROM orders WHERE id = ?", args: [booked.body.order.id] })).rows[0];
+      const fare = JSON.parse(String(saved.fare_breakdown));
+      assert.equal(fare.total, q.body.quote);
+      assert.equal(fare.distanceKm, Number(saved.distance_km));
+      assert.equal(fare.multiplier, 1.5);
+      assert.equal(fare.lines.find((line: { key: string }) => line.key === "stops").amount, 1000);
+    } finally {
+      await setSetting("pricing_config", JSON.stringify(DEFAULT_PRICING_CONFIG));
+      await client.execute("UPDATE orders SET stage = 'Cancelled' WHERE list_id IN ('l1', 'demand-list')");
+    }
+  });
+
   await t.test("a single-destination ride is unchanged", async () => {
     const res = await call("POST", "/orders", "cust", rideBody("l1"));
     assert.equal(res.status, 201);
@@ -113,6 +146,9 @@ test("name your fare + multi-stop rides", async (t) => {
     assert.equal(res.status, 201, JSON.stringify(res.body));
     orderId = res.body.order.id;
     assert.equal(res.body.order.fare_offer, offer);
+    const fare = JSON.parse(res.body.order.fare_breakdown);
+    assert.equal(fare.total, offer);
+    assert.equal(fare.lines.find((line: { key: string }) => line.key === "stops").amount, 1000);
     assert.equal(res.body.order.fare_offer_quote, quoteWithStop);
     assert.equal(res.body.order.estimated_total, offer);
     assert.equal(res.body.order.delivery_fee, offer);
@@ -161,6 +197,7 @@ test("name your fare + multi-stop rides", async (t) => {
     const raised = await call("POST", `/orders/${orderId}/fare-offer`, "cust", { amount: offer + 1000 }, { "Idempotency-Key": "raise-1" });
     assert.equal(raised.status, 200, JSON.stringify(raised.body));
     assert.equal(raised.body.order.estimated_total, offer + 1000);
+    assert.equal(JSON.parse(raised.body.order.fare_breakdown).total, offer + 1000);
     assert.equal(raised.body.fareOffer.raises, 1);
     assert.equal(raised.body.fareCounters.length, 1, "r1's counter at the new offer is superseded");
     counterId = raised.body.fareCounters[0].id;
@@ -185,6 +222,10 @@ test("name your fare + multi-stop rides", async (t) => {
     assert.equal(res.body.order.estimated_total, offer + 2000);
     assert.equal(res.body.order.delivery_fee, offer + 2000);
     assert.equal(res.body.order.fare_offer, offer + 2000);
+    const fare = JSON.parse(res.body.order.fare_breakdown);
+    assert.equal(fare.total, offer + 2000);
+    assert.equal(fare.lines.filter((line: { key: string }) => line.key === "fare_offer").length, 1);
+    assert.equal(fare.lines.find((line: { key: string }) => line.key === "stops").amount, 1000);
     assert.equal((await call("POST", `/orders/${orderId}/fare-offer`, "cust", { amount: offer + 3000 })).status, 409, "no raising after a match");
   });
 

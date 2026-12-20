@@ -1,10 +1,11 @@
 "use client";
 
+import { EmergencyCallLink } from "../ride/HoldToCall";
 import { RoundedNote } from "../RoundedNote";
 import { BookingDateTimePicker } from "../places/BookingDateTimePicker";
-import { bodaExact, toLocalInput } from "../../lib/ride-home";
+import { toLocalInput } from "../../lib/ride-home";
 import { useModules } from "../../lib/modules";
-import { DEFAULT_RIDE_TRACKING_SETTINGS, roundFare } from "@peebee/shared";
+import { ApiError, DEFAULT_RIDE_TRACKING_SETTINGS, roundFare } from "@peebee/shared";
 import type { CarCategory, RidePassenger, RideStopInput, SavedPassenger } from "@peebee/shared";
 import { Ambulance, ChevronRight, Crown, Route, Truck, User, Users } from "lucide-react";
 import Image from "next/image";
@@ -60,6 +61,7 @@ export function RideModal({
   initialSpecialId,
   autoBook = false,
   initialStops,
+  initialFare,
 }: {
   onClose: () => void;
   initialMode?: "boda" | "car";
@@ -83,6 +85,7 @@ export function RideModal({
   autoBook?: boolean;
   /** Boda only: stops between pickup and destination chosen on the Ride home (the server prices the full route). */
   initialStops?: RideStopInput[];
+  initialFare?: number;
 }) {
   const t = useTranslate();
   // Admin → Services: a ride type that is switched off is not offered.
@@ -172,7 +175,19 @@ export function RideModal({
   const destinationLat = d?.lat;
   const destinationLng = d?.lng;
   const distanceKm = p?.lat != null && p.lng != null && d?.lat != null && d.lng != null ? haversineKm(p.lat, p.lng, d.lat, d.lng) : null;
-  const liveEstimate = distanceKm != null && pricing != null ? roundFare(distanceKm * pricing.ratePerKm, pricing.minimum) : null;
+  const [bodaQuote, setBodaQuote] = useState<{ key: string; fare: number; roundedFrom?: number | null } | null>(null);
+  const quoteKey = JSON.stringify([pickupLat, pickupLng, destinationLat, destinationLng, initialStops]);
+  const liveEstimate = bodaQuote?.key === quoteKey ? bodaQuote.fare : null;
+  const quoteInput = () => ({ pickupLat: pickupLat!, pickupLng: pickupLng!, destinationLat: destinationLat!, destinationLng: destinationLng!, stops: initialStops });
+  useEffect(() => {
+    if (mode !== "boda" || pickupLat == null || pickupLng == null || destinationLat == null || destinationLng == null) return;
+    let active = true;
+    api.getRideQuote(quoteInput()).then((q) => { if (active) setBodaQuote({ key: quoteKey, fare: q.quote, roundedFrom: q.roundedFrom }); })
+      .catch((err) => { if (active) setError(errorMessage(err)); });
+    return () => { active = false; };
+    // The key includes all route coordinates and stops.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, quoteKey]);
 
   useEffect(() => {
     if (!tierPricing || pickupLat == null || pickupLng == null || destinationLat == null || destinationLng == null) return;
@@ -204,7 +219,7 @@ export function RideModal({
     (carSubMode === "luxury" && (!navLuxury || (when === "later" ? !pickupAt : specialNearby === 0)))
     || (carSubMode === "ambulance" && (!navAmbulance || specialNearby === 0))
   );
-  const submitDisabled = busy || specialBlocked || (mode === "car" && carSubMode === "passenger" && (tierOptions.length === 0 || (when === "now" && !navCarOption?.nearby) || (when === "later" && !pickupAt))) || (mode === "car" && carSubMode === "cargo" && when === "later" && !pickupAt);
+  const submitDisabled = busy || (mode === "boda" && liveEstimate == null) || specialBlocked || (mode === "car" && carSubMode === "passenger" && (tierOptions.length === 0 || (when === "now" && !navCarOption?.nearby) || (when === "later" && !pickupAt))) || (mode === "car" && carSubMode === "cargo" && when === "later" && !pickupAt);
   const submitShown = !choosing && !!route && !pickingWho && (!carMenuOpen || !!tierPricing || carSubMode === "cargo" || carSubMode === "luxury" || carSubMode === "ambulance");
   useRegisterNavPrimaryAction(submitShown ? {
     tone: "step",
@@ -222,7 +237,7 @@ export function RideModal({
   // "Book" on the Ride home: submit once the fare and availability are known.
   const autoBooked = useRef(false);
   const autoBookReady = autoBook && !autoBooked.current && configLoaded && submitShown && !submitDisabled
-    && (mode === "boda" ? pricing != null : carSubMode === "passenger" ? tierOptions.length > 0 : true);
+    && (mode === "boda" ? liveEstimate != null && (initialFare == null || initialFare === liveEstimate) : carSubMode === "passenger" ? tierOptions.length > 0 : true);
   useEffect(() => {
     if (!autoBookReady) return;
     autoBooked.current = true;
@@ -320,6 +335,14 @@ export function RideModal({
           return;
         }
       }
+      // Refresh on confirmation. A changed price requires another deliberate tap.
+      const fresh = await api.getRideQuote(quoteInput());
+      if (fresh.quote !== liveEstimate) {
+        setBodaQuote({ key: quoteKey, fare: fresh.quote, roundedFrom: fresh.roundedFrom });
+        setError(`The fare is now UGX ${fresh.quote.toLocaleString("en-UG")}. Review it and confirm again.`);
+        setBusy(false);
+        return;
+      }
       const list = await api.createList({ title: "Ride" });
       const { order } = await api.createOrder({
         listId: list.listId,
@@ -334,6 +357,7 @@ export function RideModal({
         destinationLat: df.lat,
         destinationLng: df.lng,
         paymentRail: "escrow",
+        expectedFare: liveEstimate ?? undefined,
         estimatedTotal: liveEstimate ?? (estimatedTotal ? roundFare(Number(estimatedTotal), pricing?.minimum) : undefined),
         ...(passenger ? { passenger } : {}),
         ...(initialStops?.length ? { stops: initialStops } : {}),
@@ -342,6 +366,9 @@ export function RideModal({
       // Riders apply and the customer picks: show them as they come in. First come, first served goes straight to payment.
       router.push(order.matching_mode === "customer_selects" ? `/orders/${order.id}` : `/orders/${order.id}/pay`);
     } catch (err) {
+      if (err instanceof ApiError && err.code === "fare_changed" && typeof err.details?.quote === "number") {
+        setBodaQuote({ key: quoteKey, fare: err.details.quote });
+      }
       setError(errorMessage(err));
       setBusy(false);
     }
@@ -462,7 +489,7 @@ export function RideModal({
             <p className="text-xs text-ink-500">
               {carSubMode === "ambulance" ? `If someone's life is in danger, call ${emergencyNumber} now.` : "Please choose a Car, or check back soon."}
             </p>
-            {carSubMode === "ambulance" && <a href={`tel:${emergencyNumber}`} className="inline-flex min-h-11 items-center rounded-full border border-[var(--border-faint)] px-4 text-sm font-bold text-ink">Call {emergencyNumber}</a>}
+            {carSubMode === "ambulance" && <EmergencyCallLink number={emergencyNumber} />}
           </div>
         ) : carMenuOpen && mode === "car" && (carSubMode === "luxury" || carSubMode === "ambulance") ? (
           <SpecialCarServices
@@ -575,7 +602,7 @@ export function RideModal({
             <p className="text-sm text-ink">
               <span className="font-bold">UGX {liveEstimate.toLocaleString("en-UG")}</span> {t("ride_estimated_fare")} ·{" "}
               {distanceKm!.toFixed(1)} km
-              <RoundedNote amount={liveEstimate} from={bodaExact(distanceKm, pricing?.ratePerKm, pricing?.minimum)} />
+              <RoundedNote amount={liveEstimate} from={bodaQuote?.roundedFrom} />
             </p>
           </div>
         ) : !carMenuOpen ? (
@@ -588,6 +615,7 @@ export function RideModal({
           />
         ) : null}
 
+        {mode === "boda" && initialFare != null && liveEstimate != null && initialFare !== liveEstimate && <p role="status" className="text-sm text-ink">The fare is now UGX {liveEstimate.toLocaleString("en-UG")}. Review it and confirm again.</p>}
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       </div>
     </Modal>

@@ -50,7 +50,6 @@ import {
   replayIdempotent,
   rideExtrasAvailable,
   type OrderStop,
-  rideQuote,
   rideStopSchema,
   timestampMs,
   validateOffer,
@@ -80,10 +79,9 @@ import { payFromWallet, payFromWalletWithCredit } from "../wallet/service.js";
 import { platformDiscountOf, releaseOffers, reserveOffers, resolveOrderOffer } from "../offers/service.js";
 import { afterRideSettled, settleOffersForOrder } from "../offers/settle.js";
 import { creditActiveWallet } from "../offers/incentives.js";
-import { computeFare, type CreditModule, type FareBreakdown } from "@peebee/shared";
-import { currentDemandRatio, engineFare, saveFareBreakdown } from "../costing/fares.js";
+import { type CreditModule, type FareBreakdown } from "@peebee/shared";
+import { agreedFarePatch, engineBodaFare, engineFare, saveFareBreakdown, withAgreedFare } from "../costing/fares.js";
 import { extraCommissionFor, recordOrderSplit, takeExtraCommission, type SplitFacts } from "../costing/splits.js";
-import { getPricingConfig } from "../costing/config.js";
 import { checkoutBreakdown, deliveryOrders } from "./checkout-breakdown.js";
 import { taxipressPayRules } from "../taxipress/pay-rules.js";
 import { bundleCheckoutQuote, fundBundle, notifyRiderOfCombinedDelivery, prepaidBundleGroup, unfundedBundleGroup, unpaidBundleGroup } from "./bundle-funding.js";
@@ -372,6 +370,7 @@ const createOrderSchema = z.object({
   destinationLng: z.number().optional(),
   paymentRail: z.enum(["escrow", "float"]).default("escrow"),
   estimatedTotal: z.number().int().nonnegative().optional(),
+  expectedFare: z.number().int().nonnegative().optional(),
   /** A ride booked for someone else: the booker pays, this person rides. */
   passenger: passengerSchema.optional(),
   /** Boda rides only: ordered stops between pickup and destination (migration 0104). */
@@ -508,7 +507,11 @@ export async function createOrderFromInput(
     // distance × rate is never allowed to round down toward a near-free ride.
     if (distanceKm != null) {
       // The fare engine (Admin → Pricing): distance bands, fuel and time-of-day multipliers, fees, then the minimum.
-      fareBreakdown = await engineFare({
+      if (isRide) {
+        const quote = await engineBodaFare({ pickup: { lat: d.pickupLat!, lng: d.pickupLng! }, destination: { lat: d.destinationLat!, lng: d.destinationLng! }, stops }, { ratePerKm: rate, minimumFare: minimum }, extras?.stopFee ?? 0);
+        distanceKm = quote.distanceKm;
+        fareBreakdown = quote.breakdown;
+      } else fareBreakdown = await engineFare({
         service: isRide ? "boda" : "parcel", rates: { ratePerKm: rate, minimumFare: minimum }, distanceKm,
         pickup: d.pickupLat != null && d.pickupLng != null ? { lat: d.pickupLat, lng: d.pickupLng } : null,
         dropoff: d.destinationLat != null && d.destinationLng != null ? { lat: d.destinationLat, lng: d.destinationLng } : null,
@@ -533,23 +536,16 @@ export async function createOrderFromInput(
         estimatedTotal = relayChargeFor(relayPlan, relayLastMile);
       }
     }
-    if (isRide && extras && stops.length > 0) {
-      // Multi-stop: the distance runs through every stop, plus a flat fee per stop.
-      const engineCfg = await getPricingConfig();
-      const quote = rideQuote(
-        { pickup: { lat: d.pickupLat!, lng: d.pickupLng! }, destination: { lat: d.destinationLat!, lng: d.destinationLng! }, stops },
-        { ratePerKm: rate, minimumFare: minimum, stopFee: extras.stopFee },
-        (km) => computeFare(engineCfg, { service: "boda", rates: { ratePerKm: rate, minimumFare: minimum }, distanceKm: km, now: new Date(), pickup: { lat: d.pickupLat!, lng: d.pickupLng! }, dropoff: { lat: d.destinationLat!, lng: d.destinationLng! } }).total,
-      );
-      distanceKm = quote.distanceKm;
-      estimatedTotal = quote.total;
-    }
     if (isRide && extras && d.fareOffer != null) {
       // Name your fare: the offer replaces the total, but only inside the fair band around the quote.
       const checked = validateOffer(d.fareOffer, fareBand(estimatedTotal, extras));
       if ("error" in checked) return c.json({ error: "offer_out_of_range", message: checked.error, band: fareBand(estimatedTotal, extras), quote: estimatedTotal }, 400);
       offer = { amount: checked.amount, quote: estimatedTotal };
       estimatedTotal = checked.amount;
+      if (fareBreakdown) fareBreakdown = withAgreedFare(fareBreakdown, checked.amount);
+    }
+    if (isRide && d.expectedFare != null && d.expectedFare !== estimatedTotal) {
+      return c.json({ error: "fare_changed", message: `The fare is now UGX ${estimatedTotal.toLocaleString("en-UG")}. Review it and confirm again.`, quote: estimatedTotal }, 409);
     }
     // A parcel ride (goods or passenger) has no items — its whole total IS the delivery fee.
     deliveryFee = estimatedTotal;
@@ -2758,16 +2754,9 @@ orderRoutes.get("/rides/quote", async (c) => {
   const pickup = { lat: pickupLat, lng: pickupLng }, destination = { lat: destinationLat, lng: destinationLng };
   const stopError = validateStops(stops, maxStops, pickup, destination);
   if (stopError) return c.json({ error: "invalid_stops", message: stopError, maxStops }, 400);
-  const engineCfg = await getPricingConfig();
   const rates = { ratePerKm: delivery.rideRatePerKm, minimumFare: delivery.rideMinimumFare };
-  const demandRatio = engineCfg.multipliers.demand.enabled ? await currentDemandRatio() : null;
-  const held: { fare: FareBreakdown | null } = { fare: null };
-  const quote = rideQuote({ pickup, destination, stops }, { ...rates, stopFee: settings.stopFee }, (km) => {
-    held.fare = computeFare(engineCfg, { service: "boda", rates, distanceKm: km, now: new Date(), pickup, dropoff: destination, demandRatio });
-    return held.fare.total;
-  });
-  // What the fare was before rounding, for the "rounded up from…" note.
-  const roundedFrom = held.fare?.roundedFrom != null ? held.fare.roundedFrom + quote.stopFees : null;
+  const quote = await engineBodaFare({ pickup, destination, stops }, rates, settings.stopFee);
+  const roundedFrom = quote.breakdown.roundedFrom;
   return c.json({
     quote: quote.total,
     roundedFrom,
@@ -2821,14 +2810,15 @@ orderRoutes.post("/orders/:id/fare-offer", requireRole("customer"), async (c) =>
     return c.json({ error: "too_many_raises", message: "You've raised this offer as many times as allowed. Accept a counter or use the standard fare." }, 409);
   }
   const expiresAt = new Date(Date.now() + settings.offerTtlMinutes * 60_000).toISOString();
+  const breakdownPatch = await agreedFarePatch(order.fare_breakdown, amount);
   // updated_at is deliberately left alone: it drives the staged visibility
   // radius, and raising the price shouldn't shrink who can see the job.
   const changed = await db.execute({
     sql: `UPDATE orders SET fare_offer = ?, estimated_total = ?, delivery_fee = ?, fare_offer_expires_at = ?,
-            fare_offer_raises = fare_offer_raises + 1, time_fee_policy = NULL
+            fare_offer_raises = fare_offer_raises + 1, time_fee_policy = NULL${breakdownPatch.sql}
           WHERE id = ? AND customer_id = ? AND stage = 'Create' AND rider_id IS NULL AND fare_offer = ?
             AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ?)`,
-    args: [amount, amount, amount, expiresAt, id, user.sub, current, id],
+    args: [amount, amount, amount, expiresAt, ...breakdownPatch.args, id, user.sub, current, id],
   });
   if (!changed.rowsAffected) return c.json({ error: "invalid_stage", message: "This ride has changed. Refresh and try again." }, 409);
   await snapshotTimeFees(id, amount);
@@ -2947,11 +2937,12 @@ async function decideFareCounter(c: Context, id: string, order: Row, counter: Ro
     return c.json({ error: "rider_unavailable", message: "That rider just took another job. Pick another counter." }, 409);
   }
   const amount = Number(counter.proposed_total);
+  const breakdownPatch = await agreedFarePatch(order.fare_breakdown, amount);
   // The agreed fare is what escrow charges: estimated_total + delivery_fee carry it into /fund.
   await db.execute({
-    sql: `UPDATE orders SET fare_offer = ?, estimated_total = ?, delivery_fee = ?, time_fee_policy = NULL, updated_at = datetime('now')
+    sql: `UPDATE orders SET fare_offer = ?, estimated_total = ?, delivery_fee = ?, time_fee_policy = NULL, updated_at = datetime('now')${breakdownPatch.sql}
           WHERE id = ? AND rider_id = ? AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ?)`,
-    args: [amount, amount, amount, id, riderId, id],
+    args: [amount, amount, amount, ...breakdownPatch.args, id, riderId, id],
   });
   await snapshotTimeFees(id, amount);
   await db.execute({ sql: "UPDATE fee_proposals SET status = 'approved', updated_at = datetime('now') WHERE id = ?", args: [counter.id as string] });

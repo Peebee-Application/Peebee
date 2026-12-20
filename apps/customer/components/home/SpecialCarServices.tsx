@@ -2,8 +2,9 @@
 
 import { roundFare } from "@peebee/shared";
 import type { CarCategory } from "@peebee/shared";
-import { Minus, Phone, Plus } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 import { useEffect } from "react";
+import { EmergencyCallLink } from "../ride/HoldToCall";
 import { api } from "../../lib/api";
 
 /** What a Luxury or Ambulance category costs for a trip, matching the server: distance × rate (never below the minimum), plus hours of hire for Luxury. */
@@ -58,9 +59,7 @@ export function SpecialCarServices(p: Props) {
       <div className="space-y-3">
         <div className="space-y-2 rounded-2xl bg-red-50 p-3 text-red-700" role="note">
           <p className="text-sm font-bold">If someone&apos;s life is in danger, call {p.emergencyNumber} now.</p>
-          <a href={`tel:${p.emergencyNumber}`} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-red-700 px-4 text-sm font-bold">
-            <Phone className="h-4 w-4" aria-hidden /> Call {p.emergencyNumber}
-          </a>
+          <EmergencyCallLink number={p.emergencyNumber} />
         </div>
         {p.categories.length > 1 && (
           <div role="group" aria-label="Choose an ambulance" className="grid grid-cols-1 gap-2">
