@@ -39,11 +39,15 @@ try {
   const shot = await deck.evaluate(node => {
     return [0, 1, 2].map(depth => {
       const layer = node.querySelector(`[data-depth="${depth}"]`);
-      return { opacity: getComputedStyle(layer).opacity, filter: getComputedStyle(layer).filter, top: layer.getBoundingClientRect().top, inert: layer.inert, image: layer.querySelector("img").getAttribute("src") };
+      const tint = getComputedStyle(layer.querySelector(".ph-deck-tint"));
+      return { opacity: getComputedStyle(layer).opacity, tintOpacity: tint.opacity, tintColor: tint.backgroundColor, tintFilter: tint.filter, top: layer.getBoundingClientRect().top, inert: layer.inert, image: layer.querySelector("img").getAttribute("src") };
     });
   });
-  assert.deepEqual(shot.map(v => v.opacity), ["1", "0.5", "0.3"]);
-  assert.deepEqual(shot.map(v => v.filter), ["grayscale(0)", "grayscale(1)", "grayscale(1)"]);
+  assert.deepEqual(shot.map(v => v.opacity), ["1", "1", "1"], "rear cards themselves stay opaque");
+  assert.deepEqual(shot.map(v => v.tintOpacity), ["0", "0.5", "0.7"], "only the gray overlays vary in opacity");
+  assert.deepEqual(shot.map(v => v.tintFilter), ["grayscale(1)", "grayscale(1)", "grayscale(1)"]);
+  const channels = v => v.tintColor.match(/^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/).slice(1).map(Number);
+  assert.ok(channels(shot[2]).every((v, i) => v > channels(shot[1])[i]), "back overlay is lighter than the middle overlay");
   assert.deepEqual(shot.map(v => v.inert), [false, true, true]);
   assert.deepEqual(shot.map(v => Math.round(shot[0].top - v.top)), [0, 8, 16], "rear slices keep their existing height");
   assert.equal(shot[0].image, "/home-hero/morning-boda.webp");
@@ -83,7 +87,7 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "carousel created horizontal overflow");
     if (process.env.HERO_SCREENSHOT_DIR) await region.screenshot({ path: `${process.env.HERO_SCREENSHOT_DIR}/hero-${width}.png` });
   }
-  console.log("Home hero: original photo and text, 50%/30% layers, Wallet shuffle, drag and reduced motion passed.");
+  console.log("Home hero: original photo and text, opaque cards, 50%/70% gray overlays, Wallet shuffle, drag and reduced motion passed.");
 } finally {
   await browser.close();
 }

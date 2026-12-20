@@ -6,13 +6,15 @@ import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { homeHeroImage, type HomeSuggestion } from "../../lib/personalized-home";
 import "./home-deck.css";
 
-// Match My Wallet's forward lift, tilt, tuck and settle. Opacity is
-// independent of the pose so the rear slices are quiet in either theme.
+// Match My Wallet's lift, tilt, tuck and settle. Only the tint layer
+// changes opacity; the cards themselves are always solid.
 const shuffle = { duration: 760, easing: "cubic-bezier(.4,0,.2,1)", fill: "both" as const };
 const settle = { duration: 320, easing: "cubic-bezier(.22,1,.36,1)" };
 const wrap = (i: number, count: number) => (i + count) % count;
-const opacity = (depth: number) => [1, .5, .3][depth] ?? 0;
-const color = (depth: number) => `grayscale(${Number(depth > 0)})`;
+const tint = (depth: number) => ({
+  backgroundColor: depth >= 2 ? "var(--ph-deck-gray-light)" : "var(--ph-deck-gray)",
+  opacity: depth === 1 ? .5 : depth >= 2 ? .7 : 0,
+});
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 function pose(depth: number) {
   const layer = Math.min(depth, 2);
@@ -57,23 +59,29 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
       if (!node) continue;
       const before = wrap(position - from, count);
       const after = wrap(position - to, count);
-      const end = { transform: pose(after), zIndex: count - after, opacity: opacity(after), filter: color(after), offset: 1 };
+      const end = { transform: pose(after), zIndex: count - after, offset: 1 };
       const shuffleFrames: Keyframe[] = before === 0 ? [
-        { transform: start, opacity: 1, filter: color(0), zIndex: count + 1, offset: 0 },
-        { transform: `translate3d(${side * 22}px,-48px,90px) rotateX(22deg) rotateY(${side * -12}deg) rotateZ(${side * 3}deg) scale(.98)`, opacity: 1, zIndex: count + 1, offset: .34 },
-        { transform: `translate3d(${side * 26}px,-58px,70px) rotateX(24deg) rotateY(${side * -10}deg) rotateZ(${side * 2}deg) scale(.96)`, opacity: 1, filter: color(0), zIndex: count + 1, offset: .48 },
+        { transform: start, zIndex: count + 1, offset: 0 },
+        { transform: `translate3d(${side * 22}px,-48px,90px) rotateX(22deg) rotateY(${side * -12}deg) rotateZ(${side * 3}deg) scale(.98)`, zIndex: count + 1, offset: .34 },
+        { transform: `translate3d(${side * 26}px,-58px,70px) rotateX(24deg) rotateY(${side * -10}deg) rotateZ(${side * 2}deg) scale(.96)`, zIndex: count + 1, offset: .48 },
         { zIndex: count + 1, offset: .499 },
         { zIndex: count - after, offset: .5 },
         { transform: `translate3d(${side * 16}px,-48px,-70px) rotateX(18deg) rotateY(${side * -6}deg) scale(.94)`, zIndex: count - after, offset: .64 },
         end,
       ] : [
-        { transform: pose(before), zIndex: count - before, opacity: opacity(before), filter: color(before), offset: 0 },
-        { transform: pose(before), zIndex: count - before, opacity: opacity(before), filter: color(before), offset: .22 },
+        { transform: pose(before), zIndex: count - before, offset: 0 },
+        { transform: pose(before), zIndex: count - before, offset: .22 },
         { zIndex: count - before, offset: .499 },
         { zIndex: count - after, offset: .5 },
         end,
       ];
       animations.push(node.animate(shuffleFrames, shuffle));
+      const overlay = node.querySelector(".ph-deck-tint");
+      if (overlay) animations.push(overlay.animate([
+        { ...tint(before), offset: 0 },
+        { ...tint(before), offset: before === 0 ? .48 : .22 },
+        { ...tint(after), offset: 1 },
+      ], shuffle));
     }
     void Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
       if (!alive) return;
@@ -192,10 +200,11 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
             <article key={card.id} ref={node => { if (node) nodes.current.set(card.id, node); else nodes.current.delete(card.id); }}
               className={`ph-hero ph-deck-layer${image.startsWith("/home-hero/") ? " ph-hero--photographic" : ""}`}
               data-depth={depth} aria-label={`Suggestion ${frontIndex + 1} of ${count}`} aria-hidden={!front} inert={!front || !!flight}
-              style={{ transform: pose(depth), zIndex: count - depth, opacity: opacity(depth), filter: color(depth) }}>
+              style={{ transform: pose(depth), zIndex: count - depth }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={image} alt="" draggable={false} decoding="async" fetchPriority={front ? "high" : "low"} />
               <div className="ph-hero-shade" />
+              <span className="ph-deck-tint" aria-hidden="true" style={tint(depth)} />
               <button type="button" aria-label="Suggestion preferences" className="ph-hero-options" onClick={onOptions}><MoreHorizontal size={26} aria-hidden /></button>
               <div className="ph-hero-copy"><h2>{card.title}</h2><p className="ph-hero-detail">{card.detail}</p><p className="ph-hero-reason">{card.reason}</p></div>
               <Link className="ph-primary" href={card.href} draggable={false}>{card.action}</Link>
