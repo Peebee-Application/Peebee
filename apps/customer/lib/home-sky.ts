@@ -13,29 +13,28 @@ function nearestCoveredCity(a: Area, registry: readonly HomeCity[]) {
   return registry
     .map((c) => ({ ...c, d: distance(a, c) }))
     .filter((c) => c.d <= c.radius)
-      .sort((a, b) => a.d - b.d || (a.name < b.name ? -1 : 1))[0];
+    .sort((a, b) => a.d - b.d || (a.name < b.name ? -1 : 1))[0];
 }
 
-/** Weather alone uses a city name. The location header and booking flows keep the original label. */
+// Resolve the parent city without changing the precise map label or coordinates.
+function configuredCity(a: Area, registry: readonly HomeCity[]) {
+  const key = (name: string) => name.trim().normalize().toLowerCase();
+  const city = typeof a.city === "string" ? key(a.city) : "";
+  const place = key(a.label.split(",")[0]);
+  return (
+    registry.find(c => key(c.name) === city) ??
+    registry.find(c => key(c.name) === place) ??
+    nearestCoveredCity(a, registry)
+  );
+}
 export function weatherCity(a: Area | undefined, registry: readonly HomeCity[]) {
   if (!a) return undefined;
-  const key = (name: string) => name.trim().normalize().toLowerCase();
-  const place = a.label.split(",")[0].trim();
   const city = typeof a.city === "string" ? a.city.trim() : "";
-  const exact = registry.find(c => key(c.name) === key(city))
-    ?? registry.find(c => key(c.name) === key(place));
-  // The reverse geocoder may put a small town in the city field.
-  return exact?.name ?? nearestCoveredCity(a, registry)?.name ?? (city || undefined);
+  return configuredCity(a, registry)?.name ?? (city || undefined);
 }
 export function artwork(a: Area | undefined, registry: readonly HomeCity[]) {
   if (!a) return "urban";
-  const key = (name: string) => name.trim().normalize().toLowerCase();
-  const name = key(a.label.split(",")[0]);
-  const exact = registry.find((c) => key(c.name) === name);
-  if (exact) return exact.art;
-  if (a.city && !registry.some((c) => key(c.name) === key(a.city!)))
-    return "urban";
-  return nearestCoveredCity(a, registry)?.art ?? "urban";
+  return configuredCity(a, registry)?.art ?? "urban";
 }
 export function skyMode(min: number, rise = 360, set = 1080) {
   if (min < rise - 35 || min >= set + 45) return "night";
