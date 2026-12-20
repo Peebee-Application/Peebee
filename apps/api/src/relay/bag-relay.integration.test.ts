@@ -79,6 +79,8 @@ test("a bag's delivery is the rider's whole road trip, and a long one offers a r
       headers: { Authorization: `Bearer ${tokens[who]}`, "Content-Type": "application/json" },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
+    const activation = await call("shopper", "/personal-wallet/activate", {});
+    assert.equal(activation.status, 200, await activation.text());
     const json = async <T>(res: Response | Promise<Response>) => (await (await res).json()) as T;
 
     await t.test("one rider: every leg along the road, the direct trip and the distance the other stops add", async () => {
