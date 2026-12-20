@@ -9,6 +9,10 @@ export type DsLaGroup = {
   invites: string[]; cycle: number; phase: "open" | "ended" | "shared";
   holdings: Record<string, number>; balance: number; pendingShares: number;
   loan?: Loan; history: ShareOut[]; ledger: string[];
+  /** Card cover photo and meeting rhythm shown on the circle card. */
+  cover?: string; meets?: string;
+  /** Photo for the circle's latest update. */
+  updateImage?: string;
 };
 export type DsLaAction =
   | { type: "invite" | "approve-invite" | "decline-invite" | "appoint-admin"; name: string }
@@ -18,6 +22,13 @@ export type DsLaAction =
 
 export const ME = "Amina";
 export const PRACTICE_FRIENDS = ["Nina", "Joan", "Isaac"];
+/** Faces for circle avatar stacks; unknown names fall back to initials. */
+export const MEMBER_FACES: Record<string, string> = {
+  Amina: "/practice-people/aisha-namukasa.webp", Daniel: "/practice-people/david-ssemwogerere.webp", Grace: "/practice-people/grace-atim.webp",
+  Joseph: "/practice-people/joseph-mugisha.webp", Agnes: "/practice-people/agnes-tendo.webp", Betty: "/practice-people/betty-nalwoga.webp",
+  Dorothy: "/practice-people/dorothy-nankya.webp", Maria: "/practice-people/maria-nakitende.webp", Joan: "/practice-people/joan-akello.webp",
+  Isaac: "/practice-people/isaac-wamala.webp", Nina: "/practice-people/maria-nakitende.webp",
+};
 export const ugx = (amount: number) => `UGX ${amount.toLocaleString("en-UG")}`;
 export const loanDue = (amount: number, rules: Rules) => amount + Math.round(amount * rules.interest / 100);
 export const loanLimit = (group: DsLaGroup) => Math.min(group.balance, (group.holdings[ME] ?? 0) * group.rules.sharePrice * group.rules.loanMultiple);
@@ -28,7 +39,11 @@ export function newGroup(id: string, name: string, rules: Rules): DsLaGroup {
 
 export function initialGroups(): DsLaGroup[] {
   const group = newGroup("katabi", "Katabi Neighbours Circle", { sharePrice: 10_000, months: 9, loanMultiple: 2, interest: 10 });
-  return [{ ...group, members: [ME, "Daniel"], holdings: { [ME]: 4, Daniel: 2 }, balance: 60_000, ledger: ["Opening savings: 6 confirmed shares."] }];
+  const market = newGroup("kitoro", "Kitoro Market Women", { sharePrice: 5_000, months: 12, loanMultiple: 3, interest: 5 });
+  return [
+    { ...group, members: [ME, "Daniel", "Grace", "Joseph", "Agnes"], holdings: { [ME]: 4, Daniel: 2, Grace: 3, Joseph: 2, Agnes: 1 }, balance: 120_000, ledger: ["Opening savings: 12 confirmed shares."], cover: "/clarion/circle-katabi.webp", meets: "Saturdays", updateImage: "/clarion/update-circle-katabi.webp" },
+    { ...market, members: [ME, "Betty", "Dorothy", "Maria", "Joan", "Agnes"], admins: ["Betty"], holdings: { [ME]: 6, Betty: 10, Dorothy: 8, Maria: 7, Joan: 5, Agnes: 4 }, balance: 200_000, ledger: ["Opening savings: 40 confirmed shares."], cover: "/clarion/circle-market.webp", meets: "Mondays", updateImage: "/clarion/update-circle-market.webp" },
+  ];
 }
 
 export function canShareOut(group: DsLaGroup) {

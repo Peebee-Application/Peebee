@@ -63,3 +63,30 @@ export function useHireAvailability(): HireAvailability {
   }, []);
   return on;
 }
+
+/** The catalogue ships off by default and is not available in Practice Mode. */
+export function useStayCatalogueEnabled(active: boolean): boolean {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    let current = true;
+    void api.getSettings().then(({ settings }) => {
+      if (current) setEnabled(settings.stay?.catalogueEnabled === true);
+    }).catch(() => { if (current) setEnabled(false); });
+    return () => { current = false; };
+  }, [active]);
+  return active && enabled;
+}
+
+export function useSpacesEnabled(active: boolean): boolean {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    let current = true;
+    void api.getSettings().then(({ settings }) => {
+      if (current) setEnabled(settings.spaces?.enabled === true);
+    }).catch(() => { if (current) setEnabled(false); });
+    return () => { current = false; };
+  }, [active]);
+  return active && enabled;
+}

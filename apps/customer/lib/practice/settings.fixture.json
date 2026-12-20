@@ -476,6 +476,13 @@
       }
     ]
   },
+  "spaces": {
+    "enabled": true
+  },
+  "stay": {
+    "catalogueEnabled": true,
+    "hostFeeBps": 700
+  },
   "homeMenu": {
     "header": {
       "chatEnabled": true

@@ -16,9 +16,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
-import { CLEAN_TILES, readBookPrefill } from "../../lib/clean-home";
+import { CLEAN_TILES, cleanMatchingNeedsPin, readBookPrefill } from "../../lib/clean-home";
 import { schedulePresets } from "../../lib/hive-home";
-import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { goUpFromModule } from "../../lib/nav-up";
 import { BookingLocationTimePrompt } from "../places/BookingLocationTimePrompt";
 import { BookingDateTimePicker } from "../places/BookingDateTimePicker";
 import { PlaceFlow } from "../PlaceFlow";
@@ -62,7 +63,7 @@ export function WorkBooking({ type }: { type: WorkServiceType }) {
   const router = useRouter();
   // Inside a Hive flow the nav's Home button becomes Back to the Hive map.
   const backHref = type === "clean" ? "/services/clean" : "/services";
-  useRegisterNavBack(true, () => goBackOr(router, backHref));
+  useRegisterNavBack(true, () => goUpFromModule(router, window.location.pathname));
   const [state, setState] = useState<LoadState>({ kind: "loading" });
 
   const load = useCallback(() => {
@@ -159,6 +160,7 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
   const modes = settings.matchingModes;
   const chooseMatching = modes.length > 1;
   const effectiveMatching: WorkMatchingMode = chooseMatching && modes.includes(matching) ? matching : settings.defaultMatching;
+  const cleanNeedsPin = clean && cleanMatchingNeedsPin(effectiveMatching, coords);
 
   const utilNeeds = useMemo(
     () => (type === "clean" && service ? cleanNeedsUtilities(service.category, service.id) : { water: false, power: false, waste: false }),
@@ -260,22 +262,23 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
           label: step === "service" ? "Location and time" : "Review booking",
           sublabel: step === "service" ? service?.name : undefined,
           detail: step === "details" ? payAmount : undefined,
-          disabled: !service,
+          disabled: !service || (step === "details" && cleanNeedsPin),
           onClick: () => {
             if (step === "service") { setLocationPromptOpen(true); return; }
-            const error = validateDetails(!chooseMatching);
+            const error = validateDetails();
             if (error) return setLocalError(error);
             go("review");
           },
         }
       : service
-        ? { tone: "gold", confirmation: true, label: busy ? "Booking…" : "Pay", confirmationLabel: isQuote ? "Slide to hold" : "Slide to pay", detail: payAmount, sublabel: clean ? "Wallet" : "Held until done", icon: Wallet, busy, disabled: busy, onClick: attempt }
+        ? { tone: "gold", confirmation: true, label: busy ? "Booking…" : "Pay", confirmationLabel: isQuote ? "Slide to hold" : "Slide to pay", detail: payAmount, sublabel: clean ? "Wallet" : "Held until done", icon: Wallet, busy, disabled: busy || cleanNeedsPin, onClick: attempt }
         : { tone: "step", label: "Choose service", sublabel: "Pick one above", disabled: true, onClick: () => {} },
   );
 
   function validateDetails(checkMatching = true) {
     if (address.trim().length < 3) return "Tell us where the job is. Enter an address or pick a saved place.";
-    if (checkMatching && effectiveMatching === "broadcast" && !coords) return "Share your location so nearby providers can be found. Tap “Use my location” or pick a saved place that has a map pin.";
+    if (checkMatching && cleanNeedsPin) return "First to accept needs a confirmed map pin for the cleaning address.";
+    if (checkMatching && !clean && effectiveMatching === "broadcast" && !coords) return "Share your location so nearby providers can be found. Tap “Use my location” or pick a saved place that has a map pin.";
     if (when === "later") {
       const date = new Date(whenValue);
       if (Number.isNaN(date.getTime())) return "Choose the date and time you want the job done.";
@@ -337,6 +340,33 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
       setBusy(false);
     }
   }
+
+  const matchingFields = (
+    <section className={`${cardClass} space-y-2`} aria-labelledby="match-heading">
+      <h2 id="match-heading" className="text-xs font-bold uppercase tracking-wider">
+        {clean ? "Find a cleaner" : "5. How should we find a provider?"}
+      </h2>
+      {chooseMatching ? (
+        <div className="space-y-2" role="group" aria-label="How to find a provider">
+          {modes.map((m) => (
+            <button key={m} type="button" aria-pressed={effectiveMatching === m}
+              aria-describedby={clean && m === "broadcast" && cleanNeedsPin ? "clean-pin-required" : undefined}
+              onClick={() => { setMatching(m); if (clean) setLocalError(null); }} className="select-card text-left">
+              <span className="select-card__title text-sm text-ink">{MATCHING_COPY[m].title}</span>
+              <span className="block text-xs leading-snug text-ink-500">{MATCHING_COPY[m].body}</span>
+            </button>
+          ))}
+        </div>
+      ) : <p className="text-sm font-semibold">{MATCHING_COPY[effectiveMatching].title}</p>}
+      {clean && effectiveMatching === "broadcast" && !cleanNeedsPin && <p className="text-sm text-ink-500">Map pin confirmed.</p>}
+      {cleanNeedsPin && (
+        <div className="space-y-1 text-sm text-ink-500">
+          <p id="clean-pin-required" role="status">First to accept needs a confirmed map pin for the cleaning address.{modes.includes("customer_picks") ? " Or select I’ll choose to continue with a typed address." : ""}</p>
+          <button type="button" className="min-h-11 font-semibold text-gold underline" onClick={() => setPlaceOpen(true)}>Choose a pinned place</button>
+        </div>
+      )}
+    </section>
+  );
 
   const addressFields = (
     <section id="work-address-panel" className={`${cardClass} space-y-3`} aria-labelledby="addr-heading">
@@ -675,6 +705,7 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
               ) : null}
             </section>
 
+            {clean && (chooseMatching || effectiveMatching === "broadcast") ? matchingFields : null}
             {clean && step === "details" ? <Notice text={localError ?? undefined} /> : null}
           </div>
           <div className="space-y-5" hidden={clean && step !== "review"}>
@@ -684,31 +715,15 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
                 <dl className={`${cardClass} divide-y divide-[var(--border-faint)] text-sm`}>
                   <div className="flex justify-between gap-3 pb-3"><dt>Service</dt><dd className="text-right font-semibold">{service.name}</dd></div>
                   <div className="flex justify-between gap-3 py-3"><dt>Address</dt><dd className="text-right font-semibold">{address}</dd></div>
-                  <div className="flex justify-between gap-3 pt-3"><dt>When</dt><dd className="text-right font-semibold">{when === "later" && whenValue ? new Date(whenValue).toLocaleString("en-UG") : "As soon as possible"}</dd></div>
+                  <div className="flex justify-between gap-3 py-3"><dt>When</dt><dd className="text-right font-semibold">{when === "later" && whenValue ? new Date(whenValue).toLocaleString("en-UG") : "As soon as possible"}</dd></div>
+                  <div className="flex items-center justify-between gap-3 pt-3"><dt>Find a cleaner</dt><dd className="text-right font-semibold">
+                    {MATCHING_COPY[effectiveMatching].title}
+                    <button type="button" className="ml-2 min-h-11 text-gold underline" onClick={() => go("details")}>Change</button>
+                  </dd></div>
                 </dl>
               </>
             ) : null}
-            {chooseMatching ? (
-              <section className={`${cardClass} space-y-2`} aria-labelledby="match-heading">
-                <h2 id="match-heading" className="text-xs font-bold uppercase tracking-wider">
-                  {clean ? "Find a cleaner" : "5. How should we find a provider?"}
-                </h2>
-                <div className="space-y-2" role="group" aria-label="How to find a provider">
-                  {modes.map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      aria-pressed={effectiveMatching === m}
-                      onClick={() => setMatching(m)}
-                      className="select-card text-left"
-                    >
-                      <span className="select-card__title text-sm text-ink">{MATCHING_COPY[m].title}</span>
-                      <span className="block text-xs leading-snug text-ink-500">{MATCHING_COPY[m].body}</span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            ) : null}
+            {!clean && chooseMatching ? matchingFields : null}
 
             <WorkBoostCard
               config={settings.boost}
@@ -786,6 +801,9 @@ function BookingForm({ type, services, settings }: { type: WorkServiceType; serv
             Enter address manually
           </button>
           {manualOpen ? addressFields : null}
+          {!chooseMatching && cleanNeedsPin && (
+            <p className="text-sm text-ink-500" role="status">First to accept needs a map pin. Search for an address, choose a saved pin, or use the map.</p>
+          )}
           <Notice text={localError ?? undefined} />
         </BookingLocationTimePrompt>
       ) : null}

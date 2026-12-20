@@ -19,6 +19,8 @@ const causeSchema = z.object({
   goalUgx: z.number(),
   days: z.number(),
   fundingMode: z.string().max(20).optional(),
+  milestones: z.object({ mode: z.enum(["percent", "amount", "both"]), percents: z.array(z.number()).max(12).optional(), amounts: z.array(z.number()).max(12).optional() }).nullable().optional(),
+  commentPolicy: z.enum(["public", "supporters_only"]).optional(),
 });
 
 causesRoutes.get("/creator/causes", requireAuth, async (c) => {

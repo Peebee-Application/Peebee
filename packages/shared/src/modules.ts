@@ -14,7 +14,7 @@ import { sanitizeChannelsConfig } from "./channels-config.js";
 
 export type ModuleWorld = "live" | "practice";
 
-export type ModuleClusterId = "ride" | "deliver" | "buy" | "learn" | "hive" | "channels" | "money";
+export type ModuleClusterId = "ride" | "deliver" | "buy" | "learn" | "hive" | "spaces" | "channels" | "money";
 
 export type ModuleClusterDef = { id: ModuleClusterId; label: string; description: string };
 
@@ -43,7 +43,8 @@ export const MODULE_CLUSTERS: readonly ModuleClusterDef[] = [
   { id: "buy", label: "Buy", description: "Shopping lists, food, stores, pharmacy and fuel." },
   { id: "learn", label: "Learn", description: "Schools, courses, live classes and certificates." },
   { id: "hive", label: "Hive", description: "Home services and the Peebee Hire marketplace." },
-  { id: "channels", label: "Channels", description: "Creator channels: what people can post, go live with, and earn from." },
+  { id: "spaces", label: "Spaces", description: "Homes, offices, storage and Stay short-term lodging." },
+  { id: "channels", label: "Channels & Clarion", description: "Creator channels, Clarion calls/causes, live streams, and rewards." },
   { id: "money", label: "Money", description: "Paid memberships and reading aloud." },
 ];
 
@@ -156,6 +157,10 @@ export const MODULES: readonly ModuleDef[] = [
   m("hive.hire.recurring", "hive", "Repeat jobs", "Rebook the same worker daily, weekly or monthly.", { coverage: "full", has: ["recurring jobs"] }, { parent: "hive.hire", liveKey: "talent_recurring_enabled", defaultOn: true }),
 
 
+  // Spaces & Stay (synced with spaces_config.enabled and stay_config.catalogueEnabled).
+  m("spaces", "spaces", "Spaces", "Homes, offices, storage and Stay lodging. Off hides all of Spaces.", { coverage: "none", has: [], missing: ["Spaces is managed live"] }, { defaultOn: false }),
+  m("spaces.stay", "spaces", "Stay", "Short-term lodging catalogue and host listings inside Spaces.", { coverage: "none", has: [], missing: ["Stay is managed live"] }, { parent: "spaces", defaultOn: false }),
+
   // Channels. Live only: Practice does not simulate channels, so these have no Practice switch.
   c("channels", "Channels", "Creator channels, posts and everything below. Off hides all of it; store and other module posts in the Spotlight stay.", "enabled"),
   c("channels.open", "Opening a channel", "Anyone can open or convert to a channel. Off stops new channels.", "general.channelsOpen", "channels"),
@@ -178,7 +183,7 @@ export const MODULES: readonly ModuleDef[] = [
   c("channels.money.payperview", "Pay-per-view posts", "Creators charge for single posts.", "monetization.payPerView", "channels.money"),
   c("channels.money.tips", "Tips", "People can tip a creator.", "monetization.tips", "channels.money"),
   c("channels.money.gifts", "Gifts", "People can send gifts on posts and live streams.", "monetization.gifts", "channels.money"),
-  c("channels.causes", "Causes", "Fundraising campaigns and donations.", "causes.enabled", "channels"),
+  c("channels.causes", "Clarion (Causes)", "Clarion calls, fundraising campaigns, updates and donations.", "causes.enabled", "channels"),
   c("channels.rewards", "Rewards", "Points for views and cash-outs.", "rewards.enabled", "channels"),
   c("channels.withdrawals", "Cash withdrawals", "Paying creators out.", "kyc.withdrawalsEnabled", "channels"),
 

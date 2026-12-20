@@ -246,7 +246,7 @@ test("Entebbe practice: shop and food orders paid from the practice wallet, a ri
   assert.ok(stores.slice(0, 10).every((s) => s.id.startsWith("pe_")), "the nearest shops are the Entebbe ones");
   assert.ok(stores[0].distance_km < 3);
   for (const category of ["groceries", "stores", "pharmacy"]) assert.ok(stores.some((s) => s.id.startsWith("pe_") && s.category === category), `Entebbe ${category}`);
-  const products = (await get("/v1/marketplace/stores/pe_lakeside_mart/products")).products as Array<{ id: string; title: string; price: number }>;
+  const products = (await get("/v1/marketplace/stores/pe_lakeside_mart/products")).products as Array<{ id: string; title: string; price: number; variants: Array<{ id: string; title: string; price: number }> }>;
   assert.ok(products.length >= 5);
   const restaurants = (await get("/v1/restaurants")).restaurants as Array<{ id: string; address: string; name: string }>;
   assert.equal(restaurants.length, 12);
@@ -254,15 +254,18 @@ test("Entebbe practice: shop and food orders paid from the practice wallet, a ri
   assert.equal((await get("/v1/pharmacy/pharmacies")).pharmacies.filter((p: { id: string }) => p.id.startsWith("pe_")).length, 2);
 
   // A shop order: a rider is found for you, you pay from the wallet, and the rider brings it.
-  const milk = products[0]!;
-  const checkout = await post("/v1/marketplace/checkout", { items: [{ storeId: "pe_lakeside_mart", title: milk.title, quantity: 2, price: milk.price }], destinationAddress: "Kitoro Road, Entebbe" });
+  const milk = products.find((product) => product.id === "pe_lm_1")!;
+  const litre = milk.variants.find((variant) => variant.title === "1 litre")!;
+  assert.equal(litre.price, 3500);
+  const destination = { destinationLat: 0.055, destinationLng: 32.469, destinationAddress: "Kitoro Road, Entebbe" };
+  const checkout = await post("/v1/marketplace/checkout", { items: [{ storeId: "pe_lakeside_mart", productId: milk.id, variantId: litre.id, quantity: 2 }], ...destination });
   assert.equal(checkout.status, 201);
   const { order } = (await checkout.json()) as { order: any };
   assert.equal(order.stage, "Match");
   assert.ok(order.rider_id && order.rider_name !== "Daniel", "a rider from the Entebbe roster took it");
   assert.equal(order.pickup_address, "Victoria Mall, Entebbe Road");
   assert.ok(order.delivery_fee >= 3_000 && order.delivery_fee < 10_000, "a short boda ride inside Entebbe");
-  const total = 2 * milk.price + order.delivery_fee;
+  const total = 2 * litre.price + order.delivery_fee;
   assert.equal(order.estimated_total, total);
 
   const before = (await get("/v1/wallet")).balance as number;
@@ -281,8 +284,18 @@ test("Entebbe practice: shop and food orders paid from the practice wallet, a ri
   t.mock.restoreAll();
 
   // A shop in Kampala is the long way round, so it costs more to deliver.
-  const kampala = await post("/v1/marketplace/checkout", { items: [{ storeId: "store_demo_fresh_mart", title: "Eggs", quantity: 1, price: 13_500 }] });
+  const kampala = await post("/v1/marketplace/checkout", { items: [{ storeId: "store_demo_fresh_mart", productId: "prod_eggs_tray", variantId: "var_eggs_30", quantity: 1 }], ...destination });
+  assert.equal(kampala.status, 201);
   assert.equal(((await kampala.json()) as { order: { delivery_fee: number } }).order.delivery_fee, 18_000);
+
+  // Match the phone-width smoke fixture: Rice has no variant and is priced by the catalog.
+  const rice = await post("/v1/marketplace/checkout", { items: [{ storeId: "pe_lakeside_mart", productId: "pe_lm_3", quantity: 2 }], ...destination });
+  assert.equal(rice.status, 201);
+  const riceBreakdown = await get("/v1/orders/practice-order/breakdown");
+  assert.equal(riceBreakdown.items[0].price, 18_000, "breakdown price is two bags at UGX 9,000");
+  assert.equal(riceBreakdown.total, riceBreakdown.itemsSubtotal + riceBreakdown.delivery.total);
+  const missingMilkVariant = await post("/v1/marketplace/checkout", { items: [{ storeId: "pe_lakeside_mart", productId: milk.id, quantity: 1 }], ...destination });
+  assert.equal(missingMilkVariant.status, 409, "variant selection remains mandatory");
 
   // Food: the dishes and their choices are priced from the menu.
   const menu = await get("/v1/restaurants/demo-food-lakeview/menu");
@@ -320,19 +333,35 @@ test("Cars and trucks practice: Entebbe drivers, a truck for a move, wallet paym
   // A move: the right truck and its driver come, not a passenger car.
   const quote = (await (await post("/v1/car/quote", { categoryId: "peebee-cargo-truck-3t", ...entebbe, ...kampala })).json()) as { fare: number };
   assert.ok(quote.fare >= 45_000);
-  const booked = await post("/v1/car/bookings", { categoryId: "peebee-cargo-truck-3t", ...entebbe, ...kampala, cargoDescription: "Sofa, bed and ten boxes" });
+  const scheduledFor = new Date(Date.now() + 86_400_000).toISOString();
+  const input = { categoryId: "peebee-cargo-truck-3t", ...entebbe, ...kampala, scheduledFor, cargoDescription: "Sofa, bed and ten boxes", cargoRequestId: "655bf9a0-94a9-4402-9275-2a26f8944021", cargoExpectedFare: quote.fare };
+  const booked = await post("/v1/car/bookings", input);
   assert.equal(booked.status, 201);
-  const { order } = (await booked.json()) as { order: any };
-  assert.equal(order.rider_id, "practice-car-driver-cargo-truck-3t");
-  assert.equal(order.stage, "Match");
-  assert.equal(order.estimated_total, quote.fare, "the booking costs what the quote said");
-  assert.equal(order.pickup_address, "Kitoro Road, Entebbe");
+  const order = ((await booked.json()) as { order: any }).order;
+  assert.equal(order.rider_id, null, "scheduled Move is not assigned early");
+  assert.equal(order.estimated_total, quote.fare);
+  assert.match(order.car_model, /box truck/i);
+  assert.equal((await post("/v1/car/bookings", input)).status, 200, "retry reuses the Move");
   const info = await get("/v1/car/bookings/practice-order/info");
-  assert.deepEqual([info.categoryName, info.vehicleName, info.plate, info.driverName], ["Box Truck (3 Ton)", "Isuzu NPR box truck", "UBP 631T", "George Mwesigwa"]);
-  assert.equal((await get("/v1/orders/practice-order")).items[0].name, "Sofa, bed and ten boxes");
+  assert.equal(info.scheduledFor, scheduledFor);
+  assert.equal(info.cargoDescription, input.cargoDescription);
+  assert.equal(info.driverName, undefined);
+  const match = await post("/v1/orders/practice-order/match");
+  assert.equal(((await match.json()) as { order: any }).order.rider_id, null, "payment polling does not dispatch a truck");
   const wallet = (await get("/v1/wallet")).balance as number;
-  assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet", useWallet: true })).status, 200);
-  assert.equal((await get("/v1/wallet")).balance, wallet - quote.fare, "the move was paid from the practice wallet");
+  assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet" })).status, 409);
+  assert.equal((await get("/v1/wallet")).balance, wallet);
+  const clock = Date.now;
+  try {
+    Date.now = () => Date.parse(scheduledFor) - 30 * 60_000;
+    const opened = await get("/v1/orders/practice-order");
+    assert.equal(opened.order.rider_id, "practice-car-driver-cargo-truck-3t");
+    assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet", useWallet: true })).status, 200);
+    assert.equal((await get("/v1/wallet")).balance, wallet - quote.fare);
+    await post("/v1/orders/practice-order/customer-cancel");
+    await post("/v1/orders/practice-order/customer-cancel");
+    assert.equal((await get("/v1/wallet")).balance, wallet, "Practice cancellation refunds the wallet once");
+  } finally { Date.now = clock; }
 
   // A car ride in Entebbe: a real-looking plate, paid from the wallet.
   const ride = await post("/v1/car/bookings", { vehicleSize: "normal", serviceTier: "convenient", ...entebbe, destinationLat: 0.0424, destinationLng: 32.4435, destinationArea: "Entebbe Airport", destinationAddress: "Entebbe International Airport" });
@@ -343,13 +372,15 @@ test("Cars and trucks practice: Entebbe drivers, a truck for a move, wallet paym
   assert.equal((await get("/v1/wallet")).balance, beforeRide - rideOrder.estimated_total);
 
   // Self-drive hire: rent and deposit leave the wallet, the deposit comes back on return.
-  const listings = (await get("/v1/car/rentals/listings")).vehicles as Array<{ id: string; category: string; notes: string; hourlyEnabled: boolean; deposit: number }>;
+  const start = new Date().toISOString();
+  const at = (hours: number) => new Date(Date.parse(start) + hours * 3_600_000).toISOString();
+  const search = (startsAt: string, endsAt: string) => get(`/v1/car/rentals/listings?${new URLSearchParams({ startsAt, endsAt })}`);
+  const listings = (await search(start, at(24))).vehicles as Array<{ id: string; category: string; notes: string; hourlyEnabled: boolean; halfDayEnabled: boolean; deposit: number; dailyPrice: number; hourlyPrice: number; halfDayPrice: number }>;
   assert.ok(listings.some((v) => v.category === "Pickup") && listings.some((v) => v.category === "Van"), "a pickup and a van for hire");
   assert.ok(listings.every((v) => !/demo/i.test(v.notes)));
   const car = listings.find((v) => v.id === "practice-rent-dmax")!;
   const cash = (await get("/v1/wallet")).balance as number;
-  const start = new Date().toISOString();
-  const rented = await post("/v1/car/rentals", { vehicleId: car.id, periodType: "full_day", startsAt: start, endsAt: new Date(Date.now() + 86_400_000).toISOString(), licenceNumber: "CM12345", licenceExpiry: "2030-01-01" });
+  const rented = await post("/v1/car/rentals", { vehicleId: car.id, periodType: "full_day", startsAt: start, endsAt: at(24), licenceNumber: "TEST12345", licenceExpiry: "2030-01-01" });
   assert.equal(rented.status, 201);
   const rental = (await rented.json()) as { id: string; rent: number; deposit: number };
   assert.equal((await get("/v1/wallet")).balance, cash - rental.rent - rental.deposit);
@@ -359,13 +390,119 @@ test("Cars and trucks practice: Entebbe drivers, a truck for a move, wallet paym
   assert.equal((await post(`/v1/car/rentals/${rental.id}/demo-return`)).status, 200);
   assert.equal((await get("/v1/wallet")).balance, cash - rental.rent, "returning twice does not refund twice");
 
-  // Not enough in the wallet: nothing is taken.
-  const hourly = listings.find((v) => v.hourlyEnabled)!;
+  const pass = listings.find((v) => v.dailyPrice === 100_000 && v.hourlyEnabled && v.halfDayEnabled)!;
+  assert.ok(pass);
   const before = (await get("/v1/wallet")).balance as number;
-  const tooMuch = await post("/v1/car/rentals", { vehicleId: hourly.id, periodType: "hourly", startsAt: start, endsAt: new Date(Date.now() + 100_000 * 3_600_000).toISOString() });
-  assert.equal(tooMuch.status, 409);
-  assert.equal(((await tooMuch.json()) as { error: string }).error, "insufficient_funds");
+  const future = { vehicleId: pass.id, periodType: "full_day", startsAt: at(48), endsAt: at(96) };
+  const quoted = await search(future.startsAt, future.endsAt);
+  assert.equal(quoted.days, 2);
+  assert.equal((quoted.vehicles as Array<{ id: string; rent: number }>).find((v) => v.id === pass.id)?.rent, 200_000);
+  const advanceResponse = await post("/v1/car/rentals", future);
+  assert.equal(advanceResponse.status, 201);
+  const advance = (await advanceResponse.json()) as { id: string; status: string; days: number; rent: number; deposit: number };
+  assert.equal(advance.status, "approved");
+  assert.equal(advance.days, 2);
+  assert.equal(advance.rent, 200_000);
+  const saved = (await get("/v1/car/rentals/mine")).rentals[0];
+  assert.equal(saved.starts_at, future.startsAt);
+  assert.equal(saved.ends_at, future.endsAt);
+  assert.equal(saved.handed_over_at, null);
+  assert.equal((await post(`/v1/car/rentals/${advance.id}/demo-return`)).status, 409);
+  assert.equal((await post("/v1/car/rentals", future)).status, 409);
+  assert.equal((await get("/v1/wallet")).balance, before - 200_000 - advance.deposit);
+  assert.ok(!(await search(at(49), at(50))).vehicles.some((v: { id: string }) => v.id === pass.id));
+  assert.ok((await search(at(96), at(97))).vehicles.some((v: { id: string }) => v.id === pass.id), "adjacent booking window is allowed");
+  assert.equal((await post(`/v1/car/rentals/${advance.id}/cancel`)).status, 200);
+  assert.equal((await post(`/v1/car/rentals/${advance.id}/cancel`)).status, 200);
   assert.equal((await get("/v1/wallet")).balance, before);
+  assert.ok((await search(at(49), at(50))).vehicles.some((v: { id: string }) => v.id === pass.id));
+
+  for (const [periodType, hours, rent] of [["hourly", 1, pass.hourlyPrice], ["half_day", 6, pass.halfDayPrice]] as const) {
+    const response = await post("/v1/car/rentals", { vehicleId: pass.id, periodType, startsAt: at(48), endsAt: at(48 + hours) });
+    assert.equal(response.status, 201);
+    const sample = (await response.json()) as { id: string; rent: number };
+    assert.equal(sample.rent, rent);
+    assert.equal((await post(`/v1/car/rentals/${sample.id}/cancel`)).status, 200);
+  }
+  const invalid = await post("/v1/car/rentals", { vehicleId: pass.id, periodType: "hourly", startsAt: start, endsAt: at(100_000) });
+  assert.equal(invalid.status, 400);
+  assert.equal(((await invalid.json()) as { error: string }).error, "invalid_period");
+  assert.equal((await get("/v1/wallet")).balance, before);
+});
+
+test("VIP Practice compares hours, keeps the limousine and keeps scheduled dispatch separate from payment", async (t) => {
+  installStorage();
+  const fetcher = createPracticeFetch("customer", (async () => { throw new Error("Must not access the live app"); }) as typeof fetch);
+  startPracticeMode("customer");
+  const get = async (path: string) => (await fetcher(`https://api.test${path}`)).json() as Promise<any>;
+  const post = (path: string, body: object = {}) => fetcher(`https://api.test${path}`, { method: "POST", body: JSON.stringify(body) });
+  const now = Date.now();
+  const scheduledFor = new Date(now + 86_400_000).toISOString();
+  const route = { pickupLat: 0.0612, pickupLng: 32.4637, pickupAddress: "Practice pickup", destinationLat: 0.060, destinationLng: 32.466, destinationAddress: "Practice venue" };
+  for (const [key, trip, withHire] of [["limo", 200_000, 440_000], ["suv", 90_000, 210_000]] as const) {
+    const categoryId = `practice-luxury-${key}`;
+    const base = await (await post("/v1/car/quote", { categoryId, ...route })).json() as { fare: number };
+    const two = await (await post("/v1/car/quote", { categoryId, hireHours: 2, ...route })).json() as { fare: number };
+    assert.equal(base.fare, trip);
+    assert.equal(two.fare, withHire);
+  }
+  const tripOnly = await post("/v1/car/bookings", { categoryId: "practice-luxury-transfer", hireHours: 2, ...route });
+  assert.equal(tripOnly.status, 400);
+  assert.equal((await get("/v1/car/category-nearby?categoryId=practice-luxury-limo&lat=0.6&lng=32.46")).nearby, 0);
+  const noNearby = await post("/v1/car/bookings", { categoryId: "practice-luxury-limo", ...route, pickupLat: 0.6 });
+  assert.equal(noNearby.status, 409);
+  const input = { ...route, categoryId: "practice-luxury-limo", scheduledFor, hireHours: 2, note: "Practice venue rehearsal", vipExpectedFare: 440_000, vipRequestId: "32c8cf4e-5917-47d7-a7cf-00c807d2d102" };
+  const response = await post("/v1/car/bookings", input);
+  assert.equal(response.status, 201);
+  const order = (await response.json() as { order: any }).order;
+  assert.equal(order.rider_id, null);
+  assert.equal(order.estimated_total, 440_000);
+  assert.equal((await post("/v1/car/bookings", input)).status, 200);
+  const info = await get("/v1/car/bookings/practice-order/info");
+  assert.equal(info.categoryName, "Stretch Limousine");
+  assert.equal(info.scheduledFor, scheduledFor);
+  assert.equal(info.hireHours, 2);
+  assert.equal(info.eventNote, input.note);
+  assert.equal(info.driverName, undefined);
+  assert.equal((await (await post("/v1/orders/practice-order/match")).json() as { order: any }).order.rider_id, null);
+  const wallet = (await get("/v1/wallet")).balance;
+  assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet" })).status, 409);
+  assert.equal((await get("/v1/wallet")).balance, wallet);
+  t.mock.method(Date, "now", () => Date.parse(scheduledFor) - 30 * 60_000);
+  assert.match((await get("/v1/car/bookings/practice-order/info")).vehicleName, /Stretch Limousine/);
+  assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet" })).status, 200);
+  assert.equal((await get("/v1/wallet")).balance, wallet - 440_000);
+  await post("/v1/orders/practice-order/customer-cancel");
+  await post("/v1/orders/practice-order/customer-cancel");
+  assert.equal((await get("/v1/wallet")).balance, wallet);
+});
+
+test("Ambulance Practice opens a request without dispatch, then mocks crew acceptance", async (t) => {
+  installStorage();
+  const fetcher = createPracticeFetch("customer", (async () => { throw new Error("Must not access the live app"); }) as typeof fetch);
+  startPracticeMode("customer");
+  const get = async (path: string) => (await fetcher(`https://api.test${path}`)).json() as Promise<any>;
+  const post = (path: string, body: object) => fetcher(`https://api.test${path}`, { method: "POST", body: JSON.stringify(body) });
+  const time = Date.now();
+  t.mock.method(Date, "now", () => time);
+  const request = {
+    categoryId: "practice-ambulance-basic", ambulanceRequestId: "153bc243-18a5-4183-a22c-5a9f0e378bc8",
+    note: "Fictional pickup instructions", pickupLat: 0.0612, pickupLng: 32.4637,
+    destinationLat: 0.07, destinationLng: 32.466,
+  };
+  const created = await post("/v1/car/bookings", request);
+  assert.equal(created.status, 201);
+  assert.equal((await created.json() as { order: any }).order.rider_id, null);
+  assert.equal((await post("/v1/car/bookings", request)).status, 200);
+  assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet" })).status, 409);
+  assert.equal((await post("/v1/orders/practice-order/match", {})).status, 200);
+  let detail = await get("/v1/orders/practice-order");
+  assert.equal(detail.order.rider_id, null);
+  assert.doesNotMatch(JSON.stringify(detail), /Fictional pickup instructions/);
+  t.mock.method(Date, "now", () => time + 6_000);
+  detail = await get("/v1/orders/practice-order");
+  assert.ok(detail.order.rider_id, "crew acceptance is simulated only after the pending step");
+  assert.equal((await get("/v1/car/bookings/practice-order/info")).serviceGroup, "ambulance");
 });
 
 test("the self-drive model catalogue has real seats, fuel use and a daily price for every model", () => {
@@ -600,4 +737,83 @@ test("list purchase practice keeps merchant money pending until receipt without 
  assert.equal((await post('/orders/practice-order/arrived',{})).status,200);
  assert.equal((await post('/orders/practice-order/handover',{pin:'2468'})).status,200);
  const received=await read('/rider/orders/practice-order/merchant-purchases');assert.equal(received.purchases[0].purchase_status,'released');assert.equal(received.purchases[0].status,'available');
+});
+
+test("Practice preserves Boda and Car identity through booking, matching, payment and history", async (t) => {
+  installStorage();
+  const fetcher = createPracticeFetch("customer", (async () => { throw new Error("No live rides or rails"); }) as typeof fetch);
+  startPracticeMode("customer");
+  const call = async (path: string, body?: object) => {
+    const response = await fetcher(`https://api.test/v1${path}`, body ? { method: "POST", body: JSON.stringify(body) } : {});
+    assert.ok(response.ok, `${path}: ${response.status}`);
+    return response.json() as Promise<any>;
+  };
+  const route = { type: "parcel", isRide: true, pickupLat: 0.0512, pickupLng: 32.4637, destinationLat: 0.0712, destinationLng: 32.4837, stops: [{ area: "Fictional Work", lat: 0.0612, lng: 32.4737 }] };
+  const assertBoda = (order: any) => {
+    assert.equal(order.car_make, null);
+    assert.equal(order.car_model, null);
+    assert.equal(order.car_category_name, null);
+    assert.ok(!order.rider_id || order.rider_id === "practice-rider");
+  };
+  for (const kind of ["fixed", "counter", "car", "fixed-after-car"]) {
+    if (kind === "car") {
+      const { order } = await call("/car/bookings", { ...route, serviceTier: "comfort", vehicleSize: "large" });
+      assert.ok(order.car_model);
+      assert.match(order.rider_id, /^practice-car-driver-/);
+      assert.equal((await call("/lists/recent")).lists[0].title, "Practice car ride");
+      await call("/orders/practice-order/settle", {});
+      continue;
+    }
+    const query = new URLSearchParams({ pickupLat: String(route.pickupLat), pickupLng: String(route.pickupLng), destinationLat: String(route.destinationLat), destinationLng: String(route.destinationLng), stops: "0.0612,32.4737" });
+    const q = await call(`/rides/quote?${query}`);
+    const offer = kind === "counter" ? q.offers.min : undefined;
+    assertBoda((await call("/orders", { ...route, ...(offer ? { fareOffer: offer } : {}), expectedFare: offer ?? q.quote })).order);
+    let expected = q.quote;
+    if (offer) {
+      const now = Date.now();
+      t.mock.method(Date, "now", () => now + 5000);
+      const { counters } = await call("/orders/practice-order/fare-counters");
+      assert.ok(counters.length);
+      expected = counters[0].amount;
+      assertBoda((await call(`/orders/practice-order/fee-proposals/${counters[0].id}/decision`, { approve: true })).order);
+      t.mock.restoreAll();
+    } else assertBoda((await call("/orders/practice-order/match", {})).order);
+    assert.equal((await call("/orders/practice-order/checkout")).baseAmount, expected);
+    assertBoda((await call("/orders/practice-order/fund", { paymentMethod: "wallet" })).order);
+    assertBoda((await call("/orders/practice-order")).order);
+    const carInfo = await fetcher("https://api.test/v1/car/bookings/practice-order/info");
+    assert.equal(carInfo.status, 404);
+    await call("/orders/practice-order/settle", {});
+    const recent = (await call("/lists/recent")).lists[0];
+    assert.equal(recent.title, "Practice boda ride");
+    assert.equal(recent.riderId, "practice-rider");
+  }
+});
+
+test("Practice parcel offers a relay, validates the chosen option and retains the reviewed meet point", async () => {
+  installStorage();
+  const fetcher = createPracticeFetch("customer", (async () => { throw Error("No live parcel requests"); }) as typeof fetch);
+  startPracticeMode("customer");
+  const coords = { pickupLat: 0.33, pickupLng: 32.59, destinationLat: 0.06, destinationLng: 32.47 };
+  const params = new URLSearchParams(Object.entries(coords).map(([k,v]) => [k, String(v)]));
+  const get = (path: string) => fetcher(`https://api.test/v1${path}`);
+  const post = (path: string, body: object) => fetcher(`https://api.test/v1${path}`, { method: "POST", body: JSON.stringify(body) });
+  const { relay, boda } = await (await get(`/relay/quote?${params}`)).json();
+  assert.equal(relay.total, 18_000);
+  assert.equal(relay.collectTotal, 14_000);
+  assert.equal(boda.fee, 18_000);
+  const draft = { parcelDraftKey: "synthetic-parcel", items: [{ name: "Parcel", note: "Sample books" }] };
+  const { listId } = await (await post("/lists", draft)).json();
+  const input = { listId, type: "parcel", ...coords, destinationAddress: "Practice Garden", deliveryMode: "relay", relayLastMile: "meet", relayMeetStageId: relay.meetStages[0].id };
+  const review = { amount: 14_000, relayPlanKey: relay.planKey, lastMile: "meet" };
+  assert.equal((await post("/orders", { ...input, parcelReview: { ...review, amount: 12_000 } })).status, 409);
+  const started = (await (await post("/orders", { ...input, parcelReview: review })).json()).order;
+  const again = (await (await post("/orders", { ...input, parcelReview: review })).json()).order;
+  assert.deepEqual(again, started);
+  assert.equal(started.estimated_total, 14_000);
+  const detail = await (await get(`/orders/${started.id}`)).json();
+  assert.equal(detail.order.destination_address, "Practice Garden");
+  assert.equal(detail.items[0].note, "Sample books");
+  assert.equal(detail.relay.meetStage.name, relay.meetStages[0].name);
+  assert.equal(detail.relay.legs.length, 2);
 });

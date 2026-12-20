@@ -243,6 +243,13 @@ export default function LearnSettingsPage() {
             <SwitchRow title="Show quiz answers" hint="After a quiz, learners see which answers were right and why" on={settings.revealQuizAnswers} disabled={!canManage} onChange={(v) => patch("revealQuizAnswers", v)} />
             <SwitchRow title="Show exam answers" hint="After an exam, learners see which answers were right. Off keeps the paper reusable." on={settings.revealExamAnswers} disabled={!canManage} onChange={(v) => patch("revealExamAnswers", v)} />
             <SwitchRow title="Publish automatically" hint="A course goes live as soon as it has its first lesson. When off, the educator publishes it themselves." on={settings.publishByDefault} disabled={!canManage} onChange={(v) => patch("publishByDefault", v)} />
+            <SwitchRow
+              title="Require complete narration before opening AI-generated courses"
+              hint="Default ON: new AI course jobs stay closed until every narrated lesson has verified, playable server audio. When OFF, learners can open text immediately while narration continues in the background. Applies to new jobs without locking already published courses."
+              on={settings.requireCompleteNarration}
+              disabled={!canManage}
+              onChange={(v) => patch("requireCompleteNarration", v)}
+            />
           </Fold>
 
           <Fold head={<div className="flex items-center gap-3">

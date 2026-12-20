@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@peebee/shared/date-time-picker";
 import { Select } from "@peebee/shared/select";
 
 import { UGANDA_DISTRICTS, type StageMemberProfile } from "@peebee/shared";
@@ -135,13 +136,7 @@ export default function StageMemberProfilePage() {
           <label className="text-xs font-semibold text-ink-500" htmlFor="dob">
             Date of birth
           </label>
-          <input
-            id="dob"
-            type="date"
-            value={dob}
-            onChange={(e) => setDob(e.target.value)}
-            className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold"
-          />
+          <DatePicker id="dob" value={dob} onValueChange={(__val) => setDob(__val)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" />
         </div>
 
         <div className="space-y-1">

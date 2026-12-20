@@ -13,6 +13,7 @@ import { ServiceWorkerRegister } from "../components/ServiceWorkerRegister";
 import { AuthProvider } from "../lib/auth-context";
 import "./globals.css";
 import "@peebee/shared/provider-zone-content.css";
+import "./merchant-provider.css";
 import { DataRefresh } from "@peebee/shared/data-refresh";
 
 // The customer app's Roboto variable font, the same one the Provider app uses for every heading (--font-page-title).

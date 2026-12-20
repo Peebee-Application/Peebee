@@ -69,9 +69,9 @@ test("relay delivery: boda -> matatu -> boda with coded handoffs and split payou
     const tokens = Object.fromEntries(await Promise.all(
       [["customer", "customer"], ["first", "rider"], ["last", "rider"], ["op", "customer"], ["staff", "admin"]].map(async ([sub, role]) => [sub, await signToken({ sub, role } as never)] as const),
     ));
-    const call = (who: string, path: string, body?: object, method?: string) => app.request(`/v1/${path}`, {
+    const call = (who: string, path: string, body?: object, method?: string, requestKey?: string) => app.request(`/v1/${path}`, {
       method: method ?? (body ? "POST" : "GET"),
-      headers: { Authorization: `Bearer ${tokens[who]}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${tokens[who]}`, "Content-Type": "application/json", ...(requestKey ? { "Idempotency-Key": requestKey } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const parcel = (listId: string, from: typeof PICKUP, to: typeof DOOR, paymentRail = "escrow") => call("customer", "orders", {
@@ -144,16 +144,56 @@ test("relay delivery: boda -> matatu -> boda with coded handoffs and split payou
       assert.equal((await call("staff", `admin/relay/routes/${routeId}`, { stageBCode: "EBB" }, "PATCH")).status, 200);
     });
 
+    await t.test("a reviewed parcel rejects a stale route or price before saving, and draft retries stay scoped", async () => {
+      const key = "74efa0e6-0aef-4a51-9bf2-91bf6efb1e29";
+      const draft = { parcelDraftKey: key, items: [{ name: "Parcel", note: "Sample books" }] };
+      const first = await call("customer", "lists", draft);
+      const retry = await call("customer", "lists", draft);
+      assert.equal(first.status, 201);
+      assert.equal(retry.status, 201);
+      const { listId, title } = await first.json();
+      assert.equal((await retry.json()).listId, listId);
+      assert.equal(title, "Parcel delivery");
+      assert.equal((await call("op", "lists", draft)).status, 409);
+      assert.equal((await call("customer", "lists", { ...draft, items: [{ name: "Parcel", note: "Different details" }] })).status, 409);
+      assert.equal((await client.execute({ sql: "SELECT COUNT(*) AS n FROM list_items WHERE list_id=?", args: [listId] })).rows[0].n, 1);
+
+      const coords = { pickupLat: PICKUP.lat, pickupLng: PICKUP.lng, destinationLat: DOOR.lat, destinationLng: DOOR.lng };
+      const params = new URLSearchParams(Object.entries(coords).map(([k,v]) => [k, String(v)]));
+      const { relay, boda } = await (await call("customer", `relay/quote?${params}`)).json();
+      assert.equal(typeof relay.planKey, "string");
+      const input = { listId, type: "parcel", ...coords };
+      for (const test of [
+        { ...input, deliveryMode: "rider", parcelReview: { amount: boda.fee + 500 } },
+        { ...input, deliveryMode: "relay", relayLastMile: "door", parcelReview: { amount: relay.total, lastMile: "door", relayPlanKey: "stale-plan" } },
+        { ...input, deliveryMode: "relay", relayLastMile: "meet", relayMeetStageId: "removed-stage", parcelReview: { amount: relay.total, lastMile: "meet", relayPlanKey: relay.planKey } },
+      ]) {
+        const result = await call("customer", "orders", test);
+        assert.equal(result.status, 409);
+        assert.equal((await result.json()).error, "parcel_quote_changed");
+      }
+      assert.equal((await client.execute({ sql: "SELECT COUNT(*) AS n FROM orders WHERE list_id=?", args: [listId] })).rows[0].n, 0);
+    });
+
     let orderId = "";
     let total = 0;
     await t.test("a long parcel is relayed and priced as the sum of its legs", async () => {
-      const quote = (await (await call("customer", `relay/quote?pickupLat=${PICKUP.lat}&pickupLng=${PICKUP.lng}&destinationLat=${DOOR.lat}&destinationLng=${DOOR.lng}`)).json()) as { relay: { total: number; legs: { fee: number; kind: string }[] } };
+      const quote = (await (await call("customer", `relay/quote?pickupLat=${PICKUP.lat}&pickupLng=${PICKUP.lng}&destinationLat=${DOOR.lat}&destinationLng=${DOOR.lng}&pickupName=Nakasero&destinationName=Entebbe`)).json()) as { relay: { planKey: string; total: number; legs: { fee: number; kind: string }[] } };
       assert.deepEqual(quote.relay.legs.map((leg) => leg.kind), ["boda", "matatu", "boda"]);
       assert.equal(quote.relay.legs[1].fee, 5000);
       assert.equal(quote.relay.total, quote.relay.legs.reduce((sum, leg) => sum + leg.fee, 0));
 
-      const res = await parcel("list", PICKUP, DOOR);
+      const input = {
+        listId: "list", type: "parcel", pickupArea: "Nakasero", pickupLat: PICKUP.lat, pickupLng: PICKUP.lng,
+        destinationArea: "Entebbe", destinationLat: DOOR.lat, destinationLng: DOOR.lng,
+        deliveryMode: "relay", relayLastMile: "door",
+        parcelReview: { amount: quote.relay.total, lastMile: "door", relayPlanKey: quote.relay.planKey },
+      };
+      const res = await call("customer", "orders", input, "POST", "reviewed-sample-parcel");
       assert.equal(res.status, 201);
+      const retry = await call("customer", "orders", input, "POST", "reviewed-sample-parcel");
+      assert.equal(retry.status, 200);
+      assert.equal((await retry.json()).order.id, (await res.clone().json()).order.id);
       const order = ((await res.json()) as { order: { id: string; estimated_total: number; delivery_fee: number } }).order;
       orderId = order.id;
       total = order.estimated_total;

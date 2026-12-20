@@ -21,3 +21,12 @@ test('a requested allocation cannot exceed child count or evade the lap policy',
     assert.ok(priceBooking({ adults: 1, children: 3, childSeats, luggage: {} }, 5000, settings).error);
   }
 });
+
+test("Taxipress quote and booking round the child seat before multiplying", () => {
+  const value = priceBooking({ adults: 1, children: 2, childSeats: 2, luggage: { standard: 1, commercial: 1 } }, 8000, {
+    ...settings, childSeatFarePercent: 33.33,
+  });
+  assert.equal(value.fareAmount, 13332);
+  assert.equal(value.luggageAmount, 2000);
+  assert.equal(value.amount, 15332);
+});

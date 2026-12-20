@@ -3,14 +3,17 @@
 import { safeHttpsUrl, type CauseView } from "@peebee/shared";
 import { BadgeCheck, CheckCircle2, Clock, HeartHandshake } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ProgressBar } from "../../../components/channels/CauseCard";
 import { Avatar } from "../../../components/channels/PostParts";
 import { PublicFrame } from "../../../components/channels/PublicFrame";
-import { ShareButton } from "../../../components/ShareButton";
+import { ClarionEngagementBar } from "../../../components/clarion/ClarionEngagement";
 import { ConfirmationFooter } from "../../../components/ConfirmationFooter";
+import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "../../../components/clarion/ClarionUpdates";
 import { api, errorMessage } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
+import { rememberReturnTo } from "../../../lib/return-to";
 import { timeAgo, ugx, useChannelsConfig } from "../../../lib/channels";
 
 type Receipt = { code: string; status: string; amountUgx: number };
@@ -19,6 +22,8 @@ const RECEIPT_KEY = "peebee_donation_receipt";
 
 export function CausePageClient({ slug }: { slug: string }) {
   const { user } = useAuth();
+  const router = useRouter();
+  const signIn = () => { rememberReturnTo(`/give/${slug}`); router.push("/login"); };
   const { config } = useChannelsConfig();
   const rules = config?.causes;
   const [cause, setCause] = useState<CauseView | null>(null);
@@ -37,6 +42,9 @@ export function CausePageClient({ slug }: { slug: string }) {
   const giveLock = useRef(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const poll = useRef<ReturnType<typeof setInterval> | null>(null);
+  const updatesSheet = useUpdatesSheet();
+  // The newest update for the "Latest update" card; null when the updates timeline is not available.
+  const [latest, setLatest] = useState<{ text: string; image: string | null; count: number } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -46,6 +54,16 @@ export function CausePageClient({ slug }: { slug: string }) {
     }
   }, [slug]);
   useEffect(() => { void load(); }, [load, user?.id]);
+  useEffect(() => {
+    let active = true;
+    api.clarionUpdates("cause", slug).then(r => {
+      if (!active) return;
+      const first = r.updates.find(u => u.kind !== "milestone") ?? r.updates[0];
+      const pic = r.updates.map(u => (u.mediaType === "image" ? u.mediaUrl : u.media.find(m => m.mediaType === "image")?.url ?? null)).find(Boolean) ?? null;
+      setLatest(first ? { text: first.title ?? first.body ?? first.milestoneLabel ?? "", image: pic, count: r.updates.length } : { text: "", image: null, count: 0 });
+    }).catch(() => { if (active) setLatest(null); });
+    return () => { active = false; };
+  }, [slug, user?.id]);
 
   // A donor who reloads while their payment is confirming picks up where they were.
   useEffect(() => {
@@ -133,7 +151,6 @@ export function CausePageClient({ slug }: { slug: string }) {
             <div className="flex gap-2 pt-2">
               {accepting && !needsSignIn && <button type="button" onClick={() => setOpen(true)} className="min-h-12 flex-1 rounded-full bg-gold text-base font-bold text-ink-gold">Give now</button>}
               {needsSignIn && <Link href="/login" className="flex min-h-12 flex-1 items-center justify-center rounded-full bg-gold text-base font-bold text-ink-gold">Sign in to give</Link>}
-              <ShareButton target={{ url: `/give/${cause.slug}`, title: cause.title, text: `${cause.title}. ${ugx(cause.raisedUgx)} raised of ${ugx(cause.goalUgx)}.` }} className="flex h-12 w-12 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))] text-ink" />
             </div>
           </div>
 
@@ -147,7 +164,18 @@ export function CausePageClient({ slug }: { slug: string }) {
 
           <section aria-label="The story" className="space-y-2"><h2 className="text-base font-bold text-ink">The story</h2><p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{cause.story}</p></section>
 
-          {cause.updates.length > 0 && (
+          <ClarionEngagementBar type="cause" id={cause.id} kind="campaign" title={cause.title}
+            share={{ url: `/give/${cause.slug}`, title: cause.title, text: `${cause.title}. ${ugx(cause.raisedUgx)} raised of ${ugx(cause.goalUgx)}.` }}
+            onAction={accepting ? () => (needsSignIn ? signIn() : setOpen(true)) : undefined}
+            onSignIn={() => signIn()} />
+
+          {latest && latest.count > 0 && (
+            <section aria-label="Updates" className="clr">
+              <LatestUpdateCard image={latest.image ?? cause.coverUrl} text={latest.text} onOpen={updatesSheet.show} />
+              <ClarionUpdatesSheet open={updatesSheet.open} onClose={updatesSheet.hide} title={cause.title} source={{ mode: "live", entityType: "cause", id: cause.id }} />
+            </section>
+          )}
+          {!latest && cause.updates.length > 0 && (
             <section aria-label="Updates" className="space-y-3"><h2 className="text-base font-bold text-ink">Updates</h2>
               {cause.updates.map((u) => <div key={u.id} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4"><p className="text-xs text-ink-500">{timeAgo(u.createdAt)} ago</p><p className="whitespace-pre-wrap break-words text-sm text-ink">{u.body}</p></div>)}
             </section>

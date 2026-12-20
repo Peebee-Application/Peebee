@@ -50,7 +50,6 @@ import {
   replayIdempotent,
   rideExtrasAvailable,
   type OrderStop,
-  rideQuote,
   rideStopSchema,
   timestampMs,
   validateOffer,
@@ -80,10 +79,9 @@ import { payFromWallet, payFromWalletWithCredit } from "../wallet/service.js";
 import { platformDiscountOf, releaseOffers, reserveOffers, resolveOrderOffer } from "../offers/service.js";
 import { afterRideSettled, settleOffersForOrder } from "../offers/settle.js";
 import { creditActiveWallet } from "../offers/incentives.js";
-import { computeFare, type CreditModule, type FareBreakdown } from "@peebee/shared";
-import { currentDemandRatio, engineFare, saveFareBreakdown } from "../costing/fares.js";
+import { type CreditModule, type FareBreakdown } from "@peebee/shared";
+import { agreedFarePatch, engineBodaFare, engineFare, saveFareBreakdown, withAgreedFare } from "../costing/fares.js";
 import { extraCommissionFor, recordOrderSplit, takeExtraCommission, type SplitFacts } from "../costing/splits.js";
-import { getPricingConfig } from "../costing/config.js";
 import { checkoutBreakdown, deliveryOrders } from "./checkout-breakdown.js";
 import { taxipressPayRules } from "../taxipress/pay-rules.js";
 import { bundleCheckoutQuote, fundBundle, notifyRiderOfCombinedDelivery, prepaidBundleGroup, unfundedBundleGroup, unpaidBundleGroup } from "./bundle-funding.js";
@@ -93,7 +91,8 @@ import { stepSandboxRelay } from "../relay/sandbox-demo.js";
 import { isSubscriptionCurrent } from "../riders/subscription.js";
 import { guestStageHook } from "../guest/notify.js";
 import { isGuestOrder, guestReturnUrl } from "../guest/service.js";
-import { insertRelayLegs, planRelay, relayChargeFor, resolveLastMile, type RelayLastMile, type RelayMeet, relayAwaitingCollection, relayBlocksFinalSteps, relayPaysBeforeRider, relayView, settleRelayPayouts, type RelayPlan } from "../relay/service.js";
+import { getRelaySettings } from "../relay/settings.js";
+import { insertRelayLegs, parcelPlanKey, planRelay, relayChargeFor, relayLegStatements, resolveLastMile, type RelayLastMile, type RelayMeet, relayAwaitingCollection, relayBlocksFinalSteps, relayPaysBeforeRider, relayView, settleRelayPayouts, type RelayPlan } from "../relay/service.js";
 import {
   activateMerchantAllocationsForFundedOrder,
   refundUnusedOrderPrincipal,
@@ -235,6 +234,7 @@ orderRoutes.use("*", async (c, next) => {
 // ---------------------------------------------------------------------------
 
 const createListSchema = z.object({
+  parcelDraftKey: z.string().uuid().optional(),
   title: z.string().min(1).max(120).optional(),
   items: z
     .array(
@@ -253,6 +253,27 @@ orderRoutes.post("/lists", async (c) => {
   const parsed = createListSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
 
+  if (parsed.data.parcelDraftKey) {
+    const environment = await getPlatformEnvironment();
+    const listId = `list_${parsed.data.parcelDraftKey.replaceAll("-", "")}`;
+    const note = parsed.data.items[0]?.note?.trim() || null;
+    const title = "Parcel delivery";
+    await executeBatch([
+      { sql: "INSERT INTO lists (id, customer_id, title, status, environment) VALUES (?, ?, ?, 'draft', ?) ON CONFLICT(id) DO NOTHING", args: [listId, user.sub, title, environment] },
+      {
+        sql: `INSERT INTO list_items (id,list_id,name,quantity,note)
+              SELECT ?,id,'Parcel',1,? FROM lists WHERE id=? AND customer_id=? AND environment=? AND title=? AND status='draft'
+              ON CONFLICT(id) DO NOTHING`,
+        args: [`item_${parsed.data.parcelDraftKey.replaceAll("-", "")}`, note, listId, user.sub, environment, title],
+      },
+    ]);
+    const row = (await db.execute({
+      sql: `SELECT l.created_at,i.note FROM lists l LEFT JOIN list_items i ON i.list_id=l.id
+            WHERE l.id=? AND l.customer_id=? AND l.environment=? AND l.title=?`, args: [listId,user.sub,environment,title],
+    })).rows[0];
+    if (!row || (row.note ?? null) !== note) return c.json({ error: "parcel_draft_conflict", message: "This parcel draft has different details." }, 409);
+    return c.json({ id: listId, listId, title, status: "draft", itemCount: 1, createdAt: row.created_at, nextPath: `/orders/${listId}/create` }, 201);
+  }
   const listId = newId("list");
   const title = parsed.data.title?.trim() || "New shopping list";
   await db.execute({
@@ -372,6 +393,7 @@ const createOrderSchema = z.object({
   destinationLng: z.number().optional(),
   paymentRail: z.enum(["escrow", "float"]).default("escrow"),
   estimatedTotal: z.number().int().nonnegative().optional(),
+  expectedFare: z.number().int().nonnegative().optional(),
   /** A ride booked for someone else: the booker pays, this person rides. */
   passenger: passengerSchema.optional(),
   /** Boda rides only: ordered stops between pickup and destination (migration 0104). */
@@ -384,6 +406,11 @@ const createOrderSchema = z.object({
   relayMeetStageId: z.string().max(80).optional(),
   /** A long goods parcel: by matatu relay (the default when one is offered) or one boda all the way. */
   deliveryMode: z.enum(["rider", "relay"]).optional(),
+  parcelReview: z.object({
+    amount: z.number().int().positive(),
+    relayPlanKey: z.string().max(80).optional(),
+    lastMile: z.enum(["door", "collect", "meet", "pending"]).optional(),
+  }).optional(),
 });
 
 orderRoutes.post("/orders", async (c) => {
@@ -400,14 +427,14 @@ export async function createOrderFromInput(
   d: z.infer<typeof createOrderSchema>,
   /** Set only by the Peebee Car booking route: the category fare replaces the
    * boda ride rate and the order uses the car matching mode. */
-  car?: { fare: number; matchingMode: MatchingMode; matchingDeadlineAt?: string; /** Seat tickets and rides booked for later may sit beside an on-demand ride. */ allowConcurrent?: boolean; /** Keep the order out of rider matching until its service-specific reservation is attached. */ deferredMatching?: boolean },
+  car?: { fare: number; matchingMode: MatchingMode; matchingDeadlineAt?: string; /** Seat tickets and rides booked for later may sit beside an on-demand ride. */ allowConcurrent?: boolean; /** Keep the order out of rider matching until its service-specific reservation is attached. */ deferredMatching?: boolean; /** Only Move supplies a stable key and booking fields. */ request?: { key: string; extra: ReadonlyArray<string | null> } },
 ) {
   const user = c.get("user");
-  const requestKey = !car && c.req.path === "/v1/orders" ? c.req.header("Idempotency-Key")?.trim() : undefined;
+  const requestKey = car?.request?.key ?? (!car && c.req.path === "/v1/orders" ? c.req.header("Idempotency-Key")?.trim() : undefined);
   if (requestKey && requestKey.length > 120) return c.json({ error: "invalid_idempotency_key" }, 400);
   const digest = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))).map(byte => byte.toString(16).padStart(2,"0")).join("");
   const requestOrderId = requestKey ? `ord_${await digest(`${user.sub}:${requestKey}`)}` : null;
-  const fingerprint = requestKey ? await digest(JSON.stringify(d)) : null;
+  const fingerprint = requestKey ? await digest(JSON.stringify(car?.request ? [d, car.request.extra] : d)) : null;
   const replayCreation = async () => {
     if (!requestOrderId) return null;
     const saved = await getOrder(requestOrderId);
@@ -508,7 +535,11 @@ export async function createOrderFromInput(
     // distance × rate is never allowed to round down toward a near-free ride.
     if (distanceKm != null) {
       // The fare engine (Admin → Pricing): distance bands, fuel and time-of-day multipliers, fees, then the minimum.
-      fareBreakdown = await engineFare({
+      if (isRide) {
+        const quote = await engineBodaFare({ pickup: { lat: d.pickupLat!, lng: d.pickupLng! }, destination: { lat: d.destinationLat!, lng: d.destinationLng! }, stops }, { ratePerKm: rate, minimumFare: minimum }, extras?.stopFee ?? 0);
+        distanceKm = quote.distanceKm;
+        fareBreakdown = quote.breakdown;
+      } else fareBreakdown = await engineFare({
         service: isRide ? "boda" : "parcel", rates: { ratePerKm: rate, minimumFare: minimum }, distanceKm,
         pickup: d.pickupLat != null && d.pickupLng != null ? { lat: d.pickupLat, lng: d.pickupLng } : null,
         dropoff: d.destinationLat != null && d.destinationLng != null ? { lat: d.destinationLat, lng: d.destinationLng } : null,
@@ -533,16 +564,18 @@ export async function createOrderFromInput(
         estimatedTotal = relayChargeFor(relayPlan, relayLastMile);
       }
     }
-    if (isRide && extras && stops.length > 0) {
-      // Multi-stop: the distance runs through every stop, plus a flat fee per stop.
-      const engineCfg = await getPricingConfig();
-      const quote = rideQuote(
-        { pickup: { lat: d.pickupLat!, lng: d.pickupLng! }, destination: { lat: d.destinationLat!, lng: d.destinationLng! }, stops },
-        { ratePerKm: rate, minimumFare: minimum, stopFee: extras.stopFee },
-        (km) => computeFare(engineCfg, { service: "boda", rates: { ratePerKm: rate, minimumFare: minimum }, distanceKm: km, now: new Date(), pickup: { lat: d.pickupLat!, lng: d.pickupLng! }, dropoff: { lat: d.destinationLat!, lng: d.destinationLng! } }).total,
+    if (!isRide && d.parcelReview) {
+      const review = d.parcelReview;
+      const actualMode = relayPlan ? "relay" : "rider";
+      const actualLastMile = relayMeet ? "meet" : relayLastMile;
+      const reviewedMeet = review.lastMile !== "meet" || (relayMeet != null && relayMeet.id === d.relayMeetStageId);
+      const planMatches = !relayPlan || (
+        review.lastMile === actualLastMile && reviewedMeet &&
+        review.relayPlanKey === await parcelPlanKey(relayPlan, (await getRelaySettings()).lastMileChoice === "order")
       );
-      distanceKm = quote.distanceKm;
-      estimatedTotal = quote.total;
+      if (d.deliveryMode !== actualMode || review.amount !== estimatedTotal || !planMatches) {
+        return c.json({ error: "parcel_quote_changed", message: "The parcel price or route changed. Review the latest quote and confirm again." }, 409);
+      }
     }
     if (isRide && extras && d.fareOffer != null) {
       // Name your fare: the offer replaces the total, but only inside the fair band around the quote.
@@ -550,6 +583,10 @@ export async function createOrderFromInput(
       if ("error" in checked) return c.json({ error: "offer_out_of_range", message: checked.error, band: fareBand(estimatedTotal, extras), quote: estimatedTotal }, 400);
       offer = { amount: checked.amount, quote: estimatedTotal };
       estimatedTotal = checked.amount;
+      if (fareBreakdown) fareBreakdown = withAgreedFare(fareBreakdown, checked.amount);
+    }
+    if (isRide && d.expectedFare != null && d.expectedFare !== estimatedTotal) {
+      return c.json({ error: "fare_changed", message: `The fare is now UGX ${estimatedTotal.toLocaleString("en-UG")}. Review it and confirm again.`, quote: estimatedTotal }, 409);
     }
     // A parcel ride (goods or passenger) has no items — its whole total IS the delivery fee.
     deliveryFee = estimatedTotal;
@@ -653,7 +690,14 @@ export async function createOrderFromInput(
   let createdOrder: { rowsAffected: number };
   try {
     if (requestOrderId) {
-      const changes = await executeBatch([creation, requireChangedRow, { sql: "INSERT INTO order_events(id,order_id,stage,note,actor_id) VALUES(?,?,'Create','Order created',?)", args: [`create-request:${requestOrderId}:${fingerprint}`,orderId,user.sub] }]);
+      const reviewedParcel = d.type === "parcel" && !isRide && d.parcelReview != null;
+      const reviewedLegs = reviewedParcel && relayPlan ? await relayLegStatements(orderId, relayPlan, relayLastMile, relayMeet) : [];
+      const changes = await executeBatch([
+        creation, requireChangedRow,
+        { sql: "INSERT INTO order_events(id,order_id,stage,note,actor_id) VALUES(?,?,'Create','Order created',?)", args: [`create-request:${requestOrderId}:${fingerprint}`,orderId,user.sub] },
+        ...reviewedLegs,
+        ...(reviewedParcel ? [{ sql: "UPDATE lists SET status='active', updated_at=datetime('now') WHERE id=?", args: [d.listId] }] : []),
+      ]);
       createdOrder = { rowsAffected: changes[0] };
     } else createdOrder = await db.execute(creation);
   } catch (error) {
@@ -674,7 +718,7 @@ export async function createOrderFromInput(
   if (!requestOrderId) await logEvent(orderId, initialStage, car?.deferredMatching ? "Scheduled service order created" : "Order created", user.sub);
   await saveFareBreakdown(orderId, fareBreakdown);
   if (relayPlan) {
-    await insertRelayLegs(orderId, relayPlan, relayLastMile, relayMeet);
+    if (!requestOrderId || !d.parcelReview) await insertRelayLegs(orderId, relayPlan, relayLastMile, relayMeet);
     await logEvent(
       orderId,
       "Create",
@@ -2758,16 +2802,9 @@ orderRoutes.get("/rides/quote", async (c) => {
   const pickup = { lat: pickupLat, lng: pickupLng }, destination = { lat: destinationLat, lng: destinationLng };
   const stopError = validateStops(stops, maxStops, pickup, destination);
   if (stopError) return c.json({ error: "invalid_stops", message: stopError, maxStops }, 400);
-  const engineCfg = await getPricingConfig();
   const rates = { ratePerKm: delivery.rideRatePerKm, minimumFare: delivery.rideMinimumFare };
-  const demandRatio = engineCfg.multipliers.demand.enabled ? await currentDemandRatio() : null;
-  const held: { fare: FareBreakdown | null } = { fare: null };
-  const quote = rideQuote({ pickup, destination, stops }, { ...rates, stopFee: settings.stopFee }, (km) => {
-    held.fare = computeFare(engineCfg, { service: "boda", rates, distanceKm: km, now: new Date(), pickup, dropoff: destination, demandRatio });
-    return held.fare.total;
-  });
-  // What the fare was before rounding, for the "rounded up from…" note.
-  const roundedFrom = held.fare?.roundedFrom != null ? held.fare.roundedFrom + quote.stopFees : null;
+  const quote = await engineBodaFare({ pickup, destination, stops }, rates, settings.stopFee);
+  const roundedFrom = quote.breakdown.roundedFrom;
   return c.json({
     quote: quote.total,
     roundedFrom,
@@ -2821,14 +2858,15 @@ orderRoutes.post("/orders/:id/fare-offer", requireRole("customer"), async (c) =>
     return c.json({ error: "too_many_raises", message: "You've raised this offer as many times as allowed. Accept a counter or use the standard fare." }, 409);
   }
   const expiresAt = new Date(Date.now() + settings.offerTtlMinutes * 60_000).toISOString();
+  const breakdownPatch = await agreedFarePatch(order.fare_breakdown, amount);
   // updated_at is deliberately left alone: it drives the staged visibility
   // radius, and raising the price shouldn't shrink who can see the job.
   const changed = await db.execute({
     sql: `UPDATE orders SET fare_offer = ?, estimated_total = ?, delivery_fee = ?, fare_offer_expires_at = ?,
-            fare_offer_raises = fare_offer_raises + 1, time_fee_policy = NULL
+            fare_offer_raises = fare_offer_raises + 1, time_fee_policy = NULL${breakdownPatch.sql}
           WHERE id = ? AND customer_id = ? AND stage = 'Create' AND rider_id IS NULL AND fare_offer = ?
             AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ?)`,
-    args: [amount, amount, amount, expiresAt, id, user.sub, current, id],
+    args: [amount, amount, amount, expiresAt, ...breakdownPatch.args, id, user.sub, current, id],
   });
   if (!changed.rowsAffected) return c.json({ error: "invalid_stage", message: "This ride has changed. Refresh and try again." }, 409);
   await snapshotTimeFees(id, amount);
@@ -2947,11 +2985,12 @@ async function decideFareCounter(c: Context, id: string, order: Row, counter: Ro
     return c.json({ error: "rider_unavailable", message: "That rider just took another job. Pick another counter." }, 409);
   }
   const amount = Number(counter.proposed_total);
+  const breakdownPatch = await agreedFarePatch(order.fare_breakdown, amount);
   // The agreed fare is what escrow charges: estimated_total + delivery_fee carry it into /fund.
   await db.execute({
-    sql: `UPDATE orders SET fare_offer = ?, estimated_total = ?, delivery_fee = ?, time_fee_policy = NULL, updated_at = datetime('now')
+    sql: `UPDATE orders SET fare_offer = ?, estimated_total = ?, delivery_fee = ?, time_fee_policy = NULL, updated_at = datetime('now')${breakdownPatch.sql}
           WHERE id = ? AND rider_id = ? AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ?)`,
-    args: [amount, amount, amount, id, riderId, id],
+    args: [amount, amount, amount, ...breakdownPatch.args, id, riderId, id],
   });
   await snapshotTimeFees(id, amount);
   await db.execute({ sql: "UPDATE fee_proposals SET status = 'approved', updated_at = datetime('now') WHERE id = ?", args: [counter.id as string] });

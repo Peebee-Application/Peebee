@@ -1,0 +1,7 @@
+# Ambulance release checks
+
+- The emergency call control is separate from the transport request. Practice renders a simulation and the callback checks Practice again before invoking a dialler. No tests call any number. Verify the operator-approved number in Admin before any rollout. If this page cannot obtain a configured number, it gives general emergency-call guidance rather than adding a new fallback number.
+- A nearby vehicle does not mean a crew has accepted. The app request waits for a crew; accepted does not mean already on the way. Having no crew or a failed lookup disables the request action and allows checking again. In Practice the waiting step and acceptance are simulated.
+- New ambulance listings have a generic title. Patient notes are excluded from the unassigned driver pool; the assigned crew's active ride still has access. Do not use real patient information in QA. This change does not redact historical list titles or change retention.
+- Retrying an unchanged request in the same open form resumes its order. This does not implement cross-device draft recovery. Existing payment rails were not changed.
+- Reconcile overlaps with Boda #750 and the Move/VIP changes in shared ride files. Before release, use a mock dialler in both themes on signed Android to check first-screen access, denied location, failed availability, no crew, timeout and retry, acceptance, unpaid and pending payment, and cancellation. Neither production dispatch nor provider reconciliation has been verified.

@@ -1,11 +1,12 @@
 "use client";
+import {HomeSearch} from "./HomeSearch";
 import { customerScrollViewport } from "../../lib/customer-scroll";
 
 import { HOME_TEMPLATES, availableHomeShortcuts, isModuleOn, isPracticeMode, randomHomeInterval, resolveHomeMenu, resolveHomeTemplates, type DeliverySettings, type HomeShortcut, type HomeTemplatesSettings } from "@peebee/shared";
 import { ArrowRight } from "lucide-react";
 import { HomeTemplateArtwork } from "@peebee/shared/home-artwork";
 import Link from "next/link";
-import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api, errorMessage, getCustomerSettingsScope, getCustomerSettingsSnapshot, subscribeCustomerSettings } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useSpecialCarServices } from "../../lib/special-car";
@@ -42,7 +43,7 @@ export function HomeExperience({ legacy, urgent, children }: { legacy: ReactNode
   if (!settings) return error ? <><div role="status" className="mx-4 my-3 rounded-xl border border-[var(--border-faint)] p-3 text-sm">Home designs could not load. Your services are still available.<button type="button" onClick={() => void load()} className="ml-2 min-h-11 font-bold underline">Try again</button></div>{legacy}</> : <div className="dh px-4 py-4"><Greeting compact /><div aria-label="Loading home" aria-busy="true" className="dh-loading" /></div>;
   const config = resolveHomeTemplates(settings.homeTemplates);
   if (config.personalization.enabled) return <PersonalizedHome key={`${user?.id ?? "guest"}:${isPracticeMode()}`} config={config} settings={settings} urgent={urgent}>{children}</PersonalizedHome>;
-  if (!config.enabled) return legacy;
+  if (!config.enabled) return <LegacyDirectory settings={settings} config={config}>{legacy}</LegacyDirectory>;
   return <DynamicHome config={config} settings={settings}>{urgent}{children}</DynamicHome>;
 }
 
@@ -62,6 +63,7 @@ function DynamicHome({ config, settings, children }: { config: HomeTemplatesSett
   const blocked = chat.open || !["idle", "ended", "error"].includes(calls.state.phase);
   return <HomeLaunch startClosed><div className="dh space-y-5 px-4 pb-6 pt-4">
     <Greeting compact />
+    <HomeSearch available={available}/>
     <HomeArtwork key={`${storageKey}:${availableKey}:${config.shortcutCount}:${config.templates.join("|")}:${config.rotateOnReturn}`} config={config} available={available} storageKey={storageKey} blocked={blocked} />
     {children}
     <ExplorePeebeeCard timing={config} />
@@ -127,4 +129,19 @@ function HomeArtwork({ config, available, storageKey, blocked }: { config: HomeT
         onPointerEnter={(e) => { if (e.pointerType === "mouse") hovered.current = true; }}
         onPointerLeave={() => { hovered.current = false; lastInteraction.current = Date.now(); }} />}
   </>;
+}
+
+
+const Directory = createContext<HomeShortcut[]>([]);
+function LegacyDirectory({settings,config,children}:{settings:DeliverySettings;config:HomeTemplatesSettings;children:ReactNode}){
+  const world = isPracticeMode() ? "practice" : "live";
+  const available = availableHomeShortcuts(config, {
+    on: key => isModuleOn(key,world,settings.modules?.available),
+    special: useSpecialCarServices(), taxipress: useTaxipress().enabled,
+    hire: useHireAvailability(), hive: resolveHomeMenu(settings.homeMenu).hive.shortcuts
+  });
+  return <Directory.Provider value={available}>{children}</Directory.Provider>;
+}
+export function LegacySearch(){
+  return <HomeSearch available={useContext(Directory)} />;
 }

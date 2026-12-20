@@ -1,5 +1,7 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
+import { DatePicker } from "@peebee/shared/date-time-picker";
 import { FileText, ListChecks, PlusCircle, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Accordion } from "../../components/Accordion";
@@ -82,9 +84,9 @@ export default function FinancialReportsPage() {
     {error&&<p role="alert" className="rounded-xl bg-red-50 p-4 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}{notice&&<p role="status" className="rounded-xl bg-green/10 p-4 text-base text-green">{notice}</p>}
     <Accordion title="Period" icon={SlidersHorizontal} summary={`${filters.from.slice(5)} → ${filters.to.slice(5)}`}>
     <form className="grid gap-3 sm:grid-cols-2" onSubmit={event=>{event.preventDefault();setFilters({...draft,page:1});}}>
-      <label>From<input type="date" required value={draft.from} onChange={e=>setDraft({...draft,from:e.target.value})} className={input}/></label>
-      <label>Through<input type="date" required value={draft.to} onChange={e=>setDraft({...draft,to:e.target.value})} className={input}/></label>
-      <label>Branch<select value={draft.outlet} onChange={e=>setDraft({...draft,outlet:e.target.value})} className={input}><option value="">All branches</option>{outlets.map(outlet=><option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></label><button className={button} disabled={loading}>Load statement</button>
+      <label>From<DatePicker required value={draft.from} onValueChange={(__val) => setDraft({...draft,from:__val})} className={input} /></label>
+      <label>Through<DatePicker required value={draft.to} onValueChange={(__val) => setDraft({...draft,to:__val})} className={input} /></label>
+      <label>Branch<Select sizing="stretch" value={draft.outlet} onValueChange={(__val) => setDraft({...draft,outlet:__val})} className={input}><option value="">All branches</option>{outlets.map(outlet=><option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</Select></label><button className={button} disabled={loading}>Load statement</button>
     </form>
 <p className="text-xs text-ink-500">Date boundaries use your device time zone. Transaction times and exports use UTC.</p>
     {branchError&&<div><p role="alert">Branches could not load: {branchError}</p><button className={button} onClick={()=>setBranchReload(value=>value+1)}>Retry branches</button></div>}
@@ -107,10 +109,10 @@ export default function FinancialReportsPage() {
       </div>}
       {tab==="add"&&<div className="space-y-4" role="tabpanel" aria-label="Add expense">
       {report.availability.expenseJournal?<section className="space-y-3 rounded-2xl border border-surface-200 p-4"><h2 className="text-lg font-bold">Record an expense or tax</h2><p className="text-sm">Bookkeeping only. This does not pay a supplier, transfer money or change your settlement balance.</p><form onSubmit={e=>{e.preventDefault();void saveEntry();}} className="grid gap-3 sm:grid-cols-2">
-        <label>Category<select value={entry.category} onChange={e=>setEntry({...entry,category:e.target.value})} className={input}><option value="operating_expense">Operating expense</option><option value="cost_of_goods">Cost of goods</option><option value="tax">Tax</option></select></label>
+        <label>Category<Select sizing="stretch" value={entry.category} onValueChange={(__val) => setEntry({...entry,category:__val})} className={input}><option value="operating_expense">Operating expense</option><option value="cost_of_goods">Cost of goods</option><option value="tax">Tax</option></Select></label>
         <label>Amount (UGX)<input type="number" min="1" step="1" required value={entry.amount} onChange={e=>setEntry({...entry,amount:e.target.value})} className={input}/></label>
-        <label>Date<input type="date" required value={entry.date} onChange={e=>setEntry({...entry,date:e.target.value})} className={input}/></label>
-        <label>Branch<select value={entry.outlet} onChange={e=>setEntry({...entry,outlet:e.target.value})} className={input}><option value="">Merchant-wide expense</option>{outlets.map(outlet=><option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></label>
+        <label>Date<DatePicker required value={entry.date} onValueChange={(__val) => setEntry({...entry,date:__val})} className={input} /></label>
+        <label>Branch<Select sizing="stretch" value={entry.outlet} onValueChange={(__val) => setEntry({...entry,outlet:__val})} className={input}><option value="">Merchant-wide expense</option>{outlets.map(outlet=><option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</Select></label>
         <label>Description<input required minLength={3} maxLength={500} value={entry.description} onChange={e=>setEntry({...entry,description:e.target.value})} className={input}/></label>
         <label>Receipt or reference<input required maxLength={200} value={entry.reference} onChange={e=>setEntry({...entry,reference:e.target.value})} className={input}/></label><button className={button} disabled={saving}>Record entry</button>
       </form></section>:<p>The expense journal is awaiting its database migration. Other available source statements remain accessible.</p>}

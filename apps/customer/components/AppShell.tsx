@@ -6,6 +6,8 @@ import { useModules } from "../lib/modules";
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { noteInAppNavigation } from "../lib/nav-primary-action";
+import { noteModuleVisit } from "../lib/nav-up";
+import { useOrderNavContext } from "../lib/order-nav-context";
 import { usePathname } from "next/navigation";
 import { useAuth } from "../lib/auth-context";
 import { AuthGate } from "./AuthGate";
@@ -28,6 +30,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   // Lets the nav's Back use router.back() only when there is an in-app screen to return to.
   useEffect(() => { noteInAppNavigation(pathname); }, [pathname]);
+  // Module trail for the bottom nav's hierarchical Back.
+  const orderNav = useOrderNavContext();
+  const orderGroup = orderNav?.path === pathname ? orderNav.group : null;
+  useEffect(() => { noteModuleVisit(pathname, orderGroup); }, [pathname, orderGroup]);
   const navigationOverlayOpen = useSyncExternalStore(subscribeToNavigationOverlay, isNavigationOverlayOpen, () => false);
   const foodBusinessId=/^\/restaurants\/([^/]+)(?:\/items\/[^/]+)?$/.exec(pathname)?.[1];
   const isFoodDetail=/^\/restaurants\/[^/]+\/items\/[^/]+$/.test(pathname);
@@ -49,7 +55,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isSpotlight = pathname === "/spotlight" || pathname.startsWith("/spotlight/");
   // Going live (the camera, or a helper device) takes the whole screen, like Spotlight, with no header or menu.
   const isGoLive = pathname === "/live" || pathname.startsWith("/live/");
-  const isImmersiveFullscreen = isSingleProduct || isGoLive;
+  // Peebee Stage course player (/learn/play/<id>) uses its own integrated Peebee gold bottom course navigation.
+  const isLearnStage = pathname.startsWith("/learn/play/") && !pathname.endsWith("/exam");
+  const isImmersiveFullscreen = isSingleProduct || isGoLive || isLearnStage;
 
   const showHeader = !isAuthPage && !isChatThread && !isFoodDetail && !isImmersiveFullscreen && !isSpotlight;
   const showNav = !isAuthPage && !isChatThread && !isFoodDetail && !navigationOverlayOpen && !isImmersiveFullscreen;

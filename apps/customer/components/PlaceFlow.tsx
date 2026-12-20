@@ -200,25 +200,28 @@ export function PlaceFlow({
   onClose,
   onBack,
   labels,
+  emergencyNotice,
 }: {
   concept: PlaceConcept;
-  initial?: { pickup?: Place | null; destination?: Place | null; passenger?: RidePassenger | null };
+  initial?: { destinationQuery?: string; pickup?: Place | null; destination?: Place | null; passenger?: RidePassenger | null };
   onDone: (result: PlaceResult) => void;
   onClose: () => void;
   /** Nav Back out of the picker; defaults to onClose. */
   onBack?: () => void;
   /** Optional copy overrides — laundry uses "Pickup from?" / "Return to?" / "Use this place". */
   labels?: { destination?: string; confirm?: string; search?: string };
+  /** Only ambulance selection shows an emergency action above the location sheet. */
+  emergencyNotice?: React.ReactNode;
 }) {
   const t = useTranslate();
   const route = concept === "ride" || concept === "parcel";
   const [mounted, setMounted] = useState(false);
-  const [view, setView] = useState<View>("landing");
+  const [view, setView] = useState<View>(initial?.destinationQuery ? "search" : "landing");
   const [returnTo, setReturnTo] = useState<"landing" | "map">("landing");
   const [active, setActive] = useState<Field>("destination");
   const [pickup, setPickup] = useState<Place | null>(initial?.pickup ?? null);
   const [destination, setDestination] = useState<Place | null>(initial?.destination ?? null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initial?.destinationQuery ?? "");
   const [results, setResults] = useState<Place[]>([]);
   const [searching, setSearching] = useState(false);
   const [data, setData] = useState<PlacesBootstrap>({ saved: [], recent: [] });
@@ -471,6 +474,12 @@ export function PlaceFlow({
         </div>
       )}
 
+      {emergencyNotice && view !== "search" && (
+        <div className="absolute inset-x-3 z-30 mx-auto max-w-lg top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]">
+          {emergencyNotice}
+        </div>
+      )}
+
       {view === "landing" && (
         <div className="soft-drawer customer-nav-content-clearance absolute inset-x-0 bottom-0 z-20 mx-auto max-w-lg space-y-4 pt-3">
           <span className="mx-auto block h-1.5 w-10 rounded-full bg-[rgb(var(--color-ink-500)/0.25)]" aria-hidden />
@@ -608,3 +617,4 @@ export function PlaceFlow({
     document.body,
   );
 }
+

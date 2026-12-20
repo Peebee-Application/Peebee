@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEFAULT_HOME_PERSONALIZATION, DEFAULT_HOME_TEMPLATES, HOME_TEMPLATE_IDS, HOME_SHORTCUT_IDS, HOME_TEMPLATE_LIMITS, resolveHomeTemplates, type HomeTemplatesSettings } from "@peebee/shared";
+import { HOME_CITY_ART, HOME_CITY_LIMIT, validHomeCities, DEFAULT_HOME_PERSONALIZATION, DEFAULT_HOME_TEMPLATES, HOME_TEMPLATE_IDS, HOME_SHORTCUT_IDS, HOME_TEMPLATE_LIMITS, resolveHomeTemplates, type HomeTemplatesSettings } from "@peebee/shared";
 import { getSetting } from "../lib/settings.js";
 
 const limits = HOME_TEMPLATE_LIMITS;
@@ -19,6 +19,10 @@ export const homePersonalizationSchema = z.object({
   if (v.lunchEndHour <= v.afternoonHour || v.lunchEndHour > v.eveningHour) ctx.addIssue({ code: "custom", path: ["lunchEndHour"], message: "Lunch must end before evening." });
 });
 export const homeTemplatesSchema = z.object({
+  cities: z.array(z.object({
+    name: z.string().trim().min(1).max(80), lat: z.number().min(-85).max(85), lng: z.number().min(-180).max(180),
+    radius: z.number().positive().max(20000), art: z.enum(HOME_CITY_ART),
+  })).max(HOME_CITY_LIMIT).refine(validHomeCities, "Use a unique name for each city.").optional(),
   personalization: homePersonalizationSchema.default(DEFAULT_HOME_PERSONALIZATION),
   enabled: z.boolean(),
   rotateOnReturn: z.boolean().default(DEFAULT_HOME_TEMPLATES.rotateOnReturn),

@@ -1,8 +1,9 @@
 "use client";
 
-import { EDUCATION_STREAMS, type EducationStream, type FeeInvoice, type LearnEnrollment, type LearnerBadge, type LearnerLesson, type TvDevice } from "@peebee/shared";
+import { EDUCATION_STREAMS, type EducationStream, type FeeInvoice, type LearnEnrollment, type LearnStudioCourseSummary, type LearnerBadge, type LearnerLesson, type TvDevice } from "@peebee/shared";
+import { LearnOneFormModal } from "@peebee/shared/learn-one-form-studio";
+import { SharedMyCoursesLibrary } from "@peebee/shared/my-courses-library";
 import { LearnThumb } from "@peebee/shared/learn-thumb";
-import { LearningCreatorLink } from "@peebee/shared/learning-creator-link";
 import {
   ArrowRight,
   Award,
@@ -12,6 +13,7 @@ import {
   GraduationCap,
   Hammer,
   Landmark,
+  MessageSquare,
   Play,
   Radio,
   Receipt,
@@ -290,6 +292,28 @@ function LearnHome() {
   const [tvs, setTvs] = useState<TvDevice[]>([]);
   const [hero, setHero] = useState<Hero | null>(null);
   const [hello, setHello] = useState("Learn");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [aiCreatedCourses, setAiCreatedCourses] = useState<LearnStudioCourseSummary[]>([]);
+  const [aiEnrolledCourses, setAiEnrolledCourses] = useState<LearnStudioCourseSummary[]>([]);
+
+  const reloadAiCourses = useCallback(async () => {
+    try {
+      const res = await api.learnStudioMyCourses();
+      setAiCreatedCourses(res.created);
+      setAiEnrolledCourses(res.enrolled);
+    } catch {
+      /* signed out or offline */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setAiCreatedCourses([]);
+      setAiEnrolledCourses([]);
+      return;
+    }
+    void reloadAiCourses();
+  }, [user, reloadAiCourses]);
 
   const searchParams = useSearchParams();
   const asked = searchParams.get("stream");
@@ -427,8 +451,6 @@ function LearnHome() {
 
   return (
     <div className={`ln-page ${homeFont.className}`}>
-      {!signedOut && <LearningCreatorLink api={api} href="/learn/create" />}
-
       <header>
         <h1 className="page-title">{browsing || newLearner || signedOut ? "Learn" : hello}</h1>
       </header>
@@ -559,6 +581,70 @@ function LearnHome() {
           )}
 
           {config.progress && hero && badges.length > 0 && <ProgressStrip badges={badges} />}
+
+          <section aria-labelledby="ai-course-h" className="ln-section">
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="ln-card w-full text-left transition hover:border-gold"
+            >
+              <div className="flex items-center gap-3">
+                <span className="ph-icon-chip is-gold" aria-hidden>
+                  <Sparkles size={20} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 id="ai-course-h" className="text-base font-bold text-ink">
+                    Create a course with AI
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-500">
+                    Write what you want to study and AI creates the entire course.
+                  </p>
+                </div>
+                <ChevronRight size={20} className="shrink-0 text-ink-500" aria-hidden />
+              </div>
+              <span className="ph-primary">
+                Start creating <ArrowRight size={18} aria-hidden />
+              </span>
+            </button>
+          </section>
+
+          {aiCreatedCourses.length > 0 || aiEnrolledCourses.length > 0 ? (
+            <section className="ln-section">
+              <SharedMyCoursesLibrary
+                api={api}
+                createdCourses={aiCreatedCourses}
+                enrolledCourses={aiEnrolledCourses}
+                currentUserId={user?.id}
+                playHref={(id) => `/learn/play/${encodeURIComponent(id)}`}
+                shareBasePath="/learn/play"
+                onRefresh={reloadAiCourses}
+                layout="carousel"
+                maxItems={5}
+                seeAllHref="/learn/ai-courses"
+              />
+            </section>
+          ) : (
+            <section className="ln-section">
+              <div className="ln-section-head">
+                <h2>AI Courses</h2>
+                <Link href="/learn/ai-courses" className="ln-see-all">
+                  Browse library
+                </Link>
+              </div>
+              <Link
+                href="/learn/ai-courses"
+                className="flex items-center justify-between gap-3 rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 shadow-sm transition hover:border-gold"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-base font-extrabold text-ink">Global AI Course Library</p>
+                  <p className="text-xs text-ink-500">
+                    Study public AI courses created and shared by other Peebee learners.
+                  </p>
+                </div>
+                <ArrowRight className="h-5 w-5 shrink-0 text-gold" aria-hidden />
+              </Link>
+            </section>
+          )}
 
           <section aria-labelledby="levels-h" className="ln-section">
             <div className="ln-section-head">
@@ -702,6 +788,20 @@ function LearnHome() {
               More on Learn
             </h2>
             <ul className="ph-list-rows">
+              {!signedOut && (
+                <li>
+                  <Link href="/learn/messages">
+                    <span className="ph-icon-chip" aria-hidden>
+                      <MessageSquare size={21} />
+                    </span>
+                    <span>
+                      <strong>Learn messages</strong>
+                      <small>Messages from schools and tutors</small>
+                    </span>
+                    <ChevronRight size={20} className="shrink-0 text-ink-500" aria-hidden />
+                  </Link>
+                </li>
+              )}
               <li>
                 <a href={LEARN_STUDIO_URL}>
                   <span className="ph-icon-chip" aria-hidden>
@@ -730,6 +830,14 @@ function LearnHome() {
           </section>
         </>
       )}
+
+      <LearnOneFormModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        api={api}
+        playHref={(id) => `/learn/play/${encodeURIComponent(id)}`}
+        onCourseReady={(id) => router.push(`/learn/play/${encodeURIComponent(id)}`)}
+      />
     </div>
   );
 }

@@ -1,0 +1,420 @@
+"use client";
+import Link from "next/link";
+import { createPortal } from "react-dom";
+import { useRegisterNavBack } from "../../lib/nav-primary-action";
+import {
+  useEffect,
+  useLayoutEffect,
+  useSyncExternalStore,
+  useRef,
+  useState,
+} from "react";
+import {
+  BedDouble,
+  Bike,
+  Car,
+  Package,
+  Search,
+  ShoppingBasket,
+  Utensils,
+  ArrowRight,
+  ArrowLeft,
+  ArrowUpRight,
+  Clock3,
+  X,
+  SearchX,
+  Layers,
+} from "lucide-react";
+import {
+  getCustomerSettingsSnapshot,
+  subscribeCustomerSettings,
+} from "../../lib/api";
+import {
+  customerDocumentUrl,
+  isCustomerUiPractice,
+} from "../../lib/practice/mode";
+import {
+  resolveHomeMenu,
+  isPracticeMode,
+  type HomeShortcut,
+} from "@peebee/shared";
+import { useAuth } from "../../lib/auth-context";
+import { searchHome } from "../../lib/home-search";
+import "./home-search.css";
+
+const examples = [
+  { text: "Send a package", Icon: Package },
+  { text: "Find a boda", Icon: Bike },
+  { text: "Chicken", Icon: Utensils },
+  { text: "Hire a car", Icon: Car },
+];
+
+export function HomeSearch({ available }: { available: HomeShortcut[] }) {
+  const { user } = useAuth();
+  const settings = useSyncExternalStore(
+    subscribeCustomerSettings,
+    getCustomerSettingsSnapshot,
+    () => null,
+  )?.settings;
+  const stay =
+    settings?.stay?.catalogueEnabled &&
+    settings.spaces?.enabled &&
+    resolveHomeMenu(settings.homeMenu).navigation.spacesEnabled &&
+    (isCustomerUiPractice() || !isPracticeMode());
+  const directory: HomeShortcut[] = stay
+    ? [
+        ...available,
+        {
+          id: "stay",
+          label: "Stay",
+          description: "Browse hourly and overnight rooms",
+          href: "/spaces/stay",
+          icon: "store",
+          module: "spaces",
+        },
+      ]
+    : available;
+  const scope = "pb-search:" + isPracticeMode() + ":" + (user?.id ?? "guest");
+  return (
+    <Panel key={scope} scope={scope} remember={!!user} available={directory} />
+  );
+}
+function Panel({
+  scope,
+  remember,
+  available,
+}: {
+  scope: string;
+  remember: boolean;
+  available: HomeShortcut[];
+}) {
+  const trigger = useRef<HTMLButtonElement>(null),
+    panel = useRef<HTMLElement>(null),
+    input = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState(""),
+    [filter, setFilter] = useState("All"),
+    [recent, setRecent] = useState<string[]>([]);
+  const [offline, setOffline] = useState(false);
+  const results = searchHome(query, available);
+  const chips =
+    results.length > 1 && results.length <= 5
+      ? ["All", ...new Set(results.map((s) => s.category))]
+      : [];
+  const selected = chips.includes(filter) ? filter : "All";
+  const visible = results.filter(
+    (s) => selected === "All" || selected === s.category,
+  );
+  const suggestions = examples.filter(
+    ({ text }) => searchHome(text, available).length,
+  );
+  const [shell, setShell] = useState<HTMLElement | null>(null);
+  const savedTop = useRef(0);
+
+  function show(top = 0) {
+    savedTop.current = top;
+    setShell(
+      trigger.current?.closest<HTMLElement>(".customer-content-shell") ?? null,
+    );
+  }
+
+  // Only Home becomes inactive. The shell header, drawers and dock remain available.
+  useLayoutEffect(() => {
+    if (!shell) return;
+    const pane = shell.querySelector<HTMLElement>(".customer-content-pane");
+    const previous = pane?.inert ?? false;
+    if (pane) pane.inert = true;
+    input.current?.focus({ preventScroll: true });
+    if (panel.current) panel.current.scrollTop = savedTop.current;
+    return () => {
+      if (pane) pane.inert = previous;
+    };
+  }, [shell]);
+
+  useEffect(() => {
+    function restore() {
+      const state = history.state?.pbSearch;
+      if (state?.scope === scope) {
+        setQuery(state.query);
+        setFilter(state.filter);
+        show(state.top);
+      } else if (panel.current) {
+        setShell(null);
+        requestAnimationFrame(() =>
+          trigger.current?.focus({ preventScroll: true }),
+        );
+      }
+    }
+    const connection = () => setOffline(!navigator.onLine);
+    connection();
+    restore();
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(scope) || "[]");
+      if (remember && Array.isArray(saved))
+        setRecent(saved.filter((x) => typeof x === "string").slice(0, 5));
+    } catch {}
+    window.addEventListener("popstate", restore);
+    window.addEventListener("online", connection);
+    window.addEventListener("offline", connection);
+    return () => {
+      window.removeEventListener("popstate", restore);
+      window.removeEventListener("online", connection);
+      window.removeEventListener("offline", connection);
+    };
+  }, [scope, remember]);
+  function save(list: string[]) {
+    if (!remember) return;
+    setRecent(list);
+    try {
+      sessionStorage.setItem(scope, JSON.stringify(list));
+    } catch {}
+  }
+  function change(q: string) {
+    if (panel.current) panel.current.scrollTop = 0;
+    setQuery(q);
+    setFilter("All");
+    input.current?.focus();
+  }
+  function back() {
+    if (history.state?.pbSearch?.scope === scope) history.back();
+    else setShell(null);
+  }
+  useRegisterNavBack(!!shell, back, 1);
+  return (
+    <>
+      <button
+        className="pb-find"
+        ref={trigger}
+        aria-expanded={!!shell}
+        onClick={() => {
+          setQuery("");
+          setFilter("All");
+          history.pushState(
+            { pbSearch: { scope, query: "", filter: "All", top: 0 } },
+            "",
+            location.href,
+          );
+          show();
+        }}
+      >
+        <Search aria-hidden />
+        What are you looking for?
+      </button>
+      {shell &&
+        createPortal(
+          <section
+            ref={panel}
+            role="search"
+            className="pb-results"
+            aria-label="Search Peebee"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                back();
+                return;
+              }
+              if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+              const links = Array.from(panel.current!.querySelectorAll("a"));
+              if (!links.length) return;
+              e.preventDefault();
+              const index =
+                links.indexOf(document.activeElement as HTMLAnchorElement) +
+                (e.key === "ArrowDown" ? 1 : -1);
+              if (index < 0) input.current?.focus();
+              else links[index % links.length].focus();
+            }}
+          >
+            <div className="pb-tools">
+              <button
+                type="button"
+                className="pb-back"
+                onClick={back}
+                aria-label="Back"
+              >
+                <ArrowLeft size={22} aria-hidden />
+              </button>
+              <div className="field-box pb-query">
+                <Search size={20} aria-hidden />
+                <input
+                  ref={input}
+                  aria-label="Search services"
+                  placeholder="Search Peebee"
+                  maxLength={150}
+                  value={query}
+                  onChange={(e) => change(e.target.value)}
+                />
+                {query && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => change("")}
+                  >
+                    <X size={19} aria-hidden />
+                  </button>
+                )}
+              </div>
+            </div>
+            {offline && (
+              <p className="pb-offline" role="status">
+                Offline. We couldn’t check availability.
+              </p>
+            )}
+            {!query.trim() ? (
+              <>
+                {!!recent.length && (
+                  <section>
+                    <div className="pb-heading">
+                      <h2>Recent searches</h2>
+                      <button type="button" onClick={() => save([])}>
+                        Clear history
+                      </button>
+                    </div>
+                    <div className="pb-list">
+                      {recent.map((q) => (
+                        <button
+                          className="pb-row"
+                          type="button"
+                          key={q}
+                          onClick={() => change(q)}
+                        >
+                          <Clock3 size={19} aria-hidden />
+                          <span>{q}</span>
+                          <ArrowUpRight size={18} aria-hidden />
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {!!suggestions.length && (
+                  <section>
+                    <div className="pb-heading">
+                      <h2>Try searching for</h2>
+                    </div>
+                    <div className="pb-examples">
+                      {suggestions.map(({ text, Icon }) => (
+                        <button
+                          type="button"
+                          key={text}
+                          onClick={() => change(text)}
+                        >
+                          <span className="pb-symbol">
+                            <Icon size={22} aria-hidden />
+                          </span>
+                          <ArrowUpRight size={18} aria-hidden />
+                          <strong>{text}</strong>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {!suggestions.length && !recent.length && (
+                  <p role="status">
+                    Type a service or task to start searching.
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                {!!chips.length && (
+                  <div
+                    className="filter-bar pb-filters"
+                    role="group"
+                    aria-label="Filter results"
+                  >
+                    {chips.map((c) => (
+                      <button
+                        type="button"
+                        key={c}
+                        aria-pressed={c === selected}
+                        onClick={() => {
+                          setFilter(c);
+                          if (panel.current) panel.current.scrollTop = 0;
+                        }}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {visible.length ? (
+                  <div className="pb-heading">
+                    <h2>
+                      {results.length === 1 ? "Best match" : "Search results"}
+                    </h2>
+                    <span role="status">
+                      {visible.length}{" "}
+                      {visible.length === 1 ? "result" : "results"}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="pb-empty" role="status">
+                    <SearchX size={34} aria-hidden />
+                    <h2>No matching services</h2>
+                    <p>Check the spelling or try a different word.</p>
+                  </div>
+                )}
+                <div className="pb-list">
+                  {visible.map((s) => {
+                    const Icon =
+                      s.id === "stay"
+                        ? BedDouble
+                        : ((
+                            {
+                              bike: Bike,
+                              car: Car,
+                              parcel: Package,
+                              food: Utensils,
+                              basket: ShoppingBasket,
+                            } as Record<string, typeof Bike>
+                          )[s.icon] ?? Layers);
+                    const href = ["/food", "/groceries"].includes(s.href)
+                      ? s.href +
+                        "?homeQuery=" +
+                        encodeURIComponent(query.trim())
+                      : s.href;
+                    return (
+                      <Link
+                        className="pb-row"
+                        prefetch={false}
+                        key={s.id}
+                        href={customerDocumentUrl(href)}
+                        onClick={() => {
+                          history.replaceState(
+                            {
+                              pbSearch: {
+                                scope,
+                                query,
+                                filter: selected,
+                                top: panel.current!.scrollTop,
+                              },
+                            },
+                            "",
+                            location.href,
+                          );
+                          save(
+                            [
+                              query.trim(),
+                              ...recent.filter((q) => q !== query.trim()),
+                            ].slice(0, 5),
+                          );
+                        }}
+                      >
+                        <span className="pb-symbol">
+                          <Icon size={22} aria-hidden />
+                        </span>
+                        <span>
+                          <strong>{s.title}</strong>
+                          <small>{s.description}</small>
+                        </span>
+                        <ArrowRight size={19} aria-hidden />
+                      </Link>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </section>,
+          shell,
+        )}
+    </>
+  );
+}

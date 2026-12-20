@@ -26,6 +26,8 @@ export * from "./shopping-units.js";
 export * from "./shopping-features.js";
 export * from "./product-variations.js";
 export * from "./home-menu.js";
+export * from "./stay.js";
+export * from "./stream-attachments.js";
 export * from "./home-templates.js";
 export * from "./home-personalization.js";
 export * from "./ride-arrival.js";
@@ -174,6 +176,7 @@ export type {
   OwnerRentalVehicle,
   AdminRental,
   CarpoolTrip,
+  CarpoolSeatHold,
   CarpoolPublishInput,
   CarpoolMyTrip,
   CarWallet,
@@ -396,3 +399,9 @@ export * from "./client-loading.js";
 export * from "./hire-roles.js";
 export * from "./practice-delivery.js";
 export * from "./store-hours.js";
+
+export * from "./spaces.js";
+export * from "./clarion-updates.js";
+export * from "./ai/providers.js";
+export * from "./learn-studio-client.js";
+export * from "./carpool-time.js";

@@ -1,0 +1,845 @@
+"use client";
+
+import { ChevronDown, ChevronRight, Loader2, Mic, SlidersHorizontal, Square, X } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { CourseDepth, LearnStudioCourseSummary, LearnStudioJobStatus } from "./ai/providers.js";
+import { friendlyErrorMessage } from "./api-client.js";
+import type { learnStudioMethods } from "./learn-studio-client.js";
+
+const LEARNER_PROFILES = [
+  {
+    id: "self",
+    label: "Self-learner",
+    value: "Curious adult reading for themselves",
+    hint: "Engaging, clear, conversational depth",
+  },
+  {
+    id: "school",
+    label: "School class",
+    value: "Secondary school class",
+    hint: "Story-driven, clear scaffolding, vivid examples",
+  },
+  {
+    id: "university",
+    label: "University",
+    value: "University seminar",
+    hint: "Analytical, evidence-based, critical debate",
+  },
+  {
+    id: "community",
+    label: "Community",
+    value: "Church, fellowship, or community group",
+    hint: "Warm discussion hooks & shared reflection",
+  },
+  {
+    id: "business",
+    label: "Work team",
+    value: "Business or professional team",
+    hint: "Practical context, cultural literacy & decisions",
+  },
+] as const;
+
+const PACE_OPTIONS: Array<{ value: CourseDepth; label: string; sub: string }> = [
+  { value: "short", label: "Quick crash", sub: "~15 min" },
+  { value: "standard", label: "Standard", sub: "~45 min" },
+  { value: "deep", label: "Deep study", sub: "90 min+" },
+];
+
+const LANGUAGE_OPTIONS = ["English"] as const;
+
+type LearnStudioApi = ReturnType<typeof learnStudioMethods>;
+
+type SpeechRecognitionCtor = new () => {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+function getSpeechCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+const emptySubscribe = () => () => {};
+
+const ACTIVE_GEN_STORAGE_KEY = "peebee_learn_active_gen_course_v1";
+
+function narrationStageHeading(job: LearnStudioJobStatus | null): string {
+  const n = job?.narration;
+  if (n?.phase === "setup_pending") return "Narration setup pending";
+  if (n?.phase === "needs_attention") return "Narration needs attention";
+  if (n?.phase === "ready_to_play") return "Ready to play";
+  if (n?.phase === "preparing_narration") {
+    return n.totalLessons > 0
+      ? `Preparing narration (${n.readyLessons} of ${n.totalLessons} lessons)`
+      : "Preparing narration…";
+  }
+  return "Creating course…";
+}
+
+function stageSummary(job: LearnStudioJobStatus | null, elapsedSec: number): string {
+  const n = job?.narration;
+  if (n?.phase === "setup_pending") {
+    return (
+      n.setupMessage ||
+      "Narration setup is pending. Complete lesson audio cannot be verified until setup finishes."
+    );
+  }
+  if (n?.phase === "needs_attention") {
+    return `${n.failedLessons} of ${n.totalLessons} narrated lessons failed. Completed recordings are preserved — retry only the missing audio.`;
+  }
+  if (n?.phase === "preparing_narration") {
+    return n.totalLessons > 0
+      ? `Rendering saved server narration (${n.readyLessons} of ${n.totalLessons} lessons complete). Safe to refresh or reconnect.`
+      : "Rendering saved server narration…";
+  }
+  if (n?.phase === "ready_to_play") {
+    return "All lesson recordings are verified and ready to play.";
+  }
+  switch (job?.stage) {
+    case "transcribe":
+    case "research":
+    case "outline":
+      return "Planning modules…";
+    case "slides":
+      return "Writing lessons and full narration scripts…";
+    case "audio":
+      return "Preparing narration…";
+    case "quizzes":
+    case "exam":
+      return "Saving lessons, quizzes, and exam…";
+    default:
+      return elapsedSec < 4
+        ? "Planning modules…"
+        : elapsedSec < 9
+          ? "Writing lessons…"
+          : "Saving course content…";
+  }
+}
+
+export function LearnOneFormStudio({
+  api,
+  initialTopic = "",
+  autoStart = false,
+  title = "Create a course",
+  customerTitleOnly = false,
+  compact = false,
+  playHref,
+  onCourseReady,
+  onGeneratingChange,
+}: {
+  api: LearnStudioApi;
+  initialTopic?: string;
+  autoStart?: boolean;
+  title?: string;
+  customerTitleOnly?: boolean;
+  compact?: boolean;
+  playHref: (courseId: string) => string;
+  onCourseReady: (courseId: string) => void;
+  onGeneratingChange?: (generating: boolean) => void;
+}) {
+  const [topic, setTopic] = useState(initialTopic);
+  const [audienceId, setAudienceId] = useState<(typeof LEARNER_PROFILES)[number]["id"]>("self");
+  const [depth, setDepth] = useState<CourseDepth>("standard");
+  const [learningGoal, setLearningGoal] = useState("");
+  const [misconceptions, setMisconceptions] = useState("");
+  const [language, setLanguage] = useState<string>("English");
+  const [availableLanguages, setAvailableLanguages] = useState<string[]>([...LANGUAGE_OPTIONS]);
+  const [showBriefFields, setShowBriefFields] = useState(!compact);
+  const [courseId, setCourseId] = useState<string>("");
+  const [job, setJob] = useState<LearnStudioJobStatus | null>(null);
+  const [courses, setCourses] = useState<LearnStudioCourseSummary[]>([]);
+  const [generating, setGenerating] = useState(false);
+  const [retryingAudio, setRetryingAudio] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [listening, setListening] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const hasSpeech = useSyncExternalStore(
+    emptySubscribe,
+    () => Boolean(getSpeechCtor()),
+    () => false,
+  );
+  const recognitionRef = useRef<InstanceType<SpeechRecognitionCtor> | null>(null);
+  const autoStartedRef = useRef(false);
+  const completedSentRef = useRef(false);
+  const onReadyRef = useRef(onCourseReady);
+
+  useEffect(() => {
+    onReadyRef.current = onCourseReady;
+  }, [onCourseReady]);
+
+  useEffect(() => {
+    onGeneratingChange?.(generating);
+  }, [generating, onGeneratingChange]);
+
+  // Resume an in-progress generation job after page refresh or reconnect
+  useEffect(() => {
+    if (typeof window === "undefined" || autoStart) return;
+    try {
+      const savedId = window.sessionStorage.getItem(ACTIVE_GEN_STORAGE_KEY);
+      if (!savedId) return;
+      api
+        .learnStudioCourseStatus(savedId)
+        .then((res) => {
+          if (res.job.narration?.canOpenCourse || res.job.status === "completed") {
+            window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);
+            return;
+          }
+          setCourseId(savedId);
+          setJob(res.job);
+          setGenerating(true);
+        })
+        .catch(() => {
+          window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);
+        });
+    } catch {
+      /* ignore */
+    }
+  }, [api, autoStart]);
+
+  useEffect(() => {
+    if (!generating) return;
+    const timer = window.setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [generating]);
+
+  // Load active course languages configured in Admin -> Learning AIs (English-only unless Admin turns others on)
+  useEffect(() => {
+    let active = true;
+    api
+      .learnStudioConfig()
+      .then((cfg) => {
+        if (!active) return;
+        if (Array.isArray(cfg.supportedLanguages) && cfg.supportedLanguages.length > 1) {
+          setAvailableLanguages(["Auto", ...cfg.supportedLanguages]);
+        } else {
+          const single = cfg.supportedLanguages?.[0] || "English";
+          setAvailableLanguages([single]);
+          setLanguage(single);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [api]);
+
+  // Load existing courses quietly in the background (full page mode only)
+  useEffect(() => {
+    if (compact) return;
+    let active = true;
+    (async () => {
+      try {
+        const res = await api.learnStudioMyCourses();
+        if (!active) return;
+        const seen = new Set<string>();
+        const combined: LearnStudioCourseSummary[] = [];
+        for (const item of [...res.enrolled, ...res.created]) {
+          if (!seen.has(item.id) && (item.status === "ready" || item.status === "published" || item.status === "generating")) {
+            seen.add(item.id);
+            combined.push(item);
+          }
+        }
+        setCourses(combined);
+      } catch {
+        /* signed-out or unavailable: leave empty quietly */
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [api, compact]);
+
+  // Stop speech recognition if component unmounts
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        /* ignore */
+      }
+    };
+  }, []);
+
+  const clearSavedGeneration = () => {
+    if (typeof window === "undefined") return;
+    try {
+      window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const startCourseGeneration = useCallback(
+    async (rawTopic: string) => {
+      const cleaned = rawTopic.trim();
+      if (cleaned.length < 2 || generating) {
+        if (cleaned.length < 2) setError("Enter what you want to study.");
+        return;
+      }
+      completedSentRef.current = false;
+      setElapsedSec(0);
+      setGenerating(true);
+      setError(null);
+      setJob(null);
+      try {
+        const selectedProfile =
+          LEARNER_PROFILES.find((p) => p.id === audienceId) ?? LEARNER_PROFILES[0];
+        const res = await api.learnStudioGenerateCourse({
+          topic: cleaned,
+          audience: selectedProfile.value,
+          depth,
+          wait: false,
+          ...(learningGoal.trim() ? { learningGoal: learningGoal.trim() } : {}),
+          ...(misconceptions.trim() ? { misconceptions: misconceptions.trim() } : {}),
+          ...(language !== "Auto" ? { language } : {}),
+        });
+        setCourseId(res.courseId);
+        setJob(res.job);
+        if (typeof window !== "undefined") {
+          try {
+            window.sessionStorage.setItem(ACTIVE_GEN_STORAGE_KEY, res.courseId);
+          } catch {
+            /* ignore */
+          }
+        }
+        const canOpenNow = res.job.narration ? res.job.narration.canOpenCourse : res.job.status === "completed";
+        const isNarrationHold =
+          res.job.narration?.phase === "needs_attention" || res.job.narration?.phase === "setup_pending";
+        if (canOpenNow) {
+          clearSavedGeneration();
+          completedSentRef.current = true;
+          onReadyRef.current(res.courseId);
+        } else if (res.job.status === "failed" && !isNarrationHold) {
+          clearSavedGeneration();
+          setGenerating(false);
+          setError(res.job.errorMessage || "Could not create this course. Please try again.");
+        }
+      } catch (err) {
+        clearSavedGeneration();
+        setGenerating(false);
+        setError(friendlyErrorMessage(err));
+      }
+    },
+    [api, audienceId, depth, generating, language, learningGoal, misconceptions],
+  );
+
+  useEffect(() => {
+    if (autoStart && initialTopic.trim().length >= 2 && !autoStartedRef.current) {
+      autoStartedRef.current = true;
+      queueMicrotask(() => void startCourseGeneration(initialTopic));
+    }
+  }, [autoStart, initialTopic, startCourseGeneration]);
+
+  // Poll durable job status (survives transient network blips; pauses polling only when ready or needs user retry)
+  useEffect(() => {
+    if (!generating || !courseId) return;
+    const isNarrationStopped =
+      (job?.narration?.phase === "needs_attention" || job?.narration?.phase === "setup_pending") &&
+      job.status === "failed";
+    if (isNarrationStopped) return;
+    if (job && (job.narration?.canOpenCourse || (job.status === "completed" && !job.narration))) return;
+
+    let active = true;
+    const poll = () => {
+      api
+        .learnStudioCourseStatus(courseId)
+        .then((res) => {
+          if (!active) return;
+          setJob(res.job);
+          const canOpenNow = res.job.narration
+            ? res.job.narration.canOpenCourse
+            : res.job.status === "completed";
+          const isHold =
+            res.job.narration?.phase === "needs_attention" || res.job.narration?.phase === "setup_pending";
+          if (canOpenNow && !completedSentRef.current) {
+            clearSavedGeneration();
+            completedSentRef.current = true;
+            onReadyRef.current(courseId);
+          } else if (res.job.status === "failed" && !isHold) {
+            clearSavedGeneration();
+            setGenerating(false);
+            setError(res.job.errorMessage || "Could not create this course. Please try again.");
+          }
+        })
+        .catch(() => {
+          /* keep polling cleanly on transient weak-connection blips */
+        });
+    };
+
+    const timer = window.setInterval(poll, 2000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [api, generating, courseId, job]);
+
+  const handleRetryMissingAudio = async (lessonId?: string) => {
+    if (!courseId || retryingAudio) return;
+    setRetryingAudio(true);
+    setError(null);
+    try {
+      const res = await api.learnStudioRetryNarration(courseId, { lessonId, wait: false });
+      if (res.job) setJob(res.job);
+      else {
+        const latest = await api.learnStudioCourseStatus(courseId);
+        setJob(latest.job);
+      }
+    } catch (err) {
+      setError(friendlyErrorMessage(err));
+    } finally {
+      setRetryingAudio(false);
+    }
+  };
+
+  const toggleVoice = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const Ctor = getSpeechCtor();
+    if (!Ctor) return;
+    const rec = new Ctor();
+    rec.lang = "en-UG";
+    rec.interimResults = false;
+    rec.continuous = false;
+    recognitionRef.current = rec;
+    rec.onresult = (event) => {
+      const spoken = Array.from(event.results)
+        .map((res) => res[0]?.transcript ?? "")
+        .join(" ")
+        .trim();
+      if (spoken) {
+        setTopic((prev) => (prev ? `${prev} ${spoken}` : spoken));
+      }
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    setListening(true);
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void startCourseGeneration(topic);
+  };
+
+  const cardCls =
+    "rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] shadow-sm";
+
+  const failedLessons = (job?.narration?.lessons ?? []).filter((l) => l.required && l.status === "failed");
+  const isNeedsAttention = job?.narration?.phase === "needs_attention";
+  const isSetupPending = job?.narration?.phase === "setup_pending";
+
+  return (
+    <div className={compact ? "space-y-3" : "mx-auto max-w-2xl space-y-6 pb-8"}>
+      {!compact && (
+        <header>
+          <h1 className={customerTitleOnly ? "page-title" : "text-2xl font-black text-ink sm:text-3xl"}>
+            {title}
+          </h1>
+        </header>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm font-medium text-ink"
+        >
+          {error}
+        </div>
+      )}
+
+      {generating ? (
+        <section className={compact ? "space-y-4 py-2" : `${cardCls} space-y-4 p-6`} aria-live="polite">
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold/15 text-gold">
+              <Loader2 className={`h-5 w-5 ${isNeedsAttention || isSetupPending ? "" : "animate-spin"}`} aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-lg font-extrabold text-ink">{narrationStageHeading(job)}</h2>
+              <p className="text-sm text-ink-500">{stageSummary(job, elapsedSec)}</p>
+            </div>
+          </div>
+
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]">
+            <div
+              className="h-full rounded-full bg-gold transition-all duration-500"
+              style={{
+                width: `${Math.max(
+                  14,
+                  job?.progressPct ?? Math.min(90, 16 + elapsedSec * 5),
+                )}%`,
+              }}
+            />
+          </div>
+
+          {isNeedsAttention && (
+            <div className="space-y-3 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-4">
+              <p className="text-xs font-bold text-ink">
+                Lessons needing narration ({failedLessons.length})
+              </p>
+              <ul className="space-y-2">
+                {failedLessons.map((les) => (
+                  <li key={les.lessonId} className="flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-ink truncate">{les.title}</p>
+                      {les.error && <p className="text-ink-500 truncate">{les.error}</p>}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={retryingAudio}
+                      onClick={() => void handleRetryMissingAudio(les.lessonId)}
+                      className="shrink-0 rounded-xl border border-gold bg-gold/15 px-3 py-1.5 font-bold text-ink disabled:opacity-50"
+                    >
+                      Retry lesson
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={retryingAudio}
+                  onClick={() => void handleRetryMissingAudio()}
+                  className="inline-flex min-h-10 items-center rounded-xl bg-gold px-4 text-xs font-extrabold text-ink-gold disabled:opacity-50"
+                >
+                  {retryingAudio ? "Retrying missing audio…" : "Retry missing audio"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearSavedGeneration();
+                    setGenerating(false);
+                    setJob(null);
+                    setCourseId("");
+                  }}
+                  className="inline-flex min-h-10 items-center rounded-xl border border-[var(--border-faint)] px-3.5 text-xs font-bold text-ink"
+                >
+                  Start another course
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : (
+        <form onSubmit={handleSubmit} className={compact ? "space-y-3.5" : `${cardCls} space-y-4 p-4 sm:p-5`}>
+          <div className="field-box flex items-end gap-1 rounded-2xl border border-[var(--border-faint)] px-3 py-2">
+            <textarea
+              rows={compact ? 2 : 3}
+              value={topic}
+              autoFocus={compact}
+              onChange={(e) => setTopic(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void startCourseGeneration(topic);
+                }
+              }}
+              placeholder="What do you want to study? e.g. History of Germany"
+              aria-label="What do you want to study?"
+              className="w-full resize-none py-1.5 text-base text-ink"
+            />
+            {hasSpeech && (
+              <button
+                type="button"
+                onClick={toggleVoice}
+                aria-label={listening ? "Stop voice input" : "Speak topic"}
+                className={`flex h-11 w-11 shrink-0 items-center justify-center bg-transparent transition ${
+                  listening ? "text-gold" : "text-ink-500 hover:text-ink"
+                }`}
+              >
+                {listening ? (
+                  <Square className="h-4 w-4 fill-current animate-pulse" aria-hidden />
+                ) : (
+                  <Mic className="h-5 w-5" aria-hidden />
+                )}
+              </button>
+            )}
+          </div>
+
+          {/* 1. Who is learning */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-ink-500">
+                1. Who is learning?
+              </span>
+              <span className="truncate text-[11px] font-medium text-ink-500">
+                {(LEARNER_PROFILES.find((p) => p.id === audienceId) ?? LEARNER_PROFILES[0]).hint}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {LEARNER_PROFILES.map((profile) => {
+                const active = audienceId === profile.id;
+                return (
+                  <button
+                    key={profile.id}
+                    type="button"
+                    onClick={() => setAudienceId(profile.id)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                      active
+                        ? "bg-gold text-ink-gold shadow-sm"
+                        : "border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink hover:border-gold/60"
+                    }`}
+                  >
+                    {profile.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. How long / pace */}
+          <div className="space-y-1.5">
+            <span className="block text-xs font-extrabold uppercase tracking-wider text-ink-500">
+              2. Course length
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              {PACE_OPTIONS.map((opt) => {
+                const active = depth === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setDepth(opt.value)}
+                    className={`flex flex-col items-center justify-center rounded-2xl px-2 py-2 text-center transition ${
+                      active
+                        ? "border border-gold bg-gold/15 text-ink"
+                        : "border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink-500 hover:text-ink"
+                    }`}
+                  >
+                    <span className="text-xs font-extrabold text-ink">{opt.label}</span>
+                    <span className="text-[11px] font-medium text-ink-500">{opt.sub}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3 & 4. Optional goal, myths & language */}
+          <div className="space-y-2.5 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]/60 p-3">
+            <button
+              type="button"
+              onClick={() => setShowBriefFields((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 text-left"
+              aria-expanded={showBriefFields}
+            >
+              <span className="flex items-center gap-1.5 text-xs font-extrabold text-ink">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-gold" aria-hidden />
+                <span>Shape the outcome &amp; myths</span>
+                <span className="font-medium text-ink-500">(optional)</span>
+              </span>
+              <ChevronDown
+                className={`h-4 w-4 text-ink-500 transition-transform ${showBriefFields ? "rotate-180" : ""}`}
+                aria-hidden
+              />
+            </button>
+
+            {showBriefFields && (
+              <div className="space-y-3 pt-1">
+                <label className="block space-y-1">
+                  <span className="block text-xs font-bold text-ink">
+                    3. What should they be able to DO afterwards?
+                  </span>
+                  <input
+                    type="text"
+                    value={learningGoal}
+                    onChange={(e) => setLearningGoal(e.target.value)}
+                    maxLength={500}
+                    placeholder="e.g. Explain why Germany unified late, read historical cartoons, debate causes"
+                    className="min-h-11 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 text-sm text-ink placeholder:text-ink-500/80"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="block text-xs font-bold text-ink">
+                    4. What myths or assumptions should we challenge?
+                  </span>
+                  <input
+                    type="text"
+                    value={misconceptions}
+                    onChange={(e) => setMisconceptions(e.target.value)}
+                    maxLength={500}
+                    placeholder="e.g. Common stereotypes or shortcuts people already believe about this topic"
+                    className="min-h-11 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 text-sm text-ink placeholder:text-ink-500/80"
+                  />
+                </label>
+
+                {availableLanguages.length > 1 && (
+                  <div className="space-y-1">
+                    <span className="block text-xs font-bold text-ink">Language</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {availableLanguages.map((lang) => {
+                        const active = language === lang;
+                        return (
+                          <button
+                            key={lang}
+                            type="button"
+                            onClick={() => setLanguage(lang)}
+                            className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                              active
+                                ? "bg-gold text-ink-gold"
+                                : "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500 hover:text-ink"
+                            }`}
+                          >
+                            {lang}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={topic.trim().length < 2}
+            className="inline-flex min-h-14 w-full items-center justify-center rounded-2xl bg-gold px-6 text-base font-extrabold text-ink-gold transition active:scale-[0.98] disabled:opacity-50"
+          >
+            Create course
+          </button>
+        </form>
+      )}
+
+      {!compact && !generating && courses.length > 0 && (
+        <section aria-labelledby="recent-courses-h" className="space-y-3">
+          <h2 id="recent-courses-h" className="text-lg font-extrabold text-ink">
+            Your courses
+          </h2>
+          <div className="space-y-2">
+            {courses.map((c) => {
+              const pct = Math.min(100, Math.max(0, Math.round(c.progressPct ?? 0)));
+              const thumbUrl = api.learnStudioMediaUrl(c.coverImageUrl);
+              return (
+                <Link
+                  key={c.id}
+                  href={playHref(c.id)}
+                  className={`${cardCls} flex items-center justify-between gap-3 px-4 py-3.5 transition hover:border-gold`}
+                >
+                  {thumbUrl && (
+                    <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={thumbUrl} alt={c.title} loading="lazy" className="h-full w-full object-cover" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="truncate text-base font-bold text-ink">{c.title}</p>
+                    <p className="text-xs text-ink-500">
+                      {c.moduleCount} {c.moduleCount === 1 ? "module" : "modules"} · {pct}% complete
+                    </p>
+                  </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-ink-500" aria-hidden />
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function LearnOneFormModal({
+  open,
+  onClose,
+  api,
+  playHref,
+  onCourseReady,
+  title = "Create a course",
+}: {
+  open: boolean;
+  onClose: () => void;
+  api: LearnStudioApi;
+  playHref: (courseId: string) => string;
+  onCourseReady: (courseId: string) => void;
+  title?: string;
+}) {
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, busy, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="learn-create-modal-title"
+      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/55 backdrop-blur-[2px] sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <style>{`
+        @keyframes pbSheetUp {
+          from { transform: translateY(100%); opacity: 0.6; }
+          to { transform: translateY(0); opacity: 1; }
+        }
+      `}</style>
+      <div
+        className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[28px]"
+        style={{ animation: "pbSheetUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both" }}
+      >
+        <div className="mx-auto mb-3 h-1.5 w-11 rounded-full bg-[rgb(var(--surface-muted))]" aria-hidden />
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 id="learn-create-modal-title" className="text-lg font-extrabold text-ink">
+            {title}
+          </h2>
+          {!busy && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))] text-ink-500 transition hover:text-ink"
+            >
+              <X className="h-5 w-5" aria-hidden />
+            </button>
+          )}
+        </div>
+        <LearnOneFormStudio
+          api={api}
+          compact
+          playHref={playHref}
+          onGeneratingChange={setBusy}
+          onCourseReady={(id) => {
+            setBusy(false);
+            onClose();
+            onCourseReady(id);
+          }}
+        />
+      </div>
+    </div>
+  );
+}

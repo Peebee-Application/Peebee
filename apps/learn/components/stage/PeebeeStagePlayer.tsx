@@ -1,0 +1,1205 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  Award,
+  ChevronLeft,
+  ChevronRight,
+  Columns2,
+  Contrast,
+  Edit3,
+  Globe,
+  List,
+  Monitor,
+  MoreVertical,
+  Pause,
+  Play,
+  RotateCcw,
+  Save,
+  Share2,
+  SlidersHorizontal,
+  Smartphone,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  WifiOff,
+} from "lucide-react";
+import type {
+  AppMode,
+  AssessmentRecord,
+  ConditionMode,
+  CourseData,
+  CourseSlideV2,
+  CourseVisibility,
+  InspectorTab,
+  SelectedElementTarget,
+  VoiceEngine,
+} from "@peebee/shared";
+import { api } from "../../lib/api";
+import { collectMediaAttributions, computeWeightedGrade } from "./grading";
+import { LeftStageRail } from "./LeftStageRail";
+import { ShareOfflineModal } from "./ShareOfflineModal";
+import { SlideRenderer } from "./SlideRenderer";
+import { StudioInspector } from "./StudioInspector";
+
+type ViewLayoutMode = "desktop" | "mobile" | "compare";
+
+interface FlatSlideRef {
+  stageNumber: number;
+  slideIndex: number;
+  slideId: string;
+}
+
+function flattenCourseSlides(course: CourseData, trailerOnly: boolean): FlatSlideRef[] {
+  const list: FlatSlideRef[] = [];
+  for (const stage of course.stages) {
+    if (trailerOnly && stage.stageNumber > 4) continue;
+    stage.slides.forEach((sl, idx) => {
+      list.push({ stageNumber: stage.stageNumber, slideIndex: idx, slideId: sl.id });
+    });
+  }
+  return list;
+}
+
+export interface PeebeeStagePlayerProps {
+  initialCourse: CourseData;
+  language?: string;
+  visibility?: CourseVisibility;
+  isOwner?: boolean;
+  initialMode?: AppMode;
+  initialTrailerMode?: boolean;
+  backHref?: string;
+  examHref?: string;
+  onSaveCourse?: (course: CourseData) => Promise<void>;
+  onOpenPublish?: () => void;
+  onSaveOffline?: () => Promise<string | void>;
+  onRetryLessonNarration?: (lessonId: string) => Promise<void> | void;
+}
+
+export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
+  initialCourse,
+  language = "English",
+  visibility = "private",
+  isOwner = false,
+  initialMode = "learner",
+  initialTrailerMode = false,
+  backHref = "/learn",
+  examHref,
+  onSaveCourse,
+  onOpenPublish,
+  onSaveOffline,
+  onRetryLessonNarration,
+}) => {
+  const assessStorageKey = `peebee_stage_assess_${initialCourse.id}`;
+
+  const [course, setCourse] = useState<CourseData>(initialCourse);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [retryingLessonId, setRetryingLessonId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) {
+      setCourse(initialCourse);
+    }
+  }, [initialCourse, hasUnsavedChanges]);
+
+  const [assessments, setAssessments] = useState<Record<number, AssessmentRecord>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const saved = localStorage.getItem(assessStorageKey);
+      if (saved) return JSON.parse(saved) as Record<number, AssessmentRecord>;
+    } catch {
+      /* ignore */
+    }
+    return {};
+  });
+
+  const [appMode, setAppMode] = useState<AppMode>(isOwner ? initialMode : "learner");
+  const [isTrailerMode, setIsTrailerMode] = useState<boolean>(initialTrailerMode);
+  const [viewLayout, setViewLayout] = useState<ViewLayoutMode>("desktop");
+  const [conditionMode, setConditionMode] = useState<ConditionMode>(() => {
+    if (typeof window === "undefined") return "standard";
+    const attr = document.documentElement.getAttribute("data-theme");
+    if (attr === "light") return "daylight";
+    if (attr === "dark") return "standard";
+    return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "daylight" : "standard";
+  });
+
+  // Stay synced with the Peebee app's live Light / Dark mode setting
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncTheme = () => {
+      const attr = document.documentElement.getAttribute("data-theme");
+      setConditionMode((prev) => {
+        if (prev === "data_saver") return prev;
+        if (attr === "light") return "daylight";
+        if (attr === "dark") return "standard";
+        return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "daylight" : "standard";
+      });
+    };
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const mq = window.matchMedia?.("(prefers-color-scheme: light)");
+    mq?.addEventListener?.("change", syncTheme);
+    return () => {
+      observer.disconnect();
+      mq?.removeEventListener?.("change", syncTheme);
+    };
+  }, []);
+  const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>("server_tts");
+
+  const [lessonsOpen, setLessonsOpen] = useState<boolean>(false);
+  const [toolsOpen, setToolsOpen] = useState<boolean>(false);
+  const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState<boolean>(false);
+
+  const [currentStageNumber, setCurrentStageNumber] = useState<number>(1);
+  const [currentSlideIndex, setCurrentSlideIndex] = useState<number>(0);
+  const [visitedSlideIds, setVisitedSlideIds] = useState<Record<string, boolean>>(() => {
+    const firstId = initialCourse.stages[0]?.slides[0]?.id;
+    return firstId ? { [firstId]: true } : {};
+  });
+
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [activeCueIndex, setActiveCueIndex] = useState<number>(0);
+  const [cueManuallyFocused, setCueManuallyFocused] = useState<boolean>(false);
+  const [activeHotspotIndex, setActiveHotspotIndex] = useState<number | null>(null);
+  const [captionOverride, setCaptionOverride] = useState<string | null>(null);
+  const [audioLoading, setAudioLoading] = useState<boolean>(false);
+
+  const [pollSelections, setPollSelections] = useState<Record<string, string>>({});
+  const [decisionSelections, setDecisionSelections] = useState<Record<string, string>>({});
+  const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
+
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("layout");
+  const [selectedTarget, setSelectedTarget] = useState<SelectedElementTarget>({ kind: "slide" });
+  const [bindingCueId, setBindingCueId] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const timerRef = useRef<number | null>(null);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const ttsCacheRef = useRef<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(assessStorageKey, JSON.stringify(assessments));
+    } catch {
+      /* ignore */
+    }
+  }, [assessments, assessStorageKey]);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    window.setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 2600);
+  }, []);
+
+  const flatSlides = useMemo(() => flattenCourseSlides(course, isTrailerMode), [course, isTrailerMode]);
+
+  const currentStage = useMemo(
+    () => course.stages.find((s) => s.stageNumber === currentStageNumber) ?? course.stages[0],
+    [course, currentStageNumber],
+  );
+
+  const currentSlide = useMemo(
+    () => currentStage?.slides[currentSlideIndex] ?? currentStage?.slides[0],
+    [currentStage, currentSlideIndex],
+  );
+
+  const flatIndex = useMemo(() => {
+    if (!currentSlide) return 0;
+    const idx = flatSlides.findIndex((f) => f.slideId === currentSlide.id);
+    return idx >= 0 ? idx : 0;
+  }, [flatSlides, currentSlide]);
+
+  const gradeSummary = useMemo(() => computeWeightedGrade(course, assessments), [course, assessments]);
+  const mediaAttributions = useMemo(() => collectMediaAttributions(course), [course]);
+
+  const stopPlaybackMedia = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        /* ignore */
+      }
+    }
+    if (audioElRef.current) {
+      audioElRef.current.pause();
+      audioElRef.current.currentTime = 0;
+    }
+    setAudioLoading(false);
+  }, []);
+
+  useEffect(() => () => stopPlaybackMedia(), [stopPlaybackMedia]);
+
+  const navigateToSlide = useCallback(
+    (stageNumber: number, slideIndex = 0) => {
+      if (isTrailerMode && stageNumber > 4) {
+        showToast("Trailer Preview covers Stages 1–4. Unlock full access to continue.");
+        return;
+      }
+      stopPlaybackMedia();
+      setIsPlaying(false);
+      setActiveCueIndex(0);
+      setCueManuallyFocused(false);
+      setActiveHotspotIndex(null);
+      setCaptionOverride(null);
+      setBindingCueId(null);
+      setSelectedTarget({ kind: "slide" });
+
+      const targetStage = course.stages.find((s) => s.stageNumber === stageNumber) ?? course.stages[0];
+      if (!targetStage) return;
+      const clampedIdx = Math.max(0, Math.min(slideIndex, targetStage.slides.length - 1));
+      setCurrentStageNumber(targetStage.stageNumber);
+      setCurrentSlideIndex(clampedIdx);
+      const targetSlide = targetStage.slides[clampedIdx];
+      if (targetSlide) {
+        setVisitedSlideIds((prev) => ({ ...prev, [targetSlide.id]: true }));
+      }
+    },
+    [course.stages, isTrailerMode, showToast, stopPlaybackMedia],
+  );
+
+  const goPrev = useCallback(() => {
+    if (flatIndex <= 0) return;
+    const prev = flatSlides[flatIndex - 1];
+    if (prev) navigateToSlide(prev.stageNumber, prev.slideIndex);
+  }, [flatIndex, flatSlides, navigateToSlide]);
+
+  const goNext = useCallback(() => {
+    if (flatIndex >= flatSlides.length - 1) return;
+    const next = flatSlides[flatIndex + 1];
+    if (next) navigateToSlide(next.stageNumber, next.slideIndex);
+  }, [flatIndex, flatSlides, navigateToSlide]);
+
+  const replaySlide = useCallback(() => {
+    stopPlaybackMedia();
+    setActiveCueIndex(0);
+    setCueManuallyFocused(false);
+    setCaptionOverride(null);
+    setIsPlaying(true);
+  }, [stopPlaybackMedia]);
+
+  const updateCurrentSlide = useCallback(
+    (updater: (prev: CourseSlideV2) => CourseSlideV2) => {
+      setCourse((prevCourse) => ({
+        ...prevCourse,
+        stages: prevCourse.stages.map((st) =>
+          st.stageNumber === currentStageNumber
+            ? {
+                ...st,
+                slides: st.slides.map((sl, idx) => (idx === currentSlideIndex ? updater(sl) : sl)),
+              }
+            : st,
+        ),
+      }));
+      setHasUnsavedChanges(true);
+    },
+    [currentStageNumber, currentSlideIndex],
+  );
+
+  const handleSaveCourse = async () => {
+    if (!onSaveCourse || saving) return;
+    setSaving(true);
+    try {
+      await onSaveCourse(course);
+      setHasUnsavedChanges(false);
+      showToast("Saved changes to course.");
+    } catch {
+      showToast("Could not save changes. Please retry.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Saved canonical audio playback engine — NEVER triggers AI speech requests on open, Play, or slide change,
+  // and NEVER substitutes a browser voice for missing server narration.
+  useEffect(() => {
+    if (!isPlaying || !currentSlide) {
+      stopPlaybackMedia();
+      return;
+    }
+
+    const cues = currentSlide.captions;
+    const savedAudioUrl = currentSlide.narrationPlayable !== false ? currentSlide.audioUrl : null;
+    let cancelled = false;
+
+    if (voiceEngine === "silent") {
+      if (!cues || cues.length === 0) {
+        setIsPlaying(false);
+        return;
+      }
+      const cue = cues[activeCueIndex];
+      if (!cue) {
+        setIsPlaying(false);
+        return;
+      }
+      setActiveHotspotIndex(typeof cue.hotspotIndex === "number" ? cue.hotspotIndex : null);
+      timerRef.current = window.setTimeout(() => {
+        if (cancelled) return;
+        if (activeCueIndex < cues.length - 1) setActiveCueIndex((i) => i + 1);
+        else setIsPlaying(false);
+      }, Math.max(2500, cue.estSeconds * 1000));
+      return () => {
+        cancelled = true;
+        stopPlaybackMedia();
+      };
+    }
+
+    if (!savedAudioUrl) {
+      setIsPlaying(false);
+      return;
+    }
+
+    const audio = audioElRef.current ?? new Audio();
+    audioElRef.current = audio;
+    audio.preload = "metadata";
+    audio.src = savedAudioUrl;
+    setAudioLoading(true);
+
+    const onCanPlay = () => {
+      if (!cancelled) setAudioLoading(false);
+    };
+    const onTimeUpdate = () => {
+      if (cancelled || !cues || cues.length === 0) return;
+      const dur = audio.duration;
+      if (!Number.isFinite(dur) || dur <= 0) return;
+      const ratio = Math.min(0.9999, Math.max(0, audio.currentTime / dur));
+      const nextIdx = Math.min(cues.length - 1, Math.floor(ratio * cues.length));
+      setActiveCueIndex(nextIdx);
+      const nextCue = cues[nextIdx];
+      setActiveHotspotIndex(typeof nextCue?.hotspotIndex === "number" ? nextCue.hotspotIndex : null);
+    };
+    const onEnded = () => {
+      if (cancelled) return;
+      setAudioLoading(false);
+      setIsPlaying(false);
+    };
+    const onError = () => {
+      if (cancelled) return;
+      setAudioLoading(false);
+      setIsPlaying(false);
+      showToast("Could not stream saved audio. Check your connection and try again.");
+    };
+
+    audio.addEventListener("canplay", onCanPlay);
+    audio.addEventListener("timeupdate", onTimeUpdate);
+    audio.addEventListener("ended", onEnded);
+    audio.addEventListener("error", onError);
+
+    void audio.play().catch(() => {
+      if (!cancelled) {
+        setAudioLoading(false);
+        setIsPlaying(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      audio.removeEventListener("canplay", onCanPlay);
+      audio.removeEventListener("timeupdate", onTimeUpdate);
+      audio.removeEventListener("ended", onEnded);
+      audio.removeEventListener("error", onError);
+      stopPlaybackMedia();
+    };
+  }, [isPlaying, currentSlide, voiceEngine, stopPlaybackMedia, showToast, activeCueIndex]);
+
+  const handleSelectQuizAnswer = (stageNumber: number, questionId: string, optionId: string) => {
+    setAssessments((prev) => {
+      const stage = course.stages.find((s) => s.stageNumber === stageNumber);
+      const total = stage?.slides[0]?.quiz?.length ?? 0;
+      const existing = prev[stageNumber] ?? {
+        stageNumber,
+        weight: stage?.assessmentWeight ?? 0,
+        correct: 0,
+        total,
+        answers: {},
+        submitted: false,
+      };
+      return {
+        ...prev,
+        [stageNumber]: {
+          ...existing,
+          answers: { ...existing.answers, [questionId]: optionId },
+        },
+      };
+    });
+  };
+
+  const handleSubmitQuiz = (stageNumber: number) => {
+    const stage = course.stages.find((s) => s.stageNumber === stageNumber);
+    const questions = stage?.slides[0]?.quiz ?? [];
+    if (questions.length === 0) return;
+
+    setAssessments((prev) => {
+      const existing = prev[stageNumber];
+      const answers = existing?.answers ?? {};
+      const correct = questions.filter((q) => answers[q.id] === q.correctOptionId).length;
+      return {
+        ...prev,
+        [stageNumber]: {
+          stageNumber,
+          weight: stage?.assessmentWeight ?? 0,
+          correct,
+          total: questions.length,
+          answers,
+          submitted: true,
+        },
+      };
+    });
+  };
+
+  const handleResetQuiz = (stageNumber: number) => {
+    setAssessments((prev) => {
+      const next = { ...prev };
+      delete next[stageNumber];
+      return next;
+    });
+  };
+
+  const simulateState = (preset: "poll" | "remediation" | "fail_floor" | "distinction") => {
+    setMoreMenuOpen(false);
+    if (preset === "poll") {
+      navigateToSlide(3, 0);
+      showToast("Simulated: Stage 3 Poll");
+    } else if (preset === "remediation") {
+      const stage6 = course.stages.find((s) => s.stageNumber === 6);
+      const qs = stage6?.slides[0]?.quiz ?? [];
+      const wrongAnswers: Record<string, string> = {};
+      qs.forEach((q) => {
+        const wrong = q.options.find((o) => o.id !== q.correctOptionId);
+        if (wrong) wrongAnswers[q.id] = wrong.id;
+      });
+      setAssessments((prev) => ({
+        ...prev,
+        6: { stageNumber: 6, weight: 15, correct: 0, total: qs.length, answers: wrongAnswers, submitted: true },
+      }));
+      navigateToSlide(6, 0);
+      showToast("Simulated: Quiz Remediation");
+    } else if (preset === "fail_floor") {
+      const next: Record<number, AssessmentRecord> = {};
+      [4, 6, 8].forEach((sn) => {
+        const st = course.stages.find((s) => s.stageNumber === sn);
+        const qs = st?.slides[0]?.quiz ?? [];
+        const ans: Record<string, string> = {};
+        qs.forEach((q) => {
+          ans[q.id] = q.correctOptionId;
+        });
+        next[sn] = { stageNumber: sn, weight: st?.assessmentWeight ?? 0, correct: qs.length, total: qs.length, answers: ans, submitted: true };
+      });
+      const st10 = course.stages.find((s) => s.stageNumber === 10);
+      const qs10 = st10?.slides[0]?.quiz ?? [];
+      const ans10: Record<string, string> = {};
+      qs10.forEach((q, idx) => {
+        const opt = idx === 0 ? q.correctOptionId : (q.options.find((o) => o.id !== q.correctOptionId)?.id ?? q.correctOptionId);
+        ans10[q.id] = opt;
+      });
+      next[10] = { stageNumber: 10, weight: 60, correct: Math.min(1, qs10.length), total: qs10.length, answers: ans10, submitted: true };
+      setAssessments(next);
+      navigateToSlide(10, 0);
+      showToast("Simulated: <40% Final Exam Floor");
+    } else if (preset === "distinction") {
+      const next: Record<number, AssessmentRecord> = {};
+      [4, 6, 8, 10].forEach((sn) => {
+        const st = course.stages.find((s) => s.stageNumber === sn);
+        const qs = st?.slides[0]?.quiz ?? [];
+        const ans: Record<string, string> = {};
+        qs.forEach((q) => {
+          ans[q.id] = q.correctOptionId;
+        });
+        next[sn] = { stageNumber: sn, weight: st?.assessmentWeight ?? 0, correct: qs.length, total: qs.length, answers: ans, submitted: true };
+      });
+      setAssessments(next);
+      navigateToSlide(10, 0);
+      showToast("Simulated: Distinction Certificate");
+    }
+  };
+
+  if (!currentSlide || !currentStage) return null;
+
+  const activeCue = currentSlide.captions[activeCueIndex] ?? currentSlide.captions[0] ?? null;
+  const activeHighlightIndex = isPlaying || cueManuallyFocused ? (activeCue?.highlightIndex ?? null) : null;
+  const isDaylight = conditionMode === "daylight";
+  const isLastSlide = flatIndex >= flatSlides.length - 1;
+
+  const handleElementClickInStudio = (target: SelectedElementTarget) => {
+    if (appMode !== "studio") return;
+    if (bindingCueId && target.kind === "item" && typeof target.index === "number") {
+      updateCurrentSlide((prev) => ({
+        ...prev,
+        captions: prev.captions.map((c) => (c.id === bindingCueId ? { ...c, highlightIndex: target.index! } : c)),
+      }));
+      setBindingCueId(null);
+      showToast(`Bound caption cue to item #${target.index + 1}`);
+      return;
+    }
+    setSelectedTarget(target);
+    if (target.kind === "media" || target.kind === "hotspot") setInspectorTab("media");
+    else if (target.kind === "item") setInspectorTab("icons");
+    else if (target.kind === "caption") setInspectorTab("sync");
+    else setInspectorTab("layout");
+    setToolsOpen(true);
+  };
+
+  const renderStageFrame = (isMobileSim = false) => (
+    <div
+      className={`stage-container relative flex flex-col overflow-hidden transition-all duration-300 ${
+        isMobileSim
+          ? `w-[390px] max-w-full h-full max-h-[720px] rounded-[24px] border ${isDaylight ? "border-black/10" : "border-white/10"}`
+          : "w-full h-full max-w-4xl"
+      }`}
+    >
+      {/* Full-Bleed Slide Canvas + Bottom Blur-Fade & Play-Only Captions */}
+      <div className="relative flex-1 min-h-0 overflow-hidden">
+        <SlideRenderer
+          slide={currentSlide}
+          stageNumber={currentStage.stageNumber}
+          conditionMode={conditionMode}
+          isStudioMode={appMode === "studio"}
+          isPlaying={isPlaying}
+          bindingCueId={bindingCueId}
+          activeHighlightIndex={activeHighlightIndex}
+          activeHotspotIndex={activeHotspotIndex}
+          onSelectHotspot={setActiveHotspotIndex}
+          onSelectElement={handleElementClickInStudio}
+          onBindCard={(idx: number) => handleElementClickInStudio({ kind: "item", index: idx })}
+          onJumpToCueByHighlight={(idx: number) => {
+            const cueIdx = currentSlide.captions.findIndex((c) => c.highlightIndex === idx);
+            if (cueIdx >= 0) {
+              setActiveCueIndex(cueIdx);
+              setCueManuallyFocused(true);
+            }
+          }}
+          pollSelection={pollSelections[currentSlide.id] ?? null}
+          onVotePoll={(optionId: string, followUp: string) => {
+            setPollSelections((prev) => ({ ...prev, [currentSlide.id]: optionId }));
+            setCaptionOverride(followUp);
+          }}
+          decisionSelection={decisionSelections[currentSlide.id] ?? null}
+          onSelectDecision={(choiceId: string) => {
+            setDecisionSelections((prev) => ({ ...prev, [currentSlide.id]: choiceId }));
+            const found = currentSlide.decision?.choices.find((c) => c.id === choiceId);
+            if (found) setCaptionOverride(found.feedback);
+          }}
+          checkedItems={checkedItems}
+          onToggleCheck={(id: string) => setCheckedItems((prev) => ({ ...prev, [id]: !prev[id] }))}
+          assessmentRecord={assessments[currentStage.stageNumber]}
+          onAnswerQuiz={(stageNum: number, qId: string, optId: string) =>
+            handleSelectQuizAnswer(stageNum, qId, optId)
+          }
+          onSubmitQuiz={(stageNum: number) => handleSubmitQuiz(stageNum)}
+          onResetQuiz={(stageNum: number) => handleResetQuiz(stageNum)}
+          onJumpToStage={(stNum: number) => navigateToSlide(stNum, 0)}
+          gradeSummary={gradeSummary}
+          attributions={mediaAttributions}
+        />
+
+        {/* Bottom Blur-Fade Curtain (Content dissolves behind captions) */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col justify-end">
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 backdrop-blur-[6px]"
+            style={{
+              WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, black 52%, black 100%)",
+              maskImage: "linear-gradient(to bottom, transparent 0%, black 52%, black 100%)",
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className={`absolute inset-0 bg-gradient-to-b ${
+              isDaylight
+                ? "from-transparent via-[#F7F3EE]/80 to-[#F7F3EE]"
+                : "from-transparent via-[#0E0E0E]/82 to-[#0E0E0E]"
+            }`}
+          />
+          <div
+            className={`relative px-6 flex items-center justify-center transition-all duration-200 ${
+              isPlaying || captionOverride ? "pt-8 pb-3 min-h-[76px]" : "h-12"
+            }`}
+          >
+            {(isPlaying || captionOverride) && (
+              <p
+                style={{ textWrap: "balance" }}
+                className="text-xs sm:text-[13px] leading-snug font-semibold text-center line-clamp-2 max-w-[38ch] opacity-95"
+              >
+                {audioLoading
+                  ? "Preparing voice…"
+                  : captionOverride || activeCue?.text || currentSlide.subtitle || currentSlide.title}
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      data-theme={isDaylight ? "light" : "dark"}
+      className={`h-[100dvh] w-full overflow-hidden flex flex-col select-none safe-top transition-colors ${
+        isDaylight ? "bg-[#C9A227] text-[#0A0A0A]" : "bg-[#222222] text-[#F5F5F5]"
+      }`}
+    >
+      {/* MINIMAL LEARN HEADER: Golden in Light mode, Grayer in Dark mode */}
+      <header className="shrink-0 px-4 pt-2.5 pb-3.5 flex items-center justify-between gap-3 z-30">
+        <div className="min-w-0 flex-1">
+          <p className={`text-[11px] font-semibold truncate ${isDaylight ? "text-[#0A0A0A]/75" : "text-[#BDBDBD]"}`}>
+            {course.title}
+          </p>
+          <h1 className="text-base sm:text-lg font-extrabold truncate leading-tight mt-0.5 tracking-tight">
+            {currentSlide.title || currentStage.title}
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {isOwner && onSaveCourse && hasUnsavedChanges && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSaveCourse()}
+              className="inline-flex items-center gap-1 rounded-full bg-[#1B7A4E] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50 mr-1"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{saving ? "Saving…" : "Save"}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            aria-label="Share course"
+            onClick={() => (isOwner && onOpenPublish ? onOpenPublish() : setShareModalOpen(true))}
+            className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition ${
+              isDaylight ? "hover:bg-black/10 text-[#0A0A0A]" : "hover:bg-white/10 text-[#F5F5F5]"
+            }`}
+          >
+            <Share2 className="w-5 h-5" strokeWidth={2.1} />
+          </button>
+
+          {/* Kebab Menu for Extended Options */}
+          <div className="relative">
+            <button
+              type="button"
+              aria-label="Extended options"
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition ${
+                isDaylight ? "hover:bg-black/10 text-[#0A0A0A]" : "hover:bg-white/10 text-[#F5F5F5]"
+              }`}
+            >
+              <MoreVertical className="w-5 h-5" strokeWidth={2.2} />
+            </button>
+
+            {moreMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setMoreMenuOpen(false)} />
+                <div
+                  className={`absolute right-0 mt-2 w-72 rounded-[24px] border shadow-2xl p-2 z-50 space-y-1 ${
+                    isDaylight
+                      ? "bg-white border-black/[0.08] text-[#0A0A0A]"
+                      : "bg-[#1C1C1C] border-white/[0.12] text-[#F5F5F5]"
+                  }`}
+                >
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = appMode === "studio" ? "learner" : "studio";
+                        setAppMode(next);
+                        setToolsOpen(next === "studio");
+                        setMoreMenuOpen(false);
+                      }}
+                      className="w-full min-h-[48px] flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
+                    >
+                      <span className="inline-flex items-center gap-3 min-w-0">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                          <Edit3 className="w-[18px] h-[18px]" />
+                        </span>
+                        <span className="truncate">{appMode === "studio" ? "Exit Studio" : "Edit Slide"}</span>
+                      </span>
+                    </button>
+                  )}
+
+                  {appMode === "studio" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsOpen((v) => !v);
+                        setMoreMenuOpen(false);
+                      }}
+                      className="w-full min-h-[48px] flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                        <SlidersHorizontal className="w-[18px] h-[18px]" />
+                      </span>
+                      <span>Slide Inspector</span>
+                    </button>
+                  )}
+
+                  {isOwner && onOpenPublish && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        onOpenPublish();
+                      }}
+                      className="w-full min-h-[48px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
+                    >
+                      <span className="inline-flex items-center gap-3 min-w-0">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                          <Globe className="w-[18px] h-[18px]" />
+                        </span>
+                        <span className="truncate">Publish</span>
+                      </span>
+                      <span className="rounded-full bg-black/[0.06] dark:bg-white/[0.1] px-2.5 py-1 text-xs font-bold capitalize">
+                        {visibility}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVoiceEngine((v) => (v === "server_tts" ? "silent" : "server_tts"));
+                    }}
+                    className="w-full min-h-[48px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
+                  >
+                    <span className="inline-flex items-center gap-3 min-w-0">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                        {voiceEngine === "silent" ? <VolumeX className="w-[18px] h-[18px]" /> : <Volume2 className="w-[18px] h-[18px]" />}
+                      </span>
+                      <span>Audio</span>
+                    </span>
+                    <span className="rounded-full bg-[#C9A227]/20 text-[#9A7815] dark:text-[#E0B93D] px-2.5 py-1 text-xs font-extrabold">
+                      {voiceEngine === "silent" ? "Muted" : "Saved audio"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConditionMode((c) => (c === "daylight" ? "standard" : "daylight"));
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full min-h-[48px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
+                  >
+                    <span className="inline-flex items-center gap-3 min-w-0">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                        <Contrast className="w-[18px] h-[18px]" />
+                      </span>
+                      <span>Appearance</span>
+                    </span>
+                    <span className="rounded-full bg-black/[0.06] dark:bg-white/[0.1] px-2.5 py-1 text-xs font-bold">
+                      {isDaylight ? "Light" : "Dark"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConditionMode((c) => (c === "data_saver" ? "standard" : "data_saver"));
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full min-h-[48px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
+                  >
+                    <span className="inline-flex items-center gap-3 min-w-0">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                        <WifiOff className="w-[18px] h-[18px]" />
+                      </span>
+                      <span>Data Saver</span>
+                    </span>
+                    <span className="rounded-full bg-black/[0.06] dark:bg-white/[0.1] px-2.5 py-1 text-xs font-bold">
+                      {conditionMode === "data_saver" ? "On" : "Off"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      replaySlide();
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full min-h-[48px] flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                      <RotateCcw className="w-[18px] h-[18px]" />
+                    </span>
+                    <span>Replay lesson</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setShareModalOpen(true);
+                    }}
+                    className="w-full min-h-[48px] flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                      <Share2 className="w-[18px] h-[18px]" />
+                    </span>
+                    <span>Share &amp; Offline</span>
+                  </button>
+
+                  <div className="hidden lg:block pt-1 mt-1 border-t border-black/10 dark:border-white/10">
+                    <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider opacity-50">
+                      Preview Frame
+                    </div>
+                    <div className="flex gap-1 px-2 pb-1">
+                      {(
+                        [
+                          { id: "mobile", icon: Smartphone, label: "390px" },
+                          { id: "desktop", icon: Monitor, label: "Full" },
+                          { id: "compare", icon: Columns2, label: "Split" },
+                        ] as const
+                      ).map(({ id, icon: Icon, label }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setViewLayout(id);
+                            setMoreMenuOpen(false);
+                          }}
+                          className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold ${
+                            viewLayout === id ? "bg-[#C9A227] text-[#0A0A0A]" : "bg-black/5 dark:bg-white/10"
+                          }`}
+                        >
+                          <Icon className="w-3 h-3" />
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {appMode === "studio" && (
+                    <div className="pt-1 mt-1 border-t border-black/10 dark:border-white/10">
+                      <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider opacity-50 flex items-center gap-1">
+                        <Sparkles className="w-3 h-3" /> State Simulator
+                      </div>
+                      <button type="button" onClick={() => simulateState("poll")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10">
+                        Stage 3 Poll
+                      </button>
+                      <button type="button" onClick={() => simulateState("remediation")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10">
+                        Quiz Remediation
+                      </button>
+                      <button type="button" onClick={() => simulateState("fail_floor")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-rose-500">
+                        Fail (&lt;40% Floor)
+                      </button>
+                      <button type="button" onClick={() => simulateState("distinction")} className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-emerald-600 dark:text-emerald-400">
+                        Distinction Certificate
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* ROUNDED-TOP COURSE BODY SPACE RISING UNDER HEADER (SOLID TOP EDGE + AMBIENT GOLDEN BLOB BELOW) */}
+      <div
+        className={`relative flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[28px] transition-colors ${
+          isDaylight ? "bg-[#F7F3EE] text-[#0A0A0A]" : "bg-[#0E0E0E] text-[#F5F5F5]"
+        }`}
+      >
+        {/* Soft Ambient Golden Blob positioned away from the solid top edge */}
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute bottom-16 -right-16 w-72 h-72 rounded-full blur-3xl ${
+            isDaylight ? "bg-[#C9A227]/20" : "bg-[#C9A227]/14"
+          }`}
+        />
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute bottom-28 -left-20 w-56 h-56 rounded-full blur-3xl ${
+            isDaylight ? "bg-[#E0B93D]/15" : "bg-[#C9A227]/10"
+          }`}
+        />
+
+      {/* MAIN STAGE BODY (Content bleeds cleanly to top rounded edge when scrolling) */}
+      <div className="flex-1 min-h-0 flex relative z-10 overflow-hidden pt-0">
+        {lessonsOpen && (
+          <aside className="hidden lg:block w-64 shrink-0 h-full">
+            <LeftStageRail
+              course={course}
+              currentStageNumber={currentStageNumber}
+              currentSlideIndex={currentSlideIndex}
+              visitedSlideIds={visitedSlideIds}
+              assessments={assessments}
+              gradeSummary={gradeSummary}
+              isTrailerMode={isTrailerMode}
+              onSelectSlide={navigateToSlide}
+              onResetCourseData={() => {
+                setCourse(initialCourse);
+                setAssessments({});
+                setHasUnsavedChanges(false);
+                showToast("Reset stage state.");
+              }}
+              onCloseDrawer={() => setLessonsOpen(false)}
+            />
+          </aside>
+        )}
+
+        <main className="flex-1 min-w-0 h-full flex items-center justify-center gap-4 overflow-hidden">
+          {viewLayout === "compare" ? (
+            <>
+              <div className="flex-1 min-w-0 h-full flex items-center justify-center">{renderStageFrame(false)}</div>
+              <div className="hidden xl:flex shrink-0 h-full items-center justify-center">{renderStageFrame(true)}</div>
+            </>
+          ) : (
+            renderStageFrame(viewLayout === "mobile")
+          )}
+        </main>
+
+        {appMode === "studio" && toolsOpen && (
+          <aside className="hidden lg:block w-80 xl:w-96 shrink-0 h-full">
+            <StudioInspector
+              slide={currentSlide}
+              activeTab={inspectorTab}
+              onChangeTab={setInspectorTab}
+              selectedTarget={selectedTarget}
+              onSelectTarget={setSelectedTarget}
+              bindingCueId={bindingCueId}
+              onSetBindingCueId={setBindingCueId}
+              onUpdateSlide={updateCurrentSlide}
+              onPreviewCueAudio={(cueId) => {
+                const idx = currentSlide.captions.findIndex((c) => c.id === cueId);
+                if (idx >= 0) {
+                  setActiveCueIndex(idx);
+                  setCueManuallyFocused(true);
+                  setIsPlaying(true);
+                }
+              }}
+            />
+          </aside>
+        )}
+
+        {/* Mobile 11-Stages Bottom Sheet */}
+        {lessonsOpen && (
+          <div
+            onClick={() => setLessonsOpen(false)}
+            className="lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-end"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full h-[72dvh] rounded-t-3xl overflow-hidden shadow-2xl"
+            >
+              <LeftStageRail
+                course={course}
+                currentStageNumber={currentStageNumber}
+                currentSlideIndex={currentSlideIndex}
+                visitedSlideIds={visitedSlideIds}
+                assessments={assessments}
+                gradeSummary={gradeSummary}
+                isTrailerMode={isTrailerMode}
+                onSelectSlide={navigateToSlide}
+                onResetCourseData={() => {
+                  setCourse(initialCourse);
+                  setAssessments({});
+                  setHasUnsavedChanges(false);
+                }}
+                onCloseDrawer={() => setLessonsOpen(false)}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Mobile Studio Inspector Bottom Sheet */}
+        {appMode === "studio" && toolsOpen && (
+          <div
+            onClick={() => setToolsOpen(false)}
+            className="lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-end"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full h-[72dvh] rounded-t-3xl overflow-hidden shadow-2xl"
+            >
+              <StudioInspector
+                  slide={currentSlide}
+                activeTab={inspectorTab}
+                onChangeTab={setInspectorTab}
+                selectedTarget={selectedTarget}
+                onSelectTarget={setSelectedTarget}
+                bindingCueId={bindingCueId}
+                onSetBindingCueId={setBindingCueId}
+                onUpdateSlide={updateCurrentSlide}
+                onPreviewCueAudio={(cueId) => {
+                  const idx = currentSlide.captions.findIndex((c) => c.id === cueId);
+                  if (idx >= 0) {
+                    setActiveCueIndex(idx);
+                    setCueManuallyFocused(true);
+                    setIsPlaying(true);
+                  }
+                }}
+                onCloseMobile={() => setToolsOpen(false)}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {currentSlide && (currentSlide.narrationStatus === "pending" || currentSlide.narrationStatus === "rendering" || currentSlide.narrationStatus === "failed") && (
+        <div className="shrink-0 px-3 pb-1 flex justify-center z-30">
+          <div
+            role="status"
+            aria-live="polite"
+            className="w-full max-w-[540px] rounded-2xl border border-[#C9A227]/35 bg-[#FAF8F2] dark:bg-[#171612] px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
+          >
+            <span className="font-semibold text-[#141310] dark:text-[#F7F5EE] truncate">
+              {currentSlide.narrationStatus === "failed"
+                ? `Narration needs attention${currentSlide.narrationError ? `: ${currentSlide.narrationError}` : ""}`
+                : "Preparing narration for this lesson…"}
+            </span>
+            {currentSlide.narrationStatus === "failed" && isOwner && currentSlide.lessonId && onRetryLessonNarration && (
+              <button
+                type="button"
+                disabled={retryingLessonId === currentSlide.lessonId}
+                onClick={() => {
+                  if (!currentSlide.lessonId) return;
+                  setRetryingLessonId(currentSlide.lessonId);
+                  Promise.resolve(onRetryLessonNarration(currentSlide.lessonId)).finally(() =>
+                    setRetryingLessonId(null),
+                  );
+                }}
+                className="shrink-0 rounded-xl bg-[#C9A227] px-3 py-1 font-extrabold text-[#141310] disabled:opacity-50"
+              >
+                {retryingLessonId === currentSlide.lessonId ? "Retrying…" : "Retry audio"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* STANDARD PEEBEE BOTTOM NAVIGATION (Equal to Customer/Home BottomNav: 78px height, 26px radius, 62px anchor, 20px gold track) */}
+      <nav
+        aria-label="Course navigation"
+        className="safe-bottom shrink-0 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-1 flex justify-center z-30"
+      >
+        <div className="w-full max-w-[540px] h-[78px] p-[6px] rounded-[26px] bg-[#0A0A0A] shadow-[0_12px_32px_-4px_rgba(10,10,10,0.28),0_4px_12px_rgba(10,10,10,0.14)] flex items-stretch">
+          {/* Left Back Anchor — identical 62px slot to Peebee BottomNav */}
+          <div className="w-[62px] flex-[0_0_62px] pr-[5px]">
+            <Link
+              href={backHref}
+              aria-label="Back to Learn"
+              className="flex w-full h-full flex-col items-center justify-center rounded-[20px] text-white hover:bg-white/10 active:scale-95 transition"
+            >
+              <ChevronLeft className="w-[26px] h-[26px]" strokeWidth={2.4} />
+            </Link>
+          </div>
+
+          {/* Right Gold Menu Track — identical 20px radius & 11px 900-weight Peebee BottomNav items */}
+          <div className="flex-1 min-w-0 rounded-[20px] bg-[#C9A227] overflow-hidden grid grid-cols-4 py-[3px]">
+            <button
+              type="button"
+              disabled={flatIndex <= 0}
+              onClick={goPrev}
+              className="flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] hover:bg-white/15 active:scale-95 transition disabled:opacity-40"
+            >
+              <ChevronLeft className="w-[26px] h-[26px]" strokeWidth={2.5} />
+              <span className="text-[11px] leading-[1.2] font-black">Prev</span>
+            </button>
+
+            {(() => {
+              const hasSavedAudio = Boolean(currentSlide?.narrationPlayable !== false && currentSlide?.audioUrl);
+              const isPreparing =
+                currentSlide?.narrationStatus === "pending" || currentSlide?.narrationStatus === "rendering";
+              const isFailed = currentSlide?.narrationStatus === "failed";
+              const canPlay = voiceEngine === "silent" ? true : hasSavedAudio;
+              const playLabel = isPlaying
+                ? "Pause"
+                : isPreparing
+                  ? "Preparing"
+                  : isFailed
+                    ? "No audio"
+                    : !canPlay
+                      ? "Text only"
+                      : "Play";
+              return (
+                <button
+                  type="button"
+                  disabled={!canPlay}
+                  aria-label={isPlaying ? "Pause narration" : playLabel}
+                  onClick={() => {
+                    if (!canPlay) return;
+                    setIsPlaying((v) => !v);
+                  }}
+                  className={`flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] active:scale-95 transition disabled:opacity-45 ${
+                    isPlaying ? "bg-[#E0B93D]" : "hover:bg-white/15"
+                  }`}
+                >
+                  {isPlaying ? (
+                    <Pause className="w-[26px] h-[26px]" strokeWidth={2.5} />
+                  ) : (
+                    <Play className="w-[26px] h-[26px] fill-current" strokeWidth={2.2} />
+                  )}
+                  <span className="text-[11px] leading-[1.2] font-black">{playLabel}</span>
+                </button>
+              );
+            })()}
+
+            <button
+              type="button"
+              onClick={() => setLessonsOpen((v) => !v)}
+              className={`flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] active:scale-95 transition ${
+                lessonsOpen ? "bg-[#E0B93D]" : "hover:bg-white/15"
+              }`}
+            >
+              <List className="w-[26px] h-[26px]" strokeWidth={2.5} />
+              <span className="text-[11px] leading-[1.2] font-black">Lessons</span>
+            </button>
+
+            {isLastSlide && examHref ? (
+              <Link
+                href={examHref}
+                className="flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] hover:bg-white/15 active:scale-95 transition"
+              >
+                <Award className="w-[26px] h-[26px]" strokeWidth={2.5} />
+                <span className="text-[11px] leading-[1.2] font-black">Exam</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled={isLastSlide}
+                onClick={goNext}
+                className="flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] hover:bg-white/15 active:scale-95 transition disabled:opacity-40"
+              >
+                <ChevronRight className="w-[26px] h-[26px]" strokeWidth={2.5} />
+                <span className="text-[11px] leading-[1.2] font-black">Next</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </nav>
+      </div>
+
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 rounded-full bg-[#111111] text-white border border-[#C9A227]/50 px-4 py-2 text-xs font-semibold shadow-2xl">
+          {toastMessage}
+        </div>
+      )}
+
+      {/* Share & Offline Modal */}
+      {shareModalOpen && (
+        <ShareOfflineModal
+          course={course}
+          visibility={visibility}
+          isOwner={isOwner}
+          isTrailerMode={isTrailerMode}
+          onToggleTrailerPreview={(enable) => {
+            setIsTrailerMode(enable);
+            if (enable && currentStageNumber > 4) navigateToSlide(1, 0);
+          }}
+          onOpenPublish={onOpenPublish}
+          onSaveOffline={onSaveOffline}
+          onClose={() => setShareModalOpen(false)}
+        />
+      )}
+    </div>
+  );
+};

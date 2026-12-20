@@ -135,7 +135,7 @@ test("luxury: priced by the trip plus hours of hire, offered only where a car is
   assert.equal((await call("POST", "/car/bookings", "cust", { categoryId: sedan, scheduledFor: later, note: "Red carpet arrival", ...trip })).status, 201, "a Luxury car can be booked for a set time");
 });
 
-test("ambulance: now only, straight to the nearest, and points to the emergency number when none is near", async () => {
+test("ambulance: now only, crew acceptance, private notes and safe request replay", async () => {
   const { client, call, json, driverOnline } = await setup();
   const ambulance = "peebee-ambulance-basic";
   await setCarSettings({ ...BASE_SETTINGS, emergencyNumber: "112" });
@@ -153,15 +153,29 @@ test("ambulance: now only, straight to the nearest, and points to the emergency 
   assert.equal(Number((await json(await call("GET", "/car/config", "cust"))).categories.find((c: any) => c.id === ambulance).has_vehicles), 1);
   // Even with on-demand taxi booking switched off, an ambulance can still be requested.
   await setCarSettings({ ...BASE_SETTINGS, onDemandEnabled: false });
-  const res = await call("POST", "/car/bookings", "cust", { categoryId: ambulance, note: "Chest pain, conscious", ...trip });
+  const note = "Fictional pickup instructions for the assigned crew";
+  const input = { categoryId: ambulance, note, ...trip, ambulanceRequestId: "a03071a9-2eec-4388-b6d0-ac3a7ee02481" };
+  const res = await call("POST", "/car/bookings", "cust", input);
   assert.equal(res.status, 201, JSON.stringify(await res.clone().json()));
   const order = (await json(res)).order;
-  assert.equal(order.matching_mode, "first_to_claim", "nobody waits to pick a driver in an emergency");
+  assert.equal(order.matching_mode, "first_to_claim");
+  assert.equal(order.rider_id, null, "receiving a request is not crew acceptance");
   assert.equal(order.estimated_total, (await json(await call("POST", "/car/quote", "cust", { categoryId: ambulance, ...trip }))).fare);
+  const replay = await call("POST", "/car/bookings", "cust", input);
+  assert.equal(replay.status, 200);
+  assert.equal((await json(replay)).order.id, order.id);
+  const pool = (await json(await call("GET", "/car/driver/jobs", "amb_drv"))).jobs.find((j: any) => j.id === order.id);
+  assert.ok(pool);
+  assert.equal(pool.tripNote, null, "eligible but unassigned drivers cannot see patient notes");
   const row = (await client.execute({ sql: "SELECT trip_note FROM car_bookings WHERE order_id = ?", args: [order.id] })).rows[0];
-  assert.equal(row.trip_note, "Chest pain, conscious");
+  assert.equal(row.trip_note, note);
   const title = (await client.execute({ sql: "SELECT l.title FROM lists l JOIN orders o ON o.list_id = l.id WHERE o.id = ?", args: [order.id] })).rows[0].title;
-  assert.match(String(title), /^Ambulance request/);
+  assert.equal(title, "Ambulance request");
+  await client.execute({ sql: "UPDATE orders SET rider_id=?,stage='Match' WHERE id=?", args: ["amb_drv", order.id] });
+  const assigned = (await json(await call("GET", "/car/driver/active", "amb_drv"))).active;
+  assert.equal(assigned.trip_note, note);
+  assert.equal((await json(await call("GET", "/car/driver/active", "lux_drv"))).active, null);
+
 });
 
 test("ambulance and luxury cars never count as ordinary taxis", async () => {

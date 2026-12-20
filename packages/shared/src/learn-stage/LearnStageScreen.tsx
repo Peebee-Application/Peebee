@@ -1,0 +1,383 @@
+"use client";
+
+import { Loader2 } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type {
+  AppMode,
+  CourseData,
+  LearnCourseNarrationReadiness,
+  LearnStudioCourseDetail,
+} from "../ai/providers.js";
+import { ApiError, friendlyErrorMessage } from "../api-client.js";
+import type { learnStudioMethods } from "../learn-studio-client.js";
+import { PeebeeStagePlayer } from "./PeebeeStagePlayer.js";
+import { SharedPublishModal } from "./SharedPublishModal.js";
+import { GoDeeperPanel } from "./GoDeeperPanel.js";
+import { CourseCommunityPanels } from "./CourseCommunityPanels.js";
+import { buildCoursePatchFromStageData, courseDetailToStageData } from "./courseAdapter.js";
+
+type LearnStudioApi = ReturnType<typeof learnStudioMethods>;
+
+type BlockedNarrationState = {
+  title: string;
+  isOwner: boolean;
+  narration: LearnCourseNarrationReadiness;
+};
+
+export function LearnStageScreen({
+  api,
+  courseId,
+  initialMode = "learner",
+  initialTrailerMode = false,
+  backHref = "/learn",
+  examHref,
+  shareBasePath = "/learn/play",
+}: {
+  api: LearnStudioApi;
+  courseId: string;
+  initialMode?: AppMode;
+  initialTrailerMode?: boolean;
+  backHref?: string;
+  examHref?: string;
+  shareBasePath?: string;
+}) {
+  const [course, setCourse] = useState<LearnStudioCourseDetail | null>(null);
+  const [blocked, setBlocked] = useState<BlockedNarrationState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [communityOpen, setCommunityOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(
+    async (silent = false) => {
+      if (!courseId) return;
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const res = await api.learnStudioCourseDetail(courseId);
+        setCourse(res.course);
+        setBlocked(null);
+        setError(null);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409 && err.code === "narration_incomplete") {
+          const details = err.details ?? {};
+          const narration = details.narration as LearnCourseNarrationReadiness | undefined;
+          if (narration) {
+            setCourse(null);
+            setBlocked({
+              title: typeof details.title === "string" && details.title ? details.title : "AI Course",
+              isOwner: Boolean(details.isOwner),
+              narration,
+            });
+            setError(null);
+            return;
+          }
+        }
+        if (!silent) setError(friendlyErrorMessage(err));
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [api, courseId],
+  );
+
+  useEffect(() => {
+    void load(false);
+  }, [load]);
+
+  // Auto-poll while blocked on ON gate (until ready) OR while opened with OFF gate and narration still rendering
+  useEffect(() => {
+    const blockedStillWorking =
+      Boolean(blocked) &&
+      blocked?.narration.phase !== "needs_attention" &&
+      blocked?.narration.phase !== "setup_pending" &&
+      !blocked?.narration.canOpenCourse;
+    const openStillRendering =
+      Boolean(course?.narration) &&
+      (course?.narration?.status === "pending" || course?.narration?.status === "rendering");
+
+    if (!blockedStillWorking && !openStillRendering) return;
+    const timer = window.setInterval(() => {
+      void load(true);
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [blocked, course, load]);
+
+  const stageData = useMemo<CourseData | null>(
+    () => (course ? courseDetailToStageData(course, (u) => api.learnStudioMediaUrl(u)) : null),
+    [api, course],
+  );
+
+  const handleEnrollFree = async () => {
+    if (!course) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.learnStudioEnroll(course.id);
+      await load(false);
+    } catch (err) {
+      setError(friendlyErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveStage = async (updatedStage: CourseData) => {
+    if (!course) return;
+    const patch = buildCoursePatchFromStageData(course, updatedStage);
+    const res = await api.learnStudioUpdateCourse(course.id, patch);
+    setCourse(res.course);
+  };
+
+  const handleRetryNarration = async (lessonId?: string) => {
+    if (retrying) return;
+    setRetrying(true);
+    setError(null);
+    try {
+      const res = await api.learnStudioRetryNarration(courseId, { lessonId, wait: false });
+      if (blocked && res.narration) {
+        setBlocked((prev) => (prev ? { ...prev, narration: res.narration } : prev));
+      }
+      await load(true);
+    } catch (err) {
+      setError(friendlyErrorMessage(err));
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-dvh bg-[#0B0A08] text-[#F7F5EE] flex items-center justify-center p-6 text-sm font-semibold">
+        Loading Peebee Stage…
+      </div>
+    );
+  }
+
+  if (blocked) {
+    const n = blocked.narration;
+    const failedLessons = (n.lessons ?? []).filter((l) => l.required && l.status === "failed");
+    const isStopped = n.phase === "needs_attention" || n.phase === "setup_pending";
+    const heading =
+      n.phase === "setup_pending"
+        ? "Narration setup pending"
+        : n.phase === "creating_course"
+          ? "Creating course…"
+          : n.phase === "needs_attention"
+            ? "Narration needs attention"
+            : n.totalLessons > 0
+              ? `Preparing narration (${n.readyLessons} of ${n.totalLessons} lessons)`
+              : "Preparing narration…";
+    const pct =
+      n.phase === "creating_course"
+        ? 25
+        : n.phase === "setup_pending"
+          ? n.totalLessons > 0
+            ? Math.round((n.readyLessons / n.totalLessons) * 100)
+            : 0
+          : n.totalLessons > 0
+            ? Math.max(15, Math.round((n.readyLessons / n.totalLessons) * 100))
+            : 40;
+
+    return (
+      <div className="min-h-dvh p-6 max-w-xl mx-auto flex items-center">
+        <section
+          aria-live="polite"
+          className="w-full rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] space-y-4 p-6 shadow-xl"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold/15 text-gold">
+              <Loader2 className={`h-5 w-5 ${isStopped ? "" : "animate-spin"}`} aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-wider text-gold">{blocked.title}</p>
+              <h1 className="text-lg font-black text-ink">{heading}</h1>
+            </div>
+          </div>
+
+          <p className="text-sm text-ink-500">
+            {n.phase === "setup_pending"
+              ? n.setupMessage ||
+                "Narration setup is pending. Complete lesson audio cannot be verified until setup finishes."
+              : n.phase === "needs_attention"
+                ? `${n.failedLessons} of ${n.totalLessons} narrated lessons could not be prepared yet. Completed recordings are preserved.`
+                : "Complete lesson narration is required before opening this course. It will open automatically as soon as every recording is verified."}
+          </p>
+
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]">
+            <div className="h-full rounded-full bg-gold transition-all duration-500" style={{ width: `${pct}%` }} />
+          </div>
+
+          {error && (
+            <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-600">
+              {error}
+            </div>
+          )}
+
+          {failedLessons.length > 0 && (
+            <ul className="space-y-2 rounded-2xl bg-[rgb(var(--surface-muted))] p-3.5 text-xs">
+              {failedLessons.map((les) => (
+                <li key={les.lessonId} className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-bold text-ink truncate">{les.title}</p>
+                    {les.error && <p className="text-ink-500 truncate">{les.error}</p>}
+                  </div>
+                  {blocked.isOwner && (
+                    <button
+                      type="button"
+                      disabled={retrying}
+                      onClick={() => void handleRetryNarration(les.lessonId)}
+                      className="shrink-0 rounded-xl border border-gold bg-gold/15 px-3 py-1.5 font-bold text-ink disabled:opacity-50"
+                    >
+                      Retry lesson
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            {blocked.isOwner && n.phase === "needs_attention" && (
+              <button
+                type="button"
+                disabled={retrying}
+                onClick={() => void handleRetryNarration()}
+                className="inline-flex min-h-11 items-center rounded-xl bg-gold px-4 text-sm font-extrabold text-ink-gold disabled:opacity-50"
+              >
+                {retrying ? "Retrying missing audio…" : "Retry missing audio"}
+              </button>
+            )}
+            <Link
+              href={backHref}
+              className="inline-flex min-h-11 items-center rounded-xl border border-[var(--border-faint)] px-4 text-sm font-bold text-ink"
+            >
+              Back to Peebee Learn
+            </Link>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (!course || !stageData) {
+    return (
+      <div className="min-h-dvh p-6 max-w-xl mx-auto flex flex-col justify-center gap-4">
+        <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-600">
+          {error || "Course could not be loaded."}
+        </div>
+        <Link href={backHref} className="inline-flex min-h-11 w-fit items-center rounded-xl bg-gold px-4 text-sm font-bold text-ink-gold">
+          Back to Peebee Learn
+        </Link>
+      </div>
+    );
+  }
+
+  if (!course.hasAccess) {
+    return (
+      <div className="min-h-dvh p-6 max-w-xl mx-auto flex items-center">
+        <section className="w-full rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] space-y-4 p-6 shadow-xl">
+          <h1 className="text-2xl font-black text-ink">{course.title}</h1>
+          <p className="text-sm text-ink-500">{course.description}</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleEnrollFree()}
+              className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-gold px-5 font-extrabold text-ink-gold"
+            >
+              {busy ? "Enrolling…" : "Enroll for free & start"}
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-40">
+      <PeebeeStagePlayer
+        key={course.id}
+        api={api}
+        initialCourse={stageData}
+        language={course.language}
+        visibility={course.visibility}
+        isOwner={course.isOwner}
+        initialMode={initialMode}
+        initialTrailerMode={initialTrailerMode}
+        backHref={backHref}
+        examHref={examHref}
+        onSaveCourse={course.isOwner ? handleSaveStage : undefined}
+        onOpenPublish={course.isOwner ? () => setPublishOpen(true) : undefined}
+        onRetryLessonNarration={course.isOwner ? (lessonId) => handleRetryNarration(lessonId) : undefined}
+      />
+
+      <button
+        type="button"
+        onClick={() => setCommunityOpen(true)}
+        className="fixed bottom-20 right-4 z-50 rounded-full bg-gold px-4 py-2.5 text-xs font-black text-ink-gold shadow-lg"
+      >
+        {(course.originMode ?? "explorer") === "explorer" ? "Go deeper & Feedback" : "Task, Q&A & Feedback"}
+      </button>
+
+      {communityOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Course community, feedback, and next steps"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"
+        >
+          <div className="max-h-[88dvh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-3xl bg-[rgb(var(--surface-base))] p-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-black text-ink">{course.title}</h2>
+              <button
+                type="button"
+                onClick={() => setCommunityOpen(false)}
+                className="rounded-full bg-[rgb(var(--surface-muted))] px-3 py-1 text-xs font-bold text-ink"
+              >
+                Close
+              </button>
+            </div>
+            {(course.originMode ?? "explorer") === "explorer" && (
+              <GoDeeperPanel
+                courseId={course.id}
+                apiBase={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1/learn`}
+              />
+            )}
+            <CourseCommunityPanels
+              courseId={course.id}
+              practicalTask={course.practicalTask ?? null}
+              hasAccess={course.hasAccess}
+              apiBase={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1/learn`}
+              getAuthHeaders={() => {
+                const token =
+                  typeof window !== "undefined"
+                    ? localStorage.getItem("peebee_learn_token") || localStorage.getItem("peebee_token")
+                    : null;
+                const hdrs: Record<string, string> = {};
+                if (token) hdrs.Authorization = `Bearer ${token}`;
+                return hdrs;
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {publishOpen && (
+        <SharedPublishModal
+          api={api}
+          course={course}
+          platformFeePct={course.platformFeePct}
+          shareBasePath={shareBasePath}
+          onClose={() => setPublishOpen(false)}
+          onSaved={(updated) => setCourse(updated)}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,4 +1,7 @@
 @import "../../../packages/shared/filter-bar.css";
+@import "../../../packages/shared/select.css";
+@import "../../../packages/shared/date-time-picker.css";
+@import "../../../packages/shared/controls.css";
 
 @tailwind base;
 @tailwind components;
@@ -44,11 +47,11 @@ h1, h2, h3 { font-family: var(--font-page-title), Roboto, system-ui, sans-serif;
 :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible { outline: none; box-shadow: var(--pv-focus); }
 
 /* Single fill, edge to edge (AGENTS.md UI rules). Compound fields put .field-box on the wrapper. */
-input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"])), textarea, select { background: rgb(var(--surface-input)); border: 0; border-radius: 999px; padding: 13px 18px; width: 100%; }
-textarea { border-radius: 18px; }
-.field-box { background: rgb(var(--surface-input)); border-radius: 999px; }
-.field-box :is(input, textarea, select) { background: transparent; border-radius: 0; padding-inline: 0; }
-.field-box:focus-within { box-shadow: var(--pv-focus); }
+input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"])), textarea, select { background: rgb(var(--surface-input)); border: 1px solid var(--border-faint); border-radius: var(--radius-md, 16px); padding: 12px 14px; width: 100%; transition: border-color .16s ease, box-shadow .16s ease; }
+textarea { border-radius: var(--radius-md, 16px); }
+.field-box { background: rgb(var(--surface-input)); border: 1px solid var(--border-faint); border-radius: var(--radius-md, 16px); }
+.field-box :is(input, textarea, select) { background: transparent; border: 0; border-radius: 0; padding-inline: 0; }
+.field-box:focus-within { border-color: rgb(var(--color-gold)); box-shadow: 0 0 0 3px rgb(var(--color-gold) / .18); }
 .field-box :is(input, textarea, select):focus-visible { box-shadow: none; }
 
 /* Creator Studio inside the provider shell */

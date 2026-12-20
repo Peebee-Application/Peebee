@@ -1,7 +1,9 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { useEffect, useState } from "react";
-import { DEFAULT_HOME_TEMPLATES, HOME_SHORTCUTS, HOME_TEMPLATES, HOME_TEMPLATE_LIMITS, resolveHomeTemplates, type HomeShortcutId, type HomeTemplateId, type HomeTemplatesSettings } from "@peebee/shared";
+import { CityCoverage } from "./CityCoverage";
+import { validHomeCities, DEFAULT_HOME_TEMPLATES, HOME_SHORTCUTS, HOME_TEMPLATES, HOME_TEMPLATE_LIMITS, resolveHomeTemplates, type HomeShortcutId, type HomeTemplateId, type HomeTemplatesSettings } from "@peebee/shared";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
 import { Switch } from "../../../components/ui/Switch";
 import { api, errorMessage } from "../../../lib/api";
@@ -55,6 +57,7 @@ export default function HomeTemplatesPage() {
   }
   async function save(event: React.FormEvent) {
     event.preventDefault(); if (!config) return;
+    if (!validHomeCities(config.cities)) { setError("Check Cities & coverage for duplicate names or invalid coordinates and radii."); return; }
     if (config.maxIntervalSeconds < config.minIntervalSeconds) { setError("The maximum switch interval must be at least the minimum."); return; }
     setBusy(true); setError(null); setSaved(false);
     try { const { settings } = await api.adminUpdateSettings({ homeTemplates: config }); setConfig(resolveHomeTemplates(settings.homeTemplates)); setSaved(true); }
@@ -66,6 +69,7 @@ export default function HomeTemplatesPage() {
     {!config ? <div role="alert" className="home-card space-y-3"><p>{error || "Home settings could not be loaded."}</p><button type="button" className="admin-btn-gold min-h-11 px-4" onClick={() => { setLoading(true); setError(null); void load(); }}>Try again</button></div> :
       <form onSubmit={save} className="space-y-5">
         <fieldset disabled={busy} className="space-y-5 disabled:opacity-70">
+          <CityCoverage cities={config.cities ?? []} onChange={cities => change({cities})} />
           <section className="home-card space-y-4">
             <h2 className="font-bold">Personalized customer home</h2>
             <p className="text-sm text-ink-500">The approved layout uses one timely suggestion and a stable service menu. Turning it off preserves the rotating templates below. Suggestions use completed activity and customer-chosen interests, never inferred gender, age or religion. Changes are recorded in the settings activity log.</p>
@@ -123,7 +127,7 @@ export default function HomeTemplatesPage() {
               <legend className="text-sm font-semibold">Explore animated lines</legend>
               <p className="text-xs text-ink-500">Lines play in this order for enabled modules. The module also selects the photograph.</p>
               {config.exploreLines.map((entry, index) => <div key={index} className="flex flex-wrap items-end gap-2">
-                <label className="text-xs font-semibold">Module<select className={field} value={entry.module} onChange={(e) => change({ exploreLines: config.exploreLines.map((line, i) => i === index ? { ...line, module: e.target.value as typeof entry.module } : line) })}>{["ride", "eat", "buy", "work", "learn"].map((module) => <option key={module} value={module}>{module}</option>)}</select></label>
+                <label className="text-xs font-semibold">Module<Select sizing="stretch" className={field} value={entry.module} onValueChange={(__val) => change({ exploreLines: config.exploreLines.map((line, i) => i === index ? { ...line, module: __val as typeof entry.module } : line) })}>{["ride", "eat", "buy", "work", "learn"].map((module) => <option key={module} value={module}>{module}</option>)}</Select></label>
                 <label className="min-w-[180px] flex-1 text-xs font-semibold">Line {index + 1}<input required maxLength={120} className={field} value={entry.text} onChange={(e) => change({ exploreLines: config.exploreLines.map((line, i) => i === index ? { ...line, text: e.target.value } : line) })} /></label>
                 <button type="button" className="min-h-11 px-3 text-sm font-semibold" disabled={config.exploreLines.length === 1} onClick={() => change({ exploreLines: config.exploreLines.filter((_, i) => i !== index) })}>Remove line {index + 1}</button>
               </div>)}

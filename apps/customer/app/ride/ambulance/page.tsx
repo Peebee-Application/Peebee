@@ -2,7 +2,7 @@ import { StandaloneRideBooking } from "../../../components/StandaloneBooking";
 
 export const metadata = {
   title: "Ambulance | Peebee",
-  description: "Request an ambulance. The nearest free one is sent straight away.",
+  description: "Request transport and check whether a crew has accepted.",
 };
 
 export default function AmbulancePage() {

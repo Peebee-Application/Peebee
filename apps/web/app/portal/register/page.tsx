@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { CheckCircle2, Globe, LocateFixed, Smartphone, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -168,9 +169,9 @@ export default function RegisterPage() {
           <Field label="Registered legal name"><input required value={biz.legalName} onChange={(e) => setBiz({ ...biz, legalName: e.target.value })} className="w-full rounded-xl p-3" /></Field>
           <Field label="Trading name customers know" hint="Shown to customers"><input required value={biz.displayName} onChange={(e) => setBiz({ ...biz, displayName: e.target.value })} className="w-full rounded-xl p-3" /></Field>
           <Field label="Business category">
-            <select required value={biz.categoryId} onChange={(e) => setBiz({ ...biz, categoryId: e.target.value })} className="w-full rounded-xl p-3">
+            <Select sizing="stretch" required value={biz.categoryId} onValueChange={(__val) => setBiz({ ...biz, categoryId: __val })} className="w-full rounded-xl p-3">
               {config?.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            </Select>
           </Field>
           <Field label="First outlet name" hint="Your shop or branch, e.g. Main shop"><input required value={biz.outletName} onChange={(e) => setBiz({ ...biz, outletName: e.target.value })} className="w-full rounded-xl p-3" /></Field>
           <Field label="Business phone"><input inputMode="tel" value={biz.phone} onChange={(e) => setBiz({ ...biz, phone: e.target.value })} className="w-full rounded-xl p-3" /></Field>
@@ -216,9 +217,9 @@ export default function RegisterPage() {
               {nameCheck?.ok && features.webStore && <p className="text-xs font-bold text-ink">Your web address will look like {nameCheck.addressPreview}</p>}
               {nameCheck && !nameCheck.ok && <p role="alert" className="text-xs font-bold text-red-700 dark:text-red-300">{nameCheck.message}</p>}
               <Field label="What does it sell?">
-                <select value={store.category} onChange={(e) => setStore({ ...store, category: e.target.value })} className="w-full rounded-xl p-3">
+                <Select sizing="stretch" value={store.category} onValueChange={(__val) => setStore({ ...store, category: __val })} className="w-full rounded-xl p-3">
                   {config?.storeCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                </Select>
               </Field>
               <Field label="Short description (optional)"><textarea rows={3} maxLength={500} value={store.description} onChange={(e) => setStore({ ...store, description: e.target.value })} className="w-full rounded-xl p-3" /></Field>
             </div>

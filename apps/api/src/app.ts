@@ -1,3 +1,4 @@
+import {spacesRoutes} from "./spaces/routes.js";
 import { identityRoutes } from "./identity/routes.js";
 import {securityRoutes} from "./security/routes.js";
 import { providerWorkspaceRoutes } from "./providers/routes.js";
@@ -61,6 +62,9 @@ import { sellerOrderRoutes } from "./restaurants/seller-orders.js";
 import { riderRoutes } from "./riders/routes.js";
 import { supportChatRoutes } from "./support-chat/routes.js";
 import { aiFeatureRoutes } from "./ai/routes.js";
+import { learningAiAdminRoutes } from "./learn-studio/learning-ai-routes.js";
+import { peebeeCourseStudioAdminRoutes } from "./learn-studio/peebee-studio-routes.js";
+import { adminProfessionalStudioRoutes } from "./learn-studio/professional-routes.js";
 import { settingsRoutes } from "./settings/routes.js";
 import { publicMapsRoutes } from "./maps/public-routes.js";
 import { homeRoutes } from "./home/routes.js";
@@ -72,6 +76,7 @@ import { publicStaleMiddleware } from "./lib/stale-public.js";
 import { speechRoutes } from "./speech/routes.js";
 import { stageAdminRoutes, stageRoutes } from "./stages/routes.js";
 import { userRoutes } from "./users/routes.js";
+import { accountDeletionRoutes } from "./users/account-deletion.js";
 import { verifyRoutes } from "./verify/routes.js";
 import { voiceRoutes } from "./voice/routes.js";
 import { walletAccountRoutes } from "./wallet/accounts-routes.js";
@@ -93,10 +98,13 @@ import { channelsRoutes } from "./channels/routes.js";
 import { creatorRoutes } from "./channels/creator-routes.js";
 import { liveRoutes } from "./channels/live-routes.js";
 import { causesRoutes } from "./channels/causes-routes.js";
+import { clarionUpdatesRoutes } from "./channels/clarion-updates-routes.js";
+import { clarionEngagementRoutes } from "./channels/clarion-engagement.js";
 import { mediaRoutes } from "./channels/media.js";
 import { channelsAdminRoutes } from "./channels/admin-routes.js";
 import { guestRoutes } from "./guest/routes.js";
 import { servicesPlatformRoutes } from "./services-platform/routes.js";
+import { stayRoutes } from "./stay/routes.js";
 import { phoneProofRoutes } from "./public/phone-proof-routes.js";
 import { merchantPortalRoutes } from "./merchant-portal/routes.js";
 import { workRoutes } from "./work/routes.js";
@@ -106,6 +114,7 @@ import { pharmacyRoutes } from "./pharmacy/routes.js";
 import { educationAdminRoutes } from "./education/admin.js";
 import { tvRoutes } from "./education/classroom.js";
 import { educationRoutes } from "./education/routes.js";
+import { learnStudioRoutes } from "./learn-studio/routes.js";
 
 /** Hono app shared by the Node entry (local dev) and the Cloudflare Worker entry. */
 const app = new Hono();
@@ -121,6 +130,7 @@ const devOrigins = [
   "http://localhost:3007", // sales onboarding
   "http://localhost:3008", // apps/gas dev server
   "http://localhost:3009", // apps/work dev server
+  "http://localhost:3011", // apps/learn dev server
 ];
 
 const defaultOrigins = [
@@ -380,8 +390,12 @@ app.route("/v1", channelsRoutes);
 app.route("/v1", creatorRoutes);
 app.route("/v1", liveRoutes);
 app.route("/v1", causesRoutes);
+app.route("/v1", clarionUpdatesRoutes);
+app.route("/v1", clarionEngagementRoutes);
 app.route("/v1", channelsAdminRoutes);
 app.route("/v1/services-platform", servicesPlatformRoutes);
+app.route("/v1/spaces", spacesRoutes);
+app.route("/v1/stay", stayRoutes);
 app.route("/v1", phoneProofRoutes);
 app.route("/v1", merchantPortalRoutes);
 app.route("/v1/work", workRoutes);
@@ -392,6 +406,14 @@ app.route("/v1/pharmacy", pharmacyRoutes);
 app.route("/v1/education", educationRoutes);
 app.route("/v1", educationAdminRoutes);
 app.route("/v1/tv", tvRoutes);
+app.route("/v1/learn", learnStudioRoutes);
+app.use("/api/learn/*", practiceScope);
+app.use("/api/learn/*", providerWorkspaceScope);
+app.use("/api/learn/*", async (_c, next) => {
+  await applyRounding().catch(() => undefined);
+  await next();
+});
+app.route("/api/learn", learnStudioRoutes);
 // Payment webhooks (Yo!, Flutterwave) authenticate via provider secrets, and
 // POST /v1/practice/session works signed-out; all other routes in both routers
 // apply requireAuth/adminGuard explicitly. Mount before orderRoutes' catch-all.
@@ -415,10 +437,14 @@ app.route("/v1", customerRestaurantRoutes);
 app.route("/v1", nearbyFoodRoutes);
 app.route("/v1", restaurantChatRoutes);
 app.route("/v1", userRoutes);
+app.route("/v1", accountDeletionRoutes);
 app.route("/v1", locationRoutes);
 app.route("/v1", passengerRoutes);
 app.route("/v1", aiKeyRoutes);
 app.route("/v1", aiFeatureRoutes);
+app.route("/v1", learningAiAdminRoutes);
+app.route("/v1", peebeeCourseStudioAdminRoutes);
+app.route("/v1/admin/learn-studio", adminProfessionalStudioRoutes);
 app.route("/v1", appUpdatesAdminRoutes);
 app.route("/v1", emailKeyRoutes);
 app.route("/v1", mobileNumberRoutes);

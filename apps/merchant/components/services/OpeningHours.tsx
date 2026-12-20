@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker, TimePicker } from "@peebee/shared/date-time-picker";
 import { useCallback, useEffect, useState } from "react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "https://api.peebee.online";
@@ -66,9 +67,9 @@ export function OpeningHours({ token }: { token: string | null }) {
             </div>
             {hours.map((h, i) => h.weekday !== weekday ? null : (
               <div key={i} className="mt-2 flex items-center gap-2 text-xs">
-                <div className="field-box rounded-xl"><input type="time" value={h.open_time} onChange={(e) => update(i, { open_time: e.target.value })} className="p-2 text-xs text-ink outline-none" /></div>
+                <div className="field-box rounded-xl"><TimePicker value={h.open_time} onValueChange={(__val) => update(i, { open_time: __val })} className="p-2 text-xs text-ink outline-none" /></div>
                 <span className="text-ink-400">to</span>
-                <div className="field-box rounded-xl"><input type="time" value={h.close_time} onChange={(e) => update(i, { close_time: e.target.value })} className="p-2 text-xs text-ink outline-none" /></div>
+                <div className="field-box rounded-xl"><TimePicker value={h.close_time} onValueChange={(__val) => update(i, { close_time: __val })} className="p-2 text-xs text-ink outline-none" /></div>
                 <button type="button" onClick={() => setHours((l) => l.filter((_, j) => j !== i))} className="font-bold text-red-600">Remove</button>
               </div>
             ))}
@@ -80,7 +81,7 @@ export function OpeningHours({ token }: { token: string | null }) {
       <div className="space-y-2 border-t border-ink/10 pt-4">
         <h3 className="text-sm font-black text-ink">Days off</h3>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <div className="field-box rounded-xl"><input type="date" value={offDate} onChange={(e) => setOffDate(e.target.value)} className="p-2 text-xs text-ink outline-none" /></div>
+          <div className="field-box rounded-xl"><DatePicker value={offDate} onValueChange={(__val) => setOffDate(__val)} className="p-2 text-xs text-ink outline-none" /></div>
           <div className="field-box rounded-xl"><input type="text" placeholder="Reason (optional)" value={offReason} onChange={(e) => setOffReason(e.target.value)} className="p-2 text-xs text-ink outline-none" /></div>
           <button type="button" onClick={addOff} className="rounded-xl bg-ink px-4 py-2 font-bold text-cream">Add day off</button>
         </div>

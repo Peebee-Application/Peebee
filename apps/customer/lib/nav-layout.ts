@@ -9,5 +9,4 @@ export const SPACE_PAGES = [
   { id: "homes", label: "Homes", description: "Find a place to call home." },
   { id: "offices", label: "Offices", description: "Find room for your business to grow." },
   { id: "storage", label: "Storage", description: "Find space for the things that matter." },
-  { id: "for-sale", label: "For Sale", description: "Explore property for your next chapter." },
 ] as const;

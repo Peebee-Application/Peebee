@@ -41,15 +41,18 @@ function session(): Storage | null {
   }
 }
 
-export function saveLaundryBookingDraft(draft: LaundryBookingDraft): void {
+export function saveLaundryBookingDraft(draft: LaundryBookingDraft, scope: string | null): void {
+  if (!scope) return;
   try {
-    session()?.setItem(DRAFT_KEY, JSON.stringify(draft));
+    session()?.setItem(`${DRAFT_KEY}:${scope}`, JSON.stringify(draft));
+    session()?.removeItem(DRAFT_KEY);
   } catch { /* private mode: the booking still works on one screen */ }
 }
 
-export function readLaundryBookingDraft(): LaundryBookingDraft | null {
+export function readLaundryBookingDraft(scope: string | null): LaundryBookingDraft | null {
+  if (!scope) return null;
   try {
-    const raw = session()?.getItem(DRAFT_KEY);
+    const raw = session()?.getItem(`${DRAFT_KEY}:${scope}`);
     if (!raw) return null;
     const d = JSON.parse(raw) as Partial<LaundryBookingDraft>;
     if (!d || typeof d !== "object") return null;
@@ -59,8 +62,9 @@ export function readLaundryBookingDraft(): LaundryBookingDraft | null {
   }
 }
 
-export function clearLaundryBookingDraft(): void {
+export function clearLaundryBookingDraft(scope: string | null): void {
   try {
+    if (scope) session()?.removeItem(`${DRAFT_KEY}:${scope}`);
     session()?.removeItem(DRAFT_KEY);
   } catch {}
 }

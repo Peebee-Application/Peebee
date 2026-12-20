@@ -18,6 +18,7 @@ import { addToCart, useCart } from "../../../lib/cart";
 import { CartDrawer } from "../../../components/CartDrawer";
 import { ShareButton } from "../../../components/ShareButton";
 import { clearReel, navigateWithPush, productArmedFor, reelArmedFor } from "../../../lib/buy-motion";
+import { goUpFromModule } from "../../../lib/nav-up";
 import { OptionPicker } from "../../../components/buy/OptionPicker";
 import { ProductReviews } from "../../../components/buy/product/ProductReviews";
 import { StoreLogoButton } from "../../../components/buy/StoreLogoButton";
@@ -294,13 +295,13 @@ export function ProductPageClient() {
   const variantLabel = selectedVariant && product.options?.length ? Object.values(selection).filter(Boolean).join(" · ") : selectedVariant?.title;
 
   const goBack = () => {
+    // Up the hierarchy instead of the previous history entry; the return animation still plays.
     if (reelArmedFor(product.id)) {
       clearReel();
-      void navigateWithPush(router, "", "back", "reel");
+      goUpFromModule({ replace: (href) => void navigateWithPush(router, href, "back", "reel") }, window.location.pathname);
     } else if (productArmedFor(product.id)) {
-      void navigateWithPush(router, "", "back", "card");
-    } else if (window.history.length > 1) router.back();
-    else router.push(store?.id ? `/store/${store.id}` : "/stores");
+      goUpFromModule({ replace: (href) => void navigateWithPush(router, href, "back", "card") }, window.location.pathname);
+    } else goUpFromModule(router, window.location.pathname);
   };
 
   const toggleSaved = async () => {

@@ -19,6 +19,9 @@ options on in Admin → Settings → Commerce options. The code keeps working wi
 | `apps/api/src/db/migrations/0160_product_options.sql` | Product options: a third option per product, swatch colours and images for option values, and per-variant barcode and order. Until it is applied merchants can build products with up to two options and swatch colours come from named colours only |
 | `apps/api/src/db/migrations/0193_transaction_receipts.sql` | Automated transaction receipts (Admin → Settings → Transaction receipts): the once-per-status receipt log plus small updated_at indexes for the receipt sweep. Until applied, no receipt email is sent and every payment, order and subscription flow works exactly as before |
 | `apps/api/src/db/migrations/0195_website_maintenance.sql` | Website maintenance (Admin → Settings → Website maintenance): the "notify me when it's back" sign-up list for the maintenance page on peebee.online. Until applied the maintenance switch cannot be turned on and the website is unchanged |
+| `apps/api/src/db/migrations/0206_clarion_updates_milestones.sql` | Clarion updates: the Updates timeline on a call (photo, video and gallery updates with a caption per photo, announcements, meeting notes), emoji reactions on updates and gallery photos, and creator milestones (`causes.milestones_json`) shown as achievement cards. Until applied, the live cause page keeps its plain updates list and the updates endpoints answer 503 |
+| `apps/api/src/db/migrations/0210_learn_explorer_and_provider_studio.sql` | Peebee Learn Explorer vs Professional Provider/Admin Studio: `origin_mode`, `generation_profile`, `destination_school_id`, `teaching_brief_json`, `blueprint_json`, `about_json`, `review_status`, immutable `live_snapshot_json`, `learn_course_revisions`, `learn_provider_studio_subscriptions`, `learn_ai_credit_balances`/`ledger`, `learn_practical_tasks`/`submissions`, `learn_course_shares`, `learn_professional_jobs`, extended assessment types, and media rights/removal columns. Additive and non-colliding with in-flight `0208`/`0209`. |
+| `apps/api/src/db/migrations/0211_learn_community_safeguards_and_outcomes.sql` | Peebee Learn Community & Outcomes: `learn_private_feedback` (separate from public `learn_course_ratings`), verified buyer & moderation columns, `learn_qa_questions`/`answers`, `learn_problem_reports`, `learn_course_notifications`, `learn_course_chat_messages`/`mutes`/`blocks`/`reports` (with minor safeguards), and privacy-safe `learn_outcome_events`. |
 
 After applying 0149, mark the hand-made test accounts (check the list first, then run it):
 
@@ -63,9 +66,39 @@ UPDATE users SET is_demo = 1 WHERE name LIKE 'LIVETEST %';
 | `apps/api/src/db/migrations/0186_hire_cv.sql` | Hire/Talent CV profile sections |
 | `apps/api/src/db/migrations/0187_work_domain_depth_and_boosts.sql` | Work module enrichment: job boosts, urgent bonuses, callout guarantee, completion reports, itemised quote breakdowns, pre-booking quote Q&A, on-site v2 scope revisions, provider saved jobs, periodic care reminders, and new Ugandan Clean & Fix catalogue rows |
 | `apps/api/src/db/migrations/0188_work_provider_onboarding_zones_verification.sql` | Structured Work provider onboarding & settings: primary field, working zones, service radius, base area, experience years, ID/trade verification fields, and admin-controlled individual category limit (`work_individual_max_categories`) |
+| `apps/api/src/db/migrations/0207_learn_ai_studio.sql` | Peebee Learn AI Course Studio & Marketplace: isolated `learn_*` tables for AI-generated courses, modules, lessons, assessments, quizzes, certificates, creator wallets, transactions, payouts, ratings, and cached media assets. Until applied, Learn Studio endpoints return `503 migration_pending` |
+| `apps/api/src/db/migrations/0208_peebee_course_studio.sql` | Permanent Peebee Course Studio in Peebee Admin: adds `is_peebee_authored`, `school_id`, and internal staff audit columns on `learn_courses`, marks `is_peebee_school` on `edu_schools`, backfills `seed-%` courses as Peebee-authored (`Course by Peebee`), and creates `learn_studio_batches` + `learn_studio_batch_items` |
+| `apps/api/src/db/migrations/0209_peebee_course_studio_jobs.sql` | Peebee Course Studio recurring scheduled generation jobs: creates `learn_studio_scheduled_jobs`, `learn_studio_scheduled_topics`, and `learn_studio_scheduled_runs` with timezone schedules (default `Africa/Kampala`), overlap lease, daily run caps, and topic exhaustion state |
+| `apps/api/src/db/migrations/0213_clarion_open_kyc.sql` | Full withdrawal verification for Clarion & creator payouts: adds `account_type` (`individual`/`company`), `phone_number`, `proof_of_address_key`, `company_name`, `company_reg_number`, and `company_doc_key` to `creator_kyc` |
 
 Each file is safe to read before running: they only add tables, columns and indexes. Run them one at a time and check
 the Admin → Commerce options page — an option whose migration is missing is shown as unavailable and cannot be chosen.
 
 Known shared numbers (`0012`, `0013`, `0042`, `0043`, `0090`, `0107`, `0132`) pre-date this list and are already
 applied; do not rename them. `src/db/migrations.test.ts` stops any new number being reused.
+
+## Learn launch checks
+
+Verify the target environment and its recorded migration history before rollout.
+The deploy does not apply either Learn migration below.
+
+- **0196, availability and enrolment:** compare `edu_schools` to
+  `0196_learn_availability_and_enrolment.sql`. Confirm both
+  `available_online` and `accepting_enrolment`. With one demo educator, verify
+  that going offline stops new live interactions, while pausing enrolment
+  separately stops new enrolments without removing existing access.
+- **0212, narrated lessons:** compare the columns in `learn_courses`,
+  `learn_lessons`, and `learn_generation_jobs`, and both narration indexes, to
+  `0212_learn_narration_readiness.sql`. A single column per table is not enough.
+  If the migration history and actual schema disagree, stop and reconcile
+  through the reviewed database workflow; do not blindly rerun the whole file.
+  With a synthetic English course, confirm that the ON setting blocks a new
+  course until its recordings are playable, the OFF setting can open text
+  while audio prepares, a failed lesson can be retried, and existing
+  published or paid access is preserved. On a test Android build, repeat a
+  lost-network download and confirm playback and resume in airplane mode.
+
+For live classroom sign-off, check Jitsi configuration and signing-key
+presence without viewing or logging key material. A demo educator and learner
+must join the same staging class and verify two-way audio/video and host
+controls. Practice Mode does not certify real classroom video.

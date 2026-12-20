@@ -1,14 +1,26 @@
 "use client";
 
 import { Select } from "@peebee/shared/select";
-import type { CarpoolTrip } from "@peebee/shared";
-import { CalendarDays, ChevronLeft, Crown, MapPin } from "lucide-react";
+import { DatePicker } from "@peebee/shared/date-time-picker";
+import { formatCarpoolDeparture, type CarpoolSeatHold, type CarpoolTrip } from "@peebee/shared";
+import { CalendarDays, Crown, MapPin } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { PlaceSearch, type FoundPlace } from "../../components/PlaceSearch";
 import { api, errorMessage } from "../../lib/api";
 import { cachedPosition } from "../../lib/places";
+import { isCustomerUiPractice } from "../../lib/practice/mode";
+
+const PRACTICE_AREAS: FoundPlace[] = [
+  { label: "Entebbe City", lat: .0612, lng: 32.4637 },
+  { label: "Kampala", lat: .3136, lng: 32.5811 },
+  { label: "Mukono", lat: .3533, lng: 32.7553 },
+  { label: "Jinja", lat: .4244, lng: 33.2042 },
+];
+const lookupPracticePlaces = (q: string) => PRACTICE_AREAS.filter((p) => p.label.toLowerCase().includes(q.trim().toLowerCase()));
+const searchKey = (place: FoundPlace | null, date: string) => place ? `${place.lat}:${place.lng}:${place.label}:${date}` : "";
 
 const ugx = (n: number) => `UGX ${Number(n).toLocaleString("en-UG")}`;
 const field = "w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold";
@@ -20,6 +32,12 @@ export default function CarpoolPage() {
   const [originNeedsSelection, setOriginNeedsSelection] = useState(false);
   const [locationStatus, setLocationStatus] = useState<"finding" | "ready" | "manual">("finding");
   const [date, setDate] = useState("");
+  const [practice, setPractice] = useState(false);
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [holds, setHolds] = useState<CarpoolSeatHold[]>([]);
+  const resultSequence = useRef(0);
+  const booking = useRef(false);
+  const resultsCurrent = Boolean(appliedSearch) && appliedSearch === searchKey(origin, date) && !originNeedsSelection && !editingOrigin;
   const [trips, setTrips] = useState<CarpoolTrip[] | null>(null);
   const [visibleTripCount, setVisibleTripCount] = useState(8);
   const [maxSeats, setMaxSeats] = useState(3);
@@ -28,24 +46,31 @@ export default function CarpoolPage() {
   const [error, setError] = useState("");
 
   const findTrips = useCallback(async (pickup: FoundPlace, departureDate = "") => {
+    const sequence = ++resultSequence.current;
     setBusy("search");
     setError("");
     try {
       const result = await api.carpoolSearch({ nearLat: pickup.lat, nearLng: pickup.lng, nearLabel: pickup.label, date: departureDate || undefined });
+      if (sequence !== resultSequence.current) return;
+      setAppliedSearch(searchKey(pickup, departureDate));
       setTrips(result.trips);
       setVisibleTripCount(8);
       setMaxSeats(result.maxSeatsPerBooking);
     } catch (err) {
-      setError(errorMessage(err));
-      setTrips(null);
+      if (sequence === resultSequence.current) { setError(errorMessage(err)); setTrips(null); }
     } finally {
-      setBusy(null);
+      if (sequence === resultSequence.current) setBusy(null);
     }
   }, []);
 
   useEffect(() => {
     let active = true;
-    const cached = cachedPosition();
+    const demo = isCustomerUiPractice();
+    setPractice(demo);
+    const refreshHolds = () => { void api.carpoolMySeats().then((data) => { if (active) setHolds(data.holds); }).catch(() => {}); };
+    refreshHolds();
+    window.addEventListener("pageshow", refreshHolds);
+    const cached = demo ? PRACTICE_AREAS[0]! : cachedPosition();
     if (cached) {
       const pickup = { label: cached.label || "Current location", lat: cached.lat, lng: cached.lng };
       setOrigin(pickup);
@@ -70,12 +95,12 @@ export default function CarpoolPage() {
       setLocationStatus("manual");
       setEditingOrigin(true);
     }
-    return () => { active = false; };
+    return () => { active = false; resultSequence.current++; window.removeEventListener("pageshow", refreshHolds); };
   }, [findTrips]);
 
   async function search(e?: React.FormEvent) {
     e?.preventDefault();
-    if (!origin) {
+    if (!origin || originNeedsSelection || booking.current) {
       setError("Choose a pickup area to see nearby trips.");
       return;
     }
@@ -85,15 +110,18 @@ export default function CarpoolPage() {
   }
 
   async function book(trip: CarpoolTrip) {
+    if (!resultsCurrent || booking.current || busy || !origin) return;
+    booking.current = true;
     const count = Math.min(seats[trip.id] ?? 1, trip.seatsLeft, maxSeats);
     setBusy(trip.id);
     setError("");
     try {
-      const { order } = await api.carpoolBook(trip.id, count);
+      const { order } = await api.carpoolBook(trip.id, count, origin.label, trip.seatPrice);
       router.push(`/orders/${order.id}/pay`);
     } catch (err) {
       setError(errorMessage(err));
       setBusy(null);
+      booking.current = false;
     }
   }
 
@@ -102,7 +130,7 @@ export default function CarpoolPage() {
   useRegisterNavPrimaryAction({
     tone: "step",
     label: busy === "search" ? "Finding trips…" : trips ? "Search again" : "Find trips",
-    disabled: !origin || originNeedsSelection || busy === "search",
+    disabled: !origin || originNeedsSelection || busy !== null,
     busy: busy === "search",
     onClick: () => void search(),
   });
@@ -111,6 +139,14 @@ export default function CarpoolPage() {
     <div className="space-y-4 px-5 pb-4 pt-6">
       <h1 className="page-title">Rideshare</h1>
 
+      {holds.map((hold) => <section key={hold.orderId} className="home-card space-y-2" aria-label="Rideshare seat hold">
+        <h2 className="font-bold text-ink">{hold.originLabel} → {hold.destLabel}</h2>
+        <p className="text-sm text-ink-500">{formatCarpoolDeparture(hold.departAt)} Kampala time · {hold.seats} seat{hold.seats === 1 ? "" : "s"} · {ugx(hold.amount)}</p>
+        <Link href={`/orders/${encodeURIComponent(hold.orderId)}/pay`} className="inline-flex min-h-11 items-center font-bold text-gold">
+          {hold.status === "payment_pending" ? "Check pending payment" : "Resume payment"}
+        </Link>
+        {hold.status === "awaiting_payment" && <Link href={`/orders/${encodeURIComponent(hold.orderId)}`} className="ml-4 inline-flex min-h-11 items-center text-sm font-semibold text-ink-500">Manage seat hold</Link>}
+      </section>)}
       <form onSubmit={search} className="home-card space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
@@ -133,20 +169,21 @@ export default function CarpoolPage() {
 
         {editingOrigin && (
           <div className="space-y-2">
-            <PlaceSearch key={origin ? `${origin.lat}:${origin.lng}` : "empty"} label="Search pickup area" value={origin} onPick={(place) => { if (place) { setOrigin(place); setOriginNeedsSelection(false); setLocationStatus("ready"); } else setOriginNeedsSelection(true); }} />
+            <PlaceSearch key={origin ? `${origin.lat}:${origin.lng}` : "empty"} label="Search pickup area" value={origin} lookup={practice ? lookupPracticePlaces : undefined} onPick={(place) => { if (place) { setOrigin(place); setOriginNeedsSelection(false); setLocationStatus("ready"); } else setOriginNeedsSelection(true); }} />
             {origin && <button type="button" onClick={() => { setOriginNeedsSelection(false); setEditingOrigin(false); }} className="text-sm font-semibold text-ink-500">Keep current area</button>}
           </div>
         )}
 
         <label className="flex items-center gap-2 text-xs font-semibold text-ink-500">
-          <CalendarDays className="h-4 w-4" /> Departure date <span className="font-normal">(optional)</span>
+          <CalendarDays className="h-4 w-4" /> Departure date (Kampala time) <span className="font-normal">(optional)</span>
         </label>
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
+        <DatePicker aria-label="Departure date" value={date} onValueChange={setDate} placeholder="Any date" className={field} />
       </form>
 
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {busy === "search" && trips === null && <p role="status" className="text-sm text-ink-500">Checking for available trips near you…</p>}
-      {trips && trips.length === 0 && (
+      {trips && !resultsCurrent && <p role="status" className="text-sm text-ink-500">Search again to book using the updated pickup or date.</p>}
+      {resultsCurrent && trips && trips.length === 0 && (
         <section className="home-card space-y-1 text-center">
           <p className="font-semibold text-ink">No available trips nearby yet</p>
           <p className="text-sm text-ink-500">Try another date or pickup area, or check back soon.</p>
@@ -165,7 +202,7 @@ export default function CarpoolPage() {
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-base font-bold text-ink">{trip.originLabel} <span className="text-gold">→</span> {trip.destLabel}</p>
-                <p className="mt-1 text-sm text-ink-500">{new Date(trip.departAt).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short" })}</p>
+                <p className="mt-1 text-sm text-ink-500">{formatCarpoolDeparture(trip.departAt)} Kampala time</p>
               </div>
               {trip.isVip && (
                 <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-gold/15 px-2.5 py-0.5 text-xs font-black text-ink-gold border border-gold/40">
@@ -185,21 +222,17 @@ export default function CarpoolPage() {
                   )}
                   <p className="truncate text-xs text-ink-500">{trip.vehicle} · {trip.seatsLeft} seat{trip.seatsLeft === 1 ? "" : "s"} left</p>
                 </div>
-                {trip.townDailyUgx && (
-                  <p className="text-[11px] text-ink-500 mt-1">
-                    Rate: UGX {trip.townDailyUgx.toLocaleString("en-UG")}/day (Town) · UGX {(trip.upcountryDailyUgx ?? Math.round(trip.townDailyUgx * 1.3)).toLocaleString("en-UG")}/day (Upcountry)
-                  </p>
-                )}
+
               </div>
               <p className="shrink-0 text-right text-sm font-bold text-ink">{ugx(trip.seatPrice)}<span className="block text-xs font-normal text-ink-500">per seat</span></p>
             </div>
             <div className="flex items-center gap-3">
-              <Select value={count} onValueChange={(value) => setSeats((current) => ({ ...current, [trip.id]: Number(value) }))} aria-label="Seats" className="rounded-xl border border-[var(--border-faint)] px-2 py-2 text-sm">
+              <Select value={count} onValueChange={(value) => setSeats((current) => ({ ...current, [trip.id]: Number(value) }))} aria-label={`Seats for ${trip.originLabel} to ${trip.destLabel}`} disabled={!resultsCurrent || busy !== null} className="rounded-xl border border-[var(--border-faint)] px-2 py-2 text-sm">
                 {Array.from({ length: Math.min(trip.seatsLeft, maxSeats) }, (_, index) => index + 1).map((number) => (
                   <option key={number} value={number}>{number} seat{number === 1 ? "" : "s"}</option>
                 ))}
               </Select>
-              <button type="button" disabled={busy === trip.id} onClick={() => book(trip)} className="min-h-11 flex-1 rounded-full bg-gold px-3 font-bold text-ink-gold disabled:opacity-60">
+              <button type="button" disabled={!resultsCurrent || busy !== null || holds.some((hold) => hold.tripId === trip.id)} onClick={() => book(trip)} className="min-h-11 flex-1 rounded-full bg-gold px-3 font-bold text-ink-gold disabled:opacity-60">
                 {busy === trip.id ? "Please wait…" : `Book · ${ugx(trip.seatPrice * count)}`}
               </button>
             </div>

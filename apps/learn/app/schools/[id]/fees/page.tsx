@@ -1,6 +1,8 @@
 "use client";
 
+import { DatePicker } from "@peebee/shared/date-time-picker";
 import type { FeeInvoice, StudioSchool } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { Plus, Receipt } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
@@ -81,12 +83,12 @@ export default function FeesPage() {
     }
   }
 
-  if (invoices === null) return <Skeleton className="h-64" />;
+  if (invoices === null) return <div className={providerHosted ? "pz-page" : ""}><Skeleton className="h-64" /></div>;
   const totalOwed = invoices.filter((i) => i.status !== "cancelled").reduce((n, i) => n + i.balanceUgx, 0);
   const totalPaid = invoices.reduce((n, i) => n + i.paidUgx, 0);
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className={providerHosted ? "pz-page" : "space-y-5 pb-6"}>
       <Crumbs items={[{ label: "Schools", href: "/schools" }, { label: school?.name ?? "School", href: `/schools/${id}` }, { label: "Fees" }]} />
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -134,7 +136,7 @@ export default function FeesPage() {
               <input id={`${fid}-amount`} required type="number" min={1} step={1} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} className={controlCls} />
             </Field>
             <Field label="Due date (optional)" htmlFor={`${fid}-due`}>
-              <input id={`${fid}-due`} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={controlCls} />
+              <DatePicker id={`${fid}-due`} value={dueDate} onValueChange={(__val) => setDueDate(__val)} className={controlCls} />
             </Field>
           </div>
           {formError && <Notice tone="error">{formError}</Notice>}

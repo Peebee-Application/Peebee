@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
-import { goBackOr, useRegisterNavBack } from "../../lib/nav-primary-action";
+import { useRegisterNavBack } from "../../lib/nav-primary-action";
+import { goUpFromModule } from "../../lib/nav-up";
 import { Notice, Spinner } from "../work/WorkUI";
 import { workFailure, type WorkFailure } from "../work/work-utils";
 import { LaundryStore } from "./LaundryStore";
@@ -17,7 +18,7 @@ const BOOK = "/services/laundry/book";
 /** Laundry landing: what you need, the bag sizes, and the boda promise. Booking happens step by step at /services/laundry/book. */
 export function LaundryHome() {
   const router = useRouter();
-  useRegisterNavBack(true, () => goBackOr(router, "/services"));
+  useRegisterNavBack(true, () => goUpFromModule(router, window.location.pathname));
   const [data, setData] = useState<LaundryCatalog | null>(null);
   const [failure, setFailure] = useState<WorkFailure | null>(null);
 

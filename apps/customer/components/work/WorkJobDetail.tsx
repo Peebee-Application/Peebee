@@ -465,7 +465,12 @@ function JobBody({ detail, settings, onChanged }: { detail: Detail; settings: Wo
           <Line label="Service" value={job.service.name} />
           {!isQuote && job.quantity > 1 ? <Line label="Quantity" value={String(job.quantity)} /> : null}
           <Line label="When" value={job.scheduledFor ? formatWorkDate(job.scheduledFor) : "As soon as possible"} />
-          <Line label="Where" value={job.address} />
+          {job.laundry ? (
+            <>
+              <Line label="Pickup address" value={job.address} />
+              <Line label="Return address" value={job.laundry.returnAddress || "Same as pickup"} />
+            </>
+          ) : <Line label="Where" value={job.address} />}
         </dl>
         {job.details ? <p className="text-[15px] text-ink-500">{job.details}</p> : null}
       </section>}

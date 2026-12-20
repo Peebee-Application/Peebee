@@ -1,5 +1,6 @@
 "use client";
 
+import { DateTimePicker } from "@peebee/shared/date-time-picker";
 import type { StageElectionRoleStatus, StageElectionSessionDetail, StageMemberRole } from "@peebee/shared";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -191,13 +192,7 @@ export default function StageElectionsPage() {
                   <label className="text-xs font-semibold text-ink-500" htmlFor="nomDeadline">
                     Applications close at
                   </label>
-                  <input
-                    id="nomDeadline"
-                    type="datetime-local"
-                    value={nominationDeadline}
-                    onChange={(e) => setNominationDeadline(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm outline-none focus:border-gold"
-                  />
+                  <DateTimePicker id="nomDeadline" value={nominationDeadline} onValueChange={(__val) => setNominationDeadline(__val)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm outline-none focus:border-gold" />
                 </div>
                 <button
                   type="submit"

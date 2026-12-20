@@ -1,9 +1,11 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { CHANNELS_FIELDS, CHANNELS_SECTIONS, hasPermission, sanitizeChannelsConfig, type ChannelsConfig, type ChannelsField, type ChannelsSectionId } from "@peebee/shared";
 import { AlertCircle, CheckCircle2, ClipboardCheck, Clapperboard } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { AttachmentRulesPanel } from "../../../components/channels/AttachmentRulesPanel";
 import { Field, Pill, SectionHead, SwitchRow, CARD } from "../../../components/channels/ui";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
 import { api, errorMessage } from "../../../lib/api";
@@ -35,9 +37,9 @@ function FieldControl({ field, value, disabled, onChange }: { field: ChannelsFie
     case "enum":
       return (
         <Field id={id} label={field.label} hint={field.hint}>
-          <select id={id} disabled={disabled} value={String(value)} onChange={(e) => onChange(e.target.value)} className="w-full text-sm text-ink outline-none">
+          <Select sizing="stretch" id={id} disabled={disabled} value={String(value)} onValueChange={(__val) => onChange(__val)} className="w-full text-sm text-ink outline-none">
             {field.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+          </Select>
         </Field>
       );
     case "text":
@@ -163,7 +165,9 @@ export default function ChannelsSettingsPage() {
               </div>
             </section>
 
-            {CHANNELS_SECTIONS.map((section) => (
+            {CHANNELS_SECTIONS.map((section) => section.id === "attachments" ? (
+              <AttachmentRulesPanel key={section.id} rules={config.attachments} disabled={!canManage} onChange={(attachments) => setConfig((c) => (c ? { ...c, attachments } : c))} />
+            ) : (
               <section key={section.id} className={CARD}>
                 <SectionHead icon={<Clapperboard className="h-5 w-5" />} title={section.label} hint={section.hint} />
                 {CHANNELS_FIELDS.filter((f) => f.section === (section.id as ChannelsSectionId)).map((f) => (

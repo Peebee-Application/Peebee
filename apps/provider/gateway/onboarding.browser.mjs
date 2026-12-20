@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(new URL("../../customer/package.json", import.meta.url))("playwright");
 test("Provider onboarding and isolated practice across all services", async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH });
   try {
     const p = await browser.newPage({ viewport: { width: 320, height: 850 }, serviceWorkers: "block" });
     const user = { id: "test", name: "Test Owner", emailVerifiedAt: "2025-10-12", role: "customer" };
@@ -20,6 +20,7 @@ test("Provider onboarding and isolated practice across all services", async () =
       accounts: [{ type: "merchant", membership: "owner", id: "m", status: "active", name: "Sample store" }],
     };
     let writes = 0;
+    let holdApproval;
     await p.addInitScript(() => localStorage.setItem("peebee_provider_token", "test"));
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
@@ -35,6 +36,7 @@ test("Provider onboarding and isolated practice across all services", async () =
           stores[0].review = "pending";
         }
       }
+      if (u.pathname === "/v1/providers/accounts" && holdApproval) await holdApproval(r);
       const json = {
         "/v1/auth/me": { user },
         "/v1/providers/accounts": directory,
@@ -94,6 +96,33 @@ test("Provider onboarding and isolated practice across all services", async () =
       await p.reload({ waitUntil: "domcontentloaded" });
       await p.getByText("Set up a creator channel", { exact: true }).waitFor();
       assert.equal(await button("Try practice workspace").count(), 0);
+
+      // Completing the previous service’s refresh must not overwrite current navigation.
+      await p.goto("http://localhost:3014/onboarding", { waitUntil: "domcontentloaded" });
+      const serviceRow = (name) => p.getByRole("button").filter({ has: p.getByText(name, { exact: true }) });
+      const food = serviceRow("Food provider");
+      const car = serviceRow("Car provider");
+      await food.click();
+      let requestStarted, releaseRequest;
+      const requested = new Promise(resolve => { requestStarted = resolve; });
+      const held = new Promise(resolve => { releaseRequest = resolve; });
+      holdApproval = async route => {
+        if (route.request().method() !== "GET") return;
+        holdApproval = undefined;
+        requestStarted();
+        await held;
+      };
+      try {
+        await button("Refresh approval status").click();
+        await Promise.race([requested, p.waitForRequest(() => false, { timeout: 10000 })]);
+        await p.goBack();
+        await car.click();
+      } finally {
+        releaseRequest();
+      }
+      await p.getByText(/Status checked at/).waitFor();
+      assert.match(p.url(), /service=car$/);
+      assert.equal(await p.locator("#setup-title").innerText(), "Car provider");
     } catch (e) {
       console.log((await p.locator("body").innerText()).slice(0, 550));
       throw e;

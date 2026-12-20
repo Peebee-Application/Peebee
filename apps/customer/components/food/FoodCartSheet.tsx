@@ -49,7 +49,7 @@ export function foodCartSummary(groups: FoodCartSheetGroup[]): string {
  * when two venues share one delivery), a stepper per dish, remove, and the items total. While it's open the bottom nav
  * becomes Back + "Continue to delivery", which goes to the existing Delivery and payment step. Drag down or Back closes it.
  */
-export function FoodCartSheet({ isOpen, groups, renderPhoto, onClose, onQuantity, onRemove, onContinue, continueDisabled = false }: {
+export function FoodCartSheet({ isOpen, groups, renderPhoto, onClose, onQuantity, onRemove, onContinue, continueDisabled = false, continueWith }: {
   isOpen: boolean;
   groups: FoodCartSheetGroup[];
   renderPhoto: (groupId: string, line: FoodCartSheetLine) => ReactNode;
@@ -58,6 +58,7 @@ export function FoodCartSheet({ isOpen, groups, renderPhoto, onClose, onQuantity
   onRemove: (groupId: string, key: string) => void;
   onContinue: () => void;
   continueDisabled?: boolean;
+  continueWith?: string;
 }) {
   const portalReady = useSyncExternalStore(subscribeNothing, clientReady, serverNotReady);
   const navPresent = useSyncExternalStore(isOpen ? subscribeNavPresence : subscribeNothing, navIsPresent, serverNotReady);
@@ -106,7 +107,7 @@ export function FoodCartSheet({ isOpen, groups, renderPhoto, onClose, onQuantity
     };
   }, [isOpen, portalReady]);
 
-  const continueLabel = count > 0 ? "Continue to delivery" : "Back to menu";
+  const continueLabel = count > 0 ? (continueWith ? `Continue with ${continueWith}` : "Continue to delivery") : "Back to menu";
   const doContinue = () => { if (count > 0) onContinue(); else onClose(); };
   // While open, the shared bottom nav becomes Back + this cart's next step (above the venue's own Cart action).
   useRegisterNavBack(isOpen && navPresent, onClose, 2);
@@ -222,7 +223,7 @@ export function FoodCartSheet({ isOpen, groups, renderPhoto, onClose, onQuantity
             {!navPresent && (
               <div className="customer-nav-shell cart-reveal-nav">
                 <div className="customer-nav-anchor"><button type="button" className="customer-nav-anchor-button" aria-label="Back to menu" onClick={onClose}><ChevronLeft aria-hidden /></button></div>
-                <NavAction action={{ label: "Continue to delivery", detail: formatUgx(total), disabled: continueDisabled, onClick: onContinue }} />
+                <NavAction action={{ label: continueLabel, detail: formatUgx(total), disabled: continueDisabled, onClick: onContinue }} />
               </div>
             )}
           </footer>

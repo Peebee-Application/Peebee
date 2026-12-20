@@ -1,5 +1,6 @@
 "use client";
 
+import { TimePicker } from "@peebee/shared/date-time-picker";
 import { useEffect, useState, type ReactNode } from "react";
 import { adminRequest, requestErrorMessage } from "../../lib/admin-request";
 import { Select } from "../ui/Select";
@@ -131,8 +132,8 @@ export function WindowsEditor({ value, onChange }: { value: WindowValue[]; onCha
             })}
           </div>
           <Grid>
-            <Field label="From"><input type="time" value={w.from} onChange={(e) => update(i, { from: e.target.value })} className={input} /></Field>
-            <Field label="To"><input type="time" value={w.to} onChange={(e) => update(i, { to: e.target.value })} className={input} /></Field>
+            <Field label="From"><TimePicker value={w.from} onValueChange={(__val) => update(i, { from: __val })} className={input} /></Field>
+            <Field label="To"><TimePicker value={w.to} onValueChange={(__val) => update(i, { to: __val })} className={input} /></Field>
           </Grid>
           <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} className="text-xs font-semibold text-red-600">Remove this window</button>
         </div>

@@ -64,7 +64,6 @@ export default function StudioHome() {
         <StudioLink href="/studio/posts" className="rounded-[24px] bg-[rgb(var(--surface-card))] p-4 shadow-sm">Your posts{counts.drafts + counts.scheduled > 0 && <span className="mt-1 block text-xs font-medium text-ink-500">{counts.drafts} drafts · {counts.scheduled} scheduled</span>}</StudioLink>
         <StudioLink href="/studio/profile" className="rounded-[24px] bg-[rgb(var(--surface-card))] p-4 shadow-sm">Profile &amp; video accounts</StudioLink>
         {config?.monetization?.enabled && config.monetization.memberships && <StudioLink href="/studio/members" className="rounded-[24px] bg-[rgb(var(--surface-card))] p-4 shadow-sm">Memberships</StudioLink>}
-        {config?.causes?.enabled && <StudioLink href="/studio/causes" className="rounded-[24px] bg-[rgb(var(--surface-card))] p-4 shadow-sm">Causes</StudioLink>}
       </div>
       <Button variant="plain" onClick={() => void reload()} className="w-full">Refresh</Button>
       </div>

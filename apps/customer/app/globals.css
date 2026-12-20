@@ -1,5 +1,8 @@
 @import "../../../packages/shared/filter-bar.css";
 @import "../../../packages/shared/select.css";
+@import "../../../packages/shared/date-time-picker.css";
+@import "../../../packages/shared/controls.css";
+@import "../../../packages/shared/learn-stage.css";
 
 @tailwind base;
 @tailwind components;
@@ -1476,18 +1479,6 @@ select:is(:focus, :focus-visible) {
 @keyframes customer-nav-change { from { opacity: .65; transform: translateX(5px); } to { opacity: 1; transform: translateX(0); } }
 .customer-nav-swap { animation: customer-nav-swap-in 260ms cubic-bezier(.2,.8,.2,1) both; }
 @keyframes customer-nav-swap-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
-/* Let each Clarion shortcut claim its label width before distributing extra room. */
-.customer-nav-shell[data-menu="clarion"] .customer-nav-items {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(max-content, 1fr));
-}
-.customer-nav-shell[data-menu="clarion"] .customer-nav-item { padding-inline: 0; }
-.customer-nav-shell[data-menu="clarion"] .customer-nav-item > span { max-width: none; }
-@media (max-width: 374px) {
-  .customer-nav:has(.customer-nav-shell[data-menu="clarion"]) { padding-inline: 8px; }
-  .customer-nav-shell[data-menu="clarion"] .customer-nav-anchor { width: 44px; flex-basis: 44px; }
-  .customer-nav-shell[data-menu="clarion"] .customer-nav-item > span { font-size: 10px; letter-spacing: -.015em; }
-}
 @media (min-width: 420px) { .customer-nav-shell { --nav-slots: 5; } }
 @media (min-width: 768px) { .customer-nav-shell { --nav-slots: 6; } }
 @media (max-width: 359px) { .customer-nav-anchor { width: 52px; flex-basis: 52px; } .customer-nav-action { gap: 8px; padding: 0 12px 0 14px; } .customer-nav-action strong, .customer-nav-confirm strong { font-size: 15px; } .customer-nav-action-meta, .customer-nav-confirm small { font-size: 12px; } .customer-nav-action-arrow { width: 30px; height: 30px; border-radius: 10px; } }

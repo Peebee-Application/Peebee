@@ -1,6 +1,6 @@
 "use client";
 
-import { detectMobileMoneyNetwork, mobileMoneyNetworkLabel } from "@peebee/shared";
+import { ApiError, detectMobileMoneyNetwork, isPracticeMode, isSandboxDemo, mobileMoneyNetworkLabel, safeHttpsUrl } from "@peebee/shared";
 import {
   Ban, Bike, Calculator, Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, Droplets, Flame, Info, Leaf, MapPin, Minus, Plus,
   Repeat, RotateCcw, ShieldCheck, Shirt, ShoppingBag, Smartphone, Star, Wallet, X,
@@ -9,11 +9,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
+import { useAuth } from "../../lib/auth-context";
+import { laundryPaymentRoute, readLaundryMarker, startLaundryFunding, updateLaundryFunding, writeLaundryMarker, type LaundryBookingMarker, type LaundryFunding } from "../../lib/laundry-payment";
 import {
   clearLaundryBookingDraft, markLaundryBuyReturn, readLaundryBookingDraft, saveLaundryBookingDraft, takeLaundryBagJustBought,
   type LaundryBookingDraft,
 } from "../../lib/laundry-booking-draft";
-import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
+import { goUpFromModule } from "../../lib/nav-up";
 import { buildDaySlots, dayKey, slotOpen as isWhenSlotOpen, slotWhenLabel, whenDays } from "../../lib/when-slots";
 import { MobileNumberPicker } from "../MobileNumberPicker";
 import { BottomDrawer } from "../BottomDrawer";
@@ -24,7 +27,6 @@ import { BookingPlaceField } from "../places/BookingPlaceField";
 import { loadPlaces, type Place } from "../../lib/places";
 import { defaultLaundryPlace, LaundryLocations, pickedFromSearch, type PickedPlace } from "./LaundryLocations";
 import { Notice, Spinner, UnavailablePanel } from "../work/WorkUI";
-import { WorkTopUp } from "../work/WorkTopUp";
 import { newIdempotencyKey, workFailure, type WorkFailure } from "../work/work-utils";
 import {
   ITEM_CHIPS, LAUNDRY_DEFAULTS, isBag, itemIcon, packageIcon, plain, priceFor, sizeLabel, ugx,
@@ -41,6 +43,17 @@ const METHODS = [
   { id: "wallet", label: "Wallet", icon: Wallet },
 ] as const;
 type Quote = Awaited<ReturnType<typeof api.laundryQuote>>;
+type BookingPayload = Parameters<typeof api.laundryOrder>[0];
+const definitiveTopupError = (e: unknown) => e instanceof ApiError && e.status < 500 &&
+  ["invalid_body", "topup_too_large", "cap_exceeded", "unsupported_network", "wallet_inactive", "personal_wallet_inactive"].includes(e.code ?? "");
+const definitiveBookingError = (e: unknown) => e instanceof ApiError && e.status < 500 &&
+  ["price_changed", "insufficient_wallet", "invalid_body", "invalid_schedule", "too_soon", "too_far", "location_required", "matching_unavailable", "pricing_unavailable"].includes(e.code ?? "");
+
+function matchingQuote(value: unknown): value is Quote {
+  if (!value || typeof value !== "object") return false;
+  const q = value as Partial<Quote>;
+  return Number.isSafeInteger(q.customerTotalUgx) && (q.customerTotalUgx ?? -1) >= 0 && Array.isArray(q.lines) && Array.isArray(q.packageLines) && !!q.rides;
+}
 const TOPUP_POLL_MS = 3000;
 const TOPUP_GIVE_UP_MS = 3 * 60_000;
 /** Slots that start sooner than this are hidden for today; the API enforces its own lead time too. */
@@ -54,7 +67,16 @@ const itemKey = (id: string, t: Treatment) => `${id}:${t}`;
  * before, and Slide to pay on payment. Nothing here has its own primary button.
  */
 export function LaundryBooking() {
+  const { user, ready } = useAuth();
+  if (!ready) return <main className="lp-body mx-auto max-w-lg"><Spinner label="Loading laundry" /></main>;
+  const scope = user?.id ? `peebee.laundry.${isPracticeMode() ? "practice" : isSandboxDemo() ? "sandbox" : "live"}.${user.id}` : null;
+  return <LaundryBookingFlow key={scope ?? "guest"} scope={scope} />;
+}
+
+function LaundryBookingFlow({ scope }: { scope: string | null }) {
   const router = useRouter();
+  const fundingKey = scope ? `${scope}.funding` : null;
+  const bookingKey = scope ? `${scope}.booking` : null;
   const [data, setData] = useState<LaundryCatalog | null>(null);
   const [loadFailure, setLoadFailure] = useState<WorkFailure | null>(null);
   const [step, setStep] = useState<Step>("packages");
@@ -84,15 +106,78 @@ export function LaundryBooking() {
   const [method, setMethod] = useState<Method>("mobile_money");
   const [phone, setPhone] = useState("");
   const [quoted, setQuoted] = useState<{ key: string; quote: Quote } | null>(null);
+  const [quoteFailure, setQuoteFailure] = useState<{ key: string; message: string } | null>(null);
+  const [quoteRetry, setQuoteRetry] = useState(0);
+  const [previousPrice, setPreviousPrice] = useState<{ key: string; amount: number } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [waiting, setWaiting] = useState<{ redirectUrl: string | null } | null>(null);
+  const [funding, setFunding] = useState<LaundryFunding | null>(null);
+  const [bookingAttempt, setBookingAttempt] = useState<LaundryBookingMarker | null>(null);
+  const [walletCash, setWalletCash] = useState<number | null>(null);
+  const [paymentPage, setPaymentPage] = useState<string | null>(null);
+  const [pollRun, setPollRun] = useState(0);
+  const [pollPaused, setPollPaused] = useState(false);
   const [failure, setFailure] = useState<WorkFailure | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
-  const [topUp, setTopUp] = useState<{ needed: number; nonce: number } | null>(null);
-  const nonce = useRef(0);
-  const keyRef = useRef<{ sig: string; key: string } | null>(null);
-  const cancelled = useRef(false);
-  useEffect(() => () => { cancelled.current = true; }, []);
+  const inFlight = useRef(false);
+
+  const refreshCash = useCallback(async () => {
+    const result = await api.getWallet();
+    setWalletCash(result.balance);
+    return result.balance;
+  }, []);
+
+  useEffect(() => {
+    setFunding(null);
+    setBookingAttempt(null);
+    setPaymentPage(null);
+    setWalletCash(null);
+    if (!fundingKey || !bookingKey) return;
+    try {
+      setFunding(readLaundryMarker<LaundryFunding>(localStorage, fundingKey));
+      const marker = readLaundryMarker<LaundryBookingMarker>(localStorage, bookingKey);
+      setBookingAttempt(marker);
+      if (marker) setStep("pay");
+    } catch {
+      setLocalError("Couldn't read your saved payment status. Check Wallet before trying again.");
+    }
+  }, [fundingKey, bookingKey]);
+
+  useEffect(() => {
+    if (step === "pay" && scope) void refreshCash().catch(() => {});
+  }, [step, scope, refreshCash]);
+
+  const pendingId = funding?.phase === "pending" ? funding.id : null;
+  useEffect(() => {
+    if (!pendingId || !fundingKey) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const began = Date.now();
+    setPollPaused(false);
+    async function check() {
+      try {
+        const res = await api.refreshTopup(pendingId!);
+        if (!active) return;
+        const current = readLaundryMarker<LaundryFunding>(localStorage, fundingKey!);
+        if (!current || current.phase !== "pending" || current.id !== pendingId) {
+          setFunding(current);
+          return;
+        }
+        const updated = updateLaundryFunding(current, res.topup.status);
+        if (updated !== current) {
+          writeLaundryMarker(localStorage, fundingKey!, updated);
+          setFunding(updated);
+          if (!updated) setLocalError("Mobile Money confirmed this top-up failed. You can try again.");
+          void refreshCash().catch(() => {});
+          return;
+        }
+      } catch { /* Keep checking the same attempt, never start a replacement. */ }
+      if (!active) return;
+      if (Date.now() - began < TOPUP_GIVE_UP_MS) timer = setTimeout(check, TOPUP_POLL_MS);
+      else setPollPaused(true);
+    }
+    void check();
+    return () => { active = false; clearTimeout(timer); };
+  }, [pendingId, fundingKey, pollRun, refreshCash]);
 
   function applyPlace(place: PickedPlace) {
     setAddress(place.address);
@@ -104,11 +189,11 @@ export function LaundryBooking() {
   // Catalogue, a restored draft (after buying a bag), or a bag chosen on the laundry page.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const draft = readLaundryBookingDraft();
+    const draft = readLaundryBookingDraft(scope);
     api.laundryCatalog().then(async (res) => {
       setData(res);
       if (draft) {
-        setStep(draft.step);
+        setStep(current => current === "pay" ? current : draft.step);
         setPkgCounts(draft.pkgCounts ?? {});
         setItemCounts(draft.itemCounts ?? {});
         setHasBag(takeLaundryBagJustBought() ? true : draft.hasBag);
@@ -171,7 +256,7 @@ export function LaundryBooking() {
       }
       setDraftReady(true);
     }).catch((err) => setLoadFailure(workFailure(err)));
-  }, []);
+  }, [scope]);
 
   const draft: LaundryBookingDraft = {
     step, pkgCounts, itemCounts, hasBag, tab, chip, detergent, notes, frequency, whenMode, day, slot,
@@ -181,7 +266,7 @@ export function LaundryBooking() {
   };
   useEffect(() => {
     if (!draftReady) return;
-    saveLaundryBookingDraft(draft);
+    saveLaundryBookingDraft(draft, scope);
   });
 
   const settings = { ...LAUNDRY_DEFAULTS, ...(data?.settings ?? {}) };
@@ -212,14 +297,31 @@ export function LaundryBooking() {
     if (!hasBasket) return;
     let live = true;
     const t = setTimeout(() => {
-      api.laundryQuote(quoteInput).then((q) => { if (live) setQuoted({ key: quoteKey, quote: q }); }).catch(() => {});
+      api.laundryQuote(quoteInput).then((q) => {
+        if (live) { setQuoted({ key: quoteKey, quote: q }); setQuoteFailure(null); }
+      }).catch((err) => {
+        if (live) setQuoteFailure({ key: quoteKey, message: workFailure(err).message });
+      });
     }, 250);
     return () => { live = false; clearTimeout(t); };
-  }, [quoteInput, quoteKey, hasBasket]);
+  }, [quoteInput, quoteKey, hasBasket, quoteRetry]);
   // A quote counts only for the basket it was made for.
   const quote = hasBasket && quoted?.key === quoteKey ? quoted.quote : null;
-  const quoteBusy = hasBasket && !quote;
+  const failedQuote = quoteFailure?.key === quoteKey ? quoteFailure.message : null;
+  const quoteBusy = hasBasket && !quote && !failedQuote;
   const totalUgx = quote?.customerTotalUgx ?? null;
+  function retryQuote() {
+    setQuoteFailure(null);
+    setQuoted(null);
+    setQuoteRetry((n) => n + 1);
+  }
+  const retryQuoteNotice = failedQuote && (
+    <div role="alert" className="home-card space-y-2 text-sm">
+      <p>Couldn't price your laundry. Your basket and pickup details are still here.</p>
+      <p className="text-ink-500">{failedQuote}</p>
+      <button type="button" className="min-h-11 font-bold text-gold underline" onClick={retryQuote}>Retry quote</button>
+    </div>
+  );
 
   // Pickup days and slots from admin's settings.
   const days = useMemo(() => whenDays(new Date(), 5, 6), []);
@@ -265,72 +367,125 @@ export function LaundryBooking() {
   const network = detectMobileMoneyNetwork(phone);
 
   // ---------------------------------------------------------------- moving between steps
-  const go = (s: Step) => { setFailure(null); setLocalError(null); setTopUp(null); setStep(s); window.scrollTo({ top: 0 }); };
+  const go = (s: Step) => { if (inFlight.current || (bookingAttempt && s !== "pay")) return; setFailure(null); setLocalError(null); setStep(s); window.scrollTo({ top: 0 }); };
   const prev = () => {
     if (sheet) { setSheet(null); return; }
     const i = STEPS.indexOf(step);
-    if (i <= 0) goBackOr(router, "/services/laundry");
+    if (i <= 0) goUpFromModule(router, window.location.pathname);
     else go(STEPS[i - 1]);
   };
   useRegisterNavBack(true, prev);
 
   // ---------------------------------------------------------------- placing the order
-  const placeOrder = useCallback(async () => {
-    const payload = {
+  async function placeOrder() {
+    if (!bookingKey || !fundingKey) return;
+    const previous = readLaundryMarker<LaundryBookingMarker>(localStorage, bookingKey);
+    const saved = readLaundryMarker<BookingPayload>(sessionStorage, bookingKey);
+    if (previous && (!saved || saved.idempotencyKey !== previous.key)) {
+      setLocalError("A booking is still being checked. Open My jobs or contact support before placing it again.");
+      return;
+    }
+    if (!previous && (totalUgx == null || !pickupReady)) return;
+    const amount = previous?.amount ?? totalUgx!;
+    const payload: BookingPayload = previous && saved ? saved : {
       ...quoteInput,
       address: address.trim(), area: area.trim() || undefined, lat: coords.lat, lng: coords.lng,
       scheduledFor: whenMode === "slot" && chosenSlot ? chosenSlot.startsAt.toISOString() : undefined,
-      frequency, detergent, notes: notes.trim() || undefined, expectedTotalUgx: totalUgx ?? undefined,
+      frequency, detergent, notes: notes.trim() || undefined, expectedTotalUgx: amount,
       hasApprovedBag: bagCount > 0 && hasBag != null ? hasBag : undefined,
+      idempotencyKey: newIdempotencyKey(),
       ...(!returnSame && returnPlace.address.trim().length >= 3 ? {
-        returnAddress: returnPlace.address.trim(),
-        returnArea: returnPlace.area.trim() || undefined,
-        returnLat: returnPlace.lat,
-        returnLng: returnPlace.lng,
+        returnAddress: returnPlace.address.trim(), returnArea: returnPlace.area.trim() || undefined,
+        returnLat: returnPlace.lat, returnLng: returnPlace.lng,
       } : {}),
     };
-    const sig = JSON.stringify(payload);
-    if (!keyRef.current || keyRef.current.sig !== sig) keyRef.current = { sig, key: newIdempotencyKey() };
-    const res = await api.laundryOrder({ ...payload, idempotencyKey: keyRef.current.key });
-    clearLaundryBookingDraft();
-    router.push(`/services/work/${encodeURIComponent(res.job.id)}`);
-  }, [quoteInput, address, area, coords, whenMode, chosenSlot, frequency, detergent, notes, totalUgx, bagCount, hasBag, returnSame, returnPlace, router]);
-
-  /** Mobile money tops the wallet up by the order total, waits for the network to confirm, then books from the wallet. */
-  const payWithMobileMoney = useCallback(async (amount: number) => {
-    const start = await api.topUpWallet({ amount, msisdn: phone.trim() });
-    setWaiting({ redirectUrl: start.redirectUrl ?? null });
-    const began = Date.now();
-    for (;;) {
-      await new Promise((r) => setTimeout(r, TOPUP_POLL_MS));
-      if (cancelled.current) return false;
-      const res = await api.refreshTopup(start.topupId).catch(() => null);
-      if (res?.topup.status === "successful") return true;
-      if (res?.topup.status === "failed") throw new Error("The mobile money payment didn't go through and you haven't been charged. Try again.");
-      if (Date.now() - began > TOPUP_GIVE_UP_MS) throw new Error("We haven't seen the payment yet. If you approved it, the money will show in your wallet; then pay from Wallet.");
+    if (!previous) {
+      writeLaundryMarker(sessionStorage, bookingKey, payload);
+      const marker = { key: payload.idempotencyKey!, amount };
+      writeLaundryMarker(localStorage, bookingKey, marker);
+      setBookingAttempt(marker);
     }
-  }, [phone]);
+    try {
+      const res = await api.laundryOrder(payload);
+      if (String(res.job.status) === "pending_payment") {
+        setLocalError("Your booking is still being checked. Check it again without starting another payment.");
+        return;
+      }
+      writeLaundryMarker<LaundryBookingMarker>(localStorage, bookingKey, null);
+      writeLaundryMarker<BookingPayload>(sessionStorage, bookingKey, null);
+      const currentFunding = readLaundryMarker<LaundryFunding>(localStorage, fundingKey);
+      if (currentFunding?.phase === "credited") writeLaundryMarker<LaundryFunding>(localStorage, fundingKey, null);
+      clearLaundryBookingDraft(scope);
+      router.push(`/services/work/${encodeURIComponent(res.job.id)}`);
+    } catch (err) {
+      if (definitiveBookingError(err)) {
+        writeLaundryMarker<LaundryBookingMarker>(localStorage, bookingKey, null);
+        writeLaundryMarker<BookingPayload>(sessionStorage, bookingKey, null);
+        setBookingAttempt(null);
+        if (err instanceof ApiError && err.code === "price_changed") {
+          setPreviousPrice({ key: quoteKey, amount });
+          if (matchingQuote(err.details?.quote)) {
+            setQuoteFailure(null);
+            setQuoted({ key: quoteKey, quote: err.details.quote });
+          } else retryQuote();
+          void refreshCash().catch(() => {});
+        } else {
+          if (err instanceof ApiError && err.code === "insufficient_wallet") void refreshCash().catch(() => {});
+          setFailure(workFailure(err));
+        }
+      } else {
+        setLocalError("We couldn't confirm the booking. Check the same booking again; don't send another top-up.");
+      }
+    }
+  }
 
-  const pay = useCallback(async () => {
+  async function pay() {
+    if (inFlight.current || !fundingKey || !bookingKey) return;
     setFailure(null);
     setLocalError(null);
-    if (totalUgx == null) return;
+    inFlight.current = true;
     setBusy(true);
     try {
-      if (method === "mobile_money") {
-        const paid = await payWithMobileMoney(totalUgx);
-        if (!paid) return;
+      // Always reconcile the exact old booking before starting any new collection.
+      const marker = readLaundryMarker<LaundryBookingMarker>(localStorage, bookingKey);
+      const current = readLaundryMarker<LaundryFunding>(localStorage, fundingKey);
+      const action = laundryPaymentRoute(marker, current, method === "mobile_money");
+      if (action === "reconcile-booking") {
+        await placeOrder();
+        return;
       }
-      setWaiting(null);
+      if (totalUgx == null || !pickupReady) return;
+      if (action === "wait") {
+        setFunding(current);
+        return;
+      }
+      if (action === "fund") {
+        if (walletCash == null) return;
+        const result = await startLaundryFunding(totalUgx, Math.max(0, totalUgx - walletCash), {
+          read: () => readLaundryMarker<LaundryFunding>(localStorage, fundingKey),
+          save: (value) => { writeLaundryMarker(localStorage, fundingKey, value); setFunding(value); },
+          balance: refreshCash,
+          start: (amount) => api.topUpWallet({ amount, msisdn: phone.trim() }),
+          isRejected: definitiveTopupError,
+        });
+        if (result.funding) {
+          setFunding(result.funding);
+          setPaymentPage(result.redirectUrl ? safeHttpsUrl(result.redirectUrl) : null);
+          return;
+        }
+      }
+      if (await refreshCash() < totalUgx) {
+        setLocalError("Your Wallet doesn't have enough for this total. Review the balance before adding more.");
+        return;
+      }
       await placeOrder();
     } catch (err) {
-      const f = workFailure(err);
-      setFailure(f);
-      if (f.topUp) { nonce.current += 1; setTopUp({ needed: totalUgx, nonce: nonce.current }); }
-      setWaiting(null);
+      setFailure(workFailure(err));
+    } finally {
       setBusy(false);
+      inFlight.current = false;
     }
-  }, [method, totalUgx, payWithMobileMoney, placeOrder]);
+  }
 
   // ---------------------------------------------------------------- the nav action
   const sheetPkg = sheet ? packages.find((p) => p.id === sheet.id) ?? null : null;
@@ -342,9 +497,13 @@ export function LaundryBooking() {
       action = busy
         ? { tone: "gold", label: "Please wait…", detail: totalUgx == null ? undefined : ugx(totalUgx), busy: true, onClick: () => {} }
         : {
-          tone: "gold", confirmation: true, label: "Pay", detail: totalUgx == null ? undefined : ugx(totalUgx),
-          sublabel: method === "mobile_money" && network ? mobileMoneyNetworkLabel(network) : method === "wallet" ? "Wallet" : undefined,
-          disabled: totalUgx == null || quoteBusy || (method === "mobile_money" && !network), onClick: pay,
+          tone: "gold", confirmation: !bookingAttempt,
+          label: bookingAttempt ? "Check booking" : funding?.phase === "credited" ? "Book from Wallet" : "Pay",
+          detail: bookingAttempt ? ugx(bookingAttempt.amount) : totalUgx == null ? undefined : ugx(totalUgx),
+          sublabel: funding?.phase === "credited" || method === "wallet" ? "Wallet" : network ? mobileMoneyNetworkLabel(network) : undefined,
+          disabled: !scope || (!bookingAttempt && (totalUgx == null || quoteBusy || !pickupReady ||
+            funding?.phase === "pending" || funding?.phase === "unknown" || (method === "mobile_money" && !funding && (walletCash == null || (!network && walletCash < (totalUgx ?? 0)))))),
+          onClick: pay,
         };
     } else {
       const amount = step === "pickup" ? (totalUgx ?? basketUgx) : basketUgx;
@@ -368,8 +527,7 @@ export function LaundryBooking() {
   const tail = (
     <>
       <Notice text={localError ?? undefined} />
-      <Notice failure={failure} inlineTopUp={!!topUp} />
-      {topUp ? <WorkTopUp key={topUp.nonce} neededUgx={topUp.needed} onCredited={() => { setTopUp(null); void pay(); }} /> : null}
+      <Notice failure={failure} />
     </>
   );
 
@@ -398,7 +556,7 @@ export function LaundryBooking() {
                   <p className="lp-note lp-bag-warn"><Info size={18} aria-hidden /><span>The laundry may set a new price, which you approve first.</span></p>
                   {settings.storeId && (
                     <button type="button" className="lp-store-cart w-full" onClick={() => {
-                      saveLaundryBookingDraft(draft);
+                      saveLaundryBookingDraft(draft, scope);
                       markLaundryBuyReturn();
                       router.push(`/store/${encodeURIComponent(settings.storeId as string)}`);
                     }}>
@@ -423,7 +581,7 @@ export function LaundryBooking() {
           <ItemList items={items} tab={tab} chip={chip} onChip={setChip} counts={itemCounts}
             onCount={(id, n) => setItemCounts((c) => ({ ...c, [itemKey(id, tab)]: n }))} />
           <Estimate
-            label={`Estimate · ${itemLines.reduce((s, l) => s + l.count, 0)} items`}
+            label={`Item subtotal · ${itemLines.reduce((s, l) => s + l.count, 0)} items (bags not included)`}
             amount={itemsUgx} />
           {tail}
         </>
@@ -509,6 +667,7 @@ export function LaundryBooking() {
                   </li>
                 </ul>
               </section>
+              {retryQuoteNotice}
             </BookingLocationTimePrompt>
           ) : null}
           <BottomDrawer isOpen={returnSheet && !placeFlow} onClose={() => setReturnSheet(false)} title="Return to">
@@ -557,7 +716,7 @@ export function LaundryBooking() {
       {step === "pay" && (
         <>
           <h1 className="page-title">Payment</h1>
-          <fieldset disabled={busy} className="grid grid-cols-2 gap-2">
+          <fieldset disabled={busy || !!bookingAttempt || !!funding} className="grid grid-cols-2 gap-2">
             <legend className="sr-only">Payment method</legend>
             {METHODS.map(({ id, label, icon: Icon }) => (
               <label key={id} className={`select-card relative min-h-24 cursor-pointer items-center !px-1.5 justify-center gap-2 text-center ${method === id ? "is-on" : ""}`}>
@@ -567,22 +726,43 @@ export function LaundryBooking() {
               </label>
             ))}
           </fieldset>
-          {method === "mobile_money" && (
+          {method === "mobile_money" && !funding && !bookingAttempt && (
             <section className="home-card space-y-4">
               <fieldset disabled={busy} className="min-w-0">
                 <MobileNumberPicker purpose="payment" value={phone} onChange={setPhone} prominent autoSave />
               </fieldset>
             </section>
           )}
-          {waiting && (
-            <p role="status" className="rounded-xl bg-gold/10 p-4 text-sm">
-              Approve the payment request on your phone. We&apos;re waiting for confirmation. You will not be charged again.
-              {waiting.redirectUrl ? <> <a href={waiting.redirectUrl} target="_blank" rel="noopener noreferrer" className="font-bold underline">Open the payment page</a></> : null}
-            </p>
+          {funding?.phase === "pending" && (
+            <section role="status" className="home-card space-y-2 text-sm">
+              <p>{pollPaused ? "This top-up is still unconfirmed." : "Waiting for the original Mobile Money top-up. Approve the prompt on your phone if it is still open."} Do not send another payment.</p>
+              {paymentPage ? <a href={paymentPage} target="_blank" rel="noopener noreferrer" className="font-bold underline">Open the original payment page</a> : null}
+              {pollPaused ? <button type="button" className="min-h-11 font-bold text-gold underline" onClick={() => setPollRun(n => n + 1)}>Check payment status</button> : null}
+            </section>
+          )}
+          {funding?.phase === "unknown" && (
+            <section role="status" className="home-card space-y-2 text-sm">
+              <p>We couldn't confirm whether Mobile Money received your top-up. Don't send it again. Check Wallet or ask support to confirm it first.</p>
+              <Link href="/wallet" className="font-bold underline">Open Wallet</Link>
+            </section>
+          )}
+          {funding?.phase === "credited" && (
+            <p role="status" className="home-card text-sm">{ugx(funding.amount)} top-up confirmed. Continue from Wallet; no new Mobile Money request will be sent here.</p>
+          )}
+          {bookingAttempt && (
+            <p role="status" className="home-card text-sm">Checking a booking already started. Use Check booking to resume the same request, or open <Link href="/services/work" className="underline">My jobs</Link>.</p>
+          )}
+          {walletCash != null ? (
+            <p className="text-sm text-ink-500">Available in Wallet: {ugx(walletCash)}{totalUgx != null && walletCash < totalUgx ? ` · Short by ${ugx(totalUgx - walletCash)}` : ""}. {funding?.phase === "credited" && totalUgx != null && walletCash < totalUgx ? <Link href="/wallet" className="font-bold underline">Review Wallet</Link> : null}</p>
+          ) : !bookingAttempt && (
+            <button type="button" className="min-h-11 text-sm font-bold underline" onClick={() => void refreshCash().catch((err) => setLocalError(workFailure(err).message))}>Check Wallet balance</button>
           )}
           <div className="lp-hold"><ShieldCheck size={22} aria-hidden /><span>Held until your bags are back.</span></div>
           <section className="lp-card lp-sum" aria-labelledby="lp-your-order">
-            <div className="ph-section-heading !mb-0"><h2 id="lp-your-order">Your order</h2><button type="button" className="text-[17px] font-semibold text-ink-500" onClick={() => go("packages")}>Edit</button></div>
+            <div className="ph-section-heading !mb-0"><h2 id="lp-your-order">Your order</h2><button type="button" className="text-[17px] font-semibold text-ink-500" disabled={busy || !!bookingAttempt} onClick={() => go("packages")}>Edit</button></div>
+            {previousPrice?.key === quoteKey && (
+              <p role="status" className="text-sm text-ink-500">The price changed from {ugx(previousPrice.amount)}{totalUgx != null ? ` to ${ugx(totalUgx)}` : ""}. Review and confirm the new total before booking.</p>
+            )}
             {quote ? (
               <>
                 {quote.packageLines.map((l) => <Line key={l.packageId} label={`${l.name} × ${l.count}`} value={plain(l.lineUgx)} />)}
@@ -591,7 +771,7 @@ export function LaundryBooking() {
                 {quote.customerFeeUgx > 0 ? <Line label="Peebee fee" value={plain(quote.customerFeeUgx)} /> : null}
                 <div className="lp-line is-total"><span>Total</span><span>{ugx(quote.customerTotalUgx)}</span></div>
               </>
-            ) : <Spinner label="Pricing your order" />}
+            ) : failedQuote ? retryQuoteNotice : <Spinner label="Pricing your order" />}
           </section>
           <div className="lp-rows">
             <div className="lp-row"><span className="ph-icon-chip"><Calendar size={24} aria-hidden /></span>
@@ -600,7 +780,8 @@ export function LaundryBooking() {
                 {whenMode === "slot" && chosenSlot ? <small>{chosenSlot.label}</small> : null}
               </span>
             </div>
-            <div className="lp-row"><span className="ph-icon-chip"><MapPin size={24} aria-hidden /></span><span className="lp-row-text"><strong>{address || "No address yet"}</strong><small>Pickup &amp; return delivery</small></span></div>
+            <div className="lp-row"><span className="ph-icon-chip"><MapPin size={24} aria-hidden /></span><span className="lp-row-text"><strong>{address || "No address yet"}</strong><small>Pickup address</small></span><button type="button" disabled={busy || !!bookingAttempt} className="min-h-11 text-sm font-semibold underline" onClick={() => go("pickup")} aria-label="Edit pickup address">Edit</button></div>
+            <div className="lp-row"><span className="ph-icon-chip"><MapPin size={24} aria-hidden /></span><span className="lp-row-text"><strong>{returnSame ? "Same as pickup" : (returnPlace.address || "No return address yet")}</strong><small>Return address</small></span><button type="button" disabled={busy || !!bookingAttempt} className="min-h-11 text-sm font-semibold underline" onClick={() => { setReturnSheet(true); go("pickup"); }} aria-label="Edit return address">Edit</button></div>
           </div>
           
           {tail}

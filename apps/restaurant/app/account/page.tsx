@@ -1,5 +1,6 @@
 "use client";
 
+import { TimePicker } from "@peebee/shared/date-time-picker";
 import Link from "next/link";
 
 import { FOOD_BUSINESS_TYPES, type FoodBusinessType } from "@peebee/shared";
@@ -202,9 +203,9 @@ function AccountScreen() {
         <div className="pz-field pz-full">
           <span>Scheduled hours (optional)</span>
           <div className="flex items-center gap-2">
-            <input type="time" aria-label="Opens at" value={openTime} onChange={e => setOpenTime(e.target.value)} className={timeField} />
+            <TimePicker aria-label="Opens at" value={openTime} onValueChange={(__val) => setOpenTime(__val)} className={timeField} />
             <span className="text-sm text-ink-500">to</span>
-            <input type="time" aria-label="Closes at" value={closeTime} onChange={e => setCloseTime(e.target.value)} className={timeField} />
+            <TimePicker aria-label="Closes at" value={closeTime} onValueChange={(__val) => setCloseTime(__val)} className={timeField} />
           </div>
           <small>Opens and closes automatically at these times (Uganda time). A manual change lasts until the next scheduled time. Leave both empty for manual control.</small>
         </div>
@@ -373,19 +374,9 @@ function AccountScreen() {
         <div className="space-y-1">
           <label className="text-xs font-semibold text-ink-500">Scheduled hours (optional)</label>
           <div className="flex items-center gap-2">
-            <input
-              type="time"
-              value={openTime}
-              onChange={(e) => setOpenTime(e.target.value)}
-              className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold"
-            />
+            <TimePicker value={openTime} onValueChange={(__val) => setOpenTime(__val)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" />
             <span className="text-sm text-ink-500">to</span>
-            <input
-              type="time"
-              value={closeTime}
-              onChange={(e) => setCloseTime(e.target.value)}
-              className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold"
-            />
+            <TimePicker value={closeTime} onValueChange={(__val) => setCloseTime(__val)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" />
           </div>
           <p className="text-xs text-ink-500">
             Your business opens and closes automatically at these times (Uganda time), even when the app is closed.

@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "@peebee/shared/select";
 import { providerHosted } from "@peebee/shared/provider-path";
 
 import type {
@@ -400,17 +401,13 @@ export default function StationManagerPage() {
             <span>Station</span>
           </div>
           <div className="field-box px-2 py-1 max-w-[220px]">
-            <select
-              value={outlet?.id ?? ""}
-              onChange={(e) => selectOutlet(e.target.value)}
-              className="min-h-10 w-full cursor-pointer bg-transparent text-base font-bold text-ink outline-none"
-            >
+            <Select sizing="stretch" value={outlet?.id ?? ""} onValueChange={(__val) => selectOutlet(__val)} className="min-h-10 w-full cursor-pointer bg-transparent text-base font-bold text-ink outline-none">
               {outlets.map((o) => (
                 <option key={o.id} value={o.id} className="text-black bg-white">
                   {o.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
       )}
@@ -774,18 +771,14 @@ export default function StationManagerPage() {
                 <div>
                   <label className="font-bold text-ink-500">Assigned Lane</label>
                   <div className="field-box mt-1 px-3 py-2">
-                    <select
-                      value={newPumpLane}
-                      onChange={(e) => setNewPumpLane(e.target.value)}
-                      className="w-full font-bold text-ink bg-transparent outline-none cursor-pointer"
-                    >
+                    <Select sizing="stretch" value={newPumpLane} onValueChange={(__val) => setNewPumpLane(__val)} className="w-full font-bold text-ink bg-transparent outline-none cursor-pointer">
                       <option value="Pump 1">Pump 1</option>
                       <option value="Pump 2 (Boda Lane)">Pump 2 (Boda Lane)</option>
                       <option value="Pump 3">Pump 3</option>
                       <option value="Pump 4">Pump 4</option>
                       <option value="Pump 5">Pump 5</option>
                       <option value="Pump 6">Pump 6</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
               </div>
@@ -926,11 +919,7 @@ export default function StationManagerPage() {
                 <div>
                   <label className="font-bold text-ink-500">Select Saved Account</label>
                   <div className="field-box mt-1 px-3 py-2">
-                    <select
-                      value={selectedAccountId}
-                      onChange={(e) => setSelectedAccountId(e.target.value)}
-                      className="w-full font-bold text-ink bg-transparent outline-none cursor-pointer"
-                    >
+                    <Select sizing="stretch" value={selectedAccountId} onValueChange={(__val) => setSelectedAccountId(__val)} className="w-full font-bold text-ink bg-transparent outline-none cursor-pointer">
                       {payoutAccounts
                         .filter((a) => a.type === withdrawDestType)
                         .map((acc) => (
@@ -938,7 +927,7 @@ export default function StationManagerPage() {
                             {acc.network_or_bank} · {acc.account_ref} ({acc.account_name})
                           </option>
                         ))}
-                    </select>
+                    </Select>
                   </div>
                 </div>
               )}
@@ -950,14 +939,10 @@ export default function StationManagerPage() {
                     <div>
                       <label className="font-bold text-ink-500">Network</label>
                       <div className="field-box mt-1 px-3 py-2">
-                        <select
-                          value={momoNetwork}
-                          onChange={(e) => setMomoNetwork(e.target.value as any)}
-                          className="w-full font-bold text-ink bg-transparent outline-none cursor-pointer"
-                        >
+                        <Select sizing="stretch" value={momoNetwork} onValueChange={(__val) => setMomoNetwork(__val as any)} className="w-full font-bold text-ink bg-transparent outline-none cursor-pointer">
                           <option value="MTN">MTN MoMo</option>
                           <option value="Airtel">Airtel Money</option>
-                        </select>
+                        </Select>
                       </div>
                     </div>
                     <div>
@@ -991,11 +976,7 @@ export default function StationManagerPage() {
                   <div>
                     <label className="font-bold text-ink-500">Bank Name</label>
                     <div className="field-box mt-1 px-3 py-2">
-                      <select
-                        value={bankName}
-                        onChange={(e) => setBankName(e.target.value)}
-                        className="w-full font-bold text-ink bg-transparent outline-none cursor-pointer"
-                      >
+                      <Select sizing="stretch" value={bankName} onValueChange={(__val) => setBankName(__val)} className="w-full font-bold text-ink bg-transparent outline-none cursor-pointer">
                         <option value="Stanbic Bank">Stanbic Bank Uganda</option>
                         <option value="Centenary Bank">Centenary Bank</option>
                         <option value="Absa Bank">Absa Bank Uganda</option>
@@ -1003,7 +984,7 @@ export default function StationManagerPage() {
                         <option value="DFCU Bank">DFCU Bank</option>
                         <option value="Standard Chartered">Standard Chartered</option>
                         <option value="PostBank Uganda">PostBank Uganda</option>
-                      </select>
+                      </Select>
                     </div>
                   </div>
                   <div>
@@ -1126,14 +1107,10 @@ export default function StationManagerPage() {
                   <div>
                     <label className="font-bold text-ink-500">Network</label>
                     <div className="field-box mt-1 px-3 py-2">
-                      <select
-                        value={momoNetwork}
-                        onChange={(e) => setMomoNetwork(e.target.value as any)}
-                        className="w-full font-bold text-ink bg-transparent outline-none cursor-pointer"
-                      >
+                      <Select sizing="stretch" value={momoNetwork} onValueChange={(__val) => setMomoNetwork(__val as any)} className="w-full font-bold text-ink bg-transparent outline-none cursor-pointer">
                         <option value="MTN">MTN Uganda</option>
                         <option value="Airtel">Airtel Uganda</option>
-                      </select>
+                      </Select>
                     </div>
                   </div>
                   <div>
@@ -1166,17 +1143,13 @@ export default function StationManagerPage() {
                   <div>
                     <label className="font-bold text-ink-500">Bank Name</label>
                     <div className="field-box mt-1 px-3 py-2">
-                      <select
-                        value={bankName}
-                        onChange={(e) => setBankName(e.target.value)}
-                        className="w-full font-bold text-ink bg-transparent outline-none cursor-pointer"
-                      >
+                      <Select sizing="stretch" value={bankName} onValueChange={(__val) => setBankName(__val)} className="w-full font-bold text-ink bg-transparent outline-none cursor-pointer">
                         <option value="Stanbic Bank">Stanbic Bank Uganda</option>
                         <option value="Centenary Bank">Centenary Bank</option>
                         <option value="Absa Bank">Absa Bank Uganda</option>
                         <option value="Equity Bank">Equity Bank</option>
                         <option value="DFCU Bank">DFCU Bank</option>
-                      </select>
+                      </Select>
                     </div>
                   </div>
                   <div>

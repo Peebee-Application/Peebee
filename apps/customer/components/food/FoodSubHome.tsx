@@ -12,11 +12,13 @@ import { api, errorMessage } from "../../lib/api";
 import { cartOwnerId, formatCartDate } from "../../lib/cart";
 import { listFoodCarts, listFoodEarlierCarts } from "../../lib/food-carts";
 import { FOOD_CART_EVENT } from "../../lib/venue-home";
-import { goBackOr, useRegisterNavBack } from "../../lib/nav-primary-action";
+import { useRegisterNavBack } from "../../lib/nav-primary-action";
+import { goUpFromModule } from "../../lib/nav-up";
 import { menuItemPricing } from "../../lib/product-pricing";
 import { CartPushProvider } from "../cart-push/CartPushReveal";
 import { useFoodQuickAdd } from "../../lib/use-food-quick-add";
-import { formatDistanceKm, useCustomerLocation } from "../../lib/location";
+import { useEatLocation } from "../../lib/use-eat-location";
+import { formatDistanceKm } from "../../lib/location";
 import { businessTypeOf, collectDishes, cuisineTags, dishesUnder, featuredDishes, hoursLabel, matchesQuery, menuSections, quickDishes, type SubHomeDish } from "../../lib/food-subhome";
 
 const BADGE: Record<MenuItemBadge, string> = { trending: "Popular", new: "New", sale: "Offer" };
@@ -228,8 +230,8 @@ const CAFE_MATCH = /cafe|café|coffee/i;
 
 export function FoodSubHome({ type }: { type: FoodSubHomeType }) {
   const router = useRouter();
-  useRegisterNavBack(true, () => goBackOr(router, "/food"));
-  const { lat, lng } = useCustomerLocation();
+  useRegisterNavBack(true, () => goUpFromModule(router, window.location.pathname));
+  const { coords } = useEatLocation(false);
   const quick = useFoodQuickAdd();
   const quickValue = useMemo<QuickAddCtx>(() => ({
     add: (d) => quick.add({ restaurantId: d.restaurant.id, restaurantName: d.restaurant.name }, d.item),
@@ -288,11 +290,11 @@ export function FoodSubHome({ type }: { type: FoodSubHomeType }) {
     <Section id="fsh-all-places" title={title} aside={`${shown.length} ${shown.length === 1 ? "place" : "places"}`}><div className="fsh-list">{shown.map((b) => <BusinessRow key={b.id} b={b} />)}</div></Section>
   );
   const rankedPlaces = shown
-    .map((b) => ({ b, distanceKm: b.lat != null && b.lng != null ? haversineKm(lat, lng, Number(b.lat), Number(b.lng)) : null }))
+    .map((b) => ({ b, distanceKm: coords && b.lat != null && b.lng != null ? haversineKm(coords.lat, coords.lng, Number(b.lat), Number(b.lng)) : null }))
     .sort((a, b) => (a.distanceKm ?? Number.POSITIVE_INFINITY) - (b.distanceKm ?? Number.POSITIVE_INFINITY))
   const nearby = rankedPlaces.filter(({ b }) => !!b.is_open).slice(0, 3);
   const nearbySection = nearby.length > 0 && (
-    <Section title="Open near you" aside={<Link href="#fsh-all-places" className="fsh-see-all">See all <ChevronRight size={14} aria-hidden="true" /></Link>}>
+    <Section title={coords ? "Open near you" : "Open now"} aside={<Link href="#fsh-all-places" className="fsh-see-all">See all <ChevronRight size={14} aria-hidden="true" /></Link>}>
       <div className="fsh-nearby-list">{nearby.map(({ b, distanceKm }) => <NearbyBusinessRow key={b.id} b={b} distanceKm={distanceKm} />)}</div>
     </Section>
   );

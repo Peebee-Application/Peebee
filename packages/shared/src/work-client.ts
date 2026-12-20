@@ -353,6 +353,7 @@ export function workMethods(request: Request) {
       return request<WorkNearby>(`/v1/work/nearby?lat=${lat}&lng=${lng}`);
     },
     workBook(input: {
+      spacePickup?:{booking:string;destination:string;expectedCharge:number};
       serviceId: string;
       quantity?: number;
       details?: string;

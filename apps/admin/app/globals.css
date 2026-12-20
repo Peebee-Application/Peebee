@@ -1,5 +1,7 @@
 @import "../../../packages/shared/filter-bar.css";
 @import "../../../packages/shared/select.css";
+@import "../../../packages/shared/date-time-picker.css";
+@import "../../../packages/shared/controls.css";
 
 @tailwind base;
 @tailwind components;
@@ -35,9 +37,9 @@
   --color-green: 27 122 78;
   --color-green-400: 47 168 106;
   --color-green-600: 27 122 78;
-  --color-cream: 255 255 255;
+  --color-cream: 250 248 239;
   --color-cream-50: 255 255 255;
-  --color-cream-100: 245 245 245;
+  --color-cream-100: 241 238 228;
   --color-navy: 48 48 48;
   --color-navy-400: 68 68 68;
   --color-navy-700: 32 32 32;
@@ -113,6 +115,7 @@
 
 body {
   @apply antialiased text-ink;
+  font-family: var(--font-admin-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background-color: rgb(var(--color-cream));
 }
 
@@ -266,7 +269,140 @@ select {
 /* Shell */
 @media (min-width: 1024px) {
   .admin-main.customer-nav-content-clearance { padding-bottom: 48px; }
+
+  /* Independent enclosed-black Desktop App frame — ALWAYS black all round */
+  .desktop-frame {
+    background: #070707;
+  }
+
+  /* Single unified 28px rounded canvas (Customer --radius-drawer) encased in the black frame */
+  .desktop-panel {
+    border-radius: 28px;
+    background: rgb(var(--color-cream));
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.45);
+  }
+  :root[data-theme="dark"] .desktop-panel {
+    background: #0e0e0e;
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .desktop-panel {
+      background: #0e0e0e;
+      border-color: rgba(255, 255, 255, 0.08);
+    }
+  }
+
+  /* Secondary sidebar column: subtle bright gray in light mode, charcoal in dark mode */
+  .desktop-sidebar-col {
+    background: #f4f4f5;
+    border-right: 1px solid var(--border-faint);
+  }
+  :root[data-theme="dark"] .desktop-sidebar-col {
+    background: #1a1a1a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .desktop-sidebar-col {
+      background: #1a1a1a;
+    }
+  }
 }
+
+/* Customer-aligned circular / squircle gold-tinted icon chips */
+.pb-icon-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: rgb(var(--color-gold) / 0.14);
+  color: rgb(var(--color-ink));
+}
+:root[data-theme="dark"] .pb-icon-chip { color: rgb(var(--color-gold)); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pb-icon-chip { color: rgb(var(--color-gold)); }
+}
+
+/* Softer charcoal tables & whisper-soft row dividers in dark mode */
+:root[data-theme="dark"] .admin-main table {
+  background-color: #222326;
+}
+:root[data-theme="dark"] .admin-main table thead {
+  background-color: #282a2e;
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+:root[data-theme="dark"] .admin-main table :is(tr, td, th) {
+  border-color: rgba(255, 255, 255, 0.055);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .admin-main table {
+    background-color: #222326;
+  }
+  :root:not([data-theme="light"]) .admin-main table thead {
+    background-color: #282a2e;
+    border-bottom-color: rgba(255, 255, 255, 0.06);
+  }
+  :root:not([data-theme="light"]) .admin-main table :is(tr, td, th) {
+    border-color: rgba(255, 255, 255, 0.055);
+  }
+}
+
+/* Always-dark far-left primary rail */
+.desktop-rail {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+}
+.desktop-rail-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 54px;
+  height: 52px;
+  border-radius: 15px;
+  color: rgba(255, 255, 255, 0.68);
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+.desktop-rail-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+.desktop-rail-btn.is-active {
+  background: rgba(201, 162, 39, 0.18);
+  color: rgb(var(--color-gold-400));
+  box-shadow: inset 0 0 0 1px rgba(201, 162, 39, 0.4);
+}
+.desktop-rail-btn.is-active::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: rgb(var(--color-gold));
+}
+.desktop-rail-util {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: rgba(255, 255, 255, 0.7);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.desktop-rail-util:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+/* Subtle slim scrollbars inside desktop panels */
+.desktop-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+.desktop-scroll::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.25); border-radius: 99px; }
+.desktop-scroll::-webkit-scrollbar-track { background: transparent; }
+
 .admin-sidebar {
   background: rgb(var(--admin-sidebar-bg));
   border-right: 1px solid var(--border-faint);

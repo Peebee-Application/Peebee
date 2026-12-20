@@ -18,11 +18,12 @@ import { useVenueScene } from "../../../lib/use-venue-scene";
 import "../../../components/eat-venue/venue-menu-blur.css";
 import { VenuePageHome } from "../../../components/eat-venue/VenuePageHome";
 import { CartPushProvider, triggerCartPushReveal } from "../../../components/cart-push/CartPushReveal";
-import { pickVenueDishes, venueClusterHref, venueTagline } from "../../../lib/venue-page";
+import { pickVenueDishes, venueTagline } from "../../../lib/venue-page";
 import { useRegisterFoodVenueNavType } from "../../../lib/food-venue-nav-context";
 import { useRisingPaper, usePrefersReducedMotion } from "../../../components/food/useRisingPaper";
 import { useDishPaperFit } from "../../../components/food/useDishPaperFit";
 import { DishOptionLines } from "../../../components/food/DishOptionLines";
+import { foodCartCheckoutTarget } from "../../../lib/food-cart-checkout";
 import { FoodCartSheet, type FoodCartSheetGroup } from "../../../components/food/FoodCartSheet";
 import { DishCartReveal, DishNavCartButton, type DishRevealLine } from "../../../components/food/DishCartReveal";
 import { DishReviewsButton, DishReviewsDrawer } from "../../../components/food/DishReviewsDrawer";
@@ -31,7 +32,8 @@ import { CART_REVEAL_MS, findAddedLine, type RevealLine } from "../../../lib/dis
 import { useAuth } from "../../../lib/auth-context";
 import { api, errorMessage } from "../../../lib/api";
 import { NavAction } from "../../../components/NavAction";
-import { goBackOr, useRegisterNavPrimaryAction, useRegisterNavBack } from "../../../lib/nav-primary-action";
+import { useRegisterNavPrimaryAction, useRegisterNavBack } from "../../../lib/nav-primary-action";
+import { goUpFromModule } from "../../../lib/nav-up";
 import { useTranslate } from "../../../lib/i18n";
 import { formatUgx } from "../../../lib/order-display";
 import { DeliveryLines, ItemsBreakdown } from "../../../components/OrderBreakdown";
@@ -996,7 +998,15 @@ export default function RestaurantPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkoutRequested, id]);
 
-  function openCheckout() {
+  function openCheckout(targetId = id) {
+    if (targetId !== id) {
+      // Transfer only the checkout intent. The other restaurant owns its cart.
+      chooseCombine(null);
+      checkoutOpenedHere.current = false;
+      foodCheckoutTap = { restaurantId: targetId, at: Date.now() };
+      router.push(`/restaurants/${encodeURIComponent(targetId)}?checkout=1`, { scroll: false });
+      return;
+    }
     checkoutOpenedHere.current = true;
     foodCheckoutTap = { restaurantId: id, at: Date.now() };
     setStep("checkout");
@@ -1260,7 +1270,7 @@ export default function RestaurantPage() {
   // Checkout step: nav Back returns to the menu (the place picker has its own Back).
   // Checkout goes back to the menu step; the full menu goes back to the venue's page; the venue's page goes back to its cluster home.
   // (A dish screen registers its own back.)
-  useRegisterNavBack(!!restaurant && !itemId, onCheckoutStep ? backToMenu : viewMenu ? () => router.replace(`/restaurants/${id}`, { scroll: false }) : () => goBackOr(router, venueClusterHref(restaurant?.business_type)));
+  useRegisterNavBack(!!restaurant && !itemId, onCheckoutStep ? backToMenu : viewMenu ? () => router.replace(`/restaurants/${id}`, { scroll: false }) : () => goUpFromModule(router, window.location.pathname));
   useRegisterNavPrimaryAction(
     !restaurant || !menu || itemId || cart.length === 0
       ? null
@@ -1317,6 +1327,7 @@ export default function RestaurantPage() {
     ...(combineOther ? [{ id: combineOther.id, name: combineOther.name, combined: true, lines: combineOther.lines }] : []),
   ];
   const linesOf = (groupId: string) => groupId === "here" ? cart : combineOther?.lines ?? [];
+  const cartCheckout = foodCartCheckoutTarget(id, cart.length, combineOther);
   const cartSheet = (
     <FoodCartSheet
       isOpen={cartOpen}
@@ -1334,8 +1345,13 @@ export default function RestaurantPage() {
         if (groupId === "here") removeLine(key);
         else updateCombinedLines(linesOf(groupId).filter((l) => l.key !== key));
       }}
-      continueDisabled={cart.length === 0}
-      onContinue={() => { setCartOpen(false); openCheckout(); }}
+      continueWith={cartCheckout?.continueWith}
+      continueDisabled={!cartCheckout}
+      onContinue={() => {
+        if (!cartCheckout) return;
+        setCartOpen(false);
+        openCheckout(cartCheckout.id);
+      }}
     />
   );
 

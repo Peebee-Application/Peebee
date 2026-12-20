@@ -41,8 +41,8 @@
     "commentsEnabled": true,
     "helperEnabled": true,
     "maxMinutes": 120,
-    "broadcastsEnabled": false,
-    "premieresEnabled": false,
+    "broadcastsEnabled": true,
+    "premieresEnabled": true,
     "minLeadMinutes": 2,
     "maxLeadDays": 30,
     "maxProgramItems": 12,
@@ -99,5 +99,11 @@
   "rewards": {
     "enabled": false,
     "minCashoutPoints": 1000
+  },
+  "attachments": {
+    "maxStreamAttachments": 2,
+    "productCtaLabel": "buy",
+    "attachableSellerScope": "any",
+    "allowPrivateCircles": false
   }
 }

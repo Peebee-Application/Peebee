@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "@peebee/shared/select";
 import { providerHosted } from "@peebee/shared/provider-path";
 
 import { providerPath } from "@peebee/shared/provider-path";
@@ -179,17 +180,13 @@ export default function BusinessSettings() {
         </div>
 
         <div className="field-box px-3 py-1">
-          <select
-            value={outlet?.id ?? ""}
-            onChange={(e) => selectOutlet(e.target.value)}
-            className="min-h-11 w-full text-xs font-bold text-ink bg-transparent outline-none cursor-pointer"
-          >
+          <Select sizing="stretch" value={outlet?.id ?? ""} onValueChange={(__val) => selectOutlet(__val)} className="min-h-11 w-full text-xs font-bold text-ink bg-transparent outline-none cursor-pointer">
             {outlets.map((o) => (
               <option key={o.id} value={o.id} className="text-black bg-white">
                 {o.name} ({o.code})
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <p className="text-[11px] text-ink-500">
           Address: {outlet?.address}

@@ -1,0 +1,350 @@
+/* Shared Peebee-styled Date, Time, and DateTime picker controls.
+   Matches select.css trigger geometry, tokens, focus ring, and mobile bottom sheet. */
+.peebee-dt-wrapper {
+  display: contents;
+}
+.peebee-dt-trigger {
+  min-height: 2.75rem;
+  padding: 0.5625rem 0.875rem;
+  border: 1px solid var(--border-faint);
+  border-radius: 14px;
+  width: 100%;
+}
+.peebee-dt-trigger.peebee-dt-trigger {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  background-color: rgb(var(--surface-input));
+  color: rgb(var(--color-ink));
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease, transform 120ms ease;
+}
+.peebee-dt-trigger[data-placeholder] .peebee-dt-value {
+  color: rgb(var(--color-ink-500));
+}
+@media (hover: hover) {
+  .peebee-dt-trigger:hover:not(:disabled):not([data-state="open"]) {
+    border-color: rgb(var(--color-ink) / 0.18);
+  }
+}
+.peebee-dt-trigger:active:not(:disabled) {
+  transform: scale(0.99);
+}
+.peebee-dt-trigger:focus-visible,
+.peebee-dt-trigger[data-state="open"] {
+  outline: none;
+  border-color: rgb(var(--color-gold));
+  box-shadow: 0 0 0 3px rgb(var(--color-gold) / 0.18);
+}
+.peebee-dt-trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.field-box .peebee-dt-trigger.peebee-dt-trigger {
+  border: 0;
+  padding-inline: 0;
+  background-color: transparent;
+  box-shadow: none;
+  outline: none;
+  transform: none;
+}
+.field-box:has(.peebee-dt-trigger:is(:focus-visible, [data-state="open"])) {
+  outline: none;
+  border-color: rgb(var(--color-gold));
+  box-shadow: 0 0 0 3px rgb(var(--color-gold) / 0.18);
+}
+.peebee-dt-leading-icon {
+  flex: none;
+  color: rgb(var(--color-ink-500));
+}
+.peebee-dt-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.peebee-dt-chevron {
+  flex: none;
+  color: rgb(var(--color-ink-500));
+  transition: transform 200ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)), color 160ms ease;
+}
+.peebee-dt-trigger[data-state="open"] .peebee-dt-chevron {
+  transform: rotate(180deg);
+  color: rgb(var(--color-gold));
+}
+
+.peebee-dt-panel {
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: calc(100vw - 24px);
+  max-height: min(32rem, calc(100dvh - 24px));
+  padding: 14px;
+  border: 1px solid var(--border-faint);
+  border-radius: 20px;
+  background-color: rgb(var(--surface-card));
+  color: rgb(var(--color-ink));
+  box-shadow: var(--shadow-float-capsule, 0 16px 40px -8px rgb(var(--color-ink) / 0.14), 0 4px 12px rgb(var(--color-ink) / 0.06));
+  animation: peebee-dt-in 180ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
+.peebee-dt-scroll {
+  display: grid;
+  gap: 12px;
+  overflow-y: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.peebee-dt-sheet-head {
+  display: none;
+}
+.peebee-dt-scrim {
+  display: none;
+}
+.peebee-dt-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.peebee-dt-month-label {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.peebee-dt-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: rgb(var(--color-ink));
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.peebee-dt-icon-btn:hover:not(:disabled) {
+  background-color: rgb(var(--surface-muted));
+}
+.peebee-dt-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.peebee-dt-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: rgb(var(--color-ink-500));
+  margin-bottom: 4px;
+}
+.peebee-dt-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+.peebee-dt-day {
+  min-height: 38px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: rgb(var(--color-ink));
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.peebee-dt-day:hover:not(:disabled) {
+  background-color: rgb(var(--surface-muted));
+}
+.peebee-dt-day[data-today]:not([aria-pressed="true"]) {
+  border-color: rgb(var(--color-gold) / 0.55);
+}
+.peebee-dt-day[aria-pressed="true"] {
+  background-color: rgb(var(--color-gold));
+  color: rgb(var(--color-ink-gold, 10 10 10));
+  font-weight: 750;
+}
+.peebee-dt-day:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.peebee-dt-day:focus-visible,
+.peebee-dt-icon-btn:focus-visible,
+.peebee-dt-time-opt:focus-visible,
+.peebee-dt-ghost-btn:focus-visible,
+.peebee-dt-apply-btn:focus-visible {
+  outline: 2px solid rgb(var(--color-gold));
+  outline-offset: -2px;
+}
+
+.peebee-dt-time-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.peebee-dt-time-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.peebee-dt-time-col-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: rgb(var(--color-ink-500));
+  padding-inline: 6px;
+}
+.peebee-dt-time-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 184px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border-radius: 14px;
+  border: 1px solid var(--border-faint);
+  background: rgb(var(--color-cream));
+}
+.peebee-dt-time-opt {
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: rgb(var(--color-ink));
+  font-size: 0.9375rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.peebee-dt-time-opt:hover {
+  background-color: rgb(var(--surface-muted));
+}
+.peebee-dt-time-opt[aria-pressed="true"] {
+  background-color: rgb(var(--color-gold) / 0.18);
+  color: rgb(var(--color-ink));
+  font-weight: 750;
+  box-shadow: inset 3px 0 0 rgb(var(--color-gold));
+}
+
+.peebee-dt-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-faint);
+}
+.peebee-dt-ghost-btn {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: rgb(var(--color-ink-500));
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.peebee-dt-ghost-btn:hover {
+  background-color: rgb(var(--surface-muted));
+  color: rgb(var(--color-ink));
+}
+.peebee-dt-apply-btn {
+  min-height: 40px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 9999px;
+  background-color: rgb(var(--color-gold));
+  color: rgb(var(--color-ink-gold, 10 10 10));
+  font-size: 0.875rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .peebee-dt-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgb(var(--color-ink) / 0.44);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    animation: peebee-dt-fade 200ms ease-out;
+  }
+  .peebee-dt-panel {
+    position: fixed !important;
+    inset: auto 0 0 0 !important;
+    width: 100% !important;
+    max-width: none;
+    max-height: min(82dvh, 36rem);
+    border-width: 1px 0 0;
+    border-radius: var(--radius-drawer, 28px) var(--radius-drawer, 28px) 0 0;
+    padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+    box-shadow: 0 -12px 40px rgb(var(--color-ink) / 0.18);
+    animation: peebee-dt-sheet 240ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+  }
+  .peebee-dt-panel::before {
+    content: "";
+    flex: none;
+    align-self: center;
+    width: 40px;
+    height: 4px;
+    margin: 2px 0 4px;
+    border-radius: 9999px;
+    background: rgb(var(--color-ink-500) / 0.3);
+  }
+  .peebee-dt-sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-faint);
+  }
+  .peebee-dt-sheet-title {
+    font-size: 0.9375rem;
+    font-weight: 750;
+    letter-spacing: -0.01em;
+    color: rgb(var(--color-ink));
+  }
+  .peebee-dt-day {
+    min-height: 44px;
+    font-size: 0.9375rem;
+  }
+  .peebee-dt-time-opt {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+}
+
+@keyframes peebee-dt-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes peebee-dt-sheet {
+  from { transform: translateY(48px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes peebee-dt-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .peebee-dt-panel, .peebee-dt-scrim { animation: none; }
+  .peebee-dt-trigger, .peebee-dt-chevron, .peebee-dt-day, .peebee-dt-time-opt { transition: none; }
+}

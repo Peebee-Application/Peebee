@@ -4,7 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { locate } from "../lib/admin-nav";
+import { ZONE_META, locate } from "../lib/admin-nav";
 import { toast } from "./shell/Toaster";
 
 /** Consistent page header: group eyebrow, title, optional description. Back arrow on phones (desktop has breadcrumbs). */
@@ -17,7 +17,11 @@ export function PageHeader({ title, description, backHref = "/settings", actions
         <ChevronLeft className="h-6 w-6" strokeWidth={2} aria-hidden />
       </Link>
       <div className="min-w-0 flex-1">
-        {hit && <p className="admin-eyebrow hidden lg:block">{hit.group.label}</p>}
+        {hit && (
+          <p className="admin-eyebrow hidden lg:block">
+            {ZONE_META[hit.group.zone].label} · {hit.group.label}
+          </p>
+        )}
         <h1 className="admin-title">{title}</h1>
         {description && <p className="mt-1 max-w-2xl text-base text-ink-500">{description}</p>}
       </div>

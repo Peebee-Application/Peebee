@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { CheckCircle2, Circle, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -179,9 +180,9 @@ export default function DashboardPage() {
             <label className="block space-y-1.5 text-sm"><span className="font-bold text-ink">Store name</span>
               <input required minLength={2} value={newStore.name} onChange={(e) => setNewStore({ ...newStore, name: e.target.value })} className="w-full rounded-xl p-3" /></label>
             <label className="block space-y-1.5 text-sm"><span className="font-bold text-ink">What does it sell?</span>
-              <select value={newStore.category} onChange={(e) => setNewStore({ ...newStore, category: e.target.value })} className="w-full rounded-xl p-3">
+              <Select sizing="stretch" value={newStore.category} onValueChange={(__val) => setNewStore({ ...newStore, category: __val })} className="w-full rounded-xl p-3">
                 {(config?.storeCategories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select></label>
+              </Select></label>
             {offered.includes("app_listing") && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={newStore.appListing} onChange={(e) => setNewStore({ ...newStore, appListing: e.target.checked })} /> List in the Peebee app</label>}
             {offered.includes("web_store") && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={newStore.webStore} onChange={(e) => setNewStore({ ...newStore, webStore: e.target.checked })} /> Give me a web store</label>}
             <button disabled={busy || (!newStore.appListing && !newStore.webStore)} className="button button-primary disabled:opacity-50">Set up my store</button>

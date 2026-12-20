@@ -38,6 +38,25 @@ export async function hasColumn(table: string, column: string): Promise<boolean>
   return exists;
 }
 
+/** Check all columns a feature writes, with one schema query per table on a cold cache. */
+export async function hasColumns(table: string, columns: readonly string[]): Promise<boolean> {
+  if (!/^[a-z0-9_]+$/i.test(table)) return false;
+  const unknown = columns.filter((column) => remembered(`${table}.${column}`) === undefined);
+  if (unknown.length) {
+    try {
+      const res = await db.execute({
+        sql: `SELECT name FROM pragma_table_info('${table}') WHERE name IN (${unknown.map(() => "?").join(", ")})`,
+        args: [...unknown],
+      });
+      const found = new Set(res.rows.map((row) => String(row.name)));
+      for (const column of unknown) answers.set(`${table}.${column}`, { exists: found.has(column), at: Date.now() });
+    } catch {
+      for (const column of unknown) answers.set(`${table}.${column}`, { exists: false, at: Date.now() });
+    }
+  }
+  return columns.every((column) => remembered(`${table}.${column}`) === true);
+}
+
 /** Same idea for a whole table: code that reads a table added by a hand-applied migration. */
 export async function hasTable(table: string): Promise<boolean> {
   return tableExistsCheap(table);

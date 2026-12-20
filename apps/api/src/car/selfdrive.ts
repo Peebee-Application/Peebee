@@ -91,12 +91,13 @@ async function refundAll(rental: Row, actorId: string, note: string) {
       });
     } catch (err) {
       console.warn("Ledger deposit release failed:", err);
+      throw err;
     }
   }
+  await creditWallet(String(rental.renter_id), Number(rental.rent_amount) + Number(rental.deposit_amount), { type: "adjustment", environment, actorId, note, idempotencyKey: `car-rental-cancel-credit:${rental.id}` });
   if (await hasColumn("rentals", "deposit_status")) {
     await db.execute({ sql: "UPDATE rentals SET deposit_status = 'released', updated_at = datetime('now') WHERE id = ?", args: [String(rental.id)] }).catch(() => {});
   }
-  await creditWallet(String(rental.renter_id), Number(rental.rent_amount) + Number(rental.deposit_amount), { type: "adjustment", environment, actorId, note });
 }
 
 /** Pays out a rental once: claims the status flip first, so a retry can never pay twice. */
@@ -111,7 +112,6 @@ export async function completeRental(rentalId: string, from: string[], damage: n
   const parts = settleRental({ rent: Number(rental.rent_amount), deposit: Number(rental.deposit_amount), platformPercent: Number(rental.platform_percent), damage, overtime });
   const placeholders = from.map(() => "?").join(", ");
   const hasOvertimeCol = await hasColumn("rentals", "overtime_amount");
-  const hasDepositStatusCol = await hasColumn("rentals", "deposit_status");
   const depositAmount = Number(rental.deposit_amount);
   let depositStatus = "released";
   if (depositAmount > 0) {
@@ -120,9 +120,9 @@ export async function completeRental(rentalId: string, from: string[], damage: n
     else if (forfeited > 0) depositStatus = "partly_forfeited";
   }
   const claimed = await db.execute({
-    sql: `UPDATE rentals SET status = 'completed', damage_final = ?, owner_amount = ?, platform_amount = ?, refund_amount = ?, ${hasOvertimeCol ? "overtime_amount = ?, " : ""}${hasDepositStatusCol ? "deposit_status = ?, " : ""}settled_at = datetime('now'), updated_at = datetime('now')
+    sql: `UPDATE rentals SET status = 'completed', damage_final = ?, owner_amount = ?, platform_amount = ?, refund_amount = ?, ${hasOvertimeCol ? "overtime_amount = ?, " : ""}settled_at = NULL, updated_at = datetime('now')
           WHERE id = ? AND status IN (${placeholders})`,
-    args: [parts.damage, parts.owner, parts.platform, parts.refund, ...(hasOvertimeCol ? [parts.overtime ?? 0] : []), ...(hasDepositStatusCol ? [depositStatus] : []), rentalId, ...from],
+    args: [parts.damage, parts.owner, parts.platform, parts.refund, ...(hasOvertimeCol ? [parts.overtime ?? 0] : []), rentalId, ...from],
   });
   if (claimed.rowsAffected === 0) return false;
   const environment = await envOf(rental);
@@ -150,6 +150,7 @@ export async function completeRental(rentalId: string, from: string[], damage: n
       });
     } catch (err) {
       console.warn("Ledger deposit settlement failed:", err);
+      throw err;
     }
   }
   if (parts.owner > 0) await creditProviderWorkWallet({
@@ -157,7 +158,15 @@ export async function completeRental(rentalId: string, from: string[], damage: n
     referenceType: "rental", referenceId: rentalId, idempotencyKey: `car-rental-owner-payout:${rentalId}`,
     legacyUserId: String(rental.owner_id), actorId, note: "Self-drive rental — owner payout",
   });
-  if (parts.refund > 0) await creditWallet(String(rental.renter_id), parts.refund, { type: "adjustment", environment, actorId, note: "Self-drive deposit returned" });
+  if (parts.refund > 0) await creditWallet(String(rental.renter_id), parts.refund, { type: "adjustment", environment, actorId, note: "Self-drive deposit returned", idempotencyKey: `car-rental-renter-refund:${rentalId}` });
+  // Retain the one-time status claim but do not represent calculated amounts as
+  // paid until the wallet writes have completed. Failed writes need reconciliation,
+  // not a second payout attempt from the customer or owner.
+  const hasDepositStatusCol = await hasColumn("rentals", "deposit_status");
+  await db.execute({
+    sql: `UPDATE rentals SET ${hasDepositStatusCol ? "deposit_status = ?, " : ""}settled_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status = 'completed'`,
+    args: [...(hasDepositStatusCol ? [depositStatus] : []), rentalId],
+  });
   return true;
 }
 
@@ -211,7 +220,7 @@ selfDriveRoutes.get("/car/rentals/my-vehicles", async (c) => {
           WHERE r.owner_id = ? AND r.environment = ? ORDER BY r.created_at DESC LIMIT 100`,
     args: [user.sub, await getPlatformEnvironment()],
   });
-  return c.json({ vehicles: (vehicles.rows as Row[]).map((v) => ({ ...v, ...(hasProfiles ? { standard_daily_price: CAR_MODEL_CATALOG.find((m) => m.id === v.model_catalog_id)?.standardDailyUgx ?? null } : {}) })), rentals: rentals.rows.map(publicRental) });
+  return c.json({ vehicles: (vehicles.rows as Row[]).map((v) => ({ ...v, ...(hasProfiles ? { standard_daily_price: CAR_MODEL_CATALOG.find((m) => m.id === v.model_catalog_id)?.standardDailyUgx ?? null } : {}) })), rentals: rentals.rows.map((row) => publicRental(row as Row, true)) });
 });
 
 const RENTER_KYC_MIME = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
@@ -280,12 +289,18 @@ selfDriveRoutes.post("/car/rentals/renter-profile", requireRole("customer"), asy
   return c.json({ ok: true, status: "pending" }, 201);
 });
 
-function publicRental(r: Row) {
+export function rentalSettlementPending(r: Row) {
+  return (r.status === "completed" && !r.settled_at)
+    || ((r.status === "declined" || r.status === "cancelled") && r.deposit_status === "held");
+}
+
+function publicRental(r: Row, ownerView = false) {
+  const settlementPending = rentalSettlementPending(r);
   return {
     id: r.id, vehicle_id: r.vehicle_id, plate: r.plate ?? null, renter_name: r.renter_name ?? null, owner_name: r.owner_name ?? null,
     starts_at: fromDb(String(r.starts_at)).toISOString(), ends_at: fromDb(String(r.ends_at)).toISOString(), days: r.days,
-    rent_amount: r.rent_amount, deposit_amount: r.deposit_amount, status: r.status, damage_claim: r.damage_claim, period_type: r.period_type, handed_over_at: r.handed_over_at ? fromDb(String(r.handed_over_at)).toISOString() : null, overtime_amount: r.overtime_amount,
-    licence_number: r.licence_number, licence_expiry: r.licence_expiry, owner_amount: r.owner_amount, refund_amount: r.refund_amount, hourly_price: r.hourly_price,
+    rent_amount: r.rent_amount, deposit_amount: r.deposit_amount, status: r.status, damage_claim: r.damage_claim, period_type: r.period_type, handed_over_at: r.handed_over_at ? fromDb(String(r.handed_over_at)).toISOString() : null, overtime_amount: settlementPending ? null : r.overtime_amount,
+    licence_number: ownerView && r.licence_number ? `••••${String(r.licence_number).slice(-2)}` : r.licence_number, licence_expiry: r.licence_expiry, owner_amount: settlementPending ? null : r.owner_amount, refund_amount: settlementPending ? null : r.refund_amount, settlement_pending: settlementPending, hourly_price: r.hourly_price,
     deposit_status: r.deposit_status ?? "held",
     pickup_inspection_id: r.pickup_inspection_id ?? null,
     return_inspection_id: r.return_inspection_id ?? null,
@@ -327,8 +342,26 @@ selfDriveRoutes.post("/car/rentals/:id/handover", async (c) => {
   }
   const duration = fromDb(String(rental.ends_at)).getTime() - fromDb(String(rental.starts_at)).getTime();
   const handedOver = new Date();
-  const flipped = await db.execute({ sql: "UPDATE rentals SET status = 'active', starts_at = ?, ends_at = ?, handed_over_at = ?, updated_at = datetime('now') WHERE id = ? AND owner_id = ? AND status = 'approved'", args: [toDb(handedOver), toDb(new Date(handedOver.getTime() + duration)), toDb(handedOver), id, user.sub] });
-  if (flipped.rowsAffected === 0) return c.json({ error: "invalid_status", message: "Only an approved rental can be handed over." }, 409);
+  const shiftedStart = toDb(handedOver);
+  const shiftedEnd = toDb(new Date(handedOver.getTime() + duration));
+  // Check and shift in one statement so a reservation cannot slip in between.
+  const flipped = await db.execute({
+    sql: `UPDATE rentals SET status = 'active', starts_at = ?, ends_at = ?, handed_over_at = ?, updated_at = datetime('now')
+          WHERE id = ? AND owner_id = ? AND status = 'approved' AND starts_at = ? AND ends_at = ?
+            AND NOT EXISTS (
+              SELECT 1 FROM rentals other WHERE other.vehicle_id = rentals.vehicle_id AND other.id <> rentals.id
+                AND other.status IN ${ACTIVE} AND other.starts_at < ? AND other.ends_at > ?
+            )`,
+    args: [shiftedStart, shiftedEnd, shiftedStart, id, user.sub, String(rental.starts_at), String(rental.ends_at), shiftedEnd, shiftedStart],
+  });
+  if (flipped.rowsAffected === 0) {
+    const unchanged = (await db.execute({
+      sql: "SELECT id FROM rentals WHERE id = ? AND owner_id = ? AND status = 'approved' AND starts_at = ? AND ends_at = ?",
+      args: [id, user.sub, String(rental.starts_at), String(rental.ends_at)],
+    })).rows[0];
+    if (!unchanged) return c.json({ error: "invalid_status", message: "This rental changed. Refresh before trying again." }, 409);
+    return c.json({ error: "handover_conflict", message: "Handover would overlap another reservation. Do not hand over the car. Contact Peebee to arrange a different rental slot or cancel this booking." }, 409);
+  }
   return c.json({ ok: true });
 });
 
@@ -462,9 +495,9 @@ selfDriveRoutes.post("/car/rentals", requireRole("customer"), async (c) => {
   const reserved = await db.execute({
     sql: `INSERT INTO rentals (id, vehicle_id, owner_id, renter_id, starts_at, ends_at, days, daily_price, rent_amount, deposit_amount, platform_percent, licence_number, licence_expiry, environment${rentalHasPeriods ? ", period_type, hourly_price" : ""}${isSandboxDemo ? ", status, handed_over_at" : ""})
           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${rentalHasPeriods ? ", ?, ?" : ""}${isSandboxDemo ? ", 'active', datetime('now')" : ""}
-          WHERE NOT EXISTS (SELECT 1 FROM rentals r WHERE r.vehicle_id = ? AND r.status IN ${ACTIVE} AND r.starts_at < ? AND r.ends_at > ?)`,
+          WHERE NOT EXISTS (SELECT 1 FROM rentals r WHERE r.vehicle_id = ? AND r.status IN ${ACTIVE} AND ((r.starts_at < ? AND r.ends_at > ?) OR (r.starts_at < ? AND r.ends_at > ?)))`,
     args: [id, d.vehicleId, String(listing.owner_id), user.sub, toDb(rentalStart), toDb(rentalEnd), days, Number(listing.daily_price), rent, deposit, selfDrive.platformPercent!, d.licenceNumber, d.licenceExpiry, environment, ...(rentalHasPeriods ? [period, hourlyPrice] : []),
-      d.vehicleId, toDb(end), toDb(start)],
+      d.vehicleId, toDb(end), toDb(start), toDb(rentalEnd), toDb(rentalStart)],
   });
   if (reserved.rowsAffected === 0) return c.json({ error: "not_available", message: "That vehicle was just booked for these dates." }, 409);
   const debited = await debitWallet(user.sub, rent + deposit, { type: "adjustment", environment, actorId: user.sub, note: "Self-drive rental — rent and deposit held" });

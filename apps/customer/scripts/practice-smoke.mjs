@@ -86,40 +86,117 @@ try {
   await clarion.click();
   await page.waitForURL(url => url.pathname === "/clarion");
   await page.getByRole("heading", { name: "Clarion", exact: true }).waitFor();
-  const submenu = dock.getByRole("list", { name: "Clarion menu" });
-  const names = await submenu.getByRole("link").allTextContents();
-  assert.deepEqual(names, ["Campaigns", "Projects", "Groups", "Petitions", "Circles"]);
-  await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  const dockLayout = await submenu.getByRole("link").evaluateAll(links => links.map(link => {
-    const label = link.querySelector("span");
-    const menu = link.closest("ul").getBoundingClientRect();
-    const rect = link.getBoundingClientRect();
-    const text = label.getBoundingClientRect();
-    return {
-      name: label.textContent,
-      textFits: label.scrollWidth <= label.clientWidth + 1 && text.left >= rect.left - 1 && text.right <= rect.right + 1,
-      fullyVisible: rect.left >= menu.left - 1 && rect.right <= menu.right + 1,
-      labelWidth: text.width,
-      slotWidth: rect.width,
-      menuWidth: menu.width,
-    };
-  }));
-  assert.ok(dockLayout.every(item => item.textFits && item.fullyVisible),
-    `Clarion dock labels should fit at 320 px: ${JSON.stringify(dockLayout)}`);
+  // Clarion sections live in the in-page tab row; the bottom nav carries Back/Home and the start CTA.
+  const tabs = page.getByRole("tablist");
+  const navCta = () => dock.locator(".customer-nav-action");
+  assert.equal(await dock.getByRole("list", { name: "Clarion menu" }).count(), 0, "Clarion sections should no longer be in the bottom nav");
+  await tabs.getByRole("tab").first().waitFor();
+  assert.deepEqual(await tabs.getByRole("tab").allTextContents(), ["All", "Campaigns", "Projects", "Groups", "Petitions", "Circles"]);
+  const navBack = () => dock.getByRole("button", { name: "Back", exact: true });
   async function selectClarion(label, heading = label, segment = label.toLowerCase()) {
-    const link = submenu.getByRole("link", { name: label, exact: true });
-    await link.click();
+    const tab = tabs.getByRole("tab", { name: label, exact: true });
+    await tab.click();
     await page.waitForURL(url => url.pathname === `/clarion/${segment}`);
     await page.getByRole("heading", { name: heading, exact: true }).waitFor();
-    assert.equal(await link.getAttribute("aria-current"), "page");
+    assert.equal(await tab.getAttribute("aria-selected"), "true");
     assert.equal(new URL(page.url()).searchParams.get("practice"), "ui");
   }
-  await page.getByText("Clarion Practice", { exact: true }).waitFor();
-  await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
-  await page.getByRole("button", { name: "Try a donation", exact: true }).click();
+  // Start CTA labels follow the selected tab, in title case, and fit without clipping.
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [tab, expected] of [["All", "Start a Campaign"], ["Campaigns", "Start a Campaign"], ["Projects", "Start a Project"], ["Groups", "Start a Group"], ["Petitions", "Start a Petition"], ["Circles", "Start a Circle"]]) {
+      if (tab === "All") { await tabs.getByRole("tab", { name: "All", exact: true }).click(); await page.waitForURL(url => url.pathname === "/clarion"); }
+      else await selectClarion(tab);
+      const cta = navCta();
+      await cta.getByText(expected, { exact: true }).waitFor();
+      await page.waitForTimeout(300);
+      const fit = await cta.evaluate(button => {
+        const strong = button.querySelector("strong");
+        const range = document.createRange(); range.selectNodeContents(strong);
+        const text = range.getBoundingClientRect(); const box = strong.getBoundingClientRect(); const btn = button.getBoundingClientRect();
+        const arrow = button.querySelector(".customer-nav-action-arrow")?.getBoundingClientRect();
+        return { label: strong.textContent, fits: strong.scrollWidth <= strong.clientWidth + 1 && text.left >= box.left - 1 && text.right <= box.right + 1 && text.right <= btn.right && (!arrow || text.right <= arrow.left + 1), sw: strong.scrollWidth, cw: strong.clientWidth, fs: getComputedStyle(strong).fontSize };
+      });
+      if (!fit.fits) console.error("CTA fit", width, tab, JSON.stringify(fit));
+      assert.ok(fit.fits, `Nav CTA "${fit.label}" is clipped at ${width}px`);
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  // The Circles tab must not sit under the search button.
+  const circlesTab = tabs.getByRole("tab", { name: "Circles", exact: true });
+  await circlesTab.click();
+  await page.waitForTimeout(700);
+  const tabClear = await circlesTab.evaluate(tab => {
+    const drawer = tab.closest(".filter-search").querySelector(".filter-search-drawer").getBoundingClientRect();
+    return tab.getBoundingClientRect().right <= drawer.left + 1;
+  });
+  assert.ok(tabClear, "Search button overlaps the Circles tab");
+
+  // Practice copy must read like production.
+  for (const route of ["/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles"]) {
+    await open(route);
+    const text = await page.locator(".customer-content-pane").innerText();
+    assert.doesNotMatch(text, /practice|sample|fictional|demo\b/i, `Practice wording on ${route}`);
+  }
+  // The search and filter bar belongs to Clarion home and the list screens only.
+  const filterBar = page.locator(".clr .filter-search");
+  const expectBar = async (where, present) => {
+    await page.waitForTimeout(300);
+    assert.equal(await filterBar.count() > 0 && await filterBar.first().isVisible(), present, "Search and filter bar should " + (present ? "show" : "not show") + " on " + where);
+  };
+  for (const route of ["/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles"]) {
+    await open(route);
+    await expectBar(route, true);
+  }
+  for (const route of ["/clarion/campaigns/new", "/clarion/campaigns/mine"]) {
+    await open(route);
+    await expectBar(route, false);
+  }
+  await open("/clarion");
+
+  // Every card thumbnail and detail cover loads a real image.
+  async function imagesLoaded(where) {
+    const bad = await page.locator(".clr img").evaluateAll(async imgs => {
+      await Promise.all(imgs.map(img => { img.loading = "eager"; img.scrollIntoView({ block: "nearest", inline: "nearest" }); return img.complete ? null : new Promise(done => { const t = setTimeout(done, 10000); img.onload = img.onerror = () => { clearTimeout(t); done(); }; }); }));
+      return imgs.filter(img => !img.naturalWidth).map(img => img.getAttribute("src"));
+    });
+    assert.deepEqual(bad, [], `Missing images on ${where}`);
+  }
+  const covers = [];
+  for (const tab of ["Campaigns", "Projects", "Groups", "Petitions", "Circles"]) {
+    await selectClarion(tab);
+    await imagesLoaded(tab);
+    const cards = page.locator(".clr-list > li > *");
+    const count = await cards.count();
+    assert.ok(count >= 2, `${tab} should list at least two items`);
+    for (let i = 0; i < count; i++) {
+      const src = await cards.nth(i).locator("img").first().getAttribute("src");
+      assert.ok(src && src.startsWith("/clarion/"), `${tab} card ${i + 1} has no cover`);
+      covers.push(src);
+      await cards.nth(i).click();
+      const update = page.locator(".clr-update-img").first();
+      await update.waitFor();
+      await expectBar(`${tab} detail ${i + 1}`, false);
+      await imagesLoaded(`${tab} detail ${i + 1}`);
+      covers.push(await update.getAttribute("src"));
+      await navBack().click();
+      await cards.nth(i).waitFor();
+      await expectBar(`${tab} list after detail`, true);
+    }
+  }
+  assert.equal(new Set(covers).size, covers.length, `Clarion covers and update photos must not repeat: ${covers.join(", ")}`);
+
+  await open("/clarion");
+  await tabs.getByRole("tab", { name: "All", exact: true }).waitFor();
+  await imagesLoaded("Clarion home");
+  await page.locator(".clr-home .clr-card, .clr button.clr-card").filter({ hasText: "A borehole for Katabi" }).first().click();
+  await page.locator(".clr-detail").waitFor();
+  const navAction = (name) => dock.getByRole("button", { name: new RegExp(`^${name}`) });
+  await navAction("Donate").click();
   await page.getByRole("button", { name: "UGX 25,000", exact: true }).click();
   async function checkout(purpose, total, { cancel = false, mobile = false } = {}) {
-    const screen = page.getByRole("region", { name: "Practice checkout", exact: true });
+    const screen = page.getByRole("region", { name: "Checkout", exact: true });
     await screen.getByRole("heading", { name: "Checkout", exact: true }).waitFor();
     await screen.getByText(purpose, { exact: true }).waitFor();
     await screen.getByText(total, { exact: true }).waitFor();
@@ -128,146 +205,186 @@ try {
       await screen.getByText("Mobile Money", { exact: true }).click();
       assert.equal(await screen.getByRole("radio", { name: "Mobile Money", exact: true }).isChecked(), true);
     }
-    const primary = dock.getByRole("button", { name: /^Slide to confirm: Pay in Practice/ });
+    const primary = dock.getByRole("button", { name: /^Slide to confirm: Pay/ });
     await primary.waitFor();
     if (cancel) await dock.getByRole("button", { name: "Cancel confirmation", exact: true }).click();
     else await primary.press("Enter");
     await screen.waitFor({ state: "hidden" });
   }
-  await page.getByRole("button", { name: "Continue to checkout", exact: true }).click();
+  await navAction("Continue").click();
   await checkout("Project donation", "UGX 25,000", { cancel: true });
   await page.getByText("UGX 2,450,000", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Continue to checkout", exact: true }).click();
+  await navAction("Continue").click();
   await checkout("Project donation", "UGX 25,000", { mobile: true });
-  await page.getByText("Practice donation complete.", { exact: true }).waitFor();
+  await page.getByText("Thank you for your donation.", { exact: true }).waitFor();
   await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
 
+  await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Petitions");
-  await page.getByRole("button", { name: /Saturday hours for the library/ }).click();
-  await page.getByRole("button", { name: "Sign the petition", exact: true }).click();
-  await page.getByRole("button", { name: "Review signature", exact: true }).click();
-  const signing = page.getByRole("region", { name: "Practice signing", exact: true });
+  await page.getByRole("button", { name: /Open the library on Saturdays/ }).click();
+  await navAction("Sign petition").click();
+  const signing = page.getByRole("region", { name: "Signing", exact: true });
   await signing.getByRole("heading", { name: "Review and sign", exact: true }).waitFor();
-  await signing.getByRole("heading", { name: "Saturday hours for the library", exact: true }).waitFor();
+  await signing.getByRole("heading", { name: "Open the library on Saturdays", exact: true }).waitFor();
   assert.equal(await signing.getByRole("radio").count(), 0);
   assert.equal(await signing.getByText("Total", { exact: true }).count(), 0);
   await dock.getByRole("button", { name: /^Slide to confirm: Sign petition/ }).press("Enter");
   await signing.waitFor({ state: "hidden" });
-  await page.getByText("79 signatures", { exact: true }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Sign the petition", exact: true }).count(), 0);
+  await page.getByText("Signature added.", { exact: true }).waitFor();
+  await page.getByText("79", { exact: true }).waitFor();
+  await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Campaigns");
-  assert.equal(await page.getByRole("button", { name: /Saturday hours for the library/ }).count(), 0);
-  await page.getByRole("button", { name: /Clean up the lakeshore/ }).click();
-  await page.getByRole("button", { name: "RSVP to the call", exact: true }).click();
-  await page.getByRole("button", { name: "Confirm practice RSVP", exact: true }).click();
-  await page.getByText("Practice RSVP saved.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /Open the library on Saturdays/ }).count(), 0);
+  await page.getByRole("button", { name: /Clean up Kigungu beach/ }).click();
+  await navAction("Donate").waitFor();
+  await page.getByRole("button", { name: "RSVP", exact: true }).click();
+  await page.getByText("RSVP saved.", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Volunteer", exact: true }).click();
-  await page.getByRole("button", { name: "Confirm practice sign-up", exact: true }).click();
-  await page.getByText("Practice volunteer sign-up saved.", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Support with a contribution", exact: true }).click();
-  await page.getByRole("button", { name: "Continue to checkout", exact: true }).click();
-  await checkout("Campaign support", "UGX 10,000");
-  await page.getByText("Practice donation complete.", { exact: true }).waitFor();
+  await page.getByText("You’re on the crew.", { exact: true }).waitFor();
+  await navAction("Donate").click();
+  await navAction("Continue").click();
+  await checkout("Campaign donation", "UGX 10,000");
+  await page.getByText("Thank you for your donation.", { exact: true }).waitFor();
 
+  await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Groups");
   await page.getByRole("button", { name: /Entebbe Community Growers/ }).click();
-  await page.getByRole("button", { name: "Join for free", exact: true }).click();
-  await page.getByRole("button", { name: "Confirm practice membership", exact: true }).click();
-  await page.getByText("37 members", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Back to examples", exact: true }).click();
+  await navAction("Join group").click();
+  await page.getByText("Welcome to the group.", { exact: true }).waitFor();
+  await page.getByText("37", { exact: true }).waitFor();
+  await navBack().click();
   await page.getByRole("button", { name: /Entebbe Skills Circle/ }).click();
-  await page.getByRole("button", { name: "Try paid membership", exact: true }).click();
-  await page.getByRole("button", { name: "Continue to checkout", exact: true }).click();
-  await checkout("First month of practice membership", "UGX 10,000");
-  await page.getByText("Practice paid membership active. No charge was made.", { exact: true }).waitFor();
+  await navAction("Join").click();
+  await checkout("First month of membership", "UGX 10,000");
+  await page.getByText("Membership active.", { exact: true }).waitFor();
 
+  await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Circles");
-  await page.getByText(/Digital Saving and Loan Association \(DSLA\)/).waitFor();
-  assert.equal(await page.getByRole("button", { name: /join|sacco/i }).count(), 0);
-  await page.getByRole("button", { name: "Start a circle", exact: true }).click();
-  await page.getByLabel("Group name").fill("Practice Friends Circle");
-  await page.getByLabel("Cycle length").selectOption("12");
-  await page.getByRole("button", { name: "Create private circle" }).click();
-  await page.getByRole("heading", { name: "Practice Friends Circle" }).waitFor();
-  await page.getByText(/12 months · UGX 5,000 per share/).waitFor();
-  await page.getByRole("button", { name: "Back to my circles" }).click();
+  await page.getByRole("button", { name: /Kitoro Market Women/ }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /sacco/i }).count(), 0);
+  await navAction("Start a Circle").click();
+  await page.getByLabel("Circle name").fill("Friends Circle");
+  await expectBar("new circle form", false);
+  await page.getByRole("button", { name: "12 months", exact: true }).click();
+  await navAction("Create circle").click();
+  await page.getByText("Friends Circle").first().waitFor();
+  await page.getByText(/Cycle 1: Open/).waitFor();
+  await imagesLoaded("new circle");
+  await navBack().click();
   await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
-  const command = (name) => page.getByRole("button", { name, exact: true });
+  const command = (name) => name === "Member view" ? page.getByRole("group", { name: "View as" }).getByRole("button", { name, exact: true }) : page.getByRole("button", { name, exact: true });
   await command("Invite Nina").click();
   await page.getByText("Nina · Awaiting admin approval").waitFor();
-  await page.getByText("2 members · Invite only · Cycle 1: Open").waitFor();
-  assert.equal(await command("Approve Nina’s invite").count(), 0);
-  await command("Simulate admin view").click();
-  await command("Approve Nina’s invite").click();
-  await page.getByText("3 members · Invite only · Cycle 1: Open").waitFor();
-  await command("Make Nina an admin").click();
-  await page.getByText("Nina · Admin").waitFor();
+  await page.getByText(/5 members · Invite only · Cycle 1: Open/).waitFor();
+  assert.equal(await command("Approve Nina").count(), 0);
+  await command("Admin view").click();
+  await command("Approve Nina").click();
+  await page.getByText(/6 members · Invite only · Cycle 1: Open/).waitFor();
+  await page.getByRole("listitem").filter({ hasText: "Nina" }).getByRole("button", { name: "Make admin", exact: true }).click();
+  await page.getByRole("listitem").filter({ hasText: "Nina" }).getByText("Admin", { exact: true }).waitFor();
 
   await command("Member view").click();
   await command("2 shares").click();
-  await command("Pay for shares: UGX 20,000").click();
+  await navAction("Buy shares").click();
   await checkout("Circle share purchase", "UGX 20,000");
   await page.getByText("Share purchase awaiting confirmation: UGX 20,000").waitFor();
-  await page.getByText("Group balance: UGX 60,000 · Your confirmed shares: 4").waitFor();
-  await command("Simulate admin view").click();
+  await page.getByText("UGX 120,000", { exact: true }).first().waitFor();
+  await command("Admin view").click();
   await command("Confirm share purchase").click();
-  await page.getByText("Group balance: UGX 80,000 · Your confirmed shares: 6").waitFor();
+  await page.getByText("UGX 140,000", { exact: true }).first().waitFor();
   await command("Member view").click();
-  await command("Request UGX 20,000 practice loan").click();
+  await command("Request UGX 20,000").click();
   await page.getByText("Loan awaiting approval: UGX 20,000").waitFor();
-  await command("Simulate admin view").click();
-  await command("Approve practice loan").click();
+  await command("Admin view").click();
+  await command("Approve loan").click();
   await page.getByText("Loan approved · Not yet released: UGX 20,000").waitFor();
-  await page.getByText("Group balance: UGX 80,000 · Your confirmed shares: 6").waitFor();
+  await page.getByText("UGX 140,000", { exact: true }).first().waitFor();
   await command("Confirm loan release").click();
-  await page.getByText("Group balance: UGX 60,000 · Your confirmed shares: 6").waitFor();
-  await command("Simulate cycle end").click();
+  await page.getByText("UGX 120,000", { exact: true }).first().waitFor();
+  await command("End cycle").or(command("Simulate cycle end")).click();
   await page.getByText("Resolve pending shares and loans before sharing out.").waitFor();
   assert.equal(await command("Preview share-out").count(), 0);
   await command("Member view").click();
   await command("Repay loan: UGX 22,000").click();
   await checkout("Circle loan repayment", "UGX 22,000");
-  await command("Simulate admin view").click();
+  await command("Admin view").click();
   await command("Confirm repayment").click();
   await command("Preview share-out").click();
-  await page.getByText("Amina · 6 shares · UGX 61,500").waitFor();
-  await page.getByText("Daniel · 2 shares · UGX 20,500").waitFor();
-  await command("Confirm practice share-out").click();
-  await page.getByText("Cycle 1 shared out: UGX 82,000").waitFor();
-  await command("Start next practice cycle").click();
-  await page.getByText("Group balance: UGX 0 · Your confirmed shares: 0").waitFor();
-  await page.getByText("3 members · Invite only · Cycle 2: Open").waitFor();
+  const shareOut = p => page.getByRole("region", { name: "Cycle share-out" }).getByRole("listitem").filter({ hasText: p });
+  assert.match(await shareOut("Amina · 6 shares").innerText(), /UGX 60,857/);
+  assert.match(await shareOut("Daniel · 2 shares").innerText(), /UGX 20,286/);
+  await command("Confirm share-out").click();
+  await page.getByText("Cycle 1 shared out: UGX 142,000").waitFor();
+  await command("Start next cycle").click();
+  await page.getByText("UGX 0", { exact: true }).first().waitFor();
+  await page.getByText(/6 members · Invite only · Cycle 2: Open/).waitFor();
+  await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Projects");
   await selectClarion("Circles");
   await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
-  await page.getByText("Cycle 1 shared out: UGX 82,000").waitFor();
+  await page.getByText("Cycle 1 shared out: UGX 142,000").waitFor();
+  await navBack().click(); // leave the circle: its page has no filter bar
   await selectClarion("Projects");
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
   await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Back to examples", exact: true }).click();
-  await page.getByRole("button", { name: "Create a sample", exact: true }).click();
-  await page.getByRole("button", { name: "Sample project", exact: true }).click();
-  await page.getByRole("button", { name: "Publish practice sample", exact: true }).click();
+  await navBack().click();
+  await navAction("Start a Project").click();
+  await page.getByRole("heading", { name: "New project", exact: true }).waitFor();
+  await expectBar("new project form", false);
+  await imagesLoaded("new project");
+  await navAction("Publish").click();
   await page.getByRole("heading", { name: "A reading corner for our classroom", exact: true }).waitFor();
-  await page.getByText("Sample published in Practice only.", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Back to examples", exact: true }).click();
+  await page.getByText("Published.", { exact: true }).waitFor();
+  await imagesLoaded("published project");
+  await navBack().click();
   await page.getByRole("button", { name: /A reading corner for our classroom/ }).waitFor();
+  // On All, the start CTA opens the sheet with the five "Start a …" tiles.
+  await tabs.getByRole("tab", { name: "All", exact: true }).click();
+  await page.waitForURL(url => url.pathname === "/clarion");
+  await navAction("Start a Campaign").click();
+  const sheet = page.getByRole("dialog");
+  for (const label of ["Start a Campaign", "Start a Project", "Start a Group", "Start a Petition", "Start a Circle"]) {
+    await sheet.getByRole("button", { name: label, exact: true }).waitFor();
+  }
+  await page.keyboard.press("Escape");
   const demoWrites = await page.evaluate(() => window.__peebeePracticeSession.requests.filter(request => request.method !== "GET"));
   assert.deepEqual(demoWrites, [], "Clarion Practice must not even call simulated write endpoints");
+
+  // Start a Campaign opens the Clarion campaign form (not the studio), and publishing lands on the campaign in Clarion.
+  await navAction("Start a Campaign").click();
+  await sheet.getByRole("button", { name: "Start a Campaign", exact: true }).click();
+  await page.waitForURL(url => url.pathname === "/clarion/campaigns/new");
+  await page.getByLabel("Title").fill("Books for Kigungu Primary");
+  await page.getByLabel("Your story").fill("Storybooks for the P1 and P2 classrooms.");
+  await page.getByLabel(/Goal/).fill("800000");
+  await navAction("Publish campaign").click();
+  await page.waitForURL(url => url.pathname.startsWith("/clarion/campaigns/mine/"));
+  await page.getByRole("heading", { name: "Books for Kigungu Primary", exact: true }).waitFor();
+  await page.getByText("of UGX 800,000", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("practice"), "ui");
+  // Causes is gone from the Studio: no Causes tab, and old /studio/causes links land on Clarion.
+  await open("/studio");
+  await page.getByRole("tab", { name: "Members", exact: true }).waitFor();
+  assert.equal(await page.getByRole("tab", { name: "Causes", exact: true }).count(), 0, "Studio must not show a Causes tab");
+  assert.deepEqual(await page.locator(".sth .filter-search-tab").allInnerTexts().then((t) => t.map((s) => s.trim())), ["Home", "Posts", "Broadcasts", "Money", "Members", "Profile"]);
+  await page.goto(origin + "/studio/causes?practice=ui");
+  await page.waitForURL((url) => url.pathname === "/clarion", { timeout: 30000 });
+  await active().waitFor({ timeout: 60000 });
+  assert.equal(new URL(page.url()).searchParams.get("practice"), "ui", "/studio/causes redirect keeps practice mode");
   await page.getByRole("button", { name: "Open sidebar" }).click();
   await page.getByRole("link", { name: "Clarion", exact: true }).waitFor();
   await assertIsolated("Clarion actions");
 
   await open("/clarion");
-  await page.getByText("Clarion Practice", { exact: true }).waitFor();
+  await tabs.getByRole("tab", { name: "All", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: /A reading corner for our classroom/ }).count(), 0);
-  await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
+  await page.getByRole("button", { name: /A borehole for Katabi/ }).first().click();
   await page.getByText("UGX 2,450,000", { exact: true }).waitFor();
   await assertIsolated("Clarion reload");
   await open("/clarion/circles");
   await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
-  await page.getByText("2 members · Invite only · Cycle 1: Open").waitFor();
-  assert.equal(await page.getByText("Cycle 1 shared out: UGX 82,000").count(), 0);
+  await page.getByText(/5 members · Invite only · Cycle 1: Open/).waitFor();
+  assert.equal(await page.getByText("Cycle 1 shared out: UGX 142,000").count(), 0);
   await assertIsolated("DSLA reload");
 
   await open("/give");
@@ -278,7 +395,47 @@ try {
   assert.match(await project.getAttribute("href"), /^\/give\/[^/]+$/);
   await assertIsolated("legacy Give home");
 
-  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/causes", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
+  // Attach to stream: the creator picks up to the admin's max (2) in Create post › Video, and viewers get each item's own button.
+  // Studio's "Attach to stream" tile lands here with the picker already open.
+  await open("/studio/new?type=video&attach=1");
+  const picker = page.getByTestId("attach-picker");
+  await picker.waitFor();
+  await picker.getByTestId("attach-row").nth(2).waitFor();
+  assert.equal(await picker.getByTestId("attach-count").textContent(), "0 of 2");
+  for (const tab of ["All", "Products", "Food", "Services", "Clarion"]) await picker.getByRole("tab", { name: tab, exact: true }).waitFor();
+  const rowCtas = await picker.getByTestId("attach-cta").allTextContents();
+  for (const label of ["Buy", "Order", "Book", "Give", "Sign", "Join"]) assert.ok(rowCtas.includes(label), `picker shows a ${label} item`);
+  assert.equal(await picker.getByText(/Katabi Neighbours Circle/).count(), 0, "private circles stay out by default");
+  await picker.getByTestId("attach-row").nth(0).click();
+  await picker.getByTestId("attach-row").nth(1).click();
+  assert.equal(await picker.getByTestId("attach-count").textContent(), "2 of 2");
+  await picker.getByTestId("attach-row").nth(2).click({ force: true });
+  assert.equal(await picker.getByTestId("attach-row").nth(2).getAttribute("aria-pressed"), "false", "a third item is blocked at the max");
+  assert.equal((await picker.getByTestId("attach-submit").textContent()).trim(), "Attach 2 items");
+  assert.equal(await picker.locator("svg.lucide-check, svg.lucide-circle-check").count(), 0, "selection is the gold border, no checkmarks");
+  const overlap = await picker.getByTestId("attach-row").evaluateAll((rows) => rows.slice(0, 6).some((row) => {
+    const box = row.getBoundingClientRect();
+    return [...row.querySelectorAll("span")].some((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && (r.right > box.right + 0.5 || r.left < box.left - 0.5); });
+  }));
+  assert.equal(overlap, false, "row text stays inside its row");
+  await picker.getByTestId("attach-submit").click();
+  await picker.waitFor({ state: "detached" });
+  const tooMany = await page.evaluate(async () => (await window.__peebeePracticeSession.respond(`${location.origin}/v1/posts/x/attachments`, { method: "PUT", body: JSON.stringify({ items: [{ type: "product", id: "pe_ph_1" }, { type: "dish", id: "demo-food-lakeview-item-1" }, { type: "petition", id: "library" }] }) })).status);
+  assert.equal(tooMany, 422, "the max holds on save too");
+  await assertIsolated("attach picker");
+
+  await open("/spotlight");
+  const ctas = page.getByTestId("attached-cta");
+  await ctas.first().waitFor({ timeout: 30000 });
+  assert.deepEqual((await ctas.allTextContents()).slice(0, 2), ["Order", "Give"]);
+  const second = await page.evaluate(async () => (await (await window.__peebeePracticeSession.respond(`${location.origin}/v1/spotlight/feed`)).json()).posts[1].attachments.map((i) => i.ctaLabel));
+  assert.deepEqual(second, ["Buy", "Sign"]);
+  await ctas.nth(1).click();
+  await page.waitForURL((url) => url.pathname === "/clarion/campaigns", { timeout: 30000 });
+  await page.getByRole("heading", { name: "Clean up Kigungu beach", exact: true }).waitFor({ timeout: 30000 });
+  await assertIsolated("attached item opens its own flow");
+
+  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {
     await open(route); await assertIsolated(route);
     const failed = await page.evaluate(() => window.__peebeePracticeSession.requests.filter((request) => request.status >= 400));

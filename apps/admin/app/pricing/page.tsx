@@ -1,5 +1,6 @@
 "use client";
 
+import { DateTimePicker } from "@peebee/shared/date-time-picker";
 import { FARE_SERVICES, FARE_SERVICE_LABEL, MULTIPLIER_INFO, hasPermission, type FareBreakdown, type FareService, type PricingConfig } from "@peebee/shared";
 import { useEffect, useMemo, useState } from "react";
 import { Card, Field, Grid, NumberField, Notice, SelectField, TextField, Toggle, WindowsEditor, ZonesEditor, ugx } from "../../components/offers/fields";
@@ -333,7 +334,7 @@ function Calculator({ pricing, rates, rounding, initial }: { pricing: PricingCon
         <NumberField label="Trip distance" suffix="km" value={km} onChange={setKm} step={0.5} />
         <NumberField label="Extra stops" value={stops} onChange={setStops} max={5} />
       </Grid>
-      <Field label="At (leave empty for now)"><input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" /></Field>
+      <Field label="At (leave empty for now)"><DateTimePicker value={when} onValueChange={(__val) => setWhen(__val)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" /></Field>
       {error && <Notice tone="warn">{error}</Notice>}
       {result && (
         <div className="space-y-2 text-sm">

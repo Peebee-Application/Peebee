@@ -1,3 +1,4 @@
+import {spacesConfig,getSpacesConfig} from "../spaces/config.js";
 import {identityKey,policySchema,policy as identityPolicy,ready as identityReady,now as identityNow} from "../identity/policy.js";
 import {configured as identityVendors} from "../identity/vendors.js";
 import { hasTable } from "../lib/schema.js";
@@ -100,6 +101,7 @@ import { clearCredential, credentialLengthError, PROVIDER_CREDENTIAL_FIELDS, sav
 import { paymentsIntegrationStatus } from "../payments/service.js";
 import { getShoppingUnitSettings, shoppingUnitSettingsSchema } from "./shopping-units.js";
 import { getHomeMenuSettings, homeMenuSchema } from "./home-menu.js";
+import { getStaySettings, staySettingsSchema } from "../stay/settings.js";
 import { getShoppingFeatureSettings, setShoppingFeatureSettings, shoppingFeaturesSchema } from "./shopping-features.js";
 import { getProductVariationSettings, productVariationsSchema, setProductVariationSettings } from "./product-variations.js";
 import { getHomeTemplatesSettings, homeTemplatesSchema } from "./home-templates.js";
@@ -280,10 +282,14 @@ export async function fullSettings() {
   const walletAlerts = await getWalletAlertSettings();
   return {
     clientReadTimeoutSeconds: Number(await getSetting("client_read_timeout_seconds")),
+    accountDeletionEnabled: (await getSetting("account_deletion_enabled")) === "1",
+    accountDeletionMaxWalletBalance: Number(await getSetting("account_deletion_max_wallet_balance")),
     shoppingUnits: await getShoppingUnitSettings(),
     shoppingFeatures: await getShoppingFeatureSettings(),
     productVariations: await getProductVariationSettings(),
     homeMenu: await getHomeMenuSettings(),
+    spaces: await getSpacesConfig(),
+    stay: await getStaySettings(),
     homeTemplates: await getHomeTemplatesSettings(),
     rideTracking: await getRideTrackingSettings(),
     timeFees: await getTimeFeeSettings(),
@@ -591,6 +597,8 @@ const updateSchema = z.object({
   shoppingFeatures: shoppingFeaturesSchema.optional(),
   productVariations: productVariationsSchema.optional(),
   homeMenu: homeMenuSchema.optional(),
+  spaces: spacesConfig.optional(),
+  stay: staySettingsSchema.optional(),
   homeTemplates: homeTemplatesSchema.optional(),
   rideTracking: rideTrackingSchema.optional(),
   rideRatePerKm: z.number().positive().max(1_000_000).optional(),
@@ -814,6 +822,8 @@ const updateSchema = z.object({
   walletAlertPushReceived: z.boolean().optional(),
   voiceNoteMaxSeconds: z.number().int().positive().max(600).optional(),
   clientReadTimeoutSeconds: z.number().int().min(2).max(120).optional(),
+  accountDeletionEnabled: z.boolean().optional(),
+  accountDeletionMaxWalletBalance: z.number().int().min(0).max(100000000).optional(),
   riderMinimumBalanceEnabled: z.boolean().optional(),
   riderMinimumBalanceAmount: z.number().int().nonnegative().max(1_000_000).optional(),
   // Monetization — see ../lib/monetization.ts for how these combine.
@@ -960,6 +970,8 @@ settingsRoutes.put(
     const before = await fullSettings();
 
     if (parsed.data.clientReadTimeoutSeconds != null) await setSetting("client_read_timeout_seconds", String(parsed.data.clientReadTimeoutSeconds));
+    if (parsed.data.accountDeletionEnabled != null) await setSetting("account_deletion_enabled", parsed.data.accountDeletionEnabled ? "1" : "0");
+    if (parsed.data.accountDeletionMaxWalletBalance != null) await setSetting("account_deletion_max_wallet_balance", String(parsed.data.accountDeletionMaxWalletBalance));
 
     if (parsed.data.maxOrderValue != null) await setSetting("max_order_value", String(parsed.data.maxOrderValue));
     if (parsed.data.deliveryDefaultEtaMinutes != null) await setSetting("delivery_default_eta_minutes", String(parsed.data.deliveryDefaultEtaMinutes));
@@ -976,7 +988,13 @@ settingsRoutes.put(
     if (parsed.data.shoppingFeatures) await setShoppingFeatureSettings(parsed.data.shoppingFeatures);
     if (parsed.data.productVariations) await setProductVariationSettings(parsed.data.productVariations);
     if (parsed.data.homeMenu) await setSetting("home_menu_config", JSON.stringify(parsed.data.homeMenu));
-    if (parsed.data.homeTemplates) await setSetting("home_templates_config", JSON.stringify(parsed.data.homeTemplates));
+    if(parsed.data.spaces) await setSetting("spaces_config",JSON.stringify(parsed.data.spaces));
+    if (parsed.data.stay) await setSetting("stay_config", JSON.stringify(parsed.data.stay));
+    if (parsed.data.homeTemplates) {
+      // Older admin clients omit cities. Keep configured coverage on template-only updates.
+      const config = parsed.data.homeTemplates;
+      await setSetting("home_templates_config", JSON.stringify({ ...config, cities: config.cities ?? before.homeTemplates?.cities }));
+    }
     if (parsed.data.rideTracking) await setSetting("ride_tracking", JSON.stringify(parsed.data.rideTracking));
     if (parsed.data.jobExpiry) await setJobExpirySettings(parsed.data.jobExpiry);
     if (parsed.data.bidding) await setBiddingSettings(parsed.data.bidding);

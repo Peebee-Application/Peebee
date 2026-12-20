@@ -145,6 +145,12 @@ export type ChannelsConfig = {
     remindersEnabled: boolean;
     notifyFollowersOnAir: boolean;
   };
+  attachments: {
+    maxStreamAttachments: number;
+    productCtaLabel: "buy" | "add_to_cart";
+    attachableSellerScope: "any" | "own";
+    allowPrivateCircles: boolean;
+  };
   rewards: {
     enabled: boolean;
     qualifiedViewSeconds: number;
@@ -175,6 +181,7 @@ export const CHANNELS_SECTIONS = [
   { id: "kyc", label: "Verification and withdrawals", hint: "ID checks are asked for only when someone withdraws" },
   { id: "causes", label: "Causes (fundraising)", hint: "Approval, goals, donations and releases. Needs the right licences before you switch it on." },
   { id: "live", label: "Go live, broadcasts and premieres", hint: "Going live from a phone camera needs a video provider that supports live (Cloudflare Stream). Broadcasts and premieres only air videos already uploaded, so they work with any video provider." },
+  { id: "attachments", label: "Attach to stream", hint: "Items creators can pin to a live stream or video, with the button viewers tap" },
   { id: "rewards", label: "Rewards", hint: "Points for views, and turning points into money" },
 ] as const;
 
@@ -359,6 +366,10 @@ export const CHANNELS_FIELDS: ChannelsField[] = [
   N("rewards", "rewards.cashoutCooldownDays", "Days between cash-outs", "", 7, 0, 90, "days"),
   N("rewards", "rewards.monthlyBudgetUgx", "Monthly budget for all creators", "UGX. When it runs out, cash-outs are scaled down. 0 means no budget.", 0, 0, 100000000000, "UGX", 100000),
   N("rewards", "rewards.monthlyCapPerCreatorUgx", "Monthly cap per creator", "UGX. 0 means no cap.", 0, 0, 10000000000, "UGX", 10000),
+  N("attachments", "attachments.maxStreamAttachments", "Max attached items per post or livestream", "Items", 2, 1, 10),
+  { section: "attachments", path: "attachments.productCtaLabel", label: "Product button label", hint: "What the button says on an attached product", kind: "enum", default: "buy", options: [{ value: "buy", label: "Buy" }, { value: "add_to_cart", label: "Add to cart" }] },
+  { section: "attachments", path: "attachments.attachableSellerScope", label: "Who can attach products or dishes", hint: "Which sellers' items a creator may attach", kind: "enum", default: "any", options: [{ value: "any", label: "Any seller's on Peebee" }, { value: "own", label: "Only their own" }] },
+  B("attachments", "attachments.allowPrivateCircles", "Allow private Clarion circles", "Off keeps the picker to public Clarion items only", false),
   B("rewards", "rewards.adShareEnabled", "Credit creators their share of ad revenue", "Moves each creator's share of ads on their videos into their earnings", true),
 ];
 

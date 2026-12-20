@@ -56,15 +56,7 @@ export function homeSuggestions(input: {
   if (r.rideSuggestions) {
     const commute = weekday && period === "morning" && now.getHours() < r.commuteEndHour;
     add("boda", "ride", commute ? "Heading out this morning?" : "Where to next?", "A ride across town", commute ? "For your weekday morning" : "For your day", "Find a boda", "boda", commute);
-    const rides = history.filter(h => {
-      const at = historyDate(h.createdAt), d = at.getDay();
-      return h.kind === "ride" && h.destination && homePeriod(at, r) === period && (weekday ? d > 0 && d < 6 : d === day);
-    });
-    const groups = new Map<string, HomeHistoryEntry[]>();
-    for (const ride of rides) { const key = ride.destination!.trim().toLowerCase(); groups.set(key, [...(groups.get(key) ?? []), ride]); }
-    const usual = [...groups.values()].sort((a, b) => b.length - a.length)[0];
-    const boda = has("boda");
-    if (boda && usual && usual.length >= r.routineMinTrips) candidates.push({ id: `routine:${usual[0].destination}`, interest: "ride", title: day === 0 ? "Your Sunday ride?" : "Your usual trip?", detail: usual[0].destination!, reason: "From your completed trips at this time", action: "Plan my ride", href: "/ride", image: "boda", routine: true, count: usual.length });
+    // RepeatRide owns the single optional slot and its dismissals.
   }
   if (r.foodSuggestions) {
     const lunch = period === "afternoon" && now.getHours() < r.lunchEndHour;
@@ -91,3 +83,4 @@ export function homeSuggestions(input: {
     || Number(!!b.timely) - Number(!!a.timely) || (b.count ?? 0) - (a.count ?? 0) || interestCounts(b) - interestCounts(a)
   );
 }
+

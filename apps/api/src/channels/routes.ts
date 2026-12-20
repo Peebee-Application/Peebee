@@ -18,6 +18,7 @@ import { channelPosts, createPost, postModuleCheck, deletePost, getPost, publish
 import { listIdentities } from "./publishers.js";
 import { recordView } from "./rewards.js";
 import { optionalUser, originOf, viewerKey } from "./viewer.js";
+import { attachmentRules, searchAttachables, setPostAttachments } from "./attachments.js";
 import { liveCauses, serializeCause } from "./causes.js";
 import { getAdsConfig } from "../ads/settings.js";
 import { getChannelsConfig } from "./settings.js";
@@ -80,6 +81,7 @@ export function publicConfig(cfg: ChannelsConfig) {
       minDonationUgx: cfg.causes.minDonationUgx, maxDonationUgx: cfg.causes.maxDonationUgx, allowAnonymous: cfg.causes.allowAnonymous, allowWalletPayment: cfg.causes.allowWalletPayment, allowMobileMoney: cfg.causes.allowMobileMoney,
     },
     rewards: { enabled: cfg.rewards.enabled, minCashoutPoints: cfg.rewards.minCashoutPoints },
+    attachments: attachmentRules(cfg),
   };
 }
 
@@ -283,6 +285,26 @@ channelsRoutes.patch("/posts/:id", requireAuth, async (c) => {
     if (!body.success) throw new ChannelsError("invalid_body", "Check the post and try again.", 400);
     const post = await updatePost({ sub: user.sub, role: user.role }, c.req.param("id") as string, body.data as Partial<PostInput>);
     return c.json({ post: (await serializePosts([post], originOf(c), user.sub, await requireChannels()))[0] });
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+// ------------------------------------------------------------- attach to stream
+
+channelsRoutes.get("/creator/attachables", requireAuth, async (c) => {
+  try {
+    return c.json(await searchAttachables(c.get("user"), originOf(c), { q: c.req.query("q") ?? "", category: c.req.query("category") ?? "" }));
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+channelsRoutes.put("/posts/:id/attachments", requireAuth, async (c) => {
+  try {
+    const body = await c.req.json().catch(() => null) as { items?: unknown } | null;
+    if (!body || !Array.isArray(body.items)) throw new ChannelsError("invalid_body", "Check the items and try again.", 400);
+    return c.json({ attachments: await setPostAttachments(c.get("user"), c.req.param("id") as string, body.items, originOf(c)) });
   } catch (err) {
     return fail(c, err);
   }

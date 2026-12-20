@@ -12,10 +12,11 @@ import { logActivity } from "../admin/activity.js";
 import { requirePermission } from "../admin/permissions.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db, executeBatch, requireChangedRow } from "../db/client.js";
+import { isD1Overloaded } from "../lib/d1-load.js";
 import { newId } from "../lib/ids.js";
-import { clientIp } from "../lib/ratelimit.js";
+import { clientIp, consume, tooManyRequests } from "../lib/ratelimit.js";
 import { hasTable } from "../lib/schema.js";
-import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
+import { getPlatformEnvironment, getWalletAccountSettings, type PlatformEnvironment } from "../lib/settings.js";
 import { getCreditConfig } from "../offers/config.js";
 import { checkPaymentStatus, initiateDisbursement, paymentProviderErrorResponse, paymentProviderHttpStatus, UnsupportedNetworkError } from "../payments/service.js";
 import { frozenBody, walletIsFrozen } from "./freeze.js";
@@ -28,21 +29,39 @@ export const customerWithdrawalRoutes = new Hono();
 
 const colFor = (env: PlatformEnvironment) => (env === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance");
 
+function isAtomicAbort(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return msg.includes("abort_atomic_write") || msg.includes("bad JSON path");
+}
+
 /** What this customer could take out right now, and why not if it is nothing. */
 export async function withdrawalAllowance(userId: string, env: PlatformEnvironment): Promise<{ cash: number; locked: number; withdrawnToday: number; allowed: number; enabled: boolean; lockDays: number }> {
   const cfg = await getCreditConfig();
   const w = cfg.withdrawal;
   const cash = Number(((await db.execute({ sql: `SELECT ${colFor(env)} AS b FROM users WHERE id = ?`, args: [userId] })).rows[0] as Row | undefined)?.b ?? 0);
-  const lockedRes = await db.execute({
-    sql: `SELECT COALESCE(SUM(COALESCE(cash_credited, amount)), 0) AS s FROM wallet_topups
-          WHERE user_id = ? AND status = 'successful' AND environment = ? AND created_at > datetime('now', ?)`,
-    args: [userId, env, `-${Math.max(0, w.lockDays)} days`],
-  }).catch(() => ({ rows: [{ s: 0 }] as Row[] }));
-  const todayRes = await db.execute({
-    sql: `SELECT COALESCE(SUM(amount), 0) AS s FROM customer_withdrawals WHERE user_id = ? AND environment = ? AND status IN ('review', 'pending', 'successful') AND created_at >= datetime('now', 'start of day')`,
-    args: [userId, env],
-  });
-  const locked = Math.min(Math.max(0, cash), Number((lockedRes.rows[0] as Row).s));
+  const lockWindow = `-${Math.max(0, w.lockDays)} days`;
+  const [lockedTopupRes, lockedTransferRes, todayRes] = await Promise.all([
+    db.execute({
+      sql: `SELECT COALESCE(SUM(COALESCE(cash_credited, amount)), 0) AS s FROM wallet_topups
+            WHERE user_id = ? AND status = 'successful' AND environment = ? AND created_at > datetime('now', ?)`,
+      args: [userId, env, lockWindow],
+    }).catch(() => ({ rows: [{ s: 0 }] as Row[] })),
+    // Incoming P2P transfers within lockDays are also locked so fresh deposits
+    // cannot bypass lockDays by bouncing through a second account.
+    db.execute({
+      sql: `SELECT COALESCE(SUM(amount), 0) AS s FROM wallet_ledger
+            WHERE user_id = ? AND type = 'transfer_in' AND amount > 0 AND environment = ?
+              AND counterparty_id IS NOT NULL AND counterparty_id != ?
+              AND created_at > datetime('now', ?)`,
+      args: [userId, env, userId, lockWindow],
+    }).catch(() => ({ rows: [{ s: 0 }] as Row[] })),
+    db.execute({
+      sql: `SELECT COALESCE(SUM(amount), 0) AS s FROM customer_withdrawals WHERE user_id = ? AND environment = ? AND status IN ('review', 'pending', 'successful') AND created_at >= datetime('now', 'start of day')`,
+      args: [userId, env],
+    }),
+  ]);
+  const lockedSum = Number((lockedTopupRes.rows[0] as Row).s) + Number((lockedTransferRes.rows[0] as Row).s);
+  const locked = Math.min(Math.max(0, cash), lockedSum);
   const withdrawnToday = Number((todayRes.rows[0] as Row).s);
   return { cash, locked, withdrawnToday, allowed: withdrawableCash(cfg, { cashBalance: Math.max(0, cash), lockedCash: locked, withdrawnToday }), enabled: cfg.enabled && w.enabled, lockDays: w.lockDays };
 }
@@ -67,10 +86,13 @@ customerWithdrawalRoutes.post("/wallet/withdraw", requireAuth, requireRole("cust
   const parsed = withdrawSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   const env = await getPlatformEnvironment();
-  const cfg = await getCreditConfig();
+  const [cfg, accountSettings] = await Promise.all([getCreditConfig(), getWalletAccountSettings()]);
   const w = cfg.withdrawal;
   if (!cfg.enabled || !w.enabled) return c.json({ error: "not_available", message: "Cashing out isn't available. Your wallet balance can be spent on Peebee." }, 403);
   if (user.guestOrderId) return c.json({ error: "guest_scope" }, 403);
+
+  const quota = await consume(`wallet-withdraw:${user.sub}`, accountSettings.transferPerHour, 60 * 60);
+  if (!quota.allowed) return tooManyRequests(c, quota, "Too many withdrawal requests just now. Please try again later.");
 
   const allowance = await withdrawalAllowance(user.sub, env);
   const { amount, msisdn } = parsed.data;
@@ -141,22 +163,54 @@ customerWithdrawalRoutes.post("/wallet/withdraw", requireAuth, requireRole("cust
   return disburse(c, id, user.sub, amount, msisdn, env, balance);
 });
 
-async function disburse(c: { json: (b: unknown, s?: 200 | 202 | 400 | 409 | 422 | 502) => Response }, id: string, userId: string, amount: number, msisdn: string, env: PlatformEnvironment, balance: number) {
+async function failAndRefundWithdrawal(id: string, userId: string, amount: number, env: PlatformEnvironment, note: string): Promise<boolean> {
+  const col = colFor(env);
   try {
-    const initiated = await initiateDisbursement({ referenceId: id, msisdn, amount, forceMock: env === "sandbox" });
-    await db.execute({
-      sql: "UPDATE customer_withdrawals SET provider = ?, provider_ref = ?, network = ?, updated_at = datetime('now') WHERE id = ?",
-      args: [initiated.provider, initiated.providerRef, initiated.network, id],
-    });
-    return c.json({ id, status: "pending", balance }, 202);
+    await executeBatch([
+      {
+        sql: "UPDATE customer_withdrawals SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'",
+        args: [id],
+      },
+      requireChangedRow,
+      {
+        sql: `UPDATE users SET ${col} = ${col} + ?, updated_at = datetime('now') WHERE id = ?`,
+        args: [amount, userId],
+      },
+      requireChangedRow,
+      {
+        sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, note, environment)
+              SELECT ?, id, 'adjustment', ?, ${col}, ?, ? FROM users WHERE id = ?`,
+        args: [newId("wl"), amount, note, env, userId],
+      },
+    ]);
+    return true;
   } catch (err) {
-    // The provider refused before taking the money: it goes straight back.
-    await db.execute({ sql: "UPDATE customer_withdrawals SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [id] });
-    await creditWallet(userId, amount, { type: "adjustment", environment: env, note: "Withdrawal could not be sent" });
+    if (isAtomicAbort(err)) return false;
+    throw err;
+  }
+}
+
+async function disburse(c: { json: (b: unknown, s?: 200 | 202 | 400 | 409 | 422 | 502) => Response }, id: string, userId: string, amount: number, msisdn: string, env: PlatformEnvironment, balance: number) {
+  let initiated: Awaited<ReturnType<typeof initiateDisbursement>>;
+  try {
+    initiated = await initiateDisbursement({ referenceId: id, msisdn, amount, forceMock: env === "sandbox" });
+  } catch (err) {
+    // The provider refused before taking the money: atomically mark failed and refund once.
+    await failAndRefundWithdrawal(id, userId, amount, env, "Withdrawal could not be sent");
     if (err instanceof UnsupportedNetworkError) return c.json({ error: "unsupported_network", message: err.message }, 400);
     console.error("Customer withdrawal failed to start:", err);
     return c.json(paymentProviderErrorResponse(err, "Couldn't reach mobile money just now. Please try again."), paymentProviderHttpStatus(err));
   }
+  // Disbursement was already accepted by the provider; never refund if saving provider_ref fails.
+  try {
+    await db.execute({
+      sql: "UPDATE customer_withdrawals SET provider = ?, provider_ref = ?, network = ?, updated_at = datetime('now') WHERE id = ?",
+      args: [initiated.provider, initiated.providerRef, initiated.network, id],
+    });
+  } catch (err) {
+    console.error("Customer withdrawal dispatched but failed to persist provider_ref:", id, initiated.providerRef, err);
+  }
+  return c.json({ id, status: "pending", balance }, 202);
 }
 
 customerWithdrawalRoutes.get("/wallet/withdrawals/:id/refresh", requireAuth, requireRole("customer"), requireActivePersonalWallet, async (c) => {
@@ -166,17 +220,66 @@ customerWithdrawalRoutes.get("/wallet/withdrawals/:id/refresh", requireAuth, req
   return c.json({ withdrawal: await settleWithdrawalStatus(row) });
 });
 
-/** Looks at the provider and finishes a pending withdrawal: success is final, failure puts the money back once. */
+/** Looks at the provider and finishes a pending withdrawal: success is final, failure atomically puts the money back once. */
 export async function settleWithdrawalStatus(row: Row): Promise<Row> {
   if (row.status !== "pending" || !row.provider_ref) return row;
   const status = await checkPaymentStatus({ provider: String(row.provider), provider_ref: String(row.provider_ref), created_at: String(row.created_at), type: "disbursement", expectedAmount: Number(row.amount), expectedCurrency: "UGX" });
-  if (status !== "successful" && status !== "failed") return row;
-  const next = status;
-  const flipped = await db.execute({ sql: "UPDATE customer_withdrawals SET status = ?, updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [next, String(row.id)] });
-  if (flipped.rowsAffected && next === "failed") {
-    await creditWallet(String(row.user_id), Number(row.amount), { type: "adjustment", environment: row.environment === "sandbox" ? "sandbox" : "live", note: "Withdrawal failed — returned to your wallet" });
+  if (status !== "successful" && status !== "failed") {
+    await db.execute({ sql: "UPDATE customer_withdrawals SET updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [String(row.id)] });
+    return row;
   }
-  return { ...row, status: next };
+  if (status === "failed") {
+    const env: PlatformEnvironment = row.environment === "sandbox" ? "sandbox" : "live";
+    await failAndRefundWithdrawal(String(row.id), String(row.user_id), Number(row.amount), env, "Withdrawal failed — returned to your wallet");
+    return { ...row, status: "failed" };
+  }
+  await db.execute({ sql: "UPDATE customer_withdrawals SET status = 'successful', updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [String(row.id)] });
+  return { ...row, status: "successful" };
+}
+
+/** Background sweep for pending customer withdrawals so failed disbursements automatically refund even if the user closed the app. */
+export async function sweepPendingCustomerWithdrawals(limit = 50): Promise<{ checked: number; succeeded: number; failed: number; errors: number }> {
+  const out = { checked: 0, succeeded: 0, failed: 0, errors: 0 };
+  if (!(await hasTable("customer_withdrawals"))) return out;
+  const due = await db.execute({
+    sql: `SELECT * FROM customer_withdrawals
+          WHERE status = 'pending' AND provider_ref IS NOT NULL
+            AND created_at <= datetime('now', '-1 minutes')
+            AND (created_at > datetime('now', '-60 minutes')
+                 OR (created_at > datetime('now', '-1 days') AND updated_at <= datetime('now', '-10 minutes'))
+                 OR (created_at > datetime('now', '-3 days') AND updated_at <= datetime('now', '-60 minutes')))
+          ORDER BY created_at LIMIT ?`,
+    args: [limit],
+  }).catch((err) => {
+    if (isD1Overloaded(err)) throw err;
+    return { rows: [] as Row[] };
+  });
+  for (const raw of due.rows as Row[]) {
+    out.checked += 1;
+    try {
+      const settled = await settleWithdrawalStatus(raw);
+      if (settled.status === "successful") out.succeeded += 1;
+      else if (settled.status === "failed") out.failed += 1;
+    } catch (err) {
+      if (isD1Overloaded(err)) throw err;
+      out.errors += 1;
+      console.error("Customer withdrawal sweep failed for", raw.id, err);
+    }
+  }
+  return out;
+}
+
+/** Settle a pending customer withdrawal referenced by a payment provider webhook. */
+export async function settleCustomerWithdrawalByReference(reference: string): Promise<boolean> {
+  if (!(await hasTable("customer_withdrawals"))) return false;
+  const res = await db.execute({
+    sql: "SELECT * FROM customer_withdrawals WHERE id = ? OR provider_ref = ? LIMIT 1",
+    args: [reference, reference],
+  }).catch(() => null);
+  const row = res?.rows[0] as Row | undefined;
+  if (!row) return false;
+  await settleWithdrawalStatus(row);
+  return true;
 }
 
 // --- admin review ----------------------------------------------------------------------------
@@ -188,11 +291,18 @@ customerWithdrawalAdminRoutes.use("/admin/wallet-withdrawals", requireAuth, requ
 customerWithdrawalAdminRoutes.get("/admin/wallet-withdrawals", async (c) => {
   if (!(await hasTable("customer_withdrawals"))) return c.json({ available: false, withdrawals: [] });
   const status = c.req.query("status") ?? "review";
-  const res = await db.execute({
-    sql: `SELECT w.*, u.name FROM customer_withdrawals w LEFT JOIN users u ON u.id = w.user_id WHERE w.status = ? ORDER BY w.created_at ASC LIMIT 100`,
-    args: [status],
-  });
-  return c.json({ available: true, withdrawals: res.rows });
+  const envParam = c.req.query("environment");
+  const env = envParam === "live" || envParam === "sandbox" || envParam === "all" ? envParam : await getPlatformEnvironment();
+  const res = env === "all"
+    ? await db.execute({
+        sql: `SELECT w.*, u.name FROM customer_withdrawals w LEFT JOIN users u ON u.id = w.user_id WHERE w.status = ? ORDER BY w.created_at ASC LIMIT 100`,
+        args: [status],
+      })
+    : await db.execute({
+        sql: `SELECT w.*, u.name FROM customer_withdrawals w LEFT JOIN users u ON u.id = w.user_id WHERE w.status = ? AND w.environment = ? ORDER BY w.created_at ASC LIMIT 100`,
+        args: [status, env],
+      });
+  return c.json({ available: true, environment: env, withdrawals: res.rows });
 });
 
 customerWithdrawalAdminRoutes.post("/admin/wallet-withdrawals/:id/approve", async (c) => {
@@ -202,7 +312,8 @@ customerWithdrawalAdminRoutes.post("/admin/wallet-withdrawals/:id/approve", asyn
   if (!claimed.rowsAffected) return c.json({ error: "already_handled" }, 409);
   await logActivity({ actor: c.get("user"), action: "wallet.withdrawal.approve", summary: `Approved a customer withdrawal of UGX ${Number(row.amount).toLocaleString("en-UG")}`, entityType: "customer_withdrawal", entityId: String(row.id), ip: clientIp(c) });
   const env: PlatformEnvironment = row.environment === "sandbox" ? "sandbox" : "live";
-  return disburse(c, String(row.id), String(row.user_id), Number(row.amount), String(row.msisdn), env, 0);
+  const bal = Number(((await db.execute({ sql: `SELECT ${colFor(env)} AS b FROM users WHERE id = ?`, args: [String(row.user_id)] })).rows[0] as Row | undefined)?.b ?? 0);
+  return disburse(c, String(row.id), String(row.user_id), Number(row.amount), String(row.msisdn), env, bal);
 });
 
 customerWithdrawalAdminRoutes.post("/admin/wallet-withdrawals/:id/reject", async (c) => {

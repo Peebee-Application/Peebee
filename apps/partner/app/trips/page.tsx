@@ -1,5 +1,6 @@
 "use client";
 
+import { DateTimePicker } from "@peebee/shared/date-time-picker";
 import type { CarpoolMyTrip } from "@peebee/shared";
 import { Bus, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -99,7 +100,7 @@ export default function TripsPage() {
         <PlaceSearch label="To" value={dest} onPick={setDest} />
         <div className="space-y-1">
           <label className="text-base font-semibold text-ink-500">Departure</label>
-          <input required type="datetime-local" value={departAt} onChange={(e) => setDepartAt(e.target.value)} className={field} />
+          <DateTimePicker required value={departAt} onValueChange={(__val) => setDepartAt(__val)} className={field} />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">

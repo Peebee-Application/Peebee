@@ -1,0 +1,1607 @@
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import type {
+  CourseAboutMetadata,
+  CourseBlueprint,
+  CourseDepth,
+  LearnStudioQuestionType,
+  LessonAttachment,
+  PracticalFeedbackMode,
+  ProfessionalTeachingBrief,
+} from "@peebee/shared";
+import { requireAuth, requireRole } from "../auth/middleware.js";
+import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
+import { newId } from "../lib/ids.js";
+import { consume, tooManyRequests } from "../lib/ratelimit.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
+import { getBoolSetting, getNumSetting } from "./entitlements.js";
+import { createLearnAiSuite } from "./ai/index.js";
+import { getLearnStudioOptions } from "./ai/config.js";
+import { saveMediaAsset, sha256Hex } from "./ai/media-store.js";
+import { resolveAllowedCourseLanguage } from "./learning-ai-config.js";
+import { runCourseGenerationJob } from "./pipeline.js";
+import {
+  getActiveProviderStudioSubscription,
+  getPremiumImageCreditsBalance,
+  getProviderCapabilities,
+  getProviderStudioSubscriptionSettings,
+  isCourseStaff,
+  recordOutcomeEvent,
+  requireProviderSellAccess,
+  requireProviderStudioAccess,
+} from "./entitlements.js";
+import {
+  LearnStudioError,
+  ensureLearnUser,
+  getCourseDetail,
+  oneRow,
+  slugifyCourseTopic,
+} from "./service.js";
+
+type Row = Record<string, unknown>;
+
+export const professionalStudioRoutes = new Hono();
+export const adminProfessionalStudioRoutes = new Hono();
+
+const handleStudioError = (err: unknown, c: Context) => {
+  if (err instanceof LearnStudioError) {
+    return c.json({ error: err.code, message: err.message }, err.status);
+  }
+  if (err instanceof z.ZodError) {
+    return c.json(
+      { error: "invalid_body", message: err.issues[0]?.message ?? "Invalid request payload." },
+      400,
+    );
+  }
+  console.error("Professional Studio error:", err);
+  return c.json({ error: "studio_error", message: "Something went wrong in Provider Studio." }, 500);
+};
+
+professionalStudioRoutes.onError(handleStudioError);
+adminProfessionalStudioRoutes.onError(handleStudioError);
+
+async function readJson<T extends z.ZodTypeAny>(
+  c: Context,
+  schema: T,
+): Promise<{ ok: true; data: z.infer<T> } | { ok: false; res: Response }> {
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return {
+      ok: false,
+      res: c.json(
+        { error: "invalid_body", message: parsed.error.issues[0]?.message ?? "Invalid request body." },
+        400,
+      ),
+    };
+  }
+  return { ok: true, data: parsed.data };
+}
+
+// ---------------------------------------------------------------------------
+// Shared Professional Blueprint & Quality Engine (Provider + Admin Parity)
+// ---------------------------------------------------------------------------
+
+const GENERIC_OPENINGS = [
+  "welcome to this course",
+  "in this course you will learn",
+  "have you ever wondered",
+  "in today's fast-paced world",
+];
+
+export function evaluateBlueprintQuality(blueprint: CourseBlueprint): string[] {
+  const warnings: string[] = [];
+  const lowerTitle = `${blueprint.title} ${blueprint.subtitle}`.toLowerCase();
+  if (GENERIC_OPENINGS.some((phrase) => lowerTitle.includes(phrase))) {
+    warnings.push("Avoid generic opening phrasing; lead with the concrete learner outcome.");
+  }
+  const lessonTitles = blueprint.modules.flatMap((m) => m.lessons.map((l) => l.title.trim().toLowerCase()));
+  const uniqueTitles = new Set(lessonTitles);
+  if (uniqueTitles.size < lessonTitles.length) {
+    warnings.push("Duplicate lesson titles detected; ensure each lesson teaches a distinct skill.");
+  }
+  if (!blueprint.practicalTaskOutline || blueprint.practicalTaskOutline.rubric.length === 0) {
+    warnings.push("Add a practical final task with clear success criteria tied to the learning outcome.");
+  }
+  return warnings;
+}
+
+export function buildProfessionalBlueprint(brief: ProfessionalTeachingBrief): CourseBlueprint {
+  const approach =
+    brief.teachingApproach?.trim() ||
+    (brief.level?.toLowerCase().includes("advanced") ? "Case studies & worked analysis" : "Worked examples & guided practice");
+  const pace = brief.pace || "standard";
+  const moduleCount = pace === "short" ? 2 : pace === "deep" ? 4 : 3;
+
+  const moduleBlueprints: CourseBlueprint["modules"] = [
+    {
+      id: newId("bmod"),
+      title: `Core Mechanics of ${brief.topic}`,
+      summary: `Build accurate mental models and avoid common misconceptions in ${brief.topic}.`,
+      orderIndex: 0,
+      lessons: [
+        {
+          id: newId("bles"),
+          title: `Foundations & First Worked Example: ${brief.topic}`,
+          objective: `Apply the core framework of ${brief.topic} to a realistic starting scenario.`,
+          teachingApproach: approach,
+          estimatedMinutes: 12,
+          isFreePreview: true,
+        },
+        {
+          id: newId("bles"),
+          title: `Common Mistakes & Error Diagnosis`,
+          objective: `Identify and correct the top mistakes learners make in ${brief.topic}.`,
+          teachingApproach: "Error spotting & counter-examples",
+          estimatedMinutes: 10,
+          isFreePreview: false,
+        },
+      ],
+      assessmentPlan: "Scenario-based diagnostic check + error spotting",
+    },
+    {
+      id: newId("bmod"),
+      title: `Applied Practice Toward the Outcome`,
+      summary: `Step-by-step execution so learners can achieve: ${brief.outcome}.`,
+      orderIndex: 1,
+      lessons: [
+        {
+          id: newId("bles"),
+          title: `Worked Step-by-Step Walkthrough`,
+          objective: brief.outcome,
+          teachingApproach: approach,
+          estimatedMinutes: 15,
+          isFreePreview: false,
+        },
+        {
+          id: newId("bles"),
+          title: `Guided Practice & Edge Cases`,
+          objective: `Handle real-world edge cases independently without guesswork.`,
+          teachingApproach: "Guided practice",
+          estimatedMinutes: 15,
+          isFreePreview: false,
+        },
+      ],
+      assessmentPlan: "Ordering + matching + short-answer application check",
+    },
+  ];
+
+  if (moduleCount >= 3) {
+    moduleBlueprints.push({
+      id: newId("bmod"),
+      title: `Verification & Practical Finish Line`,
+      summary: `Demonstrate mastery of ${brief.outcome} with verifiable evidence.`,
+      orderIndex: 2,
+      lessons: [
+        {
+          id: newId("bles"),
+          title: `Putting It Together: End-to-End Case`,
+          objective: `Execute a complete end-to-end workflow and verify results against success criteria.`,
+          teachingApproach: "Case study",
+          estimatedMinutes: 15,
+          isFreePreview: false,
+        },
+      ],
+      assessmentPlan: "Practical final task with explicit rubric",
+    });
+  }
+
+  if (moduleCount >= 4) {
+    moduleBlueprints.push({
+      id: newId("bmod"),
+      title: `Advanced Scenarios & Troubleshooting`,
+      summary: `Handle complex exceptions and high-stakes decisions in ${brief.topic}.`,
+      orderIndex: 3,
+      lessons: [
+        {
+          id: newId("bles"),
+          title: `Troubleshooting Complex Failures`,
+          objective: `Diagnose multi-factor issues and document corrective actions.`,
+          teachingApproach: "Case analysis",
+          estimatedMinutes: 18,
+          isFreePreview: false,
+        },
+      ],
+      assessmentPlan: "Multi-step diagnostic scenario",
+    });
+  }
+
+  const blueprint: CourseBlueprint = {
+    title: `${brief.topic}: Practical Mastery`,
+    subtitle: brief.outcome,
+    outcome: brief.outcome,
+    teachingApproach: approach,
+    modules: moduleBlueprints,
+    practicalTaskOutline: {
+      title: `Practical Capstone: ${brief.topic}`,
+      outcomeStatement: brief.outcome,
+      feedbackMode: "self_check",
+      rubric: [
+        `Accurately applies the core steps of ${brief.topic} to the given scenario`,
+        `Identifies and resolves at least one realistic discrepancy or edge case`,
+        `Explains the reasoning clearly using evidence from the worked materials`,
+      ],
+    },
+  };
+  blueprint.qualityWarnings = evaluateBlueprintQuality(blueprint);
+  return blueprint;
+}
+
+const teachingBriefSchema = z.object({
+  topic: z.string().trim().min(2).max(300),
+  outcome: z.string().trim().min(5).max(500),
+  audience: z.string().trim().min(2).max(200).default("Practitioners seeking a concrete skill"),
+  priorKnowledge: z.string().trim().max(400).optional(),
+  level: z.string().trim().max(60).default("Intermediate"),
+  pace: z.enum(["short", "standard", "deep"]).default("standard"),
+  language: z.string().trim().min(1).max(60).default("English"),
+  sources: z.array(z.string().trim().max(300)).max(20).optional(),
+  examples: z.array(z.string().trim().max(400)).max(15).optional(),
+  misconceptions: z.array(z.string().trim().max(300)).max(15).optional(),
+  teachingApproach: z.string().trim().max(160).optional(),
+  suppliedAssets: z.array(z.string().trim().max(300)).max(20).optional(),
+  destinationSchoolId: z.string().trim().min(1).max(120).nullable().optional(),
+  category: z.string().trim().max(80).default("General"),
+});
+
+/**
+ * Shared Professional course draft + blueprint creator used by BOTH Provider Studio and Admin Course Studio.
+ * Origin mode and generation profile are ALWAYS selected server-side from the authenticated workflow/role.
+ */
+async function createProfessionalDraftWithBlueprint(params: {
+  userId: string;
+  originMode: "provider" | "admin";
+  brief: ProfessionalTeachingBrief;
+  autoExpand?: boolean;
+  includeImages?: boolean;
+  includeAudio?: boolean;
+}) {
+  // If a destination school is specified, verify it exists and is active.
+  // Never silently convert a school-destined course into a standalone course if the school is unavailable!
+  if (params.brief.destinationSchoolId) {
+    const school = await oneRow(
+      "SELECT id, name, COALESCE(status, 'active') AS status FROM edu_schools WHERE id = ? LIMIT 1",
+      [params.brief.destinationSchoolId],
+    );
+    if (!school || String(school.status) === "suspended") {
+      throw new LearnStudioError(
+        409,
+        "school_unavailable",
+        "The selected destination school is unavailable. Course generation paused rather than converting to standalone.",
+      );
+    }
+  }
+
+  await ensureLearnUser(params.userId);
+  const cfg = await getLearnStudioOptions();
+  const courseId = newId("lcrs");
+  const slug = slugifyCourseTopic(params.brief.topic);
+  const blueprint = buildProfessionalBlueprint(params.brief);
+  const byline = params.originMode === "admin" ? "Course by Peebee" : "";
+
+  const about: CourseAboutMetadata = {
+    intendedOutcome: params.brief.outcome,
+    aiAssistanceNote:
+      "Drafted with Peebee Professional Studio tools and subject to educator review before publication.",
+    materialsIncluded: [
+      `${blueprint.modules.length} structured modules`,
+      "Worked examples and common-mistake guides",
+      "Practical final task with clear success criteria",
+    ],
+  };
+
+  const resolvedLanguage = resolveAllowedCourseLanguage(
+    params.brief.topic,
+    params.brief.language,
+    cfg.activeLanguages,
+    params.originMode === "admin",
+  );
+
+  await db.execute({
+    sql: `INSERT INTO learn_courses
+          (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length,
+           status, visibility, monetization_type, price_amount, certificate_price_amount, platform_fee_pct, llm_provider_used,
+           origin_mode, generation_profile, destination_school_id, author_byline, teaching_brief_json, blueprint_json, about_json, review_status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 'private', 'free', 0, 0, ?, ?, ?, 'professional', ?, ?, ?, ?, ?, 'draft')`,
+    args: [
+      courseId,
+      params.userId,
+      blueprint.title,
+      slug,
+      params.brief.topic,
+      params.brief.outcome,
+      params.brief.category || "General",
+      params.brief.level || "Intermediate",
+      resolvedLanguage,
+      params.brief.audience,
+      (params.brief.pace || "standard") as CourseDepth,
+      cfg.platformFeePct,
+      cfg.textProvider,
+      params.originMode,
+      params.brief.destinationSchoolId ?? null,
+      byline,
+      JSON.stringify(params.brief),
+      JSON.stringify(blueprint),
+      JSON.stringify(about),
+    ],
+  });
+
+  if (params.autoExpand) {
+    await expandBlueprintIntoCourse({
+      courseId,
+      userId: params.userId,
+      brief: params.brief,
+      blueprint,
+      includeImages: params.includeImages ?? false,
+      includeAudio: params.includeAudio ?? false,
+    });
+  }
+
+  return { courseId, blueprint };
+}
+
+async function expandBlueprintIntoCourse(params: {
+  courseId: string;
+  userId: string;
+  brief: ProfessionalTeachingBrief;
+  blueprint: CourseBlueprint;
+  includeImages: boolean;
+  includeAudio: boolean;
+}) {
+  const cfg = await getLearnStudioOptions();
+  const jobId = newId("ljob");
+  await db.execute({
+    sql: `INSERT INTO learn_generation_jobs
+          (id, course_id, user_id, stage, progress_pct, status, stage_log_json, providers_json)
+          VALUES (?, ?, ?, 'research', 5, 'queued', ?, ?)`,
+    args: [
+      jobId,
+      params.courseId,
+      params.userId,
+      JSON.stringify([{ stage: "queued", label: "Expanding Professional Blueprint", at: new Date().toISOString() }]),
+      JSON.stringify({ text: cfg.textProvider, image: cfg.imageProvider, tts: cfg.ttsPrimary }),
+    ],
+  });
+
+  await runCourseGenerationJob({
+    jobId,
+    courseId: params.courseId,
+    userId: params.userId,
+    generationProfile: "professional",
+    topic: params.brief.topic,
+    audience: params.brief.audience,
+    learningGoal: params.brief.outcome,
+    misconceptions: (params.brief.misconceptions || []).join("; "),
+    priorKnowledge: params.brief.priorKnowledge,
+    teachingApproach: params.brief.teachingApproach,
+    sources: params.brief.sources,
+    examples: params.brief.examples,
+    language: params.brief.language || "English",
+    depth: params.brief.pace || "standard",
+    category: params.brief.category || "General",
+    difficulty: params.brief.level || "Intermediate",
+    includeImages: params.includeImages,
+    includeAudio: params.includeAudio,
+    includeVideo: false,
+    useVoiceClone: false,
+  });
+
+  // Mark the first lesson as free preview by default so buyers always have a representative preview
+  const firstLesson = await oneRow(
+    "SELECT id FROM learn_lessons WHERE course_id = ? ORDER BY order_index ASC LIMIT 1",
+    [params.courseId],
+  );
+  if (firstLesson) {
+    await db.execute({
+      sql: "UPDATE learn_lessons SET is_free_preview = 1 WHERE id = ?",
+      args: [String(firstLesson.id)],
+    });
+  }
+
+  // Create practical final task tied to the published outcome
+  const taskOutline = params.blueprint.practicalTaskOutline;
+  const rubricItems = (taskOutline?.rubric ?? [
+    `Demonstrates concrete ability to achieve: ${params.brief.outcome}`,
+    "Explains key decisions and resolves a realistic error or discrepancy",
+  ]).map((criterion, idx) => ({
+    id: `rub-${idx + 1}`,
+    criterion,
+    required: true,
+  }));
+
+  await db.execute({
+    sql: `INSERT INTO learn_practical_tasks (id, course_id, title, outcome_statement, instructions, rubric_json, feedback_mode, sample_scenario)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(course_id) DO UPDATE SET
+            title = excluded.title,
+            outcome_statement = excluded.outcome_statement,
+            instructions = excluded.instructions,
+            rubric_json = excluded.rubric_json,
+            feedback_mode = excluded.feedback_mode,
+            updated_at = datetime('now')`,
+    args: [
+      newId("lptk"),
+      params.courseId,
+      taskOutline?.title || `Practical Final Task: ${params.brief.topic}`,
+      params.brief.outcome,
+      `Complete this practical exercise to prove you can achieve: ${params.brief.outcome}. Document your steps clearly and verify each rubric item.`,
+      JSON.stringify(rubricItems),
+      taskOutline?.feedbackMode || "self_check",
+      `Apply ${params.brief.topic} to a realistic workplace or everyday scenario and explain how you checked for errors.`,
+    ],
+  });
+
+  // Keep expanded course private draft awaiting expert review
+  await db.execute({
+    sql: "UPDATE learn_courses SET status = 'ready', visibility = 'private', review_status = 'draft', updated_at = datetime('now') WHERE id = ?",
+    args: [params.courseId],
+  });
+
+  return { jobId };
+}
+
+// ---------------------------------------------------------------------------
+// Authenticated Provider Studio Routes (/v1/learn/studio/*)
+// ---------------------------------------------------------------------------
+professionalStudioRoutes.use("*", requireAuth);
+
+professionalStudioRoutes.get("/subscription", async (c) => {
+  const user = c.get("user");
+  const caps = await getProviderCapabilities(user);
+  return c.json({
+    required: caps.studioSubscriptionRequired,
+    priceUgx: caps.studioSubscriptionPriceUgx,
+    durationDays: caps.studioSubscriptionDays,
+    active: caps.hasActiveStudioSubscription,
+    expiresAt: caps.studioSubscriptionExpiresAt,
+    canAccessStudio: caps.canAccessStudio,
+    isAdminExempt: caps.isAdmin,
+  });
+});
+
+professionalStudioRoutes.post("/subscription/checkout", async (c) => {
+  const user = c.get("user");
+  const body = await readJson(
+    c,
+    z.object({
+      paymentMethod: z.enum(["wallet", "mobile_money", "card"]).default("wallet"),
+      paymentRef: z.string().trim().max(120).optional(),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  await requireProviderSellAccess(user);
+  const settings = await getProviderStudioSubscriptionSettings();
+  const amount = settings.priceUgx;
+  const subId = newId("lpsub");
+  const paymentRef = body.data.paymentRef || newId("lpsref");
+
+  const statements: DbStatement[] = [];
+  if (amount > 0 && body.data.paymentMethod === "wallet") {
+    const env = await getPlatformEnvironment();
+    const col = env === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+    statements.push(
+      {
+        sql: `UPDATE users SET ${col} = ${col} - ?, updated_at = datetime('now') WHERE id = ? AND ${col} >= ?`,
+        args: [amount, user.sub, amount],
+      },
+      requireChangedRow,
+      {
+        sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, note, environment)
+              SELECT ?, id, 'order_payment', ?, ${col}, 'Peebee Provider Studio subscription', ? FROM users WHERE id = ?`,
+        args: [newId("wl"), -amount, env, user.sub],
+      },
+    );
+  }
+
+  statements.push({
+    sql: `INSERT INTO learn_provider_studio_subscriptions
+          (id, user_id, status, amount_ugx, currency, payment_method, payment_ref, starts_at, expires_at)
+          VALUES (?, ?, 'active', ?, 'UGX', ?, ?, datetime('now'), datetime('now', '+' || ? || ' days'))`,
+    args: [subId, user.sub, amount, body.data.paymentMethod, paymentRef, settings.durationDays],
+  });
+
+  try {
+    await executeBatch(statements);
+  } catch {
+    throw new LearnStudioError(402, "insufficient_balance", "Insufficient Peebee wallet balance for Provider Studio subscription.");
+  }
+
+  const active = await getActiveProviderStudioSubscription(user.sub);
+  return c.json({ ok: true, subscriptionId: subId, active: Boolean(active), expiresAt: active?.expiresAt ?? null }, 201);
+});
+
+// 1. Blueprint-first Professional course creation (Provider Studio)
+professionalStudioRoutes.post("/blueprint", async (c) => {
+  const user = c.get("user");
+  await requireProviderStudioAccess(user);
+  const body = await readJson(c, teachingBriefSchema);
+  if (!body.ok) return body.res;
+
+  const originMode = user.role === "admin" ? "admin" : "provider";
+  const { courseId, blueprint } = await createProfessionalDraftWithBlueprint({
+    userId: user.sub,
+    originMode,
+    brief: body.data,
+    autoExpand: false,
+  });
+
+  const course = await getCourseDetail(courseId, user.sub, false, user.role);
+  return c.json({ ok: true, courseId, blueprint, course }, 201);
+});
+
+// 2. Edit/reorder blueprint before expanding
+professionalStudioRoutes.patch("/courses/:id/blueprint", async (c) => {
+  const user = c.get("user");
+  await requireProviderStudioAccess(user);
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
+    throw new LearnStudioError(403, "forbidden", "Only authorized course staff can edit this blueprint.");
+  }
+  if (String(course.origin_mode || "explorer") === "explorer") {
+    throw new LearnStudioError(403, "explorer_readonly_blueprint", "Explorer courses do not use Professional blueprints.");
+  }
+
+  const body = await readJson(
+    c,
+    z.object({
+      title: z.string().trim().min(2).max(180),
+      subtitle: z.string().trim().max(500).default(""),
+      outcome: z.string().trim().min(5).max(500),
+      teachingApproach: z.string().trim().max(200).default("Worked examples"),
+      modules: z.array(
+        z.object({
+          id: z.string(),
+          title: z.string().trim().min(1).max(180),
+          summary: z.string().trim().max(500).default(""),
+          orderIndex: z.number().int().min(0),
+          assessmentPlan: z.string().trim().max(300).optional(),
+          lessons: z.array(
+            z.object({
+              id: z.string(),
+              title: z.string().trim().min(1).max(180),
+              objective: z.string().trim().max(400).default(""),
+              teachingApproach: z.string().trim().max(160).optional(),
+              estimatedMinutes: z.number().int().min(1).max(180).default(10),
+              isFreePreview: z.boolean().optional(),
+            }),
+          ),
+        }),
+      ),
+      practicalTaskOutline: z
+        .object({
+          title: z.string().trim().min(2).max(180),
+          outcomeStatement: z.string().trim().min(5).max(500),
+          feedbackMode: z.enum(["self_check", "automated", "educator_reviewed"]),
+          rubric: z.array(z.string().trim().min(2).max(300)).min(1),
+        })
+        .optional(),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const blueprint: CourseBlueprint = {
+    ...body.data,
+    qualityWarnings: evaluateBlueprintQuality(body.data),
+  };
+
+  await db.execute({
+    sql: `UPDATE learn_courses
+          SET title = ?, description = ?, blueprint_json = ?, updated_at = datetime('now')
+          WHERE id = ?`,
+    args: [blueprint.title, blueprint.outcome, JSON.stringify(blueprint), courseId],
+  });
+
+  return c.json({ ok: true, blueprint });
+});
+
+// 3. Expand approved blueprint into full lessons, worked examples, practical task & assessments
+professionalStudioRoutes.post("/courses/:id/expand", async (c) => {
+  const user = c.get("user");
+  await requireProviderStudioAccess(user);
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
+    throw new LearnStudioError(403, "forbidden", "Only authorized course staff can expand this course.");
+  }
+  if (String(course.origin_mode || "explorer") === "explorer") {
+    throw new LearnStudioError(403, "explorer_cannot_expand", "Explorer courses cannot use Professional expansion.");
+  }
+
+  const body = await readJson(
+    c,
+    z.object({
+      includeImages: z.boolean().default(false),
+      includeAudio: z.boolean().default(false),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const brief: ProfessionalTeachingBrief = course.teaching_brief_json
+    ? (JSON.parse(String(course.teaching_brief_json)) as ProfessionalTeachingBrief)
+    : {
+        topic: String(course.prompt_topic),
+        outcome: String(course.description || course.title),
+        audience: String(course.audience || "Learners"),
+      };
+  const blueprint: CourseBlueprint = course.blueprint_json
+    ? (JSON.parse(String(course.blueprint_json)) as CourseBlueprint)
+    : buildProfessionalBlueprint(brief);
+
+  const { jobId } = await expandBlueprintIntoCourse({
+    courseId,
+    userId: user.sub,
+    brief,
+    blueprint,
+    includeImages: body.data.includeImages,
+    includeAudio: body.data.includeAudio,
+  });
+
+  const detail = await getCourseDetail(courseId, user.sub, false, user.role);
+  return c.json({ ok: true, jobId, course: detail });
+});
+
+// 4. Lesson-aware AI Assistant (propose changes without mutating draft or live version)
+professionalStudioRoutes.post("/courses/:id/lessons/:lessonId/assist", async (c) => {
+  const user = c.get("user");
+  await requireProviderStudioAccess(user);
+  const courseId = c.req.param("id");
+  const lessonId = c.req.param("lessonId");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
+    throw new LearnStudioError(403, "forbidden", "Only authorized course staff can use the lesson assistant.");
+  }
+  const lesson = await oneRow("SELECT * FROM learn_lessons WHERE id = ? AND course_id = ? LIMIT 1", [lessonId, courseId]);
+  if (!lesson) throw new LearnStudioError(404, "lesson_not_found", "Lesson not found.");
+
+  const body = await readJson(
+    c,
+    z.object({
+      action: z
+        .enum(["write_section", "worked_example", "matching_quiz", "revise_questions", "illustrative_chart", "custom"])
+        .default("custom"),
+      prompt: z.string().trim().min(2).max(1200),
+      selectedMaterials: z.array(z.string().trim().max(500)).max(10).default([]),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const lessonTitle = String(lesson.title);
+  const proposalId = newId("lprop");
+
+  const proposedSlide =
+    body.data.action === "illustrative_chart"
+      ? {
+          id: newId("sl"),
+          heading: `${lessonTitle}: Illustrative Comparison`,
+          template: "chart_visual" as const,
+          bullets: ["Illustrative example values — replace with verified data before publication."],
+          takeaway: "Use real measurements from your practice context when applying this pattern.",
+          chart: {
+            type: "bar" as const,
+            title: `Illustrative Breakdown: ${lessonTitle}`,
+            unit: "%",
+            source: "Illustrative example (not sourced empirical data)",
+            isIllustrative: true,
+            showLegend: true,
+            accessibleSummary: `Illustrative example comparing 3 stages in ${lessonTitle}: Stage A (30%), Stage B (45%), Stage C (25%).`,
+            series: [
+              { label: "Step 1", value: 30 },
+              { label: "Step 2", value: 45 },
+              { label: "Step 3", value: 25 },
+            ],
+          },
+        }
+      : {
+          id: newId("sl"),
+          heading:
+            body.data.action === "worked_example"
+              ? `Worked Example: ${lessonTitle}`
+              : `${lessonTitle} — Draft Section`,
+          template: "text_image_split" as const,
+          bullets: [
+            `Context: ${body.data.prompt.slice(0, 140)}`,
+            "Step 1: State the starting inputs and constraints clearly.",
+            "Step 2: Apply the core method step by step, checking for common errors.",
+            "Step 3: Verify the final result against the lesson objective.",
+          ],
+          takeaway: `Always verify each step against the concrete criteria for ${lessonTitle}.`,
+        };
+
+  const proposedQuizItem =
+    body.data.action === "matching_quiz" || body.data.action === "revise_questions"
+      ? {
+          questionType: "matching" as LearnStudioQuestionType,
+          placement: "in_lesson" as const,
+          difficulty: "medium" as const,
+          aim: "application",
+          gradingMode: "auto" as const,
+          prompt: `Match each concept from ${lessonTitle} to its practical role.`,
+          pairs: [
+            { left: "Core Rule", right: "Guides the primary decision step" },
+            { left: "Common Mistake", right: "Skipped verification check" },
+            { left: "Evidence of Mastery", right: "Documented, reproducible result" },
+          ],
+          explanation: "Each item connects the principle in this lesson to its concrete operational role.",
+        }
+      : null;
+
+  return c.json({
+    ok: true,
+    proposalId,
+    scopedTo: { courseId, lessonId, lessonTitle, selectedMaterialsCount: body.data.selectedMaterials.length },
+    applied: false,
+    note: "Review proposed changes below and selectively apply them. Nothing has been saved or published yet.",
+    proposal: {
+      slide: proposedSlide,
+      studyNotesAddition:
+        body.data.action === "worked_example"
+          ? `### Worked Example (${lessonTitle})\nPrompt focus: ${body.data.prompt}\n1. Identify inputs.\n2. Execute method.\n3. Check for common mistakes.`
+          : null,
+      quizItem: proposedQuizItem,
+    },
+  });
+});
+
+// Selectively apply lesson assistant proposal to private draft (with undo snapshot)
+professionalStudioRoutes.post("/courses/:id/lessons/:lessonId/apply-proposal", async (c) => {
+  const user = c.get("user");
+  await requireProviderStudioAccess(user);
+  const courseId = c.req.param("id");
+  const lessonId = c.req.param("lessonId");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
+    throw new LearnStudioError(403, "forbidden", "Only authorized course staff can apply edits.");
+  }
+  const lesson = await oneRow("SELECT * FROM learn_lessons WHERE id = ? AND course_id = ? LIMIT 1", [lessonId, courseId]);
+  if (!lesson) throw new LearnStudioError(404, "lesson_not_found", "Lesson not found.");
+
+  const body = await readJson(
+    c,
+    z.object({
+      appendSlide: z.any().optional(),
+      appendStudyNotes: z.string().max(4000).optional(),
+      restoreContent: z.any().optional(), // supports Undo!
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const previousContent = lesson.content_json ? JSON.parse(String(lesson.content_json)) : { slides: [], studyNotes: "" };
+  const nextContent = body.data.restoreContent
+    ? body.data.restoreContent
+    : {
+        ...previousContent,
+        slides: body.data.appendSlide
+          ? [...(Array.isArray(previousContent.slides) ? previousContent.slides : []), body.data.appendSlide]
+          : previousContent.slides ?? [],
+        studyNotes: body.data.appendStudyNotes
+          ? `${String(previousContent.studyNotes || "")}\n\n${body.data.appendStudyNotes}`.trim()
+          : previousContent.studyNotes ?? "",
+      };
+
+  // Update working draft lesson; if course is already published, bump working revision & reset review_status
+  // WITHOUT modifying live_snapshot_json!
+  const bumpRevision = String(course.status) === "published" ? 1 : 0;
+  await db.execute({
+    sql: "UPDATE learn_lessons SET content_json = ? WHERE id = ? AND course_id = ?",
+    args: [JSON.stringify(nextContent), lessonId, courseId],
+  });
+  await db.execute({
+    sql: `UPDATE learn_courses
+          SET current_revision = CASE WHEN ? = 1 THEN current_revision + 1 ELSE current_revision END,
+              review_status = CASE WHEN ? = 1 THEN 'draft' ELSE review_status END,
+              updated_at = datetime('now')
+          WHERE id = ?`,
+    args: [bumpRevision, bumpRevision, courseId],
+  });
+
+  return c.json({ ok: true, lessonId, content: nextContent, undoSnapshot: previousContent });
+});
+
+// 5. Upload lesson materials with REQUIRED creator rights confirmation
+professionalStudioRoutes.post("/courses/:id/assets", async (c) => {
+  const user = c.get("user");
+  await requireProviderStudioAccess(user);
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
+    throw new LearnStudioError(403, "forbidden", "Only authorized course staff can upload materials.");
+  }
+
+  const body = await readJson(
+    c,
+    z.object({
+      lessonId: z.string().trim().min(1).optional(),
+      kind: z.enum(["image", "video", "audio", "document", "slide_deck"]),
+      title: z.string().trim().min(1).max(180),
+      mimeType: z.string().trim().min(3).max(120),
+      dataBase64: z.string().min(4).max(12_000_000),
+      rightsConfirmed: z.boolean(),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  if (!body.data.rightsConfirmed) {
+    throw new LearnStudioError(
+      400,
+      "rights_confirmation_required",
+      "You must confirm you hold the rights to upload and distribute this material.",
+    );
+  }
+
+  const bytes = Buffer.from(body.data.dataBase64, "base64");
+  const hash = await sha256Hex(`${courseId}:${body.data.title}:${bytes.byteLength}:${Date.now()}`);
+  const saved = await saveMediaAsset({
+    kind: body.data.kind === "audio" ? "audio" : "image",
+    cacheKey: `upload:${hash}`,
+    courseId,
+    providerUsed: "creator-upload",
+    mimeType: body.data.mimeType,
+    bytes: new Uint8Array(bytes),
+  });
+
+  await db.execute({
+    sql: `UPDATE learn_media_assets
+          SET uploaded_by = ?, rights_confirmed = 1, rights_confirmed_at = datetime('now'),
+              original_filename = ?, asset_kind = ?
+          WHERE id = ?`,
+    args: [user.sub, body.data.title, body.data.kind, saved.id],
+  });
+
+  const attachment: LessonAttachment = {
+    id: newId("latt"),
+    assetId: saved.id,
+    kind: body.data.kind,
+    title: body.data.title,
+    url: saved.url,
+    mimeType: body.data.mimeType,
+    rightsConfirmed: true,
+    ...(body.data.kind === "slide_deck"
+      ? { note: "Attached slide deck for download/preview (not converted to editable native slides)." }
+      : {}),
+  };
+
+  if (body.data.lessonId) {
+    const lesson = await oneRow("SELECT attachments_json FROM learn_lessons WHERE id = ? AND course_id = ? LIMIT 1", [
+      body.data.lessonId,
+      courseId,
+    ]);
+    if (lesson) {
+      const existing: LessonAttachment[] = lesson.attachments_json ? JSON.parse(String(lesson.attachments_json)) : [];
+      existing.push(attachment);
+      await db.execute({
+        sql: "UPDATE learn_lessons SET attachments_json = ? WHERE id = ? AND course_id = ?",
+        args: [JSON.stringify(existing), body.data.lessonId, courseId],
+      });
+    }
+  }
+
+  return c.json({ ok: true, assetId: saved.id, attachment }, 201);
+});
+
+// 6. Open-source-first Image Generation + Optional Premium Image Providers with explicit credit confirmation
+professionalStudioRoutes.post("/courses/:id/images/generate", async (c) => {
+  const user = c.get("user");
+  await requireProviderStudioAccess(user);
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
+    throw new LearnStudioError(403, "forbidden", "Only authorized course staff can generate course images.");
+  }
+
+  const body = await readJson(
+    c,
+    z.object({
+      prompt: z.string().trim().min(3).max(500),
+      providerTier: z.enum(["open_default", "premium_openai", "premium_gemini"]).default("open_default"),
+      confirmPremiumSpend: z.boolean().default(false),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  if (body.data.providerTier === "open_default") {
+    const quota = await consume(`learn-open-img:${user.sub}`, 25, 86_400);
+    if (!quota.allowed) {
+      return tooManyRequests(c, quota, "Daily open-source image generation quota reached.");
+    }
+    const ai = await createLearnAiSuite(courseId);
+    if (ai.config.imageProvider === "disabled") {
+      throw new LearnStudioError(
+        503,
+        "open_image_unavailable",
+        "The open-source image route is currently disabled or unavailable. Upload your own image or retry later (Peebee never silently switches to a paid proprietary provider).",
+      );
+    }
+    const img = await ai.image.generateImage(body.data.prompt, { courseId, label: body.data.prompt });
+    return c.json({
+      ok: true,
+      url: img.url,
+      providerUsed: img.providerUsed,
+      tier: "open_default",
+      creditsSpent: 0,
+    });
+  }
+
+  // Optional premium image provider path — MUST be enabled in Admin, MUST have explicit confirmation, NEVER silently spend credits!
+  const premiumEnabled = await getBoolSetting("learn_premium_image_providers_enabled", false);
+  if (!premiumEnabled) {
+    throw new LearnStudioError(
+      403,
+      "premium_image_disabled",
+      "Optional premium image providers are currently disabled by Peebee Admin. Use the open-source default or upload your own image.",
+    );
+  }
+  const creditCost = Math.max(1, Math.round(await getNumSetting("learn_premium_image_credit_cost", 1)));
+  const balance = await getPremiumImageCreditsBalance(user.sub);
+  if (!body.data.confirmPremiumSpend) {
+    return c.json(
+      {
+        error: "premium_confirmation_required",
+        message: `This premium image request costs ${creditCost} credit(s). Your current balance is ${balance}. Confirm to proceed.`,
+        creditCost,
+        creditsBalance: balance,
+        providerTier: body.data.providerTier,
+      },
+      402,
+    );
+  }
+  if (balance < creditCost) {
+    throw new LearnStudioError(
+      402,
+      "insufficient_premium_credits",
+      `You need ${creditCost} premium image credit(s) but have ${balance}. Use the free open-source default or purchase credits.`,
+    );
+  }
+
+  await executeBatch([
+    {
+      sql: `UPDATE learn_ai_credit_balances
+            SET credits_balance = credits_balance - ?, total_spent = total_spent + ?, updated_at = datetime('now')
+            WHERE user_id = ? AND credits_balance >= ?`,
+      args: [creditCost, creditCost, user.sub, creditCost],
+    },
+    requireChangedRow,
+    {
+      sql: `INSERT INTO learn_ai_credit_ledger (id, user_id, delta, reason, provider, course_id)
+            VALUES (?, ?, ?, 'premium_image_generation', ?, ?)`,
+      args: [newId("lacl"), user.sub, -creditCost, body.data.providerTier, courseId],
+    },
+  ]);
+
+  const ai = await createLearnAiSuite(courseId);
+  const img = await ai.image.generateImage(body.data.prompt, { courseId, label: body.data.prompt });
+  return c.json({
+    ok: true,
+    url: img.url,
+    providerUsed: body.data.providerTier,
+    tier: body.data.providerTier,
+    creditsSpent: creditCost,
+    creditsRemaining: balance - creditCost,
+  });
+});
+
+// 7. Advanced Provider Assessments (MCQ, short answer, fill-in-the-blank, ordering, matching, open_ended)
+professionalStudioRoutes.put("/courses/:id/assessments/:assessmentId/questions", async (c) => {
+  const user = c.get("user");
+  await requireProviderStudioAccess(user);
+  const courseId = c.req.param("id");
+  const assessmentId = c.req.param("assessmentId");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
+    throw new LearnStudioError(403, "forbidden", "Only authorized course staff can edit assessments.");
+  }
+
+  const body = await readJson(
+    c,
+    z.object({
+      questions: z.array(
+        z.object({
+          id: z.string().optional(),
+          questionType: z.enum(["single", "short_answer", "fill_blank", "ordering", "matching", "open_ended"]).default("single"),
+          placement: z.enum(["in_lesson", "between_lessons", "end_of_module", "final"]).default("in_lesson"),
+          difficulty: z.enum(["easy", "medium", "hard"]).default("medium"),
+          aim: z.string().trim().max(80).default("recall"),
+          topicTag: z.string().trim().max(80).default("Core concept"),
+          prompt: z.string().trim().min(3).max(800),
+          options: z.array(z.string().max(300)).default([]),
+          correctIndex: z.number().int().min(0).default(0),
+          acceptedAnswers: z.array(z.string().trim().min(1).max(200)).optional(),
+          items: z.array(z.string().trim().min(1).max(200)).optional(),
+          pairs: z.array(z.object({ left: z.string().min(1).max(200), right: z.string().min(1).max(200) })).optional(),
+          explanation: z.string().trim().max(800).default(""),
+        }),
+      ),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const stmts: DbStatement[] = [{ sql: "DELETE FROM learn_questions WHERE assessment_id = ?", args: [assessmentId] }];
+  body.data.questions.forEach((q, idx) => {
+    // Open-ended questions MUST be manual grading — never silently auto-grade open-ended work!
+    const gradingMode = q.questionType === "open_ended" ? "manual" : "auto";
+    stmts.push({
+      sql: `INSERT INTO learn_questions
+            (id, assessment_id, topic_tag, prompt, options_json, correct_index, explanation, order_index,
+             question_type, placement, difficulty, aim, grading_mode, accepted_answers_json, items_json, pairs_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        q.id || newId("lq"),
+        assessmentId,
+        q.topicTag,
+        q.prompt,
+        JSON.stringify(q.options),
+        q.correctIndex,
+        q.explanation,
+        idx,
+        q.questionType,
+        q.placement,
+        q.difficulty,
+        q.aim,
+        gradingMode,
+        q.acceptedAnswers ? JSON.stringify(q.acceptedAnswers) : null,
+        q.items ? JSON.stringify(q.items) : null,
+        q.pairs ? JSON.stringify(q.pairs) : null,
+      ],
+    });
+  });
+
+  await executeBatch(stmts);
+  return c.json({ ok: true, count: body.data.questions.length });
+});
+
+// 8. Practical final task authoring
+professionalStudioRoutes.put("/courses/:id/practical-task", async (c) => {
+  const user = c.get("user");
+  await requireProviderStudioAccess(user);
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
+    throw new LearnStudioError(403, "forbidden", "Only authorized course staff can edit the practical task.");
+  }
+
+  const body = await readJson(
+    c,
+    z.object({
+      title: z.string().trim().min(3).max(180),
+      outcomeStatement: z.string().trim().min(5).max(500),
+      instructions: z.string().trim().min(10).max(4000),
+      feedbackMode: z.enum(["self_check", "automated", "educator_reviewed"]),
+      sampleScenario: z.string().trim().max(2000).default(""),
+      rubric: z
+        .array(
+          z.object({
+            id: z.string().optional(),
+            criterion: z.string().trim().min(3).max(300),
+            required: z.boolean().default(true),
+          }),
+        )
+        .min(1),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const rubric = body.data.rubric.map((r, i) => ({ id: r.id || `rub-${i + 1}`, criterion: r.criterion, required: r.required }));
+  const taskId = newId("lptk");
+
+  await db.execute({
+    sql: `INSERT INTO learn_practical_tasks (id, course_id, title, outcome_statement, instructions, rubric_json, feedback_mode, sample_scenario)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(course_id) DO UPDATE SET
+            title = excluded.title,
+            outcome_statement = excluded.outcome_statement,
+            instructions = excluded.instructions,
+            rubric_json = excluded.rubric_json,
+            feedback_mode = excluded.feedback_mode,
+            sample_scenario = excluded.sample_scenario,
+            updated_at = datetime('now')`,
+    args: [
+      taskId,
+      courseId,
+      body.data.title,
+      body.data.outcomeStatement,
+      body.data.instructions,
+      JSON.stringify(rubric),
+      body.data.feedbackMode,
+      body.data.sampleScenario,
+    ],
+  });
+
+  return c.json({ ok: true, practicalTask: { id: taskId, courseId, ...body.data, rubric } });
+});
+
+// 9. About this course, free preview lessons, and rights confirmation
+professionalStudioRoutes.put("/courses/:id/about", async (c) => {
+  const user = c.get("user");
+  await requireProviderStudioAccess(user);
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
+    throw new LearnStudioError(403, "forbidden", "Only authorized course staff can edit About metadata.");
+  }
+
+  const body = await readJson(
+    c,
+    z.object({
+      intendedOutcome: z.string().trim().min(5).max(500),
+      creatorBio: z.string().trim().max(1500).optional(),
+      credentials: z
+        .array(
+          z.object({
+            label: z.string().trim().min(2).max(200),
+            verificationStatus: z.enum(["self_reported", "verified"]).default("self_reported"),
+          }),
+        )
+        .max(10)
+        .optional(),
+      aiAssistanceNote: z.string().trim().max(600).optional(),
+      materialsIncluded: z.array(z.string().trim().min(2).max(200)).max(15).optional(),
+      freePreviewLessonIds: z.array(z.string()).optional(),
+      rightsConfirmed: z.boolean().optional(),
+      allowsMinors: z.boolean().optional(),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  // Only Admin can mark a credential as "verified"; Providers default to "self_reported"
+  const safeCredentials = (body.data.credentials || []).map((cred) => ({
+    label: cred.label,
+    verificationStatus: user.role === "admin" ? cred.verificationStatus : ("self_reported" as const),
+  }));
+
+  const about: CourseAboutMetadata = {
+    intendedOutcome: body.data.intendedOutcome,
+    creatorBio: body.data.creatorBio,
+    credentials: safeCredentials,
+    aiAssistanceNote: body.data.aiAssistanceNote,
+    materialsIncluded: body.data.materialsIncluded,
+  };
+
+  await db.execute({
+    sql: `UPDATE learn_courses
+          SET about_json = ?,
+              rights_confirmed_at = CASE WHEN ? = 1 THEN COALESCE(rights_confirmed_at, datetime('now')) ELSE rights_confirmed_at END,
+              rights_confirmed_by = CASE WHEN ? = 1 THEN COALESCE(rights_confirmed_by, ?) ELSE rights_confirmed_by END,
+              allows_minors = COALESCE(?, allows_minors),
+              updated_at = datetime('now')
+          WHERE id = ?`,
+    args: [
+      JSON.stringify(about),
+      body.data.rightsConfirmed ? 1 : 0,
+      body.data.rightsConfirmed ? 1 : 0,
+      user.sub,
+      body.data.allowsMinors === undefined ? null : body.data.allowsMinors ? 1 : 0,
+      courseId,
+    ],
+  });
+
+  if (body.data.freePreviewLessonIds) {
+    await db.execute({ sql: "UPDATE learn_lessons SET is_free_preview = 0 WHERE course_id = ?", args: [courseId] });
+    for (const lid of body.data.freePreviewLessonIds) {
+      await db.execute({
+        sql: "UPDATE learn_lessons SET is_free_preview = 1 WHERE id = ? AND course_id = ?",
+        args: [lid, courseId],
+      });
+    }
+  }
+
+  return c.json({ ok: true, about });
+});
+
+// 10. Expert Review, Approval, and Revisioned Paid Publication
+professionalStudioRoutes.post("/courses/:id/submit-review", async (c) => {
+  const user = c.get("user");
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
+    throw new LearnStudioError(403, "forbidden", "Only authorized course staff can submit for review.");
+  }
+  if (String(course.origin_mode || "explorer") === "explorer") {
+    throw new LearnStudioError(403, "explorer_no_review", "Customer Explorer courses cannot enter paid review.");
+  }
+
+  const body = await readJson(
+    c,
+    z.object({
+      correctionSummary: z.string().trim().max(1000).optional(),
+      isSignificantCorrection: z.boolean().default(false),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const detail = await getCourseDetail(courseId, user.sub, false, user.role);
+  const revNum = Number(course.current_revision ?? 1);
+  const revId = newId("lrev");
+  const snapshotJson = JSON.stringify({
+    title: detail.title,
+    description: detail.description,
+    about: detail.about,
+    modules: detail.modules,
+    practicalTask: detail.practicalTask,
+  });
+
+  await db.execute({
+    sql: `INSERT INTO learn_course_revisions
+          (id, course_id, revision_number, status, created_by, correction_summary, is_significant_correction, snapshot_json)
+          VALUES (?, ?, ?, 'pending_review', ?, ?, ?, ?)
+          ON CONFLICT(course_id, revision_number) DO UPDATE SET
+            status = 'pending_review',
+            correction_summary = excluded.correction_summary,
+            is_significant_correction = excluded.is_significant_correction,
+            snapshot_json = excluded.snapshot_json`,
+    args: [
+      revId,
+      courseId,
+      revNum,
+      user.sub,
+      body.data.correctionSummary ?? null,
+      body.data.isSignificantCorrection ? 1 : 0,
+      snapshotJson,
+    ],
+  });
+
+  await db.execute({
+    sql: "UPDATE learn_courses SET review_status = 'pending_review', updated_at = datetime('now') WHERE id = ?",
+    args: [courseId],
+  });
+
+  return c.json({ ok: true, revisionNumber: revNum, reviewStatus: "pending_review" });
+});
+
+professionalStudioRoutes.post("/courses/:id/review", async (c) => {
+  const user = c.get("user");
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
+    throw new LearnStudioError(403, "forbidden", "Only an authorized reviewer, educator, or Admin can review this edition.");
+  }
+
+  const body = await readJson(
+    c,
+    z.object({
+      decision: z.enum(["approved", "changes_requested"]),
+      reviewerName: z.string().trim().min(2).max(120),
+      notes: z.string().trim().max(1500).default(""),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const revNum = Number(course.current_revision ?? 1);
+  // Server-computed independence: never claim independent review if the creator reviewed their own course!
+  const isIndependent = String(course.creator_id) !== user.sub ? 1 : 0;
+
+  await db.execute({
+    sql: `UPDATE learn_course_revisions
+          SET status = ?, reviewed_by = ?, reviewer_name = ?, reviewer_is_independent = ?,
+              review_notes = ?, reviewed_at = datetime('now')
+          WHERE course_id = ? AND revision_number = ?`,
+    args: [body.data.decision, user.sub, body.data.reviewerName, isIndependent, body.data.notes, courseId, revNum],
+  });
+
+  await db.execute({
+    sql: `UPDATE learn_courses
+          SET review_status = ?, reviewed_by = ?, reviewer_name = ?, reviewer_is_independent = ?,
+              reviewed_at = datetime('now'), updated_at = datetime('now')
+          WHERE id = ?`,
+    args: [body.data.decision, user.sub, body.data.reviewerName, isIndependent, courseId],
+  });
+
+  return c.json({
+    ok: true,
+    revisionNumber: revNum,
+    reviewStatus: body.data.decision,
+    reviewerName: body.data.reviewerName,
+    reviewerIsIndependent: Boolean(isIndependent),
+  });
+});
+
+professionalStudioRoutes.post("/courses/:id/publish", async (c) => {
+  const user = c.get("user");
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
+    throw new LearnStudioError(403, "forbidden", "Only authorized course staff can publish this course.");
+  }
+  if (String(course.origin_mode || "explorer") === "explorer") {
+    throw new LearnStudioError(403, "explorer_cannot_monetize", "Explorer courses cannot be published through the paid Professional flow.");
+  }
+  await requireProviderSellAccess(user);
+
+  const body = await readJson(
+    c,
+    z.object({
+      monetizationType: z.enum(["free", "paid", "certificate_paid"]).default("paid"),
+      priceAmount: z.number().int().min(0).max(50_000_000).default(0),
+      certificatePriceAmount: z.number().int().min(0).max(50_000_000).default(0),
+      visibility: z.enum(["public", "unlisted"]).default("public"),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const isPaid = body.data.monetizationType !== "free" || body.data.priceAmount > 0 || body.data.certificatePriceAmount > 0;
+  const revNum = Number(course.current_revision ?? 1);
+  const rev = await oneRow(
+    "SELECT * FROM learn_course_revisions WHERE course_id = ? AND revision_number = ? LIMIT 1",
+    [courseId, revNum],
+  );
+
+  if (String(course.review_status) !== "approved" || !rev || String(rev.status) !== "approved") {
+    throw new LearnStudioError(
+      403,
+      "review_required_before_publish",
+      "The exact current revision must be reviewed and approved before publication.",
+    );
+  }
+
+  if (isPaid) {
+    if (!course.rights_confirmed_at) {
+      throw new LearnStudioError(400, "rights_confirmation_required", "Confirm rights to all course materials before paid publication.");
+    }
+    const task = await oneRow("SELECT id FROM learn_practical_tasks WHERE course_id = ? LIMIT 1", [courseId]);
+    if (!task) {
+      throw new LearnStudioError(400, "practical_task_required", "Paid professional courses require a practical final task tied to the learning outcome.");
+    }
+    const previewCount = await oneRow(
+      "SELECT COUNT(*) AS cnt FROM learn_lessons WHERE course_id = ? AND is_free_preview = 1",
+      [courseId],
+    );
+    if (Number(previewCount?.cnt ?? 0) < 1) {
+      throw new LearnStudioError(400, "free_preview_required", "Paid courses must include at least one representative free preview lesson.");
+    }
+  }
+
+  // Publish the approved immutable snapshot so future draft edits don't alter the live version!
+  const byline = String(course.origin_mode) === "admin" ? "Course by Peebee" : String(course.author_byline || "");
+  await db.execute({
+    sql: `UPDATE learn_courses
+          SET status = 'published',
+              visibility = ?,
+              monetization_type = ?,
+              price_amount = ?,
+              certificate_price_amount = ?,
+              author_byline = ?,
+              published_revision = ?,
+              live_snapshot_json = ?,
+              last_correction_note = CASE WHEN ? = 1 THEN ? ELSE last_correction_note END,
+              last_corrected_at = CASE WHEN ? = 1 THEN datetime('now') ELSE last_corrected_at END,
+              updated_at = datetime('now')
+          WHERE id = ?`,
+    args: [
+      body.data.visibility,
+      body.data.monetizationType,
+      body.data.priceAmount,
+      body.data.certificatePriceAmount,
+      byline,
+      revNum,
+      String(rev.snapshot_json),
+      Number(rev.is_significant_correction ?? 0),
+      rev.correction_summary ? String(rev.correction_summary) : null,
+      Number(rev.is_significant_correction ?? 0),
+      courseId,
+    ],
+  });
+
+  await db.execute({
+    sql: "UPDATE learn_course_revisions SET status = 'published', published_by = ?, published_at = datetime('now') WHERE id = ?",
+    args: [user.sub, String(rev.id)],
+  });
+
+  // Notify affected enrolled learners on significant corrections while preserving their progress & access!
+  let notifiedCount = 0;
+  if (Number(rev.is_significant_correction ?? 0) === 1 && rev.correction_summary) {
+    const enrolled = await db.execute({
+      sql: "SELECT user_id FROM learn_enrollments WHERE course_id = ?",
+      args: [courseId],
+    });
+    for (const row of enrolled.rows as Row[]) {
+      await db.execute({
+        sql: `INSERT INTO learn_course_notifications (id, course_id, user_id, kind, title, body, revision_number)
+              VALUES (?, ?, ?, 'significant_correction', ?, ?, ?)`,
+        args: [
+          newId("lnot"),
+          courseId,
+          String(row.user_id),
+          `Course updated (v${revNum}): ${String(course.title)}`,
+          String(rev.correction_summary),
+          revNum,
+        ],
+      });
+      notifiedCount += 1;
+    }
+  }
+
+  const updated = await getCourseDetail(courseId, user.sub, false, user.role);
+  return c.json({ ok: true, publishedRevision: revNum, notifiedCount, course: updated });
+});
+
+// 11. Course withdrawal (distinguish stopping new sales from revoking access)
+professionalStudioRoutes.post("/courses/:id/withdraw", async (c) => {
+  const user = c.get("user");
+  const courseId = c.req.param("id");
+  const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
+  if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
+    throw new LearnStudioError(403, "forbidden", "Only authorized course staff can withdraw this course.");
+  }
+
+  const body = await readJson(
+    c,
+    z.object({
+      mode: z.enum(["withdrawn_from_sale", "access_revoked", "active"]),
+      reason: z.string().trim().min(3).max(600),
+      refundGuidance: z.string().trim().max(1000).optional(),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  if (body.data.mode === "access_revoked" && !body.data.refundGuidance) {
+    throw new LearnStudioError(
+      400,
+      "refund_guidance_required",
+      "Revoking existing learner access requires explicit buyer support and refund guidance.",
+    );
+  }
+
+  await db.execute({
+    sql: `UPDATE learn_courses
+          SET withdrawal_state = ?, withdrawal_reason = ?, refund_guidance = ?, updated_at = datetime('now')
+          WHERE id = ?`,
+    args: [body.data.mode, body.data.reason, body.data.refundGuidance ?? null, courseId],
+  });
+
+  return c.json({
+    ok: true,
+    withdrawalState: body.data.mode,
+    preservesExistingBuyerAccess: body.data.mode !== "access_revoked",
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Admin Shared Professional Generation & Asset Moderation (/v1/admin/learn-studio/*)
+// ---------------------------------------------------------------------------
+adminProfessionalStudioRoutes.use("*", requireAuth, requireRole("admin"));
+
+/**
+ * Shared Professional generation endpoint for Admin single, batch, and scheduled jobs.
+ * Uses the EXACT same Professional generation engine as Provider Studio.
+ * Idempotent on idempotencyKey so retries never duplicate courses or lose school links.
+ */
+adminProfessionalStudioRoutes.post("/generate", async (c) => {
+  const user = c.get("user");
+  const body = await readJson(
+    c,
+    z.object({
+      idempotencyKey: z.string().trim().min(3).max(120).optional(),
+      jobKind: z.enum(["single", "batch_item", "scheduled"]).default("single"),
+      batchId: z.string().trim().max(120).optional(),
+      scheduleId: z.string().trim().max(120).optional(),
+      autoExpand: z.boolean().default(true),
+      brief: teachingBriefSchema,
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  // Idempotency check: retries preserve profile, brief, school link, and NEVER duplicate courses!
+  if (body.data.idempotencyKey) {
+    const existing = await oneRow(
+      "SELECT * FROM learn_professional_jobs WHERE idempotency_key = ? LIMIT 1",
+      [body.data.idempotencyKey],
+    );
+    if (existing && existing.course_id) {
+      const course = await getCourseDetail(String(existing.course_id), user.sub, false, "admin");
+      return c.json({ ok: true, idempotentReplay: true, jobId: String(existing.id), course });
+    }
+  }
+
+  const jobId = newId("lpjob");
+  await db.execute({
+    sql: `INSERT INTO learn_professional_jobs
+          (id, idempotency_key, origin_mode, job_kind, batch_id, schedule_id, requested_by, destination_school_id, brief_json, status, attempts)
+          VALUES (?, ?, 'admin', ?, ?, ?, ?, ?, ?, 'running', 1)
+          ON CONFLICT(idempotency_key) DO UPDATE SET attempts = attempts + 1, status = 'running', updated_at = datetime('now')`,
+    args: [
+      jobId,
+      body.data.idempotencyKey ?? null,
+      body.data.jobKind,
+      body.data.batchId ?? null,
+      body.data.scheduleId ?? null,
+      user.sub,
+      body.data.brief.destinationSchoolId ?? null,
+      JSON.stringify(body.data.brief),
+    ],
+  });
+
+  try {
+    const { courseId, blueprint } = await createProfessionalDraftWithBlueprint({
+      userId: user.sub,
+      originMode: "admin",
+      brief: body.data.brief,
+      autoExpand: body.data.autoExpand,
+      includeImages: false,
+      includeAudio: false,
+    });
+
+    await db.execute({
+      sql: "UPDATE learn_professional_jobs SET course_id = ?, status = 'completed', updated_at = datetime('now') WHERE id = ?",
+      args: [courseId, jobId],
+    });
+
+    const course = await getCourseDetail(courseId, user.sub, false, "admin");
+    return c.json({ ok: true, jobId, courseId, blueprint, course }, 201);
+  } catch (err) {
+    const code = err instanceof LearnStudioError ? err.code : "generation_failed";
+    const msg = err instanceof Error ? err.message : "Generation failed.";
+    const status = code === "school_unavailable" ? "paused" : "failed";
+    await db.execute({
+      sql: "UPDATE learn_professional_jobs SET status = ?, error_code = ?, error_message = ?, updated_at = datetime('now') WHERE id = ?",
+      args: [status, code, msg, jobId],
+    });
+    throw err;
+  }
+});
+
+// Admin removes a disputed uploaded media asset without disrupting unaffected lessons/courses
+adminProfessionalStudioRoutes.post("/assets/:assetId/remove", async (c) => {
+  const user = c.get("user");
+  const assetId = c.req.param("assetId");
+  const body = await readJson(
+    c,
+    z.object({
+      reason: z.string().trim().min(3).max(500),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  const asset = await oneRow("SELECT id FROM learn_media_assets WHERE id = ? LIMIT 1", [assetId]);
+  if (!asset) throw new LearnStudioError(404, "asset_not_found", "Media asset not found.");
+
+  await db.execute({
+    sql: "UPDATE learn_media_assets SET removed_at = datetime('now'), removed_by = ?, removal_reason = ? WHERE id = ?",
+    args: [user.sub, body.data.reason, assetId],
+  });
+
+  return c.json({ ok: true, assetId, removed: true });
+});
+
+// Admin grants premium image credits to a creator account (separate from Studio & school subscriptions)
+adminProfessionalStudioRoutes.post("/credits/grant", async (c) => {
+  const body = await readJson(
+    c,
+    z.object({
+      userId: z.string().trim().min(1),
+      credits: z.number().int().min(1).max(10_000),
+      reason: z.string().trim().min(2).max(200).default("admin_grant"),
+    }),
+  );
+  if (!body.ok) return body.res;
+
+  await executeBatch([
+    {
+      sql: `INSERT INTO learn_ai_credit_balances (user_id, credits_balance, total_purchased, total_spent)
+            VALUES (?, ?, ?, 0)
+            ON CONFLICT(user_id) DO UPDATE SET
+              credits_balance = credits_balance + excluded.credits_balance,
+              total_purchased = total_purchased + excluded.total_purchased,
+              updated_at = datetime('now')`,
+      args: [body.data.userId, body.data.credits, body.data.credits],
+    },
+    {
+      sql: "INSERT INTO learn_ai_credit_ledger (id, user_id, delta, reason) VALUES (?, ?, ?, ?)",
+      args: [newId("lacl"), body.data.userId, body.data.credits, body.data.reason],
+    },
+  ]);
+
+  const balance = await getPremiumImageCreditsBalance(body.data.userId);
+  return c.json({ ok: true, userId: body.data.userId, creditsBalance: balance });
+});

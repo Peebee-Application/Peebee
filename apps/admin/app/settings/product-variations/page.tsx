@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@peebee/shared/select";
 import { DEFAULT_PRODUCT_VARIATIONS, normaliseOptionKey, resolveProductVariations, type ProductVariationSettings, type VariationDisplay, type VariationType } from "@peebee/shared";
 import { useEffect, useState } from "react";
 import { Switch } from "../../../components/ui/Switch";
@@ -81,10 +82,10 @@ export default function ProductVariationsPage() {
           <h2 className="font-bold">Buy home cards</h2>
           <label className="flex items-center gap-3 text-sm"><Switch checked={config.quickAddEnabled} onChange={(e) => change({ quickAddEnabled: e.target.checked })} />Open a product card in place to pick options and add</label>
           <label className="block space-y-1 text-xs font-semibold text-ink-500"><span>Most options one card opens</span>
-            <select className={field} value={config.maxCardOptions} onChange={(e) => change({ maxCardOptions: Number(e.target.value) })}>
+            <Select sizing="stretch" className={field} value={config.maxCardOptions} onValueChange={(__val) => change({ maxCardOptions: Number(__val) })}>
               <option value={1}>1 (the first agreed option)</option>
               <option value={2}>2 (for example Colour and Size)</option>
-            </select>
+            </Select>
           </label>
           <p className="text-xs text-ink-500">{config.quickAddEnabled ? (onCard.length ? `Cards open with: ${onCard.slice(0, config.maxCardOptions).map((t) => t.name).join(" and ")}.` : "No option is switched on for cards yet, so cards show a plain add button.") : "Cards show a plain add button."}</p>
         </section>
@@ -105,9 +106,9 @@ export default function ProductVariationsPage() {
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1 text-xs font-semibold text-ink-500"><span>Name shoppers see</span><input className={field} value={type.name} maxLength={30} onChange={(e) => updateType(index, { name: e.target.value })} /></label>
                 <label className="block space-y-1 text-xs font-semibold text-ink-500"><span>Shown as</span>
-                  <select className={field} value={type.display} onChange={(e) => updateType(index, { display: e.target.value as VariationDisplay })}>
+                  <Select sizing="stretch" className={field} value={type.display} onValueChange={(__val) => updateType(index, { display: __val as VariationDisplay })}>
                     {DISPLAYS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
-                  </select>
+                  </Select>
                 </label>
               </div>
               <label className="block space-y-1 text-xs font-semibold text-ink-500"><span>Suggested values, separated by commas</span><input className={field} value={valueText[index] ?? ""} onChange={(e) => { const v = e.target.value; setValueText((old) => old.map((x, i) => (i === index ? v : x))); setSaved(false); }} /></label>

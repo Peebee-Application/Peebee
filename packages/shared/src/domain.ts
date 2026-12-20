@@ -852,6 +852,8 @@ export type DeliverySettings = {
   productVariations?: import("./product-variations.js").ProductVariationSettings;
   /** What the customer app's main menu is called, and the Hive shortcuts (admin-edited). */
   homeMenu?: import("./home-menu.js").HomeMenuSettings;
+  spaces?: import("./spaces.js").SpacesConfig;
+  stay?: import("./stay.js").StaySettings;
   homeTemplates?: import("./home-templates.js").HomeTemplatesSettings;
   rideTracking?: import("./ride-tracking.js").RideTrackingSettings;
   /** A passenger ride's own per-km rate and floor — priced the same way as
@@ -945,6 +947,9 @@ export type DeliverySettings = {
   voiceNoteMaxSeconds: number;
   /** Customer GET deadline; optional while an older API is still deployed. */
   clientReadTimeoutSeconds?: number;
+  /** Whether customers may delete their own account, and the wallet balance (UGX) above which it is refused. Optional while an older API is deployed. */
+  accountDeletionEnabled?: boolean;
+  accountDeletionMaxWalletBalance?: number;
   /** Floor a rider's own withdrawal always leaves behind in their wallet
    * (UGX) when enabled — doesn't apply to closing the account, which pays
    * out everything. See POST /riders/me/wallet/withdraw. */
@@ -2477,6 +2482,7 @@ export type PaymentProviderInfo = {
 };
 
 export type CreateListBody = {
+  parcelDraftKey?: string;
   title?: string;
   items?: Array<{ name: string; quantity?: number; unitCost?: number; note?: string }>;
 };
@@ -2926,8 +2932,15 @@ export type CarBookingInput = {
   destinationLng: number;
   /** Booking for someone else — see RidePassenger. */
   passenger?: RidePassenger;
+  /** Reopen the same ambulance transport request after a retry. */
+  ambulanceRequestId?: string;
   /** Cargo/moving items description (for cargo and truck bookings). */
   cargoDescription?: string;
+  cargoExpectedFare?: number;
+  cargoRequestId?: string;
+  /** Reuse a VIP form attempt and verify the displayed fare before creating an order. */
+  vipRequestId?: string;
+  vipExpectedFare?: number;
   /** Luxury: hours of hire on top of the trip. */
   hireHours?: number;
   /** What is happening (Ambulance) or the occasion (Luxury); shown to the driver. */
@@ -3071,6 +3084,7 @@ export type Rental = {
   overtime_amount?: number;
   hourly_price?: number;
   deposit_status?: "held" | "released" | "partly_forfeited" | "forfeited";
+  settlement_pending?: boolean;
   pickup_inspection?: RentalInspection | null;
   return_inspection?: RentalInspection | null;
 };
@@ -3096,6 +3110,7 @@ export type OwnerRentalVehicle = {
 
 export type AdminRental = {
   id: string;
+  settlement_pending?: boolean;
   status: RentalStatus;
   rent_amount: number;
   deposit_amount: number;
@@ -3123,6 +3138,12 @@ export type CarpoolTrip = {
   image?: string | null;
   townDailyUgx?: number | null;
   upcountryDailyUgx?: number | null;
+};
+
+export type CarpoolSeatHold = {
+  orderId: string; tripId: string; originLabel: string; destLabel: string;
+  departAt: string; seats: number; seatPrice: number; amount: number;
+  payBy: string; status: "awaiting_payment" | "payment_pending" | "paid" | "cancelled";
 };
 
 export type CarpoolPublishInput = {

@@ -3,6 +3,8 @@
  * money and verification, causes, rewards, and the Admin queues. Mirrors apps/api/src/channels.
  */
 import type { ChannelsConfig } from "./channels-config.js";
+import type { AttachedItem, AttachmentCategory, AttachmentRef, StreamAttachmentRules } from "./stream-attachments.js";
+import type { ClarionUpdateEntityType, ClarionMilestones, ClarionReactionCount, ClarionUpdateInput, ClarionUpdatesResponse } from "./clarion-updates.js";
 
 export type PublisherType = "channel" | "personal" | "store" | "restaurant" | "learn" | "driver";
 export type PostType = "video" | "image" | "carousel" | "text" | "audio" | "live";
@@ -39,6 +41,8 @@ export type ChannelsPublicConfig = {
     guestDonations: boolean; donorTipEnabled: boolean; minDonationUgx: number; maxDonationUgx: number; allowAnonymous: boolean; allowWalletPayment: boolean; allowMobileMoney: boolean;
   };
   rewards?: { enabled: boolean; minCashoutPoints: number };
+  /** Attach to stream rules. */
+  attachments?: StreamAttachmentRules;
 };
 
 export type ChannelView = {
@@ -55,6 +59,8 @@ export type PostView = {
   media: { images: Array<string | null>; audioUrl: string | null; liveUrl: string | null; videoAssetId: string | null; coverUrl: string | null; durationSeconds: number | null };
   poll: { question: string; options: Array<{ text: string; votes: number }>; total: number; myVote: number | null } | null;
   productRef: { type: string; id: string } | null;
+  /** Items pinned to this video or live stream, in order, each with its viewer button. */
+  attachments?: AttachedItem[];
   access: PostAccess; priceUgx: number; previewSeconds: number; locked: PostLock | null;
   status: PostStatus; publishedAt: string | null; scheduledAt: string | null; liveStatus: string | null; event?: AiringView | null;
   counts: { views: number; likes: number; comments: number }; liked: boolean; toChannel: boolean; toSpotlight: boolean; isMine: boolean; removedReason: string | null; createdAt: string;
@@ -75,20 +81,44 @@ export type CommentView = { id: string; body: string; author: string; createdAt:
 
 export type CauseView = {
   id: string; slug: string; title: string; story: string; coverUrl: string | null; beneficiary: string | null; goalUgx: number; raisedUgx: number; percent: number; donorCount: number;
-  endsAt: string; daysLeft: number; status: string; fundingMode: string; publishedAt: string | null;
+  endsAt: string; daysLeft: number; status: string; fundingMode: string; commentPolicy?: ClarionCommentPolicy; publishedAt: string | null;
   channel: { handle: string; displayName: string; avatarUrl: string | null; verified: boolean } | null;
   updates: Array<{ id: string; body: string; createdAt: string }>;
+  milestones?: ClarionMilestones | null;
   donors: Array<{ name: string; amountUgx: number; message: string | null; createdAt: string }>;
   rejectionReason?: string | null; releasedUgx?: number; refundedUgx?: number; releasableUgx?: number;
 };
 
-export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string };
+export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string; commentPolicy?: ClarionCommentPolicy; milestones?: ClarionMilestones | null };
+
+/** Who can comment on a Clarion call: anyone signed in to Peebee, or only people who took its action. */
+export type ClarionCommentPolicy = "public" | "supporters_only";
+/** The kind of call in the engagement API. Campaigns and projects are causes. */
+export type ClarionEntityType = "cause" | "campaign" | "project" | "petition" | "group" | "circle";
+export type ClarionEngagement = {
+  likes: number; comments: number; shares: number; liked: boolean; supporter: boolean; canComment: boolean; signedIn: boolean;
+  commentPolicy: ClarionCommentPolicy; available: boolean;
+};
+export type ClarionComment = { id: string; authorName: string; body: string; badge: string | null; creator: boolean; createdAt: string; mine: boolean };
 
 export type DonateInput = { amountUgx: number; tipUgx?: number; name?: string; anonymous?: boolean; message?: string; method: "wallet" | "momo"; msisdn?: string };
 
 export type KycState = {
-  status: "none" | "pending" | "approved" | "rejected" | "expired"; required: boolean; fullName: string | null; idType: string | null; idNumberMasked: string | null; reviewNotes: string | null;
-  submittedAt: string | null; reviewedAt: string | null; rules: { idTypes: string[]; requireSelfie: boolean; requireIdBack: boolean; minAge: number; maxDocumentMb: number };
+  status: "none" | "pending" | "approved" | "rejected" | "expired";
+  required: boolean;
+  accountType?: "individual" | "company";
+  fullName: string | null;
+  idType: string | null;
+  idNumberMasked: string | null;
+  phoneNumber?: string | null;
+  companyName?: string | null;
+  companyRegNumber?: string | null;
+  hasProofOfAddress?: boolean;
+  hasCompanyDoc?: boolean;
+  reviewNotes: string | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  rules: { idTypes: string[]; requireSelfie: boolean; requireIdBack: boolean; minAge: number; maxDocumentMb: number };
 };
 
 export type PayoutAccountView = { id: string; type: string; network: string | null; accountMasked: string; accountName: string; createdAt: string };
@@ -144,6 +174,8 @@ export type LiveComment = { id: number; author: string; body: string; byHost: bo
 export type LiveState = {
   id: string; status: "scheduled" | "live" | "ended"; title: string | null; role: "host" | "helper" | "viewer"; viewers: number | null; peakViewers: number | null;
   startedAt: string | null; endsAt: string | null; commentsEnabled: boolean; maxCommentChars: number; comments: LiveComment[]; cursor: number; hiddenIds: number[]; pinned: LiveComment | null; canModerate: boolean;
+  /** Items pinned to the stream right now (the host can change them while live). */
+  attachments?: AttachedItem[];
 };
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -170,6 +202,14 @@ export function channelsMethods(request: Request) {
     liveStart(input: { publisherType: string; publisherId: string; title?: string }) { return send<{ live: LiveHostView }>("POST", "/v1/live/start", input); },
     liveGo(id: string) { return send<{ live: LiveHostView }>("POST", `/v1/live/${enc(id)}/go`); },
     liveEnd(id: string) { return send<{ status: "ended"; seconds: number; peakViewers: number; comments: number }>("POST", `/v1/live/${enc(id)}/end`); },
+    // --- attach to stream
+    attachables(input: { q?: string; category?: AttachmentCategory | "all" } = {}) {
+      return request<{ items: AttachedItem[]; rules: StreamAttachmentRules }>(`/v1/creator/attachables${q({ q: input.q, category: input.category && input.category !== "all" ? input.category : undefined })}`);
+    },
+    setPostAttachments(postId: string, items: AttachmentRef[]) { return send<{ attachments: AttachedItem[] }>("PUT", `/v1/posts/${enc(postId)}/attachments`, { items }); },
+    setLiveAttachments(liveId: string, items: AttachmentRef[]) { return send<{ attachments: AttachedItem[] }>("PUT", `/v1/live/${enc(liveId)}/attachments`, { items }); },
+    adminStreamAttachmentRules() { return request<{ rules: StreamAttachmentRules }>("/v1/admin/channels/attachments"); },
+    adminSaveStreamAttachmentRules(rules: Partial<StreamAttachmentRules>) { return send<{ rules: StreamAttachmentRules }>("PUT", "/v1/admin/channels/attachments", rules); },
     liveMine() { return request<{ live: LiveHostView | null; streams: Array<{ id: string; title: string | null; mine: boolean }> }>("/v1/live/mine"); },
     liveState(id: string, after = 0, beat = false) { return request<LiveState>(`/v1/live/${enc(id)}/state${q({ after: after || undefined, beat: beat ? 1 : undefined })}`); },
     liveComment(id: string, body: string) { return send<{ id: number }>("POST", `/v1/live/${enc(id)}/comments`, { body }); },
@@ -229,9 +269,23 @@ export function channelsMethods(request: Request) {
     creatorRewards() { return request<RewardsSummary>("/v1/creator/rewards"); },
     cashOutRewards(points?: number) { return send<{ points: number; paidUgx: number; scalePercent: number }>("POST", "/v1/creator/rewards/cashout", { points }); },
     kycState() { return request<KycState>("/v1/creator/kyc"); },
-    submitKyc(input: { fullName: string; idType: string; idNumber: string; dateOfBirth: string; idFrontKey: string; idBackKey?: string | null; selfieKey?: string | null }) { return send<KycState>("POST", "/v1/creator/kyc", input); },
+    submitKyc(input: {
+      accountType?: "individual" | "company";
+      fullName: string;
+      idType: string;
+      idNumber: string;
+      dateOfBirth: string;
+      phoneNumber?: string;
+      idFrontKey: string;
+      idBackKey?: string | null;
+      selfieKey?: string | null;
+      proofOfAddressKey?: string | null;
+      companyName?: string | null;
+      companyRegNumber?: string | null;
+      companyDocKey?: string | null;
+    }) { return send<KycState>("POST", "/v1/creator/kyc", input); },
     payoutAccounts() { return request<{ accounts: PayoutAccountView[] }>("/v1/creator/payout-accounts"); },
-    addPayoutAccount(input: { msisdn: string; accountName: string }) { return send<{ account: PayoutAccountView }>("POST", "/v1/creator/payout-accounts", input); },
+    addPayoutAccount(input: { type?: "momo" | "bank"; msisdn?: string; bankName?: string; accountNumber?: string; accountName: string }) { return send<{ account: PayoutAccountView }>("POST", "/v1/creator/payout-accounts", input); },
     removePayoutAccount(id: string) { return send<{ ok: true }>("DELETE", `/v1/creator/payout-accounts/${enc(id)}`); },
     withdrawalOverview() { return request<WithdrawalOverview>("/v1/creator/withdrawals"); },
     withdraw(input: { amountUgx: number; payoutAccountId: string }) { return send<{ withdrawalId: string; amountUgx: number; status: string }>("POST", "/v1/creator/withdrawals", input); },
@@ -246,9 +300,17 @@ export function channelsMethods(request: Request) {
     closeCause(id: string) { return send<{ ok: true }>("POST", `/v1/creator/causes/${enc(id)}/close`); },
     postCauseUpdate(id: string, body: string) { return send<{ ok: true }>("POST", `/v1/creator/causes/${enc(id)}/updates`, { body }); },
     releaseCause(id: string, amountUgx?: number) { return send<{ releasedUgx: number }>("POST", `/v1/creator/causes/${enc(id)}/release`, { amountUgx }); },
+    clarionEngagement(type: ClarionEntityType, id: string) { return request<{ engagement: ClarionEngagement }>(`/v1/clarion/engagement/${enc(type)}/${enc(id)}`); },
+    toggleClarionLike(type: ClarionEntityType, id: string) { return send<{ liked: boolean; likes: number }>("POST", `/v1/clarion/engagement/${enc(type)}/${enc(id)}/like`); },
+    recordClarionShare(type: ClarionEntityType, id: string) { return send<{ shares: number }>("POST", `/v1/clarion/engagement/${enc(type)}/${enc(id)}/share`); },
+    clarionComments(type: ClarionEntityType, id: string) { return request<{ comments: ClarionComment[]; commentPolicy: ClarionCommentPolicy }>(`/v1/clarion/engagement/${enc(type)}/${enc(id)}/comments`); },
+    postClarionComment(type: ClarionEntityType, id: string, body: string) { return send<{ comment: ClarionComment; comments: number }>("POST", `/v1/clarion/engagement/${enc(type)}/${enc(id)}/comments`, { body }); },
     publicCauses() { return request<{ causes: CauseView[] }>("/v1/public/causes"); },
     publicCause(slug: string) { return request<{ cause: CauseView }>(`/v1/public/causes/${enc(slug)}`); },
     donateToCause(slug: string, input: DonateInput) { return send<{ code: string; status: "pending" | "successful"; redirectUrl: string | null }>("POST", `/v1/public/causes/${enc(slug)}/donate`, input); },
+    clarionUpdates(entityType: ClarionUpdateEntityType, id: string) { return request<ClarionUpdatesResponse>(`/v1/public/clarion/${enc(entityType)}/${enc(id)}/updates`); },
+    postClarionUpdate(entityType: ClarionUpdateEntityType, id: string, input: ClarionUpdateInput) { return send<{ id: string }>("POST", `/v1/creator/clarion/${enc(entityType)}/${enc(id)}/updates`, input); },
+    reactToClarion(targetType: "update" | "media", targetId: string, emoji: string) { return send<{ reacted: boolean; reactions: ClarionReactionCount[]; mine: string[] }>("POST", "/v1/clarion/reactions", { targetType, targetId, emoji }); },
     donationStatus(code: string) { return request<{ code: string; status: string; amountUgx: number; tipUgx: number; causeTitle: string; causeSlug: string; createdAt: string }>(`/v1/public/donations/${enc(code)}`); },
 
     // --- Admin
@@ -274,7 +336,28 @@ export function channelsMethods(request: Request) {
       return request<{ checks: Array<{ userId: string; fullName: string; idType: string; status: string; submittedAt: string; age: number | null; accountName: string; phone: string }> }>(`/v1/admin/channels/kyc${q({ status })}`);
     },
     adminKycDetail(userId: string) {
-      return request<{ userId: string; fullName: string; idType: string; idNumber: string; dateOfBirth: string; age: number | null; status: string; reviewNotes: string | null; submittedAt: string; accountName: string; phone: string; hasBack: boolean; hasSelfie: boolean; payoutAccounts: Array<{ name: string; network: string | null; number: string }> }>(`/v1/admin/channels/kyc/${enc(userId)}`);
+      return request<{
+        userId: string;
+        accountType?: "individual" | "company";
+        fullName: string;
+        idType: string;
+        idNumber: string;
+        dateOfBirth: string;
+        phoneNumber?: string | null;
+        companyName?: string | null;
+        companyRegNumber?: string | null;
+        age: number | null;
+        status: string;
+        reviewNotes: string | null;
+        submittedAt: string;
+        accountName: string;
+        phone: string;
+        hasBack: boolean;
+        hasSelfie: boolean;
+        hasProofOfAddress?: boolean;
+        hasCompanyDoc?: boolean;
+        payoutAccounts: Array<{ type?: string; name: string; network: string | null; number: string }>;
+      }>(`/v1/admin/channels/kyc/${enc(userId)}`);
     },
     adminReviewKyc(userId: string, decision: "approve" | "reject", notes?: string) { return send<{ ok: true }>("POST", `/v1/admin/channels/kyc/${enc(userId)}/review`, { decision, notes }); },
     adminChannelCauses(status = "submitted") { return request<{ causes: Array<CauseView & { ownerName: string; channelHandle: string }> }>(`/v1/admin/channels/causes${q({ status })}`); },

@@ -1,5 +1,6 @@
+import {spacesDefaults} from "@peebee/shared";
 import type { MatchingMode } from "@peebee/shared";
-import { DEFAULT_CLIENT_READ_TIMEOUT_SECONDS, MODULES, channelModuleOn, getModule, type ModuleDef } from "@peebee/shared";
+import { DEFAULT_STAY_SETTINGS, DEFAULT_CLIENT_READ_TIMEOUT_SECONDS, MODULES, channelModuleOn, getModule, type ModuleDef } from "@peebee/shared";
 import { DEFAULT_MONEY_FLOW_CONFIG, DEFAULT_PRICING_CONFIG, DEFAULT_ROUNDING_RULE, mergeDefaults, type PricingConfig } from "@peebee/shared";
 import { DEFAULT_CREDIT_CONFIG, DEFAULT_DISCOUNT_WALLET_CONFIG, DEFAULT_INCENTIVE_CONFIG, DEFAULT_OFFERS_CONFIG } from "@peebee/shared";
 import { DEFAULT_HOME_MENU, DEFAULT_HOME_TEMPLATES, DEFAULT_RIDE_TRACKING_SETTINGS, DEFAULT_SHOPPING_UNIT_SETTINGS, DEFAULT_TIME_FEES, type JobExpirySettings, type TimeFeeSettings } from "@peebee/shared";
@@ -37,6 +38,10 @@ const DEFAULTS = {
   website_maintenance_notify_pending: "0",
   /** Over-the-air updates for the mobile apps: the master switch, whether a newly published version goes live by itself,
    * and each app's published versions with the one phones get. See ../app-updates. */
+  /** Self-service account deletion (Google Play User Data policy). Admin → Account deletion. */
+  account_deletion_enabled: "1",
+  /** Deletion is refused while the wallet holds more than this (UGX). 0 = the wallet must be empty. */
+  account_deletion_max_wallet_balance: "0",
   app_updates_enabled: "1",
   app_updates_auto_live: "1",
   app_updates_customer: '{"live":null,"versions":[]}',
@@ -63,6 +68,8 @@ const DEFAULTS = {
   }),
   /** The customer app's main menu names, the Hive shortcuts and the Hire banner. */
   home_menu_config: JSON.stringify(DEFAULT_HOME_MENU),
+  spaces_config: JSON.stringify(spacesDefaults),
+  stay_config: JSON.stringify(DEFAULT_STAY_SETTINGS),
   home_templates_config: JSON.stringify(DEFAULT_HOME_TEMPLATES),
   time_fees: JSON.stringify(DEFAULT_TIME_FEES),
   /** Offers, rider incentives, the rider discount wallet and customer wallet credit: JSON, edited in Admin → Offers.
@@ -640,6 +647,7 @@ const DEFAULTS = {
   learn_max_lesson_minutes: "240",
   learn_creates_per_hour: "60",
   learn_publish_by_default: "0",
+  learn_require_complete_narration: "1",
   learn_enrolments_enabled: "1",
   learn_commission_percent: "10",
   learn_video_uploads_enabled: "1",
@@ -1384,6 +1392,18 @@ function parseFlagMap(raw: string | undefined): Record<string, boolean> {
 /** A module's own Live switch as stored, ignoring the modules above it. */
 export function rawModuleLive(def: ModuleDef, values: Map<string, string>): boolean {
   if (def.channel) return channelModuleOn(def, values.get("channels_config"));
+  if (def.key === "spaces") {
+    try {
+      const parsed = JSON.parse(values.get("spaces_config") || "{}") as { enabled?: unknown };
+      return parsed.enabled === true;
+    } catch { return false; }
+  }
+  if (def.key === "spaces.stay") {
+    try {
+      const parsed = JSON.parse(values.get("stay_config") || "{}") as { catalogueEnabled?: unknown };
+      return parsed.catalogueEnabled === true;
+    } catch { return false; }
+  }
   if (def.liveKey) {
     const v = values.get(def.liveKey) ?? DEFAULTS[def.liveKey as SettingKey] ?? (def.defaultOn ? "1" : "0");
     return def.defaultOn ? v !== "0" : v === "1";

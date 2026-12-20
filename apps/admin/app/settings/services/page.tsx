@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@peebee/shared/date-time-picker";
 import { DEFAULT_MODULE_NOTICE, MODULES, syncedFlag, getModule, MODULE_CLUSTERS, MODULE_NOTICE_MESSAGE_MAX, MODULE_NOTICE_REASONS, MODULE_OFFLINE_DISPLAYS, type ModuleOfflineDisplay, childrenOf, cleanModuleNotice, resolveModuleAvailability, WEBSITE_SECTIONS, type ModuleDef, type ModuleFlags, type ModuleNotice, type ModuleNotices, type ModuleWorld } from "@peebee/shared";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
@@ -231,7 +232,7 @@ function NoticeEditor({ def, notice, onChange }: { def: ModuleDef; notice: Modul
         <Select aria-label={`Why ${def.label} is off`} value={current.reason} onValueChange={(v) => update({ reason: v as ModuleNotice["reason"] })}>
           {MODULE_NOTICE_REASONS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
         </Select>
-        <input type="date" aria-label={`${reason.dateLabel} date for ${def.label}`} value={(current.returnAt ?? "").slice(0, 10)} onChange={(e) => update({ returnAt: e.target.value })} />
+        <DatePicker aria-label={`${reason.dateLabel} date for ${def.label}`} value={(current.returnAt ?? "").slice(0, 10)} onValueChange={(__val) => update({ returnAt: __val })} />
       </div>
       <input type="text" maxLength={MODULE_NOTICE_MESSAGE_MAX} placeholder="Optional message, for example: We are adding more taxis" aria-label={`Message for ${def.label}`} value={current.message ?? ""} onChange={(e) => update({ message: e.target.value })} className="w-full" />
       <p className="text-xs text-ink-500">{reason.hint} Shown on every screen of this module and everything under it.</p>

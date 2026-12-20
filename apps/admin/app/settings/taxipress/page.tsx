@@ -1,5 +1,6 @@
 "use client";
 
+import { DateTimePicker } from "@peebee/shared/date-time-picker";
 import { Fold } from "../../../components/Fold";
 import { ModuleState } from "../../../components/ModuleState";
 import { hasPermission, TAXIPRESS_LUGGAGE_LABELS, TAXIPRESS_LUGGAGE_TYPES, type TaxipressLuggageType, type TaxipressAdminQueueEntry, type TaxipressAdminRoute, type TaxipressRelayRoute, type TaxipressReport, type TaxipressSettings, type TaxipressTaxi } from "@peebee/shared";
@@ -85,9 +86,9 @@ function DeparturesTab() {
     {!data.ready ? <p className="rounded-2xl bg-gold/15 p-3 text-xs text-ink">Apply migration <b>0172_taxipress_scheduled_departures.sql</b> before publishing departures.</p> : null}
     <p className="text-xs text-ink-500">Create a published trip on an approved taxi. Fare and route are copied from the active Taxipress route when published.</p>
     <form onSubmit={create} className="grid gap-3 rounded-2xl border border-ink/10 p-4 md:grid-cols-2">
-      <Field label="Route"><select required value={routeId} onChange={e => setRouteId(e.target.value)} className={inputCls}><option value="">Choose route</option>{data.routes.map(r => <option key={r.id} value={r.id}>{r.direction === "a_to_b" ? r.stage_a_name + " → " + r.stage_b_name : r.stage_b_name + " → " + r.stage_a_name} · UGX {Number(r.fare_per_seat).toLocaleString()}</option>)}</select></Field>
-      <Field label="Approved taxi"><select required value={taxiId} onChange={e => { setTaxiId(e.target.value); setCapacity(""); }} className={inputCls}><option value="">Choose taxi</option>{data.taxis.map(t => <option key={t.id} value={t.id}>{t.plate} · {t.service_class === "vip" ? "Taxibee VIP Highroof · 13 seats" : `${t.seat_layout === "18" ? "Highroof" : "Commuter"} · ${t.seats} seats`}</option>)}</select></Field>
-      <Field label="Departure date and time (your local time)"><input required type="datetime-local" value={departsAt} onChange={e => setDepartsAt(e.target.value)} className={inputCls} /></Field>
+      <Field label="Route"><Select sizing="stretch" required value={routeId} onValueChange={(__val) => setRouteId(__val)} className={inputCls}><option value="">Choose route</option>{data.routes.map(r => <option key={r.id} value={r.id}>{r.direction === "a_to_b" ? r.stage_a_name + " → " + r.stage_b_name : r.stage_b_name + " → " + r.stage_a_name} · UGX {Number(r.fare_per_seat).toLocaleString()}</option>)}</Select></Field>
+      <Field label="Approved taxi"><Select sizing="stretch" required value={taxiId} onValueChange={(__val) => { setTaxiId(__val); setCapacity(""); }} className={inputCls}><option value="">Choose taxi</option>{data.taxis.map(t => <option key={t.id} value={t.id}>{t.plate} · {t.service_class === "vip" ? "Taxibee VIP Highroof · 13 seats" : `${t.seat_layout === "18" ? "Highroof" : "Commuter"} · ${t.seats} seats`}</option>)}</Select></Field>
+      <Field label="Departure date and time (your local time)"><DateTimePicker required value={departsAt} onValueChange={(__val) => setDepartsAt(__val)} className={inputCls} /></Field>
       <Field label={`Capacity${selectedTaxi ? ` (max ${selectedTaxi.seats})` : ""}`}><input type="number" min={1} max={selectedTaxi?.seats ?? 18} value={selectedTaxi?.service_class === "vip" ? "13" : capacity} disabled={selectedTaxi?.service_class === "vip"} onChange={e => setCapacity(e.target.value)} placeholder="Use all taxi seats" className={inputCls} /></Field>
       <button disabled={busy || !data.ready} className="min-h-10 rounded-full bg-gold px-4 text-sm font-bold text-ink-gold disabled:opacity-50">Publish departure</button>
       {error ? <ErrorNote message={error} /> : null}

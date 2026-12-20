@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "@peebee/shared/select";
 import { providerHosted } from "@peebee/shared/provider-path";
 
 import {
@@ -115,13 +116,13 @@ export function SchoolForm({
           <input id={`${id}-name`} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} className={controlCls} placeholder="e.g. Greenfield Primary School" />
         </Field>
         <Field label="What kind of provider are you?" htmlFor={`${id}-kind`}>
-          <select id={`${id}-kind`} value={kind} onChange={(e) => setKind(e.target.value as SchoolKind)} className={controlCls}>
+          <Select sizing="stretch" id={`${id}-kind`} value={kind} onValueChange={(__val) => setKind(__val as SchoolKind)} className={controlCls}>
             {SCHOOL_KINDS.map((k) => (
               <option key={k.id} value={k.id}>
                 {k.label}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
       </div>
 
@@ -271,13 +272,13 @@ export function ClassForm({
       {!editing && (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Stream" htmlFor={`${id}-stream`}>
-            <select id={`${id}-stream`} value={stream} onChange={(e) => changeStream(e.target.value as EducationStream)} className={controlCls}>
+            <Select sizing="stretch" id={`${id}-stream`} value={stream} onValueChange={(__val) => changeStream(__val as EducationStream)} className={controlCls}>
               {streamChoices.map((s) => (
                 <option key={s} value={s}>
                   {STREAM_UI[s].title} · {STREAM_UI[s].audience}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
           <div className="space-y-1">
             <span className="block text-base font-semibold text-ink-500">Format</span>
@@ -308,14 +309,14 @@ export function ClassForm({
           </datalist>
         </Field>
         <Field label="Syllabus" htmlFor={`${id}-fw`} hint="The curriculum this class follows">
-          <select id={`${id}-fw`} value={framework} onChange={(e) => setFramework(e.target.value as CurriculumFramework)} className={controlCls}>
+          <Select sizing="stretch" id={`${id}-fw`} value={framework} onValueChange={(__val) => setFramework(__val as CurriculumFramework)} className={controlCls}>
             {frameworks.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.label}
               </option>
             ))}
             {!frameworks.some((f) => f.id === "open_syllabus") && <option value="open_syllabus">Own syllabus</option>}
-          </select>
+          </Select>
         </Field>
         <Field label="Teacher or lead" htmlFor={`${id}-teacher`}>
           <input id={`${id}-teacher`} maxLength={120} value={teacherName} onChange={(e) => setTeacherName(e.target.value)} className={controlCls} placeholder="Who teaches this class" />
@@ -398,14 +399,14 @@ export function CourseForm({
       </Field>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Syllabus" htmlFor={`${id}-fw`}>
-          <select id={`${id}-fw`} value={framework} onChange={(e) => setFramework(e.target.value as CurriculumFramework)} className={controlCls}>
+          <Select sizing="stretch" id={`${id}-fw`} value={framework} onValueChange={(__val) => setFramework(__val as CurriculumFramework)} className={controlCls}>
             {frameworks.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.label}
               </option>
             ))}
             {!frameworks.some((f) => f.id === "open_syllabus") && <option value="open_syllabus">Own syllabus</option>}
-          </select>
+          </Select>
         </Field>
         <Field label="Price (UGX)" htmlFor={`${id}-price`} hint={settings.paidCoursesEnabled ? "0 makes the course free" : "Paid courses are switched off right now, so courses are free"}>
           <input

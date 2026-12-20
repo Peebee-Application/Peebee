@@ -69,6 +69,7 @@ export function setCachedCustomerCoordinates(coords: CustomerCoordinates): void 
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify(coords));
+    window.dispatchEvent(new Event("peebee:area"));
   } catch {}
 }
 
@@ -120,3 +121,4 @@ export function useCustomerLocation() {
     isLocating,
   };
 }
+

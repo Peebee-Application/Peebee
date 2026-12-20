@@ -1,7 +1,7 @@
 "use client";
 
-import type { LiveHostView, PublisherView } from "../index.js";
-import { Eye, Loader2, Mic, MicOff, Radio, SwitchCamera, UsersRound, X } from "lucide-react";
+import type { AttachedItem, LiveHostView, PublisherView } from "../index.js";
+import { Eye, Loader2, Mic, MicOff, Paperclip, Radio, SwitchCamera, UsersRound, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMyChannel } from "./useMyChannel.js";
@@ -9,6 +9,7 @@ import { useStudio, StudioLink } from "./runtime.js";
 import { friendlyErrorMessage as errorMessage } from "../api-client.js";
 import { LiveCommentInput, LiveCommentList } from "./LiveChat.js";
 import { HelperSheet } from "./HelperSheet.js";
+import { AttachPicker, toAttachmentRefs } from "./AttachPicker.js";
 import { useCamera } from "./useCamera.js";
 import { useLiveFeed } from "./useLiveFeed.js";
 import { publishWhip, whenConnected } from "./whip.js";
@@ -44,6 +45,8 @@ export function LiveHost() {
   const [elapsed, setElapsed] = useState(0);
   const [summary, setSummary] = useState<{ seconds: number; peakViewers: number; comments: number } | null>(null);
   const [leftover, setLeftover] = useState<LiveHostView | null>(null);
+  const [attached, setAttached] = useState<AttachedItem[]>([]);
+  const [attachOpen, setAttachOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const wakeRef = useRef<{ release: () => Promise<void> } | null>(null);
@@ -129,6 +132,10 @@ export function LiveHost() {
     let started: LiveHostView | null = null;
     try {
       started = (await api.liveStart({ publisherType: identity.type, publisherId: identity.id, title: title.trim() || undefined })).live;
+      if (attached.length) {
+        const pinned = started;
+        await api.setLiveAttachments(pinned.id, toAttachmentRefs(attached)).then((r) => setAttached(r.attachments)).catch(() => setNotice("Your items could not be attached. Tap the clip to try again."));
+      }
       await connect(started, media);
       const went = (await api.liveGo(started.id)).live;
       setLive(went);
@@ -188,6 +195,13 @@ export function LiveHost() {
       setConfirmEnd(false);
       setBusy(false);
     }
+  }
+
+  /** Before the live the choice waits for the stream; while live it is saved at once and viewers see it on their next poll. */
+  async function attachItems(items: AttachedItem[]) {
+    const stream = phase === "live" ? live : null;
+    if (stream) setAttached((await api.setLiveAttachments(stream.id, toAttachmentRefs(items))).attachments);
+    else setAttached(items);
   }
 
   async function flipCamera() {
@@ -271,6 +285,10 @@ export function LiveHost() {
         <RoundButton label="Flip camera" onClick={() => void flipCamera()}><SwitchCamera className="h-5 w-5" aria-hidden /></RoundButton>
         <RoundButton label={cam.micOn ? "Mute microphone" : "Unmute microphone"} onClick={cam.toggleMic}>{cam.micOn ? <Mic className="h-5 w-5" aria-hidden /> : <MicOff className="h-5 w-5 text-red-400" aria-hidden />}</RoundButton>
         {live_ && config.live.helperEnabled && <RoundButton label="Add a helper device" onClick={() => setHelperOpen(true)}><UsersRound className="h-5 w-5" aria-hidden /></RoundButton>}
+        <span className="relative">
+          <RoundButton label="Attach to stream" onClick={() => setAttachOpen(true)}><Paperclip className="h-5 w-5" aria-hidden /></RoundButton>
+          {attached.length > 0 && <span className="pointer-events-none absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-gold px-1 text-[11px] font-extrabold text-ink-gold ring-2 ring-black/40" data-testid="live-attach-count">{attached.length}</span>}
+        </span>
       </div>
 
       {/* bottom */}
@@ -335,6 +353,7 @@ export function LiveHost() {
         </div>
       )}
 
+      <AttachPicker open={attachOpen} onClose={() => setAttachOpen(false)} value={attached} max={config.attachments?.maxStreamAttachments} onAttach={attachItems} />
       {live && <HelperSheet open={helperOpen} onClose={() => setHelperOpen(false)} streamId={live.id} />}
     </Shell>
   );

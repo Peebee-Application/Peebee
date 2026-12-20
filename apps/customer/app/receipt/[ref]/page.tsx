@@ -33,7 +33,7 @@ export default function ReceiptVerifyPage() {
         <>
           <section className="home-card space-y-2 border border-green/30 bg-green/10 p-5 text-center">
             <BadgeCheck className="mx-auto h-10 w-10 text-green" aria-hidden />
-            <h1 className="text-xl font-black text-ink">Genuine Peebee receipt</h1>
+            <h1 className="page-title">Genuine Peebee receipt</h1>
             <p className="text-sm text-ink-500">{receipt.title}{receipt.demo ? " · practice money, not real" : ""}</p>
           </section>
           <section className="home-card space-y-2 p-5 text-sm">
@@ -52,7 +52,7 @@ export default function ReceiptVerifyPage() {
       ) : (
         <section className="home-card space-y-2 border border-red-300 bg-red-50 p-5 text-center dark:border-red-900 dark:bg-red-950/30" role="alert">
           <ShieldAlert className="mx-auto h-10 w-10 text-red-600" aria-hidden />
-          <h1 className="text-xl font-black text-ink">Not a Peebee receipt</h1>
+          <h1 className="page-title">Not a Peebee receipt</h1>
           <p className="text-sm text-ink-500">{error || "No Peebee receipt has this reference."}</p>
           <p className="break-all font-mono text-xs text-ink-500">{reference}</p>
         </section>

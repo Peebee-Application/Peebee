@@ -1,6 +1,7 @@
 "use client";
 
 import type { StudioClass, StudioCourse, StudioSchool } from "@peebee/shared";
+import { providerHosted } from "@peebee/shared/provider-path";
 import { BookOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { LearnThumb } from "@peebee/shared/learn-thumb";
 import Link from "next/link";
@@ -90,10 +91,10 @@ export default function ClassPage() {
     }
   }
 
-  if (courses === null) return <Skeleton className="h-64" />;
+  if (courses === null) return <div className={providerHosted ? "pz-page" : ""}><Skeleton className="h-64" /></div>;
   if (!cls || !school) {
     return (
-      <div className="space-y-4">
+      <div className={providerHosted ? "pz-page" : "space-y-4"}>
         <Crumbs items={[{ label: "Schools", href: "/schools" }, { label: "Not found" }]} />
         <Notice tone="error">{error ?? "That class wasn't found."}</Notice>
       </div>
@@ -104,7 +105,7 @@ export default function ClassPage() {
   const framework = CURRICULUM_FRAMEWORKS.find((f) => f.id === cls.framework)?.label ?? "Own syllabus";
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className={providerHosted ? "pz-page" : "space-y-5 pb-6"}>
       <Crumbs items={[{ label: "Schools", href: "/schools" }, { label: school.name, href: `/schools/${school.id}` }, { label: cls.name }]} />
       {canBuild && <LearningCreatorLink api={api} href={`/create?class=${encodeURIComponent(id)}`} label="Create with AI for this class" />}
 

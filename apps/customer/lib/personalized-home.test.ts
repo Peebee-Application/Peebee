@@ -1,3 +1,4 @@
+import { routineForHome } from "./home-routines";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_HOME_PERSONALIZATION, HOME_SHORTCUTS, type HomeHistoryEntry } from "@peebee/shared";
@@ -28,14 +29,23 @@ test("new customers get honest time-based suggestions without invented favourite
   assert.equal(homeSuggestions(make(date(24,23)))[0].id,"learn");
   assert.ok(homeSuggestions(make(date(22,8))).every(s=>!s.detail.includes("Church")&&!s.title.includes("office")));
 });
-test("routines need repeated completed activity at the right day/time, and respect history opt-out", () => {
-  const history: HomeHistoryEntry[] = [16,17].map((day,i)=>({id:String(i),createdAt:date(day,7).toISOString(),kind:"ride",destination:"Office area",restaurantId:null,restaurantName:null}));
-  const input=make(date(23,7),history);
-  assert.equal(homeSuggestions(input)[0].id,"routine:Office area");
-  assert.notEqual(homeSuggestions({...input,history:history.slice(0,1)})[0].id,"routine:Office area");
-  assert.ok(homeSuggestions({...input,now:date(22,7)}).every(s=>!s.id.startsWith("routine:")));
-  assert.ok(homeSuggestions({...input,preferences:{...input.preferences,enabled:false}}).every(s=>!s.id.startsWith("routine:")));
-  assert.ok(homeSuggestions({...input,rules:{...input.rules,historyEnabled:false}}).every(s=>!s.id.startsWith("routine:")));
+test("one private routine needs repeated matching weeks and respects both history controls", () => {
+  const history: HomeHistoryEntry[] = [1, 8, 15].map((day, i) => ({
+    id: String(i), createdAt: date(day, 7).toISOString(), kind: "ride",
+    destination: "Office area", restaurantId: null, restaurantName: null,
+  }));
+  const input = make(date(22, 7), history);
+  const routine = (value: typeof input) => routineForHome(value.now, value.history, {}, value.rules, value.preferences.enabled);
+  assert.equal(routine(input)?.destination, "Office area");
+  assert.equal(routine({ ...input, history: history.slice(1) }), undefined);
+  assert.equal(routine({ ...input, now: date(23, 7) }), undefined);
+  assert.equal(routine({ ...input, now: date(22, 14) }), undefined);
+  assert.equal(routine({ ...input, preferences: { ...input.preferences, enabled: false } }), undefined);
+  assert.equal(routine({ ...input, rules: { ...input.rules, historyEnabled: false } }), undefined);
+  assert.equal(routine({ ...input, rules: { ...input.rules, rideSuggestions: false } }), undefined);
+  assert.ok(homeSuggestions(input).every(s => !s.id.startsWith("routine:") && !JSON.stringify(s).includes("Office area")));
+  const saved = { destination: "Saved stop", day: 0, minutes: 420 };
+  assert.equal(routineForHome(input.now, [], { saved }, input.rules, false), saved);
 });
 test("module eligibility, dismissed suggestions and chosen interests affect recommendations", () => {
   const input=make();
@@ -46,3 +56,4 @@ test("module eligibility, dismissed suggestions and chosen interests affect reco
   assert.deepEqual(parseHomePreferences('{"interests":["buy","invalid"],"hidden":[1,"boda"]}'),{enabled:true,interests:["buy"],hidden:["boda"]});
   assert.deepEqual(parseHomePreferences("bad json"),EMPTY_HOME_PREFERENCES);
 });
+

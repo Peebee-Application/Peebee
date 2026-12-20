@@ -1,3 +1,4 @@
+import {sweepSpaces} from "./spaces/scheduled.js";
 import { cleanIdentity } from "./identity/routes.js";
 import app from "./app.js";
 import { setAiBinding, type AiBinding } from "./ai/binding.js";
@@ -6,6 +7,8 @@ import { renewSubscriptions } from "./riders/subscription.js";
 import { renewProSubscriptions } from "./riders/pro-subscription.js";
 import { sweepProviderOperations } from "./payments/reconciliation.js";
 import { sweepPendingTopups } from "./wallet/topup-settle.js";
+import { sweepPendingCustomerWithdrawals } from "./wallet/customer-withdrawals.js";
+import { pruneWalletIdempotency } from "./wallet/idempotency.js";
 import { setR2Binding, type R2Bucket } from "./storage/r2.js";
 import { sweepExpiredOrders } from "./orders/expiry.js";
 import { sweepStuckFunding, sweepUnpaidAssignments } from "./orders/unpaid-release.js";
@@ -22,6 +25,8 @@ import { nudgeImporter } from "./stream-imports/search.js";
 import { sweepImportQueue } from "./stream-imports/service.js";
 import { sweepSupportChats } from "./support-chat/alerts.js";
 import { sweepLearningJobs } from "./education/creator-ai.js";
+import { sweepPeebeeCourseStudioJobs } from "./learn-studio/scheduled-jobs.js";
+import { sweepLearnNarrationJobs } from "./learn-studio/narration.js";
 import { expireStaleVouchers } from "./gas/vouchers.js";
 import {closeExpired as closeExpiredTravelVouchers} from './travel-credit/service.js';
 import { applyRounding } from "./costing/config.js";
@@ -82,10 +87,14 @@ function heartbeatJobs(worldOn: boolean, sandboxOn: boolean): SweepJob[] {
     { name: "Combined delivery issue sweep", lane: "every", run: () => runOrBackoff("Combined delivery issue sweep failed:", () => sweepBundleIssues()) },
     { name: "Provider reconciliation sweep", lane: "every", run: () => runOrBackoff("Provider reconciliation sweep failed:", () => sweepProviderOperations(), (result) => console.log("Provider reconciliation sweep:", JSON.stringify(result))) },
     { name: "Wallet top-up sweep", lane: "every", run: () => runOrBackoff("Wallet top-up sweep failed:", () => sweepPendingTopups(), (result) => { const row = result as { checked: number }; if (row.checked > 0) console.log("Wallet top-up sweep:", JSON.stringify(result)); }) },
+    { name: "Customer withdrawal sweep", lane: "every", run: () => runOrBackoff("Customer withdrawal sweep failed:", () => sweepPendingCustomerWithdrawals(), (result) => { const row = result as { checked: number }; if (row.checked > 0) console.log("Customer withdrawal sweep:", JSON.stringify(result)); }) },
+    { name: "Wallet idempotency cleanup", lane: "rotating", run: () => runOrBackoff("Wallet idempotency cleanup failed:", () => pruneWalletIdempotency()) },
     { name: "Stuck funding release sweep", lane: "every", run: () => runOrBackoff("Stuck funding release sweep failed:", () => sweepStuckFunding(), (result) => console.log("Stuck funding release sweep:", JSON.stringify(result))) },
     { name: "Unpaid assignment release sweep", lane: "every", run: () => runOrBackoff("Unpaid assignment release sweep failed:", () => sweepUnpaidAssignments(), (result) => console.log("Unpaid assignment release sweep:", JSON.stringify(result))) },
     { name: "Provider identity retention", lane: "rotating", run: () => runOrBackoff("Identity cleanup failed", cleanIdentity) },
     { name: "Learning job recovery", lane: "rotating", run: () => runOrBackoff("Learning job recovery failed", () => sweepLearningJobs()) },
+    { name: "Peebee Course Studio scheduled jobs", lane: "rotating", run: () => runOrBackoff("Peebee Course Studio scheduled jobs failed:", () => sweepPeebeeCourseStudioJobs(), (result) => { const row = result as { ran: number }; if (row.ran > 0) console.log("Peebee Course Studio scheduled jobs:", JSON.stringify(result)); }) },
+    { name: "Learn narration recovery sweep", lane: "rotating", run: () => runOrBackoff("Learn narration recovery sweep failed:", () => sweepLearnNarrationJobs(), (result) => { const row = result as { resumed: number }; if (row.resumed > 0) console.log("Learn narration recovery sweep:", JSON.stringify(result)); }) },
     { name: "Food hours sweep", lane: "rotating", run: () => runOrBackoff("Food hours sweep failed:", () => sweepFoodHours()) },
     { name: "Service payment sweep", lane: "rotating", run: () => runOrBackoff("Service payment sweep failed:", () => sweepServicePayments()) },
     { name: "Activation message retry", lane: "rotating", run: () => runOrBackoff("Activation message retry failed", () => sweepActivationMessages()) },
@@ -197,6 +206,7 @@ export default {
         await runHeartbeat();
         if (isDaily && !d1BackoffActive()) {
           await runDailyRenewals();
+          await sweepSpaces();
         }
       })()
         .catch((error) => {

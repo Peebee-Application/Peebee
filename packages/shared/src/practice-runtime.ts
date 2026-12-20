@@ -1,7 +1,8 @@
-import type { ChatMessage, MerchantPayment, OrderRating } from "./domain.js";
+import type { CarpoolSeatHold, ChatMessage, MerchantPayment, OrderRating } from "./domain.js";
 import { practiceDeliveryPosition } from "./practice-delivery.js";
 import { endServerPractice, isServerPractice } from "./practice-server.js";
 import { practiceTalentRequest, resetPracticeTalent } from "./practice-talent.js";
+import { carpoolDayBounds, kampalaCarpoolDate } from "./carpool-time.js";
 import { practiceTaxipressRequest, rememberPracticeTaxipressOptions, resetPracticeTaxipress } from "./practice-taxipress.js";
 import { practiceAccountsPayload, practiceLookup, practiceWalletExtra } from "./practice-accounts.js";
 import { practiceWalletView, practiceWalletBalance, practiceWalletSpend, practiceWalletRefund, resetPracticeWallet } from "./practice-wallet.js";
@@ -59,7 +60,8 @@ const PRACTICE_CAR_CATEGORY_ID = "practice-car-comfort";
 const PRACTICE_SPECIAL_CATEGORIES: readonly {id: string; kind: string; service_group: "luxury" | "ambulance"; name: string; seats: number; rate_per_km: number; minimum_fare: number; rate_per_hour: number; description: string; has_vehicles: number; rider: string}[] = [
   { id: "practice-luxury-sedan", kind: "passenger", service_group: "luxury", name: "Luxury Sedan", seats: 4, rate_per_km: 5_000, minimum_fare: 60_000, rate_per_hour: 40_000, description: "Executive sedan with a professional chauffeur - weddings, airport pickups and VIP events.", has_vehicles: 1, rider: "practice-car-driver-lux-1" },
   { id: "practice-luxury-suv", kind: "passenger", service_group: "luxury", name: "Luxury SUV", seats: 6, rate_per_km: 7_000, minimum_fare: 90_000, rate_per_hour: 60_000, description: "Premium SUV for bridal parties and celebrity transport.", has_vehicles: 1, rider: "practice-car-driver-lux-2" },
-  { id: "practice-luxury-limo", kind: "passenger", service_group: "luxury", name: "Stretch Limousine", seats: 8, rate_per_km: 12_000, minimum_fare: 200_000, rate_per_hour: 120_000, description: "Red-carpet arrivals, proms and parties.", has_vehicles: 1, rider: "practice-car-driver-lux-2" },
+  { id: "practice-luxury-limo", kind: "passenger", service_group: "luxury", name: "Stretch Limousine", seats: 8, rate_per_km: 12_000, minimum_fare: 200_000, rate_per_hour: 120_000, description: "Red-carpet arrivals, proms and parties.", has_vehicles: 1, rider: "practice-car-driver-lux-3" },
+  { id: "practice-luxury-transfer", kind: "passenger", service_group: "luxury", name: "Executive Transfer", seats: 4, rate_per_km: 4_000, minimum_fare: 45_000, rate_per_hour: 0, description: "Point-to-point chauffeur service only.", has_vehicles: 1, rider: "practice-car-driver-lux-4" },
   { id: "practice-ambulance-basic", kind: "passenger", service_group: "ambulance", name: "Basic Ambulance", seats: 2, rate_per_km: 4_000, minimum_fare: 50_000, rate_per_hour: 0, description: "Patient transport with a trained crew.", has_vehicles: 1, rider: "practice-car-driver-amb-1" },
   { id: "practice-ambulance-icu", kind: "passenger", service_group: "ambulance", name: "ICU Ambulance", seats: 2, rate_per_km: 8_000, minimum_fare: 120_000, rate_per_hour: 0, description: "Fully equipped intensive-care ambulance.", has_vehicles: 1, rider: "practice-car-driver-amb-1" },
 ];
@@ -69,6 +71,23 @@ function practiceDistanceKm(lat1: number, lng1: number, lat2: number, lng2: numb
   if (![lat1, lng1, lat2, lng2].every(Number.isFinite)) return 0;
   return 6371 * 2 * Math.asin(Math.sqrt(Math.sin(((lat2 - lat1) * Math.PI) / 360) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(((lng2 - lng1) * Math.PI) / 360) ** 2));
 }
+function sampleParcelQuote(lat: number, lng: number, toLat: number, toLng: number) {
+  const distanceKm = practiceDistanceKm(lat, lng, toLat, toLng);
+  const boda = { distanceKm, fee: practiceDeliveryFee(lat, lng, toLat, toLng) };
+  if (distanceKm < 25) return { boda, relay: null };
+  const station = { name: "Practice Entebbe Station", address: "Entebbe" };
+  const meet = { id: "practice-parcel-meet", name: "Practice Kitoro Stage", distanceKm: 2.5, isStation: false };
+  return { boda, relay: {
+    planKey: "practice-parcel-relay-v1", routeName: "Practice Kampala–Entebbe", direction: "Practice relay",
+    total: 18_000, collectTotal: 14_000, station, dropMode: "station" as const, choiceAtOrder: true, meetStages: [meet],
+    legs: [
+      { leg: 1 as const, kind: "boda" as const, fromName: "Practice pickup", toName: "Practice loading stage", distanceKm: 4, fee: 5500 },
+      { leg: 2 as const, kind: "matatu" as const, fromName: "Practice loading stage", toName: station.name, distanceKm: 26, fee: 8500 },
+      { leg: 3 as const, kind: "boda" as const, fromName: station.name, toName: "Practice destination", distanceKm: 3.8, fee: 4000 },
+    ],
+  } };
+}
+
 /** A boda delivery fee from the shop to the customer; a shop in Kampala means the long way (relay). */
 function practiceDeliveryFee(fromLat: number | null, fromLng: number | null, toLat: number, toLng: number) {
   if (fromLat == null || fromLng == null) return 5_000;
@@ -76,6 +95,33 @@ function practiceDeliveryFee(fromLat: number | null, fromLng: number | null, toL
   if (km > 15) return 18_000;
   return Math.max(3_000, Math.round((3_000 + km * 800) / 500) * 500);
 }
+/** Deterministic direct/extra-stop math shared by the demo quote and order. */
+function practiceFoodQuote(
+  current: { name: string; lat: number | null; lng: number | null },
+  destination: { lat: number; lng: number } | null,
+  first?: { name: string; lat: number | null; lng: number | null; fee?: number },
+) {
+  if (!destination || current.lat == null || current.lng == null) {
+    return first ? null : { deliveryFee: 5_000, distanceKm: null };
+  }
+  const directKm = practiceDistanceKm(current.lat, current.lng, destination.lat, destination.lng);
+  if (!first) return {
+    deliveryFee: practiceDeliveryFee(current.lat, current.lng, destination.lat, destination.lng),
+    distanceKm: Math.round(directKm * 10) / 10,
+  };
+  if (first.lat == null || first.lng == null) return null;
+  const distanceKm = practiceDistanceKm(first.lat, first.lng, current.lat, current.lng) + directKm;
+  const routeFee = distanceKm > 15 ? 18_000 : Math.max(3_000, Math.round((3_000 + distanceKm * 800) / 500) * 500);
+  const firstFee = first.fee ?? practiceDeliveryFee(first.lat, first.lng, destination.lat, destination.lng);
+  const addedFee = Math.max(0, routeFee - firstFee);
+  return {
+    deliveryFee: firstFee + addedFee, distanceKm: Math.round(distanceKm * 10) / 10,
+    shared: { firstPickup: { name: first.name, fee: firstFee }, addedStop: { name: current.name, fee: addedFee } },
+  };
+}
+const PRACTICE_VIP_OPEN_LEAD_MS = 60 * 60_000;
+const practiceVipNearby = (lat: number, lng: number) => practiceDistanceKm(lat, lng, PRACTICE_ENTEBBE.lat, PRACTICE_ENTEBBE.lng) <= 20 ? 1 : 0;
+
 function practiceSpecialFare(category: PracticeSpecialCategory, distanceKm: number, hireHours: unknown) {
   const hours = category.service_group === "luxury" ? Math.min(24, Math.max(0, Math.floor(Number(hireHours) || 0))) : 0;
   return roundFare(distanceKm * category.rate_per_km, category.minimum_fare) + hours * category.rate_per_hour;
@@ -83,6 +129,8 @@ function practiceSpecialFare(category: PracticeSpecialCategory, distanceKm: numb
 const PRACTICE_SPECIAL_RIDERS = [
   { id: "practice-car-driver-lux-1", name: "James Kiggundu", make: "Mercedes-Benz", model: "S-Class", size: "normal", tier: "comfort", plate: "UBA 001L" },
   { id: "practice-car-driver-lux-2", name: "Brenda Nalwoga", make: "Range Rover", model: "Vogue", size: "large", tier: "comfort", plate: "UBA 002L" },
+  { id: "practice-car-driver-lux-3", name: "Peter Lutaaya", make: "Lincoln", model: "Town Car Stretch Limousine", size: "large", tier: "comfort", plate: "UBA 003L" },
+  { id: "practice-car-driver-lux-4", name: "Esther Namuli", make: "Lexus", model: "ES 300h", size: "normal", tier: "comfort", plate: "UBB 004L" },
   { id: "practice-car-driver-amb-1", name: "Dr. Moses Opio", make: "Toyota", model: "HiAce Ambulance", size: "large", tier: "comfort", plate: "UBA 999A" },
 ] as const;
 const PRACTICE_CAR_RIDERS = [
@@ -103,6 +151,10 @@ const PRACTICE_CARGO_RIDERS = [
   { id: "practice-car-driver-cargo-truck-7t", category: "peebee-cargo-truck-7t", label: "Heavy Truck (7 Ton)", name: "Fred Tumusiime", make: "Hino", model: "500 heavy truck", size: "large", tier: "convenient", plate: "UBQ 097H", owner: "Lake Region Transporters" },
 ] as const;
 /** Cargo categories RideModal falls back to (rate per km, minimum fare). */
+const PRACTICE_MOVE_DISPATCH_LEAD_MS = 60 * 60_000;
+const PRACTICE_CARGO_SIZE = [
+  ["van", "Up to 800 kg"], ["pickup", "Up to 1 Ton"], ["truck_3t", "Up to 3 Ton"], ["truck_7t", "Up to 7 Ton"],
+] as const;
 const PRACTICE_CARGO_RATES: Record<string, readonly [number, number]> = {
   "peebee-cargo-van": [2_500, 15_000],
   "peebee-cargo-pickup": [3_500, 25_000],
@@ -208,7 +260,7 @@ function practiceRideshareTrip(id: string, nearLabel = "Nearby area") {
     ][index];
     const lat = decodeCoordinatePart(nearMatch[2]);
     const lng = decodeCoordinatePart(nearMatch[3]);
-    const departure = new Date(`${nearMatch[1]}T${nearMatch[5].padStart(2, "0")}:00:00Z`);
+    const departure = new Date((carpoolDayBounds(nearMatch[1]!)?.start.getTime() ?? NaN) + Number(nearMatch[5]) * 3_600_000);
     if (!destination || !Number.isFinite(departure.getTime()) || departure.getTime() <= Date.now() + 30 * 60_000) return null;
     return { id, route: `nearby-${index}`, from: [`Near ${nearLabel}`, lat, lng] as const,
       to: [destination.label, lat + destination.lat, lng + destination.lng] as const,
@@ -217,10 +269,11 @@ function practiceRideshareTrip(id: string, nearLabel = "Nearby area") {
   const match = /^practice-rideshare-(\d{4}-\d{2}-\d{2})-(.+)-(6|9|13|16)$/.exec(id);
   if (!match) return null;
   const route = PRACTICE_RIDESHARE_TRIPS.find((item) => item.route === match[2]);
-  const departure = new Date(`${match[1]}T${match[3].padStart(2, "0")}:00:00Z`);
+  const departure = new Date((carpoolDayBounds(match[1]!)?.start.getTime() ?? NaN) + Number(match[3]) * 3_600_000);
   return route && Number.isFinite(departure.getTime()) && departure.getTime() > Date.now() + 30 * 60_000 ? { ...route, id, departure } : null;
 }
-function practiceRideshareTrips(query: URLSearchParams) {
+function practiceRideshareTrips(query: URLSearchParams, hold?: CarpoolSeatHold | null) {
+  const available = (id: string) => 3 - (hold?.tripId === id && hold.status !== "cancelled" ? hold.seats : 0);
   const nearLatValue = query.get("nearLat"), nearLngValue = query.get("nearLng");
   const nearLat = Number(nearLatValue), nearLng = Number(nearLngValue);
   if (nearLatValue !== null && nearLngValue !== null && [nearLat, nearLng].every(Number.isFinite)) {
@@ -229,29 +282,53 @@ function practiceRideshareTrips(query: URLSearchParams) {
     const locationKey = `${coordinatePart(latitude)}-${coordinatePart(longitude)}`;
     const label = (query.get("nearLabel") ?? "Nearby area").replace(/[\u0000-\u001f]/g, " ").slice(0, 100).trim() || "Nearby area";
     const date = query.get("date");
-    const today = new Date().toISOString().slice(0, 10);
-    const days = date ? [date] : [today, new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)];
+    const today = kampalaCarpoolDate();
+    const days = date ? [date] : [today, kampalaCarpoolDate(new Date(Date.now() + 86_400_000)), kampalaCarpoolDate(new Date(Date.now() + 2 * 86_400_000))];
     return days.flatMap((day) => PRACTICE_RIDESHARE_HOURS.flatMap((hour) => PRACTICE_CAR_RIDERS.flatMap((_, index) => {
       const id = `practice-rideshare-near-${day}-${locationKey}-${index}-${hour}`;
       const trip = practiceRideshareTrip(id, label);
-      if (!trip) return [];
-      return [{ id, driverName: trip.driver.name, vehicle: `${trip.driver.make} ${trip.driver.model}`, originLabel: trip.from[0], destLabel: trip.to[0], departAt: trip.departure.toISOString(), seatsLeft: 3, seatPrice: trip.price, plate: (trip.driver as any).plate, isVip: (trip.driver as any).isVip ?? false, image: (trip.driver as any).image ?? null, townDailyUgx: (trip.driver as any).townDailyUgx ?? null, upcountryDailyUgx: (trip.driver as any).upcountryDailyUgx ?? null }];
+      if (!trip || available(id) === 0) return [];
+      return [{ id, driverName: trip.driver.name, vehicle: `${trip.driver.make} ${trip.driver.model}`, originLabel: trip.from[0], destLabel: trip.to[0], departAt: trip.departure.toISOString(), seatsLeft: available(id), seatPrice: trip.price, plate: (trip.driver as any).plate, isVip: (trip.driver as any).isVip ?? false, image: (trip.driver as any).image ?? null }];
     })));
   }
   const fromLat = Number(query.get("fromLat")), fromLng = Number(query.get("fromLng"));
   const toLat = Number(query.get("toLat")), toLng = Number(query.get("toLng"));
   if (![fromLat, fromLng, toLat, toLng].every(Number.isFinite)) return [];
   const day = query.get("date");
-  const today = new Date().toISOString().slice(0, 10);
-  const days = day ? [day] : [today, new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)];
+  const today = kampalaCarpoolDate();
+  const days = day ? [day] : [today, kampalaCarpoolDate(new Date(Date.now() + 86_400_000)), kampalaCarpoolDate(new Date(Date.now() + 2 * 86_400_000))];
   return days.flatMap((date) => PRACTICE_RIDESHARE_TRIPS.flatMap((route) => PRACTICE_RIDESHARE_HOURS.flatMap((hour) => {
     const trip = practiceRideshareTrip(`practice-rideshare-${date}-${route.route}-${hour}`);
-    if (!trip || Math.abs(fromLat - route.from[1]) > .18 || Math.abs(fromLng - route.from[2]) > .18 || Math.abs(toLat - route.to[1]) > .18 || Math.abs(toLng - route.to[2]) > .18) return [];
-    return [{ id: trip.id, driverName: route.driver.name, vehicle: `${route.driver.make} ${route.driver.model}`, originLabel: route.from[0], destLabel: route.to[0], departAt: trip.departure.toISOString(), seatsLeft: 3, seatPrice: route.price, plate: (route.driver as any).plate, isVip: (route.driver as any).isVip ?? false, image: (route.driver as any).image ?? null, townDailyUgx: (route.driver as any).townDailyUgx ?? null, upcountryDailyUgx: (route.driver as any).upcountryDailyUgx ?? null }];
+    if (!trip || available(trip.id) === 0 || Math.abs(fromLat - route.from[1]) > .18 || Math.abs(fromLng - route.from[2]) > .18 || Math.abs(toLat - route.to[1]) > .18 || Math.abs(toLng - route.to[2]) > .18) return [];
+    return [{ id: trip.id, driverName: route.driver.name, vehicle: `${route.driver.make} ${route.driver.model}`, originLabel: route.from[0], destLabel: route.to[0], departAt: trip.departure.toISOString(), seatsLeft: available(trip.id), seatPrice: route.price, plate: (route.driver as any).plate, isVip: (route.driver as any).isVip ?? false, image: (route.driver as any).image ?? null }];
   })));
 }
 const PRACTICE_RENTAL_PLATES = ["UBR 118A", "UBS 340B", "UBT 592C", "UBU 706D", "UBV 214E", "UBW 468F", "UBX 931G", "UAY 175H"] as const;
+const PRACTICE_RENTAL_MAX_DAYS = 7;
 const PRACTICE_RENTALS_KEY = "peebee_practice_selfdrive_rentals_v1";
+function practiceRentalWindow(start: unknown, end: unknown) {
+  if (typeof start !== "string" || typeof end !== "string") return null;
+  const starts = Date.parse(start);
+  const ends = Date.parse(end);
+  if (!Number.isFinite(starts) || !Number.isFinite(ends) || ends <= starts) return null;
+  const duration = (ends - starts) / 3_600_000;
+  return { starts, ends, duration, hours: Math.ceil(duration), days: Math.ceil(duration / 24) };
+}
+function storedPracticeRentals() {
+  return canUseStorage() ? JSON.parse(window.localStorage.getItem(PRACTICE_RENTALS_KEY) ?? "[]") as Array<Record<string, unknown>> : [];
+}
+function currentPracticeRentals() {
+  return storedPracticeRentals().map((rental): Record<string, unknown> =>
+    rental.status === "approved" && Date.parse(String(rental.starts_at)) <= Date.now()
+      ? { ...rental, status: "active", handed_over_at: rental.starts_at }
+      : rental
+  );
+}
+function practiceRentalUnavailable(rentals: Array<Record<string, unknown>>, vehicleId: string, { starts, ends }: NonNullable<ReturnType<typeof practiceRentalWindow>>) {
+  return rentals.some((rental) => rental.vehicle_id === vehicleId && ["approved", "active"].includes(String(rental.status))
+    && Date.parse(String(rental.starts_at)) < ends && Date.parse(String(rental.ends_at)) > starts);
+}
+
 const PRACTICE_RENTAL_CARS = [
   ...CAR_MODEL_CATALOG.map((model, i) => {
     const dailyPrice = model.townDailyUgx ?? model.standardDailyUgx;
@@ -302,9 +379,11 @@ const PRACTICE_RENTAL_CARS = [
   { id: "practice-rent-suv", name: "Blue Nissan X-Trail 2022", category: "SUV", seats: 5, dailyPrice: 180_000, deposit: 90_000, rent: 180_000, hourlyPrice: 9_000, halfDayPrice: 108_000, notes: "Owner · Entebbe Family Cars · Entebbe pickup", ownerName: "Entebbe Family Cars", hourlyEnabled: true, halfDayEnabled: false, fullDayEnabled: false },
 ];
 
-type PracticeItem = { id: string; name: string; quantity: number; unitPrice: number; note: string | null };
+type PracticeItem = { id: string; name: string; quantity: number; unitPrice: number; note: string | null; storeName?: string };
 
 type PracticeState = {
+  rideshareHold?: CarpoolSeatHold | null;
+  ridesharePaidWithWallet?: boolean;
   version: number;
   role: PracticeRole;
   startedAt: number;
@@ -314,7 +393,11 @@ type PracticeState = {
   autoAdvanceAt: number | null;
   orderType: "shopping" | "parcel";
   isRide: boolean;
+  rideService?: "boda" | "car" | null;
   carCategoryId: string | null;
+  moveBooking?: { categoryId: string; scheduledFor: string | null; cargoDescription: string | null; requestId: string | null; fingerprint: string; walletPaid: number };
+  vipBooking?: { categoryId: string; scheduledFor: string | null; hireHours: number; eventNote: string | null; requestId: string | null; fingerprint: string; walletPaid: number };
+  ambulanceRequest?: { categoryId: string; id: string | null; fingerprint: string; requestedAt: number };
   carServiceTier: "convenient" | "comfort";
   carVehicleSize: "normal" | "large";
   demoCarRiderId: string | null;
@@ -353,6 +436,9 @@ type PracticeState = {
   riderIdx?: number;
   pickupArea?: string | null;
   listTitle?: string;
+  parcelDraftKey?: string;
+  parcelRequest?: string;
+  parcelRelay?: import("./relay.js").OrderRelay | null;
   stageTimes?: Record<string, number>;
   rating?: OrderRating | null;
   chatMessages?: ChatMessage[];
@@ -441,6 +527,7 @@ function loadState(role: PracticeRole): PracticeState {
 function advanceCustomerState(state: PracticeState): PracticeState {
   if (state.role !== "customer" || state.autoAdvanceAt == null || ["Handover", "Settle", "Cancelled"].includes(state.stage)) return state;
   const elapsed = Date.now() - state.autoAdvanceAt;
+  if (state.rideshareHold?.status === "paid" && elapsed < 0) return state;
   let stage = state.stage;
   // A shop or food order: the rider shops or waits for the kitchen, rides over, then arrives and rings.
   const [toDeliver, toArrived] = deliveryTimings();
@@ -544,11 +631,15 @@ function nowIso(offsetMs = 0) {
   return new Date(Date.now() + offsetMs).toISOString();
 }
 
+function isPracticeCar(state: PracticeState) {
+  // Older snapshots have category identity; an unnamed rider never implies Car.
+  return state.isRide && (state.rideService === "car" || (state.rideService == null && !!state.carCategoryId));
+}
+
 function orderFor(state: PracticeState) {
   const riderAssigned = state.riderClaimed;
   const location = deliveryLocation(state);
-  // A Name-your-fare boda ride is matched to the rider whose counter was accepted, not a demo car.
-  const car = state.isRide && !state.acceptedRiderName;
+  const car = isPracticeCar(state);
   return {
     id: PRACTICE_ORDER_ID,
     list_id: PRACTICE_LIST_ID,
@@ -638,7 +729,7 @@ function deliveryChat(state: PracticeState): ChatMessage[] {
 const STAGES = ["Create", "Match", "Fund", "Shop", "Deliver", "Arrived", "Handover", "Settle"];
 
 function orderDetail(state: PracticeState) {
-  return { ...orderDetailBase(state), ...((state.stops ?? []).length ? { rideStops: practiceStops(state) } : {}), ...(state.fareOffer != null ? { fareOffer: practiceOfferSummary(state) } : {}) };
+  return { ...orderDetailBase(state), ...(state.orderType === "parcel" && !state.isRide && state.parcelRelay ? { relay: state.parcelRelay } : {}), ...((state.stops ?? []).length ? { rideStops: practiceStops(state) } : {}), ...(state.fareOffer != null ? { fareOffer: practiceOfferSummary(state) } : {}) };
 }
 
 function orderDetailBase(state: PracticeState) {
@@ -891,6 +982,9 @@ function practiceGuestRequest(path: string, method: string, body: Record<string,
 export function handlePracticeRequest(role: PracticeRole, path: string, method: string, body: Record<string, unknown>, query = new URLSearchParams()): Response {
   let state = loadState(role);
   const save = (patch: Partial<PracticeState>) => {
+    if (patch.hasOrder === true && patch.rideshareHold === undefined) {
+      patch = { ...patch, rideshareHold: null, ridesharePaidWithWallet: false };
+    }
     // A new simulated checkout must not inherit the previous order's purchases.
     if (patch.hasOrder === true && patch.stage && ["Create", "Match"].includes(patch.stage)) {
       patch = { acceptedRiderName: null, fareOffer: null, fareQuote: null, counters: [], ...patch, listPurchases: [], startedAt: Date.now(), stageTimes: { Create: Date.now(), [patch.stage]: Date.now() }, rating: null, chatMessages: [] };
@@ -905,14 +999,31 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     saveState(state);
   };
 
+  const activeMove = () => state.isRide && state.moveBooking?.categoryId === state.carCategoryId ? state.moveBooking : null;
+  const move = activeMove();
+  const currentVip = () => state.isRide && state.vipBooking?.categoryId === state.carCategoryId ? state.vipBooking : null;
+  const vip = currentVip();
+  if (state.hasOrder && state.stage === "Create" && ((move?.scheduledFor && Date.parse(move.scheduledFor) - PRACTICE_MOVE_DISPATCH_LEAD_MS <= Date.now()) || (vip?.scheduledFor && Date.parse(vip.scheduledFor) - PRACTICE_VIP_OPEN_LEAD_MS <= Date.now()))) {
+    save({ riderClaimed: true, stage: "Match" });
+  }
+
+  const pendingAmbulance = () => state.isRide && state.carCategoryId === state.ambulanceRequest?.categoryId ? state.ambulanceRequest : null;
+  const currentAmbulance = pendingAmbulance();
+  if (currentAmbulance && state.hasOrder && !state.riderClaimed && state.stage === "Create" && Date.now() - currentAmbulance.requestedAt >= 5_000) {
+    save({ riderClaimed: true, stage: "Match" });
+  }
   const paused = practiceModuleGate(path, method, body);
+  if (state.rideshareHold?.status === "awaiting_payment" && Date.parse(state.rideshareHold.payBy) <= Date.now()) {
+    save({ rideshareHold: { ...state.rideshareHold, status: "cancelled" }, stage: "Cancelled", hasOrder: false });
+  }
+
   if (paused) return paused;
 
   if (role === "customer" && method === "GET" && path === "/v1/relay/quote") {
     const coordinates = ["pickupLat", "pickupLng", "destinationLat", "destinationLng"].map((key) => query.has(key) ? Number(query.get(key)) : NaN);
     if (!coordinates.every(Number.isFinite)) return practiceError("Choose the parcel pickup and delivery locations first.");
     const [lat, lng, toLat, toLng] = coordinates;
-    return jsonResponse({ relay: null, boda: { distanceKm: practiceDistanceKm(lat, lng, toLat, toLng), fee: practiceDeliveryFee(lat, lng, toLat, toLng) } });
+    return jsonResponse(sampleParcelQuote(lat, lng, toLat, toLng));
   }
 
   if (role === "customer" && path.startsWith("/v1/guest/")) return practiceGuestRequest(path, method, body);
@@ -921,16 +1032,38 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
   if (role === "customer" && (path.startsWith("/v1/taxipress/") || path.startsWith("/v1/taxipress-ticket/") || path.startsWith("/v1/orders/practice-tp-order-") || path.startsWith("/v1/public/receipts/practice-"))) return practiceTaxipressRequest(path, method, body);
 
   if (role === "customer" && method === "GET") {
-    if (path === "/v1/car/rentals/listings") return jsonResponse({ days: 1, vehicles: PRACTICE_RENTAL_CARS });
-    if (path === "/v1/car/rentals/mine") return jsonResponse({ rentals: canUseStorage() ? JSON.parse(window.localStorage.getItem(PRACTICE_RENTALS_KEY) ?? "[]") : [] });
+    if (path === "/v1/car/rentals/listings") {
+      const window = practiceRentalWindow(query.get("startsAt"), query.get("endsAt"));
+      if (!window) return jsonResponse({ error: "invalid_dates", message: "Choose a valid pickup and return time." }, 400);
+      const rentals = currentPracticeRentals();
+      return jsonResponse({ days: window.days, vehicles: PRACTICE_RENTAL_CARS
+        .filter((car) => !practiceRentalUnavailable(rentals, car.id, window))
+        .map((car) => ({ ...car, rent: car.dailyPrice * window.days })) });
+    }
+    if (path === "/v1/car/rentals/mine") return jsonResponse({ rentals: currentPracticeRentals() });
     if (path === "/v1/car/rentals/renter-profile") return jsonResponse({ status: "approved", isSimulated: true, ninMasked: "••••••••••0000", residentialAddress: "Practice address · Entebbe", residenceMethod: "bill", hasNationalId: true, hasRentReceipt: false, hasLandlordLetter: false, hasResidenceBill: true, tenancyStart: null, tenancyEnd: null, reviewNotes: null });
-    if (path === "/v1/car/config") return jsonResponse({ onDemandEnabled: practiceModuleOn("ride.car.ondemand"), matchingMode: "first_to_claim", emergencyNumber: "999", maxHireHours: 24, scheduled: practiceModuleOn("ride.car.scheduled") ? { maxAdvanceHours: 72, minLeadMinutes: 30 } : null, carpool: practiceModuleOn("ride.car.carpool") ? { maxSeatsPerBooking: 3, maxRepeatWeeks: 0 } : null, selfDrive: practiceModuleOn("ride.car.selfdrive") ? { maxDays: 7 } : null, serviceTiers: { ratePerKm: 2_000, minimumFare: 8_000, comfortPremiumPercent: 30, xlPremiumPercent: 50, xlMinSeats: 6 }, vehiclePhotos: false, kyc: null, deals: null, categories: [
+    if (path === "/v1/car/config") return jsonResponse({ onDemandEnabled: practiceModuleOn("ride.car.ondemand"), matchingMode: "first_to_claim", emergencyNumber: "999", maxHireHours: 24, scheduled: practiceModuleOn("ride.car.scheduled") ? { maxAdvanceHours: 72, minLeadMinutes: 30 } : null, carpool: practiceModuleOn("ride.car.carpool") ? { maxSeatsPerBooking: 3, maxRepeatWeeks: 0 } : null, selfDrive: practiceModuleOn("ride.car.selfdrive") ? { maxDays: PRACTICE_RENTAL_MAX_DAYS } : null, serviceTiers: { ratePerKm: 2_000, minimumFare: 8_000, comfortPremiumPercent: 30, xlPremiumPercent: 50, xlMinSeats: 6 }, vehiclePhotos: false, kyc: null, deals: null, categories: [
       { id: PRACTICE_CAR_CATEGORY_ID, kind: "passenger", name: "Normal · Saloon", seats: 4, cargo_type: null, size_label: null, reference_image_key: null, rate_per_km: 2_000, minimum_fare: 8_000 },
       { id: "practice-car-large", kind: "passenger", name: "Large · Minivan", seats: 7, cargo_type: null, size_label: null, reference_image_key: null, rate_per_km: 3_000, minimum_fare: 12_000 },
+      ...(practiceModuleOn("ride.move") ? PRACTICE_CARGO_RIDERS.map((truck, index) => ({
+        id: truck.category, kind: "cargo", name: truck.label, seats: 2, cargo_type: PRACTICE_CARGO_SIZE[index][0],
+        size_label: PRACTICE_CARGO_SIZE[index][1], reference_image_key: null, rate_per_km: PRACTICE_CARGO_RATES[truck.category][0], minimum_fare: PRACTICE_CARGO_RATES[truck.category][1],
+      })) : []),
       ...PRACTICE_SPECIAL_CATEGORIES.filter((category) => practiceModuleOn(category.service_group === "luxury" ? "ride.luxury" : "ride.ambulance")).map(({ rider: _rider, ...category }) => ({ ...category, cargo_type: null, size_label: null, reference_image_key: null })),
     ] });
-    if (path === "/v1/car/category-nearby") return jsonResponse({ nearby: practiceSpecialCategory(query.get("categoryId")) ? 1 : 2 });
-    if (path === "/v1/car/carpool/trips") return jsonResponse({ trips: practiceRideshareTrips(query), maxSeatsPerBooking: 3 });
+    if (path === "/v1/car/category-nearby") {
+      const special = practiceSpecialCategory(query.get("categoryId"));
+      if (special?.service_group === "luxury") {
+        return jsonResponse({ nearby: query.has("lat") && query.has("lng") && practiceModuleOn("ride.luxury") ? practiceVipNearby(Number(query.get("lat")), Number(query.get("lng"))) : 0 });
+      }
+      return jsonResponse({ nearby: special ? 1 : 2 });
+    }
+    if (path === "/v1/car/carpool/trips") return jsonResponse({ trips: practiceRideshareTrips(query, state.rideshareHold), maxSeatsPerBooking: 3 });
+    if (path === "/v1/car/carpool/my-seats") {
+      const orderId = query.get("orderId");
+      const hold = state.rideshareHold;
+      return jsonResponse({ holds: hold && (orderId ? hold.orderId === orderId : hold.status === "awaiting_payment") ? [hold] : [] });
+    }
     if (path === "/v1/car/service-options") {
       const lat1 = Number(query.get("pickupLat")), lng1 = Number(query.get("pickupLng")), lat2 = Number(query.get("destinationLat")), lng2 = Number(query.get("destinationLng"));
       const valid = [lat1, lng1, lat2, lng2].every(Number.isFinite);
@@ -1030,31 +1163,42 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
   if (role === "customer" && method === "POST" && path === "/v1/car/rentals") {
     const car = PRACTICE_RENTAL_CARS.find((vehicle) => vehicle.id === body.vehicleId);
     if (!car) return practiceError("Choose one of the demo cars to continue.");
-    const start = String(body.startsAt ?? nowIso());
-    const end = String(body.endsAt ?? nowIso(3_600_000));
+    const booked = practiceRentalWindow(body.startsAt, body.endsAt);
+    if (!booked || booked.starts < Date.now() - 300_000) return jsonResponse({ error: "invalid_dates", message: "Choose a valid pickup and return time." }, 400);
     const period = body.periodType === "hourly" || body.periodType === "half_day" ? body.periodType : "full_day";
     if ((period === "hourly" && !car.hourlyEnabled) || (period === "half_day" && !car.halfDayEnabled) || (period === "full_day" && !car.fullDayEnabled)) return practiceError("That demo owner does not offer this rental period.");
-    const hours = Math.max(1, Math.ceil((new Date(end).getTime() - new Date(start).getTime()) / 3_600_000));
-    const rent = period === "hourly" ? car.hourlyPrice * hours : period === "half_day" ? car.halfDayPrice : car.dailyPrice;
-    // Rent and the refundable deposit come out of the practice wallet; the deposit comes back when the car is returned.
+    if ((period === "hourly" && (booked.duration < 1 || booked.duration > 24.1)) || (period === "half_day" && Math.abs(booked.duration - 6) > 0.1) || (period === "full_day" && (booked.duration < 24 || Math.abs(booked.duration - 24 * Math.round(booked.duration / 24)) > 0.1))) {
+      return jsonResponse({ error: "invalid_period", message: "Hourly bookings are 1–24 hours; half-day is 6 hours and full-day rentals use whole 24-hour blocks." }, 400);
+    }
+    if (booked.days > PRACTICE_RENTAL_MAX_DAYS) return jsonResponse({ error: "too_long", message: `Demo rentals can last up to ${PRACTICE_RENTAL_MAX_DAYS} days.` }, 400);
+    const saved = currentPracticeRentals();
+    if (practiceRentalUnavailable(saved, car.id, booked)) return jsonResponse({ error: "not_available", message: "That vehicle is booked during this demo rental period." }, 409);
+    const rent = period === "hourly" ? car.hourlyPrice * booked.hours : period === "half_day" ? car.halfDayPrice : car.dailyPrice * booked.days;
     if (!practiceWalletSpend(rent + car.deposit, `${car.name}: rent and deposit`)) return jsonResponse({ error: "insufficient_funds", message: `Your practice wallet has UGX ${practiceWalletBalance().toLocaleString("en-UG")}. This rental needs UGX ${(rent + car.deposit).toLocaleString("en-UG")} (rent and a refundable deposit).` }, 409);
-    const id = `practice-rental-${Date.now()}`;
-    const handover = new Date();
-    const elapsed = new Date(end).getTime() - new Date(start).getTime();
-    const rental = { id, vehicle_id: car.id, vehicle: car.name, plate: PRACTICE_RENTAL_PLATES[Math.max(0, PRACTICE_RENTAL_CARS.indexOf(car)) % PRACTICE_RENTAL_PLATES.length], renter_name: "You", owner_name: car.ownerName, starts_at: handover.toISOString(), ends_at: new Date(handover.getTime() + elapsed).toISOString(), days: 1, rent_amount: rent, deposit_amount: car.deposit, status: "active", damage_claim: 0, licence_number: String(body.licenceNumber ?? "DEMO"), licence_expiry: String(body.licenceExpiry ?? ""), owner_amount: null, refund_amount: null, period_type: period, handed_over_at: handover.toISOString(), overtime_amount: 0, hourly_price: car.hourlyPrice };
-    const saved = canUseStorage() ? JSON.parse(window.localStorage.getItem(PRACTICE_RENTALS_KEY) ?? "[]") as unknown[] : [];
+    const id = `practice-rental-${crypto.randomUUID()}`;
+    const startsAt = new Date(booked.starts).toISOString();
+    const endsAt = new Date(booked.ends).toISOString();
+    const status = booked.starts <= Date.now() ? "active" : "approved";
+    const rental = { id, vehicle_id: car.id, vehicle: car.name, plate: ("plate" in car ? car.plate : null) ?? PRACTICE_RENTAL_PLATES[PRACTICE_RENTAL_CARS.indexOf(car) % PRACTICE_RENTAL_PLATES.length], renter_name: "You", owner_name: car.ownerName, starts_at: startsAt, ends_at: endsAt, days: booked.days, rent_amount: rent, deposit_amount: car.deposit, deposit_status: "held", status, damage_claim: 0, licence_number: "DEMO", licence_expiry: String(body.licenceExpiry ?? ""), owner_amount: null, refund_amount: null, period_type: period, handed_over_at: status === "active" ? startsAt : null, overtime_amount: 0, hourly_price: car.hourlyPrice };
     if (canUseStorage()) window.localStorage.setItem(PRACTICE_RENTALS_KEY, JSON.stringify([rental, ...saved]));
-    return jsonResponse({ id, days: 1, rent, deposit: car.deposit, periodType: period, status: "active" }, 201);
+    return jsonResponse({ id, days: booked.days, rent, deposit: car.deposit, periodType: period, status }, 201);
   }
   if (role === "customer" && method === "POST" && path === "/v1/car/rentals/renter-profile") return jsonResponse({ ok: true, status: "approved" }, 201);
-  const demoRentalReturn = path.match(/^\/v1\/car\/rentals\/(practice-rental-\d+)\/demo-return$/);
-  if (role === "customer" && method === "POST" && demoRentalReturn) {
-    const stored = canUseStorage() ? JSON.parse(window.localStorage.getItem(PRACTICE_RENTALS_KEY) ?? "[]") as Array<Record<string, unknown>> : [];
-    const returning = stored.find((rental) => rental.id === demoRentalReturn[1] && rental.status === "active");
-    if (returning) practiceWalletRefund(Number(returning.deposit_amount), "Rental deposit returned");
-    const rentals = stored.map((rental) => rental.id === demoRentalReturn[1] ? { ...rental, status: "completed", returned_at: nowIso(), refund_amount: Number(rental.deposit_amount), owner_amount: Number(rental.rent_amount) } : rental);
-    if (canUseStorage()) window.localStorage.setItem(PRACTICE_RENTALS_KEY, JSON.stringify(rentals));
-    return jsonResponse({ ok: true, status: "completed" });
+  const demoRentalAction = path.match(/^\/v1\/car\/rentals\/(practice-rental-[\da-f-]+)\/(demo-return|cancel)$/);
+  if (role === "customer" && method === "POST" && demoRentalAction) {
+    const stored = currentPracticeRentals();
+    const rental = stored.find((entry) => entry.id === demoRentalAction[1]);
+    if (!rental) return jsonResponse({ error: "not_found" }, 404);
+    const cancel = demoRentalAction[2] === "cancel";
+    const status = cancel ? "cancelled" : "completed";
+    if (rental.status === status) return jsonResponse({ ok: true, status });
+    if (rental.status !== (cancel ? "approved" : "active")) return jsonResponse({ error: "invalid_status", message: cancel ? "Only an upcoming rental can be cancelled." : "The demo rental must be in progress before you return the car." }, 409);
+    const deposit = Number(rental.deposit_amount);
+    const rent = Number(rental.rent_amount);
+    practiceWalletRefund(deposit + (cancel ? rent : 0), cancel ? "Demo rental and deposit returned" : "Rental deposit returned");
+    const updated = { ...rental, status, deposit_status: "released", refund_amount: deposit, owner_amount: cancel ? 0 : rent, ...(!cancel ? { returned_at: nowIso() } : {}) };
+    if (canUseStorage()) window.localStorage.setItem(PRACTICE_RENTALS_KEY, JSON.stringify(stored.map((entry) => entry.id === rental.id ? updated : entry)));
+    return jsonResponse({ ok: true, status });
   }
 
   // ---- Name your fare + multi-stop (practice stand-ins) -----------------
@@ -1100,7 +1244,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const q = practiceRideQuote({ lat: num("pickupLat"), lng: num("pickupLng") }, { lat: num("destinationLat"), lng: num("destinationLng") }, stops);
     return jsonResponse({ quote: q.quote, base: q.base, stopFees: q.stopFees, stopFee: PRACTICE_RIDE.stopFee, stops: stops.length, distanceKm: Math.round(q.km * 10) / 10, maxStops: PRACTICE_RIDE.maxStops, offers: { min: q.min, max: q.max, ttlMinutes: PRACTICE_RIDE.offerTtlMs / 60_000, maxRaises: PRACTICE_RIDE.maxRaises } });
   }
-  if (role === "customer" && method === "POST" && path === "/v1/orders" && body.isRide === true && (Array.isArray(body.stops) || body.fareOffer != null) && body.pickupLat != null && body.destinationLat != null) {
+  if (role === "customer" && method === "POST" && path === "/v1/orders" && body.isRide === true && body.pickupLat != null && body.destinationLat != null) {
     const stops = (Array.isArray(body.stops) ? body.stops as Array<Record<string, unknown>> : []).slice(0, PRACTICE_RIDE.maxStops).map((st) => ({ area: typeof st.area === "string" ? st.area : null, address: typeof st.address === "string" ? st.address : null, lat: Number(st.lat), lng: Number(st.lng) }));
     const pickup = { lat: Number(body.pickupLat), lng: Number(body.pickupLng) };
     const destination = { lat: Number(body.destinationLat), lng: Number(body.destinationLng) };
@@ -1112,8 +1256,9 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
       if (offer < q.min || offer > q.max) return jsonResponse({ error: "offer_out_of_range", message: `Your offer must be between UGX ${q.min.toLocaleString("en-UG")} and UGX ${q.max.toLocaleString("en-UG")}.` }, 400);
       total = offer;
     }
+    if (body.expectedFare != null && Number(body.expectedFare) !== total) return jsonResponse({ error: "fare_changed", message: `The fare is now UGX ${total.toLocaleString("en-UG")}. Review it and confirm again.`, quote: total }, 409);
     save({
-      hasOrder: true, riderClaimed: false, acceptedRiderName: null, stage: "Create", orderType: "parcel", isRide: true, paymentRail: "escrow", total, deliveryFee: total,
+      hasOrder: true, riderClaimed: false, acceptedRiderName: null, stage: "Create", orderType: "parcel", isRide: true, rideService: "boda", carCategoryId: null, demoCarRiderId: null, vendor: null, paymentRail: "escrow", total, deliveryFee: total,
       destinationArea: String(body.destinationArea ?? "Destination"), destinationAddress: String(body.destinationAddress ?? ""),
       pickupAddress: typeof body.pickupAddress === "string" ? body.pickupAddress : null, pickupLat: pickup.lat, pickupLng: pickup.lng, destinationLat: destination.lat, destinationLng: destination.lng,
       merchantPaymentStatus: "none", autoAdvanceAt: null, stops,
@@ -1151,7 +1296,24 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     return jsonResponse({ order: orderFor(state), fareCounters: practiceCounters(state) });
   }
   if (role === "customer" && method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/customer-cancel`) {
-    save({ stage: "Cancelled", hasOrder: false, fareOffer: null, fareQuote: null, counters: [], stops: [] });
+    if (state.rideshareHold?.status === "paid" && Date.parse(state.rideshareHold.departAt) <= Date.now()) {
+      return practiceError("This practice trip has already departed.");
+    }
+    if (state.rideshareHold?.status === "paid" && state.ridesharePaidWithWallet) {
+      practiceWalletRefund(state.rideshareHold.amount, "Practice rideshare cancellation");
+    }
+    const move = activeMove();
+    if (move?.walletPaid && state.hasOrder && !["Cancelled", "Settle"].includes(state.stage)) {
+      practiceWalletRefund(move.walletPaid, "Cancelled Move booking");
+      save({ moveBooking: { ...move, walletPaid: 0 } });
+    }
+    const vip = currentVip();
+    if (vip?.walletPaid && state.hasOrder && !["Cancelled", "Settle"].includes(state.stage)) {
+      practiceWalletRefund(vip.walletPaid, "Cancelled VIP booking");
+      save({ vipBooking: { ...vip, walletPaid: 0 } });
+    }
+    save({ stage: "Cancelled", hasOrder: false, fareOffer: null, fareQuote: null, counters: [], stops: [],
+      rideshareHold: state.rideshareHold ? { ...state.rideshareHold, status: "cancelled" } : null, ridesharePaidWithWallet: false });
     return jsonResponse({ order: orderFor(state) });
   }
   if (method === "GET" && path === `/v1/orders/${PRACTICE_ORDER_ID}/stops`) return jsonResponse({ stops: practiceStops(state) });
@@ -1210,40 +1372,115 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     });
   }
   if (method === "GET" && path.startsWith("/v1/lists/recent")) {
-    const driver = state.isRide ? practiceCar(state.demoCarRiderId) : null;
-    return jsonResponse({ lists: state.hasOrder ? [{ id: PRACTICE_LIST_ID, listId: PRACTICE_LIST_ID, title: state.isRide ? "Practice car ride" : state.vendor?.name ?? state.listTitle ?? (state.orderType === "parcel" ? "Parcel delivery" : "Shopping list"), status: state.stage === "Settle" ? "delivered" : "active", itemCount: state.items.length, updatedAt: orderFor(state).updated_at, riderFirstName: state.riderClaimed || role === "customer" ? state.acceptedRiderName ?? driver?.driver ?? "Daniel" : null, riderId: state.riderClaimed || role === "customer" ? state.demoCarRiderId ?? "practice-rider" : null, riderHasPhoto: false, area: state.destinationArea, orderId: PRACTICE_ORDER_ID }] : [] });
+    const driver = isPracticeCar(state) ? practiceCar(state.demoCarRiderId) : null;
+    return jsonResponse({ lists: state.hasOrder ? [{ id: PRACTICE_LIST_ID, listId: PRACTICE_LIST_ID, title: state.isRide ? (isPracticeCar(state) ? "Practice car ride" : "Practice boda ride") : state.vendor?.name ?? state.listTitle ?? (state.orderType === "parcel" ? "Parcel delivery" : "Shopping list"), status: state.stage === "Settle" ? "delivered" : "active", itemCount: state.items.length, updatedAt: orderFor(state).updated_at, riderFirstName: state.riderClaimed || role === "customer" ? state.acceptedRiderName ?? driver?.driver ?? "Daniel" : null, riderId: state.riderClaimed || role === "customer" ? (isPracticeCar(state) ? state.demoCarRiderId : null) ?? "practice-rider" : null, riderHasPhoto: false, area: state.destinationArea, orderId: PRACTICE_ORDER_ID }] : [] });
   }
   if (method === "POST" && path === "/v1/lists") {
     const rawItems = Array.isArray(body.items) ? body.items as Array<Record<string, unknown>> : [];
     const items = rawItems.length > 0 ? rawItems.map((item, index) => ({ id: `practice-item-${index + 1}`, name: String(item.name ?? `Item ${index + 1}`), quantity: Number(item.quantity ?? 1), unitPrice: Number(item.unitCost ?? 0), note: typeof item.note === "string" ? item.note : null })) : DEFAULT_ITEMS;
-    save({ items, listTitle: String(body.title ?? "Shopping list") });
+    if (typeof body.parcelDraftKey === "string") {
+      if (state.parcelDraftKey !== body.parcelDraftKey) save({ items: rawItems.length ? items : [], parcelDraftKey: body.parcelDraftKey, listTitle: "Parcel delivery" });
+    } else {
+      save({ items, parcelDraftKey: undefined, listTitle: String(body.title ?? "Shopping list") });
+    }
     return jsonResponse({ id: PRACTICE_LIST_ID, listId: PRACTICE_LIST_ID, title: String(body.title ?? "Practice shopping list"), status: "draft", itemCount: items.length, createdAt: nowIso(), nextPath: `/orders/lists/${PRACTICE_LIST_ID}` });
   }
   if (method === "POST" && path === "/v1/orders") {
     const type = body.type === "parcel" ? "parcel" : "shopping";
     const estimated = Number(body.estimatedTotal ?? 30_000);
-    const deliveryFee = type === "parcel" ? roundFare(estimated, 3_000) : 5_000;
+    let deliveryFee = type === "parcel" ? roundFare(estimated, 3_000) : 5_000;
     const coordinate = (value: unknown) => value != null && Number.isFinite(Number(value)) ? Number(value) : null;
-    save({ hasOrder: true, riderClaimed: false, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, vendor: null, carCategoryId: null, demoCarRiderId: null, stage: "Create", orderType: type, isRide: body.isRide === true, paymentRail: body.paymentRail === "float" ? "float" : "escrow", total: type === "shopping" ? estimated + deliveryFee : deliveryFee, deliveryFee, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), pickupArea: body.pickupArea == null ? null : String(body.pickupArea), pickupAddress: body.pickupAddress == null ? null : String(body.pickupAddress), pickupLat: coordinate(body.pickupLat), pickupLng: coordinate(body.pickupLng), destinationLat: coordinate(body.destinationLat), destinationLng: coordinate(body.destinationLng), items: type === "parcel" ? [] : state.items, merchantPaymentStatus: "none", autoAdvanceAt: null });
+    const review = type === "parcel" && !body.isRide ? body.parcelReview as { amount: number; relayPlanKey?: string; lastMile?: string } | undefined : undefined;
+    const parcelRequest = review ? JSON.stringify([state.parcelDraftKey, body]) : undefined;
+    if (parcelRequest && state.parcelRequest === parcelRequest && state.hasOrder) return jsonResponse({ order: orderFor(state) });
+    let parcelRelay: PracticeState["parcelRelay"] = null;
+    if (review) {
+      const lat = coordinate(body.pickupLat), lng = coordinate(body.pickupLng);
+      const toLat = coordinate(body.destinationLat), toLng = coordinate(body.destinationLng);
+      const quote = lat == null || lng == null || toLat == null || toLng == null ? null : sampleParcelQuote(lat, lng, toLat, toLng);
+      const relay = body.deliveryMode === "relay" ? quote?.relay : null;
+      const meet = review.lastMile === "meet" ? relay?.meetStages.find(s => s.id === body.relayMeetStageId) : null;
+      const collect = review.lastMile === "collect" || !!meet;
+      deliveryFee = relay ? (collect ? relay.collectTotal : relay.total) : quote?.boda.fee ?? deliveryFee;
+      if (review.amount !== deliveryFee || (body.deliveryMode === "relay" && (!relay || review.relayPlanKey !== relay.planKey || (review.lastMile === "meet" && !meet)))) {
+        return jsonResponse({ error: "parcel_quote_changed", message: "Review the latest practice parcel price and route." }, 409);
+      }
+      if (relay) parcelRelay = {
+        routeName: relay.routeName, direction: relay.direction, dropMode: "station", lastMile: collect ? "collect" : "door",
+        station: { ...relay.station, lat: null, lng: null, phone: null },
+        meetStage: meet ? { name: meet.name, lat: null, lng: null } : null,
+        legs: relay.legs.filter(l => !collect || l.leg < 3).map(l => ({
+          ...l, toName: l.leg === 2 && meet ? meet.name : l.toName, id: `practice-parcel-leg-${l.leg}`,
+          fromLat: null, fromLng: null, toLat: null, toLng: null, status: "waiting", providerName: null, vehiclePlate: null, startedAt: null, handedOverAt: null,
+        })),
+      };
+    }
+    save({ hasOrder: true, riderClaimed: false, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, vendor: null, carCategoryId: null, demoCarRiderId: null, stage: "Create", orderType: type, isRide: body.isRide === true, rideService: body.isRide === true ? "boda" : null, paymentRail: body.paymentRail === "float" ? "float" : "escrow", total: type === "shopping" ? estimated + deliveryFee : deliveryFee, deliveryFee, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), pickupArea: body.pickupArea == null ? null : String(body.pickupArea), pickupAddress: body.pickupAddress == null ? null : String(body.pickupAddress), pickupLat: coordinate(body.pickupLat), pickupLng: coordinate(body.pickupLng), destinationLat: coordinate(body.destinationLat), destinationLng: coordinate(body.destinationLng), items: type === "parcel" && !review ? [] : state.items, parcelRequest, parcelRelay, merchantPaymentStatus: "none", autoAdvanceAt: null });
     return jsonResponse({ order: orderFor(state) });
   }
-  if (role === "customer" && method === "POST" && path === "/v1/marketplace/checkout") {
-    const rawItems = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : [];
-    const items = rawItems.map((item, index) => ({
-      id: `practice-item-${index + 1}`,
-      name: String(item.title ?? `Item ${index + 1}`),
-      quantity: Number(item.quantity ?? 1),
-      unitPrice: Number(item.price ?? 0),
-      note: typeof item.variantTitle === "string" ? item.variantTitle : null,
-    }));
+  // Quote and simulated submission share catalogue prices and fee allocation.
+  if (role === "customer" && method === "POST" && (path === "/v1/marketplace/checkout/quote" || path === "/v1/marketplace/checkout")) {
+    const rawItems = Array.isArray(body.items) ? body.items as Array<Record<string, unknown>> : [];
+    const toLat = typeof body.destinationLat === "number" ? body.destinationLat : null;
+    const toLng = typeof body.destinationLng === "number" ? body.destinationLng : null;
+    if (!rawItems.length || toLat == null || toLng == null || !Number.isFinite(toLat) || !Number.isFinite(toLng)) {
+      return practiceError("Add items and choose a practice delivery location.");
+    }
+    const items: PracticeItem[] = [];
+    const stores = new Map<string, {storeId: string; storeName: string; itemsTotal: number; deliveryFee: number; lat: number | null; lng: number | null}>();
+    for (const [index, row] of rawItems.entries()) {
+      const store = DEMO_MARKETPLACE_STORES.find((entry) => entry.id === row.storeId);
+      const product = store && DEMO_MARKETPLACE_PRODUCTS[store.id]?.find((entry) => entry.id === row.productId);
+      const variant = product?.variants.find((entry) => entry.id === row.variantId);
+      const quantity = Number(row.quantity);
+      if (!store || !product || (row.variantId && !variant) ||
+          (product.variants.length > 0 && !variant) || !Number.isInteger(quantity) || quantity < 1) {
+        return practiceError("Check the items and options in your practice bag.");
+      }
+      const unitPrice = variant?.price ?? product.price;
+      items.push({ id: `practice-item-${index + 1}`, name: product.title, quantity, unitPrice, note: variant?.title ?? null, storeName: store.name });
+      const stop = stores.get(store.id) ?? { storeId: store.id, storeName: store.name, itemsTotal: 0, deliveryFee: 0, lat: store.lat ?? null, lng: store.lng ?? null };
+      stop.itemsTotal += unitPrice * quantity;
+      stores.set(store.id, stop);
+    }
     const estimated = items.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
-    const storeId = String(rawItems[0]?.storeId ?? "pe_lakeside_mart");
-    const demoStore = DEMO_MARKETPLACE_STORES.find((s) => s.id === storeId);
-    const vendor = { kind: "store" as const, id: storeId, name: demoStore?.name ?? "Marketplace Store", address: demoStore?.address ?? "Entebbe", lat: demoStore?.lat ?? null, lng: demoStore?.lng ?? null };
-    const destLat = Number(body.destinationLat), destLng = Number(body.destinationLng);
-    const toLat = Number.isFinite(destLat) && body.destinationLat != null ? destLat : PRACTICE_ENTEBBE.lat;
-    const toLng = Number.isFinite(destLng) && body.destinationLng != null ? destLng : PRACTICE_ENTEBBE.lng;
-    const deliveryFee = practiceDeliveryFee(vendor.lat, vendor.lng, toLat, toLng);
+    const stops = [...stores.values()];
+    const round1 = (value: number) => Math.round(value * 10) / 10;
+    const distanceToDoor = (stop: typeof stops[number]) => practiceDistanceKm(stop.lat!, stop.lng!, toLat, toLng);
+    let trip = null;
+    let deliveryFee = 5_000;
+    if (stops.every((stop) => stop.lat != null && stop.lng != null)) {
+      // Demo routes use fixture coordinates and never call a directions service.
+      stops.sort((a, b) => distanceToDoor(b) - distanceToDoor(a) || a.storeId.localeCompare(b.storeId));
+      const legs = stops.map((stop, i) => {
+        const next = stops[i + 1];
+        return { fromName: stop.storeName, toName: next?.storeName ?? "You", km: next
+          ? practiceDistanceKm(stop.lat!, stop.lng!, next.lat!, next.lng!) : distanceToDoor(stop) };
+      });
+      const directKm = distanceToDoor(stops[0]!);
+      const totalKm = legs.reduce((sum, leg) => sum + leg.km, 0);
+      const directFee = practiceDeliveryFee(stops[0]!.lat, stops[0]!.lng, toLat, toLng);
+      deliveryFee = Math.max(directFee, totalKm > 15 ? 18_000 : Math.max(3_000, Math.round((3_000 + totalKm * 800) / 500) * 500));
+      const addedFee = deliveryFee - directFee;
+      const additionalKm = legs.slice(0, -1).reduce((sum, leg) => sum + leg.km, 0);
+      let assignedExtra = 0;
+      stops.forEach((stop, i) => {
+        stop.deliveryFee = i === 0 ? directFee : i === stops.length - 1 ? addedFee - assignedExtra
+          : additionalKm > 0 ? Math.floor((addedFee * legs[i - 1]!.km) / additionalKm / 500) * 500 : 0;
+        if (i > 0) assignedExtra += stop.deliveryFee;
+      });
+      trip = { legs: legs.map((leg) => ({ ...leg, km: round1(leg.km) })), totalKm: round1(totalKm), directKm: round1(directKm),
+        directFee, addedKm: round1(Math.max(0, totalKm - directKm)), addedFee, fee: deliveryFee };
+    } else {
+      stops[0]!.deliveryFee = deliveryFee;
+    }
+    if (path.endsWith("/quote")) {
+      return jsonResponse({ itemsTotal: estimated, rawItemsTotal: estimated, discountAmount: 0, deliveryFee, total: estimated + deliveryFee,
+        deliveryMode: "rider", options: { rider: deliveryFee, relay: null }, stores: stops.map(({ storeId, storeName, itemsTotal, deliveryFee }) => ({ storeId, storeName, itemsTotal, deliveryFee })), trip, relay: null });
+    }
+    const storeId = stops[0]!.storeId;
+    const demoStore = DEMO_MARKETPLACE_STORES.find((store) => store.id === storeId)!;
+    const vendor = { kind: "store" as const, id: storeId, name: demoStore.name, address: demoStore.address ?? "Entebbe", lat: demoStore.lat ?? null, lng: demoStore.lng ?? null };
     // The rider is found for you, as in the live app, so the order is ready to pay straight away.
     save({
       items,
@@ -1272,6 +1509,22 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     };
     return jsonResponse({ ok: true, orders: [order], order }, 201);
   }
+  const foodQuote = path.match(/^\/v1\/restaurants\/(demo-food-[^/]+)\/delivery-quote$/);
+  if (role === "customer" && method === "GET" && foodQuote) {
+    const restaurant = demoFoodRestaurant(foodQuote[1]!);
+    if (!restaurant) return practiceError("Choose a practice restaurant.");
+    const alsoFrom = query.get("alsoFrom");
+    const bundleWith = query.get("bundleWith");
+    const other = alsoFrom && alsoFrom !== restaurant.id ? demoFoodRestaurant(alsoFrom) : null;
+    const lead = bundleWith === PRACTICE_ORDER_ID && state.hasOrder && state.stage === "Match" && state.vendor?.kind === "restaurant" && state.vendor.id !== restaurant.id
+      ? { ...state.vendor, fee: state.deliveryFee } : null;
+    const first = bundleWith ? lead : other;
+    if ((alsoFrom || bundleWith) && !first) return practiceError("Choose an available second practice pickup.");
+    const lat = Number(query.get("lat")), lng = Number(query.get("lng"));
+    const destination = query.get("lat")?.trim() && query.get("lng")?.trim() && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+    const quote = practiceFoodQuote(restaurant, destination, first ?? undefined);
+    return quote ? jsonResponse(quote) : practiceError("Choose a map location for both practice pickups.");
+  }
   const foodOrder = path.match(/^\/v1\/restaurants\/(demo-food-[^/]+)\/order$/);
   if (role === "customer" && method === "POST" && foodOrder) {
     const restaurant = demoFoodRestaurant(foodOrder[1]!);
@@ -1285,16 +1538,26 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
       const picked = new Set(Array.isArray(line.choiceIds) ? (line.choiceIds as string[]) : []);
       const choices = (dish.options ?? []).flatMap((option) => option.choices.filter((choice) => picked.has(choice.id)));
       const unitPrice = dish.price + choices.reduce((sum, choice) => sum + choice.price_delta, 0);
-      return [{ id: `practice-item-${index + 1}`, name: dish.name, quantity: Math.max(1, Number(line.quantity) || 1), unitPrice, note: choices.length ? choices.map((choice) => choice.name).join(", ") : null }];
+      return [{ id: `practice-item-${restaurant.id}-${index + 1}`, name: dish.name, quantity: Math.max(1, Number(line.quantity) || 1), unitPrice, note: choices.length ? choices.map((choice) => choice.name).join(", ") : null }];
     });
     if (!items.length) return practiceError("Add something from the menu first.");
     const vendor = { kind: "restaurant" as const, id: restaurant.id, name: restaurant.name, address: restaurant.address ?? "Entebbe", lat: restaurant.lat ?? null, lng: restaurant.lng ?? null };
     const toLat = typeof body.destinationLat === "number" ? body.destinationLat : PRACTICE_ENTEBBE.lat;
     const toLng = typeof body.destinationLng === "number" ? body.destinationLng : PRACTICE_ENTEBBE.lng;
-    const deliveryFee = practiceDeliveryFee(vendor.lat, vendor.lng, toLat, toLng);
+    const first = body.bundleWithOrderId === PRACTICE_ORDER_ID && state.hasOrder && state.stage === "Match" && state.vendor?.kind === "restaurant" && state.vendor.id !== vendor.id
+      ? { ...state.vendor, fee: state.deliveryFee } : null;
+    if (body.bundleWithOrderId && !first) return practiceError("The first practice pickup is no longer available.");
+    const destination = typeof body.destinationLat === "number" && typeof body.destinationLng === "number" ? { lat: toLat, lng: toLng } : null;
+    const quote = practiceFoodQuote(vendor, destination, first ?? undefined);
+    if (!quote) return practiceError("Choose a map location for both practice pickups.");
+    const deliveryFee = quote.deliveryFee;
+    if (first && state.items.some((item) => item.id.startsWith(`practice-item-${restaurant.id}-`))) {
+      return jsonResponse({ order: orderFor(state) }, 201);
+    }
+    const combined = first ? [...state.items, ...items] : items;
     save({
-      items, hasOrder: true, riderClaimed: true, riderIdx: Math.floor(Math.random() * 1000), vendor, stage: "Match", orderType: "shopping", isRide: false,
-      paymentRail: body.paymentRail === "float" ? "float" : "escrow", total: items.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0) + deliveryFee, deliveryFee,
+      items: combined, hasOrder: true, riderClaimed: true, riderIdx: Math.floor(Math.random() * 1000), vendor: first ?? vendor, stage: "Match", orderType: "shopping", isRide: false,
+      paymentRail: body.paymentRail === "float" ? "float" : "escrow", total: combined.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0) + deliveryFee, deliveryFee,
       destinationArea: String(body.destinationArea ?? "Entebbe"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road, Entebbe"),
       destinationLat: toLat, destinationLng: toLng, merchantPaymentStatus: "none", autoAdvanceAt: null,
     });
@@ -1315,23 +1578,108 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const category = practiceSpecialCategory(body.categoryId)!;
     const km = practiceDistanceKm(Number(body.pickupLat), Number(body.pickupLng), Number(body.destinationLat), Number(body.destinationLng));
     const fare = practiceSpecialFare(category, km, body.hireHours);
-    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, carCategoryId: category.id, carVehicleSize: "normal", carServiceTier: "comfort", demoCarRiderId: category.rider, paymentRail: "escrow", total: fare, deliveryFee: fare, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), autoAdvanceAt: null });
+    if (category.service_group === "luxury") {
+      const previous = currentVip();
+      if (!practiceModuleOn("ride.luxury")) return jsonResponse({ error: "service_paused", message: "VIP is switched off in Practice." }, 403);
+      const requestId = typeof body.vipRequestId === "string" ? body.vipRequestId : null;
+      const fingerprint = JSON.stringify({ ...body, vipExpectedFare: undefined });
+      if (requestId && previous?.requestId === requestId) {
+        return previous.fingerprint === fingerprint ? jsonResponse({ order: orderFor(state) }, 200)
+          : jsonResponse({ error: "idempotency_key_reused", message: "This VIP request already has a different booking." }, 409);
+      }
+      const coords = [body.pickupLat, body.pickupLng, body.destinationLat, body.destinationLng];
+      if (!coords.every((coord) => typeof coord === "number" && Number.isFinite(coord))) return practiceError("Choose both locations on the map.");
+      const hours = body.hireHours == null ? 0 : Number(body.hireHours);
+      if (!Number.isInteger(hours) || hours < 0 || hours > 24 || (hours > 0 && category.rate_per_hour <= 0)) {
+        return jsonResponse({ error: "hire_not_offered", message: "This option doesn’t offer the requested hire time." }, 400);
+      }
+      if (typeof body.vipExpectedFare === "number" && body.vipExpectedFare !== fare) {
+        return jsonResponse({ error: "vip_fare_changed", fare, message: "The VIP fare changed. Review the updated price before continuing." }, 409);
+      }
+      const time = typeof body.scheduledFor === "string" ? Date.parse(body.scheduledFor) : null;
+      const delta = time == null ? null : time - Date.now();
+      if (delta != null && (!Number.isFinite(delta) || delta < 30 * 60_000 || delta > 72 * 3_600_000 || !practiceModuleOn("ride.car.scheduled"))) {
+        return practiceError("Choose a valid Practice pickup time.");
+      }
+      if (time == null && !practiceVipNearby(Number(body.pickupLat), Number(body.pickupLng))) {
+        return jsonResponse({ error: "no_nearby_car", message: "No VIP car of this type is free near your pickup." }, 409);
+      }
+      const scheduledFor = time == null ? null : new Date(time).toISOString();
+      const matchNow = delta == null || delta <= PRACTICE_VIP_OPEN_LEAD_MS;
+      const eventNote = typeof body.note === "string" ? body.note.trim().slice(0, 300) || null : null;
+      save({ hasOrder: true, riderClaimed: matchNow, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, vendor: null, stage: matchNow ? "Match" : "Create", orderType: "parcel", isRide: true, rideService: "car", carCategoryId: category.id, carVehicleSize: "normal", carServiceTier: "comfort", demoCarRiderId: category.rider, paymentRail: "escrow", total: fare, deliveryFee: fare, autoAdvanceAt: null, listTitle: category.name, items: [],
+        vipBooking: { categoryId: category.id, scheduledFor, hireHours: hours, eventNote, requestId, fingerprint, walletPaid: 0 },
+        pickupArea: typeof body.pickupArea === "string" ? body.pickupArea : null,
+        pickupAddress: typeof body.pickupAddress === "string" ? body.pickupAddress : null,
+        pickupLat: Number(body.pickupLat), pickupLng: Number(body.pickupLng),
+        destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), destinationLat: Number(body.destinationLat), destinationLng: Number(body.destinationLng),
+      });
+      return jsonResponse({ order: orderFor(state) }, 201);
+    }
+    if (category.service_group === "ambulance") {
+      if (!practiceModuleOn("ride.ambulance")) return jsonResponse({ error: "service_paused", message: "Practice ambulance transport is switched off." }, 403);
+      if (body.scheduledFor) return jsonResponse({ error: "emergency_now_only", message: "Practice ambulance transport can only be requested for now." }, 400);
+      if (![body.pickupLat, body.pickupLng, body.destinationLat, body.destinationLng].every((v) => typeof v === "number" && Number.isFinite(v))) {
+        return practiceError("Choose both locations for the simulated route.");
+      }
+      const id = typeof body.ambulanceRequestId === "string" ? body.ambulanceRequestId : null;
+      const { note: _patientNote, ...safeInput } = body;
+      const fingerprint = JSON.stringify(safeInput);
+      const previous = pendingAmbulance();
+      if (id && previous?.id === id) return previous.fingerprint === fingerprint
+        ? jsonResponse({ order: orderFor(state) }, 200)
+        : jsonResponse({ error: "request_changed", message: "This Practice transport request was already saved." }, 409);
+      save({
+        hasOrder: true, riderClaimed: false, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null,
+        stage: "Create", orderType: "parcel", isRide: true, rideService: "car", carCategoryId: category.id, carVehicleSize: "normal", carServiceTier: "comfort",
+        demoCarRiderId: category.rider, paymentRail: "escrow", total: fare, deliveryFee: fare, vendor: null, items: [], listTitle: "Practice ambulance request",
+        ambulanceRequest: { categoryId: category.id, id, fingerprint, requestedAt: Date.now() },
+        pickupArea: typeof body.pickupArea === "string" ? body.pickupArea : null, pickupAddress: typeof body.pickupAddress === "string" ? body.pickupAddress : null,
+        pickupLat: Number(body.pickupLat), pickupLng: Number(body.pickupLng),
+        destinationArea: String(body.destinationArea ?? "Entebbe"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"),
+        destinationLat: Number(body.destinationLat), destinationLng: Number(body.destinationLng), autoAdvanceAt: null,
+      });
+      return jsonResponse({ order: orderFor(state) }, 201);
+    }
+    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, rideService: "car", carCategoryId: category.id, carVehicleSize: "normal", carServiceTier: "comfort", demoCarRiderId: category.rider, paymentRail: "escrow", total: fare, deliveryFee: fare, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), autoAdvanceAt: null });
     return jsonResponse({ order: orderFor(state) }, 201);
   }
   const cargoTruck = PRACTICE_CARGO_RIDERS.find((entry) => entry.category === body.categoryId);
   if (role === "customer" && method === "POST" && path === "/v1/car/bookings" && cargoTruck) {
+    if (!practiceModuleOn("ride.move")) return jsonResponse({ error: "service_paused", message: "Move is switched off in Practice right now." }, 403);
+    const prior = activeMove();
+    const requestId = typeof body.cargoRequestId === "string" ? body.cargoRequestId : null;
+    const fingerprint = JSON.stringify(body);
+    if (requestId && requestId === prior?.requestId) {
+      return fingerprint === prior.fingerprint ? jsonResponse({ order: orderFor(state) }, 200)
+        : jsonResponse({ error: "idempotency_key_reused", message: "This Move request already has a different booking." }, 409);
+    }
     const rate = PRACTICE_CARGO_RATES[cargoTruck.category]!;
+    const coords = [body.pickupLat, body.pickupLng, body.destinationLat, body.destinationLng];
+    if (!coords.every((coord) => typeof coord === "number" && Number.isFinite(coord))) return practiceError("Choose both locations on the map.");
     const km = practiceDistanceKm(Number(body.pickupLat), Number(body.pickupLng), Number(body.destinationLat), Number(body.destinationLng));
     const fare = roundFare(km * rate[0], rate[1]);
-    const load = String(body.cargoDescription ?? "").trim();
-    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, carCategoryId: cargoTruck.category, carVehicleSize: "large", carServiceTier: "convenient", demoCarRiderId: cargoTruck.id, paymentRail: "escrow", total: fare, deliveryFee: fare,
-      items: [{ id: "practice-item-1", name: load || "Moving load", quantity: 1, unitPrice: 0, note: null }],
-      pickupAddress: typeof body.pickupAddress === "string" ? body.pickupAddress : null, pickupLat: Number.isFinite(Number(body.pickupLat)) ? Number(body.pickupLat) : null, pickupLng: Number.isFinite(Number(body.pickupLng)) ? Number(body.pickupLng) : null,
+    if (typeof body.cargoExpectedFare === "number" && body.cargoExpectedFare !== fare) {
+      return jsonResponse({ error: "cargo_fare_changed", fare, message: "The fare changed. Review the updated price before continuing." }, 409);
+    }
+    const time = typeof body.scheduledFor === "string" ? Date.parse(body.scheduledFor) : null;
+    if (time != null && (!Number.isFinite(time) || time <= Date.now())) return practiceError("Choose a future pickup time.");
+    const scheduledFor = time == null ? null : new Date(time).toISOString();
+    const matchNow = time == null || time - PRACTICE_MOVE_DISPATCH_LEAD_MS <= Date.now();
+    const load = String(body.cargoDescription ?? "").trim().slice(0, 300);
+    save({ hasOrder: true, riderClaimed: matchNow, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, vendor: null, stage: matchNow ? "Match" : "Create", orderType: "parcel", isRide: true, rideService: "car", carCategoryId: cargoTruck.category, carVehicleSize: "large", carServiceTier: "convenient", demoCarRiderId: cargoTruck.id, paymentRail: "escrow", total: fare, deliveryFee: fare,
+      moveBooking: { categoryId: cargoTruck.category, scheduledFor, cargoDescription: load || null, requestId, fingerprint, walletPaid: 0 },
+      items: [], listTitle: cargoTruck.label, pickupArea: typeof body.pickupArea === "string" ? body.pickupArea : null,
+      pickupAddress: typeof body.pickupAddress === "string" ? body.pickupAddress : null, pickupLat: Number(body.pickupLat), pickupLng: Number(body.pickupLng),
       destinationArea: String(body.destinationArea ?? "Entebbe"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road, Entebbe"),
-      destinationLat: Number.isFinite(Number(body.destinationLat)) ? Number(body.destinationLat) : null, destinationLng: Number.isFinite(Number(body.destinationLng)) ? Number(body.destinationLng) : null, autoAdvanceAt: null });
+      destinationLat: Number(body.destinationLat), destinationLng: Number(body.destinationLng), autoAdvanceAt: null });
     return jsonResponse({ order: orderFor(state) }, 201);
   }
   if (role === "customer" && method === "POST" && path === "/v1/car/bookings") {
+    if (body.cargoRequestId || String(body.categoryId ?? "").startsWith("peebee-cargo-")) {
+      return jsonResponse({ error: "invalid_category", message: "Choose an available Move vehicle." }, 400);
+    }
+    if (body.vipRequestId || String(body.categoryId ?? "").startsWith("practice-luxury-")) return jsonResponse({ error: "invalid_category", message: "Choose an available VIP car." }, 400);
     const vehicleSize = body.vehicleSize === "large" ? "large" : "normal";
     const serviceTier = body.serviceTier === "comfort" ? "comfort" : "convenient";
     const lat1 = Number(body.pickupLat), lng1 = Number(body.pickupLng), lat2 = Number(body.destinationLat), lng2 = Number(body.destinationLng);
@@ -1341,31 +1689,62 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const fare = roundFare(baseFare * (vehicleSize === "large" ? 1.5 : 1) * (serviceTier === "comfort" ? 1.3 : 1), 0);
     const eligible = PRACTICE_CAR_RIDERS.filter((rider) => rider.size === vehicleSize && rider.tier === serviceTier);
     const demoRider = eligible[Math.floor(Math.random() * eligible.length)] ?? PRACTICE_CAR_RIDERS[0];
-    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, carCategoryId: vehicleSize === "large" ? "practice-car-large" : PRACTICE_CAR_CATEGORY_ID, carVehicleSize: vehicleSize, carServiceTier: serviceTier, demoCarRiderId: demoRider.id, paymentRail: "escrow", total: fare, deliveryFee: fare, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), autoAdvanceAt: null });
+    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, rideService: "car", carCategoryId: vehicleSize === "large" ? "practice-car-large" : PRACTICE_CAR_CATEGORY_ID, carVehicleSize: vehicleSize, carServiceTier: serviceTier, demoCarRiderId: demoRider.id, paymentRail: "escrow", total: fare, deliveryFee: fare, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), autoAdvanceAt: null });
     return jsonResponse({ order: orderFor(state) }, 201);
   }
   const rideshareBooking = path.match(/^\/v1\/car\/carpool\/trips\/(practice-rideshare-[^/]+)\/seats$/);
   if (role === "customer" && method === "POST" && rideshareBooking) {
-    const trip = practiceRideshareTrip(rideshareBooking[1]);
+    const label = typeof body.nearLabel === "string" ? body.nearLabel.slice(0, 100).trim() : undefined;
+    const trip = practiceRideshareTrip(rideshareBooking[1]!, label);
     const seats = Number(body.seats);
     if (!trip || !Number.isInteger(seats) || seats < 1 || seats > 3) return practiceError("Choose an available demo trip and one to three seats.");
-    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, carCategoryId: PRACTICE_CAR_CATEGORY_ID,
+    if (state.rideshareHold?.status === "awaiting_payment") {
+      if (state.rideshareHold.tripId === trip.id && state.rideshareHold.seats === seats) return jsonResponse({ order: orderFor(state), repeated: true });
+      return practiceError("Resume or cancel your current practice seat hold before booking another.");
+    }
+    if (state.rideshareHold?.status === "paid" && state.rideshareHold.tripId === trip.id) return practiceError("You already paid for seats on this practice trip.");
+    if (body.expectedSeatPrice != null && body.expectedSeatPrice !== trip.price) return practiceError("The practice fare changed. Review it before booking.");
+    const rideshareHold: CarpoolSeatHold = { orderId: PRACTICE_ORDER_ID, tripId: trip.id, originLabel: trip.from[0], destLabel: trip.to[0],
+      departAt: trip.departure.toISOString(), seats, seatPrice: trip.price, amount: trip.price * seats,
+      payBy: new Date(Math.min(Date.now() + 15 * 60_000, trip.departure.getTime())).toISOString(), status: "awaiting_payment" };
+    save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, rideService: "car", carCategoryId: PRACTICE_CAR_CATEGORY_ID,
       carVehicleSize: trip.driver.size === "large" ? "large" : "normal", carServiceTier: "convenient", demoCarRiderId: trip.driver.id,
       paymentRail: "escrow", total: trip.price * seats, deliveryFee: trip.price * seats, pickupAddress: trip.from[0], pickupLat: trip.from[1], pickupLng: trip.from[2],
-      destinationArea: trip.to[0], destinationAddress: trip.to[0], destinationLat: trip.to[1], destinationLng: trip.to[2], autoAdvanceAt: null });
+      destinationArea: trip.to[0], destinationAddress: trip.to[0], destinationLat: trip.to[1], destinationLng: trip.to[2], autoAdvanceAt: null,
+      rideshareHold, ridesharePaidWithWallet: false });
     return jsonResponse({ order: orderFor(state) }, 201);
   }
   if (method === "GET" && path === `/v1/orders/${PRACTICE_ORDER_ID}`) return jsonResponse(orderDetail(state));
+  if (role === "customer" && method === "GET" && path === `/v1/orders/${PRACTICE_ORDER_ID}/breakdown` && state.hasOrder && state.vendor?.kind === "store") {
+    const items = state.items.map((item) => ({
+      orderId: PRACTICE_ORDER_ID, storeName: item.storeName ?? state.vendor!.name, name: item.name,
+      quantity: item.quantity, price: item.unitPrice * item.quantity, note: item.note,
+    }));
+    const itemsSubtotal = items.reduce((sum, item) => sum + item.price, 0);
+    return jsonResponse({ items, itemsSubtotal, delivery: { total: state.deliveryFee, mode: "rider", pickups: [...new Set(items.map((item) => item.storeName))], marketplace: true }, total: itemsSubtotal + state.deliveryFee });
+  }
   // Practice has no card rail: cards stay on the hosted-page path, which practice never opens.
   if (method === "GET" && path === "/v1/payments/options") return jsonResponse({ card: { available: false, direct: false }, mobileMoney: { direct: true } });
   if (method === "GET" && path === `/v1/orders/${PRACTICE_ORDER_ID}/checkout`) return jsonResponse({ baseAmount: state.total, mobileMoney: state.total, wallet: state.total, cash: state.total });
   if (method === "GET" && path === `/v1/car/bookings/${PRACTICE_ORDER_ID}/info`) {
     // A Name-your-fare ride is a boda, not a car booking (the live API answers 404 too).
-    if (!state.carCategoryId || state.acceptedRiderName || state.fareOffer != null) return jsonResponse({ error: "not_found" }, 404);
+    if (!isPracticeCar(state)) return jsonResponse({ error: "not_found" }, 404);
     const car = practiceCar(state.demoCarRiderId);
-    return jsonResponse({ car: true, scheduledFor: null, serviceGroup: practiceSpecialCategory(state.carCategoryId)?.service_group ?? "standard", vehicleKind: PRACTICE_CARGO_RIDERS.some((rider) => rider.id === state.demoCarRiderId || rider.category === state.carCategoryId) ? "cargo" : "passenger", categoryName: car.name, vehicleName: `${car.make} ${car.model}`, plate: car.plate, ownerName: car.owner, driverName: car.driver });
+    if (pendingAmbulance() && !state.riderClaimed) return jsonResponse({ car: true, scheduledFor: null, serviceGroup: "ambulance", vehicleKind: "passenger", categoryName: practiceSpecialCategory(state.carCategoryId)?.name });
+    const vipInfo = currentVip();
+    if (vipInfo) return jsonResponse({
+      car: true, scheduledFor: vipInfo.scheduledFor, serviceGroup: "luxury", vehicleKind: "passenger", categoryName: practiceSpecialCategory(vipInfo.categoryId)?.name,
+      hireHours: vipInfo.hireHours, eventNote: vipInfo.eventNote,
+      ...(state.riderClaimed ? { vehicleName: `${car.make} ${car.model}`, plate: car.plate, ownerName: car.owner, driverName: car.driver } : {}),
+    });
+    const moveInfo = activeMove();
+    const isCargo = PRACTICE_CARGO_RIDERS.some((rider) => rider.id === state.demoCarRiderId || rider.category === state.carCategoryId);
+    return jsonResponse({ car: true, scheduledFor: moveInfo?.scheduledFor ?? state.rideshareHold?.departAt ?? null, serviceGroup: practiceSpecialCategory(state.carCategoryId)?.service_group ?? "standard", vehicleKind: isCargo ? "cargo" : "passenger",
+      categoryName: car.name, ...(isCargo ? { cargoDescription: moveInfo?.cargoDescription ?? null } : {}),
+      ...(!isCargo || state.riderClaimed ? { vehicleName: `${car.make} ${car.model}`, plate: car.plate, ownerName: car.owner, driverName: car.driver } : {}) });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/match`) {
+    if ((pendingAmbulance() || activeMove()?.scheduledFor || currentVip()?.scheduledFor) && !state.riderClaimed) return jsonResponse({ order: orderFor(state) });
     save({ riderClaimed: true, stage: "Match" });
     return jsonResponse({ order: orderFor(state) });
   }
@@ -1374,13 +1753,22 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     return jsonResponse({ order: orderFor(state) });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/fund`) {
+    if (state.rideshareHold?.status === "cancelled") return practiceError("This practice seat hold has ended.");
+    const move = activeMove();
+    if (move?.scheduledFor && !state.riderClaimed && state.hasOrder) return jsonResponse({ error: "dispatch_not_open", message: "The scheduled Move will match nearer pickup." }, 409);
+    const vip = currentVip();
+    if (vip?.scheduledFor && state.hasOrder && !state.riderClaimed) return jsonResponse({ error: "dispatch_not_open", message: "The scheduled VIP ride will match nearer pickup." }, 409);
+    if (pendingAmbulance() && state.hasOrder && !state.riderClaimed) return jsonResponse({ error: "crew_not_accepted", message: "Wait for a simulated crew to accept before trying payment." }, 409);
     if (state.autoAdvanceAt != null || !["Create", "Match", "Fund"].includes(state.stage)) return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail });
     if (role === "customer" && body.paymentMethod === "wallet") {
       // Anything paid from the wallet really spends the practice wallet: shop and food orders, rides, cars and trucks.
       const label = state.vendor ? `${state.vendor.name} order` : state.isRide ? (state.carCategoryId?.startsWith("peebee-cargo-") ? "Peebee move" : "Peebee ride") : "Peebee order";
       if (!practiceWalletSpend(state.total, label)) return jsonResponse({ error: "insufficient_funds", message: `Your practice wallet has UGX ${practiceWalletBalance().toLocaleString("en-UG")}. This order needs UGX ${state.total.toLocaleString("en-UG")}.` }, 409);
     }
-    save({ stage: state.isRide ? "Deliver" : "Shop", paymentRail: body.paymentMethod === "cash" ? "float" : "escrow", autoAdvanceAt: Date.now() });
+    if (vip && role === "customer" && body.paymentMethod === "wallet") save({ vipBooking: { ...vip, walletPaid: state.total } });
+    if (move && role === "customer" && body.paymentMethod === "wallet") save({ moveBooking: { ...move, walletPaid: state.total } });
+    save({ stage: state.rideshareHold ? "Fund" : state.isRide ? "Deliver" : "Shop", paymentRail: body.paymentMethod === "cash" ? "float" : "escrow", autoAdvanceAt: state.rideshareHold ? Date.parse(state.rideshareHold.departAt) : Date.now(),
+      rideshareHold: state.rideshareHold ? { ...state.rideshareHold, status: "paid" } : null, ridesharePaidWithWallet: !!state.rideshareHold && body.paymentMethod === "wallet" });
     return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail, payment: { id: "practice-collection", status: "successful", network: "mtn" } });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/deliver`) {

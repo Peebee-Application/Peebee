@@ -1,3 +1,4 @@
+import type { HostStayListing, StayBlock, StayBlockInput, StayCheckoutRequest, StayCheckoutTarget, StayListing, StayListingInput, StayQuote, StaySelection } from "./stay.js";
 import {persistSecuritySession} from './security-session.js';
 import {providerWorkspaceHeaders} from './provider-path.js';
 import {completeSecurityCheck,openAccountSecurity} from './security-dialog.js';
@@ -17,6 +18,7 @@ import { talentMethods } from "./talent-client.js";
 import { talentAdminMethods } from "./talent-admin-client.js";
 import { educationMethods } from "./education-client.js";
 import { learningCreatorMethods } from "./learn-creator.js";
+import { learnStudioMethods } from "./learn-studio-client.js";
 import { videoAdsMethods } from "./video-ads-client.js";
 import { channelsMethods, type LiveHostView, type LiveStoreItems } from "./channels-client.js";
 import type { PracticeRole } from "./practice.js";
@@ -64,6 +66,7 @@ import type {
   CarpoolMyTrip,
   CarpoolPublishInput,
   CarpoolTrip,
+  CarpoolSeatHold,
   CarWallet,
   CarConfig,
   AdminCarBooking,
@@ -545,6 +548,20 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
   }
 
   return {
+    stayListings: (area?: string) => request<{ listings: StayListing[] }>(`/v1/stay/listings${area ? `?area=${encodeURIComponent(area)}` : ""}`, undefined, true),
+    stayQuote: (id: string, selection: StaySelection) => request<{ quote: StayQuote }>(`/v1/stay/listings/${encodeURIComponent(id)}/quote`, { method: "POST", body: JSON.stringify(selection) }, true),
+    stayCheckoutCapabilities: () => request<{ checkoutReviewEnabled: boolean }>("/v1/stay/checkout-capabilities", undefined, true),
+    createStayCheckout: (id: string, input: StayCheckoutRequest) => request<{ checkout: StayCheckoutTarget }>(`/v1/stay/listings/${encodeURIComponent(id)}/checkout`, { method: "POST", body: JSON.stringify(input) }),
+    getStayCheckout: (id: string) => request<{ checkout: StayCheckoutTarget }>(`/v1/stay/checkout/${encodeURIComponent(id)}`),
+    releaseStayCheckout: (id: string) => request<{ ok: boolean }>(`/v1/stay/checkout/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    stayHostListings: () => request<{ listings: HostStayListing[]; hostFeeBps: number }>("/v1/stay/host/listings"),
+    createStayListing: (input: StayListingInput & { arrivalInstructions: string }) => request<{ listing: HostStayListing; ratePreview: { base: number; hostFeeBps: number; feeUgx: number; hostNetUgx: number; unit: "hour" | "night" } }>("/v1/stay/host/listings", { method: "POST", body: JSON.stringify(input) }),
+    stayHostBlocks: (id: string) => request<{ blocks: StayBlock[] }>(`/v1/stay/host/listings/${encodeURIComponent(id)}/blocks`),
+    addStayHostBlock: (id: string, input: StayBlockInput) => request<{ block: StayBlock }>(`/v1/stay/host/listings/${encodeURIComponent(id)}/blocks`, { method: "POST", body: JSON.stringify(input) }),
+    removeStayHostBlock: (id: string, blockId: string) => request<{ ok: boolean }>(`/v1/stay/host/listings/${encodeURIComponent(id)}/blocks/${encodeURIComponent(blockId)}`, { method: "DELETE" }),
+    spaces: <T>(path:string,body?:unknown)=>request<T>("/v1/spaces"+path,body===undefined?{}:{method:"POST",body:JSON.stringify(body)}),
+    adminStayListings: () => request<{ listings: HostStayListing[] }>("/v1/stay/admin/listings"),
+    adminSetStayListingStatus: (id: string, status: HostStayListing["status"]) => request<{ status: HostStayListing["status"] }>(`/v1/stay/admin/listings/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) }),
     pharmacyStores: () => request<{ stores: Array<{ id:string; name:string; business:string; store:string; approval:string|null; review:string|null; feedback:string|null }> }>("/v1/pharmacy/applications"),
     submitPharmacyLicence: (body:FormData) => request<{ok:true}>("/v1/pharmacy/applications",{method:"POST",body}),
     pharmacyReviewQueue: () => request<{ applications: Array<{id:string; name:string; address:string; business:string; licence_number:string; submitted_at:string}> }>("/v1/pharmacy/admin/applications"),
@@ -680,6 +697,19 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       });
     },
 
+    /** Whether the signed-in customer can delete their account now, and if not, why. */
+    async accountDeletionStatus() {
+      return request<{ enabled: boolean; blocker: string | null }>("/v1/users/me/deletion");
+    },
+
+    /** Permanently deletes the signed-in customer's account. `password` is required unless the account has none (Google sign-in). */
+    async deleteAccount(password?: string) {
+      return request<{ deleted: boolean }>("/v1/users/me/delete", {
+        method: "POST",
+        body: JSON.stringify({ confirm: "DELETE", password }),
+      });
+    },
+
     // Lists
     async createList(body: CreateListBody = {}) {
       return request<CreateListResponse>("/v1/lists", { method: "POST", body: JSON.stringify(body) });
@@ -743,6 +773,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       destinationLng?: number;
       paymentRail?: "escrow" | "float";
       estimatedTotal?: number;
+      expectedFare?: number;
       /** A ride booked for someone else. */
       passenger?: RidePassenger;
       /** Boda rides: ordered stops between pickup and destination. */
@@ -755,8 +786,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       deliveryMode?: "rider" | "relay";
       /** With relayLastMile "meet": the stage where the customer meets the matatu. */
       relayMeetStageId?: string;
-    }) {
-      return request<{ order: OrderRow }>("/v1/orders", { method: "POST", body: JSON.stringify(input) });
+      parcelReview?: { amount: number; relayPlanKey?: string; lastMile?: "door" | "collect" | "meet" | "pending" };
+    }, requestKey?: string) {
+      return request<{ order: OrderRow }>("/v1/orders", { method: "POST", body: JSON.stringify(input), ...(requestKey ? { headers: { "Idempotency-Key": requestKey } } : {}) });
     },
     async getActiveOrder() {
       return request<{
@@ -3364,7 +3396,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       return request<{ ok: true }>(`/v1/car/orders/${orderId}/apply`, { method: "POST", body: JSON.stringify({ bidAmount }) });
     },
     async carBookingInfo(orderId: string) {
-      return request<{ car: true; scheduledFor: string | null; categoryName?: string; vehicleKind?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; ownerName?: string; driverName?: string }>(`/v1/car/bookings/${orderId}/info`);
+      return request<{ car: true; scheduledFor: string | null; categoryName?: string; vehicleKind?: string | null; cargoDescription?: string | null; hireHours?: number; eventNote?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; ownerName?: string; driverName?: string }>(`/v1/car/bookings/${orderId}/info`);
     },
     async carRematch(orderId: string) {
       return request<{ ok: true }>(`/v1/car/bookings/${orderId}/rematch`, { method: "POST" });
@@ -3375,8 +3407,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         : { fromLat: String(q.fromLat), fromLng: String(q.fromLng), toLat: String(q.toLat), toLng: String(q.toLng), ...(q.date ? { date: q.date } : {}) });
       return request<{ trips: CarpoolTrip[]; maxSeatsPerBooking: number }>(`/v1/car/carpool/trips?${params}`);
     },
-    async carpoolBook(tripId: string, seats: number) {
-      return request<{ order: OrderRow }>(`/v1/car/carpool/trips/${tripId}/seats`, { method: "POST", body: JSON.stringify({ seats }) });
+    async carpoolBook(tripId: string, seats: number, nearLabel?: string, expectedSeatPrice?: number) {
+      return request<{ order: OrderRow }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/seats`, { method: "POST", body: JSON.stringify({ seats, nearLabel, expectedSeatPrice }) });
+    },
+    async carpoolMySeats(orderId?: string) {
+      return request<{ holds: CarpoolSeatHold[] }>(`/v1/car/carpool/my-seats${orderId ? `?orderId=${encodeURIComponent(orderId)}` : ""}`);
     },
     async carpoolPublish(input: CarpoolPublishInput) {
       return request<{ ids: string[] }>("/v1/car/carpool/trips", { method: "POST", body: JSON.stringify(input) });
@@ -4207,6 +4242,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     ...talentAdminMethods(request),
     ...educationMethods(request),
     ...learningCreatorMethods(request),
+    ...learnStudioMethods(request, root),
     ...videoAdsMethods(request),
     ...channelsMethods(request),
     /** A job photo as a Blob (private: the request carries the sign-in header, so it can't be a plain image URL). */

@@ -34,7 +34,6 @@ import {
   Building2,
   BedDouble,
   Warehouse,
-  KeyRound,
   Home,
   ListChecks,
   Megaphone,
@@ -74,15 +73,16 @@ import { CartDrawer } from "./CartDrawer";
 import { useCart } from "../lib/cart";
 import { filterByModule, useModules } from "../lib/modules";
 import { SPOTLIGHT_FILTERS, setSpotlightFilter, useSpotlightFilter, type SpotlightFilter } from "../lib/spotlight-filter";
-import { CLARION_SECTIONS, clarionSectionForPath } from "../lib/clarion-nav";
+import { clarionSectionForPath } from "../lib/clarion-nav";
 import { SPACE_PAGES, selectedMenuScroll } from "../lib/nav-layout";
 import { useOrderNavContext } from "../lib/order-nav-context";
 import { useFoodVenueNavType } from "../lib/food-venue-nav-context";
 import { NavAction } from "./NavAction";
-import { goBackOr, markInAppBack, resetInAppNavigation, useNavBack, useNavPrimaryAction } from "../lib/nav-primary-action";
+import { markInAppBack, resetInAppNavigation, useNavBack, useNavPrimaryAction } from "../lib/nav-primary-action";
+import { goUpFromModule, writeModuleTrail } from "../lib/nav-up";
 
-type MenuGroup = "original" | "ride" | "shopping" | "food" | "hive" | "learn" | "spotlight" | "spaces" | "clarion" | "wallet";
-type MenuItem = { id: string; label: string; /** The Services module that shows or hides this button. */ module?: string; /** A second name that swaps with `label`. */ alt?: { label: string; seconds: number }; icon: LucideIcon; href?: string; group?: Exclude<MenuGroup, "original" | "spotlight" | "wallet">; disabled?: boolean; /** Its module is off and Admin chose to grey it out: the button stays, inactive. */ offline?: boolean; /** A Spotlight filter this button switches on. */ spotlight?: SpotlightFilter };
+type MenuGroup = "original" | "ride" | "shopping" | "food" | "hive" | "learn" | "spotlight" | "spaces" | "clarion" | "studio" | "wallet";
+type MenuItem = { id: string; label: string; /** The Services module that shows or hides this button. */ module?: string; /** A second name that swaps with `label`. */ alt?: { label: string; seconds: number }; icon: LucideIcon; href?: string; group?: Exclude<MenuGroup, "original" | "spotlight" | "studio" | "wallet">; disabled?: boolean; /** Its module is off and Admin chose to grey it out: the button stays, inactive. */ offline?: boolean; /** A Spotlight filter this button switches on. */ spotlight?: SpotlightFilter };
 
 // Service clusters open their home page and contextual submenu.
 // The names come from the admin's home menu setting; these are the buttons' icons and where they lead.
@@ -91,6 +91,7 @@ const originalMenu = (menu: HomeMenuSettings): MenuItem[] => [
   { id: "shopping", label: menu.clusters.shopping.label, icon: ShoppingBag, group: "shopping", module: "buy" },
   { id: "food", label: menu.clusters.food.label, icon: UtensilsCrossed, group: "food", module: "buy.food" },
   { id: "clarion", label: "Clarion", icon: Megaphone, group: "clarion" },
+  { id: "studio", label: "Studio", icon: Clapperboard, href: "/studio" },
   { id: "learn", label: menu.clusters.learn.label, icon: BookOpen, group: "learn", module: "learn" },
   { id: "hive", label: menu.clusters.hive.label, module: "hive", icon: BriefcaseBusiness, group: "hive" },
   ...(menu.navigation.spacesEnabled ? [{ id: "spaces", label: menu.navigation.spacesLabel, icon: Building2, group: "spaces" as const }] : []),
@@ -143,7 +144,7 @@ const staticSubmenuItems: Record<"shopping" | "food", MenuItem[]> = {
 /** Spotlight's row: the feed's filters, in place of the Home menu while the person is in Spotlight. */
 const SPOTLIGHT_ICON: Record<SpotlightFilter, LucideIcon> = { foryou: Flame, following: Heart, creators: Clapperboard, market: Store, learn: GraduationCap, other: Compass };
 const spotlightItems = (menu: HomeMenuSettings): MenuItem[] => SPOTLIGHT_FILTERS.map((f) => ({ id: `sp-${f.id}`, label: f.id === "foryou" ? menu.navigation.exploreLabel : f.label, icon: SPOTLIGHT_ICON[f.id], href: "/spotlight", spotlight: f.id }));
-const SPACE_ICONS = [BedDouble, Home, Building2, Warehouse, KeyRound];
+const SPACE_ICONS = [BedDouble, Home, Building2, Warehouse];
 const spaceItems: MenuItem[] = SPACE_PAGES.map((p, i) => ({ id: p.id, label: p.label, icon: SPACE_ICONS[i], href: `/spaces/${p.id}` }));
 
 /** Learn's row. Levels (Sprouts, Basics, Academy, Campus, Skills) are chosen on Discover. */
@@ -168,6 +169,7 @@ function learnItemForPath(pathname: string): string | null {
 function groupForPath(pathname: string): MenuGroup {
   if (pathname === "/wallet" || pathname.startsWith("/wallet/")) return "wallet";
   if (pathname === "/clarion" || pathname.startsWith("/clarion/")) return "clarion";
+  if (pathname === "/studio" || pathname.startsWith("/studio/")) return "studio";
   if (pathname === "/spaces" || pathname.startsWith("/spaces/")) return "spaces";
   if (["/food", "/restaurants", "/kitchens", "/streetfood", "/juices", "/bakeries"].some((path) => pathname === path || pathname.startsWith(`${path}/`))) return "food";
   if (pathname === "/ride" || pathname === "/rent" || pathname === "/carpool" || pathname.startsWith("/ride/") || pathname === "/move") return "ride";
@@ -182,6 +184,7 @@ function groupForPath(pathname: string): MenuGroup {
 
 function itemForPath(pathname: string): string | null {
     if (groupForPath(pathname) === "clarion") return clarionSectionForPath(pathname);
+    if (groupForPath(pathname) === "studio") return "studio";
     if (pathname.startsWith("/spaces/")) return pathname.split("/")[2] ?? null;
     else if (pathname === "/restaurants" || pathname.startsWith("/restaurants/")) return "restaurant";
     else if (pathname === "/kitchens" || pathname.startsWith("/kitchens/")) return "kitchen";
@@ -257,10 +260,14 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
   const walletTab = useSyncExternalStore(subscribeWalletTab, getWalletTab, () => "central" as WalletTab);
   // Flow-owned Back handles registered steps. Other Back taps return one
   // browser-history entry, with Home as the fallback when there is no history.
+  // Screens that don't own a step Back go up the module hierarchy: a screen
+  // inside a module returns to that module's home; a module home returns to
+  // the module visited before it, or to Home.
+  const orderGroup = resolvedOrder?.group ?? null;
   const backAction = navBack ?? (menuGroup !== "original" && menuGroup !== "spotlight" || rightMode !== "links" || onWallet
-    ? () => goBackOr(router, "/")
+    ? () => goUpFromModule(router, pathname, orderGroup)
     : null);
-  const backLongPress = useLongPress(() => { resetInAppNavigation("/"); router.push("/"); });
+  const backLongPress = useLongPress(() => { resetInAppNavigation("/"); writeModuleTrail([]); router.push("/"); });
   const onHomeScreen = pathname === "/" && menuGroup === "original";
 
   const moduleOn = useModules();
@@ -270,7 +277,11 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
     : menuGroup === "ride" ? rideItems(special, taxipress.enabled)
     : menuGroup === "hive" ? hiveItems(homeMenu, hireAvailability)
     : menuGroup === "learn" ? learnItems
-    : menuGroup === "clarion" ? [...CLARION_SECTIONS]
+    // Clarion sections live in the page tabs; each Clarion screen registers its own CTA here.
+    : menuGroup === "clarion" ? []
+    // Studio sections live in its page tabs and each Studio screen registers "Create a post" here;
+    // a screen without that action (the composer) keeps the module strip with Studio selected.
+    : menuGroup === "studio" ? originalMenu(homeMenu)
     : menuGroup === "spotlight" ? spotlightItems(homeMenu)
     : menuGroup === "spaces" ? (homeMenu.navigation.spacesEnabled ? spaceItems : [])
     : menuGroup === "wallet" ? []
@@ -454,7 +465,7 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
             )
               : rightMode === "cart" ? <NavAction action={{ tone: "cart", label: "Cart", sublabel: `${cartCount} item${cartCount === 1 ? "" : "s"}`, detail: `UGX ${cartTotal.toLocaleString()}`, count: cartCount, onClick: () => setCartOpen(true) }} />
               : <div key="nav-links" className="customer-nav-menu-track customer-nav-swap" style={{ "--nav-count": Math.max(1, menuItems.length) } as CSSProperties}>
-                <ul ref={menuRef} key={menuGroup} className="customer-nav-items" aria-label={menuGroup === "original" ? "Main menu" : `${menuGroup === "spotlight" ? "Stream" : menuGroup === "hive" ? "Work" : menuGroup === "clarion" ? "Clarion" : menuGroup} menu`}>
+                <ul ref={menuRef} key={menuGroup} className="customer-nav-items" aria-label={menuGroup === "original" ? "Main menu" : `${menuGroup === "spotlight" ? "Stream" : menuGroup === "hive" ? "Work" : menuGroup === "clarion" ? "Clarion" : menuGroup === "studio" ? "Studio" : menuGroup} menu`}>
                   {menuItems.map((item) => {
                     const Icon = item.icon;
                     const active = item.id === selectedKey;

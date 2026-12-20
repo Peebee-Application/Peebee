@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@peebee/shared/date-time-picker";
 import { Select } from "@peebee/shared/select";
 
 import { CAR_MODEL_CATALOG, getCarBodyType, getCarDefaults, isVipRate, type CarCategory, type OwnerDeals } from "@peebee/shared";
@@ -457,7 +458,7 @@ export default function VehiclesPage() {
         </div>
         {serviceClass === "comfort" && <label className="flex items-center gap-2 text-lg text-ink"><input type="checkbox" checked={acceptsConvenient} onChange={(e) => setAcceptsConvenient(e.target.checked)} />Also accept Convenient fares when no Comfort ride is available</label>}
         <Select sizing="stretch" required value={seatCapacity} onValueChange={setSeatCapacity} className={field} aria-label="Total seat capacity"><option value="">Choose total seats…</option>{Array.from({ length: 50 }, (_, i) => i + 1).map((n) => <option key={n} value={String(n)}>{n} seats</option>)}</Select>
-        <label className="block space-y-1 text-base font-semibold text-ink-500">Most recent service date<input required type="date" max={new Date().toISOString().slice(0, 10)} value={lastServiceDate} onChange={(e) => setLastServiceDate(e.target.value)} className={field} /></label>
+        <label className="block space-y-1 text-base font-semibold text-ink-500">Most recent service date<DatePicker required max={new Date().toISOString().slice(0, 10)} value={lastServiceDate} onValueChange={(__val) => setLastServiceDate(__val)} className={field} /></label>
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-lg text-ink-500">{["Air conditioning", "Bluetooth", "USB charging", "Child seat", "Automatic", "4WD"].map((feature) => <label key={feature} className="flex items-center gap-1.5"><input type="checkbox" checked={features.includes(feature)} onChange={(e) => setFeatures((prev) => e.target.checked ? [...prev, feature] : prev.filter((x) => x !== feature))} />{feature}</label>)}</div>
 
         <div className="flex gap-2"><button type="button" onClick={() => setStep(1)} className="min-h-16 rounded-full bg-gold/15 px-6 text-xl font-bold text-ink">Back</button><button type="button" disabled={!step2Ok} onClick={() => setStep(3)} className="min-h-16 flex-1 rounded-full bg-gold text-xl font-extrabold text-ink-gold disabled:opacity-50">Next</button></div>

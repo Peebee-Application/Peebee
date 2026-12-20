@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { DEFAULT_ROUNDING_RULE, setRoundingRule } from "@peebee/shared";
 import { arrivalLabel, bodaFare, predictUsual, rideProgress, toLocalInput, whenChoices, whenLabel, withinSchedule } from "./ride-home";
 
 const at = (y: number, m: number, d: number, h: number, min = 0) => new Date(y, m - 1, d, h, min);
@@ -39,10 +40,21 @@ test("usual destination by time of day", () => {
 });
 
 test("fares, arrival and progress", () => {
-  assert.equal(bodaFare(4.2, 1000, 3000), 4000);
+  assert.equal(bodaFare(4.2, 1000, 3000), 4500);
   assert.equal(bodaFare(1, 1000, 3000), 3000);
   assert.equal(bodaFare(null, 1000, 3000), null);
   assert.equal(arrivalLabel(12, null, at(2026, 10, 16, 18, 40)), "18:52");
   assert.equal(arrivalLabel(null, null), null);
   assert.ok(rideProgress("Deliver") > rideProgress("Match"));
+});
+
+test("Boda respects the admin threshold, minimum and rounding-off rule", () => {
+  try {
+    assert.equal(bodaFare(4.1, 1000, 3000), 4000);
+    assert.equal(bodaFare(4.101, 1000, 3000), 4500);
+    assert.equal(bodaFare(1, 1000, 3100), 3500);
+    setRoundingRule({ enabled: false });
+    assert.equal(bodaFare(4.2, 1000, 3000), 4200);
+    assert.equal(bodaFare(1, 1000, 3100), 3100);
+  } finally { setRoundingRule(DEFAULT_ROUNDING_RULE); }
 });
