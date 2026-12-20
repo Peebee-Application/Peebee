@@ -5,10 +5,14 @@ import { useEffect, useRef, useState } from "react";
 export type FoundPlace = { label: string; lat: number; lng: number };
 
 /** A search box that finds Ugandan places (OpenStreetMap) and reports the chosen one. */
-export function PlaceSearch({ label, value, onPick }: { label: string; value: FoundPlace | null; onPick: (p: FoundPlace | null) => void }) {
+export function PlaceSearch({ label, value, onPick, lookup }: {
+  label: string; value: FoundPlace | null; onPick: (p: FoundPlace | null) => void;
+  lookup?: (query: string) => FoundPlace[];
+}) {
   const [query, setQuery] = useState(value?.label ?? "");
   const [results, setResults] = useState<FoundPlace[]>([]);
   const [open, setOpen] = useState(false);
+  const [searched, setSearched] = useState(false);
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -16,18 +20,24 @@ export function PlaceSearch({ label, value, onPick }: { label: string; value: Fo
       setResults([]);
       return;
     }
+    if (lookup) {
+      setResults(lookup(query));
+      setSearched(true);
+      return;
+    }
+    let active = true;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(async () => {
       try {
         const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=ug&q=${encodeURIComponent(query)}`);
         const rows = (await res.json()) as Array<{ display_name: string; lat: string; lon: string }>;
-        setResults(rows.map((r) => ({ label: r.display_name.split(",").slice(0, 3).join(",").trim(), lat: Number(r.lat), lng: Number(r.lon) })));
+        if (active) setResults(rows.map((r) => ({ label: r.display_name.split(",").slice(0, 3).join(",").trim(), lat: Number(r.lat), lng: Number(r.lon) })));
       } catch {
-        setResults([]);
+        if (active) setResults([]);
       }
     }, 400);
-    return () => window.clearTimeout(timer.current);
-  }, [open, query]);
+    return () => { active = false; window.clearTimeout(timer.current); };
+  }, [open, query, lookup]);
 
   return (
     <div className="relative space-y-1">
@@ -36,6 +46,8 @@ export function PlaceSearch({ label, value, onPick }: { label: string; value: Fo
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
+          setSearched(false);
+          setResults([]);
           setOpen(true);
           if (value) onPick(null);
         }}
@@ -61,6 +73,7 @@ export function PlaceSearch({ label, value, onPick }: { label: string; value: Fo
           ))}
         </ul>
       )}
+      {lookup && open && searched && query.trim().length >= 3 && results.length === 0 && <p role="status" className="text-xs text-ink-500">No matching practice places.</p>}
       {value && <p className="text-xs text-green">Selected ✓</p>}
     </div>
   );

@@ -7,7 +7,7 @@ import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
-import { completeRental } from "./selfdrive.js";
+import { completeRental, rentalSettlementPending } from "./selfdrive.js";
 import { getCarSettings } from "../lib/settings.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { documentKinds, vehiclePhotoIds } from "./routes.js";
@@ -309,14 +309,15 @@ carAdminRoutes.post("/admin/car/renters/:userId/kyc/review", requirePermission("
 carAdminRoutes.get("/admin/car/rentals", requirePermission("car.view"), async (c) => {
   if (!(await hasTable("rentals"))) return c.json({ rentals: [] });
   const status = c.req.query("status");
+  const hasDepositStatus = await hasColumn("rentals", "deposit_status");
   const res = await db.execute({
-    sql: `SELECT r.id, r.status, r.rent_amount, r.deposit_amount, r.damage_claim, r.damage_final, r.starts_at, r.ends_at, v.plate,
+    sql: `SELECT r.id, r.status, r.rent_amount, r.deposit_amount, r.damage_claim, r.damage_final, r.starts_at, r.ends_at, v.plate, r.settled_at, ${hasDepositStatus ? "r.deposit_status" : "NULL AS deposit_status"},
                  o.name AS owner_name, u.name AS renter_name
           FROM rentals r JOIN vehicles v ON v.id = r.vehicle_id JOIN users o ON o.id = r.owner_id JOIN users u ON u.id = r.renter_id
           ${status ? "WHERE r.status = ?" : ""} ORDER BY r.created_at DESC LIMIT 100`,
     args: status ? [status] : [],
   });
-  return c.json({ rentals: res.rows });
+  return c.json({ rentals: res.rows.map(({ settled_at, deposit_status, ...r }) => ({ ...r, settlement_pending: rentalSettlementPending({ ...r, settled_at, deposit_status }) })) });
 });
 
 /** An admin rules on a damage claim: how much of the deposit the owner keeps (0 up to the claim). */

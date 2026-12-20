@@ -7,6 +7,7 @@ import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { resetWorkSchemaCache } from "./service.js";
+import { jobView } from "./jobs.js";
 import {
   cancelOpenLaundryLegs,
   confirmLaundryPickupHandover,
@@ -208,4 +209,17 @@ test("cancelling a laundry job closes open rider legs", async () => {
   await cancelOpenLaundryLegs("job1", "cust");
   const row = (await client.execute({ sql: "SELECT stage FROM orders WHERE id = ?", args: [id] })).rows[0];
   assert.equal(row.stage, "Cancelled");
+});
+
+test("the Laundry customer sees a distinct return address; the laundry provider does not", async () => {
+  const { client } = await setup();
+  await client.execute("UPDATE laundry_orders SET return_address='Work in Nakasero', return_area='Nakasero' WHERE job_id='job1'");
+  const job = (await client.execute("SELECT * FROM work_jobs WHERE id='job1'")).rows[0];
+  const customer = await jobView(job, "customer");
+  const provider = await jobView(job, "provider", { providerId: "wp1" });
+  assert.equal(customer.address, "Home in Ntinda");
+  assert.equal(customer.laundry?.returnAddress, "Work in Nakasero");
+  assert.equal(provider.address, "Picked up and delivered by a Peebee rider");
+  assert.equal(provider.laundry?.returnAddress, null);
+  assert.equal(provider.laundry?.returnArea, null);
 });

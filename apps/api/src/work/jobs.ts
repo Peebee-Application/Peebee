@@ -345,7 +345,7 @@ function redactFixDetails(details: unknown): string {
 }
 
 export type JobViewOptions = {
-  /** The viewing provider's id, so Fix address/pin are revealed only to the picked provider. */
+  /** The viewing provider's id, so private job locations are revealed only to the assigned provider. */
   providerId?: string;
   /** The viewing provider's coordinates, used to compute approximate distanceKm without exposing the customer's exact pin. */
   providerCoords?: { lat: number; lng: number } | null;
@@ -353,12 +353,14 @@ export type JobViewOptions = {
 
 export async function jobView(job: Row, viewer: "customer" | "provider" | "admin", opts?: JobViewOptions) {
   const provider = await getProvider(job.provider_id);
+  const cleanCandidate = viewer === "provider" && job.service_type === "clean" &&
+    (!job.provider_id || job.status === "open" || String(job.provider_id) !== opts?.providerId);
   const worker = job.worker_id
     ? ((await db.execute({ sql: "SELECT name FROM users WHERE id = ?", args: [job.worker_id] })).rows[0] as Row | undefined)
     : undefined;
   // A provider learns who the customer is only once the job is theirs.
   const customer =
-    viewer === "provider" && job.provider_id && job.status !== "open" && (!opts?.providerId || String(job.provider_id) === opts.providerId)
+    viewer === "provider" && !cleanCandidate && job.provider_id && job.status !== "open" && (!opts?.providerId || String(job.provider_id) === opts.providerId)
       ? ((await db.execute({ sql: "SELECT name, phone FROM users WHERE id = ?", args: [job.customer_id] })).rows[0] as Row | undefined)
       : undefined;
   // When the provider marked themselves as arrived (only meaningful while they are on the job).
@@ -455,7 +457,9 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
   }
   const distanceKm =
     viewer === "provider" && opts?.providerCoords && job.lat != null && job.lng != null
-      ? Math.round(haversineKm(opts.providerCoords.lat, opts.providerCoords.lng, Number(job.lat), Number(job.lng)) * 10) / 10
+      ? (cleanCandidate
+        ? Math.ceil(haversineKm(opts.providerCoords.lat, opts.providerCoords.lng, Number(job.lat), Number(job.lng)))
+        : Math.round(haversineKm(opts.providerCoords.lat, opts.providerCoords.lng, Number(job.lat), Number(job.lng)) * 10) / 10)
       : null;
   const boostTier = activeBoostTier(job);
   return {
@@ -466,11 +470,11 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
     pricingMode: job.pricing_mode,
     matchingMode: job.matching_mode,
     quantity: Number(job.quantity),
-    details: unpickedFixProvider ? redactFixDetails(job.details) : job.details,
-    address: laundryProviderView ? "Picked up and delivered by a Peebee rider" : unpickedFixProvider ? "" : job.address,
-    area: job.area ?? null,
-    lat: laundryProviderView || unpickedFixProvider ? null : job.lat ?? null,
-    lng: laundryProviderView || unpickedFixProvider ? null : job.lng ?? null,
+    details: cleanCandidate ? "" : unpickedFixProvider ? redactFixDetails(job.details) : job.details,
+    address: laundryProviderView ? "Picked up and delivered by a Peebee rider" : unpickedFixProvider || cleanCandidate ? "" : job.address,
+    area: cleanCandidate ? null : job.area ?? null,
+    lat: laundryProviderView || unpickedFixProvider || cleanCandidate ? null : job.lat ?? null,
+    lng: laundryProviderView || unpickedFixProvider || cleanCandidate ? null : job.lng ?? null,
     distanceKm,
     scheduledFor: job.scheduled_for ?? null,
     unitPriceUgx: Number(job.unit_price_ugx),
@@ -506,8 +510,8 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
     completionReport: parseCompletionReport(job.completion_report),
     revisions,
     laundry: laundryDetail ? {
-      returnAddress: laundryDetail.return_address != null && String(laundryDetail.return_address).trim() ? String(laundryDetail.return_address) : null,
-      returnArea: laundryDetail.return_area ?? null,
+      returnAddress: !laundryProviderView && laundryDetail.return_address != null && String(laundryDetail.return_address).trim() ? String(laundryDetail.return_address) : null,
+      returnArea: laundryProviderView ? null : laundryDetail.return_area ?? null,
       pickupRiderPaidUgx: Number(laundryDetail.pickup_rider_paid_ugx ?? 0),
       deliveryRiderPaidUgx: Number(laundryDetail.delivery_rider_paid_ugx ?? 0),
       riderFeeUgx: Number(laundryDetail.rider_fee_ugx ?? 0),

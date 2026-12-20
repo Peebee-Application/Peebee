@@ -24,7 +24,7 @@ import { Crossfade, PushLink, SnapDots, useBuyHomeChrome, useFadeImages, useHero
 import { formatDistanceKm, haversineKm, useCustomerLocation } from "../../lib/location";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { productPricing, type MarketVariant } from "../../lib/product-pricing";
-import { addSpotlightItemToCart } from "../../lib/spotlight-cart";
+import { addFeaturedBuyOffer } from "../../lib/spotlight-cart";
 import { useVoiceNoteMaxSeconds } from "../../lib/useVoiceNoteMaxSeconds";
 import { ShoppingExtras } from "../shopping/ShoppingExtras";
 import { ProductFlipCard } from "./ProductFlipCard";
@@ -214,6 +214,7 @@ function useSpotlightPull(blocked: boolean) {
 }
 
 export function BuyHome() {
+  const router = useRouter();
   const { lat, lng } = useCustomerLocation();
   const { user } = useAuth();
   const maxVoiceSeconds = useVoiceNoteMaxSeconds();
@@ -771,7 +772,12 @@ export function BuyHome() {
 
       {!loaded && <div className="buy-skel" aria-hidden="true"><i /><i /></div>}
       {slides.length > 0 ? (
-        <HeroCarousel key={slides.map((s) => s.id).join("|")} slides={slides} imageFor={spotImg} onAdd={(sp) => (sp.product ? addSpotlightItemToCart({ ...sp, product: sp.product }, (id) => api.getMarketplaceProduct(id)).then((line) => { cartPush.reveal(`${line.productId}:${line.variantId || "default"}`); return line; }) : Promise.resolve())} />
+        <HeroCarousel key={slides.map((s) => s.id).join("|")} slides={slides} imageFor={spotImg} onAdd={async (sp) => {
+          if (!sp.product) return;
+          const line = await addFeaturedBuyOffer({ ...sp, product: sp.product }, (id) => api.getMarketplaceProduct(id));
+          if (line) cartPush.reveal(`${line.productId}:${line.variantId || "default"}`);
+          else router.push(`/product/${encodeURIComponent(sp.product.id)}`);
+        }} />
       ) : loaded ? (
         <section className="buy-hero buy-hero--empty" aria-label="Featured from nearby shops">
           <Store className="h-6 w-6 buy-gold" aria-hidden />

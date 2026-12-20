@@ -1,3 +1,4 @@
+import { taxipressPassengerFare } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import type { LineEntry } from "./queue.js";
@@ -58,8 +59,7 @@ export function priceBooking(input: Pick<BookingDetailsInput, "adults" | "childr
   const minimum = Math.max(0, input.children - settings.maxLapChildren);
   const childSeats = input.childSeats ?? minimum;
   const seats = input.adults + childSeats;
-  const childFare = Math.round((farePerSeat * settings.childSeatFarePercent) / 100);
-  const fareAmount = farePerSeat * input.adults + childFare * childSeats;
+  const fareAmount = taxipressPassengerFare(farePerSeat, input.adults, childSeats, settings.childSeatFarePercent);
   let luggageAmount = 0;
   if (settings.luggageEnabled) {
     for (const type of offeredLuggageTypes(settings)) {

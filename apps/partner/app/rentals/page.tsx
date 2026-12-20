@@ -132,7 +132,7 @@ export default function RentalsPage() {
               <p className="text-lg text-ink">{r.renter_name} · <span className="capitalize text-ink-500">{r.status}</span></p>
               <p className="text-base text-ink-500">{when(r.starts_at)} → {when(r.ends_at)}</p>
             </div>
-            {r.deposit_status && (
+            {r.deposit_status && !r.settlement_pending && (
               <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-sm font-bold ${
                 r.deposit_status === "held"
                   ? "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
@@ -145,7 +145,8 @@ export default function RentalsPage() {
             )}
           </div>
           {r.status === "active" && r.handed_over_at && <p className="text-base font-semibold text-ink">Timer: {Math.max(0, Math.floor((now - new Date(r.handed_over_at).getTime()) / 3_600_000))} hours elapsed since handover {when(r.handed_over_at)}. Due {when(r.ends_at)}; configured grace, then {ugx(r.hourly_price ?? 0)} per started extra hour.</p>}
-          <p className="text-base text-ink-500">Rent {ugx(r.rent_amount)} · deposit {ugx(r.deposit_amount)} · licence {r.licence_number} (to {r.licence_expiry})</p>
+          <p className="text-base text-ink-500">Rent {ugx(r.rent_amount)} · deposit {ugx(r.deposit_amount)}{r.licence_number ? ` · Licence ending ${r.licence_number.slice(-2)} (to ${r.licence_expiry})` : ""}</p>
+          {r.settlement_pending && <p className="text-base font-semibold text-ink">Settlement pending. Contact Peebee with rental reference {r.id} if it doesn’t update.</p>}
           {r.status === "requested" && (
             <div className="flex gap-2">
               <button type="button" onClick={() => act(() => api.decideRental(r.id, true))} className="min-h-14 flex-1 rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">Approve</button>
@@ -179,7 +180,7 @@ export default function RentalsPage() {
             </div>
           )}
           {r.status === "disputed" && <p className="text-base text-ink-500">Peebee is reviewing your damage claim of {ugx(r.damage_claim)}.</p>}
-          {r.status === "completed" && <p className="text-base font-semibold text-ink">You received {ugx(r.owner_amount)}{Number(r.overtime_amount ?? 0) > 0 ? `, including ${ugx(Number(r.overtime_amount))} overtime` : ""}</p>}
+          {!r.settlement_pending && r.status === "completed" && <p className="text-base font-semibold text-ink">You received {ugx(r.owner_amount)}{Number(r.overtime_amount ?? 0) > 0 ? `, including ${ugx(Number(r.overtime_amount))} overtime` : ""}</p>}
         </section>
       ))}
 

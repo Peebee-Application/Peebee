@@ -1,6 +1,6 @@
 import { patchSchema } from "../lib/patch-schema.js";
 import { Hono, type Context } from "hono";
-import { roundFare } from "@peebee/shared";
+import { engineFare } from "../costing/fares.js";
 import { getDeliverySettings } from "../lib/settings.js";
 import { roadKm } from "../lib/road-distance.js";
 import { z } from "zod";
@@ -28,6 +28,7 @@ import {
   stationDisplayName,
   collectFromMatatu,
   planRelay,
+  parcelPlanKey,
   receiveAtMatatu,
   relayReady,
   relayStationsReady,
@@ -86,11 +87,18 @@ export async function customerRelayQuote(c: Context) {
     { tripKm: bodaKm },
   );
   const { lastMileChoice, directMaxHours } = await getRelaySettings();
+  const choiceAtOrder = lastMileChoice === "order";
+  const directFare = await engineFare({
+    service: "parcel", distanceKm: bodaKm,
+    rates: { ratePerKm: deliveryRatePerKm, minimumFare: minimumDeliveryFee },
+    pickup: { lat: d.pickupLat, lng: d.pickupLng }, dropoff: { lat: d.destinationLat, lng: d.destinationLng },
+  });
   return c.json({
     /** "Direct" (one boda all the way) is promised in under this many hours (admin setting). */
     directMaxHours,
-    boda: { distanceKm: Math.round(bodaKm * 10) / 10, fee: roundFare(bodaKm * deliveryRatePerKm, minimumDeliveryFee) },
+    boda: { distanceKm: Math.round(bodaKm * 10) / 10, fee: directFare.total },
     relay: plan && {
+      planKey: await parcelPlanKey(plan, choiceAtOrder),
       routeName: plan.routeName,
       direction: plan.direction,
       routeCode: plan.routeCode,
@@ -99,7 +107,7 @@ export async function customerRelayQuote(c: Context) {
       // Petrol-station drop: where it's left, what collecting there costs, and whether the customer chooses now.
       station: plan.station ? { name: plan.station.name, address: plan.station.address } : null,
       collectTotal: plan.collectTotal ?? null,
-      choiceAtOrder: plan.dropMode === "station" && lastMileChoice === "order",
+      choiceAtOrder: plan.dropMode === "station" && choiceAtOrder,
       // Stages near the customer where they can meet the matatu instead (admin setting).
       meetStages: (plan.meetStages ?? []).map((stage) => ({ id: stage.id, name: stage.name, distanceKm: stage.distanceKm, isStation: !!stage.outletId })),
       legs: plan.legs.map((leg) => ({ leg: leg.leg, kind: leg.kind, fromName: leg.fromName, toName: leg.toName, distanceKm: leg.distanceKm, fee: leg.fee })),

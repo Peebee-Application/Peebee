@@ -1,14 +1,21 @@
 "use client";
 
-import { TAXIPRESS_LUGGAGE_LABELS, taxipressTown, type TaxipressAssistance, type TaxipressLanguage, type TaxipressLuggageType, type TaxipressQueueView } from "@peebee/shared";
+import { isPracticeMode, isServerPractice, TAXIPRESS_LUGGAGE_LABELS, taxipressPassengerFare, taxipressTown, type TaxipressAssistance, type TaxipressLanguage, type TaxipressLuggageType, type TaxipressQueueView } from "@peebee/shared";
 import { Accessibility, ArrowRight, Armchair, Ban, Box, Briefcase, Bus, Gem, Infinity, HandHelping, Luggage, Minus, Package, Plus, ShoppingBag, X } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, errorMessage } from "../../../../../../lib/api";
+import { isCustomerUiPractice } from "../../../../../../lib/practice/mode";
 import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../../../../lib/nav-primary-action";
 import { taxipressOptions, useTaxipress } from "../../../../../../lib/taxipress";
 import { clearDraft, clock, emptyDraft, readDraft, saveDraft, seatsFor, setPayReturn, ugx, type TaxipressDraft } from "../../../../../../lib/taxipress-draft";
+
+const practicePaysImmediately = () => isCustomerUiPractice() || (!isServerPractice() && isPracticeMode());
+function subscribePracticeChange(listener: () => void) {
+  window.addEventListener("storage", listener);
+  return () => window.removeEventListener("storage", listener);
+}
 
 const LUGGAGE_ICON: Record<TaxipressLuggageType, typeof Luggage> = { personal: Briefcase, standard: Luggage, large: Box, excess: Package, fragile: Gem, commercial: ShoppingBag };
 const ASSISTANCE: Array<{ id: TaxipressAssistance; label: string; icon: typeof Ban }> = [
@@ -23,6 +30,7 @@ export default function OptionsPage() {
   const { routeId, queueId } = useParams<{ routeId: string; queueId: string }>();
   const router = useRouter();
   const taxipress = useTaxipress();
+  const practice = useSyncExternalStore(subscribePracticeChange, practicePaysImmediately, () => false);
   const [queue, setQueue] = useState<TaxipressQueueView | null>(null);
   const [draft, setDraftState] = useState<TaxipressDraft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,7 +53,7 @@ export default function OptionsPage() {
   const fare = route?.farePerSeat ?? 0;
   const childSeats = details ? Math.max(0, d.children - maxLap) : 0;
   const seats = details ? seatsFor(d.adults, d.children, maxLap) : d.adults;
-  const ride = Math.round(fare * d.adults + fare * childSeats * (taxipress.childSeatFarePercent ?? 100) / 100);
+  const ride = taxipressPassengerFare(fare, d.adults, childSeats, taxipress.childSeatFarePercent ?? 100);
   const opts = taxipressOptions(taxipress);
   const prices = opts.prices;
   const luggageOn = details && opts.luggage;
@@ -92,7 +100,7 @@ export default function OptionsPage() {
   useRegisterNavPrimaryAction(chosen ? {
     tone: "gold",
     icon: ArrowRight,
-    label: busy ? "Booking…" : "Payment",
+    label: busy ? "Booking…" : practice ? "Book with practice wallet" : "Payment",
     detail: ugx(total),
     busy,
     disabled: busy || !draft || !van,
@@ -100,7 +108,7 @@ export default function OptionsPage() {
   } : {
     tone: "gold",
     icon: X,
-    label: busy ? "Booking…" : "Skip to payment",
+    label: busy ? "Booking…" : practice ? "Book with practice wallet" : "Skip to payment",
     detail: ugx(ride),
     busy,
     disabled: busy || !draft || !van,
@@ -204,10 +212,11 @@ export default function OptionsPage() {
       {!luggageOn && !opts.assistance && !opts.language && !openOffered && (
         <section className="home-card space-y-1 border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 text-center" role="status">
           <h2 className="text-base font-bold text-ink">No extras to choose</h2>
-          <p className="text-sm text-ink-500">Luggage, assistance and language choices aren&apos;t offered right now. Tap Skip below to go to payment.</p>
+          <p className="text-sm text-ink-500">Luggage, assistance and language choices aren&apos;t offered right now. {practice ? "Use the practice wallet to try a booking." : "Tap Skip below to go to payment."}</p>
         </section>
       )}
 
+      {practice && <p role="status" className="text-sm text-ink-500">This demo pays immediately from your practice wallet. No real money is used, and there’s no separate payment screen.</p>}
       {error && <p role="alert" className="text-sm font-semibold text-[rgb(var(--color-red,200_40_40))]">{error}</p>}
     </main>
   );

@@ -85,8 +85,8 @@ export function RideSearch({ detail, label, icon: Icon, busy, error, canCancel,
 
   return <div className={`ride-search ${roboto.className}`}>
     <header className="ride-search-heading" aria-live="polite">
-      <h1>{offerCount > 0 ? `Choose your ${label}` : `Finding your ${label}`}</h1>
-      <p>{status}</p>
+      <h1>{label === "Ambulance" ? "Ambulance request received" : offerCount > 0 ? `Choose your ${label}` : `Finding your ${label}`}</h1>
+      <p>{label === "Ambulance" ? "No crew has accepted yet. An app request is not an emergency call." : status}</p>
     </header>
     <section className="ride-search-glass ride-search-status" aria-label="Search status" aria-live="polite">
       <span className="ride-search-signal"><Icon aria-hidden />{offerCount === 0 && <LoaderCircle className="ride-search-orbit motion-safe:animate-spin" aria-hidden />}</span>

@@ -1,9 +1,9 @@
 "use client";
 
-import { roundFare, type RelayQuote } from "@peebee/shared";
+import { ApiError, roundFare, type RelayQuote } from "@peebee/shared";
 import { Route } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "../Modal";
 import { useRegisterNavPrimaryAction, useRegisterNavBack, goBackOr } from "../../lib/nav-primary-action";
 import { PlaceFlow, type PlaceResult } from "../PlaceFlow";
@@ -30,6 +30,21 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
   const [minimumFee, setMinimumFee] = useState<number | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingParcel, setPendingParcel] = useState<string | null>(null);
+  const [noteOrderId, setNoteOrderId] = useState<string | null>(null);
+  const attempt = useRef<{ key: string; listId?: string; input?: string; orderKey?: string } | null>(null);
+  const submitting = useRef(false);
+
+  useEffect(() => {
+    let current = true;
+    void api.getActiveOrder().then(async ({ activeOrder }) => {
+      if (current && activeOrder?.type === "parcel" && !activeOrder.is_ride && ["Create", "Match", "Fund"].includes(activeOrder.stage)) {
+        const detail = await api.getOrder(activeOrder.id);
+        if (current && !detail.payments.some(p => p.type === "collection" && p.status === "successful")) setPendingParcel(activeOrder.id);
+      }
+    }).catch(() => {});
+    return () => { current = false; };
+  }, []);
 
   useEffect(() => {
     api
@@ -44,7 +59,7 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
   // The server prices the trip along the road: one boda all the way, and for
   // long parcels a boda -> matatu -> boda relay. Both totals are exactly what
   // the order will charge, so submit waits for the quote.
-  const quoteKey = p?.lat != null && p.lng != null && d?.lat != null && d.lng != null ? `${p.lat},${p.lng}|${d.lat},${d.lng}` : null;
+  const quoteKey = p?.lat != null && p.lng != null && d?.lat != null && d.lng != null ? JSON.stringify([p.lat, p.lng, p.area ?? p.address, d.lat, d.lng, d.area ?? d.address]) : null;
   const [relayQuote, setRelayQuote] = useState<{ key: string; relay: RelayQuote | null; boda: BodaQuote | null; directMaxHours?: number; failed?: boolean } | null>(null);
   const [quoteRetry, setQuoteRetry] = useState(0);
   useEffect(() => {
@@ -56,8 +71,8 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
         pickupLng: p.lng as number,
         destinationLat: d.lat as number,
         destinationLng: d.lng as number,
-        pickupName: p.area ?? undefined,
-        destinationName: d.area ?? undefined,
+        pickupName: placeFields(p).area ?? placeFields(p).address ?? undefined,
+        destinationName: placeFields(d).area ?? placeFields(d).address ?? undefined,
       })
       .then((res) => !cancelled && setRelayQuote({ key: quoteKey, relay: res.relay, boda: res.boda ?? null, directMaxHours: res.directMaxHours }))
       .catch(() => !cancelled && setRelayQuote({ key: quoteKey, relay: null, boda: null, failed: true }));
@@ -89,12 +104,13 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
   const fare = relayed ? relayFare : boda ? boda.fee : null;
 
   // "Next: payment" is the bottom nav's right capsule (intermediate step).
-  const navFare = quoteLoading ? null : fare ?? (estimatedTotal ? Number(estimatedTotal) : null);
+  const typedFare = Number(estimatedTotal);
+  const navFare = quoteLoading ? null : fare ?? (!quoteKey && Number.isSafeInteger(typedFare) && typedFare > 0 && minimumFee != null ? roundFare(typedFare, minimumFee) : null);
   useRegisterNavPrimaryAction(!choosing && route ? {
     tone: "step",
-    label: busy || quoteLoading ? "Please wait…" : "Payment",
+    label: busy || quoteLoading ? "Please wait…" : noteOrderId ? "Retry voice note" : "Payment",
     detail: navFare != null && Number.isFinite(navFare) && navFare > 0 ? `UGX ${navFare.toLocaleString("en-UG")}` : undefined,
-    disabled: busy || quoteLoading,
+    disabled: busy || quoteLoading || (!noteOrderId && navFare == null),
     busy,
     onClick: () => void submit(),
   } : null);
@@ -103,6 +119,7 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
 
   if (choosing || !route) {
     return (
+      <>
       <PlaceFlow
         concept="parcel"
         labels={{ destination: "Send to?", search: "Send to?" }}
@@ -111,47 +128,92 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
         onBack={() => (route ? setChoosing(false) : goBackOr(router, "/deliver"))}
         onDone={(r) => {
           setRoute(r);
+          setModeChoice(null);
+          setLastMile("door");
+          setMeetStageId(null);
           setChoosing(false);
         }}
       />
+      {pendingParcel && (
+        <div className="fixed inset-x-0 bottom-24 z-[81] mx-auto w-fit rounded-xl bg-surface-1 p-2 shadow-lg">
+          <button type="button" className="min-h-11 rounded-lg px-4 font-bold" onClick={() => openPayment(pendingParcel)}>Resume parcel payment</button>
+        </div>
+      )}
+      </>
     );
   }
 
+  function openPayment(orderId: string) {
+    onClose();
+    router.push(`/orders/${orderId}/pay`);
+  }
+
   async function submit() {
-    if (!route || quoteLoading) return;
+    if (!route || submitting.current || quoteLoading || (navFare == null && !noteOrderId)) return;
     const pf = placeFields(route.pickup);
     const df = placeFields(route.destination);
+    submitting.current = true;
     setBusy(true);
     setError(null);
     try {
-      const list = await api.createList({ title: description.trim() || "Parcel delivery" });
-      const { order } = await api.createOrder({
-        listId: list.listId,
-        type: "parcel",
-        pickupArea: pf.area,
-        pickupAddress: pf.address,
-        pickupLat: pf.lat,
-        pickupLng: pf.lng,
-        destinationArea: df.area,
-        destinationAddress: df.address,
-        destinationLat: df.lat,
-        destinationLng: df.lng,
-        paymentRail: "escrow",
-        ...(relay ? { deliveryMode: relayed ? ("relay" as const) : ("rider" as const) } : {}),
-        ...(!relayed
-          ? {}
-          : meeting
-            ? { relayLastMile: "meet" as const, relayMeetStageId: pickMeetStageId(meetStages, meetStageId) }
-            : { relayLastMile: stationChoice ? (lastMile === "meet" ? "door" : lastMile) : undefined }),
-        estimatedTotal: fare ?? (estimatedTotal ? roundFare(Number(estimatedTotal), minimumFee) : undefined),
-      });
-      if (voiceNote) {
-        api.uploadOrderVoiceNote(order.id, voiceNote).catch(() => {});
+      let orderId = noteOrderId;
+      if (!orderId) {
+        const draft = attempt.current ??= { key: crypto.randomUUID() };
+        if (!draft.listId) {
+          const list = await api.createList({
+            parcelDraftKey: draft.key,
+            items: description.trim() ? [{ name: "Parcel", quantity: 1, note: description.trim() }] : [],
+          });
+          draft.listId = list.listId;
+        }
+        const handoff = relayed
+          ? meeting ? "meet" : toDoor ? "door" : stationChoice && choiceAtOrder ? "collect" : "pending"
+          : undefined;
+        const input: Parameters<typeof api.createOrder>[0] = {
+          listId: draft.listId,
+          type: "parcel" as const,
+          pickupArea: pf.area, pickupAddress: pf.address, pickupLat: pf.lat, pickupLng: pf.lng,
+          destinationArea: df.area, destinationAddress: df.address, destinationLat: df.lat, destinationLng: df.lng,
+          paymentRail: "escrow" as const,
+          deliveryMode: relayed ? "relay" as const : "rider" as const,
+          relayLastMile: handoff === "pending" ? undefined : handoff,
+          relayMeetStageId: meeting ? pickMeetStageId(meetStages, meetStageId) : undefined,
+          estimatedTotal: navFare!,
+          parcelReview: { amount: navFare!, relayPlanKey: relayed ? relay?.planKey : undefined, lastMile: handoff },
+        };
+        const fingerprint = JSON.stringify(input);
+        if (draft.input !== fingerprint) {
+          draft.input = fingerprint;
+          draft.orderKey = crypto.randomUUID();
+        }
+        const { order } = await api.createOrder(input, draft.orderKey);
+        orderId = order.id;
+        setPendingParcel(orderId);
       }
-      onClose();
-      router.push(`/orders/${order.id}/pay`);
+      if (voiceNote) {
+        try {
+          await api.uploadOrderVoiceNote(orderId, voiceNote);
+        } catch {
+          setNoteOrderId(orderId);
+          setError("Your parcel was saved, but the voice note did not attach. Retry it or continue without it.");
+          return;
+        }
+      }
+      openPayment(orderId);
     } catch (err) {
+      if (err instanceof ApiError && err.code === "parcel_quote_changed" && quoteKey) {
+        setRelayQuote(null);
+        setModeChoice(null);
+        setLastMile("door");
+        setMeetStageId(null);
+        setQuoteRetry(n => n + 1);
+      }
+      if (err instanceof ApiError && err.code === "active_order" && typeof err.details?.orderId === "string") {
+        setPendingParcel(err.details.orderId);
+      }
       setError(errorMessage(err));
+    } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -161,12 +223,19 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
       <div className="space-y-4">
         <RouteSummary pickup={route.pickup} destination={route.destination} destinationLabel={t("place_delivery")} onChange={() => setChoosing(true)} />
 
+        <label htmlFor="parcel-description" className="block text-sm font-bold text-ink">What are you sending?</label>
         <input
+          id="parcel-description"
+          aria-describedby="parcel-description-help"
+          disabled={busy || attempt.current != null}
+          maxLength={240}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder={t("parcel_whats_it")}
           className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold"
         />
+
+        <p id="parcel-description-help" className="text-xs text-ink-500">Describe the parcel briefly, without phone numbers or private instructions.</p>
 
         {quoteFailed ? (
           <div className="flex items-center gap-2 rounded-xl border border-gold bg-gold/10 p-3">
@@ -239,7 +308,7 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
                     <li key={leg.leg} className="flex justify-between gap-3 text-xs text-ink">
                       <span className="min-w-0">
                         <span className="font-semibold">{leg.kind === "matatu" ? `Matatu${relay.direction ? ` ${relay.direction}` : ""}` : "Boda"}:</span> {leg.fromName} to{" "}
-                        {leg.leg === 3 ? "door" : leg.toName}
+                        {leg.leg === 3 ? "door" : leg.leg === 2 && meeting ? meetStages.find(stage => stage.id === pickMeetStageId(meetStages, meetStageId))?.name ?? leg.toName : leg.toName}
                       </span>
                       <span className="shrink-0 font-semibold">{leg.fee.toLocaleString("en-UG")}</span>
                     </li>
@@ -266,7 +335,12 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
 
         <OrderVoiceNoteRecorder blob={voiceNote} onChange={setVoiceNote} />
 
-        {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+        {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+        {noteOrderId ? (
+          <button type="button" className="min-h-11 text-sm font-semibold text-ink" disabled={busy} onClick={() => openPayment(noteOrderId)}>Continue without voice note</button>
+        ) : pendingParcel ? (
+          <button type="button" className="min-h-11 text-sm font-semibold text-ink" disabled={busy} onClick={() => openPayment(pendingParcel)}>Resume parcel payment</button>
+        ) : null}
 
       </div>
     </Modal>

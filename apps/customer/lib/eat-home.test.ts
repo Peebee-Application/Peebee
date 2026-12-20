@@ -1,3 +1,6 @@
+import "../../../packages/shared/src/practice-eat-quote.test";
+import "./food-nearby-menu.test";
+import { foodCartCheckoutTarget } from "./food-cart-checkout";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FoodNearbyItem } from "@peebee/shared";
@@ -58,4 +61,13 @@ test("rail dots follow the card in front", () => {
   assert.equal(railIndex(5000, 200, 12, 4), 3);
   assert.equal(railIndex(50, 0, 12, 4), 0);
   assert.equal(railIndex(50, 200, 12, 0), 0);
+});
+
+test("combined Eat cart continues with either remaining restaurant but never an empty cart", () => {
+  const other = { id: "lakeview", name: "Lakeview Kitchen", lines: [{}] };
+  assert.deepEqual(foodCartCheckoutTarget("brick", 0, other), { id: "lakeview", continueWith: "Lakeview Kitchen" });
+  assert.deepEqual(foodCartCheckoutTarget("brick", 1, { ...other, lines: [] }), { id: "brick", continueWith: undefined });
+  assert.deepEqual(foodCartCheckoutTarget("brick", 1, other), { id: "brick", continueWith: undefined });
+  assert.equal(foodCartCheckoutTarget("brick", 0, { ...other, lines: [] }), null);
+  assert.equal(foodCartCheckoutTarget("brick", 0, null), null);
 });

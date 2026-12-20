@@ -9,9 +9,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { api, errorMessage } from "../../lib/api";
 import { EAT_CHIPS, EAT_RADII, type EatChipId, dishHref, eatSections, kmLabel, railIndex, ugx } from "../../lib/eat-home";
-import { formatDistanceKm, getStoredCustomerCoordinates, setCachedCustomerCoordinates } from "../../lib/location";
+import { formatDistanceKm } from "../../lib/location";
 import { DeliveryDistanceSheet } from "./DeliveryDistanceSheet";
 import { CartPushProvider } from "../cart-push/CartPushReveal";
+import { useEatLocation } from "../../lib/use-eat-location";
 import { menuItemForNearby, useFoodQuickAdd } from "../../lib/use-food-quick-add";
 
 const CHIP_ICONS: Record<EatChipId, LucideIcon> = { all: LayoutGrid, rolex: EggFried, pilau: Soup, burger: Beef, pizza: Pizza, chicken: Drumstick, juice: CupSoda, chapati: Wheat };
@@ -37,30 +38,6 @@ function useNearbyPhoto(item: FoodNearbyItem | undefined) {
     return () => { live = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [item?.id, item?.photoKey, item?.updatedAt, demo]);
   return demo ?? (item?.photoKey ? url : null);
-}
-
-/** Real coordinates only (geolocation now, or the last place the phone reported); never a default city. */
-function useEatLocation() {
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [state, setState] = useState<"locating" | "ready" | "none">("locating");
-  const locate = useCallback(() => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      (pos) => { const next = { lat: pos.coords.latitude, lng: pos.coords.longitude }; setCachedCustomerCoordinates(next); setCoords(next); setState("ready"); },
-      () => {},
-      { timeout: 8000, maximumAge: 300000 },
-    );
-  }, []);
-  useEffect(() => {
-    queueMicrotask(() => {
-      const stored = getStoredCustomerCoordinates();
-      // Without a stored place, show what's open now and refine once the phone answers.
-      if (stored) setCoords(stored);
-      setState(stored ? "ready" : "none");
-      locate();
-    });
-  }, [locate]);
-  return { coords, state, locate };
 }
 
 /** Small "UGX" on its own line above the bold amount. */
@@ -140,7 +117,7 @@ function VenueCarousel({ slides }: { slides: { id: string; label: string; href: 
   );
 }
 
-type EatQuickCtx = { add: (item: FoodNearbyItem) => void; countFor: (restaurantId: string, itemId: string) => number };
+type EatQuickCtx = { add: (item: FoodNearbyItem) => Promise<boolean>; countFor: (restaurantId: string, itemId: string) => number };
 const EatQuickContext = createContext<EatQuickCtx | null>(null);
 
 /** The round gold + on a /food card: adds one portion to that venue's Eat cart (required choices
@@ -148,16 +125,30 @@ const EatQuickContext = createContext<EatQuickCtx | null>(null);
 function QuickPlus({ item }: { item: FoodNearbyItem }) {
   const quick = useContext(EatQuickContext);
   const count = quick ? quick.countFor(item.restaurantId, item.id) : 0;
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
   return (
-    <button
-      type="button"
-      className={`eh-add eh-add--quick ${count > 0 ? "is-counted" : ""}`}
-      aria-label={count > 0 ? `Add another ${item.name}, ${count} in cart` : `Add ${item.name}`}
-      onClick={(e) => { e.preventDefault(); e.stopPropagation(); quick?.add(item); }}
-    >
-      {count > 0 && <span>({count})</span>}
-      <Plus aria-hidden="true" />
-    </button>
+    <>
+      <button
+        type="button"
+        className={`eh-add eh-add--quick ${count > 0 ? "is-counted" : ""}`}
+        aria-label={count > 0 ? `Add another ${item.name}, ${count} in cart` : `Add ${item.name}`}
+        disabled={pending}
+        onClick={async (e) => {
+          e.preventDefault(); e.stopPropagation();
+          if (!quick) return;
+          setPending(true);
+          setFailed(false);
+          try { setFailed(!(await quick.add(item))); }
+          catch { setFailed(true); }
+          finally { setPending(false); }
+        }}
+      >
+        {count > 0 && <span>({count})</span>}
+        <Plus aria-hidden="true" />
+      </button>
+      {failed && <span role="status" className="text-xs">Couldn’t check this dish. Tap Add to try again.</span>}
+    </>
   );
 }
 
@@ -283,7 +274,12 @@ export function EatHome() {
   const pickChip = (id: EatChipId) => { setChip(id); setQuery(""); setTerm(""); setSlide(0); };
   const quick = useFoodQuickAdd();
   const quickValue = useMemo<EatQuickCtx>(() => ({
-    add: (item) => { void menuItemForNearby(item).then((full) => quick.add({ restaurantId: item.restaurantId, restaurantName: item.restaurantName }, full)); },
+    add: async (item) => {
+      const full = await menuItemForNearby(item);
+      if (!full) return false;
+      quick.add({ restaurantId: item.restaurantId, restaurantName: item.restaurantName }, full);
+      return true;
+    },
     countFor: quick.countFor,
   }), [quick]);
 

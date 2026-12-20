@@ -13,7 +13,7 @@ import { BottomDrawer } from "../BottomDrawer";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { formatUgx } from "../../lib/order-display";
 import { RideStopsList } from "./RideStopsList";
-import { RideTripCard, useRideTripDetails } from "./RideTripCard";
+import { MoveBookingSummary, RideTripCard, VipBookingSummary, useRideTripDetails } from "./RideTripCard";
 
 /** The four things a rider-passenger cares about, in order. Everything before the rider is moving is "finding". */
 export type RideMoment = "finding" | "ready" | "onway" | "here" | "riding" | "arrived";
@@ -100,8 +100,8 @@ export function RideJourney({
     title = "You’ve arrived!";
     sub = destination;
   } else if (awaitingPay) {
-    title = `Pay to confirm your ${Kind}`;
-    sub = firstName ? `${firstName} is matched` : "Your rider is matched";
+    title = group === "ambulance" ? "Crew accepted · payment required" : `Pay to confirm your ${Kind}`;
+    sub = group === "ambulance" ? "Acceptance does not mean the ambulance is already on its way." : firstName ? `${firstName} is matched` : "Your rider is matched";
   } else {
     title = scheduled ? "Ride booked" : `Finding your ${Kind}…`;
     sub = scheduled ? new Date(scheduled).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short" }) : paid && !order.rider_id ? "Paid. Waiting for a rider to take it" : "This usually takes a minute";
@@ -164,6 +164,8 @@ export function RideJourney({
 
       {(moment === "onway" || moment === "here" || moment === "riding") && <LiveTrackingMap order={order} events={detail.events} />}
 
+      <MoveBookingSummary order={order} car={trip.car} />
+      <VipBookingSummary order={order} car={trip.car} />
       {(order.rider_id || scheduled) && moment !== "arrived" && (
         <RideTripCard order={order} car={trip.car} rider={trip.rider} stops={detail.rideStops ?? []} />
       )}
