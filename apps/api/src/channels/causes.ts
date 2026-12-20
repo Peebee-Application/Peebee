@@ -195,9 +195,48 @@ export async function serializeCause(c: CauseRow, origin: string, opts: { owner?
   const cfg = await requireCauses().catch(() => null);
   const channel = await getChannelById(c.channel_id);
   const updates = (await db.execute({ sql: "SELECT id, body, created_at FROM cause_updates WHERE cause_id = ? ORDER BY created_at DESC LIMIT 20", args: [c.id] })).rows as Row[];
-  const donors = cfg?.causes.donorWallVisible
-    ? ((await db.execute({ sql: "SELECT donor_name, anonymous, amount_ugx, message, created_at FROM donations WHERE cause_id = ? AND status = 'successful' ORDER BY created_at DESC LIMIT 20", args: [c.id] })).rows as Row[])
+  const donorRows = cfg?.causes.donorWallVisible
+    ? ((await db.execute({ sql: "SELECT donor_id, donor_name, anonymous, amount_ugx, message, created_at FROM donations WHERE cause_id = ? AND status = 'successful' ORDER BY created_at DESC LIMIT 50", args: [c.id] })).rows as Row[])
     : [];
+  const todayRow = (await db.execute({
+    sql: "SELECT COUNT(*) AS n FROM donations WHERE cause_id = ? AND status = 'successful' AND created_at >= datetime('now', '-1 day')",
+    args: [c.id],
+  })).rows[0] as Row | undefined;
+  const todayDonorCount = Number(todayRow?.n ?? 0);
+
+  let organizerVerified = false;
+  let organizerAccountType: "individual" | "company" | null = null;
+  try {
+    if (await hasTable("creator_kyc")) {
+      const hasAccType = await hasColumn("creator_kyc", "account_type");
+      const kycRow = (await db.execute({
+        sql: hasAccType ? "SELECT status, account_type FROM creator_kyc WHERE user_id = ?" : "SELECT status FROM creator_kyc WHERE user_id = ?",
+        args: [c.owner_id],
+      })).rows[0] as Row | undefined;
+      if (kycRow) {
+        organizerVerified = kycRow.status === "approved";
+        if (kycRow.account_type === "company" || kycRow.account_type === "individual") {
+          organizerAccountType = kycRow.account_type;
+        }
+      }
+    }
+  } catch { /* ignore if kyc table unavailable */ }
+
+  // Compute repeat supporter counts and 1-based chronological seq (oldest = 1, newest = N)
+  const keyCounts = new Map<string, number>();
+  const donorKey = (d: Row): string | null => {
+    if (d.donor_id) return `id:${String(d.donor_id)}`;
+    if (Number(d.anonymous) !== 1 && d.donor_name && String(d.donor_name).trim()) {
+      return `name:${String(d.donor_name).trim().toLowerCase()}`;
+    }
+    return null;
+  };
+  for (const d of donorRows) {
+    const k = donorKey(d);
+    if (k) keyCounts.set(k, (keyCounts.get(k) ?? 0) + 1);
+  }
+  const totalCount = Math.max(Number(c.donor_count), donorRows.length);
+
   const goal = Number(c.goal_ugx);
   const raised = Number(c.raised_ugx);
   return {
@@ -209,8 +248,12 @@ export async function serializeCause(c: CauseRow, origin: string, opts: { owner?
     beneficiary: (c.beneficiary as string) ?? null,
     goalUgx: goal,
     raisedUgx: raised,
+    releasedUgx: Number(c.released_ugx),
     percent: goal > 0 ? Math.min(100, Math.floor((raised / goal) * 100)) : 0,
     donorCount: Number(c.donor_count),
+    todayDonorCount,
+    organizerVerified,
+    organizerAccountType,
     endsAt: c.ends_at,
     daysLeft: c.status === "live" ? daysLeft(c.ends_at) : 0,
     status: c.status,
@@ -220,9 +263,19 @@ export async function serializeCause(c: CauseRow, origin: string, opts: { owner?
     channel: channel ? { handle: channel.handle, displayName: channel.display_name, avatarUrl: absUrl(origin, channel.avatar_url), verified: Number(channel.verified_badge) === 1 } : null,
     updates: updates.map((u) => ({ id: String(u.id), body: String(u.body), createdAt: String(u.created_at) })),
     milestones: parseClarionMilestones(c.milestones_json, goal),
-    donors: donors.map((d) => ({ name: Number(d.anonymous) === 1 || !d.donor_name ? "Anonymous" : String(d.donor_name), amountUgx: Number(d.amount_ugx), message: (d.message as string) ?? null, createdAt: String(d.created_at) })),
+    donors: donorRows.map((d, idx) => {
+      const k = donorKey(d);
+      return {
+        name: Number(d.anonymous) === 1 || !d.donor_name ? "Anonymous" : String(d.donor_name),
+        amountUgx: Number(d.amount_ugx),
+        message: (d.message as string) ?? null,
+        createdAt: String(d.created_at),
+        seq: Math.max(1, totalCount - idx),
+        repeat: k ? (keyCounts.get(k) ?? 0) > 1 : false,
+      };
+    }),
     ...(opts.owner
-      ? { rejectionReason: (c.rejection_reason as string) ?? null, releasedUgx: Number(c.released_ugx), refundedUgx: Number(c.refunded_ugx), releasableUgx: cfg ? await releasable(c, cfg) : 0 }
+      ? { rejectionReason: (c.rejection_reason as string) ?? null, refundedUgx: Number(c.refunded_ugx), releasableUgx: cfg ? await releasable(c, cfg) : 0 }
       : {}),
   };
 }
@@ -247,7 +300,7 @@ function donationCode(): string {
 
 export type DonateInput = {
   slug: string; amountUgx: number; tipUgx?: number; name?: string; anonymous?: boolean; message?: string;
-  method: "wallet" | "momo"; msisdn?: string; donorId: string | null;
+  method: "wallet" | "momo" | "card"; msisdn?: string; donorId: string | null; returnUrl?: string;
 };
 
 export async function donate(input: DonateInput) {
@@ -291,6 +344,20 @@ export async function donate(input: DonateInput) {
       scheduleMoneyAlert({ transferId: `donation:${id}`, amount: total, fromUserId: input.donorId, toUserId: cause.owner_id, context: cause.title });
     }
     return { code, status: "successful" as const, redirectUrl: null };
+  }
+
+  if (input.method === "card") {
+    if (!cfg.causes.allowCardPayment) throw new ChannelsError("method_off", "Paying by card is not available.", 400);
+    await db.execute({ sql: "INSERT INTO donations (id, cause_id, code, donor_id, donor_name, anonymous, message, amount_ugx, tip_ugx, method, status, environment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'card', 'pending', ?)", args: [...common, env] });
+    try {
+      const started = await initiateCollection({ referenceId: id, amount: total, name: input.name, narrative: `Peebee donation: ${cause.title}`.slice(0, 60), method: "card", returnUrl: input.returnUrl, forceMock: env === "sandbox" });
+      await db.execute({ sql: "UPDATE donations SET provider = ?, provider_ref = ?, updated_at = datetime('now') WHERE id = ?", args: [started.provider, started.providerRef, id] });
+      return { code, status: "pending" as const, redirectUrl: started.redirectUrl ?? null };
+    } catch (err) {
+      await db.execute({ sql: "UPDATE donations SET status = 'failed', updated_at = datetime('now') WHERE id = ?", args: [id] });
+      const shaped = paymentProviderErrorResponse(err, "Could not start card payment. You have not been charged.");
+      throw new ChannelsError(shaped.error, shaped.message, 502);
+    }
   }
 
   if (!cfg.causes.allowMobileMoney) throw new ChannelsError("method_off", "Mobile money is not available.", 400);
@@ -338,7 +405,7 @@ export async function finalizeDonation(donationId: string): Promise<boolean> {
 export async function refreshDonation(code: string) {
   const d = (await db.execute({ sql: "SELECT * FROM donations WHERE code = ?", args: [code.toUpperCase()] })).rows[0] as Row | undefined;
   if (!d) throw new ChannelsError("not_found", "Donation not found.", 404);
-  if (d.status === "pending" && d.method === "momo" && d.provider_ref) {
+  if (d.status === "pending" && (d.method === "momo" || d.method === "card") && d.provider_ref) {
     const status = await checkPaymentStatus({ provider: String(d.provider), provider_ref: String(d.provider_ref), created_at: String(d.created_at), expectedAmount: Number(d.amount_ugx) + Number(d.tip_ugx), expectedCurrency: "UGX" });
     if (status === "successful") await finalizeDonation(String(d.id));
     else if (status === "failed") await db.execute({ sql: "UPDATE donations SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [d.id as string] });
@@ -443,7 +510,7 @@ export async function sweepCauses(): Promise<{ ended: number; refunded: number }
       out.refunded += 1;
     }
   }
-  // A mobile money donation that never confirmed after a day is dropped.
-  await db.execute({ sql: "UPDATE donations SET status = 'failed', updated_at = datetime('now') WHERE status = 'pending' AND method = 'momo' AND created_at < datetime('now', '-1 day')", args: [] });
+  // A mobile money or card donation that never confirmed after a day is dropped.
+  await db.execute({ sql: "UPDATE donations SET status = 'failed', updated_at = datetime('now') WHERE status = 'pending' AND method IN ('momo', 'card') AND created_at < datetime('now', '-1 day')", args: [] });
   return out;
 }

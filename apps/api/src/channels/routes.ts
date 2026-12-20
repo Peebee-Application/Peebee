@@ -79,6 +79,7 @@ export function publicConfig(cfg: ChannelsConfig) {
       enabled: cfg.causes.enabled, requireApproval: cfg.causes.requireApproval, minGoalUgx: cfg.causes.minGoalUgx, maxGoalUgx: cfg.causes.maxGoalUgx, minDays: cfg.causes.minDays, maxDays: cfg.causes.maxDays,
       allowAllOrNothing: cfg.causes.allowAllOrNothing, defaultFundingMode: cfg.causes.defaultFundingMode, guestDonations: cfg.causes.guestDonations, donorTipEnabled: cfg.causes.donorTipEnabled,
       minDonationUgx: cfg.causes.minDonationUgx, maxDonationUgx: cfg.causes.maxDonationUgx, allowAnonymous: cfg.causes.allowAnonymous, allowWalletPayment: cfg.causes.allowWalletPayment, allowMobileMoney: cfg.causes.allowMobileMoney,
+      allowCardPayment: cfg.causes.allowCardPayment, supporterFilters: cfg.causes.supporterFilters,
     },
     rewards: { enabled: cfg.rewards.enabled, minCashoutPoints: cfg.rewards.minCashoutPoints },
     attachments: attachmentRules(cfg),

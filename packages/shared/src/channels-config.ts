@@ -115,6 +115,8 @@ export type ChannelsConfig = {
     allowAnonymous: boolean;
     allowWalletPayment: boolean;
     allowMobileMoney: boolean;
+    allowCardPayment: boolean;
+    supporterFilters: string[];
     updatesEnabled: boolean;
     donorWallVisible: boolean;
     reviewEditsAfterApproval: boolean;
@@ -223,6 +225,14 @@ export const ID_TYPE_OPTIONS = [
   { value: "driving_permit", label: "Driving permit" },
 ];
 
+export const SUPPORTER_FILTER_OPTIONS = [
+  { value: "recent", label: "Recent" },
+  { value: "top", label: "Top" },
+  { value: "repeat", label: "Repeat" },
+  { value: "order", label: "Order (first/last)" },
+  { value: "alpha", label: "A–Z" },
+];
+
 const B = (section: ChannelsField["section"], path: ChannelsConfigPath, label: string, hint: string, def: boolean): ChannelsField => ({ section, path, label, hint, kind: "bool", default: def });
 const N = (section: ChannelsField["section"], path: ChannelsConfigPath, label: string, hint: string, def: number, min: number, max: number, unit?: string, step?: number): ChannelsField => ({ section, path, label, hint, kind: "int", default: def, min, max, unit, step });
 
@@ -327,6 +337,8 @@ export const CHANNELS_FIELDS: ChannelsField[] = [
   B("causes", "causes.allowAnonymous", "Anonymous donations", "Donors may hide their name", true),
   B("causes", "causes.allowWalletPayment", "Pay from wallet", "", true),
   B("causes", "causes.allowMobileMoney", "Pay by mobile money", "", true),
+  B("causes", "causes.allowCardPayment", "Pay by card", "Visa, Mastercard and international cards via Flutterwave", true),
+  { section: "causes", path: "causes.supporterFilters", label: "Supporter list filters", hint: "Which sort and filter options appear in the Supporters section on a cause page", kind: "multi", default: ["recent", "top", "repeat", "order", "alpha"], options: SUPPORTER_FILTER_OPTIONS },
   B("causes", "causes.updatesEnabled", "Cause updates", "Creators can post updates to donors", true),
   B("causes", "causes.donorWallVisible", "Show the donor wall", "Names and amounts of donors who chose to be shown", true),
   B("causes", "causes.reviewEditsAfterApproval", "Review changes to live causes", "A material edit sends the cause back for approval", true),

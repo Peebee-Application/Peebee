@@ -39,6 +39,7 @@ export type ChannelsPublicConfig = {
   causes?: {
     enabled: boolean; requireApproval: boolean; minGoalUgx: number; maxGoalUgx: number; minDays: number; maxDays: number; allowAllOrNothing: boolean; defaultFundingMode: "keep" | "all_or_nothing";
     guestDonations: boolean; donorTipEnabled: boolean; minDonationUgx: number; maxDonationUgx: number; allowAnonymous: boolean; allowWalletPayment: boolean; allowMobileMoney: boolean;
+    allowCardPayment?: boolean; supporterFilters?: string[];
   };
   rewards?: { enabled: boolean; minCashoutPoints: number };
   /** Attach to stream rules. */
@@ -81,11 +82,12 @@ export type CommentView = { id: string; body: string; author: string; createdAt:
 
 export type CauseView = {
   id: string; slug: string; title: string; story: string; coverUrl: string | null; beneficiary: string | null; goalUgx: number; raisedUgx: number; percent: number; donorCount: number;
+  todayDonorCount?: number; organizerVerified?: boolean; organizerAccountType?: "individual" | "company" | null;
   endsAt: string; daysLeft: number; status: string; fundingMode: string; commentPolicy?: ClarionCommentPolicy; publishedAt: string | null;
   channel: { handle: string; displayName: string; avatarUrl: string | null; verified: boolean } | null;
   updates: Array<{ id: string; body: string; createdAt: string }>;
   milestones?: ClarionMilestones | null;
-  donors: Array<{ name: string; amountUgx: number; message: string | null; createdAt: string }>;
+  donors: Array<{ name: string; amountUgx: number; message: string | null; createdAt: string; seq?: number; repeat?: boolean }>;
   rejectionReason?: string | null; releasedUgx?: number; refundedUgx?: number; releasableUgx?: number;
 };
 
@@ -101,7 +103,7 @@ export type ClarionEngagement = {
 };
 export type ClarionComment = { id: string; authorName: string; body: string; badge: string | null; creator: boolean; createdAt: string; mine: boolean };
 
-export type DonateInput = { amountUgx: number; tipUgx?: number; name?: string; anonymous?: boolean; message?: string; method: "wallet" | "momo"; msisdn?: string };
+export type DonateInput = { amountUgx: number; tipUgx?: number; name?: string; anonymous?: boolean; message?: string; method: "wallet" | "momo" | "card"; msisdn?: string };
 
 export type KycState = {
   status: "none" | "pending" | "approved" | "rejected" | "expired";
@@ -308,6 +310,7 @@ export function channelsMethods(request: Request) {
     publicCauses() { return request<{ causes: CauseView[] }>("/v1/public/causes"); },
     publicCause(slug: string) { return request<{ cause: CauseView }>(`/v1/public/causes/${enc(slug)}`); },
     donateToCause(slug: string, input: DonateInput) { return send<{ code: string; status: "pending" | "successful"; redirectUrl: string | null }>("POST", `/v1/public/causes/${enc(slug)}/donate`, input); },
+    reportCause(slug: string, reason: string, details?: string) { return send<{ ok: true }>("POST", `/v1/public/causes/${enc(slug)}/report`, { reason, details }); },
     clarionUpdates(entityType: ClarionUpdateEntityType, id: string) { return request<ClarionUpdatesResponse>(`/v1/public/clarion/${enc(entityType)}/${enc(id)}/updates`); },
     postClarionUpdate(entityType: ClarionUpdateEntityType, id: string, input: ClarionUpdateInput) { return send<{ id: string }>("POST", `/v1/creator/clarion/${enc(entityType)}/${enc(id)}/updates`, input); },
     reactToClarion(targetType: "update" | "media", targetId: string, emoji: string) { return send<{ reacted: boolean; reactions: ClarionReactionCount[]; mine: string[] }>("POST", "/v1/clarion/reactions", { targetType, targetId, emoji }); },

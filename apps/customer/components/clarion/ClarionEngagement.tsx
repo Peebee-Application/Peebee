@@ -180,25 +180,18 @@ function CommentCard({ comment }: { comment: ClarionComment }) {
   );
 }
 
-/** Moves the app content left to uncover the drawer, the same push as the dish and product reviews. */
-function usePagePush(open: boolean) {
-  const target = useRef<HTMLElement | null>(null);
+/** Locks background scroll while a bottom sheet is open. */
+function useSheetBodyLock(open: boolean) {
   useEffect(() => {
-    const el = document.querySelector<HTMLElement>(".customer-chrome-surface") ?? document.querySelector<HTMLElement>(".app-stage__inner > main");
-    if (!el) return;
-    target.current = el;
-    el.classList.add("clr-eng-shell");
-    return () => { el.removeAttribute("data-clr-comments"); el.classList.remove("clr-eng-shell"); };
-  }, []);
-  useEffect(() => {
-    const el = target.current;
-    if (!el) return;
-    if (open) { void el.getBoundingClientRect(); el.setAttribute("data-clr-comments", "open"); } else el.removeAttribute("data-clr-comments");
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
   }, [open]);
 }
 
 /**
- * The comments drawer: slides in from the right while the page moves left, like product and dish reviews.
+ * The comments bottom sheet: pulls up smoothly from the bottom with scrim and handle, matching ClarionUpdatesSheet.
  * Comments are always readable. A call open to supporters only swaps the composer for its action button.
  */
 export function ClarionCommentsDrawer({ open, onClose, title, kind, state, onAction, onSignIn }: {
@@ -218,7 +211,7 @@ export function ClarionCommentsDrawer({ open, onClose, title, kind, state, onAct
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  usePagePush(open);
+  useSheetBodyLock(open);
 
   useEffect(() => {
     if (!open) return;
@@ -247,57 +240,63 @@ export function ClarionCommentsDrawer({ open, onClose, title, kind, state, onAct
     else setNotice(r.message);
   }
 
-  if (typeof document === "undefined") return null;
+  if (!open || typeof document === "undefined") return null;
   return createPortal(
     <>
-      <div className="dish-push-clip dish-push-clip--side">
-        <aside className="dish-rv-drawer clr-eng-drawer" data-open={open ? "true" : undefined} role="dialog" aria-modal="true" aria-label={`Comments for ${title}`} aria-hidden={!open} inert={!open}>
-          <div className="dish-rv-drawer__head">
-            <button ref={closeRef} type="button" className="dish-rv-close" aria-label="Close comments" onClick={onClose}><X size={22} aria-hidden /></button>
-          </div>
-          <div className="dish-rv-drawer__scroll">
-            <div className="clr-eng-titlerow"><h2 className="dish-rv-title">Comments</h2><span className="clr-eng-count">{count(e?.comments ?? 0)}</span></div>
-            <p className="dish-rv-dish">{title}</p>
-            {restricted && <span className="clr-eng-rule"><Lock aria-hidden />{meta.rule}</span>}
-            <div className="dish-rv-stats">
-              <div className="dish-rv-stat"><Heart size={20} aria-hidden className="clr-eng-fill" /><b>{count(e?.likes ?? 0)}</b><span>Likes</span></div>
-              <div className="dish-rv-stat"><MessageCircle size={20} aria-hidden /><b>{count(e?.comments ?? 0)}</b><span>Comments</span></div>
-              <div className="dish-rv-stat"><Share2 size={20} aria-hidden /><b>{count(e?.shares ?? 0)}</b><span>Shares</span></div>
+      <div className="clr-eng-scrim" onClick={onClose} aria-hidden />
+      <aside className="clr-eng-sheet" role="dialog" aria-modal="true" aria-label={`Comments for ${title}`}>
+        <span className="clr-eng-handle" aria-hidden />
+        <div className="clr-eng-sheet__head">
+          <div className="clr-eng-sheet__tx">
+            <div className="clr-eng-titlerow">
+              <h2 className="clr-eng-sheet__title">Comments</h2>
+              <span className="clr-eng-count">{count(e?.comments ?? 0)}</span>
             </div>
-            {!comments && !error && <div className="dish-rv-loading" role="status" aria-label="Loading comments"><span /><span /><span /></div>}
-            {error && <p className="dish-rv-error" role="alert">{error}<button type="button" onClick={() => void loadComments()}>Retry</button></p>}
-            {comments && (
-              <div className="dish-rv-list">
-                {comments.map((comment) => <CommentCard key={comment.id} comment={comment} />)}
-                {comments.length === 0 && <p className="dish-rv-empty">No comments yet</p>}
-              </div>
-            )}
+            <p className="clr-eng-sheet__sub">{title}</p>
           </div>
-          <div className="dish-rv-fade" aria-hidden />
-          <div className="clr-eng-dock">
-            {notice && <p className="clr-eng-notice" role="status">{notice}</p>}
-            {locked ? (
-              <div className="clr-eng-locked">
-                <span className="clr-eng-lock" aria-label={meta.rule}><Lock aria-hidden /></span>
-                <button type="button" className="clr-eng-cta" onClick={() => { onClose(); onAction?.(); }}><ActionIcon aria-hidden />{meta.cta}</button>
-              </div>
-            ) : signedOut ? (
-              <div className="clr-eng-locked">
-                <span className="clr-eng-lock" aria-hidden><Lock aria-hidden /></span>
-                <button type="button" className="clr-eng-cta" onClick={() => onSignIn?.()}>Sign in to comment</button>
-              </div>
-            ) : (
-              <form className="clr-eng-field" onSubmit={submit}>
-                <input className="clr-eng-input" value={text} maxLength={1000} placeholder="Write a comment…" aria-label="Write a comment" enterKeyHint="send" onChange={(event) => setText(event.target.value)} />
-                <button type="submit" className="clr-eng-send" aria-label="Post comment" aria-disabled={!sendActive} data-active={sendActive ? "true" : undefined}>
-                  <SendHorizontal aria-hidden />
-                </button>
-              </form>
-            )}
+          <button ref={closeRef} type="button" className="clr-eng-close" aria-label="Close comments" onClick={onClose}>
+            <X size={20} aria-hidden />
+          </button>
+        </div>
+        <div className="clr-eng-sheet__scroll">
+          {restricted && <span className="clr-eng-rule"><Lock aria-hidden />{meta.rule}</span>}
+          <div className="dish-rv-stats">
+            <div className="dish-rv-stat"><Heart size={20} aria-hidden className="clr-eng-fill" /><b>{count(e?.likes ?? 0)}</b><span>Likes</span></div>
+            <div className="dish-rv-stat"><MessageCircle size={20} aria-hidden /><b>{count(e?.comments ?? 0)}</b><span>Comments</span></div>
+            <div className="dish-rv-stat"><Share2 size={20} aria-hidden /><b>{count(e?.shares ?? 0)}</b><span>Shares</span></div>
           </div>
-        </aside>
-      </div>
-      {open && <button type="button" className="clr-eng-catch" aria-label="Close comments" onClick={onClose} />}
+          {!comments && !error && <div className="dish-rv-loading" role="status" aria-label="Loading comments"><span /><span /><span /></div>}
+          {error && <p className="dish-rv-error" role="alert">{error}<button type="button" onClick={() => void loadComments()}>Retry</button></p>}
+          {comments && (
+            <div className="dish-rv-list">
+              {comments.map((comment) => <CommentCard key={comment.id} comment={comment} />)}
+              {comments.length === 0 && <p className="dish-rv-empty">No comments yet</p>}
+            </div>
+          )}
+        </div>
+        <div className="clr-eng-fade" aria-hidden />
+        <div className="clr-eng-dock">
+          {notice && <p className="clr-eng-notice" role="status">{notice}</p>}
+          {locked ? (
+            <div className="clr-eng-locked">
+              <span className="clr-eng-lock" aria-label={meta.rule}><Lock aria-hidden /></span>
+              <button type="button" className="clr-eng-cta" onClick={() => { onClose(); onAction?.(); }}><ActionIcon aria-hidden />{meta.cta}</button>
+            </div>
+          ) : signedOut ? (
+            <div className="clr-eng-locked">
+              <span className="clr-eng-lock" aria-hidden><Lock aria-hidden /></span>
+              <button type="button" className="clr-eng-cta" onClick={() => onSignIn?.()}>Sign in to comment</button>
+            </div>
+          ) : (
+            <form className="clr-eng-field" onSubmit={submit}>
+              <input className="clr-eng-input" value={text} maxLength={1000} placeholder="Write a comment…" aria-label="Write a comment" enterKeyHint="send" onChange={(event) => setText(event.target.value)} />
+              <button type="submit" className="clr-eng-send" aria-label="Post comment" aria-disabled={!sendActive} data-active={sendActive ? "true" : undefined}>
+                <SendHorizontal aria-hidden />
+              </button>
+            </form>
+          )}
+        </div>
+      </aside>
     </>,
     document.body,
   );

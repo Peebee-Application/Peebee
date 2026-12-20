@@ -2,8 +2,12 @@ import { patchSchema } from "../lib/patch-schema.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
+import { db } from "../db/client.js";
+import { newId } from "../lib/ids.js";
 import { clientIp, consume, hashKey } from "../lib/ratelimit.js";
+import { hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
+import { securityAudit } from "../security/state.js";
 import { addCauseUpdate, closeCause, createCause, donate, getCauseBySlug, liveCauses, myCauses, PUBLIC_CAUSE_STATUSES, refreshDonation, releaseCause, requireCauses, serializeCause, submitCause, updateCause } from "./causes.js";
 import { ChannelsError, fail } from "./common.js";
 import { optionalUser, originOf } from "./viewer.js";
@@ -128,7 +132,7 @@ const donateSchema = z.object({
   name: z.string().max(80).optional(),
   anonymous: z.boolean().optional(),
   message: z.string().max(400).optional(),
-  method: z.enum(["wallet", "momo"]),
+  method: z.enum(["wallet", "momo", "card"]),
   msisdn: z.string().max(20).optional(),
 });
 
@@ -139,8 +143,49 @@ causesRoutes.post("/public/causes/:slug/donate", async (c) => {
     if (!limit.allowed) throw new ChannelsError("rate_limited", "Too many attempts. Please wait a few minutes.", 429);
     const body = donateSchema.safeParse(await c.req.json().catch(() => ({})));
     if (!body.success) throw new ChannelsError("invalid_body", "Check the details and try again.", 400);
-    const r = await donate({ slug: c.req.param("slug") as string, donorId: user?.id ?? null, ...body.data });
+    const slug = c.req.param("slug") as string;
+    const reqOrigin = c.req.header("origin");
+    const webOrigin = reqOrigin && /^https?:\/\/[^/\s]+$/i.test(reqOrigin) ? reqOrigin : originOf(c);
+    const returnUrl = `${webOrigin}/give/${encodeURIComponent(slug)}`;
+    const r = await donate({ slug, donorId: user?.id ?? null, returnUrl, ...body.data });
     return c.json(r, 201);
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+const reportCauseSchema = z.object({
+  reason: z.string().trim().min(2).max(80),
+  details: z.string().trim().max(500).optional(),
+});
+
+causesRoutes.post("/public/causes/:slug/report", async (c) => {
+  try {
+    const ip = clientIp(c);
+    const limit = await consume(`cause-report:${await hashKey(ip)}`, 5, 3600);
+    if (!limit.allowed) throw new ChannelsError("rate_limited", "Too many reports. Please try again later.", 429);
+    const body = reportCauseSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) throw new ChannelsError("invalid_body", "Choose a reason for your report.", 400);
+    const slug = c.req.param("slug") as string;
+    const cause = await getCauseBySlug(slug);
+    if (!cause) throw new ChannelsError("not_found", "This cause was not found.", 404);
+    const user = await optionalUser(c);
+    try {
+      if (await hasTable("cause_reports")) {
+        await db.execute({
+          sql: "INSERT INTO cause_reports (id, cause_id, reporter_id, reason, details) VALUES (?, ?, ?, ?, ?)",
+          args: [newId("crp"), cause.id, user?.id ?? null, body.data.reason, body.data.details ?? null],
+        });
+      } else if (await hasTable("security_audit_log")) {
+        await securityAudit(
+          user?.id ?? null,
+          "cause.report",
+          { causeId: cause.id, slug, reason: body.data.reason, details: body.data.details ?? null, ip },
+          user ? "account" : "guest",
+        );
+      }
+    } catch { /* never fail a report on optional audit log */ }
+    return c.json({ ok: true });
   } catch (err) {
     return fail(c, err);
   }
