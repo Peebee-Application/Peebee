@@ -263,7 +263,16 @@ function EmployerPanel({ job, config, reload }: { job: TalentJob; config: Talent
 }
 
 function AcceptPanel({ applicant, job, config, onDone, onError }: { applicant: TalentApplicant; job: TalentJob; config: TalentConfig; onDone: (contractId?: string) => void; onError: (f: JobsFailure | null) => void }) {
-  const price = applicant.bidUgx > 0 ? applicant.bidUgx : job.budgetMaxUgx;
+  const [review, setReview] = useState<Awaited<ReturnType<typeof api.talentAcceptReview>> | null>(null);
+  const [reviewNonce, setReviewNonce] = useState(0);
+  useEffect(() => {
+    let current = true;
+    api.talentAcceptReview(applicant.id).then((value) => { if (current) setReview(value); }).catch((error) => {
+      if (current) onError(jobsFailure(error));
+    });
+    return () => { current = false; };
+  }, [applicant.id, onError, reviewNonce]);
+  const price = review?.priceUgx ?? (applicant.bidUgx > 0 ? applicant.bidUgx : job.budgetMaxUgx);
   const [steps, setSteps] = useState<{ title: string; amount: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const sum = steps.reduce((t, s) => t + (Number(s.amount) || 0), 0);
@@ -271,13 +280,21 @@ function AcceptPanel({ applicant, job, config, onDone, onError }: { applicant: T
   const escrow = job.paymentMode === "escrow";
 
   async function accept() {
+    if (!review) return;
     setBusy(true);
     onError(null);
     try {
-      const r = await api.talentAccept(applicant.id, steps.length ? { milestones: steps.map((s) => ({ title: s.title || "Step", amountUgx: Number(s.amount) || 0 })) } : {});
+      const r = await api.talentAccept(applicant.id, { expected: review,
+        ...(steps.length ? { milestones: steps.map((s) => ({ title: s.title || "Step", amountUgx: Number(s.amount) || 0 })) } : {}),
+      });
       onDone(r.contractId);
     } catch (err) {
-      onError(jobsFailure(err));
+      const failure = jobsFailure(err);
+      if (failure.code === "contract_price_changed") {
+        setReview(null);
+        setReviewNonce((n) => n + 1);
+      }
+      onError(failure);
       setBusy(false);
     }
   }
@@ -285,6 +302,8 @@ function AcceptPanel({ applicant, job, config, onDone, onError }: { applicant: T
   return (
     <div className="space-y-3 rounded-2xl border border-gold/40 bg-gold/5 p-3">
       <p className="text-sm">Agree <strong>{formatUgx(price)}</strong> with {applicant.worker.name.split(" ")[0]}.{escrow ? " The money is held safely by Peebee and paid out when you approve the work." : " You pay them directly."}</p>
+      {review ? <p className="text-xs text-ink-500">Worker pay: {formatUgx(review.priceUgx)} · Employer fee: {formatUgx(review.employerFeeUgx)}{escrow ? ` · Wallet hold for this offer: ${formatUgx(review.heldUgx)}` : ""}</p>
+        : <button type="button" className="text-xs font-bold text-gold underline" onClick={() => setReviewNonce((n) => n + 1)}>Check current pay and fees</button>}
       {job.type === "project" && config.limits.maxMilestones > 1 ? (
         <div className="space-y-2">
           {steps.length === 0 ? <button type="button" className="text-xs font-bold text-gold underline" onClick={() => setSteps([{ title: "First part", amount: String(Math.round(price / 2)) }, { title: "Final part", amount: String(price - Math.round(price / 2)) }])}>Pay in steps instead</button> : null}
@@ -305,7 +324,7 @@ function AcceptPanel({ applicant, job, config, onDone, onError }: { applicant: T
           ) : null}
         </div>
       ) : null}
-      <BusyButton busy={busy} disabled={!stepsOk} onClick={accept} className={primaryBtn}>{escrow ? `Accept and hold ${formatUgx(price)}` : "Accept"}</BusyButton>
+      <BusyButton busy={busy} disabled={!stepsOk || !review} onClick={accept} className={primaryBtn}>{escrow && review ? `Accept and hold ${formatUgx(review.heldUgx)}` : "Accept"}</BusyButton>
     </div>
   );
 }

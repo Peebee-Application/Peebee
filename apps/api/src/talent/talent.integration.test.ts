@@ -294,8 +294,16 @@ test("talent: escrow gig — hold, submit, release, fees, rating; no money is cr
   assert.equal(applicants.json.applicants[0].phoneLocked, true);
   const appId = applicants.json.applicants[0].id;
 
-  // Employer pays the job price plus their 5% fee (4,000) into escrow.
-  const accepted = await call(`/applications/${appId}/accept`, { token: emp, body: {} });
+  // Employer sees the offer and 5% fee as the actual individual hold before consent.
+  assert.equal((await call(`/applications/${appId}/accept-review`, { token: worker })).status, 404);
+  const review = await call(`/applications/${appId}/accept-review`, { token: emp });
+  assert.equal(review.status, 200, JSON.stringify(review.json));
+  assert.equal(review.json.heldUgx, 84_000);
+  const stale = await call(`/applications/${appId}/accept`, { token: emp, body: { expected: { ...review.json, heldUgx: 80_000 } } });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.json.error, "contract_price_changed");
+  assert.equal(await wallet("emp1"), 200_000);
+  const accepted = await call(`/applications/${appId}/accept`, { token: emp, body: { expected: review.json } });
   assert.equal(accepted.status, 201, JSON.stringify(accepted.json));
   assert.equal(accepted.json.priceUgx, 80000);
   assert.equal(accepted.json.employerFeeUgx, 4000);
@@ -1236,4 +1244,32 @@ test("talent: sandbox sample data is only for sandbox, hidden from live, and rem
   assert.equal((await call("/jobs", { token: viewer })).json.total, 0);
   assert.equal((await client.execute("SELECT COUNT(*) AS n FROM users WHERE id LIKE 'talent_demo_%'")).rows[0].n, 0);
   assert.equal((await call("/admin/sandbox/seed", { token: viewer, body: {} })).status, 403, "staff only");
+});
+
+test("Customer Work lists like-for-like rates and invites only verified available nearby workers", async () => {
+  const { call, client, mkWorker, mkUser, gigBody } = await setup({ freeAccess: true });
+  const employer = await mkUser("work-audit-employer", { wallet: 200_000 });
+  for (const id of ["eligible", "unverified", "busy", "unknown", "other-env", "suspended"]) await mkWorker(id);
+  await client.execute("UPDATE talent_profiles SET id_verified = 1, availability = 'available' WHERE user_id != 'unverified'");
+  await client.execute("UPDATE talent_profiles SET id_verified = 0 WHERE user_id = 'unverified'");
+  await client.execute("UPDATE talent_profiles SET availability = 'busy' WHERE user_id = 'busy'");
+  await client.execute("UPDATE talent_profiles SET lat = NULL, lng = NULL WHERE user_id = 'unknown'");
+  await client.execute("UPDATE talent_profiles SET environment = 'sandbox' WHERE user_id = 'other-env'");
+  await client.execute("UPDATE users SET status = 'suspended' WHERE id = 'suspended'");
+  await client.execute("UPDATE talent_profiles SET rate_type = 'hour', rate_ugx = 10000 WHERE user_id = 'unverified'");
+  const byDay = await call("/workers?rateType=day&maxRate=30000&sort=rate_low", { token: employer });
+  assert.equal(byDay.status, 200, JSON.stringify(byDay.json));
+  assert.ok(byDay.json.workers.length > 0);
+  assert.ok(byDay.json.workers.every((worker: Json) => worker.rateType === "day"));
+  assert.equal(byDay.json.workers.some((worker: Json) => worker.id === "unverified"), false);
+
+  const boostOnly = await call("/jobs", { token: employer, body: gigBody({ boostNow: true }) });
+  assert.equal(boostOnly.status, 201, JSON.stringify(boostOnly.json));
+  assert.equal(boostOnly.json.autoInvited, 0);
+  const optedIn = await call("/jobs", { token: employer, body: gigBody({ autoInviteTop: true }) });
+  assert.equal(optedIn.status, 201, JSON.stringify(optedIn.json));
+  assert.equal(optedIn.json.autoInvited, 1);
+  assert.equal(optedIn.json.autoInviteIncomplete, false);
+  const invites = await client.execute({ sql: "SELECT worker_id FROM talent_invites WHERE job_id = ?", args: [optedIn.json.job.id] });
+  assert.deepEqual(invites.rows.map((row) => row.worker_id), ["eligible"]);
 });

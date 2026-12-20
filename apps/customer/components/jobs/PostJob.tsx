@@ -38,6 +38,7 @@ export function PostJob() {
   const [perks, setPerks] = useState<string[]>([]);
   const [daysCount, setDaysCount] = useState(1);
   const [boostNow, setBoostNow] = useState(false);
+  const [postOutcome, setPostOutcome] = useState<{ id: string; needsReview: boolean; invited: number; incomplete: boolean } | null>(null);
   const [autoInviteTop, setAutoInviteTop] = useState(false);
   const [area, setArea] = useState("");
   const [remote, setRemote] = useState(false);
@@ -113,7 +114,7 @@ export function PostJob() {
         skills: skills.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20),
         ...(perks.length > 0 ? { perks } : {}),
         ...(boostNow ? { boostNow: true } : {}),
-        ...(autoInviteTop ? { autoInviteTop: true } : {}),
+        ...(autoInviteTop && (remote || coords) ? { autoInviteTop: true } : {}),
         idempotencyKey: key.current,
         acceptRules: true,
         ...(effectiveType === "hiring"
@@ -124,12 +125,25 @@ export function PostJob() {
       };
       const r = await api.talentPostJob(input);
       if (invite) await api.talentInvite(r.job.id, invite).catch(() => {});
-      router.replace(`/services/hire/${encodeURIComponent(r.job.id)}${r.needsReview ? "?review=1" : ""}`);
+      if (autoInviteTop) {
+        setPostOutcome({ id: r.job.id, needsReview: r.needsReview, invited: r.autoInvited ?? 0, incomplete: r.autoInviteIncomplete ?? false });
+        setBusy(false);
+      } else router.replace(`/services/hire/${encodeURIComponent(r.job.id)}${r.needsReview ? "?review=1" : ""}`);
     } catch (err) {
       setFailure(jobsFailure(err));
       setBusy(false);
     }
   }
+
+  if (postOutcome) return (
+    <JobsPage eyebrow="Peebee Hire" title={postOutcome.needsReview ? "Job awaiting review" : "Job posted"} backHref="/services/hire" backLabel="Back to Hire">
+      <p role="status">{postOutcome.needsReview ? "No auto-invitations were sent while the job is under review."
+        : `${postOutcome.invited} matching worker${postOutcome.invited === 1 ? "" : "s"} invited.`}
+      </p>
+      {postOutcome.incomplete ? <p role="alert">Some invitations could not be saved. The job is posted. You can invite more workers from the job page.</p> : null}
+      <Link className={primaryBtn} href={`/services/hire/${encodeURIComponent(postOutcome.id)}${postOutcome.needsReview ? "?review=1" : ""}`}>View job</Link>
+    </JobsPage>
+  );
 
   return (
     <JobsPage eyebrow="Peebee Hire" title="Post a job" backHref="/services/hire" backLabel="Back to Hire">
@@ -189,7 +203,7 @@ export function PostJob() {
           <div className="flex flex-wrap items-center gap-2"><Chip on={remote} onClick={() => setRemote(!remote)}>Can be done remotely</Chip></div>
           {!remote ? (
             <Field label="Where?" hint={coords ? "Your location is attached so nearby workers are found." : undefined}>
-              <input value={area} onChange={(e) => setArea(e.target.value)} placeholder="Area, e.g. Kololo, Ntinda, Entebbe Rd" className={fieldClass} />
+              <input value={area} onChange={(e) => { setArea(e.target.value); setCoords(null); }} placeholder="Area, e.g. Kololo, Ntinda, Entebbe Rd" className={fieldClass} />
               <button type="button" onClick={locate} disabled={locating} className="mt-1 min-h-[40px] text-xs font-bold text-gold underline">{locating ? "Locating…" : coords ? "Location attached" : "Use my current location"}</button>
             </Field>
           ) : null}
@@ -287,7 +301,7 @@ export function PostJob() {
                   <Field label="Budget up to (UGX)"><input inputMode="numeric" value={budget} onChange={(e) => setBudget(e.target.value.replace(/\D/g, ""))} className={fieldClass} /></Field>
                 </div>
               ) : (
-                <Field label="What will you pay? (UGX)" hint={`Between ${formatUgx(config.limits.minJobUgx)} and ${formatUgx(config.limits.maxJobUgx)}`}><input inputMode="numeric" value={budget} onChange={(e) => setBudget(e.target.value.replace(/\D/g, ""))} className={fieldClass} /></Field>
+                <Field label="Pay per worker (UGX)" hint={`Between ${formatUgx(config.limits.minJobUgx)} and ${formatUgx(config.limits.maxJobUgx)} per worker`}><input inputMode="numeric" value={budget} onChange={(e) => setBudget(e.target.value.replace(/\D/g, ""))} className={fieldClass} /></Field>
               )}
               {payModes.length > 1 ? (
                 <fieldset className="space-y-2"><legend className="text-xs font-bold text-ink-500">How will you pay?</legend>
@@ -310,10 +324,7 @@ export function PostJob() {
               <input
                 type="checkbox"
                 checked={boostNow}
-                onChange={(e) => {
-                  setBoostNow(e.target.checked);
-                  if (e.target.checked) setAutoInviteTop(true);
-                }}
+                onChange={(e) => setBoostNow(e.target.checked)}
                 className="mt-0.5 h-4 w-4 shrink-0"
               />
               <span>
@@ -328,16 +339,21 @@ export function PostJob() {
             <label className="flex items-start gap-2.5 text-xs">
               <input
                 type="checkbox"
-                checked={autoInviteTop}
+                checked={autoInviteTop && Boolean(remote || coords)}
+                disabled={!remote && !coords}
                 onChange={(e) => setAutoInviteTop(e.target.checked)}
                 className="mt-0.5 h-4 w-4 shrink-0"
               />
               <span className="text-ink-500">
-                <strong className="text-ink">Auto-invite top 5 verified workers</strong> matching this role near {remote ? "Uganda" : area.trim() || "your area"}
+                <strong className="text-ink">Invite up to 5 ID-verified workers</strong> who are open to work and match this role {remote ? "remotely" : "near your confirmed location"}.
+                {!remote && !coords ? " Set the job location before choosing nearby invitations." : ""}
               </span>
             </label>
           </div>
 
+          {effectiveType === "gig" && budgetNum > 0 ? <p className="rounded-2xl border border-[var(--border-faint)] p-3 text-xs">
+            Estimated team pay: <strong>{formatUgx(budgetNum * workersCount)}</strong> for {workersCount} worker{workersCount === 1 ? "" : "s"}. Listing fees are separate. {pay === "escrow" ? "Each accepted offer has its own payment hold; no team pay is held just for posting." : "You pay workers directly after agreeing their individual rates."}
+          </p> : null}
           {!config.freeAccess && fee ? <p className="rounded-2xl border border-gold/40 bg-gold/10 p-3 text-xs">Posting this costs {fee.model === "flat" ? formatUgx(fee.flatUgx) : `${fee.percent}% of the pay`}{fee.freeFirstN ? ` (your first ${fee.freeFirstN} each month are free)` : ""}.</p> : null}
           {config.freeAccess ? <p className="rounded-2xl border border-gold/40 bg-gold/10 p-3 text-xs">Posting is free right now.</p> : null}
 

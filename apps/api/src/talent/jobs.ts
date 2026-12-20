@@ -7,7 +7,7 @@ import { consume } from "../lib/ratelimit.js";
 import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
 import { blockedMessage, queueForReview, screenText } from "./moderation.js";
 import { charge, contractFees, allocate, hasFeature, hasProPerk, overDueLimit, proRequired, startTrial } from "./monetization.js";
-import { createContract } from "./engine.js";
+import { createContract, priceContract } from "./engine.js";
 import { holdFromEmployer, inDays, logEvent, parseList, ratingOf, tell, toDb, ugx, type Row } from "./service.js";
 import { getTalentSettings, type TalentSettings } from "./settings.js";
 import { workerView } from "./profiles.js";
@@ -78,45 +78,49 @@ async function loadJob(id: string): Promise<Row | undefined> {
 }
 
 /** Auto-invites top-rated available workers in the job's category when an employer selects Aided Discovery. */
-export async function autoInviteTopTalentWorkers(job: Row, s: TalentSettings): Promise<number> {
+export async function autoInviteTopTalentWorkers(job: Row, s: TalentSettings): Promise<{ count: number; incomplete: boolean }> {
+  let count = 0;
+  let incomplete = false;
   try {
     const rows = (
       await db.execute({
         sql: `SELECT p.user_id, p.lat, p.lng, p.radius_km, p.remote, p.rating_sum, p.rating_count, p.jobs_completed
-              FROM talent_profiles p
+              FROM talent_profiles p JOIN users u ON u.id = p.user_id
               JOIN talent_profile_categories pc ON pc.user_id = p.user_id AND pc.category_id = ?
-              WHERE p.status = 'approved' AND p.activated_at IS NOT NULL AND p.visible = 1
+              WHERE u.status = 'active' AND p.environment = ? AND p.id_verified = 1
+                AND p.status = 'approved' AND p.activated_at IS NOT NULL AND p.visible = 1
                 AND p.availability = 'available' AND p.user_id != ?
               LIMIT 150`,
-        args: [job.category_id, job.employer_id],
+        args: [job.category_id, job.environment, job.employer_id],
       })
     ).rows as Row[];
-    const ranked = rows
-      .map((p) => {
-        const km = job.lat != null && p.lat != null ? haversineKm(Number(p.lat), Number(p.lng), Number(job.lat), Number(job.lng)) : 0;
-        const near = Number(job.remote) === 1 || Number(p.remote) === 1 || job.lat == null || p.lat == null || km <= Math.max(Number(p.radius_km), s.searchRadiusKm * 1.5);
-        const count = Number(p.rating_count ?? 0);
-        const avg = count > 0 ? Number(p.rating_sum ?? 0) / count : 4.2;
-        return { p, near, km, avg, done: Number(p.jobs_completed ?? 0) };
-      })
-      .filter((c) => c.near)
-      .sort((a, b) => b.avg - a.avg || b.done - a.done || a.km - b.km)
-      .slice(0, 5);
+    const remote = Number(job.remote) === 1;
+    const ranked = rows.map((p) => {
+      const km = job.lat != null && job.lng != null && p.lat != null && p.lng != null
+        ? haversineKm(Number(p.lat), Number(p.lng), Number(job.lat), Number(job.lng)) : null;
+      const near = remote ? Number(p.remote) === 1 : km != null && km <= Math.max(Number(p.radius_km), s.searchRadiusKm * 1.5);
+      const n = Number(p.rating_count ?? 0);
+      return { p, near, km: km ?? Infinity, avg: n > 0 ? Number(p.rating_sum ?? 0) / n : 4.2, done: Number(p.jobs_completed ?? 0) };
+    }).filter((v) => v.near).sort((a, b) => b.avg - a.avg || b.done - a.done || a.km - b.km).slice(0, 5);
 
-    let invited = 0;
     for (const { p } of ranked) {
       const uid = String(p.user_id);
-      const res = await db.execute({ sql: "INSERT OR IGNORE INTO talent_invites (job_id, worker_id) VALUES (?, ?)", args: [job.id, uid] });
-      if ((res.rowsAffected ?? 0) > 0) {
-        tell(uid, "Priority invite to apply", `${employerName(job)} invited top-rated workers to "${String(job.title)}".`, `/services/hire/${job.id}`);
-        invited += 1;
+      try {
+        const res = await db.execute({ sql: "INSERT OR IGNORE INTO talent_invites (job_id, worker_id) VALUES (?, ?)", args: [job.id, uid] });
+        if ((res.rowsAffected ?? 0) > 0) {
+          count += 1;
+          tell(uid, "Priority invite to apply", `${employerName(job)} invited top-rated workers to "${String(job.title)}".`, `/services/hire/${job.id}`);
+        }
+      } catch (err) {
+        incomplete = true;
+        console.error("[talent] auto-invite could not be saved:", err);
       }
     }
-    return invited;
   } catch (err) {
-    console.error("[talent] auto-invite failed:", err);
-    return 0;
+    incomplete = true;
+    console.error("[talent] auto-invite could not find matches:", err);
   }
+  return { count, incomplete };
 }
 
 // ---------------------------------------------------------------------------
@@ -248,12 +252,12 @@ jobRoutes.post("/jobs", async (c) => {
   if (screen.state === "review") await queueForReview("job", id, screen);
   await logEvent({ jobId: id, actorId: user.sub, kind: "employer", action: "posted", detail: { type: d.type, status, boosted: Boolean(d.boostNow) } });
   const job = (await loadJob(id))!;
-  let autoInvited = 0;
+  let invitations = { count: 0, incomplete: false };
   if (status === "open") {
     void alertMatchingWorkers(job, s);
-    if (d.autoInviteTop) autoInvited = await autoInviteTopTalentWorkers(job, s);
+    if (d.autoInviteTop) invitations = await autoInviteTopTalentWorkers(job, s);
   }
-  return c.json({ job: jobView(job), charged: fee.amount, boostCharged, autoInvited, needsReview }, 201);
+  return c.json({ job: jobView(job), charged: fee.amount, boostCharged, autoInvited: invitations.count, autoInviteIncomplete: invitations.incomplete, needsReview }, 201);
 });
 
 /** Tells nearby workers in the job's category about it. Best effort; honours the "job alerts" Pro feature. */
@@ -434,8 +438,8 @@ jobRoutes.post("/jobs/:id/boost", async (c) => {
   const from = j.boosted_until && String(j.boosted_until) > toDb() ? String(j.boosted_until) : toDb();
   const until = toDb(new Date(new Date(`${from.replace(" ", "T")}Z`).getTime() + s.boostDays * 86_400_000));
   await db.execute({ sql: "UPDATE talent_jobs SET boosted_until = ?, updated_at = datetime('now') WHERE id = ?", args: [until, j.id] });
-  const autoInvited = body.autoInviteTop ? await autoInviteTopTalentWorkers(j, s) : 0;
-  return c.json({ ok: true, boostedUntil: until, charged: result.amount, autoInvited });
+  const invitations = body.autoInviteTop ? await autoInviteTopTalentWorkers(j, s) : { count: 0, incomplete: false };
+  return c.json({ ok: true, boostedUntil: until, charged: result.amount, autoInvited: invitations.count, autoInviteIncomplete: invitations.incomplete });
 });
 
 jobRoutes.post("/jobs/:id/invite", async (c) => {
@@ -636,7 +640,18 @@ jobRoutes.post("/applications/:id/hire", async (c) => {
 // escrow, holds the money in the same atomic step.
 // ---------------------------------------------------------------------------
 
+jobRoutes.get("/applications/:id/accept-review", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const owned = await ownedApplication(c.req.param("id"), c.get("user").sub);
+  if (!owned) return c.json({ error: "not_found" }, 404);
+  if (owned.job.type === "hiring" || owned.job.status !== "open" || !["applied", "shortlisted"].includes(String(owned.app.status))) {
+    return c.json({ error: "not_acceptable", message: "This offer is no longer open for acceptance." }, 409);
+  }
+  return c.json(await priceContract(owned.app, owned.job, await getTalentSettings()));
+});
+
 const acceptSchema = z.object({
+  expected: z.object({ priceUgx: z.number().int().nonnegative(), heldUgx: z.number().int().nonnegative(), employerFeeUgx: z.number().int().nonnegative() }).optional(),
   milestones: z.array(z.object({ title: z.string().trim().min(1).max(100), amountUgx: z.number().int().min(1) })).max(50).optional(),
 });
 
@@ -648,7 +663,7 @@ jobRoutes.post("/applications/:id/accept", async (c) => {
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   const owned = await ownedApplication(c.req.param("id"), user.sub);
   if (!owned) return c.json({ error: "not_found" }, 404);
-  const result = await createContract({ app: owned.app, job: owned.job, employerName: employerName(owned.job), milestones: parsed.data.milestones, settings: s, env });
+  const result = await createContract({ app: owned.app, job: owned.job, employerName: employerName(owned.job), milestones: parsed.data.milestones, expected: parsed.data.expected, settings: s, env });
   if (!result.ok) return c.json({ error: result.error, message: result.message, ...(result.needed ? { needed: result.needed } : {}) }, result.status);
   const { ok: _ok, ...body } = result;
   return c.json(body, 201);

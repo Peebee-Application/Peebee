@@ -158,7 +158,7 @@ export type TalentWorkerSearch = {
   q?: string; category?: string; segment?: "informal" | "professional"; lat?: number; lng?: number; radiusKm?: number; remote?: boolean;
   sort?: "best" | "rating" | "nearest" | "rate_low" | "newest"; limit?: number; offset?: number;
   /** Advanced filters: a Pro feature when admin makes it one. */
-  minRating?: number; maxRate?: number; verifiedOnly?: boolean; availableNow?: boolean;
+  minRating?: number; maxRate?: number; rateType?: Exclude<TalentRateType, "negotiable">; verifiedOnly?: boolean; availableNow?: boolean;
 };
 
 export type TalentJob = {
@@ -404,7 +404,7 @@ export function talentMethods(request: Request) {
 
     // ---- Hire ----
     talentPostJob(input: TalentJobInput) {
-      return post<{ job: TalentJob; charged: number; boostCharged?: number; autoInvited?: number; needsReview: boolean }>("/v1/talent/jobs", input);
+      return post<{ job: TalentJob; charged: number; boostCharged?: number; autoInvited?: number; autoInviteIncomplete?: boolean; needsReview: boolean }>("/v1/talent/jobs", input);
     },
     talentMyJobs() {
       return request<{ jobs: TalentJob[] }>("/v1/talent/jobs/mine");
@@ -433,7 +433,10 @@ export function talentMethods(request: Request) {
     talentHire(applicationId: string) {
       return post<{ ok: true; charged: number; workerPhone: string }>(`/v1/talent/applications/${enc(applicationId)}/hire`);
     },
-    talentAccept(applicationId: string, input: { milestones?: { title: string; amountUgx: number }[] } = {}) {
+    talentAcceptReview(applicationId: string) {
+      return request<{ priceUgx: number; heldUgx: number; employerFeeUgx: number; paymentMode: "escrow" | "direct" }>(`/v1/talent/applications/${enc(applicationId)}/accept-review`);
+    },
+    talentAccept(applicationId: string, input: { milestones?: { title: string; amountUgx: number }[]; expected?: { priceUgx: number; heldUgx: number; employerFeeUgx: number } } = {}) {
       return post<{ contractId: string; priceUgx: number; heldUgx: number; paymentMode: TalentPaymentMode; employerFeeUgx: number; workerFeeUgx: number }>(`/v1/talent/applications/${enc(applicationId)}/accept`, input);
     },
     talentMessages(applicationId: string) {
