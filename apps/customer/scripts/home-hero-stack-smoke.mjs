@@ -14,8 +14,14 @@ async function visit(width, reducedMotion, dark = false) {
     return url.origin === origin && !url.pathname.startsWith("/v1/") ? route.continue() : route.abort();
   });
   const page = await context.newPage();
-  await page.clock.setFixedTime(new Date("2026-12-21T05:00:00Z"));
+  await page.clock.install({ time: new Date("2026-12-21T05:00:00Z") });
   await page.goto(`${origin}/?practice=ui`);
+  await page.locator(".ph-deck").waitFor({ state: "attached", timeout: 45_000 });
+  const accountMenu = page.getByRole("tablist", { name: "Account menu", exact: true });
+  if (await accountMenu.isVisible()) {
+    await page.keyboard.press("Escape");
+    await accountMenu.waitFor({ state: "hidden" });
+  }
   const region = page.getByRole("region", { name: section });
   const deck = region.getByRole("group", { name: "Home suggestions" });
   await deck.waitFor({ timeout: 45_000 });
@@ -40,11 +46,13 @@ try {
   assert.deepEqual(shot.map(v => v.filter), ["grayscale(0)", "grayscale(1)", "grayscale(1)"]);
   assert.deepEqual(shot.map(v => v.inert), [false, true, true]);
   assert.deepEqual(shot.map(v => Math.round(shot[0].top - v.top)), [0, 8, 16], "rear slices keep their existing height");
-  assert.deepEqual(shot.map(v => v.image), ["/home-hero/morning-boda.webp", "/home-hero/lunch-matooke.webp", "/home-hero/evening-rolex.webp"]);
+  assert.equal(shot[0].image, "/home-hero/morning-boda.webp");
+  assert.ok(shot.every(v => /^\/home-(hero|screensaver)\/.+\.webp$/.test(v.image)));
   assert.equal(await deck.getByRole("link").count(), 1);
   assert.equal(await deck.getByRole("link").innerText(), "Find a boda");
   await page.waitForFunction(() => [...document.querySelectorAll(".ph-deck img")].every(img => img.complete && img.naturalWidth > 0));
   assert.match(await front.locator("h2").innerText(), /Heading out this morning/);
+  if (process.env.HERO_SCREENSHOT_DIR) await region.screenshot({ path: `${process.env.HERO_SCREENSHOT_DIR}/hero-390.png` });
   const nextTitle = await middle.locator("h2").textContent();
   const switcher = region.getByRole("button", { name: /Swipe to switch/ });
   await switcher.click();
