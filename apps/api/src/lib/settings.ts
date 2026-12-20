@@ -1392,6 +1392,18 @@ function parseFlagMap(raw: string | undefined): Record<string, boolean> {
 /** A module's own Live switch as stored, ignoring the modules above it. */
 export function rawModuleLive(def: ModuleDef, values: Map<string, string>): boolean {
   if (def.channel) return channelModuleOn(def, values.get("channels_config"));
+  if (def.key === "spaces") {
+    try {
+      const parsed = JSON.parse(values.get("spaces_config") || "{}") as { enabled?: unknown };
+      return parsed.enabled === true;
+    } catch { return false; }
+  }
+  if (def.key === "spaces.stay") {
+    try {
+      const parsed = JSON.parse(values.get("stay_config") || "{}") as { catalogueEnabled?: unknown };
+      return parsed.catalogueEnabled === true;
+    } catch { return false; }
+  }
   if (def.liveKey) {
     const v = values.get(def.liveKey) ?? DEFAULTS[def.liveKey as SettingKey] ?? (def.defaultOn ? "1" : "0");
     return def.defaultOn ? v !== "0" : v === "1";
