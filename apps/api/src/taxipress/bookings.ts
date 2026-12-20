@@ -312,8 +312,8 @@ export async function bookSeats(c: Context, input: BookInput, bundle?: {packageI
     if (payment === "cash") return c.json({ error: "open_ticket_prepaid", message: "An open ticket is paid in the app, not in cash." }, 409);
   }
   if (withDetails && input.forSomeoneElse && !settings.bookForOthersEnabled) return c.json({ error: "for_others_off", message: "Booking for someone else isn't available right now." }, 409);
-  if (withDetails && input.forSomeoneElse && (!input.travellerName || !input.travellerPhone || !input.emergencyPhone)) {
-    return c.json({ error: "traveller_missing", message: "Add the traveller's name, phone and an emergency contact." }, 400);
+  if (withDetails && input.forSomeoneElse && (!input.travellerName || !input.travellerPhone)) {
+    return c.json({ error: "traveller_missing", message: "Add the traveller's name and phone." }, 400);
   }
   const preview = priceBooking({ adults, children, childSeats: input.childSeats, luggage }, 0, settings);
   if (preview.error) return c.json({ error: "invalid_passengers", message: preview.error }, 400);
@@ -426,7 +426,7 @@ export async function bookSeats(c: Context, input: BookInput, bundle?: {packageI
         forSomeoneElse: !!input.forSomeoneElse,
         travellerName: input.forSomeoneElse ? (input.travellerName ?? null) : null,
         travellerPhone: input.forSomeoneElse ? (input.travellerPhone ?? null) : null,
-        emergencyPhone: input.emergencyPhone ?? null,
+        emergencyPhone: input.forSomeoneElse ? (input.emergencyPhone ?? null) : null,
       }, { customerId: user.sub, environment });
     }
     // The seat belongs to this taxi's driver from the start; the passenger pays next.
