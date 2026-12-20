@@ -72,6 +72,14 @@
   opacity: var(--cloud-opacity, 0.76);
   filter: blur(0.65px);
 }
+.pb-sky[data-mode="morning"] .pb-atmosphere {
+  filter: blur(1.8px);
+}
+.pb-sky[data-mode="morning"] .pb-atmosphere path {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  transform: scale(0.74, 0.7);
+}
 [data-mode="noon"] .pb-atmosphere {
   opacity: var(--mist-opacity, 0.48);
   filter: blur(2.6px);
