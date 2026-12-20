@@ -115,8 +115,12 @@ paymentRoutes.post("/payments/yo/callback", async (c) => {
   const payment = res.rows[0] as Row | undefined;
   if (!payment) {
     try {
-      if (await settleTopupByReference(reference)) return c.json({ received: true, matched: true });
-      if (await settleCustomerWithdrawalByReference(reference)) return c.json({ received: true, matched: true });
+      const externalReference = String(body.ExternalReference ?? body.external_reference ?? "").trim();
+      for (const candidate of new Set([reference, externalReference].filter(Boolean))) {
+        if (await settleTopupByReference(candidate, "yo")) return c.json({ received: true, matched: true });
+        const withdrawal = await settleCustomerWithdrawalByReference(candidate, "yo");
+        if (withdrawal.matched) return c.json({ received: true, ...withdrawal });
+      }
       return c.json({ received: true, matched: await reconcileSettlementCallback("yo", reference) });
     } catch (err) {
       console.error("Yo! settlement callback status check failed:", err);
@@ -162,8 +166,9 @@ paymentRoutes.post("/payments/flutterwave/callback", async (c) => {
   if (!payment) {
     try {
       // A wallet top-up (customer or rider) or customer withdrawal is settled here as well, so it finishes even if the customer never returns to the app.
-      if (await settleTopupByReference(reference)) return c.json({ received: true, matched: true });
-      if (await settleCustomerWithdrawalByReference(reference)) return c.json({ received: true, matched: true });
+      if (await settleTopupByReference(reference, "flutterwave")) return c.json({ received: true, matched: true });
+      const withdrawal = await settleCustomerWithdrawalByReference(reference, "flutterwave");
+      if (withdrawal.matched) return c.json({ received: true, ...withdrawal });
       return c.json({ received: true, matched: await reconcileSettlementCallback("flutterwave", reference) });
     } catch (err) {
       console.error("Flutterwave settlement callback status check failed:", err);

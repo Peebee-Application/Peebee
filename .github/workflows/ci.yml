@@ -59,14 +59,20 @@ jobs:
         run: python3 -m unittest discover -s tools/stream-importer -p 'test_*.py'
       - name: Stream Studio player boundaries
         run: pnpm --filter api exec tsx --test ../admin/lib/video-preview.test.ts
+      - name: Customer Spaces Practice booking terms tests
+        run: pnpm --filter api exec tsx --test ../customer/lib/practice/spaces-bookings.test.ts
       - name: Menu editor save and retry tests
         run: pnpm --filter api exec tsx --test ../restaurant/lib/menu-editor.test.ts
+      - name: Customer Stay Practice checkout tests
+        run: pnpm --filter api exec tsx --test ../customer/lib/practice/spaces-stay.test.ts
       - name: Website maintenance gate tests
         run: pnpm --filter api exec tsx --test ../web/lib/maintenance.test.ts
+      - name: Clarion Practice cycle and progress tests
+        run: pnpm --filter api exec tsx --test ../customer/lib/clarion-circles.test.ts
       - name: Personalized customer home tests
         run: pnpm --filter api exec tsx --test ../customer/lib/personalized-home.test.ts ../customer/lib/home-rotation.test.ts ../customer/lib/active-order-card.test.ts ../customer/lib/home-wallet.test.ts
       - name: Customer cart and card pricing tests
-        run: pnpm --filter api exec tsx --test ../customer/lib/cart.test.ts ../customer/lib/product-pricing.test.ts ../customer/lib/buy-home.test.ts ../customer/lib/shopping-features.test.ts ../customer/lib/hive-home.test.ts ../customer/lib/food-subhome.test.ts ../customer/lib/eat-home.test.ts ../customer/lib/home-screensaver.test.ts ../customer/lib/wallet-css.test.ts ../customer/lib/wallet-when.test.ts ../customer/lib/wallet-contact.test.ts ../customer/lib/wallet-load.test.ts ../customer/lib/sw-cache.test.ts ../customer/lib/stale-fetch.test.ts ../customer/lib/nav-layout.test.ts ../customer/lib/nav-up.test.ts ../customer/lib/fix-flow.test.ts ../customer/lib/clean-home.test.ts ../customer/lib/hire-home.test.ts ../customer/lib/practice-talent.test.ts ../customer/components/laundry/laundry-package-photo.test.ts ../customer/lib/ride-home.test.ts ../customer/lib/ride-search-cancel.test.ts ../customer/lib/dish-paper.test.ts ../customer/lib/dish-cart-reviews.test.ts ../customer/lib/venue-home.test.ts ../customer/lib/venue-page.test.ts ../customer/lib/clarion-updates.test.ts
+        run: pnpm --filter api exec tsx --test ../customer/lib/cart.test.ts ../customer/lib/product-pricing.test.ts ../customer/lib/buy-home.test.ts ../customer/lib/shopping-features.test.ts ../customer/lib/hive-home.test.ts ../customer/lib/food-subhome.test.ts ../customer/lib/eat-home.test.ts ../customer/lib/home-screensaver.test.ts ../customer/lib/wallet-css.test.ts ../customer/lib/wallet-when.test.ts ../customer/lib/wallet-contact.test.ts ../customer/lib/wallet-load.test.ts ../customer/lib/sw-cache.test.ts ../customer/lib/stale-fetch.test.ts ../customer/lib/nav-layout.test.ts ../customer/lib/nav-up.test.ts ../customer/lib/fix-flow.test.ts ../customer/lib/clean-home.test.ts ../customer/lib/hire-home.test.ts ../customer/lib/practice-talent.test.ts ../customer/components/laundry/laundry-package-photo.test.ts ../customer/lib/ride-home.test.ts ../customer/lib/ride-search-cancel.test.ts ../customer/lib/dish-paper.test.ts ../customer/lib/dish-cart-reviews.test.ts ../customer/lib/venue-home.test.ts ../customer/lib/venue-page.test.ts ../customer/lib/clarion-updates.test.ts ../customer/lib/spotlight-feed.test.ts
 
   # Every Next.js app must still build.
   build:
@@ -97,6 +103,7 @@ jobs:
             if curl -fsS http://localhost:3110/practice > /dev/null; then break; fi
             sleep 1
           done
+          pnpm --filter customer exec node scripts/spotlight-feed-smoke.mjs
           pnpm --filter customer exec node scripts/ride-emergency-smoke.mjs
           pnpm --filter customer exec node scripts/ride-details-smoke.mjs
           pnpm --filter customer exec node scripts/ride-boda-smoke.mjs

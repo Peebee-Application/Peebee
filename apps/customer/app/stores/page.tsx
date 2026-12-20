@@ -379,7 +379,7 @@ export default function StoresPage() {
                   <span className="flex items-center gap-1 text-gold">
                     <Truck className="h-3 w-3" /> Same Day Delivery
                   </span>
-                  <span>Min {ugx(s.min_order_amount || 10000)}</span>
+                  <span>{(s.min_order_amount ?? 10000) === 0 ? "No minimum" : `Min ${ugx(s.min_order_amount ?? 10000)}`}</span>
                 </div>
               </div>
             </Link>

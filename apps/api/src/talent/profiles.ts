@@ -291,6 +291,7 @@ const searchSchema = z.object({
   // Advanced filters (a Pro feature when admin makes it one).
   minRating: z.coerce.number().min(1).max(5).optional(),
   maxRate: z.coerce.number().int().min(0).optional(),
+  rateType: z.enum(["hour", "day", "week", "month", "job"]).optional(),
   verifiedOnly: z.enum(["1", "0"]).optional(),
   availableNow: z.enum(["1", "0"]).optional(),
 });
@@ -317,7 +318,11 @@ profileRoutes.get("/workers", async (c) => {
   }
   if (q.remote === "1") where.push("p.remote = 1");
   if (q.minRating != null) { where.push("p.rating_count > 0 AND (p.rating_sum * 1.0 / p.rating_count) >= ?"); args.push(q.minRating); }
-  if (q.maxRate != null) { where.push("(p.rate_ugx = 0 OR p.rate_ugx <= ?)"); args.push(q.maxRate); }
+  if (q.rateType) { where.push("p.rate_type = ?"); args.push(q.rateType); }
+  if (q.maxRate != null) {
+    where.push(q.rateType ? "p.rate_ugx > 0 AND p.rate_ugx <= ?" : "(p.rate_ugx = 0 OR p.rate_ugx <= ?)");
+    args.push(q.maxRate);
+  }
   if (q.verifiedOnly === "1") where.push("p.id_verified = 1");
   if (q.availableNow === "1") where.push("p.availability = 'available'");
 

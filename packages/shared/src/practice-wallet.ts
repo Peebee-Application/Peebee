@@ -39,9 +39,17 @@ export function practiceWalletSpend(amount: number, note: string): boolean {
 }
 
 export function practiceWalletRefund(amount: number, note: string) {
+  creditWallet(amount, note, "refund");
+}
+
+export function practiceWalletTopup(amount: number) {
+  creditWallet(amount, "Sample wallet top-up", "topup");
+}
+
+function creditWallet(amount: number, note: string, type: "refund" | "topup") {
   const wallet = load();
   wallet.balance += amount;
-  wallet.ledger.unshift({ id: `pw-${Date.now().toString(36)}`, type: "refund", amount, balanceAfter: wallet.balance, note, at: new Date().toISOString() });
+  wallet.ledger.unshift({ id: `pw-${Date.now().toString(36)}`, type, amount, balanceAfter: wallet.balance, note, at: new Date().toISOString() });
   save(wallet);
 }
 

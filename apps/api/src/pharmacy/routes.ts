@@ -26,6 +26,12 @@ import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
  *  - the quote total is computed here from the line items, never taken from the client.
  */
 export const pharmacyRoutes = new Hono();
+// Prescriptions and workspace identity are private. Never use an HTTP cache
+// for a previous approval state or another user's medical information.
+pharmacyRoutes.use("*", async (c, next) => {
+  if (!c.req.path.endsWith("/pharmacies")) c.header("Cache-Control", "private, no-store");
+  await next();
+});
 pharmacyRoutes.use("*", requireAuth);
 
 type Row = Record<string, any>;

@@ -145,6 +145,8 @@ export type WorkJob = {
   boosted?: boolean;
   boostedUntil?: string | null;
   urgentBonusUgx?: number;
+  /** Server estimate or actual ledger payout; absent on older builds. */
+  providerEarnings?: { amountUgx: number; status: "estimated" | "pending" | "paid" } | null;
   calloutGuaranteed?: boolean;
   savedByMe?: boolean;
   /** Completion report checklist and notes submitted by the pro. */
@@ -410,6 +412,7 @@ export function workMethods(request: Request) {
       utilities?: import("./work-blueprints.js").WorkSiteUtilities | null;
       accessNotes?: string;
       calloutGuarantee?: boolean;
+      expectedUpfront?: import("./work-blueprints.js").WorkFixUpfront;
       boostTier?: import("./work-blueprints.js").WorkBoostTier;
       urgentBonusUgx?: number;
       note?: string;

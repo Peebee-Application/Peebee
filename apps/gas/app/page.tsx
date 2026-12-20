@@ -40,8 +40,8 @@ export default function PumpHomePage() {
     setError(null);
 
     try {
-      const res = await api.verifyGasCode(trimmed, outlet?.id);
-      if (res.valid) {
+      const res = await api.verifyGasCode(trimmed, outlet?.id, true);
+      if (res.valid || res.receipt) {
         // Navigate to dispense screen with validated code
         router.push(`/dispense?code=${encodeURIComponent(trimmed)}`);
       }
@@ -75,6 +75,7 @@ export default function PumpHomePage() {
       {/* Today at a glance: one line, tap for the log */}
       <Link href="/shift" className="home-card flex items-center gap-3 !bg-black-700 text-white dark:!bg-black">
         <div className="min-w-0 flex-1">
+          <p className="text-sm text-white/80">Outlet today · Kampala time</p>
           <p className="text-3xl font-black tabular-nums">{ugx(shiftSummary?.total_ugx ?? 0)}</p>
           <p className="mt-1 text-base text-white/70">
             {(shiftSummary?.total_litres ?? 0).toFixed(1)} L · {shiftSummary?.total_dispenses ?? 0} refuels
@@ -84,7 +85,7 @@ export default function PumpHomePage() {
       </Link>
 
       {providerHosted && <ListRows>
-        <ListRow href="/shift" title="Shift history" subtitle="Review today's fuel sales" icon={<History />} />
+        <ListRow href="/shift" title="Shift history" subtitle="Review outlet fuel sales" icon={<History />} />
         {modules("deliver.relay") && <ListRow href="/parcels" title="Parcels" subtitle="Receive or hand over relay items" icon={<Package />} />}
         <ListRow href="/business" title="Station settings" subtitle="Manage your station role" icon={<Settings2 />} />
       </ListRows>}

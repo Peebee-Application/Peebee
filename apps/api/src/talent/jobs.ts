@@ -1,13 +1,16 @@
+import { kampalaTalentDay, talentDayTime, validTalentDay } from "@peebee/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { db, executeBatch, type DbStatement } from "../db/client.js";
 import { haversineKm } from "../lib/geo.js";
 import { newId } from "../lib/ids.js";
+import { hasColumn } from "../lib/schema.js";
 import { consume } from "../lib/ratelimit.js";
 import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
 import { blockedMessage, queueForReview, screenText } from "./moderation.js";
 import { charge, contractFees, allocate, hasFeature, hasProPerk, overDueLimit, proRequired, startTrial } from "./monetization.js";
-import { createContract } from "./engine.js";
+import { commitHire } from "./hiring.js";
+import { createContract, priceContract } from "./engine.js";
 import { holdFromEmployer, inDays, logEvent, parseList, ratingOf, tell, toDb, ugx, type Row } from "./service.js";
 import { getTalentSettings, type TalentSettings } from "./settings.js";
 import { workerView } from "./profiles.js";
@@ -45,6 +48,7 @@ export function jobView(j: Row, extra: Record<string, unknown> = {}) {
     skills,
     perks,
     startsAt: j.starts_at ? String(j.starts_at) : null,
+    plannedEndDay: j.planned_end_day ? String(j.planned_end_day) : null,
     deadline: j.deadline ? String(j.deadline) : null,
     budgetMinUgx: Number(j.budget_min_ugx),
     budgetMaxUgx: Number(j.budget_max_ugx),
@@ -78,45 +82,49 @@ async function loadJob(id: string): Promise<Row | undefined> {
 }
 
 /** Auto-invites top-rated available workers in the job's category when an employer selects Aided Discovery. */
-export async function autoInviteTopTalentWorkers(job: Row, s: TalentSettings): Promise<number> {
+export async function autoInviteTopTalentWorkers(job: Row, s: TalentSettings): Promise<{ count: number; incomplete: boolean }> {
+  let count = 0;
+  let incomplete = false;
   try {
     const rows = (
       await db.execute({
         sql: `SELECT p.user_id, p.lat, p.lng, p.radius_km, p.remote, p.rating_sum, p.rating_count, p.jobs_completed
-              FROM talent_profiles p
+              FROM talent_profiles p JOIN users u ON u.id = p.user_id
               JOIN talent_profile_categories pc ON pc.user_id = p.user_id AND pc.category_id = ?
-              WHERE p.status = 'approved' AND p.activated_at IS NOT NULL AND p.visible = 1
+              WHERE u.status = 'active' AND p.environment = ? AND p.id_verified = 1
+                AND p.status = 'approved' AND p.activated_at IS NOT NULL AND p.visible = 1
                 AND p.availability = 'available' AND p.user_id != ?
               LIMIT 150`,
-        args: [job.category_id, job.employer_id],
+        args: [job.category_id, job.environment, job.employer_id],
       })
     ).rows as Row[];
-    const ranked = rows
-      .map((p) => {
-        const km = job.lat != null && p.lat != null ? haversineKm(Number(p.lat), Number(p.lng), Number(job.lat), Number(job.lng)) : 0;
-        const near = Number(job.remote) === 1 || Number(p.remote) === 1 || job.lat == null || p.lat == null || km <= Math.max(Number(p.radius_km), s.searchRadiusKm * 1.5);
-        const count = Number(p.rating_count ?? 0);
-        const avg = count > 0 ? Number(p.rating_sum ?? 0) / count : 4.2;
-        return { p, near, km, avg, done: Number(p.jobs_completed ?? 0) };
-      })
-      .filter((c) => c.near)
-      .sort((a, b) => b.avg - a.avg || b.done - a.done || a.km - b.km)
-      .slice(0, 5);
+    const remote = Number(job.remote) === 1;
+    const ranked = rows.map((p) => {
+      const km = job.lat != null && job.lng != null && p.lat != null && p.lng != null
+        ? haversineKm(Number(p.lat), Number(p.lng), Number(job.lat), Number(job.lng)) : null;
+      const near = remote ? Number(p.remote) === 1 : km != null && km <= Math.max(Number(p.radius_km), s.searchRadiusKm * 1.5);
+      const n = Number(p.rating_count ?? 0);
+      return { p, near, km: km ?? Infinity, avg: n > 0 ? Number(p.rating_sum ?? 0) / n : 4.2, done: Number(p.jobs_completed ?? 0) };
+    }).filter((v) => v.near).sort((a, b) => b.avg - a.avg || b.done - a.done || a.km - b.km).slice(0, 5);
 
-    let invited = 0;
     for (const { p } of ranked) {
       const uid = String(p.user_id);
-      const res = await db.execute({ sql: "INSERT OR IGNORE INTO talent_invites (job_id, worker_id) VALUES (?, ?)", args: [job.id, uid] });
-      if ((res.rowsAffected ?? 0) > 0) {
-        tell(uid, "Priority invite to apply", `${employerName(job)} invited top-rated workers to "${String(job.title)}".`, `/services/hire/${job.id}`);
-        invited += 1;
+      try {
+        const res = await db.execute({ sql: "INSERT OR IGNORE INTO talent_invites (job_id, worker_id) VALUES (?, ?)", args: [job.id, uid] });
+        if ((res.rowsAffected ?? 0) > 0) {
+          count += 1;
+          tell(uid, "Priority invite to apply", `${employerName(job)} invited top-rated workers to "${String(job.title)}".`, `/services/hire/${job.id}`);
+        }
+      } catch (err) {
+        incomplete = true;
+        console.error("[talent] auto-invite could not be saved:", err);
       }
     }
-    return invited;
   } catch (err) {
-    console.error("[talent] auto-invite failed:", err);
-    return 0;
+    incomplete = true;
+    console.error("[talent] auto-invite could not find matches:", err);
   }
+  return { count, incomplete };
 }
 
 // ---------------------------------------------------------------------------
@@ -136,6 +144,7 @@ const postSchema = z.object({
   skills: z.array(z.string().trim().min(1).max(40)).max(30).default([]),
   perks: z.array(z.string().trim().min(1).max(60)).max(10).default([]),
   startsAt: z.string().max(40).optional(),
+  plannedEndDay: z.string().max(10).optional(),
   deadline: z.string().max(40).optional(),
   budgetMinUgx: z.number().int().min(0).max(10_000_000_000).default(0),
   budgetMaxUgx: z.number().int().min(0).max(10_000_000_000).default(0),
@@ -149,10 +158,11 @@ const postSchema = z.object({
   acceptRules: z.literal(true, { error: "Confirm that this work is lawful." }),
 });
 
-const isoOrNull = (v?: string) => {
+const isoOrNull = (v?: string, end = false) => {
   if (!v) return null;
-  const t = new Date(v);
-  return Number.isNaN(t.getTime()) ? "invalid" : toDb(t);
+  if (!validTalentDay(v.slice(0, 10))) return "invalid";
+  const t = v.length === 10 ? talentDayTime(v, end) : new Date(v);
+  return !t || Number.isNaN(t.getTime()) ? "invalid" : toDb(t);
 };
 
 jobRoutes.post("/jobs", async (c) => {
@@ -177,8 +187,15 @@ jobRoutes.post("/jobs", async (c) => {
   if (!d.remote && !d.area) return c.json({ error: "location_required", message: "Say where the work is, or mark it as remote." }, 400);
 
   const startsAt = isoOrNull(d.startsAt);
-  const deadline = isoOrNull(d.deadline);
+  const deadline = isoOrNull(d.deadline, true);
   if (startsAt === "invalid" || deadline === "invalid") return c.json({ error: "invalid_date", message: "That date isn't valid." }, 400);
+  if (d.plannedEndDay && (!validTalentDay(d.plannedEndDay) || !startsAt)) return c.json({ error: "invalid_date", message: "Choose a valid start and planned end date." }, 400);
+  if (d.plannedEndDay && startsAt && d.plannedEndDay < kampalaTalentDay(new Date(startsAt.replace(" ", "T") + "Z"))) {
+    return c.json({ error: "invalid_date_range", message: "The planned end cannot be before the first day." }, 400);
+  }
+  if (d.type !== "hiring" && startsAt && deadline && deadline < startsAt) return c.json({ error: "invalid_date_range", message: "The due date cannot be before the first day." }, 400);
+  const plannedEndReady = await hasColumn("talent_jobs", "planned_end_day");
+  if (d.plannedEndDay && !plannedEndReady) return c.json({ error: "talent_upgrade_pending", message: "Saving a planned end is being set up. You can post without an end date." }, 503);
 
   // Money rules by kind of job.
   let budgetMin = d.budgetMinUgx;
@@ -218,12 +235,12 @@ jobRoutes.post("/jobs", async (c) => {
   const status = needsReview ? "pending_review" : "open";
   await db.execute({
     sql: `INSERT INTO talent_jobs (id, employer_id, type, category_id, title, description, status, area, address, lat, lng, remote, skills, starts_at, deadline,
-            budget_min_ugx, budget_max_ugx, payment_mode, workers_needed, employment_type, moderation_state, idempotency_key, expires_at, published_at, environment)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            budget_min_ugx, budget_max_ugx, payment_mode, workers_needed, employment_type, moderation_state, idempotency_key, expires_at, published_at, environment${plannedEndReady ? ", planned_end_day" : ""})
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${plannedEndReady ? ", ?" : ""})`,
     args: [
       id, user.sub, d.type, d.categoryId, d.title, d.description, status, d.area ?? null, d.address ?? null, d.lat ?? null, d.lng ?? null, d.remote ? 1 : 0, JSON.stringify(storedTags),
       startsAt, deadline, budgetMin, budgetMax, paymentMode, d.workersNeeded, d.employmentType ?? null, screen.state === "review" ? "review" : "clear",
-      d.idempotencyKey ?? null, inDays(s.jobExpiryDays), needsReview ? null : toDb(), env,
+      d.idempotencyKey ?? null, inDays(s.jobExpiryDays), needsReview ? null : toDb(), env, ...(plannedEndReady ? [d.plannedEndDay ?? null] : []),
     ],
   });
 
@@ -248,12 +265,12 @@ jobRoutes.post("/jobs", async (c) => {
   if (screen.state === "review") await queueForReview("job", id, screen);
   await logEvent({ jobId: id, actorId: user.sub, kind: "employer", action: "posted", detail: { type: d.type, status, boosted: Boolean(d.boostNow) } });
   const job = (await loadJob(id))!;
-  let autoInvited = 0;
+  let invitations = { count: 0, incomplete: false };
   if (status === "open") {
     void alertMatchingWorkers(job, s);
-    if (d.autoInviteTop) autoInvited = await autoInviteTopTalentWorkers(job, s);
+    if (d.autoInviteTop) invitations = await autoInviteTopTalentWorkers(job, s);
   }
-  return c.json({ job: jobView(job), charged: fee.amount, boostCharged, autoInvited, needsReview }, 201);
+  return c.json({ job: jobView(job), charged: fee.amount, boostCharged, autoInvited: invitations.count, autoInviteIncomplete: invitations.incomplete, needsReview }, 201);
 });
 
 /** Tells nearby workers in the job's category about it. Best effort; honours the "job alerts" Pro feature. */
@@ -395,7 +412,7 @@ jobRoutes.patch("/jobs/:id", async (c) => {
   const d = parsed.data;
   const screen = await screenText(d.title ?? j.title, d.description ?? j.description, (d.skills ?? parseList(j.skills)).join(" "));
   if (screen.state === "blocked") return c.json({ error: "prohibited_work", message: blockedMessage(screen) }, 422);
-  const deadline = isoOrNull(d.deadline);
+  const deadline = isoOrNull(d.deadline, true);
   if (deadline === "invalid") return c.json({ error: "invalid_date" }, 400);
   await db.execute({
     sql: `UPDATE talent_jobs SET title = COALESCE(?, title), description = COALESCE(?, description), deadline = COALESCE(?, deadline), skills = COALESCE(?, skills),
@@ -434,8 +451,8 @@ jobRoutes.post("/jobs/:id/boost", async (c) => {
   const from = j.boosted_until && String(j.boosted_until) > toDb() ? String(j.boosted_until) : toDb();
   const until = toDb(new Date(new Date(`${from.replace(" ", "T")}Z`).getTime() + s.boostDays * 86_400_000));
   await db.execute({ sql: "UPDATE talent_jobs SET boosted_until = ?, updated_at = datetime('now') WHERE id = ?", args: [until, j.id] });
-  const autoInvited = body.autoInviteTop ? await autoInviteTopTalentWorkers(j, s) : 0;
-  return c.json({ ok: true, boostedUntil: until, charged: result.amount, autoInvited });
+  const invitations = body.autoInviteTop ? await autoInviteTopTalentWorkers(j, s) : { count: 0, incomplete: false };
+  return c.json({ ok: true, boostedUntil: until, charged: result.amount, autoInvited: invitations.count, autoInviteIncomplete: invitations.incomplete });
 });
 
 jobRoutes.post("/jobs/:id/invite", async (c) => {
@@ -448,8 +465,8 @@ jobRoutes.post("/jobs/:id/invite", async (c) => {
   const w = (await db.execute({ sql: "SELECT user_id FROM talent_profiles WHERE user_id = ? AND status = 'approved' AND activated_at IS NOT NULL", args: [parsed.data.workerId] })).rows[0];
   if (!w || parsed.data.workerId === user.sub) return c.json({ error: "worker_not_found", message: "That worker isn't available." }, 404);
   if (!(await consume(`talent-invite:${user.sub}`, 30, 3600)).allowed) return c.json({ error: "rate_limited" }, 429);
-  await db.execute({ sql: "INSERT OR IGNORE INTO talent_invites (job_id, worker_id) VALUES (?, ?)", args: [j.id, parsed.data.workerId] });
-  tell(parsed.data.workerId, "You've been invited to apply", `${employerName(j)} invited you to "${String(j.title)}".`, `/services/hire/${j.id}`);
+  const saved = await db.execute({ sql: "INSERT OR IGNORE INTO talent_invites (job_id, worker_id) VALUES (?, ?)", args: [j.id, parsed.data.workerId] });
+  if (saved.rowsAffected > 0) tell(parsed.data.workerId, "You've been invited to apply", `${employerName(j)} invited you to "${String(j.title)}".`, `/services/hire/${j.id}`);
   return c.json({ ok: true });
 });
 
@@ -611,24 +628,16 @@ jobRoutes.post("/applications/:id/hire", async (c) => {
   const owned = await ownedApplication(c.req.param("id"), user.sub);
   if (!owned) return c.json({ error: "not_found" }, 404);
   if (owned.job.type !== "hiring") return c.json({ error: "not_hiring", message: "Use 'accept' for gigs and projects." }, 400);
-  if (owned.job.status !== "open") return c.json({ error: "not_open", message: "This post is no longer open." }, 409);
-  if (!["applied", "shortlisted"].includes(String(owned.app.status))) return c.json({ error: "not_hireable", message: "This candidate can't be hired now." }, 409);
-  const fee = await charge({ userId: user.sub, audience: "employer", kind: "hire_fee", jobType: "hiring", base: Number(owned.job.budget_max_ugx), jobId: String(owned.job.id), idempotencyKey: `hire:${owned.app.id}`, environment: await getPlatformEnvironment(), settings: s });
-  if (!fee.ok) return c.json({ error: fee.error, needed: fee.needed, message: fee.message }, 402);
-  const stmts: DbStatement[] = [
-    { sql: "UPDATE talent_applications SET status = 'hired', contact_unlocked = 1, updated_at = datetime('now') WHERE id = ? AND status IN ('applied', 'shortlisted')", args: [owned.app.id] },
-    {
-      sql: `UPDATE talent_jobs SET status = CASE WHEN (SELECT COUNT(*) FROM talent_applications WHERE job_id = ? AND status = 'hired') >= workers_needed THEN 'filled' ELSE status END,
-              closed_at = CASE WHEN (SELECT COUNT(*) FROM talent_applications WHERE job_id = ? AND status = 'hired') >= workers_needed THEN datetime('now') ELSE closed_at END,
-              updated_at = datetime('now') WHERE id = ? AND status = 'open'`,
-      args: [owned.job.id, owned.job.id, owned.job.id],
-    },
-  ];
-  await executeBatch(stmts);
-  tell(String(owned.app.worker_id), "You're hired!", `${employerName(owned.job)} chose you for "${String(owned.job.title)}".`, `/services/hire/${owned.job.id}`);
-  await logEvent({ jobId: String(owned.job.id), actorId: user.sub, kind: "employer", action: "hired", detail: { workerId: owned.app.worker_id } });
+  const environment = await getPlatformEnvironment();
+  if (owned.job.environment !== environment) return c.json({ error: "not_found" }, 404);
+  const placement = await commitHire(owned.job, owned.app, user.sub, environment, s);
+  if (!placement.ok) return c.json({ error: placement.error, needed: placement.needed, message: placement.message }, placement.status);
+  if (!placement.repeated) {
+    tell(String(owned.app.worker_id), "You're hired!", `${employerName(owned.job)} chose you for "${String(owned.job.title)}".`, `/services/hire/${owned.job.id}`);
+    await logEvent({ jobId: String(owned.job.id), actorId: user.sub, kind: "employer", action: "hired", detail: { workerId: owned.app.worker_id } });
+  }
   const phone = (await db.execute({ sql: "SELECT phone FROM users WHERE id = ?", args: [owned.app.worker_id] })).rows[0] as Row;
-  return c.json({ ok: true, charged: fee.amount, workerPhone: String(phone.phone) });
+  return c.json({ ok: true, charged: placement.charged, repeated: placement.repeated, workerPhone: String(phone.phone) });
 });
 
 // ---------------------------------------------------------------------------
@@ -636,7 +645,18 @@ jobRoutes.post("/applications/:id/hire", async (c) => {
 // escrow, holds the money in the same atomic step.
 // ---------------------------------------------------------------------------
 
+jobRoutes.get("/applications/:id/accept-review", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const owned = await ownedApplication(c.req.param("id"), c.get("user").sub);
+  if (!owned) return c.json({ error: "not_found" }, 404);
+  if (owned.job.type === "hiring" || owned.job.status !== "open" || !["applied", "shortlisted"].includes(String(owned.app.status))) {
+    return c.json({ error: "not_acceptable", message: "This offer is no longer open for acceptance." }, 409);
+  }
+  return c.json(await priceContract(owned.app, owned.job, await getTalentSettings()));
+});
+
 const acceptSchema = z.object({
+  expected: z.object({ priceUgx: z.number().int().nonnegative(), heldUgx: z.number().int().nonnegative(), employerFeeUgx: z.number().int().nonnegative() }).optional(),
   milestones: z.array(z.object({ title: z.string().trim().min(1).max(100), amountUgx: z.number().int().min(1) })).max(50).optional(),
 });
 
@@ -648,7 +668,7 @@ jobRoutes.post("/applications/:id/accept", async (c) => {
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   const owned = await ownedApplication(c.req.param("id"), user.sub);
   if (!owned) return c.json({ error: "not_found" }, 404);
-  const result = await createContract({ app: owned.app, job: owned.job, employerName: employerName(owned.job), milestones: parsed.data.milestones, settings: s, env });
+  const result = await createContract({ app: owned.app, job: owned.job, employerName: employerName(owned.job), milestones: parsed.data.milestones, expected: parsed.data.expected, settings: s, env });
   if (!result.ok) return c.json({ error: result.error, message: result.message, ...(result.needed ? { needed: result.needed } : {}) }, result.status);
   const { ok: _ok, ...body } = result;
   return c.json(body, 201);

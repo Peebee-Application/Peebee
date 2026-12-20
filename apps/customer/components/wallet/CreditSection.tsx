@@ -4,6 +4,9 @@ import { MobileNumberPicker } from "../MobileNumberPicker";
 import { formatUgx } from "../../lib/order-display";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
+import { useAuth } from "../../lib/auth-context";
+import { clearWalletAttempt, isMovementPending, walletAttemptKey, walletMovementStatus } from "../../lib/wallet-movement";
+import { WalletMovementHistory } from "./WalletMovementHistory";
 
 type Credit = Awaited<ReturnType<typeof api.getCredit>>;
 type Mine = Awaited<ReturnType<typeof api.getMyOffers>>;
@@ -20,6 +23,7 @@ const MODULE_NAMES: Record<string, string> = {
  * Each part appears only when it applies, so a customer with nothing of this sees nothing extra.
  */
 export function CreditSection({ hideCashout = false }: { hideCashout?: boolean } = {}) {
+  const ownerId = useAuth().user?.id;
   const [credit, setCredit] = useState<Credit | null>(null);
   const [mine, setMine] = useState<Mine | null>(null);
   const [referral, setReferral] = useState<Referral | null>(null);
@@ -60,11 +64,24 @@ export function CreditSection({ hideCashout = false }: { hideCashout?: boolean }
     setWdBusy(true);
     setWdMessage(null);
     try {
-      const res = await api.withdrawCustomerWallet({ amount: Number(wdAmount), msisdn: wdPhone.trim() });
-      setWdMessage(res.status === "review" ? (res.message ?? "Your withdrawal is being checked.") : "On its way to your mobile money.");
+      const res = await api.withdrawCustomerWallet({ amount: Number(wdAmount), msisdn: wdPhone.trim(), attemptKey: walletAttemptKey("cashout", ownerId) });
+      setWdMessage(walletMovementStatus("cashout", res.status));
+      if (!isMovementPending(res.status)) clearWalletAttempt("cashout", ownerId);
       setWdAmount("");
       setCashout(await api.getCustomerWithdrawals());
     } catch (err) { setWdMessage(errorMessage(err)); }
+    finally { setWdBusy(false); }
+  }
+
+  async function checkWithdrawal(id: string) {
+    if (wdBusy) return;
+    setWdBusy(true);
+    try {
+      const { withdrawal } = await api.refreshCustomerWithdrawal(id);
+      setWdMessage(walletMovementStatus("cashout", withdrawal.status));
+      if (!isMovementPending(withdrawal.status)) clearWalletAttempt("cashout", ownerId);
+      setCashout(await api.getCustomerWithdrawals());
+    } catch { setWdMessage("Status is unavailable. Check again before requesting another withdrawal."); }
     finally { setWdBusy(false); }
   }
 
@@ -136,15 +153,12 @@ export function CreditSection({ hideCashout = false }: { hideCashout?: boolean }
             <div className="space-y-2">
               <input aria-label="Amount" inputMode="numeric" value={wdAmount} onChange={(e) => setWdAmount(e.target.value.replace(/[^\d]/g, ""))} placeholder="Amount (UGX)" className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-sm" />
               <MobileNumberPicker purpose="withdrawal" value={wdPhone} onChange={setWdPhone} />
-              <button type="button" disabled={wdBusy || !wdAmount || wdPhone.trim().length < 6} onClick={() => void withdraw()} className="w-full rounded-xl bg-gold px-4 py-3 text-sm font-bold text-ink-gold disabled:opacity-50">{wdBusy ? "Please wait…" : "Withdraw"}</button>
+              {Number(wdAmount) > 0 && <p className="text-xs text-ink-500">Peebee fee: UGX 0 · Expected payout: {formatUgx(Number(wdAmount))}</p>}
+              <button type="button" disabled={wdBusy || !wdAmount || wdPhone.trim().length < 6 || cashout.withdrawals.some((row) => isMovementPending(row.status))} onClick={() => void withdraw()} className="w-full rounded-xl bg-gold px-4 py-3 text-sm font-bold text-ink-gold disabled:opacity-50">{wdBusy ? "Please wait…" : "Withdraw"}</button>
             </div>
           )}
           {wdMessage && <p className="text-sm text-ink-500" role="status">{wdMessage}</p>}
-          {cashout.withdrawals.length > 0 && (
-            <ul className="space-y-1 text-xs text-ink-500">
-              {cashout.withdrawals.slice(0, 5).map((w) => <li key={w.id}>{formatUgx(w.amount)} · {w.status === "review" ? "being checked" : w.status}</li>)}
-            </ul>
-          )}
+          <WalletMovementHistory withdrawals={cashout.withdrawals} cashoutCheck={(id) => void checkWithdrawal(id)} busy={wdBusy} />
         </section>
       )}
     </div>

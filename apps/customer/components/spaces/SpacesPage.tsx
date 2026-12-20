@@ -2,9 +2,12 @@
 
 import { BedDouble, Building2, CalendarCheck, ChevronRight, Home, Plus, ShieldCheck, Warehouse } from "lucide-react";
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { isPracticeMode } from "@peebee/shared";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
+import { getStoredToken } from "../../lib/api";
+import { useRegisterNavBack } from "../../lib/nav-primary-action";
+import { Reservations } from "./Reservations";
 import { SpaceCatalogue } from "./SpaceCatalogue";
 import { StayCatalogue } from "./StayCatalogue";
 import { useHomeMenu, useSpacesEnabled, useStayCatalogueEnabled } from "../../lib/home-menu";
@@ -26,8 +29,36 @@ export function SpacesPage({ category }: { category?: string }) {
   const page = SPACE_PAGES.find((p) => p.id === category);
   const available = useSyncExternalStore(subscribe, getAvailable, () => false);
   const enabled = useSpacesEnabled(menu.navigation.spacesEnabled && available);
-  const showStay = useStayCatalogueEnabled(page?.id === "stay" && menu.navigation.spacesEnabled && available);
+  const stayEnabled = useStayCatalogueEnabled((!page || page.id === "stay") && menu.navigation.spacesEnabled && available);
+  const showStay = page?.id === "stay" && stayEnabled;
   const isHub = !page && menu.navigation.spacesEnabled;
+  const [panel, setPanel] = useState<"bookings" | "host" | null>(null);
+  const [hosting, setHosting] = useState<string | null>(null);
+  useRegisterNavBack(isHub && panel !== null, () => {
+    if (hosting) setHosting(null);
+    else setPanel(null);
+  }, -1);
+
+  if (isHub && panel !== null) {
+    return <section className="sp-page">
+      <h1 className="page-title">{panel === "bookings" ? "Bookings & viewings" : "List a space"}</h1>
+      {panel === "bookings" ? (
+        getStoredToken() ? <Reservations low={false} /> : <div className="ph-empty"><p>Sign in to view your Spaces bookings.</p><Link className="ph-primary" href="/login">Sign in</Link></div>
+      ) : hosting === "stay" ? <StayCatalogue initialHost onHostClose={() => setHosting(null)} /> : hosting === "homes" || hosting === "offices" || hosting === "storage" ? (
+        <SpaceCatalogue key={hosting} cluster={hosting} initialHost />
+      ) : (
+        <div className="ph-service-grid" aria-label="Choose a space to list">
+          {SPACE_PAGES.map(({ id, label }, i) => {
+            const { Icon } = CATEGORY_META[i];
+            return <button key={id} type="button" disabled={id === "stay" ? !stayEnabled : !enabled} onClick={() => setHosting(id)} className="sp-listing-choice">
+              <span className="ph-icon-chip"><Icon size={24} strokeWidth={2} aria-hidden /></span>
+              <span>{label}</span>
+            </button>;
+          })}
+        </div>
+      )}
+    </section>;
+  }
 
   return (
     <section className="sp-page">
@@ -105,7 +136,7 @@ export function SpacesPage({ category }: { category?: string }) {
           <h2 className="ph-section-title">Your spaces</h2>
           <ul className="ph-list-rows">
             <li>
-              <Link href="/spaces/homes?bookings=1">
+              <button type="button" disabled={!enabled && !stayEnabled} onClick={() => setPanel("bookings")}>
                 <span className="ph-icon-chip">
                   <CalendarCheck size={22} aria-hidden />
                 </span>
@@ -114,10 +145,10 @@ export function SpacesPage({ category }: { category?: string }) {
                   <small>Track requests, payments and handovers</small>
                 </span>
                 <ChevronRight size={20} className="text-ink-500" aria-hidden />
-              </Link>
+              </button>
             </li>
             <li>
-              <Link href="/spaces/stay">
+              <button type="button" disabled={!enabled && !stayEnabled} onClick={() => setPanel("host")}>
                 <span className="ph-icon-chip">
                   <Plus size={22} aria-hidden />
                 </span>
@@ -126,7 +157,7 @@ export function SpacesPage({ category }: { category?: string }) {
                   <small>Host a stay, home, office or storage unit</small>
                 </span>
                 <ChevronRight size={20} className="text-ink-500" aria-hidden />
-              </Link>
+              </button>
             </li>
           </ul>
         </div>

@@ -10,6 +10,7 @@ import { AccountGoogleButton } from "@peebee/shared/account-google";
 import { endServerPractice, discardPracticeSession, isUserVerified, PRACTICE_MODE_STORAGE_KEY, type AuthUser } from "@peebee/shared";
 import { prepareProviderIdentity } from "@peebee/shared/provider-path";
 import { clearProviderSession } from "../lib/session";
+import { chooseWorkspace, readWorkspaceChoice, writeWorkspaceChoice, type WorkspaceChoice } from "../lib/workspace-picker";
 import { ApiError, api, TOKEN_KEY } from "../lib/api";
 import { ProviderShell } from "./components/ProviderShell";
 import { FilterSearchBar } from "./components/FilterSearchBar";
@@ -19,17 +20,19 @@ import { businessSections } from "../lib/business-sections";
 import { ProfileCard, BusinessSections, useProviderProfile } from "./components/ProviderProfile";
 
 type Tab = "services" | "account";
-type View = { service: ProviderType | null; tab: Tab };
+type View = { service: ProviderType | null; tab: Tab; workspace?: WorkspaceChoice };
 
 function readView(): View {
   const query = new URLSearchParams(window.location.search);
-  const service = query.get("service");
-  return { service: isProviderType(service) ? service : null, tab: query.get("tab") === "account" ? "account" : "services" };
+  const key = query.get("service");
+  const service = isProviderType(key) ? key : null;
+  return { service, tab: query.get("tab") === "account" ? "account" : "services", workspace: service ? readWorkspaceChoice(query) : undefined };
 }
 function viewUrl(view: View) {
   const query = new URLSearchParams(window.location.search);
   query.delete("service"); query.delete("tab");
   if (view.service) query.set("service", view.service);
+  writeWorkspaceChoice(query, view.service ? view.workspace : undefined);
   if (view.tab === "account") query.set("tab", "account");
   const search = query.toString();
   return window.location.pathname + (search ? "?" + search : "");
@@ -50,8 +53,9 @@ export default function ProviderHome() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const epoch = useRef(0);
+  const drawerOpener = useRef<HTMLElement | null>(null);
 
-  // The selected service and tab live in the URL so reloads, links and Back work.
+  // Keep the selected service, named workspace and tab in the URL for reload and history navigation.
   useEffect(() => {
     const sync = () => setView(readView());
     queueMicrotask(sync);
@@ -63,8 +67,20 @@ export default function ProviderHome() {
     if (replace) window.history.replaceState(null, "", url); else window.history.pushState(null, "", url);
     setView(next);
   }, []);
-  const openService = useCallback((key: ProviderType) => navigate({ service: key, tab: "services" }), [navigate]);
+  const openService = useCallback((key: ProviderType) => {
+    drawerOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    navigate({ service: key, tab: "services" });
+  }, [navigate]);
+  const openWorkspace = useCallback((key: ProviderType, { id, membership }: WorkspaceChoice, opener: HTMLElement) => {
+    drawerOpener.current = opener;
+    navigate({ service: key, tab: "services", workspace: { id, membership } });
+  }, [navigate]);
   const closeService = useCallback(() => navigate({ service: null, tab: view.tab }), [navigate, view.tab]);
+  useEffect(() => {
+    if (view.service) return;
+    if (drawerOpener.current?.isConnected) drawerOpener.current.focus();
+    drawerOpener.current = null;
+  }, [view.service]);
 
   const invalidateRequests = useCallback(() => { ++epoch.current; }, []);
   const clearSession = useCallback(() => {
@@ -178,7 +194,7 @@ export default function ProviderHome() {
             <div className="pv-section-head"><h2 id="pv-yours" className="pv-label">Your workspaces</h2></div>
             <div className="pv-card pv-rows">{allLinked.slice().sort((a, b) => SERVICE_ORDER.indexOf(a.type) - SERVICE_ORDER.indexOf(b.type)).map(account => {
               const meta = SERVICE_META[account.type]; const Icon = meta.icon; const chip = statusChip(account.status);
-              return <button type="button" key={`${account.type}:${account.id}:${account.membership}`} className="pv-row" onClick={() => openService(account.type)}>
+              return <button type="button" key={`${account.type}:${account.id}:${account.membership}`} className="pv-row" onClick={event => openWorkspace(account.type, account, event.currentTarget)}>
                 <span className="pv-well"><Icon size={20} aria-hidden /></span>
                 <span className="pv-row-text"><strong>{account.name}</strong><small>{meta.label} · {membershipLabel(account.membership)}</small></span>
                 <StatusChip {...chip} /><ChevronRight size={18} aria-hidden className="pv-chevron" />
@@ -210,21 +226,19 @@ export default function ProviderHome() {
             <Link className="pv-become" href="/onboarding"><Plus size={18} aria-hidden /><span><strong>Become a provider</strong><small>Register for another service with this account</small></span><ChevronRight size={18} aria-hidden className="pv-chevron" /></Link>
           </section>
         </div>
-        {selected && <WorkspaceDetail key={selected} service={selected} directory={directory!} onClose={closeService} onOpen={openService} />}
+        {selected && <WorkspaceDetail key={selected} service={selected} directory={directory!} choice={view.workspace}
+          onChoose={({ id, membership }) => navigate({ ...view, workspace: { id, membership } }, true)} onClose={closeService} />}
       </>}
     </main>
   </ProviderShell>;
 }
 
-function WorkspaceDetail({ service, directory, onClose, onOpen }: { service: ProviderType; directory: ProviderDirectory; onClose: () => void; onOpen: (key: ProviderType) => void }) {
+function WorkspaceDetail({ service, directory, choice, onChoose, onClose }: { service: ProviderType; directory: ProviderDirectory; choice?: WorkspaceChoice; onChoose: (value: WorkspaceChoice) => void; onClose: () => void }) {
   const meta = SERVICE_META[service]; const Icon = meta.icon; const definition = definitionOf(service);
   const accounts = accountsFor(directory, service);
-  const [choice, setChoice] = useState(0);
   const [showRequirements, setShowRequirements] = useState(false);
   const available = directory.providerEnabled && directory.enabled[service];
-  const chosen = accounts[Math.min(choice, accounts.length - 1)];
-  const others = SERVICE_ORDER.filter(key => key !== service && accountsFor(directory, key).length > 0);
-  const jump = others.length ? others : SERVICE_ORDER.filter(key => key !== service).slice(0, 4);
+  const chosen = chooseWorkspace(accounts, service, choice);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     panel.current?.focus({ preventScroll: true });
@@ -251,12 +265,22 @@ function WorkspaceDetail({ service, directory, onClose, onOpen }: { service: Pro
           <p className="pv-label" id="pv-choose">Choose a workspace</p>
           <div className="pv-choices" role="radiogroup" aria-labelledby="pv-choose">{accounts.map((account, index) => {
             const chip = statusChip(account.status);
-            return <button type="button" role="radio" aria-checked={chosen === account} key={`${account.id}:${account.membership}`} className="pv-choice" onClick={() => setChoice(index)}>
+            return <button type="button" role="radio" aria-checked={chosen === account} tabIndex={chosen === account || (!chosen && index === 0) ? 0 : -1}
+              key={`${account.id}:${account.membership}`} className="pv-choice" onClick={() => onChoose(account)}
+              onKeyDown={event => {
+                const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 0;
+                if (!step) return;
+                const next = (index + step + accounts.length) % accounts.length;
+                event.preventDefault();
+                event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button[role="radio"]')[next]?.focus();
+                onChoose(accounts[next]!);
+              }}>
               <span className="pv-avatar pv-avatar--square" aria-hidden>{initials(account.name)}</span>
               <span className="pv-row-text"><strong>{account.name}</strong><small>{membershipLabel(account.membership)}</small></span>
               <StatusChip {...chip} />
             </button>;
           })}</div>
+          {choice && !chosen && <p className="pv-alert" role="status">That workspace is no longer linked. Choose another workspace.</p>}
           {chosen && <a className="pv-button pv-button--ink pv-button--block" href={workspaceHref(service, chosen)}>Open workspace<ArrowRight size={18} aria-hidden /></a>}
           <a className="pv-button pv-button--quiet pv-button--block" href={`/onboarding?service=${service}`}><Plus size={17} aria-hidden />{meta.addLabel}</a>
         </> : <>

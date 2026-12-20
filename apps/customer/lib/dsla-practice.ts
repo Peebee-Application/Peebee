@@ -3,7 +3,7 @@ export type Rules = { sharePrice: number; months: number; loanMultiple: number; 
 export type Role = "member" | "admin";
 type Loan = { amount: number; state: "requested" | "approved" | "issued" | "repayment-pending" | "settled" };
 type Payout = { name: string; shares: number; amount: number };
-type ShareOut = { cycle: number; total: number; payouts: Payout[] };
+type ShareOut = { cycle: number; total: number; payouts: Payout[]; ledger: string[] };
 export type DsLaGroup = {
   id: string; name: string; rules: Rules; members: string[]; admins: string[];
   invites: string[]; cycle: number; phase: "open" | "ended" | "shared";
@@ -106,9 +106,12 @@ export function applyAction(g: DsLaGroup, role: Role, a: DsLaAction): DsLaGroup 
     case "end-cycle":
       return admin && open && (!loan || loan.state === "settled" || loan.state === "issued" || loan.state === "repayment-pending")
         ? { ...g, phase: "ended" } : g;
-    case "share-out":
-      return admin && canShareOut(g)
-        ? log({ phase: "shared", balance: 0, history: [...g.history, { cycle: g.cycle, total: g.balance, payouts: previewShareOut(g) }] }, `Cycle ${g.cycle} share-out confirmed: ${ugx(g.balance)}.`) : g;
+    case "share-out": {
+      if (!admin || !canShareOut(g)) return g;
+      const note = `Cycle ${g.cycle} share-out confirmed: ${ugx(g.balance)}.`;
+      const closed = { cycle: g.cycle, total: g.balance, payouts: previewShareOut(g), ledger: [...g.ledger, note] };
+      return log({ phase: "shared", balance: 0, history: [...g.history, closed] }, note);
+    }
     case "start-cycle":
       return admin && g.phase === "shared"
         ? { ...g, cycle: g.cycle + 1, phase: "open", holdings: {}, balance: 0, pendingShares: 0, loan: undefined, ledger: [] } : g;

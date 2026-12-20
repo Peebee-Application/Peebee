@@ -16,17 +16,35 @@ export default function CreditPage() {
   const { bundle, draft, setDraft, error, busy, saved, save, loading } = useOffersConfig("credit");
   const [summary, setSummary] = useState<Summary | null>(null);
   const [grant, setGrant] = useState({ customer: "", amount: 5000, note: "Credit from Peebee", partnerId: "" });
+  const [pending, setPending] = useState<{ id: string; amount: number; environment: string; provider: string | null; provider_ref: string | null }[]>([]);
+  const [reviewing, setReviewing] = useState(false);
   const [reviews, setReviews] = useState<{ id: string; name: string | null; amount: number; msisdn: string; review_reason: string | null; created_at: string }[]>([]);
   const [reversal, setReversal] = useState({ topupId: "", reason: "Top-up reversed" });
   const [version, setVersion] = useState(0);
   useEffect(() => {
+    if (!can) return;
+    adminRequest<{ withdrawals: typeof pending }>("/admin/wallet-withdrawals?status=pending").then((r) => setPending(r.withdrawals)).catch(() => undefined);
     adminRequest<{ withdrawals: typeof reviews }>("/admin/wallet-withdrawals?status=review").then((r) => setReviews(r.withdrawals)).catch(() => undefined);
-  }, [version]);
+  }, [can, version]);
+
+  async function refreshWithdrawal(id: string) {
+    setReviewing(true);
+    try {
+      const confirmation = await adminRequest<{ status: string; needsManualReview: boolean }>(
+        `/admin/wallet-withdrawals/${encodeURIComponent(id)}/refresh`, { method: "POST", body: {} },
+      );
+      toast(confirmation.needsManualReview ? "No provider lookup is available. Reconcile using the original reference, without resending."
+        : confirmation.status === "pending" ? "Still awaiting provider confirmation"
+        : confirmation.status === "successful" ? "Provider confirmed the payout" : "Provider confirmed failure; wallet refunded");
+      setVersion((v) => v + 1);
+    } catch (err) { toast(requestErrorMessage(err), "error"); }
+    finally { setReviewing(false); }
+  }
 
   async function decide(id: string, action: "approve" | "reject") {
     try {
       await adminRequest(`/admin/wallet-withdrawals/${id}/${action}`, { method: "POST", body: {} });
-      toast(action === "approve" ? "Withdrawal approved and on its way" : "Withdrawal declined — the money is back in the wallet");
+      toast(action === "approve" ? "Withdrawal approved; waiting for provider confirmation" : "Withdrawal declined — the money is back in the wallet");
       setVersion((v) => v + 1);
     } catch (err) {
       toast(requestErrorMessage(err), "error");
@@ -164,6 +182,21 @@ export default function CreditPage() {
         </Grid>
         <button type="button" onClick={giveCredit} disabled={!grant.customer.trim()} className="admin-btn-gold min-h-11 px-6 text-sm font-bold">Give credit</button>
       </Card>
+
+      {pending.length > 0 && (
+        <Card title="Withdrawals awaiting confirmation" hint="Do not resend or refund an ambiguous payout. Reconcile with the original reference first.">
+          <ul className="space-y-3">
+            {pending.map((r) => (
+              <li key={r.id} className="space-y-2 text-sm">
+                <p className="text-ink"><strong>{ugx(r.amount)}</strong> · {r.environment} · {r.provider ?? "Provider not recorded"}</p>
+                <p className="break-all text-xs text-ink-500">Peebee reference: {r.id}</p>
+                {!r.provider_ref && r.provider !== "yo" && <p className="text-xs text-ink-500">Manual provider reconciliation required.</p>}
+                <button type="button" disabled={reviewing} className="rounded-full bg-surface-muted px-4 py-2 text-xs font-bold text-ink disabled:opacity-50" onClick={() => void refreshWithdrawal(r.id)}>Check status</button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {reviews.length > 0 && (
         <Card title="Withdrawals waiting for you" hint="These came soon after a bonus. The money has already left the customer's wallet; approve to send it, or decline to give it back.">

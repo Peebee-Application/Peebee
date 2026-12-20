@@ -1,13 +1,12 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { LearnSettings } from "@peebee/shared";
-import { db } from "../db/client.js";
+import { db, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
-import { consume, tooManyRequests } from "../lib/ratelimit.js";
+import { consume, hashKey, tooManyRequests } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
-import { creditWallet } from "../wallet/service.js";
-import { chargeAndPayOut } from "./payments.js";
+import { completeEducationSale, splitPayment } from "./payments.js";
 import { getLearnSettings } from "./settings.js";
 import { body as readBody, count, fail, gate, isResponse, notFound, one, ownedCourse, ownedSchool, suspended } from "./studio.js";
 
@@ -147,14 +146,22 @@ salesLearnRoutes.post("/courses/:id/quote", async (c) => {
   return c.json({ ok: true, valid: true, priceUgx: price, discountUgx: q.discount, finalUgx: price - q.discount });
 });
 
-async function enrolInBundle(userId: string, schoolId: string, courseIds: string[], environment: string): Promise<void> {
-  for (const courseId of courseIds) {
-    await db.execute({
-      sql: "INSERT OR IGNORE INTO edu_enrollments (id, course_id, school_id, user_id, status, price_paid_ugx, commission_ugx, environment) VALUES (?, ?, ?, ?, 'active', 0, 0, ?)",
+function bundleGrants(userId: string, schoolId: string, courseIds: string[], environment: string): DbStatement[] {
+  return courseIds.flatMap((courseId) => [
+    {
+      sql: `INSERT INTO edu_enrollments (id, course_id, school_id, user_id, status, price_paid_ugx, commission_ugx, environment)
+            VALUES (?, ?, ?, ?, 'active', 0, 0, ?)
+            ON CONFLICT(course_id, user_id) DO NOTHING`,
       args: [newId("enr"), courseId, schoolId, userId, environment],
-    });
-    await db.execute({ sql: "UPDATE edu_enrollments SET status = 'active' WHERE course_id = ? AND user_id = ? AND status = 'pending'", args: [courseId, userId] });
-  }
+    },
+    {
+      // Never overwrite a revoked enrollment or a course payment already being completed.
+      // A failed grant must abort the entire purchase, not leave the educator credit posted.
+      sql: `SELECT CASE WHEN EXISTS (SELECT 1 FROM edu_enrollments WHERE course_id=? AND user_id=? AND status='active' AND environment=?)
+              THEN 1 ELSE abs(-9223372036854775808) END`,
+      args: [courseId, userId, environment],
+    },
+  ]);
 }
 
 salesLearnRoutes.post("/bundles/:id/buy", async (c) => {
@@ -175,29 +182,47 @@ salesLearnRoutes.post("/bundles/:id/buy", async (c) => {
   if (courses.length === 0) return fail(c, { status: 409, error: "empty_bundle", message: "This bundle has no courses you can join right now." });
   const environment = await getPlatformEnvironment();
 
-  // Claim the purchase first, so a double tap or a race can only pay once.
-  const claim = await db.execute({ sql: "INSERT OR IGNORE INTO edu_bundle_purchases (id, bundle_id, user_id, price_paid_ugx, commission_ugx, environment) VALUES (?, ?, ?, ?, 0, ?)", args: [newId("bpu"), bundle.id as string, user.sub, price, environment] });
-  if ((claim.rowsAffected ?? 0) === 0) return fail(c, { status: 409, error: "already_bought", message: "You already have this bundle." });
+  const alreadyBought = () => one("SELECT id FROM edu_bundle_purchases WHERE bundle_id=? AND user_id=?", [bundle.id, user.sub]);
+  const duplicate = () => fail(c, { status: 409, error: "already_bought", message: "You already have this bundle." });
+  if (await alreadyBought()) return duplicate();
 
-  let commission = 0;
-  if (price > 0) {
-    const paid = await chargeAndPayOut({ payerId: user.sub, ownerId: String(bundle.owner_id), schoolId: String(bundle.school_id), amount: price, commissionPercent: settings.commissionPercent, environment, note: `Peebee Learn bundle: ${String(bundle.title)}` }).catch(() => null);
-    if (!paid || !paid.ok) {
-      await db.execute({ sql: "DELETE FROM edu_bundle_purchases WHERE bundle_id = ? AND user_id = ?", args: [bundle.id as string, user.sub] });
-      return c.json({ error: "insufficient_wallet", message: `Add UGX ${price.toLocaleString("en-UG")} to your Peebee wallet to buy this.` }, 402);
-    }
-    commission = paid.commission;
-    await db.execute({ sql: "UPDATE edu_bundle_purchases SET commission_ugx = ? WHERE bundle_id = ? AND user_id = ?", args: [commission, bundle.id as string, user.sub] });
+  const receiptId = newId("bpu");
+  const { commission, payout } = splitPayment(price, settings.commissionPercent);
+  const grant = [
+    {
+      sql: "INSERT INTO edu_bundle_purchases (id, bundle_id, user_id, price_paid_ugx, commission_ugx, environment) VALUES (?, ?, ?, ?, ?, ?)",
+      args: [receiptId, bundle.id, user.sub, price, commission, environment],
+    },
+    ...bundleGrants(user.sub, String(bundle.school_id), courses.map((r) => String(r.id)), environment),
+  ];
+  let paid: boolean;
+  try {
+    paid = await completeEducationSale({ payerId: user.sub, ownerId: String(bundle.owner_id), schoolId: String(bundle.school_id), amount: price, payout, environment, receiptId, grant, note: `Peebee Learn bundle: ${String(bundle.title)}` });
+  } catch (error) {
+    if (await alreadyBought()) return duplicate();
+    throw error;
   }
-  await enrolInBundle(user.sub, String(bundle.school_id), courses.map((r) => String(r.id)), environment);
+  if (!paid) return c.json({ error: "insufficient_wallet", message: `Add UGX ${price.toLocaleString("en-UG")} to your Peebee wallet to buy this.` }, 402);
   return c.json({ ok: true, enrolledIn: courses.length, paidUgx: price });
 });
 
 salesLearnRoutes.post("/plans/:id/subscribe", async (c) => {
   const user = c.get("user");
+  const planId = c.req.param("id");
+  const parsed = z.object({ idempotencyKey: z.string().uuid().optional() }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return fail(c, { status: 400, error: "invalid_body", message: "Refresh and try your purchase again." });
+  const environment = await getPlatformEnvironment();
+  const receiptId = parsed.data.idempotencyKey
+    ? `sub_${await hashKey(JSON.stringify([user.sub, planId, environment, parsed.data.idempotencyKey]))}`
+    : newId("sub");
+  const priorReceipt = () => one("SELECT expires_at, price_paid_ugx FROM edu_subscriptions WHERE id=? AND user_id=? AND plan_id=? AND environment=?", [receiptId, user.sub, planId, environment]);
+  const success = (receipt: Row) => c.json({ ok: true, expiresAt: receipt.expires_at, paidUgx: Number(receipt.price_paid_ugx) });
+
   const settings = await getLearnSettings();
-  if (!settings.subscriptionsEnabled || !settings.enrolmentsEnabled) return fail(c, { status: 503, error: "passes_off", message: "School passes are switched off right now." });
   if (!(await salesReady())) return notReady(c);
+  const prior = await priorReceipt();
+  if (prior) return success(prior);
+  if (!settings.subscriptionsEnabled || !settings.enrolmentsEnabled) return fail(c, { status: 503, error: "passes_off", message: "School passes are switched off right now." });
   const quota = await consume(`learn-buy:${user.sub}`, 20, 60 * 60);
   if (!quota.allowed) return tooManyRequests(c, quota, "You're buying very quickly. Try again in a little while.");
 
@@ -207,29 +232,26 @@ salesLearnRoutes.post("/plans/:id/subscribe", async (c) => {
   if (plan.owner_id === user.sub) return fail(c, { status: 400, error: "own_plan", message: "This is your own school." });
   const price = Number(plan.price_ugx);
   if (price > 0 && !settings.paidCoursesEnabled) return fail(c, { status: 503, error: "paid_courses_off", message: "Paid courses aren't available right now." });
-  const environment = await getPlatformEnvironment();
-  const current = await activeSubscription(user.sub, String(plan.school_id));
-
-  let commission = 0;
-  if (price > 0) {
-    const paid = await chargeAndPayOut({ payerId: user.sub, ownerId: String(plan.owner_id), schoolId: String(plan.school_id), amount: price, commissionPercent: settings.commissionPercent, environment, note: `Peebee Learn pass: ${String(plan.title)}` }).catch(() => null);
-    if (!paid || !paid.ok) return c.json({ error: "insufficient_wallet", message: `Add UGX ${price.toLocaleString("en-UG")} to your Peebee wallet to buy this.` }, 402);
-    commission = paid.commission;
-  }
+  const { commission, payout } = splitPayment(price, settings.commissionPercent);
+  const grant = [{
+    // Read the latest expiry in the same transaction so independent renewals serialize.
+    sql: `INSERT INTO edu_subscriptions (id, plan_id, school_id, user_id, price_paid_ugx, commission_ugx, environment, expires_at)
+          SELECT ?, ?, ?, ?, ?, ?, ?, datetime(COALESCE(MAX(expires_at), datetime('now')), '+' || ? || ' days')
+          FROM edu_subscriptions WHERE school_id=? AND user_id=? AND environment=? AND expires_at > datetime('now')`,
+    args: [receiptId, plan.id, plan.school_id, user.sub, price, commission, environment, Number(plan.days), plan.school_id, user.sub, environment],
+  }];
+  let paid: boolean;
   try {
-    // Buying again while a pass is running adds the days on to the end of it.
-    await db.execute({
-      sql: `INSERT INTO edu_subscriptions (id, plan_id, school_id, user_id, price_paid_ugx, commission_ugx, environment, expires_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, datetime(COALESCE(?, datetime('now')), '+' || ? || ' days'))`,
-      args: [newId("sub"), plan.id as string, plan.school_id as string, user.sub, price, commission, environment, current?.expiresAt ?? null, Number(plan.days)],
-    });
-  } catch (err) {
-    // The payment went through but the pass wasn't saved: give the money back rather than leave it half done.
-    if (price > 0) await creditWallet(user.sub, price, { type: "refund", environment, note: `Refund: ${String(plan.title)}` }).catch(() => undefined);
-    throw err;
+    paid = await completeEducationSale({ payerId: user.sub, ownerId: String(plan.owner_id), schoolId: String(plan.school_id), amount: price, payout, environment, receiptId, grant, note: `Peebee Learn pass: ${String(plan.title)}` });
+  } catch (error) {
+    const receipt = await priorReceipt();
+    if (receipt) return success(receipt);
+    throw error;
   }
-  const fresh = await activeSubscription(user.sub, String(plan.school_id));
-  return c.json({ ok: true, expiresAt: fresh?.expiresAt ?? null, paidUgx: price });
+  const receipt = await priorReceipt();
+  if (receipt) return success(receipt);
+  if (!paid) return c.json({ error: "insufficient_wallet", message: `Add UGX ${price.toLocaleString("en-UG")} to your Peebee wallet to buy this.` }, 402);
+  throw new Error("Committed Learn pass receipt not found");
 });
 
 salesLearnRoutes.get("/subscriptions", async (c) => {

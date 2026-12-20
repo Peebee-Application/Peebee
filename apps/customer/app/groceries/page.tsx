@@ -381,7 +381,7 @@ export default function GroceriesPage() {
                   <span className="flex items-center gap-1 text-gold">
                     <Truck className="h-3 w-3" /> 20-30 mins
                   </span>
-                  <span>Min {ugx(s.min_order_amount || 5000)}</span>
+                  <span>{(s.min_order_amount ?? 5000) === 0 ? "No minimum" : `Min ${ugx(s.min_order_amount ?? 5000)}`}</span>
                 </div>
               </div>
             </Link>

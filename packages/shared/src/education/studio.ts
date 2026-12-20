@@ -302,6 +302,8 @@ export interface StudioCourse {
   moduleCount: number;
   lessonCount: number;
   createdAt: string;
+  /** Hidden from new learners while retaining existing access. */
+  delisted?: boolean;
 }
 
 export interface StudioLesson {

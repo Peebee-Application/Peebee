@@ -6,17 +6,15 @@ import { ownedRestaurantRows } from "./ownership.js";
  * customer-facing browsing and ordering come in a later phase, so nothing
  * here is exposed publicly yet.
  *
- * Options/choices ("Size: Regular/Large", "Add cheese +1500") are replaced
- * wholesale per item (PUT, not granular POST/PATCH/DELETE) — an item
- * rarely has more than a handful, and replacing the set atomically is
- * simpler than reconciling individual adds/edits/removals for something
- * this small.
+ * Options/choices ("Size: Regular/Large", "Add cheese +1500") are saved
+ * together. Preserve stable identities for choices already in carts and
+ * apply additions, edits and removals in one atomic write batch.
  */
 
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../auth/middleware.js";
-import { db } from "../db/client.js";
+import { db, executeBatch, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
@@ -267,7 +265,7 @@ menuRoutes.patch("/restaurants/me/menu/items/:id", requireAuth, requireRole("cus
     db.execute({
       sql: `SELECT o.*, (
               SELECT json_group_array(json_object('id', ch.id, 'name', ch.name, 'price_delta', ch.price_delta, 'sort_order', ch.sort_order))
-              FROM menu_item_option_choices ch WHERE ch.option_id = o.id
+              FROM (SELECT * FROM menu_item_option_choices WHERE option_id = o.id ORDER BY sort_order, id) ch
             ) as choices_json
             FROM menu_item_options o WHERE o.menu_item_id = ? ORDER BY o.sort_order`,
       args: [id],
@@ -299,16 +297,17 @@ menuRoutes.delete("/restaurants/me/menu/items/:id", requireAuth, requireRole("cu
 });
 
 // ---------------------------------------------------------------------------
-// Options + choices — replaced wholesale per item, see file doc comment.
+// Options + choices — atomic full-set updates per item, see file doc comment.
 // ---------------------------------------------------------------------------
 
 const optionsSchema = z.object({
   options: z.array(
     z.object({
+      id: z.string().min(1).max(128).optional(),
       name: z.string().min(1).max(80),
       required: z.boolean().optional(),
       multiSelect: z.boolean().optional(),
-      choices: z.array(z.object({ name: z.string().min(1).max(80), priceDelta: z.number().int().min(0).default(0) })).max(30),
+      choices: z.array(z.object({ id: z.string().min(1).max(128).optional(), name: z.string().min(1).max(80), priceDelta: z.number().int().min(0).default(0) })).max(30),
     }),
   ).max(10),
 });
@@ -324,30 +323,65 @@ menuRoutes.put("/restaurants/me/menu/items/:id/options", requireAuth, requireRol
   const owned = await db.execute({ sql: "SELECT 1 FROM menu_items WHERE id = ? AND restaurant_id = ?", args: [itemId, restaurantId] });
   if (owned.rows.length === 0) return c.json({ error: "not_found" }, 404);
 
-  const existing = await db.execute({ sql: "SELECT id FROM menu_item_options WHERE menu_item_id = ?", args: [itemId] });
-  for (const row of existing.rows as Row[]) {
-    await db.execute({ sql: "DELETE FROM menu_item_option_choices WHERE option_id = ?", args: [row.id as string] });
-  }
-  await db.execute({ sql: "DELETE FROM menu_item_options WHERE menu_item_id = ?", args: [itemId] });
+  const [optionsBefore, choicesBefore] = await Promise.all([
+    db.execute({ sql: "SELECT * FROM menu_item_options WHERE menu_item_id = ? ORDER BY sort_order, id", args: [itemId] }),
+    db.execute({
+      sql: `SELECT ch.* FROM menu_item_option_choices ch
+            JOIN menu_item_options o ON o.id = ch.option_id
+            WHERE o.menu_item_id = ? ORDER BY ch.sort_order, ch.id`,
+      args: [itemId],
+    }),
+  ]);
+  const remainingOptions = new Map((optionsBefore.rows as Row[]).map(row => [String(row.id), row]));
+  const remainingChoices = new Map((choicesBefore.rows as Row[]).map(row => [String(row.id), row]));
+  const writes: DbStatement[] = [];
+  const stale = () => c.json({ error: "menu_options_changed", message: "These choices have changed. Reopen the dish and try again." }, 409);
+  const explicitOptions = new Set(parsed.data.options.flatMap(option => option.id ? [option.id] : []));
+  const explicitChoices = new Set(parsed.data.options.flatMap(option => option.choices.flatMap(choice => choice.id ? [choice.id] : [])));
 
   for (const [optionIndex, option] of parsed.data.options.entries()) {
-    const optionId = newId("opt");
-    await db.execute({
+    // Older editors omit IDs; match the unchanged names in the existing group rather than rotating IDs.
+    const currentOption = option.id
+      ? remainingOptions.get(option.id)
+      : [...remainingOptions.values()].find(row => row.name === option.name && !explicitOptions.has(String(row.id)));
+    if (option.id && !currentOption) return stale();
+    const optionId = currentOption ? String(currentOption.id) : newId("opt");
+    remainingOptions.delete(optionId);
+    writes.push(currentOption ? {
+      sql: "UPDATE menu_item_options SET name = ?, required = ?, multi_select = ?, sort_order = ? WHERE id = ? AND menu_item_id = ?",
+      args: [option.name, option.required ? 1 : 0, option.multiSelect ? 1 : 0, optionIndex, optionId, itemId],
+    } : {
       sql: "INSERT INTO menu_item_options (id, menu_item_id, name, required, multi_select, sort_order) VALUES (?, ?, ?, ?, ?, ?)",
       args: [optionId, itemId, option.name, option.required ? 1 : 0, option.multiSelect ? 1 : 0, optionIndex],
     });
     for (const [choiceIndex, choice] of option.choices.entries()) {
-      await db.execute({
+      const currentChoice = choice.id
+        ? remainingChoices.get(choice.id)
+        : [...remainingChoices.values()].find(row => row.option_id === optionId && row.name === choice.name && !explicitChoices.has(String(row.id)));
+      if (choice.id && (!currentChoice || currentChoice.option_id !== optionId)) return stale();
+      const choiceId = currentChoice ? String(currentChoice.id) : newId("chc");
+      remainingChoices.delete(choiceId);
+      writes.push(currentChoice ? {
+        sql: "UPDATE menu_item_option_choices SET name = ?, price_delta = ?, sort_order = ? WHERE id = ? AND option_id = ?",
+        args: [choice.name, choice.priceDelta, choiceIndex, choiceId, optionId],
+      } : {
         sql: "INSERT INTO menu_item_option_choices (id, option_id, name, price_delta, sort_order) VALUES (?, ?, ?, ?, ?)",
-        args: [newId("chc"), optionId, choice.name, choice.priceDelta, choiceIndex],
+        args: [choiceId, optionId, choice.name, choice.priceDelta, choiceIndex],
       });
     }
   }
+  for (const row of remainingChoices.values()) writes.push({
+    sql: "DELETE FROM menu_item_option_choices WHERE id = ? AND option_id = ?", args: [row.id, row.option_id],
+  });
+  for (const row of remainingOptions.values()) writes.push({
+    sql: "DELETE FROM menu_item_options WHERE id = ? AND menu_item_id = ?", args: [row.id, itemId],
+  });
+  await executeBatch(writes);
 
   const optionsRes = await db.execute({
     sql: `SELECT o.*, (
             SELECT json_group_array(json_object('id', ch.id, 'name', ch.name, 'price_delta', ch.price_delta, 'sort_order', ch.sort_order))
-            FROM menu_item_option_choices ch WHERE ch.option_id = o.id
+            FROM (SELECT * FROM menu_item_option_choices WHERE option_id = o.id ORDER BY sort_order, id) ch
           ) as choices_json
           FROM menu_item_options o WHERE o.menu_item_id = ? ORDER BY o.sort_order`,
     args: [itemId],

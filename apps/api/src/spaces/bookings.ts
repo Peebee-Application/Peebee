@@ -2,7 +2,7 @@ import { pickupFor, kitProduct } from "./fulfilment.js";
 import { sendSms } from "../lib/sms-gateway.js";
 import { Hono } from "hono";
 import { z } from "zod";
-import { type Values, goods, kits, methods } from "@peebee/shared";
+import { type Values, addSpaceMonths, goods, kits, methods, spaceBookingStart, spaceBookingTerms } from "@peebee/shared";
 import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { requireAuth } from "../auth/middleware.js";
 import { getPlatformEnvironment as env } from "../lib/settings.js";
@@ -34,6 +34,7 @@ app.get("/", async (c) => {
     const role = user === r.customer ? "customer" : user === r.owner_id ? "owner" : "manager";
     const p: Values = JSON.parse(String(r.access_json ?? "{}")),
       d: Values = JSON.parse(String(r.detail));
+    delete d.booking_request_fingerprint;
     const { exact_lat, exact_lng, plot_unit, access_notes } = p;
     const events = (
       await db.execute({ sql: "SELECT * FROM space_events WHERE booking=? ORDER BY rowid", args: [id] })
@@ -93,6 +94,7 @@ app.get("/", async (c) => {
 });
 const request = z.object({
   space: z.string(),
+  requestKey: z.string().uuid().optional(),
   kind: z.enum(["viewing", "booking"]),
   start: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/),
   units: z.coerce.number().int().positive(),
@@ -106,25 +108,35 @@ const request = z.object({
   refreshments: z.literal("yes").optional(),
   extra: z.coerce.number().int().nonnegative().default(0),
 });
-export function addMonths(start: number, n: number) {
-  const date = new Date(start + 10800000),
-    day = date.getUTCDate();
-  date.setUTCMonth(date.getUTCMonth() + n, 1);
-  const last = new Date(date);
-  last.setUTCMonth(last.getUTCMonth() + 1, 0);
-  date.setUTCDate(Math.min(day, last.getUTCDate()));
-  return date.getTime() - 10800000;
-}
+export const addMonths = addSpaceMonths;
 app.post("/", async (c) => {
   const input = request.safeParse(await c.req.json().catch(() => null));
   if (!input.success) return c.json({ error: "invalid_request" }, 400);
-  const x = input.data,
-    user = c.get("user").sub,
-    config = await getSpacesConfig();
+  const { requestKey, ...x } = input.data;
+  const user = c.get("user").sub;
+  const environment = await env();
+  const config = await getSpacesConfig();
+  const digest = async (value: unknown) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)))))
+    .map(byte => byte.toString(16).padStart(2, "0")).join("");
+  const id = requestKey ? "sb_" + (await digest([environment, user, requestKey])).slice(0, 20) : newId("sb");
+  const fingerprint = requestKey ? await digest(x) : undefined;
+  const existingRequest = async () => {
+    if (!fingerprint) return null;
+    const old = (await db.execute({
+      sql: "SELECT b.detail FROM space_bookings b JOIN spaces s ON s.id=b.space_id WHERE b.id=? AND b.customer=? AND s.environment=?",
+      args: [id, user, environment],
+    })).rows[0];
+    if (!old) return null;
+    return JSON.parse(String(old.detail)).booking_request_fingerprint === fingerprint
+      ? c.json({ id })
+      : c.json({ error: "booking_request_conflict", message: "Start a new request for different booking details." }, 409);
+  };
+  const previous = await existingRequest();
+  if (previous) return previous;
   const r = (
     await db.execute({
       sql: "SELECT * FROM spaces WHERE id=? AND environment=? AND " + active,
-      args: [x.space, await env()],
+      args: [x.space, environment],
     })
   ).rows[0];
   if (!r || r.owner_id === user || r.authorized_manager_id === user || r.cluster === "stay") return c.notFound();
@@ -133,11 +145,10 @@ app.post("/", async (c) => {
     office = r.cluster === "offices",
     storage = r.cluster === "storage",
     view = x.kind === "viewing";
-  const start = Date.parse(x.start + ":00+03:00");
+  const start = spaceBookingStart(x.start);
   if (
     !Number.isFinite(start) ||
     start <= Date.now() ||
-    new Date(start + 10800000).toISOString().slice(0, 16) !== x.start ||
     (view && !home) ||
     (home && !view && x.units < +d.minimum_months) ||
     (storage && (!x.category || !x.permitted || x.quantity > +d.capacity)) ||
@@ -149,23 +160,7 @@ app.post("/", async (c) => {
       { error: "terms", message: "Check the start, minimum term, company details and permitted goods." },
       400,
     );
-  const unit = home ? "month" : d.unit,
-    quantity = storage ? x.quantity : 1;
-  const hours =
-    unit === "hour"
-      ? 1
-      : unit === "half_day"
-        ? config.halfDayHours
-        : office
-          ? config.dayHours
-          : unit === "week"
-            ? 168
-            : 24;
-  const extra = office ? x.extra : 0;
-  const end = view
-    ? start + config.viewingMinutes * 60000
-    : (unit === "month" ? addMonths(start, x.units) : start + x.units * hours * 3600000) + extra * 3600000;
-  const convert = d.pricing_currency === "USD" && (await env()) === "live";
+  const convert = d.pricing_currency === "USD" && environment === "live";
   const fx = convert && !view ? config.ugxPerUsd : 1;
   if (!fx)
     return c.json(
@@ -175,14 +170,8 @@ app.post("/", async (c) => {
       },
       409,
     );
-  const base = view ? 0 : fx * +d.rate * quantity * (home ? 1 : x.units),
-    deposit = home && !view ? fx * +d.deposit : 0;
-  const projector = office && x.projector ? fx * +d.projector : 0,
-    refreshments = office && x.refreshments ? fx * +d.refreshments : 0,
-    extraHours = office ? fx * extra * +d.extra_hour : 0;
-  const subtotal = base + projector + refreshments + extraHours,
-    fee = Math.round((subtotal * config.feeBps) / 10000),
-    total = subtotal + deposit;
+  const { unit, quantity, extra, end, periodRate, base, deposit, projector, refreshments, extraHours, subtotal, fee, total } =
+    spaceBookingTerms(r.cluster as "homes" | "offices" | "storage", d, x, start, config, fx);
   if (
     !Number.isSafeInteger(subtotal * config.feeBps) ||
     !Number.isSafeInteger(total) ||
@@ -190,8 +179,8 @@ app.post("/", async (c) => {
     end <= start
   )
     return c.json({ error: "range" }, 400);
-  const id = newId("sb");
   const detail = {
+    booking_request_fingerprint: fingerprint,
     title: d.title,
     kind: x.kind,
     revision: String(r.revision),
@@ -199,7 +188,7 @@ app.post("/", async (c) => {
     ugx_per_usd: convert && !view ? String(fx) : undefined,
     initial_units: String(x.units),
     extra_minutes: String(extra * 60),
-    period_rate: String(fx * +d.rate * quantity),
+    period_rate: String(periodRate),
     unit: view ? "viewing" : unit,
     units: String(view ? 1 : x.units),
     quantity: String(quantity),
@@ -216,10 +205,10 @@ app.post("/", async (c) => {
     company: office ? x.company : undefined,
     tin: office ? x.tin : undefined,
     efris: d.is_efris_ready,
-    sandbox: (await env()) === "sandbox" && config.sandboxPayment ? "yes" : "no",
+    sandbox: environment === "sandbox" && config.sandboxPayment ? "yes" : "no",
   };
   const result = await db.execute({
-    sql: "INSERT INTO space_bookings(id,space_id,customer,starts,ends,detail) SELECT ?,?,?,?,?,? WHERE (SELECT coalesce(sum(CAST(json_extract(detail,'$.quantity') AS INTEGER)),0) FROM space_bookings WHERE space_id=? AND status='confirmed' AND starts<=? AND ends>?) + ? <= ?",
+    sql: "INSERT INTO space_bookings(id,space_id,customer,starts,ends,detail) SELECT ?,?,?,?,?,? WHERE (SELECT coalesce(sum(CAST(json_extract(detail,'$.quantity') AS INTEGER)),0) FROM space_bookings WHERE space_id=? AND status='confirmed' AND starts<=? AND ends>?) + ? <= ? ON CONFLICT(id) DO NOTHING",
     args: [
       id,
       x.space,
@@ -234,7 +223,7 @@ app.post("/", async (c) => {
       Number(d.capacity ?? 1),
     ],
   });
-  if (!result.rowsAffected) return c.json({ error: "occupied", message: "Choose another time." }, 409);
+  if (!result.rowsAffected) return (await existingRequest()) ?? c.json({ error: "occupied", message: "Choose another time." }, 409);
   await alertUser(String(r.owner_id), String(r.cluster), id);
   return c.json({ id });
 });
