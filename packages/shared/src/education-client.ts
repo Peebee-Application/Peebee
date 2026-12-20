@@ -394,10 +394,10 @@ export function educationMethods(request: RequestFn) {
     },
     /** Learn availability (Provider Online / Offline toggle): whether the educator is available for chat and live lessons. */
     async studioAvailability() {
-      return request<{ ok: true; online: boolean; acceptingEnrolment: boolean; schools: number; ready: boolean }>("/v1/education/studio/availability");
+      return request<{ ok: true; online: boolean; acceptingEnrolment: boolean; schools: number; activeSchools?: number; availabilityReady?: boolean; ready: boolean }>("/v1/education/studio/availability");
     },
-    async studioSetAvailability(online: boolean) {
-      return request<{ ok: true; online: boolean; acceptingEnrolment: boolean; schools: number; ready: boolean }>("/v1/education/studio/availability", { method: "PUT", body: JSON.stringify({ online }) });
+    async studioSetAvailability(online: boolean, schoolId?: string) {
+      return request<{ ok: true; online: boolean; acceptingEnrolment: boolean; schools: number; activeSchools?: number; availabilityReady?: boolean; ready: boolean }>("/v1/education/studio/availability", { method: "PUT", body: JSON.stringify({ online, schoolId }) });
     },
     /** Learn "Accepting enrolment": separate from online / offline. */
     async studioEnrolment() {
