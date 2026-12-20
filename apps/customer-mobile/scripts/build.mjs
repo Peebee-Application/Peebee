@@ -94,6 +94,25 @@ function addPlaceholderLayouts(dir) {
 }
 addPlaceholderLayouts(path.join(stage, "app"));
 
+// The public Give page uses server searchParams and web share metadata. Static
+// export cannot read that request data; on mobile the navigation shim restores
+// the real slug and optional project kind from the installed app's URL.
+fs.writeFileSync(
+  path.join(stage, "app/give/[slug]/page.tsx"),
+  `"use client";
+
+import { useParams, useSearchParams } from "next/navigation";
+import { CausePageClient } from "./CausePageClient";
+
+export default function NativeCausePage() {
+  const { slug } = useParams<{ slug: string }>();
+  const kind = useSearchParams().get("kind");
+  if (!slug || slug === "_") return null;
+  return <CausePageClient slug={slug} initialKind={kind ?? undefined} />;
+}
+`,
+);
+
 // 4. The mobile build config and shims.
 fs.copyFileSync(path.join(here, "next.config.ts"), path.join(stage, "next.config.ts"));
 fs.cpSync(path.join(here, "native"), path.join(stage, "native"), { recursive: true });
