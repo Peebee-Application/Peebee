@@ -156,8 +156,8 @@ try {
   await open("/clarion");
 
   // Every card thumbnail and detail cover loads a real image.
-  async function imagesLoaded(where) {
-    const bad = await page.locator(".clr img").evaluateAll(async imgs => {
+  async function imagesLoaded(where, images = page.locator(".clr img")) {
+    const bad = await images.evaluateAll(async imgs => {
       await Promise.all(imgs.map(img => { img.loading = "eager"; img.scrollIntoView({ block: "nearest", inline: "nearest" }); return img.complete ? null : new Promise(done => { const t = setTimeout(done, 10000); img.onload = img.onerror = () => { clearTimeout(t); done(); }; }); }));
       return imgs.filter(img => !img.naturalWidth).map(img => img.getAttribute("src"));
     });
@@ -175,11 +175,29 @@ try {
       assert.ok(src && src.startsWith("/clarion/"), `${tab} card ${i + 1} has no cover`);
       covers.push(src);
       await cards.nth(i).click();
-      const update = page.locator(".clr-update-img").first();
-      await update.waitFor();
-      await expectBar(`${tab} detail ${i + 1}`, false);
-      await imagesLoaded(`${tab} detail ${i + 1}`);
-      covers.push(await update.getAttribute("src"));
+      const detail = `${tab} detail ${i + 1}`;
+      await expectBar(detail, false);
+      await imagesLoaded(detail);
+      if (tab === "Projects") {
+        // Project updates moved into a dialog; verify the real update photo there.
+        await page.getByRole("group", { name: "Updates, likes and comments" }).getByRole("button", { name: /^Updates/ }).click();
+        const updates = page.getByRole("dialog", { name: "Updates", exact: true });
+        const photo = updates.getByRole("button", { name: "Open Latest from the team", exact: true }).locator("img");
+        await photo.waitFor();
+        await imagesLoaded(`${detail} updates`, photo);
+        const photoSrc = await photo.getAttribute("src");
+        assert.ok(photoSrc?.startsWith("/clarion/"), `${detail} has no update photo`);
+        covers.push(photoSrc);
+        await updates.getByRole("button", { name: "Close", exact: true }).click();
+        await updates.waitFor({ state: "hidden" });
+      } else {
+        const update = page.locator(".clr-update-img").first();
+        await update.waitFor();
+        await imagesLoaded(`${detail} update`, update);
+        const updateSrc = await update.getAttribute("src");
+        assert.ok(updateSrc?.startsWith("/clarion/"), `${detail} has no update photo`);
+        covers.push(updateSrc);
+      }
       await navBack().click();
       await cards.nth(i).waitFor();
       await expectBar(`${tab} list after detail`, true);
@@ -191,7 +209,7 @@ try {
   await tabs.getByRole("tab", { name: "All", exact: true }).waitFor();
   await imagesLoaded("Clarion home");
   await page.locator(".clr-home .clr-card, .clr button.clr-card").filter({ hasText: "A borehole for Katabi" }).first().click();
-  await page.locator(".clr-detail").waitFor();
+  await page.getByRole("heading", { name: "A borehole for Katabi", exact: true }).waitFor();
   const navAction = (name) => dock.getByRole("button", { name: new RegExp(`^${name}`) });
   await navAction("Donate").click();
   await page.getByRole("button", { name: "UGX 25,000", exact: true }).click();
