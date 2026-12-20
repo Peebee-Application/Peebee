@@ -506,8 +506,8 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
     completionReport: parseCompletionReport(job.completion_report),
     revisions,
     laundry: laundryDetail ? {
-      returnAddress: laundryDetail.return_address != null && String(laundryDetail.return_address).trim() ? String(laundryDetail.return_address) : null,
-      returnArea: laundryDetail.return_area ?? null,
+      returnAddress: !laundryProviderView && laundryDetail.return_address != null && String(laundryDetail.return_address).trim() ? String(laundryDetail.return_address) : null,
+      returnArea: laundryProviderView ? null : laundryDetail.return_area ?? null,
       pickupRiderPaidUgx: Number(laundryDetail.pickup_rider_paid_ugx ?? 0),
       deliveryRiderPaidUgx: Number(laundryDetail.delivery_rider_paid_ugx ?? 0),
       riderFeeUgx: Number(laundryDetail.rider_fee_ugx ?? 0),
