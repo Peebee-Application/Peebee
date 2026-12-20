@@ -163,6 +163,18 @@ try {
     });
     assert.deepEqual(bad, [], `Missing images on ${where}`);
   }
+  async function updatePhotoInSheet(detail) {
+    await page.getByRole("group", { name: "Updates, likes and comments" }).getByRole("button", { name: /^Updates/ }).click();
+    const updates = page.getByRole("dialog", { name: "Updates", exact: true });
+    const photo = updates.getByRole("button", { name: "Open Latest from the team", exact: true }).locator("img");
+    await photo.waitFor();
+    await imagesLoaded(`${detail} updates`, photo);
+    const photoSrc = await photo.getAttribute("src");
+    assert.ok(photoSrc?.startsWith("/clarion/"), `${detail} has no update photo`);
+    await updates.getByRole("button", { name: "Close", exact: true }).click();
+    await updates.waitFor({ state: "hidden" });
+    return photoSrc;
+  }
   const covers = [];
   for (const tab of ["Campaigns", "Projects", "Groups", "Petitions", "Circles"]) {
     await selectClarion(tab);
@@ -188,17 +200,11 @@ try {
         const gallerySrc = await galleryPhoto.getAttribute("src");
         await info.getByRole("button", { name: "Close project info", exact: true }).click();
         await info.waitFor({ state: "hidden" });
-        await page.getByRole("group", { name: "Updates, likes and comments" }).getByRole("button", { name: /^Updates/ }).click();
-        const updates = page.getByRole("dialog", { name: "Updates", exact: true });
-        const photo = updates.getByRole("button", { name: "Open Latest from the team", exact: true }).locator("img");
-        await photo.waitFor();
-        await imagesLoaded(`${detail} updates`, photo);
-        const photoSrc = await photo.getAttribute("src");
-        assert.ok(photoSrc?.startsWith("/clarion/"), `${detail} has no update photo`);
+        const photoSrc = await updatePhotoInSheet(detail);
         assert.equal(photoSrc, gallerySrc, `${detail} gallery and Updates disagree`);
         covers.push(photoSrc);
-        await updates.getByRole("button", { name: "Close", exact: true }).click();
-        await updates.waitFor({ state: "hidden" });
+      } else if (tab === "Campaigns") {
+        covers.push(await updatePhotoInSheet(detail));
       } else {
         const update = page.locator(".clr-update-img").first();
         await update.waitFor();
