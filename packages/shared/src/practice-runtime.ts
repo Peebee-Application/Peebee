@@ -76,6 +76,30 @@ function practiceDeliveryFee(fromLat: number | null, fromLng: number | null, toL
   if (km > 15) return 18_000;
   return Math.max(3_000, Math.round((3_000 + km * 800) / 500) * 500);
 }
+/** Deterministic direct/extra-stop math shared by the demo quote and order. */
+function practiceFoodQuote(
+  current: { name: string; lat: number | null; lng: number | null },
+  destination: { lat: number; lng: number } | null,
+  first?: { name: string; lat: number | null; lng: number | null; fee?: number },
+) {
+  if (!destination || current.lat == null || current.lng == null) {
+    return first ? null : { deliveryFee: 5_000, distanceKm: null };
+  }
+  const directKm = practiceDistanceKm(current.lat, current.lng, destination.lat, destination.lng);
+  if (!first) return {
+    deliveryFee: practiceDeliveryFee(current.lat, current.lng, destination.lat, destination.lng),
+    distanceKm: Math.round(directKm * 10) / 10,
+  };
+  if (first.lat == null || first.lng == null) return null;
+  const distanceKm = practiceDistanceKm(first.lat, first.lng, current.lat, current.lng) + directKm;
+  const routeFee = distanceKm > 15 ? 18_000 : Math.max(3_000, Math.round((3_000 + distanceKm * 800) / 500) * 500);
+  const firstFee = first.fee ?? practiceDeliveryFee(first.lat, first.lng, destination.lat, destination.lng);
+  const addedFee = Math.max(0, routeFee - firstFee);
+  return {
+    deliveryFee: firstFee + addedFee, distanceKm: Math.round(distanceKm * 10) / 10,
+    shared: { firstPickup: { name: first.name, fee: firstFee }, addedStop: { name: current.name, fee: addedFee } },
+  };
+}
 function practiceSpecialFare(category: PracticeSpecialCategory, distanceKm: number, hireHours: unknown) {
   const hours = category.service_group === "luxury" ? Math.min(24, Math.max(0, Math.floor(Number(hireHours) || 0))) : 0;
   return roundFare(distanceKm * category.rate_per_km, category.minimum_fare) + hours * category.rate_per_hour;
@@ -1272,6 +1296,22 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     };
     return jsonResponse({ ok: true, orders: [order], order }, 201);
   }
+  const foodQuote = path.match(/^\/v1\/restaurants\/(demo-food-[^/]+)\/delivery-quote$/);
+  if (role === "customer" && method === "GET" && foodQuote) {
+    const restaurant = demoFoodRestaurant(foodQuote[1]!);
+    if (!restaurant) return practiceError("Choose a practice restaurant.");
+    const alsoFrom = query.get("alsoFrom");
+    const bundleWith = query.get("bundleWith");
+    const other = alsoFrom && alsoFrom !== restaurant.id ? demoFoodRestaurant(alsoFrom) : null;
+    const lead = bundleWith === PRACTICE_ORDER_ID && state.hasOrder && state.stage === "Match" && state.vendor?.kind === "restaurant" && state.vendor.id !== restaurant.id
+      ? { ...state.vendor, fee: state.deliveryFee } : null;
+    const first = bundleWith ? lead : other;
+    if ((alsoFrom || bundleWith) && !first) return practiceError("Choose an available second practice pickup.");
+    const lat = Number(query.get("lat")), lng = Number(query.get("lng"));
+    const destination = query.get("lat")?.trim() && query.get("lng")?.trim() && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+    const quote = practiceFoodQuote(restaurant, destination, first ?? undefined);
+    return quote ? jsonResponse(quote) : practiceError("Choose a map location for both practice pickups.");
+  }
   const foodOrder = path.match(/^\/v1\/restaurants\/(demo-food-[^/]+)\/order$/);
   if (role === "customer" && method === "POST" && foodOrder) {
     const restaurant = demoFoodRestaurant(foodOrder[1]!);
@@ -1285,16 +1325,26 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
       const picked = new Set(Array.isArray(line.choiceIds) ? (line.choiceIds as string[]) : []);
       const choices = (dish.options ?? []).flatMap((option) => option.choices.filter((choice) => picked.has(choice.id)));
       const unitPrice = dish.price + choices.reduce((sum, choice) => sum + choice.price_delta, 0);
-      return [{ id: `practice-item-${index + 1}`, name: dish.name, quantity: Math.max(1, Number(line.quantity) || 1), unitPrice, note: choices.length ? choices.map((choice) => choice.name).join(", ") : null }];
+      return [{ id: `practice-item-${restaurant.id}-${index + 1}`, name: dish.name, quantity: Math.max(1, Number(line.quantity) || 1), unitPrice, note: choices.length ? choices.map((choice) => choice.name).join(", ") : null }];
     });
     if (!items.length) return practiceError("Add something from the menu first.");
     const vendor = { kind: "restaurant" as const, id: restaurant.id, name: restaurant.name, address: restaurant.address ?? "Entebbe", lat: restaurant.lat ?? null, lng: restaurant.lng ?? null };
     const toLat = typeof body.destinationLat === "number" ? body.destinationLat : PRACTICE_ENTEBBE.lat;
     const toLng = typeof body.destinationLng === "number" ? body.destinationLng : PRACTICE_ENTEBBE.lng;
-    const deliveryFee = practiceDeliveryFee(vendor.lat, vendor.lng, toLat, toLng);
+    const first = body.bundleWithOrderId === PRACTICE_ORDER_ID && state.hasOrder && state.stage === "Match" && state.vendor?.kind === "restaurant" && state.vendor.id !== vendor.id
+      ? { ...state.vendor, fee: state.deliveryFee } : null;
+    if (body.bundleWithOrderId && !first) return practiceError("The first practice pickup is no longer available.");
+    const destination = typeof body.destinationLat === "number" && typeof body.destinationLng === "number" ? { lat: toLat, lng: toLng } : null;
+    const quote = practiceFoodQuote(vendor, destination, first ?? undefined);
+    if (!quote) return practiceError("Choose a map location for both practice pickups.");
+    const deliveryFee = quote.deliveryFee;
+    if (first && state.items.some((item) => item.id.startsWith(`practice-item-${restaurant.id}-`))) {
+      return jsonResponse({ order: orderFor(state) }, 201);
+    }
+    const combined = first ? [...state.items, ...items] : items;
     save({
-      items, hasOrder: true, riderClaimed: true, riderIdx: Math.floor(Math.random() * 1000), vendor, stage: "Match", orderType: "shopping", isRide: false,
-      paymentRail: body.paymentRail === "float" ? "float" : "escrow", total: items.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0) + deliveryFee, deliveryFee,
+      items: combined, hasOrder: true, riderClaimed: true, riderIdx: Math.floor(Math.random() * 1000), vendor: first ?? vendor, stage: "Match", orderType: "shopping", isRide: false,
+      paymentRail: body.paymentRail === "float" ? "float" : "escrow", total: combined.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0) + deliveryFee, deliveryFee,
       destinationArea: String(body.destinationArea ?? "Entebbe"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road, Entebbe"),
       destinationLat: toLat, destinationLng: toLng, merchantPaymentStatus: "none", autoAdvanceAt: null,
     });
