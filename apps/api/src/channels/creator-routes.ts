@@ -73,13 +73,19 @@ creatorRoutes.post("/creator/kyc/documents", requireAuth, bodyLimit({ maxSize: 1
 });
 
 const kycSchema = z.object({
+  accountType: z.enum(["individual", "company"]).optional(),
   fullName: z.string().max(100),
   idType: z.string().max(30),
   idNumber: z.string().max(40),
   dateOfBirth: z.string().max(12),
+  phoneNumber: z.string().max(24).optional(),
   idFrontKey: z.string().max(300),
   idBackKey: z.string().max(300).nullable().optional(),
   selfieKey: z.string().max(300).nullable().optional(),
+  proofOfAddressKey: z.string().max(300).nullable().optional(),
+  companyName: z.string().max(120).nullable().optional(),
+  companyRegNumber: z.string().max(60).nullable().optional(),
+  companyDocKey: z.string().max(300).nullable().optional(),
 });
 
 creatorRoutes.post("/creator/kyc", requireAuth, async (c) => {
@@ -105,7 +111,15 @@ creatorRoutes.get("/creator/payout-accounts", requireAuth, async (c) => {
 
 creatorRoutes.post("/creator/payout-accounts", requireAuth, async (c) => {
   try {
-    const body = z.object({ msisdn: z.string().max(20), accountName: z.string().max(100) }).safeParse(await c.req.json().catch(() => ({})));
+    const body = z
+      .object({
+        type: z.enum(["momo", "bank"]).optional(),
+        msisdn: z.string().max(20).optional(),
+        bankName: z.string().max(60).optional(),
+        accountNumber: z.string().max(40).optional(),
+        accountName: z.string().max(100),
+      })
+      .safeParse(await c.req.json().catch(() => ({})));
     if (!body.success) throw new ChannelsError("invalid_body", "Check the details and try again.", 400);
     return c.json({ account: await addPayoutAccount(c.get("user").sub, body.data) }, 201);
   } catch (err) {
