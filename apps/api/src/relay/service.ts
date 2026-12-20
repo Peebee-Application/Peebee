@@ -286,6 +286,19 @@ async function nearestDropStation(route: Row, stages: RouteStage[], destination:
   return { outletId: String(best.row.id), name, address: (best.row.address as string | null) ?? null, lat: Number(best.row.lat), lng: Number(best.row.lng) };
 }
 
+/** A revision of the reviewed itinerary, not an authorization token. The
+ * server prices the parcel again and compares the current plan before writing. */
+export async function parcelPlanKey(plan: RelayPlan, choiceAtOrder: boolean): Promise<string> {
+  const snapshot = JSON.stringify([
+    plan.routeId, plan.direction, plan.dropMode, choiceAtOrder, plan.total, plan.collectTotal ?? null,
+    plan.station ? [plan.station.outletId, plan.station.name, plan.station.address, plan.station.lat, plan.station.lng] : null,
+    plan.legs.map(l => [l.leg, l.kind, l.fromName, l.fromLat, l.fromLng, l.toName, l.toLat, l.toLng, l.fee]),
+    (plan.meetStages ?? []).map(s => [s.id, s.name, s.lat, s.lng]),
+  ]);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshot));
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** What the customer is charged for a plan, given how the last mile goes. */
 export function relayChargeFor(plan: RelayPlan, lastMile: RelayLastMile): number {
   return plan.dropMode === "station" && lastMile !== "door" ? plan.collectTotal ?? plan.total : plan.total;
@@ -321,31 +334,25 @@ function newHandoffCode(): string {
   return String(100000 + randomInt(900000));
 }
 
-export async function insertRelayLegs(orderId: string, plan: RelayPlan, lastMile: RelayLastMile = "door", meet: RelayMeet | null = null): Promise<void> {
+export async function relayLegStatements(orderId: string, plan: RelayPlan, lastMile: RelayLastMile, meet: RelayMeet | null): Promise<import("../db/client.js").DbStatement[]> {
+  const statements: import("../db/client.js").DbStatement[] = [];
   if (await relayStationsReady()) {
-    await db.execute({
+    statements.push({
       sql: `INSERT INTO order_relay (order_id, drop_mode, outlet_id, last_mile, collect_code, release_code) VALUES (?, ?, ?, ?, ?, ?)`,
       args: [orderId, plan.dropMode, plan.station?.outletId ?? null, lastMile,
         plan.dropMode === "station" ? newHandoffCode() : null, plan.dropMode === "station" ? newHandoffCode() : null],
     });
     if (meet && (await relayMeetReady())) {
-      await db.execute({
+      statements.push({
         sql: "UPDATE order_relay SET meet_stage_id = ?, meet_stage_name = ?, meet_lat = ?, meet_lng = ? WHERE order_id = ?",
         args: [meet.id, meet.name, meet.lat, meet.lng, orderId],
       });
     }
   }
-  // Meeting the customer: the matatu leg ends at their stage.
-  if (meet) {
-    const leg2 = plan.legs.find((leg) => leg.leg === 2);
-    if (leg2) {
-      leg2.toName = meet.name;
-      leg2.toLat = meet.lat;
-      leg2.toLng = meet.lng;
-      leg2.distanceKm = round1(haversineKm(leg2.fromLat, leg2.fromLng, meet.lat, meet.lng));
-    }
-  }
-  await executeBatch(plan.legs.map((leg) => ({
+  const legs = plan.legs.map(leg => leg.leg === 2 && meet
+    ? { ...leg, toName: meet.name, toLat: meet.lat, toLng: meet.lng, distanceKm: round1(haversineKm(leg.fromLat, leg.fromLng, meet.lat, meet.lng)) }
+    : leg);
+  statements.push(...legs.map((leg) => ({
     sql: `INSERT INTO order_relay_legs (id, order_id, leg, kind, route_id, from_name, from_lat, from_lng, to_name, to_lat, to_lng, distance_km, fee, status, handoff_code)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?)`,
     args: [
@@ -353,6 +360,11 @@ export async function insertRelayLegs(orderId: string, plan: RelayPlan, lastMile
       leg.toName, leg.toLat, leg.toLng, leg.distanceKm, leg.fee, leg.leg === 3 ? null : newHandoffCode(),
     ],
   })));
+  return statements;
+}
+
+export async function insertRelayLegs(orderId: string, plan: RelayPlan, lastMile: RelayLastMile = "door", meet: RelayMeet | null = null): Promise<void> {
+  await executeBatch(await relayLegStatements(orderId, plan, lastMile, meet));
 }
 
 export async function relayRow(orderId: string): Promise<Row | null> {

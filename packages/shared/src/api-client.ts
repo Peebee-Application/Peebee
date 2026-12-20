@@ -66,6 +66,7 @@ import type {
   CarpoolMyTrip,
   CarpoolPublishInput,
   CarpoolTrip,
+  CarpoolSeatHold,
   CarWallet,
   CarConfig,
   AdminCarBooking,
@@ -772,6 +773,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       destinationLng?: number;
       paymentRail?: "escrow" | "float";
       estimatedTotal?: number;
+      expectedFare?: number;
       /** A ride booked for someone else. */
       passenger?: RidePassenger;
       /** Boda rides: ordered stops between pickup and destination. */
@@ -784,8 +786,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       deliveryMode?: "rider" | "relay";
       /** With relayLastMile "meet": the stage where the customer meets the matatu. */
       relayMeetStageId?: string;
-    }) {
-      return request<{ order: OrderRow }>("/v1/orders", { method: "POST", body: JSON.stringify(input) });
+      parcelReview?: { amount: number; relayPlanKey?: string; lastMile?: "door" | "collect" | "meet" | "pending" };
+    }, requestKey?: string) {
+      return request<{ order: OrderRow }>("/v1/orders", { method: "POST", body: JSON.stringify(input), ...(requestKey ? { headers: { "Idempotency-Key": requestKey } } : {}) });
     },
     async getActiveOrder() {
       return request<{
@@ -3393,7 +3396,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       return request<{ ok: true }>(`/v1/car/orders/${orderId}/apply`, { method: "POST", body: JSON.stringify({ bidAmount }) });
     },
     async carBookingInfo(orderId: string) {
-      return request<{ car: true; scheduledFor: string | null; categoryName?: string; vehicleKind?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; ownerName?: string; driverName?: string }>(`/v1/car/bookings/${orderId}/info`);
+      return request<{ car: true; scheduledFor: string | null; categoryName?: string; vehicleKind?: string | null; cargoDescription?: string | null; hireHours?: number; eventNote?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; ownerName?: string; driverName?: string }>(`/v1/car/bookings/${orderId}/info`);
     },
     async carRematch(orderId: string) {
       return request<{ ok: true }>(`/v1/car/bookings/${orderId}/rematch`, { method: "POST" });
@@ -3404,8 +3407,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         : { fromLat: String(q.fromLat), fromLng: String(q.fromLng), toLat: String(q.toLat), toLng: String(q.toLng), ...(q.date ? { date: q.date } : {}) });
       return request<{ trips: CarpoolTrip[]; maxSeatsPerBooking: number }>(`/v1/car/carpool/trips?${params}`);
     },
-    async carpoolBook(tripId: string, seats: number) {
-      return request<{ order: OrderRow }>(`/v1/car/carpool/trips/${tripId}/seats`, { method: "POST", body: JSON.stringify({ seats }) });
+    async carpoolBook(tripId: string, seats: number, nearLabel?: string, expectedSeatPrice?: number) {
+      return request<{ order: OrderRow }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/seats`, { method: "POST", body: JSON.stringify({ seats, nearLabel, expectedSeatPrice }) });
+    },
+    async carpoolMySeats(orderId?: string) {
+      return request<{ holds: CarpoolSeatHold[] }>(`/v1/car/carpool/my-seats${orderId ? `?orderId=${encodeURIComponent(orderId)}` : ""}`);
     },
     async carpoolPublish(input: CarpoolPublishInput) {
       return request<{ ids: string[] }>("/v1/car/carpool/trips", { method: "POST", body: JSON.stringify(input) });

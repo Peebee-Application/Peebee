@@ -62,7 +62,10 @@ export function createExtraSimulation() {
     const riderProfile = /^\/v1\/orders\/([^/]+)\/applicants\/([^/]+)\/profile$/.exec(path);
     if (riderProfile) return json({ riderId: riderProfile[2], riderName: "Daniel", joinedAt: "2024-01-01T00:00:00.000Z", verified: true, vehicleInfo: "Bajaj Boxer · Sample vehicle", area: "Entebbe", stage: { name: "Kitoro", area: "Entebbe", role: "member" }, bio: "Your simulated practice rider", totalKm: 2400, avgRating: 4.9, reviewCount: 120, recommendCount: 110, completed: { total: 200, rides: 140, parcels: 30, food: 20, shopping: 10 }, reviews: [{ id: "practice-review", rating: 5, comment: "A comfortable sample journey.", recommended: true, createdAt: at() }], nextOffset: null });
     const breakdown = /^\/v1\/orders\/([^/]+)\/breakdown$/.exec(path);
-    if (breakdown) {
+    if (breakdown && method === "GET") {
+      // Prefer the shared receipt so browser Practice keeps the same store groups and line totals.
+      const shared = handlePracticeRequest("customer", path, method, body);
+      if (shared.ok) return shared;
       const detail = await handlePracticeRequest("customer", `/v1/orders/${breakdown[1]}`, "GET", {}).json();
       const order = detail.order;
       const total = order.final_total ?? order.estimated_total ?? 0;

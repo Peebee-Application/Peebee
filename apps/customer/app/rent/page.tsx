@@ -19,16 +19,17 @@ import { Select } from "@peebee/shared/select";
 const ugx = (n: number | null) => `UGX ${Number(n ?? 0).toLocaleString("en-UG")}`;
 const field = "w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold";
 const when = (iso: string) => new Date(iso).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short" });
-const rentalQuote = (v: RentalVehicle, period: "hourly" | "half_day" | "full_day", hours: number) => period === "hourly" ? (v.hourlyPrice ?? Math.round(v.dailyPrice * 1.2 / 24)) * hours : period === "half_day" ? v.halfDayPrice ?? Math.round(v.dailyPrice * 0.6) : v.dailyPrice;
+type RentalPeriod = "hourly" | "half_day" | "full_day";
+const rentalQuote = (v: RentalVehicle, period: RentalPeriod, hours: number, days: number) => period === "hourly" ? (v.hourlyPrice ?? Math.round(v.dailyPrice * 1.2 / 24)) * hours : period === "half_day" ? v.halfDayPrice ?? Math.round(v.dailyPrice * 0.6) : v.dailyPrice * days;
 const defaultPickup = () => {
   const pickup = new Date(Date.now() + 30 * 60_000);
   pickup.setMinutes(Math.ceil(pickup.getMinutes() / 30) * 30, 0, 0);
   const local = new Date(pickup.getTime() - pickup.getTimezoneOffset() * 60_000);
   return local.toISOString().slice(0, 16);
 };
-const rentalEndAt = (startsAt: string, period: "hourly" | "half_day" | "full_day", hours: number) => {
+const rentalEndAt = (startsAt: string, period: RentalPeriod, hours: number, days = 1) => {
   const start = new Date(startsAt);
-  return new Date(start.getTime() + (period === "hourly" ? hours : period === "half_day" ? 6 : 24) * 3_600_000);
+  return new Date(start.getTime() + (period === "hourly" ? hours : period === "half_day" ? 6 : 24 * days) * 3_600_000);
 };
 
 export default function RentPage() {
@@ -42,6 +43,14 @@ export default function RentPage() {
   const [bookingStep, setBookingStep] = useState<"details" | "payment" | null>(null);
   const [periodType, setPeriodType] = useState<"hourly" | "half_day" | "full_day">("full_day");
   const [hourCount, setHourCount] = useState(1);
+  const [dayCount, setDayCount] = useState(1);
+  const [maxDays, setMaxDays] = useState(1);
+  const [searchPickup, setSearchPickup] = useState(initialPickup);
+  const [searchPeriod, setSearchPeriod] = useState<RentalPeriod>("full_day");
+  const [searchCount, setSearchCount] = useState(1);
+  const [searched, setSearched] = useState({ pickup: initialPickup, period: "full_day" as RentalPeriod, hours: 1, days: 1 });
+  const [searchRevision, setSearchRevision] = useState(0);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [fleetFilter, setFleetFilter] = useState<"all" | "vip" | "standard" | "suv" | "van">("all");
   const [mine, setMine] = useState<Rental[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -99,7 +108,7 @@ export default function RentPage() {
 
   const roadRoute = useRoadRoute(route?.pickup?.lat, route?.pickup?.lng, route?.destination.lat, route?.destination.lng);
   const roundTripKm = roadRoute ? roadRoute.route.distanceMeters / 1000 * 2 : null;
-  const rentalEnd = () => rentalEndAt(startsAt, periodType, hourCount);
+  const rentalEnd = () => rentalEndAt(startsAt, periodType, hourCount, dayCount);
 
   const loadMine = useCallback(() => {
     api.myRentals().then((r) => setMine(r.rentals)).catch(() => undefined);
@@ -115,12 +124,20 @@ export default function RentPage() {
   useEffect(() => {
     let current = true;
     setBusy("search");
-    api.rentalSearch(new Date(initialPickup).toISOString(), rentalEndAt(initialPickup, "full_day", 1).toISOString())
-      .then((res) => { if (current) setVehicles(res.vehicles.filter((vehicle) => vehicle.hourlyEnabled !== false || vehicle.halfDayEnabled !== false || vehicle.fullDayEnabled !== false)); })
-      .catch((err) => { if (current) setError(errorMessage(err)); })
+    setSearchFailed(false);
+    setVehicles(null);
+    const { pickup, period, hours, days } = searched;
+    api.rentalSearch(new Date(pickup).toISOString(), rentalEndAt(pickup, period, hours, days).toISOString())
+      .then((res) => { if (current) setVehicles(res.vehicles.filter((vehicle) => period === "hourly" ? vehicle.hourlyEnabled !== false : period === "half_day" ? vehicle.halfDayEnabled !== false : vehicle.fullDayEnabled !== false)); })
+      .catch((err) => { if (current) { setSearchFailed(true); setError(errorMessage(err)); } })
       .finally(() => { if (current) setBusy(null); });
     return () => { current = false; };
-  }, [initialPickup]);
+  }, [searched, searchRevision]);
+  useEffect(() => {
+    let active = true;
+    api.getCarConfig().then((config) => { if (active && config.selfDrive?.maxDays) setMaxDays(config.selfDrive.maxDays); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   async function continueToPayment(e: React.FormEvent) {
     e.preventDefault();
@@ -140,7 +157,6 @@ export default function RentPage() {
     try {
       const res = await api.rentalSearch(new Date(startsAt).toISOString(), end.toISOString());
       const available = res.vehicles.filter((vehicle) => vehicle.hourlyEnabled !== false || vehicle.halfDayEnabled !== false || vehicle.fullDayEnabled !== false);
-      setVehicles(available);
       const refreshedSelection = available.find((vehicle) => vehicle.id === selectedVehicle.id);
       if (!refreshedSelection) {
         setSelectedVehicle(null);
@@ -175,7 +191,7 @@ export default function RentPage() {
     try {
       const end = rentalEnd();
       const created = await api.rentalRequest({ vehicleId: v.id, startsAt: new Date(startsAt).toISOString(), endsAt: end.toISOString(), licenceNumber: licence, licenceExpiry: expiry, periodType });
-      setNotice(created.status === "active" ? "Rental confirmed. The owner has handed over the car and the rental clock is running." : "Payment held. Your rental request is with the vehicle owner for approval.");
+      setNotice(created.status === "approved" ? "Demo rental approved. It will start at your selected pickup time." : created.status === "active" ? "Rental confirmed. Your rental clock is running." : "Payment held. Your rental request is with the vehicle owner for approval.");
       setVehicles((current) => current?.filter((vehicle) => vehicle.id !== v.id) ?? current);
       setSelectedVehicle(null);
       setBookingStep(null);
@@ -194,9 +210,10 @@ export default function RentPage() {
     setPendingVehicle(v);
     setBookingStep("details");
     setKycOpen(false);
-    setStartsAt(initialPickup);
-    setPeriodType(v.fullDayEnabled !== false ? "full_day" : v.halfDayEnabled !== false ? "half_day" : "hourly");
-    setHourCount(1);
+    setStartsAt(searched.pickup);
+    setPeriodType(searched.period);
+    setHourCount(searched.hours);
+    setDayCount(searched.days);
   }
 
   async function submitRenterProfile(e: React.FormEvent) {
@@ -228,6 +245,7 @@ export default function RentPage() {
     setError("");
     try {
       await api.cancelRental(id);
+      setSearchRevision((rev) => rev + 1);
       loadMine();
     } catch (err) {
       setError(errorMessage(err));
@@ -243,7 +261,7 @@ export default function RentPage() {
   // Booking steps run from the bottom nav's right capsule: "Continue" is an
   // intermediate step (white/grey); paying is the final, gold step. The
   // details step submits the form so its built-in field validation still runs.
-  const rentalTotal = selectedVehicle ? rentalQuote(selectedVehicle, periodType, hourCount) + selectedVehicle.deposit : 0;
+  const rentalTotal = selectedVehicle ? rentalQuote(selectedVehicle, periodType, hourCount, dayCount) + selectedVehicle.deposit : 0;
   const periodOff = !!selectedVehicle && ((periodType === "hourly" && selectedVehicle.hourlyEnabled === false) || (periodType === "half_day" && selectedVehicle.halfDayEnabled === false) || (periodType === "full_day" && selectedVehicle.fullDayEnabled === false));
   // Booking steps: Back goes payment → details → available cars.
   useRegisterNavBack(!!selectedVehicle && !!bookingStep, () => {
@@ -307,12 +325,13 @@ export default function RentPage() {
                   { id: "full_day", label: "Full day · 24 hours", disabled: selectedVehicle.fullDayEnabled === false },
                 ]} />
                 {periodType === "hourly" && <label className="block space-y-1 text-xs font-semibold text-ink-500">Number of hours<input aria-label="Number of rental hours" type="number" min={1} max={24} value={hourCount} onChange={(e) => setHourCount(Math.min(24, Math.max(1, Number(e.target.value) || 1)))} className={field} /></label>}
+                {periodType === "full_day" && maxDays > 1 && <label className="block space-y-1 text-xs font-semibold text-ink-500">Number of days<input aria-label="Number of rental days" type="number" min={1} max={maxDays} value={dayCount} onChange={(e) => setDayCount(Math.min(maxDays, Math.max(1, Math.floor(Number(e.target.value)) || 1)))} className={field} /></label>}
                 <p className="text-xs text-ink-500">Return by {when(rentalEnd().toISOString())}. Rental time starts when the owner hands over the car.</p>
               </div>
               <label className="block space-y-1 text-xs font-semibold text-ink-500">Driving licence number<input required minLength={4} maxLength={30} value={licence} onChange={(e) => setLicence(e.target.value)} placeholder="Enter your licence number" className={field} /></label>
               <label className="block space-y-1 text-xs font-semibold text-ink-500">Licence expiry date<DatePicker aria-label="Licence expiry date" required value={expiry} onValueChange={setExpiry} className={field} /></label>
               <div className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3 text-sm">
-                <div className="flex justify-between gap-3"><span className="text-ink-500">Rental</span><b className="text-ink">{ugx(rentalQuote(selectedVehicle, periodType, hourCount))}</b></div>
+                <div className="flex justify-between gap-3"><span className="text-ink-500">Rental</span><b className="text-ink">{ugx(rentalQuote(selectedVehicle, periodType, hourCount, dayCount))}</b></div>
                 <div className="mt-1 flex justify-between gap-3"><span className="text-ink-500">Refundable deposit</span><b className="text-ink">{ugx(selectedVehicle.deposit)}</b></div>
               </div>
             </form>
@@ -322,9 +341,9 @@ export default function RentPage() {
               <div className="space-y-2 rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm">
                 <div className="flex justify-between gap-3"><span className="text-ink-500">Pickup</span><b className="text-right text-ink">{when(new Date(startsAt).toISOString())}</b></div>
                 <div className="flex justify-between gap-3"><span className="text-ink-500">Return</span><b className="text-right text-ink">{when(rentalEnd().toISOString())}</b></div>
-                <div className="flex justify-between gap-3"><span className="text-ink-500">Rental ({periodType.replace("_", " ")})</span><b className="text-ink">{ugx(rentalQuote(selectedVehicle, periodType, hourCount))}</b></div>
+                <div className="flex justify-between gap-3"><span className="text-ink-500">Rental ({periodType.replace("_", " ")})</span><b className="text-ink">{ugx(rentalQuote(selectedVehicle, periodType, hourCount, dayCount))}</b></div>
                 <div className="flex justify-between gap-3"><span className="text-ink-500">Refundable deposit</span><b className="text-ink">{ugx(selectedVehicle.deposit)}</b></div>
-                <div className="border-t border-[var(--border-faint)] pt-2"><div className="flex justify-between gap-3 text-base"><b className="text-ink">Total due now</b><b className="text-ink">{ugx(rentalQuote(selectedVehicle, periodType, hourCount) + selectedVehicle.deposit)}</b></div></div>
+                <div className="border-t border-[var(--border-faint)] pt-2"><div className="flex justify-between gap-3 text-base"><b className="text-ink">Total due now</b><b className="text-ink">{ugx(rentalQuote(selectedVehicle, periodType, hourCount, dayCount) + selectedVehicle.deposit)}</b></div></div>
               </div>
               <p className="text-xs text-ink-500">Payment uses your Peebee wallet. Rent and the refundable deposit are held while the vehicle owner responds. The deposit is returned when the car is returned undamaged.</p>
               <button type="button" onClick={() => setBookingStep("details")} className="min-h-10 w-full rounded-full border border-[var(--border-faint)] px-4 text-sm font-semibold text-ink">Edit booking details</button>
@@ -365,6 +384,23 @@ export default function RentPage() {
               <h2 className="text-lg font-bold text-ink">Available cars</h2>
               <p className="text-sm text-ink-500">Choose a car first. You’ll confirm dates, licence and renter checks before payment.</p>
             </div>
+            <form className="home-card space-y-2" onSubmit={(event) => {
+              event.preventDefault();
+              if (!searchPickup || !Number.isFinite(new Date(searchPickup).getTime()) || searchPickup < defaultPickup()) {
+                setError("Choose a pickup time at least 30 minutes ahead.");
+                return;
+              }
+              setError("");
+              setSearched({ pickup: searchPickup, period: searchPeriod, hours: searchPeriod === "hourly" ? searchCount : 1, days: searchPeriod === "full_day" ? searchCount : 1 });
+            }}>
+              <BookingDateTimePicker label="Search pickup time" value={searchPickup} min={defaultPickup()} onChange={setSearchPickup} />
+              <BookingDropdown label="Search rental period" value={searchPeriod} onChange={(period) => { setSearchPeriod(period); setSearchCount(1); }} options={[
+                { id: "hourly", label: "Hourly" }, { id: "half_day", label: "Half-day · 6 hours" }, { id: "full_day", label: "Full day · 24 hours" },
+              ]} />
+              {(searchPeriod === "hourly" || (searchPeriod === "full_day" && maxDays > 1)) && <label className="block space-y-1 text-xs font-semibold text-ink-500">Number of {searchPeriod === "hourly" ? "hours" : "days"}<input className={field} type="number" min={1} max={searchPeriod === "hourly" ? 24 : maxDays} value={searchCount} onChange={(e) => setSearchCount(Math.max(1, Math.min(searchPeriod === "hourly" ? 24 : maxDays, Math.floor(Number(e.target.value)) || 1)))} /></label>}
+              <button disabled={busy === "search"} className="min-h-11 w-full rounded-full bg-gold px-3 text-sm font-bold text-ink-gold disabled:opacity-60">Search available cars</button>
+            </form>
+            <p className="text-xs text-ink-500">Showing {when(new Date(searched.pickup).toISOString())} to {when(rentalEndAt(searched.pickup, searched.period, searched.hours, searched.days).toISOString())}.</p>
             {vehicles && vehicles.length > 0 && (
               <div className="filter-bar flex flex-wrap gap-1.5 pt-1">
                 {[
@@ -390,8 +426,8 @@ export default function RentPage() {
               </div>
             )}
           </section>
-          {vehicles === null && <div className="home-card text-sm text-ink-500">{busy === "search" ? "Finding cars available for the next 24 hours…" : "Car listings are loading…"}</div>}
-          {vehicles?.length === 0 && <div className="home-card space-y-1"><p className="font-semibold text-ink">No cars are available right now.</p><p className="text-sm text-ink-500">Please check again shortly or return later.</p></div>}
+          {vehicles === null && <div className="home-card text-sm text-ink-500">{searchFailed ? "Couldn’t load the cars. Use Search available cars to retry." : "Finding cars available for these times…"}</div>}
+          {vehicles?.length === 0 && <div className="home-card space-y-1"><p className="font-semibold text-ink">No cars are available for these times.</p><p className="text-sm text-ink-500">Try a different pickup time or rental period.</p></div>}
           {vehicles?.filter((v) => {
             if (fleetFilter === "vip") return v.isVip || v.dailyPrice >= 500_000;
             if (fleetFilter === "standard") return !v.isVip && v.dailyPrice < 500_000;
@@ -467,7 +503,7 @@ export default function RentPage() {
               <p className="text-sm font-bold text-ink">{r.vehicle ?? r.plate} <span className="font-normal text-ink-500">· {r.status}</span></p>
               <p className="text-xs text-ink-500">{when(r.starts_at)} → {when(r.ends_at)} · owner {r.owner_name} · {r.period_type?.replace("_", " ") ?? "full day"}</p>
             </div>
-            {r.deposit_status && (
+            {r.deposit_status && !r.settlement_pending && (
               <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                 r.deposit_status === "held"
                   ? "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
@@ -482,7 +518,8 @@ export default function RentPage() {
           {r.handed_over_at && r.status === "active" && <p className="text-xs font-semibold text-ink">Timer: {Math.max(0, Math.floor((now - new Date(r.handed_over_at).getTime()) / 3_600_000))} hours elapsed since handover at {when(r.handed_over_at)}. Due {when(r.ends_at)}; the configured grace period applies{r.hourly_price ? `, then ${ugx(r.hourly_price)} per started hour.` : "."}</p>}
           {r.status === "active" && (r.vehicle_id.startsWith("demo-rent-") || r.vehicle_id.startsWith("practice-rent-")) && <button type="button" onClick={() => finishDemo(r.id)} className="min-h-10 w-full rounded-full bg-gold px-3 text-sm font-bold text-ink-gold">Return car and settle rental</button>}
           <p className="text-xs text-ink-500">Rent {ugx(r.rent_amount)} · deposit {ugx(r.deposit_amount)}</p>
-          {r.status === "completed" && r.refund_amount != null && <p className="text-xs font-semibold text-ink">Deposit returned: {ugx(r.refund_amount)}</p>}
+          {r.settlement_pending && <p className="text-xs font-semibold text-ink">Settlement pending. Contact Peebee with rental reference {r.id} if it doesn’t update.</p>}
+          {!r.settlement_pending && r.status === "completed" && r.refund_amount != null && <p className="text-xs font-semibold text-ink">Deposit returned: {ugx(r.refund_amount)}</p>}
           {r.status === "completed" && Number(r.overtime_amount ?? 0) > 0 && <p className="text-xs text-ink-500">Overtime fee settled: {ugx(Number(r.overtime_amount))}</p>}
           {r.status === "disputed" && <p className="text-xs text-ink-500">The owner reported damage. Peebee is reviewing it before your deposit is settled.</p>}
 

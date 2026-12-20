@@ -1,5 +1,6 @@
 "use client";
 
+import { CarpoolSeatSummary, useCarpoolSeatHold } from "../../../components/CarpoolSeatSummary";
 import { DeliveryProgress } from "../../../components/DeliveryProgress";
 import { DeliveryStatusCard } from "../../../components/DeliveryStatusCard";
 import { OrderFollowUp } from "../../../components/OrderFollowUp";
@@ -339,6 +340,7 @@ export default function OrderDetailPage() {
   const router = useRouter();
   const [detail, setDetail] = useState<OrderDetail | null>(null);
   useRegisterOrderNavContext(detail?.order);
+  const carpoolHold = useCarpoolSeatHold(orderId, Boolean(detail?.order.is_ride), detail?.order.stage);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cancelConfirm, setCancelConfirm] = useState<"cancel" | "delete" | null>(null);
@@ -656,6 +658,7 @@ export default function OrderDetailPage() {
 
   return (
     <div className="space-y-6 px-5 pt-6">
+      {carpoolHold && <CarpoolSeatSummary hold={carpoolHold} />}
       <OrderFollowUp key={`${order.id}:${order.created_at}`} order={order} itemCount={items.length} enabled={!order.is_ride && !navAwaitingPayment} />
       <header><h1 className="page-title">{order.is_ride ? orderTitle(order) : "Your delivery"}</h1></header>
       <section className="space-y-1">

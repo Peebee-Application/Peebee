@@ -70,7 +70,7 @@ test("scheduled TaxiPress booking reserves separate capacity, funds and converts
     assert.equal(Number((await json(cancelled)).refunded),0);
     assert.equal(Number((await client.execute({sql:"SELECT seats_reserved FROM taxipress_departures WHERE id=?",args:[departure]})).rows[0].seats_reserved),0);
     const requestId = "b03dc5f4-2942-4bf1-9999-9db2d223132f";
-    const booked = await call("customer","taxipress/departures/book",{departureId:departure,seats:1,requestId,details:{adults:1,children:0,childSeats:0}});
+    const booked = await call("customer","taxipress/departures/book",{departureId:departure,seats:1,requestId,details:{adults:1,children:0,childSeats:0,forSomeoneElse:true,travellerName:"Demo Passenger",travellerPhone:"0700000004"}});
     assert.equal(booked.status,201,JSON.stringify(await booked.clone().json()));
     const reservation = await json(booked);
     const snapshot = await client.execute({sql:"SELECT stage,rider_id FROM orders WHERE id=?",args:[reservation.orderId]});
@@ -88,6 +88,7 @@ test("scheduled TaxiPress booking reserves separate capacity, funds and converts
     assert.equal(normal.booking.paymentStatus,"paid");
     assert.equal(normal.booking.seatNumbers.length,1);
     assert.equal(normal.booking.details.adults,1);
+    assert.equal(normal.booking.details.emergencyPhone,null);
     assert.equal((await client.execute({sql:"SELECT state FROM taxipress_departures WHERE id=?",args:[departure]})).rows[0].state,"active");
 
     assert.equal((await call("driver2","taxipress/taxi/apply",{relayRouteId:relay.id,plate:"UAY 456K",seatLayout:"14"})).status,201);

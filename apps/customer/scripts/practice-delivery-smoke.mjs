@@ -105,7 +105,7 @@ try {
 
   // A store delivery after the parcel starts a fresh journey and charges its wallet once.
   phase = "store";
-  const store = await call("/marketplace/checkout", "POST", { items: [{ storeId: "pe_lakeside_mart", title: "Rice", quantity: 2, price: 8000 }], destinationLat: 0.055, destinationLng: 32.469, destinationAddress: "Lakeside Gardens" });
+  const store = await call("/marketplace/checkout", "POST", { items: [{ storeId: "pe_lakeside_mart", productId: "pe_lm_3", quantity: 2 }], destinationLat: 0.055, destinationLng: 32.469, destinationAddress: "Lakeside Gardens" });
   assert.equal(store.status, 201);
   const walletBefore = (await call("/wallet")).data.balance;
   await call(`${orderPath}/fund`, "POST", { paymentMethod: "wallet" });
@@ -116,7 +116,10 @@ try {
   const storeDetail = await order();
   assert.equal(storeDetail.rating, null);
   assert.notEqual(storeDetail.order.created_at, settled.order.created_at);
-  assert.equal((await call(`${orderPath}/breakdown`)).data.items[0].price, 8000);
+  const breakdown = await call(`${orderPath}/breakdown`);
+  assert.equal(breakdown.status, 200);
+  assert.equal(breakdown.data.items[0].price, 18_000, "the receipt line is two bags at UGX 9,000");
+  assert.equal(breakdown.data.total, store.data.order.estimated_total);
   await refresh();
   await page.getByRole("heading", { name: "Shopping for your order" }).waitFor();
   await advance(legMs * 2);

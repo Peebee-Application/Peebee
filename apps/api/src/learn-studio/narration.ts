@@ -7,7 +7,7 @@ import type {
 } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { getLearnSettings } from "../education/settings.js";
-import { hasColumn } from "../lib/schema.js";
+import { hasColumns } from "../lib/schema.js";
 import { createLearnAiSuite } from "./ai/index.js";
 import { extractMediaAssetId, verifyStoredMediaAsset } from "./ai/media-store.js";
 import { normalizeNarrationLanguage } from "./ai/tts-service.js";
@@ -18,15 +18,24 @@ type Row = Record<string, unknown>;
 export const NARRATION_SETUP_PENDING_MESSAGE =
   "Narration setup is pending database migration (0212). Complete lesson narration cannot be verified yet.";
 
+const NARRATION_COLUMNS = {
+  course: ["require_complete_narration", "narration_revision", "narration_status", "narration_total_lessons",
+    "narration_ready_lessons", "narration_failed_lessons"],
+  lesson: ["narration_required", "narration_status", "narration_error", "narration_revision", "narration_script_hash",
+    "narration_asset_id", "narration_language", "narration_voice", "narration_size_bytes", "narration_updated_at"],
+  job: ["require_complete_narration", "narration_revision", "narration_total_lessons", "narration_ready_lessons",
+    "narration_failed_lessons", "running_lock_until", "job_payload_json"],
+} as const;
+
 export async function hasNarrationSchema(): Promise<{
   courseCols: boolean;
   lessonCols: boolean;
   jobCols: boolean;
 }> {
   const [courseCols, lessonCols, jobCols] = await Promise.all([
-    hasColumn("learn_courses", "require_complete_narration"),
-    hasColumn("learn_lessons", "narration_status"),
-    hasColumn("learn_generation_jobs", "running_lock_until"),
+    hasColumns("learn_courses", NARRATION_COLUMNS.course),
+    hasColumns("learn_lessons", NARRATION_COLUMNS.lesson),
+    hasColumns("learn_generation_jobs", NARRATION_COLUMNS.job),
   ]);
   return { courseCols, lessonCols, jobCols };
 }
@@ -63,11 +72,8 @@ export async function evaluateLessonNarration(
   const hasExplicitRequired =
     lessonRow.narration_required !== undefined && lessonRow.narration_required !== null;
   const inferFromScript = opts?.schemaLessonCols === false;
-  const required = hasExplicitRequired
-    ? Number(lessonRow.narration_required) === 1
-    : inferFromScript
-      ? Boolean(String(lessonRow.audio_script || "").trim())
-      : false;
+  const required = (hasExplicitRequired && Number(lessonRow.narration_required) === 1)
+    || (inferFromScript && Boolean(String(lessonRow.audio_script || "").trim()));
 
   const rawStatus =
     typeof lessonRow.narration_status === "string" && lessonRow.narration_status
@@ -298,8 +304,7 @@ export async function computeCourseNarrationReadiness(
 export function mapCourseRowNarrationSummary(courseRow: Row): LearnCourseNarrationReadiness {
   const lessonCount = Number(courseRow.lesson_count ?? 0);
   const courseStatus = String(courseRow.status || "draft");
-  const hasCourseNarrationCols =
-    "narration_status" in courseRow && "require_complete_narration" in courseRow;
+  const hasCourseNarrationCols = NARRATION_COLUMNS.course.every((column) => column in courseRow);
 
   if (!hasCourseNarrationCols) {
     if (courseStatus === "published") {
@@ -358,6 +363,14 @@ export function mapCourseRowNarrationSummary(courseRow: Row): LearnCourseNarrati
   const pendingLessons = Math.max(0, totalLessons - readyLessons - failedLessons);
   const rawStatus = (courseRow.narration_status as CourseNarrationStatus | undefined) || "not_required";
 
+  if (rawStatus === "setup_pending") {
+    return {
+      requireCompleteNarration, status: rawStatus, phase: "setup_pending", totalLessons, readyLessons,
+      pendingLessons, failedLessons, canOpenCourse: lessonCount > 0 && courseStatus !== "failed"
+        && (courseStatus === "published" || !requireCompleteNarration),
+      revision, failedLessonIds: [], setupPending: true, setupMessage: NARRATION_SETUP_PENDING_MESSAGE,
+    };
+  }
   let status: CourseNarrationStatus = rawStatus;
   let phase: LearnNarrationPhase;
 

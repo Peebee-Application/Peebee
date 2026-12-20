@@ -76,3 +76,29 @@ the Admin → Commerce options page — an option whose migration is missing is 
 
 Known shared numbers (`0012`, `0013`, `0042`, `0043`, `0090`, `0107`, `0132`) pre-date this list and are already
 applied; do not rename them. `src/db/migrations.test.ts` stops any new number being reused.
+
+## Learn launch checks
+
+Verify the target environment and its recorded migration history before rollout.
+The deploy does not apply either Learn migration below.
+
+- **0196, availability and enrolment:** compare `edu_schools` to
+  `0196_learn_availability_and_enrolment.sql`. Confirm both
+  `available_online` and `accepting_enrolment`. With one demo educator, verify
+  that going offline stops new live interactions, while pausing enrolment
+  separately stops new enrolments without removing existing access.
+- **0212, narrated lessons:** compare the columns in `learn_courses`,
+  `learn_lessons`, and `learn_generation_jobs`, and both narration indexes, to
+  `0212_learn_narration_readiness.sql`. A single column per table is not enough.
+  If the migration history and actual schema disagree, stop and reconcile
+  through the reviewed database workflow; do not blindly rerun the whole file.
+  With a synthetic English course, confirm that the ON setting blocks a new
+  course until its recordings are playable, the OFF setting can open text
+  while audio prepares, a failed lesson can be retried, and existing
+  published or paid access is preserved. On a test Android build, repeat a
+  lost-network download and confirm playback and resume in airplane mode.
+
+For live classroom sign-off, check Jitsi configuration and signing-key
+presence without viewing or logging key material. A demo educator and learner
+must join the same staging class and verify two-way audio/video and host
+controls. Practice Mode does not certify real classroom video.

@@ -1,5 +1,14 @@
 /** Taxipress: scheduled shared-taxi seats on fixed routes. See apps/api/src/taxipress. */
 
+/** Whole-shilling child seat price is rounded first, then multiplied by the number of seats. */
+export function taxipressPassengerFare(farePerSeat: number, adults: number, childSeats: number, childSeatFarePercent: number): number {
+  return farePerSeat * adults + Math.round((farePerSeat * childSeatFarePercent) / 100) * childSeats;
+}
+
+export function isTaxipressPhone(value: unknown): boolean {
+  return typeof value === "string" && /^[+0-9 ()-]{7,20}$/.test(value.trim());
+}
+
 export type TaxipressSettings = {
   enabled: boolean;
   /** full_only: a taxi leaves only when every seat is booked. The others let the driver go sooner. */

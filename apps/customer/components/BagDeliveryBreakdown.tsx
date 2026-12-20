@@ -139,7 +139,7 @@ export function BagDeliveryBreakdown({
       "Choose location"
     )
   ) : bag.failed ? (
-    <button type="button" onClick={bag.retry} className="font-bold text-gold">Retry</button>
+    <span>Couldn’t calculate delivery. <button type="button" onClick={bag.retry} className="font-bold text-gold">Retry delivery quote</button></span>
   ) : fee == null ? (
     "Calculating…"
   ) : (

@@ -587,6 +587,8 @@ authed.post("/courses/generate", async (c) => {
     hasNarrationSchema(),
   ]);
   const requireCompleteNarration = learnSettings.requireCompleteNarration;
+  // An enabled Admin readiness gate always requires voice generation for new Explorer courses.
+  const includeAudio = requireCompleteNarration || parsedInput.includeAudio;
   const resolvedLanguage = inferPromptLanguage(
     parsedInput.topic,
     parsedInput.language,
@@ -642,7 +644,7 @@ authed.post("/courses/generate", async (c) => {
   }
 
   const durableJobPayload = JSON.stringify({
-    includeAudio: parsedInput.includeAudio,
+    includeAudio,
     useVoiceClone: parsedInput.useVoiceClone,
     language: resolvedLanguage,
     requireCompleteNarration,
@@ -694,7 +696,7 @@ authed.post("/courses/generate", async (c) => {
     category: parsedInput.category,
     difficulty: parsedInput.difficulty,
     includeImages: parsedInput.includeImages,
-    includeAudio: parsedInput.includeAudio,
+    includeAudio,
     includeVideo: parsedInput.includeVideo,
     useVoiceClone: parsedInput.useVoiceClone,
     audioBytes,

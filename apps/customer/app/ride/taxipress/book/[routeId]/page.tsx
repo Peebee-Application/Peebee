@@ -1,6 +1,6 @@
 "use client";
 
-import { taxipressTown, type RidePassenger, type SavedPassenger, type TaxipressLineEntry, type TaxipressQueueView } from "@peebee/shared";
+import { isTaxipressPhone, taxipressPassengerFare, taxipressTown, type RidePassenger, type SavedPassenger, type TaxipressLineEntry, type TaxipressQueueView } from "@peebee/shared";
 import { BookUser, Check, ChevronRight, Clock, Minus, Phone, Plus, ShieldAlert, Ticket, User, type LucideIcon } from "lucide-react";
 import { WhoIsRiding } from "../../../../../components/WhoIsRiding";
 import { DriverAvatar } from "../../../../../components/taxipress/DriverAvatar";
@@ -64,9 +64,10 @@ function BookLine() {
   const fare = route?.farePerSeat ?? 0;
   const childPct = taxipress.childSeatFarePercent ?? 100;
   const childSeats = details ? Math.max(0, draft.children - maxLap) : 0;
-  const total = Math.round(fare * draft.adults + fare * childSeats * childPct / 100);
+  const total = taxipressPassengerFare(fare, draft.adults, childSeats, childPct);
   const fits = selected ? seats <= selected.seatsLeft : false;
-  const someoneOk = !draft.forSomeoneElse || (draft.travellerName.trim().length >= 2 && /^[+0-9 ()-]{7,20}$/.test(draft.travellerPhone.trim()));
+  const emergencyOk = !draft.emergencyPhone.trim() || isTaxipressPhone(draft.emergencyPhone);
+  const someoneOk = !draft.forSomeoneElse || (draft.travellerName.trim().length >= 2 && isTaxipressPhone(draft.travellerPhone) && emergencyOk);
   const ready = restored && selected && fits && someoneOk && seats >= 1;
 
 
@@ -115,10 +116,11 @@ function BookLine() {
           <Field icon={User} label="Passenger name" value={draft.travellerName} autoComplete="name" onChange={(travellerName) => setDraft({ travellerName })} />
           <Field icon={Phone} label="Passenger phone" value={draft.travellerPhone} type="tel" inputMode="tel" autoComplete="tel" onChange={(travellerPhone) => setDraft({ travellerPhone })} />
           <Field icon={ShieldAlert} label="Emergency contact (optional)" value={draft.emergencyPhone} type="tel" inputMode="tel" onChange={(emergencyPhone) => setDraft({ emergencyPhone })} />
+          {!emergencyOk && <p role="alert" className="text-xs font-semibold">Enter a valid emergency phone number, or leave it blank.</p>}
         </div>
       )}
       <Stepper label="Adults" note="Age 13 and above" value={draft.adults} min={1} max={MAX_PASSENGERS - draft.children} onChange={(adults) => setDraft({ adults })} />
-      <Stepper label="Children" note="Under 12" value={draft.children} min={0} max={MAX_PASSENGERS - draft.adults} onChange={(children) => setDraft({ children })} />
+      <Stepper label="Children" note="Age 12 and under" value={draft.children} min={0} max={MAX_PASSENGERS - draft.adults} onChange={(children) => setDraft({ children })} />
       {(draft.children > 0 || draft.adults > 1) && (
         <p className="text-xs text-ink-500">
           {maxLap > 0 ? `Up to ${maxLap} child${maxLap === 1 ? "" : "ren"} ride on a lap free. ` : ""}

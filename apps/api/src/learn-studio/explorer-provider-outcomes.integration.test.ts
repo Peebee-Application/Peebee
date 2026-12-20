@@ -55,6 +55,10 @@ test("Slice A: Customer Explorer is private, free-shareable without checkout, ca
     clearMemoryMediaForTests();
   });
 
+  const narrationOff = await req(reviewerToken, "/v1/admin/learn-settings", "PATCH", {
+    requireCompleteNarration: false,
+  });
+  assert.equal(narrationOff.status, 200);
   // 1. Customer generates an Explorer course (private by default, explorer mode)
   const genRes = await req(customerToken, "/v1/learn/courses/generate", "POST", {
     topic: "Small business bookkeeping and ledger reconciliation",

@@ -4,6 +4,7 @@
  * A booking pays from the practice wallet, and the taxi then boards, leaves and arrives by itself so a
  * whole trip can be followed. Nothing here books a real taxi, holds real money or contacts anyone.
  */
+import { isTaxipressPhone, taxipressPassengerFare } from "./taxipress.js";
 import { practiceWalletBalance, practiceWalletRefund, practiceWalletSpend } from "./practice-wallet.js";
 
 type Json = Record<string, any>;
@@ -214,8 +215,16 @@ export function practiceTaxipressRequest(path: string, method: string, body: Jso
     if (!Number.isFinite(adults) || adults < 1) return err(400, "invalid_passengers", "At least one adult travels on a booking.");
     if (seats > maxSeats) return err(400, "too_many_seats", `You can book up to ${maxSeats} seat${maxSeats === 1 ? "" : "s"} at a time. This booking needs ${seats}.`);
     if (seats > Number(taxi.layout) - taken(s, taxi)) return err(409, "not_available", "There aren't that many seats left on this taxi.");
+    const forOther = body.forSomeoneElse === true;
+    if (forOther && staffOptions.bookForOthersEnabled === false) return err(409, "for_others_off", "Booking for someone else isn't available right now.");
+    if (forOther && (typeof body.travellerName !== "string" || body.travellerName.trim().length < 2 || !isTaxipressPhone(body.travellerPhone))) {
+      return err(400, "traveller_missing", "Add the traveller's name and phone.");
+    }
+    if (forOther && body.emergencyPhone != null && !isTaxipressPhone(body.emergencyPhone)) {
+      return err(400, "invalid_body", "Enter a valid emergency phone number, or leave it blank.");
+    }
     const fare = fareOf(taxi.routeId);
-    const childFare = Math.round((fare * (Number.isFinite(Number(staffOptions.childSeatFarePercent)) ? Number(staffOptions.childSeatFarePercent) : 100)) / 100);
+    const childPct = Number.isFinite(Number(staffOptions.childSeatFarePercent)) ? Number(staffOptions.childSeatFarePercent) : 100;
     const offered: string[] = Array.isArray(staffOptions.luggageTypes) ? staffOptions.luggageTypes : Object.keys(LUGGAGE_DEFAULT);
     const prices: Record<string, number | null> = { ...LUGGAGE_DEFAULT, ...(staffOptions.luggagePrices ?? {}) };
     const luggage: Record<string, number> = {};
@@ -228,15 +237,15 @@ export function practiceTaxipressRequest(path: string, method: string, body: Jso
         luggageAmount += (prices[type] ?? 0) * n;
       }
     }
-    const amount = fare * adults + childFare * childSeats + luggageAmount;
+    const amount = taxipressPassengerFare(fare, adults, childSeats, childPct) + luggageAmount;
     if (method_ === "app" && !practiceWalletSpend(amount, `Taxipress ${routeOf(taxi.routeId).directionLabel} · ${taxi.plate} · ${seats} seat${seats === 1 ? "" : "s"}`)) {
       return err(409, "insufficient_funds", `Your practice wallet has UGX ${practiceWalletBalance().toLocaleString("en-UG")}. This booking needs UGX ${amount.toLocaleString("en-UG")}.`);
     }
     const b: Booking = { id: `practice-tp-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, queueId: taxi.id, seats, amount, method: method_, paid: method_ === "app", code: newCode(), at: Date.now(), open: body.openTicket === true ? true : undefined,
       details: body.adults != null ? {
         adults, children, childSeats, luggage, luggageAmount, assistance: typeof body.assistance === "string" ? body.assistance : null, language: typeof body.language === "string" ? body.language : null,
-        forSomeoneElse: body.forSomeoneElse === true, travellerName: typeof body.travellerName === "string" ? body.travellerName : null,
-        travellerPhone: typeof body.travellerPhone === "string" ? body.travellerPhone : null, emergencyPhone: typeof body.emergencyPhone === "string" ? body.emergencyPhone : null,
+        forSomeoneElse: forOther, travellerName: forOther && typeof body.travellerName === "string" ? body.travellerName : null,
+        travellerPhone: forOther && typeof body.travellerPhone === "string" ? body.travellerPhone : null, emergencyPhone: forOther && typeof body.emergencyPhone === "string" ? body.emergencyPhone : null,
       } : undefined };
     s.bookings.push(b);
     save(s);
