@@ -94,7 +94,7 @@ export function StayCatalogue() {
 
       <div className="sp-subbar">
         <span>
-          {visible ? `${visible.length} ${visible.length === 1 ? "stay" : "stays"} available` : "Checking Uganda EAT pricing…"}
+          {visible ? `${visible.length} ${visible.length === 1 ? "stay" : "stays"} listed` : "Checking Uganda EAT pricing…"}
         </span>
         <button type="button" className="sp-btn-sm" onClick={() => setHost(true)}>
           <Plus size={15} aria-hidden /> Host a stay
