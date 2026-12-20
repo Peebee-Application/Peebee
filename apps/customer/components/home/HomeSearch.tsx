@@ -49,18 +49,20 @@ const examples = [
   { text: "Hire a car", Icon: Car },
 ];
 
+// Keep shared opening phrases together, longest matches first.
+// Filtering disabled modules preserves this order.
 const searchPrompts = [
   ["buy.shopping", "What are you looking for?"],
-  ["learn", "What will you learn?"],
   ["buy.food", "What are you craving?"],
-  ["ride", "Where are you going?"],
   ["deliver", "What are you sending?"],
-  ["hive.work", "Need help with a task?"],
-  ["buy.pharmacy", "Looking for a pharmacy?"],
-  ["spaces", "Need a place to stay?"],
-  ["hive.hire", "Who do you need to hire?"],
+  ["learn", "What will you learn?"],
   ["channels", "What’s new on Spotlight?"],
+  ["ride", "Where are you going?"],
+  ["hive.work", "Need help with a task?"],
+  ["spaces", "Need a place to stay?"],
+  ["buy.pharmacy", "Looking for a pharmacy?"],
   ["buy.marketplace", "Looking for a local store?"],
+  ["hive.hire", "Who do you need to hire?"],
 ] as const;
 
 function sharedStart(current: string, other: string) {
