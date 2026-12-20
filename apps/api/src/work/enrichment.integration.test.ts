@@ -521,10 +521,15 @@ test("enrichment: pre-migration safety when 0187 has not been applied yet", asyn
   assert.equal(remCreate.status, 503);
   assert.equal(remCreate.json.error, "work_upgrade_pending");
 
-  // New read endpoints degrade gracefully to empty arrays
+  // Without bookmarks, Saved & offered preserves the sent offer without exposing new leads.
+  const unrelated = await postFix(cust, "premig-job-no-offer");
+  assert.equal(unrelated.status, 201, JSON.stringify(unrelated.json));
   const savedList = await call("/provider/jobs/saved", { token: pro.token });
   assert.equal(savedList.status, 200);
-  assert.deepEqual(savedList.json.jobs, []);
+  assert.equal(savedList.json.jobs.length, 1);
+  assert.equal(savedList.json.jobs[0].id, jobId);
+  assert.equal(savedList.json.jobs[0].savedByMe, false);
+  assert.equal(savedList.json.jobs[0].myOffer?.status, "pending");
 
   const remList = await call("/care-reminders", { token: cust });
   assert.equal(remList.status, 200);
