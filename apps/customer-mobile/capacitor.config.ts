@@ -19,7 +19,8 @@ const config: CapacitorConfig = {
     // in the background and switches to it the next time the app goes to the background. If a new copy does not report
     // that it started (see native/ServiceWorkerRegister.tsx) the plugin goes back to the last copy that worked.
     CapacitorUpdater: {
-      autoUpdate: true,
+      // Keep the exact bundled screens under test; legacy builds are unchanged.
+      autoUpdate: process.env.PEEBEE_ANDROID_INTERNAL_TEST !== "1",
       updateUrl: "https://api.peebee.online/v1/app-updates/customer/check",
       // No statistics go anywhere, and channels are not used.
       statsUrl: "",
