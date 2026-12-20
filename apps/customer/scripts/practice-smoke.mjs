@@ -273,7 +273,9 @@ try {
   await navBack().click();
   await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
   const command = (name) => name === "Member view" ? page.getByRole("group", { name: "View as" }).getByRole("button", { name, exact: true }) : page.getByRole("button", { name, exact: true });
-  await command("Invite Nina").click();
+  const circle = page.getByRole("region", { name: "Private circle" });
+  assert.equal(await circle.getByRole("button", { name: "Share", exact: true }).count(), 0);
+  await command("Practice invite: Nina").click();
   await page.getByText("Nina · Awaiting admin approval").waitFor();
   await page.getByText(/5 members · Invite only · Cycle 1: Open/).waitFor();
   assert.equal(await command("Approve Nina").count(), 0);
@@ -322,7 +324,12 @@ try {
   await selectClarion("Projects");
   await selectClarion("Circles");
   await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
-  await page.getByText("Cycle 1 shared out: UGX 142,000").waitFor();
+  const closedCycle = circle.locator("details").filter({ hasText: "Cycle 1 shared out: UGX 142,000" });
+  await closedCycle.locator("summary").click();
+  assert.match(await closedCycle.getByRole("listitem").filter({ hasText: "Amina · 6 shares" }).innerText(), /UGX 60,857/);
+  await closedCycle.getByText("Share purchase confirmed: UGX 20,000.", { exact: true }).waitFor();
+  await closedCycle.getByText("Loan release confirmed: UGX 20,000.", { exact: true }).waitFor();
+  await closedCycle.getByText("Repayment confirmed: UGX 22,000.", { exact: true }).waitFor();
   await navBack().click(); // leave the circle: its page has no filter bar
   await selectClarion("Projects");
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
