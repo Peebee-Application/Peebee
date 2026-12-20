@@ -3552,10 +3552,10 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async carWallet() {
       return request<CarWallet>("/v1/car/wallet");
     },
-    async carWithdraw(amount: number, mobileNumberId?: string) {
-      return request<{ withdrawalId: string; amount: number; status: "pending" }>("/v1/car/wallet/withdraw", {
+    async carWithdraw(amount: number, mobileNumberId?: string, idempotencyKey?: string) {
+      return request<{ withdrawalId: string; amount: number; status: "pending" | "successful" | "failed" }>("/v1/car/wallet/withdraw", {
         method: "POST",
-        body: JSON.stringify({ amount, mobileNumberId }),
+        body: JSON.stringify({ amount, mobileNumberId, idempotencyKey }),
       });
     },
     async carWithdrawalStatus(id: string) {

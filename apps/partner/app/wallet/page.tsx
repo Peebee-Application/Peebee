@@ -9,11 +9,30 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { TabBar } from "../../components/TabBar";
 import { api, errorMessage } from "../../lib/api";
+import { useAuth } from "../../lib/auth-context";
 
 const ugx = (n: number) => `UGX ${Number(n).toLocaleString("en-UG")}`;
 const field = "min-h-14 w-full rounded-xl border border-[var(--border-faint)] px-3 text-lg";
 
+const pendingAttempts = new Map<string, string>();
+
+function getWithdrawalAttempt(scope: string) {
+  let value = pendingAttempts.get(scope);
+  try { value = localStorage.getItem(scope) || value; } catch { /* storage blocked */ }
+  value ||= crypto.randomUUID();
+  pendingAttempts.set(scope, value);
+  try { localStorage.setItem(scope, value); } catch { /* an in-page retry still uses the same reference */ }
+  return {
+    key: value,
+    complete() {
+      if (pendingAttempts.get(scope) === value) pendingAttempts.delete(scope);
+      try { if (localStorage.getItem(scope) === value) localStorage.removeItem(scope); } catch { /* storage blocked */ }
+    },
+  };
+}
+
 export default function WalletPage() {
+  const { user } = useAuth();
   const [wallet, setWallet] = useState<CarWallet | null>(null);
   const [numbers, setNumbers] = useState<SavedMobileNumber[]>([]);
   const [numberId, setNumberId] = useState("");
@@ -29,8 +48,10 @@ export default function WalletPage() {
   const [tab, setTab] = useState<"cash" | "history">("cash");
 
   const load = useCallback(async () => {
-    const [w, n] = await Promise.all([api.carWallet(), api.getMobileNumbers("withdrawal")]);
+    const w = await api.carWallet();
     setWallet(w);
+    setPendingId(w.history.find((entry) => entry.status === "pending")?.id ?? null);
+    const n = await api.getMobileNumbers("withdrawal");
     setNumbers(n.numbers);
     setNumberId((cur) => cur || n.numbers[0]?.id || "");
   }, []);
@@ -38,19 +59,26 @@ export default function WalletPage() {
     load().catch((err: unknown) => setError(errorMessage(err)));
   }, [load]);
 
-  // Follow a payout until it settles (a failed one is returned to the wallet).
+  // Resume a pending receipt from server history, even if the first request lost its response.
   useEffect(() => {
     if (!pendingId) return;
-    const timer = window.setInterval(() => {
-      api.carWithdrawalStatus(pendingId).then(async (r) => {
-        if (r.withdrawal.status !== "pending") {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const result = await api.carWithdrawalStatus(pendingId!);
+        if (stopped) return;
+        if (result.withdrawal.status !== "pending") {
           setPendingId(null);
-          setNotice(r.withdrawal.status === "successful" ? "Withdrawal sent." : "The withdrawal failed and the money is back in your wallet.");
+          setNotice(result.withdrawal.status === "successful" ? "Withdrawal sent." : "The withdrawal failed and the money is back in your wallet.");
           await load();
+          return;
         }
-      }).catch(() => undefined);
-    }, 4000);
-    return () => window.clearInterval(timer);
+      } catch { /* the original receipt remains pending; never submit a second payout to refresh */ }
+      if (!stopped) timer = setTimeout(refresh, 4000);
+    }
+    void refresh();
+    return () => { stopped = true; clearTimeout(timer); };
   }, [load, pendingId]);
 
   async function run(fn: () => Promise<void>) {
@@ -76,12 +104,20 @@ export default function WalletPage() {
   };
   const withdraw = (e: React.FormEvent) => {
     e.preventDefault();
+    if (pendingId || !user) return;
     return run(async () => {
-      const res = await api.carWithdraw(Number(amount), numbers.length > 1 ? numberId : undefined);
-      setAmount("");
-      setPendingId(res.withdrawalId);
-      setNotice("Withdrawal started — you'll see it here when it's done.");
-      await load();
+      const mobile = numbers.length > 1 ? numberId : undefined;
+      const attempt = getWithdrawalAttempt(`pb:car-withdraw:${JSON.stringify([user.id, Number(amount), mobile])}`);
+      try {
+        const res = await api.carWithdraw(Number(amount), mobile, attempt.key);
+        attempt.complete();
+        setAmount("");
+        setPendingId(res.status === "pending" ? res.withdrawalId : null);
+        setNotice(res.status === "pending" ? "Withdrawal in progress. We’ll confirm it here before you start another."
+          : res.status === "successful" ? "Withdrawal sent." : "The withdrawal failed and the money is back in your wallet.");
+      } finally {
+        await load().catch(() => undefined);
+      }
     });
   };
 
@@ -169,7 +205,7 @@ export default function WalletPage() {
                 aria-label="Amount"
                 className={field}
               />
-              <button disabled={busy || !amount || !!pendingId} className="min-h-16 w-full rounded-full bg-gold text-xl font-extrabold text-ink-gold disabled:opacity-50">{busy ? "Please wait…" : "Withdraw"}</button>
+              <button disabled={busy || !amount || !!pendingId} className="min-h-16 w-full rounded-full bg-gold text-xl font-extrabold text-ink-gold disabled:opacity-50">{busy ? "Please wait…" : pendingId ? "Withdrawal pending" : "Withdraw"}</button>
             </form>
           )}
 
