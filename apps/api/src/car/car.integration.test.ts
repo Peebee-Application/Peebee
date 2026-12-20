@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { carpoolDayBounds, kampalaCarpoolDate } from "@peebee/shared";
 import { turnOffIncentives } from "../test-support/no-incentives.js";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -384,6 +385,22 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     const found = await json(await call("GET", `/car/carpool/trips?${q}`, "cust"));
     assert.equal(found.trips.length, 2);
     assert.equal(found.trips[0].seatsLeft, 3);
+    const day = kampalaCarpoolDate(new Date(Date.now() + 10 * 86_400_000));
+    const bounds = carpoolDayBounds(day)!;
+    const insertTrip = (id: string, ms: number) => client.execute({
+      sql: `INSERT INTO carpool_trips (id,driver_id,vehicle_id,category_id,origin_label,origin_lat,origin_lng,
+        dest_label,dest_lat,dest_lng,distance_km,depart_at,seats_total,seat_price,environment)
+        SELECT ?,driver_id,vehicle_id,category_id,origin_label,origin_lat,origin_lng,dest_label,dest_lat,dest_lng,
+        distance_km,?,seats_total,seat_price,environment FROM carpool_trips WHERE id = ?`,
+      args: [id, new Date(ms).toISOString().slice(0, 19).replace("T", " "), tripId],
+    });
+    await insertTrip("before-kampala-midnight", bounds.start.getTime() - 30 * 60_000);
+    await insertTrip("after-kampala-midnight", bounds.start.getTime() + 30 * 60_000);
+    await insertTrip("next-kampala-midnight", bounds.end.getTime());
+    const byDate = await json(await call("GET", `/car/carpool/trips?${q}&date=${day}`, "cust"));
+    assert.deepEqual(byDate.trips.map((trip: { id: string }) => trip.id), ["after-kampala-midnight"]);
+    assert.equal((await call("GET", `/car/carpool/trips?${q}&date=2030-02-31`, "cust")).status, 400);
+    await client.execute("DELETE FROM carpool_trips WHERE id LIKE '%kampala-midnight'");
     assert.equal((await json(await call("GET", "/car/carpool/trips?fromLat=1.7&fromLng=31.4&toLat=1.8&toLng=31.5", "cust"))).trips.length, 0, "other routes don't match");
 
     assert.equal((await call("POST", `/car/carpool/trips/${tripId}/seats`, "cust", { seats: 4 })).status, 400, "above the per-booking limit");
@@ -393,6 +410,14 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     const bookedOrder = (await json(booked)).order;
     assert.equal(bookedOrder.estimated_total, 30000);
     assert.equal(bookedOrder.rider_id, "drv", "the seat belongs to the trip's driver");
+    const existing = await call("POST", `/car/carpool/trips/${tripId}/seats`, "cust", { seats: 2 });
+    assert.equal(existing.status, 200);
+    assert.equal((await json(existing)).order.id, bookedOrder.id);
+    const holds = await json(await call("GET", "/car/carpool/my-seats", "cust"));
+    assert.equal(holds.holds[0].seats, 2);
+    assert.equal(holds.holds[0].seatPrice, 15000);
+    assert.deepEqual((await json(await call("GET", `/car/carpool/my-seats?orderId=${bookedOrder.id}`, "p2"))).holds, []);
+
     assert.equal((await call("POST", `/car/carpool/trips/${tripId}/seats`, "p2", { seats: 2 })).status, 409, "only one seat left: no overselling");
     const last = await call("POST", `/car/carpool/trips/${tripId}/seats`, "p2", { seats: 1 });
     assert.equal(last.status, 201);
@@ -414,6 +439,9 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
 
     // Not paid within the window: the seat is released too.
     await client.execute({ sql: "UPDATE carpool_seats SET created_at = datetime('now', '-30 minutes') WHERE order_id = ?", args: [String(bookedOrder.id)] });
+    await client.execute({ sql: "INSERT INTO payments (id, order_id, type, amount, status) VALUES ('ride-test-payment', ?, 'collection', 30000, 'pending')", args: [String(bookedOrder.id)] });
+    assert.equal(await releaseStaleSeats(), 0, "pending payment must retain the seat hold");
+    await client.execute("UPDATE payments SET status = 'failed' WHERE id = 'ride-test-payment'");
     assert.equal(await releaseStaleSeats(), 2);
     assert.equal((await client.execute({ sql: "SELECT seats_taken FROM carpool_trips WHERE id = ?", args: [tripId] })).rows[0].seats_taken, 0);
 

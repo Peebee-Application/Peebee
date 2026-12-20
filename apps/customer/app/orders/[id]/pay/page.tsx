@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApplicantPicker } from "../../../../components/ApplicantPicker";
 import { CardFields, CardHostedNote, CardPaymentSteps, cardFromForm, emptyCard, type CardForm } from "../../../../components/CardPayment";
 import { MobileNumberPicker } from "../../../../components/MobileNumberPicker";
+import { CarpoolSeatSummary, useCarpoolSeatHold } from "../../../../components/CarpoolSeatSummary";
 import { OrderBreakdown } from "../../../../components/OrderBreakdown";
 import { api, errorMessage } from "../../../../lib/api";
 import { formatUgx } from "../../../../lib/order-display";
@@ -157,6 +158,7 @@ function OrderPaymentPage({ id }: { id: string }) {
   const combinedStops = detail?.bundleStops ?? [];
   // A ride is paid in one glance: the fare, a way to pay, done. No order breakdown, promo code tucked away.
   const isRide = !!detail?.order.is_ride;
+  const carpoolHold = useCarpoolSeatHold(id, isRide, detail?.order.stage);
   // Relay: pay straight away, before any rider (admin setting). Direct: wait until a rider accepts.
   const payFirst = !!quote?.payBeforeRider;
   const ready = !pending && (payFirst || (detail?.order.stage === "Match" && !!detail.order.rider_id
@@ -164,7 +166,7 @@ function OrderPaymentPage({ id }: { id: string }) {
   const waitingForRider = !!detail && !payFirst && !detail.order.rider_id && ["Create", "Match"].includes(detail.order.stage);
   const methods = CHECKOUT_METHODS.filter((m) => (m.id !== "cash" || !payFirst) && (m.id !== "card" || cardAvailable));
   const insufficient = method === "wallet" && selectedWallet?.balance != null && amount != null && selectedWallet.balance < amount;
-  const disabled = busy || !!cardStep || (method === "cash" && !!cashBlocked) || !online || !ready || amount == null ||
+  const disabled = busy || (carpoolHold != null && (carpoolHold.status !== "awaiting_payment" || Date.parse(carpoolHold.payBy) <= Date.now())) || !!cardStep || (method === "cash" && !!cashBlocked) || !online || !ready || amount == null ||
     (method === "mobile_money" && !network) ||
     (method === "card" && cardDirect && !cardInput) ||
     (method === "wallet" && (!selectedWallet || selectedWallet.balance == null || insufficient));
@@ -240,6 +242,7 @@ function OrderPaymentPage({ id }: { id: string }) {
 
   return (
     <PaymentScreen>
+      {carpoolHold && <CarpoolSeatSummary hold={carpoolHold} />}
       {detail && !detail.order.rider_id && payFirst && (
         <p className="rounded-xl bg-gold/10 p-3 text-sm leading-6 text-ink">{detail.order.is_ride ? "Pay now. Your money is held safely, and the first rider to take your ride heads to you. If nobody does, you are refunded." : "Pay now. We\u2019ll assign your riders and matatu for same-day delivery."}</p>
       )}

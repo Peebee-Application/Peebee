@@ -1,7 +1,8 @@
-import type { ChatMessage, MerchantPayment, OrderRating } from "./domain.js";
+import type { CarpoolSeatHold, ChatMessage, MerchantPayment, OrderRating } from "./domain.js";
 import { practiceDeliveryPosition } from "./practice-delivery.js";
 import { endServerPractice, isServerPractice } from "./practice-server.js";
 import { practiceTalentRequest, resetPracticeTalent } from "./practice-talent.js";
+import { carpoolDayBounds, kampalaCarpoolDate } from "./carpool-time.js";
 import { practiceTaxipressRequest, rememberPracticeTaxipressOptions, resetPracticeTaxipress } from "./practice-taxipress.js";
 import { practiceAccountsPayload, practiceLookup, practiceWalletExtra } from "./practice-accounts.js";
 import { practiceWalletView, practiceWalletBalance, practiceWalletSpend, practiceWalletRefund, resetPracticeWallet } from "./practice-wallet.js";
@@ -208,7 +209,7 @@ function practiceRideshareTrip(id: string, nearLabel = "Nearby area") {
     ][index];
     const lat = decodeCoordinatePart(nearMatch[2]);
     const lng = decodeCoordinatePart(nearMatch[3]);
-    const departure = new Date(`${nearMatch[1]}T${nearMatch[5].padStart(2, "0")}:00:00Z`);
+    const departure = new Date((carpoolDayBounds(nearMatch[1]!)?.start.getTime() ?? NaN) + Number(nearMatch[5]) * 3_600_000);
     if (!destination || !Number.isFinite(departure.getTime()) || departure.getTime() <= Date.now() + 30 * 60_000) return null;
     return { id, route: `nearby-${index}`, from: [`Near ${nearLabel}`, lat, lng] as const,
       to: [destination.label, lat + destination.lat, lng + destination.lng] as const,
@@ -217,10 +218,11 @@ function practiceRideshareTrip(id: string, nearLabel = "Nearby area") {
   const match = /^practice-rideshare-(\d{4}-\d{2}-\d{2})-(.+)-(6|9|13|16)$/.exec(id);
   if (!match) return null;
   const route = PRACTICE_RIDESHARE_TRIPS.find((item) => item.route === match[2]);
-  const departure = new Date(`${match[1]}T${match[3].padStart(2, "0")}:00:00Z`);
+  const departure = new Date((carpoolDayBounds(match[1]!)?.start.getTime() ?? NaN) + Number(match[3]) * 3_600_000);
   return route && Number.isFinite(departure.getTime()) && departure.getTime() > Date.now() + 30 * 60_000 ? { ...route, id, departure } : null;
 }
-function practiceRideshareTrips(query: URLSearchParams) {
+function practiceRideshareTrips(query: URLSearchParams, hold?: CarpoolSeatHold | null) {
+  const available = (id: string) => 3 - (hold?.tripId === id && hold.status !== "cancelled" ? hold.seats : 0);
   const nearLatValue = query.get("nearLat"), nearLngValue = query.get("nearLng");
   const nearLat = Number(nearLatValue), nearLng = Number(nearLngValue);
   if (nearLatValue !== null && nearLngValue !== null && [nearLat, nearLng].every(Number.isFinite)) {
@@ -229,25 +231,25 @@ function practiceRideshareTrips(query: URLSearchParams) {
     const locationKey = `${coordinatePart(latitude)}-${coordinatePart(longitude)}`;
     const label = (query.get("nearLabel") ?? "Nearby area").replace(/[\u0000-\u001f]/g, " ").slice(0, 100).trim() || "Nearby area";
     const date = query.get("date");
-    const today = new Date().toISOString().slice(0, 10);
-    const days = date ? [date] : [today, new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)];
+    const today = kampalaCarpoolDate();
+    const days = date ? [date] : [today, kampalaCarpoolDate(new Date(Date.now() + 86_400_000)), kampalaCarpoolDate(new Date(Date.now() + 2 * 86_400_000))];
     return days.flatMap((day) => PRACTICE_RIDESHARE_HOURS.flatMap((hour) => PRACTICE_CAR_RIDERS.flatMap((_, index) => {
       const id = `practice-rideshare-near-${day}-${locationKey}-${index}-${hour}`;
       const trip = practiceRideshareTrip(id, label);
-      if (!trip) return [];
-      return [{ id, driverName: trip.driver.name, vehicle: `${trip.driver.make} ${trip.driver.model}`, originLabel: trip.from[0], destLabel: trip.to[0], departAt: trip.departure.toISOString(), seatsLeft: 3, seatPrice: trip.price, plate: (trip.driver as any).plate, isVip: (trip.driver as any).isVip ?? false, image: (trip.driver as any).image ?? null, townDailyUgx: (trip.driver as any).townDailyUgx ?? null, upcountryDailyUgx: (trip.driver as any).upcountryDailyUgx ?? null }];
+      if (!trip || available(id) === 0) return [];
+      return [{ id, driverName: trip.driver.name, vehicle: `${trip.driver.make} ${trip.driver.model}`, originLabel: trip.from[0], destLabel: trip.to[0], departAt: trip.departure.toISOString(), seatsLeft: available(id), seatPrice: trip.price, plate: (trip.driver as any).plate, isVip: (trip.driver as any).isVip ?? false, image: (trip.driver as any).image ?? null }];
     })));
   }
   const fromLat = Number(query.get("fromLat")), fromLng = Number(query.get("fromLng"));
   const toLat = Number(query.get("toLat")), toLng = Number(query.get("toLng"));
   if (![fromLat, fromLng, toLat, toLng].every(Number.isFinite)) return [];
   const day = query.get("date");
-  const today = new Date().toISOString().slice(0, 10);
-  const days = day ? [day] : [today, new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)];
+  const today = kampalaCarpoolDate();
+  const days = day ? [day] : [today, kampalaCarpoolDate(new Date(Date.now() + 86_400_000)), kampalaCarpoolDate(new Date(Date.now() + 2 * 86_400_000))];
   return days.flatMap((date) => PRACTICE_RIDESHARE_TRIPS.flatMap((route) => PRACTICE_RIDESHARE_HOURS.flatMap((hour) => {
     const trip = practiceRideshareTrip(`practice-rideshare-${date}-${route.route}-${hour}`);
-    if (!trip || Math.abs(fromLat - route.from[1]) > .18 || Math.abs(fromLng - route.from[2]) > .18 || Math.abs(toLat - route.to[1]) > .18 || Math.abs(toLng - route.to[2]) > .18) return [];
-    return [{ id: trip.id, driverName: route.driver.name, vehicle: `${route.driver.make} ${route.driver.model}`, originLabel: route.from[0], destLabel: route.to[0], departAt: trip.departure.toISOString(), seatsLeft: 3, seatPrice: route.price, plate: (route.driver as any).plate, isVip: (route.driver as any).isVip ?? false, image: (route.driver as any).image ?? null, townDailyUgx: (route.driver as any).townDailyUgx ?? null, upcountryDailyUgx: (route.driver as any).upcountryDailyUgx ?? null }];
+    if (!trip || available(trip.id) === 0 || Math.abs(fromLat - route.from[1]) > .18 || Math.abs(fromLng - route.from[2]) > .18 || Math.abs(toLat - route.to[1]) > .18 || Math.abs(toLng - route.to[2]) > .18) return [];
+    return [{ id: trip.id, driverName: route.driver.name, vehicle: `${route.driver.make} ${route.driver.model}`, originLabel: route.from[0], destLabel: route.to[0], departAt: trip.departure.toISOString(), seatsLeft: available(trip.id), seatPrice: route.price, plate: (route.driver as any).plate, isVip: (route.driver as any).isVip ?? false, image: (route.driver as any).image ?? null }];
   })));
 }
 const PRACTICE_RENTAL_PLATES = ["UBR 118A", "UBS 340B", "UBT 592C", "UBU 706D", "UBV 214E", "UBW 468F", "UBX 931G", "UAY 175H"] as const;
@@ -305,6 +307,8 @@ const PRACTICE_RENTAL_CARS = [
 type PracticeItem = { id: string; name: string; quantity: number; unitPrice: number; note: string | null };
 
 type PracticeState = {
+  rideshareHold?: CarpoolSeatHold | null;
+  ridesharePaidWithWallet?: boolean;
   version: number;
   role: PracticeRole;
   startedAt: number;
@@ -441,6 +445,7 @@ function loadState(role: PracticeRole): PracticeState {
 function advanceCustomerState(state: PracticeState): PracticeState {
   if (state.role !== "customer" || state.autoAdvanceAt == null || ["Handover", "Settle", "Cancelled"].includes(state.stage)) return state;
   const elapsed = Date.now() - state.autoAdvanceAt;
+  if (state.rideshareHold?.status === "paid" && elapsed < 0) return state;
   let stage = state.stage;
   // A shop or food order: the rider shops or waits for the kitchen, rides over, then arrives and rings.
   const [toDeliver, toArrived] = deliveryTimings();
@@ -891,6 +896,9 @@ function practiceGuestRequest(path: string, method: string, body: Record<string,
 export function handlePracticeRequest(role: PracticeRole, path: string, method: string, body: Record<string, unknown>, query = new URLSearchParams()): Response {
   let state = loadState(role);
   const save = (patch: Partial<PracticeState>) => {
+    if (patch.hasOrder === true && patch.rideshareHold === undefined) {
+      patch = { ...patch, rideshareHold: null, ridesharePaidWithWallet: false };
+    }
     // A new simulated checkout must not inherit the previous order's purchases.
     if (patch.hasOrder === true && patch.stage && ["Create", "Match"].includes(patch.stage)) {
       patch = { acceptedRiderName: null, fareOffer: null, fareQuote: null, counters: [], ...patch, listPurchases: [], startedAt: Date.now(), stageTimes: { Create: Date.now(), [patch.stage]: Date.now() }, rating: null, chatMessages: [] };
@@ -906,6 +914,10 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
   };
 
   const paused = practiceModuleGate(path, method, body);
+  if (state.rideshareHold?.status === "awaiting_payment" && Date.parse(state.rideshareHold.payBy) <= Date.now()) {
+    save({ rideshareHold: { ...state.rideshareHold, status: "cancelled" }, stage: "Cancelled", hasOrder: false });
+  }
+
   if (paused) return paused;
 
   if (role === "customer" && method === "GET" && path === "/v1/relay/quote") {
@@ -930,7 +942,12 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
       ...PRACTICE_SPECIAL_CATEGORIES.filter((category) => practiceModuleOn(category.service_group === "luxury" ? "ride.luxury" : "ride.ambulance")).map(({ rider: _rider, ...category }) => ({ ...category, cargo_type: null, size_label: null, reference_image_key: null })),
     ] });
     if (path === "/v1/car/category-nearby") return jsonResponse({ nearby: practiceSpecialCategory(query.get("categoryId")) ? 1 : 2 });
-    if (path === "/v1/car/carpool/trips") return jsonResponse({ trips: practiceRideshareTrips(query), maxSeatsPerBooking: 3 });
+    if (path === "/v1/car/carpool/trips") return jsonResponse({ trips: practiceRideshareTrips(query, state.rideshareHold), maxSeatsPerBooking: 3 });
+    if (path === "/v1/car/carpool/my-seats") {
+      const orderId = query.get("orderId");
+      const hold = state.rideshareHold;
+      return jsonResponse({ holds: hold && (orderId ? hold.orderId === orderId : hold.status === "awaiting_payment") ? [hold] : [] });
+    }
     if (path === "/v1/car/service-options") {
       const lat1 = Number(query.get("pickupLat")), lng1 = Number(query.get("pickupLng")), lat2 = Number(query.get("destinationLat")), lng2 = Number(query.get("destinationLng"));
       const valid = [lat1, lng1, lat2, lng2].every(Number.isFinite);
@@ -1151,7 +1168,14 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     return jsonResponse({ order: orderFor(state), fareCounters: practiceCounters(state) });
   }
   if (role === "customer" && method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/customer-cancel`) {
-    save({ stage: "Cancelled", hasOrder: false, fareOffer: null, fareQuote: null, counters: [], stops: [] });
+    if (state.rideshareHold?.status === "paid" && Date.parse(state.rideshareHold.departAt) <= Date.now()) {
+      return practiceError("This practice trip has already departed.");
+    }
+    if (state.rideshareHold?.status === "paid" && state.ridesharePaidWithWallet) {
+      practiceWalletRefund(state.rideshareHold.amount, "Practice rideshare cancellation");
+    }
+    save({ stage: "Cancelled", hasOrder: false, fareOffer: null, fareQuote: null, counters: [], stops: [],
+      rideshareHold: state.rideshareHold ? { ...state.rideshareHold, status: "cancelled" } : null, ridesharePaidWithWallet: false });
     return jsonResponse({ order: orderFor(state) });
   }
   if (method === "GET" && path === `/v1/orders/${PRACTICE_ORDER_ID}/stops`) return jsonResponse({ stops: practiceStops(state) });
@@ -1346,13 +1370,24 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
   }
   const rideshareBooking = path.match(/^\/v1\/car\/carpool\/trips\/(practice-rideshare-[^/]+)\/seats$/);
   if (role === "customer" && method === "POST" && rideshareBooking) {
-    const trip = practiceRideshareTrip(rideshareBooking[1]);
+    const label = typeof body.nearLabel === "string" ? body.nearLabel.slice(0, 100).trim() : undefined;
+    const trip = practiceRideshareTrip(rideshareBooking[1]!, label);
     const seats = Number(body.seats);
     if (!trip || !Number.isInteger(seats) || seats < 1 || seats > 3) return practiceError("Choose an available demo trip and one to three seats.");
+    if (state.rideshareHold?.status === "awaiting_payment") {
+      if (state.rideshareHold.tripId === trip.id && state.rideshareHold.seats === seats) return jsonResponse({ order: orderFor(state), repeated: true });
+      return practiceError("Resume or cancel your current practice seat hold before booking another.");
+    }
+    if (state.rideshareHold?.status === "paid" && state.rideshareHold.tripId === trip.id) return practiceError("You already paid for seats on this practice trip.");
+    if (body.expectedSeatPrice != null && body.expectedSeatPrice !== trip.price) return practiceError("The practice fare changed. Review it before booking.");
+    const rideshareHold: CarpoolSeatHold = { orderId: PRACTICE_ORDER_ID, tripId: trip.id, originLabel: trip.from[0], destLabel: trip.to[0],
+      departAt: trip.departure.toISOString(), seats, seatPrice: trip.price, amount: trip.price * seats,
+      payBy: new Date(Math.min(Date.now() + 15 * 60_000, trip.departure.getTime())).toISOString(), status: "awaiting_payment" };
     save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, carCategoryId: PRACTICE_CAR_CATEGORY_ID,
       carVehicleSize: trip.driver.size === "large" ? "large" : "normal", carServiceTier: "convenient", demoCarRiderId: trip.driver.id,
       paymentRail: "escrow", total: trip.price * seats, deliveryFee: trip.price * seats, pickupAddress: trip.from[0], pickupLat: trip.from[1], pickupLng: trip.from[2],
-      destinationArea: trip.to[0], destinationAddress: trip.to[0], destinationLat: trip.to[1], destinationLng: trip.to[2], autoAdvanceAt: null });
+      destinationArea: trip.to[0], destinationAddress: trip.to[0], destinationLat: trip.to[1], destinationLng: trip.to[2], autoAdvanceAt: null,
+      rideshareHold, ridesharePaidWithWallet: false });
     return jsonResponse({ order: orderFor(state) }, 201);
   }
   if (method === "GET" && path === `/v1/orders/${PRACTICE_ORDER_ID}`) return jsonResponse(orderDetail(state));
@@ -1363,7 +1398,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     // A Name-your-fare ride is a boda, not a car booking (the live API answers 404 too).
     if (!state.carCategoryId || state.acceptedRiderName || state.fareOffer != null) return jsonResponse({ error: "not_found" }, 404);
     const car = practiceCar(state.demoCarRiderId);
-    return jsonResponse({ car: true, scheduledFor: null, serviceGroup: practiceSpecialCategory(state.carCategoryId)?.service_group ?? "standard", vehicleKind: PRACTICE_CARGO_RIDERS.some((rider) => rider.id === state.demoCarRiderId || rider.category === state.carCategoryId) ? "cargo" : "passenger", categoryName: car.name, vehicleName: `${car.make} ${car.model}`, plate: car.plate, ownerName: car.owner, driverName: car.driver });
+    return jsonResponse({ car: true, scheduledFor: state.rideshareHold?.departAt ?? null, serviceGroup: practiceSpecialCategory(state.carCategoryId)?.service_group ?? "standard", vehicleKind: PRACTICE_CARGO_RIDERS.some((rider) => rider.id === state.demoCarRiderId || rider.category === state.carCategoryId) ? "cargo" : "passenger", categoryName: car.name, vehicleName: `${car.make} ${car.model}`, plate: car.plate, ownerName: car.owner, driverName: car.driver });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/match`) {
     save({ riderClaimed: true, stage: "Match" });
@@ -1374,13 +1409,15 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     return jsonResponse({ order: orderFor(state) });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/fund`) {
+    if (state.rideshareHold?.status === "cancelled") return practiceError("This practice seat hold has ended.");
     if (state.autoAdvanceAt != null || !["Create", "Match", "Fund"].includes(state.stage)) return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail });
     if (role === "customer" && body.paymentMethod === "wallet") {
       // Anything paid from the wallet really spends the practice wallet: shop and food orders, rides, cars and trucks.
       const label = state.vendor ? `${state.vendor.name} order` : state.isRide ? (state.carCategoryId?.startsWith("peebee-cargo-") ? "Peebee move" : "Peebee ride") : "Peebee order";
       if (!practiceWalletSpend(state.total, label)) return jsonResponse({ error: "insufficient_funds", message: `Your practice wallet has UGX ${practiceWalletBalance().toLocaleString("en-UG")}. This order needs UGX ${state.total.toLocaleString("en-UG")}.` }, 409);
     }
-    save({ stage: state.isRide ? "Deliver" : "Shop", paymentRail: body.paymentMethod === "cash" ? "float" : "escrow", autoAdvanceAt: Date.now() });
+    save({ stage: state.rideshareHold ? "Fund" : state.isRide ? "Deliver" : "Shop", paymentRail: body.paymentMethod === "cash" ? "float" : "escrow", autoAdvanceAt: state.rideshareHold ? Date.parse(state.rideshareHold.departAt) : Date.now(),
+      rideshareHold: state.rideshareHold ? { ...state.rideshareHold, status: "paid" } : null, ridesharePaidWithWallet: !!state.rideshareHold && body.paymentMethod === "wallet" });
     return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail, payment: { id: "practice-collection", status: "successful", network: "mtn" } });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/deliver`) {

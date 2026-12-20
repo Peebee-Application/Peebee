@@ -3130,6 +3130,12 @@ export type CarpoolTrip = {
   upcountryDailyUgx?: number | null;
 };
 
+export type CarpoolSeatHold = {
+  orderId: string; tripId: string; originLabel: string; destLabel: string;
+  departAt: string; seats: number; seatPrice: number; amount: number;
+  payBy: string; status: "awaiting_payment" | "payment_pending" | "paid" | "cancelled";
+};
+
 export type CarpoolPublishInput = {
   originLabel: string;
   originLat: number;

@@ -66,6 +66,7 @@ import type {
   CarpoolMyTrip,
   CarpoolPublishInput,
   CarpoolTrip,
+  CarpoolSeatHold,
   CarWallet,
   CarConfig,
   AdminCarBooking,
@@ -3404,8 +3405,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         : { fromLat: String(q.fromLat), fromLng: String(q.fromLng), toLat: String(q.toLat), toLng: String(q.toLng), ...(q.date ? { date: q.date } : {}) });
       return request<{ trips: CarpoolTrip[]; maxSeatsPerBooking: number }>(`/v1/car/carpool/trips?${params}`);
     },
-    async carpoolBook(tripId: string, seats: number) {
-      return request<{ order: OrderRow }>(`/v1/car/carpool/trips/${tripId}/seats`, { method: "POST", body: JSON.stringify({ seats }) });
+    async carpoolBook(tripId: string, seats: number, nearLabel?: string, expectedSeatPrice?: number) {
+      return request<{ order: OrderRow }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/seats`, { method: "POST", body: JSON.stringify({ seats, nearLabel, expectedSeatPrice }) });
+    },
+    async carpoolMySeats(orderId?: string) {
+      return request<{ holds: CarpoolSeatHold[] }>(`/v1/car/carpool/my-seats${orderId ? `?orderId=${encodeURIComponent(orderId)}` : ""}`);
     },
     async carpoolPublish(input: CarpoolPublishInput) {
       return request<{ ids: string[] }>("/v1/car/carpool/trips", { method: "POST", body: JSON.stringify(input) });
