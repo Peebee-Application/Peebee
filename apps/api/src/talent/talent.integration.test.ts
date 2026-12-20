@@ -43,13 +43,14 @@ const KAMPALA = { lat: 0.3136, lng: 32.5811 };
 const CLEANING = "tcat_cleaning";
 const TECH = "tcat_tech";
 
-async function setup(opts: { freeAccess?: boolean } = {}) {
+async function setup(opts: { freeAccess?: boolean; skipPlannedEnd?: boolean } = {}) {
   resetSchemaCache();
   resetTalentSchemaCache();
   resetModerationCache();
   const client = createClient({ url: "file::memory:" });
   const migrations = join(process.cwd(), "src/db/migrations");
   for (const file of readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort()) {
+    if (opts.skipPlannedEnd && file.startsWith("0222_")) continue;
     for (const sql of splitSqlStatements(readFileSync(join(migrations, file), "utf8"))) await client.execute(sql);
   }
   bindDatabase(client);
@@ -294,8 +295,16 @@ test("talent: escrow gig — hold, submit, release, fees, rating; no money is cr
   assert.equal(applicants.json.applicants[0].phoneLocked, true);
   const appId = applicants.json.applicants[0].id;
 
-  // Employer pays the job price plus their 5% fee (4,000) into escrow.
-  const accepted = await call(`/applications/${appId}/accept`, { token: emp, body: {} });
+  // Employer sees the offer and 5% fee as the actual individual hold before consent.
+  assert.equal((await call(`/applications/${appId}/accept-review`, { token: worker })).status, 404);
+  const review = await call(`/applications/${appId}/accept-review`, { token: emp });
+  assert.equal(review.status, 200, JSON.stringify(review.json));
+  assert.equal(review.json.heldUgx, 84_000);
+  const stale = await call(`/applications/${appId}/accept`, { token: emp, body: { expected: { ...review.json, heldUgx: 80_000 } } });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.json.error, "contract_price_changed");
+  assert.equal(await wallet("emp1"), 200_000);
+  const accepted = await call(`/applications/${appId}/accept`, { token: emp, body: { expected: review.json } });
   assert.equal(accepted.status, 201, JSON.stringify(accepted.json));
   assert.equal(accepted.json.priceUgx, 80000);
   assert.equal(accepted.json.employerFeeUgx, 4000);
@@ -1236,4 +1245,84 @@ test("talent: sandbox sample data is only for sandbox, hidden from live, and rem
   assert.equal((await call("/jobs", { token: viewer })).json.total, 0);
   assert.equal((await client.execute("SELECT COUNT(*) AS n FROM users WHERE id LIKE 'talent_demo_%'")).rows[0].n, 0);
   assert.equal((await call("/admin/sandbox/seed", { token: viewer, body: {} })).status, 403, "staff only");
+});
+
+test("Customer Work lists like-for-like rates and invites only verified available nearby workers", async () => {
+  const { call, client, mkWorker, mkUser, gigBody } = await setup({ freeAccess: true });
+  const employer = await mkUser("work-audit-employer", { wallet: 200_000 });
+  for (const id of ["eligible", "unverified", "busy", "unknown", "other-env", "suspended"]) await mkWorker(id);
+  await client.execute("UPDATE talent_profiles SET id_verified = 1, availability = 'available' WHERE user_id != 'unverified'");
+  await client.execute("UPDATE talent_profiles SET id_verified = 0 WHERE user_id = 'unverified'");
+  await client.execute("UPDATE talent_profiles SET availability = 'busy' WHERE user_id = 'busy'");
+  await client.execute("UPDATE talent_profiles SET lat = NULL, lng = NULL WHERE user_id = 'unknown'");
+  await client.execute("UPDATE talent_profiles SET environment = 'sandbox' WHERE user_id = 'other-env'");
+  await client.execute("UPDATE users SET status = 'suspended' WHERE id = 'suspended'");
+  await client.execute("UPDATE talent_profiles SET rate_type = 'hour', rate_ugx = 10000 WHERE user_id = 'unverified'");
+  const byDay = await call("/workers?rateType=day&maxRate=30000&sort=rate_low", { token: employer });
+  assert.equal(byDay.status, 200, JSON.stringify(byDay.json));
+  assert.ok(byDay.json.workers.length > 0);
+  assert.ok(byDay.json.workers.every((worker: Json) => worker.rateType === "day"));
+  assert.equal(byDay.json.workers.some((worker: Json) => worker.id === "unverified"), false);
+
+  const boostOnly = await call("/jobs", { token: employer, body: gigBody({ boostNow: true }) });
+  assert.equal(boostOnly.status, 201, JSON.stringify(boostOnly.json));
+  assert.equal(boostOnly.json.autoInvited, 0);
+  const optedIn = await call("/jobs", { token: employer, body: gigBody({ autoInviteTop: true }) });
+  assert.equal(optedIn.status, 201, JSON.stringify(optedIn.json));
+  assert.equal(optedIn.json.autoInvited, 1);
+  assert.equal(optedIn.json.autoInviteIncomplete, false);
+  const manual = await call(`/jobs/${optedIn.json.job.id}/invite`, { token: employer, body: { workerId: "eligible" } });
+  assert.equal(manual.status, 200, JSON.stringify(manual.json));
+  const invites = await client.execute({ sql: "SELECT worker_id FROM talent_invites WHERE job_id = ?", args: [optedIn.json.job.id] });
+  assert.deepEqual(invites.rows.map((row) => row.worker_id), ["eligible"]);
+});
+
+test("Customer Talent keeps Kampala work dates separate from the application deadline", async () => {
+  const w = await setup();
+  const token = await w.mkUser("talent-dates");
+  const post = (dates: Json) => w.call("/jobs", { token, body: w.gigBody({ type: "hiring", employmentType: "contract", ...dates }) });
+  assert.equal((await post({ startsAt: "2031-02-31" })).json.error, "invalid_date");
+  assert.equal((await post({ startsAt: "2031-01-01", plannedEndDay: "2030-12-31" })).json.error, "invalid_date_range");
+  const valid = await post({ startsAt: "2030-12-31", plannedEndDay: "2031-03-30", deadline: "2030-12-29" });
+  assert.equal(valid.status, 201, JSON.stringify(valid.json));
+  assert.equal(valid.json.job.startsAt, "2030-12-30 21:00:00");
+  assert.equal(valid.json.job.plannedEndDay, "2031-03-30");
+  assert.equal(valid.json.job.deadline, "2030-12-29 20:59:59");
+  const one = await post({ startsAt: "2030-12-31", plannedEndDay: "2030-12-31" });
+  assert.equal(one.status, 201, JSON.stringify(one.json));
+  assert.equal(one.json.job.plannedEndDay, "2030-12-31");
+});
+
+test("Customer Talent warns about an unapplied planned-date migration but preserves undated posting", async () => {
+  const w = await setup({ skipPlannedEnd: true });
+  const token = await w.mkUser("talent-old-schema");
+  const blocked = await w.call("/jobs", { token, body: w.gigBody({ startsAt: "2030-12-31", plannedEndDay: "2031-01-01" }) });
+  assert.equal(blocked.status, 503);
+  assert.equal(blocked.json.error, "talent_upgrade_pending");
+  assert.equal((await w.call("/jobs", { token, body: w.gigBody() })).status, 201);
+});
+
+test("Customer Talent assigns the final hiring slot and placement fee only once", async () => {
+  const w = await setup({ freeAccess: false });
+  const emp = await w.mkUser("talent-race-employer", { wallet: 70_000 });
+  const workers = [await w.mkWorker("talent-race-worker-a"), await w.mkWorker("talent-race-worker-b")];
+  await w.call("/admin/fee-rules", { method: "PUT", token: w.admin, body: { kind: "hire_fee", jobType: "hiring", model: "flat", flatUgx: 7000, active: true } });
+  const posted = await w.call("/jobs", { token: emp, body: w.gigBody({ type: "hiring", employmentType: "contract", workersNeeded: 1 }) });
+  assert.equal(posted.status, 201, JSON.stringify(posted.json));
+  const id = posted.json.job.id;
+  for (const worker of workers) assert.equal((await w.call(`/jobs/${id}/apply`, { token: worker, body: {} })).status, 201);
+  const applicants = (await w.call(`/jobs/${id}/applications`, { token: emp })).json.applicants as Json[];
+  const hire = (appId: string) => w.call(`/applications/${appId}/hire`, { token: emp, body: {} });
+  const before = await w.wallet("talent-race-employer");
+  const results = await Promise.all(applicants.map((app) => hire(app.id)));
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  const won = results.findIndex((r) => r.status === 200);
+  assert.equal(results[won].json.charged, 7000);
+  assert.ok(results[won].json.workerPhone);
+  assert.equal(results[1 - won].json.workerPhone, undefined);
+  assert.equal(await w.wallet("talent-race-employer"), before - 7_000);
+  assert.equal((await hire(applicants[won].id)).json.repeated, true);
+  assert.equal(await w.wallet("talent-race-employer"), before - 7_000);
+  assert.equal((await w.call(`/jobs/${id}`, { token: emp })).json.job.status, "filled");
+  assert.equal(Number((await w.dbRow("SELECT COUNT(*) AS n FROM talent_charges WHERE job_id = ? AND kind = 'hire_fee' AND status = 'paid'", [id])).n), 1);
 });

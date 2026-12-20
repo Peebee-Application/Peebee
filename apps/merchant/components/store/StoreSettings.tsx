@@ -7,6 +7,8 @@ import { ErrorNote, GRow, Group, SectionLabel, Toggle } from "../account/Account
 import { BottomSheet } from "./BottomSheet";
 import { PageHeader, fieldCls, labelCls } from "./StoreUI";
 import { api, errorMessage } from "../../lib/api";
+import { useMerchantPlan } from "../../lib/merchant-plan-context";
+import { parseMinimumOrderAmount } from "../../lib/minimum-order";
 import { STORE_WEEKDAYS, formatDeliveryEta, formatStoreTime, groupOpeningHours, parseOpeningHours, type StoreDayHours } from "@peebee/shared";
 
 export type SettingsStore = {
@@ -33,6 +35,8 @@ const on = (v: unknown, dflt = true) => (v == null ? dflt : v === true || Number
 export function StoreSettings({ store, canEdit, onBack, onSaved, logo, siteHost, buyUrl }: {
   store: SettingsStore; canEdit: boolean; onBack: () => void; onSaved: (patch: Partial<SettingsStore>) => void; logo: ReactNode; siteHost: string; buyUrl: string;
 }) {
+  const { storeOpen, savingStoreOpen, setStoreOpen } = useMerchantPlan();
+  const accepting = typeof storeOpen === "boolean" ? storeOpen : on(store.is_open);
   const [editing, setEditing] = useState<TextField | "min_order" | "hours" | "eta" | null>(null);
   const [days, setDays] = useState<StoreDayHours[]>([]);
   const [eta, setEta] = useState({ min: "", max: "" });
@@ -50,9 +54,17 @@ export function StoreSettings({ store, canEdit, onBack, onSaved, logo, siteHost,
   }
   async function toggle(field: "is_open" | "delivery_enabled" | "pickup_enabled", label: string) {
     if (!canEdit || busy) return;
-    const next = !on(store[field]);
+    const next = field === "is_open" ? !accepting : !on(store[field]);
     setBusy(field);
-    try { await save({ [field]: next }, label); } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(null); }
+    try {
+      if (field === "is_open") {
+        setError(""); setSaved("");
+        await setStoreOpen(next);
+        setSaved(label);
+      } else {
+        await save({ [field]: next }, label);
+      }
+    } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(null); }
   }
   function open(field: TextField | "min_order" | "hours" | "eta") {
     if (!canEdit) return;
@@ -91,9 +103,9 @@ export function StoreSettings({ store, canEdit, onBack, onSaved, logo, siteHost,
       return;
     }
     if (editing === "min_order") {
-      const n = Number(value.replace(/[^\d]/g, ""));
-      if (!Number.isFinite(n) || n < 0) { setSheetError("Type an amount."); return; }
-      patch = { min_order_amount: Math.round(n) };
+      const n = parseMinimumOrderAmount(value);
+      if (n == null) { setSheetError("Enter a whole UGX amount, or choose No minimum."); return; }
+      patch = { min_order_amount: n };
     } else {
       const meta = TEXT[editing];
       const v = value.trim();
@@ -106,13 +118,15 @@ export function StoreSettings({ store, canEdit, onBack, onSaved, logo, siteHost,
   }
 
   const trail = canEdit ? "edit" : "lock";
-  const isOpen = on(store.is_open);
+  const isOpen = accepting;
   const row = (field: TextField, label: string, val: string | null | undefined, testId: string) => (
     <GRow icon={TEXT[field].icon} label={label} value={val?.trim() ? val : <span className="text-ink-500">Not set</span>} trail={trail} onClick={canEdit ? () => open(field) : undefined} testId={testId} />
   );
-  const toggleRow = (field: "is_open" | "delivery_enabled" | "pickup_enabled", icon: LucideIcon, label: string, testId: string) => (
-    <GRow icon={icon} value={label} trail={<Toggle on={on(store[field])} />} onClick={canEdit ? () => void toggle(field, label) : undefined} pressed={on(store[field])} testId={testId} />
-  );
+  const toggleRow = (field: "is_open" | "delivery_enabled" | "pickup_enabled", icon: LucideIcon, label: string, testId: string) => {
+    const selected = field === "is_open" ? accepting : on(store[field]);
+    const enabled = canEdit && !busy && (field !== "is_open" || (typeof storeOpen === "boolean" && !savingStoreOpen));
+    return <GRow icon={icon} value={label} trail={<Toggle on={selected} />} onClick={enabled ? () => void toggle(field, label) : undefined} pressed={selected} testId={testId} />;
+  };
 
   return (
     <div className="space-y-4" data-testid="settings">
@@ -138,7 +152,7 @@ export function StoreSettings({ store, canEdit, onBack, onSaved, logo, siteHost,
       </Group>
       <SectionLabel>Orders</SectionLabel>
       <Group>
-        <GRow icon={Wallet} label="Minimum order" value={ugx(store.min_order_amount ?? 5000)} trail={trail} onClick={canEdit ? () => open("min_order") : undefined} testId="setting-min-order" />
+        <GRow icon={Wallet} label="Minimum order" value={store.min_order_amount === 0 ? "No minimum" : ugx(store.min_order_amount ?? 5000)} trail={trail} onClick={canEdit ? () => open("min_order") : undefined} testId="setting-min-order" />
         {toggleRow("delivery_enabled", Truck, "Delivery", "setting-delivery")}
         {"delivery_eta_min_minutes" in store && (
           <GRow icon={Clock} label="Delivery time" value={formatDeliveryEta(store.delivery_eta_min_minutes, store.delivery_eta_max_minutes) ?? <span className="text-ink-500">Not set</span>} trail={trail} onClick={canEdit ? () => open("eta") : undefined} testId="setting-eta" />
@@ -203,14 +217,14 @@ export function StoreSettings({ store, canEdit, onBack, onSaved, logo, siteHost,
               <>
                 <label htmlFor="setting-input" className="flex min-h-[84px] items-center gap-2.5 rounded-[20px] border-[2.5px] border-gold bg-[rgb(var(--surface-input))] px-[18px] shadow-[0_0_0_5px_rgb(var(--gold)/0.2)]">
                   <span className="text-[20px] font-black text-ink-500">UGX</span>
-                  <input id="setting-input" inputMode="numeric" value={value ? Number(value.replace(/[^\d]/g, "") || 0).toLocaleString("en-US") : ""} onChange={(e) => setValue(e.target.value.replace(/[^\d]/g, ""))}
+                  <input id="setting-input" inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)}
                     className="min-w-0 flex-1 bg-transparent text-[34px] font-black text-ink outline-none" data-testid="setting-input" aria-label="Minimum order in UGX" />
                 </label>
                 <div className="flex flex-wrap gap-2.5">
                   {QUICK.map((q) => {
-                    const sel = Number(value || 0) === q;
+                    const sel = parseMinimumOrderAmount(value) === q;
                     return <button key={q} type="button" onClick={() => setValue(String(q))} aria-pressed={sel} data-testid={`min-quick-${q}`}
-                      className={`min-h-14 rounded-full border-2 px-[18px] text-[18px] font-black ${sel ? "border-gold bg-gold/15 text-ink" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink"}`}>{q === 0 ? "None" : q.toLocaleString("en-US")}</button>;
+                      className={`min-h-14 rounded-full border-2 px-[18px] text-[18px] font-black ${sel ? "border-gold bg-gold/15 text-ink" : "border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink"}`}>{q === 0 ? "No minimum" : q.toLocaleString("en-US")}</button>;
                   })}
                 </div>
               </>

@@ -139,13 +139,13 @@ export type EngagementState = ReturnType<typeof useClarionEngagement>;
 export function ClarionActionRow({ state, onComments, onShare, onSignIn }: {
   state: EngagementState;
   onComments: () => void;
-  onShare: () => void;
+  onShare?: () => void;
   onSignIn?: () => void;
 }) {
   const e = state.engagement;
   const liked = !!e?.liked;
   return (
-    <div className="clr-eng-actions" role="group" aria-label="Like, comment and share">
+    <div className="clr-eng-actions" role="group" aria-label={onShare ? "Like, comment and share" : "Like and comment"} style={onShare ? undefined : { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
       <button type="button" className="clr-eng-act" aria-pressed={liked} aria-label={`Like, ${count(e?.likes ?? 0)}`} disabled={!e}
         onClick={() => { if (e && !e.signedIn && onSignIn) onSignIn(); else void state.toggleLike(); }}>
         <Heart aria-hidden /><span>{count(e?.likes ?? 0)}</span>
@@ -153,9 +153,9 @@ export function ClarionActionRow({ state, onComments, onShare, onSignIn }: {
       <button type="button" className="clr-eng-act" aria-haspopup="dialog" aria-label={`Comments, ${count(e?.comments ?? 0)}`} onClick={onComments}>
         <MessageCircle aria-hidden /><span>{count(e?.comments ?? 0)}</span>
       </button>
-      <button type="button" className="clr-eng-act" aria-label={state.copied ? "Link copied" : "Share"} onClick={onShare}>
+      {onShare && <button type="button" className="clr-eng-act" aria-label={state.copied ? "Link copied" : "Share"} onClick={onShare}>
         <Share2 aria-hidden /><span>{state.copied ? "Copied" : "Share"}</span>
-      </button>
+      </button>}
     </div>
   );
 }
@@ -330,7 +330,7 @@ export function ClarionEngagementBar({ type, id, kind, title, share, onAction, o
   id: string;
   kind: ClarionKind;
   title: string;
-  share: ShareInfo;
+  share?: ShareInfo;
   onAction?: () => void;
   onSignIn?: () => void;
 }) {
@@ -339,7 +339,7 @@ export function ClarionEngagementBar({ type, id, kind, title, share, onAction, o
   const close = useCallback(() => setOpen(false), []);
   return (
     <>
-      <ClarionActionRow state={state} onComments={() => setOpen(true)} onShare={() => void state.share(share)} onSignIn={onSignIn} />
+      <ClarionActionRow state={state} onComments={() => setOpen(true)} onShare={share ? () => void state.share(share) : undefined} onSignIn={onSignIn} />
       <ClarionCommentsDrawer open={open} onClose={close} title={title} kind={kind} state={state} onAction={onAction} onSignIn={onSignIn} />
     </>
   );

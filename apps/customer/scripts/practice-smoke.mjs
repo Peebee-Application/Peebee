@@ -273,7 +273,9 @@ try {
   await navBack().click();
   await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
   const command = (name) => name === "Member view" ? page.getByRole("group", { name: "View as" }).getByRole("button", { name, exact: true }) : page.getByRole("button", { name, exact: true });
-  await command("Invite Nina").click();
+  const circle = page.getByRole("region", { name: "Private circle" });
+  assert.equal(await circle.getByRole("button", { name: "Share", exact: true }).count(), 0);
+  await command("Practice invite: Nina").click();
   await page.getByText("Nina · Awaiting admin approval").waitFor();
   await page.getByText(/5 members · Invite only · Cycle 1: Open/).waitFor();
   assert.equal(await command("Approve Nina").count(), 0);
@@ -322,7 +324,12 @@ try {
   await selectClarion("Projects");
   await selectClarion("Circles");
   await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
-  await page.getByText("Cycle 1 shared out: UGX 142,000").waitFor();
+  const closedCycle = circle.locator("details").filter({ hasText: "Cycle 1 shared out: UGX 142,000" });
+  await closedCycle.locator("summary").click();
+  assert.match(await closedCycle.getByRole("listitem").filter({ hasText: "Amina · 6 shares" }).innerText(), /UGX 60,857/);
+  await closedCycle.getByText("Share purchase confirmed: UGX 20,000.", { exact: true }).waitFor();
+  await closedCycle.getByText("Loan release confirmed: UGX 20,000.", { exact: true }).waitFor();
+  await closedCycle.getByText("Repayment confirmed: UGX 22,000.", { exact: true }).waitFor();
   await navBack().click(); // leave the circle: its page has no filter bar
   await selectClarion("Projects");
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
@@ -434,6 +441,41 @@ try {
   await page.waitForURL((url) => url.pathname === "/clarion/campaigns", { timeout: 30000 });
   await page.getByRole("heading", { name: "Clean up Kigungu beach", exact: true }).waitFor({ timeout: 30000 });
   await assertIsolated("attached item opens its own flow");
+
+  // Wallet recovery uses the same UI and transport as live but never reaches a
+  // provider. The browser guards above also reject real storage access.
+  await open("/wallet?tab=topup");
+  await page.getByRole("textbox", { name: "Top up", exact: true }).fill("10000");
+  await page.locator("form").filter({ has: page.getByRole("textbox", { name: "Top up", exact: true }) })
+    .getByRole("button", { name: "Top up", exact: true }).click();
+  await page.getByRole("status").filter({ hasText: "Added to wallet" }).waitFor({ timeout: 30000 });
+  const movements = await page.evaluate(async () => {
+    const call = async (path, method = "GET", body) => {
+      const result = await window.__peebeePracticeSession.respond(`${location.origin}/v1${path}`, {
+        method, ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      if (!result.ok) throw new Error(`Practice call failed: ${path} (${result.status})`);
+      return result.json();
+    };
+    const { topups } = await call("/wallet/topups");
+    const firstCheck = await call(`/wallet/topups/${topups[0].id}/refresh`);
+    const secondCheck = await call(`/wallet/topups/${topups[0].id}/refresh`);
+    const input = { amount: 5000, attemptKey: "practice-cashout-replay" };
+    const first = await call("/wallet/withdraw", "POST", input);
+    const replay = await call("/wallet/withdraw", "POST", input);
+    const { withdrawal } = await call(`/wallet/withdrawals/${first.id}/refresh`);
+    const { withdrawals, allowed } = await call("/wallet/withdrawals");
+    return { topups, firstCheck, secondCheck, first, replay, withdrawal, withdrawals, allowed };
+  });
+  assert.equal(movements.topups.length, 1, "Practice top-up creates one history item");
+  assert.equal(movements.firstCheck.topup.status, "successful");
+  assert.deepEqual(movements.firstCheck, movements.secondCheck, "Rechecking does not add credit twice");
+  assert.equal(movements.first.status, "pending");
+  assert.deepEqual(movements.first, movements.replay, "Retry reuses the same withdrawal");
+  assert.equal(movements.withdrawal.status, "successful");
+  assert.equal(movements.withdrawals.length, 1);
+  assert.equal(movements.allowed, 2_005_000, "Exactly one top-up and one withdrawal affect sample credit");
+  await assertIsolated("wallet movement recovery");
 
   const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {

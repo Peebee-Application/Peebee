@@ -241,7 +241,7 @@ export function HomeSky({
     ro.observe(h);
     fit();
     return () => ro.disconnect();
-  }, [title]);
+  }, [title, name]);
   const label = weatherCity(area, cities);
   return (
     <div

@@ -1,10 +1,10 @@
 "use client";
 
-import type { TalentWorker } from "@peebee/shared";
+import type { TalentRateType, TalentWorker } from "@peebee/shared";
 import { BadgeCheck, ChevronRight, LocateFixed, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { api } from "../../lib/api";
 import { workerPhotoSrc } from "../../lib/hire-home";
@@ -13,10 +13,17 @@ import { fieldClass, formatUgx, jobsFailure, RATE_TYPE, type JobsFailure } from 
 import { useJobsConfig } from "./useJobsConfig";
 import { Select } from "@peebee/shared/select";
 
-export function WorkerCard({ w, forJob }: { w: TalentWorker; forJob?: string | null }) {
+const DIRECTORY_STATE = "peebee_worker_directory_return_v1";
+type RateUnit = Exclude<TalentRateType, "negotiable">;
+const rateUnits: RateUnit[] = ["job", "hour", "day", "week", "month"];
+
+export function WorkerCard({ w, forJob, onOpen }: { w: TalentWorker; forJob?: string | null; onOpen?: () => void }) {
+  const query = new URLSearchParams();
+  if (forJob) query.set("forJob", forJob);
+  if (onOpen) query.set("from", "workers");
   const photo = workerPhotoSrc(w);
   return (
-    <Link href={`/services/hire/workers/${encodeURIComponent(w.id)}${forJob ? `?forJob=${encodeURIComponent(forJob)}` : ""}`} className={`${cardClass} flex items-center gap-3 transition-transform active:scale-[0.99]`}>
+    <Link href={`/services/hire/workers/${encodeURIComponent(w.id)}${query.size ? `?${query}` : ""}`} onClick={onOpen} className={`${cardClass} flex items-center gap-3 transition-transform active:scale-[0.99]`}>
       {photo ? <img src={photo} alt="" width={48} height={48} loading="lazy" className="h-12 w-12 shrink-0 rounded-full object-cover object-top" /> : (
         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gold/15 text-base font-bold text-gold" aria-hidden>
           {w.name.slice(0, 1).toUpperCase()}
@@ -60,6 +67,10 @@ export function FindWorkers() {
   const [showMore, setShowMore] = useState(false);
   const [minRating, setMinRating] = useState("");
   const [maxRate, setMaxRate] = useState("");
+  const [rateType, setRateType] = useState<RateUnit | "">("");
+  const [filtersReady, setFiltersReady] = useState(false);
+  const restoreScroll = useRef<number | null>(null);
+  const request = useRef(0);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [availableNow, setAvailableNow] = useState(false);
   const [workers, setWorkers] = useState<TalentWorker[] | null>(null);
@@ -67,29 +78,61 @@ export function FindWorkers() {
   const [failure, setFailure] = useState<JobsFailure | null>(null);
   const [locating, setLocating] = useState(false);
 
+  useEffect(() => {
+    if (searchParams.get("resume") === "1") {
+      try {
+        const raw = sessionStorage.getItem(DIRECTORY_STATE);
+        const data = raw ? JSON.parse(raw) : null;
+        if (data && data.forJob === forJob) {
+          setQ(data.q); setCategory(data.category); setSegment(data.segment); setRemote(data.remote);
+          setSort(data.sort); setCoords(data.coords); setShowMore(data.showMore);
+          setMinRating(data.minRating); setMaxRate(data.maxRate); setRateType(data.rateType);
+          setVerifiedOnly(data.verifiedOnly); setAvailableNow(data.availableNow); restoreScroll.current = data.scroll;
+        }
+      } catch { /* private storage is optional */ }
+    }
+    setFiltersReady(true);
+  }, [searchParams, forJob]);
+
+  function rememberDirectory() {
+    try {
+      sessionStorage.setItem(DIRECTORY_STATE, JSON.stringify({ forJob, q, category, segment, remote, sort, coords, showMore, minRating, maxRate, rateType, verifiedOnly, availableNow, scroll: window.scrollY }));
+    } catch { /* profile navigation still works */ }
+  }
+
   const search = useCallback(async () => {
+    const sequence = ++request.current;
     setWorkers(null);
     try {
       const r = await api.talentSearchWorkers({
         q: q || undefined, category: category || undefined, segment: segment || undefined, remote: remote || undefined, sort,
         lat: coords?.lat, lng: coords?.lng,
-        minRating: minRating ? Number(minRating) : undefined, maxRate: maxRate ? Number(maxRate) : undefined,
+        minRating: minRating ? Number(minRating) : undefined, maxRate: maxRate && rateType ? Number(maxRate) : undefined, rateType: rateType || undefined,
         verifiedOnly: verifiedOnly || undefined, availableNow: availableNow || undefined,
       });
+      if (sequence !== request.current) return;
       setWorkers(r.workers);
       setTotal(r.total);
       setFailure(null);
     } catch (err) {
+      if (sequence !== request.current) return;
       setFailure(jobsFailure(err));
       setWorkers([]);
     }
-  }, [q, category, segment, remote, sort, coords, minRating, maxRate, verifiedOnly, availableNow]);
+  }, [q, category, segment, remote, sort, coords, minRating, maxRate, rateType, verifiedOnly, availableNow]);
 
   // Search again whenever a filter that isn't typed text changes.
   useEffect(() => {
-    if (config) void search();
+    if (config && filtersReady) void search();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config, category, segment, remote, sort, coords, verifiedOnly, availableNow]);
+  }, [config, filtersReady, category, segment, remote, sort, coords, rateType, verifiedOnly, availableNow]);
+
+  useEffect(() => {
+    if (!workers?.length || restoreScroll.current === null) return;
+    const y = restoreScroll.current;
+    restoreScroll.current = null;
+    requestAnimationFrame(() => window.scrollTo(0, y));
+  }, [workers]);
 
   function locate() {
     if (!navigator.geolocation) return;
@@ -166,8 +209,14 @@ export function FindWorkers() {
                   <option value="4.5">4.5 stars</option>
                 </Select>
               </Field>
-              <Field label="Rate up to (UGX)">
-                <input inputMode="numeric" value={maxRate} onChange={(e) => setMaxRate(e.target.value.replace(/\D/g, ""))} placeholder="Any" className={fieldClass} />
+              <Field label="Rate unit">
+                <Select sizing="stretch" value={rateType} onValueChange={(v) => { setRateType(v as RateUnit | ""); if (!v) setSort((old) => old === "rate_low" ? "best" : old); }} className={fieldClass}>
+                  <option value="">Any unit</option>
+                  {rateUnits.map((unit) => <option key={unit} value={unit}>Per {unit}</option>)}
+                </Select>
+              </Field>
+              <Field label={rateType ? `Rate up to (UGX per ${rateType})` : "Choose a unit to set a cap"}>
+                <input disabled={!rateType} inputMode="numeric" value={maxRate} onChange={(e) => setMaxRate(e.target.value.replace(/\D/g, ""))} placeholder="Any" className={fieldClass} />
               </Field>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -183,7 +232,7 @@ export function FindWorkers() {
             <option value="best">Best match</option>
             <option value="rating">Top rated</option>
             <option value="nearest" disabled={!coords}>Nearest</option>
-            <option value="rate_low">Lowest rate</option>
+            <option value="rate_low" disabled={!rateType}>{rateType ? `Lowest per ${rateType}` : "Lowest rate (choose a unit)"}</option>
           </Select>
         </div>
       </form>
@@ -198,7 +247,7 @@ export function FindWorkers() {
       <ul className="space-y-3">
         {workers?.map((w) => (
           <li key={w.id}>
-            <WorkerCard w={w} forJob={forJob} />
+            <WorkerCard w={w} forJob={forJob} onOpen={rememberDirectory} />
           </li>
         ))}
       </ul>

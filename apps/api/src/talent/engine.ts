@@ -11,6 +11,14 @@ export type NewContract =
 
 const fail = (status: 400 | 402 | 403 | 409, error: string, message: string, needed?: number): NewContract => ({ ok: false, status, error, message, needed });
 
+export async function priceContract(app: Row, job: Row, settings: TalentSettings) {
+  const priceUgx = Number(app.bid_ugx) > 0 ? Number(app.bid_ugx) : Number(job.budget_max_ugx);
+  const paymentMode = job.payment_mode === "direct" ? "direct" as const : "escrow" as const;
+  const fees = await contractFees({ employerId: String(job.employer_id), workerId: String(app.worker_id), jobType: String(job.type), price: priceUgx, settings });
+  return { priceUgx, paymentMode, employerFeeUgx: fees.employerFee, workerFeeUgx: fees.workerFee,
+    heldUgx: paymentMode === "escrow" ? priceUgx + fees.employerFee : 0 };
+}
+
 /**
  * Turns an application into a contract: checks the job and worker, fixes the price and
  * fees, and (for escrow) holds the employer's money in the SAME atomic step that creates
@@ -23,6 +31,7 @@ export async function createContract(input: {
   milestones?: { title: string; amountUgx: number }[];
   settings: TalentSettings;
   env: PlatformEnvironment;
+  expected?: { priceUgx: number; heldUgx: number; employerFeeUgx: number };
   /** Why this contract exists, shown in the activity trail. */
   action?: string;
 }): Promise<NewContract> {
@@ -47,16 +56,18 @@ export async function createContract(input: {
   const parts = input.milestones?.length ? input.milestones : [{ title: String(job.title), amountUgx: price }];
   if (parts.length > s.maxMilestones) return fail(400, "too_many_milestones", `Use up to ${s.maxMilestones} milestones.`);
   if (parts.reduce((t, m) => t + m.amountUgx, 0) !== price) return fail(400, "milestones_mismatch", `The milestones must add up to ${ugx(price)}.`);
-  const mode = String(job.payment_mode) === "direct" ? "direct" : "escrow";
-
-  const fees = await contractFees({ employerId, workerId: String(app.worker_id), jobType: String(job.type), price, settings: s });
+  const reviewed = await priceContract(app, job, s);
+  const mode = reviewed.paymentMode;
   const weights = parts.map((m) => m.amountUgx);
-  const empParts = allocate(fees.employerFee, weights);
+  const empParts = allocate(reviewed.employerFeeUgx, weights);
   // No part of a milestone's pay can be eaten whole by the fee.
-  const wrkParts = allocate(fees.workerFee, weights).map((f, i) => Math.min(f, parts[i].amountUgx - 1));
+  const wrkParts = allocate(reviewed.workerFeeUgx, weights).map((f, i) => Math.min(f, parts[i].amountUgx - 1));
   const employerFee = empParts.reduce((a, b) => a + b, 0);
   const workerFee = wrkParts.reduce((a, b) => a + b, 0);
   const held = mode === "escrow" ? price + employerFee : 0;
+  if (input.expected && (input.expected.priceUgx !== price || input.expected.heldUgx !== held || input.expected.employerFeeUgx !== employerFee)) {
+    return fail(409, "contract_price_changed", "Review the updated offer and fees before accepting.");
+  }
 
   const contractId = newId("tct");
   const moneyId = `hold:${contractId}`;

@@ -152,11 +152,11 @@ export async function bookFutureDeparture(c: Context, input: { departureId: stri
   if (minutes < Number(d.cutoff_minutes) || minutes > settings.scheduleMaxAdvanceDays * 1440) throw new TaxipressError(409,"booking_closed","Booking for that departure is closed.");
   const fare = Number(d.fare_per_seat);
   const raw=input.details ?? {};
-  const details: BookingDetailsInput = {adults:raw.adults??input.seats,children:raw.children??0,childSeats:raw.childSeats,luggage:raw.luggage??{},assistance:settings.assistanceEnabled?raw.assistance??null:null,language:settings.languageEnabled?raw.language??null:null,forSomeoneElse:raw.forSomeoneElse===true,travellerName:raw.travellerName??null,travellerPhone:raw.travellerPhone??null,emergencyPhone:raw.emergencyPhone??null};
+  const details: BookingDetailsInput = {adults:raw.adults??input.seats,children:raw.children??0,childSeats:raw.childSeats,luggage:raw.luggage??{},assistance:settings.assistanceEnabled?raw.assistance??null:null,language:settings.languageEnabled?raw.language??null:null,forSomeoneElse:raw.forSomeoneElse===true,travellerName:raw.forSomeoneElse?raw.travellerName??null:null,travellerPhone:raw.forSomeoneElse?raw.travellerPhone??null:null,emergencyPhone:raw.forSomeoneElse?raw.emergencyPhone??null:null};
   if(details.language&&!offeredLanguages(settings).some(l=>l.code===details.language)) throw new TaxipressError(400,"language_not_offered","Choose a language offered for this departure.");
   const priced=priceBooking({adults:details.adults,children:details.children,childSeats:details.childSeats,luggage:details.luggage},fare,settings);
   if(priced.error||priced.seats!==input.seats) throw new TaxipressError(400,"invalid_passenger_details",priced.error||"Passenger count changed. Review your scheduled booking.");
-  if(details.forSomeoneElse&&(!settings.bookForOthersEnabled||!details.travellerName||!details.travellerPhone||!details.emergencyPhone)) throw new TaxipressError(400,"traveller_missing","Add the traveller's name, phone and emergency contact.");
+  if(details.forSomeoneElse&&(!settings.bookForOthersEnabled||!details.travellerName||!details.travellerPhone)) throw new TaxipressError(400,"traveller_missing","Add the traveller's name and phone.");
   const amount = priced.amount;
   const storedDetails={...details,childSeats:priced.childSeats,luggageAmount:priced.luggageAmount};
   const aToB = d.direction === "a_to_b";

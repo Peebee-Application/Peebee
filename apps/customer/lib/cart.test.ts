@@ -1,3 +1,4 @@
+import "../../../packages/shared/src/practice-buy-quote.test";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -11,7 +12,7 @@ import {
   restoreEarlierCart,
   toggleItemSelection,
 } from "./cart";
-import { addSpotlightItemToCart, spotlightCartLine } from "./spotlight-cart";
+import { addFeaturedBuyOffer, addSpotlightItemToCart, spotlightCartLine } from "./spotlight-cart";
 
 // Minimal browser shims (read lazily by lib/cart.ts at call time): persists to localStorage and dispatches a window event.
 const store = new Map<string, string>();
@@ -21,7 +22,7 @@ const store = new Map<string, string>();
   removeItem: (k: string) => void store.delete(k),
   clear: () => store.clear(),
 };
-const win = new EventTarget();
+const win = Object.assign(new EventTarget(), { location: { origin: "http://localhost" } });
 (globalThis as any).window = win;
 
 
@@ -164,4 +165,24 @@ test("at most 10 earlier carts are kept, newest first", () => {
   const earlier = loadEarlierCarts();
   assert.equal(earlier.length, 10);
   assert.equal(earlier[0].items[0].productId, "p11");
+});
+
+test("Buy featured offer adds the uniquely matching displayed variant, not the first size", async () => {
+  store.clear();
+  const item = { ...sneakerSpot, product: { ...sneakerSpot.product, title: "Fresh whole milk, 1 litre", price: 3500 } };
+  await addFeaturedBuyOffer(item, async () => ({ product: { variants: [
+    { id: "small", title: "500 ml", price: 2000 },
+    { id: "large", title: "1 litre", price: 3500 },
+  ] } }));
+  const [line] = loadCart();
+  assert.equal(line.variantId, "large");
+  assert.equal(line.price, 3500);
+});
+
+test("Buy featured offers leave the bag unchanged on ambiguity, stale price, or a failed lookup", async () => {
+  store.clear();
+  assert.equal(await addFeaturedBuyOffer(sneakerSpot, async () => ({ product: { variants } })), null);
+  assert.equal(await addFeaturedBuyOffer(sneakerSpot, async () => ({ product: { price: 1, variants: [] } })), null);
+  assert.equal(await addFeaturedBuyOffer(sneakerSpot, async () => { throw Error("offline"); }), null);
+  assert.deepEqual(loadCart(), []);
 });

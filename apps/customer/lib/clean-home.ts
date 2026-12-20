@@ -2,6 +2,11 @@
 
 export const CLEAN_BOOK = "/services/clean/book";
 
+/** Clean's broadcast flow needs both coordinates; choosing an offer does not. */
+export function cleanMatchingNeedsPin(matching: string, coords: { lat: number; lng: number } | null): boolean {
+  return matching === "broadcast" && (!coords || !Number.isFinite(coords.lat) || !Number.isFinite(coords.lng) || Math.abs(coords.lat) > 90 || Math.abs(coords.lng) > 180);
+}
+
 export type CleanCategoryId = "house" | "office" | "car" | "household" | "fumigation" | "compound";
 export const CLEAN_TILES: { id: CleanCategoryId; label: string }[] = [
   { id: "house", label: "Home" },

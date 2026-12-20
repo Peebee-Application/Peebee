@@ -1,5 +1,5 @@
 "use client";
-import { providerHosted, providerFuelStorage } from "@peebee/shared/provider-path";
+import { providerFuelStorage } from "@peebee/shared/provider-path";
 
 import type {
   FuelStationOutlet,
@@ -185,6 +185,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const selectOutlet = useCallback(
     (outletId: string) => {
+      if (role) return; // A signed-in staff token is bound to its authorised outlet.
       setSelectedOutletId(outletId);
       providerFuelStorage().setItem(OUTLET_KEY, outletId);
       void refreshShift();
@@ -285,7 +286,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const toggleDuty = useCallback(async (onDuty: boolean) => {
     // Hosted availability reports errors in the shared header. Keep the prior state on failure.
-    if (providerHosted) await api.gasToggleDuty(onDuty);
+    await api.gasToggleDuty(onDuty);
     setAttendant((prev) => {
       if (!prev) return null;
       const updated = { ...prev, on_duty: onDuty };
@@ -293,15 +294,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return updated;
     });
 
-    if (providerHosted) return;
-    try {
-      await api.gasToggleDuty(onDuty);
-    } catch {}
   }, []);
 
   const outlet = useMemo(() => {
-    return outlets.find((o) => o.id === selectedOutletId) ?? outlets[0] ?? null;
-  }, [outlets, selectedOutletId]);
+    return outlets.find((o) => o.id === selectedOutletId) ?? (role ? null : outlets[0] ?? null);
+  }, [outlets, selectedOutletId, role]);
 
   // When manager is signed in, provide an effective attendant profile so they can pump fuel
   const effectiveAttendant: AttendantInfo | null = useMemo(() => {

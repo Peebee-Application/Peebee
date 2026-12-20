@@ -91,20 +91,7 @@ export default function PeebeeSchoolPublicPage() {
     setError(null);
     setNotice(null);
     try {
-      const token = getStoredToken();
-      // Uses Peebee's existing shared school-pass checkout endpoint (/v1/education/learn/plans/:id/subscribe).
-      const res = await fetch(`${API_BASE}/v1/education/learn/plans/${encodeURIComponent(plan.id)}/subscribe`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({}),
-      });
-      const body = (await res.json().catch(() => ({}))) as { ok?: boolean; expiresAt?: string; message?: string };
-      if (!res.ok) {
-        throw new Error(body.message || "Could not complete school pass checkout.");
-      }
+      const body = await api.learnSubscribe(plan.id, user.id);
       setNotice(
         `School pass activated! You now have full access to all published courses in ${data?.school.name ?? "this school"}${
           body.expiresAt ? ` until ${new Date(body.expiresAt).toLocaleDateString()}` : ""

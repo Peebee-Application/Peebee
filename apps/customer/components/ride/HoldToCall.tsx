@@ -1,7 +1,13 @@
 "use client";
 
+import { isPracticeMode } from "@peebee/shared";
+import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { Phone } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { emergencyCallTarget, requestEmergencyDial } from "../../lib/emergency-call";
+
+const subscribe = () => () => {};
+const inPractice = () => isCustomerUiPractice() || isPracticeMode();
 
 const HOLD_MS = 1200;
 
@@ -10,7 +16,11 @@ const HOLD_MS = 1200;
  * pocket tap or a slip of the thumb can't place an emergency call. Works with
  * touch, mouse and keyboard (hold Space/Enter). A short tap explains itself.
  */
-export function HoldToCall({ number, fill = false }: { number: string; /** Stretch to the width of a narrow card; the touch target stays full size. */ fill?: boolean }) {
+const openDialler = (number: string) => { window.location.href = `tel:${number}`; };
+
+export function HoldToCall({ number, fill = false, dial = openDialler }: { number: string; /** Injectable for QA; never invoke a device dialler in tests. */ dial?: (number: string) => void; /** Stretch to the width of a narrow card; the touch target stays full size. */ fill?: boolean }) {
+  const simulated = useSyncExternalStore(subscribe, inPractice, () => false);
+  const [completed, setCompleted] = useState(false);
   const [holding, setHolding] = useState(false);
   const [hint, setHint] = useState(false);
   const timer = useRef<number | null>(null);
@@ -21,18 +31,32 @@ export function HoldToCall({ number, fill = false }: { number: string; /** Stret
     if (timer.current != null) window.clearTimeout(timer.current);
     timer.current = null;
   };
-  useEffect(() => clear, []);
+  useEffect(() => {
+    const interrupt = () => { clear(); setHolding(false); };
+    window.addEventListener("blur", interrupt);
+    document.addEventListener("visibilitychange", interrupt);
+    return () => {
+      clear();
+      window.removeEventListener("blur", interrupt);
+      document.removeEventListener("visibilitychange", interrupt);
+    };
+  }, []);
 
   function start() {
-    if (timer.current != null) return;
+    if ((!inPractice() && !emergencyCallTarget(number, false)) || timer.current != null) return;
     started.current = Date.now();
     setHolding(true);
     setHint(false);
+    setCompleted(false);
     timer.current = window.setTimeout(() => {
       timer.current = null;
       setHolding(false);
-      if ("vibrate" in navigator) navigator.vibrate?.(30);
-      window.location.href = `tel:${number}`;
+      // Check again at completion: Practice may have started during the hold.
+      if (simulated || inPractice()) setCompleted(true);
+      else requestEmergencyDial(number, false, (target) => {
+        if ("vibrate" in navigator) navigator.vibrate?.(30);
+        dial(target.slice(4));
+      });
     }, HOLD_MS);
   }
   function cancel() {
@@ -42,12 +66,14 @@ export function HoldToCall({ number, fill = false }: { number: string; /** Stret
     if (Date.now() - started.current < HOLD_MS) setHint(true);
   }
 
+  if (!simulated && !emergencyCallTarget(number, false)) return <p className="max-w-48 text-xs font-semibold text-ink">The app could not load the emergency number. For an emergency, call your local emergency service directly.</p>;
+
   return (
     <div className={`flex flex-col gap-1 ${fill ? "items-stretch" : "items-end"}`}>
       <button
         type="button"
         aria-describedby={hintId}
-        onPointerDown={(e) => { e.preventDefault(); start(); }}
+        onPointerDown={(e) => { e.preventDefault(); if (e.button === 0) start(); }}
         onPointerUp={cancel}
         onPointerLeave={cancel}
         onPointerCancel={cancel}
@@ -59,11 +85,11 @@ export function HoldToCall({ number, fill = false }: { number: string; /** Stret
         style={{ ["--hold-ms" as string]: `${HOLD_MS}ms` }}
       >
         <Phone className="h-4 w-4 shrink-0" strokeWidth={2.4} aria-hidden />
-        <span className="whitespace-nowrap">Hold · call {number}</span>
+        <span className="whitespace-nowrap">{simulated ? "Practice · simulate call" : `Hold · call ${number}`}</span>
         <span aria-hidden className="ride-hold__bar" />
       </button>
-      <span id={hintId} role="status" className={`text-[11px] font-semibold ${hint ? "text-[rgb(var(--ride-red))]" : "sr-only"}`}>
-        {hint ? "Press and hold to call" : holding ? "Keep holding to call" : `Press and hold for about a second to call ${number}`}
+      <span id={hintId} role="status" className={`text-[11px] font-semibold ${hint || completed || simulated ? "text-[rgb(var(--ride-red))]" : "sr-only"}`}>
+        {completed ? "Simulated emergency call complete. No call was placed." : simulated ? (holding ? "Keep holding to simulate" : "Practice only. Hold to simulate; no call will be placed.") : hint ? "Press and hold to call" : holding ? "Keep holding to call" : `Press and hold for about a second to call ${number}`}
       </span>
     </div>
   );

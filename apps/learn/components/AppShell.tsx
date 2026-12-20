@@ -10,7 +10,7 @@ import { PracticeModeFrame } from "@peebee/shared/practice-ui";
 import { UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AvailabilityAdapter } from "@peebee/shared/provider-ui";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { ProviderZoneShell } from "@peebee/shared/provider-zone-shell";
@@ -41,37 +41,51 @@ function isFullBleedStagePath(pathname: string): boolean {
   return false;
 }
 
-type Availability = { online: boolean; acceptingEnrolment: boolean; schools: number; ready: boolean };
+type Availability = Awaited<ReturnType<typeof api.studioAvailability>>;
 
-/** Learn's adapter for the shared Online / Offline toggle: Online means the educator is available for chat and live lessons. */
-function useLearnAvailability(enabled: boolean): AvailabilityAdapter | null {
-  const [state, setState] = useState<Availability | null>(null);
-  const [failed, setFailed] = useState(false);
-  const load = useCallback(async () => {
-    try {
-      setState(await api.studioAvailability());
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
-  }, []);
+/** Online stops new chats/live starts for the chosen school; enrolment is independent. */
+function useLearnAvailability(userId: string | null) {
+  const [snapshot, setSnapshot] = useState<{ userId: string; availability: Availability | null } | null>(null);
   useEffect(() => {
-    if (!enabled) return;
-    void load();
-  }, [enabled, load]);
-  return useMemo<AvailabilityAdapter | null>(() => {
-    if (!enabled || (!state && !failed)) return null;
-    if (!state) return { online: null, setOnline: async () => { await load(); } };
+    if (!userId) return;
+    let generation = 0;
+    async function refresh() {
+      const current = ++generation;
+      try {
+        const availability = await api.studioAvailability();
+        if (current === generation) setSnapshot({ userId: userId!, availability });
+      } catch {
+        if (current === generation) setSnapshot({ userId: userId!, availability: null });
+      }
+    }
+    void refresh();
+    window.addEventListener("peebee-learn-availability", refresh);
+    return () => { generation++; window.removeEventListener("peebee-learn-availability", refresh); };
+  }, [userId]);
+  const matching = snapshot && snapshot.userId === userId ? snapshot : null;
+  const state = matching?.availability ?? null;
+  return useMemo<{ adapter: AvailabilityAdapter | null; note: string | null; multiple: boolean }>(() => {
+    if (!userId || !matching) return { adapter: null, note: null, multiple: false };
+    const count = state?.activeSchools ?? state?.schools ?? 0;
+    if (!state || !(state.availabilityReady ?? state.ready)) {
+      return { adapter: null, note: "School availability isn't available right now.", multiple: false };
+    }
+    if (count > 1) return { adapter: null, note: "Online and Offline are set per school.", multiple: true };
+    if (!count) return { adapter: null, note: null, multiple: false };
     return {
-      online: state.online,
-      setOnline: async (next) => {
-        await api.studioSetAvailability(next);
-        await load();
+      adapter: {
+        online: state.online,
+        setOnline: async (next) => {
+          const availability = await api.studioSetAvailability(next);
+          setSnapshot({ userId, availability });
+          window.dispatchEvent(new Event("peebee-learn-availability"));
+        },
+        offlineNote: "New live lessons can't be started. Existing lessons, recordings, and your Accepting enrolment setting are unchanged.",
       },
-      lockedReason: state.schools === 0 ? "Create a school to set whether you are available for chat and live lessons." : null,
-      offlineNote: "Learners see you as unavailable for chat, and live lessons can't be started. Pre-recorded courses keep selling and playing, and enrolment follows your Accepting enrolment switch.",
+      note: null,
+      multiple: false,
     };
-  }, [enabled, state, failed, load]);
+  }, [state, userId, matching]);
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -88,7 +102,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isStageFullscreen = isFullBleedStagePath(pathname);
   const hideChrome = isMeetingRoom || isStageFullscreen;
   const tabs = useLearnTabs();
-  const availability = useLearnAvailability(providerHosted && !!user && verified);
+  const { adapter: availability, note: availabilityNote, multiple: multipleSchools } = useLearnAvailability(providerHosted && user && verified ? user.id : null);
 
   // Signed out → sign in (except public marketplace, slug previews, and certificate verification).
   useEffect(() => {
@@ -163,6 +177,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     return (
       <ProviderZoneShell service="learn" context="Learn · Educator Studio" items={items} nav={!hideChrome} availability={availability}>
         <PracticeModeFrame onExit={handleExitPractice} label="Educator Sandbox" />
+        {availabilityNote && pathname !== "/business" && <p className="pv-info pv-info--note" role="status">
+          {availabilityNote} {multipleSchools && <Link href="/business" className="pv-link">Manage school availability</Link>}
+        </p>}
         <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate>
       </ProviderZoneShell>
     );

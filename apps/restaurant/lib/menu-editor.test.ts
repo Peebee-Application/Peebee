@@ -71,7 +71,7 @@ test("failed photo upload leaves dish unavailable; retry reuses acknowledged ID"
     },
     updateMenuItem: async (id, input) => {
       assert.equal(id, "dish-1");
-      actions.push(input.available ? "available" : "unavailable");
+      actions.push(input.available === undefined ? "details" : input.available ? "available" : "unavailable");
     },
     setMenuItemOptions: async (id) => {
       assert.equal(id, "dish-1");
@@ -101,7 +101,7 @@ test("failed photo upload leaves dish unavailable; retry reuses acknowledged ID"
   assert.equal(creates, 1);
   assert.equal(checkpoint.unavailable, false);
   assert.deepEqual(actions.slice(-4), [
-    "unavailable",
+    "details",
     "choices",
     "photo",
     "available",
@@ -133,6 +133,23 @@ test("editing can clear optional fields and keep a dish unavailable", async () =
     () => {},
   );
   assert.deepEqual(calls.at(-1), { available: false });
+  assert.ok(!("available" in calls[0]!), "an existing dish keeps its last availability while edits save");
   assert.equal((calls[0] as { description: null }).description, null);
   assert.equal((calls[0] as { prepTimeMinutes: null }).prepTimeMinutes, null);
+});
+
+test("an existing choice carries its server identity through edits", async () => {
+  const next = [{ ...options[0]!, id: "size-persisted", choices: [
+    { ...options[0]!.choices[0]!, id: "regular-persisted", priceDelta: "1500" },
+  ] }];
+  const client: Parameters<typeof saveDish>[0] = {
+    createMenuItem: async () => { throw new Error("not a new dish"); },
+    updateMenuItem: async () => {},
+    setMenuItemOptions: async (_id, input) => {
+      assert.equal(input[0]?.id, "size-persisted");
+      assert.deepEqual(input[0]?.choices, [{ id: "regular-persisted", name: "Regular", priceDelta: 1500 }]);
+    },
+    uploadMenuItemPhoto: async () => { throw new Error("no upload"); },
+  };
+  await saveDish(client, { id: "existing" }, dish, next, null, () => {});
 });

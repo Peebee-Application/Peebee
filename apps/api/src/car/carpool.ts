@@ -1,3 +1,4 @@
+import { carpoolDayBounds, kampalaCarpoolDate, type CarpoolSeatHold } from "@peebee/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
@@ -46,15 +47,15 @@ const demoCoordinatePart = (value: number) => {
 async function ensureDemoTrips(date: string | undefined, cutoffMinutes: number, near?: { lat: number; lng: number }): Promise<void> {
   const ready = (await db.execute({ sql: "SELECT 1 FROM vehicles WHERE id = 'demo-rideshare-car-1' LIMIT 1", args: [] })).rows.length > 0;
   if (!ready) return; // Migration 0088 can land after the code.
-  const today = new Date().toISOString().slice(0, 10);
-  const days = date ? [date] : [today, new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)];
+  const today = kampalaCarpoolDate();
+  const days = date ? [date] : [today, kampalaCarpoolDate(new Date(Date.now() + 86_400_000)), kampalaCarpoolDate(new Date(Date.now() + 2 * 86_400_000))];
   const existing = new Set((await db.execute({
     sql: "SELECT id FROM carpool_trips WHERE id LIKE 'demo-rideshare-%' AND depart_at >= ? AND depart_at < ?",
-    args: [`${days[0]} 00:00:00`, `${new Date(Date.parse(`${days[days.length - 1]}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)} 00:00:00`],
+    args: [toDbTime(carpoolDayBounds(days[0]!)!.start), toDbTime(carpoolDayBounds(days.at(-1)!)!.end)],
   })).rows.map((row) => String(row.id)));
   const statements = [];
   for (const day of days) {
-    const dayTime = Date.parse(`${day}T00:00:00Z`);
+    const dayTime = carpoolDayBounds(day)?.start.getTime() ?? NaN;
     if (!Number.isFinite(dayTime) || dayTime < Date.now() - 86_400_000 || dayTime > Date.now() + 14 * 86_400_000) continue;
     for (const route of DEMO_ROUTES) for (const hour of [6, 9, 13, 16]) {
       const departure = new Date(dayTime + hour * 3_600_000);
@@ -106,12 +107,14 @@ export async function releaseStaleSeats(): Promise<number> {
   // Unpaid and past the pay window: cancel the order (nothing was collected).
   const unpaid = await db.execute({
     sql: `SELECT cs.order_id FROM carpool_seats cs JOIN orders o ON o.id = cs.order_id
-          WHERE cs.status = 'booked' AND o.stage = 'Match' AND cs.created_at <= datetime('now', ?)
-            AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id)`,
+          JOIN carpool_trips t ON t.id = cs.trip_id
+          WHERE cs.status = 'booked' AND o.stage = 'Match'
+            AND (cs.created_at <= datetime('now', ?) OR t.depart_at <= datetime('now'))
+            AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.status IN ('pending','unknown','successful'))`,
     args: [`-${carpool.payWithinMinutes} minutes`],
   });
   for (const row of unpaid.rows as Row[]) {
-    const cancelled = await db.execute({ sql: "UPDATE orders SET stage = 'Cancelled', updated_at = datetime('now') WHERE id = ? AND stage = 'Match'", args: [String(row.order_id)] });
+    const cancelled = await db.execute({ sql: "UPDATE orders SET stage = 'Cancelled', updated_at = datetime('now') WHERE id = ? AND stage = 'Match' AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = orders.id AND p.status IN ('pending','unknown','successful'))", args: [String(row.order_id)] });
     if (cancelled.rowsAffected > 0) {
       await db.execute({
         sql: "INSERT INTO order_events (id, order_id, stage, note) VALUES (?, ?, 'Cancelled', 'Seat released: not paid in time')",
@@ -263,18 +266,19 @@ carpoolRoutes.get("/car/carpool/trips", async (c) => {
   const { carpool } = await getCarSettings();
   await releaseStaleSeats();
   const environment = await getPlatformEnvironment();
-  if (q.data.date && (!/^\d{4}-\d{2}-\d{2}$/.test(q.data.date) || !Number.isFinite(Date.parse(`${q.data.date}T00:00:00Z`)))) return c.json({ error: "invalid_date" }, 400);
+  const bounds = q.data.date ? carpoolDayBounds(q.data.date) : null;
+  if (q.data.date && !bounds) return c.json({ error: "invalid_date" }, 400);
   const nearbySearch = q.data.nearLat !== undefined && q.data.nearLng !== undefined;
   if (environment === "sandbox") await ensureDemoTrips(q.data.date, carpool.cutoffMinutes, nearbySearch ? { lat: q.data.nearLat!, lng: q.data.nearLng! } : undefined);
 
-  // A day (UTC) when asked, otherwise everything upcoming.
-  const from = q.data.date ? `${q.data.date} 00:00:00` : toDbTime(new Date(Date.now() + carpool.cutoffMinutes * 60000));
-  const to = q.data.date ? `${q.data.date} 23:59:59` : "9999-12-31 00:00:00";
+  // Half-open Uganda service day; label and query use the same timezone.
+  const from = bounds ? toDbTime(bounds.start) : toDbTime(new Date(Date.now() + carpool.cutoffMinutes * 60000));
+  const to = bounds ? toDbTime(bounds.end) : "9999-12-31 00:00:00";
   const rows = (await db.execute({
     sql: `SELECT t.*, u.name AS driver_name, v.make, v.model, v.colour, cat.name AS category_name
           FROM carpool_trips t JOIN users u ON u.id = t.driver_id JOIN vehicles v ON v.id = t.vehicle_id JOIN vehicle_categories cat ON cat.id = t.category_id
           WHERE t.status = 'open' AND t.seats_taken < t.seats_total AND t.environment = ?
-            AND t.depart_at >= datetime('now', ?) AND t.depart_at >= ? AND t.depart_at <= ?
+            AND t.depart_at >= datetime('now', ?) AND t.depart_at >= ? AND t.depart_at < ?
           ORDER BY t.depart_at ASC LIMIT 300`,
     args: [environment, `+${carpool.cutoffMinutes} minutes`, from, to],
   })).rows as Row[];
@@ -300,10 +304,40 @@ carpoolRoutes.get("/car/carpool/trips", async (c) => {
   return c.json({ trips, maxSeatsPerBooking: carpool.maxSeatsPerBooking });
 });
 
+carpoolRoutes.get("/car/carpool/my-seats", async (c) => {
+  const user = c.get("user");
+  const orderId = c.req.query("orderId");
+  const { carpool } = await getCarSettings();
+  await releaseStaleSeats();
+  const rows = (await db.execute({
+    sql: `SELECT cs.order_id, cs.trip_id, cs.seats, cs.amount, cs.created_at,
+                 o.stage, o.pickup_address, t.origin_label, t.dest_label, t.depart_at,
+                 EXISTS(SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.status IN ('pending','unknown')) AS payment_pending,
+                 EXISTS(SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.status = 'successful') AS payment_paid
+          FROM carpool_seats cs JOIN orders o ON o.id = cs.order_id JOIN carpool_trips t ON t.id = cs.trip_id
+          WHERE cs.passenger_id = ? AND o.customer_id = ? AND t.environment = ?
+            ${orderId ? "AND cs.order_id = ?" : "AND cs.status = 'booked' AND o.stage IN ('Match','Fund')"}
+          ORDER BY cs.created_at DESC LIMIT 12`,
+    args: [user.sub, user.sub, await getPlatformEnvironment(), ...(orderId ? [orderId] : [])],
+  })).rows as Row[];
+  const holds: CarpoolSeatHold[] = rows.map((row) => ({
+    orderId: String(row.order_id), tripId: String(row.trip_id), seats: Number(row.seats), amount: Number(row.amount),
+    seatPrice: Math.round(Number(row.amount) / Number(row.seats)),
+    originLabel: String(row.pickup_address || row.origin_label), destLabel: String(row.dest_label),
+    departAt: fromDb(String(row.depart_at)).toISOString(),
+    payBy: new Date(Math.min(fromDb(String(row.created_at)).getTime() + carpool.payWithinMinutes * 60_000,
+      fromDb(String(row.depart_at)).getTime())).toISOString(),
+    status: row.stage === "Cancelled" ? "cancelled" : Number(row.payment_paid) === 1 ? "paid"
+      : Number(row.payment_pending) === 1 || row.stage === "Fund" ? "payment_pending"
+      : row.stage === "Match" ? "awaiting_payment" : "paid",
+  }));
+  return c.json({ holds });
+});
+
 carpoolRoutes.post("/car/carpool/trips/:id/seats", async (c) => {
   const id = c.req.param("id") as string;
   const user = c.get("user");
-  const parsed = z.object({ seats: z.number().int().min(1).max(20) }).safeParse(await c.req.json().catch(() => ({})));
+  const parsed = z.object({ seats: z.number().int().min(1).max(20), nearLabel: z.string().trim().max(100).optional(), expectedSeatPrice: z.number().int().positive().optional() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
   const { seats } = parsed.data;
   const { carpool } = await getCarSettings();
@@ -313,6 +347,24 @@ carpoolRoutes.post("/car/carpool/trips/:id/seats", async (c) => {
   if (!trip) return c.json({ error: "not_found" }, 404);
   if (trip.environment !== await getPlatformEnvironment()) return c.json({ error: "not_available" }, 404);
   if (trip.driver_id === user.sub) return c.json({ error: "own_trip", message: "You can't book a seat on your own trip." }, 409);
+
+  await releaseStaleSeats();
+  const previous = (await db.execute({
+    sql: `SELECT o.*, cs.seats AS held_seats FROM carpool_seats cs JOIN orders o ON o.id = cs.order_id
+          WHERE cs.trip_id = ? AND cs.passenger_id = ? AND cs.status = 'booked' AND o.stage IN ('Match', 'Fund')
+          ORDER BY cs.created_at DESC LIMIT 1`,
+    args: [id, user.sub],
+  })).rows[0] as Row | undefined;
+  if (previous) {
+    if (Number(previous.held_seats) !== seats) return c.json({ error: "seats_already_held", message: "Resume or cancel your current seat hold before changing the number of seats." }, 409);
+    const { held_seats: _heldSeats, ...order } = previous;
+    return c.json({ order, repeated: true });
+  }
+  if (parsed.data.expectedSeatPrice != null && parsed.data.expectedSeatPrice !== Number(trip.seat_price)) {
+    return c.json({ error: "fare_changed", message: "The fare changed. Review the new price before booking." }, 409);
+  }
+  const originLabel = trip.environment === "sandbox" && id.startsWith("demo-rideshare-near-") && parsed.data.nearLabel
+    ? `Near ${parsed.data.nearLabel.replace(/[\u0000-\u001f]/g, " ")}` : String(trip.origin_label);
 
   // Race-safe: only one request can take the last seats, and only before the cut-off.
   const taken = await db.execute({
@@ -331,7 +383,7 @@ carpoolRoutes.post("/car/carpool/trips/:id/seats", async (c) => {
   try {
     await db.execute({
       sql: "INSERT INTO lists (id, customer_id, title, status, environment) VALUES (?, ?, ?, 'draft', ?)",
-      args: [listId, user.sub, `Carpool: ${String(trip.origin_label)} → ${String(trip.dest_label)}`, environment],
+      args: [listId, user.sub, `Carpool: ${originLabel} → ${String(trip.dest_label)}`, environment],
     });
     const response = await createOrderFromInput(
       c,
@@ -339,7 +391,7 @@ carpoolRoutes.post("/car/carpool/trips/:id/seats", async (c) => {
         listId,
         type: "parcel",
         isRide: true,
-        pickupAddress: String(trip.origin_label),
+        pickupAddress: originLabel,
         pickupLat: Number(trip.origin_lat),
         pickupLng: Number(trip.origin_lng),
         destinationAddress: String(trip.dest_label),

@@ -179,3 +179,43 @@ export const methods = [
   "Mastercard GBP",
   "Bank EFT",
 ] as const;
+
+/** The booking agreement uses Uganda wall-clock times, independent of the device timezone. */
+export function spaceBookingStart(local: string): number {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(local)) return NaN;
+  const start = Date.parse(local + ":00+03:00");
+  return Number.isFinite(start) && new Date(start + 10_800_000).toISOString().slice(0, 16) === local ? start : NaN;
+}
+
+export function addSpaceMonths(start: number, count: number): number {
+  const date = new Date(start + 10_800_000);
+  const day = date.getUTCDate();
+  date.setUTCMonth(date.getUTCMonth() + count, 1);
+  const last = new Date(date);
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  date.setUTCDate(Math.min(day, last.getUTCDate()));
+  return date.getTime() - 10_800_000;
+}
+
+type ReservationTerms = { kind: string; units: number; quantity: number; extra: number; projector?: string; refreshments?: string };
+
+export function spaceBookingTerms(cluster: Cluster, data: Values, input: ReservationTerms, start: number, config: SpacesConfig, fx: number) {
+  const home = cluster === "homes";
+  const office = cluster === "offices";
+  const viewing = input.kind === "viewing";
+  const unit = home ? "month" : data.unit;
+  const quantity = cluster === "storage" ? input.quantity : 1;
+  const hours = unit === "hour" ? 1 : unit === "half_day" ? config.halfDayHours : office ? config.dayHours : unit === "week" ? 168 : 24;
+  const extra = office ? input.extra : 0;
+  const end = viewing ? start + config.viewingMinutes * 60_000
+    : (unit === "month" ? addSpaceMonths(start, input.units) : start + input.units * hours * 3_600_000) + extra * 3_600_000;
+  const periodRate = fx * Number(data.rate) * quantity;
+  const base = viewing ? 0 : periodRate * (home ? 1 : input.units);
+  const deposit = home && !viewing ? fx * Number(data.deposit) : 0;
+  const projector = office && input.projector ? fx * Number(data.projector) : 0;
+  const refreshments = office && input.refreshments ? fx * Number(data.refreshments) : 0;
+  const extraHours = office ? fx * extra * Number(data.extra_hour ?? 0) : 0;
+  const subtotal = base + projector + refreshments + extraHours;
+  const fee = Math.round((subtotal * config.feeBps) / 10_000);
+  return { unit, quantity, extra, end, periodRate, base, deposit, projector, refreshments, extraHours, subtotal, fee, total: subtotal + deposit };
+}

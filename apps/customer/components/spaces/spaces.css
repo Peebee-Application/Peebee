@@ -443,3 +443,21 @@
   font-size: 13px;
   color: rgb(var(--color-ink));
 }
+
+.sp-listing-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 80px;
+  padding: 12px;
+  text-align: left;
+  font-weight: 700;
+  border-radius: 24px;
+  background: rgb(var(--surface-card));
+  border: 1px solid var(--border-faint);
+  box-shadow: var(--shadow-card);
+}
+
+.sp-listing-choice:disabled {
+  opacity: 0.55;
+}

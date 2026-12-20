@@ -18,6 +18,7 @@ import { PaymentProviderError, type GatewayChargeInput, type GatewayResult, type
 type Product = "collection" | "disbursement";
 
 export type MomoStatus = "PENDING" | "SUCCESSFUL" | "FAILED";
+type MomoStatusResponse = { status: MomoStatus; amount?: string | number; currency?: string };
 
 async function baseUrl(): Promise<string> {
   return process.env.MOMO_BASE_URL || "https://sandbox.momodeveloper.mtn.com";
@@ -178,7 +179,7 @@ async function requestToPay(input: GatewayChargeInput): Promise<void> {
   }
 }
 
-async function getRequestToPayStatus(referenceId: string): Promise<MomoStatus> {
+async function getRequestToPayStatus(referenceId: string): Promise<MomoStatusResponse> {
   const token = await getAccessToken("collection");
   const res = await fetch(`${await baseUrl()}/collection/v1_0/requesttopay/${await momoReference(referenceId)}`, {
     headers: {
@@ -190,8 +191,7 @@ async function getRequestToPayStatus(referenceId: string): Promise<MomoStatus> {
   if (!res.ok) {
     throw new MomoHttpError(`MoMo requestToPay status failed: ${res.status} ${safeProviderBody(await res.text())}`, res.status);
   }
-  const data = (await res.json()) as { status: MomoStatus };
-  return data.status;
+  return await res.json() as MomoStatusResponse;
 }
 
 /** Disbursements: Transfer — pays the rider out of escrow at Settle. */
@@ -222,7 +222,7 @@ async function transfer(input: GatewayChargeInput): Promise<void> {
   }
 }
 
-async function getTransferStatus(referenceId: string): Promise<MomoStatus> {
+async function getTransferStatus(referenceId: string): Promise<MomoStatusResponse> {
   const token = await getAccessToken("disbursement");
   const res = await fetch(`${await baseUrl()}/disbursement/v1_0/transfer/${await momoReference(referenceId)}`, {
     headers: {
@@ -234,8 +234,7 @@ async function getTransferStatus(referenceId: string): Promise<MomoStatus> {
   if (!res.ok) {
     throw new MomoHttpError(`MoMo transfer status failed: ${res.status} ${safeProviderBody(await res.text())}`, res.status);
   }
-  const data = (await res.json()) as { status: MomoStatus };
-  return data.status;
+  return await res.json() as MomoStatusResponse;
 }
 
 function mapStatus(status: MomoStatus): GatewayResult["status"] {
@@ -267,15 +266,21 @@ export const mtnAdapter: PaymentGatewayAdapter = {
     // knows the leg we ask only that one; otherwise try collections and fall back to
     // disbursements only when MTN says the reference is unknown there (404). Any other error
     // (network, auth, 5xx) is a real failure and is surfaced instead of being masked.
-    const check = async (leg: "collection" | "disbursement") =>
-      mapStatus(leg === "collection" ? await getRequestToPayStatus(transactionReference) : await getTransferStatus(transactionReference));
-    if (operationType === "disbursement") return { status: await check("disbursement"), transactionReference };
-    if (operationType === "collection" || operationType === "refund") return { status: await check("collection"), transactionReference };
+    const check = async (leg: "collection" | "disbursement"): Promise<GatewayResult> => {
+      const data = await (leg === "collection" ? getRequestToPayStatus(transactionReference) : getTransferStatus(transactionReference));
+      return { status: mapStatus(data.status), transactionReference, verification: {
+        reference: transactionReference,
+        amount: data.amount != null && /^\d+(?:\.\d+)?$/.test(String(data.amount)) ? Number(data.amount) : null,
+        currency: data.currency ?? null,
+      } };
+    };
+    if (operationType === "disbursement") return check("disbursement");
+    if (operationType === "collection" || operationType === "refund") return check("collection");
     try {
-      return { status: await check("collection"), transactionReference };
+      return await check("collection");
     } catch (err) {
       if (!(err instanceof MomoHttpError) || err.status !== 404) throw err;
-      return { status: await check("disbursement"), transactionReference };
+      return check("disbursement");
     }
   },
 };

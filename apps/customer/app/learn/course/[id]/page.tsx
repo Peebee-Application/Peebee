@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { homeFont } from "../../../../components/home/home-font";
 import { KIND_ICON, KIND_LABEL, metaLine } from "../../../../components/learn/kinds";
 import { api, errorMessage } from "../../../../lib/api";
+import { useAuth } from "../../../../lib/auth-context";
 import { useChatDrawer } from "../../../../lib/chat-drawer";
 
 const ugx = (n: number) => (n > 0 ? `UGX ${n.toLocaleString("en-UG")}` : "Free");
@@ -87,6 +88,7 @@ function LessonRow({ courseId, lesson }: { courseId: string; lesson: LearnerLess
 }
 
 export default function LearnCoursePage() {
+  const { user } = useAuth();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { openThread } = useChatDrawer();
@@ -207,7 +209,7 @@ export default function LearnCoursePage() {
     setNeedsFunds(false);
     try {
       if (kind === "bundle") await api.learnBuyBundle(targetId);
-      else await api.learnSubscribe(targetId);
+      else await api.learnSubscribe(targetId, user?.id);
       setLoaded(false);
       await load();
     } catch (err) {

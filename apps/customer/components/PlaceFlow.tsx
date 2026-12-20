@@ -200,6 +200,7 @@ export function PlaceFlow({
   onClose,
   onBack,
   labels,
+  emergencyNotice,
 }: {
   concept: PlaceConcept;
   initial?: { destinationQuery?: string; pickup?: Place | null; destination?: Place | null; passenger?: RidePassenger | null };
@@ -209,6 +210,8 @@ export function PlaceFlow({
   onBack?: () => void;
   /** Optional copy overrides — laundry uses "Pickup from?" / "Return to?" / "Use this place". */
   labels?: { destination?: string; confirm?: string; search?: string };
+  /** Only ambulance selection shows an emergency action above the location sheet. */
+  emergencyNotice?: React.ReactNode;
 }) {
   const t = useTranslate();
   const route = concept === "ride" || concept === "parcel";
@@ -468,6 +471,12 @@ export function PlaceFlow({
             {mapTitle}
           </span>
           <span className="h-11 w-11" aria-hidden />
+        </div>
+      )}
+
+      {emergencyNotice && view !== "search" && (
+        <div className="absolute inset-x-3 z-30 mx-auto max-w-lg top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]">
+          {emergencyNotice}
         </div>
       )}
 

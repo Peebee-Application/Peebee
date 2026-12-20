@@ -21,10 +21,11 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { api, errorMessage } from "../../../lib/api";
+import { useAuth } from "../../../lib/auth-context";
 import { JobChat } from "../../../components/JobChat";
 import { JobPhotos } from "../../../components/JobPhotos";
 import { ShareLocation } from "../../../components/ShareLocation";
-import { estimatedEarnings, parseDbTime, ugx, whenLabel } from "../../../lib/format";
+import { providerEarningsLabel, parseDbTime, ugx, whenLabel } from "../../../lib/format";
 import Link from "next/link";
 
 const INCLUDE_CHIPS = ["Call-out & diagnosis", "Genuine / quality parts", "Full test & safety check", "Site clean-up"];
@@ -38,6 +39,7 @@ const PARTS_POLICY_COPY: Record<string, string> = {
 };
 
 export default function JobPage() {
+  const { provider } = useAuth();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [job, setJob] = useState<WorkJob | null>(null);
@@ -150,7 +152,7 @@ export default function JobPage() {
   }
 
   const showComposer =
-    owner && ((job.status === "open" && job.matchingMode === "customer_picks" && job.pricingMode === "quote") || (job.status === "assigned" && job.pricingMode === "quote"));
+    owner && ((provider?.online && job.status === "open" && job.matchingMode === "customer_picks" && job.pricingMode === "quote") || (job.status === "assigned" && job.pricingMode === "quote"));
   const showFinish = job.status === "in_progress" && !laundry;
   const finishCodeNeeded = job.service.type === "fix" && flags?.fixFinishCodeRequired !== false;
   const offerDisabled = busy || !quoteNum || (job.service.type === "fix" && !!flags?.fixMinQuoteUgx && quoteNum < flags.fixMinQuoteUgx) || !!job.quotesFull;
@@ -239,7 +241,7 @@ export default function JobPage() {
         {job.details && !fix && <p><b>Details: </b>{job.details}</p>}
         {job.pricingMode === "quote" && job.priceUgx === 0
           ? <p><b>Call-out fee: </b>{ugx(job.calloutFeeUgx)}</p>
-          : <p><b>You earn: </b>{ugx(estimatedEarnings(job))} <span>({ugx(job.priceUgx)} less {job.commissionPercent}%{(job.urgentBonusUgx ?? 0) > 0 ? ` + ${ugx(job.urgentBonusUgx ?? 0)} bonus` : ""})</span></p>}
+          : <p>{providerEarningsLabel(job)}</p>}
         {job.workerName && <p><b>Assigned to: </b>{job.workerName}</p>}
         {job.customer && (
           <p className="flex flex-wrap items-center gap-1.5">

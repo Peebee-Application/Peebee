@@ -102,7 +102,7 @@ fs.cpSync(path.join(here, "native"), path.join(stage, "native"), { recursive: tr
 const status = spawnSync(process.execPath, [require.resolve("next/dist/bin/next"), "build", "--webpack"], {
   cwd: stage,
   stdio: "inherit",
-  env: { ...process.env, NEXT_PUBLIC_API_URL: apiUrl },
+  env: { ...process.env, NEXT_PUBLIC_API_URL: apiUrl, NEXT_PUBLIC_PEEBEE_NATIVE_BUNDLE: "1" },
 }).status;
 if (status !== 0) process.exit(status ?? 1);
 fs.renameSync(path.join(stage, "www"), www);

@@ -199,6 +199,7 @@ export default function CarFleetPage() {
             <li key={r.id} className="home-card space-y-2">
               <p className="text-sm font-semibold text-ink">{r.plate} <span className="font-normal text-ink-500">· {r.status}</span></p>
               <p className="text-xs text-ink-500">Owner {r.owner_name} · renter {r.renter_name} · rent {ugx(r.rent_amount)} · deposit {ugx(r.deposit_amount)}</p>
+              {r.settlement_pending && <p className="text-xs font-semibold text-ink">Settlement pending. Reconcile ledger and wallet entries before crediting again. Reference: {r.id}</p>}
               {r.status === "disputed" && (
                 <div className="space-y-2 border-t border-[var(--border-faint)] pt-2">
                   <p className="text-xs text-ink">Owner claims {ugx(r.damage_claim)} for damage. How much of the deposit does the owner keep?</p>

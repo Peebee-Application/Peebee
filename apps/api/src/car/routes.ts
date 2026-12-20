@@ -6,9 +6,10 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { CAR_MODEL_CATALOG } from "@peebee/shared";
 import { requireAuth } from "../auth/middleware.js";
-import { db } from "../db/client.js";
+import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { haversineKm } from "../lib/geo.js";
 import { newId } from "../lib/ids.js";
+import { hashKey } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { resolveCarMatchingMode } from "./matching-choice.js";
 import { getCarSettings, getMatchingSettings, getPlatformEnvironment, getWalletAccountSettings, isServiceEnabled } from "../lib/settings.js";
@@ -19,9 +20,8 @@ import { isInLine } from "../taxipress/queue.js";
 import { computeBidding, loadBiddingContext, validateBid } from "../orders/bidding.js";
 import { currentVisibilityRadiusKm, orderMatchPoint } from "../orders/matching.js";
 import { createOrderFromInput } from "../orders/routes.js";
-import { checkPaymentStatus, initiateDisbursement, UnsupportedNetworkError } from "../payments/service.js";
-import { creditWallet, debitWallet } from "../wallet/service.js";
-import { ensureProviderWorkWallet, providerWorkWalletBalance, creditProviderWorkWallet, debitProviderWorkWallet } from "../wallet/provider-work-wallet.js";
+import { checkPaymentStatus, prepareWalletDispatch, UnsupportedNetworkError } from "../payments/service.js";
+import { ensureProviderWorkWallet, providerWorkWalletBalance, providerWalletCreditStatements, providerWalletDebitStatements } from "../wallet/provider-work-wallet.js";
 import { passengerSchema } from "../passengers/routes.js";
 import { ensureSandboxCarDrivers } from "./sandbox-demo.js";
 import { categoryFare, endAssignment, MAX_HIRE_HOURS, nearbyCategoryDrivers, quoteFare } from "./service.js";
@@ -296,7 +296,7 @@ carRoutes.post("/car/driver/online", async (c) => {
       args: parsed.data.vehicleId ? [user.sub, parsed.data.vehicleId] : [user.sub],
     });
     vehicleId = (assigned.rows[0]?.id as string | undefined) ?? null;
-    if (!vehicleId) return c.json({ error: "no_vehicle", message: "No approved vehicle has been assigned to you yet." }, 409);
+    if (!vehicleId) return c.json({ error: "no_vehicle", message: parsed.data.vehicleId ? "That car is no longer available to drive. Review your assignments in Driving and choose again." : "No approved vehicle has been assigned to you yet." }, 409);
   }
   await db.execute({
     sql: `INSERT INTO car_driver_state (driver_id, vehicle_id, online, lat, lng) VALUES (?, ?, ?, ?, ?)
@@ -348,8 +348,11 @@ carRoutes.get("/car/driver/jobs", async (c) => {
   const sizesReady = await hasColumn("car_bookings", "vehicle_size");
   const notesReady = await hasColumn("car_bookings", "trip_note");
   const jobKindSql = await effectiveKindSql("cc");
+  // The pool shows the job but not patient notes. The assigned crew can
+  // read the note from its own active ride after accepting.
+  const jobNotes = notesReady ? `CASE WHEN (SELECT ${jobKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) = 'ambulance' THEN NULL ELSE b.trip_note END AS trip_note, b.hire_hours` : "NULL AS trip_note, NULL AS hire_hours";
   const res = await db.execute({
-    sql: `SELECT o.*, b.category_id, (SELECT ${jobKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, ${notesReady ? "b.trip_note, b.hire_hours" : "NULL AS trip_note, NULL AS hire_hours"}, ${tiersReady ? "b.service_tier" : "NULL AS service_tier"}, ${sizesReady ? "b.vehicle_size" : "'normal' AS vehicle_size"}, ${scheduledSelect} AS scheduled_for, cu.name AS customer_name FROM car_bookings b
+    sql: `SELECT o.*, b.category_id, (SELECT ${jobKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, ${jobNotes}, ${tiersReady ? "b.service_tier" : "NULL AS service_tier"}, ${sizesReady ? "b.vehicle_size" : "'normal' AS vehicle_size"}, ${scheduledSelect} AS scheduled_for, cu.name AS customer_name FROM car_bookings b
           JOIN orders o ON o.id = b.order_id JOIN users cu ON cu.id = o.customer_id
           WHERE ${tiersReady ? "(b.category_id = ? OR b.service_tier IS NOT NULL)" : "b.category_id = ?"} AND b.status = 'requested' AND o.rider_id IS NULL AND o.stage IN ('Create', 'Match')
           AND o.environment = ? ${openSql}
@@ -508,7 +511,7 @@ const oneService = (t: { categoryId?: string; serviceTier?: CarServiceTier }) =>
 const tripSchema = tripFields.refine(oneService, { message: "Choose one car service." });
 
 /** Booking-only: who rides, when it isn't the booker. */
-const bookingSchema = tripFields.extend({ scheduledFor: z.string().max(40).optional(), passenger: passengerSchema.optional() }).refine(oneService, { message: "Choose one car service." });
+const bookingSchema = tripFields.extend({ scheduledFor: z.string().max(40).optional(), passenger: passengerSchema.optional(), cargoExpectedFare: z.number().int().positive().optional(), cargoRequestId: z.string().uuid().optional(), vipRequestId: z.string().uuid().optional(), vipExpectedFare: z.number().int().positive().optional(), ambulanceRequestId: z.string().uuid().optional() }).refine(oneService, { message: "Choose one car service." });
 
 async function activeCategory(id: string): Promise<Row | undefined> {
   return (await db.execute({ sql: "SELECT * FROM vehicle_categories WHERE id = ? AND active = 1", args: [id] })).rows[0] as Row | undefined;
@@ -550,10 +553,32 @@ carRoutes.post("/car/bookings", async (c) => {
   const category = isTier
     ? (await db.execute({ sql: `SELECT * FROM vehicle_categories cat WHERE cat.active = 1 AND cat.kind = 'passenger'${await standardCategoryOnly("cat")} AND ${vehicleSize === "large" ? "cat.seats >= 5" : "cat.seats < 5"} ORDER BY cat.sort ASC LIMIT 1`, args: [] })).rows[0] as Row | undefined
     : await activeCategory(parsed.data.categoryId!);
-  if (!category) return c.json({ error: "invalid_category" }, 400);
+  if (!category) return c.json({ error: "invalid_category", message: "This vehicle is no longer available. Choose another option." }, 400);
+  if (parsed.data.cargoRequestId && category.kind !== "cargo") return c.json({ error: "invalid_category", message: "Choose an available Move vehicle." }, 400);
   if (category.kind === "cargo" && !(await isServiceEnabled("cargo"))) return servicePaused(c, "cargo");
   if (category.service_group === "luxury" && !(await isModuleLive("ride.luxury"))) return c.json({ error: "service_paused", service: "ride", message: "Luxury cars are paused right now. Please try again later." }, 403);
   if (category.service_group === "ambulance" && !(await isModuleLive("ride.ambulance"))) return c.json({ error: "service_paused", service: "ride", message: "Ambulance booking is paused right now. If this is an emergency, call the emergency number." }, 403);
+
+  const isCargo = category.kind === "cargo";
+  const isVip = category.service_group === "luxury";
+  const isAmbulance = category.service_group === "ambulance";
+  if (parsed.data.vipRequestId && !isVip) return c.json({ error: "invalid_category", message: "Choose an available VIP car." }, 400);
+  if (parsed.data.ambulanceRequestId && !isAmbulance) return c.json({ error: "invalid_category", message: "Choose an ambulance option for this request." }, 400);
+  const environment = await getPlatformEnvironment();
+  // The retry uses the same customer and environment, and the same itinerary.
+  const specialKind = isVip && parsed.data.vipRequestId ? "vip" : isAmbulance && parsed.data.ambulanceRequestId ? "ambulance" : null;
+  const specialList = specialKind
+    ? `list_${specialKind}_${Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([
+        user.sub, environment, specialKind === "vip" ? { ...parsed.data, vipExpectedFare: undefined } : parsed.data,
+      ])))), (byte) => byte.toString(16).padStart(2, "0")).join("")}`
+    : null;
+  if (specialList) {
+    const prior = (await db.execute({
+      sql: "SELECT o.* FROM orders o JOIN car_bookings b ON b.order_id = o.id WHERE o.list_id = ? AND o.customer_id = ? AND o.environment = ? LIMIT 1",
+      args: [specialList, user.sub, environment],
+    })).rows[0];
+    if (prior) return c.json({ order: prior }, 200);
+  }
 
   // "Later": a pickup time inside the admin's window. "Now": needs book-now switched on.
   let scheduledAt: string | null = null;
@@ -567,7 +592,7 @@ carRoutes.post("/car/bookings", async (c) => {
   }
   const emergencyNumber = settings.emergencyNumber ?? "999";
   // An ambulance is for now: an emergency can't wait for a booked time.
-  if (category.service_group === "ambulance" && parsed.data.scheduledFor) return c.json({ error: "emergency_now_only", message: "An ambulance is dispatched straight away. It can't be booked for later." }, 400);
+  if (category.service_group === "ambulance" && parsed.data.scheduledFor) return c.json({ error: "emergency_now_only", message: "Ambulance transport can only be requested for now." }, 400);
   if (parsed.data.hireHours) {
     if (category.service_group !== "luxury" || !(Number(category.rate_per_hour) > 0)) return c.json({ error: "hire_not_offered", message: "Hiring by the hour isn't offered for this car." }, 400);
   }
@@ -579,6 +604,12 @@ carRoutes.post("/car/bookings", async (c) => {
     ? tierFare(distanceKm, parsed.data.serviceTier!, settings.servicePricing!, vehicleSize, { pickup: { lat: t.pickupLat, lng: t.pickupLng }, dropoff: { lat: t.destinationLat, lng: t.destinationLng }, demandRatio, scheduled: !!scheduledAt })
     : categoryFare(category, distanceKm, parsed.data.hireHours);
   if (fare <= 0) return c.json({ error: "no_price", message: "This car type has no price set yet." }, 409);
+  if (category.kind === "cargo" && t.cargoExpectedFare != null && t.cargoExpectedFare !== fare) {
+    return c.json({ error: "cargo_fare_changed", fare, message: "The fare changed. Review the updated price before continuing." }, 409);
+  }
+  if (isVip && t.vipExpectedFare != null && t.vipExpectedFare !== fare) {
+    return c.json({ error: "vip_fare_changed", fare, message: "The VIP fare changed. Review the updated price before continuing." }, 409);
+  }
   await ensureSandboxCarDrivers(t.pickupLat, t.pickupLng);
   // Luxury and ambulance cars are few: say so up front instead of leaving the customer waiting for nobody.
   if ((category.service_group === "luxury" || category.service_group === "ambulance") && !parsed.data.scheduledFor) {
@@ -596,16 +627,18 @@ carRoutes.post("/car/bookings", async (c) => {
     if (counts[vehicleSize][parsed.data.serviceTier as "convenient" | "comfort"] === 0 && parsed.data.serviceTier !== "xl") return c.json({ error: "no_nearby_car", message: "No car in this service is nearby. Choose an available service." }, 409);
   }
 
-  const environment = await getPlatformEnvironment();
-  const listId = newId("list");
-  const isCargo = category.kind === "cargo";
+  const cargoKey = isCargo && t.cargoRequestId ? `move:${t.cargoRequestId}` : null;
+  const cargoListDigest = cargoKey
+    ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${user.sub}:${environment}:${cargoKey}`))), (n) => n.toString(16).padStart(2, "0")).join("")
+    : null;
+  const listId = cargoListDigest ? `list_${cargoListDigest}` : specialList ?? newId("list");
   const listTitle = isCargo
-    ? `${String(category.name)}${t.cargoDescription ? ` · ${t.cargoDescription}` : ""}`
+    ? String(category.name)
     : category.service_group === "ambulance"
-      ? `Ambulance request${t.note ? ` · ${t.note}` : ""}`
+      ? "Ambulance request"
       : `${isTier ? `${parsed.data.serviceTier![0].toUpperCase()}${parsed.data.serviceTier!.slice(1)}` : String(category.name)} ride`;
   await db.execute({
-    sql: "INSERT INTO lists (id, customer_id, title, status, environment) VALUES (?, ?, ?, 'draft', ?)",
+    sql: "INSERT INTO lists (id, customer_id, title, status, environment) VALUES (?, ?, ?, 'draft', ?) ON CONFLICT(id) DO NOTHING",
     args: [listId, user.sub, listTitle, environment],
   });
 
@@ -641,6 +674,7 @@ carRoutes.post("/car/bookings", async (c) => {
       // An ambulance goes to the nearest free one at once; otherwise the customer's own choice in their account decides.
       matchingMode: rideMatchingMode,
       allowConcurrent: Boolean(scheduledAt),
+      ...(cargoKey ? { request: { key: `${environment}:${cargoKey}`, extra: [String(category.id), t.scheduledFor ?? null, t.cargoDescription ?? null] } } : {}),
       // The customer's pick window starts when the ride opens to drivers, not at booking.
       matchingDeadlineAt:
         scheduledAt && rideMatchingMode === "customer_selects"
@@ -648,20 +682,29 @@ carRoutes.post("/car/bookings", async (c) => {
           : undefined,
     },
   );
-  if (response.status >= 400) return response;
+  if (response.status >= 400 && (!specialList || response.status !== 409)) return response;
+  const body = (await response.clone().json()) as { order: Row; error?: string };
+  if (response.status >= 400) {
+    if (body.error !== "active_order") return response;
+    const sameOrder = (await db.execute({
+      sql: "SELECT * FROM orders WHERE list_id = ? AND customer_id = ? AND environment = ? ORDER BY created_at DESC LIMIT 1",
+      args: [listId, user.sub, environment],
+    })).rows[0];
+    if (!sameOrder) return response;
+    body.order = sameOrder;
+  }
 
-  const body = (await response.clone().json()) as { order: Row };
-  const noteColumns = (await hasColumn("car_bookings", "trip_note")) && (await hasColumn("car_bookings", "hire_hours"));
+  const noteReady = await hasColumn("car_bookings", "trip_note");
+  const hoursReady = await hasColumn("car_bookings", "hire_hours");
+  const withSchedule = scheduledAt != null;
+  const tripNote = (isCargo ? t.cargoDescription : t.note) ?? null;
   await db.execute({
-    sql: `INSERT INTO car_bookings (id, order_id, customer_id, category_id, environment${isTier ? ", service_tier, vehicle_size" : ""}) VALUES (?, ?, ?, ?, ?${isTier ? ", ?, ?" : ""})`,
-    args: [newId("cbk"), String(body.order.id), user.sub, String(category.id), environment, ...(isTier ? [parsed.data.serviceTier!, vehicleSize] : [])],
+    sql: `INSERT INTO car_bookings (id, order_id, customer_id, category_id, environment${isTier ? ", service_tier, vehicle_size" : ""}${withSchedule ? ", scheduled_for" : ""}${noteReady ? ", trip_note" : ""}${hoursReady ? ", hire_hours" : ""})
+          VALUES (?, ?, ?, ?, ?${isTier ? ", ?, ?" : ""}${withSchedule ? ", ?" : ""}${noteReady ? ", ?" : ""}${hoursReady ? ", ?" : ""}) ON CONFLICT(order_id) DO NOTHING`,
+    args: [newId("cbk"), String(body.order.id), user.sub, String(category.id), environment, ...(isTier ? [parsed.data.serviceTier!, vehicleSize] : []),
+      ...(withSchedule ? [scheduledAt] : []), ...(noteReady ? [tripNote] : []), ...(hoursReady ? [t.hireHours ?? null] : [])],
   });
-  if (scheduledAt) {
-    await db.execute({ sql: "UPDATE car_bookings SET scheduled_for = ? WHERE order_id = ?", args: [scheduledAt, String(body.order.id)] });
-  }
-  if (noteColumns && (t.note || t.hireHours)) {
-    await db.execute({ sql: "UPDATE car_bookings SET trip_note = ?, hire_hours = ? WHERE order_id = ?", args: [t.note ?? null, t.hireHours ?? null, String(body.order.id)] });
-  }
+  if (specialList || isAmbulance) return c.json({ order: body.order }, response.status >= 400 ? 200 : 201);
   return response;
 });
 
@@ -690,30 +733,40 @@ async function withdrawable(userId: string, environment: string): Promise<{ bala
   const rentalEarned = (await hasTable("rentals"))
     ? Number(((await db.execute({ sql: "SELECT COALESCE(SUM(owner_amount), 0) AS total FROM rentals WHERE owner_id = ? AND status = 'completed' AND environment = ?", args: [userId, environment] })).rows[0] as Row)?.total ?? 0)
     : 0;
-  const withdrawn = Number(
+  const withdrawn = (await hasTable("car_withdrawals")) ? Number(
     ((await db.execute({
       sql: "SELECT COALESCE(SUM(amount), 0) AS total FROM car_withdrawals WHERE user_id = ? AND environment = ? AND status IN ('pending', 'successful')",
       args: [userId, environment],
     })).rows[0] as Row)?.total ?? 0,
-  );
+  ) : 0;
   return { balance, earned: earned + rentalEarned, withdrawn, available: Math.max(0, Math.min(balance, earned + rentalEarned - withdrawn)) };
+}
+
+async function carCashoutReady(): Promise<boolean> {
+  return (await hasTable("car_withdrawals")) && (await hasColumn("car_withdrawals", "wallet_source"))
+    && (await hasTable("provider_wallets")) && (await hasTable("provider_wallet_ledger"));
+}
+
+function isCarWalletRace(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("abort_atomic_write") || message.includes("bad JSON path");
 }
 
 carRoutes.get("/car/wallet", async (c) => {
   const user = c.get("user");
-  const [settings, environment, ready, walletSettings, personalWalletActive, transferSchemaReady, personalWalletActivationAvailable] = await Promise.all([
+  const [settings, environment, historyReady, walletSettings, personalWalletActive, transferSchemaReady, personalWalletActivationAvailable, cashoutReady] = await Promise.all([
     getCarSettings(), getPlatformEnvironment(), hasTable("car_withdrawals"), getWalletAccountSettings(),
-    personalWalletIsActive(user.sub), hasTable("provider_wallet_transfers"), hasTable("personal_wallets"),
+    personalWalletIsActive(user.sub), hasTable("provider_wallet_transfers"), hasTable("personal_wallets"), carCashoutReady(),
   ]);
   const figures = await withdrawable(user.sub, environment);
-  const history = ready
-    ? (await db.execute({ sql: "SELECT id, amount, status, msisdn, created_at FROM car_withdrawals WHERE user_id = ? AND environment = ? ORDER BY created_at DESC LIMIT 20", args: [user.sub, environment] })).rows
+  const history = historyReady
+    ? (await db.execute({ sql: "SELECT id, amount, status, msisdn, created_at FROM car_withdrawals WHERE user_id = ? AND environment = ? ORDER BY (status = 'pending') DESC, created_at DESC LIMIT 20", args: [user.sub, environment] })).rows
     : [];
   return c.json({
     walletType: "car_work",
     balance: figures.balance,
-    withdrawable: ready ? figures.available : 0,
-    withdrawalsEnabled: settings.withdrawalsEnabled && ready,
+    withdrawable: cashoutReady ? figures.available : 0,
+    withdrawalsEnabled: settings.withdrawalsEnabled && cashoutReady,
     personalWalletActive,
     personalWalletActivationAvailable,
     providerWalletTransfersEnabled: walletSettings.providerTransfersEnabled && transferSchemaReady,
@@ -722,21 +775,27 @@ carRoutes.get("/car/wallet", async (c) => {
   });
 });
 
-const withdrawSchema = z.object({ amount: z.number().int().positive(), mobileNumberId: z.string().optional() });
+const withdrawSchema = z.object({ amount: z.number().int().positive(), mobileNumberId: z.string().optional(), idempotencyKey: z.string().uuid().optional() });
 
 carRoutes.post("/car/wallet/withdraw", async (c) => {
   const user = c.get("user");
   const parsed = withdrawSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const environment = await getPlatformEnvironment();
+  if (!(await carCashoutReady())) return c.json({ error: "withdrawals_unavailable", message: "Cash-out isn't ready yet." }, 503);
+  const withdrawalId = parsed.data.idempotencyKey
+    ? `cwd_${await hashKey(JSON.stringify([user.sub, environment, parsed.data.idempotencyKey]))}`
+    : newId("cwd");
+  const read = () => db.execute({ sql: "SELECT id, amount, status FROM car_withdrawals WHERE id=? AND user_id=? AND environment=?", args: [withdrawalId, user.sub, environment] }).then((r) => r.rows[0] as Row | undefined);
+  const prior = await read();
+  if (prior) return c.json({ withdrawalId, amount: Number(prior.amount), status: String(prior.status) }, 201);
   const settings = await getCarSettings();
   if (!settings.withdrawalsEnabled) return c.json({ error: "withdrawals_off", message: "Cash-out isn't open yet." }, 403);
-  if (!(await hasTable("car_withdrawals"))) return c.json({ error: "withdrawals_unavailable", message: "Cash-out isn't ready yet." }, 503);
 
   const { amount } = parsed.data;
   if (amount < settings.withdrawalMinAmount) {
     return c.json({ error: "below_minimum", message: `The smallest withdrawal is UGX ${settings.withdrawalMinAmount.toLocaleString("en-UG")}.` }, 400);
   }
-  const environment = await getPlatformEnvironment();
   const figures = await withdrawable(user.sub, environment);
   if (amount > figures.available) {
     return c.json({ error: "amount_too_high", message: `You can withdraw up to UGX ${figures.available.toLocaleString("en-UG")} of your ride earnings.` }, 409);
@@ -755,64 +814,110 @@ carRoutes.post("/car/wallet/withdraw", async (c) => {
   const numberBlocked = await withdrawalNumberBlocked(user.sub, msisdn);
   if (numberBlocked) return c.json(numberBlocked, 409);
 
-  // Debit first (atomic: refuses if the balance dropped meanwhile), then pay out, and give the money back if the payout can't start.
-  const withdrawalId = newId("cwd");
-  const providerWalletReady = await hasTable("provider_wallets");
-  const debited = await debitProviderWorkWallet({
+  let dispatch: Awaited<ReturnType<typeof prepareWalletDispatch>>;
+  try {
+    dispatch = await prepareWalletDispatch("disbursement", { referenceId: withdrawalId, msisdn, amount, forceMock: environment === "sandbox" }, "Peebee Car earnings withdrawal");
+  } catch (err) {
+    // Preparation only resolves the adapter and reference; no request or debit has occurred.
+    if (err instanceof UnsupportedNetworkError) return c.json({ error: "unsupported_network", message: err.message }, 400);
+    return c.json({ error: "withdrawal_request_failed", message: "Cash-out isn't available just now. No money was taken." }, 502);
+  }
+
+  const debit = await providerWalletDebitStatements({
     providerType: "car", providerId: user.sub, amount, environment, kind: "withdrawal",
     referenceType: "car_withdrawal", referenceId: withdrawalId, idempotencyKey: `car-withdrawal:${withdrawalId}`,
-    legacyUserId: user.sub, actorId: user.sub, note: "Withdrawal to mobile money",
+    actorId: user.sub, note: "Withdrawal to mobile money",
   });
-  if (debited === null) return c.json({ error: "balance_changed", message: "Your balance just changed — reopen and try again." }, 409);
-
-  let initiated;
+  if (!debit) return c.json({ error: "withdrawals_unavailable", message: "Cash-out isn't ready yet." }, 503);
   try {
-    initiated = await initiateDisbursement({ referenceId: withdrawalId, msisdn, amount, forceMock: environment === "sandbox" });
-  } catch (err) {
-    if (providerWalletReady) {
-      await creditProviderWorkWallet({ providerType: "car", providerId: user.sub, amount, environment, kind: "withdrawal_return", referenceType: "car_withdrawal", referenceId: withdrawalId, idempotencyKey: `car-withdrawal-return:${withdrawalId}`, actorId: user.sub, note: "Withdrawal could not start — returned" });
-    } else {
-      await creditWallet(user.sub, amount, { type: "adjustment", environment, actorId: user.sub, note: "Withdrawal could not start — returned" });
-    }
-    if (err instanceof UnsupportedNetworkError) return c.json({ error: "unsupported_network", message: err.message }, 400);
-    console.error("Car withdrawal request failed:", err);
-    return c.json({ error: "withdrawal_request_failed", message: "Couldn't reach mobile money. Please try again." }, 502);
+    await executeBatch([
+      {
+        sql: `INSERT INTO car_withdrawals (id,user_id,amount,provider,provider_ref,msisdn,network,status,environment,wallet_source)
+              SELECT ?, ?, ?, ?, ?, ?, ?, 'pending', ?, 'provider_work'
+              WHERE NOT EXISTS (SELECT 1 FROM car_withdrawals WHERE user_id=? AND environment=? AND status='pending')`,
+        args: [withdrawalId, user.sub, amount, dispatch.provider, dispatch.providerRef, msisdn, dispatch.network, environment, user.sub, environment],
+      },
+      requireChangedRow,
+      ...debit,
+    ]);
+  } catch (error) {
+    const existing = await read();
+    if (existing) return c.json({ withdrawalId, amount: Number(existing.amount), status: String(existing.status) }, 201);
+    if (!isCarWalletRace(error)) throw error;
+    const pending = await db.execute({ sql: "SELECT id FROM car_withdrawals WHERE user_id=? AND environment=? AND status='pending' LIMIT 1", args: [user.sub, environment] });
+    return pending.rows.length
+      ? c.json({ error: "withdrawal_pending", message: "Your earlier withdrawal is still being confirmed. Check its status before starting another." }, 409)
+      : c.json({ error: "balance_changed", message: "Your balance just changed — reopen and try again." }, 409);
   }
-  const hasWalletSource = await hasColumn("car_withdrawals", "wallet_source");
-  await db.execute({
-    sql: `INSERT INTO car_withdrawals (id, user_id, amount, provider, provider_ref, msisdn, network, status, environment${hasWalletSource ? ", wallet_source" : ""})
-          VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?${hasWalletSource ? ", ?" : ""})`,
-    args: [withdrawalId, user.sub, amount, initiated.provider, initiated.providerRef, msisdn, initiated.network, environment,
-      ...(hasWalletSource ? [providerWalletReady ? "provider_work" : "legacy_personal"] : [])],
-  });
+
+  try {
+    const initiated = await dispatch.start();
+    await db.execute({
+      sql: "UPDATE car_withdrawals SET provider_ref=?, updated_at=datetime('now') WHERE id=? AND status='pending'",
+      args: [initiated.providerRef, withdrawalId],
+    });
+  } catch {
+    // Acceptance is uncertain. Keep the original receipt/funds under reconciliation;
+    // automatically refunding or sending again could pay twice.
+    console.warn("Car payout awaiting confirmation", { withdrawalId, provider: dispatch.provider });
+  }
   return c.json({ withdrawalId, amount, status: "pending" }, 201);
 });
 
-/** Polled by the app until the payout settles; a failed payout returns the money to the wallet. */
+/** Commit a confirmed failure and its exact wallet return together. */
+async function settleCarWithdrawal(row: Row, status: "successful" | "failed"): Promise<void> {
+  const id = String(row.id);
+  const userId = String(row.user_id);
+  const environment = row.environment === "sandbox" ? "sandbox" : "live";
+  const amount = Number(row.amount);
+  const note = "Withdrawal failed — returned";
+  let credit: DbStatement[] = [];
+  if (status === "failed") {
+    if (row.wallet_source === "provider_work") {
+      const statements = await providerWalletCreditStatements({ providerType: "car", providerId: userId, amount, environment,
+        kind: "withdrawal_return", referenceType: "car_withdrawal", referenceId: id, idempotencyKey: `car-withdrawal-return:${id}`,
+        actorId: userId, note });
+      if (!statements) throw new Error("Car work wallet unavailable for pending return");
+      credit = statements;
+    } else {
+      // Existing pre-0176 receipts must be returned to the wallet originally used.
+      const col = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+      credit = [
+        { sql: `UPDATE users SET ${col} = ${col} + ?, updated_at=datetime('now') WHERE id=?`, args: [amount, userId] },
+        requireChangedRow,
+        { sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, note, environment)
+                 SELECT ?, id, 'adjustment', ?, ${col}, ?, ? FROM users WHERE id=?`, args: [newId("wl"), amount, note, environment, userId] },
+      ];
+    }
+  }
+  try {
+    await executeBatch([
+      { sql: "UPDATE car_withdrawals SET status=?, updated_at=datetime('now') WHERE id=? AND status='pending'", args: [status, id] },
+      requireChangedRow,
+      ...credit,
+    ]);
+  } catch (error) {
+    if (!isCarWalletRace(error)) throw error;
+  }
+}
+
 carRoutes.get("/car/wallet/withdrawals/:id/refresh", async (c) => {
   const id = c.req.param("id") as string;
   const user = c.get("user");
-  const row = (await db.execute({ sql: "SELECT * FROM car_withdrawals WHERE id = ? AND user_id = ?", args: [id, user.sub] })).rows[0] as Row | undefined;
+  const environment = await getPlatformEnvironment();
+  const read = () => db.execute({ sql: "SELECT * FROM car_withdrawals WHERE id=? AND user_id=? AND environment=?", args: [id, user.sub, environment] }).then((r) => r.rows[0] as Row | undefined);
+  const row = await read();
   if (!row) return c.json({ error: "not_found" }, 404);
   if (row.status !== "pending") return c.json({ withdrawal: row });
   try {
-    const status = await checkPaymentStatus({ provider: String(row.provider), provider_ref: row.provider_ref as string | null, created_at: String(row.created_at), type: "disbursement", expectedAmount: Number(row.amount), expectedCurrency: "UGX" });
-    if (status === "successful" || status === "failed") {
-      // Only the request that flips pending -> final may refund, so a double poll can't pay twice.
-      const flipped = await db.execute({ sql: "UPDATE car_withdrawals SET status = ?, updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [status, id] });
-      if (status === "failed" && flipped.rowsAffected > 0) {
-        const withdrawalEnvironment = row.environment === "sandbox" ? "sandbox" : "live";
-        if (row.wallet_source === "provider_work") {
-          await creditProviderWorkWallet({ providerType: "car", providerId: user.sub, amount: Number(row.amount), environment: withdrawalEnvironment, kind: "withdrawal_return", referenceType: "car_withdrawal", referenceId: id, idempotencyKey: `car-withdrawal-return:${id}`, actorId: user.sub, note: "Withdrawal failed — returned" });
-        } else {
-          await creditWallet(user.sub, Number(row.amount), { type: "adjustment", environment: withdrawalEnvironment, actorId: user.sub, note: "Withdrawal failed — returned" });
-        }
-      }
-    }
-    return c.json({ withdrawal: (await db.execute({ sql: "SELECT * FROM car_withdrawals WHERE id = ?", args: [id] })).rows[0] });
-  } catch (err) {
-    console.error("Car withdrawal status check failed:", err);
-    return c.json({ error: "status_check_failed", message: "Couldn't check the payout just now. Please try again." }, 502);
+    const status = await checkPaymentStatus({
+      provider: String(row.provider), provider_ref: row.provider_ref as string | null, created_at: String(row.created_at),
+      type: "disbursement", expectedAmount: Number(row.amount), expectedCurrency: "UGX", walletExternalReference: id,
+    });
+    if (status === "successful" || status === "failed") await settleCarWithdrawal(row, status);
+    return c.json({ withdrawal: await read() });
+  } catch {
+    return c.json({ error: "status_check_failed", message: "Couldn't check the payout just now. Your original withdrawal is still pending." }, 502);
   }
 });
 
@@ -858,7 +963,9 @@ carRoutes.get("/car/bookings/:orderId/info", async (c) => {
   const orderId = c.req.param("orderId") as string;
   const user = c.get("user");
   const withSchedule = await hasColumn("car_bookings", "scheduled_for");
-  const row = (await db.execute({ sql: `SELECT customer_id, category_id, ${withSchedule ? "scheduled_for" : "NULL AS scheduled_for"} FROM car_bookings WHERE order_id = ?`, args: [orderId] })).rows[0] as Row | undefined;
+  const withNotes = await hasColumn("car_bookings", "trip_note");
+  const withHours = await hasColumn("car_bookings", "hire_hours");
+  const row = (await db.execute({ sql: `SELECT customer_id, category_id, ${withSchedule ? "scheduled_for" : "NULL AS scheduled_for"}, ${withNotes ? "trip_note" : "NULL AS trip_note"}, ${withHours ? "hire_hours" : "NULL AS hire_hours"} FROM car_bookings WHERE order_id = ?`, args: [orderId] })).rows[0] as Row | undefined;
   if (!row || row.customer_id !== user.sub) return c.json({ error: "not_found" }, 404);
   const at = row.scheduled_for ? new Date(`${String(row.scheduled_for).replace(" ", "T")}Z`).toISOString() : null;
   const withGroup = await hasColumn("vehicle_categories", "service_group");
@@ -867,7 +974,8 @@ carRoutes.get("/car/bookings/:orderId/info", async (c) => {
     args: [String(row.category_id)],
   })).rows[0] as Row | undefined;
   return c.json({ car: true, scheduledFor: at, categoryName: category ? String(category.name) : undefined,
-    vehicleKind: category?.kind ?? null, serviceGroup: category?.service_group ?? "standard" });
+    vehicleKind: category?.kind ?? null, serviceGroup: category?.service_group ?? "standard", ...(category?.kind === "cargo" ? { cargoDescription: row.trip_note ?? null } : {}),
+    ...(category?.service_group === "luxury" ? { hireHours: Number(row.hire_hours ?? 0), eventNote: row.trip_note ?? null } : {}) });
 });
 
 // ---- Vehicle photos ----------------------------------------------------------

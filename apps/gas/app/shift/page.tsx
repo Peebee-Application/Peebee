@@ -1,18 +1,18 @@
 "use client";
 
 import type { FuelReceipt } from "@peebee/shared";
-import { AlertCircle, CheckCircle, Clock, Fuel, RefreshCw } from "lucide-react";
+import { AlertCircle, Clock, Fuel, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 
 export default function ShiftPage() {
-  const { attendant, outlet, shiftSummary, refreshShift } = useAuth();
+  const { attendant, outlet, shiftSummary, refreshShift, toggleDuty, role } = useAuth();
   const [dispenses, setDispenses] = useState<FuelReceipt[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const [closedNotice, setClosedNotice] = useState(false);
+  const [updatingDuty, setUpdatingDuty] = useState(false);
 
   const ugx = (amount: number) => `UGX ${Number(amount).toLocaleString()}`;
 
@@ -33,9 +33,13 @@ export default function ShiftPage() {
     void loadDispenses();
   }, [outlet?.id]);
 
-  function handleCloseShift() {
-    setClosedNotice(true);
-    setTimeout(() => setClosedNotice(false), 5000);
+  async function changeDuty() {
+    if (!attendant || updatingDuty) return;
+    setUpdatingDuty(true);
+    setError(null);
+    try { await toggleDuty(!attendant.on_duty); }
+    catch (err) { setError(errorMessage(err)); }
+    finally { setUpdatingDuty(false); }
   }
 
   const shown = showAll ? dispenses : dispenses.slice(0, 8);
@@ -65,25 +69,21 @@ export default function ShiftPage() {
         </div>
       )}
 
-      {closedNotice && (
-        <div className="flex items-center gap-2 rounded-2xl border border-green/30 bg-green/10 p-3 text-base font-semibold text-green dark:bg-green/20">
-          <CheckCircle className="h-5 w-5 shrink-0" aria-hidden />
-          <span>Shift saved.</span>
-        </div>
-      )}
-
       <section className="home-card space-y-3 !bg-black-700 text-white dark:!bg-black">
+        <p className="text-sm text-white/80">Outlet today · Kampala time</p>
         <p className="text-4xl font-black tabular-nums">{ugx(shiftSummary?.total_ugx ?? 0)}</p>
         <p className="text-lg text-white/80">
           {(shiftSummary?.total_litres ?? 0).toFixed(1)} L · {shiftSummary?.total_dispenses ?? 0} refuels
         </p>
         <button
           type="button"
-          onClick={handleCloseShift}
+          onClick={() => void changeDuty()}
+          disabled={!attendant || updatingDuty || role !== "attendant"}
           className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-gold text-lg font-bold text-ink-gold active:scale-95"
         >
-          <CheckCircle className="h-6 w-6" aria-hidden /> Close shift
+          {attendant?.on_duty ? "Go off duty" : "Go on duty"}
         </button>
+        <p className="text-sm text-white/80">Off duty stops new fuel sales. Completed receipts stay available.</p>
       </section>
 
       <section className="home-card space-y-2">

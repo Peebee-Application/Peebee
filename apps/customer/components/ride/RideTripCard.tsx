@@ -6,30 +6,33 @@ import { useChatDrawer } from "../../lib/chat-drawer";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useCalls } from "../../lib/calls-context";
-import { stageLabel } from "../../lib/order-display";
+import { formatUgx, stageLabel } from "../../lib/order-display";
 import { rideProgress, whenLabel, toLocalInput } from "../../lib/ride-home";
 import { RiderProfileModal } from "../RiderProfileModal";
 
-type CarInfo = { scheduledFor: string | null; categoryName?: string | null; vehicleKind?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; driverName?: string };
+type CarInfo = { scheduledFor: string | null; categoryName?: string | null; vehicleKind?: string | null; cargoDescription?: string | null; hireHours?: number; eventNote?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; driverName?: string };
 type RiderFacts = { verified: boolean; vehicleInfo: string | null; rating: number | null };
 
 /** Extra fields some order payloads carry (Peebee Car joins, practice mode). */
 type CarFields = { car_plate?: string | null; car_make?: string | null; car_model?: string | null };
 
 export function useRideTripDetails(order: OrderRow | null) {
-  const [carResult, setCarResult] = useState<{ orderId: string; car: CarInfo | null; known: boolean } | null>(null);
-  const [rider, setRider] = useState<RiderFacts | null>(null);
+  const [carResult, setCarResult] = useState<{ key: string; car: CarInfo | null; known: boolean } | null>(null);
+  const [riderResult, setRider] = useState<{ key: string; facts: RiderFacts } | null>(null);
   const orderId = order?.id ?? null;
   const riderId = order?.rider_id ?? null;
+  // Practice reuses the order ID between bookings; scope cached details to the
+  // assigned rider too so a previous Car cannot appear on the next Boda.
+  const key = JSON.stringify([orderId, riderId]);
 
   useEffect(() => {
     if (!orderId) return;
     let live = true;
     api.carBookingInfo(orderId)
-      .then((info) => { if (live) setCarResult({ orderId, car: info, known: true }); })
-      .catch((error) => { if (live) setCarResult({ orderId, car: null, known: error?.status === 404 }); });
+      .then((info) => { if (live) setCarResult({ key, car: info, known: true }); })
+      .catch((error) => { if (live) setCarResult({ key, car: null, known: error?.status === 404 }); });
     return () => { live = false; };
-  }, [orderId]);
+  }, [orderId, key]);
 
   // Riders who offered to take the ride have a public track record; others don't, and that's fine.
   useEffect(() => {
@@ -39,13 +42,55 @@ export function useRideTripDetails(order: OrderRow | null) {
       .then((p) => {
         if (!live) return;
         const ratings = p.reviews.map((r) => r.rating).filter((r) => Number.isFinite(r));
-        setRider({ verified: p.verified, vehicleInfo: p.vehicleInfo, rating: ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null });
+        setRider({ key, facts: { verified: p.verified, vehicleInfo: p.vehicleInfo, rating: ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null } });
       })
       .catch(() => live && setRider(null));
     return () => { live = false; };
-  }, [orderId, riderId]);
+  }, [orderId, riderId, key]);
 
-  return { car: carResult?.orderId === orderId ? carResult.car : null, rider, vehicleKnown: carResult?.orderId === orderId && carResult.known };
+  return { car: carResult?.key === key ? carResult.car : null, rider: riderResult?.key === key ? riderResult.facts : null, vehicleKnown: carResult?.key === key && carResult.known };
+}
+
+/** Customer-only: never include the cargo note in public trip sharing. */
+export function MoveBookingSummary({ order, car }: { order: OrderRow; car: CarInfo | null }) {
+  if (car?.vehicleKind !== "cargo") return null;
+  const pickupTime = car.scheduledFor
+    ? new Intl.DateTimeFormat("en-UG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Kampala" }).format(new Date(car.scheduledFor))
+    : "As soon as a driver is ready";
+  const rows = [
+    ["Vehicle", car.categoryName],
+    ["Pickup", order.pickup_address || order.pickup_area],
+    ["Destination", order.destination_address || order.destination_area],
+    ["Pickup time (Uganda)", pickupTime],
+    ...(car.cargoDescription ? [["Cargo", car.cargoDescription]] : []),
+    ["Booked fare", formatUgx(Number(order.estimated_total ?? 0))],
+  ];
+  return <section className="home-card" aria-label="Move booking details">
+    <h2 className="mb-2 text-sm font-bold text-ink">Move booking details</h2>
+    <dl className="space-y-1 text-sm">
+      {rows.map(([label, value]) => value ? <div key={label} className="flex justify-between gap-3"><dt className="shrink-0 text-ink-500">{label}</dt><dd className="min-w-0 break-words text-right text-ink">{value}</dd></div> : null)}
+    </dl>
+  </section>;
+}
+
+export function VipBookingSummary({ order, car }: { order: OrderRow; car: CarInfo | null }) {
+  if (car?.serviceGroup !== "luxury") return null;
+  const pickupTime = car.scheduledFor && Number.isFinite(Date.parse(car.scheduledFor))
+    ? new Intl.DateTimeFormat("en-UG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Kampala" }).format(new Date(car.scheduledFor))
+    : "As soon as a driver is ready";
+  const facts = [
+    ["Vehicle", car.categoryName], ["Pickup", order.pickup_address || order.pickup_area],
+    ["Destination", order.destination_address || order.destination_area], ["Pickup time (Uganda)", pickupTime],
+    ["Chauffeur hire", car.hireHours ? `${car.hireHours} h after the trip` : "Trip only"],
+    ["Booked fare", formatUgx(Number(order.estimated_total ?? 0))],
+    ["Private event note", car.eventNote],
+  ];
+  return <section className="home-card" aria-label="VIP booking details">
+    <h2 className="mb-2 text-sm font-bold text-ink">VIP booking details</h2>
+    <dl className="space-y-1 text-sm">
+      {facts.map(([label, fact]) => fact ? <div key={label} className="flex justify-between gap-3"><dt className="shrink-0 text-ink-500">{label}</dt><dd className="min-w-0 break-words text-right text-ink">{fact}</dd></div> : null)}
+    </dl>
+  </section>;
 }
 
 /** Concept 3's live-trip card: who's coming, in what, and one-tap chat / call / share. */

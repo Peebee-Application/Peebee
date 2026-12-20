@@ -18,7 +18,7 @@ import { insertRelayLegs, planRelay, relayChargeFor, resolveLastMile, type Relay
 import { getRelaySettings } from "../relay/settings.js";
 
 import { digitalLmsRoutes } from "./digital-lms.js";
-import { priceCheckoutItems } from "./pricing.js";
+import { priceCheckoutItems, retailCheckoutRefusal } from "./pricing.js";
 import { allocateItemDiscounts } from "./item-discounts.js";
 import { VariationError, getProductVariationSettings, variationsSchema, withOptions, writeProductVariations } from "./variations.js";
 import { demoCatalogAllowed, findPublicStore, isStoreUnavailable, toPublicProduct, toPublicStore, withPracticeStorePhotos } from "./public.js";
@@ -4088,6 +4088,11 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
   if (!pricing.ok) return c.json({ error: pricing.error, message: pricing.message, productId: pricing.productId }, pricing.status);
   const refused = await webStoreRefusal(pricing.items, d.salesChannel);
   if (refused) return c.json(refused, 403);
+  const retail = retailCheckoutRefusal(pricing);
+  if (retail) {
+    const { error, message, productId, storeId, shortfallUgx } = retail;
+    return c.json({ error, message, productId, storeId, shortfallUgx }, retail.status);
+  }
   const bag = await planMarketplaceDelivery(pricing.items, d, environment);
   const stops = bag.stops;
   const ownsStore = await Promise.all(stops.map(async (stop) => {
@@ -4289,6 +4294,11 @@ marketplaceRoutes.post("/marketplace/checkout/quote", requireAuth, async (c) => 
   if (!pricing.ok) return c.json({ error: pricing.error, message: pricing.message, productId: pricing.productId }, pricing.status);
   const refused = await webStoreRefusal(pricing.items, parsed.data.salesChannel);
   if (refused) return c.json(refused, 403);
+  const retail = retailCheckoutRefusal(pricing);
+  if (retail) {
+    const { error, message, productId, storeId, shortfallUgx } = retail;
+    return c.json({ error, message, productId, storeId, shortfallUgx }, retail.status);
+  }
   const bag = await planMarketplaceDelivery(pricing.items, parsed.data, await getPlatformEnvironment());
   const { stops, trip } = bag;
   const relayed = bag.relay;

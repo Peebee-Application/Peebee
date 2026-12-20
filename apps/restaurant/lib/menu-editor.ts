@@ -1,8 +1,9 @@
 import type { MenuItemBadge } from "@peebee/shared";
 
-export type ChoiceDraft = { key: string; name: string; priceDelta: string };
+export type ChoiceDraft = { key: string; id?: string; name: string; priceDelta: string };
 export type OptionDraft = {
   key: string;
+  id?: string;
   name: string;
   required: boolean;
   multiSelect: boolean;
@@ -18,10 +19,11 @@ export type DishDraft = {
   available: boolean;
 };
 export type OptionInput = {
+  id?: string;
   name: string;
   required: boolean;
   multiSelect: boolean;
-  choices: { name: string; priceDelta: number }[];
+  choices: { id?: string; name: string; priceDelta: number }[];
 };
 type DishInput = {
   name: string;
@@ -115,24 +117,28 @@ export async function saveDish(
     available: false,
   };
   progress("Saving dish");
-  if (checkpoint.id) await client.updateMenuItem(checkpoint.id, input);
-  else {
+  if (checkpoint.id) {
+    const { available: _available, ...details } = input;
+    await client.updateMenuItem(checkpoint.id, details);
+  } else {
     const created = await client.createMenuItem({
       ...input,
       description: input.description ?? undefined,
       prepTimeMinutes: input.prepTimeMinutes ?? undefined,
     });
     checkpoint.id = created.item.id;
+    checkpoint.unavailable = true;
   }
-  checkpoint.unavailable = true;
   progress("Saving choices");
   await client.setMenuItemOptions(
     checkpoint.id,
     options.map((option) => ({
+      ...(option.id ? { id: option.id } : {}),
       name: option.name.trim(),
       required: option.required,
       multiSelect: option.multiSelect,
       choices: option.choices.map((choice) => ({
+        ...(choice.id ? { id: choice.id } : {}),
         name: choice.name.trim(),
         priceDelta: Number(choice.priceDelta),
       })),

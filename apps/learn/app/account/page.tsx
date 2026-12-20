@@ -39,10 +39,33 @@ function LearnBusinessSettings() {
   const [practice, setPractice] = useState(false);
   useEffect(() => { setPractice(isPracticeMode()); }, []);
   // "Accepting enrolment" is separate from the Online / Offline toggle in the header.
-  const [enrolReady, setEnrolReady] = useState(true);
+  const [enrolReady, setEnrolReady] = useState<boolean | null>(null);
+  const [onlineReady, setOnlineReady] = useState<boolean | null>(null);
+  const [onlineBusy, setOnlineBusy] = useState<string | null>(null);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
   const [enrolBusy, setEnrolBusy] = useState<string | null>(null);
   const [enrolError, setEnrolError] = useState<string | null>(null);
-  useEffect(() => { api.studioEnrolment().then((r) => setEnrolReady(r.ready)).catch(() => undefined); }, []);
+  useEffect(() => {
+    api.studioEnrolment().then((r) => setEnrolReady(r.ready)).catch(() => setEnrolReady(false));
+    api.studioAvailability().then((r) => setOnlineReady(r.availabilityReady ?? r.ready)).catch(() => setOnlineReady(false));
+  }, []);
+  useEffect(() => {
+    window.addEventListener("peebee-learn-availability", load);
+    return () => window.removeEventListener("peebee-learn-availability", load);
+  }, [load]);
+  async function setOnline(school: StudioSchool, online: boolean) {
+    setOnlineBusy(school.id);
+    setOnlineError(null);
+    try {
+      await api.studioSetAvailability(online, school.id);
+      setSchools((list) => list?.map((x) => x.id === school.id ? { ...x, availableOnline: online } : x) ?? list);
+      window.dispatchEvent(new Event("peebee-learn-availability"));
+    } catch (err) {
+      setOnlineError(errorMessage(err));
+    } finally {
+      setOnlineBusy(null);
+    }
+  }
   async function setEnrolment(school: StudioSchool, accepting: boolean) {
     setEnrolBusy(school.id);
     setEnrolError(null);
@@ -87,6 +110,19 @@ function LearnBusinessSettings() {
         <div className="pv-col">
           {schools !== null && schools.length > 0 && (
             <>
+              <SectionTitle title="Online for chat and live lessons" />
+              <ListRows>
+                {schools.map((school) => (
+                  <div key={school.id} className="pv-row">
+                    <span className="pv-well"><GraduationCap size={20} aria-hidden /></span>
+                    <span className="pv-row-text"><strong>{school.name}</strong><small>{school.status === "suspended" ? "Suspended by Peebee" : onlineReady !== true ? "Availability unavailable" : school.availableOnline === false ? "Offline" : "Online"}</small></span>
+                    {onlineReady === true && <Toggle checked={school.availableOnline !== false} disabled={school.status === "suspended" || onlineBusy !== null} onChange={(next) => void setOnline(school, next)} label={'Online for ' + school.name} />}
+                  </div>
+                ))}
+              </ListRows>
+              <p className="text-ink-500" style={{ fontSize: 14 }}>This changes one school. Existing sessions, recordings and enrolment are not changed.</p>
+              {onlineReady === false && <InfoBox tone="note">Changing school availability isn&apos;t available yet.</InfoBox>}
+              {onlineError && <InfoBox tone="error">{onlineError}</InfoBox>}
               <SectionTitle title="Accepting enrolment" />
               <ListRows>
                 {schools.map((school) => {
@@ -95,13 +131,13 @@ function LearnBusinessSettings() {
                     <div key={school.id} className="pv-row">
                       <span className="pv-well"><GraduationCap size={20} aria-hidden /></span>
                       <span className="pv-row-text"><strong>{school.name}</strong><small>{school.status === "suspended" ? "Suspended by Peebee" : on ? "New students can enrol" : "New enrolments are closed"}</small></span>
-                      <Toggle checked={on} disabled={school.status === "suspended" || enrolBusy === school.id || (!enrolReady && !on)} onChange={(next) => void setEnrolment(school, next)} label={'Accepting enrolment for ' + school.name} />
+                      <Toggle checked={on} disabled={school.status === "suspended" || enrolBusy === school.id || enrolReady !== true} onChange={(next) => void setEnrolment(school, next)} label={'Accepting enrolment for ' + school.name} />
                     </div>
                   );
                 })}
               </ListRows>
               <p className="text-ink-500" style={{ fontSize: 14 }}>Separate from Online / Offline. Current students keep their courses either way.</p>
-              {!enrolReady && <InfoBox tone="note">Closing enrolment isn&apos;t available yet.</InfoBox>}
+              {enrolReady === false && <InfoBox tone="note">Changing enrolment isn&apos;t available yet.</InfoBox>}
               {enrolError && <InfoBox tone="error">{enrolError}</InfoBox>}
             </>
           )}

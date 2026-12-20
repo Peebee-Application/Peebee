@@ -1,4 +1,4 @@
-import { DEFAULT_ATTENTION_SETTINGS, handlePracticeRequest, practiceWalletBalance, practiceWalletSpend, practiceWalletRefund, type FollowUpMessage, type WorkJob, type WorkMessage } from "@peebee/shared";
+import { DEFAULT_ATTENTION_SETTINGS, handlePracticeRequest, practiceWalletBalance, practiceWalletSpend, practiceWalletRefund, practiceWalletTopup, type FollowUpMessage, type WorkJob, type WorkMessage } from "@peebee/shared";
 import { demoFoodMenu } from "@peebee/shared/demo-food";
 import { PRACTICE_FOOD_RESTAURANTS } from "@peebee/shared/practice-entebbe";
 import laundry from "./laundry.fixture.json";
@@ -7,7 +7,11 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const at = () => new Date().toISOString();
 
 export function createExtraSimulation() {
-  const withdrawals: Array<Record<string, unknown>> = [];
+  type Movement = { id: string; amount: number; status: "pending" | "successful"; created_at: string };
+  const topups: Array<Movement & { method: "card" | "mobile_money" }> = [];
+  const withdrawals: Array<Movement & { msisdn: string; review_reason: null }> = [];
+  const topupAttempts = new Map<string, (typeof topups)[number]>();
+  const withdrawalAttempts = new Map<string, (typeof withdrawals)[number]>();
   const workProgress = new Map<string, number>();
   const workMessages = new Map<string, WorkMessage[]>();
   const followUpMessages = new Map<string, FollowUpMessage[]>();
@@ -62,7 +66,10 @@ export function createExtraSimulation() {
     const riderProfile = /^\/v1\/orders\/([^/]+)\/applicants\/([^/]+)\/profile$/.exec(path);
     if (riderProfile) return json({ riderId: riderProfile[2], riderName: "Daniel", joinedAt: "2024-01-01T00:00:00.000Z", verified: true, vehicleInfo: "Bajaj Boxer · Sample vehicle", area: "Entebbe", stage: { name: "Kitoro", area: "Entebbe", role: "member" }, bio: "Your simulated practice rider", totalKm: 2400, avgRating: 4.9, reviewCount: 120, recommendCount: 110, completed: { total: 200, rides: 140, parcels: 30, food: 20, shopping: 10 }, reviews: [{ id: "practice-review", rating: 5, comment: "A comfortable sample journey.", recommended: true, createdAt: at() }], nextOffset: null });
     const breakdown = /^\/v1\/orders\/([^/]+)\/breakdown$/.exec(path);
-    if (breakdown) {
+    if (breakdown && method === "GET") {
+      // Prefer the shared receipt so browser Practice keeps the same store groups and line totals.
+      const shared = handlePracticeRequest("customer", path, method, body);
+      if (shared.ok) return shared;
       const detail = await handlePracticeRequest("customer", `/v1/orders/${breakdown[1]}`, "GET", {}).json();
       const order = detail.order;
       const total = order.final_total ?? order.estimated_total ?? 0;
@@ -95,8 +102,49 @@ export function createExtraSimulation() {
     if (path === "/v1/food/nearby-items") return json({ items: PRACTICE_FOOD_RESTAURANTS.flatMap((restaurant) => (demoFoodMenu(restaurant.id)?.categories.flatMap((category) => category.items) ?? []).slice(0, 3).map((item) => ({ id: item.id, restaurantId: restaurant.id, restaurantName: restaurant.name, businessType: restaurant.business_type, name: item.name, description: item.description, price: item.price, from: false, photoKey: item.photo_key, updatedAt: item.updated_at, isFeatured: true, prepTimeMinutes: item.prep_time_minutes, badge: item.badge ?? null, categoryName: "Popular", distanceKm: 1.2, isDemo: true }))), located: true, radiusKm: 10 });
     if (path === "/v1/wallet/provider-wallets") return json({ wallets: [{ providerType: "work", providerId: "practice-provider", label: "Sample work earnings", balance: providerBalance }], environment: "sandbox" });
     if (path === "/v1/wallet/provider-transfers") { const amount = Number(body.amount); if (!Number.isSafeInteger(amount) || amount <= 0 || amount > providerBalance) return new Response(JSON.stringify({ message: "Check the amount against your sample earnings." }), { status: 400 }); providerBalance -= amount; practiceWalletRefund(amount, "Sample earnings transfer"); return json({ transferId: `practice-transfer-${Date.now()}`, amount, providerBalance, personalBalance: practiceWalletBalance() }); }
-    if (path === "/v1/wallet/withdrawals") return json({ enabled: true, cash: practiceWalletBalance(), locked: 0, allowed: practiceWalletBalance(), lockDays: 0, minAmount: 1000, withdrawals });
-    if (path === "/v1/wallet/withdraw") { const amount = Number(body.amount); if (!Number.isSafeInteger(amount) || amount <= 0 || !practiceWalletSpend(amount, "Sample withdrawal")) return new Response(JSON.stringify({ error: "invalid_amount", message: "Enter an amount covered by your practice balance." }), { status: 400 }); const withdrawal = { id: `practice-withdrawal-${withdrawals.length + 1}`, amount, status: "successful", msisdn: body.msisdn, review_reason: null, created_at: at() }; withdrawals.push(withdrawal); return json({ id: withdrawal.id, status: "successful" }); }
+    if (path === "/v1/wallet/topups" && method === "GET") return json({ topups });
+    if (path === "/v1/wallet/topup" && method === "POST") {
+      const amount = Number(body.amount);
+      const attempt = typeof body.attemptKey === "string" ? body.attemptKey : null;
+      const existing = attempt ? topupAttempts.get(attempt) : undefined;
+      if (existing) return json({ topupId: existing.id, status: existing.status, network: null, replay: true });
+      if (!Number.isSafeInteger(amount) || amount <= 0) return json({ error: "invalid_amount", message: "Enter a sample top-up amount." }, 400);
+      const topup = { id: `practice-topup-${topups.length + 1}`, amount, method: body.method === "card" ? "card" as const : "mobile_money" as const, status: "pending" as const, created_at: at() };
+      topups.unshift(topup);
+      if (attempt) topupAttempts.set(attempt, topup);
+      return json({ topupId: topup.id, status: topup.status, network: null });
+    }
+    const topupCheck = /^\/v1\/wallet\/topups\/([^/]+)\/refresh$/.exec(path);
+    if (topupCheck && method === "GET") {
+      const topup = topups.find(({ id }) => id === topupCheck[1]);
+      if (!topup) return json({ error: "not_found", message: "Sample top-up not found." }, 404);
+      if (topup.status === "pending") {
+        practiceWalletTopup(topup.amount);
+        topup.status = "successful";
+      }
+      return json({ topup });
+    }
+    if (path === "/v1/wallet/withdrawals" && method === "GET") return json({ enabled: true, cash: practiceWalletBalance(), locked: 0, allowed: practiceWalletBalance(), lockDays: 0, minAmount: 1000, withdrawals });
+    if (path === "/v1/wallet/withdraw" && method === "POST") {
+      const amount = Number(body.amount);
+      const attempt = typeof body.attemptKey === "string" ? body.attemptKey : null;
+      const existing = attempt ? withdrawalAttempts.get(attempt) : undefined;
+      if (existing) return json({ id: existing.id, status: existing.status });
+      if (!Number.isSafeInteger(amount) || amount < 1000 || !practiceWalletSpend(amount, "Sample withdrawal")) {
+        return json({ error: "invalid_amount", message: "Enter an amount of at least UGX 1,000 covered by your practice balance." }, 400);
+      }
+      const withdrawal = { id: `practice-withdrawal-${withdrawals.length + 1}`, amount, status: "pending" as const, msisdn: "0700000000", review_reason: null, created_at: at() };
+      withdrawals.unshift(withdrawal);
+      if (attempt) withdrawalAttempts.set(attempt, withdrawal);
+      return json({ id: withdrawal.id, status: withdrawal.status });
+    }
+    const withdrawalCheck = /^\/v1\/wallet\/withdrawals\/([^/]+)\/refresh$/.exec(path);
+    if (withdrawalCheck && method === "GET") {
+      const withdrawal = withdrawals.find(({ id }) => id === withdrawalCheck[1]);
+      if (!withdrawal) return json({ error: "not_found", message: "Sample withdrawal not found." }, 404);
+      withdrawal.status = "successful";
+      return json({ withdrawal });
+    }
     if (path === "/v1/wallet/alerts" || path === "/v1/wallet/alerts/read") return json({ alerts: [{ id: "practice-wallet-alert", event: "received", title: "Practice credit received", body: "Your sample wallet is ready to explore.", amount: 2000000, counterpartName: "Practice", accountName: "Personal", reference: "PRACTICE", createdAt: at() }], ok: true });
     if (path === "/v1/work/laundry/catalog") return json({ items: laundryItems, packages: laundryPackages, settings: { pricing: laundry.pricing, offer: { minPercent: laundry.offerMinPercent, maxPercent: laundry.offerMaxPercent, stepUgx: laundry.offerStepUgx }, tips: { freeEnabled: laundry.tipFreeEnabled, conditionalEnabled: laundry.tipConditionalEnabled, maxUgx: laundry.tipMaxUgx, stepUgx: laundry.offerStepUgx, ontimeHours: laundry.tipOntimeHours }, rides: { pickupPayer: laundry.ridePayerPickup, deliveryPayer: laundry.ridePayerDelivery, splitCustomerPercent: laundry.rideSplitCustomerPercent }, overageUgxPerLb: laundry.overageUgxPerLb } });
     if (path === "/v1/work/laundry/quote") return json(laundryQuote(body));

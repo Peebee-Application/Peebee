@@ -34,12 +34,14 @@ export const STATUS_LABEL: Record<WorkJobStatus, string> = {
   refunded: "Refunded",
 };
 
-/** What you earn from a job at its commission, before it has been paid out. */
-export function estimatedEarnings(job: Pick<WorkJob, "priceUgx" | "heldUgx" | "commissionPercent" | "urgentBonusUgx">): number {
-  const total = job.heldUgx || job.priceUgx;
-  const bonus = Math.min(total, Math.max(0, job.urgentBonusUgx ?? 0));
-  const fare = Math.max(0, total - bonus);
-  return fare - Math.round((fare * job.commissionPercent) / 100) + bonus;
+/** Do not recompute commission on the client or label a pending payout as paid. */
+export function providerEarningsLabel(job: Pick<WorkJob, "providerEarnings">): string {
+  const earnings = job.providerEarnings;
+  if (!earnings) return "Earnings not available";
+  const amount = ugx(earnings.amountUgx);
+  return earnings.status === "paid" ? `${amount} paid`
+    : earnings.status === "pending" ? `${amount} payout pending`
+      : `About ${amount} earnings`;
 }
 
 export const ACTIVE_STATUSES: WorkJobStatus[] = ["assigned", "quoted", "booked", "in_progress", "completed", "disputed"];

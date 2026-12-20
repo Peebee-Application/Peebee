@@ -16,14 +16,14 @@ export default function DeleteAccountPage() {
           <section>
             <h2>In the app</h2>
             <p>
-              Open the Peebee app, go to Account, then Settings, and choose Delete my account. Enter your password (if your account has one), type DELETE, and confirm. Your account is closed immediately and you are signed out on every device.
+              Open the Peebee app, open Settings and choose Delete my account. Enter your password (if your account has one), type DELETE, and confirm. Your account is closed immediately and you are signed out on every device.
             </p>
           </section>
 
           <section>
             <h2>By email</h2>
             <p>
-              If you cannot sign in, email <a href="mailto:support@peebee.online">support@peebee.online</a> from the address or phone number on your account, with the subject &ldquo;Delete my account&rdquo;. We will confirm it is you and delete the account.
+              If you cannot sign in, email <a href="mailto:support@peebee.online">support@peebee.online</a> with the subject &ldquo;Delete my account&rdquo;. If your Peebee account uses only a phone number, you can email from an address you can access and include the number you registered with. We will verify your identity separately before closing the account. Never email a password, PIN, or verification code.
             </p>
           </section>
 
@@ -37,7 +37,7 @@ export default function DeleteAccountPage() {
           <section>
             <h2>What we keep</h2>
             <p>
-              Order, payment and wallet records are kept without your personal details where the law, payment rules, fraud prevention or accounting require it. Support and safety records may also be kept for as long as needed for those purposes.
+              We keep order, payment, wallet, safety and support records where required for accounting, disputes, fraud prevention or other legal duties. Some retained records may include details from the original transaction. Our support team can explain what applies to your account.
             </p>
           </section>
 

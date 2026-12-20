@@ -11,6 +11,7 @@ import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { creditWallet, debitWallet, resolveCustomerByIdentifier } from "../wallet/service.js";
 import { getLearnSettings } from "./settings.js";
 import { chargeAndPayOut, splitPayment } from "./payments.js";
+import { delistingReady, publicOrGrandfatheredPass } from "./delisting.js";
 import { activeSubscription, quoteCoupon, releaseCoupon, reserveCoupon, salesReady, type Coupon } from "./sales.js";
 import { chooseCohort, releaseSeat, reserveSeat, type Cohort } from "./cohorts.js";
 import { assignmentOf, assignmentsOfCourse, learnerAssignment, pastDue, submissionsOfUser, type SubmissionRow } from "./assignments.js";
@@ -453,18 +454,26 @@ learnRoutes.use("*", async (c, next) => {
 
 type Access = { course: Row; school: Row; owner: boolean };
 
-/** The course, if this person may study it: the owner, or someone enrolled in a published course from a school in good standing. */
+/** Delisting stops new sales. Existing active enrolments and captured passes remain studyable. */
 export async function courseAccess(userId: string, courseId: string): Promise<Access | null> {
   const course = await one("SELECT * FROM edu_courses WHERE id = ?", [courseId]);
   if (!course) return null;
   const school = await one("SELECT * FROM edu_schools WHERE id = ?", [course.school_id]);
   if (!school) return null;
   if (school.owner_id === userId || (await isCoTeacher(userId, courseId))) return { course, school, owner: true };
-  if (course.status !== "published" || school.status !== "active") return null;
+  if (school.status !== "active") return null;
+  const delisted = course.status === "draft" && course.delisted_at != null && (await delistingReady());
+  if (course.status !== "published" && !delisted) return null;
   const enrolled = await one("SELECT 1 AS yes FROM edu_enrollments WHERE course_id = ? AND user_id = ? AND status = 'active'", [courseId, userId]);
   if (enrolled) return { course, school, owner: false };
-  // A school pass opens every published course of that school while it lasts.
-  return (await activeSubscription(userId, String(school.id))) ? { course, school, owner: false } : null;
+  if (!delisted) return (await activeSubscription(userId, String(school.id))) ? { course, school, owner: false } : null;
+  if (!(await salesReady())) return null;
+  const capturedPass = await one(
+    `SELECT 1 AS yes FROM edu_delisted_course_passes d JOIN edu_subscriptions sub ON sub.id=d.subscription_id
+      WHERE d.course_id=? AND sub.user_id=? AND sub.expires_at > datetime('now') LIMIT 1`,
+    [courseId, userId],
+  );
+  return capturedPass ? { course, school, owner: false } : null;
 }
 
 const quizOf = (raw: unknown): StoredQuiz | null => parseQuiz(raw);
@@ -594,12 +603,13 @@ learnRoutes.get("/enrollments", async (c) => {
   // Courses reached through a school pass appear too, while the pass lasts.
   if (await salesReady()) {
     const have = new Set(rows.map((r) => String(r.course_id)));
+    const passAccess = await delistingReady() ? publicOrGrandfatheredPass("c", "sub") : "c.status='published'";
     const via = (
       await db.execute({
         sql: `SELECT c.id AS course_id, c.title, c.stream, c.status AS course_status, s.name AS school_name, sub.started_at AS created_at,
                      (SELECT COUNT(*) FROM edu_lessons l WHERE l.course_id = c.id) AS lessons,
                      (SELECT COUNT(*) FROM edu_lesson_progress p WHERE p.user_id = ? AND p.course_id = c.id) AS done
-              FROM edu_subscriptions sub JOIN edu_courses c ON c.school_id = sub.school_id AND c.status = 'published' JOIN edu_schools s ON s.id = c.school_id AND s.status = 'active'
+              FROM edu_subscriptions sub JOIN edu_courses c ON c.school_id = sub.school_id AND ${passAccess} JOIN edu_schools s ON s.id = c.school_id AND s.status = 'active'
               WHERE sub.user_id = ? AND sub.expires_at > datetime('now') ORDER BY c.title ASC LIMIT 200`,
         args: [c.get("user").sub, c.get("user").sub],
       })

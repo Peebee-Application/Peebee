@@ -71,7 +71,9 @@ test("taxipress: a ticket can be sent on, and a separate secure capability shows
     assert.equal((await call("d1", "taxipress/driver/join", { routeId: route.id, ...KAMPALA })).status, 201);
     const line = await json<{ line: Array<{ id: string }> }>(await call("buyer", `taxipress/routes/${route.id}/queue`));
 
-    const bought = await json<{ booking: { id: string; ticketCode: string }; order: { id: string } }>(await call("buyer", "taxipress/bookings", { queueId: line.line[0]!.id, adults: 1, payment: "cash", forSomeoneElse: true, travellerName: "Grandma Rose", travellerPhone: "0700000004", emergencyPhone: "0700000009" }));
+    const bookingInput = { queueId: line.line[0]!.id, adults: 1, payment: "cash", forSomeoneElse: true, travellerName: "Grandma Rose", travellerPhone: "0700000004" };
+    assert.equal((await call("buyer", "taxipress/bookings", { ...bookingInput, emergencyPhone: "bad-phone" })).status, 400);
+    const bought = await json<{ booking: { id: string; ticketCode: string }; order: { id: string } }>(await call("buyer", "taxipress/bookings", bookingInput));
     const { id, ticketCode } = bought.booking;
     assert.equal((await call("buyer", `orders/${bought.order.id}/fund`, { paymentMethod: "cash" })).status, 200);
 

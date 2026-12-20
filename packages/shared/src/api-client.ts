@@ -66,6 +66,7 @@ import type {
   CarpoolMyTrip,
   CarpoolPublishInput,
   CarpoolTrip,
+  CarpoolSeatHold,
   CarWallet,
   CarConfig,
   AdminCarBooking,
@@ -772,6 +773,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       destinationLng?: number;
       paymentRail?: "escrow" | "float";
       estimatedTotal?: number;
+      expectedFare?: number;
       /** A ride booked for someone else. */
       passenger?: RidePassenger;
       /** Boda rides: ordered stops between pickup and destination. */
@@ -784,8 +786,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       deliveryMode?: "rider" | "relay";
       /** With relayLastMile "meet": the stage where the customer meets the matatu. */
       relayMeetStageId?: string;
-    }) {
-      return request<{ order: OrderRow }>("/v1/orders", { method: "POST", body: JSON.stringify(input) });
+      parcelReview?: { amount: number; relayPlanKey?: string; lastMile?: "door" | "collect" | "meet" | "pending" };
+    }, requestKey?: string) {
+      return request<{ order: OrderRow }>("/v1/orders", { method: "POST", body: JSON.stringify(input), ...(requestKey ? { headers: { "Idempotency-Key": requestKey } } : {}) });
     },
     async getActiveOrder() {
       return request<{
@@ -1368,8 +1371,13 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         withdrawals: Array<{ id: string; amount: number; status: string; msisdn: string; review_reason: string | null; created_at: string }>;
       }>("/v1/wallet/withdrawals");
     },
-    async withdrawCustomerWallet(input: { amount: number; msisdn: string }) {
+    async withdrawCustomerWallet(input: { amount: number; msisdn: string; attemptKey?: string }) {
       return request<{ id: string; status: string; message?: string }>("/v1/wallet/withdraw", { method: "POST", body: JSON.stringify(input) });
+    },
+    async refreshCustomerWithdrawal(id: string) {
+      return request<{ withdrawal: { id: string; amount: number; status: string; created_at: string } }>(
+        `/v1/wallet/withdrawals/${encodeURIComponent(id)}/refresh`,
+      );
     },
     /** What the order page shows: items, subtotal and delivery for the whole combined delivery (or the order), at any stage. */
     async getOrderBreakdown(orderId: string) {
@@ -2044,8 +2052,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       options: Array<{
         name: string;
         required?: boolean;
+        id?: string;
         multiSelect?: boolean;
-        choices: Array<{ name: string; priceDelta?: number }>;
+        choices: Array<{ id?: string; name: string; priceDelta?: number }>;
       }>,
     ) {
       return request<{ options: MenuItemOption[] }>(`/v1/restaurants/me/menu/items/${itemId}/options`, {
@@ -2409,8 +2418,8 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getPersonalWalletStatus() {
       return request<{ walletType: "personal"; active: boolean; activationAvailable: boolean }>("/v1/personal-wallet/status");
     },
-    async topUpWallet(input: { amount: number; msisdn?: string; method?: "mobile_money" | "card"; card?: CardInput }) {
-      return request<{ topupId: string; status: "pending"; network: string | null; redirectUrl?: string; nextAction?: PaymentNextAction }>(
+    async topUpWallet(input: { amount: number; msisdn?: string; method?: "mobile_money" | "card"; card?: CardInput; attemptKey?: string }) {
+      return request<{ topupId: string; status: WalletTopup["status"]; network: string | null; redirectUrl?: string; nextAction?: PaymentNextAction; recoveryPending?: boolean; replay?: boolean }>(
         "/v1/wallet/topup",
         { method: "POST", body: JSON.stringify(input) },
       );
@@ -2426,8 +2435,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         { method: "POST", body: JSON.stringify(input) },
       );
     },
+    async getCustomerTopups() {
+      return request<{ topups: Pick<WalletTopup, "id" | "amount" | "method" | "status" | "created_at">[] }>("/v1/wallet/topups");
+    },
     async refreshTopup(id: string) {
-      return request<{ topup: WalletTopup }>(`/v1/wallet/topups/${id}/refresh`);
+      return request<{ topup: Pick<WalletTopup, "id" | "amount" | "method" | "status" | "created_at"> }>(`/v1/wallet/topups/${encodeURIComponent(id)}/refresh`);
     },
     /** Sends money straight into another customer's wallet by phone/email. */
     async transferWallet(input: { recipient?: string; recipientId?: string; amount: number; note?: string; fromWalletId?: string; idempotencyKey?: string }) {
@@ -3393,7 +3405,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       return request<{ ok: true }>(`/v1/car/orders/${orderId}/apply`, { method: "POST", body: JSON.stringify({ bidAmount }) });
     },
     async carBookingInfo(orderId: string) {
-      return request<{ car: true; scheduledFor: string | null; categoryName?: string; vehicleKind?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; ownerName?: string; driverName?: string }>(`/v1/car/bookings/${orderId}/info`);
+      return request<{ car: true; scheduledFor: string | null; categoryName?: string; vehicleKind?: string | null; cargoDescription?: string | null; hireHours?: number; eventNote?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; ownerName?: string; driverName?: string }>(`/v1/car/bookings/${orderId}/info`);
     },
     async carRematch(orderId: string) {
       return request<{ ok: true }>(`/v1/car/bookings/${orderId}/rematch`, { method: "POST" });
@@ -3404,8 +3416,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         : { fromLat: String(q.fromLat), fromLng: String(q.fromLng), toLat: String(q.toLat), toLng: String(q.toLng), ...(q.date ? { date: q.date } : {}) });
       return request<{ trips: CarpoolTrip[]; maxSeatsPerBooking: number }>(`/v1/car/carpool/trips?${params}`);
     },
-    async carpoolBook(tripId: string, seats: number) {
-      return request<{ order: OrderRow }>(`/v1/car/carpool/trips/${tripId}/seats`, { method: "POST", body: JSON.stringify({ seats }) });
+    async carpoolBook(tripId: string, seats: number, nearLabel?: string, expectedSeatPrice?: number) {
+      return request<{ order: OrderRow }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/seats`, { method: "POST", body: JSON.stringify({ seats, nearLabel, expectedSeatPrice }) });
+    },
+    async carpoolMySeats(orderId?: string) {
+      return request<{ holds: CarpoolSeatHold[] }>(`/v1/car/carpool/my-seats${orderId ? `?orderId=${encodeURIComponent(orderId)}` : ""}`);
     },
     async carpoolPublish(input: CarpoolPublishInput) {
       return request<{ ids: string[] }>("/v1/car/carpool/trips", { method: "POST", body: JSON.stringify(input) });
@@ -3538,10 +3553,10 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async carWallet() {
       return request<CarWallet>("/v1/car/wallet");
     },
-    async carWithdraw(amount: number, mobileNumberId?: string) {
-      return request<{ withdrawalId: string; amount: number; status: "pending" }>("/v1/car/wallet/withdraw", {
+    async carWithdraw(amount: number, mobileNumberId?: string, idempotencyKey?: string) {
+      return request<{ withdrawalId: string; amount: number; status: "pending" | "successful" | "failed" }>("/v1/car/wallet/withdraw", {
         method: "POST",
-        body: JSON.stringify({ amount, mobileNumberId }),
+        body: JSON.stringify({ amount, mobileNumberId, idempotencyKey }),
       });
     },
     async carWithdrawalStatus(id: string) {
@@ -4044,10 +4059,10 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         body: JSON.stringify({ prices }),
       });
     },
-    async verifyGasCode(code: string, outletId?: string) {
-      return request<{ valid: boolean; code: FuelCode; outlet_prices: FuelOutletPrice[] }>("/v1/gas/verify-code", {
+    async verifyGasCode(code: string, outletId?: string, recoverReceipt = false) {
+      return request<{ valid: boolean; code: FuelCode; outlet_prices: FuelOutletPrice[]; receipt?: FuelReceipt }>("/v1/gas/verify-code", {
         method: "POST",
-        body: JSON.stringify({ code, outletId }),
+        body: JSON.stringify({ code, outletId, recoverReceipt }),
       });
     },
     async dispenseGas(input: {
@@ -4059,8 +4074,10 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       pumpNumber?: number;
       attendantName?: string;
       odometer?: number;
+      expectedPricePerLitre?: number;
+      recoverReceipt?: boolean;
     }) {
-      return request<{ ok: true; receipt: FuelReceipt }>("/v1/gas/dispense", {
+      return request<{ ok: true; receipt: FuelReceipt; refund_pending?: boolean; repeated?: boolean }>("/v1/gas/dispense", {
         method: "POST",
         body: JSON.stringify(input),
       });
@@ -4071,14 +4088,14 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
     /** The signed-in customer's own fuel receipts. */
     async gasRiderDispenses() {
-      return request<{ dispenses: FuelReceipt[] }>("/v1/gas/rider/dispenses");
+      return request<{ dispenses: FuelReceipt[]; refunds?: { id: string; status: string; refund_due_ugx: number }[] }>("/v1/gas/rider/dispenses");
     },
     async gasShiftSummary(outletId?: string) {
       const q = outletId ? `?outletId=${encodeURIComponent(outletId)}` : "";
       return request<{ summary: FuelShiftSummary }>(`/v1/gas/shift/summary${q}`);
     },
     async cancelRiderFuelCode() {
-      return request<{ ok: true; refunded_ugx: number }>("/v1/gas/rider/cancel-code", { method: "POST", body: JSON.stringify({}) });
+      return request<{ ok: true; refunded_ugx: number; refund_pending?: boolean; refund_due_ugx?: number }>("/v1/gas/rider/cancel-code", { method: "POST", body: JSON.stringify({}) });
     },
     async generateRiderFuelCode(input: {
       vehiclePlate?: string;

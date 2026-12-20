@@ -270,6 +270,36 @@ export async function providerCancel(job: Row, actorId: string | null, settings:
 // Paying out (customer confirms, auto-confirm, or an admin rules on a dispute)
 // ---------------------------------------------------------------------------
 
+function workJobSettlement(job: Row, laundry: Row | null, opts: {
+  providerUserId: string;
+  urgentBonusCommissionPercent: number;
+  refundUgx: number;
+  to: "settled" | "refunded";
+}) {
+  const plan = laundry ? planLaundrySettlement(job, laundry, { userId: opts.providerUserId }, {
+    refundUgx: opts.refundUgx, to: opts.to, disputed: String(job.status) === "disputed",
+  }) : null;
+  const split = plan
+    ? { commission: plan.platformUgx, payout: plan.money.find((m) => m.kind === "payout")?.amount ?? 0, refund: plan.money.find((m) => m.kind === "refund")?.amount ?? 0 }
+    : splitHeldWithBonus(Number(job.held_ugx), Number(job.commission_percent), Math.max(0, Number(job.urgent_bonus_ugx ?? 0)), opts.urgentBonusCommissionPercent, opts.refundUgx);
+  return { plan, split };
+}
+
+/** An estimate of the provider's share under today's settings, not a posted payout.
+ * Laundry needs its own order record to exclude rider fees and the customer fee.
+ */
+export function estimateProviderPayout(job: Row, laundry: Row | null, urgentBonusCommissionPercent: number): number | null {
+  if (isLaundryJob(job) && !laundry) return null;
+  const gross = Number(job.held_ugx) || Number(job.price_ugx);
+  if (gross <= 0) return null;
+  return workJobSettlement({ ...job, held_ugx: gross }, laundry, {
+    providerUserId: String(job.provider_id ?? ""),
+    urgentBonusCommissionPercent,
+    refundUgx: 0,
+    to: "settled",
+  }).split.payout;
+}
+
 export async function settleJob(
   job: Row,
   opts: { from: string[]; to: "settled" | "refunded"; refundUgx: number; actor: Actor; action: string; note?: string; resolvedBy?: string },
@@ -277,13 +307,12 @@ export async function settleJob(
   const provider = await getProvider(job.provider_id);
   if (!provider) return fail(409, "no_provider", "This job has no provider.");
   const laundry = isLaundryJob(job) ? await laundryOrderFor(String(job.id)) : null;
-  const plan = laundry ? planLaundrySettlement(job, laundry, { userId: String(provider.user_id) }, { refundUgx: opts.refundUgx, to: opts.to, disputed: String(job.status) === "disputed" }) : null;
   const held = Number(job.held_ugx);
-  const urgentBonusUgx = Math.max(0, Number(job.urgent_bonus_ugx ?? 0));
-  const bonusCommissionPct = urgentBonusUgx > 0 ? (await getWorkSettings()).urgentBonusCommissionPercent : Number(job.commission_percent);
-  const split = plan
-    ? { commission: plan.platformUgx, payout: plan.money.find((m) => m.kind === "payout")?.amount ?? 0, refund: plan.money.find((m) => m.kind === "refund")?.amount ?? 0 }
-    : splitHeldWithBonus(held, Number(job.commission_percent), urgentBonusUgx, bonusCommissionPct, opts.refundUgx);
+  const bonusCommissionPct = Number(job.urgent_bonus_ugx ?? 0) > 0 ? (await getWorkSettings()).urgentBonusCommissionPercent : Number(job.commission_percent);
+  const { plan, split } = workJobSettlement(job, laundry, {
+    providerUserId: String(provider.user_id), urgentBonusCommissionPercent: bonusCommissionPct,
+    refundUgx: opts.refundUgx, to: opts.to,
+  });
   const money: MoneyPlan[] = plan ? plan.money : [
     { kind: "refund", userId: String(job.customer_id), amount: split.refund, note: `Peebee Work refund — ${job.service_name}` },
     { kind: "payout", userId: String(provider.user_id), amount: split.payout, note: `Peebee Work earnings — ${job.service_name}` },
@@ -345,7 +374,7 @@ function redactFixDetails(details: unknown): string {
 }
 
 export type JobViewOptions = {
-  /** The viewing provider's id, so Fix address/pin are revealed only to the picked provider. */
+  /** The viewing provider's id, so private job locations are revealed only to the assigned provider. */
   providerId?: string;
   /** The viewing provider's coordinates, used to compute approximate distanceKm without exposing the customer's exact pin. */
   providerCoords?: { lat: number; lng: number } | null;
@@ -353,12 +382,14 @@ export type JobViewOptions = {
 
 export async function jobView(job: Row, viewer: "customer" | "provider" | "admin", opts?: JobViewOptions) {
   const provider = await getProvider(job.provider_id);
+  const cleanCandidate = viewer === "provider" && job.service_type === "clean" &&
+    (!job.provider_id || job.status === "open" || String(job.provider_id) !== opts?.providerId);
   const worker = job.worker_id
     ? ((await db.execute({ sql: "SELECT name FROM users WHERE id = ?", args: [job.worker_id] })).rows[0] as Row | undefined)
     : undefined;
   // A provider learns who the customer is only once the job is theirs.
   const customer =
-    viewer === "provider" && job.provider_id && job.status !== "open" && (!opts?.providerId || String(job.provider_id) === opts.providerId)
+    viewer === "provider" && !cleanCandidate && job.provider_id && job.status !== "open" && (!opts?.providerId || String(job.provider_id) === opts.providerId)
       ? ((await db.execute({ sql: "SELECT name, phone FROM users WHERE id = ?", args: [job.customer_id] })).rows[0] as Row | undefined)
       : undefined;
   // When the provider marked themselves as arrived (only meaningful while they are on the job).
@@ -455,9 +486,25 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
   }
   const distanceKm =
     viewer === "provider" && opts?.providerCoords && job.lat != null && job.lng != null
-      ? Math.round(haversineKm(opts.providerCoords.lat, opts.providerCoords.lng, Number(job.lat), Number(job.lng)) * 10) / 10
+      ? (cleanCandidate
+        ? Math.ceil(haversineKm(opts.providerCoords.lat, opts.providerCoords.lng, Number(job.lat), Number(job.lng)))
+        : Math.round(haversineKm(opts.providerCoords.lat, opts.providerCoords.lng, Number(job.lat), Number(job.lng)) * 10) / 10)
       : null;
   const boostTier = activeBoostTier(job);
+  let providerEarnings: { amountUgx: number; status: "estimated" | "pending" | "paid" } | null = null;
+  if (viewer === "provider") {
+    if (["settled", "refunded", "cancelled"].includes(String(job.status))) {
+      const entry = (await db.execute({
+        sql: "SELECT SUM(amount_ugx) AS amount, SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending FROM work_money WHERE job_id=? AND kind='payout' HAVING COUNT(*)>0",
+        args: [job.id],
+      })).rows[0];
+      if (entry) providerEarnings = { amountUgx: Number(entry.amount), status: Number(entry.pending) ? "pending" : "paid" };
+    } else if (!["expired", "pending_payment"].includes(String(job.status))) {
+      const bonusPct = Number(job.urgent_bonus_ugx ?? 0) > 0 ? (await getWorkSettings()).urgentBonusCommissionPercent : 0;
+      const amountUgx = estimateProviderPayout(job, laundryDetail, bonusPct);
+      if (amountUgx !== null) providerEarnings = { amountUgx, status: "estimated" };
+    }
+  }
   return {
     id: job.id,
     status: job.status,
@@ -466,11 +513,11 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
     pricingMode: job.pricing_mode,
     matchingMode: job.matching_mode,
     quantity: Number(job.quantity),
-    details: unpickedFixProvider ? redactFixDetails(job.details) : job.details,
-    address: laundryProviderView ? "Picked up and delivered by a Peebee rider" : unpickedFixProvider ? "" : job.address,
-    area: job.area ?? null,
-    lat: laundryProviderView || unpickedFixProvider ? null : job.lat ?? null,
-    lng: laundryProviderView || unpickedFixProvider ? null : job.lng ?? null,
+    details: cleanCandidate ? "" : unpickedFixProvider ? redactFixDetails(job.details) : job.details,
+    address: laundryProviderView ? "Picked up and delivered by a Peebee rider" : unpickedFixProvider || cleanCandidate ? "" : job.address,
+    area: cleanCandidate ? null : job.area ?? null,
+    lat: laundryProviderView || unpickedFixProvider || cleanCandidate ? null : job.lat ?? null,
+    lng: laundryProviderView || unpickedFixProvider || cleanCandidate ? null : job.lng ?? null,
     distanceKm,
     scheduledFor: job.scheduled_for ?? null,
     unitPriceUgx: Number(job.unit_price_ugx),
@@ -479,6 +526,7 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
     heldUgx: Number(job.held_ugx),
     commissionPercent: Number(job.commission_percent),
     commissionUgx: Number(job.commission_ugx),
+    ...(viewer === "provider" ? { providerEarnings } : {}),
     expiresAt: job.expires_at ?? null,
     quoteExpiresAt: job.quote_expires_at ?? null,
     confirmBy: job.confirm_by ?? null,
@@ -506,8 +554,8 @@ export async function jobView(job: Row, viewer: "customer" | "provider" | "admin
     completionReport: parseCompletionReport(job.completion_report),
     revisions,
     laundry: laundryDetail ? {
-      returnAddress: laundryDetail.return_address != null && String(laundryDetail.return_address).trim() ? String(laundryDetail.return_address) : null,
-      returnArea: laundryDetail.return_area ?? null,
+      returnAddress: !laundryProviderView && laundryDetail.return_address != null && String(laundryDetail.return_address).trim() ? String(laundryDetail.return_address) : null,
+      returnArea: laundryProviderView ? null : laundryDetail.return_area ?? null,
       pickupRiderPaidUgx: Number(laundryDetail.pickup_rider_paid_ugx ?? 0),
       deliveryRiderPaidUgx: Number(laundryDetail.delivery_rider_paid_ugx ?? 0),
       riderFeeUgx: Number(laundryDetail.rider_fee_ugx ?? 0),

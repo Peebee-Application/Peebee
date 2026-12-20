@@ -27,17 +27,14 @@ export default function OnboardingPage() {
 
   useEffect(() => {
     let active = true;
-    const next = window.location.pathname + window.location.search;
-    const login = () => window.location.replace("/login?next=" + encodeURIComponent(next));
+    const login = () => window.location.replace("/login?next=" + encodeURIComponent(window.location.pathname + window.location.search));
     if (!localStorage.getItem(TOKEN_KEY)) { login(); return; }
-    const requested = new URLSearchParams(window.location.search).get("service");
     void Promise.all([api.me(), api.providerAccounts()]).then(([identity, data]) => {
       if (!active) return;
       setVerified(isUserVerified(identity.user));
       setUser(identity.user);
       setDirectory(data);
       if (attempt) setRefreshed(new Date().toLocaleTimeString());
-      setService(PROVIDER_TYPES.find(type => type.key === requested)?.key);
     }).catch(cause => {
       if (!active) return;
       if (cause instanceof ApiError && cause.status === 401) { localStorage.removeItem(TOKEN_KEY); login(); return; }
@@ -46,15 +43,17 @@ export default function OnboardingPage() {
     return () => { active = false; };
   }, [attempt]);
 
-  // Back and Forward move between the service list and a service's steps.
+  // Read the URL on initial load and history navigation, independently of data refreshes.
   useEffect(() => {
     const sync = () => {
       setPractice(false);
       const requested = new URLSearchParams(window.location.search).get("service");
       setService(PROVIDER_TYPES.find(type => type.key === requested)?.key);
     };
+    let active = true;
+    queueMicrotask(() => { if (active) sync(); });
     window.addEventListener("popstate", sync);
-    return () => window.removeEventListener("popstate", sync);
+    return () => { active = false; window.removeEventListener("popstate", sync); };
   }, []);
 
   const definition = PROVIDER_TYPES.find(type => type.key === service);

@@ -28,6 +28,8 @@ export type YoResult = {
   transactionReference: string;
   providerTransactionId?: string;
   statusMessage?: string;
+  amount?: number;
+  currency?: string;
 };
 
 async function baseUrl(): Promise<string> {
@@ -84,6 +86,8 @@ function parseResult(xml: string): YoResult {
     transactionReference: extractTag(xml, "TransactionReference") ?? "",
     providerTransactionId: extractTag(xml, "MNOTransactionReferenceId"),
     statusMessage: extractTag(xml, "StatusMessage") ?? extractTag(xml, "ErrorMessage"),
+    amount: /^\d+(?:\.\d+)?$/.test(extractTag(xml, "Amount") ?? "") ? Number(extractTag(xml, "Amount")) : undefined,
+    currency: extractTag(xml, "CurrencyCode"),
   };
 }
 
@@ -136,12 +140,21 @@ export async function checkStatus(transactionReference: string): Promise<YoResul
   return parseResult(xml);
 }
 
+/** Yo's SDK sends PrivateTransactionReference for the original ExternalReference. */
+export async function checkStatusByExternalReference(reference: string): Promise<YoResult> {
+  return parseResult(await call({
+    Method: "actransactioncheckstatus",
+    PrivateTransactionReference: reference,
+  }));
+}
+
 function toGatewayResult(result: YoResult): GatewayResult {
   return {
     status: result.status,
     transactionReference: result.transactionReference,
     providerTransactionId: result.providerTransactionId,
     statusMessage: result.statusMessage,
+    verification: { reference: result.transactionReference, amount: result.amount, currency: result.currency },
   };
 }
 

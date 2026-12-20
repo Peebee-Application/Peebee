@@ -82,6 +82,25 @@ import type { ClassKind, CurriculumFramework } from "./education/types.js";
 
 type RequestFn = <T>(path: string, options?: RequestInit) => Promise<T>;
 
+const pendingPassKeys = new Map<string, string>();
+
+/** Keep the same retry reference until Peebee confirms the pass purchase. */
+function schoolPassAttempt(buyerId: string, planId: string) {
+  const scope = `pb:learn-pass:${JSON.stringify([buyerId, planId])}`;
+  let key = pendingPassKeys.get(scope);
+  try { key = globalThis.localStorage?.getItem(scope) || key; } catch { /* storage blocked */ }
+  key ||= globalThis.crypto.randomUUID();
+  pendingPassKeys.set(scope, key);
+  try { globalThis.localStorage?.setItem(scope, key); } catch { /* keep the in-page retry reference */ }
+  return {
+    key,
+    complete() {
+      if (pendingPassKeys.get(scope) === key) pendingPassKeys.delete(scope);
+      try { if (globalThis.localStorage?.getItem(scope) === key) globalThis.localStorage.removeItem(scope); } catch { /* storage blocked */ }
+    },
+  };
+}
+
 export function educationMethods(request: RequestFn) {
   return {
     // ----------------------------------------------------
@@ -394,10 +413,10 @@ export function educationMethods(request: RequestFn) {
     },
     /** Learn availability (Provider Online / Offline toggle): whether the educator is available for chat and live lessons. */
     async studioAvailability() {
-      return request<{ ok: true; online: boolean; acceptingEnrolment: boolean; schools: number; ready: boolean }>("/v1/education/studio/availability");
+      return request<{ ok: true; online: boolean; acceptingEnrolment: boolean; schools: number; activeSchools?: number; availabilityReady?: boolean; ready: boolean }>("/v1/education/studio/availability");
     },
-    async studioSetAvailability(online: boolean) {
-      return request<{ ok: true; online: boolean; acceptingEnrolment: boolean; schools: number; ready: boolean }>("/v1/education/studio/availability", { method: "PUT", body: JSON.stringify({ online }) });
+    async studioSetAvailability(online: boolean, schoolId?: string) {
+      return request<{ ok: true; online: boolean; acceptingEnrolment: boolean; schools: number; activeSchools?: number; availabilityReady?: boolean; ready: boolean }>("/v1/education/studio/availability", { method: "PUT", body: JSON.stringify({ online, schoolId }) });
     },
     /** Learn "Accepting enrolment": separate from online / offline. */
     async studioEnrolment() {
@@ -592,8 +611,13 @@ export function educationMethods(request: RequestFn) {
     async learnBuyBundle(id: string) {
       return request<{ ok: true; enrolledIn: number; paidUgx: number }>(`/v1/education/learn/bundles/${encodeURIComponent(id)}/buy`, { method: "POST", body: JSON.stringify({}) });
     },
-    async learnSubscribe(planId: string) {
-      return request<{ ok: true; expiresAt: string | null; paidUgx: number }>(`/v1/education/learn/plans/${encodeURIComponent(planId)}/subscribe`, { method: "POST", body: JSON.stringify({}) });
+    async learnSubscribe(planId: string, buyerId?: string) {
+      const attempt = buyerId ? schoolPassAttempt(buyerId, planId) : undefined;
+      const receipt = await request<{ ok: true; expiresAt: string | null; paidUgx: number }>(`/v1/education/learn/plans/${encodeURIComponent(planId)}/subscribe`, {
+        method: "POST", body: JSON.stringify({ idempotencyKey: attempt?.key }),
+      });
+      if (receipt.ok) attempt?.complete();
+      return receipt;
     },
     async learnSubscriptions() {
       return request<{ ok: true; subscriptions: { id: string; title: string; schoolId: string; schoolName: string; expiresAt: string }[] }>("/v1/education/learn/subscriptions");

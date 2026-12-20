@@ -3,14 +3,15 @@
 import { formatVehicleSpec, type WorkJob } from "@peebee/shared";
 import { Bookmark, Briefcase, Car, CheckCircle2, Clock, Flame, MapPin, Power, Rocket, ShieldCheck, Timer, Wrench } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { JobPhotos } from "../components/JobPhotos";
 import { StatusBadge } from "../components/StatusBadge";
 import { Banner, Field, IconCircle } from "../components/ui/WorkUI";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
+import { createJobListLoader } from "../lib/job-lists";
 import { providerHosted } from "@peebee/shared/provider-path";
-import { estimatedEarnings, parseDbTime, ugx, whenLabel } from "../lib/format";
+import { providerEarningsLabel, parseDbTime, ugx, whenLabel } from "../lib/format";
 
 const PARTS_LABEL: Record<string, string> = {
   customer_has_parts: "Customer has parts",
@@ -18,43 +19,52 @@ const PARTS_LABEL: Record<string, string> = {
   inspect_first: "Inspect before parts",
 };
 
+type JobList = "open" | "saved" | "mine";
+type ListState = { items: WorkJob[]; loading: boolean; error: unknown };
+const INITIAL_LIST: ListState = { items: [], loading: true, error: null };
+
 export default function HomePage() {
+  const { user, provider, isOwner } = useAuth();
+  if (!user || !provider) return null;
+  return <ProviderHome key={JSON.stringify([user.id, provider.id, isOwner])} />;
+}
+
+function ProviderHome() {
   const { provider, canWork, isOwner, refreshProvider } = useAuth();
-  const [open, setOpen] = useState<WorkJob[]>([]);
-  const [saved, setSaved] = useState<WorkJob[]>([]);
-  const [active, setActive] = useState<WorkJob[]>([]);
+  const [lists, setLists] = useState<Record<JobList, ListState>>({ open: INITIAL_LIST, saved: INITIAL_LIST, mine: INITIAL_LIST });
+  const [notices, setNotices] = useState<{ id: string; jobId: string | null; title: string; body: string }[]>([]);
+  const online = provider?.online === true;
+  const open = online ? lists.open.items : [];
+  const saved = lists.saved.items;
+  const active = lists.mine.items;
+  const loader = useMemo(() => createJobListLoader<JobList, WorkJob>((key, state) => {
+    setLists((previous) => ({ ...previous, [key]: { ...previous[key], ...state } }));
+  }), []);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<"open" | "saved" | "mine">("open");
   const [showAll, setShowAll] = useState(false);
-  const [notices, setNotices] = useState<{ id: string; jobId: string | null; title: string; body: string }[]>([]);
-
-  const load = useCallback(async () => {
-    try {
-      const [mine, feed, savedRes] = await Promise.all([
-        api.workProviderJobs(),
-        canWork && isOwner ? api.workOpenJobs() : Promise.resolve({ jobs: [] as WorkJob[] }),
-        canWork && isOwner ? api.workSavedJobs().catch(() => ({ jobs: [] as WorkJob[] })) : Promise.resolve({ jobs: [] as WorkJob[] }),
-      ]);
-      setActive(mine.jobs.filter((j) => ["assigned", "quoted", "booked", "in_progress", "completed", "disputed"].includes(j.status)));
-      setOpen(feed.jobs);
-      setSaved(savedRes.jobs);
-      if (isOwner) {
-        const inbox = await api.workNotices().catch(() => ({ notices: [] }));
-        setNotices(inbox.notices);
-      }
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }, [canWork, isOwner]);
+  const load = useCallback(() => loader.load([
+    ["mine", async () => (await api.workProviderJobs()).jobs.filter((j) => ["assigned", "quoted", "booked", "in_progress", "completed", "disputed"].includes(j.status))],
+    ["open", async () => online && canWork && isOwner ? (await api.workOpenJobs()).jobs : []],
+    ["saved", async () => canWork && isOwner ? (await api.workSavedJobs()).jobs : []],
+  ]), [loader, online, canWork, isOwner]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- refresh the open-job feed after mount
-    load();
-    const t = setInterval(load, 20000);
-    return () => clearInterval(t);
-  }, [load, provider?.online]);
+    void load();
+    const timer = window.setInterval(() => void load(), 20000);
+    return () => { window.clearInterval(timer); loader.invalidate(); };
+  }, [load, loader]);
+
+  useEffect(() => {
+    if (!isOwner) return;
+    let live = true;
+    const refresh = () => api.workNotices().then((inbox) => { if (live) setNotices(inbox.notices); }).catch(() => {});
+    void refresh();
+    const timer = window.setInterval(refresh, 20000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [isOwner]);
 
   if (!provider) return null;
 
@@ -74,7 +84,6 @@ export default function HomePage() {
       }
       await api.workProviderUpdate({ online: next, ...coords });
       await refreshProvider();
-      await load();
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -90,6 +99,7 @@ export default function HomePage() {
   }
 
   async function accept(job: WorkJob, priceUgx?: number, etaMinutes?: number) {
+    if (!online) return;
     setBusyId(job.id);
     setError(null);
     setNotice(null);
@@ -114,6 +124,8 @@ export default function HomePage() {
   const view = !canOpen ? "mine" : tab;
   const list = view === "open" ? open : view === "saved" ? saved : active;
   const shown = showAll ? list : list.slice(0, 6);
+  const currentList = lists[view];
+  const loadCurrent = view !== "open" || online;
 
   return (
     <div className={providerHosted ? "wk-screen pz-page pz-master" : "wk-screen"} style={providerHosted ? undefined : { gap: 18 }}>
@@ -161,7 +173,7 @@ export default function HomePage() {
         <div className="filter-bar pv-tabs" role="tablist" aria-label="Jobs">
           {([
             { id: "open", label: "Open", icon: Briefcase, count: open.length },
-            { id: "saved", label: "Saved", icon: Bookmark, count: saved.length },
+            { id: "saved", label: "Saved & offered", icon: Bookmark, count: saved.length },
             { id: "mine", label: "Mine", icon: CheckCircle2, count: active.length },
           ] as const).map((t) => (
             <button
@@ -178,10 +190,15 @@ export default function HomePage() {
         </div>
       )}
 
-      {view === "open" && !provider.online && <p className="pv-card pv-empty-state">Go online to see jobs.</p>}
-      {view === "open" && provider.online && open.length === 0 && <p className="pv-card pv-empty-state">No jobs right now.</p>}
-      {view === "saved" && saved.length === 0 && <p className="pv-card pv-empty-state">Bookmark open jobs to review or quote later.</p>}
-      {view === "mine" && active.length === 0 && <p className="pv-card pv-empty-state">No jobs yet.</p>}
+      {view === "open" && !online && <p className="pv-card pv-empty-state">Go online to see and take new jobs. Your saved jobs and existing commitments remain available.</p>}
+      {loadCurrent && currentList.error != null && <Banner tone="err">
+        {errorMessage(currentList.error)}{" "}
+        <button type="button" className="pv-link" onClick={() => void load()}>Retry</button>
+      </Banner>}
+      {loadCurrent && currentList.loading && list.length === 0 && <p className="pv-card pv-empty-state" role="status">Loading jobs…</p>}
+      {loadCurrent && !currentList.loading && !currentList.error && list.length === 0 && (
+        <p className="pv-card pv-empty-state">{view === "open" ? "No jobs right now." : view === "saved" ? "Saved jobs and offers you’ve already sent appear here." : "No jobs yet."}</p>
+      )}
 
       {shown.map((j) =>
         view === "mine" ? (
@@ -197,9 +214,9 @@ export default function HomePage() {
                 <p className="text-[17px] font-extrabold wk-gold-text">Offer sent{j.myOffer.price_ugx ? ` · ${ugx(j.myOffer.price_ugx)}` : ""}. Waiting.</p>
                 <Link href={`/jobs/${j.id}`} className="pv-link" style={{ fontSize: 15, minHeight: 36, textDecoration: "underline" }}>Open &amp; Q&amp;A</Link>
               </div>
-            ) : (
+            ) : online ? (
               <OpenJobAction job={j} busy={busyId === j.id} onAccept={(price, eta) => accept(j, price, eta)} />
-            )}
+            ) : <p className="wk-meta">Go online to take this job or send a new offer.</p>}
           </div>
         ),
       )}
@@ -329,7 +346,7 @@ function JobSummary({ job, onToggleSaved }: { job: WorkJob; onToggleSaved?: () =
           ? "Send your price for this Fix job"
           : job.pricingMode === "quote" && job.priceUgx === 0
             ? `Quote needed · call-out ${ugx(job.calloutFeeUgx)}`
-            : `About ${ugx(estimatedEarnings(job))}`}
+            : providerEarningsLabel(job)}
       </p>
     </div>
   );

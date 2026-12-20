@@ -1,7 +1,8 @@
+import { executeBatch, type DbStatement } from "../db/client.js";
 import { type PlatformEnvironment } from "../lib/settings.js";
 import { newId } from "../lib/ids.js";
-import { creditWallet, debitWallet } from "../wallet/service.js";
-import { creditProviderWorkWallet } from "../wallet/provider-work-wallet.js";
+import { creditWallet, debitWallet, isAtomicAbort, primaryWalletMovementStatements } from "../wallet/service.js";
+import { creditProviderWorkWallet, providerWalletCreditStatements } from "../wallet/provider-work-wallet.js";
 
 /** Splits a sale between the educator and Peebee. The commission is rounded down, so the educator never gets less than their share. */
 export function splitPayment(amount: number, commissionPercent: number): { commission: number; payout: number } {
@@ -47,3 +48,47 @@ export async function chargeAndPayOut(input: {
   return { ok: true, commission };
 }
 
+
+/** One DB commit for the purchase, its entitlement, and both ledger entries.
+ * Callers must give each logical purchase a durable unique receipt ID.
+ */
+export async function completeEducationSale(input: {
+  payerId: string;
+  ownerId: string;
+  schoolId: string;
+  amount: number;
+  payout: number;
+  environment: PlatformEnvironment;
+  note: string;
+  receiptId: string;
+  grant: DbStatement[];
+}): Promise<boolean> {
+  if (input.amount === 0) {
+    await executeBatch(input.grant);
+    return true;
+  }
+  const debit = await primaryWalletMovementStatements({
+    userId: input.payerId, amount: input.amount, environment: input.environment, type: "order_payment",
+    note: input.note, counterpartyId: input.ownerId, idempotencyKey: `education-buy:${input.receiptId}`,
+  });
+  if (!debit) return false;
+  let credit: DbStatement[] = [];
+  if (input.payout > 0) {
+    const idempotencyKey = `education-payout:${input.receiptId}`;
+    credit = (await providerWalletCreditStatements({
+      providerType: "education", providerId: input.schoolId, amount: input.payout, environment: input.environment,
+      idempotencyKey, referenceType: "education_sale", referenceId: input.receiptId, actorId: input.payerId, note: input.note,
+    })) ?? (await primaryWalletMovementStatements({
+      userId: input.ownerId, amount: input.payout, environment: input.environment, type: "adjustment",
+      note: input.note, counterpartyId: input.payerId, idempotencyKey,
+    }))!;
+  }
+  try {
+    await executeBatch([...debit, ...input.grant, ...credit]);
+    return true;
+  } catch (error) {
+    // A lost response after the commit must be resolved by looking up that receipt.
+    if (isAtomicAbort(error)) return false;
+    throw error;
+  }
+}

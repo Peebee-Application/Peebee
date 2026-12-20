@@ -366,6 +366,19 @@ export async function openJobsFor(provider: Row, settings: WorkSettings): Promis
   return visible.slice(0, 100);
 }
 
+/** Clean candidate pushes are deliberately location-free. Neither the typed
+ * street nor the client-supplied area belongs on an unassigned lock screen. */
+export function candidateNoticeBody(job: Row): string {
+  const bonus = Number(job.urgent_bonus_ugx ?? 0);
+  const bonusTag = bonus > 0 ? ` · +UGX ${bonus.toLocaleString("en-UG")} bonus` : "";
+  const type = String(job.service_type);
+  const place = type === "clean" ? "Nearby job"
+    : type === "fix" || type === "laundry"
+      ? (job.area && String(job.area).trim() ? String(job.area).trim() : "Nearby job")
+      : String(job.area || job.address || "Nearby job");
+  return place + bonusTag;
+}
+
 /** Tells nearby online providers about a new job. Best effort, never blocks booking. */
 export async function notifyProviders(job: Row, settings: WorkSettings): Promise<number> {
   try {
@@ -383,11 +396,7 @@ export async function notifyProviders(job: Row, settings: WorkSettings): Promise
       .filter((c) => c.km <= radius)
       .sort((a, b) => a.km - b.km)
       .slice(0, settings.maxNotified);
-    const bonus = Number(job.urgent_bonus_ugx ?? 0);
-    const bonusTag = bonus > 0 ? ` · +UGX ${bonus.toLocaleString("en-UG")} bonus` : "";
-    const body = (String(job.service_type) === "fix" || String(job.service_type) === "laundry"
-      ? (job.area && String(job.area).trim() ? String(job.area).trim() : "Nearby job")
-      : String(job.area || job.address || "Nearby job")) + bonusTag;
+    const body = candidateNoticeBody(job);
     const priorityPrefix = activeBoostTier(job) !== "none" ? "Priority " : "New ";
     for (const { p } of near) {
       notifyUser(String(p.user_id), {

@@ -19,6 +19,8 @@ type AuthState = {
   mode: PartnerMode;
   setMode: (mode: PartnerMode) => void;
   refreshMe: () => Promise<void>;
+  vehicleChoice: string;
+  chooseVehicle: (id: string) => void;
   login: (identifier: string, password: string) => Promise<void>;
   register: (input: { name: string; email?: string; phone?: string; password: string }) => Promise<void>;
   setSession: (token: string, user: AuthUser) => void;
@@ -32,6 +34,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [me, setMe] = useState<CarMe | null>(null);
   const [meReady, setMeReady] = useState(false);
+  const [driverChoice, setDriverChoice] = useState<{ userId: string; vehicleId: string } | null>(null);
+  const vehicleChoice = driverChoice && driverChoice.userId === user?.id ? driverChoice.vehicleId : "";
+  const chooseVehicle = useCallback((vehicleId: string) => {
+    if (user?.id) setDriverChoice({ userId: user.id, vehicleId });
+  }, [user?.id]);
   const [mode, setModeState] = useState<PartnerMode>("driver");
 
   useEffect(() => {
@@ -97,11 +104,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(USER_KEY);
     setUser(null);
     setMe(null);
+    setDriverChoice(null);
   }, []);
 
   const value = useMemo(
-    () => ({ user, ready, me, meReady, mode, setMode, refreshMe, login, register, setSession: persist, logout }),
-    [user, ready, me, meReady, mode, setMode, refreshMe, login, register, persist, logout],
+    () => ({ user, ready, me, meReady, mode, setMode, refreshMe, vehicleChoice, chooseVehicle, login, register, setSession: persist, logout }),
+    [user, ready, me, meReady, mode, setMode, refreshMe, vehicleChoice, chooseVehicle, login, register, persist, logout],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

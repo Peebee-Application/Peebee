@@ -2,7 +2,7 @@ export { OrderStage, ORDER_STAGES } from "./order-stage.js";
 export { handlePracticeRequest } from "./practice-runtime.js";
 export { practiceSpotlightPosts } from "./practice-spotlight-posts.js";
 export { practiceStudioSnapshot } from "./education/studio-sandbox.js";
-export { practiceWalletBalance, practiceWalletSpend, practiceWalletRefund } from "./practice-wallet.js";
+export { practiceWalletBalance, practiceWalletSpend, practiceWalletRefund, practiceWalletTopup } from "./practice-wallet.js";
 export type { OrderStage as OrderStageValue } from "./order-stage.js";
 export { PaymentRail } from "./payment-rail.js";
 export { roundedFromNote, roundFare, round500, roundNearest, floor500, ceil500, snap500, roundWith, setRoundingRule, getRoundingRule, normaliseRoundingRule, DEFAULT_ROUNDING_RULE } from "./fare.js";
@@ -176,6 +176,7 @@ export type {
   OwnerRentalVehicle,
   AdminRental,
   CarpoolTrip,
+  CarpoolSeatHold,
   CarpoolPublishInput,
   CarpoolMyTrip,
   CarWallet,
@@ -403,3 +404,6 @@ export * from "./spaces.js";
 export * from "./clarion-updates.js";
 export * from "./ai/providers.js";
 export * from "./learn-studio-client.js";
+export * from "./carpool-time.js";
+
+export * from "./talent-dates.js";
