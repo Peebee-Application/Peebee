@@ -179,7 +179,15 @@ try {
       await expectBar(detail, false);
       await imagesLoaded(detail);
       if (tab === "Projects") {
-        // Project updates moved into a dialog; verify the real update photo there.
+        // Verify the gallery and Updates as a learner would, not while the drawer is hidden.
+        await page.getByRole("button", { name: "Info", exact: true }).click();
+        const info = page.getByRole("dialog", { name: /^Project info for / });
+        const galleryPhoto = info.getByAltText("Latest Site Progress", { exact: true });
+        await galleryPhoto.waitFor();
+        await imagesLoaded(`${detail} gallery`, galleryPhoto);
+        const gallerySrc = await galleryPhoto.getAttribute("src");
+        await info.getByRole("button", { name: "Close project info", exact: true }).click();
+        await info.waitFor({ state: "hidden" });
         await page.getByRole("group", { name: "Updates, likes and comments" }).getByRole("button", { name: /^Updates/ }).click();
         const updates = page.getByRole("dialog", { name: "Updates", exact: true });
         const photo = updates.getByRole("button", { name: "Open Latest from the team", exact: true }).locator("img");
@@ -187,6 +195,7 @@ try {
         await imagesLoaded(`${detail} updates`, photo);
         const photoSrc = await photo.getAttribute("src");
         assert.ok(photoSrc?.startsWith("/clarion/"), `${detail} has no update photo`);
+        assert.equal(photoSrc, gallerySrc, `${detail} gallery and Updates disagree`);
         covers.push(photoSrc);
         await updates.getByRole("button", { name: "Close", exact: true }).click();
         await updates.waitFor({ state: "hidden" });
@@ -209,7 +218,7 @@ try {
   await tabs.getByRole("tab", { name: "All", exact: true }).waitFor();
   await imagesLoaded("Clarion home");
   await page.locator(".clr-home .clr-card, .clr button.clr-card").filter({ hasText: "A borehole for Katabi" }).first().click();
-  await page.getByRole("heading", { name: "A borehole for Katabi", exact: true }).waitFor();
+  await page.getByRole("article", { name: "A borehole for Katabi", exact: true }).waitFor();
   const navAction = (name) => dock.getByRole("button", { name: new RegExp(`^${name}`) });
   await navAction("Donate").click();
   await page.getByRole("button", { name: "UGX 25,000", exact: true }).click();
