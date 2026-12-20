@@ -160,16 +160,31 @@
   );
 }
 [data-weather="rain"] .pb-air i {
-  background:
-    repeating-linear-gradient(106deg, #69869c33 0 1px, transparent 1px 17px),
-    #627b9522;
-  background-size: 100% 34px;
-  animation: pb-drip 2.5s linear infinite;
+  background: linear-gradient(#30496280, #8da7ba42 70%, transparent);
 }
-@keyframes pb-drip {
-  to {
-    background-position: 0 34px;
-  }
+.pb-sky[data-weather="rain"] .pb-orb,
+.pb-sky[data-weather="rain"][data-mode="night"] .pb-atmosphere {
+  opacity: 0.14;
+}
+.pb-rain {
+  position: absolute;
+  inset: -20px 0 0;
+  container-type: size;
+  transform: skewX(-10deg);
+  mask-image: linear-gradient(transparent 10%, black 34%, black 80%, transparent);
+}
+.pb-rain > span {
+  position: absolute;
+  top: 0;
+  border-radius: 100%;
+  background: linear-gradient(transparent, #edf8ff 85%, white);
+  animation: pb-rain-fall linear infinite;
+}
+@keyframes pb-rain-fall {
+  to { transform: translateY(100cqh); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pb-rain > span { animation-play-state: paused; }
 }
 .pb-date {
   display: flex;
