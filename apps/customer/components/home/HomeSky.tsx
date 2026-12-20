@@ -141,6 +141,31 @@ function SkyDetails({ mode }: { mode: string }) {
   );
 }
 
+// Stable positions and phases keep rain continuous across clock updates.
+function Rain() {
+  return (
+    <div className="pb-rain">
+      {Array.from({ length: 64 }, (_, i) => {
+        const depth = ((i * 37) % 67) / 67;
+        const duration = 0.82 - depth * 0.48;
+        return (
+          <span
+            key={i}
+            style={{
+              left: `${((i * 71) % 107)}%`,
+              opacity: 0.21 + depth * 0.43,
+              height: `${6 + depth * 12}px`,
+              width: depth > 0.8 ? "1.3px" : "1px",
+              animationDuration: `${duration}s`,
+              animationDelay: `${-duration * (((i * i * 13 + i * 19) % 149) / 149)}s`,
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 function Landscape({ art }: { art: string }) {
   const src =
     art === "shore"
@@ -253,6 +278,7 @@ export function HomeSky({
         <SkyDetails mode={mode} />
         <i />
         <Landscape art={artwork(area, cities)} />
+        {weather === "rain" && <Rain />}
       </div>
       <div className="pb-date">
         {children}
