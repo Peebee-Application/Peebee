@@ -10,7 +10,7 @@ import { Banner, Field, IconCircle } from "../components/ui/WorkUI";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 import { providerHosted } from "@peebee/shared/provider-path";
-import { estimatedEarnings, parseDbTime, ugx, whenLabel } from "../lib/format";
+import { providerEarningsLabel, parseDbTime, ugx, whenLabel } from "../lib/format";
 
 const PARTS_LABEL: Record<string, string> = {
   customer_has_parts: "Customer has parts",
@@ -329,7 +329,7 @@ function JobSummary({ job, onToggleSaved }: { job: WorkJob; onToggleSaved?: () =
           ? "Send your price for this Fix job"
           : job.pricingMode === "quote" && job.priceUgx === 0
             ? `Quote needed · call-out ${ugx(job.calloutFeeUgx)}`
-            : `About ${ugx(estimatedEarnings(job))}`}
+            : providerEarningsLabel(job)}
       </p>
     </div>
   );

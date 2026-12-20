@@ -145,6 +145,8 @@ export type WorkJob = {
   boosted?: boolean;
   boostedUntil?: string | null;
   urgentBonusUgx?: number;
+  /** Server estimate or actual ledger payout; absent on older builds. */
+  providerEarnings?: { amountUgx: number; status: "estimated" | "pending" | "paid" } | null;
   calloutGuaranteed?: boolean;
   savedByMe?: boolean;
   /** Completion report checklist and notes submitted by the pro. */

@@ -18,8 +18,9 @@ import { personalWalletIsActive } from "../wallet/personal-wallet.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { notifyUser } from "../lib/webpush.js";
 import { checkFinishCode } from "./fix.js";
-import { assignProvider, getJob, jobView, providerCancel } from "./jobs.js";
+import { assignProvider, estimateProviderPayout, getJob, jobView, providerCancel } from "./jobs.js";
 import { hasFreshLocation } from "./onsite.js";
+import { isLaundryJob } from "./laundry-orders.js";
 import { canWork, fromDb, inHours, logEvent, notifyCustomer, openJobsFor, providerFor, toDb, transition, workOnsiteReady, type Row } from "./service.js";
 import { getWorkSettings, payoutReleaseHours } from "./settings.js";
 
@@ -781,7 +782,17 @@ providerRoutes.get("/provider/earnings", async (c) => {
   if (!ctx) return c.json(NOT_PROVIDER, 404);
   if (ctx.role !== "owner") return c.json({ error: "forbidden", message: "Only the account owner can see earnings." }, 403);
   const paid = (await db.execute({ sql: `SELECT COALESCE(SUM(m.amount_ugx), 0) AS total, COUNT(*) AS n FROM work_money m JOIN work_jobs j ON j.id = m.job_id WHERE m.kind = 'payout' AND m.status = 'done' AND j.provider_id = ?`, args: [ctx.provider.id] })).rows[0] as Row;
-  const coming = (await db.execute({ sql: `SELECT COALESCE(SUM(held_ugx - ROUND(held_ugx * commission_percent / 100.0)), 0) AS total, COUNT(*) AS n FROM work_jobs WHERE provider_id = ? AND status IN ('booked', 'in_progress', 'completed', 'disputed')`, args: [ctx.provider.id] })).rows[0] as Row;
+  const upcomingStatus = "'booked', 'in_progress', 'completed', 'disputed'";
+  const upcoming = (await db.execute({ sql: `SELECT * FROM work_jobs WHERE provider_id=? AND status IN (${upcomingStatus})`, args: [ctx.provider.id] })).rows as Row[];
+  const settings = await getWorkSettings();
+  const laundry = upcoming.some(isLaundryJob) && (await hasTable("laundry_orders"))
+    ? ((await db.execute({
+        sql: `SELECT l.* FROM laundry_orders l JOIN work_jobs j ON j.id=l.job_id WHERE j.provider_id=? AND j.status IN (${upcomingStatus})`,
+        args: [ctx.provider.id],
+      })).rows as Row[])
+    : [];
+  const byJob = new Map(laundry.map((row) => [String(row.job_id), row]));
+  const upcomingUgx = upcoming.reduce((total, job) => total + (estimateProviderPayout(job, byJob.get(String(job.id)) ?? null, settings.urgentBonusCommissionPercent) ?? 0), 0);
   const environment = await getPlatformEnvironment();
   await ensureProviderWorkWallet("work", String(ctx.provider.id), environment);
   const [workWalletBalance, personalWalletActive, walletSettings, transferSchemaReady, personalWalletActivationAvailable] = await Promise.all([
@@ -794,7 +805,7 @@ providerRoutes.get("/provider/earnings", async (c) => {
   return c.json({
     providerId: String(ctx.provider.id),
     paidUgx: Number(paid.total), paidJobs: Number(paid.n),
-    upcomingUgx: Number(coming.total), upcomingJobs: Number(coming.n),
+    upcomingUgx, upcomingJobs: upcoming.length,
     jobsCompleted: Number(ctx.provider.jobs_completed),
     workWalletReady: workWalletBalance !== null,
     workWalletBalance: workWalletBalance ?? 0,

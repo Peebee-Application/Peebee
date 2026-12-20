@@ -1072,3 +1072,25 @@ test("work: gaps in the trail while on site are counted for the reviewer", () =>
   assert.equal(d.longestGapMinutes, 19);
   assert.equal(dwellAt([p(0), p(1), p(2)], home, 150).gaps, 0);
 });
+
+
+test("Provider Work uses the same express bonus earnings for the job card, Coming up and posted payout", async () => {
+  const { call, mkUser, mkProvider, earnings, book } = await setup();
+  await setWorkSettings({ commissionPercent: 10, boostEnabled: true, urgentBonusCommissionPercent: 20, urgentBonusOptionsUgx: [5000] });
+  const customer = await mkUser("express_fixture_customer", { wallet: 200_000 });
+  const pro = await mkProvider("express_fixture_provider");
+  const booked = await book(customer, { quantity: 1, urgentBonusUgx: 5000 });
+  assert.equal(booked.status, 201, JSON.stringify(booked.json));
+  const jobId = String(booked.json.job.id);
+  // UGX 35,000 labour at 10% plus UGX 5,000 express at 20%.
+  const expected = 35_500;
+  const open = await call("/provider/jobs/open", { token: pro.token });
+  assert.deepEqual(open.json.jobs.find((job: Json) => job.id === jobId)?.providerEarnings, { amountUgx: expected, status: "estimated" });
+  assert.equal((await call(`/provider/jobs/${jobId}/accept`, { token: pro.token, body: {} })).status, 200);
+  assert.equal((await call("/provider/earnings", { token: pro.token })).json.upcomingUgx, expected);
+  assert.equal((await call(`/provider/jobs/${jobId}/start`, { token: pro.token, body: {} })).status, 200);
+  assert.equal((await call(`/provider/jobs/${jobId}/complete`, { token: pro.token, body: {} })).status, 200);
+  assert.equal((await call(`/jobs/${jobId}/confirm`, { token: customer, body: {} })).status, 200);
+  assert.equal(await earnings("express_fixture_provider"), expected);
+  assert.deepEqual((await call(`/provider/jobs/${jobId}`, { token: pro.token })).json.job.providerEarnings, { amountUgx: expected, status: "paid" });
+});

@@ -24,7 +24,7 @@ import { api, errorMessage } from "../../../lib/api";
 import { JobChat } from "../../../components/JobChat";
 import { JobPhotos } from "../../../components/JobPhotos";
 import { ShareLocation } from "../../../components/ShareLocation";
-import { estimatedEarnings, parseDbTime, ugx, whenLabel } from "../../../lib/format";
+import { providerEarningsLabel, parseDbTime, ugx, whenLabel } from "../../../lib/format";
 import Link from "next/link";
 
 const INCLUDE_CHIPS = ["Call-out & diagnosis", "Genuine / quality parts", "Full test & safety check", "Site clean-up"];
@@ -239,7 +239,7 @@ export default function JobPage() {
         {job.details && !fix && <p><b>Details: </b>{job.details}</p>}
         {job.pricingMode === "quote" && job.priceUgx === 0
           ? <p><b>Call-out fee: </b>{ugx(job.calloutFeeUgx)}</p>
-          : <p><b>You earn: </b>{ugx(estimatedEarnings(job))} <span>({ugx(job.priceUgx)} less {job.commissionPercent}%{(job.urgentBonusUgx ?? 0) > 0 ? ` + ${ugx(job.urgentBonusUgx ?? 0)} bonus` : ""})</span></p>}
+          : <p>{providerEarningsLabel(job)}</p>}
         {job.workerName && <p><b>Assigned to: </b>{job.workerName}</p>}
         {job.customer && (
           <p className="flex flex-wrap items-center gap-1.5">
