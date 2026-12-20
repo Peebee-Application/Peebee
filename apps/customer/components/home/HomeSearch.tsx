@@ -63,36 +63,63 @@ const searchPrompts = [
   ["buy.marketplace", "Looking for a local store?"],
 ] as const;
 
+function sharedStart(current: string, other: string) {
+  let length = 0;
+  for (const word of current.split(" ")) {
+    const end = length + word.length;
+    if (other.slice(length, end) !== word || (other[end] && other[end] !== " ")) break;
+    length = end + 1;
+  }
+  return Math.min(length, current.length);
+}
+
 function SearchPrompt({ available }: { available: HomeShortcut[] }) {
   const prompts = searchPrompts.filter(([key]) =>
     available.some(({ module }) => module === key || module.startsWith(key + ".")),
   );
-  const [index, setIndex] = useState(0);
+  const [step, setStep] = useState(0);
+  const index = Math.floor(step / 2);
+  const exiting = step % 2 === 1;
   const count = prompts.length;
   useEffect(() => {
     if (count < 2) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let timer: number | undefined;
     function sync() {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       if (!motion.matches && !document.hidden) {
-        timer = window.setInterval(() => setIndex(i => (i + 1) % count), 4000);
+        timer = window.setTimeout(() => setStep(i => i + 1), exiting ? 700 : 3300);
+      } else if (exiting) {
+        setStep(i => i + 1);
       }
     }
     sync();
     motion.addEventListener("change", sync);
     document.addEventListener("visibilitychange", sync);
     return () => {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       motion.removeEventListener("change", sync);
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [count]);
+  }, [count, exiting]);
 
   const prompt = count ? prompts[index % count][1] : "Search Peebee";
+  const adjacent = exiting ? index + 1 : index - 1;
+  const other = count > 1 && adjacent >= 0 ? prompts[adjacent % count][1] : "";
+  const keep = sharedStart(prompt, other);
+  const suffix = Array.from(prompt.slice(keep));
   return (
-    <span key={prompt} className="pb-search-prompt" aria-hidden>
-      {prompt}
+    <span className="pb-search-prompt" aria-hidden>
+      {prompt.slice(0, keep)}
+      {suffix.map((letter, i) => (
+        <span
+          key={i}
+          className={exiting ? "pb-letter-out" : "pb-letter-in"}
+          style={{ animationDelay: `${i * Math.min(28, 600 / suffix.length)}ms` }}
+        >
+          {letter}
+        </span>
+      ))}
     </span>
   );
 }
