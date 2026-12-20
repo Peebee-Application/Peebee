@@ -39,7 +39,7 @@ try {
   assert.deepEqual(shot.map(v => v.opacity), ["1", "0.5", "0.3"]);
   assert.deepEqual(shot.map(v => v.filter), ["grayscale(0)", "grayscale(1)", "grayscale(1)"]);
   assert.deepEqual(shot.map(v => v.inert), [false, true, true]);
-  assert.ok(shot[2].top < shot[1].top && shot[1].top < shot[0].top, "each rear card must peek above the next");
+  assert.deepEqual(shot.map(v => Math.round(shot[0].top - v.top)), [0, 8, 16], "rear slices keep their existing height");
   assert.deepEqual(shot.map(v => v.image), ["/home-hero/morning-boda.webp", "/home-hero/lunch-matooke.webp", "/home-hero/evening-rolex.webp"]);
   assert.equal(await deck.getByRole("link").count(), 1);
   assert.equal(await deck.getByRole("link").innerText(), "Find a boda");

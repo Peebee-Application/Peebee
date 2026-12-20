@@ -16,7 +16,9 @@ const color = (depth: number) => `grayscale(${Number(depth > 0)})`;
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 function pose(depth: number) {
   const layer = Math.min(depth, 2);
-  return `translate3d(0px,${-12 * layer}px,${-20 * layer}px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(${1 - layer * 0.04})`;
+  // Preserve the existing 8px slices and 3.5% / 7% insets. The 3D
+  // depth and tilt are applied in flight, not to the settled silhouette.
+  return `translate3d(0px,${-8 * layer}px,0px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(${1 - layer * 0.07},1)`;
 }
 function dragPose(x: number) {
   return `translate3d(${x}px,${-Math.abs(x) * 0.12}px,${Math.abs(x) * 0.4}px) rotateX(${Math.abs(x) * 0.05}deg) rotateY(${x * 0.12}deg) rotateZ(${x * 0.035}deg) scale(1)`;

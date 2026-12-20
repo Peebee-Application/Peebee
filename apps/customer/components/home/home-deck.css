@@ -10,8 +10,8 @@
   perspective-origin: 50% 30%;
   touch-action: pan-y pinch-zoom;
 }
-.ph-deck[data-count="2"] { padding-top: 16px; }
-.ph-deck[data-count="3"] { padding-top: 28px; }
+.ph-deck[data-count="2"] { padding-top: 8px; }
+.ph-deck[data-count="3"] { padding-top: 16px; }
 .ph-deck[data-count="2"], .ph-deck[data-count="3"] {
   cursor: grab;
   user-select: none;
@@ -21,6 +21,7 @@
   min-width: 0;
   backface-visibility: hidden;
 }
+.ph-deck-layer:not([data-depth="0"]) { border-radius: 22px; }
 .ph-deck-layer[data-depth="0"] {
   box-shadow: 0 14px 28px -12px rgb(var(--color-black) / .35);
 }
