@@ -26,7 +26,13 @@ function bind(client: Client) {
       return { results: r.rows, success: true, meta: { changes: r.rowsAffected, last_row_id: Number(r.lastInsertRowid ?? 0) } };
     },
   });
-  setD1Binding({ prepare, async batch(st: { all(): Promise<unknown> }[]) { const o = []; for (const s of st) o.push(await s.all()); return o; } } as unknown as D1Database);
+  setD1Binding({
+    prepare,
+    async batch(statements: ReturnType<typeof prepare>[]) {
+      const result = await client.batch(statements.map(({ sql, args }) => ({ sql, args: args as InArgs })), "write");
+      return result.map((r) => ({ results: r.rows, success: true, meta: { changes: r.rowsAffected, last_row_id: Number(r.lastInsertRowid ?? 0) } }));
+    },
+  } as unknown as D1Database);
 }
 
 async function setup(skip: string[] = []) {
@@ -207,6 +213,51 @@ test("school passes: every course opens while the pass lasts, then closes", asyn
   assert.equal((await k.edu(`/studio/schools/${k.sc.id}`, { method: "DELETE" })).json.error, "has_sales", "money was taken, so the school stays");
   await setLearnSettings({ subscriptionsEnabled: false });
   assert.equal((await k.me(`/learn/plans/${plan.json.id}/subscribe`, { body: {} })).json.error, "passes_off");
+});
+
+test("legacy sales: a failed pass save posts neither wallet entry and the same request can safely retry", async () => {
+  const ctx = await setup();
+  const k = await shop(ctx);
+  await setLearnSettings({ commissionPercent: 10 });
+  const plan = await k.edu(`/studio/schools/${k.sc.id}/plans`, { body: { title: "Atomic test pass", priceUgx: 20_000, days: 30, status: "published" } });
+  assert.equal(plan.status, 201);
+  await ctx.client.execute("CREATE TRIGGER fail_test_pass BEFORE INSERT ON edu_subscriptions BEGIN SELECT RAISE(ABORT, 'synthetic pass write failure'); END");
+  const path = `/learn/plans/${plan.json.id}/subscribe`;
+  const attempt = { idempotencyKey: "818bd922-49af-4d8d-8f3c-1d7852545f60" };
+  assert.ok((await k.me(path, { body: attempt })).status >= 500);
+  assert.equal(await k.balance("l_1"), 100_000);
+  assert.equal(await k.educatorEarnings(), 0);
+  assert.deepEqual((await k.me("/learn/subscriptions")).json.subscriptions, []);
+  await ctx.client.execute("DROP TRIGGER fail_test_pass");
+
+  const paid = await k.me(path, { body: attempt });
+  assert.equal(paid.status, 200);
+  const replay = await k.me(path, { body: attempt });
+  assert.deepEqual(replay.json, paid.json);
+  assert.equal(await k.balance("l_1"), 80_000);
+  assert.equal(await k.educatorEarnings(), 18_000);
+  const renewed = await k.me(path, { body: { idempotencyKey: "d4997c22-ec32-4ec7-95c0-fd93110c3fa2" } });
+  assert.ok(renewed.json.expiresAt > paid.json.expiresAt);
+  assert.equal(await k.balance("l_1"), 60_000);
+});
+
+test("legacy sales: bundle grant failure rolls back the entire sale", async () => {
+  const ctx = await setup();
+  const k = await shop(ctx);
+  const A = await k.make("Atomic part one", 8_000);
+  const B = await k.make("Atomic part two", 8_000);
+  const made = await k.edu(`/studio/schools/${k.sc.id}/bundles`, { body: { title: "Atomic bundle", priceUgx: 15_000, courseIds: [A.course.id, B.course.id], status: "published" } });
+  assert.equal(made.status, 201);
+  await ctx.client.execute("CREATE TRIGGER fail_test_bundle BEFORE INSERT ON edu_enrollments BEGIN SELECT RAISE(ABORT, 'synthetic course grant failure'); END");
+  const path = `/learn/bundles/${made.json.id}/buy`;
+  assert.ok((await k.me(path, { body: {} })).status >= 500);
+  assert.equal(await k.balance("l_1"), 100_000);
+  assert.equal(await k.educatorEarnings(), 0);
+  assert.deepEqual((await k.me("/learn/enrollments")).json.enrollments, []);
+  await ctx.client.execute("DROP TRIGGER fail_test_bundle");
+  assert.equal((await k.me(path, { body: {} })).status, 200);
+  assert.equal(await k.balance("l_1"), 85_000);
+  assert.equal((await k.me("/learn/enrollments")).json.enrollments.length, 2);
 });
 
 test("before migration 0119: single-course payment is untouched and sales say 'upgrade pending'", async () => {

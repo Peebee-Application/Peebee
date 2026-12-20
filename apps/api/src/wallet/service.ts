@@ -27,7 +27,7 @@ function assertPositiveWholeAmount(amount: number, context = "Wallet amount"): v
   }
 }
 
-function isAtomicAbort(err: unknown): boolean {
+export function isAtomicAbort(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? "");
   return msg.includes("abort_atomic_write") || msg.includes("bad JSON path");
 }
@@ -114,6 +114,38 @@ function ledgerInsertFromAccountStatement(input: {
       ...whereArgs,
     ],
   };
+}
+
+/** Build an atomic primary-wallet entry for a transaction that also grants access.
+ * A spending debit retains the normal activation, balance and freeze protections.
+ */
+export async function primaryWalletMovementStatements(input: {
+  userId: string;
+  amount: number;
+  environment: PlatformEnvironment;
+  type: "order_payment" | "adjustment";
+  note: string;
+  counterpartyId: string;
+  idempotencyKey: string;
+}): Promise<DbStatement[] | null> {
+  const debit = input.type === "order_payment";
+  assertPositiveWholeAmount(input.amount, debit ? "Wallet debit" : "Wallet credit");
+  if (debit && !(await personalWalletIsActive(input.userId))) return null;
+  const column = balanceColumn(input.environment);
+  const [frozen, withKey] = await Promise.all([
+    debit ? hasColumn("users", "primary_wallet_frozen_at") : Promise.resolve(false),
+    hasColumn("wallet_ledger", "idempotency_key"),
+  ]);
+  const amount = debit ? -input.amount : input.amount;
+  return [
+    {
+      sql: `UPDATE users SET ${column} = ${column} + ?, updated_at = datetime('now')
+            WHERE id = ?${debit ? ` AND ${column} >= ?${frozen ? " AND primary_wallet_frozen_at IS NULL" : ""}` : ""}`,
+      args: [amount, input.userId, ...(debit ? [input.amount] : [])],
+    },
+    requireChangedRow,
+    ledgerInsertFromAccountStatement({ ...input, amount, withKey }),
+  ];
 }
 
 async function readAccountBalance(userId: string, environment: PlatformEnvironment, walletId?: string): Promise<number> {
