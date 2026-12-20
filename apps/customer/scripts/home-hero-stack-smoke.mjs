@@ -54,10 +54,11 @@ try {
     return [0, 1, 2].map(depth => {
       const layer = node.querySelector(`[data-depth="${depth}"]`);
       const tint = getComputedStyle(layer.querySelector(".ph-deck-tint"));
-      return { opacity: getComputedStyle(layer).opacity, tintOpacity: tint.opacity, tintColor: tint.backgroundColor, tintFilter: tint.filter, top: layer.getBoundingClientRect().top, inert: layer.inert, image: layer.querySelector("img").getAttribute("src") };
+      return { opacity: getComputedStyle(layer).opacity, border: getComputedStyle(layer).borderTopWidth, tintOpacity: tint.opacity, tintColor: tint.backgroundColor, tintFilter: tint.filter, top: layer.getBoundingClientRect().top, inert: layer.inert, image: layer.querySelector("img").getAttribute("src") };
     });
   });
   assert.deepEqual(shot.map(v => v.opacity), ["1", "1", "1"], "rear cards themselves stay opaque");
+  assert.deepEqual(shot.map(v => v.border), ["1px", "0px", "0px"], "only the front card has a border");
   assert.deepEqual(shot.map(v => v.tintOpacity), ["0", "0.5", "0.7"], "only the gray overlays vary in opacity");
   assert.deepEqual(shot.map(v => v.tintFilter), ["grayscale(1)", "grayscale(1)", "grayscale(1)"]);
   const channels = v => v.tintColor.match(/^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/).slice(1).map(Number);

@@ -21,7 +21,12 @@
   min-width: 0;
   backface-visibility: hidden;
 }
-.ph-deck-layer:not([data-depth="0"]) { border-radius: 22px; }
+.ph-deck-layer:not([data-depth="0"]) {
+  border: 0;
+  border-radius: 22px;
+  /* Keep the same content inset without painting an edge on the rear cards. */
+  padding: 25px 21px 21px;
+}
 .ph-deck-tint {
   --ph-deck-gray: color-mix(in srgb, rgb(var(--color-black)) 50%, rgb(var(--color-white, 255 255 255)));
   --ph-deck-gray-light: color-mix(in srgb, rgb(var(--color-black)) 25%, rgb(var(--color-white, 255 255 255)));
