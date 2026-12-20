@@ -3,7 +3,7 @@ import { absoluteImage, ugx } from "../../../lib/public-share";
 import { causePath, clipText, fetchPublicCause, siteUrl } from "../../../lib/public-channels";
 import { CausePageClient } from "./CausePageClient";
 
-type Props = { params: Promise<{ slug: string }> };
+type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ kind?: string }> };
 
 /** A cause's own link: works with no account and no app, and previews well when shared. */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -24,7 +24,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function CausePage({ params }: Props) {
+export default async function CausePage({ params, searchParams }: Props) {
   const { slug } = await params;
-  return <CausePageClient slug={slug} />;
+  const { kind } = await searchParams;
+  return <CausePageClient slug={slug} initialKind={kind} />;
 }

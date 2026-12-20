@@ -32,6 +32,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PublicFrame } from "../../../components/channels/PublicFrame";
 import { ClarionCommentsDrawer, useClarionEngagement } from "../../../components/clarion/ClarionEngagement";
+import { ClarionProjectDetail, type ProjectDetailModel } from "../../../components/clarion/ClarionProjectDetail";
 import { ClarionUpdatesSheet, useUpdatesSheet } from "../../../components/clarion/ClarionUpdates";
 import { ConfirmationFooter } from "../../../components/ConfirmationFooter";
 import { api, errorMessage } from "../../../lib/api";
@@ -59,9 +60,10 @@ function initialOf(name: string): string {
   return clean ? clean.slice(0, 1).toUpperCase() : "A";
 }
 
-export function CausePageClient({ slug }: { slug: string }) {
+export function CausePageClient({ slug, initialKind }: { slug: string; initialKind?: string }) {
   const { user } = useAuth();
   const router = useRouter();
+  const isProject = initialKind === "project";
   const signIn = useCallback(() => {
     rememberReturnTo(`/give/${slug}`);
     router.push("/login");
@@ -373,8 +375,95 @@ export function CausePageClient({ slug }: { slug: string }) {
 
   const methodLabel = method === "wallet" ? "Peebee wallet" : method === "card" ? "Card" : "Mobile money";
 
+  const projectModel: ProjectDetailModel | null = isProject
+    ? (() => {
+        const goal = cause.goalUgx;
+        const raised = cause.raisedUgx;
+        const milestones = cause.milestones;
+        const percents = milestones?.percents?.length ? milestones.percents : [25, 50, 75, 100];
+        const reachedCount = percents.filter((p) => (goal > 0 ? (raised / goal) * 100 >= p : false)).length;
+        const activeIdx = Math.min(percents.length - 1, reachedCount);
+        const stages = percents.map((p, idx) => {
+          const prevP = idx === 0 ? 0 : percents[idx - 1]!;
+          const trancheUgx = Math.max(0, Math.round((goal * (p - prevP)) / 100));
+          const status: "done" | "active" | "upcoming" = idx < reachedCount ? "done" : idx === activeIdx ? "active" : "upcoming";
+          return {
+            n: idx + 1,
+            name: `Stage ${idx + 1} (${p}% target)`,
+            budgetUgx: trancheUgx,
+            status,
+            note: status === "done" ? "Target reached · eligible for escrow release" : status === "active" ? "Active funding stage · escrow protected" : "Escrow locked until prior stage completes",
+          };
+        });
+        const aboutParagraphs = cause.story
+          .split(/\n{2,}/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        return {
+          id: cause.id,
+          entityType: "cause",
+          title: cause.title,
+          category: "Community Project",
+          location: cause.beneficiary ?? "Uganda",
+          image: cause.coverUrl,
+          stage: statusLabel,
+          step: [Math.min(percents.length, reachedCount + 1), percents.length] as const,
+          lead: organizerName,
+          leadVerified: organizerVerified,
+          leadBadge: cause.organizerAccountType === "company" ? "Company KYC" : organizerVerified ? "NIN Verified" : "Pending KYC",
+          contractor: cause.beneficiary ?? null,
+          goalUgx: goal,
+          raisedUgx: raised,
+          releasedUgx: cause.releasedUgx ?? 0,
+          contributorCount: cause.donorCount,
+          daysLeft: cause.daysLeft,
+          aboutParagraphs: aboutParagraphs.length > 0 ? aboutParagraphs : [cause.story],
+          stages,
+          gallery: cause.coverUrl
+            ? [{ id: `${cause.id}-cover`, url: cause.coverUrl, title: cause.title, date: statusLabel, tag: "Cover", caption: cause.story.slice(0, 140) }]
+            : [],
+          contributors: cause.donors.map((d, i) => ({
+            id: `${d.seq ?? i}-${d.createdAt}`,
+            seq: d.seq ?? cause.donors.length - i,
+            name: d.name,
+            amountUgx: d.amountUgx,
+            message: d.message,
+            timeLabel: `${timeAgo(d.createdAt)} ago`,
+            repeat: d.repeat,
+          })),
+        };
+      })()
+    : null;
+
   return (
     <PublicFrame returnTo={`/give/${slug}`}>
+      {isProject && projectModel ? (
+        <div className="px-4 pt-3">
+          <ClarionProjectDetail
+            project={projectModel}
+            updatesSource={{ mode: "live", entityType: "cause", id: cause.id }}
+            updatesCount={totalUpdates}
+            shareInfo={{
+              url: `/give/${cause.slug}?kind=project`,
+              title: cause.title,
+              text: `${cause.title}. ${ugx(cause.raisedUgx)} raised of ${ugx(cause.goalUgx)}.`,
+            }}
+            enabledFilters={enabledFilters}
+            onBack={() => router.back()}
+            onShare={() => setShareOpen(true)}
+            onFund={accepting ? () => (needsSignIn ? signIn() : setGiveOpen(true)) : undefined}
+            onReport={() => {
+              setReportSent(false);
+              setReportError(null);
+              setReportOpen(true);
+            }}
+            onSignIn={signIn}
+            fundLabel={accepting ? (needsSignIn ? "Sign in to fund" : "Fund project") : statusLabel}
+            fundDisabled={!accepting}
+          />
+        </div>
+      ) : (
+      <>
       <article className="cp-page">
         {/* Two-piece top stack */}
         <section className="cp-stack" aria-label={cause.title}>
@@ -833,6 +922,8 @@ export function CausePageClient({ slug }: { slug: string }) {
         onAction={accepting ? () => (needsSignIn ? signIn() : setGiveOpen(true)) : undefined}
         onSignIn={signIn}
       />
+      </>
+      )}
 
       {/* Share Bottom Sheet */}
       {shareOpen && (

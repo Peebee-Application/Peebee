@@ -144,7 +144,7 @@ function ClarionLive({ section, onHome, query }: { section: ClarionSection; onHo
       {projects.status === "loading" && <p role="status" className="clr-empty">Loading…</p>}
       {projects.status === "unavailable" && <p className="clr-empty"><span role="status">Projects couldn’t load.</span> <button type="button" className="font-semibold underline" onClick={retry}>Try again</button></p>}
       {projects.status === "ready" && (causes.length
-        ? <ul className={onHome ? "clr-rail" : "clr-list"}>{causes.map(cause => <li key={cause.id}><ProjectCard item={causeCard(cause)} href={`/give/${cause.slug}`} /></li>)}</ul>
+        ? <ul className={onHome ? "clr-rail" : "clr-list"}>{causes.map(cause => <li key={cause.id}><ProjectCard item={causeCard(cause)} href={`/give/${cause.slug}?kind=project`} /></li>)}</ul>
         : <p className="clr-empty">No projects right now</p>)}
     </section>
   );
