@@ -3,11 +3,10 @@
 import { Fold } from "../../../components/Fold";import { Switch } from "../../../components/ui/Switch";
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
+import Link from "next/link";
 import { DEFAULT_HOME_MENU, HOME_CLUSTER_IDS, resolveHomeMenu, type HomeClusterId, type HomeMenuSettings } from "@peebee/shared";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
 import { api, errorMessage } from "../../../lib/api";
-import {SpacesReview} from "../../../components/SpacesReview";
-import { StaySettingsPanel } from "../../../components/StaySettingsPanel";
 
 const field = "w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-sm outline-none focus:border-gold";
 const CLUSTER_NOTE: Record<HomeClusterId, string> = {
@@ -98,7 +97,14 @@ export default function HomeMenuSettingsPage() {
       <button type="button" onClick={() => change(structuredClone(DEFAULT_HOME_MENU))} className="min-h-11 w-full rounded-xl border border-[var(--border-faint)] text-sm font-semibold">Reset to the built-in names</button>
       <SettingsSaveBar busy={busy} error={error} saved={saved} />
     </form>
-    <StaySettingsPanel />
-    <SpacesReview />
+    <div className="home-card flex items-center justify-between gap-3 !p-4">
+      <div>
+        <p className="text-sm font-bold text-ink">Spaces &amp; Stay</p>
+        <p className="text-xs text-ink-500">Moved to its own dedicated module page under Modules → Spaces &amp; Stay.</p>
+      </div>
+      <Link href="/settings/spaces" className="shrink-0 rounded-full bg-gold/15 px-3.5 py-1.5 text-xs font-extrabold text-gold hover:opacity-85">
+        Open Spaces →
+      </Link>
+    </div>
   </SettingsPageShell>;
 }
