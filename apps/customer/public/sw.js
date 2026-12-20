@@ -19,7 +19,7 @@ const PAGE_WAIT_MS = 4000;
 // Signing out clears the runtime cache only, so the next person still gets a
 // home screen when the API is down. It is not a place for orders or wallets.
 const PAGE_CACHE = "peebee-pages-v22";
-const RUNTIME_CACHE = "peebee-runtime-v19";
+const RUNTIME_CACHE = "peebee-runtime-v20";
 const PUBLIC_API_CACHE = "peebee-public-v1";
 const KEEP_CACHES = [ASSET_CACHE, PAGE_CACHE, RUNTIME_CACHE, PUBLIC_API_CACHE];
 // Wallet CSS from before a8cece2 defined an unscoped `.w-full` (z-index 60).
@@ -288,6 +288,13 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const sameOrigin = url.origin === self.location.origin;
+
+  // Medical cases, slips and Pharmacy workspace identity always require a fresh authorization check.
+  // Cache Storage does not enforce HTTP Cache-Control rules on its own.
+  if (url.pathname.startsWith("/v1/pharmacy/") && url.pathname !== "/v1/pharmacy/pharmacies") {
+    event.respondWith(fetch(request, { cache: "no-store" }));
+    return;
+  }
 
   if (/^\/v1\/users\/[^/]+\/photo$/.test(url.pathname)) { event.respondWith(fetch(request)); return; }
   if (/^\/v1\/restaurants\/.*\/(cover|logo|reviews|insights)$/.test(url.pathname)) { event.respondWith(fetch(request)); return; }
