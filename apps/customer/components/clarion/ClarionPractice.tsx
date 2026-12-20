@@ -16,6 +16,7 @@ import { circleCardProps, DsLaPractice } from "./DsLaPractice";
 import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, withPracticeListingResponses, type DemoAction, type DemoListing } from "./clarion-practice-data";
 import { ClarionMilestonesSetup } from "./ClarionMilestonesSetup";
 import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "./ClarionUpdates";
+import { ClarionProjectDetail, type ProjectDetailModel } from "./ClarionProjectDetail";
 import { practiceMilestoneUnit, practiceUpdatesFor, PRACTICE_DEFAULT_MILESTONES } from "./clarion-updates-practice";
 import type { ClarionCommentPolicy } from "@peebee/shared";
 import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "../../lib/practice/clarion-engagement";
@@ -215,8 +216,85 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     </section>
   );
 
-  if (opened) return <ListingDetail listing={withPracticeListingResponses(opened, responses[opened.id])} action={action} amount={amount} setAmount={setAmount} feedback={feedback}
-    secondary={pendingActions.filter(kind => kind !== main)} run={run} onAction={main ? () => run(main) : undefined} />;
+  if (opened) {
+    const withResp = withPracticeListingResponses(opened, responses[opened.id]);
+    if (opened.section === "projects") {
+      const raised = withResp.raised ?? 0;
+      const goal = withResp.goal ?? 1_000_000;
+      const step = withResp.step ?? ([2, 4] as const);
+      const stages = [
+        { n: 1, name: "Site Survey & Permit", budgetUgx: Math.round(goal * 0.18), status: step[0] > 1 ? "done" as const : "active" as const, note: "Initial site verification & community sign-off" },
+        { n: 2, name: withResp.stage ?? "Core Delivery", budgetUgx: Math.round(goal * 0.40), status: step[0] > 2 ? "done" as const : step[0] === 2 ? "active" as const : "upcoming" as const, note: "Active funding stage · escrow-protected contractor payout" },
+        { n: 3, name: "Finishing & Equipment", budgetUgx: Math.round(goal * 0.28), status: step[0] > 3 ? "done" as const : step[0] === 3 ? "active" as const : "upcoming" as const, note: "Escrow locked until prior stage proof is verified" },
+        { n: 4, name: "Inspection & Handover", budgetUgx: Math.round(goal * 0.14), status: step[0] >= 4 ? "done" as const : "upcoming" as const, note: "Final quality audit & public community launch" },
+      ];
+      const projectModel: ProjectDetailModel = {
+        id: withResp.id,
+        entityType: "project",
+        title: withResp.title,
+        category: withResp.tag,
+        location: withResp.area,
+        image: withResp.image,
+        stage: withResp.stage ?? "In progress",
+        step,
+        lead: withResp.organizer,
+        leadVerified: true,
+        leadBadge: "KYC Verified",
+        contractor: "Verified Local Contractor",
+        goalUgx: goal,
+        raisedUgx: raised,
+        releasedUgx: Math.round(goal * 0.18),
+        releasedLabel: "Stage 1",
+        contributorCount: withResp.supporters,
+        daysLeft: withResp.daysLeft ?? 21,
+        aboutParagraphs: [
+          withResp.summary,
+          `Funds for ${withResp.title} are released strictly stage by stage in Peebee Escrow. Each delivery milestone requires photo evidence and community sign-off before the next tranche is unlocked.`,
+        ],
+        stages,
+        gallery: [
+          { id: `${withResp.id}-g1`, url: withResp.image, title: withResp.title, date: "Stage 1", tag: "Cover", caption: withResp.summary },
+          { id: `${withResp.id}-g2`, url: withResp.updateImage, title: "Latest Site Progress", date: "Recent", tag: withResp.stage ?? "Update", caption: withResp.update },
+        ],
+        contributors: [
+          { id: "p1", seq: 3, name: "Joseph Mugisha", amountUgx: 500_000, message: "Standing with the community!", timeLabel: "45m ago", repeat: true },
+          { id: "p2", seq: 2, name: "Dorothy Nankya", amountUgx: 250_000, message: "Great milestone transparency.", timeLabel: "3h ago", repeat: true },
+          { id: "p3", seq: 1, name: "Hassan Mukasa", amountUgx: 150_000, message: null, timeLabel: "1d ago", repeat: false },
+        ],
+        volunteerCount: 12,
+        canVolunteer: withResp.actions.includes("volunteer"),
+      };
+      const updatesSource = {
+        mode: "practice" as const,
+        key: withResp.id,
+        seed: () => practiceUpdatesFor({ id: withResp.id, kind: withResp.section, title: withResp.title, tag: withResp.tag, update: withResp.update, image: withResp.image, updateImage: withResp.updateImage, raised, goal, supporters: withResp.supporters }),
+      };
+      return (
+        <ClarionProjectDetail
+          project={projectModel}
+          updatesSource={updatesSource}
+          updatesCount={2}
+          shareInfo={{ url: `/clarion/projects?open=${encodeURIComponent(withResp.id)}`, title: withResp.title, text: `${withResp.title} · ${withResp.area}. Join in on Peebee Clarion.` }}
+          showDock={false}
+          onFund={main ? () => run(main) : undefined}
+          onVolunteerToggle={() => run("volunteer")}
+          volunteered={!!responses[opened.id]?.volunteer}
+          extraContent={
+            <>
+              {action === "give" && (
+                <div className="clr-amounts" role="group" aria-label="Amount">
+                  {AMOUNTS.map(option => <button key={option} type="button" aria-pressed={option === amount} onClick={() => setAmount(option)}>{money(option)}</button>)}
+                </div>
+              )}
+              {feedback && <p role="status" className="clr-feedback">{feedback}</p>}
+            </>
+          }
+        />
+      );
+    }
+    return <ListingDetail listing={withResp} action={action} amount={amount} setAmount={setAmount} feedback={feedback}
+      secondary={pendingActions.filter(kind => kind !== main)} run={run} onAction={main ? () => run(main) : undefined} />;
+  }
 
   const listings = all.filter(listing => listing.section === section && matches(query, listing.title, listing.area, listing.tag));
   return (
