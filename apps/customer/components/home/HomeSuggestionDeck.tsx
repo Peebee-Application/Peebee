@@ -9,6 +9,7 @@ import "./home-deck.css";
 // Match My Wallet's lift, tilt, tuck and settle. Only the tint layer
 // changes opacity; the cards themselves are always solid.
 const shuffle = { duration: 760, easing: "cubic-bezier(.4,0,.2,1)", fill: "both" as const };
+const moduleLabels = { ride: "Ride", eat: "Eat", buy: "Buy", work: "Work", learn: "Learn" };
 const settle = { duration: 320, easing: "cubic-bezier(.22,1,.36,1)" };
 const wrap = (i: number, count: number) => (i + count) % count;
 const tint = (depth: number) => ({
@@ -206,7 +207,7 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
           return (
             <article key={card.id} ref={node => { if (node) nodes.current.set(card.id, node); else nodes.current.delete(card.id); }}
               className={`ph-hero ph-deck-layer${image.startsWith("/home-hero/") ? " ph-hero--photographic" : ""}`}
-              data-depth={depth} aria-label={`Suggestion ${frontIndex + 1} of ${count}`} aria-hidden={!front} inert={!front || !!flight}
+              data-depth={depth} data-module={card.interest} aria-label={`${moduleLabels[card.interest]} suggestion, ${frontIndex + 1} of ${count}`} aria-hidden={!front} inert={!front || !!flight}
               style={{ transform: pose(depth), zIndex: count - depth }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={image} alt="" draggable={false} decoding="async" fetchPriority={front ? "high" : "low"} />
@@ -219,7 +220,7 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
           );
         })}
       </div>
-      <span className="sr-only" aria-live="polite" aria-atomic="true">{active.title}, {frontIndex + 1} / {count}</span>
+      <span className="sr-only" aria-live="polite" aria-atomic="true">{moduleLabels[active.interest]}: {active.title}, {frontIndex + 1} / {count}</span>
       {count > 1 && <button type="button" className="ph-deck-switch" aria-label="Swipe to switch or tap for the next suggestion" aria-disabled={!!flight} onClick={() => switchCard(1)}>Swipe to switch</button>}
     </section>
   );
