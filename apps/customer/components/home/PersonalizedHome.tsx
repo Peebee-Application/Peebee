@@ -68,7 +68,7 @@ function SuggestionCard({ suggestion, index, count, onSwitch, onOptions }: {
           onSwitch(e.key === "ArrowLeft" ? -1 : 1);
         }
       }}>
-      <article className="ph-deck-face" data-band={index % 2 === 1}>
+      <article className="ph-deck-face" aria-label={`Suggestion ${index + 1} of ${count}`} data-band={index % 2 === 1}>
         <HomeWatermark />
         <div className="ph-deck-head">
           <Icon size={21} aria-hidden />
@@ -76,16 +76,16 @@ function SuggestionCard({ suggestion, index, count, onSwitch, onOptions }: {
           <span>{index + 1} / {count}</span>
           <button type="button" aria-label="Suggestion preferences" onClick={onOptions}><MoreHorizontal size={22} aria-hidden /></button>
         </div>
-        <div className="ph-deck-copy" key={suggestion.id} aria-live="polite">
-          <h2>{suggestion.title}</h2>
-          <p>{suggestion.detail}</p>
-          <small>{suggestion.reason}</small>
+        <div className="ph-deck-copy" aria-live="polite" aria-atomic="true">
+          <h2 key={suggestion.id}>{suggestion.title}</h2>
+          <p key={suggestion.detail}>{suggestion.detail}</p>
+          <small key={suggestion.reason}>{suggestion.reason}</small>
         </div>
         <Link className="ph-deck-action" href={suggestion.href}>
           {suggestion.action}<ChevronRight size={20} aria-hidden />
         </Link>
       </article>
-      {count > 1 && <button type="button" className="ph-deck-switch" onClick={() => onSwitch(1)}>Swipe to switch</button>}
+      {count > 1 && <button type="button" className="ph-deck-switch" aria-label="Swipe to switch or tap for the next suggestion" onClick={() => onSwitch(1)}>Swipe to switch</button>}
     </section>
   );
 }
