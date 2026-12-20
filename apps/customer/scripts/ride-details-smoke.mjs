@@ -9,7 +9,7 @@ const mocks = {
   '../../lib/api': 'export const api = window.rideApi;',
   '../../lib/chat-drawer': 'export const useChatDrawer = () => ({});',
   '../../lib/calls-context': 'export const useCalls = () => ({});',
-  '../../lib/order-display': 'export const stageLabel = () => "";',
+  '../../lib/order-display': 'export const stageLabel = () => ""; export const formatUgx = amount => amount == null ? "—" : "UGX " + amount.toLocaleString("en-UG");',
   '../../lib/ride-home': 'export const rideProgress = () => 0; export const whenLabel = () => ""; export const toLocalInput = () => "";',
   '../RiderProfileModal': 'export const RiderProfileModal = () => null;',
 };
