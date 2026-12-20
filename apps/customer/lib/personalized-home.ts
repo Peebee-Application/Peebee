@@ -4,7 +4,7 @@ export type HomeInterest = "ride" | "buy" | "eat" | "work" | "learn";
 export type HomePreferences = { enabled: boolean; interests: HomeInterest[]; hidden: string[] };
 export const EMPTY_HOME_PREFERENCES: HomePreferences = { enabled: true, interests: [], hidden: [] };
 export const HOME_INTERESTS: HomeInterest[] = ["ride", "buy", "eat", "work", "learn"];
-export type HomeSuggestion = { id: string; interest: HomeInterest; title: string; detail: string; reason: string; action: string; href: string; image: string };
+export type HomeSuggestion = { id: string; interest: HomeInterest; title: string; titleKeyword: string; detail: string; reason: string; action: string; href: string; image: string };
 
 /** Hero artwork is separate from the screensaver's existing service imagery. */
 export function homeHeroImage(image: string): string {
@@ -50,32 +50,32 @@ export function homeSuggestions(input: {
   }) : [];
   const has = (id: string) => available.find(s => s.id === id);
   const candidates: Array<HomeSuggestion & { routine?: boolean; timely?: boolean; count?: number }> = [];
-  const add = (id: string, interest: HomeInterest, title: string, detail: string, reason: string, action: string, image: string, timely = false) => {
-    const s = has(id); if (s) candidates.push({ id, interest, title, detail, reason, action, href: s.href, image, timely });
+  const add = (id: string, interest: HomeInterest, title: string, titleKeyword: string, detail: string, reason: string, action: string, image: string, timely = false) => {
+    const s = has(id); if (s) candidates.push({ id, interest, title, titleKeyword, detail, reason, action, href: s.href, image, timely });
   };
   if (r.rideSuggestions) {
     const commute = weekday && period === "morning" && now.getHours() < r.commuteEndHour;
-    add("boda", "ride", commute ? "Heading out this morning?" : "Where to next?", "A ride across town", commute ? "For your weekday morning" : "For your day", "Find a boda", "boda", commute);
+    add("boda", "ride", commute ? "Heading out this morning?" : "Where to next?", commute ? "morning" : "next", "A ride across town", commute ? "For your weekday morning" : "For your day", "Find a boda", "boda", commute);
     // RepeatRide owns the single optional slot and its dismissals.
   }
   if (r.foodSuggestions) {
     const lunch = period === "afternoon" && now.getHours() < r.lunchEndHour;
-    add("restaurants", "eat", lunch ? "Something for lunch?" : "What sounds delicious?", "Find a meal you’ll love", lunch ? "For your lunch break" : "Explore local food", "See restaurants", "eat-hero", lunch);
-    add("streetfood", "eat", "Your evening bite?", "Discover food in your neighbourhood", "For your evening", "Find street food", "street-food", period === "evening");
+    add("restaurants", "eat", lunch ? "Something for lunch?" : "What sounds delicious?", lunch ? "lunch" : "delicious", "Find a meal you’ll love", lunch ? "For your lunch break" : "Explore local food", "See restaurants", "eat-hero", lunch);
+    add("streetfood", "eat", "Your evening bite?", "bite", "Discover food in your neighbourhood", "For your evening", "Find street food", "street-food", period === "evening");
     const food = history.filter(h => h.kind === "food" && h.restaurantId && h.restaurantName);
     const counts = new Map<string, HomeHistoryEntry[]>();
     for (const entry of food) counts.set(entry.restaurantId!, [...(counts.get(entry.restaurantId!) ?? []), entry]);
     const frequent = [...counts.values()].sort((a, b) => b.length - a.length)[0];
-    if (has("restaurants") && frequent && frequent.length >= r.routineMinTrips) candidates.push({ id: `restaurant:${frequent[0].restaurantId}`, interest: "eat", title: "Another favourite meal?", detail: frequent[0].restaurantName!, reason: "A restaurant you’ve ordered from", action: "See menu", href: `/restaurants/${encodeURIComponent(frequent[0].restaurantId!)}`, image: "eat-hero", count: frequent.length, timely: lunch || period === "evening" });
+    if (has("restaurants") && frequent && frequent.length >= r.routineMinTrips) candidates.push({ id: `restaurant:${frequent[0].restaurantId}`, interest: "eat", title: "Another favourite meal?", titleKeyword: "meal", detail: frequent[0].restaurantName!, reason: "A restaurant you’ve ordered from", action: "See menu", href: `/restaurants/${encodeURIComponent(frequent[0].restaurantId!)}`, image: "eat-hero", count: frequent.length, timely: lunch || period === "evening" });
   }
-  if (r.weekendHelp) add("clean", "work", "A hand with chores?", "Make room for your weekend", "Cleaning help", "Find help", "clean", day === 6 && period === "morning");
-  add("laundry", "work", "Leave the laundry to us", "Find laundry help nearby", "Less to do. More living.", "Find laundry help", "laundry", day === 6 && period === "afternoon");
-  add("shopping", "buy", "What’s on your list?", "Get the essentials sorted", "Your everyday shopping", "Create a list", "groceries");
-  add("stores", "buy", "Find your next favourite", "Explore local stores", "Something for you", "Browse stores", "stores");
+  if (r.weekendHelp) add("clean", "work", "A hand with chores?", "chores", "Make room for your weekend", "Cleaning help", "Find help", "clean", day === 6 && period === "morning");
+  add("laundry", "work", "Leave the laundry to us", "laundry", "Find laundry help nearby", "Less to do. More living.", "Find laundry help", "laundry", day === 6 && period === "afternoon");
+  add("shopping", "buy", "What’s on your list?", "list", "Get the essentials sorted", "Your everyday shopping", "Create a list", "groceries");
+  add("stores", "buy", "Find your next favourite", "favourite", "Explore local stores", "Something for you", "Browse stores", "stores");
   if (r.learningSuggestions) {
-    add("learn", "learn", "A little time to learn?", "Find your next course", "Keep your curiosity growing", "Explore learning", "learn-hero", period === "night");
+    add("learn", "learn", "A little time to learn?", "learn", "Find your next course", "Keep your curiosity growing", "Explore learning", "learn-hero", period === "night");
     const course = r.historyEnabled && p.enabled ? input.enrollments.find(c => c.progressPercent > 0 && c.progressPercent < 100) : null;
-    if (course && has("learn")) candidates.push({ id: `course:${course.courseId}`, interest: "learn", title: "Pick up your lesson?", detail: course.title, reason: "Continue where you stopped", action: "Continue learning", href: `/learn/course/${encodeURIComponent(course.courseId)}`, image: "learn-hero", count: 1, timely: period === "night" });
+    if (course && has("learn")) candidates.push({ id: `course:${course.courseId}`, interest: "learn", title: "Pick up your lesson?", titleKeyword: "lesson", detail: course.title, reason: "Continue where you stopped", action: "Continue learning", href: `/learn/course/${encodeURIComponent(course.courseId)}`, image: "learn-hero", count: 1, timely: period === "night" });
   }
   const interestCounts = (s: HomeSuggestion) => history.filter(h => h.kind === (s.interest === "eat" ? "food" : s.interest === "buy" ? "shopping" : s.interest)).length;
   return candidates.filter(s => !p.hidden.includes(s.id)).sort((a, b) =>

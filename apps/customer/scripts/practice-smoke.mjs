@@ -163,6 +163,18 @@ try {
     });
     assert.deepEqual(bad, [], `Missing images on ${where}`);
   }
+  async function updatePhotoInSheet(detail) {
+    await page.getByRole("group", { name: "Updates, likes and comments" }).getByRole("button", { name: /^Updates/ }).click();
+    const updates = page.getByRole("dialog", { name: "Updates", exact: true });
+    const photo = updates.getByRole("button", { name: "Open Latest from the team", exact: true }).locator("img");
+    await photo.waitFor();
+    await imagesLoaded(`${detail} updates`, photo);
+    const photoSrc = await photo.getAttribute("src");
+    assert.ok(photoSrc?.startsWith("/clarion/"), `${detail} has no update photo`);
+    await updates.getByRole("button", { name: "Close", exact: true }).click();
+    await updates.waitFor({ state: "hidden" });
+    return photoSrc;
+  }
   const covers = [];
   for (const tab of ["Campaigns", "Projects", "Groups", "Petitions", "Circles"]) {
     await selectClarion(tab);
@@ -188,17 +200,11 @@ try {
         const gallerySrc = await galleryPhoto.getAttribute("src");
         await info.getByRole("button", { name: "Close project info", exact: true }).click();
         await info.waitFor({ state: "hidden" });
-        await page.getByRole("group", { name: "Updates, likes and comments" }).getByRole("button", { name: /^Updates/ }).click();
-        const updates = page.getByRole("dialog", { name: "Updates", exact: true });
-        const photo = updates.getByRole("button", { name: "Open Latest from the team", exact: true }).locator("img");
-        await photo.waitFor();
-        await imagesLoaded(`${detail} updates`, photo);
-        const photoSrc = await photo.getAttribute("src");
-        assert.ok(photoSrc?.startsWith("/clarion/"), `${detail} has no update photo`);
+        const photoSrc = await updatePhotoInSheet(detail);
         assert.equal(photoSrc, gallerySrc, `${detail} gallery and Updates disagree`);
         covers.push(photoSrc);
-        await updates.getByRole("button", { name: "Close", exact: true }).click();
-        await updates.waitFor({ state: "hidden" });
+      } else if (tab === "Campaigns") {
+        covers.push(await updatePhotoInSheet(detail));
       } else {
         const update = page.locator(".clr-update-img").first();
         await update.waitFor();
@@ -218,7 +224,8 @@ try {
   await tabs.getByRole("tab", { name: "All", exact: true }).waitFor();
   await imagesLoaded("Clarion home");
   await page.locator(".clr-home .clr-card, .clr button.clr-card").filter({ hasText: "A borehole for Katabi" }).first().click();
-  await page.getByRole("article", { name: "A borehole for Katabi", exact: true }).waitFor();
+  const boreholeProject = page.getByRole("article", { name: "A borehole for Katabi", exact: true });
+  await boreholeProject.waitFor();
   const navAction = (name) => dock.getByRole("button", { name: new RegExp(`^${name}`) });
   await navAction("Donate").click();
   await page.getByRole("button", { name: "UGX 25,000", exact: true }).click();
@@ -240,11 +247,11 @@ try {
   }
   await navAction("Continue").click();
   await checkout("Project donation", "UGX 25,000", { cancel: true });
-  await page.getByText("UGX 2,450,000", { exact: true }).waitFor();
+  await boreholeProject.getByText("UGX 2,450,000", { exact: true }).waitFor();
   await navAction("Continue").click();
   await checkout("Project donation", "UGX 25,000", { mobile: true });
   await page.getByText("Thank you for your donation.", { exact: true }).waitFor();
-  await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
+  await boreholeProject.getByText("UGX 2,475,000", { exact: true }).waitFor();
 
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Petitions");
@@ -360,7 +367,7 @@ try {
   await navBack().click(); // leave the circle: its page has no filter bar
   await selectClarion("Projects");
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
-  await page.getByText("UGX 2,475,000", { exact: true }).waitFor();
+  await boreholeProject.getByText("UGX 2,475,000", { exact: true }).waitFor();
   await navBack().click();
   await navAction("Start a Project").click();
   await page.getByRole("heading", { name: "New project", exact: true }).waitFor();
@@ -413,7 +420,7 @@ try {
   await tabs.getByRole("tab", { name: "All", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: /A reading corner for our classroom/ }).count(), 0);
   await page.getByRole("button", { name: /A borehole for Katabi/ }).first().click();
-  await page.getByText("UGX 2,450,000", { exact: true }).waitFor();
+  await boreholeProject.getByText("UGX 2,450,000", { exact: true }).waitFor();
   await assertIsolated("Clarion reload");
   await open("/clarion/circles");
   await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
