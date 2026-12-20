@@ -673,7 +673,7 @@ test("Server-side recovery sweep resumes interrupted narration without duplicati
   assert.equal((await json(blockedMissingAsset)).error, "narration_incomplete");
 });
 
-test("Pre-migration 0212: reports setup_pending instead of false Ready/100% when 0212 columns are absent and voice provider returns no audio", async (t) => {
+for (const partial of [false, true]) test(`0212 ${partial ? "partly applied" : "absent"}: reports setup_pending instead of false Ready/100% when the voice provider returns no audio`, async (t) => {
   process.env.JWT_SECRET ||= "narration-premig-test-secret";
   resetSchemaCache();
   const client = createClient({ url: "file::memory:" });
@@ -683,6 +683,14 @@ test("Pre-migration 0212: reports setup_pending instead of false Ready/100% when
     for (const sql of splitSqlStatements(readFileSync(join(dir, f), "utf8"))) {
       await client.execute(sql);
     }
+  }
+  if (partial) {
+    // Every old sentinel exists, but the migration stopped before its dependent columns.
+    await client.execute("ALTER TABLE learn_courses ADD COLUMN require_complete_narration INTEGER");
+    await client.execute("ALTER TABLE learn_courses ADD COLUMN narration_status TEXT NOT NULL DEFAULT 'not_required'");
+    await client.execute("ALTER TABLE learn_lessons ADD COLUMN narration_required INTEGER NOT NULL DEFAULT 0");
+    await client.execute("ALTER TABLE learn_lessons ADD COLUMN narration_status TEXT NOT NULL DEFAULT 'not_required'");
+    await client.execute("ALTER TABLE learn_generation_jobs ADD COLUMN running_lock_until TEXT");
   }
   const prepare = (sql: string) => ({
     sql,
@@ -791,13 +799,13 @@ test("Pre-migration 0212: reports setup_pending instead of false Ready/100% when
     tts: async () => null, // Mock voice provider returns no audio
   });
 
-  // Admin switch is ON by default
+  // Admin switch is ON by default, even for a client requesting text-only generation.
   const genRes = await req(creator, "/v1/learn/courses/generate", "POST", {
     topic: "English hygiene basics",
     language: "English",
     depth: "standard",
     includeImages: false,
-    includeAudio: true,
+    includeAudio: false,
     wait: true,
   });
   assert.equal(genRes.status, 201);
