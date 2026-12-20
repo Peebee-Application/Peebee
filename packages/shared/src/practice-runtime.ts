@@ -302,7 +302,7 @@ const PRACTICE_RENTAL_CARS = [
   { id: "practice-rent-suv", name: "Blue Nissan X-Trail 2022", category: "SUV", seats: 5, dailyPrice: 180_000, deposit: 90_000, rent: 180_000, hourlyPrice: 9_000, halfDayPrice: 108_000, notes: "Owner · Entebbe Family Cars · Entebbe pickup", ownerName: "Entebbe Family Cars", hourlyEnabled: true, halfDayEnabled: false, fullDayEnabled: false },
 ];
 
-type PracticeItem = { id: string; name: string; quantity: number; unitPrice: number; note: string | null };
+type PracticeItem = { id: string; name: string; quantity: number; unitPrice: number; note: string | null; storeName?: string };
 
 type PracticeState = {
   version: number;
@@ -1235,7 +1235,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     if (!rawItems.length || toLat == null || toLng == null || !Number.isFinite(toLat) || !Number.isFinite(toLng)) {
       return practiceError("Add items and choose a practice delivery location.");
     }
-    const items: Array<{ id: string; name: string; quantity: number; unitPrice: number; note: string | null }> = [];
+    const items: PracticeItem[] = [];
     const stores = new Map<string, {storeId: string; storeName: string; itemsTotal: number; deliveryFee: number; lat: number | null; lng: number | null}>();
     for (const [index, row] of rawItems.entries()) {
       const store = DEMO_MARKETPLACE_STORES.find((entry) => entry.id === row.storeId);
@@ -1247,7 +1247,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
         return practiceError("Check the items and options in your practice bag.");
       }
       const unitPrice = variant?.price ?? product.price;
-      items.push({ id: `practice-item-${index + 1}`, name: product.title, quantity, unitPrice, note: variant?.title ?? null });
+      items.push({ id: `practice-item-${index + 1}`, name: product.title, quantity, unitPrice, note: variant?.title ?? null, storeName: store.name });
       const stop = stores.get(store.id) ?? { storeId: store.id, storeName: store.name, itemsTotal: 0, deliveryFee: 0, lat: store.lat ?? null, lng: store.lng ?? null };
       stop.itemsTotal += unitPrice * quantity;
       stores.set(store.id, stop);
@@ -1402,6 +1402,14 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     return jsonResponse({ order: orderFor(state) }, 201);
   }
   if (method === "GET" && path === `/v1/orders/${PRACTICE_ORDER_ID}`) return jsonResponse(orderDetail(state));
+  if (role === "customer" && method === "GET" && path === `/v1/orders/${PRACTICE_ORDER_ID}/breakdown` && state.hasOrder && state.vendor?.kind === "store") {
+    const items = state.items.map((item) => ({
+      orderId: PRACTICE_ORDER_ID, storeName: item.storeName ?? state.vendor!.name, name: item.name,
+      quantity: item.quantity, price: item.unitPrice * item.quantity, note: item.note,
+    }));
+    const itemsSubtotal = items.reduce((sum, item) => sum + item.price, 0);
+    return jsonResponse({ items, itemsSubtotal, delivery: { total: state.deliveryFee, mode: "rider", pickups: [...new Set(items.map((item) => item.storeName))], marketplace: true }, total: itemsSubtotal + state.deliveryFee });
+  }
   // Practice has no card rail: cards stay on the hosted-page path, which practice never opens.
   if (method === "GET" && path === "/v1/payments/options") return jsonResponse({ card: { available: false, direct: false }, mobileMoney: { direct: true } });
   if (method === "GET" && path === `/v1/orders/${PRACTICE_ORDER_ID}/checkout`) return jsonResponse({ baseAmount: state.total, mobileMoney: state.total, wallet: state.total, cash: state.total });

@@ -246,7 +246,7 @@ test("Entebbe practice: shop and food orders paid from the practice wallet, a ri
   assert.ok(stores.slice(0, 10).every((s) => s.id.startsWith("pe_")), "the nearest shops are the Entebbe ones");
   assert.ok(stores[0].distance_km < 3);
   for (const category of ["groceries", "stores", "pharmacy"]) assert.ok(stores.some((s) => s.id.startsWith("pe_") && s.category === category), `Entebbe ${category}`);
-  const products = (await get("/v1/marketplace/stores/pe_lakeside_mart/products")).products as Array<{ id: string; title: string; price: number }>;
+  const products = (await get("/v1/marketplace/stores/pe_lakeside_mart/products")).products as Array<{ id: string; title: string; price: number; variants: Array<{ id: string; title: string; price: number }> }>;
   assert.ok(products.length >= 5);
   const restaurants = (await get("/v1/restaurants")).restaurants as Array<{ id: string; address: string; name: string }>;
   assert.equal(restaurants.length, 12);
@@ -254,15 +254,18 @@ test("Entebbe practice: shop and food orders paid from the practice wallet, a ri
   assert.equal((await get("/v1/pharmacy/pharmacies")).pharmacies.filter((p: { id: string }) => p.id.startsWith("pe_")).length, 2);
 
   // A shop order: a rider is found for you, you pay from the wallet, and the rider brings it.
-  const milk = products[0]!;
-  const checkout = await post("/v1/marketplace/checkout", { items: [{ storeId: "pe_lakeside_mart", title: milk.title, quantity: 2, price: milk.price }], destinationAddress: "Kitoro Road, Entebbe" });
+  const milk = products.find((product) => product.id === "pe_lm_1")!;
+  const litre = milk.variants.find((variant) => variant.title === "1 litre")!;
+  assert.equal(litre.price, 3500);
+  const destination = { destinationLat: 0.055, destinationLng: 32.469, destinationAddress: "Kitoro Road, Entebbe" };
+  const checkout = await post("/v1/marketplace/checkout", { items: [{ storeId: "pe_lakeside_mart", productId: milk.id, variantId: litre.id, quantity: 2 }], ...destination });
   assert.equal(checkout.status, 201);
   const { order } = (await checkout.json()) as { order: any };
   assert.equal(order.stage, "Match");
   assert.ok(order.rider_id && order.rider_name !== "Daniel", "a rider from the Entebbe roster took it");
   assert.equal(order.pickup_address, "Victoria Mall, Entebbe Road");
   assert.ok(order.delivery_fee >= 3_000 && order.delivery_fee < 10_000, "a short boda ride inside Entebbe");
-  const total = 2 * milk.price + order.delivery_fee;
+  const total = 2 * litre.price + order.delivery_fee;
   assert.equal(order.estimated_total, total);
 
   const before = (await get("/v1/wallet")).balance as number;
@@ -281,8 +284,18 @@ test("Entebbe practice: shop and food orders paid from the practice wallet, a ri
   t.mock.restoreAll();
 
   // A shop in Kampala is the long way round, so it costs more to deliver.
-  const kampala = await post("/v1/marketplace/checkout", { items: [{ storeId: "store_demo_fresh_mart", title: "Eggs", quantity: 1, price: 13_500 }] });
+  const kampala = await post("/v1/marketplace/checkout", { items: [{ storeId: "store_demo_fresh_mart", productId: "prod_eggs_tray", variantId: "var_eggs_30", quantity: 1 }], ...destination });
+  assert.equal(kampala.status, 201);
   assert.equal(((await kampala.json()) as { order: { delivery_fee: number } }).order.delivery_fee, 18_000);
+
+  // Match the phone-width smoke fixture: Rice has no variant and is priced by the catalog.
+  const rice = await post("/v1/marketplace/checkout", { items: [{ storeId: "pe_lakeside_mart", productId: "pe_lm_3", quantity: 2 }], ...destination });
+  assert.equal(rice.status, 201);
+  const riceBreakdown = await get("/v1/orders/practice-order/breakdown");
+  assert.equal(riceBreakdown.items[0].price, 18_000, "breakdown price is two bags at UGX 9,000");
+  assert.equal(riceBreakdown.total, riceBreakdown.itemsSubtotal + riceBreakdown.delivery.total);
+  const missingMilkVariant = await post("/v1/marketplace/checkout", { items: [{ storeId: "pe_lakeside_mart", productId: milk.id, quantity: 1 }], ...destination });
+  assert.equal(missingMilkVariant.status, 409, "variant selection remains mandatory");
 
   // Food: the dishes and their choices are priced from the menu.
   const menu = await get("/v1/restaurants/demo-food-lakeview/menu");
