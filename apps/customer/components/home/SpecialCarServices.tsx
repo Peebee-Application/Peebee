@@ -2,7 +2,7 @@
 
 import { roundFare } from "@peebee/shared";
 import type { CarCategory } from "@peebee/shared";
-import { Minus, Phone, Plus } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 import { useEffect } from "react";
 import { api } from "../../lib/api";
 
@@ -26,7 +26,8 @@ type Props = {
   maxHireHours: number;
   note: string;
   onNote: (note: string) => void;
-  emergencyNumber: string;
+  ambulanceNearby?: number | "failed" | null;
+  onRetryAmbulance?: () => void;
   /** How many cars of the chosen category are free near the pickup (null while checking). */
   nearby: number | null;
   onNearby: (n: number | null) => void;
@@ -39,7 +40,7 @@ type Props = {
 export function SpecialCarServices(p: Props) {
   const selected = p.categories.find((c) => c.id === p.selectedId) ?? p.categories[0];
   const { lat, lng } = p.pickup;
-  const checkNearby = p.kind === "ambulance" || !p.later;
+  const checkNearby = p.kind === "luxury" && !p.later;
 
   useEffect(() => {
     if (!selected || lat == null || lng == null || !checkNearby) { p.onNearby(null); return; }
@@ -56,12 +57,6 @@ export function SpecialCarServices(p: Props) {
   if (p.kind === "ambulance") {
     return (
       <div className="space-y-3">
-        <div className="space-y-2 rounded-2xl bg-red-50 p-3 text-red-700" role="note">
-          <p className="text-sm font-bold">If someone&apos;s life is in danger, call {p.emergencyNumber} now.</p>
-          <a href={`tel:${p.emergencyNumber}`} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-red-700 px-4 text-sm font-bold">
-            <Phone className="h-4 w-4" aria-hidden /> Call {p.emergencyNumber}
-          </a>
-        </div>
         {p.categories.length > 1 && (
           <div role="group" aria-label="Choose an ambulance" className="grid grid-cols-1 gap-2">
             {p.categories.map((cat) => (
@@ -78,13 +73,19 @@ export function SpecialCarServices(p: Props) {
           <p className="text-xs text-ink-500">{selected.description ?? selected.name} · <span className="font-bold text-ink">{money(specialFare(selected, p.distanceKm))}</span></p>
         )}
         <div className="space-y-1">
-          <label htmlFor="amb-note" className="block text-xs font-semibold text-ink-500">What is happening? (helps the crew prepare)</label>
-          <textarea id="amb-note" rows={3} maxLength={300} value={p.note} onChange={(e) => p.onNote(e.target.value)} placeholder="e.g. Chest pain, conscious, needs oxygen"
+          <label htmlFor="amb-note" className="block text-xs font-semibold text-ink-500">What does the crew need to know? (optional)</label>
+          <textarea id="amb-note" rows={3} maxLength={300} value={p.note} onChange={(e) => p.onNote(e.target.value)} placeholder="Share only what the assigned crew needs for this pickup"
             className="w-full resize-none rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 py-2.5 text-[15px] outline-none focus:border-gold" />
         </div>
         <p className="text-xs text-ink-500" role="status">
-          {p.nearby == null ? "Checking for an ambulance near you…" : p.nearby > 0 ? `${p.nearby} ambulance${p.nearby === 1 ? "" : "s"} free near you. The nearest one is sent straight away.` : `No ambulance is free near you right now. Call ${p.emergencyNumber}.`}
+          {p.ambulanceNearby === "failed" ? "Availability couldn’t be verified. You can retry the check." :
+            p.ambulanceNearby == null ? "Checking for a crew near your pickup…" :
+            p.ambulanceNearby === 0 ? "No crew is currently available for this pickup." :
+            "A nearby crew is available to receive your request. No crew has accepted yet. Payment is reviewed after a crew accepts."}
         </p>
+        {(p.ambulanceNearby === 0 || p.ambulanceNearby === "failed") &&
+          <button type="button" onClick={p.onRetryAmbulance} className="min-h-10 text-sm font-bold text-ink">Retry availability</button>}
+
       </div>
     );
   }

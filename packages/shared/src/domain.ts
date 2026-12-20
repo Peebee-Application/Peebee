@@ -2931,6 +2931,8 @@ export type CarBookingInput = {
   destinationLng: number;
   /** Booking for someone else — see RidePassenger. */
   passenger?: RidePassenger;
+  /** Reopen the same ambulance transport request after a retry. */
+  ambulanceRequestId?: string;
   /** Cargo/moving items description (for cargo and truck bookings). */
   cargoDescription?: string;
   /** Luxury: hours of hire on top of the trip. */

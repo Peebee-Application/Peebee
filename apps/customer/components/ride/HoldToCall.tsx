@@ -1,7 +1,13 @@
 "use client";
 
 import { Phone } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { isPracticeMode } from "@peebee/shared";
+import { isCustomerUiPractice } from "../../lib/practice/mode";
+import { emergencyCallTarget, requestEmergencyDial } from "../../lib/emergency-call";
+
+const subscribe = () => () => {};
+const inPractice = () => isCustomerUiPractice() || isPracticeMode();
 
 const HOLD_MS = 1200;
 
@@ -11,6 +17,8 @@ const HOLD_MS = 1200;
  * touch, mouse and keyboard (hold Space/Enter). A short tap explains itself.
  */
 export function HoldToCall({ number, fill = false }: { number: string; /** Stretch to the width of a narrow card; the touch target stays full size. */ fill?: boolean }) {
+  const simulated = useSyncExternalStore(subscribe, inPractice, () => false);
+  const [simulationUsed, setSimulationUsed] = useState(false);
   const [holding, setHolding] = useState(false);
   const [hint, setHint] = useState(false);
   const timer = useRef<number | null>(null);
@@ -24,15 +32,17 @@ export function HoldToCall({ number, fill = false }: { number: string; /** Stret
   useEffect(() => clear, []);
 
   function start() {
-    if (timer.current != null) return;
+    if (!emergencyCallTarget(number, inPractice()) || timer.current != null) return;
     started.current = Date.now();
     setHolding(true);
     setHint(false);
     timer.current = window.setTimeout(() => {
       timer.current = null;
       setHolding(false);
-      if ("vibrate" in navigator) navigator.vibrate?.(30);
-      window.location.href = `tel:${number}`;
+      requestEmergencyDial(number, inPractice(), (target) => {
+        if ("vibrate" in navigator) navigator.vibrate?.(30);
+        window.location.href = target;
+      });
     }, HOLD_MS);
   }
   function cancel() {
@@ -41,6 +51,14 @@ export function HoldToCall({ number, fill = false }: { number: string; /** Stret
     setHolding(false);
     if (Date.now() - started.current < HOLD_MS) setHint(true);
   }
+
+  if (simulated) return (
+    <div className="flex flex-col gap-1">
+      <button type="button" className="min-h-11 rounded-xl border border-[var(--border-faint)] px-3 text-xs font-bold text-ink" onClick={() => setSimulationUsed(true)}>Simulate emergency call</button>
+      {simulationUsed && <p className="text-xs text-ink-500" role="status">Practice only. No call was placed.</p>}
+    </div>
+  );
+  if (!emergencyCallTarget(number, false)) return <p className="max-w-48 text-xs font-semibold text-ink">The app could not load the emergency number. For an emergency, call your local emergency service directly.</p>;
 
   return (
     <div className={`flex flex-col gap-1 ${fill ? "items-stretch" : "items-end"}`}>

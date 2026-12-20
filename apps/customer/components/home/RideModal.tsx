@@ -4,7 +4,7 @@ import { RoundedNote } from "../RoundedNote";
 import { BookingDateTimePicker } from "../places/BookingDateTimePicker";
 import { bodaExact, toLocalInput } from "../../lib/ride-home";
 import { useModules } from "../../lib/modules";
-import { DEFAULT_RIDE_TRACKING_SETTINGS, roundFare } from "@peebee/shared";
+import { ApiError, DEFAULT_RIDE_TRACKING_SETTINGS, roundFare } from "@peebee/shared";
 import type { CarCategory, RidePassenger, RideStopInput, SavedPassenger } from "@peebee/shared";
 import { Ambulance, ChevronRight, Crown, Route, Truck, User, Users } from "lucide-react";
 import Image from "next/image";
@@ -17,6 +17,7 @@ import { useTranslate } from "../../lib/i18n";
 import { placeFields } from "../../lib/places";
 import { RouteSummary } from "./RouteSummary";
 import { RideTimeEstimate } from "./RideTimeEstimate";
+import { HoldToCall } from "../ride/HoldToCall";
 import { SpecialCarServices, specialFare } from "./SpecialCarServices";
 import { WhoIsRiding } from "../WhoIsRiding";
 import { saveSelfDriveRoute } from "../../lib/selfdrive-route";
@@ -117,7 +118,11 @@ export function RideModal({
   const [hireHours, setHireHours] = useState(0);
   const [tripNote, setTripNote] = useState("");
   const [specialNearby, setSpecialNearby] = useState<number | null>(null);
-  const [emergencyNumber, setEmergencyNumber] = useState("999");
+  const [emergencyNumber, setEmergencyNumber] = useState("");
+  const [availability, setAvailability] = useState<{ key: string; count: number | "failed" } | null>(null);
+  const [crewRetry, setCrewRetry] = useState(0);
+  const ambulanceAttempt = useRef<{ payload: string; id: string } | null>(null);
+  const submittingAmbulance = useRef(false);
   const [maxHireHours, setMaxHireHours] = useState(24);
   const [selectedCargoCatId, setSelectedCargoCatId] = useState<string>(initialCargoCategoryId ?? "peebee-cargo-van");
   const [cargoDescription, setCargoDescription] = useState<string>("");
@@ -193,6 +198,24 @@ export function RideModal({
   const ambulanceCats = categories.filter((c) => c.service_group === "ambulance" && Number(c.has_vehicles ?? 0) > 0);
   const navLuxury = luxuryCats.find((c) => c.id === luxuryId) ?? luxuryCats[0];
   const navAmbulance = ambulanceCats.find((c) => c.id === ambulanceId) ?? ambulanceCats[0];
+  const ambulanceActive = mode === "car" && carSubMode === "ambulance";
+  const crewKey = JSON.stringify([navAmbulance?.id, pickupLat, pickupLng, destinationLat, destinationLng]);
+  const nearbyCrew = availability?.key === crewKey ? availability.count : null;
+  useEffect(() => {
+    if (!ambulanceActive || choosing || !navAmbulance || pickupLat == null || pickupLng == null) return;
+    let active = true;
+    setAvailability(null);
+    api.getCarCategoryNearby(navAmbulance.id, pickupLat, pickupLng)
+      .then(({ nearby }) => { if (active) setAvailability({ key: crewKey, count: nearby }); })
+      .catch(() => { if (active) setAvailability({ key: crewKey, count: "failed" }); });
+    return () => { active = false; };
+  }, [ambulanceActive, choosing, navAmbulance?.id, pickupLat, pickupLng, crewKey, crewRetry]);
+  const emergencyAction = ambulanceActive ? (
+    <aside aria-label="Emergency calling" className="flex items-center gap-3 rounded-xl border border-[var(--border-faint)] bg-cream p-3">
+      <p className="flex-1 text-xs font-bold text-ink">Emergency call. Don’t wait for an app booking.</p>
+      <HoldToCall number={emergencyNumber} />
+    </aside>
+  ) : null;
   const navCarOption = tierOptions.find((o) => o.size === vehicleSize && o.tier === tier);
   const navFare = mode === "car" && carSubMode === "luxury" ? (navLuxury ? specialFare(navLuxury, distanceKm, hireHours) : null)
     : mode === "car" && carSubMode === "ambulance" ? (navAmbulance ? specialFare(navAmbulance, distanceKm) : null)
@@ -202,13 +225,13 @@ export function RideModal({
     : liveEstimate ?? (estimatedTotal ? Number(estimatedTotal) : null);
   const specialBlocked = mode === "car" && (
     (carSubMode === "luxury" && (!navLuxury || (when === "later" ? !pickupAt : specialNearby === 0)))
-    || (carSubMode === "ambulance" && (!navAmbulance || specialNearby === 0))
+    || (carSubMode === "ambulance" && (!navAmbulance || typeof nearbyCrew !== "number" || nearbyCrew <= 0))
   );
   const submitDisabled = busy || specialBlocked || (mode === "car" && carSubMode === "passenger" && (tierOptions.length === 0 || (when === "now" && !navCarOption?.nearby) || (when === "later" && !pickupAt))) || (mode === "car" && carSubMode === "cargo" && when === "later" && !pickupAt);
   const submitShown = !choosing && !!route && !pickingWho && (!carMenuOpen || !!tierPricing || carSubMode === "cargo" || carSubMode === "luxury" || carSubMode === "ambulance");
   useRegisterNavPrimaryAction(submitShown ? {
     tone: "step",
-    label: busy ? "Please wait…" : mode === "car" && carSubMode === "ambulance" ? "Get ambulance" : "Payment",
+    label: busy ? "Please wait…" : mode === "car" && carSubMode === "ambulance" ? "Request transport" : "Payment",
     detail: navFare != null && Number.isFinite(navFare) && navFare > 0 ? `UGX ${navFare.toLocaleString("en-UG")}` : undefined,
     disabled: submitDisabled,
     busy,
@@ -234,6 +257,7 @@ export function RideModal({
     return (
       <PlaceFlow
         concept="ride"
+        emergencyNotice={emergencyAction}
         initial={route ? { ...route, passenger } : undefined}
         onClose={() => (route ? setChoosing(false) : onClose())}
         onBack={() => (route ? setChoosing(false) : goBackOr(router, "/ride"))}
@@ -247,7 +271,8 @@ export function RideModal({
   }
 
   async function submit() {
-    if (!route) return;
+    if (!route || submittingAmbulance.current) return;
+    if (ambulanceActive) submittingAmbulance.current = true;
     const pf = placeFields(route.pickup);
     const df = placeFields(route.destination);
     setBusy(true);
@@ -258,7 +283,8 @@ export function RideModal({
         if (carSubMode === "luxury" || carSubMode === "ambulance") {
           const cat = carSubMode === "luxury" ? navLuxury : navAmbulance;
           if (!cat) throw new Error("That service isn't available right now.");
-          const { order } = await api.bookCar({
+          if (ambulanceActive && (typeof nearbyCrew !== "number" || nearbyCrew <= 0)) throw new Error("Verify crew availability before requesting transport.");
+          const input = {
             categoryId: cat.id,
             ...(carSubMode === "luxury" && hireHours > 0 ? { hireHours } : {}),
             ...(tripNote.trim() ? { note: tripNote.trim() } : {}),
@@ -270,12 +296,19 @@ export function RideModal({
             destinationAddress: df.address,
             destinationLat: df.lat,
             destinationLng: df.lng,
-            // An ambulance is always sent straight away.
+            // Ambulance transport only accepts a request for now.
             ...(carSubMode === "luxury" && when === "later" ? { scheduledFor: new Date(pickupAt).toISOString() } : {}),
             ...(passenger ? { passenger } : {}),
-          });
+          };
+          let key = {};
+          if (ambulanceActive) {
+            const payload = JSON.stringify(input);
+            if (ambulanceAttempt.current?.payload !== payload) ambulanceAttempt.current = { payload, id: crypto.randomUUID() };
+            key = { ambulanceRequestId: ambulanceAttempt.current.id };
+          }
+          const { order } = await api.bookCar({ ...input, ...key });
           onClose();
-          router.push(`/orders/${order.id}/pay`);
+          router.push(ambulanceActive ? `/orders/${order.id}` : `/orders/${order.id}/pay`);
           return;
         }
         if (carSubMode === "cargo") {
@@ -342,8 +375,13 @@ export function RideModal({
       // Riders apply and the customer picks: show them as they come in. First come, first served goes straight to payment.
       router.push(order.matching_mode === "customer_selects" ? `/orders/${order.id}` : `/orders/${order.id}/pay`);
     } catch (err) {
+      if (ambulanceActive && err instanceof ApiError && err.code === "no_nearby_car") {
+        setAvailability({ key: crewKey, count: 0 });
+      }
       setError(errorMessage(err));
       setBusy(false);
+    } finally {
+      if (ambulanceActive) submittingAmbulance.current = false;
     }
   }
 
@@ -374,6 +412,7 @@ export function RideModal({
   return (
     <Modal withMap mapRoute={route} title={t("ride_title")} onClose={onClose}>
       <div className="space-y-4">
+        {emergencyAction}
         <RouteSummary pickup={route.pickup} destination={route.destination} destinationLabel={t("place_destination")} onChange={() => setChoosing(true)} />
         {showEstimates && <RideTimeEstimate pickupLat={p?.lat} pickupLng={p?.lng} destinationLat={d?.lat} destinationLng={d?.lng} />}
 
@@ -460,9 +499,8 @@ export function RideModal({
           <div className="space-y-2 rounded-2xl border border-[var(--border-faint)] p-4" role="status">
             <p className="text-sm font-bold text-ink">{carSubMode === "luxury" ? "VIP cars aren't available yet." : "Ambulance requests aren't available yet."}</p>
             <p className="text-xs text-ink-500">
-              {carSubMode === "ambulance" ? `If someone's life is in danger, call ${emergencyNumber} now.` : "Please choose a Car, or check back soon."}
+              {carSubMode === "ambulance" ? "No crew can accept an app request right now." : "Please choose a Car, or check back soon."}
             </p>
-            {carSubMode === "ambulance" && <a href={`tel:${emergencyNumber}`} className="inline-flex min-h-11 items-center rounded-full border border-[var(--border-faint)] px-4 text-sm font-bold text-ink">Call {emergencyNumber}</a>}
           </div>
         ) : carMenuOpen && mode === "car" && (carSubMode === "luxury" || carSubMode === "ambulance") ? (
           <SpecialCarServices
@@ -477,7 +515,8 @@ export function RideModal({
             maxHireHours={maxHireHours}
             note={tripNote}
             onNote={setTripNote}
-            emergencyNumber={emergencyNumber}
+            ambulanceNearby={nearbyCrew}
+            onRetryAmbulance={() => { setAvailability(null); setCrewRetry((n) => n + 1); }}
             nearby={specialNearby}
             onNearby={setSpecialNearby}
             schedule={scheduleControl}

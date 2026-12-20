@@ -315,6 +315,7 @@ type PracticeState = {
   orderType: "shopping" | "parcel";
   isRide: boolean;
   carCategoryId: string | null;
+  ambulanceRequest?: { categoryId: string; id: string | null; fingerprint: string; requestedAt: number };
   carServiceTier: "convenient" | "comfort";
   carVehicleSize: "normal" | "large";
   demoCarRiderId: string | null;
@@ -905,6 +906,11 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     saveState(state);
   };
 
+  const pendingAmbulance = () => state.isRide && state.carCategoryId === state.ambulanceRequest?.categoryId ? state.ambulanceRequest : null;
+  const currentAmbulance = pendingAmbulance();
+  if (currentAmbulance && state.hasOrder && !state.riderClaimed && state.stage === "Create" && Date.now() - currentAmbulance.requestedAt >= 5_000) {
+    save({ riderClaimed: true, stage: "Match" });
+  }
   const paused = practiceModuleGate(path, method, body);
   if (paused) return paused;
 
@@ -1315,6 +1321,31 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const category = practiceSpecialCategory(body.categoryId)!;
     const km = practiceDistanceKm(Number(body.pickupLat), Number(body.pickupLng), Number(body.destinationLat), Number(body.destinationLng));
     const fare = practiceSpecialFare(category, km, body.hireHours);
+    if (category.service_group === "ambulance") {
+      if (!practiceModuleOn("ride.ambulance")) return jsonResponse({ error: "service_paused", message: "Practice ambulance transport is switched off." }, 403);
+      if (body.scheduledFor) return jsonResponse({ error: "emergency_now_only", message: "Practice ambulance transport can only be requested for now." }, 400);
+      if (![body.pickupLat, body.pickupLng, body.destinationLat, body.destinationLng].every((v) => typeof v === "number" && Number.isFinite(v))) {
+        return practiceError("Choose both locations for the simulated route.");
+      }
+      const id = typeof body.ambulanceRequestId === "string" ? body.ambulanceRequestId : null;
+      const { note: _patientNote, ...safeInput } = body;
+      const fingerprint = JSON.stringify(safeInput);
+      const previous = pendingAmbulance();
+      if (id && previous?.id === id) return previous.fingerprint === fingerprint
+        ? jsonResponse({ order: orderFor(state) }, 200)
+        : jsonResponse({ error: "request_changed", message: "This Practice transport request was already saved." }, 409);
+      save({
+        hasOrder: true, riderClaimed: false, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null,
+        stage: "Create", orderType: "parcel", isRide: true, carCategoryId: category.id, carVehicleSize: "normal", carServiceTier: "comfort",
+        demoCarRiderId: category.rider, paymentRail: "escrow", total: fare, deliveryFee: fare, vendor: null, items: [], listTitle: "Practice ambulance request",
+        ambulanceRequest: { categoryId: category.id, id, fingerprint, requestedAt: Date.now() },
+        pickupArea: typeof body.pickupArea === "string" ? body.pickupArea : null, pickupAddress: typeof body.pickupAddress === "string" ? body.pickupAddress : null,
+        pickupLat: Number(body.pickupLat), pickupLng: Number(body.pickupLng),
+        destinationArea: String(body.destinationArea ?? "Entebbe"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"),
+        destinationLat: Number(body.destinationLat), destinationLng: Number(body.destinationLng), autoAdvanceAt: null,
+      });
+      return jsonResponse({ order: orderFor(state) }, 201);
+    }
     save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, carCategoryId: category.id, carVehicleSize: "normal", carServiceTier: "comfort", demoCarRiderId: category.rider, paymentRail: "escrow", total: fare, deliveryFee: fare, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), autoAdvanceAt: null });
     return jsonResponse({ order: orderFor(state) }, 201);
   }
@@ -1363,9 +1394,11 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     // A Name-your-fare ride is a boda, not a car booking (the live API answers 404 too).
     if (!state.carCategoryId || state.acceptedRiderName || state.fareOffer != null) return jsonResponse({ error: "not_found" }, 404);
     const car = practiceCar(state.demoCarRiderId);
+    if (pendingAmbulance() && !state.riderClaimed) return jsonResponse({ car: true, scheduledFor: null, serviceGroup: "ambulance", vehicleKind: "passenger", categoryName: practiceSpecialCategory(state.carCategoryId)?.name });
     return jsonResponse({ car: true, scheduledFor: null, serviceGroup: practiceSpecialCategory(state.carCategoryId)?.service_group ?? "standard", vehicleKind: PRACTICE_CARGO_RIDERS.some((rider) => rider.id === state.demoCarRiderId || rider.category === state.carCategoryId) ? "cargo" : "passenger", categoryName: car.name, vehicleName: `${car.make} ${car.model}`, plate: car.plate, ownerName: car.owner, driverName: car.driver });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/match`) {
+    if (pendingAmbulance() && !state.riderClaimed) return jsonResponse({ order: orderFor(state) });
     save({ riderClaimed: true, stage: "Match" });
     return jsonResponse({ order: orderFor(state) });
   }
@@ -1374,6 +1407,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     return jsonResponse({ order: orderFor(state) });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/fund`) {
+    if (pendingAmbulance() && state.hasOrder && !state.riderClaimed) return jsonResponse({ error: "crew_not_accepted", message: "Wait for a simulated crew to accept before trying payment." }, 409);
     if (state.autoAdvanceAt != null || !["Create", "Match", "Fund"].includes(state.stage)) return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail });
     if (role === "customer" && body.paymentMethod === "wallet") {
       // Anything paid from the wallet really spends the practice wallet: shop and food orders, rides, cars and trucks.

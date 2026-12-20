@@ -100,8 +100,8 @@ export function RideJourney({
     title = "You’ve arrived!";
     sub = destination;
   } else if (awaitingPay) {
-    title = `Pay to confirm your ${Kind}`;
-    sub = firstName ? `${firstName} is matched` : "Your rider is matched";
+    title = group === "ambulance" ? "Crew accepted · payment required" : `Pay to confirm your ${Kind}`;
+    sub = group === "ambulance" ? "Acceptance does not mean the ambulance is already on its way." : firstName ? `${firstName} is matched` : "Your rider is matched";
   } else {
     title = scheduled ? "Ride booked" : `Finding your ${Kind}…`;
     sub = scheduled ? new Date(scheduled).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short" }) : paid && !order.rider_id ? "Paid. Waiting for a rider to take it" : "This usually takes a minute";

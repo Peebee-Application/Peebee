@@ -368,6 +368,34 @@ test("Cars and trucks practice: Entebbe drivers, a truck for a move, wallet paym
   assert.equal((await get("/v1/wallet")).balance, before);
 });
 
+test("Ambulance Practice opens a request without dispatch, then mocks crew acceptance", async (t) => {
+  installStorage();
+  const fetcher = createPracticeFetch("customer", (async () => { throw new Error("Must not access the live app"); }) as typeof fetch);
+  startPracticeMode("customer");
+  const get = async (path: string) => (await fetcher(`https://api.test${path}`)).json() as Promise<any>;
+  const post = (path: string, body: object) => fetcher(`https://api.test${path}`, { method: "POST", body: JSON.stringify(body) });
+  const time = Date.now();
+  t.mock.method(Date, "now", () => time);
+  const request = {
+    categoryId: "practice-ambulance-basic", ambulanceRequestId: "153bc243-18a5-4183-a22c-5a9f0e378bc8",
+    note: "Fictional pickup instructions", pickupLat: 0.0612, pickupLng: 32.4637,
+    destinationLat: 0.07, destinationLng: 32.466,
+  };
+  const created = await post("/v1/car/bookings", request);
+  assert.equal(created.status, 201);
+  assert.equal((await created.json() as { order: any }).order.rider_id, null);
+  assert.equal((await post("/v1/car/bookings", request)).status, 200);
+  assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet" })).status, 409);
+  assert.equal((await post("/v1/orders/practice-order/match", {})).status, 200);
+  let detail = await get("/v1/orders/practice-order");
+  assert.equal(detail.order.rider_id, null);
+  assert.doesNotMatch(JSON.stringify(detail), /Fictional pickup instructions/);
+  t.mock.method(Date, "now", () => time + 6_000);
+  detail = await get("/v1/orders/practice-order");
+  assert.ok(detail.order.rider_id, "crew acceptance is simulated only after the pending step");
+  assert.equal((await get("/v1/car/bookings/practice-order/info")).serviceGroup, "ambulance");
+});
+
 test("the self-drive model catalogue has real seats, fuel use and a daily price for every model", () => {
   assert.ok(CAR_MODEL_CATALOG.length >= 40);
   for (const model of CAR_MODEL_CATALOG) {
