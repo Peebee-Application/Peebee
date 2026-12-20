@@ -104,8 +104,21 @@ export type ClarionComment = { id: string; authorName: string; body: string; bad
 export type DonateInput = { amountUgx: number; tipUgx?: number; name?: string; anonymous?: boolean; message?: string; method: "wallet" | "momo"; msisdn?: string };
 
 export type KycState = {
-  status: "none" | "pending" | "approved" | "rejected" | "expired"; required: boolean; fullName: string | null; idType: string | null; idNumberMasked: string | null; reviewNotes: string | null;
-  submittedAt: string | null; reviewedAt: string | null; rules: { idTypes: string[]; requireSelfie: boolean; requireIdBack: boolean; minAge: number; maxDocumentMb: number };
+  status: "none" | "pending" | "approved" | "rejected" | "expired";
+  required: boolean;
+  accountType?: "individual" | "company";
+  fullName: string | null;
+  idType: string | null;
+  idNumberMasked: string | null;
+  phoneNumber?: string | null;
+  companyName?: string | null;
+  companyRegNumber?: string | null;
+  hasProofOfAddress?: boolean;
+  hasCompanyDoc?: boolean;
+  reviewNotes: string | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  rules: { idTypes: string[]; requireSelfie: boolean; requireIdBack: boolean; minAge: number; maxDocumentMb: number };
 };
 
 export type PayoutAccountView = { id: string; type: string; network: string | null; accountMasked: string; accountName: string; createdAt: string };
@@ -256,9 +269,23 @@ export function channelsMethods(request: Request) {
     creatorRewards() { return request<RewardsSummary>("/v1/creator/rewards"); },
     cashOutRewards(points?: number) { return send<{ points: number; paidUgx: number; scalePercent: number }>("POST", "/v1/creator/rewards/cashout", { points }); },
     kycState() { return request<KycState>("/v1/creator/kyc"); },
-    submitKyc(input: { fullName: string; idType: string; idNumber: string; dateOfBirth: string; idFrontKey: string; idBackKey?: string | null; selfieKey?: string | null }) { return send<KycState>("POST", "/v1/creator/kyc", input); },
+    submitKyc(input: {
+      accountType?: "individual" | "company";
+      fullName: string;
+      idType: string;
+      idNumber: string;
+      dateOfBirth: string;
+      phoneNumber?: string;
+      idFrontKey: string;
+      idBackKey?: string | null;
+      selfieKey?: string | null;
+      proofOfAddressKey?: string | null;
+      companyName?: string | null;
+      companyRegNumber?: string | null;
+      companyDocKey?: string | null;
+    }) { return send<KycState>("POST", "/v1/creator/kyc", input); },
     payoutAccounts() { return request<{ accounts: PayoutAccountView[] }>("/v1/creator/payout-accounts"); },
-    addPayoutAccount(input: { msisdn: string; accountName: string }) { return send<{ account: PayoutAccountView }>("POST", "/v1/creator/payout-accounts", input); },
+    addPayoutAccount(input: { type?: "momo" | "bank"; msisdn?: string; bankName?: string; accountNumber?: string; accountName: string }) { return send<{ account: PayoutAccountView }>("POST", "/v1/creator/payout-accounts", input); },
     removePayoutAccount(id: string) { return send<{ ok: true }>("DELETE", `/v1/creator/payout-accounts/${enc(id)}`); },
     withdrawalOverview() { return request<WithdrawalOverview>("/v1/creator/withdrawals"); },
     withdraw(input: { amountUgx: number; payoutAccountId: string }) { return send<{ withdrawalId: string; amountUgx: number; status: string }>("POST", "/v1/creator/withdrawals", input); },
@@ -309,7 +336,28 @@ export function channelsMethods(request: Request) {
       return request<{ checks: Array<{ userId: string; fullName: string; idType: string; status: string; submittedAt: string; age: number | null; accountName: string; phone: string }> }>(`/v1/admin/channels/kyc${q({ status })}`);
     },
     adminKycDetail(userId: string) {
-      return request<{ userId: string; fullName: string; idType: string; idNumber: string; dateOfBirth: string; age: number | null; status: string; reviewNotes: string | null; submittedAt: string; accountName: string; phone: string; hasBack: boolean; hasSelfie: boolean; payoutAccounts: Array<{ name: string; network: string | null; number: string }> }>(`/v1/admin/channels/kyc/${enc(userId)}`);
+      return request<{
+        userId: string;
+        accountType?: "individual" | "company";
+        fullName: string;
+        idType: string;
+        idNumber: string;
+        dateOfBirth: string;
+        phoneNumber?: string | null;
+        companyName?: string | null;
+        companyRegNumber?: string | null;
+        age: number | null;
+        status: string;
+        reviewNotes: string | null;
+        submittedAt: string;
+        accountName: string;
+        phone: string;
+        hasBack: boolean;
+        hasSelfie: boolean;
+        hasProofOfAddress?: boolean;
+        hasCompanyDoc?: boolean;
+        payoutAccounts: Array<{ type?: string; name: string; network: string | null; number: string }>;
+      }>(`/v1/admin/channels/kyc/${enc(userId)}`);
     },
     adminReviewKyc(userId: string, decision: "approve" | "reject", notes?: string) { return send<{ ok: true }>("POST", `/v1/admin/channels/kyc/${enc(userId)}/review`, { decision, notes }); },
     adminChannelCauses(status = "submitted") { return request<{ causes: Array<CauseView & { ownerName: string; channelHandle: string }> }>(`/v1/admin/channels/causes${q({ status })}`); },
