@@ -1,4 +1,4 @@
-import { MODULES, channelModulePatch, cleanModuleNotice, getModule, resolveModuleAvailability, syncedFlag, type ModuleFlags, type ModuleOfflineDisplay, type ModuleNotices, type ModuleSettings, type ModuleSettingsUpdate } from "@peebee/shared";
+import { DEFAULT_STAY_SETTINGS, MODULES, channelModulePatch, cleanModuleNotice, getModule, resolveModuleAvailability, spacesDefaults, syncedFlag, type ModuleFlags, type ModuleOfflineDisplay, type ModuleNotices, type ModuleSettings, type ModuleSettingsUpdate } from "@peebee/shared";
 import { getChannelsConfig, saveChannelsConfig } from "../channels/settings.js";
 import { getSetting, getSettingRaw, rawModuleLive, setSetting, type SettingKey } from "./settings.js";
 
@@ -11,10 +11,21 @@ function parse(raw: string): Record<string, boolean> {
 
 /** Every module's two switches exactly as stored (before the modules above it are applied). */
 export async function getModuleFlags(): Promise<ModuleFlags> {
-  const [liveJson, practiceJson] = await Promise.all([getSettingRaw("modules_live"), getSettingRaw("modules_practice")]);
+  const [liveJson, practiceJson, channelsJson, spacesJson, stayJson] = await Promise.all([
+    getSettingRaw("modules_live"),
+    getSettingRaw("modules_practice"),
+    getSettingRaw("channels_config"),
+    getSettingRaw("spaces_config"),
+    getSettingRaw("stay_config"),
+  ]);
   const live = parse(liveJson);
   const practice = parse(practiceJson);
-  const values = new Map<string, string>([["modules_live", liveJson], ["channels_config", await getSettingRaw("channels_config")]]);
+  const values = new Map<string, string>([
+    ["modules_live", liveJson],
+    ["channels_config", channelsJson],
+    ["spaces_config", spacesJson],
+    ["stay_config", stayJson],
+  ]);
   await Promise.all(MODULES.filter((x) => x.liveKey).map(async (x) => values.set(x.liveKey!, await getSettingRaw(x.liveKey as SettingKey))));
   return Object.fromEntries(MODULES.map((x) => [x.key, { live: rawModuleLive(x, values), practice: practice[x.key] !== false }]));
 }
@@ -51,8 +62,18 @@ export async function getModuleSettings(): Promise<ModuleSettings> {
 export async function isModuleLive(key: string): Promise<boolean> {
   const def = getModule(key);
   if (!def) return true;
-  const liveJson = await getSettingRaw("modules_live");
-  const values = new Map<string, string>([["modules_live", liveJson], ["channels_config", await getSettingRaw("channels_config")]]);
+  const [liveJson, channelsJson, spacesJson, stayJson] = await Promise.all([
+    getSettingRaw("modules_live"),
+    getSettingRaw("channels_config"),
+    getSettingRaw("spaces_config"),
+    getSettingRaw("stay_config"),
+  ]);
+  const values = new Map<string, string>([
+    ["modules_live", liveJson],
+    ["channels_config", channelsJson],
+    ["spaces_config", spacesJson],
+    ["stay_config", stayJson],
+  ]);
   const chain = [def];
   for (let up = def.parent ? getModule(def.parent) : undefined; up; up = up.parent ? getModule(up.parent) : undefined) chain.push(up);
   await Promise.all(chain.filter((x) => x.liveKey).map(async (x) => values.set(x.liveKey!, await getSettingRaw(x.liveKey as SettingKey))));
@@ -123,7 +144,17 @@ async function applyModuleFlags(update: ModuleSettingsUpdate): Promise<void> {
     const def = getModule(key);
     if (!def) continue;
     if (def.channel) channelsPatch = { ...channelsPatch, ...channelModulePatch(def, nestedPatch(channelsPatch, await getChannelsConfig()), on) };
-    else if (def.liveKey) await setSetting(def.liveKey as SettingKey, on ? "1" : "0", { force: true });
+    else if (key === "spaces") {
+      const raw = await getSettingRaw("spaces_config");
+      let cur = { ...spacesDefaults };
+      try { cur = { ...spacesDefaults, ...(JSON.parse(raw || "{}") as object) }; } catch {}
+      await setSetting("spaces_config", JSON.stringify({ ...cur, enabled: on }));
+    } else if (key === "spaces.stay") {
+      const raw = await getSettingRaw("stay_config");
+      let cur = { ...DEFAULT_STAY_SETTINGS };
+      try { cur = { ...DEFAULT_STAY_SETTINGS, ...(JSON.parse(raw || "{}") as object) }; } catch {}
+      await setSetting("stay_config", JSON.stringify({ ...cur, catalogueEnabled: on }));
+    } else if (def.liveKey) await setSetting(def.liveKey as SettingKey, on ? "1" : "0", { force: true });
     else { liveJson[key] = on; liveJsonChanged = true; }
   }
   if (Object.keys(channelsPatch).length) await saveChannelsConfig(unflatten(channelsPatch));

@@ -53,14 +53,8 @@ function useMyChannelState(): ChannelState {
 
 function ChannelGate({ state }: { state: ChannelState }) {
   if (state.loading) return <p role="status" className="clr-empty">Loading…</p>;
-  if (state.signedOut) return <p className="clr-empty clr-empty--card"><span className="ph-icon-chip"><Megaphone size={24} aria-hidden /></span>Sign in to start a campaign</p>;
-  if (!state.channel) return (
-    <div className="clr-empty clr-empty--card">
-      <span className="ph-icon-chip"><Megaphone size={24} aria-hidden /></span>Open a channel first
-      <Link href="/studio" className="clr-btn">Open a channel</Link>
-    </div>
-  );
-  if (state.rules && state.rules.enabled === false) return <p className="clr-empty clr-empty--card">Campaigns aren’t available yet</p>;
+  if (state.signedOut) return <p className="clr-empty clr-empty--card"><span className="ph-icon-chip"><Megaphone size={24} aria-hidden /></span>Sign in to start a call</p>;
+  if (state.rules && state.rules.enabled === false) return <p className="clr-empty clr-empty--card">Clarion calls aren’t available yet</p>;
   return null;
 }
 
@@ -84,7 +78,7 @@ export function ClarionCampaignCreate() {
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ready = !state.loading && state.channel && rules?.enabled !== false;
+  const ready = !state.loading && !state.signedOut && rules?.enabled !== false;
   const dayChoices = DAY_CHOICES.filter(d => (!rules?.minDays || d >= rules.minDays) && (!rules?.maxDays || d <= rules.maxDays));
 
   async function pickCover(file: File | undefined) {
@@ -160,7 +154,7 @@ export function ClarionCampaignCreate() {
         </div>
       )}
       <ClarionCommentRules kind="campaign" value={commentPolicy} onChange={setCommentPolicy} />
-      {rules?.requireApproval && <p className="clr-note"><ShieldCheck size={16} aria-hidden /> Peebee checks every campaign before it goes public.</p>}
+      <p className="clr-note"><ShieldCheck size={16} aria-hidden /> Your call goes live immediately. Full verification (ID/NIN, registered phone, proof of address, and bank or mobile money) is required before withdrawing funds.</p>
       {error && <p role="alert" className="clr-note clr-note--error">{error}</p>}
     </form>
   );
