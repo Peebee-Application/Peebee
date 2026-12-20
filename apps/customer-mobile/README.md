@@ -26,6 +26,27 @@ pnpm apk:customer
 # Output: apps/customer-mobile/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
+### Android internal-test candidate (`.aab`)
+
+Use JDK 21, the repository Gradle wrapper, and Android SDK Platform 36.
+On Linux/macOS (or WSL with the SDK installed there):
+
+```bash
+pnpm --filter customer-mobile aab:android:unsigned
+# Output: apps/customer-mobile/android/app/build/outputs/bundle/release/app-release.aab
+```
+
+This produces an **unsigned** bundle for `online.peebee.customer`. The command
+disables screen auto-updates in this candidate so the bundled screens stay
+fixed during testing. It does not publish anything. Before Play upload, confirm
+the version code has not already been used and sign with the upload key for the
+Peebee listing (not the Android debug key). Keep private keys and passwords out of Git.
+Use Practice Mode for checkout testing; do not submit live purchases.
+On a Play-installed test device, verify Android 16 Back gestures, status and
+navigation bar insets, keyboard, native Google Sign-In, and Buy/Eat Practice
+checkout. Verify the separate Learn billing flow before enabling paid Learn
+checkout in a distributed Play build.
+
 ### iOS (`.app` / `.ipa`)
 
 The native Xcode project lives in `apps/customer-mobile/ios/App`.

@@ -8,6 +8,7 @@
     "sync:ios": "cap sync ios",
     "copy:ios": "cap copy ios",
     "apk:debug": "node scripts/build.mjs && cap sync android && cd android && ./gradlew assembleDebug",
+    "aab:android:unsigned": "node scripts/build.mjs && PEEBEE_ANDROID_INTERNAL_TEST=1 cap sync android && cd android && bash ./gradlew bundleRelease",
     "ios:simulator": "node scripts/build.mjs && cap sync ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath ios/App/build CODE_SIGNING_ALLOWED=NO build",
     "ipa:unsigned": "node scripts/build.mjs && cap sync ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -derivedDataPath ios/App/build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=\"\" build",
     "cap": "cap"
@@ -18,6 +19,7 @@
     "@capacitor/ios": "^7",
     "@capgo/capacitor-updater": "7.53.0",
     "@peebee/shared": "workspace:*",
+    "hls.js": "1.5.20",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.468.0",
     "next": "^16.5.3",

@@ -1,0 +1,60 @@
+name: Customer Android test bundle
+
+on:
+  pull_request:
+    paths:
+      - 'apps/customer/**'
+      - 'apps/customer-mobile/**'
+      - 'packages/shared/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/customer-android-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install Android SDK packages
+        run: |
+          SDK="$RUNNER_TEMP/android-sdk"
+          TOOLS="$RUNNER_TEMP/android-command-line-tools.zip"
+          mkdir -p "$SDK/cmdline-tools"
+          curl --fail --location --retry 3 https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip -o "$TOOLS"
+          echo "7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee  $TOOLS" | sha256sum --check
+          unzip -q "$TOOLS" -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          (set +o pipefail; yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null)
+          "$SDKMANAGER" --sdk_root="$SDK" "platforms;android-36" "build-tools;35.0.0" "platform-tools"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - name: Build the unsigned release bundle
+        run: pnpm --filter customer-mobile aab:android:unsigned
+      - name: Build a locally installable debug APK
+        run: |
+          cd apps/customer-mobile/android
+          bash ./gradlew assembleDebug
+          manifest="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk)"
+          grep -F "package: name='online.peebee.customer'" <<< "$manifest"
+          grep -Fx "targetSdkVersion:'36'" <<< "$manifest"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: peebee-customer-android-test-only
+          path: |
+            apps/customer-mobile/android/app/build/outputs/bundle/release/app-release.aab
+            apps/customer-mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

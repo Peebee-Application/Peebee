@@ -228,6 +228,9 @@ importers:
       '@peebee/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      hls.js:
+        specifier: 1.5.20
+        version: 1.5.20
       leaflet:
         specifier: ^1.9.4
         version: 1.9.4
