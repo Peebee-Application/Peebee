@@ -21,8 +21,8 @@ async function assertKeyword(front, expected) {
   assert.equal(colors.rest, "rgb(255, 255, 255)");
 }
 
-async function visit(width, reducedMotion, dark = false) {
-  const context = await browser.newContext({ viewport: { width, height: 844 }, timezoneId: "Africa/Kampala", reducedMotion });
+async function visit(width, reducedMotion, dark = false, touch = false) {
+  const context = await browser.newContext({ viewport: { width, height: 844 }, timezoneId: "Africa/Kampala", reducedMotion, hasTouch: touch, isMobile: touch });
   await context.route("**/*", route => {
     const url = new URL(route.request().url());
     return url.origin === origin && !url.pathname.startsWith("/v1/") ? route.continue() : route.abort();
@@ -96,6 +96,37 @@ try {
   assert.ok(await back.count() === 1);
   assert.equal(new URL(page.url()).pathname, "/", "drag must not open a suggestion");
 
+  const touch = await visit(390, "no-preference", false, true);
+  const session = await touch.page.context().newCDPSession(touch.page);
+  const touchFront = touch.deck.locator('[data-depth="0"]');
+  const touchFirst = await touchFront.locator("h2").textContent();
+  const touchNext = await touch.deck.locator('[data-depth="1"] h2').textContent();
+  for (const [direction, title] of [[-1, touchNext], [1, touchFirst]]) {
+    await touchFront.scrollIntoViewIfNeeded();
+    const box = await touchFront.boundingBox();
+    const start = Math.round(box.x + box.width * (direction < 0 ? .74 : .26));
+    const y = Math.round(box.y + 115);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: start, y }] });
+    for (let i = 1; i <= 6; i++) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: start + direction * i * 25, y }] });
+    }
+    await touch.page.waitForFunction(direction => {
+      const card = document.querySelector(".ph-deck-layer[data-depth='0']");
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(card).transform);
+      return -direction * matrix.m13 > .38 && matrix.m43 > 25;
+    }, direction, { timeout: 2000 });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touch.page.waitForFunction(direction => {
+      const card = document.querySelector(".ph-deck-layer[data-depth='0']");
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(card).transform);
+      return card.getAnimations().some(animation => animation.effect.getTiming().duration === 760)
+        && -direction * matrix.m13 > .55 && matrix.m43 > 60;
+    }, direction, { timeout: 2500 });
+    await waitForFront(touch.deck, title);
+    assert.equal(new URL(touch.page.url()).pathname, "/", "touch swipe must not open a suggestion");
+  }
+  await session.detach();
+
   for (const width of [320, 1280]) {
     const dark = width === 320;
     const { page, region, deck } = await visit(width, "reduce", dark);
@@ -122,7 +153,7 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "carousel created horizontal overflow");
     if (process.env.HERO_SCREENSHOT_DIR) await region.screenshot({ path: `${process.env.HERO_SCREENSHOT_DIR}/hero-${width}.png` });
   }
-  console.log("Home hero: one card per module, original photos with gold keywords, opaque cards, 50%/70% gray overlays, Wallet shuffle, drag and reduced motion passed.");
+  console.log("Home hero: one card per module, original photos with gold keywords, opaque cards, 50%/70% gray overlays, Wallet shuffle, left/right touch flip, drag and reduced motion passed.");
 } finally {
   await browser.close();
 }

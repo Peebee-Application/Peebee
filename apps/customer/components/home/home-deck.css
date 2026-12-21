@@ -6,7 +6,7 @@
 .ph-deck {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  perspective: 1000px;
+  perspective: 800px;
   perspective-origin: 50% 30%;
   touch-action: pan-y pinch-zoom;
 }
