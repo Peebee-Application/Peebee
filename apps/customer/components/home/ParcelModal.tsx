@@ -10,6 +10,7 @@ import { PlaceFlow, type PlaceResult } from "../PlaceFlow";
 import { api, errorMessage } from "../../lib/api";
 import { useTranslate } from "../../lib/i18n";
 import { placeFields } from "../../lib/places";
+import { matchingParcelQuote } from "../../lib/parcel-quote";
 import { RouteSummary } from "./RouteSummary";
 import { LastMileChoice, pickMeetStageId, type LastMileChoiceValue } from "../LastMileChoice";
 import { OrderVoiceNoteRecorder } from "./OrderVoiceNoteRecorder";
@@ -81,10 +82,11 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteKey, quoteRetry]);
-  const quoteFailed = quoteKey != null && relayQuote?.key === quoteKey && relayQuote.failed === true;
-  const quoteLoading = quoteKey != null && (relayQuote?.key !== quoteKey || quoteFailed);
-  const relay = !quoteLoading && relayQuote ? relayQuote.relay : null;
-  const boda = !quoteLoading && relayQuote ? relayQuote.boda : null;
+  const currentQuote = matchingParcelQuote(quoteKey, relayQuote);
+  const quoteFailed = currentQuote?.failed === true;
+  const quoteLoading = quoteKey != null && (!currentQuote || quoteFailed);
+  const relay = !quoteLoading ? currentQuote?.relay ?? null : null;
+  const boda = !quoteLoading ? currentQuote?.boda ?? null : null;
   // When both are offered the customer picks; the relay is the default for each new route.
   const [modeChoice, setModeChoice] = useState<{ key: string; mode: DeliveryMode } | null>(null);
   const canChoose = relay != null && boda != null;
@@ -259,7 +261,7 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
               <div role="radiogroup" aria-label="How it travels" className="grid grid-cols-2 gap-2">
                 {([
                   { value: "relay", label: deliveryModeName("relay"), note: deliveryModeSubtitle("relay"), total: relayFare ?? relay.total },
-                  { value: "rider", label: deliveryModeName("rider"), note: deliveryModeSubtitle("rider", relayQuote?.directMaxHours), total: boda.fee },
+                  { value: "rider", label: deliveryModeName("rider"), note: deliveryModeSubtitle("rider", currentQuote?.directMaxHours), total: boda.fee },
                 ] as const).map((option) => {
                   const selected = mode === option.value;
                   return (
