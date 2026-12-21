@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 import { BottomDrawer } from "../BottomDrawer";
-import { CircleMeetingPractice } from "./CircleMeetingPractice";
+import { CircleMeetingCard, CircleMeetingPractice, initialMeeting, type PracticeMeeting } from "./CircleMeetingPractice";
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { Coins, HandCoins, Plus, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
@@ -29,6 +29,9 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
   groups: DsLaGroup[]; setGroups: Dispatch<SetStateAction<DsLaGroup[]>>; query?: string; initialId?: string; initialCreating?: boolean;
 }) {
   const [id, setId] = useState<string | null>(initialId ?? null);
+  const [openMeeting, setOpenMeeting] = useState(false);
+  const [meetings, setMeetings] = useState<Record<string, PracticeMeeting>>({});
+  const meetingFor = (g: DsLaGroup) => meetings[g.id + ":" + g.cycle] ?? initialMeeting(g);
   const [creating, setCreating] = useState(!!initialCreating);
   const form = useRef<HTMLFormElement>(null);
   const [commentPolicy, setCommentPolicy] = useState<ClarionCommentPolicy>("public");
@@ -67,14 +70,19 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
     </form>
   );
 
-  if (group) return <GroupView key={group.id} group={group} back={() => setId(null)} act={(role, action) => setGroups(current => current.map(item => item.id === group.id ? applyAction(item, role, action) : item))} />;
+  if (group) return <GroupView key={group.id} group={group} back={() => { setOpenMeeting(false); setId(null); }}
+    meeting={meetingFor(group)} initiallyOpen={openMeeting}
+    updateMeeting={next => setMeetings(current => ({...current,[group.id + ":" + group.cycle]:next}))} act={(role, action) => setGroups(current => current.map(item => item.id === group.id ? applyAction(item, role, action) : item))} />;
 
   const mine = groups.filter(g => g.members.includes(ME) && g.name.toLowerCase().includes(query.trim().toLowerCase()));
   return (
+    <div className="space-y-4">
+      {mine.filter(g => meetingFor(g).status !== "ready").map(g => <CircleMeetingCard key={g.id} group={g} meeting={meetingFor(g)} onOpen={() => { setOpenMeeting(true); setId(g.id); }} />)}
     <ul className="clr-list" aria-label="My circles">
       {mine.map(g => <li key={g.id}><CircleCard {...circleCardProps(g)} onOpen={() => setId(g.id)} /></li>)}
       {!mine.length && <li className="clr-empty">No matches</li>}
     </ul>
+    </div>
   );
 }
 
@@ -92,7 +100,10 @@ function Choice({ name, label, options }: { name: string; label: string; options
   );
 }
 
-function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void; act: (role: Role, action: DsLaAction) => void }) {
+function GroupView({ group: g, back, act, meeting, updateMeeting, initiallyOpen }: {
+  group: DsLaGroup; back: () => void; act: (role: Role, action: DsLaAction) => void;
+  meeting: PracticeMeeting; updateMeeting: (next: PracticeMeeting) => void; initiallyOpen: boolean;
+}) {
   const review = useClarionPracticeReview();
   const [role, setRole] = useState<Role>("member");
   const [shares, setShares] = useState("1");
@@ -148,7 +159,8 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
         </div>
       )}
 
-      <CircleMeetingPractice key={`${g.id}:${g.cycle}`} group={g} admin={admin} />
+      <CircleMeetingPractice key={`${g.id}:${g.cycle}`} group={g} admin={admin} meeting={meeting} update={updateMeeting} initiallyOpen={initiallyOpen}
+        onContribute={canBuy ? shares => send({ type: "buy-shares", shares }) : undefined} />
 
       {!admin && <nav className="clr-circle-actions" aria-label="Circle financial actions">
         <button type="button" className={primary} disabled={!canBuy} onClick={buy}><Coins size={18} aria-hidden />Buy shares</button>

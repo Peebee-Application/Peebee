@@ -180,6 +180,29 @@ try {
     const text = await page.locator(".customer-content-pane").innerText();
     assert.doesNotMatch(text, /practice|sample|fictional|demo\b/i, `Practice wording on ${route}`);
   }
+  // The Circle room owns the viewport; listening never starts the mic.
+  await open("/clarion/circles");
+  await page.getByRole("button", { name: /Katabi Neighbours Circle.*Meeting in session/ }).click();
+  const room = page.getByRole("dialog", { name: "Katabi Neighbours Circle" });
+  await room.waitFor();
+  assert.ok(await room.evaluate(el => { const r=el.getBoundingClientRect(); return r.x===0 && r.y===0 && Math.abs(r.width-innerWidth)<2 && Math.abs(r.height-innerHeight)<2; }));
+  await room.getByRole("button", { name: "Listen only" }).click();
+  await room.getByText("Listening only", { exact: true }).waitFor();
+  assert.equal(await room.getByRole("button", { name: "Unmute" }).count(),0);
+  await room.getByRole("button", { name: "Contribution", exact: true }).click();
+  await room.getByRole("button", { name: "Review contribution", exact: true }).click();
+  await room.getByRole("button", { name: "Submit Practice contribution", exact: true }).click();
+  await room.getByText("Awaiting Circle confirmation. No money moved.").waitFor();
+  await room.getByRole("button", { name: "Close meeting room" }).click();
+  await room.waitFor({state:"hidden"});
+  await page.getByRole("button", { name: "Admin view", exact: true }).click();
+  await page.getByRole("button", { name: /Katabi Neighbours Circle.*Meeting in session/ }).click();
+  await room.getByRole("button", { name: "End Practice meeting" }).click();
+  await room.getByText("This meeting has concluded").waitFor();
+  await room.getByRole("button", { name: "Close meeting room" }).click();
+  await navBack().click();
+  await page.getByRole("button", { name: /Katabi Neighbours Circle.*Meeting concluded/ }).waitFor();
+
   // Filters belong to section lists, not Clarion Home or details.
   const filterBar = page.locator(".clr .filter-search");
   const expectBar = async (where, present) => {
