@@ -46,7 +46,7 @@ export type Report = {
   temperature: number;
   symbol: string;
 };
-export type Weather = "clear" | "hot" | "cloud" | "drizzle" | "rain" | "storm";
+export type Weather = "clear" | "hot" | "few" | "cloud" | "drizzle" | "rain" | "storm";
 
 export function condition(w?: Report, now = Date.now()): Weather | undefined {
   if (!w || !Number.isFinite(w.temperature) || !Number.isFinite(w.validUntil) ||
@@ -56,8 +56,9 @@ export function condition(w?: Report, now = Date.now()): Weather | undefined {
   if (/^(?:light|heavy)?(?:rain|rainshowers|sleet|sleetshowers|snow|snowshowers)andthunder$/.test(symbol)) return "storm";
   if (symbol === "lightrain" || symbol === "lightrainshowers") return "drizzle";
   if (/^(?:heavy)?rain(?:showers)?$/.test(symbol)) return "rain";
-  if (["partlycloudy", "cloudy", "fog"].includes(symbol)) return "cloud";
-  if (symbol === "clearsky" || symbol === "fair") return w.temperature >= 30 ? "hot" : "clear";
+  if (symbol === "partlycloudy" || symbol === "fair") return "few";
+  if (symbol === "cloudy" || symbol === "fog") return "cloud";
+  if (symbol === "clearsky") return w.temperature >= 30 ? "hot" : "clear";
 }
 
 export function weatherCell(area: Area) {

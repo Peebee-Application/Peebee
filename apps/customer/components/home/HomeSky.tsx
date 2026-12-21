@@ -15,6 +15,7 @@ import {
   weatherCity,
   weatherCell,
   type Area,
+  type Weather,
 } from "../../lib/home-sky";
 import { KAMPALA_DEFAULT_COORDINATES as defaultArea } from "../../lib/location";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
@@ -52,7 +53,9 @@ function stored(): Area | undefined {
   }
 }
 /** Time-of-day scenery stays independent of the live forecast and theme. */
-function SkyDetails({ mode }: { mode: string }) {
+function SkyDetails({ mode, weather }: { mode: string; weather: Weather | undefined }) {
+  const legacySky = !weather;
+  const stars = mode === "night" && (!weather || weather === "clear" || weather === "hot");
   return (
     <>
       <span className="pb-orb" />
@@ -62,7 +65,7 @@ function SkyDetails({ mode }: { mode: string }) {
         preserveAspectRatio="none"
         fill="currentColor"
       >
-        {mode === "morning" && (
+        {legacySky && mode === "morning" && (
           <>
             <path
               opacity=".65"
@@ -79,21 +82,21 @@ function SkyDetails({ mode }: { mode: string }) {
             />
           </>
         )}
-        {mode === "noon" && (
+        {legacySky && mode === "noon" && (
           <>
             <path d="M83 37C140 39 178 9 252 24C180 20 148 53 83 37Z" />
             <path d="M283 66C321 68 360 39 423 43C362 49 331 77 283 66Z" />
             <path opacity=".5" d="M139 45Q199 24 246 32Q211 32 139 45Z" />
           </>
         )}
-        {mode === "evening" && (
+        {legacySky && mode === "evening" && (
           <>
             <path d="M-8 29C63 23 109 36 182 29S291 31 355 27C282 37 251 30 183 36S55 27-8 35Z" />
             <path d="M130 58C207 47 239 61 308 51S381 48 426 47C376 51 365 47 309 58S201 52 130 58Z" />
             <path d="M25 87C126 75 188 88 257 78S340 77 423 69C357 82 312 74 260 85S108 79 25 87Z" />
           </>
         )}
-        {mode === "night" && (
+        {stars && (
           <>
             {[
               [14, 14],
@@ -142,26 +145,45 @@ function SkyDetails({ mode }: { mode: string }) {
   );
 }
 
-// Stable positions and phases keep rain continuous across clock updates.
-function Rain({ light }: { light: boolean }) {
+function WeatherClouds({ weather }: { weather: Weather | undefined }) {
+  const layer = weather === "few" ? "few" :
+    weather === "storm" ? "storm" :
+    weather === "cloud" || weather === "drizzle" || weather === "rain" ? "overcast" : undefined;
+  if (!layer) return null;
+  // Locally baked cloud volume, behind the unchanged city illustration.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className="pb-weather-clouds" src={`/home-weather/${layer}.webp`} alt="" width={840} height={380} />;
+}
+
+function Lightning() {
+  return <svg className="pb-lightning" viewBox="0 0 120 100" fill="none">
+    <path className="pb-lightning-core" d="M68 -3 62 14 71 22 54 37 58 44 42 59 45 68 28 83" />
+    <path className="pb-lightning-branch" d="M54 37 42 37 33 48 18 53M42 59l-9 4-5 9M62 14l12 3 10 10 13 2M45 68l-2 12-8 8" />
+  </svg>;
+}
+
+// Distant fine precipitation and foreground drops move straight down at
+// different speeds. Independent phases avoid a repeated sheet of lines.
+function Rain({ intensity }: { intensity: "drizzle" | "rain" | "storm" }) {
+  const light = intensity === "drizzle";
+  const count = light ? 26 : intensity === "rain" ? 64 : 84;
   return (
     <div className="pb-rain">
-      {Array.from({ length: light ? 26 : 64 }, (_, i) => {
-        const depth = ((i * 37) % 67) / 67;
-        const duration = (light ? 1.08 : 0.82) - depth * 0.48;
-        return (
-          <span
-            key={i}
-            style={{
-              left: `${((i * 71) % 107)}%`,
-              opacity: light ? 0.27 + depth * 0.23 : 0.21 + depth * 0.43,
-              height: `${light ? 4 + depth * 6 : 6 + depth * 12}px`,
-              width: depth > 0.8 ? "1.3px" : "1px",
-              animationDuration: `${duration}s`,
-              animationDelay: `${-duration * (((i * i * 13 + i * 19) % 149) / 149)}s`,
-            }}
-          />
-        );
+      {Array.from({ length: count }, (_, i) => {
+        const depth = ((i * 37) % 89) / 89;
+        const duration = (light ? 1.7 : 1.22) - depth * (light ? 0.58 : 0.63);
+        return <span
+          key={i}
+          data-foreground={depth > 0.72 || undefined}
+          style={{
+            left: `${((i * 71) % 107)}%`,
+            opacity: (light ? 0.13 : 0.15) + depth * (light ? 0.34 : 0.48),
+            height: `${light ? 2 + depth * 5 : 4 + depth * 13}px`,
+            width: `${0.55 + depth * 0.95}px`,
+            animationDuration: `${duration}s`,
+            animationDelay: `${-duration * (((i * i * 13 + i * 19) % 149) / 149)}s`,
+          }}
+        />;
       })}
     </div>
   );
@@ -276,16 +298,13 @@ export function HomeSky({
       data-weather={weather ?? "neutral"}
     >
       <div className="pb-air" aria-hidden="true">
-        <SkyDetails mode={mode} />
+        <SkyDetails mode={mode} weather={weather} />
+        <WeatherClouds weather={weather} />
         <i />
+        {weather === "storm" && <Lightning />}
         <Landscape art={artwork(area, cities)} />
-        {weather === "storm" && (
-          <svg className="pb-lightning" viewBox="0 0 40 58" fill="none">
-            <path d="M28 2 11 25h12L7 54l28-32H23l5-20Z" fill="currentColor" />
-          </svg>
-        )}
         {(weather === "drizzle" || weather === "rain" || weather === "storm") && (
-          <Rain light={weather === "drizzle"} />
+          <Rain intensity={weather} />
         )}
       </div>
       <div className="pb-date">

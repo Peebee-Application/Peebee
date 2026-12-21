@@ -92,9 +92,6 @@
   opacity: 0.93;
   filter: none;
 }
-.pb-sky:is([data-weather="rain"], [data-weather="cloud"]) .pb-orb {
-  opacity: 0.55;
-}
 .pb-sky[data-weather="neutral"] .pb-air::before {
   filter: saturate(0.7);
 }
@@ -153,55 +150,85 @@
   opacity: var(--pb-day-weather, 1);
   transition: opacity 0.6s;
 }
+/* Only the sky layers change: no sizing, layout, typography or city changes. */
+.pb-weather-clouds {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 67% 20%;
+  opacity: .84;
+}
+.pb-sky[data-weather="few"] .pb-weather-clouds { opacity: .88; }
+.pb-sky[data-weather="few"] .pb-orb { opacity: calc(var(--orb-opacity, 1) * .82); }
+.pb-sky:is([data-weather="cloud"], [data-weather="drizzle"], [data-weather="rain"], [data-weather="storm"]) .pb-orb { display: none; }
+.pb-sky[data-weather="storm"] .pb-weather-clouds { opacity: 1; }
+
 [data-weather="cloud"] .pb-air i {
-  background: radial-gradient(
-    ellipse 36% 14% at 73% 38%,
-    #ffffff60,
-    transparent
-  );
+  background: linear-gradient(180deg, #7b9bb694, #aabdc630 75%, transparent);
 }
 [data-weather="drizzle"] .pb-air i {
-  background: linear-gradient(#30496250, #8da7ba32 70%, transparent);
+  background: linear-gradient(180deg, #5f7e9bb0, #8caabd64 66%, transparent);
 }
 [data-weather="rain"] .pb-air i {
-  background: linear-gradient(#30496280, #8da7ba42 70%, transparent);
-}
-.pb-sky:is([data-weather="rain"], [data-weather="storm"], [data-weather="drizzle"]) .pb-orb,
-.pb-sky:is([data-weather="rain"], [data-weather="storm"], [data-weather="drizzle"])[data-mode="night"] .pb-atmosphere {
-  opacity: 0.14;
+  background: linear-gradient(176deg, #395875c4, #577b9a89 48%, #9babb740 77%, transparent);
 }
 [data-weather="storm"] .pb-air i {
-  background: linear-gradient(#304962a0, #8da7ba62 70%, transparent);
+  background:
+    radial-gradient(ellipse 43% 48% at 72% 48%, #6993bd39, transparent 88%),
+    linear-gradient(180deg, #131e36cb, #344d7a60 67%, #43556d36 82%, transparent);
+}
+.pb-sky[data-weather="storm"] .pb-air {
+  /* Carry the storm sky across the header while keeping the greeting legible. */
+  mask-image:
+    linear-gradient(to right, transparent 0%, rgb(0 0 0 / 10%) 16%, rgb(0 0 0 / 48%) 38%, black 66%),
+    linear-gradient(black var(--sky-bottom-fade, 76%), transparent);
 }
 .pb-lightning {
   position: absolute;
-  top: 29%;
-  right: 22%;
-  width: 17px;
-  height: 24px;
-  color: white;
-  opacity: 0.7;
+  top: 23%;
+  right: 19%;
+  width: 27%;
+  height: 51%;
+  overflow: visible;
+  color: #dae8ff;
+  opacity: .11;
+  filter: drop-shadow(0 0 2px #a7c9ff) drop-shadow(0 0 5px #86adf590);
+  animation: pb-distant-lightning 16s ease-in-out infinite;
 }
-/* The storm mark is static: never flash the header. */
+.pb-sky[data-weather="storm"] .pb-date > span {
+  color: #f1f6ff;
+  text-shadow: 0 1px 3px #131e36aa;
+}
+.pb-lightning-core { stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.pb-lightning-branch { stroke: currentColor; stroke-width: .7; opacity: .72; }
+@keyframes pb-distant-lightning {
+  0%, 12%, 33%, 100% { opacity: .11; }
+  20%, 23% { opacity: .63; }
+}
 .pb-rain {
   position: absolute;
   inset: -20px 0 0;
   container-type: size;
-  transform: skewX(-10deg);
-  mask-image: linear-gradient(transparent 10%, black 34%, black 80%, transparent);
+  mask-image: linear-gradient(transparent, black 23%, black 71%, transparent);
 }
 .pb-rain > span {
   position: absolute;
   top: 0;
   border-radius: 100%;
-  background: linear-gradient(transparent, #edf8ff 85%, white);
+  background: linear-gradient(transparent 8%, #d2e5f78a 72%, #ebf8ff);
   animation: pb-rain-fall linear infinite;
+}
+.pb-rain > [data-foreground] {
+  background: linear-gradient(transparent 10%, #dae9f688 75%, #f4faff);
 }
 @keyframes pb-rain-fall {
   to { transform: translateY(100cqh); }
 }
 @media (prefers-reduced-motion: reduce) {
   .pb-rain > span { animation-play-state: paused; }
+  .pb-lightning { animation: none; opacity: .33; }
 }
 .pb-date {
   display: flex;
@@ -324,4 +351,11 @@
     --pb-day-art: brightness(0.72);
     --pb-day-weather: 0.32;
   }
+}
+
+:root[data-theme="dark"] .pb-weather-clouds { filter: brightness(.73); }
+:root[data-theme="dark"] .pb-sky[data-weather="storm"] { --pb-day-weather: .82; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pb-weather-clouds { filter: brightness(.73); }
+  :root:not([data-theme="light"]) .pb-sky[data-weather="storm"] { --pb-day-weather: .82; }
 }

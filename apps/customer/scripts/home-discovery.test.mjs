@@ -38,8 +38,8 @@ test("local daylight boundaries, heat, rain and freshness", () => {
   assert.equal(skyMode(420, 510, 1200), "night");
   const w = { validUntil: 3_600_000, temperature: 32 };
   const cases = {
-    clearsky_day: "hot", fair_night: "hot", cloudy: "cloud",
-    partlycloudy_day: "cloud", lightrain: "drizzle", lightrainshowers_day: "drizzle",
+    clearsky_day: "hot", fair_night: "few", cloudy: "cloud",
+    partlycloudy_day: "few", lightrain: "drizzle", lightrainshowers_day: "drizzle",
     rain: "rain", heavyrainshowers_night: "rain", lightrainandthunder: "storm",
     heavyrainshowersandthunder_day: "storm", snow: undefined, strange: undefined,
   };

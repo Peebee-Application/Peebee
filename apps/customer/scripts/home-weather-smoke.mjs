@@ -10,10 +10,11 @@ const at = new Date("2026-12-21T05:15:00Z");
 const user = { id: "weather-test", name: "Christo", role: "customer", status: "active", emailVerifiedAt: "2026-01-01", passwordSet: true };
 const cases = [
   ["clearsky_day", "clear", 0],
-  ["partlycloudy_day", "cloud", 0],
+  ["fair_day", "few", 0],
+  ["cloudy", "cloud", 0],
   ["lightrain", "drizzle", 26],
   ["rain", "rain", 64],
-  ["rainandthunder", "storm", 64],
+  ["rainandthunder", "storm", 84],
   ["stale", "neutral", 0],
   ["offline", "neutral", 0],
   ["practice", "neutral", 0],
@@ -77,6 +78,22 @@ try {
     assert.equal(errors.length, 0);
     assert.equal(await sky.locator(".pb-city-art").getAttribute("src"), "/home-cities/entebbe-airport.webp");
     assert.equal(await sky.locator(".pb-rain > span").count(), drops);
+    const clouds = sky.locator(".pb-weather-clouds");
+    const cloudType = state === "few" ? "few" : state === "storm" ? "storm" :
+      ["cloud", "drizzle", "rain"].includes(state) ? "overcast" : undefined;
+    if (cloudType) {
+      assert.equal(await clouds.getAttribute("src"), `/home-weather/${cloudType}.webp`);
+      await page.waitForFunction(() => document.querySelector(".pb-weather-clouds")?.naturalWidth > 0);
+    } else {
+      assert.equal(await clouds.count(), 0);
+    }
+    if (state === "clear") assert.equal(await sky.locator(".pb-atmosphere path, .pb-atmosphere circle").count(), 0);
+    if (["cloud", "drizzle", "rain", "storm"].includes(state)) assert.equal(await sky.locator(".pb-orb").isVisible(), false);
+    if (drops) {
+      assert.equal(await sky.locator(".pb-rain").evaluate(el => getComputedStyle(el).transform), "none");
+      const movement = await sky.locator(".pb-rain > span").first().evaluate(el => el.getAnimations()[0].effect.getKeyframes().at(-1).transform);
+      assert.match(movement, /^translateY/);
+    }
     assert.equal(await sky.locator(".pb-lightning").count(), state === "storm" ? 1 : 0);
     assert.equal((await sky.locator(".pb-date").innerText()).includes("20°C"), state !== "neutral");
     const layout = await sky.evaluate(el => {
@@ -89,6 +106,7 @@ try {
       assert.deepEqual(layout, baseline, "weather must not move or resize the Home header");
     }
     if (state === "storm") {
+      assert.equal(await sky.locator(".pb-date > span").evaluate(el => getComputedStyle(el).color), "rgb(241, 246, 255)");
       assert.equal(await sky.locator(".pb-rain > span").first().evaluate(el => getComputedStyle(el).animationPlayState), "paused");
       assert.equal(await sky.locator(".pb-lightning").evaluate(el => el.getAnimations().length), 0);
     }
