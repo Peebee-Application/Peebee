@@ -8,6 +8,7 @@ export type DemoListing = {
   organizer: string;
   area: string;
   summary: string;
+  story?: string;
   update: string;
   actions: readonly DemoAction[];
   /** Cover photo shown on cards and the detail screen. */
@@ -39,11 +40,12 @@ const FACES = {
 
 export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
-    id: "cleanup", section: "campaigns", tag: "Environment", title: "Clean up Kigungu beach",
+    id: "cleanup", section: "campaigns", tag: "Environment", title: "Saturday Lakeside Cleanup",
     organizer: "Lakeshore Neighbours", area: "Kigungu, Entebbe", raised: 920_000, goal: 1_500_000, supporters: 64, daysLeft: 9,
-    updateImage: "/clarion/update-cleanup.webp", image: "/clarion/lakeshore-cleanup.webp", people: [FACES.grace, FACES.peter, FACES.joan],
-    summary: "Gloves, sacks and a skip for a Saturday sweep of the beach by the landing site.",
-    update: "Saturday 20 December, 7 a.m. at Kigungu landing site. Gloves and water provided.",
+    updateImage: "/clarion/update-cleanup.webp", image: "/clarion/practice-cleanup-cover.webp", people: [FACES.grace, FACES.peter, FACES.joan],
+    summary: "Help the Kigungu crew clear plastic from the landing site before the next rains.",
+    story: "At our last Saturday sweep, we filled fourteen sacks before breakfast. Then the wind pushed more bottles into the reeds by the boat landing. This time we’re splitting into two small crews: one on the footpath, one along the shore.\n\nI’m Grace from Lakeshore Neighbours. If you can spare two hours, meet the volunteer lead by the landing site. Bring closed shoes; we’ll have gloves, sacks and drinking water. Don’t enter the water or handle broken glass. Tell the team lead instead.\n\nThe sample budget covers gloves and sacks, drinking water and collection by the waste truck. We’ll post the sack count and where the waste went after the cleanup. All names, contributions and activity here are for Practice.",
+    update: "The first stretch is clear: 14 sacks collected. The truck is booked; the next crew will focus on the reeds behind the landing site.",
     actions: ["give", "volunteer", "rsvp"],
   },
   {
@@ -65,9 +67,10 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
     id: "outreach", section: "projects", tag: "Education", title: "School kits for 60 learners",
     organizer: "St. John’s Outreach Team", area: "Nakiwogo, Entebbe", raised: 480_000, goal: 1_200_000, supporters: 16,
-    stage: "Packing", step: [3, 4], daysLeft: 21, updateImage: "/clarion/update-school-kits.webp", image: "/clarion/school-kits.webp", people: [FACES.maria, FACES.isaac],
-    summary: "Books, pencils and a school bag for every learner at Nakiwogo Primary.",
-    update: "24 kits are packed. Packing day is this Saturday at the church hall.",
+    stage: "Packing", step: [3, 4], daysLeft: 21, updateImage: "/clarion/update-school-kits.webp", image: "/clarion/practice-books-cover.webp", people: [FACES.maria, FACES.isaac],
+    summary: "Help a local outreach team pack 60 kits with exercise books, pencils and bags.",
+    story: "I’m Maria, the packing lead. Teachers told us that a small kit students can keep at school would help most. We picked a simple list: four exercise books, two pencils, an eraser and a bag per learner.\n\nOur team has packed 24 of the 60 kits. The next job is checking supplies, then packing the rest with our adult volunteers. After the school coordinator signs for them, we’ll post the kit count, not the names or photos of pupils.\n\nThis is a fictional Practice project. No real donation is taken.",
+    update: "24 kits are packed and counted. We still need supplies for the remaining 36 before the coordinator can schedule the staffed handover.",
     actions: ["give", "volunteer"],
   },
   {

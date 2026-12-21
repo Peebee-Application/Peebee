@@ -26,6 +26,19 @@ const DEMO: Array<[string, boolean, number, string]> = [
   ["Peter Ssali", true, 6, "Proud to be part of this."],
 ];
 
+const LISTING_COMMENTS: Record<string, typeof DEMO> = {
+  "campaign:cleanup": [
+    ["Amina Nakato", true, 0.25, "I can bring extra sacks. Do we meet at the landing site?"],
+    ["Brian Kato", false, 0.5, "I can cover the lower footpath for the first hour."],
+    ["Grace Atim", false, 1, "Yes, meet the team at the landing site. Closed shoes, please. We’ll have gloves."],
+  ],
+  "project:outreach": [
+    ["Maria Nakitende", false, 0.25, "We packed 24 kits. We’ll check the remaining stock before announcing handover."],
+    ["Joseph Mugisha", true, 0.6, "Thanks for spelling out the list. I’m helping with the exercise books."],
+    ["Dorothy Nankya", true, 1, "Can I help count bags at the staffed packing table on Saturday?"],
+  ],
+};
+
 function seed(type: string, id: string): Entry {
   let hash = 0;
   for (const ch of keyOf(type, id)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
@@ -38,7 +51,7 @@ function seed(type: string, id: string): Entry {
     shares: created ? 0 : 6 + (hash % 40),
     policy: SUPPORTERS_ONLY.has(keyOf(type, id)) ? "supporters_only" : "public",
     supporter: false,
-    comments: created ? [] : DEMO.map(([name, took, days, body], i) => ({
+    comments: created ? [] : (LISTING_COMMENTS[keyOf(type, id)] ?? DEMO).map(([name, took, days, body], i) => ({
       id: `demo-${id}-${i}`, authorName: short(name), body, badge: took ? BADGE[type] ?? "Supporter" : null, creator: false, createdAt: at(days), mine: false,
     })),
   };

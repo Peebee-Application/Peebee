@@ -112,10 +112,6 @@ function ClarionPracticeHome({ query, responses, published, groups, open }: { qu
   const circles = groups.filter(g => g.members.includes(ME) && matches(query, g.name));
   return (
     <div className="clr-home">
-      <section aria-label="Clarion demo examples" className="clr-empty clr-empty--card">
-        <a className="font-semibold underline" href="/clarion-demo/index.html">Open shareable Clarion demos</a>
-        <p>Try a school-books project, birthday, wedding and more without an account.</p>
-      </section>
       {CLARION_SECTIONS.map(({ id, label }) => {
         if (id === "dsla") return circles.length ? (
           <section key={id} aria-label={label}>
@@ -305,7 +301,7 @@ function ListingDetail({ listing, action, amount, setAmount, feedback, secondary
       </div>
       <p className="clr-summary">{listing.summary}</p>
       <ClarionEngagementBar type={KIND[listing.section]} id={listing.id} kind={KIND[listing.section]} title={listing.title} onAction={onAction}
-        share={{ url: `/clarion/${listing.section}?open=${encodeURIComponent(listing.id)}`, title: listing.title, text: `${listing.title} · ${listing.area}. Join in on Peebee Clarion.` }} />
+        share={{ url: `/clarion/${listing.section}?practice=ui&open=${encodeURIComponent(listing.id)}`, title: listing.title, text: `${listing.title} · ${listing.area}. Try this fictional listing in Peebee Clarion Practice.` }} />
       <LatestUpdateCard image={listing.updateImage} text={listing.update} onOpen={sheet.show} />
       <ClarionUpdatesSheet open={sheet.open} onClose={sheet.hide} title={listing.title} source={source} />
       {action === "give" && (
@@ -349,11 +345,12 @@ function PracticeProjectView({
   const raised = listing.raised ?? 0;
   const goal = listing.goal ?? 1_000_000;
   const step = listing.step ?? ([2, 4] as const);
+  const isSchoolKits = listing.id === "outreach";
   const stages = [
-    { n: 1, name: "Site Survey & Permit", budgetUgx: Math.round(goal * 0.18), status: step[0] > 1 ? ("done" as const) : ("active" as const), note: "Initial site verification & community sign-off" },
-    { n: 2, name: listing.stage ?? "Core Delivery", budgetUgx: Math.round(goal * 0.40), status: step[0] > 2 ? ("done" as const) : step[0] === 2 ? ("active" as const) : ("upcoming" as const), note: "Active funding stage · escrow-protected contractor payout" },
-    { n: 3, name: "Finishing & Equipment", budgetUgx: Math.round(goal * 0.28), status: step[0] > 3 ? ("done" as const) : step[0] === 3 ? ("active" as const) : ("upcoming" as const), note: "Escrow locked until prior stage proof is verified" },
-    { n: 4, name: "Inspection & Handover", budgetUgx: Math.round(goal * 0.14), status: step[0] >= 4 ? ("done" as const) : ("upcoming" as const), note: "Final quality audit & public community launch" },
+    { n: 1, name: isSchoolKits ? "Confirm the kit list" : "Site Survey & Permit", budgetUgx: Math.round(goal * 0.18), status: step[0] > 1 ? ("done" as const) : ("active" as const), note: isSchoolKits ? "Adult coordinator agreed the supplies and kit count." : "Initial site verification & community sign-off" },
+    { n: 2, name: listing.stage ?? "Core Delivery", budgetUgx: Math.round(goal * 0.40), status: step[0] > 2 ? ("done" as const) : step[0] === 2 ? ("active" as const) : ("upcoming" as const), note: isSchoolKits ? "Count and pack the 36 remaining kits." : "Active funding stage · escrow-protected contractor payout" },
+    { n: 3, name: isSchoolKits ? "Check supplies" : "Finishing & Equipment", budgetUgx: Math.round(goal * 0.28), status: step[0] > 3 ? ("done" as const) : step[0] === 3 ? ("active" as const) : ("upcoming" as const), note: isSchoolKits ? "Team checks the count before handover." : "Escrow locked until prior stage proof is verified" },
+    { n: 4, name: isSchoolKits ? "School handover" : "Inspection & Handover", budgetUgx: Math.round(goal * 0.14), status: step[0] >= 4 ? ("done" as const) : ("upcoming" as const), note: isSchoolKits ? "Coordinator confirms the number received; no pupil information is shared." : "Final quality audit & public community launch" },
   ];
   const projectModel: ProjectDetailModel = {
     id: listing.id,
@@ -366,24 +363,28 @@ function PracticeProjectView({
     step,
     lead: listing.organizer,
     leadVerified: true,
-    leadBadge: "KYC Verified",
-    contractor: "Verified Local Contractor",
+    leadBadge: isSchoolKits ? "Practice organizer" : "KYC Verified",
+    contractor: isSchoolKits ? "Outreach packing team" : "Verified Local Contractor",
     goalUgx: goal,
     raisedUgx: raised,
     releasedUgx: Math.round(goal * 0.18),
     releasedLabel: "Stage 1",
     contributorCount: listing.supporters,
     daysLeft: listing.daysLeft ?? 21,
-    aboutParagraphs: [
+    aboutParagraphs: listing.story?.split("\n\n") ?? [
       listing.summary,
       `Funds for ${listing.title} are released strictly stage by stage in Peebee Escrow. Each delivery milestone requires photo evidence and community sign-off before the next tranche is unlocked.`,
     ],
     stages,
     gallery: [
       { id: `${listing.id}-g1`, url: listing.image, title: listing.title, date: "Stage 1", tag: "Cover", caption: listing.summary },
-      { id: `${listing.id}-g2`, url: listing.updateImage, title: "Latest Site Progress", date: "Recent", tag: listing.stage ?? "Update", caption: listing.update },
+      { id: `${listing.id}-g2`, url: listing.updateImage, title: isSchoolKits ? "The first 24 kits" : "Latest Site Progress", date: "Recent", tag: listing.stage ?? "Update", caption: listing.update },
     ],
-    contributors: [
+    contributors: isSchoolKits ? [
+      { id: "kit-1", seq: 3, name: "Joseph M.", amountUgx: 60_000, message: "For the exercise books.", timeLabel: "Today", repeat: true },
+      { id: "kit-2", seq: 2, name: "Dorothy N.", amountUgx: 40_000, message: "Thanks for sharing the kit list.", timeLabel: "Yesterday", repeat: false },
+      { id: "kit-3", seq: 1, name: "Hassan M.", amountUgx: 35_000, message: "Happy to help with Saturday packing.", timeLabel: "2 days ago", repeat: false },
+    ] : [
       { id: "p1", seq: 3, name: "Joseph Mugisha", amountUgx: 500_000, message: "Standing with the community!", timeLabel: "45m ago", repeat: true },
       { id: "p2", seq: 2, name: "Dorothy Nankya", amountUgx: 250_000, message: "Great milestone transparency.", timeLabel: "3h ago", repeat: true },
       { id: "p3", seq: 1, name: "Hassan Mukasa", amountUgx: 150_000, message: null, timeLabel: "1d ago", repeat: false },
@@ -396,7 +397,7 @@ function PracticeProjectView({
     key: listing.id,
     seed: () => practiceUpdatesFor({ id: listing.id, kind: listing.section, title: listing.title, tag: listing.tag, update: listing.update, image: listing.image, updateImage: listing.updateImage, raised, goal, supporters: listing.supporters }),
   };
-  const shareInfo = { url: `/clarion/projects?open=${encodeURIComponent(listing.id)}`, title: listing.title, text: `${listing.title} · ${listing.area}. Join in on Peebee Clarion.` };
+  const shareInfo = { url: `/clarion/projects?practice=ui&open=${encodeURIComponent(listing.id)}`, title: listing.title, text: `${listing.title} · ${listing.area}. Try this fictional listing in Peebee Clarion Practice.` };
 
   return (
     <>
@@ -429,7 +430,7 @@ function PracticeProjectView({
       </div>
 
       <div className="clr-desktop-stage hidden md:block">
-        <ClarionDesktopHeader returnTo={`/clarion/projects?open=${encodeURIComponent(listing.id)}`} />
+        <ClarionDesktopHeader returnTo={`/clarion/projects?practice=ui&open=${encodeURIComponent(listing.id)}`} />
         <ClarionProjectDesktop
           project={projectModel}
           updatesSource={updatesSource}
@@ -508,7 +509,7 @@ function PracticeCampaignView({
     id: listing.id,
     slug: listing.id,
     title: listing.title,
-    story: `${listing.summary}\n\n${listing.update}\n\nEvery contribution is held safely in Peebee Escrow and released transparently to ${listing.organizer}.`,
+    story: listing.story ?? `${listing.summary}\n\n${listing.update}\n\nEvery contribution is held safely in Peebee Escrow and released transparently to ${listing.organizer}.`,
     coverUrl: listing.image,
     beneficiary: listing.area,
     goalUgx: goal,
@@ -534,7 +535,7 @@ function PracticeCampaignView({
     key: listing.id,
     seed: () => practiceUpdatesFor({ id: listing.id, kind: listing.section, title: listing.title, tag: listing.tag, update: listing.update, image: listing.image, updateImage: listing.updateImage, raised, goal, supporters: listing.supporters }),
   };
-  const shareInfo = { url: `/clarion/campaigns?open=${encodeURIComponent(listing.id)}`, title: listing.title, text: `${listing.title} · ${listing.area}. Join in on Peebee Clarion.` };
+  const shareInfo = { url: `/clarion/campaigns?practice=ui&open=${encodeURIComponent(listing.id)}`, title: listing.title, text: `${listing.title} · ${listing.area}. Try this fictional listing in Peebee Clarion Practice.` };
   const e = engagement.engagement;
   const liked = !!e?.liked;
 
@@ -551,7 +552,7 @@ function PracticeCampaignView({
                 <div className="cp-cover-overlay">
                   <span className="cp-live-pill">
                     <span className="cp-live-dot" aria-hidden />
-                    Live · {listing.area}
+                    Practice · {listing.area}
                   </span>
                   <h1 id="clr-practice-camp-title" className="cp-cover-title">{listing.title}</h1>
                 </div>
@@ -699,7 +700,7 @@ function PracticeCampaignView({
 
       {/* Dedicated Desktop & Tablet Campaign View */}
       <div className="clr-desktop-stage hidden md:block">
-        <ClarionDesktopHeader returnTo={`/clarion/campaigns?open=${encodeURIComponent(listing.id)}`} />
+        <ClarionDesktopHeader returnTo={`/clarion/campaigns?practice=ui&open=${encodeURIComponent(listing.id)}`} />
         <ClarionCampaignDesktop
           cause={causeModel}
           accepting={true}
