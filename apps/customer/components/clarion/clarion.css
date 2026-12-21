@@ -601,3 +601,18 @@ form.clr-panel{margin-top:20px}
 .clr-group-members{display:flex;align-items:center;gap:12px;font-size:.88rem;font-weight:650}
 .clr-group-content{display:grid;gap:14px;align-items:start}
 @media (min-width:760px){.clr-group-content{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
+
+/* Full-screen Practice detail: keep the app shell mounted so Back and its actual dock persist. */
+.customer-chrome:has([data-clarion-practice-detail]) .customer-chrome-surface{grid-template-rows:minmax(0,1fr)}
+.customer-chrome:has([data-clarion-practice-detail]) .customer-chrome-surface>.customer-header{display:none}
+.customer-chrome:has([data-clarion-practice-detail]) .customer-content-shell{width:100%;margin:0;border-radius:0}
+.clr:has([data-clarion-practice-detail]){padding:env(safe-area-inset-top) clamp(10px,3vw,24px) 24px;background-image:none}
+.clarion-immersive-detail{max-width:960px;margin-inline:auto;min-width:0}
+.clarion-immersive-detail :is(.cp-cover,.clr-detail-cover){max-height:min(54dvh,460px)}
+.clarion-immersive-detail .cp-practice-share{grid-column:span 3}
+.clr-proj-eng.clr-proj-eng--share{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+.clr-proj-eng--share .clr-proj-eng-pill:last-child{grid-column:span 3}
+@media(min-width:580px){
+ .clarion-immersive-detail .cp-eng-bar--campaign,.clr-proj-eng.clr-proj-eng--share{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .clarion-immersive-detail .cp-practice-share,.clr-proj-eng--share .clr-proj-eng-pill:last-child{grid-column:auto}
+}
