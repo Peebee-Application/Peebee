@@ -1,5 +1,7 @@
 "use client";
 
+import { Cake } from "lucide-react";
+import { ClarionCelebrationsPractice, ClarionCelebrationsUnavailable } from "./ClarionCelebrationsPractice";
 import type { CauseView } from "@peebee/shared";
 import { ArrowUpRight, HandHeart, LayoutGrid, Plus } from "lucide-react";
 import Link from "next/link";
@@ -28,6 +30,7 @@ const subscribePracticeDocument = () => () => {};
 const TABS = [
   { id: "all", label: "All", icon: <LayoutGrid aria-hidden /> },
   ...CLARION_SECTIONS.map(({ id, label, icon: Icon }) => ({ id, label, icon: <Icon aria-hidden /> })),
+  { id: "celebrations", label: "Celebrations", icon: <Cake aria-hidden /> },
 ];
 
 export function ClarionHome() {
@@ -36,7 +39,8 @@ export function ClarionHome() {
   // On /clarion itself no section is chosen, even though the path helper falls back to Projects.
   const section = clarionSectionForPath(pathname);
   const onHome = pathname === "/clarion" || pathname === "/clarion/";
-  const title = onHome ? "Clarion" : CLARION_SECTIONS.find(item => item.id === section)!.label;
+  const celebrations = pathname.replace(/\/$/, "") === "/clarion/celebrations";
+  const title = onHome ? "Clarion" : celebrations ? "Celebrations" : CLARION_SECTIONS.find(item => item.id === section)!.label;
   const practice = useSyncExternalStore<boolean | null>(subscribePracticeDocument, isCustomerUiPractice, () => null);
   const [query, setQuery] = useState("");
   const [singleView, setSingleView] = useState(false);
@@ -67,8 +71,8 @@ export function ClarionHome() {
       {!workspace && !singleView && <FilterSearchDock className="mt-4">
         <FilterSearchBar
           tabs={practice ? TABS : TABS.filter(tab => tab.id === "all" || tab.id === "campaigns" || tab.id === "projects")}
-          activeId={onHome ? "all" : section}
-          onSelect={id => router.push(id === "all" ? "/clarion" : CLARION_SECTIONS.find(item => item.id === id)!.href)}
+          activeId={onHome ? "all" : celebrations ? "celebrations" : section}
+          onSelect={id => router.push(id === "all" ? "/clarion" : id === "celebrations" ? "/clarion/celebrations?practice=ui" : CLARION_SECTIONS.find(item => item.id === id)!.href)}
           query={query}
           onQueryChange={setQuery}
           maxLength={60}
@@ -87,9 +91,9 @@ export function ClarionHome() {
           {workspace.kind === "new" ? <ClarionCampaignCreate /> : workspace.kind === "mine" ? <ClarionMyCampaigns /> : <ClarionManageCampaign key={workspace.id} id={workspace.id} />}
         </>
       ) : practice ? (
-        <ClarionPracticeReviewProvider>{introduction}<ClarionPractice section={section} onHome={onHome} query={query} /></ClarionPracticeReviewProvider>
+        <ClarionPracticeReviewProvider>{introduction}{celebrations ? <ClarionCelebrationsPractice query={query} /> : <ClarionPractice section={section} onHome={onHome} query={query} />}</ClarionPracticeReviewProvider>
       ) : (
-        <>{introduction}{practice === null ? null : <ClarionLive section={section} onHome={onHome} query={query} />}</>
+        <>{introduction}{practice === null ? null : celebrations ? <ClarionCelebrationsUnavailable /> : <ClarionLive section={section} onHome={onHome} query={query} />}</>
       )}
       </ClarionSingleViewContext.Provider>
     </div>
