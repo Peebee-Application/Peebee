@@ -13,7 +13,9 @@ import {
   forecast,
   skyMode,
   weatherCity,
+  weatherCell,
   type Area,
+  type Weather,
 } from "../../lib/home-sky";
 import { KAMPALA_DEFAULT_COORDINATES as defaultArea } from "../../lib/location";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
@@ -51,7 +53,9 @@ function stored(): Area | undefined {
   }
 }
 /** Time-of-day scenery stays independent of the live forecast and theme. */
-function SkyDetails({ mode }: { mode: string }) {
+function SkyDetails({ mode, weather }: { mode: string; weather: Weather | undefined }) {
+  const legacySky = !weather;
+  const stars = mode === "night" && (!weather || weather === "clear" || weather === "hot");
   return (
     <>
       <span className="pb-orb" />
@@ -61,7 +65,7 @@ function SkyDetails({ mode }: { mode: string }) {
         preserveAspectRatio="none"
         fill="currentColor"
       >
-        {mode === "morning" && (
+        {legacySky && mode === "morning" && (
           <>
             <path
               opacity=".65"
@@ -78,21 +82,21 @@ function SkyDetails({ mode }: { mode: string }) {
             />
           </>
         )}
-        {mode === "noon" && (
+        {legacySky && mode === "noon" && (
           <>
             <path d="M83 37C140 39 178 9 252 24C180 20 148 53 83 37Z" />
             <path d="M283 66C321 68 360 39 423 43C362 49 331 77 283 66Z" />
             <path opacity=".5" d="M139 45Q199 24 246 32Q211 32 139 45Z" />
           </>
         )}
-        {mode === "evening" && (
+        {legacySky && mode === "evening" && (
           <>
             <path d="M-8 29C63 23 109 36 182 29S291 31 355 27C282 37 251 30 183 36S55 27-8 35Z" />
             <path d="M130 58C207 47 239 61 308 51S381 48 426 47C376 51 365 47 309 58S201 52 130 58Z" />
             <path d="M25 87C126 75 188 88 257 78S340 77 423 69C357 82 312 74 260 85S108 79 25 87Z" />
           </>
         )}
-        {mode === "night" && (
+        {stars && (
           <>
             {[
               [14, 14],
@@ -141,26 +145,45 @@ function SkyDetails({ mode }: { mode: string }) {
   );
 }
 
-// Stable positions and phases keep rain continuous across clock updates.
-function Rain() {
+function WeatherClouds({ weather }: { weather: Weather | undefined }) {
+  const layer = weather === "few" ? "few" :
+    weather === "storm" ? "storm" :
+    weather === "cloud" || weather === "drizzle" || weather === "rain" ? "overcast" : undefined;
+  if (!layer) return null;
+  // Locally baked cloud volume, behind the unchanged city illustration.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className="pb-weather-clouds" src={`/home-weather/${layer}.webp`} alt="" width={840} height={380} />;
+}
+
+function Lightning() {
+  return <svg className="pb-lightning" viewBox="0 0 120 100" fill="none">
+    <path className="pb-lightning-core" d="M68 -3 62 14 71 22 54 37 58 44 42 59 45 68 28 83" />
+    <path className="pb-lightning-branch" d="M54 37 42 37 33 48 18 53M42 59l-9 4-5 9M62 14l12 3 10 10 13 2M45 68l-2 12-8 8" />
+  </svg>;
+}
+
+// Both rain layers drift with the wind; nearer drops move a little faster
+// and at a wider angle. Independent phases avoid a repeated sheet of lines.
+function Rain({ intensity }: { intensity: "drizzle" | "rain" | "storm" }) {
+  const light = intensity === "drizzle";
+  const count = light ? 26 : intensity === "rain" ? 64 : 84;
   return (
     <div className="pb-rain">
-      {Array.from({ length: 64 }, (_, i) => {
-        const depth = ((i * 37) % 67) / 67;
-        const duration = 0.82 - depth * 0.48;
-        return (
-          <span
-            key={i}
-            style={{
-              left: `${((i * 71) % 107)}%`,
-              opacity: 0.21 + depth * 0.43,
-              height: `${6 + depth * 12}px`,
-              width: depth > 0.8 ? "1.3px" : "1px",
-              animationDuration: `${duration}s`,
-              animationDelay: `${-duration * (((i * i * 13 + i * 19) % 149) / 149)}s`,
-            }}
-          />
-        );
+      {Array.from({ length: count }, (_, i) => {
+        const depth = ((i * 37) % 89) / 89;
+        const duration = (light ? 1.7 : 1.22) - depth * (light ? 0.58 : 0.63);
+        return <span
+          key={i}
+          data-foreground={depth > 0.72 || undefined}
+          style={{
+            left: `${((i * 71) % 107)}%`,
+            opacity: (light ? 0.13 : 0.15) + depth * (light ? 0.34 : 0.48),
+            height: `${light ? 2 + depth * 5 : 4 + depth * 13}px`,
+            width: `${0.55 + depth * 0.95}px`,
+            animationDuration: `${duration}s`,
+            animationDelay: `${-duration * (((i * i * 13 + i * 19) % 149) / 149)}s`,
+          }}
+        />;
       })}
     </div>
   );
@@ -205,44 +228,44 @@ export function HomeSky({
   const [report, setReport] = useState<Awaited<ReturnType<typeof forecast>>>();
   useEffect(() => {
     let generation = 0;
+    let lastCell: string | undefined;
     function refresh() {
       const current = ++generation,
         a = stored();
       setArea(a);
       tick(Date.now());
-      if (!a || isCustomerUiPractice() || isPracticeMode()) {
+      const cell = a && weatherCell(a);
+      if (lastCell !== cell) setReport(undefined);
+      lastCell = cell;
+      if (!a || !cell || isCustomerUiPractice() || isPracticeMode()) {
         setReport(undefined);
         return;
       }
+      if (document.visibilityState === "hidden") return;
       forecast(a).then((r) => {
         if (current === generation) setReport(r);
       });
     }
     refresh();
     const timer = setInterval(refresh, 60000);
-    const change = () => {
-      setReport(undefined);
-      refresh();
-    };
+    const change = refresh;
     window.addEventListener("peebee:area", change);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       generation++;
       clearInterval(timer);
       window.removeEventListener("peebee:area", change);
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
-  useEffect(() => {
-    onOffset?.(report?.offset);
-  }, [report?.offset, onOffset]);
   const weather = condition(report, now);
-  const local = (seconds: number) =>
-    Math.floor((seconds + (report?.offset ?? 0)) / 60 + 1440) % 1440;
+  // This service is scoped to Uganda (East Africa Time, no DST).
+  const offset = area && weatherCell(area) ? 10_800 : undefined;
+  useEffect(() => { onOffset?.(offset); }, [offset, onOffset]);
   const date = new Date(now);
-  const mode = skyMode(
-    report ? local(now / 1000) : date.getHours() * 60 + date.getMinutes(),
-    report?.rise ? local(report.rise) : undefined,
-    report?.set ? local(report.set) : undefined,
-  );
+  const mode = skyMode(offset === undefined
+    ? date.getHours() * 60 + date.getMinutes()
+    : Math.floor(now / 60_000 + offset / 60) % 1440);
   const split = title.lastIndexOf(", ");
   const greeting = split < 0 ? title : title.slice(0, split + 1);
   const name = split < 0 ? "" : title.slice(split + 2);
@@ -275,10 +298,14 @@ export function HomeSky({
       data-weather={weather ?? "neutral"}
     >
       <div className="pb-air" aria-hidden="true">
-        <SkyDetails mode={mode} />
+        <SkyDetails mode={mode} weather={weather} />
+        <WeatherClouds weather={weather} />
         <i />
+        {weather === "storm" && <Lightning />}
         <Landscape art={artwork(area, cities)} />
-        {weather === "rain" && <Rain />}
+        {(weather === "drizzle" || weather === "rain" || weather === "storm") && (
+          <Rain intensity={weather} />
+        )}
       </div>
       <div className="pb-date">
         {children}
@@ -286,7 +313,7 @@ export function HomeSky({
           <span>
             {label}
             {weather && report
-              ? " " + Math.round(report.temperature_2m) + "°C"
+              ? " " + Math.round(report.temperature) + "°C"
               : ""}
           </span>
         )}

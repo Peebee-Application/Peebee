@@ -6,6 +6,7 @@
  */
 export type R2Object = {
   body: ReadableStream;
+  etag?: string;
   httpMetadata?: { contentType?: string };
   /** Whole-object size in bytes (present on real R2 bodies). */
   size?: number;
@@ -17,7 +18,7 @@ export type R2Bucket = {
   put(
     key: string,
     value: ArrayBuffer | ArrayBufferView | ReadableStream | string,
-    options?: { httpMetadata?: { contentType?: string } },
+    options?: { httpMetadata?: { contentType?: string }; onlyIf?: Headers },
   ): Promise<unknown>;
   get(key: string, options?: { range?: { offset: number; length?: number } }): Promise<R2Object | null>;
   /** Whether an object exists, without reading it. The real binding has it; small stand-ins may not. */

@@ -104,3 +104,19 @@ credentials (optional). See `infra/CLOUDFLARE.md` for the full picture (includin
 bundling gotchas) and `infra/ENV.md` for the env name matrix.
 
 Do not commit secrets. `render.yaml` / the old Render service are kept for reference only.
+
+### Customer Home weather
+
+Home requests coarse Uganda weather cells through the Peebee API with no
+account credentials. It does not call a weather provider directly. The Worker
+endpoint defaults off when not configured. Production explicitly opts in after
+the operator accepted the [MET Weather API terms](https://api.met.no/doc/TermsOfService).
+Disable via `PEEBEE_MET_WEATHER_ENABLED=false` if needed. Do not send API
+keys or individual device coordinates to the provider. Keep their response
+expiry, conditional revalidation, provider backoff and attribution intact.
+The [global forecast cadence](https://api.met.no/weatherapi/locationforecast/2.0/documentation#update-intervals)
+requires identical requests to be spaced at least three hours apart. Existing
+R2 storage under the isolated `public-cache/home-weather/v2/` prefix coordinates
+refreshes across Worker locations. Without storage, the service never calls
+upstream. Selecting the current hourly forecast from stored data needs no
+new upstream call. Data is not a rain gauge or severe weather alert.
