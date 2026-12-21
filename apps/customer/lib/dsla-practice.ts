@@ -29,6 +29,7 @@ export const MEMBER_FACES: Record<string, string> = {
   Dorothy: "/practice-people/dorothy-nankya.webp", Maria: "/practice-people/maria-nakitende.webp", Joan: "/practice-people/joan-akello.webp",
   Isaac: "/practice-people/isaac-wamala.webp", Nina: "/practice-people/maria-nakitende.webp",
 };
+export const MAX_PRACTICE_SHARES = 1000;
 export const ugx = (amount: number) => `UGX ${amount.toLocaleString("en-UG")}`;
 export const loanDue = (amount: number, rules: Rules) => amount + Math.round(amount * rules.interest / 100);
 export const loanLimit = (group: DsLaGroup) => Math.min(group.balance, (group.holdings[ME] ?? 0) * group.rules.sharePrice * group.rules.loanMultiple);
@@ -82,7 +83,7 @@ export function applyAction(g: DsLaGroup, role: Role, a: DsLaAction): DsLaGroup 
       return admin && g.members.includes(a.name) && !g.admins.includes(a.name)
         ? { ...g, admins: [...g.admins, a.name] } : g;
     case "buy-shares":
-      return member && open && !g.pendingShares && Number.isInteger(a.shares) && a.shares >= 1 && a.shares <= 3
+      return member && open && !g.pendingShares && Number.isInteger(a.shares) && a.shares >= 1 && a.shares <= MAX_PRACTICE_SHARES && Number.isSafeInteger(a.shares * g.rules.sharePrice)
         ? { ...g, pendingShares: a.shares } : g;
     case "confirm-shares":
       return admin && g.phase !== "shared" && g.pendingShares > 0

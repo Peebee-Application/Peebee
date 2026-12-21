@@ -1,13 +1,15 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { BottomDrawer } from "../BottomDrawer";
+import { CircleMeetingPractice } from "./CircleMeetingPractice";
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
-import { Coins, Plus, UsersRound } from "lucide-react";
+import { Coins, HandCoins, Plus, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import type { ClarionCommentPolicy } from "@peebee/shared";
 import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "../../lib/practice/clarion-engagement";
 import { ClarionCommentRules, ClarionEngagementBar } from "./ClarionEngagement";
-import { applyAction, canShareOut, loanDue, loanLimit, ME, MEMBER_FACES, newGroup, PRACTICE_FRIENDS, previewShareOut, ugx, type DsLaAction, type DsLaGroup, type Role } from "../../lib/dsla-practice";
+import { applyAction, canShareOut, loanDue, loanLimit, MAX_PRACTICE_SHARES, ME, MEMBER_FACES, newGroup, PRACTICE_FRIENDS, previewShareOut, ugx, type DsLaAction, type DsLaGroup, type Role } from "../../lib/dsla-practice";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { AvatarStack, CircleCard } from "./ClarionCards";
 import { useClarionSingleView } from "./clarion-single-view";
@@ -93,12 +95,21 @@ function Choice({ name, label, options }: { name: string; label: string; options
 function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void; act: (role: Role, action: DsLaAction) => void }) {
   const review = useClarionPracticeReview();
   const [role, setRole] = useState<Role>("member");
-  const [shares, setShares] = useState(1);
+  const [shares, setShares] = useState("1");
+  const [amount, setAmount] = useState("");
+  const [sheet, setSheet] = useState<"shares" | "loan" | "invite" | null>(null);
+  const [contactQuery, setContactQuery] = useState("");
+  const [contact, setContact] = useState("");
   const [preview, setPreview] = useState(false);
   const admin = role === "admin" && g.admins.includes(ME);
   const send = (action: DsLaAction) => act(role, action);
   const loan = g.loan;
-  const loanAmount = g.rules.sharePrice * 2;
+  const loanAmount = Number(amount);
+  const count = Number(shares);
+  const shareTotal = count * g.rules.sharePrice;
+  const validShares = Number.isSafeInteger(count) && count > 0 && count <= MAX_PRACTICE_SHARES && Number.isSafeInteger(shareTotal);
+  const maxLoan = loanLimit(g);
+  const validLoan = Number.isSafeInteger(loanAmount) && loanAmount > 0 && loanAmount <= maxLoan;
   const active = g.phase === "open";
   const allowed = canShareOut(g);
   const canBuy = !admin && active && !g.pendingShares;
@@ -106,12 +117,16 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
   useRegisterNavBack(true, back, 5);
   const holds = (g.holdings[ME] ?? 0) > 0;
   useEffect(() => { setPracticeClarionSupporter("circle", g.id, holds); }, [g.id, holds]);
-  const buy = () => review({ type: "payment", name: g.name, purpose: "Circle share purchase", description: `${shares} ${shares === 1 ? "share" : "shares"} at ${ugx(g.rules.sharePrice)} each · Cycle ${g.cycle}`, amount: shares * g.rules.sharePrice, onConfirm: () => send({ type: "buy-shares", shares }) });
-  useRegisterNavPrimaryAction(canBuy ? {
-    tone: "gold", label: "Buy shares", detail: ugx(shares * g.rules.sharePrice), icon: Coins,
-    onClick: buy,
-  } : admin ? { tone: "gold", label: "Member view", icon: UsersRound, onClick: () => { setRole("member"); setPreview(false); } }
-    : { tone: "gold", label: g.pendingShares ? "Shares pending" : "Cycle closed", icon: Coins, disabled: true, onClick: () => {} }, 1);
+  const canRequest = !admin && active && maxLoan > 0 && (!loan || loan.state === "settled");
+  const buy = () => setSheet("shares");
+  const request = () => { setAmount(""); setSheet("loan"); };
+  const availableContacts = PRACTICE_FRIENDS.filter(name => !g.invites.includes(name) && !g.members.includes(name));
+  const confirmShares = () => {
+    if (!canBuy || !validShares) return;
+    setSheet(null);
+    review({ type: "payment", name: g.name, purpose: "Circle share purchase", description: `${count} ${count === 1 ? "share" : "shares"} at ${ugx(g.rules.sharePrice)} each · Cycle ${g.cycle}`, amount: shareTotal, onConfirm: () => send({ type: "buy-shares", shares: count }) });
+  };
+  useRegisterNavPrimaryAction(admin ? { tone: "gold", label: "Member view", icon: UsersRound, onClick: () => { setRole("member"); setPreview(false); } } : null, 1);
 
   return (
     <section aria-label="Private circle" className="space-y-4">
@@ -133,14 +148,35 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
         </div>
       )}
 
-      {canBuy && (
-        <section className={card} aria-label="Buy shares">
-          <h3 className="clr-h3">Shares this meeting</h3>
-          <div className="clr-amounts" role="group" aria-label="Shares to buy this meeting">
-            {[1, 2, 3].map(n => <button type="button" key={n} aria-pressed={n === shares} onClick={() => setShares(n)}>{n} {n === 1 ? "share" : "shares"}</button>)}
-          </div>
-        </section>
-      )}
+      <CircleMeetingPractice key={`${g.id}:${g.cycle}`} group={g} admin={admin} />
+
+      {!admin && <nav className="clr-circle-actions" aria-label="Circle financial actions">
+        <button type="button" className={primary} disabled={!canBuy} onClick={buy}><Coins size={18} aria-hidden />Buy shares</button>
+        <button type="button" className={secondary} disabled={!canRequest} onClick={request}><HandCoins size={18} aria-hidden />Request loan</button>
+      </nav>}
+      <BottomDrawer isOpen={sheet === "shares" && canBuy} onClose={() => setSheet(null)} title="Buy Circle shares">
+        <p>One share costs <strong>{ugx(g.rules.sharePrice)}</strong>. This is Practice; no money moves.</p>
+        <div className="clr-amounts" role="group" aria-label="Quick share quantities">
+          {[1, 2, 3].map(n => <button type="button" key={n} aria-pressed={n === count} onClick={() => setShares(String(n))}>{n} {n === 1 ? "share" : "shares"}</button>)}
+        </div>
+        <form className="space-y-3" onSubmit={event => { event.preventDefault(); confirmShares(); }}>
+          <label className="block space-y-2">Number of shares<input className={field} type="number" min={1} max={MAX_PRACTICE_SHARES} step={1} value={shares} onChange={event => setShares(event.target.value)} required /></label>
+          <p role="status">Total: <strong>{validShares ? ugx(shareTotal) : "Enter a whole number of shares"}</strong></p>
+          <button type="submit" disabled={!validShares} className={primary}>Review share purchase</button>
+        </form>
+      </BottomDrawer>
+      <BottomDrawer isOpen={sheet === "loan" && canRequest} onClose={() => setSheet(null)} title="Request a Circle loan">
+        <form className="space-y-3" onSubmit={event => {
+          event.preventDefault();
+          if (!canRequest || !validLoan) return;
+          send({ type: "request-loan", amount: loanAmount }); setSheet(null);
+        }}>
+          <p>Available to request: <strong>{ugx(maxLoan)}</strong>. An admin must approve before funds can be released.</p>
+          <label className="block space-y-2">Amount to borrow (UGX)<input className={field} type="number" min={1} max={maxLoan} step={1} value={amount} onChange={event => setAmount(event.target.value)} required /></label>
+          <p role="status">{validLoan ? `Interest (${g.rules.interest}%): ${ugx(loanDue(loanAmount, g.rules) - loanAmount)} · Total due: ${ugx(loanDue(loanAmount, g.rules))}` : "Enter an amount within your available limit."}</p>
+          <button type="submit" className={primary} disabled={!validLoan}>Send Practice loan request</button>
+        </form>
+      </BottomDrawer>
 
       <section className={card} aria-label="Members and invitations">
         <div className="flex items-center justify-between gap-3"><h3 className="clr-h3">Members</h3><AvatarStack people={g.members.map(name => MEMBER_FACES[name] ?? name)} count={g.members.length} size="sm" /></div>
@@ -150,11 +186,21 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
             {admin && !g.admins.includes(name) && <button className={secondary} type="button" onClick={() => send({ type: "appoint-admin", name })}>Make admin</button>}
           </li>)}
         </ul>
-        <div className="flex flex-wrap gap-2">
-          {PRACTICE_FRIENDS.filter(name => !g.invites.includes(name) && !g.members.includes(name)).map(name =>
-            <button key={name} type="button" className={secondary} onClick={() => send({ type: "invite", name })}>Practice invite: {name}</button>
-          )}
-        </div>
+        <button className={secondary} type="button" onClick={() => { setContact(""); setContactQuery(""); setSheet("invite"); }}><UsersRound size={18} aria-hidden /> Invite members</button>
+        <BottomDrawer isOpen={sheet === "invite"} onClose={() => setSheet(null)} title="Invite members">
+          {!contact ? <>
+            <p className="text-sm text-ink-500">Choose a fictional contact. Practice does not read your address book or send a message.</p>
+            <label className="block space-y-2">Search contacts<input className={field} type="search" value={contactQuery} onChange={event => setContactQuery(event.target.value)} /></label>
+            <ul className="clr-member-list">{availableContacts.filter(name => name.toLowerCase().includes(contactQuery.trim().toLowerCase())).map(name => <li key={name}>
+              <button className={secondary} type="button" onClick={() => setContact(name)}><AvatarStack people={[MEMBER_FACES[name] ?? name]} size="sm" />{name}</button>
+            </li>)}</ul>
+            {!availableContacts.some(name => name.toLowerCase().includes(contactQuery.trim().toLowerCase())) && <p role="status">No available contacts match.</p>}
+          </> : <>
+            <p>Invite <strong>{contact}</strong> to {g.name}? An admin must approve before they can join.</p>
+            <button className={secondary} type="button" onClick={() => setContact("")}>Choose a different contact</button>
+            <button className={primary} type="button" onClick={() => { if (!availableContacts.includes(contact)) return; send({ type: "invite", name: contact }); setSheet(null); }}>Send Practice invitation</button>
+          </>}
+        </BottomDrawer>
         {g.invites.map(name => (
           <div key={name} className="clr-inset space-y-2">
             <p role="status">{name} · Awaiting admin approval</p>
@@ -173,7 +219,6 @@ function GroupView({ group: g, back, act }: { group: DsLaGroup; back: () => void
           {admin && <button type="button" className={primary} onClick={() => send({ type: "confirm-shares" })}>Confirm share purchase</button>}
         </>}
         {active && <p className="text-sm text-ink-500">Available to request: <b className="text-ink">{ugx(loanLimit(g))}</b></p>}
-        {!admin && active && (!loan || loan.state === "settled") && <button type="button" disabled={loanAmount > loanLimit(g)} className={secondary} onClick={() => send({ type: "request-loan", amount: loanAmount })}>Request {ugx(loanAmount)}</button>}
         {loan && <p role="status" className="text-sm text-ink">{({ requested: "Loan awaiting approval", approved: "Loan approved · Not yet released", issued: "Loan released", "repayment-pending": "Repayment awaiting confirmation", settled: "Loan repaid" })[loan.state]}: {ugx(loan.state === "repayment-pending" || loan.state === "settled" ? loanDue(loan.amount, g.rules) : loan.amount)}</p>}
         {admin && loan?.state === "requested" && <button type="button" className={primary} onClick={() => send({ type: "approve-loan" })}>Approve loan</button>}
         {admin && (loan?.state === "requested" || loan?.state === "approved") && <button type="button" className={secondary} onClick={() => send({ type: "decline-loan" })}>Decline loan</button>}

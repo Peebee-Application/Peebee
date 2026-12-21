@@ -52,3 +52,17 @@ test("Practice cards and their details share one total and signatures do not aff
   assert.equal(withPracticeListingResponses(signed, { sign: 1 }).raised, undefined);
   assert.equal(withPracticeListingResponses(memberGroup, { join: 1, paid: 1 }).supporters, memberGroup.supporters + 1);
 });
+
+test("a custom whole share count stays pending until admin confirmation", () => {
+  const group = newGroup("custom", "Fictional Custom Shares", { sharePrice: 5_000, months: 9, loanMultiple: 2, interest: 10 });
+  for (const shares of [0, -1, 2.5, 1001]) {
+    assert.strictEqual(applyAction(group, "member", { type: "buy-shares", shares }), group);
+  }
+  const pending = applyAction(group, "member", { type: "buy-shares", shares: 7 });
+  assert.equal(pending.pendingShares, 7);
+  assert.equal(pending.balance, 0);
+  assert.strictEqual(applyAction(pending, "member", { type: "confirm-shares" }), pending);
+  const confirmed = applyAction(pending, "admin", { type: "confirm-shares" });
+  assert.equal(confirmed.holdings[ME], 7);
+  assert.equal(confirmed.balance, 35_000);
+});

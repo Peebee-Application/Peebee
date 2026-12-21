@@ -377,7 +377,10 @@ try {
   const command = (name) => name === "Member view" ? page.getByRole("group", { name: "View as" }).getByRole("button", { name, exact: true }) : page.getByRole("button", { name, exact: true });
   const circle = page.getByRole("region", { name: "Private circle" });
   assert.equal(await circle.getByRole("button", { name: "Share", exact: true }).count(), 0);
-  await command("Practice invite: Nina").click();
+  await command("Invite members").click();
+  await page.getByLabel("Search contacts").fill("Nina");
+  await command("Nina").click();
+  await command("Send Practice invitation").click();
   await page.getByText("Nina · Awaiting admin approval").waitFor();
   await page.getByText(/5 members · Invite only · Cycle 1: Open/).waitFor();
   assert.equal(await command("Approve Nina").count(), 0);
@@ -388,8 +391,11 @@ try {
   await page.getByRole("listitem").filter({ hasText: "Nina" }).getByText("Admin", { exact: true }).waitFor();
 
   await command("Member view").click();
+  await command("Buy shares").click();
+  await page.getByLabel("Number of shares").fill("4");
+  await page.getByText("Total: UGX 40,000", { exact: true }).waitFor();
   await command("2 shares").click();
-  await navAction("Buy shares").click();
+  await command("Review share purchase").click();
   await checkout("Circle share purchase", "UGX 20,000");
   await page.getByText("Share purchase awaiting confirmation: UGX 20,000").waitFor();
   await page.getByText("UGX 120,000", { exact: true }).first().waitFor();
@@ -397,7 +403,10 @@ try {
   await command("Confirm share purchase").click();
   await page.getByText("UGX 140,000", { exact: true }).first().waitFor();
   await command("Member view").click();
-  await command("Request UGX 20,000").click();
+  await command("Request loan").click();
+  await page.getByLabel("Amount to borrow (UGX)").fill("20000");
+  await page.getByText(/Total due: UGX 22,000/).waitFor();
+  await command("Send Practice loan request").click();
   await page.getByText("Loan awaiting approval: UGX 20,000").waitFor();
   await command("Admin view").click();
   await command("Approve loan").click();
@@ -590,7 +599,13 @@ try {
   await page.getByLabel("Leave a Practice wish").fill("Happy birthday from Practice!");
   await page.getByRole("button", { name: "Add wish", exact: true }).click();
   await page.getByText("Happy birthday from Practice!", { exact: true }).waitFor();
-  await assertIsolated("birthday RSVP, pass and guestbook");
+  await page.getByLabel("Write a Practice comment").fill("Is there shade in the garden?");
+  await page.getByRole("button", { name: "Post comment", exact: true }).click();
+  await page.getByRole("region", { name: "Comments", exact: true }).getByText("Is there shade in the garden?", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "UGX 25,000", exact: true }).click();
+  await checkout("Simulated birthday gift", "UGX 25,000");
+  await page.getByText("UGX 25,000 in simulated gifts sent.", { exact: true }).waitFor();
+  await assertIsolated("birthday RSVP, pass, guestbook, comments and simulated gift");
 
   await open("/clarion/celebrations?open=wedding");
   await page.getByRole("heading", { name: "Maya and Daniel’s garden wedding", exact: true }).waitFor();
@@ -599,6 +614,13 @@ try {
   await checkout("Simulated wedding gift installment", "UGX 40,000");
   await page.getByText("UGX 40,000 simulated received · UGX 60,000 outstanding", { exact: true }).waitFor();
   await assertIsolated("wedding simulated installment");
+
+  await open("/clarion/groups?open=garden");
+  await page.getByRole("heading", { name: "Entebbe Community Growers", exact: true }).waitFor();
+  await page.getByRole("region", { name: "Group activity", exact: true }).waitFor();
+  await page.getByRole("region", { name: "Membership", exact: true }).getByRole("button", { name: "Join group", exact: true }).click();
+  await page.getByRole("region", { name: "Membership", exact: true }).getByText(/membership active|welcome to the group/i).waitFor();
+  await assertIsolated("group activity and free membership");
 
   const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/celebrations", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {
