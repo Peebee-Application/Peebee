@@ -226,6 +226,7 @@ export async function party(
           issuer: "peebee-birthdays",
           audience: c.id,
           algorithms: ["HS256"],
+          currentDate: new Date(Date.now()),
           requiredClaims: ["exp", "sub"],
         });
         guest = p.guests.find(
