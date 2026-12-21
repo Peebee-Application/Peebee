@@ -621,8 +621,11 @@ try {
 
 
   // Celebrations use native Clarion Practice screens without API or storage writes.
+  await page.setViewportSize({ width: 320, height: 800 });
   await open("/clarion/celebrations?open=birthday");
   await page.getByRole("heading", { name: "Amina’s garden birthday", exact: true }).waitFor();
+  await dock.getByRole("button", { name: "Write a birthday wish", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.id === "practice-wish");
   await page.getByRole("button", { name: "I’m coming", exact: true }).click();
   await page.getByRole("button", { name: "My Practice pass", exact: true }).click();
   const scan = page.getByRole("button", { name: "Simulate check-in", exact: true });
@@ -641,11 +644,15 @@ try {
 
   await open("/clarion/celebrations?open=wedding");
   await page.getByRole("heading", { name: "Maya and Daniel’s garden wedding", exact: true }).waitFor();
+  await dock.getByRole("button", { name: "RSVP to the wedding", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.id === "celebration-rsvp-yes");
+  assert.equal(await page.getByText("Sample venue appears after RSVP.", { exact: true }).isVisible(), true);
   await page.getByRole("button", { name: "Practice pledge of UGX 100,000", exact: true }).click();
   await page.getByRole("button", { name: "Try a simulated UGX 40,000 installment", exact: true }).click();
   await checkout("Simulated wedding gift installment", "UGX 40,000");
   await page.getByText("UGX 40,000 simulated received · UGX 60,000 outstanding", { exact: true }).waitFor();
   await assertIsolated("wedding simulated installment");
+  await page.setViewportSize({ width: 390, height: 844 });
 
   await open("/clarion/groups?open=garden");
   await page.getByRole("heading", { name: "Entebbe Community Growers", exact: true }).waitFor();
