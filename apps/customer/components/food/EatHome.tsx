@@ -121,7 +121,7 @@ type EatQuickCtx = { add: (item: FoodNearbyItem) => Promise<boolean>; countFor: 
 const EatQuickContext = createContext<EatQuickCtx | null>(null);
 
 /** The round gold + on a /food card: adds one portion to that venue's Eat cart (required choices
- * use their first choice) and plays the cart push; once in the cart it shows "(n) +". */
+ * open the dish page) and plays the cart push for direct adds. */
 function QuickPlus({ item }: { item: FoodNearbyItem }) {
   const quick = useContext(EatQuickContext);
   const count = quick ? quick.countFor(item.restaurantId, item.id) : 0;
