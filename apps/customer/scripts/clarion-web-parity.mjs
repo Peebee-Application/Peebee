@@ -63,7 +63,7 @@ try {
   await page.getByText("School kits for 60 learners", { exact: true }).filter({ visible: true }).first().waitFor();
   assert.equal(await page.locator(".cw").count(), 0, "app project view on phone");
   await open("/clarion-web/celebrations/wedding");
-  await page.getByRole("heading", { name: /Maya and Daniel/ }).waitFor();
+  await page.getByRole("heading", { level: 1, name: /Maya and Daniel/ }).waitFor();
   assert.equal(await page.locator(".cw").count(), 0, "app celebration view on phone");
   await page.setViewportSize({ width: 1440, height: 900 });
   await open("/clarion-web");
