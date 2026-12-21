@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_ROUNDING_RULE, setRoundingRule } from "@peebee/shared";
-import { arrivalLabel, bodaFare, predictUsual, rideProgress, toLocalInput, whenChoices, whenLabel, withinSchedule } from "./ride-home";
+import { arrivalLabel, bodaFare, carPickupTimeBlock, rideBoardWhenChoices, predictUsual, rideProgress, toLocalInput, whenChoices, whenLabel, withinSchedule } from "./ride-home";
 
 const at = (y: number, m: number, d: number, h: number, min = 0) => new Date(y, m - 1, d, h, min);
 
@@ -57,4 +57,18 @@ test("Boda respects the admin threshold, minimum and rounding-off rule", () => {
     assert.equal(bodaFare(4.2, 1000, 3000), 4200);
     assert.equal(bodaFare(1, 1000, 3100), 3100);
   } finally { setRoundingRule(DEFAULT_ROUNDING_RULE); }
+});
+
+test("scheduled-only Car leaves Boda available now without enabling immediate Car options", () => {
+  const now = new Date(2026, 9, 16, 10);
+  const rules = { minLeadMinutes: 30, maxAdvanceHours: 72 };
+  const mixed = rideBoardWhenChoices(rules, true, false, now);
+  assert.equal(mixed[0]?.id, "now");
+  const later = mixed.find((choice) => choice.at != null);
+  assert.ok(later?.at);
+  assert.equal(carPickupTimeBlock(null, false, true), "Choose a pickup time");
+  assert.equal(carPickupTimeBlock(later.at, false, true), undefined);
+  assert.equal(carPickupTimeBlock(null, false, false), "Unavailable now");
+  assert.equal(carPickupTimeBlock(null, true, true), undefined);
+  assert.ok(rideBoardWhenChoices(rules, false, false, now).every((choice) => choice.at != null));
 });

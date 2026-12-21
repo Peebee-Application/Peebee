@@ -19,6 +19,7 @@ export default function TripsPage() {
   const { me, mode } = useAuth();
   const [config, setConfig] = useState<{ maxRepeatWeeks: number } | null | undefined>(undefined);
   const [trips, setTrips] = useState<CarpoolMyTrip[]>([]);
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "failed">("loading");
   const [origin, setOrigin] = useState<FoundPlace | null>(null);
   const [dest, setDest] = useState<FoundPlace | null>(null);
   const [departAt, setDepartAt] = useState("");
@@ -31,7 +32,9 @@ export default function TripsPage() {
   const [tab, setTab] = useState<"trips" | "publish">("trips");
 
   const load = useCallback(() => {
-    api.carpoolMyTrips().then((r) => setTrips(r.trips)).catch(() => undefined);
+    api.carpoolMyTrips()
+      .then((r) => { setTrips(r.trips); setLoadState("ready"); })
+      .catch(() => setLoadState("failed"));
   }, []);
   useEffect(() => {
     api.getCarConfig().then((c) => setConfig(c.carpool)).catch(() => setConfig(null));
@@ -121,7 +124,14 @@ export default function TripsPage() {
         <button disabled={busy || !departAt || !price} className="min-h-16 w-full rounded-full bg-gold text-xl font-extrabold text-ink-gold disabled:opacity-50">{busy ? "Please wait…" : "Publish"}</button>
       </form>}
 
-      {tab === "trips" && trips.length === 0 && <p className="home-card py-8 text-center text-lg text-ink-500">No trips yet</p>}
+      {tab === "trips" && loadState === "loading" && <p role="status" className="home-card py-8 text-center text-lg text-ink-500">Loading trips…</p>}
+      {tab === "trips" && loadState === "failed" && (
+        <div className="home-card flex items-center justify-between gap-3 p-4">
+          <p role="status" className="text-base text-ink-500">Couldn&apos;t refresh your trips.</p>
+          <button type="button" onClick={load} className="min-h-11 rounded-full px-3 text-sm font-bold text-gold">Retry</button>
+        </div>
+      )}
+      {tab === "trips" && loadState === "ready" && trips.length === 0 && <p className="home-card py-8 text-center text-lg text-ink-500">No trips yet</p>}
       {tab === "trips" && trips.map((t) => (
         <section key={t.id} className="home-card space-y-3">
           <div className="flex items-start justify-between gap-3">

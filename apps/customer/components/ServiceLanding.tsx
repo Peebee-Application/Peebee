@@ -43,7 +43,7 @@ const landingContent: Record<LandingGroup, { eyebrow: string; title: string; des
 /** Luxury and Ambulance appear on the Ride home screen once Peebee has an approved vehicle of that kind. */
 const specialRideItems: { key: "luxury" | "ambulance"; item: LandingItem }[] = [
   { key: "luxury", item: { title: "VIP", description: "Chauffeur cars for weddings, parties and red carpet.", icon: Crown, href: "/ride/luxury", module: "ride.luxury" } },
-  { key: "ambulance", item: { title: "Ambulance", description: "Emergency transport, sent to you at once.", icon: Ambulance, href: "/ride/ambulance", wide: true, module: "ride.ambulance" } },
+  { key: "ambulance", item: { title: "Ambulance", description: "Request transport and check for crew acceptance.", icon: Ambulance, href: "/ride/ambulance", wide: true, module: "ride.ambulance" } },
 ];
 
 /** Taxipress appears once staff have switched it on and a route is running. It is a full-width card, with Ambulance stacked right below it. */

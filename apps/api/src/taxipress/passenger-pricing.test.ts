@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { taxipressFarePerSeat, taxipressPassengerFare } from '@peebee/shared';
 import assert from 'node:assert/strict';
 import { priceBooking } from './details.js';
 import { DEFAULT_LUGGAGE_PRICES } from './settings.js';
@@ -29,4 +30,13 @@ test("Taxipress quote and booking round the child seat before multiplying", () =
   assert.equal(value.fareAmount, 13332);
   assert.equal(value.luggageAmount, 2000);
   assert.equal(value.amount, 15332);
+});
+
+test("VIP per-seat markup and mixed party totals match the booking calculation", () => {
+  const fare = taxipressFarePerSeat(10001, true, 20);
+  const rules = { ...settings, childSeatFarePercent: 50, maxLapChildren: 0 };
+  assert.equal(taxipressFarePerSeat(10001, false, 20), 10001);
+  assert.equal(fare, 12001);
+  assert.equal(taxipressPassengerFare(fare, 2, 1, 50), 30003);
+  assert.equal(priceBooking({ adults: 2, children: 1, childSeats: 1, luggage: {} }, fare, rules).amount, 30003);
 });

@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { taxipressFarePerSeat } from "@peebee/shared";
 import { markOpenTicket, openTicketColumnsReady, openTicketOf } from "./open-tickets.js";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
@@ -354,7 +355,7 @@ export async function bookSeats(c: Context, input: BookInput, bundle?: {packageI
   }
 
   const baseFare = Number(entry.fare_per_seat);
-  const farePerSeat = isVip ? Math.round(baseFare * (100 + settings.vipFareMarkupPercent) / 100) : baseFare;
+  const farePerSeat = taxipressFarePerSeat(baseFare, isVip, settings.vipFareMarkupPercent);
   const priced = priceBooking({ adults, children, childSeats: input.childSeats, luggage }, farePerSeat, settings);
   let amount = bundle?.amount ?? (withDetails ? priced.amount : farePerSeat * seatCount);
   if (!(amount > 0)) return c.json({ error: "no_fare", message: "This route has no fare set yet." }, 409);

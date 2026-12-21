@@ -16,7 +16,7 @@ import { api, errorMessage } from "../../lib/api";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { currentLocationPlace, loadPlaces, placeFields, placeFromSaved, type Place, type PlacesBootstrap } from "../../lib/places";
 import {
-  arrivalLabel, bodaExact, bodaFare, categoryFare, formatUgx, haversineKm, predictUsual, toLocalInput, whenChoices, whenLabel, withinSchedule,
+  arrivalLabel, bodaExact, bodaFare, carPickupTimeBlock, categoryFare, formatUgx, haversineKm, predictUsual, rideBoardWhenChoices, toLocalInput, whenLabel, withinSchedule,
 } from "../../lib/ride-home";
 import { saveSelfDriveRoute } from "../../lib/selfdrive-route";
 import { useSpecialCarServices } from "../../lib/special-car";
@@ -165,7 +165,7 @@ export function RideHome() {
   }, []);
 
   const refreshActive = () =>
-    api.getActiveOrder().then((r) => {
+    api.getActiveOrder("ride").then((r) => {
       const ride = r.activeOrder && r.activeOrder.is_ride ? r.activeOrder : null;
       setActive(ride);
       setExtras({ stops: ride ? r.rideStops ?? [] : [], offer: ride ? r.fareOffer ?? null : null, counters: ride ? r.fareCounters ?? [] : [] });
@@ -187,9 +187,11 @@ export function RideHome() {
   }, [tiers, here?.lat, here?.lng]);
 
   // When: quick chips inside the admin's scheduling window.
-  const nowOk = cfg ? cfg.onDemandEnabled : true;
-  const chips = useMemo(() => whenChoices(cfg?.scheduled ?? null, nowOk), [cfg?.scheduled, nowOk]);
-  const canChooseTime = chips.length > 1 || !!cfg?.scheduled;
+  const carNowOk = cfg?.onDemandEnabled ?? true;
+  const nowOk = bodaOn || carNowOk;
+  const schedule = cfg?.scheduled ?? null;
+  const chips = useMemo(() => rideBoardWhenChoices(schedule, bodaOn, carNowOk), [schedule, bodaOn, carNowOk]);
+  const canChooseTime = chips.length > 1 || !!schedule;
   useEffect(() => {
     if (!nowOk && whenAt == null && chips[0]?.at) setWhenAt(chips[0].at);
   }, [nowOk, whenAt, chips]);
@@ -256,6 +258,7 @@ export function RideHome() {
     if (!route) return [];
     const later = whenAt != null;
     const multi = stops.length > 0;
+    const carTimeBlock = carPickupTimeBlock(whenAt, carNowOk, !!schedule);
     const out: BoardOption[] = [];
     if (bodaOn) out.push({
       id: "boda", prefer: "boda", title: "Boda", icon: Bike, direct: true,
@@ -275,7 +278,7 @@ export function RideHome() {
         id: "car", prefer: "car", title: "Car", icon: carSize === "large" ? CarFront : Car, direct: true,
         sub: o ? (o.nearby > 0 ? `${base} · ${o.nearby} nearby` : later ? base : `${base} · none nearby`) : base,
         fare: o?.fare ?? null, roundedFrom: o?.roundedFrom ?? null, pending: carOptions == null,
-        blocked: multi ? "No stops" : o && !later && o.nearby === 0 ? "None nearby" : carOptions != null && !o ? "Unavailable" : undefined,
+        blocked: multi ? "No stops" : carTimeBlock ?? (o && !later && o.nearby === 0 ? "None nearby" : carOptions != null && !o ? "Unavailable" : undefined),
         handoff: { mode: "car", tier: carTier, size: carSize, autoBook: true },
         navSub: base,
       });
@@ -286,7 +289,7 @@ export function RideHome() {
         id: "move", prefer: "move", title: "Move", icon: Truck, direct: false,
         sub: `${lightestCargo.size_label ?? lightestCargo.name} · bigger trucks next`,
         fare: q ?? categoryFare(km, lightestCargo.rate_per_km, lightestCargo.minimum_fare), pending: !(lightestCargo.id in quotes),
-        blocked: multi ? "No stops" : undefined,
+        blocked: multi ? "No stops" : carTimeBlock,
         handoff: { mode: "car", cargo: true, cargoCategoryId: lightestCargo.id, autoBook: false },
       });
     }
@@ -296,12 +299,12 @@ export function RideHome() {
         id: "luxury", prefer: "luxury", title: "VIP", icon: Crown, direct: false,
         sub: "Chauffeur · hire by the hour next",
         fare: q ?? categoryFare(km, cheapestLuxury.rate_per_km, cheapestLuxury.minimum_fare), pending: !(cheapestLuxury.id in quotes),
-        blocked: multi ? "No stops" : undefined,
+        blocked: multi ? "No stops" : carTimeBlock,
         handoff: { mode: "car", service: "luxury", specialId: cheapestLuxury.id, autoBook: false },
       });
     }
     return out;
-  }, [route, whenAt, km, rates, tiers, bodaOn, carOn, carOptions, carSize, carTier, quotes, lightestCargo, cheapestLuxury, stops.length, rideQuote, rideQuoteState]);
+  }, [route, whenAt, km, rates, tiers, bodaOn, carOn, carNowOk, schedule, carOptions, carSize, carTier, quotes, lightestCargo, cheapestLuxury, stops.length, rideQuote, rideQuoteState]);
 
   const bookable = options.filter((o) => !o.blocked && !o.pending && o.fare != null);
   const bestValue = bookable.length > 1 ? bookable.reduce((a, b) => (b.fare! < a.fare! ? b : a)).id : null;
@@ -399,6 +402,15 @@ export function RideHome() {
     setPromptRoute(null);
     setWhenOpen(false);
   };
+  function renderTimeChoices(timeId: string) {
+    return <BookingTimeChoices id={timeId} choices={chips} value={whenAt}
+      onPick={(at) => { setWhenAt(at); setWhenOpen(false); }}
+      custom={schedule ? {
+        min: toLocalInput(new Date(Date.now() + schedule.minLeadMinutes * 60_000 + 59_999)),
+        max: schedule.maxAdvanceHours ? toLocalInput(new Date(Date.now() + schedule.maxAdvanceHours * 3_600_000)) : undefined,
+        onChange: (value) => { if (withinSchedule(value, schedule)) { setWhenAt(value); setWhenOpen(false); } },
+      } : undefined} />;
+  }
   function renderPlaceAndTime(locationLabel: string, timeId: string, timeExpanded: boolean) {
     return (
       <>
@@ -411,15 +423,7 @@ export function RideHome() {
           onToggleWhen={() => setWhenOpen((open) => !open)}
         />
 
-        {timeExpanded && canChooseTime && (
-          <BookingTimeChoices id={timeId} choices={chips} value={whenAt}
-            onPick={(at) => { setWhenAt(at); setWhenOpen(false); }}
-            custom={cfg?.scheduled ? {
-              min: toLocalInput(new Date(Date.now() + cfg.scheduled.minLeadMinutes * 60_000 + 59_999)),
-              max: cfg.scheduled.maxAdvanceHours ? toLocalInput(new Date(Date.now() + cfg.scheduled.maxAdvanceHours * 3_600_000)) : undefined,
-              onChange: (value) => { if (withinSchedule(value, cfg.scheduled!)) { setWhenAt(value); setWhenOpen(false); } },
-            } : undefined} />
-        )}
+        {timeExpanded && canChooseTime && renderTimeChoices(timeId)}
       </>
     );
   }
@@ -558,7 +562,12 @@ export function RideHome() {
                   <span className="flex flex-wrap gap-1.5 text-xs font-semibold text-ink-500">
                     {roadKm != null && <span className="ride-pill"><Route className="h-3.5 w-3.5" aria-hidden />{roadKm.toFixed(1)} km</span>}
                     {rideMin != null && <span className="ride-pill"><Clock className="h-3.5 w-3.5" aria-hidden />{rideMin} min ride</span>}
-                    {whenAt && <span className="ride-pill"><CalendarClock className="h-3.5 w-3.5" aria-hidden />{whenLabel(whenAt)}</span>}
+                    {canChooseTime ? (
+                      <button type="button" className="ride-pill" aria-label={`Pickup time: ${whenLabel(whenAt)}`} aria-expanded={whenOpen}
+                        aria-controls="ride-board-when" onClick={() => setWhenOpen((open) => !open)}>
+                        <CalendarClock className="h-3.5 w-3.5" aria-hidden />{whenLabel(whenAt)}<ChevronDown className="h-3 w-3" aria-hidden />
+                      </button>
+                    ) : whenAt && <span className="ride-pill"><CalendarClock className="h-3.5 w-3.5" aria-hidden />{whenLabel(whenAt)}</span>}
                     {passenger && <span className="ride-pill"><Users className="h-3.5 w-3.5" aria-hidden />{passenger.name}</span>}
                   </span>
                 </span>
@@ -566,6 +575,8 @@ export function RideHome() {
                   <ArrowUpDown className="h-3.5 w-3.5" aria-hidden /> Change
                 </button>
               </div>
+
+              {whenOpen && canChooseTime && renderTimeChoices("ride-board-when")}
 
               <RideStopsEditor
                 stops={stops}

@@ -46,6 +46,15 @@ export function whenChoices(rules: ScheduleRules | null, nowOk: boolean, now: Da
   return out;
 }
 
+/** Boda's immediate availability is independent of Car scheduling. */
+export function rideBoardWhenChoices(rules: ScheduleRules | null, bodaEnabled: boolean, carNowEnabled: boolean, now?: Date): WhenChoice[] {
+  return whenChoices(rules, bodaEnabled || carNowEnabled, now);
+}
+
+export function carPickupTimeBlock(whenAt: string | null, carNowEnabled: boolean, scheduledAvailable: boolean): string | undefined {
+  return whenAt != null || carNowEnabled ? undefined : scheduledAvailable ? "Choose a pickup time" : "Unavailable now";
+}
+
 /** Short label for a chosen time, e.g. "Today 19:00" or "Fri 06:40". */
 export function whenLabel(at: string | null, now: Date = new Date()): string {
   if (!at) return "Now";
