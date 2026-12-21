@@ -68,7 +68,7 @@ export function StaySettingsPanel() {
     {error && <p role="alert" className="text-sm">{error}</p>}
     {listings.length > 0 && <div className="space-y-2">
       <h3 className="font-bold">Review listings</h3>
-      <p className="text-sm text-ink-500">Check the identity, authority to list, and public copy before publishing a property.</p>
+      <p className="text-sm text-ink-500">Review the public title and area. When Spaces verification is enabled, complete the property review under Verification and booking before publishing.</p>
       {listings.map(listing => <div key={listing.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-faint)] p-3">
         <span className="text-sm"><strong>{listing.title}</strong> · {listing.area} · {listing.status}</span>
         <button type="button" disabled={busy} onClick={() => void setStatus(listing)} className="min-h-11 rounded-full border border-[var(--border-faint)] px-4 text-sm font-semibold">{listing.status === "draft" ? "Publish" : "Unpublish"}</button>
