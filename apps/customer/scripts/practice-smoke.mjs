@@ -126,8 +126,17 @@ try {
   await page.getByRole("link", { name: "Start something", exact: true }).waitFor();
   async function goClarionHome() {
     if (new URL(page.url()).pathname !== "/clarion") {
-      await page.getByRole("link", { name: /Clarion Home/ }).click();
-      await page.waitForURL(url => url.pathname === "/clarion");
+      const allSections = page.getByRole("tab", { name: "All", exact: true });
+      if (await allSections.isVisible()) {
+        await allSections.click();
+        await page.waitForURL(url => url.pathname === "/clarion");
+      } else if (await navBack().isVisible()) {
+        await navBack().click();
+        try { await page.waitForURL(url => url.pathname === "/clarion", { timeout: 3000 }); }
+        catch { await open("/clarion"); }
+      } else {
+        await open("/clarion");
+      }
     }
     await homeHeading.waitFor();
   }
@@ -174,9 +183,18 @@ try {
   });
   assert.ok(tabClear, "Search button overlaps the Circles tab");
 
+  // Use the app's back chevron after entering from Clarion Home.
+  await goClarionHome();
+  await selectClarion("Petitions");
+  assert.equal(await page.getByRole("link", { name: /Clarion Home/ }).count(), 0);
+  await navBack().click();
+  await page.waitForURL(url => url.pathname === "/clarion");
+  await homeHeading.waitFor();
+
   // Practice copy must read like production.
   for (const route of ["/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles"]) {
     await open(route);
+    assert.equal(await page.getByRole("link", { name: /Clarion Home/ }).count(), 0, `Duplicate home link on ${route}`);
     const text = await page.locator(".customer-content-pane").innerText();
     // The fake meeting is an exception: label it so no one mistakes it for a real call.
     const copy = route === "/clarion/circles" ? text.replace("Katabi Neighbours Circle · Practice", "Katabi Neighbours Circle") : text;
@@ -229,11 +247,25 @@ try {
   await expectBar("Clarion Home", false);
   const projectRail = page.getByRole("region", { name: "Projects", exact: true }).locator(".clr-rail");
   assert.ok(await projectRail.evaluate(rail => rail.scrollWidth > rail.clientWidth), "Project cards scroll sideways");
-  await page.getByLabel("Practice area").selectOption("Kigungu");
+  const areaTrigger = page.getByRole("button", { name: /Practice area/ });
+  const areaPicker = page.getByRole("dialog", { name: "Choose a practice area" });
+  assert.equal(await page.locator("#clarion-discover select").count(), 0);
+  await areaTrigger.focus();
+  await page.keyboard.press("Enter");
+  await areaPicker.getByRole("button", { name: "All example areas", exact: true, pressed: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await areaPicker.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-haspopup") === "dialog");
+  await areaTrigger.click();
+  await areaPicker.getByRole("button", { name: "Kigungu", exact: true }).click();
+  await areaPicker.waitFor({ state: "hidden" });
   await page.getByRole("heading", { name: "Campaigns in Kigungu", exact: true }).waitFor();
   assert.equal(await page.getByRole("region", { name: "Projects", exact: true }).count(), 0);
   await page.getByRole("link", { name: /Amina’s garden birthday/ }).waitFor();
-  await page.getByLabel("Practice area").selectOption("");
+  await areaTrigger.click();
+  await areaPicker.getByRole("button", { name: "Kigungu", exact: true, pressed: true }).waitFor();
+  await areaPicker.getByRole("button", { name: "All example areas", exact: true }).click();
+  await projectRail.waitFor();
   await selectClarion("Projects");
   await page.getByRole("tab", { name: "Volunteer", exact: true }).click();
   await page.getByRole("button", { name: /School kits for 60 learners/ }).waitFor();
@@ -619,8 +651,11 @@ try {
 
 
   // Celebrations use native Clarion Practice screens without API or storage writes.
+  await page.setViewportSize({ width: 320, height: 800 });
   await open("/clarion/celebrations?open=birthday");
   await page.getByRole("heading", { name: "Amina’s garden birthday", exact: true }).waitFor();
+  await dock.getByRole("button", { name: "Write a birthday wish", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.id === "practice-wish");
   await page.getByRole("button", { name: "I’m coming", exact: true }).click();
   await page.getByRole("button", { name: "My Practice pass", exact: true }).click();
   const scan = page.getByRole("button", { name: "Simulate check-in", exact: true });
@@ -639,11 +674,15 @@ try {
 
   await open("/clarion/celebrations?open=wedding");
   await page.getByRole("heading", { name: "Maya and Daniel’s garden wedding", exact: true }).waitFor();
+  await dock.getByRole("button", { name: "RSVP to the wedding", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.id === "celebration-rsvp-yes");
+  assert.equal(await page.getByText("Sample venue appears after RSVP.", { exact: true }).isVisible(), true);
   await page.getByRole("button", { name: "Practice pledge of UGX 100,000", exact: true }).click();
   await page.getByRole("button", { name: "Try a simulated UGX 40,000 installment", exact: true }).click();
   await checkout("Simulated wedding gift installment", "UGX 40,000");
   await page.getByText("UGX 40,000 simulated received · UGX 60,000 outstanding", { exact: true }).waitFor();
   await assertIsolated("wedding simulated installment");
+  await page.setViewportSize({ width: 390, height: 844 });
 
   await open("/clarion/groups?open=garden");
   await page.getByRole("heading", { name: "Entebbe Community Growers", exact: true }).waitFor();
