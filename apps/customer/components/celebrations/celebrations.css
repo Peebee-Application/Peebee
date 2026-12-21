@@ -1,0 +1,105 @@
+.celebrations {
+  max-width: 38rem;
+  margin: 1.25rem auto;
+  display: grid;
+  gap: 1rem;
+  color: rgb(var(--color-ink));
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.celebrations :is(section, form, details[open], article, fieldset) {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+}
+.celebrations :is(section, article, details) {
+  padding: 1rem;
+  border-radius: 1.3rem;
+  background: rgb(var(--surface-muted));
+}
+.celebrations :is(h2, h3) {
+  font-size: 1.2rem;
+  font-weight: 750;
+}
+.celebrations :is(button, a, summary) {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0.6rem 0.85rem;
+  font-weight: 650;
+  line-height: 1.3;
+  border-radius: 1rem;
+  background: rgb(var(--surface-card));
+  text-align: center;
+}
+.celebrations :is(button, a) {
+  border: 1px solid currentColor;
+}
+.celebrations :is(button, a).primary {
+  background: rgb(var(--color-gold));
+  color: rgb(var(--color-ink-gold));
+  border: 0;
+}
+.celebrations :is(input:not([type="checkbox"]), textarea, select) {
+  display: block;
+  width: 100%;
+  border-radius: 1rem;
+  min-height: 48px;
+  padding: 0.8rem;
+  margin-top: 0.25rem;
+  min-width: 0;
+}
+.celebrations input[type="checkbox"] {
+  width: 1.4rem;
+  height: 1.4rem;
+  vertical-align: middle;
+  margin-right: 0.65rem;
+}
+.celebrations label {
+  display: block;
+  padding: 0.3rem 0;
+}
+.celebrations :disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.celebrations .paper {
+  text-align: center;
+  padding: 1.5rem;
+  background:
+    radial-gradient(ellipse at top, rgb(var(--color-gold) / 0.25), transparent),
+    rgb(var(--surface-muted));
+  border: 1px solid rgb(var(--color-gold) / 0.65);
+}
+.celebrations .paper h2 {
+  font-size: 1.7rem;
+  line-height: 1.2;
+}
+.celebrations .paper p {
+  white-space: pre-wrap;
+  font-size: 1.12rem;
+}
+.celebrations img {
+  margin: auto;
+  border-radius: 1rem;
+  max-width: 100%;
+}
+.celebrations .actions {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.celebrations .actions > * {
+  flex: auto;
+}
+.celebrations :focus-visible {
+  outline: 3px solid rgb(var(--color-gold));
+  outline-offset: 3px;
+}
+.celebrations blockquote {
+  padding-left: 1rem;
+  border-left: 3px solid rgb(var(--color-gold));
+}

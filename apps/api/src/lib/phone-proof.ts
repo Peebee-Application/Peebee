@@ -12,7 +12,7 @@ import { normalizePhone } from "./validation.js";
  * an online attempt per guess (which the routes rate limit per challenge).
  */
 
-export type ProofPurpose = "service_booking" | "b2b_inquiry" | "digital_access" | "merchant_portal";
+export type ProofPurpose = "service_booking" | "b2b_inquiry" | "digital_access" | "merchant_portal" | "celebration";
 
 const CHALLENGE_SECONDS = 10 * 60;
 const PROOF_SECONDS = 30 * 60;
@@ -37,7 +37,7 @@ function readChallenge(value: string): Challenge | null {
   try {
     const d = JSON.parse(unb64(value));
     if (typeof d?.p !== "string" || normalizePhone(d.p) !== d.p ||
-        !["service_booking", "b2b_inquiry", "digital_access", "merchant_portal"].includes(d.u) ||
+        !["service_booking", "b2b_inquiry", "digital_access", "merchant_portal", "celebration"].includes(d.u) ||
         !Number.isSafeInteger(d.e) || typeof d.s !== "string" || !/^[a-f0-9]{16}$/.test(d.s) ||
         typeof d.m !== "string" || !/^[a-f0-9]{64}$/.test(d.m)) return null;
     return { p: d.p, u: d.u, e: d.e, s: d.s, m: d.m };

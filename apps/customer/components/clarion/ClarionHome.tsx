@@ -1,7 +1,8 @@
 "use client";
 
 import type { CauseView } from "@peebee/shared";
-import { ArrowUpRight, HandHeart, LayoutGrid, Plus } from "lucide-react";
+import dynamic from "next/dynamic";
+import { PartyPopper, ArrowUpRight, HandHeart, LayoutGrid, Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -18,6 +19,8 @@ import { CAMPAIGN_MINE, CAMPAIGN_NEW, campaignScreenForPath, ClarionCampaignCrea
 import { ChevronRight, Megaphone } from "lucide-react";
 import { ClarionPracticeReviewProvider } from "./ClarionPracticeReview";
 import { ClarionSingleViewContext } from "./clarion-single-view";
+
+const Celebrations = dynamic(() => import("../celebrations/Celebrations"));
 
 type Projects = { status: "loading" | "unavailable" } | { status: "ready"; causes: CauseView[] };
 
@@ -36,8 +39,13 @@ export function ClarionHome() {
   // On /clarion itself no section is chosen, even though the path helper falls back to Projects.
   const section = clarionSectionForPath(pathname);
   const onHome = pathname === "/clarion" || pathname === "/clarion/";
-  const title = onHome ? "Clarion" : CLARION_SECTIONS.find(item => item.id === section)!.label;
   const practice = useSyncExternalStore<boolean | null>(subscribePracticeDocument, isCustomerUiPractice, () => null);
+  const celebration = pathname.replace(/\/$/, "") === "/clarion/celebrations";
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    if (practice === false) void api.celebration<{enabled:boolean}>({action:"enabled"}).then(r=>setAvailable(r.enabled)).catch(()=>{});
+  }, [practice]);
+  const title = celebration ? "Celebrations" : onHome ? "Clarion" : CLARION_SECTIONS.find(item => item.id === section)!.label;
   const [query, setQuery] = useState("");
   const [singleView, setSingleView] = useState(false);
   // Keep the selected section tab in view, and clear of the search button drawn over the track's right end.
@@ -66,9 +74,9 @@ export function ClarionHome() {
       {!singleView && <div className="clr-titlerow"><h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1></div>}
       {!workspace && !singleView && <FilterSearchDock className="mt-4">
         <FilterSearchBar
-          tabs={practice ? TABS : TABS.filter(tab => tab.id === "all" || tab.id === "campaigns" || tab.id === "projects")}
-          activeId={onHome ? "all" : section}
-          onSelect={id => router.push(id === "all" ? "/clarion" : CLARION_SECTIONS.find(item => item.id === id)!.href)}
+          tabs={practice ? TABS : [...TABS.filter(tab => tab.id === "all" || tab.id === "campaigns" || tab.id === "projects"), ...(available ? [{id:"celebrations",label:"Celebrations",icon:<PartyPopper aria-hidden />}] : [])]}
+          activeId={celebration ? "celebrations" : onHome ? "all" : section}
+          onSelect={id => router.push(id === "celebrations" ? "/clarion/celebrations" : id === "all" ? "/clarion" : CLARION_SECTIONS.find(item => item.id === id)!.href)}
           query={query}
           onQueryChange={setQuery}
           maxLength={60}
@@ -82,7 +90,7 @@ export function ClarionHome() {
   return (
     <div className="clr">
       <ClarionSingleViewContext.Provider value={setSingleView}>
-      {workspace ? (
+      {celebration ? <>{introduction}{available ? <Celebrations query={query} /> : <p role="status">Celebrations are unavailable.</p>}</> : workspace ? (
         <>{introduction}
           {workspace.kind === "new" ? <ClarionCampaignCreate /> : workspace.kind === "mine" ? <ClarionMyCampaigns /> : <ClarionManageCampaign key={workspace.id} id={workspace.id} />}
         </>
