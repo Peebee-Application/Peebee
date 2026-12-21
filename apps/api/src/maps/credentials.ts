@@ -29,8 +29,8 @@ export const MAPS_PROVIDER_CREDENTIAL_FIELDS: Record<Exclude<MapsProviderIdentit
       required: true,
       envVar: "GOOGLE_MAPS_API_KEY",
       helpText:
-        "From Google Cloud Console — a browser key with the Maps JavaScript, Places, and Geocoding APIs enabled, " +
-        "restricted to this app's domains. This key is sent to the browser to render the map, same as Google's own docs expect.",
+        "From Google Cloud Console — a key with Maps JavaScript, Places, Geocoding, and Directions APIs enabled. " +
+        "Used for maps, rides, routes, live tracking, and place search (falls back to Streetmaps if unavailable).",
     },
   ],
   mapbox: [

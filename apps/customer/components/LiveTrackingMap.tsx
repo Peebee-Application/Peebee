@@ -10,6 +10,7 @@ import { api } from "../lib/api";
 import { jawgTileUrl, useJawgStyle } from "../lib/mapStyle";
 import { resolveNavTiles, type NavTiles } from "../lib/navTiles";
 import { useRoadRoute } from "../lib/useRoadRoute";
+import { GoogleMapCanvas, type GoogleCanvasMarker, type GoogleCanvasPolyline } from "./maps/GoogleMapCanvas";
 
 const riderIcon = L.divIcon({
   html: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -109,6 +110,7 @@ export function LiveTrackingMap({
   target?: { lat: number; lng: number } | null;
 }) {
   const [tiles, setTiles] = useState<NavTiles | null>(null);
+  const [googleFailed, setGoogleFailed] = useState(false);
   const jawgStyle = useJawgStyle(tiles?.jawg?.adminLightStyle ?? "normal");
   const [settings, setSettings] = useState<RideTrackingSettings | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -158,6 +160,17 @@ export function LiveTrackingMap({
   const points: [number, number][] = [[riderLat, riderLng]];
   if (targetLat != null && targetLng != null) points.push([targetLat, targetLng]);
 
+  const googleMarkers: GoogleCanvasMarker[] = [
+    { key: "rider", lat: riderLat, lng: riderLng, kind: "rider", label: vehicleLabel, animate: isRecent },
+    ...(targetLat != null && targetLng != null
+      ? [{ key: "target", lat: targetLat, lng: targetLng, kind: "destination-dark" as const }]
+      : []),
+  ];
+  const googlePolylines: GoogleCanvasPolyline[] =
+    route && route.coordinates.length > 1
+      ? [{ key: "route", points: route.coordinates, color: "#C9A227", weight: 4, opacity: 0.85 }]
+      : [];
+
   return (
     <section className="home-card space-y-3">
       <div className="flex items-center justify-between">
@@ -183,6 +196,26 @@ export function LiveTrackingMap({
           <div className="flex h-full items-center justify-center bg-[rgb(var(--surface-muted))]">
             <Loader2 className="h-5 w-5 animate-spin text-gold" strokeWidth={2.5} aria-hidden />
           </div>
+        ) : tiles.google && !googleFailed ? (
+          <GoogleMapCanvas
+            apiKey={tiles.google.apiKey}
+            center={{ lat: riderLat, lng: riderLng }}
+            zoom={14}
+            interactive={false}
+            markers={googleMarkers}
+            polylines={googlePolylines}
+            fitBounds={
+              points.length >= 2
+                ? {
+                    points: points.map(([lat, lng]) => ({ lat, lng })),
+                    padding: 40,
+                    maxZoom: 16,
+                    fitKey: points.map((p) => p.join(",")).join("|"),
+                  }
+                : null
+            }
+            onFallback={() => setGoogleFailed(true)}
+          />
         ) : (
           <MapContainer center={[riderLat, riderLng]} zoom={14} className={`peebee-map h-full w-full${tiles.jawg ? " peebee-map-native" : ""}`} attributionControl={false} zoomControl={false} dragging={false} scrollWheelZoom={false} doubleClickZoom={false}>
             <TileLayer

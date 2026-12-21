@@ -26,14 +26,18 @@ test("guest map configuration returns only the active browser basemap", async t 
 
   const originalJawg = process.env.JAWG_ACCESS_TOKEN;
   const originalMapbox = process.env.MAPBOX_ACCESS_TOKEN;
+  const originalGoogle = process.env.GOOGLE_MAPS_API_KEY;
   t.after(() => {
     if (originalJawg === undefined) delete process.env.JAWG_ACCESS_TOKEN;
     else process.env.JAWG_ACCESS_TOKEN = originalJawg;
     if (originalMapbox === undefined) delete process.env.MAPBOX_ACCESS_TOKEN;
     else process.env.MAPBOX_ACCESS_TOKEN = originalMapbox;
+    if (originalGoogle === undefined) delete process.env.GOOGLE_MAPS_API_KEY;
+    else process.env.GOOGLE_MAPS_API_KEY = originalGoogle;
   });
   process.env.JAWG_ACCESS_TOKEN = "fixture-browser-key";
   process.env.MAPBOX_ACCESS_TOKEN = "sk.fixture-private-key";
+  process.env.GOOGLE_MAPS_API_KEY = "fixture-google-key";
 
   const app = new Hono().route("/v1", publicMapsRoutes);
   const read = async () => {
@@ -44,6 +48,8 @@ test("guest map configuration returns only the active browser basemap", async t 
   await setActiveMapsProvider("jawg");
   await setJawgLightStyle("light");
   assert.deepEqual(await read(), { provider: "jawg", key: "fixture-browser-key", lightStyle: "light" });
+  await setActiveMapsProvider("google");
+  assert.deepEqual(await read(), { provider: "google", key: "fixture-google-key" });
   await setActiveMapsProvider("mapbox");
   assert.deepEqual(await read(), { provider: "mapbox", key: null });
   await setActiveMapsProvider("streetmaps");

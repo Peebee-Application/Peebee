@@ -2,7 +2,7 @@
 
 import { Loader2, LocateFixed, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { loadScript } from "../../lib/load-script";
+import { loadGoogleMaps, onGoogleMapsAuthFailure } from "../../lib/google-maps";
 import type { MapPickerProps } from "./map-types";
 
 const UGANDA = { lat: 1.3733, lng: 32.2903 };
@@ -44,7 +44,7 @@ function pickArea(components: GeocoderResult["address_components"]): string | nu
  * ../LocationMapPicker.tsx). Same visual shell and confirm/cancel contract
  * as StreetMapsPicker, so switching providers is invisible to the rest of
  * the app. */
-export function GoogleMapPicker({ initial, onConfirm, onCancel, apiKey }: MapPickerProps & { apiKey: string }) {
+export function GoogleMapPicker({ initial, onConfirm, onCancel, apiKey, onFallback }: MapPickerProps & { apiKey: string; onFallback?: () => void }) {
   const mapDivRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const mapRef = useRef<GoogleMap | null>(null);
@@ -59,20 +59,27 @@ export function GoogleMapPicker({ initial, onConfirm, onCancel, apiKey }: MapPic
 
   useEffect(() => {
     let cancelled = false;
-    loadScript(
-      `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places&loading=async`,
-      "peebee-google-maps",
-    )
-      .then(() => {
-        if (!cancelled) setReady(true);
-      })
-      .catch(() => {
-        if (!cancelled) setLoadError(true);
-      });
+    const unsub = onGoogleMapsAuthFailure(() => {
+      if (!cancelled) {
+        if (onFallback) onFallback();
+        else setLoadError(true);
+      }
+    });
+    loadGoogleMaps(apiKey).then((maps) => {
+      if (cancelled) return;
+      if (maps) {
+        setReady(true);
+      } else if (onFallback) {
+        onFallback();
+      } else {
+        setLoadError(true);
+      }
+    });
     return () => {
       cancelled = true;
+      unsub();
     };
-  }, [apiKey]);
+  }, [apiKey, onFallback]);
 
   useEffect(() => {
     const google = getGoogleMaps();
