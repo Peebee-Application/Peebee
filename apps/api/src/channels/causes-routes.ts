@@ -7,7 +7,6 @@ import { newId } from "../lib/ids.js";
 import { clientIp, consume, hashKey } from "../lib/ratelimit.js";
 import { hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
-import { securityAudit } from "../security/state.js";
 import { addCauseUpdate, closeCause, createCause, donate, getCauseBySlug, liveCauses, myCauses, PUBLIC_CAUSE_STATUSES, refreshDonation, releaseCause, requireCauses, serializeCause, submitCause, updateCause } from "./causes.js";
 import { ChannelsError, fail } from "./common.js";
 import { optionalUser, originOf } from "./viewer.js";
@@ -168,23 +167,17 @@ causesRoutes.post("/public/causes/:slug/report", async (c) => {
     if (!body.success) throw new ChannelsError("invalid_body", "Choose a reason for your report.", 400);
     const slug = c.req.param("slug") as string;
     const cause = await getCauseBySlug(slug);
-    if (!cause) throw new ChannelsError("not_found", "This cause was not found.", 404);
+    if (!cause || !PUBLIC_CAUSE_STATUSES.includes(cause.status) || cause.environment !== await getPlatformEnvironment()) {
+      throw new ChannelsError("not_found", "This cause was not found.", 404);
+    }
+    if (!(await hasTable("cause_reports"))) {
+      throw new ChannelsError("reports_unavailable", "Reporting is temporarily unavailable. Please try again later.", 503);
+    }
     const user = await optionalUser(c);
-    try {
-      if (await hasTable("cause_reports")) {
-        await db.execute({
-          sql: "INSERT INTO cause_reports (id, cause_id, reporter_id, reason, details) VALUES (?, ?, ?, ?, ?)",
-          args: [newId("crp"), cause.id, user?.id ?? null, body.data.reason, body.data.details ?? null],
-        });
-      } else if (await hasTable("security_audit_log")) {
-        await securityAudit(
-          user?.id ?? null,
-          "cause.report",
-          { causeId: cause.id, slug, reason: body.data.reason, details: body.data.details ?? null, ip },
-          user ? "account" : "guest",
-        );
-      }
-    } catch { /* never fail a report on optional audit log */ }
+    await db.execute({
+      sql: "INSERT INTO cause_reports (id, cause_id, reporter_id, reason, details) VALUES (?, ?, ?, ?, ?)",
+      args: [newId("crp"), cause.id, user?.id ?? null, body.data.reason, body.data.details || null],
+    });
     return c.json({ ok: true });
   } catch (err) {
     return fail(c, err);

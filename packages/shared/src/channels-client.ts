@@ -329,6 +329,10 @@ export function channelsMethods(request: Request) {
     adminReports() {
       return request<{ reports: Array<{ id: string; reason: string; details: string | null; status: string; createdAt: string; post: { id: string; caption: string; type: string; status: string; reportCount: number; publisherType: string; publisherId: string } }> }>("/v1/admin/channels/reports");
     },
+    adminCauseReports() {
+      return request<{ reports: Array<{ id: string; reason: string; details: string | null; createdAt: string; cause: { id: string; slug: string; title: string; status: string } }> }>("/v1/admin/channels/cause-reports");
+    },
+    adminResolveCauseReport(id: string, action: "reviewed" | "dismissed") { return send<{ ok: true }>("POST", `/v1/admin/channels/cause-reports/${enc(id)}/resolve`, { action }); },
     adminResolveReport(id: string, action: "dismiss" | "remove_post" | "suspend_channel", reason?: string) { return send<{ ok: true }>("POST", `/v1/admin/channels/reports/${enc(id)}/resolve`, { action, reason }); },
     adminChannelList(query = "") {
       return request<{ channels: Array<{ id: string; handle: string; displayName: string; ownerName: string; ownerPhone: string; status: string; suspendedReason: string | null; verified: boolean; followers: number; createdAt: string }> }>(`/v1/admin/channels/list${q({ q: query })}`);
