@@ -109,9 +109,9 @@ Do not commit secrets. `render.yaml` / the old Render service are kept for refer
 
 Home requests coarse Uganda weather cells through the Peebee API with no
 account credentials. It does not call a weather provider directly. The Worker
-endpoint defaults off. Before enabling `PEEBEE_MET_WEATHER_ENABLED=true` in the
-Worker deployment, the operator must review and accept the
-[MET Weather API terms](https://api.met.no/doc/TermsOfService). Do not send API
+endpoint defaults off when not configured. Production explicitly opts in after
+the operator accepted the [MET Weather API terms](https://api.met.no/doc/TermsOfService).
+Disable via `PEEBEE_MET_WEATHER_ENABLED=false` if needed. Do not send API
 keys or individual device coordinates to the provider. Keep their response
 expiry, conditional revalidation, provider backoff and attribution intact.
 Data is forecast guidance for the current local hour, not a rain gauge or
