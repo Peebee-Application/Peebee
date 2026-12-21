@@ -24,9 +24,14 @@ test("active home card gets owned rider/business facts and indexed item count; a
     await client.execute("INSERT INTO restaurants (id,owner_id,name) VALUES ('f','c','Pearl Kitchen')");
     await client.execute("INSERT INTO orders (id,list_id,customer_id,rider_id,stage,environment,store_id) VALUES ('o','l','c','r','Shop','live','s'),('private','l2','c2','r','Shop','live',NULL)");
     const app=new Hono().route("/v1",orderRoutes),token=await signToken({sub:"c",role:"customer"});
-    const load=async()=>{const r=await app.request("/v1/orders/active",{headers:{Authorization:`Bearer ${token}`}});assert.equal(r.status,200,await r.clone().text());return await r.json() as {activeOrder:Record<string,unknown>|null};};
+    const load=async(query="")=>{const r=await app.request("/v1/orders/active"+query,{headers:{Authorization:`Bearer ${token}`}});assert.equal(r.status,200,await r.clone().text());return await r.json() as {activeOrder:Record<string,unknown>|null};};
     const first=(await load()).activeOrder!;assert.equal(first.id,"o");assert.equal(first.rider_name,"Kato M.");assert.equal(first.store_name,"City Electronics");assert.equal(first.item_count,2);
     await client.execute("UPDATE orders SET store_id=NULL,restaurant_id='f' WHERE id='o'");assert.equal((await load()).activeOrder!.restaurant_name,"Pearl Kitchen");
+    await client.execute("INSERT INTO orders (id,list_id,customer_id,rider_id,stage,environment,is_ride,updated_at) VALUES ('ride','l','c','r','Deliver','live',1,'2000-01-01 00:00:00'),('private-ride','l2','c2','r','Deliver','live',1,'2100-01-01 00:00:00')");
+    assert.equal((await load()).activeOrder!.id,"o","generic home keeps the newer order");
+    assert.equal((await load("?scope=ride")).activeOrder!.id,"ride","Ride home keeps the customer's active ride");
+    await client.execute("UPDATE orders SET stage='Settle' WHERE id='ride'");
+    assert.equal((await load("?scope=ride")).activeOrder,null,"ride scope ignores completed and other customers' rides");
     await client.execute("DROP TABLE stores");resetSchemaCache();assert.equal((await load()).activeOrder!.id,"o");
     await client.execute("UPDATE orders SET stage='Settle' WHERE id='o'");assert.equal((await load()).activeOrder,null,"does not fall through to another customer's order");
   }finally{setD1Binding(undefined);client.close();}

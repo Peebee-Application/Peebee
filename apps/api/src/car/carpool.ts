@@ -210,7 +210,11 @@ carpoolRoutes.get("/car/carpool/my-trips", async (c) => {
   const user = c.get("user");
   await releaseStaleSeats();
   const trips = (await db.execute({
-    sql: `SELECT * FROM carpool_trips WHERE driver_id = ? AND (status IN ('open', 'full', 'departed') OR depart_at >= datetime('now', '-2 days')) ORDER BY depart_at ASC LIMIT 60`,
+    sql: `SELECT * FROM carpool_trips
+          WHERE driver_id = ? AND (status IN ('open', 'full', 'departed') OR depart_at >= datetime('now', '-2 days'))
+          ORDER BY CASE WHEN depart_at >= datetime('now') THEN 0 ELSE 1 END,
+                   CASE WHEN depart_at >= datetime('now') THEN depart_at END ASC,
+                   depart_at DESC, id ASC LIMIT 60`,
     args: [user.sub],
   })).rows as Row[];
   const out = [];

@@ -1126,7 +1126,10 @@ export async function getCarSettings(): Promise<CarSettings> {
     getSetting("car_sandbox_demo_step_seconds"),
   ]);
   const sdPercent = sdPct === "" ? NaN : Number(sdPct);
-  const clamp = (v: string, lo: number, hi: number, fallback: number) => Math.min(hi, Math.max(lo, Math.floor(Number(v)) || fallback));
+  const clamp = (v: string, lo: number, hi: number, fallback: number) => {
+    const n = v.trim() === "" ? NaN : Math.floor(Number(v));
+    return Math.min(hi, Math.max(lo, n === 0 && lo === 0 ? 0 : n || fallback));
+  };
   const maxAdvance = Math.floor(Number(sMax));
   let shares: CarShares = { owner: Number(owner), driver: Number(driver), platform: Number(platform) };
   // A saved split that doesn't total 100 can't be trusted: fall back to the defaults.

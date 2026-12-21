@@ -158,6 +158,25 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal((await call("GET", "/car/config", "cust")).status, 200);
   });
 
+  await t.test("zero-minute Car scheduling and Rideshare cutoff survive settings round-trip", async () => {
+    const original = await getCarSettings();
+    try {
+      await setCarSettings({
+        ...original,
+        scheduled: { ...original.scheduled, minLeadMinutes: 0 },
+        carpool: { ...original.carpool, cutoffMinutes: 0 },
+      });
+      const saved = await getCarSettings();
+      assert.equal(saved.scheduled.minLeadMinutes, 0);
+      assert.equal(saved.carpool.cutoffMinutes, 0);
+      const config = await call("GET", "/car/config", "cust");
+      assert.equal(config.status, 200);
+      assert.equal((await json(config)).scheduled.minLeadMinutes, 0);
+    } finally {
+      await setCarSettings(original);
+    }
+  });
+
   await t.test("admin defines a category; a split that doesn't total 100 is refused", async () => {
     const base = { kind: "passenger", name: "Sedan", seats: 4, ratePerKm: 1000, minimumFare: 3000, active: true, sort: 1 };
     assert.equal((await call("POST", "/admin/car/categories", "admin", { ...base, ownerSharePercent: 50, driverSharePercent: 30, platformSharePercent: 30 })).status, 400);
@@ -465,6 +484,24 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
 
     const mine = await json(await call("GET", "/car/carpool/my-trips", "drv"));
     assert.equal(mine.trips[0].passengers.length, 2);
+
+    // Old unresolved rides must not crowd new departures out of the driver's feed.
+    await client.execute({
+      sql: `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 60)
+            INSERT INTO carpool_trips (id, driver_id, vehicle_id, category_id, origin_label, origin_lat, origin_lng,
+              dest_label, dest_lat, dest_lng, distance_km, depart_at, seats_total, seat_price, environment)
+            SELECT 'old-feed-' || n, driver_id, vehicle_id, category_id, origin_label, origin_lat, origin_lng,
+              dest_label, dest_lat, dest_lng, distance_km, datetime('now', '-3 days', '-' || n || ' minutes'),
+              seats_total, seat_price, environment FROM carpool_trips CROSS JOIN seq WHERE id = ?`,
+      args: [tripId],
+    });
+    try {
+      const recent = await json(await call("GET", "/car/carpool/my-trips", "drv"));
+      assert.equal(recent.trips[0].id, tripId, "the next departure stays ahead of 60 old open trips");
+      assert.equal(recent.trips.length, 60, "the feed keeps its bounded size");
+    } finally {
+      await client.execute("DELETE FROM carpool_trips WHERE id LIKE 'old-feed-%'");
+    }
 
     // The booking is a car booking: not in the boda feed, and it settles with the owner/driver split.
     assert.equal((await json(await call("GET", "/riders/jobs/available", "boda"))).jobs.length, 0);
