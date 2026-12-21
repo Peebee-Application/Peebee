@@ -301,7 +301,7 @@ export function ClarionProjectDetail({
       </section>
 
       {/* 3. 3-PILL ENGAGEMENT BAR: Updates | Likes | Comments (All pull up from bottom) */}
-      <div className="clr-proj-eng" role="group" aria-label="Updates, likes and comments">
+      <div className={`clr-proj-eng${showDock ? "" : " clr-proj-eng--share"}`} role="group" aria-label="Updates, likes and comments">
         <button type="button" className="clr-proj-eng-pill" aria-haspopup="dialog" onClick={updatesSheet.show}>
           <Bell size={16} className="is-gold-ico" aria-hidden />
           <span>Updates</span>
@@ -327,6 +327,9 @@ export function ClarionProjectDetail({
           <span>Comments</span>
           <span className="clr-proj-eng-cnt">{(e?.comments ?? 0).toLocaleString("en-UG")}</span>
         </button>
+        {!showDock && <button type="button" className="clr-proj-eng-pill" onClick={() => (onShare ? onShare() : void engagement.share(shareInfo))}>
+          <Share2 size={16} aria-hidden /><span>{engagement.copied ? "Copied" : "Share"}</span>
+        </button>}
       </div>
 
       {extraContent}
