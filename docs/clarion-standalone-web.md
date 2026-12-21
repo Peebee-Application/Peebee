@@ -8,3 +8,7 @@ The customer web app serves a dedicated, signed-out landing experience at `/clar
 - Atlas's native Clarion home and the existing `/clarion-demo/` are unchanged by this branch.
 
 The header's **Create** action opens one chooser for campaigns, projects, celebrations, petitions, groups and Circles. The campaign path walks through story, funding and preview before saving to the shared campaign API. The other choices offer clearly labeled, session-only Practice draft walkthroughs; they do not have live publishing endpoints. Discovery cards use different layouts for funding, project milestones, invitations, signature targets, groups and private Circle examples.
+
+## Installed app boundary
+
+The shared Android and iOS packaging step excludes the standalone `/clarion-web` routes from its local static export. The installed app still uses `/clarion` and `/give` for its own screens. Links to the standalone site are browser links; do not navigate to them with a relative URL inside the installed app. This keeps server-rendered sharing metadata and signed-out public detail pages on the web.
