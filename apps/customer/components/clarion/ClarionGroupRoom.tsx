@@ -5,40 +5,44 @@ import { useId, useState, type FormEvent } from "react";
 
 const tiers = ["Free member","Standard member","VIP member","Organizer"] as const;
 const audiences = ["All members","Standard and above","VIP and organizers"] as const;
-const commentOptions = ["Open comments","VIP comments","Comments off"] as const;
-type Post = { id: number; title: string; text: string; audience: number; comments: number; options?: string[]; image?: string };
+const publishOptions = ["All members publish", "Standard and above publish", "VIP and organizers publish", "Organizers publish"] as const;
+const commentOptions = ["Open comments", "Standard comments", "VIP comments", "Organizer comments", "Comments off"] as const;
+const postTypes = ["Short article", "Announcement", "Poll", "Pinned offer"] as const;
+type PostType = typeof postTypes[number];
+type Post = { id: number; title: string; text: string; audience: number; comments: number; type: PostType; options?: string[]; image?: string };
 type Message = { name: string; text: string };
 
 export function ClarionGroupRoom({ joined, growers, image }: { joined: boolean; growers: boolean; image: string }) {
   const id = useId();
   const [role, roleTo] = useState(0);
-  const [view, show] = useState<"posts"|"chat">("posts");
-  const [membersMayPost, setMembersMayPost] = useState(false);
+  const [view, show] = useState<"posts"|"chat">("chat");
+  const [publishFrom, setPublishFrom] = useState(3);
   const [messages, setMessages] = useState<Message[]>([]);
   const [reserved, setReserved] = useState(false);
   const [votes, setVotes] = useState<Record<number,number>>({});
   const [notes, setNotes] = useState<Record<number,string[]>>({});
   const [created, create] = useState<Post[]>([]);
   const [compose, setCompose] = useState(false);
-  const [poll, setPoll] = useState(false);
+  const [postType, setPostType] = useState<PostType>("Short article");
   const [audience, setAudience] = useState(0);
   const [commentRule, setCommentRule] = useState(0);
   const [notice, setNotice] = useState("");
-  const canPublish = joined && (role === 3 || membersMayPost);
+  const canPublish = joined && role >= publishFrom;
+  const poll = postType === "Poll";
   const defaultPosts: Post[] = [
-    {id:-1,title:growers ? "What should we grow next?" : "Pick the next meetup topic",text:"Choose the topic for next time.",audience:0,comments:0,options:growers ? ["Compost at home","Natural pest control","Kitchen garden planning"] : ["Introductions","Share skills","Plan an outing"]},
-    {id:-2,title:growers ? "Get your seedlings ready for Saturday" : "Getting ready for our next meetup",text:growers ? "Water the trays in the morning and keep them under light shade until pickup." : "Check the latest update and bring one suggestion to discuss.",audience:0,comments:0,image},
-    {id:-3,title:"VIP workshop notes",text:"Grace’s follow-up: start with one small trial, and share your observations at our next session.",audience:2,comments:1,image},
+    {id:-1,type:"Poll",title:growers ? "What should we grow next?" : "Pick the next meetup topic",text:"Choose the topic for next time.",audience:0,comments:0,options:growers ? ["Compost at home","Natural pest control","Kitchen garden planning"] : ["Introductions","Share skills","Plan an outing"]},
+    {id:-2,type:"Announcement",title:growers ? "Get your seedlings ready for Saturday" : "Getting ready for our next meetup",text:growers ? "Water the trays in the morning and keep them under light shade until pickup." : "Check the latest update and bring one suggestion to discuss.",audience:0,comments:0,image},
+    {id:-3,type:"Short article",title:"VIP workshop notes",text:"Grace’s follow-up: start with one small trial, and share your observations at our next session.",audience:2,comments:2,image},
   ];
   const sampleMessages: Message[] = growers ? [{name:"Grace",text:"Are the seed packs the same mix as last time?"},{name:"Daniel",text:"Yes. Pick up Saturday morning at the staffed sample garden desk."}] : [{name:"Grace",text:"Welcome! Check the posts for the latest updates."}];
   function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if(!canPublish)return;
+    if (!canPublish || (postType === "Pinned offer" && role !== 3)) return;
     const data = new FormData(event.currentTarget);
     const get=(name:string)=>String(data.get(name)??"").trim();
     const title=get("title"), text=get("text"), options=[get("first"),get("second")];
     if(!title||!text||(poll&&(!options.every(Boolean)||options[0].toLowerCase()===options[1].toLowerCase()))) {setNotice("Enter a title and text. Polls need two different choices.");return;}
-    create(prior=>[{id:(prior[0]?.id??0)+1,title,text,audience,comments:commentRule,...(poll?{options}:data.has("thumbnail")?{image}:{})},...prior]);
+    create(prior=>[{id:(prior[0]?.id??0)+1,title,text,audience,type:postType,comments:commentRule,...(poll?{options}:data.has("thumbnail")?{image}:{})},...prior]);
     setCompose(false);setNotice("Published in Practice.");
   }
   const switchView = (next: "posts"|"chat") => { show(next);setCompose(false);setNotice(""); };
@@ -49,10 +53,9 @@ export function ClarionGroupRoom({ joined, growers, image }: { joined: boolean; 
     </div>
     {joined&&<div className="clr-inset space-y-2">
       <p className="clr-meta">Practice view · No messages, reservations, or fees go out.</p>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Preview membership role">{tiers.map((label,i)=><button key={label} className="clr-btn" type="button" aria-pressed={role===i} onClick={()=>{roleTo(i);setCompose(false);setNotice("");}}>{label}</button>)}</div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Preview membership role">{tiers.map((label,i)=><button key={label} className="clr-btn" type="button" aria-pressed={role===i} onClick={()=>{roleTo(i);setCompose(false);setPostType("Short article");setNotice("");}}>{label}</button>)}</div>
       {role===3&&<div className="flex flex-wrap gap-2" role="group" aria-label="Who can publish">
-        <button className="clr-btn" type="button" aria-pressed={!membersMayPost} onClick={()=>setMembersMayPost(false)}>Organizers publish</button>
-        <button className="clr-btn" type="button" aria-pressed={membersMayPost} onClick={()=>setMembersMayPost(true)}>All members publish</button>
+        {publishOptions.map((label, minimum) => <button key={label} className="clr-btn" type="button" aria-pressed={publishFrom === minimum} onClick={() => setPublishFrom(minimum)}>{label}</button>)}
       </div>}
       <p className="clr-meta">Every tier includes chat. Standard and VIP can see additional posts selected by the organizer.</p>
     </div>}
@@ -79,7 +82,9 @@ export function ClarionGroupRoom({ joined, growers, image }: { joined: boolean; 
       {notice&&<p role="status">{notice}</p>}
       {canPublish&&compose&&<form className="clr-inset space-y-3" onSubmit={submit}>
         <div role="group" aria-label="Post type" className="flex flex-wrap gap-2">
-          <button className="clr-btn" type="button" aria-pressed={!poll} onClick={()=>setPoll(false)}>Short article</button><button className="clr-btn" type="button" aria-pressed={poll} onClick={()=>setPoll(true)}>Poll</button>
+          {postTypes.filter(type => type !== "Pinned offer" || role === 3).map(type =>
+            <button key={type} className="clr-btn" type="button" aria-pressed={postType === type} onClick={() => setPostType(type)}>{type}</button>
+          )}
         </div>
         <label className="block">Title<input className="clr-field" name="title" maxLength={70} required /></label>
         <label className="block">Text<textarea className="clr-field py-3" name="text" maxLength={500} required /></label>
@@ -88,15 +93,15 @@ export function ClarionGroupRoom({ joined, growers, image }: { joined: boolean; 
         <div className="flex flex-wrap gap-2" role="group" aria-label="Comment access">{commentOptions.map((label,i)=><button className="clr-btn" key={label} type="button" aria-pressed={i===commentRule} onClick={()=>setCommentRule(i)}>{label}</button>)}</div>
         <button className="clr-btn clr-btn--gold" type="submit">Publish Practice post</button>
       </form>}
-      {joined&&[...created,...defaultPosts].map(post=><article key={post.id} aria-label={post.title} className="clr-inset space-y-2 break-words">
+      {joined&&[...created.filter(post => post.type === "Pinned offer"), ...created.filter(post => post.type !== "Pinned offer"), ...defaultPosts].map(post=><article key={post.id} aria-label={post.title} className="clr-inset space-y-2 break-words">
         {post.image&&role>=post.audience&&<img className="h-28 w-full rounded-xl object-cover" src={post.image} alt="" />}
-        <p className="clr-meta">{post.options&&<BarChart3 size={16} aria-hidden />}{audiences[post.audience]}</p>
+        <p className="clr-meta">{post.type === "Pinned offer" && <Pin size={16} aria-hidden />}{post.options&&<BarChart3 size={16} aria-hidden />}{post.type} · {audiences[post.audience]}</p>
         <h4 className="clr-h3">{post.title}</h4>
         {role<post.audience?<p className="clr-meta"><LockKeyhole size={16} aria-hidden />This post is for {audiences[post.audience].toLowerCase()}.</p>:<>
           <p>{post.text}</p>
           {post.options&&<div className="flex flex-wrap gap-2" role="group" aria-label="Poll options">{post.options.map((label,i)=><button className="clr-btn" type="button" key={i} aria-pressed={votes[post.id]===i} onClick={()=>setVotes(prev=>({...prev,[post.id]:i}))}>{label}</button>)}{votes[post.id]!==undefined&&<span role="status">Your Practice vote is saved.</span>}</div>}
           {notes[post.id]?.length>0&&<ul className="space-y-1">{notes[post.id].map((text,i)=><li key={i}>{text}</li>)}</ul>}
-          {(post.comments===0||(post.comments===1&&role>=2))&&<form className="flex flex-wrap gap-2 items-end" onSubmit={event=>{event.preventDefault();const form=event.currentTarget;const text=String(new FormData(form).get("comment")??"").trim();if(!text)return;setNotes(prev=>({...prev,[post.id]:[...(prev[post.id]??[]),text]}));form.reset();}}>
+          {role>=post.comments&&<form className="flex flex-wrap gap-2 items-end" onSubmit={event=>{event.preventDefault();const form=event.currentTarget;const text=String(new FormData(form).get("comment")??"").trim();if(!text)return;setNotes(prev=>({...prev,[post.id]:[...(prev[post.id]??[]),text]}));form.reset();}}>
             <label className="min-w-0 flex-1">Add a comment<input className="clr-field" name="comment" maxLength={240} required /></label><button className="clr-btn" type="submit">Post comment</button>
           </form>}
         </>}

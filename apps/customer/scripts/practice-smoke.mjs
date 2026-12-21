@@ -689,7 +689,8 @@ try {
   await page.getByRole("region", { name: "Group activity", exact: true }).waitFor();
   await page.getByRole("region", { name: "Membership", exact: true }).getByRole("button", { name: "Join group", exact: true }).click();
   await page.getByRole("region", { name: "Membership", exact: true }).getByText(/membership active|welcome to the group/i).waitFor();
-  await page.getByRole("group", { name: "Group channels", exact: true }).getByRole("button", { name: "Open chat", exact: true }).click();
+  const groupChannels = page.getByRole("group", { name: "Group channels", exact: true });
+  assert.equal(await groupChannels.getByRole("button", { name: "Open chat", exact: true }).getAttribute("aria-pressed"), "true");
   const groupChat = page.getByRole("region", { name: "Group chat" });
   await groupChat.getByLabel("Message the group").fill("Can I collect seeds after ten?");
   await groupChat.getByRole("button", { name: "Send Practice message" }).click();
@@ -705,9 +706,15 @@ try {
   await vipNotes.getByText(/Grace’s follow-up/).waitFor();
   await page.getByRole("button", { name: "Natural pest control", exact: true }).click();
   await page.getByText("Your Practice vote is saved.", { exact: true }).waitFor();
+  const options = page.getByRole("group", { name: "Poll options" });
+  await options.getByRole("button", { name: "Compost at home", exact: true }).click();
+  assert.equal(await options.getByRole("button", { pressed: true }).count(), 1);
+  assert.equal(await options.getByRole("button", { pressed: true }).innerText(), "Compost at home");
   await page.getByRole("button", { name: "Organizer", exact: true }).click();
+  await page.getByRole("button", { name: "Standard and above publish", exact: true }).click();
   await page.getByRole("button", { name: "Create post", exact: true }).click();
   const composer = page.getByRole("region", { name: "Posts and polls" }).locator("form").first();
+  await composer.getByRole("button", { name: "Announcement", exact: true }).click();
   await composer.getByLabel("Title", { exact: true }).fill("Seed swap update");
   await composer.getByLabel("Text", { exact: true }).fill("Bring spare labels.");
   await composer.getByRole("button", { name: "Standard and above", exact: true }).click();
@@ -715,7 +722,11 @@ try {
   await composer.getByRole("button", { name: "Publish Practice post", exact: true }).click();
   const update = page.getByRole("article", { name: "Seed swap update" });
   await update.getByText("Bring spare labels.").waitFor();
+  await update.getByText(/Announcement · Standard and above/).waitFor();
   assert.equal(await update.getByLabel("Add a comment").count(), 0);
+  await page.getByRole("button", { name: "Standard member", exact: true }).click();
+  await page.getByRole("button", { name: "Create post", exact: true }).waitFor();
+  await update.getByText("Bring spare labels.").waitFor();
   await page.getByRole("button", { name: "Free member", exact: true }).click();
   await update.getByText(/This post is for standard and above/i).waitFor();
   assert.equal(await update.getByText("Bring spare labels.").count(), 0);
