@@ -135,7 +135,7 @@ try {
 
   // Listing pages retain native copy; the sample-only celebration entry is clearly marked on Home.
   await open("/clarion");
-  await page.getByRole("link", { name: /Amina’s garden birthday.*Practice/ }).waitFor();
+  await page.getByRole("link", { name: /Amina’s garden birthday/ }).getByText("birthday · Practice", { exact: true }).waitFor();
   for (const route of [ "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles"]) {
     await open(route);
     const text = await page.locator(".customer-content-pane").innerText();
