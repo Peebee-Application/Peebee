@@ -1,12 +1,12 @@
 "use client";
 import Link from "next/link";
-import { ChevronLeft, Compass, FolderHeart, Megaphone, Cake, ShieldCheck } from "lucide-react";
+import { ChevronLeft, Compass, FolderHeart, Megaphone, Cake, Plus, ShieldCheck } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { type WebSection, sections } from "./sections";
 
 const subscribe = () => () => {};
-export function WebDetailFrame({ section, children }: { section: WebSection; children: React.ReactNode }) {
+export function WebDetailFrame({ section, children, createHub = false }: { section: WebSection; children: React.ReactNode; createHub?: boolean }) {
   const practice = useSyncExternalStore(subscribe, isCustomerUiPractice, () => false);
   const suffix = practice ? "?practice=ui" : "";
   const title = sections.find(s => s.id === section)?.title;
@@ -15,10 +15,10 @@ export function WebDetailFrame({ section, children }: { section: WebSection; chi
     <header className="cw-top"><div>
       <Link className="cw-brand" href={"/clarion-web" + suffix}><img src="/brand/peebee-logo-white.png" alt="" width="42" height="42" /><span><strong>Clarion</strong><small>by Peebee</small></span></Link>
       <nav className="cw-topnav" aria-label="Featured sections"><Link href={"/clarion-web" + suffix}>Discover</Link><Link href={"/clarion-web/projects" + suffix}>Projects</Link><Link href={"/clarion-web/campaigns" + suffix}>Campaigns</Link><Link href={"/clarion-web/celebrations" + suffix}>Celebrations</Link></nav>
-      <Link className="cw-mode" href={"/clarion-web/" + section + suffix}>{title}</Link>
+      <Link className="cw-button cw-top-create" href={"/clarion-web/create" + suffix}><Plus size={18} aria-hidden /> Create</Link>
     </div></header>
     <div className="cw-frame cw-frame--home"><main className="cw-main cw-detail-main" id="clarion-web-detail">
-      <Link className="cw-back" href={"/clarion-web/" + section + suffix}><ChevronLeft size={18} aria-hidden />{title}</Link>
+      <Link className="cw-back" href={(createHub ? "/clarion-web" : "/clarion-web/" + section) + suffix}><ChevronLeft size={18} aria-hidden />{createHub ? "Discover Clarion" : title}</Link>
       {practice && <p className="cw-practice"><ShieldCheck size={17} aria-hidden /><strong>Practice mode.</strong> Fictional examples. Nothing is sent.</p>}
       {children}
       <footer className="cw-foot"><span>Clarion by Peebee</span><Link href={"/clarion-web" + suffix}>Discover Clarion</Link><Link href="/help">Get help</Link></footer>

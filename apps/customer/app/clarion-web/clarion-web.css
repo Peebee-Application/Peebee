@@ -26,3 +26,58 @@ html[data-theme=dark] .cw{--cw-bg:#191812;--cw-panel:#25231c;--cw-ink:#faf7ed;--
 @media(max-width:760px){.cw-detail-columns{grid-template-columns:minmax(0,1fr)}.cw-detail-hero{min-height:245px}.cw-detail-hero>div{padding-block:22px}.cw-actionbox{position:static;grid-row:1}.cw-editor-grid .cw-actionbox{grid-row:auto}.cw-editor-pair{grid-template-columns:1fr}.cw-detail-main>.cw-empty .cw-button{margin-right:10px}}
 .cw-occasion-hero{min-height:350px;position:relative;isolation:isolate;overflow:hidden;border-radius:28px;display:flex;align-items:center;background:#1a1710;color:#fff8e8}.cw-occasion-hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 58%;z-index:-2}.cw-occasion-hero:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#151207ee,#151207bd 45%,#15120718);z-index:-1}.cw-occasion--wedding .cw-occasion-hero{background:radial-gradient(ellipse at 82% 45%,#59441e 0,#251e12 38%,#15120b 68%);border:1px solid #6f562a}.cw-occasion--wedding .cw-occasion-hero:after{inset:13px;border:1px solid #d1ac605f;border-radius:19px;background:none;z-index:-1}.cw-event-lead{padding:clamp(23px,5vw,64px);position:relative;z-index:1}.cw-event-lead>span{display:inline-flex;align-items:center;gap:8px;background:#1b150fcc;border:1px solid #f2cd7470;border-radius:99px;padding:6px 12px;color:#f3d687;font-weight:710;font-size:14px}.cw-event-lead h1{margin:13px 0 8px;font-family:Georgia,serif;font-size:clamp(38px,6.3vw,82px);line-height:1.01;letter-spacing:-.049em;font-weight:400;text-wrap:balance;max-width:14ch}.cw-event-lead p{font-size:clamp(16px,2vw,22px);color:#fff6df;margin:0 0 19px}.cw-monogram{position:absolute;right:13%;top:50%;transform:translateY(-50%);font-family:Georgia,serif;font-size:clamp(80px,15vw,210px);letter-spacing:-.08em;color:#d2ad5948;line-height:1;pointer-events:none;white-space:nowrap}.cw-monogram span{font-size:.49em;font-style:normal;padding:0 .08em}.cw-event-label{display:flex;align-items:center;gap:8px}.cw-event-label h2{margin:0;font-weight:760}.cw-event-label svg{color:#9b7612;flex:none}.cw-event-note,.cw-event-wish,.cw-example-pass{margin-top:11px!important}.cw-wishes{display:grid;gap:8px;list-style:none;padding:0;margin:12px 0 0}.cw-wishes>li{background:var(--cw-soft);padding:11px 14px;border-radius:14px;overflow-wrap:anywhere}.cw-wishes strong{font-size:14px}.cw-wishes p{white-space:pre-wrap}
 @media(max-width:760px){.cw-occasion-hero{min-height:315px}.cw-event-lead{padding:24px}.cw-event-lead h1{font-size:43px}.cw-monogram{right:8%;top:33%;font-size:110px}.cw-event-columns .cw-actionbox{grid-row:auto}}
+
+/* Shared finish, but each Clarion type has a different job and composition. */
+.cw-card{isolation:isolate;border-radius:24px;box-shadow:0 8px 24px #1916080b}
+.cw-cardlink{display:flex;flex-direction:column;min-width:0}
+.cw-cardbody{flex:1;min-width:0;align-content:start}
+.cw-card h3{font-weight:800;overflow-wrap:anywhere}
+.cw-cardnext{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--cw-border);padding-top:9px;margin-top:5px;font-size:14px;font-weight:760}
+.cw-cardnext svg{flex:none}
+.cw-cardmetric{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:8px;justify-content:space-between;font-size:14px}
+.cw-cardmetric b{color:var(--cw-muted);font-size:13px}
+.cw-cover span{display:inline-flex;align-items:center;gap:6px}
+.cw-cover span.cw-card-days{left:auto;right:10px;max-width:49%;background:#1a160fdc}
+.cw-card--campaigns .cw-cover{aspect-ratio:16/10}
+.cw-card--campaigns .cw-cardbody progress{height:10px}
+.cw-card--projects .cw-cover{aspect-ratio:16/8}
+.cw-cover span.cw-card-stage{top:auto;bottom:11px;background:#191710e8}
+.cw-card-stage>i{display:inline-flex;gap:4px}
+.cw-card-stage>i>i{width:6px;height:6px;border-radius:50%;background:#f7edcf55}
+.cw-card-stage>i>i[data-reached=true]{background:var(--cw-yellow)}
+.cw-project-intro{display:flex;align-items:center;justify-content:space-between;gap:9px}
+.cw-project-ring{height:54px;width:54px;position:relative;display:grid;place-items:center;flex:none;color:var(--cw-ink);font-size:12px}
+.cw-project-ring svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-width:3;transform:rotate(-90deg);stroke:var(--cw-soft)}
+.cw-project-ring circle+circle{stroke:var(--cw-gold);stroke-linecap:round}
+.cw-card--birthday .cw-cardlink,.cw-card--wedding .cw-cardlink{position:relative;min-height:310px;justify-content:end;isolation:isolate}
+.cw-card--birthday .cw-cover{position:absolute;inset:0;z-index:-2;height:100%;aspect-ratio:auto}
+.cw-card--birthday .cw-cover:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#20170ff7 5%,#20170fad 53%,#1c150b15)}
+.cw-card--birthday .cw-cover span{z-index:1}
+.cw-card--birthday{background:#2c2018;color:#fff8e5}
+.cw-card--birthday .cw-cardnext,.cw-card--wedding .cw-cardnext{border-color:currentColor}
+.cw-card--wedding{background:#eee2c5;color:#251d10;border-color:#ddc891}
+html[data-theme=dark] .cw-card--wedding{background:#e9d8ad;color:#261b0a}
+.cw-card--wedding .cw-cardlink:after{content:"";position:absolute;inset:9px;border:1px solid #8f6f365b;border-radius:16px;pointer-events:none;z-index:-1}
+.cw-wedding-ornament{min-height:108px;display:grid;place-content:center;justify-items:center;gap:4px;color:#6a5118}
+.cw-wedding-ornament>span{font:50px/.95 Georgia,serif;letter-spacing:-.06em}
+.cw-wedding-ornament i{font-size:.57em;font-style:normal}
+.cw-invitation{padding:16px 18px 18px;display:grid;gap:6px}
+.cw-invitation>span:not(.cw-cardnext){font-size:13px;font-weight:750;letter-spacing:.08em;text-transform:uppercase;color:inherit}
+.cw-card--birthday .cw-invitation>span:not(.cw-cardnext){color:#f6d477}
+.cw-card .cw-invitation h3{font:400 32px/1 Georgia,serif;letter-spacing:-.03em}
+.cw-invitation p,.cw-circle-art p{font-size:15px;color:inherit}
+.cw-petition-top{display:flex;gap:11px;align-items:center;padding:14px 14px 0}
+.cw-petition-top img{width:78px;height:80px;object-fit:cover;border-radius:15px;flex:none}
+.cw-soft-tag{display:inline-block;background:var(--cw-soft);color:var(--cw-muted);border-radius:20px;padding:3px 8px;font-size:13px;font-weight:700;margin-bottom:6px}
+.cw-group-faces{position:relative;margin:-14px 0 0 15px;display:flex}
+.cw-group-faces img{width:31px;height:31px;object-fit:cover;border:2px solid var(--cw-panel);border-radius:50%;margin-right:-5px}
+.cw-circle-art{position:relative;isolation:isolate;min-height:290px;flex:1;display:flex;align-items:end;background:#25231b;color:#fff8eb}
+.cw-circle-art>img{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover}
+.cw-circle-art:after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,#13110af5,#13110aa1 57%,#13110a23)}
+.cw-circle-art>div{padding:15px 16px;display:grid;gap:8px;min-width:0}
+.cw-circle-art>div>span:first-child{display:inline-flex;align-items:center;gap:6px;justify-self:start;background:#181409d8;border-radius:18px;padding:4px 8px;font-size:13px;font-weight:700}
+.cw-circle-art .cw-cardnext{border-color:#fff7d96c;color:#f4d17b}
+.cw-cardlink:hover .cw-cardnext{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:374px){.cw-cover span.cw-card-days{font-size:12px;padding-inline:6px}.cw-cover span.cw-card-days svg{display:none}}
+.cw-create{max-width:1050px}.cw-create>.page-title{margin:6px 0 10px}.cw-create>p{color:var(--cw-muted);max-width:62ch}.cw-create-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}.cw-create-choices>a{position:relative;min-height:126px;display:flex;align-items:flex-start;gap:13px;padding:16px 38px 16px 15px;border:1px solid var(--cw-border);border-radius:20px;background:var(--cw-panel)}.cw-create-choices>a:hover{border-color:var(--cw-gold)}.cw-create-icon{width:47px;height:47px;display:grid;place-items:center;flex:none;border-radius:15px;background:var(--cw-soft);color:var(--cw-ink)}.cw-create-choices h2{font-size:20px;font-weight:780;margin:0 0 3px}.cw-create-choices p{color:var(--cw-muted);font-size:15px}.cw-create-tag{display:inline-flex;border-radius:99px;padding:3px 8px;background:var(--cw-soft);color:var(--cw-ink);font-size:12px;font-weight:750}.cw-create-arrow{position:absolute;right:13px;bottom:15px}.cw-choice-back{display:inline-flex;min-height:44px;align-items:center;text-decoration:underline!important;color:var(--cw-muted)!important}.cw-steps{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0 0 14px}.cw-steps li{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:99px;font-size:13px;font-weight:720;color:var(--cw-muted);background:var(--cw-soft)}.cw-steps li[aria-current=step]{background:var(--cw-gold);color:#19140a}.cw-steps li span{height:19px;width:19px;display:grid;place-items:center;border:1px solid currentColor;border-radius:50%}.cw-top a.cw-top-create{display:inline-flex}
+@media(max-width:760px){.cw-create-choices{grid-template-columns:1fr}.cw-create-choices>a{min-height:99px}.cw-top-actions{gap:8px}.cw-top a.cw-top-create{min-height:40px;padding:8px 10px;font-size:14px}.cw-top a.cw-top-create svg{width:15px}.cw-top .cw-mode{font-size:13px}}
