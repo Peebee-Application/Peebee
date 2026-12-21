@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_SHOPPING_UNIT_SETTINGS as S } from "@peebee/shared";
@@ -148,3 +149,19 @@ test("store-name matches do not outrank products that match the query themselves
   assert.deepEqual(filterAndSortBuyProducts(catalog, "All", "nakasero", () => 0).map((p) => p.id).sort(), ["e", "m"]);
 });
 
+
+test("groceries advertises delivery only on a checkout quote and shows only supplied minimums", () => {
+  const page = readFileSync(new URL("../app/groceries/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /See the delivery fee for your address before you order/);
+  assert.doesNotMatch(page, /Free delivery over|20-30 mins|min_order_amount \?\? 5000/);
+  assert.match(page, /s\.min_order_amount != null/);
+  assert.match(page, /Number\(s\.min_order_amount\) === 0 \? "No minimum"/);
+});
+
+test("grocery catalogue failures can be retried and live pins are not borrowed from other stores", () => {
+  const page = readFileSync(new URL("../app/groceries/page.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(page, /getMarketplace(?:Stores|StoreProducts)\([^\n]+\)\.catch/);
+  assert.match(page, /role="alert"[\s\S]*onClick=\{\(\) => void loadData\(\)\}/);
+  assert.match(page, /featuredProducts\.find\(\(p\) => p\.store_id === channel\.id\);/);
+  assert.match(page, /setPinnedProduct\(null\)/);
+});
