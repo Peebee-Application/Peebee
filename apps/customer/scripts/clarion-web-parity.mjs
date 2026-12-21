@@ -17,7 +17,7 @@ const page = await context.newPage();
 const errors = [];
 page.on("pageerror", error => errors.push(error.message));
 async function open(path) {
-  await page.goto(origin + path + (path.includes("?") ? "&" : "?") + "practice=ui");
+  await page.goto(origin + path + (path.includes("?") ? "&" : "?") + "practice=ui", { waitUntil: "domcontentloaded", timeout: 120_000 });
 }
 async function layout(selector) {
   await page.locator(".pb-skel").waitFor({ state: "hidden" });

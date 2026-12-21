@@ -4,6 +4,8 @@ import type { NextConfig } from "next";
 import { buildSecurityHeaders, securityHeaderRules } from "../../packages/shared/security-headers.mjs";
 
 const nextConfig: NextConfig = {
+  // Allow the configured owner preview to load development assets without hardcoding a host.
+  ...(process.env.CODEX_PREVIEW_HOST ? { allowedDevOrigins: [process.env.CODEX_PREVIEW_HOST] } : {}),
   ...(process.env.STANDALONE ? { output: "standalone" } : {}),
   transpilePackages: ["@peebee/shared"],
   images: {
