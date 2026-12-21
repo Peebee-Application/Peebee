@@ -1,9 +1,10 @@
 "use client";
 
 import { formatCourseAuthorLabel, type LearnStudioCourseSummary } from "@peebee/shared";
+import { CourseCard, CourseGlassBadge } from "@peebee/shared/course-card";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { PageHeader } from "@peebee/shared/provider-ui";
-import { BookOpen, Compass, Search, Star } from "lucide-react";
+import { BookOpen, Compass, Play, Search, Star } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { VoiceMicButton } from "../../components/learn-studio/VoiceMicButton";
@@ -145,46 +146,62 @@ export default function ExplorePage() {
         <div className="grid gap-4 sm:grid-cols-2">
           {courses.map((course) => {
             const cover = api.learnStudioMediaUrl(course.coverImageUrl);
+            const href = `/c/${encodeURIComponent(course.slug)}`;
+            const isPaid = course.monetizationType === "paid" && course.priceAmount > 0;
             const priceLabel =
               course.monetizationType === "free"
                 ? "Free"
                 : course.monetizationType === "certificate_paid"
                   ? `Free study · Cert UGX ${course.certificatePriceAmount.toLocaleString("en-UG")}`
                   : `UGX ${course.priceAmount.toLocaleString("en-UG")}`;
+            const coverBadgePrice =
+              course.monetizationType === "free"
+                ? "Free"
+                : course.monetizationType === "certificate_paid"
+                  ? "Free study"
+                  : `UGX ${course.priceAmount.toLocaleString("en-UG")}`;
             return (
-              <Link
+              <CourseCard
                 key={course.id}
-                href={`/c/${encodeURIComponent(course.slug)}`}
-                className={`${cardCls} flex flex-col overflow-hidden transition hover:border-gold`}
-              >
-                {cover ? (
-                  <img src={cover} alt={course.title} className="h-36 w-full object-cover" />
-                ) : (
-                  <div className="flex h-28 items-center justify-center bg-[rgb(var(--surface-muted))]">
-                    <BookOpen className="h-8 w-8 text-gold" aria-hidden />
-                  </div>
-                )}
-                <div className="flex flex-1 flex-col justify-between gap-3 p-4">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <Chip tone="gold">{course.category}</Chip>
-                      <span className="text-xs font-extrabold text-green">{priceLabel}</span>
+                href={href}
+                title={course.title}
+                description={course.description}
+                coverUrl={cover}
+                coverNode={
+                  !cover ? (
+                    <div className="flex h-full w-full items-center justify-center bg-[rgb(var(--surface-muted))]">
+                      <BookOpen className="h-8 w-8 text-gold" aria-hidden />
                     </div>
-                    <h2 className="line-clamp-2 text-lg font-extrabold text-ink">{course.title}</h2>
-                    <p className="line-clamp-2 text-xs text-ink-500">{course.description}</p>
+                  ) : undefined
+                }
+                badge={course.category}
+                className={cardCls}
+                topRightBadges={
+                  <CourseGlassBadge tone={isPaid ? "gold" : "green"}>
+                    {coverBadgePrice}
+                  </CourseGlassBadge>
+                }
+                bylineLeft={formatCourseAuthorLabel(course.creatorName, course.isPeebeeAuthored)}
+                bylineRight={
+                  <span className="inline-flex items-center gap-1">
+                    <Star className="h-3.5 w-3.5 fill-gold text-gold" aria-hidden />
+                    {course.ratingCount > 0 ? `${course.ratingAvg} (${course.ratingCount})` : "New"} ·{" "}
+                    {course.moduleCount} modules
+                  </span>
+                }
+                footer={
+                  <div className="flex flex-nowrap items-center justify-between gap-2">
+                    <span className="truncate text-xs font-extrabold text-green">{priceLabel}</span>
+                    <Link
+                      href={href}
+                      className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gold px-3.5 text-xs font-extrabold text-ink-gold shadow-sm transition hover:brightness-95 active:scale-[0.97]"
+                    >
+                      <Play className="h-3.5 w-3.5 shrink-0 fill-current" aria-hidden />
+                      <span>Study</span>
+                    </Link>
                   </div>
-                  <div className="flex items-center justify-between border-t border-[var(--border-faint)] pt-2.5 text-xs text-ink-500">
-                    <span className="truncate font-semibold text-ink">
-                      {formatCourseAuthorLabel(course.creatorName, course.isPeebeeAuthored)}
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1 font-bold">
-                      <Star className="h-3.5 w-3.5 fill-gold text-gold" aria-hidden />
-                      {course.ratingCount > 0 ? `${course.ratingAvg} (${course.ratingCount})` : "New"} ·{" "}
-                      {course.moduleCount} modules
-                    </span>
-                  </div>
-                </div>
-              </Link>
+                }
+              />
             );
           })}
         </div>
