@@ -561,7 +561,7 @@ function PracticeCampaignView({
               </div>
               <div className="cp-progress">
                 <div className="cp-money-head">
-                  <div className="flex flex-wrap items-baseline gap-2">
+                  <div className="cp-money-copy">
                     <span className="cp-raised">{money(raised)}</span>
                     <span className="cp-goal">raised of {money(goal)}</span>
                   </div>
@@ -576,22 +576,23 @@ function PracticeCampaignView({
               </div>
             </div>
 
-            <div className="cp-trust">
-              <button type="button" className="cp-trust-trigger" aria-expanded={trustOpen} onClick={() => setTrustOpen((v) => !v)}>
-                <span className="cp-trust-left">
-                  <span className="cp-trust-icon" aria-hidden><ShieldCheck size={17} /></span>
+            <div className="cp-trust cp-trust--campaign">
+              <button type="button" className="cp-trust-trigger" aria-expanded={trustOpen} aria-controls="cp-practice-verification" onClick={() => setTrustOpen((v) => !v)}>
+                <span className="cp-trust-left cp-trust-label-pill">
+                  <span className="cp-trust-icon" aria-hidden><ShieldCheck size={14} /></span>
                   <span>Verified &amp; Protected</span>
                 </span>
                 <ChevronDown className="cp-trust-chev" data-open={trustOpen ? "true" : undefined} aria-hidden />
               </button>
-              <div className="cp-trust-panel" data-open={trustOpen ? "true" : undefined}>
+              <div id="cp-practice-verification" className="cp-trust-panel" hidden={!trustOpen} data-open={trustOpen ? "true" : undefined}>
                 <div className="cp-trust-inner">
                   <div className="cp-trust-rows">
+                    <p className="cp-trust-note">Example verification and payout details. No real money moves in Practice.</p>
                     <div className="cp-trust-row">
                       <span className="cp-trust-label">Organizer</span>
                       <div className="cp-trust-val">
                         <span>{listing.organizer}</span>
-                        <span className="cp-vbadge cp-vbadge--ok"><Check size={11} aria-hidden />NIN Verified</span>
+                        <span className="cp-vbadge cp-vbadge--ok"><Check size={11} aria-hidden />Sample ID check</span>
                       </div>
                     </div>
                     <div className="cp-trust-row">
@@ -608,7 +609,7 @@ function PracticeCampaignView({
             </div>
           </section>
 
-          <div className="cp-eng-bar" role="group" aria-label="Updates, likes and comments">
+          <div className="cp-eng-bar cp-eng-bar--campaign" role="group" aria-label="Updates, likes and comments">
             <button type="button" className="cp-eng-pill" onClick={updatesSheet.show}>
               <Bell aria-hidden /><span>Updates</span><span className="cp-eng-pill__badge">2</span>
             </button>

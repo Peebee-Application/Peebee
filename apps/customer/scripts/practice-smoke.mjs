@@ -48,6 +48,37 @@ try {
   assert.equal(palettes.frame, false);
   await assertIsolated("home/palette");
 
+  // Narrow campaign controls must contain their visible icons, text and counts.
+  for (const width of [320, 390, 437]) {
+    await page.setViewportSize({ width, height: 844 });
+    await open("/clarion/campaigns?open=cleanup");
+    const reactions = page.getByRole("group", { name: "Updates, likes and comments" });
+    await reactions.waitFor();
+    assert.equal(await reactions.evaluate(group => [...group.querySelectorAll("button")].every(button => {
+      const b = button.getBoundingClientRect();
+      return [...button.children].every(child => {
+        const c = child.getBoundingClientRect();
+        return c.left >= b.left - .5 && c.right <= b.right + .5 && c.top >= b.top - .5 && c.bottom <= b.bottom + .5;
+      });
+    })), true, `campaign controls overflow at ${width}px`);
+    assert.equal(await page.locator(".cp-stat-item").first().evaluate(node => {
+      const icon = node.querySelector("svg").getBoundingClientRect();
+      const text = document.createRange(); text.selectNode(node.lastChild);
+      const label = text.getBoundingClientRect();
+      return icon.right <= label.left && Math.abs((icon.top + icon.bottom - label.top - label.bottom) / 2) < 3;
+    }), true, `donor icon is not aligned at ${width}px`);
+    const trust = page.getByRole("button", { name: "Verified & Protected", exact: true });
+    assert.equal(await trust.getAttribute("aria-expanded"), "false");
+    await trust.click();
+    const trustPanel = page.locator("#cp-practice-verification");
+    await trustPanel.getByText("Example verification and payout details. No real money moves in Practice.").waitFor();
+    await trustPanel.getByText("Amount released", { exact: true }).waitFor();
+    await trust.click();
+    assert.equal(await trustPanel.isVisible(), false);
+    await assertIsolated(`campaign action layout at ${width}px`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+
   // Real controls, real route and real payment drawer; only the data port differs.
   await open("/ride/boda");
   await page.getByRole("button", { name: /Practice home/ }).click();
