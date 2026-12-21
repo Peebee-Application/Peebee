@@ -4,7 +4,7 @@
 import { BottomDrawer } from "../BottomDrawer";
 import { CircleMeetingCard, CircleMeetingPractice, initialMeeting, type PracticeMeeting } from "./CircleMeetingPractice";
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
-import { Coins, HandCoins, Plus, UsersRound } from "lucide-react";
+import { Plus, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import type { ClarionCommentPolicy } from "@peebee/shared";
 import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "../../lib/practice/clarion-engagement";
@@ -137,7 +137,10 @@ function GroupView({ group: g, back, act, meeting, updateMeeting, initiallyOpen 
     setSheet(null);
     review({ type: "payment", name: g.name, purpose: "Circle share purchase", description: `${count} ${count === 1 ? "share" : "shares"} at ${ugx(g.rules.sharePrice)} each · Cycle ${g.cycle}`, amount: shareTotal, onConfirm: () => send({ type: "buy-shares", shares: count }) });
   };
-  useRegisterNavPrimaryAction(admin ? { tone: "gold", label: "Member view", icon: UsersRound, onClick: () => { setRole("member"); setPreview(false); } } : null, 1);
+  useRegisterNavPrimaryAction(admin ? { tone: "gold", label: "Member view", icon: UsersRound, onClick: () => { setRole("member"); setPreview(false); } } : {
+    tone: "gold", label: "Buy shares", disabled: !canBuy, onClick: buy,
+    companion: { label: "Request loan", disabled: !canRequest, onClick: request },
+  }, 2);
 
   return (
     <section aria-label="Private circle" className="space-y-4">
@@ -162,10 +165,6 @@ function GroupView({ group: g, back, act, meeting, updateMeeting, initiallyOpen 
       <CircleMeetingPractice key={`${g.id}:${g.cycle}`} group={g} admin={admin} meeting={meeting} update={updateMeeting} initiallyOpen={initiallyOpen}
         onContribute={canBuy ? shares => send({ type: "buy-shares", shares }) : undefined} />
 
-      {!admin && <nav className="clr-circle-actions" aria-label="Circle financial actions">
-        <button type="button" className={primary} disabled={!canBuy} onClick={buy}><Coins size={18} aria-hidden />Buy shares</button>
-        <button type="button" className={secondary} disabled={!canRequest} onClick={request}><HandCoins size={18} aria-hidden />Request loan</button>
-      </nav>}
       <BottomDrawer isOpen={sheet === "shares" && canBuy} onClose={() => setSheet(null)} title="Buy Circle shares">
         <p>One share costs <strong>{ugx(g.rules.sharePrice)}</strong>. This is Practice; no money moves.</p>
         <div className="clr-amounts" role="group" aria-label="Quick share quantities">

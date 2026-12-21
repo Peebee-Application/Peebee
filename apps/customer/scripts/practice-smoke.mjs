@@ -195,6 +195,10 @@ try {
   await room.getByText("Awaiting Circle confirmation. No money moved.").waitFor();
   await room.getByRole("button", { name: "Close meeting room" }).click();
   await room.waitFor({state:"hidden"});
+  const circleActions = dock.getByRole("group", { name: "Circle financial actions" });
+  await circleActions.getByRole("button", { name: "Buy shares", exact: true }).waitFor();
+  await circleActions.getByRole("button", { name: "Request loan", exact: true }).waitFor();
+  assert.equal(await page.locator(".clr-circle-actions").count(),0);
   await page.getByRole("button", { name: "Admin view", exact: true }).click();
   await page.getByRole("button", { name: /Katabi Neighbours Circle.*Meeting in session/ }).click();
   await room.getByRole("button", { name: "End Practice meeting" }).click();

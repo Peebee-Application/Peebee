@@ -1,8 +1,5 @@
-.clr-circle-actions{position:fixed;left:50%;transform:translateX(-50%);width:min(94vw,540px);bottom:calc(74px + env(safe-area-inset-bottom));z-index:10;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:9px;background:rgb(var(--surface-card));border:1px solid var(--border-faint);border-radius:22px;box-shadow:var(--shadow-card)}
-.clr-circle-actions button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px}
-.clr-circle-actions button:disabled{opacity:.5}
 
-.clr-circle-meeting{margin-bottom:76px}
+
 
 .clr-meeting-card{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;text-align:left;width:100%;padding:14px;border:1px solid var(--border-faint);border-radius:20px;background:rgb(var(--surface-card));color:rgb(var(--color-ink));box-shadow:var(--shadow-card)}
 .clr-meeting-card-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:#f6e6bf;color:#453009}
