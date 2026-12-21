@@ -146,7 +146,10 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
       if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) { drag.current = null; return; }
       if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return;
       start.horizontal = true;
-      event.currentTarget.setPointerCapture(event.pointerId);
+      // Touch/pen already capture the pointer on the element initially touched.
+      // Transferring that capture fires a bubbling lostpointercapture and
+      // would cancel the swipe just as it starts.
+      if (event.pointerType === "mouse") event.currentTarget.setPointerCapture(event.pointerId);
     }
     start.dx = dx;
     suppressClick.current = true;
@@ -203,7 +206,7 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
         onPointerMove={movePointer}
         onPointerUp={event => endPointer(event, false)}
         onPointerCancel={event => endPointer(event, true)}
-        onLostPointerCapture={event => endPointer(event, true)}
+        onLostPointerCapture={event => { if (event.target === event.currentTarget) endPointer(event, true); }}
         onClickCapture={event => {
           if (!suppressClick.current && !busy.current) return;
           event.preventDefault();
