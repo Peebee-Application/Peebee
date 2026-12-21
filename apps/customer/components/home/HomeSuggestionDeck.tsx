@@ -8,7 +8,7 @@ import "./home-deck.css";
 
 // Match My Wallet's lift, tilt, tuck and settle. Only the tint layer
 // changes opacity; the cards themselves are always solid.
-const shuffle = { duration: 760, easing: "cubic-bezier(.4,0,.2,1)", fill: "both" as const };
+const shuffle = { duration: 960, easing: "linear", fill: "both" as const };
 const moduleLabels = { ride: "Ride", eat: "Eat", buy: "Buy", work: "Work", learn: "Learn" };
 const settle = { duration: 320, easing: "cubic-bezier(.22,1,.36,1)" };
 const wrap = (i: number, count: number) => (i + count) % count;
@@ -70,36 +70,30 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
       const after = wrap(position - to, count);
       const end = { transform: pose(after), zIndex: count - after, offset: 1 };
       const outgoing = before === 0;
-      const incoming = after === 0;
+      // Move the outgoing card around the side of the pile. Change its
+      // stacking order only when it is edge-on and clear of the advancing cards.
       const above = count + 1;
-      // Explicit transforms around the stacking-order change keep WebViews from
-      // interpolating back to the flat resting pose mid-shuffle.
-      const lifted = `translate3d(${side * 46}px,-42px,82px) rotateX(17deg) rotateY(${side * 50}deg) rotateZ(${side * 8}deg) scale(.98)`;
-      const tucked = `translate3d(${side * 28}px,-24px,-72px) rotateX(13deg) rotateY(${side * 34}deg) rotateZ(${side * 4}deg) scale(.92,1)`;
-      const revealed = `translate3d(${-side * 20}px,-16px,34px) rotateX(-10deg) rotateY(${-side * 25}deg) rotateZ(${-side * 3}deg) scale(.98)`;
+      const lift = `translate3d(${side * 26}%,-12%,76px) rotateX(12deg) rotateY(${side * 36}deg) rotateZ(${side * 5}deg) scale(.96)`;
+      const edge = `translate3d(${side * 48}%,-17%,0px) rotateX(3deg) rotateY(${side * 76}deg) rotateZ(${side * 3}deg) scale(.91)`;
+      const tuck = `translate3d(${side * 22}%,-15%,-54px) rotateX(7deg) rotateY(${side * 27}deg) rotateZ(${side * 3}deg) scale(.91)`;
+      const advance = `translate3d(${-side * 12}%,${-8 * after}px,0px) rotateY(${-side * 5}deg) scale(${1 - after * .07},1)`;
       const shuffleFrames: Keyframe[] = outgoing ? [
-        { transform: start, zIndex: above, offset: 0 },
-        { transform: lifted, zIndex: above, offset: .32 },
-        { transform: lifted, zIndex: above, offset: .51 },
-        { transform: lifted, zIndex: count - after, offset: .511 },
-        { transform: tucked, zIndex: count - after, offset: .73 },
-        end,
-      ] : incoming ? [
-        { transform: pose(before), zIndex: count - before, offset: 0 },
-        { transform: pose(before), zIndex: count - before, offset: .18 },
-        { transform: revealed, zIndex: count - before, offset: .51 },
-        { transform: revealed, zIndex: count, offset: .511 },
+        { transform: start, zIndex: above, offset: 0, easing: "ease-out" },
+        { transform: lift, zIndex: above, offset: .24, easing: "ease-in-out" },
+        { transform: edge, zIndex: above, offset: .46 },
+        { transform: edge, zIndex: 1, offset: .461, easing: "ease-in-out" },
+        { transform: tuck, zIndex: 1, offset: .72, easing: "ease-out" },
         end,
       ] : [
-        { transform: pose(before), zIndex: count - before, offset: 0 },
-        { transform: pose(before), zIndex: count - before, offset: .33 },
+        { transform: pose(before), zIndex: count - before, offset: 0, easing: "ease-in-out" },
+        { transform: advance, zIndex: count - after, offset: .46, easing: "ease-in-out" },
         end,
       ];
       animations.push(node.animate(shuffleFrames, shuffle));
       const overlay = node.querySelector(".ph-deck-tint");
       if (overlay) animations.push(overlay.animate([
         { ...tint(before), offset: 0 },
-        { ...tint(before), offset: before === 0 ? .48 : .22 },
+        { ...tint(before), offset: outgoing ? .55 : .08 },
         { ...tint(after), offset: 1 },
       ], shuffle));
     }
@@ -122,9 +116,10 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
     settling.current?.cancel();
   }, []);
 
-  function switchCard(direction: 1 | -1, advance: 1 | -1 = 1) {
+  function switchCard(direction: 1 | -1) {
     if (!active || count < 2 || busy.current) return;
-    const target = wrap(frontIndex + advance, count);
+    // Both swipe directions cycle the front to the very last position.
+    const target = wrap(frontIndex + 1, count);
     const node = nodes.current.get(active.id);
     const start = node ? getComputedStyle(node).transform : pose(0);
     settling.current?.cancel();
@@ -174,7 +169,7 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
     if (!start.horizontal || !active) return;
     if (!cancelled && Math.abs(start.dx) >= 40) {
       const direction = start.dx < 0 ? 1 : -1;
-      switchCard(direction, direction);
+      switchCard(direction);
       return;
     }
     const node = nodes.current.get(active.id);
@@ -195,7 +190,7 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
           if (event.target !== event.currentTarget || count < 2 || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
           event.preventDefault();
           const direction = event.key === "ArrowRight" ? 1 : -1;
-          switchCard(direction, direction);
+          switchCard(direction);
         }}
         onPointerDown={event => {
           suppressClick.current = false;
