@@ -10,10 +10,12 @@ import { FeaturedProductSlider } from "../../components/marketplace/FeaturedProd
 import { ProductCardTitle } from "../../components/marketplace/ProductCardTitle";
 import { ProductImage } from "../../components/ProductImage";
 import { RxSheet } from "../../components/pharmacy/RxSheet";
-import { api } from "../../lib/api";
+import { api, errorMessage } from "../../lib/api";
+import { useAuth } from "../../lib/auth-context";
 import { addToCart, useCart } from "../../lib/cart";
 import { useCartPushReveal } from "../../components/cart-push/CartPushReveal";
 import { formatDistanceKm, useCustomerLocation } from "../../lib/location";
+import { isCustomerUiPractice } from "../../lib/practice/mode";
 
 interface PharmacyStore {
   id: string;
@@ -62,6 +64,7 @@ function shortDate(ts: string) {
 }
 
 export default function PharmacyPage() {
+  const { user, ready } = useAuth();
   const { lat, lng, label: locationLabel } = useCustomerLocation();
   const { items: cartItems } = useCart();
   const cartPush = useCartPushReveal();
@@ -71,6 +74,10 @@ export default function PharmacyPage() {
   const [category, setCategory] = useState("All");
   const [query, setQuery] = useState("");
   const [prescriptions, setPrescriptions] = useState<PharmacyPrescription[]>([]);
+  const [rxReadError, setRxReadError] = useState<string | null>(null);
+  const [rxCancelError, setRxCancelError] = useState<string | null>(null);
+  const [rxRefresh, setRxRefresh] = useState(0);
+  const [cancellingRx, setCancellingRx] = useState<string | null>(null);
   const [showAllRx, setShowAllRx] = useState(false);
   const [rxOpen, setRxOpen] = useState(false);
   const [rxFor, setRxFor] = useState<Medicine | null>(null);
@@ -98,8 +105,16 @@ export default function PharmacyPage() {
   }, [lat, lng]);
 
   useEffect(() => {
-    api.getCustomerPrescriptions().then((r) => setPrescriptions(r.prescriptions)).catch(() => {});
-  }, []);
+    setPrescriptions([]);
+    setRxReadError(null);
+    setRxCancelError(null);
+    if (!isCustomerUiPractice() && (!ready || !user?.id)) return;
+    let current = true;
+    api.getCustomerPrescriptions()
+      .then((r) => { if (current) setPrescriptions(r.prescriptions); })
+      .catch((err) => { if (current) setRxReadError(errorMessage(err)); });
+    return () => { current = false; };
+  }, [ready, user?.id, rxRefresh]);
 
   const categories = useMemo(() => {
     const present = new Set(medicines.map((m) => m.category_name).filter(Boolean) as string[]);
@@ -182,11 +197,16 @@ export default function PharmacyPage() {
   }
 
   async function cancelRx(id: string) {
+    if (cancellingRx) return;
+    setCancellingRx(id);
+    setRxCancelError(null);
     try {
       await api.cancelPrescription(id);
       setPrescriptions((list) => list.map((rx) => (rx.id === id ? { ...rx, status: "cancelled" } : rx)));
-    } catch {
-      /* stays as it was */
+    } catch (err) {
+      setRxCancelError(errorMessage(err));
+    } finally {
+      setCancellingRx(null);
     }
   }
 
@@ -226,7 +246,7 @@ export default function PharmacyPage() {
       </button>
 
       {/* Your prescriptions (real, from the pharmacy service) */}
-      {prescriptions.length > 0 && (
+      {(prescriptions.length > 0 || rxReadError) && (
         <section className="space-y-2.5" aria-labelledby="rx-mine">
           <div className="flex items-baseline justify-between">
             <h2 id="rx-mine" className="text-[20px] font-extrabold tracking-tight text-ink">Your prescriptions</h2>
@@ -234,6 +254,10 @@ export default function PharmacyPage() {
               <button type="button" onClick={() => setShowAllRx((v) => !v)} className="text-xs font-bold text-ink-500">{showAllRx ? "Show less" : `All ${prescriptions.length}`}</button>
             )}
           </div>
+          {(rxReadError || rxCancelError) && <p role="alert" className="text-sm text-ink">{rxReadError || rxCancelError}</p>}
+          <button type="button" onClick={() => setRxRefresh((attempt) => attempt + 1)} className="text-sm font-semibold text-ink underline">
+            {rxReadError ? "Try again" : "Refresh prescriptions"}
+          </button>
           <ul className="space-y-2">
             {rxShown.map((rx) => {
               const s = RX_STATUS[rx.status] ?? RX_STATUS.pending_review;
@@ -249,7 +273,7 @@ export default function PharmacyPage() {
                       </span>
                       <span className="mt-0.5 flex items-center justify-between gap-2">
                         <span className="truncate text-xs text-ink-500">{rx.pharmacyName}</span>
-                        {canCancel && <button type="button" onClick={() => void cancelRx(rx.id)} className="shrink-0 text-xs font-semibold text-ink-500 underline-offset-2 hover:underline">Cancel</button>}
+                        {canCancel && <button type="button" disabled={!!cancellingRx} onClick={() => void cancelRx(rx.id)} className="shrink-0 text-xs font-semibold text-ink-500 underline-offset-2 hover:underline disabled:opacity-50">{cancellingRx === rx.id ? "Cancelling…" : "Cancel"}</button>}
                       </span>
                     </span>
                   </div>

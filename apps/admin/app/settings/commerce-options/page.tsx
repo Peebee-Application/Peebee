@@ -6,6 +6,7 @@ import { OptionSettingsPanel } from "../../../components/OptionSettingsPanel";
 import { PageHeader } from "../../../components/SettingsPageShell";
 import { useAuth } from "../../../lib/auth-context";
 import { LearningCreatorPermissions } from "../../../components/LearningCreatorPermissions";
+import { BuySpecialtyLimits } from "../../../components/BuySpecialtyLimits";
 
 const TABS = [
   { id: "storefront", label: "Web storefront" },
@@ -44,6 +45,10 @@ export default function CommerceOptionsPage() {
       </div>
       <OptionSettingsPanel module={tab} canManage={canManage} />
       {tab === "lms" && <LearningCreatorPermissions canManage={canManage} />}
+      {tab === "services" && canManage && <>
+        <BuySpecialtyLimits service="pharmacy" />
+        <BuySpecialtyLimits service="gas" />
+      </>}
     </div>
   );
 }

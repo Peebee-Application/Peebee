@@ -79,6 +79,28 @@ try {
   }
   await page.setViewportSize({ width: 390, height: 844 });
 
+  await open("/pharmacy");
+  const prescription = page.getByRole("button", { name: /^Have a prescription\?/ });
+  const rxDrawer = page.getByRole("dialog", { name: "Your doctor's slip", exact: true });
+  const rxDetails = page.getByRole("navigation", { name: "Primary navigation", exact: true })
+    .getByRole("button", { name: /^Details/ });
+  await prescription.click();
+  await rxDrawer.locator('input[type="file"]').setInputFiles({
+    name: "practice-photo.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX2QAAAAASUVORK5CYII=", "base64"),
+  });
+  await rxDrawer.getByAltText("Your prescription").waitFor();
+  assert.equal(await rxDetails.isEnabled(), true);
+  await rxDrawer.getByRole("button", { name: "Close", exact: true }).click();
+  await rxDrawer.waitFor({ state: "hidden" });
+  await prescription.click();
+  await rxDrawer.getByText("Take a photo or choose one", { exact: true }).waitFor();
+  assert.equal(await rxDrawer.getByAltText("Your prescription").count(), 0);
+  assert.equal(await rxDetails.isDisabled(), true);
+  await rxDrawer.getByRole("button", { name: "Close", exact: true }).click();
+  await assertIsolated("discarding a fictional prescription photo");
+
   // Real controls, real route and real payment drawer; only the data port differs.
   await open("/ride/boda");
   await page.getByRole("button", { name: /Practice home/ }).click();

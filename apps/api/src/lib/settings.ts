@@ -2250,7 +2250,7 @@ export async function getGasSettings(): Promise<GasSettings> {
   ]);
   return {
     enabled: enabledStr !== "0",
-    dailyLimitUgx: Math.max(0, Number(limitStr) || 60000),
+    dailyLimitUgx: limitStr === "0" ? 0 : Math.max(0, Number(limitStr) || 60000),
     voucherExpiryMinutes: Math.max(5, Number(expiryStr) || 60),
     platformDiscountPercent: Math.max(0, Math.min(100, Number(discountStr) || 0)),
     sessionHours: Math.max(1, Math.min(168, Number(sessionStr) || 12)),

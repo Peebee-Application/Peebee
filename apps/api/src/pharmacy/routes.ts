@@ -5,14 +5,14 @@ import { logActivity } from "../admin/activity.js";
 import { requirePermission } from "../admin/permissions.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { isModuleOn } from "@peebee/shared";
-import { getModuleSettings } from "../lib/modules.js";
+import { getModuleSettings, isModuleLive } from "../lib/modules.js";
 import { inPractice } from "../db/practice-context.js";
 import { getSetting } from "../lib/settings.js";
 import { db, executeBatch } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { consume } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
-import { getDeliverySettings, getPharmacySettings, getPlatformEnvironment } from "../lib/settings.js";
+import { getDeliverySettings, getPharmacySettings, getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 
 /**
@@ -54,13 +54,18 @@ pharmacyRoutes.use("*", async (c, next) => {
   if (!(await pharmacyReady())) {
     return c.json({ error: "pharmacy_upgrade_pending", message: "Pharmacy is being upgraded. Try again shortly." }, 503);
   }
-  const { enabled } = await getPharmacySettings();
+  const path = c.req.path;
+  const intake = path === "/v1/pharmacy/pharmacies" || path.endsWith("/uploads") ||
+    (c.req.method === "POST" && path.endsWith("/prescriptions"));
+  const enabled = inPractice()
+    ? isModuleOn("buy.pharmacy", "practice", (await getModuleSettings()).available)
+    : (await getSetting("pharmacy_enabled")) !== "0" && (!intake || await isModuleLive("buy.pharmacy"));
   if (!enabled) return c.json({ error: "service_disabled", message: "Pharmacy prescriptions are switched off right now." }, 503);
   await next();
 });
 
 /** The approved pharmacy stores this user may act for: active owner/manager of the merchant that owns them. */
-async function pharmaciesFor(userId: string): Promise<Row[]> {
+async function pharmaciesFor(userId: string, environment: PlatformEnvironment): Promise<Row[]> {
   const selected = selectedProviderAccount("pharmacy");
   const res = await db.execute({
     sql: `SELECT s.id, s.name, s.address, s.phone, s.merchant_id, m.role AS member_role, pa.licence_number
@@ -69,10 +74,10 @@ async function pharmaciesFor(userId: string): Promise<Row[]> {
           JOIN stores s ON s.merchant_id = m.merchant_id
           JOIN pharmacy_approvals pa ON pa.store_id = s.id AND pa.status = 'approved'
           WHERE m.user_id = ? AND m.status = 'active' AND m.role IN ('owner', 'manager')
-            AND mer.status = 'active' AND s.status = 'active'
-            ${selected ? 'AND s.id = ? AND mer.environment = ?' : ''}
+            AND mer.status = 'active' AND s.status = 'active' AND s.environment = ? AND mer.environment = s.environment
+            ${selected ? 'AND s.id = ?' : ''}
           ORDER BY s.name`,
-    args: selected ? [userId, selected, await getPlatformEnvironment()] : [userId],
+    args: selected ? [userId, environment, selected] : [userId, environment],
   });
   return res.rows as Row[];
 }
@@ -124,7 +129,7 @@ function serialize(r: Row) {
 
 pharmacyRoutes.get("/me", async (c) => {
   const user = c.get("user");
-  const stores = await pharmaciesFor(user.sub);
+  const stores = await pharmaciesFor(user.sub, await getPlatformEnvironment());
   if (stores.length === 0) {
     return c.json({ error: "not_a_pharmacist", message: "This account isn't linked to a pharmacy." }, 403);
   }
@@ -143,7 +148,9 @@ pharmacyRoutes.get("/me", async (c) => {
 pharmacyRoutes.get("/pharmacies", async (c) => {
   const environment = await getPlatformEnvironment();
   const res = await db.execute({
-    sql: `SELECT s.id, s.name, s.address, s.phone FROM stores s JOIN pharmacy_approvals pa ON pa.store_id = s.id AND pa.status = 'approved'
+    sql: `SELECT s.id, s.name, s.address, s.phone FROM stores s
+          JOIN merchants mer ON mer.id = s.merchant_id AND mer.status = 'active' AND mer.environment = s.environment
+          JOIN pharmacy_approvals pa ON pa.store_id = s.id AND pa.status = 'approved'
           WHERE s.status = 'active' AND s.environment = ? ORDER BY s.name LIMIT 100`,
     args: [environment],
   });
@@ -213,7 +220,9 @@ pharmacyRoutes.post("/prescriptions", async (c) => {
   const environment = await getPlatformEnvironment();
   const store = (
     await db.execute({
-      sql: `SELECT s.id, s.name FROM stores s JOIN pharmacy_approvals pa ON pa.store_id = s.id AND pa.status = 'approved'
+      sql: `SELECT s.id, s.name FROM stores s
+            JOIN merchants mer ON mer.id = s.merchant_id AND mer.status = 'active' AND mer.environment = s.environment
+            JOIN pharmacy_approvals pa ON pa.store_id = s.id AND pa.status = 'approved'
             WHERE s.id = ? AND s.status = 'active' AND s.environment = ?`,
       args: [d.pharmacyId, environment],
     })
@@ -239,8 +248,8 @@ pharmacyRoutes.post("/prescriptions", async (c) => {
 pharmacyRoutes.get("/prescriptions", async (c) => {
   const user = c.get("user");
   const res = await db.execute({
-    sql: "SELECT * FROM pharmacy_prescriptions WHERE customer_id = ? ORDER BY created_at DESC LIMIT 50",
-    args: [user.sub],
+    sql: "SELECT * FROM pharmacy_prescriptions WHERE customer_id = ? AND environment = ? ORDER BY created_at DESC LIMIT 50",
+    args: [user.sub, await getPlatformEnvironment()],
   });
   return c.json({ prescriptions: (res.rows as Row[]).map(serialize) });
 });
@@ -251,8 +260,8 @@ pharmacyRoutes.post("/prescriptions/:id/cancel", async (c) => {
   const id = c.req.param("id");
   const res = await db.execute({
     sql: `UPDATE pharmacy_prescriptions SET status = 'cancelled', updated_at = datetime('now')
-          WHERE id = ? AND customer_id = ? AND status IN ('pending_review', 'priced_ready')`,
-    args: [id, user.sub],
+          WHERE id = ? AND customer_id = ? AND environment = ? AND status IN ('pending_review', 'priced_ready')`,
+    args: [id, user.sub, await getPlatformEnvironment()],
   });
   if ((res.rowsAffected ?? 0) !== 1) return c.json({ error: "not_found", message: "That prescription can't be cancelled." }, 404);
   await logEvent(id, user.sub, "customer", "cancelled").catch((err) => console.error("[pharmacy] audit write failed:", err));
@@ -262,11 +271,15 @@ pharmacyRoutes.post("/prescriptions/:id/cancel", async (c) => {
 /** The slip photo: only the customer who uploaded it and the pharmacy it was sent to. */
 pharmacyRoutes.get("/prescriptions/:id/image", async (c) => {
   const user = c.get("user");
-  const row = (await db.execute({ sql: "SELECT id, customer_id, pharmacy_id, prescription_image_url FROM pharmacy_prescriptions WHERE id = ?", args: [c.req.param("id")] })).rows[0] as Row | undefined;
+  const environment = await getPlatformEnvironment();
+  const row = (await db.execute({
+    sql: "SELECT id, customer_id, pharmacy_id, prescription_image_url FROM pharmacy_prescriptions WHERE id = ? AND environment = ?",
+    args: [c.req.param("id"), environment],
+  })).rows[0] as Row | undefined;
   if (!row || !row.prescription_image_url) return c.json({ error: "not_found" }, 404);
 
   let viewer: "customer" | "pharmacist" | null = row.customer_id === user.sub ? "customer" : null;
-  if (!viewer && (await pharmaciesFor(user.sub)).some((s) => s.id === row.pharmacy_id)) viewer = "pharmacist";
+  if (!viewer && (await pharmaciesFor(user.sub, environment)).some((s) => s.id === row.pharmacy_id)) viewer = "pharmacist";
   if (!viewer) return c.json({ error: "not_found" }, 404); // same answer as a missing one
 
   const object = await getR2Bucket().get(String(row.prescription_image_url));
@@ -286,11 +299,11 @@ pharmacyRoutes.get("/prescriptions/:id/image", async (c) => {
 /** Prescriptions addressed to this user's pharmacy store(s), oldest waiting first. */
 pharmacyRoutes.get("/pharmacist/prescriptions", async (c) => {
   const user = c.get("user");
-  const stores = await pharmaciesFor(user.sub);
+  const environment = await getPlatformEnvironment();
+  const stores = await pharmaciesFor(user.sub, environment);
   if (stores.length === 0) return c.json({ error: "not_a_pharmacist", message: "This account isn't linked to a pharmacy." }, 403);
 
   const status = c.req.query("status");
-  const environment = await getPlatformEnvironment();
   const marks = stores.map(() => "?").join(", ");
   const res = await db.execute({
     sql: `SELECT * FROM pharmacy_prescriptions WHERE pharmacy_id IN (${marks}) AND environment = ? ${status ? "AND status = ?" : ""}
@@ -324,7 +337,8 @@ const ALLOWED_FROM: Record<"priced_ready" | "declined" | "dispensed", string[]> 
 
 pharmacyRoutes.patch("/pharmacist/prescriptions/:id", async (c) => {
   const user = c.get("user");
-  const stores = await pharmaciesFor(user.sub);
+  const environment = await getPlatformEnvironment();
+  const stores = await pharmaciesFor(user.sub, environment);
   if (stores.length === 0) return c.json({ error: "not_a_pharmacist", message: "This account isn't linked to a pharmacy." }, 403);
 
   const parsed = reviewSchema.safeParse(await c.req.json().catch(() => ({})));
@@ -333,7 +347,10 @@ pharmacyRoutes.patch("/pharmacist/prescriptions/:id", async (c) => {
 
   const id = c.req.param("id");
   const ids = stores.map((s) => s.id);
-  const current = (await db.execute({ sql: `SELECT * FROM pharmacy_prescriptions WHERE id = ? AND pharmacy_id IN (${ids.map(() => "?").join(", ")})`, args: [id, ...ids] })).rows[0] as Row | undefined;
+  const current = (await db.execute({
+    sql: `SELECT * FROM pharmacy_prescriptions WHERE id = ? AND environment = ? AND pharmacy_id IN (${ids.map(() => "?").join(", ")})`,
+    args: [id, environment, ...ids],
+  })).rows[0] as Row | undefined;
   if (!current) return c.json({ error: "not_found", message: "Prescription not found." }, 404);
 
   if (d.status === "priced_ready" && (!d.quotedItems || d.quotedItems.length === 0)) {
@@ -349,8 +366,8 @@ pharmacyRoutes.patch("/pharmacist/prescriptions/:id", async (c) => {
   const res = await db.execute({
     sql: `UPDATE pharmacy_prescriptions SET status = ?, pharmacist_notes = COALESCE(?, pharmacist_notes), dosage_instructions = COALESCE(?, dosage_instructions),
             quoted_items = ?, quoted_total_ugx = ?, reviewed_by = ?, reviewed_at = datetime('now'), updated_at = datetime('now')
-          WHERE id = ? AND status IN (${allowed.map(() => "?").join(", ")})`,
-    args: [d.status, d.pharmacistNotes ?? null, d.dosageInstructions ?? null, JSON.stringify(items), total, user.sub, id, ...allowed],
+          WHERE id = ? AND environment = ? AND status IN (${allowed.map(() => "?").join(", ")})`,
+    args: [d.status, d.pharmacistNotes ?? null, d.dosageInstructions ?? null, JSON.stringify(items), total, user.sub, id, environment, ...allowed],
   });
   if ((res.rowsAffected ?? 0) !== 1) {
     return c.json({ error: "invalid_transition", message: `A ${String(current.status).replace("_", " ")} prescription can't be marked ${d.status.replace("_", " ")}.` }, 409);
@@ -370,8 +387,8 @@ pharmacyRoutes.use("/admin/*", requireRole("admin"));
 pharmacyRoutes.get("/admin/pharmacies", requirePermission("merchants.view"), async (c) => {
   const res = await db.execute({
     sql: `SELECT s.id, s.name, s.address, s.merchant_id, s.status AS store_status, pa.licence_number, pa.status AS approval_status, pa.approved_at
-          FROM pharmacy_approvals pa JOIN stores s ON s.id = pa.store_id ORDER BY s.name LIMIT 200`,
-    args: [],
+          FROM pharmacy_approvals pa JOIN stores s ON s.id = pa.store_id WHERE s.environment = ? ORDER BY s.name LIMIT 200`,
+    args: [await getPlatformEnvironment()],
   });
   return c.json({ pharmacies: res.rows });
 });
@@ -379,9 +396,9 @@ pharmacyRoutes.get("/admin/pharmacies", requirePermission("merchants.view"), asy
 pharmacyRoutes.post("/admin/pharmacies/:storeId/approve", requirePermission("merchants.manage"), async (c) => {
   const user = c.get("user");
   const storeId = c.req.param("storeId") as string;
-  const parsed = z.object({ licenceNumber: z.string().min(4).max(60) }).safeParse(await c.req.json().catch(() => ({})));
+  const parsed = z.object({ licenceNumber: z.string().trim().min(4).max(60) }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", message: "Enter the pharmacy's licence number." }, 400);
-  const store = (await db.execute({ sql: "SELECT id, name FROM stores WHERE id = ?", args: [storeId] })).rows[0] as Row | undefined;
+  const store = (await db.execute({ sql: "SELECT id, name FROM stores WHERE id = ? AND environment = ?", args: [storeId, await getPlatformEnvironment()] })).rows[0] as Row | undefined;
   if (!store) return c.json({ error: "not_found", message: "Store not found." }, 404);
 
   await db.execute({
@@ -400,7 +417,11 @@ pharmacyRoutes.post("/admin/pharmacies/:storeId/approve", requirePermission("mer
 pharmacyRoutes.post("/admin/pharmacies/:storeId/revoke", requirePermission("merchants.manage"), async (c) => {
   const user = c.get("user");
   const storeId = c.req.param("storeId") as string;
-  const res = await db.execute({ sql: "UPDATE pharmacy_approvals SET status = 'revoked', updated_at = datetime('now') WHERE store_id = ? AND status = 'approved'", args: [storeId] });
+  const res = await db.execute({
+    sql: `UPDATE pharmacy_approvals SET status = 'revoked', updated_at = datetime('now')
+          WHERE store_id = (SELECT id FROM stores WHERE id = ? AND environment = ?) AND status = 'approved'`,
+    args: [storeId, await getPlatformEnvironment()],
+  });
   if ((res.rowsAffected ?? 0) !== 1) return c.json({ error: "not_found", message: "That store isn't an approved pharmacy." }, 404);
   await logActivity({
     actor: user, action: "pharmacy.revoke", summary: `Withdrew pharmacy approval for store ${storeId}`,

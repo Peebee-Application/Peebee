@@ -8,6 +8,7 @@ type Application = Awaited<ReturnType<typeof api.pharmacyReviewQueue>>["applicat
 export function PharmacyReviews() {
   const [rows, setRows] = useState<Application[]>([]);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let active = true;
@@ -18,7 +19,10 @@ export function PharmacyReviews() {
         if (active) setRows(applications);
       })
       .catch((e) => {
-        if (active && e.status !== 403 && e.status !== 503) setError(errorMessage(e));
+        if (active) setError(errorMessage(e));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
@@ -26,12 +30,17 @@ export function PharmacyReviews() {
   }, [refresh]);
   return (
     <details className="rounded-2xl border border-[var(--border-faint)] p-4">
-      <summary className="cursor-pointer font-bold">Pharmacy licences awaiting review ({rows.length})</summary>
-      <button type="button" onClick={() => setRefresh((n) => n + 1)} className="my-3 underline">
-        Refresh queue
+      <summary className="cursor-pointer font-bold">Pharmacy licences awaiting review{!loading && !error && ` (${rows.length})`}</summary>
+      <button type="button" disabled={loading} onClick={() => {
+        setLoading(true);
+        setRows([]);
+        setRefresh((n) => n + 1);
+      }} className="my-3 underline disabled:opacity-50">
+        {error ? "Try again" : "Refresh queue"}
       </button>
+      {loading && <p role="status">Loading pharmacy licences…</p>}
       {error && <p role="alert">{error}</p>}
-      {rows.map((row) => (
+      {!loading && !error && rows.map((row) => (
         <Review key={row.id} row={row} done={() => setRows((list) => list.filter((item) => item.id !== row.id))} />
       ))}
     </details>
