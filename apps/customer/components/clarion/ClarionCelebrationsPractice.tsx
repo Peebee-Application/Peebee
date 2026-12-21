@@ -2,10 +2,10 @@
 
 /* eslint-disable @next/next/no-img-element */
 import { ClarionLink as Link, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
-import { CalendarDays, Cake, Gift, Heart, MapPin, MessageCircle, Share2, Sparkles } from "lucide-react";
+import { CalendarDays, Cake, Gift, Heart, MapPin, MessageCircle, Share2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { useRegisterNavBack } from "../../lib/nav-primary-action";
+import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { openCustomerPractice } from "../../lib/practice/mode";
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { useClarionSingleView } from "./clarion-single-view";
@@ -77,6 +77,13 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
   const [share, setShare] = useState("");
   const back = () => { setPass(null); setWish(""); setComment(""); setShare(""); router.push(practiceHref()); };
   useRegisterNavBack(!!kind, back);
+  useRegisterNavPrimaryAction(kind === "birthday" ? {
+    label: "Write a birthday wish", tone: "gold", icon: Cake,
+    onClick: () => document.getElementById("practice-wish")?.focus(),
+  } : kind === "wedding" ? {
+    label: "RSVP to the wedding", tone: "gold", icon: CalendarDays,
+    onClick: () => document.getElementById("celebration-rsvp-yes")?.focus(),
+  } : null, 2);
 
   if (!kind) return <CelebrationCards query={query} />;
   const data = examples[kind];
@@ -106,25 +113,20 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
       <ul className="celebration-notes">{[...(state.wishes ?? []), ...data.wishes].map((item, i) => <li key={i}><strong>{item.name}</strong><p>{item.text}</p></li>)}</ul>
       <form className="space-y-2" onSubmit={sendWish}>
         <label htmlFor="practice-wish">Leave a Practice wish</label>
-        <textarea id="practice-wish" className="block w-full rounded-xl border border-[var(--border-faint)] p-3" value={wish} onChange={e => setWish(e.target.value)} maxLength={240} required />
-        <button className="cp-eng-pill" type="submit">Add wish</button>
+        <textarea id="practice-wish" className="clr-field celebration-textarea" value={wish} onChange={e => setWish(e.target.value)} maxLength={240} required />
+        <button className="clr-btn clr-btn--gold" type="submit">Add wish</button>
       </form>
     </section>;
   return <article className={`celebration-page celebration-page--${kind}`} aria-label={data.title}>
-    <header className="celebration-cover">
-      <img src={data.image} alt={data.alt} />
-      <div className="celebration-cover-copy">
-        <span><Sparkles size={16} aria-hidden /> {birthday ? "A birthday to remember" : "Together with family and friends"}</span>
-        <h1>{data.title}</h1>
+    <header className="clr-panel celebration-header">
+      <div className="clr-detail-cover celebration-image"><img src={data.image} alt={data.alt} /></div>
+      <div className="celebration-identity">
+        <span className="celebration-kind">{birthday ? <Cake size={16} aria-hidden /> : <Heart size={16} aria-hidden />}{birthday ? "Birthday" : "Wedding"}</span>
+        <h1 className="clr-h2">{data.title}</h1>
         <p>Hosted by {data.host}</p>
+        <p className="celebration-disclaimer"><strong>Practice</strong> Fictional celebration. No real invitations, passes, or payments.</p>
       </div>
     </header>
-    <p className="celebration-disclaimer"><strong>Practice</strong> Fictional celebration. No real invitations, passes, or payments.</p>
-    <nav className="celebration-jumps" aria-label="On this celebration page">
-      <a className="celebration-primary" href={birthday ? "#celebration-guestbook" : "#celebration-invitation"}>{birthday ? "Write a birthday wish" : "RSVP to the wedding"}</a>
-      <a href="#celebration-gifts">Send an optional gift</a>
-      <a href="#celebration-comments">Comments</a>
-    </nav>
     <div className="celebration-content">
     {birthday && guestbook}
     <section id="celebration-invitation" aria-label="Invitation" className="cp-card space-y-3 celebration-invite">
@@ -132,9 +134,9 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
       <p className="flex items-center gap-2 text-sm text-ink-500"><CalendarDays size={16} aria-hidden />{data.schedule}</p>
       <p className="flex items-center gap-2 text-sm text-ink-500"><MapPin size={16} aria-hidden />{state.rsvp === "yes" ? data.venue : "Sample venue appears after RSVP."}</p>
       <div className="flex flex-wrap gap-2">
-        <button className="cp-eng-pill" type="button" aria-pressed={state.rsvp === "yes"} onClick={() => save(prior => ({ ...prior, rsvp: "yes" }))}>I’m coming</button>
-        <button className="cp-eng-pill" type="button" aria-pressed={state.rsvp === "no"} onClick={() => { setPass(null); save(prior => ({ ...prior, rsvp: "no", admitted: false })); }}>Can’t make it</button>
-        {state.rsvp === "yes" && <button className="cp-eng-pill" type="button" aria-expanded={pass === kind} onClick={() => setPass(pass === kind ? null : kind)}>My Practice pass</button>}
+        <button id="celebration-rsvp-yes" className="clr-btn clr-btn--gold" type="button" aria-pressed={state.rsvp === "yes"} onClick={() => save(prior => ({ ...prior, rsvp: "yes" }))}>I’m coming</button>
+        <button className="clr-btn" type="button" aria-pressed={state.rsvp === "no"} onClick={() => { setPass(null); save(prior => ({ ...prior, rsvp: "no", admitted: false })); }}>Can’t make it</button>
+        {state.rsvp === "yes" && <button className="clr-btn" type="button" aria-expanded={pass === kind} onClick={() => setPass(pass === kind ? null : kind)}>My Practice pass</button>}
       </div>
       <p role="status" className="text-sm text-ink-500">{state.rsvp === "yes" ? "Your Practice RSVP is confirmed." : state.rsvp === "no" ? "Your Practice decline is saved." : "Send a Practice RSVP to see what happens next."}</p>
       {pass === kind && state.rsvp === "yes" && <div className="rounded-2xl border border-[var(--border-faint)] p-4">
@@ -146,7 +148,7 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
     <div className="cp-eng-bar celebration-engagement" role="group" aria-label="Celebration reactions and sharing">
       <button className="cp-eng-pill" type="button" aria-pressed={!!state.liked} onClick={() => save(prior => ({ ...prior, liked: !prior.liked }))}><Heart aria-hidden />{state.liked ? 9 : 8} likes</button>
       <a className="cp-eng-pill" href="#celebration-guestbook"><MessageCircle aria-hidden />Guestbook</a>
-      <button className="cp-eng-pill" type="button" onClick={() => void copyLink()}><Share2 aria-hidden />Share Practice link</button>
+      <button className="cp-eng-pill" type="button" onClick={() => void copyLink()}><Share2 aria-hidden />Share<span className="sr-only"> Practice link</span></button>
     </div>
     {share && <p role="status" className="celebration-share break-all text-sm text-ink-500">{share}</p>}
     <section className="cp-card celebration-update" aria-label="Host update"><h2 className="cp-card-title">Latest from {data.host}</h2><p>{data.update}</p></section>
@@ -165,8 +167,8 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
         setComment("");
       }}>
         <label htmlFor="practice-comment">Write a Practice comment</label>
-        <textarea id="practice-comment" className="block w-full rounded-xl border border-[var(--border-faint)] p-3" value={comment} onChange={event => setComment(event.target.value)} maxLength={240} required />
-        <button className="cp-eng-pill" type="submit">Post comment</button>
+        <textarea id="practice-comment" className="clr-field celebration-textarea" value={comment} onChange={event => setComment(event.target.value)} maxLength={240} required />
+        <button className="clr-btn" type="submit">Post comment</button>
       </form>
     </section>
     <section id="celebration-gifts" className="cp-card space-y-3 celebration-gifts" aria-label="Optional Practice giving">

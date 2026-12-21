@@ -404,7 +404,12 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
                 {!onWallet && !backAction && <span>{onHomeScreen ? homeMenu.navigation.streamLabel : t("nav_home")}</span>}
               </button>
             </div>
-            {rightMode === "action" && primaryAction ? <NavAction action={primaryAction} />
+            {rightMode === "action" && primaryAction ? primaryAction.companion && !primaryAction.confirmation ? (
+              <div role="group" aria-label="Circle financial actions" className="customer-nav-swap grid min-w-0 flex-1 grid-cols-2 gap-1.5">
+                <button type="button" className="min-h-11 min-w-0 rounded-2xl bg-gold px-1.5 text-center text-xs font-extrabold leading-tight text-ink-gold disabled:opacity-50 sm:text-sm" disabled={primaryAction.disabled || primaryAction.busy} onClick={primaryAction.onClick}>{primaryAction.label}</button>
+                <button type="button" className="min-h-11 min-w-0 rounded-2xl border border-white/20 bg-white/10 px-1.5 text-center text-xs font-extrabold leading-tight text-white disabled:opacity-50 sm:text-sm" disabled={primaryAction.companion.disabled} onClick={primaryAction.companion.onClick}>{primaryAction.companion.label}</button>
+              </div>
+            ) : <NavAction action={primaryAction} />
             : onWallet ? (
               <div className="customer-nav-menu-track customer-nav-swap" style={{ "--nav-count": WALLET_TABS.length } as CSSProperties}>
                 <ul

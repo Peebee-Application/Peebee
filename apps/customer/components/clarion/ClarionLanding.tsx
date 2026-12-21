@@ -1,8 +1,8 @@
 "use client";
 
 import { ClarionLink as Link } from "../../lib/clarion-web-surface";
-import { ArrowRight, Cake, FolderHeart, HandHeart, MapPin, Megaphone, PiggyBank, ScrollText, UsersRound } from "lucide-react";
-import type { ReactNode } from "react";
+import { ArrowRight, Cake, Check, ChevronDown, FolderHeart, HandHeart, MapPin, Megaphone, PiggyBank, ScrollText, UsersRound, X } from "lucide-react";
+import { useId, useRef, type ReactNode } from "react";
 import type { ClarionSection } from "../../lib/clarion-nav";
 import "./clarion-landing.css";
 
@@ -52,13 +52,47 @@ export function ClarionLanding({ practice, canPublish = false, onStart }: { prac
 export const CLARION_PRACTICE_AREAS = ["Entebbe", "Kigungu", "Nakiwogo", "Katabi", "Kitoro"] as const;
 export const practiceAreaMatches = (area: string, selected: string) => !selected || area.toLowerCase().split(",").some(part => part.trim() === selected.toLowerCase());
 
+function PracticeAreaPicker({ area, setArea }: { area: string; setArea: (area: string) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  return <>
+    <button ref={trigger} type="button" className="clarion-area-trigger" aria-haspopup="dialog" aria-controls={id}
+      onClick={() => {
+        const panel = dialog.current;
+        if (!panel || panel.open) return;
+        panel.showModal();
+        panel.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+      }}>
+      <span><small>Practice area</small><strong>{area || "All example areas"}</strong></span>
+      <ChevronDown size={18} aria-hidden />
+    </button>
+    <dialog id={id} ref={dialog} className="clarion-area-dialog" aria-labelledby={id + "-title"}
+      aria-describedby={id + "-hint"} onClose={() => trigger.current?.focus({ preventScroll: true })}>
+      <div className="clarion-area-heading">
+        <span className="clarion-discover-icon"><MapPin size={20} aria-hidden /></span>
+        <div><h3 id={id + "-title"}>Choose a practice area</h3><p id={id + "-hint"}>Only the sample feed changes.</p></div>
+        <button type="button" className="clarion-area-close" aria-label="Close area picker" onClick={() => dialog.current?.close()}><X size={20} aria-hidden /></button>
+      </div>
+      <ul className="clarion-area-options">
+        {["", ...CLARION_PRACTICE_AREAS].map(name => (
+          <li key={name}><button type="button" aria-pressed={name === area} onClick={() => {
+            setArea(name);
+            dialog.current?.close();
+          }}><span>{name || "All example areas"}</span>{name === area && <Check size={18} aria-hidden />}</button></li>
+        ))}
+      </ul>
+    </dialog>
+  </>;
+}
+
 export function ClarionDiscoveryHeading({ practice, area, setArea }: { practice?: boolean; area?: string; setArea?: (area: string) => void }) {
   return <section id="clarion-discover" className="clarion-discover" aria-labelledby="clarion-discover-title">
     <div><span className="clarion-discover-icon"><MapPin size={20} aria-hidden /></span>
       <div><h2 id="clarion-discover-title">{practice ? "Around your community" : "Find a way to help"}</h2>
       <p>{practice ? "Pick an example area to see local projects, campaigns and petitions." : "Browse public fundraisers and see how you can take part."}</p></div>
     </div>
-    {practice && setArea && <label>Practice area<select value={area ?? ""} onChange={event => setArea(event.target.value)}><option value="">All example areas</option>{CLARION_PRACTICE_AREAS.map(name => <option key={name}>{name}</option>)}</select></label>}
+    {practice && setArea && <PracticeAreaPicker area={area ?? ""} setArea={setArea} />}
   </section>;
 }
 
