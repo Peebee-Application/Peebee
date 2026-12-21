@@ -21,13 +21,13 @@ async function open(path) {
 }
 async function layout(selector) {
   await page.locator(".pb-skel").waitFor({ state: "hidden" });
-  await page.evaluate(() => document.fonts.ready);
   const el = page.locator(selector).first();
   await el.waitFor({ state: "visible" });
+  await page.evaluate(() => document.fonts.ready);
   return el.evaluate(node => {
     const style = getComputedStyle(node);
     const { width, x } = node.getBoundingClientRect();
-    return { text: node.textContent, font: style.fontFamily, fontSize: style.fontSize, width: Math.round(width), x: Math.round(x), radius: style.borderRadius };
+    return { text: node.textContent, font: style.fontFamily, fontSize: style.fontSize, fontWeight: style.fontWeight, width: Math.round(width), x: Math.round(x), radius: style.borderRadius };
   });
 }
 try {
