@@ -1,3 +1,4 @@
+import { PhoneClarion } from "../../../../components/clarion-web/PhoneClarion";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CausePageClient } from "../../../give/[slug]/CausePageClient";
@@ -26,7 +27,16 @@ export default async function Page({ params, searchParams }: Props) {
   if (!entry) notFound();
   if (section === "campaigns" && (slug === "new" || slug === "mine")) return <WebDetailFrame section="campaigns"><WebCampaignEditor view={slug} /></WebDetailFrame>;
   const sample = practice === "ui" ? getWebPracticeExample(entry.id, slug) : null;
-  if (sample) return <WebDetailFrame section={entry.id}>{slug === "birthday" || slug === "wedding" ? <WebCelebrationExample key={slug} kind={slug} title={sample.title} image={sample.image} /> : <WebPracticeDetail key={sample.id} sample={sample} />}</WebDetailFrame>;
+  if (sample) {
+    const occasion = slug === "birthday" || slug === "wedding";
+    const desktop = <WebDetailFrame section={entry.id}>{occasion ? <WebCelebrationExample key={slug} kind={slug} title={sample.title} image={sample.image} /> : <WebPracticeDetail key={sample.id} sample={sample} />}</WebDetailFrame>;
+    // The school-books sandbox and public Circle introduction only exist on the website.
+    return occasion || sample.listing ? <PhoneClarion desktop={desktop} initialOpen={slug} /> : desktop;
+  }
   if ((practice === "ui" && !/^practice-cause-[0-9a-f-]{36}$/.test(slug)) || (entry.id !== "projects" && entry.id !== "campaigns")) notFound();
-  return <WebDetailFrame section={entry.id}><CausePageClient slug={slug} initialKind={entry.id === "projects" ? "project" : "campaign"} webPath={"/clarion-web/" + entry.id + "/" + encodeURIComponent(slug)} /></WebDetailFrame>;
+  const publicPath = "/clarion-web/" + entry.id + "/" + encodeURIComponent(slug);
+  const kind = entry.id === "projects" ? "project" : "campaign";
+  return <PhoneClarion desktop={<WebDetailFrame section={entry.id}><CausePageClient slug={slug} initialKind={kind} webPath={publicPath} /></WebDetailFrame>}>
+    <CausePageClient slug={slug} initialKind={kind} webPath={publicPath} useAppPresentation />
+  </PhoneClarion>;
 }

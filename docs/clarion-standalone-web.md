@@ -12,3 +12,7 @@ The header's **Create** action opens one chooser for campaigns, projects, celebr
 ## Installed app boundary
 
 The shared Android and iOS packaging step excludes the standalone `/clarion-web` routes from its local static export. The installed app still uses `/clarion` and `/give` for its own screens. Links to the standalone site are browser links; do not navigate to them with a relative URL inside the installed app. This keeps server-rendered sharing metadata and signed-out public detail pages on the web.
+
+## Phone presentation
+
+On phones, Clarion discovery, section lists, and supported entity pages use the actual Customer Clarion screens and styles rather than a scaled-down desktop design. Shared screens route back into the standalone website. Campaign and project public details keep their standalone URL and social metadata while using the app’s existing detail components. The desktop sidebar is on interior pages only. The all-types Create chooser and demonstration-only pages (the school-books walkthrough and private Circle introduction) are web-specific.

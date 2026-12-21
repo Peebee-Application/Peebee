@@ -1,3 +1,4 @@
+import { PhoneClarion } from "../../../components/clarion-web/PhoneClarion";
 import { notFound } from "next/navigation";
 import { ClarionWeb } from "../../../components/clarion-web/ClarionWeb";
 import { sections } from "../../../components/clarion-web/sections";
@@ -10,5 +11,5 @@ export default async function Page({ params }: { params: Promise<{ section: stri
   const { section } = await params;
   const item = sections.find(item => item.id === section);
   if (!item) notFound();
-  return <ClarionWeb key={item.id} section={item.id} />;
+  return <PhoneClarion desktop={<ClarionWeb key={item.id} section={item.id} />} />;
 }

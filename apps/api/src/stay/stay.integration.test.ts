@@ -296,12 +296,21 @@ test("catalogue stays off until enabled, staff publish, addresses stay private, 
 
     await setSetting("platform_environment", "live");
     await setSetting("spaces_config", JSON.stringify({ ...spacesDefaults, enabled: true }));
+    const adminListing = "/admin/listings/" + draft.id;
+    assert.equal((await call(adminListing, "PATCH", admin, { status: "draft" })).status, 200);
+    const unverified = await call(adminListing, "PATCH", admin, { status: "published" });
+    assert.equal(unverified.status, 409, "Admin cannot report a successful publish for a hidden, unverified Stay");
+    assert.equal((await unverified.json()).error, "stay_verification_required");
+    assert.equal((await client.execute({ sql: "SELECT status FROM stay_listings WHERE id = ?", args: [draft.id] })).rows[0].status, "draft");
+    assert.deepEqual(await (await call("/listings")).json(), { listings: [] });
     await client.execute("INSERT OR IGNORE INTO personal_wallets(user_id) VALUES ('other'),('host')");
     await client.execute("UPDATE users SET wallet_balance=100000 WHERE id='other'");
     await client.execute({
       sql: "INSERT INTO spaces(id,owner_id,environment,cluster,status,public_json,private_json,expires) VALUES (?,'host','live','stay','verified_active','{}',?,unixepoch()+86400)",
       args: [draft.id, JSON.stringify({ access_notes: "Private gate", plot_unit: "Unit A" })],
     });
+    assert.equal((await call(adminListing, "PATCH", admin, { status: "published" })).status, 200);
+    assert.equal((await (await call("/listings")).json()).listings[0].id, draft.id);
     const live = await call("/listings/" + draft.id + "/checkout", "POST", other, {
       ...input,
       requestKey: crypto.randomUUID(),

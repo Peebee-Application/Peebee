@@ -73,6 +73,8 @@ import { CartDrawer } from "./CartDrawer";
 import { useCart } from "../lib/cart";
 import { filterByModule, useModules } from "../lib/modules";
 import { SPOTLIGHT_FILTERS, setSpotlightFilter, useSpotlightFilter, type SpotlightFilter } from "../lib/spotlight-filter";
+import { webClarionHref } from "../lib/clarion-web-surface";
+import { isCustomerUiPractice } from "../lib/practice/mode";
 import { clarionSectionForPath } from "../lib/clarion-nav";
 import { SPACE_PAGES, selectedMenuScroll } from "../lib/nav-layout";
 import { useOrderNavContext } from "../lib/order-nav-context";
@@ -218,8 +220,9 @@ function itemForPath(pathname: string): string | null {
 
 const ACTIVE_ORDER_POLL_MS = 10000;
 
-export function BottomNav({ overlay = false }: { overlay?: boolean }) {
-  const pathname = usePathname();
+export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: boolean; clarionWeb?: boolean }) {
+  const actualPath = usePathname();
+  const pathname = clarionWeb ? actualPath.replace(/^\/clarion-web/, "/clarion") : actualPath;
   const router = useRouter();
   const { user } = useAuth();
   const navRef = useRef<HTMLElement>(null);
@@ -237,7 +240,10 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
   const taxipress = useTaxipress();
   const hireAvailability = useHireAvailability();
   const { totalQuantity: cartCount, total: cartTotal } = useCart();
-  const primaryAction = useNavPrimaryAction();
+  const registeredAction = useNavPrimaryAction();
+  const primaryAction = clarionWeb && pathname === "/clarion" && !registeredAction?.confirmation
+    ? { tone: "gold" as const, label: "Create", icon: Plus, onClick: () => router.push(webClarionHref("/clarion/create", isCustomerUiPractice())) }
+    : registeredAction;
   // A cart/checkout or a flow step is open: Home becomes a one-step Back.
   const navBack = useNavBack();
   const [cartOpen, setCartOpen] = useState(false);
@@ -264,9 +270,9 @@ export function BottomNav({ overlay = false }: { overlay?: boolean }) {
   // inside a module returns to that module's home; a module home returns to
   // the module visited before it, or to Home.
   const orderGroup = resolvedOrder?.group ?? null;
-  const backAction = navBack ?? (menuGroup !== "original" && menuGroup !== "spotlight" || rightMode !== "links" || onWallet
+  const backAction = navBack ?? (clarionWeb ? () => router.push(webClarionHref("/clarion", isCustomerUiPractice())) : (menuGroup !== "original" && menuGroup !== "spotlight" || rightMode !== "links" || onWallet
     ? () => goUpFromModule(router, pathname, orderGroup)
-    : null);
+    : null));
   const backLongPress = useLongPress(() => { resetInAppNavigation("/"); writeModuleTrail([]); router.push("/"); });
   const onHomeScreen = pathname === "/" && menuGroup === "original";
 

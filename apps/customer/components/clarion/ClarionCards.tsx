@@ -1,8 +1,8 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { ClarionLink as Link } from "../../lib/clarion-web-surface";
 import { CalendarClock, ChevronRight, LockKeyhole, MapPin, PenLine, UsersRound } from "lucide-react";
-import Link from "next/link";
 import type { ReactNode } from "react";
 
 /** Shared shape for every Clarion card, from Practice listings or live data. */

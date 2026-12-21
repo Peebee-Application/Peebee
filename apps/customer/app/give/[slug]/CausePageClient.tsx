@@ -63,7 +63,7 @@ function initialOf(name: string): string {
   return clean ? clean.slice(0, 1).toUpperCase() : "A";
 }
 
-export function CausePageClient({ slug, initialKind, webPath }: { slug: string; initialKind?: string; webPath?: string }) {
+export function CausePageClient({ slug, initialKind, webPath, useAppPresentation = false }: { slug: string; initialKind?: string; webPath?: string; useAppPresentation?: boolean }) {
   const { user } = useAuth();
   const router = useRouter();
   const isProject = initialKind === "project";
@@ -442,10 +442,11 @@ export function CausePageClient({ slug, initialKind, webPath }: { slug: string; 
       })()
     : null;
 
-  const Wrap = webPath ? WebCauseWrap : PublicFrame;
+  const useWebPresentation = webPath && !useAppPresentation;
+  const Wrap = useWebPresentation ? WebCauseWrap : PublicFrame;
   return (
     <Wrap returnTo={publicPath} wide>
-      {webPath ? (
+      {useWebPresentation ? (
         <WebDetailStory title={cause.title} label={isProject ? "Community project" : "Campaign"} image={cause.coverUrl ?? "/clarion/school-kits.webp"}
           action={<>
             <span className="cw-kicker">{statusLabel}</span><h2>{isProject ? "Support this project" : "Support this campaign"}</h2>
@@ -512,7 +513,7 @@ export function CausePageClient({ slug, initialKind, webPath }: { slug: string; 
             updatesSource={{ mode: "live", entityType: "cause", id: cause.id }}
             updatesCount={totalUpdates}
             shareInfo={{
-              url: `/give/${cause.slug}?kind=project`,
+              url: webPath ?? `/give/${cause.slug}?kind=project`,
               title: cause.title,
               text: `${cause.title}. ${ugx(cause.raisedUgx)} raised of ${ugx(cause.goalUgx)}.`,
             }}
@@ -994,7 +995,7 @@ export function CausePageClient({ slug, initialKind, webPath }: { slug: string; 
       )}
 
       </>}
-      {webPath && <>
+      {useWebPresentation && <>
         <ClarionUpdatesSheet open={updatesSheet.open} onClose={updatesSheet.hide} title={cause.title} source={{ mode: "live", entityType: "cause", id: cause.id }} />
         <ClarionCommentsDrawer open={commentsOpen} onClose={() => setCommentsOpen(false)} title={cause.title} kind="campaign" state={engagement} onAction={accepting ? () => (needsSignIn ? signIn() : setGiveOpen(true)) : undefined} onSignIn={signIn} />
       </>}

@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { ChevronLeft, Compass, FolderHeart, Megaphone, Cake, Plus, ShieldCheck } from "lucide-react";
+import { ChevronLeft, Compass, FolderHeart, Megaphone, Cake, Plus, ShieldCheck, ScrollText, UsersRound, PiggyBank } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { type WebSection, sections } from "./sections";
@@ -17,7 +17,11 @@ export function WebDetailFrame({ section, children, createHub = false }: { secti
       <nav className="cw-topnav" aria-label="Featured sections"><Link href={"/clarion-web" + suffix}>Discover</Link><Link href={"/clarion-web/projects" + suffix}>Projects</Link><Link href={"/clarion-web/campaigns" + suffix}>Campaigns</Link><Link href={"/clarion-web/celebrations" + suffix}>Celebrations</Link></nav>
       <Link className="cw-button cw-top-create" href={"/clarion-web/create" + suffix}><Plus size={18} aria-hidden /> Create</Link>
     </div></header>
-    <div className="cw-frame cw-frame--home"><main className="cw-main cw-detail-main" id="clarion-web-detail">
+    <div className="cw-frame">
+      <aside className="cw-sidebar"><nav aria-label="Clarion sections">
+        <Link href={"/clarion-web" + suffix}><Compass size={20} aria-hidden />Discover</Link>
+        {sections.map(({ id, title }) => { const Icon = {projects: FolderHeart, campaigns: Megaphone, celebrations: Cake, petitions: ScrollText, groups: UsersRound, circles: PiggyBank}[id]; return <Link key={id} href={"/clarion-web/" + id + suffix} aria-current={!createHub && section === id ? "page" : undefined}><Icon size={20} aria-hidden />{title}</Link>; })}
+      </nav></aside><main className="cw-main cw-detail-main" id="clarion-web-detail">
       <Link className="cw-back" href={(createHub ? "/clarion-web" : "/clarion-web/" + section) + suffix}><ChevronLeft size={18} aria-hidden />{createHub ? "Discover Clarion" : title}</Link>
       {practice && <p className="cw-practice"><ShieldCheck size={17} aria-hidden /><strong>Practice mode.</strong> Fictional examples. Nothing is sent.</p>}
       {children}

@@ -1,9 +1,9 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { ClarionLink as Link, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
 import { ArrowUpDown, Bell, CalendarClock, Check, ChevronDown, Clock, HandHeart, Heart, MapPin, MessageCircle, Plus, Send, ShieldCheck, Sparkles, Users, UsersRound } from "lucide-react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { CLARION_SECTIONS, type ClarionSection } from "../../lib/clarion-nav";
 import { initialGroups, ME, type DsLaGroup } from "../../lib/dsla-practice";
@@ -16,6 +16,8 @@ import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { useClarionSingleView } from "./clarion-single-view";
 import { circleCardProps, DsLaPractice } from "./DsLaPractice";
 import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, withPracticeListingResponses, type DemoAction, type DemoListing } from "./clarion-practice-data";
+import { ClarionLanding, ClarionDiscoveryHeading, practiceAreaMatches } from "./ClarionLanding";
+import { ClarionPracticeCelebrationsEntry } from "./ClarionCelebrationsPractice";
 import { ClarionMilestonesSetup } from "./ClarionMilestonesSetup";
 import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "./ClarionUpdates";
 import { ClarionProjectDetail, type ProjectDetailModel } from "./ClarionProjectDetail";
@@ -46,14 +48,16 @@ export function ListingCard({ listing, onOpen, signed }: { listing: DemoListing;
   }
 }
 
-export function ClarionPractice({ section, onHome, query }: { section: ClarionSection; onHome: boolean; query: string }) {
+export function ClarionPractice({ section, onHome, query, projectFilter, initialOpen }: { section: ClarionSection; onHome: boolean; query: string; projectFilter: string; initialOpen?: string }) {
   const router = useRouter();
   const [responses, setResponses] = useState<Responses>({});
   const [published, setPublished] = useState<DemoListing[]>([]);
   const [groups, setGroups] = useState<DsLaGroup[]>(initialGroups);
   const [pending, setPending] = useState<Pending>(null);
   // An item attached to a stream links here with ?open=<id>, straight to its detail.
-  const openParam = useSearchParams().get("open");
+  const params = useSearchParams();
+  const openParam = initialOpen ?? params.get("open");
+  const startParam = params.get("start") === "1" && !onHome && section === "projects";
   const [seenOpen, setSeenOpen] = useState<string | null>(null);
   if (openParam !== seenOpen) {
     setSeenOpen(openParam);
@@ -82,11 +86,11 @@ export function ClarionPractice({ section, onHome, query }: { section: ClarionSe
   return (
     <>
       {onHome ? (
-        <ClarionPracticeHome {...{ query, responses, published, groups }} open={(s, id) => go({ section: s, open: id })} />
+        <ClarionPracticeHome {...{ responses, published, groups }} open={(s, id) => go({ section: s, open: id })} start={section => go({ section, create: true })} />
       ) : section === "dsla" ? (
         <DsLaPractice key={`dsla-${take?.open ?? ""}-${take?.create ? 1 : 0}`} groups={groups} setGroups={setGroups} query={query} initialId={take?.open} initialCreating={take?.create} />
       ) : (
-        <PracticeSection key={`${section}-${take?.open ?? ""}-${take?.create ? 1 : 0}`} {...{ section, responses, setResponses, published, setPublished, query }} initialOpen={take?.open} initialCreating={take?.create} />
+        <PracticeSection key={`${section}-${take?.open ?? ""}-${take?.create || startParam ? 1 : 0}`} {...{ section, responses, setResponses, published, setPublished, query, projectFilter }} initialOpen={take?.open} initialCreating={take?.create || startParam} />
       )}
       <BottomDrawer isOpen={startSheet} onClose={() => setStartSheet(false)} title="Start something new">
         <div className="clr-start-grid">
@@ -107,39 +111,43 @@ function SectionHeading({ id, children }: { id: ClarionSection; children: ReactN
   return <div className="clr-sec"><h2><Icon aria-hidden />{children}</h2><Link href={href}>See all <span aria-hidden>›</span></Link></div>;
 }
 
-function ClarionPracticeHome({ query, responses, published, groups, open }: { query: string; responses: Responses; published: DemoListing[]; groups: DsLaGroup[]; open: (section: ClarionSection, id: string) => void }) {
-  const listings = [...published, ...DEMO_LISTINGS].filter(item => matches(query, item.title, item.area, item.tag));
-  const circles = groups.filter(g => g.members.includes(ME) && matches(query, g.name));
+function ClarionPracticeHome({ responses, published, groups, open, start }: { responses: Responses; published: DemoListing[]; groups: DsLaGroup[]; open: (section: ClarionSection, id: string) => void; start: (section: ClarionSection) => void }) {
+  const [area, setArea] = useState("");
+  const listings = [...published, ...DEMO_LISTINGS].filter(item => practiceAreaMatches(item.area, area));
+  const circles = groups.filter(g => g.members.includes(ME));
+  // Private Circles and sample celebrations are not part of public local rankings.
+  const sections = ["projects", "campaigns", "petitions", "groups"] as const;
   return (
     <div className="clr-home">
-      {CLARION_SECTIONS.map(({ id, label }) => {
-        if (id === "dsla") return circles.length ? (
-          <section key={id} aria-label={label}>
-            <SectionHeading id={id}>{label}</SectionHeading>
-            <div className="clr-rail clr-rail--wide">{circles.map(g => <CircleCard key={g.id} {...circleCardProps(g)} onOpen={() => open("dsla", g.id)} />)}</div>
-          </section>
-        ) : null;
+      <ClarionLanding practice onStart={start} />
+      <ClarionDiscoveryHeading practice area={area} setArea={setArea} />
+      {sections.map(id => {
+        const label = CLARION_SECTIONS.find(section => section.id === id)!.label;
         const items = listings.filter(item => item.section === id);
         if (!items.length) return null;
-        return (
-          <section key={id} aria-label={label}>
-            <SectionHeading id={id}>{label}</SectionHeading>
-            <div className={`clr-rail ${id === "petitions" ? "clr-rail--wide" : ""}`}>{items.map(item => <ListingCard key={item.id} listing={withPracticeListingResponses(item, responses[item.id])} signed={!!responses[item.id]?.sign} onOpen={() => open(id, item.id)} />)}</div>
-          </section>
-        );
+        return <section key={id} aria-label={label}>
+          <SectionHeading id={id}>{label}{area ? ` in ${area}` : ""}</SectionHeading>
+          <div className={`clr-rail ${id === "petitions" ? "clr-rail--wide" : ""}`}>{items.map(item => <ListingCard key={item.id} listing={withPracticeListingResponses(item, responses[item.id])} signed={!!responses[item.id]?.sign} onOpen={() => open(id, item.id)} />)}</div>
+        </section>;
       })}
-      {!listings.length && !circles.length && <p className="clr-empty">No matches</p>}
+      {!listings.length && <p role="status" className="clr-empty">No sample listings in this area. Try another area.</p>}
+      <ClarionPracticeCelebrationsEntry />
+      {!!circles.length && <section aria-label="Your private Practice Circles">
+        <SectionHeading id="dsla">Your private Practice Circles</SectionHeading>
+        <div className="clr-rail clr-rail--wide">{circles.map(g => <CircleCard key={g.id} {...circleCardProps(g)} onOpen={() => open("dsla", g.id)} />)}</div>
+      </section>}
     </div>
   );
 }
 
-function PracticeSection({ section, responses, setResponses, published, setPublished, query, initialOpen, initialCreating }: {
+function PracticeSection({ section, responses, setResponses, published, setPublished, query, projectFilter, initialOpen, initialCreating }: {
   section: Exclude<ClarionSection, "dsla">;
   responses: Responses;
   setResponses: Dispatch<SetStateAction<Responses>>;
   published: DemoListing[];
   setPublished: Dispatch<SetStateAction<DemoListing[]>>;
   query: string;
+  projectFilter: string;
   initialOpen?: string;
   initialCreating?: boolean;
 }) {
@@ -260,17 +268,58 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
         />
       );
     }
+    if (opened.section === "groups") {
+      return <PracticeGroupView listing={withResp} joined={!!(responses[opened.id]?.join || responses[opened.id]?.paid)}
+        feedback={feedback} onJoin={main ? () => run(main) : undefined} />;
+    }
     return <ListingDetail listing={withResp} action={action} amount={amount} setAmount={setAmount} feedback={feedback}
       secondary={pendingActions.filter(kind => kind !== main)} run={run} onAction={main ? () => run(main) : undefined} />;
   }
 
-  const listings = all.filter(listing => listing.section === section && matches(query, listing.title, listing.area, listing.tag));
+  const listings = all.filter(listing => listing.section === section && matches(query, listing.title, listing.area, listing.tag, listing.summary)
+    && (section !== "projects" || projectFilter === "all" || (projectFilter === "give" && listing.actions.includes("give")) || (projectFilter === "volunteer" && listing.actions.includes("volunteer"))));
   return (
     <ul className="clr-list" aria-label={CLARION_SECTIONS.find(item => item.id === section)!.label}>
       {listings.map(listing => <li key={listing.id}><ListingCard listing={withPracticeListingResponses(listing, responses[listing.id])} signed={!!responses[listing.id]?.sign} onOpen={() => open(listing)} /></li>)}
       {!listings.length && <li className="clr-empty">No matches</li>}
     </ul>
   );
+}
+
+function PracticeGroupView({ listing, joined, feedback, onJoin }: {
+  listing: DemoListing; joined: boolean; feedback: string; onJoin?: () => void;
+}) {
+  const sheet = useUpdatesSheet();
+  const source = {
+    mode: "practice" as const, key: listing.id,
+    seed: () => practiceUpdatesFor({ id: listing.id, kind: "groups", title: listing.title, tag: listing.tag, update: listing.update, image: listing.image, updateImage: listing.updateImage, supporters: listing.supporters }),
+  };
+  return <article className="clr-group-page" aria-labelledby="group-title">
+    <div className="clr-group-cover"><img src={listing.image} alt="" /></div>
+    <div className="clr-group-summary home-card">
+      <div className="clr-group-icon"><UsersRound size={26} aria-hidden /></div>
+      <div><p className="clr-meta">Community group · Practice</p><h2 id="group-title">{listing.title}</h2>
+        <p className="clr-meta"><MapPin aria-hidden />{listing.area} · Hosted by {listing.organizer}</p></div>
+      <div className="clr-group-members"><AvatarStack people={listing.people} count={listing.supporters} /><span><b>{listing.supporters}</b> example members</span></div>
+      <p>{listing.summary}</p>
+    </div>
+    <div className="clr-group-content">
+      <section className="cp-card space-y-3" aria-label="Group activity">
+        <h3 className="cp-card-title">From the group</h3>
+        <LatestUpdateCard image={listing.updateImage} text={listing.update} onOpen={sheet.show} />
+        <ClarionEngagementBar type="group" id={listing.id} kind="group" title={listing.title}
+          share={{ url: `/clarion/groups?practice=ui&open=${encodeURIComponent(listing.id)}`, title: listing.title, text: "Try this fictional group in Clarion Practice." }} />
+      </section>
+      <section className="cp-card space-y-3" aria-label="Membership">
+        <h3 className="cp-card-title">Membership</h3>
+        <p>{listing.fee ? `${money(listing.fee)} a month · Practice dues` : "Free to join in Practice"}</p>
+        <p className="clr-meta">No real membership, payment, or notification is created.</p>
+        {onJoin && !joined && <button className="cp-eng-pill" type="button" onClick={onJoin}>Join group</button>}
+        {(feedback || joined) && <p role="status" className="clr-feedback">{feedback || "Practice membership active."}</p>}
+      </section>
+    </div>
+    <ClarionUpdatesSheet open={sheet.open} onClose={sheet.hide} title={listing.title} source={source} />
+  </article>;
 }
 
 function ListingDetail({ listing, action, amount, setAmount, feedback, secondary, run, onAction }: {
@@ -559,7 +608,7 @@ function PracticeCampaignView({
               </div>
               <div className="cp-progress">
                 <div className="cp-money-head">
-                  <div className="flex flex-wrap items-baseline gap-2">
+                  <div className="cp-money-copy">
                     <span className="cp-raised">{money(raised)}</span>
                     <span className="cp-goal">raised of {money(goal)}</span>
                   </div>
@@ -574,22 +623,23 @@ function PracticeCampaignView({
               </div>
             </div>
 
-            <div className="cp-trust">
-              <button type="button" className="cp-trust-trigger" aria-expanded={trustOpen} onClick={() => setTrustOpen((v) => !v)}>
-                <span className="cp-trust-left">
-                  <span className="cp-trust-icon" aria-hidden><ShieldCheck size={17} /></span>
+            <div className="cp-trust cp-trust--campaign">
+              <button type="button" className="cp-trust-trigger" aria-expanded={trustOpen} aria-controls="cp-practice-verification" onClick={() => setTrustOpen((v) => !v)}>
+                <span className="cp-trust-left cp-trust-label-pill">
+                  <span className="cp-trust-icon" aria-hidden><ShieldCheck size={14} /></span>
                   <span>Verified &amp; Protected</span>
                 </span>
                 <ChevronDown className="cp-trust-chev" data-open={trustOpen ? "true" : undefined} aria-hidden />
               </button>
-              <div className="cp-trust-panel" data-open={trustOpen ? "true" : undefined}>
+              <div id="cp-practice-verification" className="cp-trust-panel" hidden={!trustOpen} data-open={trustOpen ? "true" : undefined}>
                 <div className="cp-trust-inner">
                   <div className="cp-trust-rows">
+                    <p className="cp-trust-note">Example verification and payout details. No real money moves in Practice.</p>
                     <div className="cp-trust-row">
                       <span className="cp-trust-label">Organizer</span>
                       <div className="cp-trust-val">
                         <span>{listing.organizer}</span>
-                        <span className="cp-vbadge cp-vbadge--ok"><Check size={11} aria-hidden />NIN Verified</span>
+                        <span className="cp-vbadge cp-vbadge--ok"><Check size={11} aria-hidden />Sample ID check</span>
                       </div>
                     </div>
                     <div className="cp-trust-row">
@@ -606,7 +656,7 @@ function PracticeCampaignView({
             </div>
           </section>
 
-          <div className="cp-eng-bar" role="group" aria-label="Updates, likes and comments">
+          <div className="cp-eng-bar cp-eng-bar--campaign" role="group" aria-label="Updates, likes and comments">
             <button type="button" className="cp-eng-pill" onClick={updatesSheet.show}>
               <Bell aria-hidden /><span>Updates</span><span className="cp-eng-pill__badge">2</span>
             </button>

@@ -1,0 +1,7 @@
+.clr-circle-actions{position:fixed;left:50%;transform:translateX(-50%);width:min(94vw,540px);bottom:calc(74px + env(safe-area-inset-bottom));z-index:10;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:9px;background:rgb(var(--surface-card));border:1px solid var(--border-faint);border-radius:22px;box-shadow:var(--shadow-card)}
+.clr-circle-actions button,.clr-circle-stage button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px}
+.clr-circle-actions button:disabled{opacity:.5}
+.clr-circle-stage{display:grid;gap:10px;padding:18px;border-radius:20px;background:rgb(var(--surface-muted))}
+.clr-circle-stage>strong{font-size:1.15rem}
+
+.clr-circle-meeting{margin-bottom:76px}

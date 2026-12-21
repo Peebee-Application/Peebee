@@ -83,3 +83,20 @@ html[data-theme=dark] .cw-card--wedding{background:#e9d8ad;color:#261b0a}
 @media(max-width:760px){.cw-create-choices{grid-template-columns:1fr}.cw-create-choices>a{min-height:99px}.cw-top-actions{gap:8px}.cw-top a.cw-top-create{min-height:40px;padding:8px 10px;font-size:14px}.cw-top a.cw-top-create svg{width:15px}.cw-top .cw-mode{font-size:13px}}
 .cw-create-choices>a{min-width:0}.cw-create-choices>a>div{min-width:0}.cw-create-choices h2,.cw-create-choices p{overflow-wrap:anywhere}
 @media(max-width:760px){.cw-create-choices{grid-template-columns:minmax(0,1fr)}.cw-create-choices>a{display:grid;grid-template-columns:42px minmax(0,1fr);padding-right:34px;gap:7px 10px}.cw-create-icon{width:42px;height:42px;grid-row:span 2}.cw-create-tag{grid-column:2;justify-self:start}}
+
+
+/* The desktop site has its own rhythm; phone discovery uses the real app shell. */
+@media (min-width: 768px) {
+  .cw-frame { grid-template-columns: minmax(192px, 220px) minmax(0, 1fr); }
+  .cw-frame--home { max-width: 1440px; }
+  .cw-hero { min-height: clamp(360px, 35vw, 532px); }
+  .cw-hero-copy { max-width: min(64%, 760px); }
+  .cw-hero-copy h2 { font-size: clamp(56px, 6.1vw, 94px); }
+  .cw-shortcuts a { border: 1px solid var(--cw-border); background: var(--cw-panel); }
+  .cw-sidebar nav { padding: 8px; border: 1px solid var(--cw-border); border-radius: 22px; background: var(--cw-panel); }
+  .cw-sidebar nav a { border-radius: 14px; }
+  .cw-section { margin-block: 34px; }
+}
+
+.cw-desktop-render { display: contents; }
+@media (max-width: 767px) { .cw-desktop-render { display: none; } }
