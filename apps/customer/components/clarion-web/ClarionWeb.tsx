@@ -122,10 +122,10 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
       <nav className="cw-topnav" aria-label="Featured sections"><Link href={web("home", inPractice)}>Discover</Link><Link href={web("projects", inPractice)}>Projects</Link><Link href={web("campaigns", inPractice)}>Campaigns</Link></nav>
       <div className="cw-top-actions"><a className="cw-mode" href={modeLink} data-practice-exit={inPractice ? "true" : undefined}>{inPractice ? "Exit Practice" : "Try Practice"}</a>{start && <Link className="cw-button cw-top-create" href={newCampaign}><Plus size={18} aria-hidden /> Start a campaign</Link>}</div>
     </div></header>
-    <div className="cw-frame">
-      <aside className="cw-sidebar"><nav aria-label="Clarion sections">{nav.map(({ id, icon: Icon, title }) => <Link key={id} href={web(id, inPractice)} aria-current={section === id ? "page" : undefined}><Icon size={20} aria-hidden />{title}</Link>)}</nav>
+    <div className={section === "home" ? "cw-frame cw-frame--home" : "cw-frame"}>
+      {section !== "home" && <aside className="cw-sidebar"><nav aria-label="Clarion sections">{nav.map(({ id, icon: Icon, title }) => <Link key={id} href={web(id, inPractice)} aria-current={section === id ? "page" : undefined}><Icon size={20} aria-hidden />{title}</Link>)}</nav>
         <div className="cw-sidenote"><ShieldCheck size={23} aria-hidden /><strong>Help with confidence</strong><p>See what’s public, what’s private, and what happens after you contribute.</p></div>
-      </aside>
+      </aside>}
       <main id="clarion-main" className="cw-main">
         <h1 className="page-title">{currentTitle}</h1>
         {inPractice && <p className="cw-practice"><ShieldCheck size={17} aria-hidden /> <strong>Practice mode.</strong> Fictional examples. No real payments, signatures or invitations.</p>}
