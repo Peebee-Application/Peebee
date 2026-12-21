@@ -400,7 +400,7 @@ try {
   await page.getByText(/Cycle 1: Open/).waitFor();
   await imagesLoaded("new circle");
   await navBack().click();
-  await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
+  await page.getByRole("button", { name: "Katabi Neighbours Circle", exact: true }).click();
   const command = (name) => name === "Member view" ? page.getByRole("group", { name: "View as" }).getByRole("button", { name, exact: true }) : page.getByRole("button", { name, exact: true });
   const circle = page.getByRole("region", { name: "Private circle" });
   assert.equal(await circle.getByRole("button", { name: "Share", exact: true }).count(), 0);
@@ -461,7 +461,7 @@ try {
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Projects");
   await selectClarion("Circles");
-  await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
+  await page.getByRole("button", { name: "Katabi Neighbours Circle", exact: true }).click();
   const closedCycle = circle.locator("details").filter({ hasText: "Cycle 1 shared out: UGX 142,000" });
   await closedCycle.locator("summary").click();
   assert.match(await closedCycle.getByRole("listitem").filter({ hasText: "Amina · 6 shares" }).innerText(), /UGX 60,857/);
@@ -526,7 +526,7 @@ try {
   await boreholeProject.getByText("UGX 2,450,000", { exact: true }).waitFor();
   await assertIsolated("Clarion reload");
   await open("/clarion/circles");
-  await page.getByRole("button", { name: /Katabi Neighbours Circle/ }).click();
+  await page.getByRole("button", { name: "Katabi Neighbours Circle", exact: true }).click();
   await page.getByText(/5 members · Invite only · Cycle 1: Open/).waitFor();
   assert.equal(await page.getByText("Cycle 1 shared out: UGX 142,000").count(), 0);
   await assertIsolated("DSLA reload");
