@@ -2,12 +2,14 @@ import { Form, Share, type Party, type Run } from "./shared";
 export default function Host({
   id,
   party: p,
+  organizers,
   staff,
   run,
   scan,
 }: {
   id: string;
   party?: Party;
+  organizers: string[];
   staff: string[];
   run: Run;
   scan: () => void;
@@ -57,6 +59,26 @@ export default function Host({
             </label>
           </Form>
           <Share id={id} party />
+          <Form
+            reset
+            label="Add invitation organizer"
+            save={(f) =>
+              run("organizer", { account: f.get("account"), allow: true })
+            }
+          >
+            <label>
+              Organizer account ID
+              <input required name="account" />
+            </label>
+            <p>Can invite guests only. Check-in is assigned separately.</p>
+          </Form>
+          {organizers.map((account) => (
+            <Form
+              key={account}
+              label={"Remove organizer " + account}
+              save={() => run("organizer", { account, allow: false })}
+            />
+          ))}
           {p.guests.map((g) => (
             <details key={g.id}>
               <summary>

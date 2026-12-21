@@ -3,7 +3,7 @@ import { api, errorMessage } from "../../lib/api";
 export type Data = Record<string, unknown>;
 export type Run = (action: string, data?: Data) => Promise<void>;
 export const call = <T,>(action: string, id?: string, data: Data = {}) =>
-  api.birthday<T>({ action, id, ...data });
+  api.celebration<T>({ action, id, ...data });
 export function Form({
   children,
   save,
@@ -46,13 +46,13 @@ export function Form({
 export function Share({ id, party = false }: { id: string; party?: boolean }) {
   const url =
     window.location.origin +
-    "/guest/birthday?" +
+    "/guest/celebration?" +
     (party ? "party" : "card") +
     "=" +
     encodeURIComponent(id);
   const text = party
     ? "You’re invited! Free entry. Verify your invited number to RSVP or show your pass. "
-    : "Sign my birthday card on Peebee. ";
+    : "Sign my celebration card on Peebee. ";
   return (
     <div className="actions">
       <a

@@ -1,4 +1,4 @@
-.birthdays {
+.celebrations {
   max-width: 38rem;
   margin: 1.25rem auto;
   display: grid;
@@ -8,21 +8,21 @@
   font-size: 1rem;
   line-height: 1.5;
 }
-.birthdays :is(section, form, details[open], article, fieldset) {
+.celebrations :is(section, form, details[open], article, fieldset) {
   display: grid;
   gap: 0.8rem;
   min-width: 0;
 }
-.birthdays :is(section, article, details) {
+.celebrations :is(section, article, details) {
   padding: 1rem;
   border-radius: 1.3rem;
   background: rgb(var(--surface-muted));
 }
-.birthdays :is(h2, h3) {
+.celebrations :is(h2, h3) {
   font-size: 1.2rem;
   font-weight: 750;
 }
-.birthdays :is(button, a, summary) {
+.celebrations :is(button, a, summary) {
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -35,15 +35,15 @@
   background: rgb(var(--surface-card));
   text-align: center;
 }
-.birthdays :is(button, a) {
+.celebrations :is(button, a) {
   border: 1px solid currentColor;
 }
-.birthdays :is(button, a).primary {
+.celebrations :is(button, a).primary {
   background: rgb(var(--color-gold));
   color: rgb(var(--color-ink-gold));
   border: 0;
 }
-.birthdays :is(input:not([type="checkbox"]), textarea, select) {
+.celebrations :is(input:not([type="checkbox"]), textarea, select) {
   display: block;
   width: 100%;
   border-radius: 1rem;
@@ -52,21 +52,21 @@
   margin-top: 0.25rem;
   min-width: 0;
 }
-.birthdays input[type="checkbox"] {
+.celebrations input[type="checkbox"] {
   width: 1.4rem;
   height: 1.4rem;
   vertical-align: middle;
   margin-right: 0.65rem;
 }
-.birthdays label {
+.celebrations label {
   display: block;
   padding: 0.3rem 0;
 }
-.birthdays :disabled {
+.celebrations :disabled {
   opacity: 0.6;
   cursor: default;
 }
-.birthdays .paper {
+.celebrations .paper {
   text-align: center;
   padding: 1.5rem;
   background:
@@ -74,32 +74,32 @@
     rgb(var(--surface-muted));
   border: 1px solid rgb(var(--color-gold) / 0.65);
 }
-.birthdays .paper h2 {
+.celebrations .paper h2 {
   font-size: 1.7rem;
   line-height: 1.2;
 }
-.birthdays .paper p {
+.celebrations .paper p {
   white-space: pre-wrap;
   font-size: 1.12rem;
 }
-.birthdays img {
+.celebrations img {
   margin: auto;
   border-radius: 1rem;
   max-width: 100%;
 }
-.birthdays .actions {
+.celebrations .actions {
   display: flex;
   gap: 0.6rem;
   flex-wrap: wrap;
 }
-.birthdays .actions > * {
+.celebrations .actions > * {
   flex: auto;
 }
-.birthdays :focus-visible {
+.celebrations :focus-visible {
   outline: 3px solid rgb(var(--color-gold));
   outline-offset: 3px;
 }
-.birthdays blockquote {
+.celebrations blockquote {
   padding-left: 1rem;
   border-left: 3px solid rgb(var(--color-gold));
 }

@@ -4,8 +4,8 @@ import { useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { api } from "../../lib/api";
 import { Form, call } from "./shared";
-import "./birthday.css";
-const Card = dynamic(() => import("./Birthdays").then((m) => m.Card));
+import "./celebrations.css";
+const Card = dynamic(() => import("./Celebrations").then((m) => m.Card));
 type Visit = {
   name: string;
   venue: string;
@@ -21,9 +21,9 @@ export default function Invitation() {
     card = params.get("card"),
     id = params.get("party");
   return (
-    <main className="birthdays px-5">
+    <main className="celebrations px-5">
       <h1 className="page-title">
-        {id ? "Party invitation" : "Birthday card"}
+        {id ? "Party invitation" : "Celebration card"}
       </h1>
       {id ? (
         <Party key={id} id={id} />
@@ -111,7 +111,7 @@ function Party({ id }: { id: string }) {
             <Form
               label="Verify number"
               save={async (f) => {
-                const { proof } = await api.verifyBirthdayCode(
+                const { proof } = await api.verifyCelebrationCode(
                   challenge,
                   String(f.get("code")),
                 );

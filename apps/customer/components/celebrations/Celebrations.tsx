@@ -1,15 +1,22 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Cake } from "lucide-react";
+import { Cake, Heart } from "lucide-react";
 import dynamic from "next/dynamic";
 import { errorMessage } from "../../lib/api";
 import { call, Form, Share, type Run, type Party } from "./shared";
-import "./birthday.css";
+import "./celebrations.css";
 const Door = dynamic(() => import("./Door"));
 const Host = dynamic(() => import("./Host"));
 type List = {
   account: string;
-  cards: { id: string; name: string; mine: number; claimed: number }[];
+  cards: {
+    id: string;
+    name: string;
+    template: string;
+    mine: number;
+    claimed: number;
+  }[];
+  organizing: { id: string }[];
   doors: { id: string }[];
 };
 type Wish = {
@@ -21,6 +28,15 @@ type Wish = {
   mine: boolean;
 };
 type Giving = {
+  choices?: { id: string; label: string }[];
+  proposal?: { id: string; label: string; approved: boolean };
+  pledge?: {
+    id: string;
+    balance: number;
+    remind: boolean;
+    cancelled?: boolean;
+  };
+  outstanding?: number;
   end: number;
   ended: boolean;
   recipient?: string;
@@ -37,6 +53,9 @@ type Giving = {
   projects: { id: string; title: string }[];
 };
 type View = {
+  template: string;
+  approved: boolean;
+  organizers: string[];
   name: string;
   day: string;
   message: string;
@@ -55,7 +74,14 @@ type View = {
   party?: Party;
   giving: Giving;
 };
-type Draft = { day: string; message: string; nominee?: string; photo?: string };
+type Draft = {
+  template: string;
+  partner?: string;
+  day: string;
+  message: string;
+  nominee?: string;
+  photo?: string;
+};
 async function jpeg(f: FormData) {
   const file = f.get("photo") as File;
   if (!file?.size) return;
@@ -74,7 +100,7 @@ async function jpeg(f: FormData) {
 function Photo({ id, item }: { id: string; item: string }) {
   const [src, show] = useState("");
   return src ? (
-    <img alt="Birthday photo" src={src} />
+    <img alt="Celebration photo" src={src} />
   ) : (
     <Form
       label="View photo"
@@ -85,6 +111,7 @@ function Photo({ id, item }: { id: string; item: string }) {
   );
 }
 function Paper({
+  template,
   name,
   day,
   message,
@@ -94,13 +121,22 @@ function Paper({
   name: string;
   day: string;
   message: string;
+  template: string;
   photo?: React.ReactNode;
   age?: number;
 }) {
   return (
     <article className="paper">
-      <Cake className="mx-auto" size={36} aria-hidden />
-      <h2>Happy birthday, {name}!</h2>
+      {template === "wedding" ? (
+        <Heart className="mx-auto" size={36} aria-hidden />
+      ) : (
+        <Cake className="mx-auto" size={36} aria-hidden />
+      )}
+      <h2>
+        {template === "wedding"
+          ? "Celebrating " + name
+          : "Happy birthday, " + name + "!"}
+      </h2>
       <strong>
         {new Date(day + "T12:00:00Z").toLocaleDateString("en-GB", {
           day: "numeric",
@@ -115,16 +151,24 @@ function Paper({
   );
 }
 function Create({
+  wedding,
   friend,
   done,
 }: {
+  wedding: boolean;
   friend: boolean;
   done: (id: string) => void;
 }) {
   const [draft, preview] = useState<Draft>();
   return (
     <section>
-      <h2>{friend ? "Someone else’s birthday" : "My birthday"}</h2>
+      <h2>
+        {wedding
+          ? "Our wedding"
+          : friend
+            ? "Someone else’s birthday"
+            : "My birthday"}
+      </h2>
       {friend && (
         <p>
           Only the person you nominate can approve, publish and manage the card.
@@ -135,6 +179,8 @@ function Create({
           label="Preview card"
           save={async (f) =>
             preview({
+              template: wedding ? "wedding" : "birthday",
+              partner: String(f.get("partner") || "").trim() || undefined,
               day: String(f.get("day")),
               message: String(f.get("message")),
               nominee: friend ? String(f.get("nominee")) : undefined,
@@ -146,6 +192,13 @@ function Create({
             <label>
               Their Peebee account ID
               <input name="nominee" required />
+            </label>
+          )}
+          {wedding && (
+            <label>
+              Partner’s Peebee account ID (optional)
+              <input name="partner" />
+              Both named hosts must approve the page and recipient.
             </label>
           )}
           <label>
@@ -166,10 +219,10 @@ function Create({
         <>
           <Paper
             {...draft}
-            name={draft.nominee || "to you"}
+            name={wedding ? "our wedding" : draft.nominee || "to you"}
             photo={draft.photo && <img src={draft.photo} alt="Cover preview" />}
           />
-          <p>Private · Age hidden · Wishes only</p>
+          <p>Private · Wishes only</p>
           <button onClick={() => preview(undefined)}>Edit</button>
           <Form
             label={friend ? "Send draft for approval" : "Save private draft"}
@@ -187,7 +240,7 @@ function Create({
     </section>
   );
 }
-export default function Birthdays({ query }: { query: string }) {
+export default function Celebrations({ query }: { query: string }) {
   const [list, set] = useState<List>(),
     [mode, open] = useState(""),
     [error, warn] = useState("");
@@ -198,11 +251,12 @@ export default function Birthdays({ query }: { query: string }) {
         .catch((e) => warn(errorMessage(e)));
   }, [mode]);
   return (
-    <main className="birthdays">
+    <main className="celebrations">
       <p>Sandbox · Practice with fictional guests only</p>
-      {mode && <button onClick={() => open("")}>All birthdays</button>}
-      {mode === "mine" || mode === "friend" ? (
+      {mode && <button onClick={() => open("")}>All celebrations</button>}
+      {mode === "wedding" || mode === "mine" || mode === "friend" ? (
         <Create
+          wedding={mode === "wedding"}
           friend={mode === "friend"}
           done={(id) => {
             open(id);
@@ -216,6 +270,10 @@ export default function Birthdays({ query }: { query: string }) {
       ) : (
         <>
           <div className="actions">
+            <button onClick={() => open("wedding")}>
+              <Heart aria-hidden />
+              Wedding
+            </button>
             <button className="primary" onClick={() => open("mine")}>
               My birthday
             </button>
@@ -224,19 +282,20 @@ export default function Birthdays({ query }: { query: string }) {
             </button>
           </div>
           <p>
-            Children’s birthdays are unavailable until guardian verification is
-            ready.
+            Children’s celebrations are unavailable until guardian verification
+            is ready.
           </p>
           {error && <p role="status">{error}</p>}
           {list && (
             <>
-              <h2>Birthday cards</h2>
+              <h2>Celebration cards</h2>
               {list.cards
                 .filter((c) =>
                   c.name.toLowerCase().includes(query.toLowerCase()),
                 )
                 .map((c) => (
                   <button key={c.id} onClick={() => open(c.id)}>
+                    {c.template === "wedding" ? "Wedding" : "Birthday"} ·{" "}
                     {c.name}
                     {c.mine
                       ? c.claimed
@@ -245,6 +304,29 @@ export default function Birthdays({ query }: { query: string }) {
                       : ""}
                   </button>
                 ))}
+              {list.organizing.map(({ id }) => (
+                <details key={id}>
+                  <summary>Organize invitations · {id.slice(-6)}</summary>
+                  <Form
+                    reset
+                    label="Invite guest"
+                    save={async (f) => {
+                      await call("invite", id, Object.fromEntries(f));
+                      warn("Guest invited.");
+                    }}
+                  >
+                    <label>
+                      Name
+                      <input required name="name" />
+                    </label>
+                    <label>
+                      Invited number
+                      <input required type="tel" name="phone" />
+                    </label>
+                  </Form>
+                  <Share id={id} party />
+                </details>
+              ))}
               {list.doors.map((d) => (
                 <button key={d.id} onClick={() => open("door:" + d.id)}>
                   Scan invites · {d.id.slice(-6)}
@@ -309,7 +391,18 @@ export function Card({ id, scan }: { id: string; scan?: () => void }) {
         />
       )}
       {!v.claimed ? (
-        <Form label="Claim and approve my birthday" save={() => run("claim")} />
+        v.approved ? (
+          <p>Waiting for your partner to approve the page.</p>
+        ) : (
+          <Form
+            label={
+              v.template === "wedding"
+                ? "Approve wedding page"
+                : "Claim and approve my birthday"
+            }
+            save={() => run("claim")}
+          />
+        )
       ) : (
         <>
           {manage && (
@@ -334,16 +427,18 @@ export function Card({ id, scan }: { id: string; scan?: () => void }) {
                     />
                     Allow public discovery
                   </label>
-                  <label>
-                    Show age (leave blank to hide)
-                    <input
-                      type="number"
-                      name="age"
-                      min={18}
-                      max={125}
-                      defaultValue={v.age}
-                    />
-                  </label>
+                  {v.template === "birthday" && (
+                    <label>
+                      Show age (leave blank to hide)
+                      <input
+                        type="number"
+                        name="age"
+                        min={18}
+                        max={125}
+                        defaultValue={v.age}
+                      />
+                    </label>
+                  )}
                   <label>
                     <input
                       type="checkbox"
@@ -467,11 +562,17 @@ export function Card({ id, scan }: { id: string; scan?: () => void }) {
               ))}
             </>
           )}
-          {!v.archived && <Gifts view={v} run={run} />}
+          {!v.archived &&
+            (v.template === "wedding" ? (
+              <Wedding view={v} run={run} />
+            ) : (
+              <Gifts view={v} run={run} />
+            ))}
           {manage && v.published && scan && (
             <Host
               id={id}
               party={v.party}
+              organizers={v.organizers}
               staff={v.staff}
               run={run}
               scan={scan}
@@ -615,5 +716,236 @@ function Gifts({ view: v, run }: { view: View; run: Run }) {
         </section>
       )}
     </>
+  );
+}
+
+function Wedding({ view: v, run }: { view: View; run: Run }) {
+  const g = v.giving,
+    p = g.pledge,
+    q = g.proposal;
+  const format = (n: number) => "UGX " + n.toLocaleString("en-UG");
+  const close =
+    g.end &&
+    new Date(g.end).toLocaleString("en-GB", {
+      timeZone: "Africa/Kampala",
+      dateStyle: "long",
+      timeStyle: "short",
+    });
+  const [request, renew] = useState(() => crypto.randomUUID());
+  const [uncertain, hold] = useState(false);
+  const pending = uncertain || g.status === "pending";
+  const active = !!g.recipient && !g.ended;
+  if (!v.mine && !g.recipient && !g.locked && !g.paused) return null;
+  return (
+    <section>
+      <h2>Optional wedding gifts</h2>
+      <p>
+        Attendance is free. A pledge is a private promise. You can change it and
+        you will never be charged automatically.
+      </p>
+      {v.mine && !g.locked && !g.ended && (
+        <>
+          {g.choices?.length ? (
+            <details>
+              <summary>{q ? "Change proposal" : "Propose a recipient"}</summary>
+              <Form
+                label="Propose fundraiser"
+                save={(f) =>
+                  run("propose", {
+                    payee: f.get("payee"),
+                    target: Number(f.get("target")) || undefined,
+                    closes: f.get("closes"),
+                  })
+                }
+              >
+                <label>
+                  One verified recipient
+                  <select name="payee" required>
+                    {g.choices.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Optional goal in UGX
+                  <input type="number" min={1} name="target" />
+                </label>
+                <label>
+                  Close giving at (Kampala time)
+                  <input type="datetime-local" required name="closes" />
+                </label>
+                <p>
+                  Each named host must approve this exact proposal. The first
+                  pledge or gift locks it.
+                </p>
+              </Form>
+            </details>
+          ) : (
+            <p>Giving is off until a host has a verified, active wallet.</p>
+          )}
+        </>
+      )}
+      {(g.recipient || q) && (
+        <strong>
+          {g.recipient ? "Recipient" : "Proposed recipient"} ·{" "}
+          {g.recipient || q?.label}
+        </strong>
+      )}
+      {g.target && <p>Goal · {format(g.target)}</p>}
+      {close && (
+        <p>
+          Giving {g.ended ? "closed" : "closes"} {close} Kampala time
+        </p>
+      )}
+      {v.mine && q && !g.locked && !g.ended && (
+        <>
+          {!q.approved ? (
+            <Form
+              label="Approve this recipient and deadline"
+              save={() => run("approve", { proposal: q.id })}
+            />
+          ) : (
+            !g.recipient &&
+            !g.paused && <p>Waiting for your partner’s approval.</p>
+          )}
+          <Form label="Turn off fundraising" save={() => run("disable")} />
+        </>
+      )}
+      {g.paused && (
+        <p role="status">
+          Giving paused. The verified recipient is unavailable.
+        </p>
+      )}
+      {v.mine && (
+        <>
+          <strong>Received · {format(g.total)}</strong>
+          <p>Outstanding pledges · {format(g.outstanding || 0)}</p>
+        </>
+      )}
+      {p && (
+        <article>
+          <strong>
+            {p.cancelled
+              ? "Unpaid pledge cancelled"
+              : g.ended
+                ? "Expired unpaid balance · " + format(p.balance)
+                : "Your open pledge · " + format(p.balance)}
+          </strong>
+          {!!p.balance && !g.ended && (
+            <>
+              <details>
+                <summary>Change pledge</summary>
+                <Form
+                  label="Reduce unpaid balance"
+                  save={(f) =>
+                    run("reduce", {
+                      pledge: p.id,
+                      balance: Number(f.get("balance")),
+                    })
+                  }
+                >
+                  <label>
+                    New unpaid balance in UGX
+                    <input
+                      name="balance"
+                      type="number"
+                      required
+                      min={0}
+                      max={p.balance}
+                    />
+                  </label>
+                </Form>
+              </details>
+              <Form
+                label="Cancel unpaid balance"
+                save={() => run("reduce", { pledge: p.id, balance: 0 })}
+              />
+              {p.remind && (
+                <Form
+                  label="Stop reminders"
+                  save={() => run("stop", { pledge: p.id })}
+                />
+              )}
+            </>
+          )}
+        </article>
+      )}
+      {pending ? (
+        <Form
+          label="Check payment status"
+          save={async () => {
+            await run("view");
+            hold(false);
+            renew(crypto.randomUUID());
+          }}
+        >
+          <strong role="status">Pending · Please don’t pay again.</strong>
+        </Form>
+      ) : (
+        <>
+          {g.status && <p role="status">Last payment · {g.status}</p>}
+          {!v.mine && v.signed && active && (
+            <>
+              <Form
+                reset
+                label={
+                  p?.balance
+                    ? "Pay installment · Sandbox"
+                    : "Give now · Sandbox"
+                }
+                save={async (f) => {
+                  hold(true);
+                  await run("give", {
+                    amount: Number(f.get("amount")),
+                    request,
+                    expected: g.expected,
+                    pledge: p?.balance ? p.id : undefined,
+                  });
+                  hold(false);
+                  renew(crypto.randomUUID());
+                }}
+              >
+                <label>
+                  Payment in UGX
+                  <input
+                    type="number"
+                    name="amount"
+                    min={1}
+                    max={p?.balance || undefined}
+                    required
+                  />
+                </label>
+              </Form>
+              {!p && (
+                <details>
+                  <summary>Pledge now, pay later</summary>
+                  <Form
+                    label="Make private pledge"
+                    save={(f) =>
+                      run("pledge", {
+                        amount: Number(f.get("amount")),
+                        expected: g.expected,
+                        remind: f.has("remind"),
+                      })
+                    }
+                  >
+                    <label>
+                      Pledge in UGX
+                      <input type="number" name="amount" required min={1} />
+                    </label>
+                    <label>
+                      <input name="remind" type="checkbox" />
+                      Send me one reminder before closing
+                    </label>
+                  </Form>
+                </details>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </section>
   );
 }

@@ -1,2 +1,2 @@
-export const metadata = { title: "Birthdays | Clarion", robots: { index: false } };
-export default function BirthdaysPage() { return null; }
+export const metadata = { title: "Celebrations | Clarion", robots: { index: false } };
+export default function CelebrationsPage() { return null; }
