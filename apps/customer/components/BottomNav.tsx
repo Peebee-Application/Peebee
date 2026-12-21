@@ -242,7 +242,7 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
   const { totalQuantity: cartCount, total: cartTotal } = useCart();
   const registeredAction = useNavPrimaryAction();
   const primaryAction = clarionWeb && pathname === "/clarion" && !registeredAction?.confirmation
-    ? { tone: "gold" as const, label: "Create", icon: Plus, onClick: () => router.push(webClarionHref("/clarion/create", isCustomerUiPractice())) }
+    ? { tone: "gold" as const, confirmation: false, label: "Create", icon: Plus, onClick: () => router.push(webClarionHref("/clarion/create", isCustomerUiPractice())) }
     : registeredAction;
   // A cart/checkout or a flow step is open: Home becomes a one-step Back.
   const navBack = useNavBack();
