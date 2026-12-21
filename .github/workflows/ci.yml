@@ -101,9 +101,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build ${{ matrix.app }}
         run: pnpm --filter ${{ matrix.app }} build
-      - name: Install Customer practice test browser
-        if: matrix.app == 'customer'
+      - name: Install smoke test browser
+        if: matrix.app == 'customer' || matrix.app == 'admin'
         run: pnpm --filter customer exec playwright install --with-deps chromium
+      - name: Verify Admin money settings error and retry
+        if: matrix.app == 'admin'
+        run: |
+          pnpm --filter admin exec next start -p 3112 > /tmp/admin-money.log 2>&1 &
+          trap 'kill $!' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3112/login > /dev/null; then break; fi
+            sleep 1
+          done
+          node apps/admin/scripts/money-settings-smoke.mjs
       - name: Verify Customer UI practice isolation
         if: matrix.app == 'customer'
         run: |
