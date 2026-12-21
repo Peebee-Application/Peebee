@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { ClarionGroupRoom } from "./ClarionGroupRoom";
 import { ArrowUpDown, Bell, CalendarClock, Check, ChevronDown, Clock, HandHeart, Heart, MapPin, MessageCircle, Plus, Send, ShieldCheck, Sparkles, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -306,6 +307,7 @@ function PracticeGroupView({ listing, joined, feedback, onJoin }: {
     <div className="clr-group-content">
       <section className="cp-card space-y-3" aria-label="Group activity">
         <h3 className="cp-card-title">From the group</h3>
+        <ClarionGroupRoom key={listing.id} joined={joined} growers={listing.id === "garden"} image={listing.updateImage ?? listing.image} />
         <LatestUpdateCard image={listing.updateImage} text={listing.update} onOpen={sheet.show} />
         <ClarionEngagementBar type="group" id={listing.id} kind="group" title={listing.title}
           share={{ url: `/clarion/groups?practice=ui&open=${encodeURIComponent(listing.id)}`, title: listing.title, text: "Try this fictional group in Clarion Practice." }} />
