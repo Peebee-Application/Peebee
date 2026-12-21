@@ -30,6 +30,7 @@ export const channelsRoutes = new Hono();
 export function publicConfig(cfg: ChannelsConfig) {
   return {
     enabled: cfg.enabled,
+    website: cfg.website,
     channelsOpen: cfg.general.channelsOpen,
     ageDeclarationRequired: cfg.general.ageDeclarationRequired,
     minAge: cfg.general.minAge,

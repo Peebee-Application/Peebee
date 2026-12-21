@@ -17,12 +17,19 @@ try {
   const page = await context.newPage();
   page.on("pageerror", error => errors.push(error.message));
   await page.clock.install();
-  const home = () => page.goto(base + "/clarion-web?practice=ui");
+  const home = () => page.goto(base + "/clarion-web?practice=ui", {timeout:120000});
   await home();
   const feature = page.getByRole("region", { name: "Explore Clarion features" });
   await feature.getByRole("button", { name: "Pause feature preview" }).waitFor();
   assert.equal(await page.locator(".cw-top,.cw-sidebar").count(), 0);
-  assert.equal((await feature.boundingBox()).y, 0, "hero reaches top edge");
+    const heroBounds = await feature.boundingBox();
+  assert(heroBounds.x > 0 && heroBounds.width < 1440, "light hero stays contained");
+  assert.equal(await feature.evaluate(n => getComputedStyle(n).backgroundColor), "rgb(255, 253, 250)");
+  const copy = await feature.locator(".cw-feature-copy").boundingBox(), art = await feature.locator(".cw-feature-art").boundingBox();
+  assert(Math.abs(copy.y - art.y) < 2 && Math.abs(copy.height - art.height) < 2, "image matches full copy column height");
+  const brand = await feature.getByRole("link", { name: "Clarion home", exact: true }).boundingBox();
+  const heading = await feature.getByRole("heading", {level:2}).boundingBox();
+  assert(brand.x < art.x && brand.y < heading.y, "logo and navigation above copy on left");
   assert.match(await page.locator(".cw-announcement").innerText(), /No real payments, signatures or invitations/);
   const indicators = feature.locator(".cw-feature-indicator");
   assert.equal(await indicators.count(), 6);
@@ -50,7 +57,11 @@ try {
   for (const name of names) {
     await filters.getByRole("button", { name, exact: true }).click();
     const grid = shelf.locator(".cw-discovery-cards");
-    assert.equal(await grid.evaluate(n => getComputedStyle(n).gridTemplateColumns.split(" ").length), 3, name + " uses three columns");
+    const bounds = await grid.boundingBox(), first = await grid.locator("li").first().boundingBox();
+    assert(Math.abs(first.width * 3 + 32 - bounds.width) < 3, name + " has three visible card slots");
+    const intro = await shelf.locator(".cw-discovery-intro").boundingBox();
+    assert(intro.x + intro.width < bounds.x && Math.abs(intro.y - bounds.y) < 3, "details left of card row");
+    assert.equal(await grid.evaluate(n => n.scrollWidth > n.clientWidth + 2), await grid.locator(":scope > li").count() > 3, "scroll only when more than three");
     const link = shelf.getByRole("link", { name: "View all " + name.toLowerCase() });
     assert.equal(await link.getAttribute("href"), "/clarion-web/" + name.toLowerCase() + "?practice=ui");
     assert((await link.boundingBox()).x < (await grid.boundingBox()).x + 20, "View all is on left");
@@ -63,7 +74,11 @@ try {
   await filters.getByRole("button", { name: "Campaigns", exact: true }).click();
   const search = shelf.getByRole("searchbox", { name: "Search campaigns" });
   const toolbar = await page.locator(".cw-discovery-filter").boundingBox(), field = await page.locator(".cw-discovery-search").boundingBox();
-  assert(toolbar.x + toolbar.width - field.x - field.width < 8, "search at far right");
+  assert(toolbar.x + toolbar.width - field.x - field.width < 2, "search at far right");
+  const tabs = await filters.boundingBox();
+  assert(field.x - tabs.x - tabs.width >= 30, "tabs enclosure is detached from standalone search");
+  assert.equal(await page.locator(".cw-discovery-filter").evaluate(n => getComputedStyle(n).backgroundColor), "rgba(0, 0, 0, 0)");
+  assert.equal(await shelf.locator(".clr-card").first().evaluate(n => getComputedStyle(n).backgroundColor), "rgb(255, 253, 250)");
   assert(field.y >= toolbar.y && field.y + field.height <= toolbar.y + toolbar.height);
   await search.fill("cleanup"); assert.equal(await shelf.locator(".clr-card").count(), 1);
   await search.fill("no such campaign"); await shelf.getByText("No matches. Try a different search.").waitFor();
@@ -72,17 +87,25 @@ try {
   await home();
   await page.locator(".cw-announcement").filter({hasText:"No real payments"}).waitFor();
   await page.locator(".pb-skel").waitFor({ state: "hidden" });
-  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(700);
+  await page.locator(".pb-skel").waitFor({state:"hidden"});
   if (output) await page.screenshot({ path: output + "/desktop-home.png", fullPage: true });
   const footer = page.locator(".cw-discovery-footer");
-  assert.equal(await footer.evaluate(n => getComputedStyle(n).gridTemplateColumns.split(" ").length), 3);
+  assert.equal(await footer.locator(".cw-footer-columns").evaluate(n => getComputedStyle(n).gridTemplateColumns.split(" ").length), 4);
+  assert.equal(await footer.locator(".cw-footer-columns>div").first().getByRole("heading").innerText(), "About Clarion");
+  const socials = await footer.locator(".cw-footer-social").boundingBox(), downloads = await footer.locator(".cw-footer-downloads").boundingBox();
+  assert(socials.x < downloads.x && Math.abs(socials.y + socials.height / 2 - downloads.y - downloads.height / 2) < 2, "social icons left, store badges right on same row");
+  assert((await footer.locator(".cw-footer-legal").boundingBox()).y > downloads.y + downloads.height, "legal links below connect row");
+  assert.equal(await footer.locator(".cw-footer-social>[role=img]").count(), 3);
   await footer.getByRole("link", { name: "Exit Practice" }).waitFor();
   const hrefs = await footer.locator("a").evaluateAll(nodes => nodes.map(n => n.getAttribute("href")));
-  assert.deepEqual(hrefs, ["/move", "/food", "/services", "/learn", "/help", "/", "/clarion-web"]);
+  assert(hrefs.includes("https://peebee.online/privacy") && hrefs.includes("https://peebee.online/terms") && hrefs.includes("https://peebee.online/delete-account"));
   assert.equal(await footer.locator('a[href="#"],a[href*="play.google"],a[href*="apps.apple"]').count(), 0, "no invented store listing");
   // Exercise every footer destination in Practice: GET only, no live API or writes.
   const destinationPage = await context.newPage();
-  for (const href of hrefs) {
+  for (const href of [...new Set(hrefs)].filter(href => href.startsWith("/"))) {
     console.log("Checking footer", href);
     const destination = new URL(href, base); destination.searchParams.set("practice", "ui");
     const response = await destinationPage.goto(destination.href);

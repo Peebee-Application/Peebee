@@ -1,7 +1,7 @@
 "use client";
 
-import type { CauseView } from "@peebee/shared";
-import { ArrowRight, Cake, CalendarClock, ChevronLeft, ChevronRight, Compass, FolderHeart, HandHeart, Heart, LockKeyhole, MapPin, Megaphone, Pause, PiggyBank, Play, Plus, ScrollText, Search, Share2, ShieldCheck, UsersRound } from "lucide-react";
+import { clarionWebsiteUrl, type ClarionWebsiteLinks, type CauseView } from "@peebee/shared";
+import { ArrowRight, Cake, CalendarClock, ChevronLeft, ChevronRight, Compass, Facebook, FolderHeart, HandHeart, Heart, Instagram, LockKeyhole, MapPin, Megaphone, Pause, PiggyBank, Play, Plus, ScrollText, Search, Share2, ShieldCheck, UsersRound, Youtube } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../../lib/api";
@@ -123,7 +123,7 @@ const featured = [
   { id: "circles", title: "Support each other.", description: "Explore how private, member-run Circles help people plan and save together.", image: "/clarion/circle-katabi.webp", action: "Explore Circles", caption: "Discover member-run Circles" },
 ] as const;
 
-function DesktopDiscover({ practice, catalogue, create, retry }: { practice: boolean; catalogue: Catalogue; create: string; retry: () => void }) {
+function DesktopDiscover({ practice, catalogue, create, retry, links }: { practice: boolean; catalogue: Catalogue; create: string; retry: () => void; links?: ClarionWebsiteLinks }) {
   const [hero, setHero] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [hovering, setHovering] = useState(false);
@@ -147,18 +147,19 @@ function DesktopDiscover({ practice, catalogue, create, retry }: { practice: boo
   const fromCatalogue = category === "campaigns" || category === "projects";
   const examples = practice || !fromCatalogue;
   const cards = examples ? practiceCards(category) : catalogue.status === "ready" ? catalogue.records.map(c => liveCard(c, category)) : [];
-  const found = cards.filter(card => [card.title, card.label, card.area, card.description].join(" ").toLowerCase().includes(query.trim().toLowerCase())).slice(0, 3);
+  const found = cards.filter(card => [card.title, card.label, card.area, card.description].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const destination = category === "celebrations" ? web(category, practice) : web(category, examples);
   return <>
     <section className="cw-hero cw-feature-stage" aria-label="Explore Clarion features"
       onPointerEnter={() => setHovering(true)} onPointerLeave={() => setHovering(false)}
       onFocusCapture={() => setFocused(true)} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
       <p className="cw-announcement">{practice ? "Practice · Fictional examples. No real payments, signatures or invitations." : "Bring people together. Help a good idea grow."} <a href={web("home", !practice)} data-practice-exit={practice ? "true" : undefined}>{practice ? "Exit Practice" : "Try Practice"}</a></p>
+      <div className="cw-feature-copy">
       <nav className="cw-hero-nav" aria-label="Featured sections">
-        <Link className="cw-brand" href={web("home", practice)} aria-label="Clarion home"><img src="/brand/peebee-logo-white.png" alt="" width="42" height="42" /><span><strong>Clarion</strong><small>by Peebee</small></span></Link>
+        <Link className="cw-brand" href={web("home", practice)} aria-label="Clarion home"><img src="/brand/peebee-logo-light.png" alt="" width="42" height="42" /><span><strong>Clarion</strong><small>by Peebee</small></span></Link>
         <Link href={web("projects", practice)}>Discover Projects</Link><Link href={web("campaigns", practice)}>Campaigns</Link>
       </nav>
-      <div className="cw-feature-copy"><div key={f.id} className="cw-feature-reveal">
+      <div key={f.id} className="cw-feature-reveal">
         <span className="cw-feature-kicker"><HeroIcon size={17} aria-hidden /> {lookup(f.id).title}</span>
         <h2>{f.title}</h2><p>{f.description}</p>
         <div className="cw-feature-actions"><Link className="cw-button" href={web(f.id, practice || f.id === "circles" || f.id === "groups" || f.id === "petitions")}>{f.action}<ArrowRight size={18} aria-hidden /></Link><Link className="cw-secondary" href={create}>Create</Link></div>
@@ -187,18 +188,65 @@ function DesktopDiscover({ practice, catalogue, create, retry }: { practice: boo
         </div>
         {!examples && catalogue.status === "loading" ? <p role="status" className="cw-discovery-empty">Loading {section.title.toLowerCase()}…</p> :
           !examples && catalogue.status === "error" ? <p className="cw-discovery-empty">Couldn’t load results. <button type="button" onClick={retry}>Try again</button></p> :
-          found.length ? <ul className="cw-discovery-cards" aria-label={section.title}>{found.map(item => <li key={item.id}><SharedDiscoveryCard item={item} /></li>)}</ul> :
+          found.length ? <DiscoveryShelf key={category + query} items={found} title={section.title} /> :
           <p className="cw-discovery-empty">{query ? "No matches. Try a different search." : "There’s nothing to show here yet."}</p>}
       </div>
-    </section><DiscoveryFooter practice={practice} /></div>
+    </section><DiscoveryFooter practice={practice} links={links} /></div>
   </>;
 }
 
-function DiscoveryFooter({ practice }: { practice: boolean }) {
+function DiscoveryShelf({ items, title }: { items: Card[]; title: string }) {
+  const rail = useRef<HTMLUListElement>(null);
+  const [position, setPosition] = useState({ start: true, end: false });
+  const update = () => {
+    const node = rail.current;
+    if (node) setPosition({ start: node.scrollLeft < 2, end: node.scrollLeft + node.clientWidth >= node.scrollWidth - 2 });
+  };
+  useEffect(() => {
+    const node = rail.current;
+    if (!node) return;
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    update();
+    return () => observer.disconnect();
+  }, []);
+  const move = (direction: number) => {
+    const node = rail.current;
+    const card = node?.firstElementChild;
+    if (!node || !card) return;
+    const gap = parseFloat(getComputedStyle(node).columnGap) || 0;
+    node.scrollBy({ left: direction * 3 * (card.getBoundingClientRect().width + gap), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  };
+  return <div className="cw-discovery-shelf">
+    <ul ref={rail} className="cw-discovery-cards" data-tail={items.length > 3 ? (3 - items.length % 3) % 3 : 0} aria-label={title} onScroll={update}>{items.map(item => <li key={item.id}><SharedDiscoveryCard item={item} /></li>)}</ul>
+    {items.length > 3 && <div className="cw-discovery-paging" aria-label={title + " card pages"}>
+      <button type="button" aria-label={"Previous " + title.toLowerCase()} disabled={position.start} onClick={() => move(-1)}><ChevronLeft size={18} aria-hidden /></button>
+      <span>Browse {items.length} {title.toLowerCase()}</span>
+      <button type="button" aria-label={"Next " + title.toLowerCase()} disabled={position.end} onClick={() => move(1)}><ChevronRight size={18} aria-hidden /></button>
+    </div>}
+  </div>;
+}
+
+function DiscoveryFooter({ practice, links }: { practice: boolean; links?: ClarionWebsiteLinks }) {
+  const destination = (key: keyof ClarionWebsiteLinks) => clarionWebsiteUrl(links?.[key]);
+  const download = (key: keyof ClarionWebsiteLinks, label: string, children: React.ReactNode) => destination(key)
+    ? <a className="cw-store-badge" href={destination(key)} target="_blank" rel="noopener noreferrer" aria-label={label}>{children}</a>
+    : <span className="cw-store-badge" aria-label={label + " · coming soon"}>{children}</span>;
   return <footer className="cw-discovery-footer">
-    <div><h2>More from Peebee</h2><nav aria-label="Peebee services"><Link href="/move">Rides &amp; delivery</Link><Link href="/food">Food</Link><Link href="/services">Services</Link><Link href="/learn">Learn</Link><Link href="/help">Get help</Link></nav></div>
-    <div><h2>Get Peebee</h2><p>One app for your everyday.</p><p className="cw-store-status">Google Play · Coming soon<br />App Store · Coming soon</p><Link href="/">Open Peebee on the web <ArrowRight size={15} aria-hidden /></Link></div>
-    <div><h2>About Clarion</h2><p>A place to rally around good causes, support community projects and celebrate together.</p><a href={web("home", !practice)} data-practice-exit={practice ? "true" : undefined}>{practice ? "Exit Practice" : "Try Practice"}</a><small>Clarion by Peebee · © {new Date().getFullYear()}</small></div>
+    <div className="cw-footer-columns">
+      <div className="cw-footer-about"><h2>About Clarion</h2><p>A place to rally around good causes, support community projects and celebrate together.</p><a href={web("home", !practice)} data-practice-exit={practice ? "true" : undefined}>{practice ? "Exit Practice" : "Try Practice"}</a></div>
+      <div><h2>Explore Clarion</h2><nav aria-label="Explore Clarion">{sections.map(section => <Link key={section.id} href={web(section.id, practice)}>{section.title}</Link>)}</nav></div>
+      <div><h2>More from Peebee</h2><nav aria-label="Peebee services"><Link href="/move">Rides &amp; delivery</Link><Link href="/food">Food</Link><Link href="/services">Services</Link><Link href="/learn">Learn</Link></nav></div>
+      <div><h2>Stay connected</h2><nav aria-label="Peebee support"><Link href="/help">Get help</Link><a href="mailto:support@peebee.online">Email Peebee</a><Link href="/">Open Peebee</Link></nav></div>
+    </div>
+    <div className="cw-footer-connect">
+      <div className="cw-footer-social" aria-label="Social media">{[{ name: "Facebook", key: "facebookUrl", icon: Facebook }, { name: "Instagram", key: "instagramUrl", icon: Instagram }, { name: "YouTube", key: "youtubeUrl", icon: Youtube }].map(({name, key, icon: Icon}) => destination(key as keyof ClarionWebsiteLinks) ? <a key={key} href={destination(key as keyof ClarionWebsiteLinks)} target="_blank" rel="noopener noreferrer" aria-label={name}><Icon size={20} aria-hidden /></a> : <span key={key} role="img" aria-label={name} title={name}><Icon size={20} aria-hidden /></span>)}</div>
+      <div className="cw-footer-downloads" aria-label="Download Peebee">
+        {download("playStoreUrl", "Get Peebee on Google Play", <><svg viewBox="0 0 24 24" width="24" height="26" aria-hidden><path d="M3 2 14 12 3 22Z M14 12l4-4 4 4-4 4Z M4 2l13 5-4 4Z M4 22l13-5-4-4Z" fill="currentColor" /></svg><span><small>GET IT ON</small><strong>Google Play</strong>{!destination("playStoreUrl") && <em>Coming soon</em>}</span></>)}
+        {download("appStoreUrl", "Download Peebee on the App Store", <><svg viewBox="0 0 24 28" width="24" height="28" aria-hidden><path d="M16 1c0 3-2 5-5 5 0-3 2-5 5-5ZM20 10c-4 2-4 7 0 9-1 4-3 7-5 7-2 0-2-1-4-1s-3 1-4 1c-3 0-6-6-6-11 0-5 3-8 6-8 2 0 3 1 4 1 2 0 3-1 5-1 2 0 3 1 4 3Z" fill="currentColor" /></svg><span><small>Download on the</small><strong>App Store</strong>{!destination("appStoreUrl") && <em>Coming soon</em>}</span></>)}
+      </div>
+    </div>
+    <div className="cw-footer-legal"><small>© {new Date().getFullYear()} Clarion by Peebee</small><nav aria-label="Legal"><a href="https://peebee.online/privacy">Privacy policy</a><a href="https://peebee.online/terms">Terms of use</a><a href="https://peebee.online/delete-account">Account deletion</a></nav></div>
   </footer>;
 }
 
@@ -247,7 +295,7 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
       <main id="clarion-main" className="cw-main">
         <h1 className={section === "home" ? "sr-only" : "page-title"}>{currentTitle}</h1>
         {inPractice && section !== "home" && <p className="cw-practice"><ShieldCheck size={17} aria-hidden /> <strong>Practice mode.</strong> Fictional examples. No real payments, signatures or invitations.</p>}
-        {section === "home" ? <DesktopDiscover practice={inPractice} catalogue={catalogue} create={create} retry={() => { setCatalogue({ status:"loading" }); retry(n => n + 1); }} /> : <>
+        {section === "home" ? <DesktopDiscover practice={inPractice} catalogue={catalogue} create={create} links={config?.website} retry={() => { setCatalogue({ status:"loading" }); retry(n => n + 1); }} /> : <>
           <p className="cw-intro">{activeSection?.description}</p>
           {liveSection && !inPractice && <p className="cw-helper">Projects and campaigns currently share the published fundraiser catalogue. Verified location filters aren’t available yet.</p>}
           {section === "campaigns" && <div className="cw-workspace">{start && <Link className="cw-button" href={newCampaign}><Plus size={18} aria-hidden /> Start a campaign</Link>}<Link href={"/clarion-web/campaigns/mine" + (inPractice ? "?practice=ui" : "")}>My campaigns</Link></div>}

@@ -8,7 +8,19 @@
  * `rewards.enabled`, `kyc.withdrawalsEnabled`), so they stay dark until the business is licensed for them.
  */
 
+/** Public footer destinations, edited in Admin → Clarion. Empty URLs keep icons unlinked. */
+export type ClarionWebsiteLinks = { facebookUrl: string; instagramUrl: string; youtubeUrl: string; playStoreUrl: string; appStoreUrl: string };
+
+export function clarionWebsiteUrl(raw: unknown): string {
+  if (typeof raw !== "string" || raw.length > 2000) return "";
+  try {
+    const url = new URL(raw.trim());
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : "";
+  } catch { return ""; }
+}
+
 export type ChannelsConfig = {
+  website: ClarionWebsiteLinks;
   enabled: boolean;
   general: {
     channelsOpen: boolean;
@@ -175,6 +187,7 @@ type Paths<T> = {
 export type ChannelsConfigPath = Paths<ChannelsConfig>;
 
 export const CHANNELS_SECTIONS = [
+  { id: "website", label: "Clarion website links", hint: "Official social profiles and app downloads in the standalone footer" },
   { id: "general", label: "Channels", hint: "Who can open a channel, handles and profiles" },
   { id: "publishing", label: "Posting and the Spotlight", hint: "Who can post what, limits, comments" },
   { id: "moderation", label: "Moderation", hint: "Review, reports and blocked words" },
@@ -237,6 +250,7 @@ const B = (section: ChannelsField["section"], path: ChannelsConfigPath, label: s
 const N = (section: ChannelsField["section"], path: ChannelsConfigPath, label: string, hint: string, def: number, min: number, max: number, unit?: string, step?: number): ChannelsField => ({ section, path, label, hint, kind: "int", default: def, min, max, unit, step });
 
 export const CHANNELS_FIELDS: ChannelsField[] = [
+  ...([ ["facebookUrl", "Facebook profile URL"], ["instagramUrl", "Instagram profile URL"], ["youtubeUrl", "YouTube channel URL"], ["playStoreUrl", "Google Play listing URL"], ["appStoreUrl", "App Store listing URL"] ] as const).map(([key, label]): ChannelsField => ({ section: "website", path: `website.${key}`, label, hint: "Official HTTPS URL. Leave empty to show the icon or badge without a link.", kind: "text", default: "", maxLength: 2000 })),
   B("master", "enabled", "Channels", "The master switch. When off, channels, creator posts and everything below are hidden. Store and other module posts in the Spotlight are not affected.", false),
 
   B("general", "general.channelsOpen", "Anyone can open a channel", "Any Peebee account can open or convert to a channel. Turn off to stop new channels.", true),
@@ -413,7 +427,7 @@ function coerce(field: ChannelsField, raw: unknown): unknown {
       return [...new Set(raw.filter((v): v is string => typeof v === "string" && allowed.has(v)))];
     }
     case "text":
-      return typeof raw === "string" ? raw.slice(0, field.maxLength) : field.default;
+      return field.path.startsWith("website.") ? clarionWebsiteUrl(raw) : typeof raw === "string" ? raw.slice(0, field.maxLength) : field.default;
   }
 }
 

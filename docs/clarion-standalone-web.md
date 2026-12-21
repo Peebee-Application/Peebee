@@ -23,10 +23,16 @@ The desktop homepage starts with Campaigns, then rotates through Projects, Celeb
 
 ## Desktop revision
 
-The homepage hero reaches the top edge. Its slim announcement includes the Practice disclosure and mode switch. Clarion branding and the Projects/Campaigns links live in the upper-right of the hero; the contextual CTA and all-types Create stay in its copy area. Six labeled keyboard buttons show inactive dots and an active bar directly below the CTAs. Manual selection pauses rotation and keeps focus. Reduced motion disables autoplay and animation, including when enabled during the session.
+The hero is a contained light card. Its Clarion logo and Projects/Campaigns navigation sit at the top left, above the animated copy; the image stretches to match the full copy column, including its CTAs and labeled dot/bar controls. The Practice announcement stays clear. Manual selection pauses rotation and keeps focus; reduced motion disables autoplay and entry animation.
 
-Discovery and the three-column footer share one edge-to-edge black background with soft gold glows. Category tabs and the right-aligned search share the app’s filter-bar treatment; search only narrows that category. The preview and desktop archives use exactly three grid columns, including when two entries match. The View all link is on the left above the cards. Shared app cards remain in use for campaigns, projects, petitions and groups. Phone layout and native packaging are unchanged.
+The base and footer remain edge-to-edge black with soft gold glows. Category tabs have their own dark enclosure on the left, separated by open space from the standalone search field at the right. Category details and View all sit on the left of a horizontal row showing three light app cards. More than three matches are retained and page horizontally in groups of three. A final partial page keeps empty space rather than stretching its cards. Up to three results do not scroll or show paging controls. Desktop archives retain three-column grids. Phones keep the actual Clarion app screens and styles.
 
-Footer service destinations are existing Customer routes. Both store URLs in `apps/web/lib/stores.ts` are null; Google Play and App Store are therefore labeled Coming soon without placeholder links. Peebee on the web remains available.
+The footer has four columns: About Clarion, Explore Clarion, Peebee services, and support links. Below them, social icons sit at the left and the two store badges at the right on one row. A final row contains copyright, privacy, terms and account-deletion help. Legal URLs reuse the existing Customer privacy settings destinations.
 
-The Cloudflare bot link on PR #818 currently points to the marketing Worker, which returns 404 for `/clarion-web`. Use a Customer app preview and verify the exact route, including `?practice=ui`, before handing off.
+### Admin footer links
+
+**Admin → Settings → Clarion → Clarion website footer** controls Facebook, Instagram, YouTube, Google Play and App Store destinations. The same fields are also present in the Channels settings directory. They use the existing `channels_config` settings record and `/admin/channels/config` permission checks and activity log; there is no new endpoint, table, column or migration. The existing public `/channels/config` response exposes only these public URLs as `website`. Missing values on older API deployments are safe.
+
+All five fields default to empty. Icons and badges remain visible without links until Admin supplies a destination. URLs are trimmed and must use HTTPS without credentials. Validation runs through the shared config sanitizer on the server and again before the website renders an anchor. Partial changes preserve the other settings. No real profile URL or store listing is invented.
+
+The Cloudflare bot link on PR #818 points to the marketing Worker, which returns 404 for `/clarion-web`. Use a Customer app preview at the exact `/clarion-web?practice=ui` route. Hosted authentication verification remains subject to the existing approval gate; local browser verification uses the same Customer route.
