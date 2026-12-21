@@ -71,7 +71,6 @@ export function ClarionHome() {
   const workspace = campaignScreenForPath(pathname);
   const introduction = (
     <>
-      {!onHome && !workspace && !singleView && <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-ink-500" href={practice ? "/clarion?practice=ui" : "/clarion"}>← Clarion Home</Link>}
       {!onHome && !singleView && <div className="clr-titlerow"><h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1></div>}
       {!onHome && !workspace && !singleView && <FilterSearchDock className="mt-4">
         {section === "projects" && !celebrations ? <FilterSearchBar
