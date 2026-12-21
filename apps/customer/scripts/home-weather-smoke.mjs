@@ -91,8 +91,23 @@ try {
     if (["cloud", "drizzle", "rain", "storm"].includes(state)) assert.equal(await sky.locator(".pb-orb").isVisible(), false);
     if (drops) {
       assert.equal(await sky.locator(".pb-rain").evaluate(el => getComputedStyle(el).transform), "none");
-      const movement = await sky.locator(".pb-rain > span").first().evaluate(el => el.getAnimations()[0].effect.getKeyframes().at(-1).transform);
-      assert.match(movement, /^translateY/);
+      const motion = await sky.locator(".pb-rain").evaluate(el => {
+        const sample = drop => {
+          const anim = drop.getAnimations()[0];
+          const { duration } = anim.effect.getTiming();
+          anim.pause();
+          // Sample the real computed movement at two points in the same fall.
+          const snapshot = fraction => {
+            anim.currentTime = Number(duration) * fraction + anim.effect.getTiming().delay;
+            return new DOMMatrixReadOnly(getComputedStyle(drop).transform);
+          };
+          const a = snapshot(.25), b = snapshot(.75);
+          return { x: b.m41 - a.m41, y: b.m42 - a.m42, tilt: Math.atan2(b.m12, b.m11) };
+        };
+        return [sample(el.querySelector("span:not([data-foreground])")), sample(el.querySelector("[data-foreground]"))];
+      });
+      assert.ok(motion.every(({ x, y, tilt }) => x > 0 && y > x && tilt < 0), "drops travel and lean down-right");
+      assert.ok(motion[1].x / motion[1].y > motion[0].x / motion[0].y, "near drops drift more than distant rain");
     }
     assert.equal(await sky.locator(".pb-lightning").count(), state === "storm" ? 1 : 0);
     assert.equal((await sky.locator(".pb-date").innerText()).includes("20°C"), state !== "neutral");
@@ -113,7 +128,7 @@ try {
     assert.equal(calls, symbol === "practice" ? 0 : 1);
     await context.close();
   }
-  console.log("Home weather: production CSP, five weather states, unchanged layout/art, reduced motion, stale/offline and Practice passed.");
+  console.log("Home weather: production CSP, six weather states, unchanged layout/art, reduced motion, stale/offline and Practice passed.");
 } finally {
   await browser.close();
 }

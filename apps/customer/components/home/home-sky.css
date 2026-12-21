@@ -209,11 +209,13 @@
 }
 .pb-rain {
   position: absolute;
-  inset: -20px 0 0;
+  inset: -20px 0 0 -12%;
   container-type: size;
   mask-image: linear-gradient(transparent, black 23%, black 71%, transparent);
 }
 .pb-rain > span {
+  --pb-rain-drift: 16cqh;
+  --pb-rain-angle: -9deg;
   position: absolute;
   top: 0;
   border-radius: 100%;
@@ -221,10 +223,13 @@
   animation: pb-rain-fall linear infinite;
 }
 .pb-rain > [data-foreground] {
+  --pb-rain-drift: 29cqh;
+  --pb-rain-angle: -16deg;
   background: linear-gradient(transparent 10%, #dae9f688 75%, #f4faff);
 }
 @keyframes pb-rain-fall {
-  to { transform: translateY(100cqh); }
+  from { transform: translate(0, 0) rotate(var(--pb-rain-angle)); }
+  to { transform: translate(var(--pb-rain-drift), 100cqh) rotate(var(--pb-rain-angle)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .pb-rain > span { animation-play-state: paused; }

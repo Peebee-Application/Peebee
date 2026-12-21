@@ -162,8 +162,8 @@ function Lightning() {
   </svg>;
 }
 
-// Distant fine precipitation and foreground drops move straight down at
-// different speeds. Independent phases avoid a repeated sheet of lines.
+// Both rain layers drift with the wind; nearer drops move a little faster
+// and at a wider angle. Independent phases avoid a repeated sheet of lines.
 function Rain({ intensity }: { intensity: "drizzle" | "rain" | "storm" }) {
   const light = intensity === "drizzle";
   const count = light ? 26 : intensity === "rain" ? 64 : 84;
