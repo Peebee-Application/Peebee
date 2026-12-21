@@ -91,7 +91,7 @@ try {
   const navCta = () => dock.locator(".customer-nav-action");
   assert.equal(await dock.getByRole("list", { name: "Clarion menu" }).count(), 0, "Clarion sections should no longer be in the bottom nav");
   await tabs.getByRole("tab").first().waitFor();
-  assert.deepEqual(await tabs.getByRole("tab").allTextContents(), ["All", "Campaigns", "Projects", "Groups", "Petitions", "Circles"]);
+  assert.deepEqual(await tabs.getByRole("tab").allTextContents(), ["All", "Campaigns", "Projects", "Groups", "Petitions", "Circles", "Celebrations"]);
   const navBack = () => dock.getByRole("button", { name: "Back", exact: true });
   async function selectClarion(label, heading = label, segment = label.toLowerCase()) {
     const tab = tabs.getByRole("tab", { name: label, exact: true });
@@ -514,7 +514,29 @@ try {
   assert.equal(movements.allowed, 2_005_000, "Exactly one top-up and one withdrawal affect sample credit");
   await assertIsolated("wallet movement recovery");
 
-  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
+
+  // Celebrations use native Clarion Practice screens without API or storage writes.
+  await open("/clarion/celebrations?open=birthday");
+  await page.getByRole("heading", { name: "Amina’s garden birthday", exact: true }).waitFor();
+  await page.getByRole("button", { name: "I’m coming", exact: true }).click();
+  await page.getByRole("button", { name: "My Practice pass", exact: true }).click();
+  const scan = page.getByRole("button", { name: "Simulate check-in", exact: true });
+  await scan.click();
+  assert.equal(await scan.isDisabled(), true);
+  await page.getByLabel("Leave a Practice wish").fill("Happy birthday from Practice!");
+  await page.getByRole("button", { name: "Add wish", exact: true }).click();
+  await page.getByText("Happy birthday from Practice!", { exact: true }).waitFor();
+  await assertIsolated("birthday RSVP, pass and guestbook");
+
+  await open("/clarion/celebrations?open=wedding");
+  await page.getByRole("heading", { name: "Maya and Daniel’s garden wedding", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Practice pledge of UGX 100,000", exact: true }).click();
+  await page.getByRole("button", { name: "Try a simulated UGX 40,000 installment", exact: true }).click();
+  await checkout("Simulated wedding gift installment", "UGX 40,000");
+  await page.getByText("UGX 40,000 simulated received · UGX 60,000 outstanding", { exact: true }).waitFor();
+  await assertIsolated("wedding simulated installment");
+
+  const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/celebrations", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {
     await open(route); await assertIsolated(route);
     const failed = await page.evaluate(() => window.__peebeePracticeSession.requests.filter((request) => request.status >= 400));

@@ -16,6 +16,7 @@ import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { useClarionSingleView } from "./clarion-single-view";
 import { circleCardProps, DsLaPractice } from "./DsLaPractice";
 import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, withPracticeListingResponses, type DemoAction, type DemoListing } from "./clarion-practice-data";
+import { ClarionPracticeCelebrationsEntry } from "./ClarionCelebrationsPractice";
 import { ClarionMilestonesSetup } from "./ClarionMilestonesSetup";
 import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "./ClarionUpdates";
 import { ClarionProjectDetail, type ProjectDetailModel } from "./ClarionProjectDetail";
@@ -112,6 +113,7 @@ function ClarionPracticeHome({ query, responses, published, groups, open }: { qu
   const circles = groups.filter(g => g.members.includes(ME) && matches(query, g.name));
   return (
     <div className="clr-home">
+      {!query.trim() && <ClarionPracticeCelebrationsEntry />}
       {CLARION_SECTIONS.map(({ id, label }) => {
         if (id === "dsla") return circles.length ? (
           <section key={id} aria-label={label}>
