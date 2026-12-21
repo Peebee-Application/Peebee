@@ -10,7 +10,7 @@ import { initialGroups, ME, type DsLaGroup } from "../../lib/dsla-practice";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { BottomDrawer } from "../BottomDrawer";
 import { AvatarStack, CampaignCard, CircleCard, GoldBar, GroupCard, PetitionCard, ProjectCard } from "./ClarionCards";
-import { ClarionDesktopFooter } from "./ClarionDesktopChrome";
+import { ClarionDesktopFooter, ClarionDesktopHeader } from "./ClarionDesktopChrome";
 import { ClarionCampaignDesktop, ClarionProjectDesktop } from "./ClarionDesktopViews";
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { useClarionSingleView } from "./clarion-single-view";
@@ -220,6 +220,14 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
 
   if (opened) {
     const withResp = withPracticeListingResponses(opened, responses[opened.id]);
+    const directPay = () =>
+      review({
+        type: "payment",
+        name: opened.title,
+        purpose: opened.section === "campaigns" ? "Campaign donation" : "Project contribution",
+        amount,
+        onConfirm: () => record("give", amount),
+      });
     if (opened.section === "projects") {
       return (
         <PracticeProjectView
@@ -231,6 +239,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
           volunteered={!!responses[opened.id]?.volunteer}
           onBack={browse}
           onFund={main ? () => run(main) : undefined}
+          onDesktopFund={directPay}
           onVolunteerToggle={() => run("volunteer")}
         />
       );
@@ -247,6 +256,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
           run={run}
           onBack={browse}
           onGive={main ? () => run(main) : undefined}
+          onDesktopGive={directPay}
         />
       );
     }
@@ -317,6 +327,7 @@ function PracticeProjectView({
   volunteered,
   onBack,
   onFund,
+  onDesktopFund,
   onVolunteerToggle,
 }: {
   listing: DemoListing;
@@ -327,6 +338,7 @@ function PracticeProjectView({
   volunteered: boolean;
   onBack: () => void;
   onFund?: () => void;
+  onDesktopFund: () => void;
   onVolunteerToggle: () => void;
 }) {
   const engagement = useClarionEngagement("project", listing.id);
@@ -412,18 +424,21 @@ function PracticeProjectView({
         />
       </div>
 
-      <ClarionProjectDesktop
-        project={projectModel}
-        updatesSource={updatesSource}
-        enabledFilters={["recent", "top", "repeat", "order", "alpha"]}
-        engagement={engagement}
-        volunteered={volunteered}
-        onBack={onBack}
-        onFund={onFund}
-        onShare={() => void engagement.share(shareInfo)}
-        onVolunteerToggle={onVolunteerToggle}
-      />
-      <ClarionDesktopFooter />
+      <div className="clr-desktop-stage hidden md:block">
+        <ClarionDesktopHeader returnTo={`/clarion/projects?open=${encodeURIComponent(listing.id)}`} />
+        <ClarionProjectDesktop
+          project={projectModel}
+          updatesSource={updatesSource}
+          enabledFilters={["recent", "top", "repeat", "order", "alpha"]}
+          engagement={engagement}
+          volunteered={volunteered}
+          onBack={onBack}
+          onFund={onDesktopFund}
+          onShare={() => void engagement.share(shareInfo)}
+          onVolunteerToggle={onVolunteerToggle}
+        />
+        <ClarionDesktopFooter />
+      </div>
     </>
   );
 }
@@ -439,6 +454,7 @@ function PracticeCampaignView({
   run,
   onBack,
   onGive,
+  onDesktopGive,
 }: {
   listing: DemoListing;
   action: DemoAction | null;
@@ -449,6 +465,7 @@ function PracticeCampaignView({
   run: (kind: DemoAction) => void;
   onBack: () => void;
   onGive?: () => void;
+  onDesktopGive: () => void;
 }) {
   const engagement = useClarionEngagement("campaign", listing.id);
   const updatesSheet = useUpdatesSheet();
@@ -677,23 +694,26 @@ function PracticeCampaignView({
       </div>
 
       {/* Dedicated Desktop & Tablet Campaign View */}
-      <ClarionCampaignDesktop
-        cause={causeModel}
-        accepting={true}
-        statusLabel={`Live · ${listing.area}`}
-        needsSignIn={false}
-        organizerName={listing.organizer}
-        organizerVerified={true}
-        enabledFilters={["recent", "top", "repeat", "order", "alpha"]}
-        engagement={engagement}
-        updatesSource={updatesSource}
-        onBack={onBack}
-        onGive={() => onGive?.()}
-        onShare={() => void engagement.share(shareInfo)}
-        onReport={() => {}}
-        onSignIn={() => {}}
-      />
-      <ClarionDesktopFooter />
+      <div className="clr-desktop-stage hidden md:block">
+        <ClarionDesktopHeader returnTo={`/clarion/campaigns?open=${encodeURIComponent(listing.id)}`} />
+        <ClarionCampaignDesktop
+          cause={causeModel}
+          accepting={true}
+          statusLabel={`Live · ${listing.area}`}
+          needsSignIn={false}
+          organizerName={listing.organizer}
+          organizerVerified={true}
+          enabledFilters={["recent", "top", "repeat", "order", "alpha"]}
+          engagement={engagement}
+          updatesSource={updatesSource}
+          onBack={onBack}
+          onGive={onDesktopGive}
+          onShare={() => void engagement.share(shareInfo)}
+          onReport={() => {}}
+          onSignIn={() => {}}
+        />
+        <ClarionDesktopFooter />
+      </div>
     </>
   );
 }

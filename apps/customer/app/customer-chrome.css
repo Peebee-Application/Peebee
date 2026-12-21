@@ -270,3 +270,34 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
 .customer-content-pane :is(.wallet-root.w-canvas) {
   min-height: 0;
 }
+
+/* Dedicated Clarion Desktop & Tablet views (Campaigns & Projects):
+   break out of the 32rem mobile shell on >= 768px and replace mobile chrome with ClarionDesktopHeader. */
+@media (min-width: 768px) {
+  .customer-chrome:has(.clr-desktop-stage) .customer-header {
+    display: none;
+  }
+  .customer-chrome:has(.clr-desktop-stage) .customer-chrome-surface {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .customer-chrome:has(.clr-desktop-stage) .customer-content-shell,
+  :root.customer-drawer-stage .customer-chrome:has(.clr-desktop-stage) .customer-content-shell {
+    width: min(calc(100% - 24px), 1300px);
+    margin: 10px auto;
+  }
+  .customer-chrome:has(.clr-desktop-stage) .customer-content-pane.customer-nav-content-clearance {
+    padding-bottom: 0;
+  }
+  .customer-chrome:has(.clr-desktop-stage) .customer-pane-edge--top,
+  .customer-chrome:has(.clr-desktop-stage) .customer-pane-edge--bottom {
+    display: none;
+  }
+  .customer-chrome:has(.clr-desktop-stage) .customer-chrome-surface > nav,
+  .customer-chrome:has(.clr-desktop-stage) .customer-chrome-surface > .customer-nav,
+  .customer-chrome:has(.clr-desktop-stage) .customer-chrome-surface > [data-customer-nav] {
+    display: none;
+  }
+  .clr:has(.clr-desktop-stage) {
+    padding: 0;
+  }
+}
