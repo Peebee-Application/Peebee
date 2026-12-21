@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
 import { db } from "../db/client.js";
+import { isModuleAvailableForRequest } from "../lib/modules.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { getMarketplaceSettings } from "../lib/settings.js";
 import { ChannelsError, fail } from "../channels/common.js";
@@ -29,7 +30,9 @@ async function myStore(c: Context): Promise<Row> {
 /** Why this store cannot go live right now, or null when it can. */
 async function blocker(store: Row): Promise<{ code: string; message: string; status: 403 | 503 } | null> {
   const settings = await getMarketplaceSettings();
-  if (!settings.liveEnabled) return { code: "live_disabled", message: "Live selling is switched off for now.", status: 403 };
+  if (!settings.liveEnabled || !(await isModuleAvailableForRequest("buy.marketplace.live"))) {
+    return { code: "live_disabled", message: "Live selling is switched off for now.", status: 403 };
+  }
   const plan = await storePlan(store, settings);
   if (!plan.features.live) return { code: "plan_required", message: "Live selling needs an eligible Pro or Elite plan.", status: 403 };
   const cfg = await getChannelsConfig();
@@ -181,10 +184,12 @@ storeLiveCameraRoutes.post("/merchants/me/store/live/camera/:id/end", requireAut
  */
 storeLiveCameraRoutes.get("/marketplace/live/:ref/items", async (c) => {
   try {
-    if (!(await liveReady()) || !(await hasTable("store_live_sessions"))) return c.json({ status: "ended", store: null, items: [] });
+    c.header("Cache-Control", "no-store");
+    if (!(await isModuleAvailableForRequest("buy.marketplace.live")) || !(await liveReady()) || !(await hasTable("store_live_sessions"))) {
+      return c.json({ status: "ended", store: null, items: [] });
+    }
     const s = await resolveLive(c.req.param("ref") as string);
     if (!s || s.publisher_type !== "store" || s.status === "ready") return c.json({ error: "not_found", message: "That stream was not found." }, 404);
-    c.header("Cache-Control", "no-store");
     const store = (await db.execute({ sql: "SELECT id, name, slug, logo_url, category FROM stores WHERE id = ?", args: [s.publisher_id] })).rows[0] as Row | undefined;
     if (s.status !== "live" || !store) return c.json({ status: "ended", store: null, items: [] });
     const pins = pinsOf((await db.execute({ sql: "SELECT featured_product_ids FROM store_live_sessions WHERE id = ?", args: [s.id] })).rows[0] as Row | undefined);

@@ -3,10 +3,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { db } from "../db/client.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
-import { isModuleOn } from "@peebee/shared";
 import { getGasSettings, getPlatformEnvironment } from "../lib/settings.js";
-import { getModuleSettings, isModuleLive } from "../lib/modules.js";
-import { inPractice } from "../db/practice-context.js";
+import { isModuleAvailableForRequest } from "../lib/modules.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { requirePermission } from "../admin/permissions.js";
 import { logActivity } from "../admin/activity.js";
@@ -385,16 +383,10 @@ gasRoutes.use("*", async (_c, next) => {
 // Admin kill switch: while fuel payments are off, no voucher can be created,
 // scanned or redeemed. Station listings and sign-in stay up.
 const SWITCHED_OFF_ROUTES = ["/rider/generate-code", "/verify-code", "/dispense"];
-async function canIssueFuelVouchers() {
-  return inPractice()
-    ? isModuleOn("buy.gas", "practice", (await getModuleSettings()).available)
-    : isModuleLive("buy.gas");
-}
-
 gasRoutes.use("*", async (c, next) => {
   if (c.req.method === "POST" && SWITCHED_OFF_ROUTES.some((p) => c.req.path.endsWith(p))) {
     const enabled = c.req.path.endsWith("/rider/generate-code")
-      ? await canIssueFuelVouchers()
+      ? await isModuleAvailableForRequest("buy.gas")
       : (await getGasSettings()).enabled;
     if (!enabled) return c.json({ error: "service_disabled", message: "Fuel payments are switched off right now." }, 503);
   }
@@ -410,7 +402,7 @@ gasRoutes.get("/status", async (c) => {
   return c.json({
     ok: true,
     settings: {
-      enabled: await canIssueFuelVouchers(),
+      enabled: await isModuleAvailableForRequest("buy.gas"),
       dailyLimitUgx: s.dailyLimitUgx,
       voucherExpiryMinutes: s.voucherExpiryMinutes,
       platformDiscountPercent: s.platformDiscountPercent,

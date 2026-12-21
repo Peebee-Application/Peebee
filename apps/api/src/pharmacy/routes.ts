@@ -5,7 +5,7 @@ import { logActivity } from "../admin/activity.js";
 import { requirePermission } from "../admin/permissions.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { isModuleOn } from "@peebee/shared";
-import { getModuleSettings, isModuleLive } from "../lib/modules.js";
+import { getModuleSettings, isModuleAvailableForRequest } from "../lib/modules.js";
 import { inPractice } from "../db/practice-context.js";
 import { getSetting } from "../lib/settings.js";
 import { db, executeBatch } from "../db/client.js";
@@ -57,9 +57,9 @@ pharmacyRoutes.use("*", async (c, next) => {
   const path = c.req.path;
   const intake = path === "/v1/pharmacy/pharmacies" || path.endsWith("/uploads") ||
     (c.req.method === "POST" && path.endsWith("/prescriptions"));
-  const enabled = inPractice()
-    ? isModuleOn("buy.pharmacy", "practice", (await getModuleSettings()).available)
-    : (await getSetting("pharmacy_enabled")) !== "0" && (!intake || await isModuleLive("buy.pharmacy"));
+  const enabled = intake || inPractice()
+    ? await isModuleAvailableForRequest("buy.pharmacy")
+    : (await getSetting("pharmacy_enabled")) !== "0";
   if (!enabled) return c.json({ error: "service_disabled", message: "Pharmacy prescriptions are switched off right now." }, 503);
   await next();
 });

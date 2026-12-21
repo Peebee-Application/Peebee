@@ -8,6 +8,7 @@ import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { DEMO_MARKETPLACE_PRODUCTS, marketplaceRoutes } from "../marketplace/routes.js";
 import { allowDemoCatalog } from "../test-support/db.js";
+import { setModuleFlags } from "../lib/modules.js";
 import { orderRoutes } from "../orders/routes.js";
 import { guestRoutes } from "./routes.js";
 
@@ -133,6 +134,11 @@ test("a guest buys from a shared product link, pays first, and is told about it"
   // A password chosen at checkout makes the account straight away.
   await client.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('guest_checkout_enabled', '1')");
   invalidateSettingsCache();
+  await setModuleFlags({ live: { buy: false } });
+  assert.equal(((await (await json("/guest/config")).json()) as { enabled: boolean }).enabled, false);
+  assert.equal((await json("/guest/checkout", { body: details })).status, 403);
+  assert.equal(((await (await json(`/guest/track/${guest.trackingCode}`)).json()) as { status: string }).status, "received");
+  await setModuleFlags({ live: { buy: true } });
   const second = await json("/guest/checkout", { body: { ...details, phone: "0701234567", createAccount: true, password: "anotherpass1" } });
   assert.equal(second.status, 201);
   assert.equal(((await second.json()) as { accountCreated: boolean }).accountCreated, true);

@@ -1,5 +1,6 @@
-import { DEFAULT_STAY_SETTINGS, MODULES, channelModulePatch, cleanModuleNotice, getModule, resolveModuleAvailability, spacesDefaults, syncedFlag, type ModuleFlags, type ModuleOfflineDisplay, type ModuleNotices, type ModuleSettings, type ModuleSettingsUpdate } from "@peebee/shared";
+import { DEFAULT_STAY_SETTINGS, MODULES, channelModulePatch, cleanModuleNotice, getModule, isModuleOn, resolveModuleAvailability, spacesDefaults, syncedFlag, type ModuleFlags, type ModuleOfflineDisplay, type ModuleNotices, type ModuleSettings, type ModuleSettingsUpdate } from "@peebee/shared";
 import { getChannelsConfig, saveChannelsConfig } from "../channels/settings.js";
+import { inPractice } from "../db/practice-context.js";
 import { getSetting, getSettingRaw, rawModuleLive, setSetting, type SettingKey } from "./settings.js";
 
 function parse(raw: string): Record<string, boolean> {
@@ -91,6 +92,12 @@ export async function liveModules(keys: readonly string[]): Promise<Record<strin
   const unique = [...new Set(keys)];
   const on = await Promise.all(unique.map((k) => isModuleLive(k)));
   return Object.fromEntries(unique.map((k, i) => [k, on[i]!]));
+}
+
+/** Resolve the service and its parents in the current request's world. */
+export async function isModuleAvailableForRequest(key: string): Promise<boolean> {
+  if (!inPractice()) return isModuleLive(key);
+  return isModuleOn(key, "practice", (await getModuleSettings()).available);
 }
 
 /** Only the keys that exist: anything else in an update is a mistake worth refusing. */

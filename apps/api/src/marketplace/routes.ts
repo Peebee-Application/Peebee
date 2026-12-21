@@ -1,5 +1,5 @@
 import { primeDemoAccounts, ridersForThisWorld } from "../practice/people.js";
-import { isModuleLive, liveModules } from "../lib/modules.js";
+import { isModuleLive, isModuleAvailableForRequest, liveModules } from "../lib/modules.js";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../auth/middleware.js";
@@ -1696,7 +1696,9 @@ marketplaceRoutes.post("/merchants/me/store/live/start", requireAuth, async (c) 
   if (!store) return c.json({ error: "no_store" }, 404);
 
   const liveSettings = await getMarketplaceSettings();
-  if (!liveSettings.liveEnabled) return c.json({ error: "live_disabled", message: "Live selling is disabled by the platform." }, 403);
+  if (!liveSettings.liveEnabled || !(await isModuleAvailableForRequest("buy.marketplace.live"))) {
+    return c.json({ error: "live_disabled", message: "Live selling is disabled by the platform." }, 403);
+  }
   const livePlan = await storePlan(store, liveSettings);
   if (!livePlan.features.live) return c.json({ error: "plan_required", requiredPlan: "pro_live", message: "Live selling requires an eligible Pro or Elite plan." }, 403);
   const body = await c.req.json().catch(() => ({}));

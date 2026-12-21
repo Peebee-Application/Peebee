@@ -1,4 +1,5 @@
 import test from "node:test";
+import { setModuleFlags } from "../lib/modules.js";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -353,6 +354,11 @@ test("gas: vouchers — wallet, replacement, cancel, expiry and limits", async (
   const withoutDailyCap = await call("/rider/generate-code", { token: rider, body: { vehiclePlate: "UFE 2B", amountUgx: 70000 } });
   assert.equal(withoutDailyCap.status, 200);
   assert.equal((await call("/rider/cancel-code", { token: rider, body: {} })).status, 200);
+
+  await setModuleFlags({ live: { buy: false } });
+  assert.equal((await call("/status")).json.settings.enabled, false);
+  assert.equal((await call("/rider/generate-code", { token: rider, body: { vehiclePlate: "UFE 2B", amountUgx: 5000 } })).status, 503);
+  await setModuleFlags({ live: { buy: true } });
 
   // The admin's switch turns fuel payments off.
   await setSetting("service_gas_enabled", "0");
