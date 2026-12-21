@@ -95,7 +95,7 @@ export type ChannelsConfig = {
     reverifyDays: number;
     maxDocumentMb: number;
   };
-  birthdays: { enabled: boolean; gifts: boolean; passSeconds: number };
+  celebrations: { enabled: boolean; gifts: boolean; passSeconds: number; reminderHours: number };
   causes: {
     enabled: boolean;
     requireApproval: boolean;
@@ -319,9 +319,10 @@ export const CHANNELS_FIELDS: ChannelsField[] = [
   N("kyc", "kyc.reverifyDays", "Re-verify every", "Days. 0 means never.", 0, 0, 3650, "days"),
   N("kyc", "kyc.maxDocumentMb", "Largest document photo", "MB", 6, 1, 15, "MB"),
 
-  B("causes", "birthdays.enabled", "Clarion Birthdays", "Sandbox only. Cards and free party invitations.", false),
-  B("causes", "birthdays.gifts", "Simulate birthday gifts", "Sandbox only. No money moves.", false),
-  N("causes", "birthdays.passSeconds", "Birthday pass lifetime", "Refresh the live pass before it expires.", 45, 15, 90, "seconds"),
+  B("causes", "celebrations.enabled", "Clarion Celebrations", "Sandbox only. Cards and free party invitations.", false),
+  B("causes", "celebrations.gifts", "Simulate celebration gifts", "Sandbox only. No money moves.", false),
+  N("causes", "celebrations.passSeconds", "Celebration pass lifetime", "Refresh the live pass before it expires.", 45, 15, 90, "seconds"),
+  N("causes", "celebrations.reminderHours", "Wedding reminder lead time", "One optional reminder before closing for guests who ask.", 24, 1, 168, "hours"),
   B("causes", "causes.enabled", "Causes", "The master switch for fundraising. Off until licensed.", false),
   B("causes", "causes.requireApproval", "Staff approve every cause", "A cause is not public until a staff member approves it", true),
   N("causes", "causes.requireKycAboveGoalUgx", "Verification before going live above", "UGX goal. A creator must be verified before a larger cause goes live. 0 means never.", 10000000, 0, 10000000000, "UGX", 100000),

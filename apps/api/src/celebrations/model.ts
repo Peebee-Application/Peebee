@@ -21,7 +21,24 @@ export type Invite = {
   requestedBy?: string;
   approved: boolean;
 };
+export type Pledge = {
+  id: string;
+  donor: string;
+  amount: number;
+  remind: boolean;
+  notified?: boolean;
+  cancelled?: boolean;
+};
+export type Proposal = {
+  id: string;
+  payee: string;
+  label: string;
+  end: number;
+  target?: number;
+  approved: string[];
+};
 export type Gift = {
+  pledge?: string;
   request: string;
   id: string;
   donor: string;
@@ -31,6 +48,12 @@ export type Gift = {
   status: "pending" | "confirmed" | "refunded" | "failed";
 };
 export type Card = {
+  template: "birthday" | "wedding";
+  partner?: string;
+  approvals: string[];
+  proposal?: Proposal;
+  pledges: Pledge[];
+  organizers: string[];
   id: string;
   owner: string;
   name: string;
@@ -71,9 +94,9 @@ export function check(
 export async function pilot() {
   const cfg = await getChannelsConfig();
   return cfg.enabled &&
-    cfg.birthdays.enabled &&
+    cfg.celebrations.enabled &&
     (await getPlatformEnvironment()) === "sandbox" &&
-    (await hasTable("birthday_cards"))
+    (await hasTable("celebration_cards"))
     ? cfg
     : null;
 }
@@ -83,7 +106,7 @@ export function cutoff(day: string, sameDay = false) {
 export async function read(id: string) {
   const row = (
     await db.execute({
-      sql: "SELECT version,state FROM birthday_cards WHERE id=?",
+      sql: "SELECT version,state FROM celebration_cards WHERE id=?",
       args: [id],
     })
   ).rows[0];
@@ -99,13 +122,19 @@ export function notify(
   message: string,
 ): DbStatement {
   return {
-    sql: "INSERT INTO birthday_outbox(card,recipient,message) VALUES(?,?,?)",
+    sql: "INSERT INTO celebration_outbox(card,recipient,message) VALUES(?,?,?)",
     args: [card.id, recipient, message],
   };
 }
+export function hosts(c: Card) {
+  return c.partner ? [c.owner, c.partner] : [c.owner];
+}
+export function isHost(c: Card, user: string) {
+  return hosts(c).includes(user);
+}
 export function canRead(c: Card, user: string) {
   return (
-    c.owner === user ||
+    isHost(c, user) ||
     (c.published &&
       !c.archived &&
       !c.blocked.includes(user) &&
@@ -122,7 +151,7 @@ export async function change<T>(
     const writes: DbStatement[] = [];
     const result = await apply(card, writes);
     const update = {
-      sql: "UPDATE birthday_cards SET state=?,version=version+1 WHERE id=? AND version=?",
+      sql: "UPDATE celebration_cards SET state=?,version=version+1 WHERE id=? AND version=?",
       args: [JSON.stringify(card), id, version],
     };
     try {

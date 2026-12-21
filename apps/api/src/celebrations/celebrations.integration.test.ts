@@ -8,7 +8,7 @@ import { mockCheckStatus } from "../payments/yo/mock.js";
 const day = "2099-12-31",
   message = "Happy birthday!",
   phone = "+256770123456";
-async function fixture() {
+async function fixture(wedding = false) {
   const w = await setup();
   const owner = await w.mkUser("owner"),
     friend = await w.mkUser("friend"),
@@ -16,7 +16,7 @@ async function fixture() {
     admin = await w.mkUser("admin", "admin");
   let id = "";
   const send = (token: string, action: string, fields: Json = {}) =>
-    w.call("/birthdays", {
+    w.call("/celebrations", {
       token,
       body: { ...(id ? { id } : {}), action, ...fields },
     });
@@ -30,15 +30,17 @@ async function fixture() {
   await denied(owner, "list");
   await w.configure(admin, {
     enabled: true,
-    birthdays: { enabled: true, gifts: true },
+    celebrations: { enabled: true, gifts: true },
     causes: { enabled: true },
   });
   await denied(owner, "create", { day, message, child: true });
   id = (
-    await ok(friend, "create", {
+    await ok(wedding ? owner : friend, "create", {
       day,
       message,
-      nominee: "owner",
+      ...(wedding
+        ? { template: "wedding", partner: "staff" }
+        : { nominee: "owner" }),
       photo: "data:image/jpeg;base64,/9j/AA==",
     })
   ).id;
@@ -110,7 +112,7 @@ test("older web guest verifies number, separate staff scan once, host reissue an
   const { challenge } = await ok("", "code", { phone });
   const code = (
     await client.execute(
-      "SELECT message FROM birthday_outbox ORDER BY id DESC LIMIT 1",
+      "SELECT message FROM celebration_outbox ORDER BY id DESC LIMIT 1",
     )
   ).rows[0]!.message;
   const {
@@ -278,4 +280,158 @@ test("project remains the only recipient through cancellation, pause, confirmati
   await refundCause(project.id, "fixture");
   await reconcile(id);
   assert.equal((await ok(owner, "view")).giving.total, 0);
+});
+async function couple() {
+  const w = await fixture(true);
+  const { owner, staff: partner, friend, ok, denied, verify, mkUser } = w;
+  const organizer = await mkUser("organizer");
+  await ok(owner, "claim");
+  await denied(owner, "publish");
+  assert.equal((await ok(partner, "list")).cards.length, 1);
+  await ok(partner, "claim");
+  await ok(partner, "publish");
+  await ok(owner, "party", { venue: "Garden", time: "2099-12-31T15:00" });
+  await ok(owner, "organizer", { account: "organizer", allow: true });
+  await ok(organizer, "invite", { phone, name: "Guest" });
+  await denied(organizer, "roster");
+  await denied(organizer, "view");
+  await ok(owner, "settings", { public: true, closed: false });
+  const proposal = {
+    payee: "owner",
+    closes: "2099-12-01T12:00",
+    target: 200000,
+  };
+  await denied(owner, "propose", proposal);
+  await verify();
+  await denied(organizer, "propose", proposal);
+  await denied(owner, "propose", { ...proposal, payee: "organizer" });
+  await denied(owner, "configure", { mode: "personal", sameDay: true });
+  await ok(owner, "propose", proposal);
+  const first = (await ok(owner, "view")).giving.proposal.id;
+  await ok(owner, "approve", { proposal: first });
+  assert.equal((await ok(friend, "view")).giving.recipient, undefined);
+  await ok(partner, "propose", proposal);
+  await denied(owner, "approve", { proposal: first });
+  const expected = (await ok(partner, "view")).giving.proposal.id;
+  await denied(organizer, "approve", { proposal: expected });
+  await ok(partner, "approve", { proposal: expected });
+  await denied(friend, "pledge", { expected, amount: 100000, remind: false });
+  await ok(owner, "approve", { proposal: expected });
+  assert.equal((await ok(friend, "view")).giving.end, Date.UTC(2099, 11, 1, 9));
+  return { ...w, expected, organizer, proposal };
+}
+async function settle(id: string) {
+  await change(id, async (c) => {
+    for (const g of c.gifts.filter((g) => g.status === "pending")) {
+      g.started -= 10000;
+      while (
+        mockCheckStatus(g.id, new Date(g.started).toISOString()) !== "SUCCEEDED"
+      )
+        g.id += "a";
+    }
+  });
+  await Promise.all([reconcile(id), reconcile(id)]);
+}
+test("couple approves one verified wallet; concurrent installments, private changes, refunds and reminders", async () => {
+  const {
+    ok,
+    denied,
+    send,
+    owner,
+    friend,
+    staff,
+    id,
+    expected,
+    organizer,
+    proposal,
+    wallet,
+  } = await couple();
+  await ok(friend, "pledge", { expected, amount: 100000, remind: true });
+  await denied(owner, "propose", proposal);
+  await denied(staff, "disable");
+  await denied(organizer, "configure", { mode: "personal", sameDay: false });
+  const pledge = (await ok(friend, "view")).giving.pledge.id;
+  const pay = { amount: 40000, expected, pledge, request: crypto.randomUUID() };
+  const attempts = await Promise.all([
+    send(friend, "give", pay),
+    send(friend, "give", { ...pay, request: crypto.randomUUID() }),
+  ]);
+  assert.deepEqual(attempts.map((r) => r.status).sort(), [200, 403]);
+  await ok(friend, "give", {
+    ...pay,
+    request: (await read(id)).card.gifts[0].request,
+  });
+  const pending = (await ok(owner, "view")).giving;
+  assert.equal(pending.total, 0);
+  assert.equal(pending.outstanding, 100000);
+  await ok(owner, "cancel");
+  await settle(id);
+  assert.equal(await wallet("owner"), 40000);
+  assert.equal((await ok(friend, "view")).giving.pledge.balance, 60000);
+  assert.equal((await ok(staff, "view")).giving.outstanding, 60000);
+  assert.equal((await ok("", "view")).giving.outstanding, undefined);
+  assert.equal((await ok(organizer, "view")).giving.pledge, undefined);
+  await ok(friend, "stop", { pledge });
+  assert.equal((await ok(friend, "view")).giving.pledge.remind, false);
+  await denied(friend, "give", {
+    ...pay,
+    amount: 61000,
+    request: crypto.randomUUID(),
+  });
+  await ok(friend, "give", {
+    ...pay,
+    amount: 20000,
+    request: crypto.randomUUID(),
+  });
+  await settle(id);
+  assert.equal((await ok(owner, "view")).giving.total, 60000);
+  await reversePersonal(id, (await read(id)).card.gifts[1].id);
+  assert.equal((await ok(owner, "view")).giving.outstanding, 60000);
+  await ok(friend, "reduce", { pledge, balance: 20000 });
+  assert.equal((await ok(owner, "view")).giving.outstanding, 20000);
+  await ok(friend, "reduce", { pledge, balance: 0 });
+  const g = (await ok(owner, "view")).giving;
+  assert.equal(g.total, 40000);
+  assert.equal(g.outstanding, 0);
+});
+test("Kampala wedding deadline rejects new gifts and pledges but settles a pending installment", async () => {
+  const { ok, denied, owner, friend, id, expected, organizer } = await couple();
+  await ok(friend, "pledge", { expected, amount: 100000, remind: false });
+  const pledge = (await ok(friend, "view")).giving.pledge.id;
+  await ok(friend, "give", {
+    amount: 40000,
+    expected,
+    pledge,
+    request: crypto.randomUUID(),
+  });
+  const end = Date.now();
+  await change(id, async (c) => {
+    c.proposal!.end = end;
+  });
+  await denied(organizer, "pledge", { amount: 10000, expected, remind: false });
+  await denied(organizer, "give", {
+    expected,
+    amount: 10000,
+    request: crypto.randomUUID(),
+  });
+  await settle(id);
+  const g = (await ok(owner, "view")).giving;
+  assert.equal(g.total, 40000);
+  assert.equal(g.outstanding, 0);
+  assert.equal((await ok(friend, "view")).giving.pledge.balance, 60000);
+  await ok(friend, "wish", { text: "Congratulations!" });
+  await ok(owner, "roster");
+});
+test("production remains closed even with pilot switches enabled", async () => {
+  const w = await setup({ sandbox: false });
+  const admin = await w.mkUser("admin", "admin");
+  await w.configure(admin, {
+    enabled: true,
+    celebrations: { enabled: true, gifts: true },
+  });
+  assert.equal(
+    (await w.call("/celebrations", { body: { action: "enabled" } })).json
+      .enabled,
+    false,
+  );
 });

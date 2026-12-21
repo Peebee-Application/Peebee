@@ -12,8 +12,20 @@ import { walletIsFrozen } from "../wallet/freeze.js";
 import { primaryWalletMovementStatements } from "../wallet/service.js";
 import { mockCheckStatus } from "../payments/yo/mock.js";
 import { newId } from "../lib/ids.js";
-import { key } from "./cards.js";
-import { change, check, cutoff, pilot, type Card, type Gift } from "./model.js";
+import { weddingView, openBalance } from "./wedding.js";
+import { account, key } from "./cards.js";
+import {
+  change,
+  check,
+  cutoff,
+  pilot,
+  hosts,
+  isHost,
+  notify,
+  canRead,
+  type Card,
+  type Gift,
+} from "./model.js";
 
 export const payments = z.discriminatedUnion("action", [
   z
@@ -31,11 +43,12 @@ export const payments = z.discriminatedUnion("action", [
       request: z.string().uuid(),
       amount: z.number().int().positive(),
       expected: key,
+      pledge: key.optional(),
     })
     .strict(),
 ]);
 async function verified(owner: string, cfg: ChannelsConfig) {
-  if (!cfg.birthdays.gifts) return false;
+  if (!cfg.celebrations.gifts) return false;
   const k = await kycState(owner, cfg);
   const row = (
     await db.execute({
@@ -50,7 +63,35 @@ async function verified(owner: string, cfg: ChannelsConfig) {
       Math.max(18, cfg.kyc.minAgeToWithdraw)
   );
 }
+export async function choices(c: Card, cfg: ChannelsConfig) {
+  const options = [];
+  for (const id of hosts(c)) {
+    if (
+      (await verified(id, cfg)) &&
+      (await personalWalletIsActive(id)) &&
+      !(await walletIsFrozen(id))
+    ) {
+      options.push({
+        id,
+        label: (await account(id)) + " · Peebee wallet · " + id,
+      });
+    }
+  }
+  return options;
+}
 async function recipient(c: Card, cfg: ChannelsConfig) {
+  if (c.template === "wedding") {
+    const q = c.proposal;
+    if (
+      c.destination &&
+      q &&
+      (await choices(c, cfg)).some(
+        (o) => o.id === q.payee && o.label === q.label,
+      )
+    )
+      return { label: q.label, slug: undefined };
+    return;
+  }
   if (!c.destination || !(await verified(c.owner, cfg))) return;
   if (c.destination === "personal") {
     if (
@@ -73,8 +114,9 @@ async function recipient(c: Card, cfg: ChannelsConfig) {
 export async function summary(c: Card, user: string, cfg: ChannelsConfig) {
   const end = cutoff(c.day, c.sameDay);
   const to = await recipient(c, cfg);
-  const mine = user === c.owner;
-  const canSet = mine && (await verified(c.owner, cfg));
+  const mine = isHost(c, user);
+  const canSet =
+    c.template === "birthday" && mine && (await verified(c.owner, cfg));
   const last = c.gifts.filter((g) => g.donor === user).at(-1);
   return {
     end,
@@ -92,6 +134,9 @@ export async function summary(c: Card, user: string, cfg: ChannelsConfig) {
       0,
     ),
     status: last?.status,
+    ...(c.template === "wedding"
+      ? weddingView(c, user, mine ? await choices(c, cfg) : [])
+      : {}),
     canSet,
     projects:
       canSet && cfg.causes.enabled
@@ -110,6 +155,7 @@ export async function pay(
 ) {
   check(user && c.claimed && !c.archived);
   if (b.action === "configure") {
+    check(c.template === "birthday");
     check(
       user === c.owner &&
         !c.gifts.length &&
@@ -132,7 +178,7 @@ export async function pay(
       );
     return;
   }
-  check(c.published && user !== c.owner);
+  check(c.published && !isHost(c, user));
   const prior = c.gifts.find(
     (g) => g.request === b.request && g.donor === user,
   );
@@ -150,18 +196,34 @@ export async function pay(
     "Check the gift amount.",
   );
   check(
-    c.destination && b.expected === c.destination && (await recipient(c, cfg)),
+    c.destination &&
+      b.expected === (c.proposal?.id ?? c.destination) &&
+      (await recipient(c, cfg)),
     "Giving paused. Check the recipient again.",
   );
+  const pledge = c.pledges.find(
+    (p) => p.donor === user && !p.cancelled && openBalance(c, p) > 0,
+  );
+  check(
+    b.pledge === pledge?.id && (!pledge || b.amount <= openBalance(c, pledge)),
+    "Check your remaining pledge.",
+  );
   const started = Date.now();
-  check(started < cutoff(c.day, c.sameDay), "Giving has closed.");
+  check(
+    started < (c.proposal?.end ?? cutoff(c.day, c.sameDay)),
+    "Giving has closed.",
+  );
   const g: Gift = {
     id: newId("bgift"),
+    pledge: b.pledge,
     request: b.request,
     donor: user,
     amount: b.amount,
     started,
-    recipient: c.destination === "personal" ? c.owner : c.destination,
+    recipient:
+      c.destination === "personal"
+        ? (c.proposal?.payee ?? c.owner)
+        : c.destination,
     status: "pending",
   };
   c.gifts.push(g);
@@ -209,11 +271,11 @@ export async function reconcile(id: string) {
         if (result === "FAILED") g.status = "failed";
         if (result === "SUCCEEDED") {
           const credit = await primaryWalletMovementStatements({
-            userId: c.owner,
+            userId: g.recipient,
             amount: g.amount,
             environment: "sandbox",
             type: "adjustment",
-            note: "Birthday gift",
+            note: "Celebration gift",
             counterpartyId: g.donor,
             idempotencyKey: g.id,
           });
@@ -234,11 +296,11 @@ export async function reversePersonal(id: string, receipt: string) {
     if (g.status === "refunded") return;
     check(g.status === "confirmed");
     const debit = await primaryWalletMovementStatements({
-      userId: c.owner,
+      userId: g.recipient,
       amount: g.amount,
       environment: "sandbox",
       type: "order_payment",
-      note: "Birthday gift reversal",
+      note: "Celebration gift reversal",
       counterpartyId: g.donor,
       idempotencyKey: "reverse:" + g.id,
     });
@@ -247,9 +309,41 @@ export async function reversePersonal(id: string, receipt: string) {
     g.status = "refunded";
   });
 }
-export async function sweepBirthdays() {
-  if (!(await pilot())) return;
-  const rows = await db.execute(`SELECT id FROM birthday_cards b WHERE EXISTS
+export async function sweepCelebrations() {
+  const cfg = await pilot();
+  if (!cfg) return;
+  const now = Date.now();
+  const due = await db.execute({
+    sql: `SELECT id FROM celebration_cards WHERE json_extract(state,'$.proposal.end') BETWEEN ? AND ? AND EXISTS(SELECT 1 FROM json_each(state,'$.pledges') WHERE json_extract(value,'$.remind')=1 AND json_extract(value,'$.notified') IS NOT 1) LIMIT 20`,
+    args: [now, now + cfg.celebrations.reminderHours * 3600000],
+  });
+  for (const row of due.rows)
+    await change(String(row.id), async (c, writes) => {
+      for (const p of c.pledges) {
+        if (
+          !p.remind ||
+          p.notified ||
+          !c.proposal ||
+          Date.now() >= c.proposal.end
+        )
+          continue;
+        p.notified = true;
+        if (
+          canRead(c, p.donor) &&
+          openBalance(c, p) > 0 &&
+          !c.gifts.some((g) => g.donor === p.donor && g.status === "pending") &&
+          (await recipient(c, cfg))
+        )
+          writes.push(
+            notify(
+              c,
+              p.donor,
+              "Your optional wedding pledge closes soon. You can reduce or cancel it on the card.",
+            ),
+          );
+      }
+    });
+  const rows = await db.execute(`SELECT id FROM celebration_cards b WHERE EXISTS
  (SELECT 1 FROM json_each(b.state,'$.gifts') g LEFT JOIN donations d ON d.id=json_extract(g.value,'$.id')
  WHERE json_extract(g.value,'$.status')='pending' OR (json_extract(g.value,'$.status')='confirmed' AND d.status='refunded')) LIMIT 20`);
   for (const r of rows.rows) await reconcile(String(r.id));

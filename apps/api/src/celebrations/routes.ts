@@ -4,9 +4,10 @@ import { db } from "../db/client.js";
 import { optionalUser } from "../channels/viewer.js";
 import { fail } from "../channels/common.js";
 import { publicRateLimit } from "../lib/guards.js";
-import { canRead, change, check, pilot, read } from "./model.js";
+import { isHost, canRead, change, check, pilot, read } from "./model.js";
 import { create, edits, edit, list, start, visible, key } from "./cards.js";
-import { pay, payments, reconcile, summary } from "./gifts.js";
+import { wedding, weddingActions } from "./wedding.js";
+import { choices, pay, payments, reconcile, summary } from "./gifts.js";
 import {
   party,
   partyActions,
@@ -17,9 +18,9 @@ import {
   codeRequest,
 } from "./party.js";
 
-export const birthdays = new Hono();
+export const celebrations = new Hono();
 // All reads are uncached POSTs. No invite credentials in URLs, media paths or previews.
-birthdays.post("/birthdays", async (c) => {
+celebrations.post("/celebrations", async (c) => {
   c.header("Cache-Control", "private, no-store");
   try {
     const cfg = await pilot();
@@ -38,7 +39,7 @@ birthdays.post("/birthdays", async (c) => {
       check(b.success);
       const limit = await publicRateLimit(
         c,
-        "birthday",
+        "celebration",
         b.data.phone,
         "rate_limit_public_inquiry_per_hour",
         3600,
@@ -51,7 +52,7 @@ birthdays.post("/birthdays", async (c) => {
       if (input.action === "roster") return c.json(roster(card, user));
       const b = guestView.safeParse(input);
       check(b.success);
-      return c.json(await visit(card, b.data, cfg.birthdays.passSeconds));
+      return c.json(await visit(card, b.data, cfg.celebrations.passSeconds));
     }
     const p = partyActions.safeParse(input);
     if (p.success) {
@@ -72,7 +73,7 @@ birthdays.post("/birthdays", async (c) => {
         );
         const photo = (
           await db.execute({
-            sql: "SELECT jpeg FROM birthday_photos WHERE id=? AND card=?",
+            sql: "SELECT jpeg FROM celebration_photos WHERE id=? AND card=?",
             args: [item.data, card.id],
           })
         ).rows[0];
@@ -96,7 +97,7 @@ birthdays.post("/birthdays", async (c) => {
         claimed,
         archived,
       } = card;
-      const mine = user === card.owner;
+      const mine = isHost(card, user);
       return c.json({
         name,
         day,
@@ -109,6 +110,8 @@ birthdays.post("/birthdays", async (c) => {
         claimed,
         archived,
         mine,
+        template: card.template,
+        approved: card.approvals.includes(user),
         signed: !!user,
         wishes: visible(card, user).map(({ author, ...w }) => ({
           ...w,
@@ -116,9 +119,22 @@ birthdays.post("/birthdays", async (c) => {
         })),
         giving: await summary(card, user, cfg),
         ...(mine
-          ? { party: card.party, staff: card.staff, readers: card.readers }
+          ? {
+              organizers: card.organizers,
+              party: card.party,
+              staff: card.staff,
+              readers: card.readers,
+            }
           : {}),
       });
+    }
+    const w = weddingActions.safeParse(input);
+    if (w.success) {
+      await change(id.data, async (card, writes) => {
+        check(canRead(card, user));
+        wedding(card, user, w.data, writes, await choices(card, cfg));
+      });
+      return c.json({ ok: true });
     }
     const action = z.union([edits, payments]).safeParse(input);
     check(action.success, "Check the details and try again.");

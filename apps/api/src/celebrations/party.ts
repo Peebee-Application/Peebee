@@ -5,7 +5,7 @@ import { newId } from "../lib/ids.js";
 import { phoneString, eatInstant } from "../lib/validation.js";
 import { makeChallenge, newCode, proofIsValid } from "../lib/phone-proof.js";
 import { account, key } from "./cards.js";
-import { check, notify, type Card, type Invite } from "./model.js";
+import { check, isHost, notify, type Card, type Invite } from "./model.js";
 
 const guest = { phone: phoneString, name: z.string().trim().min(1).max(80) };
 const auth = { phone: phoneString, proof: z.string().max(1000) };
@@ -26,6 +26,13 @@ export const partyActions = z.discriminatedUnion("action", [
     .strict(),
   z
     .object({ action: z.literal("staff"), account: key, allow: z.boolean() })
+    .strict(),
+  z
+    .object({
+      action: z.literal("organizer"),
+      account: key,
+      allow: z.boolean(),
+    })
     .strict(),
   z.object({ action: z.literal("invite"), ...guest }).strict(),
   z.object({ action: z.literal("cancel") }).strict(),
@@ -70,10 +77,10 @@ export async function requestCode(id: string, phone: string) {
   // operator can read this inbox, never the sender of a forwarded invite.
   const code = newCode();
   await db.execute({
-    sql: "INSERT INTO birthday_outbox(card,recipient,message) VALUES(?,?,?)",
+    sql: "INSERT INTO celebration_outbox(card,recipient,message) VALUES(?,?,?)",
     args: [id, phone, code],
   });
-  return makeChallenge(phone, "birthday", code);
+  return makeChallenge(phone, "celebration", code);
 }
 function secret() {
   check(process.env.JWT_SECRET);
@@ -92,7 +99,7 @@ async function invited(
     | (z.infer<typeof partyActions> & { proof: string; phone: string }),
 ) {
   check(
-    await proofIsValid(b.proof, b.phone, "birthday"),
+    await proofIsValid(b.proof, b.phone, "celebration"),
     "Verify the invited number again.",
   );
   const g = active(c).guests.find(
@@ -113,7 +120,7 @@ export async function visit(
     g.rsvp === "yes"
       ? await new SignJWT({ version: g.version })
           .setProtectedHeader({ alg: "HS256" })
-          .setIssuer("peebee-birthdays")
+          .setIssuer("peebee-celebrations")
           .setAudience(c.id)
           .setSubject(g.id)
           .setExpirationTime(exp)
@@ -130,10 +137,10 @@ export async function visit(
   };
 }
 export function roster(c: Card, user: string) {
-  check(user && (c.owner === user || c.staff.includes(user)));
+  check(user && (isHost(c, user) || c.staff.includes(user)));
   const guests = active(c).guests;
   return {
-    host: c.owner === user,
+    host: isHost(c, user),
     guests: guests
       .filter((g) => g.approved && !g.revoked)
       .map(({ id, name, rsvp, checked, version }) => ({
@@ -182,7 +189,7 @@ export async function party(
   writes: DbStatement[],
 ) {
   check(c.published && c.claimed && !c.archived);
-  const host = user === c.owner;
+  const host = isHost(c, user);
   if (b.action === "party") {
     check(host && !c.party?.cancelled);
     c.party = {
@@ -223,7 +230,7 @@ export async function party(
     } else {
       try {
         const { payload } = await jwtVerify(b.pass, secret(), {
-          issuer: "peebee-birthdays",
+          issuer: "peebee-celebrations",
           audience: c.id,
           algorithms: ["HS256"],
           currentDate: new Date(Date.now()),
@@ -243,7 +250,20 @@ export async function party(
     guest.checked = Date.now();
     return { result: "Valid", name: guest.name };
   }
+  if (b.action === "invite" && c.organizers.includes(user)) {
+    invite(c, b, writes);
+    return;
+  }
   check(host);
+  if (b.action === "organizer") {
+    await account(b.account);
+    c.organizers = c.organizers.filter((i) => i !== b.account);
+    if (b.allow) c.organizers.push(b.account);
+    writes.push(
+      notify(c, b.account, "Invitation organizer permissions changed."),
+    );
+    return;
+  }
   if (b.action === "staff") {
     await account(b.account);
     c.staff = c.staff.filter((id) => id !== b.account);
