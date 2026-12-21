@@ -244,7 +244,9 @@ form.clr-panel{margin-top:20px}
 .cp-cover-title{margin:0;color:#fff;font-size:23px;line-height:1.18;font-weight:800;letter-spacing:-.02em;text-shadow:0 2px 12px rgb(0 0 0/.45)}
 
 .cp-progress{padding:16px 18px 18px;display:flex;flex-direction:column;gap:10px}
-.cp-money-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cp-money-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px}
+.cp-money-copy{display:grid;gap:4px;min-width:0}
+.cp-money-head>.cp-pct-tag{padding-top:3px}
 .cp-raised{font-size:26px;font-weight:850;letter-spacing:-.025em;line-height:1.1;color:rgb(var(--color-ink));font-variant-numeric:tabular-nums}
 .cp-goal{font-size:13.5px;font-weight:600;color:rgb(var(--color-ink-500))}
 .cp-pct-tag{font-size:14px;font-weight:800;color:rgb(var(--color-gold));font-variant-numeric:tabular-nums}
@@ -256,12 +258,19 @@ form.clr-panel{margin-top:20px}
 .cp-today-pill{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px;border-radius:999px;background:rgb(var(--color-gold)/.16);color:rgb(var(--color-ink));font-size:12px;font-weight:750}
 .cp-today-pill svg{width:12px;height:12px;color:rgb(var(--color-gold))}
 :root[data-theme="dark"] .cp-today-pill svg{color:rgb(var(--color-gold-400))}
+.cp-stats-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:13px;font-weight:650;color:rgb(var(--color-ink-500));min-width:0}
+.cp-stat-item{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.cp-stat-item svg{flex:none}
+.cp-stats-row .cp-stat-item:last-child{margin-inline-start:auto}
 .cp-meta-days{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 
 /* Piece 2: Attached Verified & Protected extension */
 .cp-trust{background:#ECECE9;color:#111111;border-radius:0 0 28px 28px;border:1px solid rgb(0 0 0/.06);border-top:1px solid rgb(0 0 0/.07)}
 :root[data-theme="dark"] .cp-trust{background:#2B2C30;color:#F3F4F6;border-color:rgba(255,255,255,0.06);border-top-color:rgba(255,255,255,0.07)}
 .cp-trust-trigger{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px;background:transparent;border:0;color:inherit;text-align:left;cursor:pointer}
+.cp-trust-left{display:flex;align-items:center;gap:8px;min-width:0;font-size:14px;font-weight:750}
+.cp-trust-icon{display:inline-flex;align-items:center;flex:none}
+.cp-trust-trigger .cp-trust-chev{flex:none}
 .cp-trust-head{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:750}
 .cp-trust-head svg{width:17px;height:17px;color:rgb(var(--color-gold));flex:none}
 :root[data-theme="dark"] .cp-trust-head svg{color:rgb(var(--color-gold-400))}
@@ -285,6 +294,12 @@ form.clr-panel{margin-top:20px}
 /* 3-pill Engagement Bar */
 .cp-eng-bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .cp-eng-pill{display:flex;align-items:center;justify-content:center;gap:7px;height:52px;padding:0 10px;border-radius:18px;background:rgb(var(--surface-card));border:1px solid var(--border-faint);box-shadow:var(--shadow-card);color:rgb(var(--color-ink));font-size:14px;font-weight:750;font-variant-numeric:tabular-nums;cursor:pointer;transition:transform .12s ease,border-color .16s ease,background .16s ease}
+.cp-eng-bar--campaign{grid-template-columns:minmax(0,1.15fr) minmax(0,.72fr) minmax(0,1.3fr);container-type:inline-size}
+.cp-eng-bar--campaign .cp-eng-pill{min-width:0;padding-inline:5px;gap:5px;font-size:clamp(12px,3.55cqi,14px)}
+.cp-eng-bar--campaign .cp-eng-pill svg{width:17px;height:17px}
+.cp-eng-bar--campaign .cp-eng-pill__badge{font-size:clamp(11px,3.3cqi,12.5px);flex:none}
+@container (max-width:335px){.cp-eng-bar--campaign .cp-eng-pill{height:auto;min-height:55px;padding-block:6px;flex-wrap:wrap;align-content:center;gap:3px 4px}
+.cp-eng-bar--campaign .cp-eng-pill svg{width:15px;height:15px}}
 .cp-eng-pill:active{transform:scale(.97)}
 .cp-eng-pill svg{width:19px;height:19px;flex:none}
 .cp-eng-pill[aria-pressed="true"]{border-color:rgb(var(--color-gold));background:rgb(var(--color-gold)/.14)}

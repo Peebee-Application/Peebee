@@ -559,7 +559,7 @@ function PracticeCampaignView({
               </div>
               <div className="cp-progress">
                 <div className="cp-money-head">
-                  <div className="flex flex-wrap items-baseline gap-2">
+                  <div className="cp-money-copy">
                     <span className="cp-raised">{money(raised)}</span>
                     <span className="cp-goal">raised of {money(goal)}</span>
                   </div>
@@ -606,7 +606,7 @@ function PracticeCampaignView({
             </div>
           </section>
 
-          <div className="cp-eng-bar" role="group" aria-label="Updates, likes and comments">
+          <div className="cp-eng-bar cp-eng-bar--campaign" role="group" aria-label="Updates, likes and comments">
             <button type="button" className="cp-eng-pill" onClick={updatesSheet.show}>
               <Bell aria-hidden /><span>Updates</span><span className="cp-eng-pill__badge">2</span>
             </button>
