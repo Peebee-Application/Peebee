@@ -286,6 +286,8 @@ try {
       await card.click();
       const detail = `${tab} detail ${i + 1}`;
       await expectBar(detail, false);
+      assert.equal(await page.locator(".customer-header").isVisible(), false, detail + " should hide the header");
+      assert.equal(await dock.isVisible(), true, detail + " should keep the dock");
       if (lakeside || schoolKits) {
         await page.getByRole("heading", { name: lakeside ? "Saturday Lakeside Cleanup" : "School kits for 60 learners", exact: true }).filter({ visible: true }).first().waitFor();
       }
@@ -370,15 +372,30 @@ try {
   await selectClarion("Campaigns");
   assert.equal(await page.getByRole("button", { name: /Open the library on Saturdays/ }).count(), 0);
   await page.getByRole("button", { name: /Saturday Lakeside Cleanup/ }).click();
-  await navAction("Donate").waitFor();
+  await navAction("Pledge").waitFor();
+  assert.equal(await page.locator(".customer-header").isVisible(), false);
+  assert.equal(await dock.isVisible(), true);
   await page.getByRole("button", { name: "RSVP", exact: true }).click();
   await page.getByText("RSVP saved.", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Volunteer", exact: true }).click();
   await page.getByText("You’re on the crew.", { exact: true }).waitFor();
-  await navAction("Donate").click();
-  await navAction("Continue").click();
-  await checkout("Campaign donation", "UGX 10,000");
+  await navAction("Pledge").click();
+  const pledge = page.getByRole("dialog", { name: "Pledge amount", exact: true });
+  await pledge.getByRole("button", { name: "UGX 10,000", exact: true }).click();
+  await pledge.getByRole("button", { name: "Continue to checkout", exact: true }).click();
+  await checkout("Campaign donation", "UGX 10,000", { cancel: true });
+  await navAction("Pledge").click();
+  await pledge.getByLabel("Custom amount (UGX)", { exact: true }).fill("invalid");
+  assert.equal(await pledge.getByRole("button", { name: "Continue to checkout", exact: true }).isDisabled(), true);
+  await pledge.getByLabel("Custom amount (UGX)", { exact: true }).fill("12500");
+  await pledge.getByRole("button", { name: "Continue to checkout", exact: true }).click();
+  await checkout("Campaign donation", "UGX 12,500");
   await page.getByText("Thank you for your donation.", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 1040, height: 900 });
+  assert.equal(await page.locator(".customer-header").isVisible(), false);
+  assert.equal(await dock.isVisible(), true);
+  assert.equal(await page.getByRole("button", { name: "Share", exact: true }).isVisible(), true);
+  await page.setViewportSize({ width: 390, height: 844 });
 
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Groups");
