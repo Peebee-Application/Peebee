@@ -164,14 +164,20 @@ stayRoutes.patch("/admin/listings/:id", ...adminOnly, async c => {
   const id = c.req.param("id")!;
   const environment = await getPlatformEnvironment();
   const status = parsed.data.status;
+  // Publishing must satisfy the same verification boundary as the public catalogue.
+  const publishGate = status === "published" ? await stayGate() : "";
   const changed = await db.execute({
-    sql: "UPDATE stay_listings SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE environment = ? AND id = ? AND status <> ?",
+    sql: "UPDATE stay_listings SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE environment = ? AND id = ? AND status <> ?" + publishGate,
     args: [status, environment, id, status],
   });
   if (changed.rowsAffected) {
     await logActivity({ actor: c.get("user"), action: "stay.listing.status", entityType: "stay_listing", entityId: id, summary: `Updated Stay listing to ${status}`, after: { status } });
-  } else if (!(await db.execute({ sql: "SELECT 1 FROM stay_listings WHERE id = ? AND environment = ?", args: [id, environment] })).rows.length) {
-    return c.json({ error: "stay_not_found" }, 404);
+  } else {
+    const listing = { sql: "SELECT 1 FROM stay_listings WHERE id = ? AND environment = ?", args: [id, environment] };
+    if (!(await db.execute(listing)).rows.length) return c.json({ error: "stay_not_found" }, 404);
+    if (publishGate && !(await db.execute({ ...listing, sql: listing.sql + publishGate })).rows.length) {
+      return c.json({ error: "stay_verification_required", message: "Complete this property’s verification in Spaces → Verification and booking before publishing it." }, 409);
+    }
   }
   return c.json({ status });
 });
