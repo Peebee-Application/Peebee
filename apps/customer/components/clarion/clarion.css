@@ -590,3 +590,14 @@ form.clr-panel{margin-top:20px}
 .clr-proj-lb__nav{display:flex;gap:10px}
 .clr-proj-lb__navbtn{flex:1;height:44px;border-radius:999px;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:13px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
 .clr-proj-lb__navbtn.is-gold{background:#C9A227;color:#0A0A0A}
+
+/* Groups: emphasize the people and activity, rather than campaign progress. */
+.clr-group-page{max-width:920px;margin:0 auto;padding:10px 0 110px;display:grid;gap:14px}
+.clr-group-cover{border-radius:28px;overflow:hidden;aspect-ratio:2.2;background:rgb(var(--surface-muted))}
+.clr-group-cover img{width:100%;height:100%;object-fit:cover}
+.clr-group-summary{display:grid;gap:10px;padding:18px!important;margin-top:-38px;margin-inline:12px;position:relative}
+.clr-group-summary h2{font-size:clamp(1.6rem,4vw,2.55rem);font-weight:850;line-height:1.12;margin:.25rem 0}
+.clr-group-icon{display:grid;place-items:center;width:52px;height:52px;border-radius:17px;background:rgb(var(--color-gold)/.2);color:rgb(var(--color-ink))}
+.clr-group-members{display:flex;align-items:center;gap:12px;font-size:.88rem;font-weight:650}
+.clr-group-content{display:grid;gap:14px;align-items:start}
+@media (min-width:760px){.clr-group-content{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
