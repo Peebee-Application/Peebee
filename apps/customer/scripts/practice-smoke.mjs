@@ -126,7 +126,17 @@ try {
   await page.getByRole("link", { name: "Start something", exact: true }).waitFor();
   async function goClarionHome() {
     if (new URL(page.url()).pathname !== "/clarion") {
-      await open("/clarion");
+      const allSections = page.getByRole("tab", { name: "All", exact: true });
+      if (await allSections.isVisible()) {
+        await allSections.click();
+        await page.waitForURL(url => url.pathname === "/clarion");
+      } else if (await navBack().isVisible()) {
+        await navBack().click();
+        try { await page.waitForURL(url => url.pathname === "/clarion", { timeout: 3000 }); }
+        catch { await open("/clarion"); }
+      } else {
+        await open("/clarion");
+      }
     }
     await homeHeading.waitFor();
   }
