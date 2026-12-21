@@ -307,6 +307,7 @@ export function channelsMethods(request: Request) {
     recordClarionShare(type: ClarionEntityType, id: string) { return send<{ shares: number }>("POST", `/v1/clarion/engagement/${enc(type)}/${enc(id)}/share`); },
     clarionComments(type: ClarionEntityType, id: string) { return request<{ comments: ClarionComment[]; commentPolicy: ClarionCommentPolicy }>(`/v1/clarion/engagement/${enc(type)}/${enc(id)}/comments`); },
     postClarionComment(type: ClarionEntityType, id: string, body: string) { return send<{ comment: ClarionComment; comments: number }>("POST", `/v1/clarion/engagement/${enc(type)}/${enc(id)}/comments`, { body }); },
+    birthday<T>(input: unknown) { return send<T>("POST", "/v1/birthdays", input); },
     publicCauses() { return request<{ causes: CauseView[] }>("/v1/public/causes"); },
     publicCause(slug: string) { return request<{ cause: CauseView }>(`/v1/public/causes/${enc(slug)}`); },
     donateToCause(slug: string, input: DonateInput) { return send<{ code: string; status: "pending" | "successful"; redirectUrl: string | null }>("POST", `/v1/public/causes/${enc(slug)}/donate`, input); },
