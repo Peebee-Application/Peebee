@@ -178,7 +178,10 @@ try {
   for (const route of ["/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles"]) {
     await open(route);
     const text = await page.locator(".customer-content-pane").innerText();
-    assert.doesNotMatch(text, /practice|sample|fictional|demo\b/i, `Practice wording on ${route}`);
+    // The fake meeting is an exception: label it so no one mistakes it for a real call.
+    const copy = route === "/clarion/circles" ? text.replace("Katabi Neighbours Circle · Practice", "Katabi Neighbours Circle") : text;
+    if (route === "/clarion/circles") await page.getByRole("button", { name: /Katabi Neighbours Circle · Practice.*Meeting in session/ }).waitFor();
+    assert.doesNotMatch(copy, /practice|sample|fictional|demo\b/i, `Unexpected Practice wording on ${route}`);
   }
   // The Circle room owns the viewport; listening never starts the mic.
   await open("/clarion/circles");
