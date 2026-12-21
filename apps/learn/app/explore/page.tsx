@@ -1,12 +1,12 @@
 "use client";
 
-import { formatCourseAuthorLabel, type LearnStudioCourseSummary } from "@peebee/shared";
+import { formatCourseAuthorLabel, startLearnCatalogRequest, type LearnStudioCourseSummary } from "@peebee/shared";
 import { CourseCard, CourseGlassBadge } from "@peebee/shared/course-card";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { PageHeader } from "@peebee/shared/provider-ui";
 import { BookOpen, Compass, Play, Search, Star } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { VoiceMicButton } from "../../components/learn-studio/VoiceMicButton";
 import { Chip, EmptyState, Skeleton, cardCls } from "../../components/ui";
 import { api, errorMessage } from "../../lib/api";
@@ -26,29 +26,20 @@ export default function ExplorePage() {
   const [courses, setCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.learnStudioMarketplace({
-        q: query.trim() || undefined,
-        category,
-        price: priceFilter,
-      });
+  useEffect(() => startLearnCatalogRequest({
+    delayMs: 150,
+    load: () => api.learnStudioMarketplace({ q: query.trim() || undefined, category, price: priceFilter }),
+    onStart: () => { setLoading(true); setLoadError(null); },
+    onSuccess: (res) => {
       setCourses(res.courses);
       setCategories(["All", ...res.categories.filter((c) => c !== "All")]);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [query, category, priceFilter]);
-
-  useEffect(() => {
-    const t = window.setTimeout(() => void load(), 150);
-    return () => window.clearTimeout(t);
-  }, [load]);
+    },
+    onError: (err) => setLoadError(errorMessage(err)),
+    onFinish: () => setLoading(false),
+  }), [query, category, priceFilter, retry]);
 
   return (
     <div className={providerHosted ? "pz-page" : "space-y-5 pb-8"}>
@@ -127,6 +118,11 @@ export default function ExplorePage() {
         <div className="grid gap-4 sm:grid-cols-2">
           <Skeleton className="h-56" />
           <Skeleton className="h-56" />
+        </div>
+      ) : loadError ? (
+        <div role="alert" className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-sm">
+          <p>{loadError}</p>
+          <button type="button" onClick={() => setRetry((n) => n + 1)} className="mt-2 min-h-11 font-bold text-gold">Try again</button>
         </div>
       ) : courses.length === 0 ? (
         <EmptyState
