@@ -1,17 +1,7 @@
 "use client";
 
 import { MarketFeaturedProducts } from "../../components/marketplace/MarketFeaturedProducts";
-import {
-  Flame,
-  Radio,
-  ShoppingBag,
-  Sparkles,
-  Store,
-  Tag,
-  Truck,
-  Users,
-  Zap,
-} from "lucide-react";
+import { ShoppingBag, Sparkles } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -111,7 +101,7 @@ export default function GroceriesPage() {
     setError("");
     try {
       const [storesRes, liveRes] = await Promise.all([
-        api.getMarketplaceStores("groceries", userLat, userLng).catch(() => ({ stores: [] })),
+        api.getMarketplaceStores("groceries", userLat, userLng),
         api.getMarketplaceLiveChannels().catch(() => ({ liveChannels: [] })),
       ]);
 
@@ -127,6 +117,7 @@ export default function GroceriesPage() {
         groceryStores.sort((a, b) => (a.distance_km ?? 999999) - (b.distance_km ?? 999999));
       }
       setStores(groceryStores);
+      setFeaturedProducts([]);
 
       // Filter live channels for groceries
       const live: LiveStreamChannel[] = (liveRes.liveChannels || [])
@@ -147,7 +138,7 @@ export default function GroceriesPage() {
       // Load products from primary grocery stores
       if (groceryStores.length > 0) {
         const primaryStore = groceryStores[0];
-        const prodRes = await api.getMarketplaceStoreProducts(primaryStore.id).catch(() => ({ products: [] }));
+        const prodRes = await api.getMarketplaceStoreProducts(primaryStore.id);
         const prods: ProductItem[] = (prodRes.products || []).map((p: any) => ({
           id: p.id,
           store_id: primaryStore.id,
@@ -181,7 +172,7 @@ export default function GroceriesPage() {
   function handleOpenLive(channel: LiveStreamChannel) {
     setActiveLiveChannel(channel);
     // Find an item to pin
-    const samplePinned = featuredProducts.find((p) => p.store_id === channel.id) || featuredProducts[0];
+    const samplePinned = featuredProducts.find((p) => p.store_id === channel.id);
     if (samplePinned) {
       setPinnedProduct({
         id: samplePinned.id,
@@ -191,6 +182,8 @@ export default function GroceriesPage() {
         image_url: samplePinned.image_url || undefined,
         badge: samplePinned.badge || undefined,
       });
+    } else {
+      setPinnedProduct(null);
     }
   }
 
@@ -283,11 +276,18 @@ export default function GroceriesPage() {
       </div>
 
       <PromoBanner
-        eyebrow="Fast delivery"
-        title="Free delivery over UGX 50,000"
-        body="Stock up on fresh produce and pantry staples from nearby markets."
+        eyebrow="Groceries"
+        title="Shop from nearby stores"
+        body="See the delivery fee for your address before you order."
         icon={<ShoppingBag className="h-8 w-8" aria-hidden />}
       />
+
+      {error && (
+        <div role="alert" className="shop-empty">
+          <p>{error}</p>
+          <button type="button" onClick={() => void loadData()} className="mt-2 font-semibold text-gold">Try again</button>
+        </div>
+      )}
 
       <CollectionHero slides={heroSlides} label="Featured groceries" />
       <LiveRail shops={liveChannels} onOpen={handleOpenLive} />
@@ -312,7 +312,7 @@ export default function GroceriesPage() {
             ))}
           </div>
         ) : filteredProducts.length === 0 ? (
-          <div className="shop-empty">Nothing matches this filter.</div>
+          error ? null : <div className="shop-empty">Nothing matches this filter.</div>
         ) : (
           <>
             <MarketFeaturedProducts products={filteredProducts} fallbackCategory="Groceries" onAdd={handleAddToCart} />
@@ -377,12 +377,11 @@ export default function GroceriesPage() {
                 <p className="mt-0.5 text-xs text-ink-500 line-clamp-1">
                   {s.address ? `${s.address.split(",")[0]} · ` : ""}{s.description || "Fresh organic produce and pantry items"}
                 </p>
-                <div className="mt-2 flex items-center gap-3 text-[11px] font-semibold text-ink-500">
-                  <span className="flex items-center gap-1 text-gold">
-                    <Truck className="h-3 w-3" /> 20-30 mins
-                  </span>
-                  <span>{(s.min_order_amount ?? 5000) === 0 ? "No minimum" : `Min ${ugx(s.min_order_amount ?? 5000)}`}</span>
-                </div>
+                {s.min_order_amount != null && (
+                  <p className="mt-2 text-[11px] font-semibold text-ink-500">
+                    {Number(s.min_order_amount) === 0 ? "No minimum" : `Min ${ugx(s.min_order_amount)}`}
+                  </p>
+                )}
               </div>
             </Link>
           ))}
