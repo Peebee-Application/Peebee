@@ -211,12 +211,16 @@ try {
       const src = await cards.nth(i).locator("img").first().getAttribute("src");
       assert.ok(src && src.startsWith("/clarion/"), `${tab} card ${i + 1} has no cover`);
       covers.push(src);
-      const cardText = await cards.nth(i).innerText();
-      const schoolKits = cardText.includes("School kits for 60 learners");
-      const lakeside = cardText.includes("Saturday Lakeside Cleanup");
+      // Card typography can split a title across DOM nodes on narrow screens.
+      // Match the fixture by its verified cover, then prove its detail opened.
+      const schoolKits = src === "/clarion/practice-books-cover.webp";
+      const lakeside = src === "/clarion/practice-cleanup-cover.webp";
       await cards.nth(i).click();
       const detail = `${tab} detail ${i + 1}`;
       await expectBar(detail, false);
+      if (lakeside || schoolKits) {
+        await page.getByRole("heading", { name: lakeside ? "Saturday Lakeside Cleanup" : "School kits for 60 learners", exact: true }).filter({ visible: true }).first().waitFor();
+      }
       await imagesLoaded(detail);
       if (tab === "Projects") {
         // Verify the gallery and Updates as a learner would, not while the drawer is hidden.
