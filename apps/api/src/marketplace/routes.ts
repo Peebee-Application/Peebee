@@ -4103,6 +4103,11 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
   if (ownsStore.some(Boolean)) {
     return c.json({ error: "self_transaction", message: "You can't place a customer order with a store your account operates." }, 409);
   }
+  // Reject unsupported payment before claiming a limited promotion.
+  const relay = bag.mode === "relay" ? bag.relay : null;
+  if (relay && paymentRail === "float") {
+    return c.json({ error: "relay_requires_prepay", message: "Long-distance deliveries are paid in the app, not in cash." }, 409);
+  }
   const promoEval = await evaluateBagPromosAndLoyalty(stops, d.promoCode);
   for (const stop of stops) {
     const itemDisc = promoEval.discountByStore.get(stop.storeId) ?? 0;
@@ -4120,10 +4125,6 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
     if (!claim.rowsAffected) {
       return c.json({ error: "promo_exhausted", message: "That offer has just been used up. Review your bag and try again." }, 409);
     }
-  }
-  const relay = bag.mode === "relay" ? bag.relay : null;
-  if (relay && paymentRail === "float") {
-    return c.json({ error: "relay_requires_prepay", message: "Long-distance deliveries are paid in the app, not in cash." }, 409);
   }
   const createdOrders: Row[] = [];
   const supportsStoreId = (await hasColumn("orders", "store_id")) && (await hasTable("stores"));
