@@ -85,20 +85,30 @@ try {
   }), "Clarion should be visible on the Home dock at 320 px");
   await clarion.click();
   await page.waitForURL(url => url.pathname === "/clarion");
-  await page.getByRole("heading", { name: "Clarion", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Good things happen together.", exact: true }).waitFor();
   // Clarion sections live in the in-page tab row; the bottom nav carries Back/Home and the start CTA.
   const tabs = page.getByRole("tablist");
   const navCta = () => dock.locator(".customer-nav-action");
   assert.equal(await dock.getByRole("list", { name: "Clarion menu" }).count(), 0, "Clarion sections should no longer be in the bottom nav");
-  await tabs.getByRole("tab").first().waitFor();
-  assert.deepEqual(await tabs.getByRole("tab").allTextContents(), ["All", "Campaigns", "Projects", "Groups", "Petitions", "Circles", "Celebrations"]);
+  const homeHeading = page.getByRole("heading", { name: "Good things happen together.", exact: true });
+  assert.equal(await tabs.count(), 0, "Clarion Home is not a filter catalogue");
+  await page.getByRole("link", { name: "Start something", exact: true }).waitFor();
+  async function goClarionHome() {
+    if (new URL(page.url()).pathname !== "/clarion") {
+      await page.getByRole("link", { name: /Clarion Home/ }).click();
+      await page.waitForURL(url => url.pathname === "/clarion");
+    }
+    await homeHeading.waitFor();
+  }
   const navBack = () => dock.getByRole("button", { name: "Back", exact: true });
   async function selectClarion(label, heading = label, segment = label.toLowerCase()) {
-    const tab = tabs.getByRole("tab", { name: label, exact: true });
-    await tab.click();
-    await page.waitForURL(url => url.pathname === `/clarion/${segment}`);
+    if (new URL(page.url()).pathname !== `/clarion/${segment}`) {
+      await goClarionHome();
+      const rail = page.getByRole("region", { name: label === "Circles" ? "Your private Practice Circles" : label, exact: true });
+      await rail.getByRole("link", { name: /See all/ }).click();
+      await page.waitForURL(url => url.pathname === `/clarion/${segment}`);
+    }
     await page.getByRole("heading", { name: heading, exact: true }).waitFor();
-    assert.equal(await tab.getAttribute("aria-selected"), "true");
     assert.equal(new URL(page.url()).searchParams.get("practice"), "ui");
   }
   // Start CTA labels follow the selected tab, in title case, and fit without clipping.
@@ -106,7 +116,7 @@ try {
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 800 });
     for (const [tab, expected] of [["All", "Start a Campaign"], ["Campaigns", "Start a Campaign"], ["Projects", "Start a Project"], ["Groups", "Start a Group"], ["Petitions", "Start a Petition"], ["Circles", "Start a Circle"]]) {
-      if (tab === "All") { await tabs.getByRole("tab", { name: "All", exact: true }).click(); await page.waitForURL(url => url.pathname === "/clarion"); }
+      if (tab === "All") await goClarionHome();
       else await selectClarion(tab);
       const cta = navCta();
       await cta.getByText(expected, { exact: true }).waitFor();
@@ -125,7 +135,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   // The Circles tab must not sit under the search button.
   const circlesTab = tabs.getByRole("tab", { name: "Circles", exact: true });
-  await circlesTab.click();
+  await selectClarion("Circles");
   await page.waitForTimeout(700);
   const tabClear = await circlesTab.evaluate(tab => {
     const drawer = tab.closest(".filter-search").querySelector(".filter-search-drawer").getBoundingClientRect();
@@ -133,21 +143,19 @@ try {
   });
   assert.ok(tabClear, "Search button overlaps the Circles tab");
 
-  // Listing pages retain native copy; the sample-only celebration entry is clearly marked on Home.
-  await open("/clarion");
-  await page.getByRole("link", { name: /Amina’s garden birthday/ }).getByText("birthday · Practice", { exact: true }).waitFor();
-  for (const route of [ "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles"]) {
+  // Practice copy must read like production.
+  for (const route of ["/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles"]) {
     await open(route);
     const text = await page.locator(".customer-content-pane").innerText();
     assert.doesNotMatch(text, /practice|sample|fictional|demo\b/i, `Practice wording on ${route}`);
   }
-  // The search and filter bar belongs to Clarion home and the list screens only.
+  // Filters belong to section lists, not Clarion Home or details.
   const filterBar = page.locator(".clr .filter-search");
   const expectBar = async (where, present) => {
     await page.waitForTimeout(300);
     assert.equal(await filterBar.count() > 0 && await filterBar.first().isVisible(), present, "Search and filter bar should " + (present ? "show" : "not show") + " on " + where);
   };
-  for (const route of ["/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles"]) {
+  for (const route of ["/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles"]) {
     await open(route);
     await expectBar(route, true);
   }
@@ -156,6 +164,21 @@ try {
     await expectBar(route, false);
   }
   await open("/clarion");
+
+  await expectBar("Clarion Home", false);
+  const projectRail = page.getByRole("region", { name: "Projects", exact: true }).locator(".clr-rail");
+  assert.ok(await projectRail.evaluate(rail => rail.scrollWidth > rail.clientWidth), "Project cards scroll sideways");
+  await page.getByLabel("Practice area").selectOption("Kigungu");
+  await page.getByRole("heading", { name: "Campaigns in Kigungu", exact: true }).waitFor();
+  assert.equal(await page.getByRole("region", { name: "Projects", exact: true }).count(), 0);
+  await page.getByRole("link", { name: /Amina’s garden birthday/ }).waitFor();
+  await page.getByLabel("Practice area").selectOption("");
+  await selectClarion("Projects");
+  await page.getByRole("tab", { name: "Volunteer", exact: true }).click();
+  await page.getByRole("button", { name: /School kits for 60 learners/ }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /A borehole for Katabi/ }).count(), 0);
+  await page.getByRole("tab", { name: "All projects", exact: true }).click();
+  await goClarionHome();
 
   // Every card thumbnail and detail cover loads a real image.
   async function imagesLoaded(where, images = page.locator(".clr img")) {
@@ -226,7 +249,7 @@ try {
   assert.equal(new Set(covers).size, covers.length, `Clarion covers and update photos must not repeat: ${covers.join(", ")}`);
 
   await open("/clarion");
-  await tabs.getByRole("tab", { name: "All", exact: true }).waitFor();
+  await homeHeading.waitFor();
   await imagesLoaded("Clarion home");
   await page.locator(".clr-home .clr-card, .clr button.clr-card").filter({ hasText: "A borehole for Katabi" }).first().click();
   const boreholeProject = page.getByRole("article", { name: "A borehole for Katabi", exact: true });
@@ -385,8 +408,7 @@ try {
   await navBack().click();
   await page.getByRole("button", { name: /A reading corner for our classroom/ }).waitFor();
   // On All, the start CTA opens the sheet with the five "Start a …" tiles.
-  await tabs.getByRole("tab", { name: "All", exact: true }).click();
-  await page.waitForURL(url => url.pathname === "/clarion");
+  await goClarionHome();
   await navAction("Start a Campaign").click();
   const sheet = page.getByRole("dialog");
   for (const label of ["Start a Campaign", "Start a Project", "Start a Group", "Start a Petition", "Start a Circle"]) {
@@ -422,7 +444,7 @@ try {
   await assertIsolated("Clarion actions");
 
   await open("/clarion");
-  await tabs.getByRole("tab", { name: "All", exact: true }).waitFor();
+  await homeHeading.waitFor();
   assert.equal(await page.getByRole("button", { name: /A reading corner for our classroom/ }).count(), 0);
   await page.getByRole("button", { name: /A borehole for Katabi/ }).first().click();
   await boreholeProject.getByText("UGX 2,450,000", { exact: true }).waitFor();
