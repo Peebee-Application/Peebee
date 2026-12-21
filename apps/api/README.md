@@ -114,5 +114,9 @@ the operator accepted the [MET Weather API terms](https://api.met.no/doc/TermsOf
 Disable via `PEEBEE_MET_WEATHER_ENABLED=false` if needed. Do not send API
 keys or individual device coordinates to the provider. Keep their response
 expiry, conditional revalidation, provider backoff and attribution intact.
-Data is forecast guidance for the current local hour, not a rain gauge or
-a severe weather alert.
+The [global forecast cadence](https://api.met.no/weatherapi/locationforecast/2.0/documentation#update-intervals)
+requires identical requests to be spaced at least three hours apart. Existing
+R2 storage under the isolated `public-cache/home-weather/v2/` prefix coordinates
+refreshes across Worker locations. Without storage, the service never calls
+upstream. Selecting the current hourly forecast from stored data needs no
+new upstream call. Data is not a rain gauge or severe weather alert.

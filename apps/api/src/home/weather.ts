@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { getR2Bucket, r2IsReady } from "../storage/r2.js";
 
 type Hour = { time?: string; data?: {
   instant?: { details?: { air_temperature?: number } };
@@ -41,73 +42,135 @@ function cell(lat: string, lon: string) {
   if (a < -1.6 || a > 4.4 || b < 29 || b > 35.2) return;
   return [a.toFixed(1), b.toFixed(1)] as const;
 }
-type UpstreamRecord = { data: MetForecast; refreshAt: number; modified: string | null };
-const records = new Map<string, UpstreamRecord>();
-const active = new Set<string>();
-let nextStart = 0;
-const HOUR = 3_600_000;
+type RecordValue = { data: MetForecast; refreshAt: number; modified: string | null };
+type Version<T> = { value: T; etag: string };
+type Store = {
+  read<T>(key: string): Promise<Version<T> | null>;
+  write<T>(key: string, value: T, previous: Version<T> | null): Promise<Version<T> | null>;
+};
+const PREFIX = "public-cache/home-weather/v2/";
+const THROTTLE = PREFIX + "provider-gate";
 const MINUTE = 60_000;
+const GLOBAL_INTERVAL = 3 * 60 * MINUTE;
+const FAILSAFE_GATE = MINUTE;
 
-export const homeWeatherRoutes = new Hono();
-homeWeatherRoutes.get("/v1/home/weather/:lat/:lon", async c => {
-  c.header("Cache-Control", "no-store");
-  if (process.env.PEEBEE_MET_WEATHER_ENABLED !== "true") return c.body(null, 503);
-  const coords = cell(c.req.param("lat"), c.req.param("lon"));
-  if (!coords) return c.body(null, 400);
+function storage(): Store | undefined {
+  if (!r2IsReady()) return;
+  const bucket = getR2Bucket();
+  return {
+    async read<T>(key: string) {
+      const obj = await bucket.get(key);
+      if (!obj) return null;
+      if (!obj.etag) throw new Error("Weather cache version unavailable");
+      return { value: await new Response(obj.body).json() as T, etag: obj.etag };
+    },
+    async write<T>(key: string, value: T, previous: Version<T> | null) {
+      const onlyIf = previous
+        ? new Headers({ "If-Match": `"${previous.etag}"` }) : new Headers({ "If-None-Match": "*" });
+      const obj = await bucket.put(key, JSON.stringify(value), {
+        onlyIf, httpMetadata: { contentType: "application/json" },
+      }) as { etag?: string } | null;
+      return obj?.etag ? { value, etag: obj.etag } : null;
+    },
+  };
+}
+function headerTime(v: string | null): number {
+  const time = v ? Date.parse(v) : NaN;
+  return Number.isFinite(time) ? time : 0;
+}
 
-  const [lat, lon] = coords;
-  const id = coords.join(",");
-  const key = new Request(`https://api.peebee.online/_internal/weather-cache/v1/${lat}/${lon}`);
-  const cache = edgeCache();
-  let record = records.get(id);
-  if (!record && cache) {
-    try {
-      const stored = await cache.match(key);
-      if (stored) record = await stored.json() as UpstreamRecord;
-    } catch { /* A cache fault does not make weather essential to Home. */ }
-  }
-  const now = Date.now();
-  if ((!record || now >= record.refreshAt) && now >= nextStart && !active.has(id)) {
-    nextStart = now + 1_000;
-    active.add(id);
-    const upstream = new URL("https://api.met.no/weatherapi/locationforecast/2.0/compact");
-    upstream.search = new URLSearchParams({ lat, lon }).toString();
-    const headers = new Headers({ "User-Agent": "PeebeeWeather/1.0 https://peebee.online", Accept: "application/json" });
-    if (record?.modified) headers.set("If-Modified-Since", record.modified);
-    try {
-      const res = await fetch(upstream, { headers, redirect: "error", signal: AbortSignal.timeout(4_000) });
-      const expires = Date.parse(res.headers.get("Expires") ?? "");
-      const refreshAt = Math.max(now + 10 * MINUTE, Number.isFinite(expires) ? expires : now + 30 * MINUTE);
-      if (res.status === 304 && record) {
-        record = { ...record, refreshAt };
-      } else if (res.ok) {
-        const data = await res.json() as MetForecast;
-        const properties = data.properties;
-        record = {
-          data: { properties: { meta: properties?.meta, timeseries: properties?.timeseries?.slice(0, 24) } },
-          refreshAt,
-          modified: res.headers.get("Last-Modified"),
-        };
-      } else {
-        if (res.status === 429 || res.status === 503) {
-          const retry = res.headers.get("Retry-After") ?? "";
-          const retryAt = /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry);
-          nextStart = Math.max(now + 5 * MINUTE, Number.isFinite(retryAt) ? retryAt : 0);
-        }
-        throw new Error("weather unavailable");
+export function createHomeWeatherRoutes(getStore = storage, getEdgeCache = edgeCache) {
+  const route = new Hono();
+  // These caches serve public data only. Neither one grants the right to fetch
+  // upstream: only the strongly consistent R2 conditional write does.
+  const records = new Map<string, RecordValue>();
+
+  route.get("/v1/home/weather/:lat/:lon", async c => {
+    c.header("Cache-Control", "no-store");
+    if (process.env.PEEBEE_MET_WEATHER_ENABLED !== "true") return c.body(null, 503);
+    const coords = cell(c.req.param("lat"), c.req.param("lon"));
+    if (!coords) return c.body(null, 400);
+
+    const [lat, lon] = coords;
+    const key = PREFIX + "cell/" + coords.join("/");
+    const edgeKey = new Request("https://api.peebee.online/_internal/" + key);
+    const edge = getEdgeCache();
+    let record = records.get(key);
+    if (!record && edge) {
+      try {
+        const cached = await edge.match(edgeKey);
+        if (cached) record = await cached.json() as RecordValue;
+      } catch {}
+    }
+    const cacheHit = !!record && Date.now() < record.refreshAt;
+    if (!cacheHit) {
+      const durable = getStore();
+      try {
+        if (durable) record = await refreshCell(durable, key, lat, lon) ?? record;
+      } catch { /* Fail closed: a storage error must never trigger an uncoordinated fetch. */ }
+    }
+    if (record && (record.refreshAt > Date.now() || !records.has(key))) {
+      records.set(key, record);
+      if (edge && !cacheHit && record.refreshAt > Date.now()) {
+        const ttl = Math.ceil((record.refreshAt - Date.now()) / 1000);
+        const work = edge.put(edgeKey, Response.json(record, { headers: { "Cache-Control": `public, max-age=${ttl}` } })).catch(() => undefined);
+        try { c.executionCtx.waitUntil(work); } catch { await work; }
       }
-    } catch {
-      const refreshAt = Math.max(now + MINUTE, nextStart);
-      record = record ? { ...record, refreshAt } : { data: {}, refreshAt, modified: null };
-    } finally {
-      active.delete(id);
     }
-    records.set(id, record);
-    if (cache) {
-      const ttl = Math.ceil((Math.max(record.refreshAt, now + 24 * HOUR) - now) / 1000);
-      try { await cache.put(key, Response.json(record, { headers: { "Cache-Control": `public, max-age=${ttl}` } })); } catch {}
-    }
+    const weather = record && parseWeather(record.data, Date.now());
+    return weather ? c.json(weather) : c.body(null, 503);
+  });
+  return route;
+}
+
+async function refreshCell(store: Store, key: string, lat: string, lon: string) {
+  const previous = await store.read<RecordValue>(key);
+  const recorded = previous?.value;
+  if (recorded && Date.now() < recorded.refreshAt) return recorded;
+
+  const gate = await store.read<number>(THROTTLE);
+  if (gate && Date.now() < gate.value) return recorded;
+  // Serialize cold cells globally across Worker locations. An interrupted
+  // request leaves a brief gate instead of an unlimited retry burst.
+  const lease = await store.write(THROTTLE, Date.now() + FAILSAFE_GATE, gate);
+  if (!lease) return recorded;
+  let releaseAt = Date.now() + 1_000;
+  try {
+    const now = Date.now();
+    const floor = now + GLOBAL_INTERVAL;
+    const reserved = { data: recorded?.data ?? {}, refreshAt: floor, modified: recorded?.modified ?? null };
+    // Persist the provider's minimum interval BEFORE network I/O, including
+    // timeouts or crashes. Only a confirmed lease holder may send a request.
+    const slot = await store.write(key, reserved, previous);
+    if (!slot) return (await store.read<RecordValue>(key))?.value ?? recorded;
+    let result = reserved;
+    try {
+      const upstream = new URL("https://api.met.no/weatherapi/locationforecast/2.0/compact");
+      upstream.search = new URLSearchParams({ lat, lon }).toString();
+      const headers = new Headers({ "User-Agent": "PeebeeWeather/1.0 https://peebee.online", Accept: "application/json" });
+      if (recorded?.modified) headers.set("If-Modified-Since", recorded.modified);
+      const res = await fetch(upstream, { headers, redirect: "error", signal: AbortSignal.timeout(4_000) });
+      const retry = res.headers.get("Retry-After");
+      const seconds = retry && /^\d+$/.test(retry) ? Number(retry) : NaN;
+      const retryAt = Number.isFinite(seconds) ? Date.now() + seconds * 1_000 : headerTime(retry);
+      result = { ...reserved, refreshAt: Math.max(floor, headerTime(res.headers.get("Expires")), retryAt) };
+      if (res.status === 429 || res.status === 503) releaseAt = Math.max(releaseAt, Date.now() + 5 * MINUTE, retryAt);
+      if (res.ok && res.status !== 304) {
+        const data = await res.json() as MetForecast | null;
+        const properties = data?.properties;
+        if (Array.isArray(properties?.timeseries)) {
+          result = {
+            ...result,
+            data: { properties: { meta: properties.meta, timeseries: properties.timeseries.slice(0, 24) } },
+            modified: res.headers.get("Last-Modified"),
+          };
+        }
+      }
+    } catch { /* Reuse valid hours from the previous model; otherwise show neutral. */ }
+    return (await store.write(key, result, slot))?.value ?? result;
+  } finally {
+    await store.write(THROTTLE, releaseAt, lease);
   }
-  const weather = record && parseWeather(record.data, Date.now());
-  return weather ? c.json(weather) : c.body(null, 503);
-});
+}
+
+export const homeWeatherRoutes = createHomeWeatherRoutes();
