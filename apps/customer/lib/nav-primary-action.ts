@@ -12,7 +12,11 @@ import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type Componen
  * picker it opens, or a ride sheet and its "where to?" step). The one that
  * became active most recently wins; when it clears, the previous one returns.
  */
+type NavCompanionAction = { label: string; disabled?: boolean; onClick: () => void | Promise<void> };
+
 export interface NavPrimaryAction {
+  /** Optional second non-commit action displayed in the same dock. */
+  companion?: NavCompanionAction;
   /**
    * All actions use the solid gold surface in both themes. "cart" retains
    * its bag treatment; "step" and "gold" preserve callers' existing metadata.
@@ -76,10 +80,13 @@ export function useNavPrimaryAction(): NavPrimaryAction | null {
 export function useRegisterNavPrimaryAction(action: NavPrimaryAction | null, priority = 0) {
   // Keep the latest handler without re-registering on every render.
   const handlerRef = useRef<(() => void | Promise<void>) | null>(null);
-  useLayoutEffect(() => { handlerRef.current = action?.onClick ?? null; });
+  const companionRef = useRef<NavCompanionAction["onClick"] | null>(null);
+  useLayoutEffect(() => { handlerRef.current = action?.onClick ?? null; companionRef.current = action?.companion?.onClick ?? null; });
   const idRef = useRef<number | null>(null);
   if (idRef.current === null) idRef.current = nextId++;
   const label = action?.label;
+  const companionLabel = action?.companion?.label;
+  const companionDisabled = action?.companion?.disabled;
   const tone = action?.tone;
   const count = action?.count;
   const sublabel = action?.sublabel;
@@ -115,10 +122,10 @@ export function useRegisterNavPrimaryAction(action: NavPrimaryAction | null, pri
     slots.set(id, {
       seq,
       priority,
-      action: { tone, count, sublabel, label, detail, disabled, busy, confirmation, confirmationLabel, closeToHome, icon, onClick: () => handlerRef.current?.() },
+      action: { tone, count, sublabel, label, detail, disabled, busy, confirmation, confirmationLabel, closeToHome, icon, companion: companionLabel ? { label: companionLabel, disabled: companionDisabled, onClick: () => companionRef.current?.() } : undefined, onClick: () => handlerRef.current?.() },
     });
     recompute();
-  }, [enabled, tone, count, sublabel, label, detail, disabled, busy, confirmation, confirmationLabel, closeToHome, icon, priority]);
+  }, [enabled, tone, count, sublabel, label, detail, disabled, busy, confirmation, confirmationLabel, closeToHome, icon, companionLabel, companionDisabled, priority]);
 }
 
 /* ------------------------------------------------------------------ */
