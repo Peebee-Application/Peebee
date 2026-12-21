@@ -196,7 +196,7 @@ export async function serializeCause(c: CauseRow, origin: string, opts: { owner?
   const channel = await getChannelById(c.channel_id);
   const updates = (await db.execute({ sql: "SELECT id, body, created_at FROM cause_updates WHERE cause_id = ? ORDER BY created_at DESC LIMIT 20", args: [c.id] })).rows as Row[];
   const donorRows = cfg?.causes.donorWallVisible
-    ? ((await db.execute({ sql: "SELECT donor_id, donor_name, anonymous, amount_ugx, message, created_at FROM donations WHERE cause_id = ? AND status = 'successful' ORDER BY created_at DESC LIMIT 50", args: [c.id] })).rows as Row[])
+    ? ((await db.execute({ sql: "SELECT donor_id, donor_name, anonymous, amount_ugx, message, created_at FROM donations WHERE cause_id = ? AND status = 'successful' AND id NOT GLOB 'bgift_*' ORDER BY created_at DESC LIMIT 50", args: [c.id] })).rows as Row[])
     : [];
   const todayRow = (await db.execute({
     sql: "SELECT COUNT(*) AS n FROM donations WHERE cause_id = ? AND status = 'successful' AND created_at >= datetime('now', '-1 day')",

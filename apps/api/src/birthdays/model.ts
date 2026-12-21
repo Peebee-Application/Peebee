@@ -22,6 +22,7 @@ export type Invite = {
   approved: boolean;
 };
 export type Gift = {
+  request: string;
   id: string;
   donor: string;
   amount: number;

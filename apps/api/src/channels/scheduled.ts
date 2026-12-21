@@ -16,6 +16,7 @@ export async function sweepChannels(): Promise<{ published: number; renewed: num
     out.renewed = r.renewed;
     out.expired = r.expired;
   }
+  if (cfg.birthdays.enabled) await import("../birthdays/gifts.js").then(m => m.sweepBirthdays()).catch(error => console.error("Birthday sweep failed", error));
   if (cfg.causes.enabled) out.causesEnded = (await sweepCauses()).ended;
   out.liveEnded = await sweepLive();
   return out;
