@@ -268,6 +268,10 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
         />
       );
     }
+    if (opened.section === "groups") {
+      return <PracticeGroupView listing={withResp} joined={!!(responses[opened.id]?.join || responses[opened.id]?.paid)}
+        feedback={feedback} onJoin={main ? () => run(main) : undefined} />;
+    }
     return <ListingDetail listing={withResp} action={action} amount={amount} setAmount={setAmount} feedback={feedback}
       secondary={pendingActions.filter(kind => kind !== main)} run={run} onAction={main ? () => run(main) : undefined} />;
   }
@@ -280,6 +284,42 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
       {!listings.length && <li className="clr-empty">No matches</li>}
     </ul>
   );
+}
+
+function PracticeGroupView({ listing, joined, feedback, onJoin }: {
+  listing: DemoListing; joined: boolean; feedback: string; onJoin?: () => void;
+}) {
+  const sheet = useUpdatesSheet();
+  const source = {
+    mode: "practice" as const, key: listing.id,
+    seed: () => practiceUpdatesFor({ id: listing.id, kind: "groups", title: listing.title, tag: listing.tag, update: listing.update, image: listing.image, updateImage: listing.updateImage, supporters: listing.supporters }),
+  };
+  return <article className="clr-group-page" aria-labelledby="group-title">
+    <div className="clr-group-cover"><img src={listing.image} alt="" /></div>
+    <div className="clr-group-summary home-card">
+      <div className="clr-group-icon"><UsersRound size={26} aria-hidden /></div>
+      <div><p className="clr-meta">Community group · Practice</p><h2 id="group-title">{listing.title}</h2>
+        <p className="clr-meta"><MapPin aria-hidden />{listing.area} · Hosted by {listing.organizer}</p></div>
+      <div className="clr-group-members"><AvatarStack people={listing.people} count={listing.supporters} /><span><b>{listing.supporters}</b> example members</span></div>
+      <p>{listing.summary}</p>
+    </div>
+    <div className="clr-group-content">
+      <section className="cp-card space-y-3" aria-label="Group activity">
+        <h3 className="cp-card-title">From the group</h3>
+        <LatestUpdateCard image={listing.updateImage} text={listing.update} onOpen={sheet.show} />
+        <ClarionEngagementBar type="group" id={listing.id} kind="group" title={listing.title}
+          share={{ url: `/clarion/groups?practice=ui&open=${encodeURIComponent(listing.id)}`, title: listing.title, text: "Try this fictional group in Clarion Practice." }} />
+      </section>
+      <section className="cp-card space-y-3" aria-label="Membership">
+        <h3 className="cp-card-title">Membership</h3>
+        <p>{listing.fee ? `${money(listing.fee)} a month · Practice dues` : "Free to join in Practice"}</p>
+        <p className="clr-meta">No real membership, payment, or notification is created.</p>
+        {onJoin && !joined && <button className="cp-eng-pill" type="button" onClick={onJoin}>Join group</button>}
+        {(feedback || joined) && <p role="status" className="clr-feedback">{feedback || "Practice membership active."}</p>}
+      </section>
+    </div>
+    <ClarionUpdatesSheet open={sheet.open} onClose={sheet.hide} title={listing.title} source={source} />
+  </article>;
 }
 
 function ListingDetail({ listing, action, amount, setAmount, feedback, secondary, run, onAction }: {

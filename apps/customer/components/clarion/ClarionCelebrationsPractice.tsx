@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { CalendarDays, Cake, Gift, Heart, MapPin, MessageCircle, Share2 } from "lucide-react";
+import { CalendarDays, Cake, Gift, Heart, MapPin, MessageCircle, Share2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -9,6 +9,7 @@ import { useRegisterNavBack } from "../../lib/nav-primary-action";
 import { openCustomerPractice } from "../../lib/practice/mode";
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { useClarionSingleView } from "./clarion-single-view";
+import "./clarion-celebrations.css";
 
 const PATH = "/clarion/celebrations";
 const practiceHref = (open?: string) => PATH + "?practice=ui" + (open ? "&open=" + encodeURIComponent(open) : "");
@@ -31,7 +32,7 @@ const examples = {
   },
 } as const;
 type Key = keyof typeof examples;
-type Result = { rsvp?: "yes" | "no"; admitted?: boolean; liked?: boolean; wishes?: { name: string; text: string }[]; pledged?: boolean; paid?: number };
+type Result = { rsvp?: "yes" | "no"; admitted?: boolean; liked?: boolean; wishes?: { name: string; text: string }[]; pledged?: boolean; paid?: number; gifts?: number; comments?: { name: string; text: string }[] };
 const format = (n: number) => "UGX " + n.toLocaleString("en-UG");
 
 export function ClarionPracticeCelebrationsEntry() {
@@ -70,9 +71,10 @@ export function ClarionCelebrationsPractice({ query }: { query: string }) {
   const review = useClarionPracticeReview();
   const [results, setResults] = useState<Partial<Record<Key, Result>>>({});
   const [wish, setWish] = useState("");
+  const [comment, setComment] = useState("");
   const [pass, setPass] = useState<Key | null>(null);
   const [share, setShare] = useState("");
-  const back = () => { setPass(null); setWish(""); setShare(""); router.push(practiceHref()); };
+  const back = () => { setPass(null); setWish(""); setComment(""); setShare(""); router.push(practiceHref()); };
   useRegisterNavBack(!!kind, back);
 
   if (!kind) return <CelebrationCards query={query} />;
@@ -92,18 +94,40 @@ export function ClarionCelebrationsPractice({ query }: { query: string }) {
     catch { setShare(url); }
   }
   const remaining = Math.max(0, 100_000 - (state.paid ?? 0));
-  return <article className="cp-page mx-auto max-w-3xl space-y-4 !px-0 !pt-2" aria-label={data.title}>
-    <div className="cp-cover">
+  const birthday = kind === "birthday";
+  function tryBirthdayGift(amount: number) {
+    review({ type: "payment", name: data.title, purpose: "Simulated birthday gift", amount,
+      description: "Practice only. No money moves.", onConfirm: () => save(prior => ({ ...prior, gifts: (prior.gifts ?? 0) + amount })),
+    });
+  }
+  const guestbook = <section id="celebration-guestbook" className="cp-card space-y-3 celebration-guestbook" aria-label="Guestbook">
+      <h2 className="cp-card-title">Guestbook</h2>
+      <ul className="celebration-notes">{[...(state.wishes ?? []), ...data.wishes].map((item, i) => <li key={i}><strong>{item.name}</strong><p>{item.text}</p></li>)}</ul>
+      <form className="space-y-2" onSubmit={sendWish}>
+        <label htmlFor="practice-wish">Leave a Practice wish</label>
+        <textarea id="practice-wish" className="block w-full rounded-xl border border-[var(--border-faint)] p-3" value={wish} onChange={e => setWish(e.target.value)} maxLength={240} required />
+        <button className="cp-eng-pill" type="submit">Add wish</button>
+      </form>
+    </section>;
+  return <article className={`celebration-page celebration-page--${kind}`} aria-label={data.title}>
+    <header className="celebration-cover">
       <img src={data.image} alt={data.alt} />
-      <div className="cp-cover-scrim" aria-hidden />
-      <div className="cp-cover-overlay">
-        <span className="cp-live-pill">Practice · {kind === "birthday" ? "Birthday" : "Wedding"}</span>
-        <h1 className="cp-cover-title">{data.title}</h1>
+      <div className="celebration-cover-copy">
+        <span><Sparkles size={16} aria-hidden /> {birthday ? "A birthday to remember" : "Together with family and friends"}</span>
+        <h1>{data.title}</h1>
+        <p>Hosted by {data.host}</p>
       </div>
-    </div>
-    <p className="text-sm text-ink-500">Fictional invitation. No real invitation, entry pass or money is sent.</p>
-    <section aria-label="Invitation" className="cp-card space-y-2">
-      <h2 className="cp-card-title">You’re invited</h2><p className="text-ink">{data.invitation}</p>
+    </header>
+    <p className="celebration-disclaimer"><strong>Practice</strong> Fictional celebration. No real invitations, passes, or payments.</p>
+    <nav className="celebration-jumps" aria-label="On this celebration page">
+      <a className="celebration-primary" href={birthday ? "#celebration-guestbook" : "#celebration-invitation"}>{birthday ? "Write a birthday wish" : "RSVP to the wedding"}</a>
+      <a href="#celebration-gifts">Send an optional gift</a>
+      <a href="#celebration-comments">Comments</a>
+    </nav>
+    <div className="celebration-content">
+    {birthday && guestbook}
+    <section id="celebration-invitation" aria-label="Invitation" className="cp-card space-y-3 celebration-invite">
+      <h2 className="cp-card-title">{birthday ? "Cake, stories and an afternoon together" : "You’re invited"}</h2><p className="text-ink">{data.invitation}</p>
       <p className="flex items-center gap-2 text-sm text-ink-500"><CalendarDays size={16} aria-hidden />{data.schedule}</p>
       <p className="flex items-center gap-2 text-sm text-ink-500"><MapPin size={16} aria-hidden />{state.rsvp === "yes" ? data.venue : "Sample venue appears after RSVP."}</p>
       <div className="flex flex-wrap gap-2">
@@ -118,26 +142,40 @@ export function ClarionCelebrationsPractice({ query }: { query: string }) {
         <button className="cp-eng-pill" type="button" disabled={state.admitted} onClick={() => save(prior => prior.admitted ? prior : { ...prior, admitted: true })}>Simulate check-in</button>
       </div>}
     </section>
-    <div className="cp-eng-bar" role="group" aria-label="Celebration reactions and sharing">
+    <div className="cp-eng-bar celebration-engagement" role="group" aria-label="Celebration reactions and sharing">
       <button className="cp-eng-pill" type="button" aria-pressed={!!state.liked} onClick={() => save(prior => ({ ...prior, liked: !prior.liked }))}><Heart aria-hidden />{state.liked ? 9 : 8} likes</button>
       <a className="cp-eng-pill" href="#celebration-guestbook"><MessageCircle aria-hidden />Guestbook</a>
       <button className="cp-eng-pill" type="button" onClick={() => void copyLink()}><Share2 aria-hidden />Share Practice link</button>
     </div>
-    {share && <p role="status" className="break-all text-sm text-ink-500">{share}</p>}
-    <section className="cp-card" aria-label="Host update"><h2 className="cp-card-title">Latest from {data.host}</h2><p>{data.update}</p></section>
-    <section id="celebration-guestbook" className="cp-card space-y-3" aria-label="Guestbook">
-      <h2 className="cp-card-title">Guestbook</h2>
-      <ul className="space-y-2">{[...(state.wishes ?? []), ...data.wishes].map((item, i) => <li key={i}><strong>{item.name}</strong><p>{item.text}</p></li>)}</ul>
-      <form className="space-y-2" onSubmit={sendWish}>
-        <label htmlFor="practice-wish">Leave a Practice wish</label>
-        <textarea id="practice-wish" className="block w-full rounded-xl border border-[var(--border-faint)] p-3" value={wish} onChange={e => setWish(e.target.value)} maxLength={240} required />
-        <button className="cp-eng-pill" type="submit">Add wish</button>
+    {share && <p role="status" className="celebration-share break-all text-sm text-ink-500">{share}</p>}
+    <section className="cp-card celebration-update" aria-label="Host update"><h2 className="cp-card-title">Latest from {data.host}</h2><p>{data.update}</p></section>
+    {!birthday && guestbook}
+    <section id="celebration-comments" className="cp-card space-y-3 celebration-comments" aria-label="Comments">
+      <h2 className="cp-card-title">Comments</h2>
+      <p>Ask the host a question or join the conversation.</p>
+      <ul className="celebration-notes">{[...(state.comments ?? []), { name: data.host, text: birthday
+        ? "Garden seating is limited. Let us know here if you need a chair reserved."
+        : "We’ll post any timing changes here so guests can check before leaving." }].map((item, i) => <li key={i}><strong>{item.name}</strong><p>{item.text}</p></li>)}</ul>
+      <form className="space-y-2" onSubmit={event => {
+        event.preventDefault();
+        const text = comment.trim();
+        if (!text) return;
+        save(prior => ({ ...prior, comments: [{ name: "You (Practice)", text }, ...(prior.comments ?? [])] }));
+        setComment("");
+      }}>
+        <label htmlFor="practice-comment">Write a Practice comment</label>
+        <textarea id="practice-comment" className="block w-full rounded-xl border border-[var(--border-faint)] p-3" value={comment} onChange={event => setComment(event.target.value)} maxLength={240} required />
+        <button className="cp-eng-pill" type="submit">Post comment</button>
       </form>
     </section>
-    {kind === "wedding" && <section className="cp-card space-y-2" aria-label="Optional Practice giving">
+    <section id="celebration-gifts" className="cp-card space-y-3 celebration-gifts" aria-label="Optional Practice giving">
       <h2 className="cp-card-title flex items-center gap-2"><Gift aria-hidden />Optional Practice gift</h2>
       <p>A gift is never required to attend. No money moves.</p>
-      {!state.pledged ? <button className="cp-eng-pill" type="button" onClick={() => save(prior => ({ ...prior, pledged: true }))}>Practice pledge of UGX 100,000</button> : <>
+      {birthday ? <>
+        <p>Try sending a little something for Amina’s next garden party.</p>
+        <div className="celebration-gift-options">{[10000, 25000, 50000].map(amount => <button className="cp-eng-pill" key={amount} type="button" onClick={() => tryBirthdayGift(amount)}>{format(amount)}</button>)}</div>
+        {!!state.gifts && <p role="status">{format(state.gifts)} in simulated gifts sent.</p>}
+      </> : !state.pledged ? <button className="cp-eng-pill" type="button" onClick={() => save(prior => ({ ...prior, pledged: true }))}>Practice pledge of UGX 100,000</button> : <>
         <p role="status">{format(state.paid ?? 0)} simulated received · {format(remaining)} outstanding</p>
         {remaining > 0 && <button className="cp-eng-pill" type="button" onClick={() => {
           const amount = Math.min(40_000, remaining);
@@ -147,6 +185,7 @@ export function ClarionCelebrationsPractice({ query }: { query: string }) {
           });
         }}>Try a simulated {format(Math.min(40_000, remaining))} installment</button>}
       </>}
-    </section>}
+    </section>
+    </div>
   </article>;
 }
