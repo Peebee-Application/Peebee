@@ -39,6 +39,7 @@
     "./learn-stage/GoDeeperPanel": "./src/learn-stage/GoDeeperPanel.tsx",
     "./learn-stage/CourseCommunityPanels": "./src/learn-stage/CourseCommunityPanels.tsx",
     "./learn-stage.css": "./learn-stage.css",
+    "./course-card": "./src/learn-stage/CourseCard.tsx",
     "./my-courses-library": "./src/learn-stage/SharedMyCoursesLibrary.tsx",
     "./learn-course-exam": "./src/LearnCourseExam.tsx",
     "./learning-creator-link": "./src/LearningCreatorLink.tsx",

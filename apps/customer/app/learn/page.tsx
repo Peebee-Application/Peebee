@@ -1,6 +1,7 @@
 "use client";
 
 import { EDUCATION_STREAMS, type EducationStream, type FeeInvoice, type LearnEnrollment, type LearnStudioCourseSummary, type LearnerBadge, type LearnerLesson, type TvDevice } from "@peebee/shared";
+import { CourseCard as SharedCourseCard, CourseGlassBadge } from "@peebee/shared/course-card";
 import { LearnOneFormModal } from "@peebee/shared/learn-one-form-studio";
 import { SharedMyCoursesLibrary } from "@peebee/shared/my-courses-library";
 import { LearnThumb } from "@peebee/shared/learn-thumb";
@@ -261,20 +262,45 @@ function JoinLiveClass({ showTrials }: { showTrials: boolean }) {
 }
 
 function CourseCard({ course }: { course: CatalogCourse }) {
+  const href = `/learn/course/${course.id}`;
+  const isPaid = course.priceUgx > 0;
   return (
-    <Link href={`/learn/course/${course.id}`} className="ln-course-card">
-      <LearnThumb src={api.learnArtUrl("course", course.id)} ratio={HOME_RATIO} className="w-full" />
-      <div className="ln-course-body">
-        <strong>{course.title}</strong>
-        <small>{course.schoolName}</small>
-        <div className="ln-course-foot">
-          <span className="ln-pill-soft">{ugx(course.priceUgx)}</span>
-          <span>
-            {course.lessonCount} {course.lessonCount === 1 ? "lesson" : "lessons"}
+    <SharedCourseCard
+      href={href}
+      title={course.title}
+      coverNode={
+        <LearnThumb
+          src={api.learnArtUrl("course", course.id)}
+          ratio="16 / 9"
+          className="h-full w-full"
+        />
+      }
+      badge={course.schoolName}
+      topRightBadges={
+        <CourseGlassBadge tone={isPaid ? "gold" : "green"}>
+          {ugx(course.priceUgx)}
+        </CourseGlassBadge>
+      }
+      metaLeft={
+        <>
+          {course.lessonCount} {course.lessonCount === 1 ? "lesson" : "lessons"}
+        </>
+      }
+      footer={
+        <div className="flex flex-nowrap items-center justify-between gap-2">
+          <span className="truncate text-xs font-extrabold text-ink">
+            {ugx(course.priceUgx)}
           </span>
+          <Link
+            href={href}
+            className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-xl bg-gold px-3 text-xs font-extrabold text-ink-gold shadow-sm transition hover:brightness-95 active:scale-[0.97]"
+          >
+            <Play className="h-3 w-3 shrink-0 fill-current" aria-hidden />
+            <span>Study</span>
+          </Link>
         </div>
-      </div>
-    </Link>
+      }
+    />
   );
 }
 

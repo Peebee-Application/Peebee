@@ -1,6 +1,7 @@
 "use client";
 
 import type { LearnStudioCourseSummary } from "@peebee/shared";
+import { CourseCard, CourseGlassBadge } from "@peebee/shared/course-card";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { ButtonLink, PageHeader, Tabs } from "@peebee/shared/provider-ui";
 import { ChevronLeft, Globe, Play, Plus, Search, Sparkles, User, X } from "lucide-react";
@@ -385,72 +386,62 @@ export default function MyCoursesArchivePage() {
                 const isLegacySvg = /svg-diagram/i.test(course.coverProvider || "");
                 const thumbUrl = isLegacySvg ? null : api.learnStudioMediaUrl(course.coverImageUrl);
                 const href = `/play/${encodeURIComponent(course.id)}`;
+                const isPaid = course.monetizationType === "paid" && course.priceAmount > 0;
+                const priceLabel = isPaid
+                  ? `${course.currency} ${course.priceAmount.toLocaleString()}`
+                  : "Free";
                 return (
-                  <div
+                  <CourseCard
                     key={course.id}
-                    className="rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] shadow-sm flex flex-col justify-between overflow-hidden transition hover:border-gold"
-                  >
-                    {thumbUrl && (
-                      <Link
-                        href={href}
-                        className="relative block aspect-[16/10] w-full overflow-hidden bg-[rgb(var(--surface-muted))]"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={thumbUrl}
-                          alt={course.title}
-                          loading="lazy"
-                          className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.03]"
-                        />
-                      </Link>
-                    )}
-
-                    <div className="flex flex-1 flex-col justify-between gap-3 p-4">
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-full bg-gold/20 px-2.5 py-0.5 text-[11px] font-bold text-ink">
-                            {course.category}
-                          </span>
+                    href={href}
+                    title={course.title}
+                    description={course.description}
+                    coverUrl={thumbUrl}
+                    badge={course.category}
+                    topRightBadges={
+                      <>
+                        {course.language && (
+                          <CourseGlassBadge tone="dark">{course.language}</CourseGlassBadge>
+                        )}
+                        <CourseGlassBadge tone={isPaid ? "gold" : "green"}>
+                          {priceLabel}
+                        </CourseGlassBadge>
+                      </>
+                    }
+                    fallbackHeader={
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-full bg-gold/20 px-2.5 py-0.5 text-[11px] font-bold text-ink">
+                          {course.category}
+                        </span>
+                        {course.language && (
                           <span className="rounded-full bg-[rgb(var(--surface-muted))] px-2.5 py-0.5 text-[11px] font-semibold text-ink-500">
                             {course.language}
                           </span>
-                        </div>
-                        <Link href={href} className="block group">
-                          <h3 className="line-clamp-2 text-base font-extrabold text-ink group-hover:text-gold transition">
-                            {course.title}
-                          </h3>
-                          {course.description && (
-                            <p className="mt-1 line-clamp-2 text-xs text-ink-500">
-                              {course.description}
-                            </p>
-                          )}
-                        </Link>
-                        <div className="flex items-center justify-between gap-2 text-xs text-ink-500 pt-1">
-                          <span className="inline-flex items-center gap-1 truncate">
-                            <User className="h-3.5 w-3.5 text-gold shrink-0" aria-hidden />
-                            <span className="truncate">{course.creatorName || "Peebee Creator"}</span>
-                          </span>
-                          <span className="shrink-0 font-semibold">
-                            {course.moduleCount} modules · {course.lessonCount} lessons
-                          </span>
-                        </div>
+                        )}
                       </div>
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-faint)]">
-                        <span className="text-xs font-extrabold text-ink">
-                          {course.monetizationType === "paid" && course.priceAmount > 0
-                            ? `${course.currency} ${course.priceAmount.toLocaleString()}`
-                            : "Free to study"}
+                    }
+                    bylineLeft={
+                      <span className="inline-flex items-center gap-1 truncate">
+                        <User className="h-3.5 w-3.5 shrink-0 text-gold" aria-hidden />
+                        <span className="truncate">{course.creatorName || "Peebee Creator"}</span>
+                      </span>
+                    }
+                    bylineRight={`${course.moduleCount} modules · ${course.lessonCount} lessons`}
+                    footer={
+                      <div className="flex flex-nowrap items-center justify-between gap-2">
+                        <span className="truncate text-xs font-extrabold text-ink">
+                          {isPaid ? priceLabel : "Free to study"}
                         </span>
                         <Link
                           href={href}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-gold px-3.5 text-xs font-extrabold text-ink-gold"
+                          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gold px-3.5 text-xs font-extrabold text-ink-gold shadow-sm transition hover:brightness-95 active:scale-[0.97]"
                         >
-                          <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
+                          <Play className="h-3.5 w-3.5 shrink-0 fill-current" aria-hidden />
                           <span>Study</span>
                         </Link>
                       </div>
-                    </div>
-                  </div>
+                    }
+                  />
                 );
               })}
             </div>
