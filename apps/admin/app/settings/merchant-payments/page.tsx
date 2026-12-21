@@ -22,6 +22,8 @@ export default function MerchantPaymentsSettingsPage() {
   const canManage = hasPermission(user?.adminRole ?? null, "merchant_finance.manage");
   const canApproveMerchants = hasPermission(user?.adminRole ?? null, "merchants.manage");
   const [loading, setLoading] = useState(true);
+  const [settingsReady, setSettingsReady] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [environment, setEnvironment] = useState<PlatformEnvironment>("live");
@@ -37,7 +39,7 @@ export default function MerchantPaymentsSettingsPage() {
   const [payoutProvider, setPayoutProvider] = useState("");
   const [reference, setReference] = useState("");
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (current: () => boolean = () => true) => {
     const [settingsResult, custodyResult, accountResult, reconciliationResult, merchantResult] = await Promise.all([
       api.getSettings(),
       api.adminMerchantCustody(),
@@ -45,6 +47,7 @@ export default function MerchantPaymentsSettingsPage() {
       api.adminMerchantReconciliation(),
       api.adminMerchants(),
     ]);
+    if (!current()) return;
     setEnvironment(settingsResult.settings.platformEnvironment);
     setEnabled(settingsResult.settings.merchantPaymentsEnabled);
     setCustody(custodyResult.approvals);
@@ -54,22 +57,32 @@ export default function MerchantPaymentsSettingsPage() {
     setOperations(reconciliationResult.providerOperations);
     setReconciled(reconciliationResult.reconciled);
     setFrozen(reconciliationResult.withdrawalsFrozen);
+    setSettingsReady(true);
   }, []);
 
   useEffect(() => {
-    if (!canManage) {
-      setLoading(false);
-      return;
-    }
-    load().catch((err) => setError(errorMessage(err))).finally(() => setLoading(false));
-  }, [canManage, load]);
+    if (!canManage) { setSettingsReady(false); setLoading(false); return; }
+    let current = true;
+    setLoading(true);
+    setSettingsReady(false);
+    setError(null);
+    load(() => current)
+      .catch((err) => { if (current) setError(errorMessage(err)); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [canManage, load, loadAttempt]);
 
   async function run(key: string, action: () => Promise<unknown>) {
+    if (!canManage || !settingsReady || loading || busy !== null) return;
     setBusy(key);
     setError(null);
     try {
       await action();
-      await load();
+      try { await load(); }
+      catch {
+        setSettingsReady(false);
+        setError("The action finished, but the latest settings couldn’t load. Refresh before taking another action.");
+      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -78,6 +91,7 @@ export default function MerchantPaymentsSettingsPage() {
   }
 
   async function openKycDocument(merchantId: string, type: "owner-id" | "business-registration") {
+    if (!canManage || !settingsReady || loading) return;
     const tab = window.open("", "_blank");
     setError(null);
     try {
@@ -98,6 +112,15 @@ export default function MerchantPaymentsSettingsPage() {
         <p className="text-sm text-ink-500">You don&apos;t have permission to manage merchant finance.</p>
       </SettingsPageShell>
     );
+  }
+
+  if (!loading && !settingsReady) {
+    return <SettingsPageShell title="Merchant payments" loading={false}>
+      <div className="home-card space-y-3">
+        <p role="alert" className="text-sm text-ink">{error || "Current settings couldn’t be loaded. No changes can be made until they load."}</p>
+        <button type="button" className="admin-btn-gold px-4 py-2" onClick={() => { setLoading(true); setLoadAttempt(count => count + 1); }}>Try again</button>
+      </div>
+    </SettingsPageShell>;
   }
 
   const now = Date.now();
