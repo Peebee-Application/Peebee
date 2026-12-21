@@ -7,6 +7,7 @@ import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db } from "../db/client.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { hasTable } from "../lib/schema.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { freezeCause, refundCause, reviewCause, serializeCause, getCauseById, type CauseRow } from "./causes.js";
 import { ageOn, reviewKyc } from "./kyc.js";
@@ -43,7 +44,11 @@ channelsAdminRoutes.get("/admin/channels", ...viewGate, async (c) => {
         suspendedChannels: await count("SELECT COUNT(*) AS n FROM channels WHERE status = 'suspended'"),
         postsPublished: await count("SELECT COUNT(*) AS n FROM posts WHERE status = 'published'"),
         postsInReview: await count("SELECT COUNT(*) AS n FROM posts WHERE status = 'review'"),
-        openReports: await count("SELECT COUNT(*) AS n FROM post_reports WHERE status = 'open'"),
+        openReports: await count("SELECT COUNT(*) AS n FROM post_reports WHERE status = 'open'")
+          + ((await hasTable("cause_reports")) ? await count(
+            "SELECT COUNT(*) AS n FROM cause_reports r JOIN causes c ON c.id = r.cause_id WHERE r.status = 'open' AND c.environment = ?",
+            [await getPlatformEnvironment()],
+          ) : 0),
         kycPending: tables.money ? await count("SELECT COUNT(*) AS n FROM creator_kyc WHERE status = 'pending'") : 0,
         causesWaiting: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'submitted'") : 0,
         liveCauses: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'live'") : 0,
@@ -159,6 +164,48 @@ channelsAdminRoutes.get("/admin/channels/reports", ...viewGate, async (c) => {
     args: [],
   })).rows as Row[];
   return c.json({ reports: rows.map((r) => ({ id: String(r.id), reason: String(r.reason), details: (r.details as string) ?? null, status: String(r.status), createdAt: String(r.created_at), post: { id: String(r.post_id), caption: (r.caption as string) ?? "", type: String(r.type), status: String(r.post_status), reportCount: Number(r.report_count), publisherType: String(r.publisher_type), publisherId: String(r.publisher_id) } })) });
+});
+
+channelsAdminRoutes.get("/admin/channels/cause-reports", ...viewGate, async (c) => {
+  try {
+    if (!(await hasTable("cause_reports"))) {
+      throw new ChannelsError("reports_unavailable", "Fundraiser reports are temporarily unavailable.", 503);
+    }
+    const rows = (await db.execute({
+      sql: `SELECT r.id, r.reason, r.details, r.created_at, c.id AS cause_id, c.slug, c.title, c.status
+            FROM cause_reports r JOIN causes c ON c.id = r.cause_id
+            WHERE r.status = 'open' AND c.environment = ?
+            ORDER BY r.created_at DESC, r.id DESC LIMIT 100`,
+      args: [await getPlatformEnvironment()],
+    })).rows;
+    return c.json({ reports: rows.map((r) => ({
+      id: String(r.id), reason: String(r.reason), details: (r.details as string) ?? null,
+      createdAt: String(r.created_at),
+      cause: { id: String(r.cause_id), slug: String(r.slug), title: String(r.title), status: String(r.status) },
+    })) });
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+channelsAdminRoutes.post("/admin/channels/cause-reports/:id/resolve", ...moderateGate, async (c) => {
+  try {
+    if (!(await hasTable("cause_reports"))) {
+      throw new ChannelsError("reports_unavailable", "Fundraiser reports are temporarily unavailable.", 503);
+    }
+    const body = z.object({ action: z.enum(["reviewed", "dismissed"]) }).strict().safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) throw new ChannelsError("invalid_body", "Choose how to resolve this report.", 400);
+    // A report decision never changes a fundraiser, payment, or payout.
+    const r = await db.execute({
+      sql: `UPDATE cause_reports SET status = ?, reviewed_by = ?, reviewed_at = datetime('now')
+            WHERE id = ? AND status = 'open' AND cause_id IN (SELECT id FROM causes WHERE environment = ?)`,
+      args: [body.data.action, c.get("user").sub, c.req.param("id") as string, await getPlatformEnvironment()],
+    });
+    if (!r.rowsAffected) throw new ChannelsError("not_found", "No open fundraiser report was found.", 404);
+    return c.json({ ok: true });
+  } catch (err) {
+    return fail(c, err);
+  }
 });
 
 channelsAdminRoutes.post("/admin/channels/reports/:id/resolve", ...moderateGate, async (c) => {

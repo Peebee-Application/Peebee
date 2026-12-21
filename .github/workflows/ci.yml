@@ -67,6 +67,8 @@ jobs:
         run: pnpm --filter api exec tsx --test ../customer/lib/practice/spaces-stay.test.ts
       - name: Website maintenance gate tests
         run: pnpm --filter api exec tsx --test ../web/lib/maintenance.test.ts
+      - name: Clarion fundraiser report handoff tests
+        run: pnpm --filter api exec tsx --test src/channels/clarion-reports.integration.test.ts
       - name: Clarion Practice cycle and progress tests
         run: pnpm --filter api exec tsx --test ../customer/lib/clarion-circles.test.ts
       - name: Personalized customer home tests

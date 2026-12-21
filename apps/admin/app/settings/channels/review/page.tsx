@@ -86,7 +86,7 @@ function PostsTab({ canModerate }: { canModerate: boolean }) {
   );
 }
 
-function ReportsTab({ canModerate }: { canModerate: boolean }) {
+function PostReports({ canModerate }: { canModerate: boolean }) {
   const [rows, setRows] = useState<Awaited<ReturnType<typeof api.adminReports>>["reports"] | null>(null);
   const load = useCallback(() => { api.adminReports().then((r) => setRows(r.reports)).catch(() => setRows([])); }, []);
   useEffect(load, [load]);
@@ -109,6 +109,44 @@ function ReportsTab({ canModerate }: { canModerate: boolean }) {
       ))}
     </div>
   );
+}
+
+function CauseReports({ canModerate }: { canModerate: boolean }) {
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof api.adminCauseReports>>["reports"] | null>(null);
+  const [error, setError] = useState(false);
+  const load = useCallback(() => {
+    setError(false);
+    void api.adminCauseReports().then((r) => setRows(r.reports)).catch(() => setError(true));
+  }, []);
+  useEffect(load, [load]);
+  if (error) return <p role="status">Fundraiser reports couldn’t load. <button type="button" className="underline" onClick={load}>Try again</button></p>;
+  if (rows === null) return <Empty text="Loading fundraiser reports…" />;
+  if (rows.length === 0) return <Empty text="No open fundraiser reports." />;
+  return <div className="space-y-3">{rows.map((r) => (
+    <div key={r.id} className="rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-4">
+      <p className="break-words text-sm font-bold text-ink">{r.cause.title} · {r.cause.status}</p>
+      <p className="mt-1 break-words text-xs text-ink-500">{r.reason} · {when(r.createdAt)} · {r.cause.slug}</p>
+      {r.details && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">{r.details}</p>}
+      {canModerate && <div className="mt-2 flex flex-wrap gap-2">
+        <Act label="Mark reviewed" tone="gold" onRun={() => api.adminResolveCauseReport(r.id, "reviewed")} done={load} />
+        <Act label="Dismiss" onRun={() => api.adminResolveCauseReport(r.id, "dismissed")} done={load} />
+      </div>}
+    </div>
+  ))}</div>;
+}
+
+function ReportsTab({ canModerate }: { canModerate: boolean }) {
+  return <div className="space-y-5">
+    <section aria-label="Fundraiser reports">
+      <h2 className="mb-2 text-sm font-bold text-ink">Fundraiser reports</h2>
+      <p className="mb-2 text-xs text-ink-500">Reviewing a report does not change the fundraiser. Any separate action belongs in Causes.</p>
+      <CauseReports canModerate={canModerate} />
+    </section>
+    <section aria-label="Post reports">
+      <h2 className="mb-2 text-sm font-bold text-ink">Post reports</h2>
+      <PostReports canModerate={canModerate} />
+    </section>
+  </div>;
 }
 
 /** An ID photo, fetched with the staff sign-in (it is never available on a public address). */
