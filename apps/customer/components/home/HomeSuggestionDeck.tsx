@@ -24,7 +24,8 @@ function pose(depth: number) {
   return `translate3d(0px,${-8 * layer}px,0px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(${1 - layer * 0.07},1)`;
 }
 function dragPose(x: number) {
-  return `translate3d(${x}px,${-Math.abs(x) * 0.12}px,${Math.abs(x) * 0.4}px) rotateX(${Math.abs(x) * 0.05}deg) rotateY(${x * 0.12}deg) rotateZ(${x * 0.035}deg) scale(1)`;
+  const pull = Math.abs(x);
+  return `translate3d(${x}px,${-pull * .26}px,${pull * .85}px) rotateX(${pull * .22}deg) rotateY(${x * .7}deg) rotateZ(${x * .085}deg) scale(1)`;
 }
 type Flight = { cards: HomeSuggestion[]; from: number; to: number; side: number; start: string };
 type Drag = { id: number; x: number; y: number; dx: number; horizontal: boolean };
@@ -68,19 +69,30 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
       const before = wrap(position - from, count);
       const after = wrap(position - to, count);
       const end = { transform: pose(after), zIndex: count - after, offset: 1 };
-      const shuffleFrames: Keyframe[] = before === 0 ? [
-        { transform: start, zIndex: count + 1, offset: 0 },
-        { transform: `translate3d(${side * 22}px,-48px,90px) rotateX(22deg) rotateY(${side * -12}deg) rotateZ(${side * 3}deg) scale(.98)`, zIndex: count + 1, offset: .34 },
-        { transform: `translate3d(${side * 26}px,-58px,70px) rotateX(24deg) rotateY(${side * -10}deg) rotateZ(${side * 2}deg) scale(.96)`, zIndex: count + 1, offset: .48 },
-        { zIndex: count + 1, offset: .499 },
-        { zIndex: count - after, offset: .5 },
-        { transform: `translate3d(${side * 16}px,-48px,-70px) rotateX(18deg) rotateY(${side * -6}deg) scale(.94)`, zIndex: count - after, offset: .64 },
+      const outgoing = before === 0;
+      const incoming = after === 0;
+      const above = count + 1;
+      // Explicit transforms around the stacking-order change keep WebViews from
+      // interpolating back to the flat resting pose mid-shuffle.
+      const lifted = `translate3d(${side * 46}px,-42px,82px) rotateX(17deg) rotateY(${side * 50}deg) rotateZ(${side * 8}deg) scale(.98)`;
+      const tucked = `translate3d(${side * 28}px,-24px,-72px) rotateX(13deg) rotateY(${side * 34}deg) rotateZ(${side * 4}deg) scale(.92,1)`;
+      const revealed = `translate3d(${-side * 20}px,-16px,34px) rotateX(-10deg) rotateY(${-side * 25}deg) rotateZ(${-side * 3}deg) scale(.98)`;
+      const shuffleFrames: Keyframe[] = outgoing ? [
+        { transform: start, zIndex: above, offset: 0 },
+        { transform: lifted, zIndex: above, offset: .32 },
+        { transform: lifted, zIndex: above, offset: .51 },
+        { transform: lifted, zIndex: count - after, offset: .511 },
+        { transform: tucked, zIndex: count - after, offset: .73 },
+        end,
+      ] : incoming ? [
+        { transform: pose(before), zIndex: count - before, offset: 0 },
+        { transform: pose(before), zIndex: count - before, offset: .18 },
+        { transform: revealed, zIndex: count - before, offset: .51 },
+        { transform: revealed, zIndex: count, offset: .511 },
         end,
       ] : [
         { transform: pose(before), zIndex: count - before, offset: 0 },
-        { transform: pose(before), zIndex: count - before, offset: .22 },
-        { zIndex: count - before, offset: .499 },
-        { zIndex: count - after, offset: .5 },
+        { transform: pose(before), zIndex: count - before, offset: .33 },
         end,
       ];
       animations.push(node.animate(shuffleFrames, shuffle));
@@ -134,7 +146,10 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
       if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) { drag.current = null; return; }
       if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return;
       start.horizontal = true;
-      event.currentTarget.setPointerCapture(event.pointerId);
+      // Touch/pen already capture the pointer on the element initially touched.
+      // Transferring that capture fires a bubbling lostpointercapture and
+      // would cancel the swipe just as it starts.
+      if (event.pointerType === "mouse") event.currentTarget.setPointerCapture(event.pointerId);
     }
     start.dx = dx;
     suppressClick.current = true;
@@ -191,7 +206,7 @@ export function HomeSuggestionDeck({ suggestions, index, onSelect, onOptions }: 
         onPointerMove={movePointer}
         onPointerUp={event => endPointer(event, false)}
         onPointerCancel={event => endPointer(event, true)}
-        onLostPointerCapture={event => endPointer(event, true)}
+        onLostPointerCapture={event => { if (event.target === event.currentTarget) endPointer(event, true); }}
         onClickCapture={event => {
           if (!suppressClick.current && !busy.current) return;
           event.preventDefault();
