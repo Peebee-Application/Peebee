@@ -112,6 +112,10 @@ function ClarionPracticeHome({ query, responses, published, groups, open }: { qu
   const circles = groups.filter(g => g.members.includes(ME) && matches(query, g.name));
   return (
     <div className="clr-home">
+      <section aria-label="Clarion demo examples" className="clr-empty clr-empty--card">
+        <a className="font-semibold underline" href="/clarion-demo/index.html">Open shareable Clarion demos</a>
+        <p>Try a school-books project, birthday, wedding and more without an account.</p>
+      </section>
       {CLARION_SECTIONS.map(({ id, label }) => {
         if (id === "dsla") return circles.length ? (
           <section key={id} aria-label={label}>
