@@ -51,11 +51,39 @@ function Empty({ text }: { text: string }) {
   return <p className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm text-ink-500">{text}</p>;
 }
 
+/** Failed moderation reads are not empty queues. While a filter or reload is pending,
+ * don't render actions from the previous result. Ignore any superseded response. */
+function useReviewRows<T>(read: () => Promise<T[]>) {
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<{
+    read: () => Promise<T[]>;
+    revision: number;
+    rows: T[] | null;
+    failed: boolean;
+  } | null>(null);
+  const reload = useCallback(() => setRevision((value) => value + 1), []);
+  useEffect(() => {
+    let active = true;
+    void read().then(
+      (rows) => { if (active) setResult({ read, revision, rows, failed: false }); },
+      () => { if (active) setResult({ read, revision, rows: null, failed: true }); },
+    );
+    return () => { active = false; };
+  }, [read, revision]);
+  const current = result?.read === read && result.revision === revision ? result : null;
+  return { rows: current?.rows ?? null, failed: current?.failed ?? false, reload };
+}
+
+function ReviewLoadError({ message, retry }: { message: string; retry: () => void }) {
+  return <p role="alert" className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm text-ink">
+    {message} <button type="button" onClick={retry} className="font-semibold underline">Try again</button>
+  </p>;
+}
+
 function PostsTab({ canModerate }: { canModerate: boolean }) {
   const [status, setStatus] = useState("review");
-  const [rows, setRows] = useState<Awaited<ReturnType<typeof api.adminChannelPosts>>["posts"] | null>(null);
-  const load = useCallback(() => { api.adminChannelPosts(status).then((r) => setRows(r.posts)).catch(() => setRows([])); }, [status]);
-  useEffect(load, [load]);
+  const read = useCallback(async () => (await api.adminChannelPosts(status)).posts, [status]);
+  const { rows, failed, reload: load } = useReviewRows(read);
   return (
     <div className="space-y-3">
       <div className="filter-bar flex flex-wrap gap-2">
@@ -63,6 +91,8 @@ function PostsTab({ canModerate }: { canModerate: boolean }) {
           <button key={s} type="button" aria-pressed={status === s} onClick={() => setStatus(s)} className={`rounded-full px-4 py-2 text-xs font-bold capitalize ${status === s ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>{s === "review" ? "Waiting for review" : s}</button>
         ))}
       </div>
+      {failed && <ReviewLoadError message="Posts couldn’t load." retry={load} />}
+      {!failed && rows === null && <Empty text="Loading posts…" />}
       {rows?.length === 0 && <Empty text="Nothing here." />}
       {rows?.map((p) => (
         <div key={p.id} className="rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-4">
@@ -87,10 +117,11 @@ function PostsTab({ canModerate }: { canModerate: boolean }) {
 }
 
 function PostReports({ canModerate }: { canModerate: boolean }) {
-  const [rows, setRows] = useState<Awaited<ReturnType<typeof api.adminReports>>["reports"] | null>(null);
-  const load = useCallback(() => { api.adminReports().then((r) => setRows(r.reports)).catch(() => setRows([])); }, []);
-  useEffect(load, [load]);
-  if (rows?.length === 0) return <Empty text="No open reports." />;
+  const read = useCallback(async () => (await api.adminReports()).reports, []);
+  const { rows, failed, reload: load } = useReviewRows(read);
+  if (failed) return <ReviewLoadError message="Post reports couldn’t load." retry={load} />;
+  if (rows === null) return <Empty text="Loading post reports…" />;
+  if (rows.length === 0) return <Empty text="No open reports." />;
   return (
     <div className="space-y-3">
       {rows?.map((r) => (
