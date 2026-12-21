@@ -79,7 +79,19 @@ export function practiceUpdatesFor(call: PracticeCall): { updates: ClarionUpdate
   const pool = [...CLARION_CORE_REACTIONS, ...category];
   const reactions = [...CLARION_CORE_REACTIONS, ...category, CLARION_CELEBRATE_REACTION];
   const updates: ClarionUpdateView[] = [...milestoneUpdates(call, pool)];
-  if (call.kind === "campaigns" || call.kind === "projects") {
+  if (call.id === "cleanup" || call.id === "outreach") {
+    const isCleanup = call.id === "cleanup";
+    const media: ClarionUpdateMediaView[] = [call.image, call.updateImage].filter((url): url is string => !!url).map((url, i) => ({
+      id: `${call.id}-photo-${i}`, position: i, mediaType: "image", url, thumbnailUrl: url, durationSec: null,
+      caption: isCleanup ? ["The Kigungu shoreline and our Saturday crew.", "Sacks waiting for pickup after the first sweep."][i] : ["The team prepares books and supplies.", "The first 24 kits are ready for the next count."][i],
+      ...seededReactions(call.id + "-photo-" + i, pool, 3, 12),
+    }));
+    updates.push(
+      base(call.id + "-latest", "media", daysAgo(1), { title: isCleanup ? "14 sacks ready for collection" : "24 kits packed and counted", body: call.update, mediaUrl: call.updateImage ?? call.image ?? null, mediaType: "image" }, pool, 18),
+      base(call.id + "-gallery", "gallery", daysAgo(3), { title: isCleanup ? "From the shoreline" : "Packing day in pictures", body: "Photos illustrate this fictional Practice listing.", media }, pool, 19),
+      base(call.id + "-plan", "announcement", daysAgo(5), { title: isCleanup ? "How to join the next cleanup" : "What goes into each kit", body: isCleanup ? "Closed shoes, two hours, and no wading. Gloves and drinking water are provided." : "Four exercise books, two pencils, an eraser and a bag. The adult coordinator will verify the final handover count." }, pool, 11),
+    );
+  } else if (call.kind === "campaigns" || call.kind === "projects") {
     const images = [GALLERY_IMAGES[0], call.image, call.updateImage, ...GALLERY_IMAGES.slice(1)].filter((x, i, all): x is string => !!x && all.indexOf(x) === i).slice(0, 6);
     const media: ClarionUpdateMediaView[] = images.map((url, i) => {
       const video = i === 1 || i === 3;

@@ -163,10 +163,10 @@ try {
     });
     assert.deepEqual(bad, [], `Missing images on ${where}`);
   }
-  async function updatePhotoInSheet(detail) {
+  async function updatePhotoInSheet(detail, title = "Latest from the team") {
     await page.getByRole("group", { name: "Updates, likes and comments" }).getByRole("button", { name: /^Updates/ }).click();
     const updates = page.getByRole("dialog", { name: "Updates", exact: true });
-    const photo = updates.getByRole("button", { name: "Open Latest from the team", exact: true }).locator("img");
+    const photo = updates.getByRole("button", { name: `Open ${title}`, exact: true }).locator("img");
     await photo.waitFor();
     await imagesLoaded(`${detail} updates`, photo);
     const photoSrc = await photo.getAttribute("src");
@@ -186,6 +186,9 @@ try {
       const src = await cards.nth(i).locator("img").first().getAttribute("src");
       assert.ok(src && src.startsWith("/clarion/"), `${tab} card ${i + 1} has no cover`);
       covers.push(src);
+      const cardText = await cards.nth(i).innerText();
+      const schoolKits = cardText.includes("School kits for 60 learners");
+      const lakeside = cardText.includes("Saturday Lakeside Cleanup");
       await cards.nth(i).click();
       const detail = `${tab} detail ${i + 1}`;
       await expectBar(detail, false);
@@ -194,17 +197,17 @@ try {
         // Verify the gallery and Updates as a learner would, not while the drawer is hidden.
         await page.getByRole("button", { name: "Info", exact: true }).click();
         const info = page.getByRole("dialog", { name: /^Project info for / });
-        const galleryPhoto = info.getByAltText("Latest Site Progress", { exact: true });
+        const galleryPhoto = info.getByAltText(schoolKits ? "The first 24 kits" : "Latest Site Progress", { exact: true });
         await galleryPhoto.waitFor();
         await imagesLoaded(`${detail} gallery`, galleryPhoto);
         const gallerySrc = await galleryPhoto.getAttribute("src");
         await info.getByRole("button", { name: "Close project info", exact: true }).click();
         await info.waitFor({ state: "hidden" });
-        const photoSrc = await updatePhotoInSheet(detail);
+        const photoSrc = await updatePhotoInSheet(detail, schoolKits ? "24 kits packed and counted" : undefined);
         assert.equal(photoSrc, gallerySrc, `${detail} gallery and Updates disagree`);
         covers.push(photoSrc);
       } else if (tab === "Campaigns") {
-        covers.push(await updatePhotoInSheet(detail));
+        covers.push(await updatePhotoInSheet(detail, lakeside ? "14 sacks ready for collection" : undefined));
       } else {
         const update = page.locator(".clr-update-img").first();
         await update.waitFor();
@@ -269,7 +272,7 @@ try {
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Campaigns");
   assert.equal(await page.getByRole("button", { name: /Open the library on Saturdays/ }).count(), 0);
-  await page.getByRole("button", { name: /Clean up Kigungu beach/ }).click();
+  await page.getByRole("button", { name: /Saturday Lakeside Cleanup/ }).click();
   await navAction("Donate").waitFor();
   await page.getByRole("button", { name: "RSVP", exact: true }).click();
   await page.getByText("RSVP saved.", { exact: true }).waitFor();
@@ -473,7 +476,7 @@ try {
   assert.deepEqual(second, ["Buy", "Sign"]);
   await ctas.nth(1).click();
   await page.waitForURL((url) => url.pathname === "/clarion/campaigns", { timeout: 30000 });
-  await page.getByRole("heading", { name: "Clean up Kigungu beach", exact: true }).waitFor({ timeout: 30000 });
+  await page.getByRole("heading", { name: "Saturday Lakeside Cleanup", exact: true }).waitFor({ timeout: 30000 });
   await assertIsolated("attached item opens its own flow");
 
   // Wallet recovery uses the same UI and transport as live but never reaches a

@@ -33,3 +33,15 @@ test("clarion practice updates are tailored to the call type", () => {
   assert.equal(petition.updates[0]!.milestoneLabel, "75 Signatures Reached");
   assert.ok(!petition.updates.some(u => u.kind === "gallery" || u.kind === "media"));
 });
+
+test("featured Practice stories use only the listing's own media and do not label photos as video", () => {
+  for (const [id, kind] of [["cleanup", "campaigns"], ["outreach", "projects"]] as const) {
+    const covers = ["/clarion/example-cover.webp", "/clarion/example-update.webp"];
+    const { updates } = practiceUpdatesFor({ id, kind, title: "Fictional example", update: "Team progress", image: covers[0], updateImage: covers[1] });
+    const gallery = updates.find(item => item.kind === "gallery")!;
+    assert.deepEqual(gallery.media.map(x => x.url), covers);
+    assert.ok(gallery.media.every(x => x.mediaType === "image" && x.caption));
+    assert.ok(updates.some(x => x.kind === "announcement"));
+    assert.ok(!updates.some(x => x.mediaType === "video"));
+  }
+});
