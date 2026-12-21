@@ -1,17 +1,17 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import { ArrowUpDown, Bell, CalendarClock, Check, ChevronDown, Clock, HandHeart, Heart, MapPin, MessageCircle, Plus, Send, ShieldCheck, Sparkles, Users, UsersRound } from "lucide-react";
+import { ClarionGroupRoom } from "./ClarionGroupRoom";
+import { ArrowUpDown, Bell, CalendarClock, Check, ChevronDown, Clock, HandHeart, Heart, MapPin, MessageCircle, Plus, Send, Share2, ShieldCheck, Sparkles, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createPortal } from "react-dom";
 import { CLARION_SECTIONS, type ClarionSection } from "../../lib/clarion-nav";
 import { initialGroups, ME, type DsLaGroup } from "../../lib/dsla-practice";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { BottomDrawer } from "../BottomDrawer";
 import { AvatarStack, CampaignCard, CircleCard, GoldBar, GroupCard, PetitionCard, ProjectCard } from "./ClarionCards";
-import { ClarionDesktopFooter, ClarionDesktopHeader } from "./ClarionDesktopChrome";
-import { ClarionCampaignDesktop, ClarionProjectDesktop } from "./ClarionDesktopViews";
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { useClarionSingleView } from "./clarion-single-view";
 import { circleCardProps, DsLaPractice } from "./DsLaPractice";
@@ -22,7 +22,7 @@ import { ClarionMilestonesSetup } from "./ClarionMilestonesSetup";
 import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "./ClarionUpdates";
 import { ClarionProjectDetail, type ProjectDetailModel } from "./ClarionProjectDetail";
 import { practiceMilestoneUnit, practiceUpdatesFor, PRACTICE_DEFAULT_MILESTONES } from "./clarion-updates-practice";
-import type { CauseView, ClarionCommentPolicy } from "@peebee/shared";
+import type { ClarionCommentPolicy } from "@peebee/shared";
 import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "../../lib/practice/clarion-engagement";
 import { ClarionCommentRules, ClarionCommentsDrawer, ClarionEngagementBar, useClarionEngagement, type ClarionKind } from "./ClarionEngagement";
 
@@ -157,6 +157,9 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   const [opened, setOpened] = useState<DemoListing | null>(() => all.find(item => item.id === initialOpen) ?? null);
   const [action, setAction] = useState<DemoAction | null>(null);
   const [amount, setAmount] = useState(10_000);
+  const [pledgeOpen, setPledgeOpen] = useState(false);
+  const pledgeTrigger = useRef<HTMLElement | null>(null);
+  const browseScroll = useRef(0);
   const [feedback, setFeedback] = useState("");
   const [creating, setCreating] = useState(!!initialCreating);
   const [milestones, setMilestones] = useState(PRACTICE_DEFAULT_MILESTONES);
@@ -165,8 +168,20 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   const templates = DEMO_TEMPLATES.filter(option => option.section === section && !published.some(listing => listing.id === option.id));
   const template = templates[0] ?? null;
 
-  function browse() { setOpened(null); setAction(null); setFeedback(""); setCreating(false); }
-  function open(listing: DemoListing) { setOpened(listing); setAction(null); setAmount(10_000); setFeedback(""); window.scrollTo?.({ top: 0 }); }
+  function restorePledgeFocus() {
+    setPledgeOpen(false);
+    requestAnimationFrame(() => pledgeTrigger.current?.focus({ preventScroll: true }));
+  }
+  function browse() {
+    if (pledgeOpen) { restorePledgeFocus(); return; }
+    setOpened(null); setAction(null); setFeedback(""); setCreating(false);
+    requestAnimationFrame(() => document.querySelector(".customer-content-pane")?.scrollTo({ top: browseScroll.current }));
+  }
+  function open(listing: DemoListing) {
+    browseScroll.current = document.querySelector(".customer-content-pane")?.scrollTop ?? 0;
+    setOpened(listing); setAction(null); setAmount(10_000); setPledgeOpen(false); setFeedback("");
+    requestAnimationFrame(() => document.querySelector(".customer-content-pane")?.scrollTo({ top: 0 }));
+  }
 
   function record(kind: DemoAction, value: number) {
     if (!opened) return;
@@ -181,8 +196,13 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     if (!opened || responses[opened.id]?.[kind]) return;
     setFeedback("");
     if (kind === "give") {
+      if (opened.section === "campaigns") {
+        pledgeTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setPledgeOpen(true);
+        return;
+      }
       if (action !== "give") { setAction("give"); return; }
-      review({ type: "payment", name: opened.title, purpose: opened.section === "campaigns" ? "Campaign donation" : "Project donation", amount, onConfirm: () => record("give", amount) });
+      review({ type: "payment", name: opened.title, purpose: "Project donation", amount, onConfirm: () => record("give", amount) });
     } else if (kind === "paid") {
       review({ type: "payment", name: opened.title, purpose: "First month of membership", amount: opened.fee ?? 10_000, onConfirm: () => record("paid", 1) });
     } else if (kind === "sign") {
@@ -200,7 +220,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   }
 
   const pendingActions = opened ? opened.actions.filter(kind => !responses[opened.id]?.[kind]) : [];
-  const main = action ?? pendingActions[0] ?? null;
+  const main = action ?? (opened?.section === "campaigns" && pendingActions.includes("give") ? "give" : pendingActions[0]) ?? null;
   const done = opened && !main ? DEMO_ACTIONS[opened.actions[0]].selected : null;
 
   useRegisterNavBack(!!opened || creating, browse, 5);
@@ -208,7 +228,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     creating ? { tone: "gold", label: "Publish", sublabel: template ? `New ${noun[section].toLowerCase()}` : undefined, icon: Send, disabled: !template, onClick: publish }
       : opened ? main ? {
         tone: "gold",
-        label: main === "give" && action === "give" ? "Continue" : main === "paid" ? "Join" : DEMO_ACTIONS[main].label,
+        label: main === "give" && opened.section === "campaigns" ? "Pledge" : main === "give" && action === "give" ? "Continue" : main === "paid" ? "Join" : DEMO_ACTIONS[main].label,
         detail: main === "give" && action === "give" ? money(amount) : main === "paid" ? `${money(opened.fee ?? 10_000)} / month` : undefined,
         icon: main === "give" ? HandHeart : main === "join" || main === "paid" ? UsersRound : main === "rsvp" ? CalendarClock : undefined,
         onClick: () => run(main),
@@ -228,14 +248,6 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
 
   if (opened) {
     const withResp = withPracticeListingResponses(opened, responses[opened.id]);
-    const directPay = () =>
-      review({
-        type: "payment",
-        name: opened.title,
-        purpose: opened.section === "campaigns" ? "Campaign donation" : "Project contribution",
-        amount,
-        onConfirm: () => record("give", amount),
-      });
     if (opened.section === "projects") {
       return (
         <PracticeProjectView
@@ -247,25 +259,26 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
           volunteered={!!responses[opened.id]?.volunteer}
           onBack={browse}
           onFund={main ? () => run(main) : undefined}
-          onDesktopFund={directPay}
           onVolunteerToggle={() => run("volunteer")}
         />
       );
     }
     if (opened.section === "campaigns") {
       return (
-        <PracticeCampaignView
-          listing={withResp}
-          action={action}
-          amount={amount}
-          setAmount={setAmount}
-          feedback={feedback}
-          secondary={pendingActions.filter(kind => kind !== main)}
-          run={run}
-          onBack={browse}
-          onGive={main ? () => run(main) : undefined}
-          onDesktopGive={directPay}
-        />
+        <>
+          <PracticeCampaignView
+            key={opened.id}
+            listing={withResp}
+            feedback={feedback}
+            secondary={pendingActions.filter(kind => kind !== main)}
+            run={run}
+            onGive={pendingActions.includes("give") ? () => run("give") : undefined}
+          />
+          {pledgeOpen && <CampaignPledgeSheet title={opened.title} onClose={restorePledgeFocus} onContinue={selected => {
+            setPledgeOpen(false);
+            review({ type: "payment", name: opened.title, purpose: "Campaign donation", amount: selected, onConfirm: () => record("give", selected) });
+          }} />}
+        </>
       );
     }
     if (opened.section === "groups") {
@@ -306,6 +319,7 @@ function PracticeGroupView({ listing, joined, feedback, onJoin }: {
     <div className="clr-group-content">
       <section className="cp-card space-y-3" aria-label="Group activity">
         <h3 className="cp-card-title">From the group</h3>
+        <ClarionGroupRoom key={listing.id} joined={joined} growers={listing.id === "garden"} image={listing.updateImage ?? listing.image} />
         <LatestUpdateCard image={listing.updateImage} text={listing.update} onOpen={sheet.show} />
         <ClarionEngagementBar type="group" id={listing.id} kind="group" title={listing.title}
           share={{ url: `/clarion/groups?practice=ui&open=${encodeURIComponent(listing.id)}`, title: listing.title, text: "Try this fictional group in Clarion Practice." }} />
@@ -334,7 +348,7 @@ function ListingDetail({ listing, action, amount, setAmount, feedback, secondary
     seed: () => practiceUpdatesFor({ id: listing.id, kind: listing.section, title: listing.title, tag: listing.tag, update: listing.update, image: listing.image, updateImage: listing.updateImage, raised, goal: listing.goal, target: listing.target, supporters }),
   };
   return (
-    <article className="clr-detail" aria-labelledby="clr-detail-title">
+    <article className="clr-detail clarion-immersive-detail" data-clarion-practice-detail="petition" aria-labelledby="clr-detail-title">
       <div className="clr-detail-cover"><img src={listing.image} alt="" />{listing.tag && <span className="clr-glass-chip">{listing.tag}</span>}{listing.stage && <span className="clr-stage clr-stage--detail"><span>{listing.stage}</span></span>}</div>
       <h2 id="clr-detail-title" className="clr-detail-title">{listing.title}</h2>
       <p className="clr-meta"><MapPin aria-hidden />{listing.area} · {listing.organizer}</p>
@@ -366,7 +380,7 @@ function ListingDetail({ listing, action, amount, setAmount, feedback, secondary
   );
 }
 
-/** Practice mode Project view: renders the new mobile Project UI on mobile and the dedicated Desktop/Tablet Project UI on md+. */
+/** Keep Practice project detail inside the real Peebee dock at every width. */
 function PracticeProjectView({
   listing,
   action,
@@ -376,7 +390,6 @@ function PracticeProjectView({
   volunteered,
   onBack,
   onFund,
-  onDesktopFund,
   onVolunteerToggle,
 }: {
   listing: DemoListing;
@@ -387,10 +400,8 @@ function PracticeProjectView({
   volunteered: boolean;
   onBack: () => void;
   onFund?: () => void;
-  onDesktopFund: () => void;
   onVolunteerToggle: () => void;
 }) {
-  const engagement = useClarionEngagement("project", listing.id);
   const raised = listing.raised ?? 0;
   const goal = listing.goal ?? 1_000_000;
   const step = listing.step ?? ([2, 4] as const);
@@ -449,8 +460,7 @@ function PracticeProjectView({
   const shareInfo = { url: `/clarion/projects?practice=ui&open=${encodeURIComponent(listing.id)}`, title: listing.title, text: `${listing.title} · ${listing.area}. Try this fictional listing in Peebee Clarion Practice.` };
 
   return (
-    <>
-      <div className="md:hidden">
+    <div className="clarion-immersive-detail" data-clarion-practice-detail="project">
         <ClarionProjectDetail
           project={projectModel}
           updatesSource={updatesSource}
@@ -476,50 +486,46 @@ function PracticeProjectView({
             </>
           }
         />
-      </div>
-
-      <div className="clr-desktop-stage hidden md:block">
-        <ClarionDesktopHeader returnTo={`/clarion/projects?practice=ui&open=${encodeURIComponent(listing.id)}`} />
-        <ClarionProjectDesktop
-          project={projectModel}
-          updatesSource={updatesSource}
-          enabledFilters={["recent", "top", "repeat", "order", "alpha"]}
-          engagement={engagement}
-          volunteered={volunteered}
-          onBack={onBack}
-          onFund={onDesktopFund}
-          onShare={() => void engagement.share(shareInfo)}
-          onVolunteerToggle={onVolunteerToggle}
-        />
-        <ClarionDesktopFooter />
-      </div>
-    </>
+    </div>
   );
 }
 
-/** Practice mode Campaign view: renders the new two-piece mobile Campaign UI on mobile and the dedicated Desktop/Tablet Campaign UI on md+. */
+function CampaignPledgeSheet({ title, onClose, onContinue }: { title: string; onClose: () => void; onContinue: (amount: number) => void }) {
+  const [suggested, setSuggested] = useState<number | null>(10_000);
+  const [custom, setCustom] = useState("");
+  const value = suggested ?? (/^\d+$/.test(custom.trim()) ? Number(custom.trim()) : 0);
+  const valid = Number.isSafeInteger(value) && value > 0;
+  return createPortal(
+    <BottomDrawer isOpen title="Pledge amount" onClose={onClose} overlayClassName="z-[95]">
+      <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (valid) onContinue(value); }}>
+        <p className="text-sm text-ink-500">{title} · Practice only. No money moves.</p>
+        <div className="clr-amounts" role="group" aria-label="Suggested amounts">
+          {AMOUNTS.map(option => <button key={option} type="button" autoFocus={option === 10_000} aria-pressed={suggested === option}
+            onClick={() => { setSuggested(option); setCustom(""); }}>{money(option)}</button>)}
+        </div>
+        <label className="block" htmlFor="clarion-custom-pledge">Custom amount (UGX)</label>
+        <input id="clarion-custom-pledge" className="clr-field" type="text" inputMode="numeric" autoComplete="off"
+          maxLength={16} aria-invalid={suggested === null && !!custom.trim() && !valid}
+          value={custom} onChange={event => { setSuggested(null); setCustom(event.target.value); }} />
+        <button type="submit" className="clr-btn clr-btn--gold w-full" disabled={!valid}>Continue to checkout</button>
+      </form>
+    </BottomDrawer>, document.body
+  );
+}
+
+/** Campaign Practice uses the native detail and actual bottom-bar action across widths. */
 function PracticeCampaignView({
   listing,
-  action,
-  amount,
-  setAmount,
   feedback,
   secondary,
   run,
-  onBack,
   onGive,
-  onDesktopGive,
 }: {
   listing: DemoListing;
-  action: DemoAction | null;
-  amount: number;
-  setAmount: (v: number) => void;
   feedback: string;
   secondary: DemoAction[];
   run: (kind: DemoAction) => void;
-  onBack: () => void;
   onGive?: () => void;
-  onDesktopGive: () => void;
 }) {
   const engagement = useClarionEngagement("campaign", listing.id);
   const updatesSheet = useUpdatesSheet();
@@ -554,30 +560,7 @@ function PracticeCampaignView({
     return arr;
   }, [practiceDonors, activeFilter, orderAsc, alphaAsc]);
 
-  const causeModel: CauseView = {
-    id: listing.id,
-    slug: listing.id,
-    title: listing.title,
-    story: listing.story ?? `${listing.summary}\n\n${listing.update}\n\nEvery contribution is held safely in Peebee Escrow and released transparently to ${listing.organizer}.`,
-    coverUrl: listing.image,
-    beneficiary: listing.area,
-    goalUgx: goal,
-    raisedUgx: raised,
-    percent: pct,
-    donorCount: listing.supporters,
-    todayDonorCount: 12,
-    endsAt: new Date(Date.now() + (listing.daysLeft ?? 14) * 86_400_000).toISOString(),
-    daysLeft: listing.daysLeft ?? 14,
-    status: "live",
-    fundingMode: "keep",
-    publishedAt: new Date().toISOString(),
-    organizerVerified: true,
-    organizerAccountType: "individual",
-    releasedUgx,
-    channel: { handle: listing.id, displayName: listing.organizer, avatarUrl: null, verified: true },
-    updates: [{ id: `${listing.id}-u1`, body: listing.update, createdAt: new Date().toISOString() }],
-    donors: practiceDonors,
-  };
+  const story = listing.story ?? listing.summary + "\n\n" + listing.update;
 
   const updatesSource = {
     mode: "practice" as const,
@@ -589,9 +572,7 @@ function PracticeCampaignView({
   const liked = !!e?.liked;
 
   return (
-    <>
-      {/* Mobile Campaign View */}
-      <div className="md:hidden">
+    <div className="clarion-immersive-detail" data-clarion-practice-detail="campaign">
         <article className="cp-page !px-0 !pt-2" aria-labelledby="clr-practice-camp-title">
           <section className="cp-stack">
             <div className="cp-top">
@@ -666,12 +647,15 @@ function PracticeCampaignView({
             <button type="button" className="cp-eng-pill" onClick={() => setCommentsOpen(true)}>
               <MessageCircle aria-hidden /><span>Comments</span><span className="cp-eng-pill__badge">{e?.comments ?? 0}</span>
             </button>
+            <button type="button" className="cp-eng-pill cp-practice-share" onClick={() => void engagement.share(shareInfo)}>
+              <Share2 aria-hidden /><span>{engagement.copied ? "Copied" : "Share"}</span>
+            </button>
           </div>
 
           <section className="cp-card">
             <h2 className="cp-card-title">About</h2>
             <div className="cp-story-wrap" data-clamped={!storyOpen ? "true" : undefined}>
-              <p className="whitespace-pre-wrap break-words text-[16px] leading-[1.6] text-ink">{causeModel.story}</p>
+              <p className="whitespace-pre-wrap break-words text-[16px] leading-[1.6] text-ink">{story}</p>
               {!storyOpen && <div className="cp-story-fade" aria-hidden />}
             </div>
             <button type="button" className="cp-story-toggle" onClick={() => setStoryOpen((v) => !v)}>
@@ -723,17 +707,8 @@ function PracticeCampaignView({
             </div>
           </section>
 
-          {action === "give" && (
-            <div className="clr-amounts" role="group" aria-label="Amount">
-              {AMOUNTS.map((option) => (
-                <button key={option} type="button" aria-pressed={option === amount} onClick={() => setAmount(option)}>
-                  {money(option)}
-                </button>
-              ))}
-            </div>
-          )}
           {feedback && <p role="status" className="clr-feedback">{feedback}</p>}
-          {secondary.length > 0 && !action && (
+          {secondary.length > 0 && (
             <div className="clr-secondary">
               {secondary.map((kind) => (
                 <button key={kind} type="button" onClick={() => run(kind)}>
@@ -746,29 +721,7 @@ function PracticeCampaignView({
 
         <ClarionUpdatesSheet open={updatesSheet.open} onClose={updatesSheet.hide} title={listing.title} source={updatesSource} />
         <ClarionCommentsDrawer open={commentsOpen} onClose={() => setCommentsOpen(false)} title={listing.title} kind="campaign" state={engagement} onAction={onGive} />
-      </div>
+    </div>
 
-      {/* Dedicated Desktop & Tablet Campaign View */}
-      <div className="clr-desktop-stage hidden md:block">
-        <ClarionDesktopHeader returnTo={`/clarion/campaigns?practice=ui&open=${encodeURIComponent(listing.id)}`} />
-        <ClarionCampaignDesktop
-          cause={causeModel}
-          accepting={true}
-          statusLabel={`Live · ${listing.area}`}
-          needsSignIn={false}
-          organizerName={listing.organizer}
-          organizerVerified={true}
-          enabledFilters={["recent", "top", "repeat", "order", "alpha"]}
-          engagement={engagement}
-          updatesSource={updatesSource}
-          onBack={onBack}
-          onGive={onDesktopGive}
-          onShare={() => void engagement.share(shareInfo)}
-          onReport={() => {}}
-          onSignIn={() => {}}
-        />
-        <ClarionDesktopFooter />
-      </div>
-    </>
   );
 }

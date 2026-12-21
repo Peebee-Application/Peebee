@@ -293,6 +293,20 @@ try {
     await updates.waitFor({ state: "hidden" });
     return photoSrc;
   }
+  async function expectImmersiveDetail(detail) {
+    const header = page.locator(".customer-header");
+    await header.waitFor({ state: "hidden" });
+    await navBack().waitFor();
+    assert.equal(await dock.isVisible(), true, `${detail} should keep the dock`);
+    const back = page.getByRole("button", { name: "Back", exact: true })
+      .or(page.getByRole("link", { name: "Back", exact: true }));
+    assert.equal(await back.count(), 1, `${detail} should have one Back`);
+    const pane = await page.locator(".customer-content-pane").boundingBox();
+    const viewport = page.viewportSize();
+    assert.ok(pane && Math.abs(pane.x) < 2 && Math.abs(pane.y) < 2 &&
+      Math.abs(pane.width - viewport.width) < 2 && Math.abs(pane.height - viewport.height) < 2,
+    `${detail} should fill the viewport`);
+  }
   const covers = [];
   for (const tab of ["Campaigns", "Projects", "Groups", "Petitions", "Circles"]) {
     await selectClarion(tab);
@@ -316,6 +330,12 @@ try {
       await card.click();
       const detail = `${tab} detail ${i + 1}`;
       await expectBar(detail, false);
+      if (["Campaigns", "Projects", "Petitions"].includes(tab)) {
+        await expectImmersiveDetail(detail);
+      } else {
+        await page.locator(".customer-header").waitFor({ state: "visible" });
+        assert.equal(await dock.isVisible(), true, detail + " should keep the dock");
+      }
       if (lakeside || schoolKits) {
         await page.getByRole("heading", { name: lakeside ? "Saturday Lakeside Cleanup" : "School kits for 60 learners", exact: true }).filter({ visible: true }).first().waitFor();
       }
@@ -400,15 +420,44 @@ try {
   await selectClarion("Campaigns");
   assert.equal(await page.getByRole("button", { name: /Open the library on Saturdays/ }).count(), 0);
   await page.getByRole("button", { name: /Saturday Lakeside Cleanup/ }).click();
-  await navAction("Donate").waitFor();
+  await navAction("Pledge").waitFor();
+  await expectImmersiveDetail("Cleanup at phone width");
+  const raised = page.locator(".cp-raised");
+  const donors = page.locator(".cp-stat-item").filter({ hasText: /donors/ });
+  assert.equal(await raised.innerText(), "UGX 920,000");
+  assert.equal(await donors.innerText(), "64 donors");
   await page.getByRole("button", { name: "RSVP", exact: true }).click();
   await page.getByText("RSVP saved.", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Volunteer", exact: true }).click();
   await page.getByText("You’re on the crew.", { exact: true }).waitFor();
-  await navAction("Donate").click();
-  await navAction("Continue").click();
-  await checkout("Campaign donation", "UGX 10,000");
+  await navAction("Pledge").click();
+  const pledge = page.getByRole("dialog", { name: "Pledge amount", exact: true });
+  const continuePledge = pledge.getByRole("button", { name: "Continue to checkout", exact: true });
+  const customPledge = pledge.getByLabel("Custom amount (UGX)", { exact: true });
+  for (const amount of ["UGX 5,000", "UGX 10,000", "UGX 25,000"]) {
+    await pledge.getByRole("button", { name: amount, exact: true }).waitFor();
+  }
+  await pledge.getByRole("button", { name: "Close sheet", exact: true }).click();
+  await pledge.waitFor({ state: "hidden" });
+  assert.equal(await raised.innerText(), "UGX 920,000");
+  await navAction("Pledge").click();
+  await pledge.getByRole("button", { name: "UGX 10,000", exact: true }).click();
+  await continuePledge.click();
+  await checkout("Campaign donation", "UGX 10,000", { cancel: true });
+  assert.equal(await raised.innerText(), "UGX 920,000");
+  assert.equal(await donors.innerText(), "64 donors");
+  await navAction("Pledge").click();
+  for (const invalid of ["invalid", "0", "-5", "10.5", "9007199254740992"]) {
+    await customPledge.fill(invalid);
+    assert.equal(await continuePledge.isDisabled(), true, `Pledge accepted ${invalid}`);
+  }
+  await customPledge.fill("12500");
+  await continuePledge.click();
+  await checkout("Campaign donation", "UGX 12,500");
   await page.getByText("Thank you for your donation.", { exact: true }).waitFor();
+  assert.equal(await raised.innerText(), "UGX 932,500");
+  assert.equal(await donors.innerText(), "65 donors");
+  assert.equal(await navAction("Pledge").count(), 0);
 
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Groups");
@@ -656,32 +705,58 @@ try {
   await page.getByRole("heading", { name: "Amina’s garden birthday", exact: true }).waitFor();
   await dock.getByRole("button", { name: "Write a birthday wish", exact: true }).click();
   await page.waitForFunction(() => document.activeElement?.id === "practice-wish");
+  assert.equal(await page.locator(".customer-header").isVisible(), false);
+  assert.equal(await dock.isVisible(), true);
+  await page.getByLabel("Leave a Practice wish").fill("Happy birthday from Practice!");
+  await page.getByRole("button", { name: "Add wish", exact: true }).click();
+  await page.getByText("Happy birthday from Practice!", { exact: true }).waitFor();
+  await page.getByRole("dialog", { name: "Guestbook", exact: true }).getByRole("button", { name: "Close sheet" }).click();
+  assert.equal(await page.getByRole("dialog", { name: "Guestbook", exact: true }).count(), 0);
+  await page.getByRole("button", { name: "Invitation and RSVP", exact: true }).click();
   await page.getByRole("button", { name: "I’m coming", exact: true }).click();
   await page.getByRole("button", { name: "My Practice pass", exact: true }).click();
   const scan = page.getByRole("button", { name: "Simulate check-in", exact: true });
   await scan.click();
   assert.equal(await scan.isDisabled(), true);
-  await page.getByLabel("Leave a Practice wish").fill("Happy birthday from Practice!");
-  await page.getByRole("button", { name: "Add wish", exact: true }).click();
-  await page.getByText("Happy birthday from Practice!", { exact: true }).waitFor();
+  await page.getByRole("dialog", { name: "Invitation", exact: true }).getByRole("button", { name: "Close sheet" }).click();
+  await page.getByRole("button", { name: "Comments", exact: true }).click();
   await page.getByLabel("Write a Practice comment").fill("Is there shade in the garden?");
   await page.getByRole("button", { name: "Post comment", exact: true }).click();
   await page.getByRole("region", { name: "Comments", exact: true }).getByText("Is there shade in the garden?", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "UGX 25,000", exact: true }).click();
+  await page.getByRole("dialog", { name: "Comments", exact: true }).getByRole("button", { name: "Close sheet" }).click();
+  await page.getByRole("button", { name: "Updates", exact: true }).click();
+  await page.getByRole("dialog", { name: "Updates", exact: true }).getByRole("region", { name: "Host update" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Optional gift", exact: true }).click();
+  await page.getByRole("dialog", { name: "Optional Practice gift", exact: true }).getByRole("button", { name: "UGX 25,000", exact: true }).click();
   await checkout("Simulated birthday gift", "UGX 25,000");
   await page.getByText("UGX 25,000 in simulated gifts sent.", { exact: true }).waitFor();
   await assertIsolated("birthday RSVP, pass, guestbook, comments and simulated gift");
 
   await open("/clarion/celebrations?open=wedding");
   await page.getByRole("heading", { name: "Maya and Daniel’s garden wedding", exact: true }).waitFor();
+  await page.locator(".customer-header").waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("button", { name: "Back", exact: true }).count(), 1);
   await dock.getByRole("button", { name: "RSVP to the wedding", exact: true }).click();
   await page.waitForFunction(() => document.activeElement?.id === "celebration-rsvp-yes");
   assert.equal(await page.getByText("Sample venue appears after RSVP.", { exact: true }).isVisible(), true);
+  const weddingInvite = page.getByRole("dialog", { name: "Invitation", exact: true });
+  const weddingVenue = weddingInvite.getByText("Fictional lakeside garden, Entebbe", { exact: true });
+  assert.equal(await weddingVenue.count(), 0);
+  await weddingInvite.getByRole("button", { name: "I’m coming", exact: true }).click();
+  await weddingVenue.waitFor();
+  await weddingInvite.getByRole("button", { name: "Can’t make it", exact: true }).click();
+  await weddingVenue.waitFor({ state: "hidden" });
+  await weddingInvite.getByRole("button", { name: "Close sheet" }).click();
+  await page.getByRole("button", { name: "Optional gift", exact: true }).click();
   await page.getByRole("button", { name: "Practice pledge of UGX 100,000", exact: true }).click();
   await page.getByRole("button", { name: "Try a simulated UGX 40,000 installment", exact: true }).click();
   await checkout("Simulated wedding gift installment", "UGX 40,000");
   await page.getByText("UGX 40,000 simulated received · UGX 60,000 outstanding", { exact: true }).waitFor();
   await assertIsolated("wedding simulated installment");
+  await dock.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("heading", { name: "Celebrations", exact: true }).waitFor();
+  await page.locator(".customer-header").waitFor({ state: "visible" });
   await page.setViewportSize({ width: 390, height: 844 });
 
   await open("/clarion/groups?open=garden");
@@ -689,7 +764,82 @@ try {
   await page.getByRole("region", { name: "Group activity", exact: true }).waitFor();
   await page.getByRole("region", { name: "Membership", exact: true }).getByRole("button", { name: "Join group", exact: true }).click();
   await page.getByRole("region", { name: "Membership", exact: true }).getByText(/membership active|welcome to the group/i).waitFor();
+  const groupChannels = page.getByRole("group", { name: "Group channels", exact: true });
+  assert.equal(await groupChannels.getByRole("button", { name: "Open chat", exact: true }).getAttribute("aria-pressed"), "true");
+  const groupChat = page.getByRole("region", { name: "Group chat" });
+  await groupChat.getByLabel("Message the group").fill("Can I collect seeds after ten?");
+  await groupChat.getByRole("button", { name: "Send Practice message" }).click();
+  await groupChat.getByText("Can I collect seeds after ten?").waitFor();
+  await page.getByRole("button", { name: "Reserve a pack", exact: true }).click();
+  await page.getByText(/17 packs left/).waitFor();
+  await page.getByRole("button", { name: "Cancel reservation", exact: true }).click();
+  await page.getByText("18 packs left", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Posts & polls", exact: true }).click();
+  const vipNotes = page.getByRole("article", { name: "VIP workshop notes" });
+  await vipNotes.getByText(/This post is for VIP and organizers/i).waitFor();
+  await page.getByRole("button", { name: "VIP member", exact: true }).click();
+  await vipNotes.getByText(/Grace’s follow-up/).waitFor();
+  await page.getByRole("button", { name: "Natural pest control", exact: true }).click();
+  await page.getByText("Your Practice vote is saved.", { exact: true }).waitFor();
+  const options = page.getByRole("group", { name: "Poll options" });
+  await options.getByRole("button", { name: "Compost at home", exact: true }).click();
+  assert.equal(await options.getByRole("button", { pressed: true }).count(), 1);
+  assert.equal(await options.getByRole("button", { pressed: true }).innerText(), "Compost at home");
+  await page.getByRole("button", { name: "Organizer", exact: true }).click();
+  await page.getByRole("button", { name: "Standard and above publish", exact: true }).click();
+  await page.getByRole("button", { name: "Create post", exact: true }).click();
+  const composer = page.getByRole("region", { name: "Posts and polls" }).locator("form").first();
+  await composer.getByRole("button", { name: "Announcement", exact: true }).click();
+  await composer.getByLabel("Title", { exact: true }).fill("Seed swap update");
+  await composer.getByLabel("Text", { exact: true }).fill("Bring spare labels.");
+  await composer.getByRole("button", { name: "Standard and above", exact: true }).click();
+  await composer.getByRole("button", { name: "Comments off", exact: true }).click();
+  await composer.getByRole("button", { name: "Publish Practice post", exact: true }).click();
+  const update = page.getByRole("article", { name: "Seed swap update" });
+  await update.getByText("Bring spare labels.").waitFor();
+  await update.getByText(/Announcement · Standard and above/).waitFor();
+  assert.equal(await update.getByLabel("Add a comment").count(), 0);
+  await page.getByRole("button", { name: "Standard member", exact: true }).click();
+  await page.getByRole("button", { name: "Create post", exact: true }).waitFor();
+  await update.getByText("Bring spare labels.").waitFor();
+  await page.getByRole("button", { name: "Free member", exact: true }).click();
+  await update.getByText(/This post is for standard and above/i).waitFor();
+  assert.equal(await update.getByText("Bring spare labels.").count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Create post", exact: true }).count(), 0);
   await assertIsolated("group activity and free membership");
+
+  // Exercise desktop CTAs and list scroll restoration on the three immersive sections.
+  const scroller = page.locator(".customer-content-pane");
+  for (const [section, listName, itemName, cta] of [
+    ["campaigns", "Campaigns", /Saturday Lakeside Cleanup/, "Pledge"],
+    ["projects", "Projects", /A borehole for Katabi/, "Donate"],
+    ["petitions", "Petitions", /Open the library on Saturdays/, "Sign petition"],
+  ]) {
+    await page.setViewportSize({ width: 1040, height: 620 });
+    await open(`/clarion/${section}`);
+    await page.getByRole("button", { name: itemName }).click();
+    await expectImmersiveDetail(`${section} at desktop width`);
+    await navAction(cta).waitFor();
+    assert.equal(await page.getByRole("button", { name: new RegExp(`^${cta}\\b`) }).count(), 1);
+    assert.equal(await page.getByRole("button", { name: "Share", exact: true }).count(), 1);
+    await navBack().click();
+    await page.locator(".customer-header").waitFor();
+
+    await page.setViewportSize({ width: 390, height: 420 });
+    const list = page.getByRole("list", { name: listName, exact: true });
+    const lastCard = list.locator(":scope > li > button").last();
+    await lastCard.scrollIntoViewIfNeeded();
+    const before = await scroller.evaluate(el => el.scrollTop);
+    assert.ok(before > 0, `${section} test needs a scrolled list`);
+    await lastCard.click();
+    await expectImmersiveDetail(`${section} from a scrolled list`);
+    await page.waitForFunction(() => document.querySelector(".customer-content-pane").scrollTop === 0);
+    await navBack().click();
+    await lastCard.waitFor();
+    await page.waitForFunction(top => Math.abs(document.querySelector(".customer-content-pane").scrollTop - top) < 2, before);
+    await assertIsolated(`${section} desktop and list restoration`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
 
   const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/celebrations", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {
