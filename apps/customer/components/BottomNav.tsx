@@ -80,7 +80,7 @@ import { SPACE_PAGES, selectedMenuScroll } from "../lib/nav-layout";
 import { useOrderNavContext } from "../lib/order-nav-context";
 import { useFoodVenueNavType } from "../lib/food-venue-nav-context";
 import { NavAction } from "./NavAction";
-import { markInAppBack, resetInAppNavigation, useNavBack, useNavPrimaryAction } from "../lib/nav-primary-action";
+import { markInAppBack, resetInAppNavigation, useNavBack, useNavPrimaryAction, type NavPrimaryAction } from "../lib/nav-primary-action";
 import { goUpFromModule, writeModuleTrail } from "../lib/nav-up";
 
 type MenuGroup = "original" | "ride" | "shopping" | "food" | "hive" | "learn" | "spotlight" | "spaces" | "clarion" | "studio" | "wallet";
@@ -241,7 +241,7 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
   const hireAvailability = useHireAvailability();
   const { totalQuantity: cartCount, total: cartTotal } = useCart();
   const registeredAction = useNavPrimaryAction();
-  const primaryAction = clarionWeb && pathname === "/clarion" && !registeredAction?.confirmation
+  const primaryAction: NavPrimaryAction | null = clarionWeb && pathname === "/clarion" && !registeredAction?.confirmation
     ? { tone: "gold" as const, confirmation: false, label: "Create", icon: Plus, onClick: () => router.push(webClarionHref("/clarion/create", isCustomerUiPractice())) }
     : registeredAction;
   // A cart/checkout or a flow step is open: Home becomes a one-step Back.

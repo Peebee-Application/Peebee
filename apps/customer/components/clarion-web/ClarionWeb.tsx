@@ -131,7 +131,11 @@ function DesktopDiscover({ practice, catalogue, create, retry }: { practice: boo
   const [category, setCategory] = useState<WebSection>("projects");
   const [query, setQuery] = useState("");
   useEffect(() => {
-    setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setPlaying(!motion.matches);
+    const stop = () => { if (motion.matches) setPlaying(false); };
+    motion.addEventListener("change", stop);
+    return () => motion.removeEventListener("change", stop);
   }, []);
   useEffect(() => {
     if (!playing || hovering || focused) return;
@@ -149,24 +153,30 @@ function DesktopDiscover({ practice, catalogue, create, retry }: { practice: boo
     <section className="cw-hero cw-feature-stage" aria-label="Explore Clarion features"
       onPointerEnter={() => setHovering(true)} onPointerLeave={() => setHovering(false)}
       onFocusCapture={() => setFocused(true)} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
-      <div key={f.id} className="cw-feature-copy cw-feature-reveal">
+      <p className="cw-announcement">{practice ? "Practice · Fictional examples. No real payments, signatures or invitations." : "Bring people together. Help a good idea grow."} <a href={web("home", !practice)} data-practice-exit={practice ? "true" : undefined}>{practice ? "Exit Practice" : "Try Practice"}</a></p>
+      <nav className="cw-hero-nav" aria-label="Featured sections">
+        <Link className="cw-brand" href={web("home", practice)} aria-label="Clarion home"><img src="/brand/peebee-logo-white.png" alt="" width="42" height="42" /><span><strong>Clarion</strong><small>by Peebee</small></span></Link>
+        <Link href={web("projects", practice)}>Discover Projects</Link><Link href={web("campaigns", practice)}>Campaigns</Link>
+      </nav>
+      <div className="cw-feature-copy"><div key={f.id} className="cw-feature-reveal">
         <span className="cw-feature-kicker"><HeroIcon size={17} aria-hidden /> {lookup(f.id).title}</span>
         <h2>{f.title}</h2><p>{f.description}</p>
         <div className="cw-feature-actions"><Link className="cw-button" href={web(f.id, practice || f.id === "circles" || f.id === "groups" || f.id === "petitions")}>{f.action}<ArrowRight size={18} aria-hidden /></Link><Link className="cw-secondary" href={create}>Create</Link></div>
+      </div>
+        <div className="cw-feature-controls" aria-label="Feature preview controls">
+          {featured.map((slide, index) => <button type="button" className="cw-feature-indicator" key={slide.id} aria-label={"Show " + lookup(slide.id).title} aria-pressed={hero === index} onClick={() => { setHero(index); setPlaying(false); }}><span aria-hidden="true" /></button>)}
+          <button type="button" className="cw-feature-toggle" aria-label={playing ? "Pause feature preview" : "Play feature preview"} onClick={() => setPlaying(v => !v)}>{playing ? <Pause size={17} aria-hidden /> : <Play size={17} aria-hidden />}</button>
+        </div>
       </div>
       <div key={f.id + "-art"} className="cw-feature-art cw-feature-reveal" aria-hidden="true">
         <img src={f.image} alt="" fetchPriority={hero === 0 ? "high" : "auto"} />
         <div className="cw-feature-overlay"><span><HeroIcon size={36} /></span><strong>{lookup(f.id).title}</strong><small>{f.caption}</small></div>
       </div>
-      <div className="cw-feature-controls" aria-label="Feature preview controls">
-        <button type="button" className="cw-feature-toggle" aria-label={playing ? "Pause feature preview" : "Play feature preview"} onClick={() => setPlaying(v => !v)}>{playing ? <Pause size={17} aria-hidden /> : <Play size={17} aria-hidden />}</button>
-        {featured.map((slide, index) => <button type="button" key={slide.id} aria-label={"Show " + lookup(slide.id).title} aria-pressed={hero === index} onClick={() => { setHero(index); setPlaying(false); }}>{lookup(slide.id).title}</button>)}
-      </div>
     </section>
-    <section className="cw-discovery" aria-label="Browse Clarion">
+    <div className="cw-home-bottom"><section className="cw-discovery" aria-label="Browse Clarion">
       <div className="cw-discovery-filter">
         <div className="filter-bar cw-discovery-tabs" aria-label="Filter Clarion" role="group">{featured.map(({ id }) => <button key={id} type="button" aria-pressed={category === id} onClick={() => { setCategory(id); setQuery(""); }}>{lookup(id).title}</button>)}</div>
-        <label className="cw-discovery-search"><span className="sr-only">Search {section.title.toLowerCase()}</span><input type="search" placeholder={"Search " + section.title.toLowerCase()} maxLength={80} value={query} onChange={e => setQuery(e.currentTarget.value)} /><Search size={19} aria-hidden /></label>
+        <label className="cw-discovery-search field-box"><span className="sr-only">Search {section.title.toLowerCase()}</span><input type="search" placeholder={"Search " + section.title.toLowerCase()} maxLength={80} value={query} onChange={e => setQuery(e.currentTarget.value)} /><Search size={19} aria-hidden /></label>
       </div>
       <div className="cw-discovery-layout">
         <div className="cw-discovery-intro">
@@ -180,8 +190,16 @@ function DesktopDiscover({ practice, catalogue, create, retry }: { practice: boo
           found.length ? <ul className="cw-discovery-cards" aria-label={section.title}>{found.map(item => <li key={item.id}><SharedDiscoveryCard item={item} /></li>)}</ul> :
           <p className="cw-discovery-empty">{query ? "No matches. Try a different search." : "There’s nothing to show here yet."}</p>}
       </div>
-    </section>
+    </section><DiscoveryFooter practice={practice} /></div>
   </>;
+}
+
+function DiscoveryFooter({ practice }: { practice: boolean }) {
+  return <footer className="cw-discovery-footer">
+    <div><h2>More from Peebee</h2><nav aria-label="Peebee services"><Link href="/move">Rides &amp; delivery</Link><Link href="/food">Food</Link><Link href="/services">Services</Link><Link href="/learn">Learn</Link><Link href="/help">Get help</Link></nav></div>
+    <div><h2>Get Peebee</h2><p>One app for your everyday.</p><p className="cw-store-status">Google Play · Coming soon<br />App Store · Coming soon</p><Link href="/">Open Peebee on the web <ArrowRight size={15} aria-hidden /></Link></div>
+    <div><h2>About Clarion</h2><p>A place to rally around good causes, support community projects and celebrate together.</p><a href={web("home", !practice)} data-practice-exit={practice ? "true" : undefined}>{practice ? "Exit Practice" : "Try Practice"}</a><small>Clarion by Peebee · © {new Date().getFullYear()}</small></div>
+  </footer>;
 }
 
 export function ClarionWeb({ section }: { section: "home" | WebSection }) {
@@ -217,18 +235,18 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
 
   return <div className={section === "home" ? "cw cw--desktop-home" : "cw"}>
     <a className="cw-skip" href="#clarion-main">Skip to content</a>
-    <header className="cw-top"><div>
+    {section !== "home" && <header className="cw-top"><div>
       <Link className="cw-brand" href={web("home", inPractice)} aria-label="Clarion home"><img src="/brand/peebee-logo-white.png" alt="" width="42" height="42" /><span><strong>Clarion</strong><small>by Peebee</small></span></Link>
       <nav className="cw-topnav" aria-label="Featured sections"><Link href={web("home", inPractice)}>Discover</Link><Link href={web("projects", inPractice)}>Projects</Link><Link href={web("campaigns", inPractice)}>Campaigns</Link></nav>
       <div className="cw-top-actions"><a className="cw-mode" href={modeLink} data-practice-exit={inPractice ? "true" : undefined}>{inPractice ? "Exit Practice" : "Try Practice"}</a><Link className="cw-button cw-top-create" href={create}><Plus size={18} aria-hidden /> Create</Link></div>
-    </div></header>
+    </div></header>}
     <div className={section === "home" ? "cw-frame cw-frame--home" : "cw-frame"}>
       {section !== "home" && <aside className="cw-sidebar"><nav aria-label="Clarion sections">{nav.map(({ id, icon: Icon, title }) => <Link key={id} href={web(id, inPractice)} aria-current={section === id ? "page" : undefined}><Icon size={20} aria-hidden />{title}</Link>)}</nav>
         <div className="cw-sidenote"><ShieldCheck size={23} aria-hidden /><strong>Help with confidence</strong><p>See what’s public, what’s private, and what happens after you contribute.</p></div>
       </aside>}
       <main id="clarion-main" className="cw-main">
-        <h1 className="page-title">{currentTitle}</h1>
-        {inPractice && <p className="cw-practice"><ShieldCheck size={17} aria-hidden /> <strong>Practice mode.</strong> Fictional examples. No real payments, signatures or invitations.</p>}
+        <h1 className={section === "home" ? "sr-only" : "page-title"}>{currentTitle}</h1>
+        {inPractice && section !== "home" && <p className="cw-practice"><ShieldCheck size={17} aria-hidden /> <strong>Practice mode.</strong> Fictional examples. No real payments, signatures or invitations.</p>}
         {section === "home" ? <DesktopDiscover practice={inPractice} catalogue={catalogue} create={create} retry={() => { setCatalogue({ status:"loading" }); retry(n => n + 1); }} /> : <>
           <p className="cw-intro">{activeSection?.description}</p>
           {liveSection && !inPractice && <p className="cw-helper">Projects and campaigns currently share the published fundraiser catalogue. Verified location filters aren’t available yet.</p>}
@@ -243,7 +261,7 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
           : section === "celebrations" && !inPractice ? <Rail id="examples" title="Celebration examples" items={occasions} href={web("celebrations", true)} note="Fictional birthdays and weddings, not public event listings." />
           : <div className="cw-empty"><h2>{liveSection || inPractice ? "No matching entries" : "Available in Practice"}</h2><p>{liveSection && query ? "Try a different search." : inPractice ? "Try another search or sample area." : "There’s no public live listing here yet. Explore the fictional examples without joining anything."}</p>{!inPractice && <a href={web(section, true)}>Open Practice</a>}</div>}
         </>}
-        <footer className="cw-foot"><span>Clarion by Peebee</span><a href={modeLink} data-practice-exit={inPractice ? "true" : undefined}>{inPractice ? "Exit Practice" : "Try Practice"}</a><Link href="/help">Get help</Link></footer>
+        {section !== "home" && <footer className="cw-foot"><span>Clarion by Peebee</span><a href={modeLink} data-practice-exit={inPractice ? "true" : undefined}>{inPractice ? "Exit Practice" : "Try Practice"}</a><Link href="/help">Get help</Link></footer>}
       </main>
     </div>
     <nav className="cw-mobile" aria-label="Clarion mobile navigation">{nav.filter(x => ["home","projects","campaigns","celebrations"].includes(x.id)).map(({ id, title, icon: Icon }) => <Link key={id} href={web(id, inPractice)} aria-current={section === id ? "page" : undefined}><Icon size={20} aria-hidden />{title}</Link>)}</nav>
