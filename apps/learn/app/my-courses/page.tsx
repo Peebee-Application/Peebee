@@ -1,6 +1,6 @@
 "use client";
 
-import type { LearnStudioCourseSummary } from "@peebee/shared";
+import { startLearnCatalogRequest, type LearnStudioCourseSummary } from "@peebee/shared";
 import { CourseCard, CourseGlassBadge } from "@peebee/shared/course-card";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { ButtonLink, PageHeader, Tabs } from "@peebee/shared/provider-ui";
@@ -29,7 +29,9 @@ export default function MyCoursesArchivePage() {
   const [globalCourses, setGlobalCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [globalCategories, setGlobalCategories] = useState<string[]>([]);
   const [loadingMine, setLoadingMine] = useState(true);
-  const [loadingGlobal, setLoadingGlobal] = useState(false);
+  const [loadingGlobal, setLoadingGlobal] = useState(true);
+  const [globalError, setGlobalError] = useState(false);
+  const [globalRetry, setGlobalRetry] = useState(0);
 
   const handleTabChange = useCallback(
     (next: LibraryTab) => {
@@ -53,35 +55,29 @@ export default function MyCoursesArchivePage() {
     }
   }, []);
 
-  const loadGlobal = useCallback(async (q: string, cat: string) => {
-    setLoadingGlobal(true);
-    try {
-      const res = await api.learnStudioMarketplace({
-        q: q.trim() || undefined,
-        category: cat !== "All" ? cat : undefined,
-      });
-      setGlobalCourses(res.courses ?? []);
-      if (Array.isArray(res.categories) && res.categories.length > 0) {
-        setGlobalCategories(res.categories);
-      }
-    } catch {
-      setGlobalCourses([]);
-    } finally {
-      setLoadingGlobal(false);
-    }
-  }, []);
-
   useEffect(() => {
     void loadMine();
   }, [loadMine]);
 
   useEffect(() => {
     if (activeTab !== "global") return;
-    const timer = window.setTimeout(() => {
-      void loadGlobal(query, globalCategory);
-    }, 180);
-    return () => window.clearTimeout(timer);
-  }, [activeTab, query, globalCategory, loadGlobal]);
+    return startLearnCatalogRequest({
+      delayMs: 180,
+      load: () => api.learnStudioMarketplace({
+        q: query.trim() || undefined,
+        category: globalCategory !== "All" ? globalCategory : undefined,
+      }),
+      onStart: () => { setLoadingGlobal(true); setGlobalError(false); },
+      onSuccess: (res) => {
+        setGlobalCourses(res.courses ?? []);
+        if (Array.isArray(res.categories) && res.categories.length > 0) {
+          setGlobalCategories(res.categories);
+        }
+      },
+      onError: () => setGlobalError(true),
+      onFinish: () => setLoadingGlobal(false),
+    });
+  }, [activeTab, query, globalCategory, globalRetry]);
 
   const allMyCourses = useMemo(() => {
     const seen = new Set<string>();
@@ -372,6 +368,11 @@ export default function MyCoursesArchivePage() {
           {loadingGlobal ? (
             <div className="rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-6 text-sm text-ink-500">
               Loading Global AI library…
+            </div>
+          ) : globalError ? (
+            <div role="alert" className="rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-6 text-sm text-ink">
+              <p>Couldn’t load the Global AI library.</p>
+              <button type="button" onClick={() => setGlobalRetry((n) => n + 1)} className="mt-2 min-h-11 font-bold text-gold">Try again</button>
             </div>
           ) : globalCourses.length === 0 ? (
             <div className="rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-6 text-center space-y-2">
