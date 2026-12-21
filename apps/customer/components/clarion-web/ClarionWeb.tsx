@@ -118,7 +118,7 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
   return <div className="cw">
     <a className="cw-skip" href="#clarion-main">Skip to content</a>
     <header className="cw-top"><div>
-      <Link className="cw-brand" href={web("home", inPractice)} aria-label="Clarion home"><img src="/favicon.svg" alt="" /><span><strong>Clarion</strong><small>by Peebee</small></span></Link>
+      <Link className="cw-brand" href={web("home", inPractice)} aria-label="Clarion home"><img src="/brand/peebee-logo-white.png" alt="" width="42" height="42" /><span><strong>Clarion</strong><small>by Peebee</small></span></Link>
       <nav className="cw-topnav" aria-label="Featured sections"><Link href={web("home", inPractice)}>Discover</Link><Link href={web("projects", inPractice)}>Projects</Link><Link href={web("campaigns", inPractice)}>Campaigns</Link></nav>
       <div className="cw-top-actions"><a className="cw-mode" href={modeLink} data-practice-exit={inPractice ? "true" : undefined}>{inPractice ? "Exit Practice" : "Try Practice"}</a>{start && <Link className="cw-button cw-top-create" href={newCampaign}><Plus size={18} aria-hidden /> Start a campaign</Link>}</div>
     </div></header>
