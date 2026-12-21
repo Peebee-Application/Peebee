@@ -11,7 +11,7 @@ import { useAuth } from "../../lib/auth-context";
 import { useSpecialCarServices } from "../../lib/special-car";
 import { useTaxipress } from "../../lib/taxipress";
 import { useHireAvailability } from "../../lib/home-menu";
-import { homeSuggestions, parseHomePreferences, type HomePreferences } from "../../lib/personalized-home";
+import { homeModuleDeck, homeSuggestions, parseHomePreferences, type HomePreferences } from "../../lib/personalized-home";
 import { HomePreferences as HomePreferencesSheet } from "./HomePreferences";
 import { HomeClock } from "./HomeClock";
 import { homeFont } from "./home-font";
@@ -81,7 +81,8 @@ export function PersonalizedHome({ settings, config, urgent, children }: { setti
     }).catch(() => { if (active) setClosedRestaurants(v => [...v, restaurantId]); }).finally(() => { if (active) setCheckedRestaurants(v => [...v, restaurantId]); });
     return () => { active = false; };
   }, [restaurantId, checkedRestaurants]);
-  const deck = suggestions.filter(s => !s.id.startsWith("restaurant:") || (checkedRestaurants.includes(s.id.slice(11)) && !closedRestaurants.includes(s.id.slice(11))));
+  const eligible = suggestions.filter(s => !s.id.startsWith("restaurant:") || (checkedRestaurants.includes(s.id.slice(11)) && !closedRestaurants.includes(s.id.slice(11))));
+  const deck = homeModuleDeck(eligible);
   const [selectedId, setSelectedId] = useState<string>();
   const index = Math.max(0, deck.findIndex(item => item.id === selectedId));
   const suggestion = deck[index];

@@ -6,6 +6,16 @@ export const EMPTY_HOME_PREFERENCES: HomePreferences = { enabled: true, interest
 export const HOME_INTERESTS: HomeInterest[] = ["ride", "buy", "eat", "work", "learn"];
 export type HomeSuggestion = { id: string; interest: HomeInterest; title: string; titleKeyword: string; detail: string; reason: string; action: string; href: string; image: string };
 
+/** Keep the highest-ranked eligible suggestion for each Home module. */
+export function homeModuleDeck(ranked: readonly HomeSuggestion[]): HomeSuggestion[] {
+  const seen = new Set<HomeInterest>();
+  return ranked.filter(card => {
+    if (seen.has(card.interest)) return false;
+    seen.add(card.interest);
+    return true;
+  });
+}
+
 /** Hero artwork is separate from the screensaver's existing service imagery. */
 export function homeHeroImage(image: string): string {
   const generated: Record<string, string> = { boda: "morning-boda", "eat-hero": "lunch-matooke", "street-food": "evening-rolex", clean: "cleaning-laundry", laundry: "cleaning-laundry" };

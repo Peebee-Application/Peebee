@@ -101,13 +101,28 @@ try {
     const { page, region, deck } = await visit(width, "reduce", dark);
     await assertKeyword(deck.locator('[data-depth="0"]'), "morning");
     const next = await deck.locator('[data-depth="1"] h2').textContent();
-    await region.getByRole("button", { name: /Swipe to switch/ }).click();
+    const switcher = region.getByRole("button", { name: /Swipe to switch/ });
+    await switcher.click();
     await waitForFront(deck, next);
+    const active = deck.locator('[data-depth="0"]');
+    const firstModule = await active.getAttribute("data-module");
+    const seen = new Set([firstModule]);
+    for (let i = 0; i < 4; i++) {
+      const nextModule = await deck.locator('[data-depth="1"]').getAttribute("data-module");
+      assert.ok(!seen.has(nextModule), "do not repeat a module before seeing all five");
+      await switcher.click();
+      await deck.locator(`[data-depth="0"][data-module="${nextModule}"]`).waitFor();
+      assert.ok(await active.getByRole("link").getAttribute("href"), "each module card has a destination");
+      seen.add(nextModule);
+    }
+    assert.deepEqual([...seen].sort(), ["buy", "eat", "learn", "ride", "work"]);
+    await switcher.click();
+    await deck.locator(`[data-depth="0"][data-module="${firstModule}"]`).waitFor();
     assert.equal(await deck.evaluate(node => node.getAnimations({ subtree: true }).length), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "carousel created horizontal overflow");
     if (process.env.HERO_SCREENSHOT_DIR) await region.screenshot({ path: `${process.env.HERO_SCREENSHOT_DIR}/hero-${width}.png` });
   }
-  console.log("Home hero: original photo and text with gold keywords, opaque cards, 50%/70% gray overlays, Wallet shuffle, drag and reduced motion passed.");
+  console.log("Home hero: one card per module, original photos with gold keywords, opaque cards, 50%/70% gray overlays, Wallet shuffle, drag and reduced motion passed.");
 } finally {
   await browser.close();
 }

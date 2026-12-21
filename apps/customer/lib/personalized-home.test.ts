@@ -2,7 +2,7 @@ import { routineForHome } from "./home-routines";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_HOME_PERSONALIZATION, HOME_SHORTCUTS, type HomeHistoryEntry } from "@peebee/shared";
-import { EMPTY_HOME_PREFERENCES, homeClock, homeGreeting, homeSuggestions, parseHomePreferences } from "./personalized-home";
+import { EMPTY_HOME_PREFERENCES, homeClock, homeGreeting, homeModuleDeck, homeSuggestions, parseHomePreferences } from "./personalized-home";
 const date = (day: number, hour: number) => new Date(2026, 10, day, hour, 0, 0);
 const all = [...HOME_SHORTCUTS];
 const make = (now = date(23, 7), history: HomeHistoryEntry[] = []) => ({ now, history, available: all, enrollments: [], preferences: { ...EMPTY_HOME_PREFERENCES }, rules: { ...DEFAULT_HOME_PERSONALIZATION } });
@@ -57,3 +57,21 @@ test("module eligibility, dismissed suggestions and chosen interests affect reco
   assert.deepEqual(parseHomePreferences("bad json"),EMPTY_HOME_PREFERENCES);
 });
 
+
+test("Home hero keeps one eligible card per module without changing suggestion rank", () => {
+  const ranked = homeSuggestions(make());
+  const deck = homeModuleDeck(ranked);
+  assert.deepEqual([...deck.map(card => card.interest)].sort(), ["buy", "eat", "learn", "ride", "work"]);
+  assert.equal(deck[0].id, "boda");
+  for (const card of deck) assert.equal(card, ranked.find(item => item.interest === card.interest));
+});
+
+test("Home hero falls back within a module or leaves it out when none are eligible", () => {
+  const input = make(date(23, 13));
+  const available = input.available.filter(card => !card.module.startsWith("ride"));
+  const hidden = ["restaurants"];
+  const deck = homeModuleDeck(homeSuggestions({ ...input, available, preferences: { ...input.preferences, hidden } }));
+  assert.equal(deck.some(card => card.interest === "ride"), false);
+  assert.equal(deck.find(card => card.interest === "eat")?.id, "streetfood");
+  assert.deepEqual(homeModuleDeck([]), []);
+});
