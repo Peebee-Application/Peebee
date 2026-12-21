@@ -489,10 +489,19 @@ test("marketplace checkout: a long delivery from one store is relayed by matatu"
     assert.ok(quote.relay, "relayed");
     assert.deepEqual(quote.relay!.legs.map((leg) => leg.kind), ["boda", "matatu", "boda"]);
     assert.equal(quote.deliveryFee, quote.relay!.doorTotal);
+    await client.execute(`INSERT INTO store_discounts (id, store_id, code, title, kind, value, max_uses, is_automatic)
+      VALUES ('relay-promo', 'store_demo_fresh_mart', 'RELAY500', 'UGX 500 off', 'fixed', 500, 1, 1)`);
+    const promoCount = async () => Number((await client.execute("SELECT uses_count FROM store_discounts WHERE id = 'relay-promo'")).rows[0].uses_count);
+    const rejected = await post("/marketplace/checkout", { items, paymentMethod: "cod", ...destination });
+    assert.equal(rejected.status, 409);
+    assert.equal((await rejected.json() as { error: string }).error, "relay_requires_prepay");
+    assert.equal(await promoCount(), 0, "a delivery refused before checkout must not consume the limited promotion");
     const res = await post("/marketplace/checkout", { items, paymentRail: "escrow", ...destination });
+    assert.equal(res.status, 201, await res.clone().text());
+    assert.equal(await promoCount(), 1, "the accepted checkout should claim the promotion once");
     const { order } = (await res.json()) as { order: { id: string; delivery_fee: number; estimated_total: number } };
     assert.equal(order.delivery_fee, quote.deliveryFee);
-    assert.equal(order.estimated_total, 5000 + quote.deliveryFee);
+    assert.equal(order.estimated_total, 4500 + quote.deliveryFee);
     assert.equal((await client.execute({ sql: "SELECT COUNT(*) AS n FROM order_relay_legs WHERE order_id = ?", args: [order.id] })).rows[0].n, 3);
   } finally {
     process.env.JWT_SECRET = previousSecret;
