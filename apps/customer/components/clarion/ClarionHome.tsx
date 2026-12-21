@@ -1,7 +1,8 @@
 "use client";
 
 import { Cake } from "lucide-react";
-import { ClarionCelebrationsPractice, ClarionCelebrationsUnavailable } from "./ClarionCelebrationsPractice";
+import { ClarionLanding, ClarionDiscoveryHeading } from "./ClarionLanding";
+import { ClarionPracticeCelebrationsEntry, ClarionCelebrationsPractice, ClarionCelebrationsUnavailable } from "./ClarionCelebrationsPractice";
 import type { CauseView } from "@peebee/shared";
 import { ArrowUpRight, HandHeart, LayoutGrid, Plus } from "lucide-react";
 import Link from "next/link";
@@ -42,7 +43,10 @@ export function ClarionHome() {
   const celebrations = pathname.replace(/\/$/, "") === "/clarion/celebrations";
   const title = onHome ? "Clarion" : celebrations ? "Celebrations" : CLARION_SECTIONS.find(item => item.id === section)!.label;
   const practice = useSyncExternalStore<boolean | null>(subscribePracticeDocument, isCustomerUiPractice, () => null);
-  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState({ path: "", text: "" });
+  const query = search.path === pathname ? search.text : "";
+  const setQuery = (text: string) => setSearch({ path: pathname, text });
+  const [projectFilter, setProjectFilter] = useState("all");
   const [singleView, setSingleView] = useState(false);
   // Keep the selected section tab in view, and clear of the search button drawn over the track's right end.
   useEffect(() => {
@@ -67,19 +71,34 @@ export function ClarionHome() {
   const workspace = campaignScreenForPath(pathname);
   const introduction = (
     <>
-      {!singleView && <div className="clr-titlerow"><h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1></div>}
-      {!workspace && !singleView && <FilterSearchDock className="mt-4">
-        <FilterSearchBar
+      {!onHome && !workspace && !singleView && <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-ink-500" href={practice ? "/clarion?practice=ui" : "/clarion"}>← Clarion Home</Link>}
+      {!onHome && !singleView && <div className="clr-titlerow"><h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1></div>}
+      {!onHome && !workspace && !singleView && <FilterSearchDock className="mt-4">
+        {section === "projects" && !celebrations ? <FilterSearchBar
+          tabs={[
+            { id: "all", label: "All projects", icon: <LayoutGrid aria-hidden /> },
+            { id: "give", label: "Fundraising", icon: <HandHeart aria-hidden /> },
+            ...(practice ? [{ id: "volunteer", label: "Volunteer", icon: <Megaphone aria-hidden /> }] : []),
+          ]}
+          activeId={projectFilter}
+          onSelect={setProjectFilter}
+          query={query}
+          onQueryChange={setQuery}
+          maxLength={60}
+          placeholder="Search projects"
+          ariaLabel="Project filters"
+          searchAriaLabel="Search projects"
+        /> : <FilterSearchBar
           tabs={practice ? TABS : TABS.filter(tab => tab.id === "all" || tab.id === "campaigns" || tab.id === "projects")}
-          activeId={onHome ? "all" : celebrations ? "celebrations" : section}
+          activeId={celebrations ? "celebrations" : section}
           onSelect={id => router.push(id === "all" ? "/clarion" : id === "celebrations" ? "/clarion/celebrations?practice=ui" : CLARION_SECTIONS.find(item => item.id === id)!.href)}
           query={query}
           onQueryChange={setQuery}
           maxLength={60}
-          placeholder="Search Clarion"
+          placeholder={`Search ${title.toLowerCase()}`}
           ariaLabel="Clarion sections"
-          searchAriaLabel="Search Clarion"
-        />
+          searchAriaLabel={`Search ${title.toLowerCase()}`}
+        />}
       </FilterSearchDock>}
     </>
   );
@@ -91,9 +110,9 @@ export function ClarionHome() {
           {workspace.kind === "new" ? <ClarionCampaignCreate /> : workspace.kind === "mine" ? <ClarionMyCampaigns /> : <ClarionManageCampaign key={workspace.id} id={workspace.id} />}
         </>
       ) : practice ? (
-        <ClarionPracticeReviewProvider>{introduction}{celebrations ? <ClarionCelebrationsPractice query={query} /> : <ClarionPractice section={section} onHome={onHome} query={query} />}</ClarionPracticeReviewProvider>
+        <ClarionPracticeReviewProvider>{introduction}{celebrations ? <ClarionCelebrationsPractice query={query} /> : <ClarionPractice section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</ClarionPracticeReviewProvider>
       ) : (
-        <>{introduction}{practice === null ? null : celebrations ? <ClarionCelebrationsUnavailable /> : <ClarionLive section={section} onHome={onHome} query={query} />}</>
+        <>{introduction}{practice === null ? null : celebrations ? <ClarionCelebrationsUnavailable /> : <ClarionLive section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</>
       )}
       </ClarionSingleViewContext.Provider>
     </div>
@@ -124,7 +143,7 @@ const causeCard = (cause: CauseView) => ({
   raised: cause.raisedUgx, goal: cause.goalUgx, supporters: cause.donorCount, daysLeft: cause.daysLeft, stage: "Fundraising",
 });
 
-function ClarionLive({ section, onHome, query }: { section: ClarionSection; onHome: boolean; query: string }) {
+function ClarionLive({ section, onHome, query, projectFilter }: { section: ClarionSection; onHome: boolean; query: string; projectFilter: string }) {
   const router = useRouter();
   const { config } = useChannelsConfig();
   const { projects, retry } = useLiveProjects();
@@ -135,13 +154,27 @@ function ClarionLive({ section, onHome, query }: { section: ClarionSection; onHo
     ? { tone: "gold", label: campaignsTab || onHome ? "Start a Campaign" : "Start a fundraiser", icon: Plus, onClick: () => router.push(CAMPAIGN_NEW) }
     : canStart ? null : { tone: "gold", label: "Give", icon: HandHeart, onClick: () => router.push("/give") });
 
-  if (campaignsTab) return <ClarionLiveCampaigns />;
+  if (campaignsTab) return <ClarionLiveCampaigns query={query} />;
   if (!onHome && section !== "projects") {
     const { icon: Icon } = CLARION_SECTIONS.find(item => item.id === section)!;
     return <p className="clr-empty clr-empty--card"><span className="ph-icon-chip"><Icon size={24} aria-hidden /></span>This section is available in Practice only.</p>;
   }
   const q = query.trim().toLowerCase();
-  const causes = projects.status === "ready" ? projects.causes.filter(cause => !q || cause.title.toLowerCase().includes(q)) : [];
+  const causes = projects.status === "ready" ? projects.causes.filter(cause =>
+    (!q || [cause.title, cause.beneficiary, cause.channel?.displayName].some(field => field?.toLowerCase().includes(q)))
+    && (onHome || projectFilter !== "give" || cause.goalUgx > 0)
+  ) : [];
+  if (onHome) return <div className="clr-home">
+    <ClarionLanding practice={false} canPublish={canStart} />
+    <ClarionDiscoveryHeading />
+    <section aria-label="Community projects">
+      <div className="clr-sec"><h2><HandHeart aria-hidden />Community projects</h2><Link href="/clarion/projects">See all <span aria-hidden>›</span></Link></div>
+      {projects.status === "loading" && <p className="clr-empty" role="status">Loading projects…</p>}
+      {projects.status === "unavailable" && <p className="clr-empty"><span role="status">Projects couldn’t load.</span> <button type="button" className="underline" onClick={retry}>Try again</button></p>}
+      {projects.status === "ready" && (causes.length ? <ul className="clr-rail">{causes.map(cause => <li key={cause.id}><ProjectCard item={causeCard(cause)} href={`/give/${cause.slug}?kind=project`} /></li>)}</ul> : <p className="clr-empty">No public projects to show right now.</p>)}
+    </section>
+    <ClarionPracticeCelebrationsEntry />
+  </div>;
   return (
     <section aria-label="Projects" className={onHome ? "clr-home" : undefined}>
       {onHome && <div className="clr-sec"><h2><HandHeart aria-hidden />Projects</h2><Link href="/clarion/projects">See all <span aria-hidden>›</span></Link></div>}
@@ -155,9 +188,10 @@ function ClarionLive({ section, onHome, query }: { section: ClarionSection; onHo
 }
 
 /** Live Campaigns tab: the public campaigns, plus a way into the person's own campaigns. */
-function ClarionLiveCampaigns() {
+function ClarionLiveCampaigns({ query }: { query: string }) {
   const { projects, retry } = useLiveProjects();
-  const causes = projects.status === "ready" ? projects.causes : [];
+  const q = query.trim().toLowerCase();
+  const causes = projects.status === "ready" ? projects.causes.filter(cause => !q || [cause.title, cause.channel?.displayName].some(text => text?.toLowerCase().includes(q))) : [];
   return (
     <section aria-label="Campaigns">
       <Link href={CAMPAIGN_MINE} className="clr-mine-link"><span><Megaphone size={20} aria-hidden style={{ display: "inline", verticalAlign: "-4px", marginRight: 8 }} />My campaigns</span><ChevronRight size={18} aria-hidden /></Link>
