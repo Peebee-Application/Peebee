@@ -1,28 +1,27 @@
-.celebration-page{--celebration-accent:rgb(var(--color-gold));max-width:960px;margin:0 auto;padding:10px 0 calc(100px + env(safe-area-inset-bottom));display:grid;gap:16px;min-width:0}
-.celebration-cover{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:flex-end;min-height:clamp(300px,49vw,465px);border-radius:30px;background:#142c2a;color:white;box-shadow:var(--shadow-card)}
-.celebration-cover>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 42%;z-index:-2}
-.celebration-cover::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 18%,#13151124 45%,#101411ee 100%);z-index:-1}
-.celebration-page--wedding .celebration-cover::after{background:linear-gradient(105deg,#112722f2 0%,#1127227d 52%,#11272212 100%),linear-gradient(0deg,#112722a0,transparent 60%)}
-.celebration-cover-copy{padding:clamp(22px,6vw,58px);max-width:680px}
-.celebration-cover-copy span{display:inline-flex;align-items:center;gap:7px;font-size:.79rem;font-weight:750;letter-spacing:.08em;text-transform:uppercase}
-.celebration-cover-copy h1{font-family:Georgia,serif;font-size:clamp(2.35rem,5.4vw,4.3rem);letter-spacing:-.045em;line-height:1;margin:12px 0 16px;text-wrap:balance}
-.celebration-cover-copy p{margin:0;font-size:1rem}
-.celebration-disclaimer{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;color:rgb(var(--color-ink-500));font-size:.82rem}
-.celebration-disclaimer strong{color:rgb(var(--color-ink));background:rgb(var(--color-gold)/.18);padding:4px 10px;border-radius:999px}
-.celebration-jumps{display:flex;flex-wrap:wrap;gap:8px}
-.celebration-jumps a{display:inline-flex;align-items:center;min-height:44px;padding:7px 14px;border:1px solid var(--border-faint);border-radius:999px;background:rgb(var(--surface-card));font-size:.88rem;font-weight:750}
-.celebration-jumps .celebration-primary{background:#f3ca65;color:#241c0e;border-color:transparent}
+.celebration-page{max-width:960px;margin:0 auto;padding:4px 0 20px;display:grid;gap:14px;min-width:0}
+.celebration-header{padding:0;overflow:hidden}
+.celebration-image{aspect-ratio:16/9;max-height:300px;border-radius:0}
+.celebration-image img{object-position:center 42%}
+.celebration-page--wedding .celebration-image img{object-position:center 34%}
+.celebration-identity{display:grid;justify-items:start;gap:6px;padding:clamp(14px,4vw,22px)}
+.celebration-identity h1{margin:0;font-size:clamp(1.4rem,4vw,2rem);font-weight:780;line-height:1.18;text-wrap:balance}
+.celebration-identity p{margin:0;color:rgb(var(--color-ink-500));font-size:.9rem}
+.celebration-kind,.celebration-disclaimer strong{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:5px 9px;color:rgb(var(--color-ink));background:rgb(var(--surface-muted));font-size:.78rem;font-weight:700}
+.celebration-kind{background:rgb(var(--color-gold)/.17)}
+.celebration-identity .celebration-disclaimer{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px;font-size:.78rem;margin-top:4px}
 .celebration-content{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:14px}
 .celebration-content>section{scroll-margin-top:85px}
+.celebration-content .celebration-textarea{min-height:84px;padding:10px 12px;resize:vertical}
+.celebration-content :is(button,a,textarea):focus-visible{outline:2px solid #b07b00;outline-offset:2px}
 .celebration-engagement{grid-template-columns:repeat(3,minmax(0,1fr))}
-.celebration-engagement .cp-eng-pill{font-size:.78rem;padding:0 6px}
-.celebration-engagement svg{width:16px;height:16px}
+.celebration-engagement .cp-eng-pill{font-size:.78rem;padding:0 6px;min-width:0;gap:5px}
+.celebration-engagement svg{width:15px;height:15px;flex:none}
 .celebration-notes{list-style:none;padding:0;display:grid;gap:8px}
 .celebration-notes li{padding:12px 14px;background:rgb(var(--surface-muted));border-radius:16px;overflow-wrap:anywhere}
 .celebration-notes p{margin:4px 0 0;color:rgb(var(--color-ink-500))}
 .celebration-gift-options{display:flex;flex-wrap:wrap;gap:8px}
-@media (min-width:800px){
- .celebration-content{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);grid-template-areas:"invite gifts" "engagement gifts" "share gifts" "update gifts" "guestbook gifts" "comments gifts";grid-template-rows:auto auto auto auto auto 1fr}
+@media(min-width:800px){
+ .celebration-content{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);grid-template-areas:"invite gifts" "engagement gifts" "share gifts" "update gifts" "guestbook gifts" "comments gifts"}
  .celebration-page--birthday .celebration-content{grid-template-areas:"guestbook gifts" "invite gifts" "engagement gifts" "share gifts" "update gifts" "comments gifts"}
  .celebration-invite{grid-area:invite}.celebration-engagement{grid-area:engagement}.celebration-share{grid-area:share}.celebration-update{grid-area:update}.celebration-guestbook{grid-area:guestbook}.celebration-comments{grid-area:comments}.celebration-gifts{grid-area:gifts}
 }
