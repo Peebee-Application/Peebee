@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { MenuItem } from "@peebee/shared";
-import { VENUE_COPY, VENUE_TYPES, isVenueType, quickAddDish, venueCardPrice } from "./venue-home";
+import { VENUE_COPY, VENUE_TYPES, isVenueType, quickAddDish, quickAddListDish, venueCardPrice } from "./venue-home";
 
 function storageShim() {
   const store = new Map<string, string>();
@@ -37,4 +37,18 @@ test("quick add: straight into the venue cart, otherwise open the dish screen", 
   assert.equal(quickAddDish("u", { ...venue, id: "r2" }, item("rolex"), 12), "open", "another venue already has a fresh cart");
   g.sessionStorage.setItem("peebee-food-cart:u:r1", JSON.stringify({ lines: cart.lines, updatedAt: Date.now() - 13 * 3600_000 }));
   assert.equal(quickAddDish("u", { ...venue, id: "r2" }, item("rolex"), 12), "added", "an expired cart elsewhere does not block");
+});
+
+test("Eat list Quick Add opens required choices without adding a default size", () => {
+  g.sessionStorage.clear();
+  const pilau = item("pilau", true);
+  pilau.options[0].choices = [
+    { id: "size-small", name: "Small", price_delta: 0, sort_order: 0 },
+    { id: "size-large", name: "Large", price_delta: 3000, sort_order: 1 },
+  ];
+  assert.deepEqual(quickAddListDish("u", venue, pilau, 12), { href: "/restaurants/r1/items/pilau" });
+  assert.equal(g.sessionStorage.getItem("peebee-food-cart:u:r1"), null);
+  assert.deepEqual(quickAddListDish("u", venue, item("samosa"), 12), { lineKey: "samosa:" });
+  const cart = JSON.parse(g.sessionStorage.getItem("peebee-food-cart:u:r1")!);
+  assert.deepEqual(cart.lines.map((line: { key: string; unitPrice: number }) => [line.key, line.unitPrice]), [["samosa:", 7000]]);
 });

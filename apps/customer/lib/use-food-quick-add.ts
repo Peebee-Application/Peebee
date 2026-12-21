@@ -2,11 +2,12 @@
 
 import type { MenuItem, RestaurantMenu } from "@peebee/shared";
 import { demoFoodMenu } from "@peebee/shared/demo-food";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { createNearbyMenuLookup } from "./food-nearby-menu";
 import { cartOwnerId, useCartExpiryHours } from "./cart";
-import { FOOD_CART_EVENT, foodCartDishCount, quickAddDishAlways, quickCartLines } from "./venue-home";
+import { FOOD_CART_EVENT, foodCartDishCount, quickAddListDish, quickCartLines } from "./venue-home";
 import { triggerCartPushReveal } from "../components/cart-push/CartPushReveal";
 
 /** Re-reads on mount, on our own writes, when the tab regains focus and on back/forward restores. */
@@ -30,9 +31,10 @@ function useCartVersion() {
 
 /**
  * Shared quick add for Eat list cards: adds one portion to that venue's Eat cart (required choices
- * filled with their first choice), then plays the cart push reveal for that venue's cart.
+ * open the dish page), then plays the cart push reveal only for items actually added.
  */
 export function useFoodQuickAdd() {
+  const router = useRouter();
   const expiryHours = useCartExpiryHours();
   const version = useCartVersion();
   const [push, setPush] = useState<{ restaurantId: string; lines: ReturnType<typeof quickCartLines> }>({ restaurantId: "", lines: [] });
@@ -43,10 +45,11 @@ export function useFoodQuickAdd() {
   }, [version]);
 
   const add = useCallback((restaurant: { restaurantId: string; restaurantName: string }, item: MenuItem) => {
-    const lineKey = quickAddDishAlways(cartOwnerId(), { id: restaurant.restaurantId, name: restaurant.restaurantName }, item, expiryHours);
+    const result = quickAddListDish(cartOwnerId(), { id: restaurant.restaurantId, name: restaurant.restaurantName }, item, expiryHours);
+    if ("href" in result) { router.push(result.href); return; }
     setPush({ restaurantId: restaurant.restaurantId, lines: quickCartLines(cartOwnerId(), restaurant.restaurantId) });
-    triggerCartPushReveal(lineKey);
-  }, [expiryHours]);
+    triggerCartPushReveal(result.lineKey);
+  }, [expiryHours, router]);
 
   return { add, countFor, pushLines: push.lines, pushRestaurantId: push.restaurantId };
 }
