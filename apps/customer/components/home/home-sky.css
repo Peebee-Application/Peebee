@@ -98,6 +98,7 @@
 .pb-sky[data-weather="neutral"] .pb-air::before {
   filter: saturate(0.7);
 }
+.pb-sky[data-weather="neutral"] .pb-orb { opacity: 0; }
 .pb-sky[data-weather="hot"]:not([data-mode="night"]) .pb-orb {
   box-shadow: 0 0 24px 9px #ffb64b70;
 }
@@ -159,13 +160,29 @@
     transparent
   );
 }
+[data-weather="drizzle"] .pb-air i {
+  background: linear-gradient(#30496250, #8da7ba32 70%, transparent);
+}
 [data-weather="rain"] .pb-air i {
   background: linear-gradient(#30496280, #8da7ba42 70%, transparent);
 }
-.pb-sky[data-weather="rain"] .pb-orb,
-.pb-sky[data-weather="rain"][data-mode="night"] .pb-atmosphere {
+.pb-sky:is([data-weather="rain"], [data-weather="storm"], [data-weather="drizzle"]) .pb-orb,
+.pb-sky:is([data-weather="rain"], [data-weather="storm"], [data-weather="drizzle"])[data-mode="night"] .pb-atmosphere {
   opacity: 0.14;
 }
+[data-weather="storm"] .pb-air i {
+  background: linear-gradient(#304962a0, #8da7ba62 70%, transparent);
+}
+.pb-lightning {
+  position: absolute;
+  top: 29%;
+  right: 22%;
+  width: 17px;
+  height: 24px;
+  color: white;
+  opacity: 0.7;
+}
+/* The storm mark is static: never flash the header. */
 .pb-rain {
   position: absolute;
   inset: -20px 0 0;

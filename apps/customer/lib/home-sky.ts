@@ -41,64 +41,54 @@ export function skyMode(min: number, rise = 360, set = 1080) {
   if (min >= set - 85) return "evening";
   return min < Math.min(rise + 255, (rise + set) / 2) ? "morning" : "noon";
 }
-type Report = {
-  time: number;
-  temperature_2m: number;
-  weather_code: number;
-  rise: number;
-  set: number;
-  offset: number;
+export type Report = {
+  validUntil: number;
+  temperature: number;
+  symbol: string;
 };
-export function condition(w?: Report, now = Date.now()) {
-  if (
-    !w ||
-    !Number.isFinite(w.temperature_2m) ||
-    !Number.isFinite(w.weather_code) ||
-    !(now >= w.time * 1000 && now - w.time * 1000 < 1800000)
-  )
-    return;
-  return w.weather_code >= 51
-    ? "rain"
-    : w.weather_code >= 2
-      ? "cloud"
-      : w.temperature_2m >= 30
-        ? "hot"
-        : "clear";
+export type Weather = "clear" | "hot" | "cloud" | "drizzle" | "rain" | "storm";
+
+export function condition(w?: Report, now = Date.now()): Weather | undefined {
+  if (!w || !Number.isFinite(w.temperature) || !Number.isFinite(w.validUntil) ||
+      !(w.validUntil - 3_600_000 <= now && now < w.validUntil) ||
+      typeof w.symbol !== "string") return;
+  const symbol = w.symbol.replace(/_(day|night|polartwilight)$/, "");
+  if (/^(?:light|heavy)?(?:rain|rainshowers|sleet|sleetshowers|snow|snowshowers)andthunder$/.test(symbol)) return "storm";
+  if (symbol === "lightrain" || symbol === "lightrainshowers") return "drizzle";
+  if (/^(?:heavy)?rain(?:showers)?$/.test(symbol)) return "rain";
+  if (["partlycloudy", "cloudy", "fog"].includes(symbol)) return "cloud";
+  if (symbol === "clearsky" || symbol === "fair") return w.temperature >= 30 ? "hot" : "clear";
 }
-const cache = new Map<
-  string,
-  { until: number; request: Promise<Report | undefined> }
->();
-export function forecast(area: Area) {
-  // Coarse grid only. No label, address or account identifier leaves Home.
-  const key = new URLSearchParams({
-    latitude: area.lat.toFixed(1),
-    longitude: area.lng.toFixed(1),
-    timezone: "auto",
-    current: "temperature_2m,weather_code",
-    daily: "sunrise,sunset",
-    timeformat: "unixtime",
-    forecast_days: "1",
-  }).toString();
-  const cached = cache.get(key);
+
+export function weatherCell(area: Area) {
+  const lat = Number(area.lat.toFixed(1)), lon = Number(area.lng.toFixed(1));
+  if (!(lat >= -1.6 && lat <= 4.4 && lon >= 29 && lon <= 35.2)) return;
+  return `${lat.toFixed(1)}/${lon.toFixed(1)}`;
+}
+
+const cache = new Map<string, { until: number; request: Promise<Report | undefined> }>();
+const API = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:10000").replace(/\/$/, "");
+export async function forecast(area: Area) {
+  // No exact position, address, city name or account identifier is sent.
+  const cell = weatherCell(area);
+  if (!cell) return;
+  const cached = cache.get(cell);
   if (cached && cached.until > Date.now()) return cached.request;
-  const request = fetch("https://api.open-meteo.com/v1/forecast?" + key, {
-    signal: AbortSignal.timeout(6000),
+
+  const entry = { until: Date.now() + 60_000, request: fetch(`${API}/v1/home/weather/${cell}`, {
+    signal: AbortSignal.timeout(6_000),
     referrerPolicy: "no-referrer",
     credentials: "omit",
-  })
-    .then(async (r) => {
-      if (!r.ok) return;
-      const data = await r.json();
-      if (!Number.isFinite(data.utc_offset_seconds)) return;
-      return {
-        ...data.current,
-        offset: data.utc_offset_seconds,
-        rise: data.daily?.sunrise?.[0],
-        set: data.daily?.sunset?.[0],
-      } as Report;
-    })
-    .catch(() => undefined);
-  cache.set(key, { until: Date.now() + 600000, request });
-  return request;
+  }).then(async (r) => {
+    if (!r.ok) return;
+    const data = await r.json() as Report;
+    const now = Date.now();
+    if (!data || !Number.isFinite(data.temperature) || !Number.isFinite(data.validUntil) ||
+        !(data.validUntil - 3_600_000 <= now && now < data.validUntil) ||
+        typeof data.symbol !== "string") return;
+    entry.until = Math.min(now + 10 * 60_000, data.validUntil);
+    return data;
+  }).catch(() => undefined) };
+  cache.set(cell, entry);
+  return entry.request;
 }

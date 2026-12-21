@@ -68,6 +68,7 @@ import { adminProfessionalStudioRoutes } from "./learn-studio/professional-route
 import { settingsRoutes } from "./settings/routes.js";
 import { publicMapsRoutes } from "./maps/public-routes.js";
 import { homeRoutes } from "./home/routes.js";
+import { homeWeatherRoutes } from "./home/weather.js";
 import { appUpdatesAdminRoutes, appUpdatesRoutes } from "./app-updates/routes.js";
 import { practiceRoutes } from "./practice/routes.js";
 import { primeDemoAccounts } from "./practice/people.js";
@@ -322,6 +323,9 @@ app.get("/v1", (c) =>
     ],
   }),
 );
+
+// Public, anonymous weather is independent of the account, D1 and practice worlds.
+app.route("/", homeWeatherRoutes);
 
 // Last-good public JSON when D1 or a handler fails. Registered outside the database
 // middleware so a down database still has a copy to serve. See lib/stale-public.ts.

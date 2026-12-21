@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test scripts/home-discovery.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { weatherCity, artwork as resolveArt, skyMode, condition } from "../lib/home-sky.ts";
+import { weatherCity, artwork as resolveArt, skyMode, condition, weatherCell } from "../lib/home-sky.ts";
 import { searchHome } from "../lib/home-search.ts";
 import { repeatRide } from "../lib/home-routines.ts";
 
@@ -36,10 +36,24 @@ test("local daylight boundaries, heat, rain and freshness", () => {
     ["morning", "noon", "evening", "night"],
   );
   assert.equal(skyMode(420, 510, 1200), "night");
-  const w = { time: 100, weather_code: 0, temperature_2m: 32 };
-  assert.equal(condition(w, 101000), "hot");
-  assert.equal(condition({ ...w, weather_code: 61 }, 101000), "rain");
-  assert.equal(condition(w, 1900000), undefined);
+  const w = { validUntil: 3_600_000, temperature: 32 };
+  const cases = {
+    clearsky_day: "hot", fair_night: "hot", cloudy: "cloud",
+    partlycloudy_day: "cloud", lightrain: "drizzle", lightrainshowers_day: "drizzle",
+    rain: "rain", heavyrainshowers_night: "rain", lightrainandthunder: "storm",
+    heavyrainshowersandthunder_day: "storm", snow: undefined, strange: undefined,
+  };
+  for (const [symbol, expected] of Object.entries(cases)) {
+    assert.equal(condition({ ...w, symbol }, 101000), expected, symbol);
+  }
+  const clear = { ...w, symbol: "clearsky_day", temperature: 23 };
+  assert.equal(condition(clear, 0), "clear");
+  assert.equal(condition(clear, 3_600_000), undefined);
+  assert.equal(condition(clear, -1), undefined);
+  assert.equal(condition({ ...clear, temperature: null }, 0), undefined);
+  assert.equal(weatherCell({ lat: 0.0517, lng: 32.464, label: "Private address" }), "0.1/32.5");
+  assert.equal(weatherCell({ lat: -0.039, lng: 32.464, label: "Test" }), "0.0/32.5");
+  assert.equal(weatherCell({ lat: 27, lng: 32.464, label: "Test" }), undefined);
 });
 const services = [
   "boda",

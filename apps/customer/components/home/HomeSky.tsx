@@ -13,6 +13,7 @@ import {
   forecast,
   skyMode,
   weatherCity,
+  weatherCell,
   type Area,
 } from "../../lib/home-sky";
 import { KAMPALA_DEFAULT_COORDINATES as defaultArea } from "../../lib/location";
@@ -142,19 +143,19 @@ function SkyDetails({ mode }: { mode: string }) {
 }
 
 // Stable positions and phases keep rain continuous across clock updates.
-function Rain() {
+function Rain({ light }: { light: boolean }) {
   return (
     <div className="pb-rain">
-      {Array.from({ length: 64 }, (_, i) => {
+      {Array.from({ length: light ? 26 : 64 }, (_, i) => {
         const depth = ((i * 37) % 67) / 67;
-        const duration = 0.82 - depth * 0.48;
+        const duration = (light ? 1.08 : 0.82) - depth * 0.48;
         return (
           <span
             key={i}
             style={{
               left: `${((i * 71) % 107)}%`,
-              opacity: 0.21 + depth * 0.43,
-              height: `${6 + depth * 12}px`,
+              opacity: light ? 0.27 + depth * 0.23 : 0.21 + depth * 0.43,
+              height: `${light ? 4 + depth * 6 : 6 + depth * 12}px`,
               width: depth > 0.8 ? "1.3px" : "1px",
               animationDuration: `${duration}s`,
               animationDelay: `${-duration * (((i * i * 13 + i * 19) % 149) / 149)}s`,
@@ -205,44 +206,44 @@ export function HomeSky({
   const [report, setReport] = useState<Awaited<ReturnType<typeof forecast>>>();
   useEffect(() => {
     let generation = 0;
+    let lastCell: string | undefined;
     function refresh() {
       const current = ++generation,
         a = stored();
       setArea(a);
       tick(Date.now());
-      if (!a || isCustomerUiPractice() || isPracticeMode()) {
+      const cell = a && weatherCell(a);
+      if (lastCell !== cell) setReport(undefined);
+      lastCell = cell;
+      if (!a || !cell || isCustomerUiPractice() || isPracticeMode()) {
         setReport(undefined);
         return;
       }
+      if (document.visibilityState === "hidden") return;
       forecast(a).then((r) => {
         if (current === generation) setReport(r);
       });
     }
     refresh();
     const timer = setInterval(refresh, 60000);
-    const change = () => {
-      setReport(undefined);
-      refresh();
-    };
+    const change = refresh;
     window.addEventListener("peebee:area", change);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       generation++;
       clearInterval(timer);
       window.removeEventListener("peebee:area", change);
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
-  useEffect(() => {
-    onOffset?.(report?.offset);
-  }, [report?.offset, onOffset]);
   const weather = condition(report, now);
-  const local = (seconds: number) =>
-    Math.floor((seconds + (report?.offset ?? 0)) / 60 + 1440) % 1440;
+  // This service is scoped to Uganda (East Africa Time, no DST).
+  const offset = area && weatherCell(area) ? 10_800 : undefined;
+  useEffect(() => { onOffset?.(offset); }, [offset, onOffset]);
   const date = new Date(now);
-  const mode = skyMode(
-    report ? local(now / 1000) : date.getHours() * 60 + date.getMinutes(),
-    report?.rise ? local(report.rise) : undefined,
-    report?.set ? local(report.set) : undefined,
-  );
+  const mode = skyMode(offset === undefined
+    ? date.getHours() * 60 + date.getMinutes()
+    : Math.floor(now / 60_000 + offset / 60) % 1440);
   const split = title.lastIndexOf(", ");
   const greeting = split < 0 ? title : title.slice(0, split + 1);
   const name = split < 0 ? "" : title.slice(split + 2);
@@ -278,7 +279,14 @@ export function HomeSky({
         <SkyDetails mode={mode} />
         <i />
         <Landscape art={artwork(area, cities)} />
-        {weather === "rain" && <Rain />}
+        {weather === "storm" && (
+          <svg className="pb-lightning" viewBox="0 0 40 58" fill="none">
+            <path d="M28 2 11 25h12L7 54l28-32H23l5-20Z" fill="currentColor" />
+          </svg>
+        )}
+        {(weather === "drizzle" || weather === "rain" || weather === "storm") && (
+          <Rain light={weather === "drizzle"} />
+        )}
       </div>
       <div className="pb-date">
         {children}
@@ -286,7 +294,7 @@ export function HomeSky({
           <span>
             {label}
             {weather && report
-              ? " " + Math.round(report.temperature_2m) + "°C"
+              ? " " + Math.round(report.temperature) + "°C"
               : ""}
           </span>
         )}
