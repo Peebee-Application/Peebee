@@ -2,9 +2,12 @@
 
 /* eslint-disable @next/next/no-img-element */
 import { ClarionLink as Link, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
-import { CalendarDays, Cake, Gift, Heart, MapPin, MessageCircle, Share2 } from "lucide-react";
+import { CalendarDays, Cake, Gift, Heart, MapPin, MessageCircle, ScrollText, Share2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+import { BottomDrawer } from "../BottomDrawer";
+import { shareClarionLink } from "./ClarionEngagement";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { openCustomerPractice } from "../../lib/practice/mode";
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
@@ -32,6 +35,7 @@ const examples = {
   },
 } as const;
 type Key = keyof typeof examples;
+type Panel = "Guestbook" | "Comments" | "Updates" | "Invitation" | "Optional Practice gift";
 type Result = { rsvp?: "yes" | "no"; admitted?: boolean; liked?: boolean; wishes?: { name: string; text: string }[]; pledged?: boolean; paid?: number; gifts?: number; comments?: { name: string; text: string }[] };
 const format = (n: number) => "UGX " + n.toLocaleString("en-UG");
 
@@ -75,14 +79,34 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
   const [comment, setComment] = useState("");
   const [pass, setPass] = useState<Key | null>(null);
   const [share, setShare] = useState("");
-  const back = () => { setPass(null); setWish(""); setComment(""); setShare(""); router.push(practiceHref()); };
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const restoreFocus = useRef<HTMLElement | null>(null);
+  const openPanel = (next: Panel) => {
+    restoreFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setPanel(next);
+  };
+  const closePanel = (restore = true) => {
+    setPanel(null);
+    if (restore) requestAnimationFrame(() => restoreFocus.current?.focus({ preventScroll: true }));
+  };
+  useEffect(() => {
+    if (!panel) return;
+    const target = panel === "Guestbook" ? "practice-wish" : panel === "Comments" ? "practice-comment"
+      : panel === "Invitation" ? "celebration-rsvp-yes" : "celebration-sheet-heading";
+    const frame = requestAnimationFrame(() => document.getElementById(target)?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [panel]);
+  const back = () => {
+    if (panel) { closePanel(); return; }
+    setPass(null); setWish(""); setComment(""); setShare(""); router.push(practiceHref());
+  };
   useRegisterNavBack(!!kind, back);
   useRegisterNavPrimaryAction(kind === "birthday" ? {
     label: "Write a birthday wish", tone: "gold", icon: Cake,
-    onClick: () => document.getElementById("practice-wish")?.focus(),
+    onClick: () => openPanel("Guestbook"),
   } : kind === "wedding" ? {
     label: "RSVP to the wedding", tone: "gold", icon: CalendarDays,
-    onClick: () => document.getElementById("celebration-rsvp-yes")?.focus(),
+    onClick: () => openPanel("Invitation"),
   } : null, 2);
 
   if (!kind) return <CelebrationCards query={query} />;
@@ -96,14 +120,16 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
     save(prior => ({ ...prior, wishes: [{ name: "You (Practice)", text }, ...(prior.wishes ?? [])] }));
     setWish("");
   };
-  async function copyLink() {
+  async function shareExample() {
     const url = new URL(practiceHref(kind ?? undefined), window.location.origin).href;
-    try { await navigator.clipboard.writeText(url); setShare("Practice link copied."); }
-    catch { setShare(url); }
+    const result = await shareClarionLink({ url, title: data.title, text: "Fictional Peebee Clarion Practice celebration." });
+    if (result === "copied") setShare("Practice link copied.");
+    else if (result === "unavailable") setShare(url);
   }
   const remaining = Math.max(0, 100_000 - (state.paid ?? 0));
   const birthday = kind === "birthday";
   function tryBirthdayGift(amount: number) {
+    closePanel(false);
     review({ type: "payment", name: data.title, purpose: "Simulated birthday gift", amount,
       description: "Practice only. No money moves.", onConfirm: () => save(prior => ({ ...prior, gifts: (prior.gifts ?? 0) + amount })),
     });
@@ -117,7 +143,7 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
         <button className="clr-btn clr-btn--gold" type="submit">Add wish</button>
       </form>
     </section>;
-  return <article className={`celebration-page celebration-page--${kind}`} aria-label={data.title}>
+  return <article className={`celebration-page celebration-page--${kind}`} aria-label={data.title} data-clarion-immersive="">
     <header className="clr-panel celebration-header">
       <div className="clr-detail-cover celebration-image"><img src={data.image} alt={data.alt} /></div>
       <div className="celebration-identity">
@@ -128,7 +154,30 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
       </div>
     </header>
     <div className="celebration-content">
-    {birthday && guestbook}
+    <div className="cp-eng-bar celebration-engagement" role="group" aria-label="Celebration reactions and sharing">
+      <button className="cp-eng-pill" type="button" aria-pressed={!!state.liked} onClick={() => save(prior => ({ ...prior, liked: !prior.liked }))}><Heart aria-hidden />{state.liked ? 9 : 8} likes</button>
+      <button className="cp-eng-pill" type="button" aria-haspopup="dialog" onClick={() => openPanel("Guestbook")}><Heart aria-hidden />Guestbook</button>
+      <button className="cp-eng-pill" type="button" aria-haspopup="dialog" onClick={() => openPanel("Comments")}><MessageCircle aria-hidden />Comments</button>
+      <button className="cp-eng-pill" type="button" aria-haspopup="dialog" onClick={() => openPanel("Updates")}><ScrollText aria-hidden />Updates</button>
+      <button className="cp-eng-pill" type="button" onClick={() => void shareExample()}><Share2 aria-hidden />Share<span className="sr-only"> Practice link</span></button>
+    </div>
+    {share && <p role="status" className="celebration-share break-all text-sm text-ink-500">{share}</p>}
+    <section className="cp-card celebration-intro" aria-label="About the celebration">
+      <h2 className="cp-card-title">{birthday ? "Cake, stories and an afternoon together" : "You’re invited"}</h2>
+      <p>{data.invitation}</p>
+      <p className="flex items-center gap-2 text-sm text-ink-500"><CalendarDays size={16} aria-hidden />{data.schedule}</p>
+      <div className="flex flex-wrap gap-2">
+        {birthday && <button type="button" className="clr-btn" aria-haspopup="dialog" onClick={() => openPanel("Invitation")}>Invitation and RSVP</button>}
+        <button type="button" className="clr-btn" aria-haspopup="dialog" onClick={() => openPanel("Optional Practice gift")}><Gift size={16} aria-hidden />Optional gift</button>
+      </div>
+      {!!state.gifts && <p role="status">{format(state.gifts)} in simulated gifts sent.</p>}
+      {!!state.pledged && <p role="status">{format(state.paid ?? 0)} simulated received · {format(remaining)} outstanding</p>}
+    </section>
+    </div>
+    {panel && createPortal(
+      <BottomDrawer isOpen onClose={() => closePanel()} title={panel} overlayClassName="z-[95]" className="clarion-celebration-sheet">
+        <div id="celebration-sheet-heading" tabIndex={-1} className="text-sm text-ink-500">{data.title} · Practice</div>
+        {panel === "Invitation" && (
     <section id="celebration-invitation" aria-label="Invitation" className="cp-card space-y-3 celebration-invite">
       <h2 className="cp-card-title">{birthday ? "Cake, stories and an afternoon together" : "You’re invited"}</h2><p className="text-ink">{data.invitation}</p>
       <p className="flex items-center gap-2 text-sm text-ink-500"><CalendarDays size={16} aria-hidden />{data.schedule}</p>
@@ -145,14 +194,9 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
         <button className="cp-eng-pill" type="button" disabled={state.admitted} onClick={() => save(prior => prior.admitted ? prior : { ...prior, admitted: true })}>Simulate check-in</button>
       </div>}
     </section>
-    <div className="cp-eng-bar celebration-engagement" role="group" aria-label="Celebration reactions and sharing">
-      <button className="cp-eng-pill" type="button" aria-pressed={!!state.liked} onClick={() => save(prior => ({ ...prior, liked: !prior.liked }))}><Heart aria-hidden />{state.liked ? 9 : 8} likes</button>
-      <a className="cp-eng-pill" href="#celebration-guestbook"><MessageCircle aria-hidden />Guestbook</a>
-      <button className="cp-eng-pill" type="button" onClick={() => void copyLink()}><Share2 aria-hidden />Share<span className="sr-only"> Practice link</span></button>
-    </div>
-    {share && <p role="status" className="celebration-share break-all text-sm text-ink-500">{share}</p>}
-    <section className="cp-card celebration-update" aria-label="Host update"><h2 className="cp-card-title">Latest from {data.host}</h2><p>{data.update}</p></section>
-    {!birthday && guestbook}
+        )}
+        {panel === "Guestbook" && guestbook}
+        {panel === "Comments" && (
     <section id="celebration-comments" className="cp-card space-y-3 celebration-comments" aria-label="Comments">
       <h2 className="cp-card-title">Comments</h2>
       <p>Ask the host a question or join the conversation.</p>
@@ -171,17 +215,19 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
         <button className="clr-btn" type="submit">Post comment</button>
       </form>
     </section>
+        )}
+        {panel === "Updates" && <section aria-label="Host update"><h3 className="cp-card-title">Latest from {data.host}</h3><p>{data.update}</p></section>}
+        {panel === "Optional Practice gift" && (
     <section id="celebration-gifts" className="cp-card space-y-3 celebration-gifts" aria-label="Optional Practice giving">
       <h2 className="cp-card-title flex items-center gap-2"><Gift aria-hidden />Optional Practice gift</h2>
       <p>A gift is never required to attend. No money moves.</p>
       {birthday ? <>
         <p>Try sending a little something for Amina’s next garden party.</p>
         <div className="celebration-gift-options">{[10000, 25000, 50000].map(amount => <button className="cp-eng-pill" key={amount} type="button" onClick={() => tryBirthdayGift(amount)}>{format(amount)}</button>)}</div>
-        {!!state.gifts && <p role="status">{format(state.gifts)} in simulated gifts sent.</p>}
       </> : !state.pledged ? <button className="cp-eng-pill" type="button" onClick={() => save(prior => ({ ...prior, pledged: true }))}>Practice pledge of UGX 100,000</button> : <>
-        <p role="status">{format(state.paid ?? 0)} simulated received · {format(remaining)} outstanding</p>
         {remaining > 0 && <button className="cp-eng-pill" type="button" onClick={() => {
           const amount = Math.min(40_000, remaining);
+          closePanel(false);
           review({ type: "payment", name: data.title, purpose: "Simulated wedding gift installment", amount,
             description: "Practice only. This updates the example, not a real wallet.",
             onConfirm: () => save(prior => ({ ...prior, paid: Math.min(100_000, (prior.paid ?? 0) + amount) })),
@@ -189,6 +235,8 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
         }}>Try a simulated {format(Math.min(40_000, remaining))} installment</button>}
       </>}
     </section>
-    </div>
+        )}
+      </BottomDrawer>, document.body
+    )}
   </article>;
 }
