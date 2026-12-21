@@ -29,6 +29,17 @@ const count = (n: number) => n.toLocaleString("en-UG");
 const absolute = (url: string) => (/^https?:\/\//i.test(url) ? url : new URL(url, window.location.origin).toString());
 
 export type ShareInfo = { url: string; title: string; text: string };
+/** Use the same OS share and clipboard fallback on all Clarion details. */
+export async function shareClarionLink(info: ShareInfo): Promise<"shared" | "copied" | "cancelled" | "unavailable"> {
+  const data = { title: info.title, text: info.text, url: absolute(info.url) };
+  if (typeof navigator.share === "function" && (!navigator.canShare || navigator.canShare(data))) {
+    try { await navigator.share(data); return "shared"; }
+    catch (err) { if (err instanceof DOMException && err.name === "AbortError") return "cancelled"; }
+  }
+  try { await navigator.clipboard.writeText(data.url); return "copied"; }
+  catch { return "unavailable"; }
+}
+
 export type PostResult = { ok: true } | { ok: false; code: string; message: string };
 
 /**
@@ -97,16 +108,9 @@ export function useClarionEngagement(type: ClarionEntityType, id: string | null 
 
   const share = useCallback(async (info: ShareInfo) => {
     if (!id) return;
-    const data = { title: info.title, text: info.text, url: absolute(info.url) };
-    let shared = false;
-    if (typeof navigator.share === "function" && (!navigator.canShare || navigator.canShare(data))) {
-      try { await navigator.share(data); shared = true; } catch (err) { if (err instanceof DOMException && err.name === "AbortError") return; }
-    }
-    if (!shared) {
-      try { await navigator.clipboard.writeText(data.url); shared = true; } catch { /* no clipboard */ }
-      if (shared) { setCopied(true); window.setTimeout(() => setCopied(false), 1800); }
-    }
-    if (!shared) return;
+    const result = await shareClarionLink(info);
+    if (result === "cancelled" || result === "unavailable") return;
+    if (result === "copied") { setCopied(true); window.setTimeout(() => setCopied(false), 1800); }
     try {
       const r = await api.recordClarionShare(type, id);
       setEngagement((current) => (current ? { ...current, shares: r.shares } : current));
