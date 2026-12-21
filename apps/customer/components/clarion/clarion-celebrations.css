@@ -22,7 +22,7 @@
 .celebration-gift-options{display:flex;flex-wrap:wrap;gap:8px}
 .celebration-intro{display:grid;gap:12px}
 .clarion-celebration-sheet .celebration-textarea{min-height:84px;padding:10px 12px;resize:vertical}
-.clarion-celebration-sheet :is(button,a,textarea):focus-visible{outline:2px solid #b07b00;outline-offset:2px}
+.clarion-celebration-sheet :is(button,a,textarea):focus-visible{outline:2px solid rgb(var(--color-gold));outline-offset:2px}
 .clarion-celebration-sheet .cp-card{box-shadow:none;margin:0}
 .customer-chrome:has([data-clarion-immersive]) .customer-chrome-surface{grid-template-rows:minmax(0,1fr)}
 .customer-chrome:has([data-clarion-immersive]) .customer-chrome-surface>.customer-header{display:none}
