@@ -454,20 +454,21 @@ form.clr-panel{margin-top:20px}
 .clr-proj-dock__fund{flex:1;height:50px;border-radius:20px;border:0;background:rgb(var(--color-gold));color:rgb(var(--color-ink-gold));font-size:15px;font-weight:850;display:inline-flex;align-items:center;justify-content:center;gap:7px;box-shadow:0 4px 16px rgba(201,162,39,.38);cursor:pointer}
 .clr-proj-dock__fund:disabled{opacity:.55;cursor:not-allowed}
 
-/* RIGHT INFO DRAWER (Drop shadow on drawer itself, clean main space) */
+/* RIGHT INFO DRAWER (Continuation of the dark app-shell background; cards stay bright in light mode and dark in dark mode) */
 .clr-proj-info-catch{position:fixed;inset:0;z-index:150;background:transparent;border:0;cursor:pointer}
-.clr-proj-info-drawer{position:fixed;top:0;right:0;bottom:0;z-index:155;width:min(86vw,380px);background:#FAF8EF;color:#0A0A0A;display:flex;flex-direction:column;border-left:1px solid rgba(10,10,10,.09);transform:translateX(100%);transition:transform 380ms cubic-bezier(.32,.72,0,1),box-shadow 380ms ease;box-shadow:none}
-:root[data-theme="dark"] .clr-proj-info-drawer{background:#0E0E0E;color:#F5F5F5;border-left-color:rgba(255,255,255,.06)}
-.clr-proj-info-drawer.is-open{transform:translateX(0);box-shadow:-16px 0 38px rgba(0,0,0,.28)}
-:root[data-theme="dark"] .clr-proj-info-drawer.is-open{box-shadow:-18px 0 44px rgba(0,0,0,.65)}
-.clr-proj-info-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:calc(16px + env(safe-area-inset-top)) 20px 14px;border-bottom:1px solid rgba(10,10,10,.13)}
-:root[data-theme="dark"] .clr-proj-info-head{border-bottom-color:rgba(255,255,255,.055)}
+.clr-proj-info-drawer{position:fixed;top:0;right:0;bottom:0;z-index:155;width:min(86vw,380px);background:radial-gradient(ellipse 260px 220px at 82% 4%,rgb(var(--color-gold)/.22),transparent 72%),color-mix(in srgb,rgb(var(--color-black-700)) 65%,rgb(var(--color-ink-gold)));color:#F5F5F5;display:flex;flex-direction:column;border-left:1px solid rgba(255,255,255,.10);transform:translateX(100%);transition:transform 380ms cubic-bezier(.32,.72,0,1),box-shadow 380ms ease;box-shadow:none}
+.clr-proj-info-drawer.is-open{transform:translateX(0);box-shadow:-16px 0 38px rgba(0,0,0,.38)}
+:root[data-theme="dark"] .clr-proj-info-drawer.is-open{box-shadow:-18px 0 44px rgba(0,0,0,.72)}
+.clr-proj-info-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:calc(16px + env(safe-area-inset-top)) 20px 14px;border-bottom:1px solid rgba(255,255,255,.10);color:#fff}
 .clr-proj-info-head__tx{min-width:0;display:flex;flex-direction:column;gap:4px}
-.clr-proj-info-eyebrow{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#C9A227}
-.clr-proj-info-head h2{margin:0;font-size:22px;font-weight:800;line-height:1.18;letter-spacing:-.02em}
-.clr-proj-info-close{margin-top:2px;width:36px;height:36px;border-radius:999px;border:0;flex:none;display:grid;place-items:center;background:#BDBDC4;color:#0A0A0A;cursor:pointer}
-:root[data-theme="dark"] .clr-proj-info-close{background:#272727;color:#F5F5F5}
+.clr-proj-info-eyebrow{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#E0B93D}
+.clr-proj-info-head h2{margin:0;font-size:22px;font-weight:800;line-height:1.18;letter-spacing:-.02em;color:#fff}
+.clr-proj-info-close{margin-top:2px;width:36px;height:36px;border-radius:999px;border:1px solid rgba(255,255,255,.14);flex:none;display:grid;place-items:center;background:rgba(255,255,255,.12);color:#fff;cursor:pointer}
+.clr-proj-info-close:hover{background:rgba(255,255,255,.20)}
 .clr-proj-info-body{flex:1;overflow-y:auto;padding:16px 20px calc(28px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:18px}
+/* Cards inside the dark-shell drawer stay bright in light mode and dark in dark mode */
+.clr-proj-info-drawer .clr-proj-panel{background:rgb(var(--surface-card));color:rgb(var(--color-ink));border:1px solid rgba(255,255,255,.08);box-shadow:0 8px 24px rgba(0,0,0,.24)}
+.clr-proj-info-drawer .clr-proj-gal-head h3{color:#fff}
 
 /* Escrow card in Info drawer */
 .clr-proj-escrow{padding:16px;display:flex;flex-direction:column;gap:12px}

@@ -1363,7 +1363,8 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
   }
 
   if (method === "GET" && path === "/v1/orders/active") {
-    const activeOrder = state.hasOrder && !["Settle", "Cancelled"].includes(state.stage) ? orderFor(state) : null;
+    const ridesOnly = query.get("scope") === "ride";
+    const activeOrder = state.hasOrder && (!ridesOnly || state.isRide) && !["Settle", "Cancelled"].includes(state.stage) ? orderFor(state) : null;
     return jsonResponse({
       activeOrder,
       pendingFeeProposal: null,

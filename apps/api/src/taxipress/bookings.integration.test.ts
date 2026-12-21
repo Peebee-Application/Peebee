@@ -109,6 +109,27 @@ test("taxipress: passengers book seats", async (t) => {
       assert.equal((await client.execute('SELECT COUNT(*) AS n FROM taxipress_bookings')).rows[0].n, 0);
     });
     assert.equal(line.route.farePerSeat, 5000);
+    await t.test("the signed-in TaxiPress line and profile show the selected VIP price and capacity", async () => {
+      assert.equal((await setting({ vipFareMarkupPercent: 20 })).status, 200);
+      await client.execute("UPDATE taxipress_taxis SET service_class='vip' WHERE user_id='d2'");
+      try {
+        const quoted = await json<{ line: Array<{ id: string; farePerSeat: number; seatsTotal: number }> }>(
+          await call("a", `taxipress/routes/${route.id}/queue`),
+        );
+        assert.equal(quoted.line.find((entry) => entry.id === van1.id)?.farePerSeat, 5000);
+        const vip = quoted.line.find((entry) => entry.id === van2.id);
+        assert.equal(vip?.farePerSeat, 6000);
+        assert.ok(vip?.seatsTotal);
+        const response = await call("a", `taxipress/taxis/${van2.id}/profile`);
+        assert.equal(response.status, 200);
+        const { profile } = await json<{ profile: { serviceClass: string; farePerSeat: number; seatsTotal: number } }>(response);
+        assert.equal(profile.serviceClass, "vip");
+        assert.equal(profile.farePerSeat, vip.farePerSeat);
+        assert.equal(profile.seatsTotal, vip.seatsTotal);
+      } finally {
+        await client.execute("UPDATE taxipress_taxis SET service_class='standard' WHERE user_id='d2'");
+      }
+    });
     const book = (who: string, queueId: string, seats: number, payment: "app" | "cash") => call(who, "taxipress/bookings", { queueId, seats, payment });
 
     let first!: Booking;

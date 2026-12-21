@@ -1,6 +1,6 @@
 "use client";
 
-import { isPracticeMode, isServerPractice, TAXIPRESS_LUGGAGE_LABELS, taxipressPassengerFare, taxipressTown, type TaxipressAssistance, type TaxipressLanguage, type TaxipressLuggageType, type TaxipressQueueView } from "@peebee/shared";
+import { isPracticeMode, isServerPractice, TAXIPRESS_LUGGAGE_LABELS, taxipressFarePerSeat, taxipressPassengerFare, taxipressTown, type TaxipressAssistance, type TaxipressLanguage, type TaxipressLuggageType, type TaxipressQueueView } from "@peebee/shared";
 import { Accessibility, ArrowRight, Armchair, Ban, Box, Briefcase, Bus, Gem, Infinity, HandHelping, Luggage, Minus, Package, Plus, ShoppingBag, X } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -50,15 +50,16 @@ export default function OptionsPage() {
   const details = true;
   const maxLap = taxipress.maxLapChildren ?? 2;
   const d = draft ?? emptyDraft(routeId, queueId);
-  const fare = route?.farePerSeat ?? 0;
+  const fare = van?.farePerSeat ?? (route && (van?.serviceClass !== "vip" || taxipress.vipFareMarkupPercent != null)
+    ? taxipressFarePerSeat(route.farePerSeat, van?.serviceClass === "vip", taxipress.vipFareMarkupPercent ?? 0) : null);
   const childSeats = details ? Math.max(0, d.children - maxLap) : 0;
   const seats = details ? seatsFor(d.adults, d.children, maxLap) : d.adults;
-  const ride = taxipressPassengerFare(fare, d.adults, childSeats, taxipress.childSeatFarePercent ?? 100);
+  const ride = fare == null ? null : taxipressPassengerFare(fare, d.adults, childSeats, taxipress.childSeatFarePercent ?? 100);
   const opts = taxipressOptions(taxipress);
   const prices = opts.prices;
   const luggageOn = details && opts.luggage;
   const luggageAmount = luggageOn ? opts.luggageTypes.reduce((sum, t) => sum + (prices[t] ?? 0) * (d.luggage[t] ?? 0), 0) : 0;
-  const total = ride + luggageAmount;
+  const total = ride == null ? null : ride + luggageAmount;
   const chosen = luggageAmount > 0 || opts.luggageTypes.some((t) => (d.luggage[t] ?? 0) > 0)
     || (opts.assistance && !!d.assistance && d.assistance !== "none")
     || (opts.language && !!d.language);
@@ -66,7 +67,7 @@ export default function OptionsPage() {
   const party = d.children > 0 ? `${d.adults}+${d.children}` : `${d.adults}`;
 
   async function book(withOptions: boolean) {
-    if (!van || busy) return;
+    if (!van || busy || ride == null) return;
     setBusy(true);
     setError("");
     try {
@@ -101,17 +102,17 @@ export default function OptionsPage() {
     tone: "gold",
     icon: ArrowRight,
     label: busy ? "Booking…" : practice ? "Book with practice wallet" : "Payment",
-    detail: ugx(total),
+    detail: total == null ? "Fare unavailable" : ugx(total),
     busy,
-    disabled: busy || !draft || !van,
+    disabled: busy || !draft || !van || ride == null,
     onClick: () => void book(true),
   } : {
     tone: "gold",
     icon: X,
     label: busy ? "Booking…" : practice ? "Book with practice wallet" : "Skip to payment",
-    detail: ugx(ride),
+    detail: ride == null ? "Fare unavailable" : ugx(ride),
     busy,
-    disabled: busy || !draft || !van,
+    disabled: busy || !draft || !van || ride == null,
     onClick: () => void book(false),
   });
 
@@ -135,7 +136,7 @@ export default function OptionsPage() {
             <span className="min-w-0 flex-1 truncate text-sm">
               {taxipressTown(route.fromName)} → {taxipressTown(route.toName)} · <span className="font-mono">{van.plate}</span>{van.departsAt ? ` · ~${clock(van.departsAt)}` : ""} · {party}
             </span>
-            <span className="shrink-0 text-sm font-bold text-gold">{ride.toLocaleString("en-UG")}</span>
+            <span className="shrink-0 text-sm font-bold text-gold">{ride == null ? "Fare unavailable" : ride.toLocaleString("en-UG")}</span>
           </div>
         )}
       </header>

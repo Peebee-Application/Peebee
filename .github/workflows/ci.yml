@@ -71,6 +71,8 @@ jobs:
         run: pnpm --filter api exec tsx --test ../customer/lib/clarion-circles.test.ts
       - name: Personalized customer home tests
         run: pnpm --filter api exec tsx --test ../customer/lib/personalized-home.test.ts ../customer/lib/home-rotation.test.ts ../customer/lib/active-order-card.test.ts ../customer/lib/home-wallet.test.ts
+      - name: Parcel route quote regression tests
+        run: node --experimental-strip-types --test apps/customer/scripts/parcel-quote.test.mjs
       - name: Customer Home weather and discovery tests
         run: node --experimental-strip-types --test apps/customer/scripts/home-discovery.test.mjs
       - name: Customer cart and card pricing tests

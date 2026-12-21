@@ -63,7 +63,7 @@ export function ClarionHome() {
   const workspace = campaignScreenForPath(pathname);
   const introduction = (
     <>
-      <div className="clr-titlerow"><h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1></div>
+      {!singleView && <div className="clr-titlerow"><h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1></div>}
       {!workspace && !singleView && <FilterSearchDock className="mt-4">
         <FilterSearchBar
           tabs={practice ? TABS : TABS.filter(tab => tab.id === "all" || tab.id === "campaigns" || tab.id === "projects")}

@@ -1,6 +1,6 @@
 "use client";
 
-import { isTaxipressPhone, taxipressPassengerFare, taxipressTown, type RidePassenger, type SavedPassenger, type TaxipressLineEntry, type TaxipressQueueView } from "@peebee/shared";
+import { isTaxipressPhone, taxipressFarePerSeat, taxipressPassengerFare, taxipressTown, type RidePassenger, type SavedPassenger, type TaxipressLineEntry, type TaxipressQueueView } from "@peebee/shared";
 import { BookUser, Check, ChevronRight, Clock, Minus, Phone, Plus, ShieldAlert, Ticket, User, type LucideIcon } from "lucide-react";
 import { WhoIsRiding } from "../../../../../components/WhoIsRiding";
 import { DriverAvatar } from "../../../../../components/taxipress/DriverAvatar";
@@ -61,14 +61,15 @@ function BookLine() {
   const maxLap = taxipress.maxLapChildren ?? 2;
   const details = true;
   const seats = details ? seatsFor(draft.adults, draft.children, maxLap) : draft.adults;
-  const fare = route?.farePerSeat ?? 0;
+  const fare = selected?.farePerSeat ?? (route && (selected?.serviceClass !== "vip" || taxipress.vipFareMarkupPercent != null)
+    ? taxipressFarePerSeat(route.farePerSeat, selected?.serviceClass === "vip", taxipress.vipFareMarkupPercent ?? 0) : null);
   const childPct = taxipress.childSeatFarePercent ?? 100;
   const childSeats = details ? Math.max(0, draft.children - maxLap) : 0;
-  const total = taxipressPassengerFare(fare, draft.adults, childSeats, childPct);
+  const total = fare == null ? null : taxipressPassengerFare(fare, draft.adults, childSeats, childPct);
   const fits = selected ? seats <= selected.seatsLeft : false;
   const emergencyOk = !draft.emergencyPhone.trim() || isTaxipressPhone(draft.emergencyPhone);
   const someoneOk = !draft.forSomeoneElse || (draft.travellerName.trim().length >= 2 && isTaxipressPhone(draft.travellerPhone) && emergencyOk);
-  const ready = restored && selected && fits && someoneOk && seats >= 1;
+  const ready = restored && selected && fits && someoneOk && seats >= 1 && total != null;
 
 
   const forOthers = details && taxipressOptions(taxipress).forOthers;
@@ -79,7 +80,7 @@ function BookLine() {
     <div aria-label="Who is travelling" className="mt-4 space-y-3 border-t border-[var(--border-faint)] pt-4">
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-base font-bold text-ink">Who is travelling?</h2>
-        <span className="text-xs text-ink-500">{justMe ? "Just you · 1 seat" : `${seats} seat${seats === 1 ? "" : "s"} · ${ugx(total)}`}</span>
+        <span className="text-xs text-ink-500">{justMe ? "Just you · 1 seat" : `${seats} seat${seats === 1 ? "" : "s"} · ${total == null ? "Fare unavailable" : ugx(total)}`}</span>
       </div>
       {forOthers && (
         <div role="radiogroup" aria-label="Booking for" className="grid grid-cols-2 gap-1 rounded-2xl bg-[rgb(var(--surface-muted))] p-1">
@@ -137,7 +138,7 @@ function BookLine() {
     icon: Ticket,
     label: "Continue",
     sublabel: justMe ? undefined : `${seats} seat${seats === 1 ? "" : "s"}`,
-    detail: selected ? ugx(total) : "Choose a taxi",
+    detail: selected ? total == null ? "Fare unavailable" : ugx(total) : "Choose a taxi",
     disabled: !ready,
     onClick: () => { if (ready) router.push(`/ride/taxipress/book/${routeId}/${selected!.id}`); },
   });
@@ -213,7 +214,7 @@ function TaxiCard({ van, rank, routeId, selected, onSelect, children }: { van: T
             <span className="truncate font-mono text-xl font-bold tracking-wider text-ink">{van.plate}</span>
             <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${rank === 1 ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink-500"}`}>{rank === 1 ? "Next" : rank === 2 ? "Waiting" : "Later"}</span>
           </span>
-          <span className="block truncate text-sm text-ink-500">{van.driverName ?? "Driver"} · {van.seatLayout === "18" ? "Highroof" : "Commuter"} ({van.seatsTotal})</span>
+          <span className="block truncate text-sm text-ink-500">{van.driverName ?? "Driver"} · {van.serviceClass === "vip" ? "VIP Highroof" : van.seatLayout === "18" ? "Highroof" : "Commuter"} ({van.seatsTotal})</span>
         </span>
         <ChevronRight className="h-5 w-5 shrink-0 text-ink-500" aria-hidden />
       </button>

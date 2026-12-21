@@ -256,7 +256,7 @@ export const PARTNER_TYPES: PartnerType[] = [
     slug: "ambulance", door: "ride", name: "Ambulance crews", short: "Ambulance", icon: Ambulance, photo: ph("ambulance"),
     who: "Be the nearest crew when it matters.",
     headline: "When someone needs you now, you are the nearest crew.",
-    lead: "Ambulance bookings are always immediate and always go to the nearest free crew. The customer sees an emergency notice telling them to call emergency services first.",
+    lead: "Ambulance transport requests cannot be scheduled. Customers are told to call emergency services first and to wait for crew acceptance rather than assume transport is on its way.",
     app: CAR,
     steps: ["Register the vehicle in Peebee Car", "Peebee approves it as Ambulance", "Stay online", "Respond, transport, get paid"],
     sections: [

@@ -1,5 +1,10 @@
 /** Taxipress: scheduled shared-taxi seats on fixed routes. See apps/api/src/taxipress. */
 
+/** First round the VIP per-seat uplift, then apply passenger and child pricing. */
+export function taxipressFarePerSeat(baseFare: number, isVip: boolean, vipMarkupPercent: number): number {
+  return isVip ? Math.round(baseFare * (100 + vipMarkupPercent) / 100) : baseFare;
+}
+
 /** Whole-shilling child seat price is rounded first, then multiplied by the number of seats. */
 export function taxipressPassengerFare(farePerSeat: number, adults: number, childSeats: number, childSeatFarePercent: number): number {
   return farePerSeat * adults + Math.round((farePerSeat * childSeatFarePercent) / 100) * childSeats;
@@ -222,6 +227,8 @@ export type TaxipressLineEntry = {
   seatLayout: "14" | "18";
   serviceClass?: "standard" | "vip";
   seatsTotal: number;
+  /** Seat-specific price when sent by the authenticated Customer queue. */
+  farePerSeat?: number;
   seatsBooked: number;
   walkUpSeats: number;
   seatsTaken: number;
@@ -242,6 +249,9 @@ export type TaxipressTaxiProfile = {
   queueId: string;
   plate: string;
   seatLayout: "14" | "18";
+  serviceClass?: "standard" | "vip";
+  seatsTotal?: number;
+  farePerSeat?: number;
   vehicleType: string | null;
   colour: string | null;
   photoUrl: string | null;

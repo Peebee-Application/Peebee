@@ -2,13 +2,12 @@
 
 import { taxipressTown, type TaxipressTaxiProfile } from "@peebee/shared";
 import { Star, Ticket, User } from "lucide-react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { api, errorMessage } from "../../../../../lib/api";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../../../lib/nav-primary-action";
 import { goUpFromModule } from "../../../../../lib/nav-up";
 import { clock, journey, ordinal, ugx } from "../../../../../lib/taxipress-draft";
-import { useTaxipress } from "../../../../../lib/taxipress";
 
 export default function Page() {
   return <Suspense fallback={null}><TaxiProfile /></Suspense>;
@@ -17,9 +16,7 @@ export default function Page() {
 /** Optional taxi profile. Only real records are shown; a stat with no data yet is left out, never invented. */
 function TaxiProfile() {
   const { queueId } = useParams<{ queueId: string }>();
-  const routeParam = useSearchParams().get("route");
   const router = useRouter();
-  const taxipress = useTaxipress();
   const [profile, setProfile] = useState<TaxipressTaxiProfile | null>(null);
   const [error, setError] = useState("");
 
@@ -29,8 +26,7 @@ function TaxiProfile() {
     return () => { live = false; };
   }, [queueId]);
 
-  const routeId = profile?.route.id ?? routeParam;
-  const fare = taxipress.routes.find((r) => r.id === routeId)?.farePerSeat;
+  const fare = profile?.farePerSeat;
   useRegisterNavBack(true, () => goUpFromModule(router, window.location.pathname));
   useRegisterNavPrimaryAction(profile?.bookable ? {
     tone: "gold",
@@ -49,7 +45,7 @@ function TaxiProfile() {
     profile.tripsCount != null ? { value: profile.tripsCount.toLocaleString("en-UG"), label: profile.tripsCount === 1 ? "trip" : "trips" } : null,
     since ? { value: since.toLocaleDateString("en-UG", { month: "short", year: "numeric" }), label: "member since" } : null,
   ].filter(Boolean) as Array<{ value: string; label: string }>;
-  const vehicle = [profile.vehicleType ?? (profile.seatLayout === "18" ? "Highroof" : "Commuter"), `${profile.seatLayout} seats`].join(" · ");
+  const vehicle = [profile.serviceClass === "vip" ? "VIP Highroof" : profile.vehicleType ?? (profile.seatLayout === "18" ? "Highroof" : "Commuter"), `${profile.seatsTotal ?? profile.seatLayout} seats`].join(" · ");
   const place = profile.status === "boarding" ? "Boarding now" : profile.position ? `${ordinal(profile.position)} in line` : null;
 
   return (

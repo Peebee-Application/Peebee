@@ -790,14 +790,14 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     }, requestKey?: string) {
       return request<{ order: OrderRow }>("/v1/orders", { method: "POST", body: JSON.stringify(input), ...(requestKey ? { headers: { "Idempotency-Key": requestKey } } : {}) });
     },
-    async getActiveOrder() {
+    async getActiveOrder(scope?: "ride") {
       return request<{
         activeOrder: OrderRow | null;
         pendingFeeProposal: FeeProposal | null;
         rideStops?: RideStop[];
         fareOffer?: FareOffer | null;
         fareCounters?: FareCounter[];
-      }>("/v1/orders/active");
+      }>(scope === "ride" ? "/v1/orders/active?scope=ride" : "/v1/orders/active");
     },
     /** The app's boda quote through any stops, with the Name-your-fare band. */
     async getRideQuote(input: { pickupLat: number; pickupLng: number; destinationLat: number; destinationLng: number; stops?: Array<{ lat: number; lng: number }> }) {
@@ -1315,6 +1315,8 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         bundle?: { deliveryFee: number; orders: Array<{ id: string; restaurantName: string | null; itemsAndDelivery: number; deliveryFee: number }> };
         /** A relay that can be paid now, before any rider accepts it (admin setting). */
         payBeforeRider?: boolean;
+        /** Relay parcels require app payment regardless of first-rider assignment. */
+        parcelDigitalOnly?: boolean;
         /** A TaxiPress booking's order: its ticket, and whether cash is allowed (and why not). */
         taxipress?: { bookingId: string; cashAllowed: boolean; cashReason: string | null } | null;
       } & Partial<CheckoutBreakdown>>(`/v1/orders/${orderId}/checkout${code ? `?code=${encodeURIComponent(code)}` : ""}`);

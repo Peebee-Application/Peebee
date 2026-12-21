@@ -285,7 +285,7 @@ test("relay delivery: boda -> matatu -> boda with coded handoffs and split payou
     };
     const payWallet = (id: string, amount: number) => call("customer", `orders/${id}/fund`, { paymentMethod: "wallet", useWallet: true, acceptedAmount: amount });
     const claimable = (id: string) => client.execute({ sql: "UPDATE orders SET matching_mode = 'first_to_claim', updated_at = datetime('now', '-1 hour') WHERE id = ?", args: [id] });
-    const checkout = async (id: string) => (await (await call("customer", `orders/${id}/checkout`)).json()) as { wallet: number; payBeforeRider: boolean };
+    const checkout = async (id: string) => (await (await call("customer", `orders/${id}/checkout`)).json()) as { wallet: number; payBeforeRider: boolean; parcelDigitalOnly?: boolean };
 
     await t.test("relay paid before a rider: the rider is assigned straight into Shop and the legs share what was paid", async () => {
       const order = await relayParcel();
@@ -407,6 +407,14 @@ test("relay delivery: boda -> matatu -> boda with coded handoffs and split payou
         await claimable(order.id);
         assert.equal((await call("first", `orders/${order.id}/claim`, {})).status, 200);
         assert.deepEqual(await orderRow(order.id), ["Match", "first"], "waits for payment");
+        const matchedQuote = await checkout(order.id);
+        assert.equal(matchedQuote.payBeforeRider, false);
+        assert.equal(matchedQuote.parcelDigitalOnly, true, "parcel relay still requires a digital rail");
+        const cash = await call("customer", `orders/${order.id}/fund`, { paymentMethod: "cash" });
+        assert.equal(cash.status, 409);
+        assert.equal(((await cash.json()) as { error: string }).error, "relay_requires_prepay");
+        assert.deepEqual(await orderRow(order.id), ["Match", "first"], "declining cash must not advance the order");
+
         assert.equal((await payWallet(order.id, quote.wallet)).status, 200);
         assert.equal((await orderRow(order.id))[0], "Shop");
         await client.execute({ sql: "UPDATE orders SET stage = 'Settle' WHERE id = ?", args: [order.id] });

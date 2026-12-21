@@ -15,7 +15,7 @@ import { cancelBooking, expireOpenTickets, markNoShow } from "./cancellation.js"
 import { sendTicket } from "./ticket-share.js";
 import { openTicketColumnsReady } from "./open-tickets.js";
 import { getRideTrackingSettings } from "../settings/ride-tracking.js";
-import { isFreshLocation } from "@peebee/shared";
+import { isFreshLocation, taxipressFarePerSeat } from "@peebee/shared";
 import { confirmBoarding, settlementReport } from "./settlement.js";
 import { getTaxipressRoute, listActiveTaxipressRoutes, listTaxipressRoutes, taxipressReady } from "./service.js";
 import { SeatError, createSeatHold, releaseSeatHold, seatingReady, seatMap } from './seats.js';
@@ -232,7 +232,11 @@ taxipressRoutes.get("/taxipress/routes/:id/queue", async (c) => {
   const [raw, onRoad, route, settings] = await Promise.all([lineOf(id), onRoadOf(id), getTaxipressRoute(id), getTaxipressSettings()]);
   const line = await decorateLine(id, raw, settings);
   return c.json({
-    line, onRoad,
+    line: route ? line.map((entry) => ({
+      ...entry,
+      farePerSeat: taxipressFarePerSeat(route.farePerSeat, entry.serviceClass === "vip", settings.vipFareMarkupPercent),
+    })) : line,
+    onRoad,
     route: route ? { id: route.id, fromName: route.fromName, toName: route.toName, directionLabel: route.directionLabel, farePerSeat: route.farePerSeat } : null,
   });
 });
@@ -263,7 +267,11 @@ async function customerTaxiProfile(c: Context) {
   const [route, settings] = await Promise.all([getTaxipressRoute(routeId), getTaxipressSettings()]);
   const entry = (await decorateLine(routeId, await lineOf(routeId), settings)).find((e) => e.id === queueId);
   if (!route || !entry) return c.json({ error: "not_found", message: "That taxi has left the line." }, 404);
-  return c.json({ profile: await taxiProfile(entry, route, settings.showStops) });
+  const profile = await taxiProfile(entry, route, settings.showStops);
+  return c.json({ profile: {
+    ...profile, serviceClass: entry.serviceClass ?? "standard", seatsTotal: entry.seatsTotal,
+    farePerSeat: taxipressFarePerSeat(route.farePerSeat, entry.serviceClass === "vip", settings.vipFareMarkupPercent),
+  } });
 }
 taxipressRoutes.get("/taxipress/taxis/:queueId/profile", customerTaxiProfile);
 publicTaxipressRoutes.get("/taxipress-public/taxis/:queueId/profile", async c => {

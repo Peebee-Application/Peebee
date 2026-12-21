@@ -845,6 +845,7 @@ orderRoutes.get("/orders/recent-places", async (c) => {
 
 orderRoutes.get("/orders/active", async (c) => {
   const user = c.get("user");
+  const ridesOnly = c.req.query("scope") === "ride";
   const supportsFood = await hasColumn("orders", "restaurant_id") && await hasTable("restaurants");
   const supportsStore = await hasColumn("orders", "store_id") && await hasTable("stores");
   const activeOrderSort = await hasColumn("orders", "delivery_bundle_id")
@@ -861,6 +862,7 @@ orderRoutes.get("/orders/active", async (c) => {
           ${supportsFood ? "LEFT JOIN restaurants food ON food.id=o.restaurant_id" : ""}
           ${supportsStore ? "LEFT JOIN stores store ON store.id=o.store_id" : ""}
           WHERE o.customer_id = ? AND o.stage NOT IN ('Settle', 'Cancelled') AND o.environment = ?
+          ${ridesOnly ? "AND o.is_ride = 1" : ""}
           ORDER BY ${activeOrderSort} LIMIT 1`,
     args: [user.sub, await getPlatformEnvironment()],
   });
@@ -2190,6 +2192,14 @@ const fundSchema = z
  * already paid, and an untaken ride is refunded by the job-expiry sweep or when the customer cancels. A ride where the customer
  * picks the rider is paid after the pick, and cars and Taxipress seats keep their own booking flows.
  */
+// Parcel relays split payment across handoffs. Timing may change in Admin,
+// but direct cash never funds those escrow payouts.
+async function parcelRequiresDigitalPayment(order: Row): Promise<boolean> {
+  if (order.type !== "parcel" || !(await hasTable("order_relay_legs"))) return false;
+  const legs = await db.execute({ sql: "SELECT 1 FROM order_relay_legs WHERE order_id = ? LIMIT 1", args: [String(order.id)] });
+  return legs.rows.length > 0;
+}
+
 async function orderPaysBeforeRider(order: Row): Promise<boolean> {
   if (await relayPaysBeforeRider(order)) return true;
   if (!order.is_ride || order.rider_id || order.payment_rail !== "escrow" || !["Create", "Match"].includes(String(order.stage))) return false;
@@ -2235,6 +2245,7 @@ orderRoutes.get("/orders/:id/checkout", async (c) => {
     cash: baseAmount,
     ...(await checkoutBreakdown([order])),
     payBeforeRider,
+    ...(await parcelRequiresDigitalPayment(order) ? { parcelDigitalOnly: true } : {}),
     // TaxiPress: whether cash is allowed (switch and per-passenger limit) and the ticket to return to.
     taxipress: await taxipressPayRules(String(order.id), String(order.customer_id)),
   });
@@ -2284,6 +2295,9 @@ orderRoutes.post("/orders/:id/fund", async (c) => {
   // A guest token proves nothing about who owns the account behind it, so it can never spend a wallet.
   if (user.guestOrderId && (parsed.data.useWallet || parsed.data.paymentMethod === "wallet" || parsed.data.walletOwnerId)) {
     return c.json({ error: "guest_scope", message: "Pay with mobile money or card, or sign in to use your wallet." }, 403);
+  }
+  if (parsed.data.paymentMethod === "cash" && await parcelRequiresDigitalPayment(order)) {
+    return c.json({ error: "relay_requires_prepay", message: "Relay deliveries are paid in the app, not in cash." }, 409);
   }
   if (payFirst && parsed.data.paymentMethod === "cash") {
     return c.json(order.is_ride

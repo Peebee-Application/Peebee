@@ -127,10 +127,10 @@ function OrderPaymentPage({ id }: { id: string }) {
   useLivePolling(() => void load(), 4000, [load]);
   // TaxiPress: cash can be switched off, or the passenger may already hold the most cash bookings allowed.
   const cashBlocked = quote?.taxipress?.cashAllowed === false ? quote.taxipress.cashReason ?? "Cash isn't available for this ride." : null;
-  // A relay is paid in the app, never in cash.
+  const hideCash = !!(quote?.payBeforeRider || quote?.parcelDigitalOnly);
   useEffect(() => {
-    if ((quote?.payBeforeRider || cashBlocked) && method === "cash") setMethod("mobile_money");
-  }, [quote?.payBeforeRider, cashBlocked, method]);
+    if ((hideCash || cashBlocked) && method === "cash") setMethod("mobile_money");
+  }, [hideCash, cashBlocked, method]);
 
   useEffect(() => {
     let active = true;
@@ -174,9 +174,9 @@ function OrderPaymentPage({ id }: { id: string }) {
   const ready = !pending && (payFirst || (detail?.order.stage === "Match" && !!detail.order.rider_id
     && (combinedStops.length < 2 || combinedStops.every((stop) => stop.stage === "Match"))));
   const waitingForRider = !!detail && !payFirst && !detail.order.rider_id && ["Create", "Match"].includes(detail.order.stage);
-  const methods = CHECKOUT_METHODS.filter((m) => (m.id !== "cash" || !payFirst) && (m.id !== "card" || cardAvailable));
+  const methods = CHECKOUT_METHODS.filter((m) => (m.id !== "cash" || !hideCash) && (m.id !== "card" || cardAvailable));
   const insufficient = method === "wallet" && selectedWallet?.balance != null && amount != null && selectedWallet.balance < amount;
-  const disabled = busy || (carpoolHold != null && (carpoolHold.status !== "awaiting_payment" || Date.parse(carpoolHold.payBy) <= Date.now())) || !!cardStep || (method === "cash" && !!cashBlocked) || !online || !ready || amount == null ||
+  const disabled = busy || (carpoolHold != null && (carpoolHold.status !== "awaiting_payment" || Date.parse(carpoolHold.payBy) <= Date.now())) || !!cardStep || (method === "cash" && (hideCash || !!cashBlocked)) || !online || !ready || amount == null ||
     (method === "mobile_money" && !network) ||
     (method === "card" && cardDirect && !cardInput) ||
     (method === "wallet" && (!selectedWallet || selectedWallet.balance == null || insufficient));
