@@ -45,7 +45,7 @@ async function setup(opts: { migrate?: boolean } = {}) {
   const migrations = join(process.cwd(), "src/db/migrations");
   for (const file of readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort()) {
     // Clarion verification (0213) extends creator_kyc from 0136.
-    if (opts.migrate === false && /^(0135|0136|0176|0205|0206|0213)_/.test(file)) continue;
+    if (opts.migrate === false && /^(0135|0136|0176|0205|0206|0213|0225)_/.test(file)) continue;
     for (const sql of splitSqlStatements(readFileSync(join(migrations, file), "utf8"))) await client.execute(sql);
   }
   bindDatabase(client);
