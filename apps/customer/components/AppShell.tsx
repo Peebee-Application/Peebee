@@ -12,6 +12,7 @@ import { usePathname } from "next/navigation";
 import { useAuth } from "../lib/auth-context";
 import { AuthGate } from "./AuthGate";
 import { BottomNav } from "./BottomNav";
+import { isClarionWeb } from "./clarion-web/sections";
 import { CustomerChrome } from "./CustomerChrome";
 import { HeaderDrawerProvider } from "../lib/header-drawer";
 import { ChatDrawerShell } from "../lib/chat-drawer";
@@ -35,6 +36,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const orderGroup = orderNav?.path === pathname ? orderNav.group : null;
   useEffect(() => { noteModuleVisit(pathname, orderGroup); }, [pathname, orderGroup]);
   const navigationOverlayOpen = useSyncExternalStore(subscribeToNavigationOverlay, isNavigationOverlayOpen, () => false);
+  // The standalone web experience intentionally uses its own responsive navigation.
+  if (isClarionWeb(pathname)) return gated;
   const foodBusinessId=/^\/restaurants\/([^/]+)(?:\/items\/[^/]+)?$/.exec(pathname)?.[1];
   const isFoodDetail=/^\/restaurants\/[^/]+\/items\/[^/]+$/.test(pathname);
   // A shared channel, cause or post link: signed out, it is a clean public page with its own top bar.

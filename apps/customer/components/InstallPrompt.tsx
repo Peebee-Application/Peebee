@@ -1,6 +1,7 @@
 "use client";
 import { usePathname } from "next/navigation";
 
+import { isClarionWeb } from "./clarion-web/sections";
 import { Download, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -68,7 +69,7 @@ export function InstallPrompt() {
     localStorage.setItem(DISMISS_KEY, String(Date.now()));
   }
 
-  if (!visible || ["/login", "/forgot-password", "/activate", "/set-password", "/approval"].includes(pathname) || pathname.startsWith("/verify")) return null;
+  if (isClarionWeb(pathname) || !visible || ["/login", "/forgot-password", "/activate", "/set-password", "/approval"].includes(pathname) || pathname.startsWith("/verify")) return null;
 
   return (
     <div className="fixed inset-x-0 bottom-20 z-[60] mx-auto max-w-lg px-4">
