@@ -30,6 +30,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WebDetailStory } from "../../../components/clarion-web/WebDetailFrame";
 import { PublicFrame } from "../../../components/channels/PublicFrame";
 import { ClarionDesktopFooter, ClarionDesktopHeader } from "../../../components/clarion/ClarionDesktopChrome";
 import { ClarionCampaignDesktop, ClarionProjectDesktop } from "../../../components/clarion/ClarionDesktopViews";
@@ -62,14 +63,15 @@ function initialOf(name: string): string {
   return clean ? clean.slice(0, 1).toUpperCase() : "A";
 }
 
-export function CausePageClient({ slug, initialKind }: { slug: string; initialKind?: string }) {
+export function CausePageClient({ slug, initialKind, webPath }: { slug: string; initialKind?: string; webPath?: string }) {
   const { user } = useAuth();
   const router = useRouter();
   const isProject = initialKind === "project";
+  const publicPath = webPath ?? `/give/${encodeURIComponent(slug)}`;
   const signIn = useCallback(() => {
-    rememberReturnTo(`/give/${slug}`);
+    rememberReturnTo(publicPath);
     router.push("/login");
-  }, [router, slug]);
+  }, [router, publicPath]);
 
   const { config } = useChannelsConfig();
   const rules = config?.causes;
@@ -119,11 +121,13 @@ export function CausePageClient({ slug, initialKind }: { slug: string; initialKi
 
   const load = useCallback(async () => {
     try {
-      setCause((await api.publicCause(slug)).cause);
+      const next = (await api.publicCause(slug)).cause;
+      if (webPath && next.slug !== slug) throw new Error("This campaign is no longer available.");
+      setCause(next);
     } catch (err) {
       setError(errorMessage(err));
     }
-  }, [slug]);
+  }, [slug, webPath]);
 
   useEffect(() => {
     void load();
@@ -276,7 +280,7 @@ export function CausePageClient({ slug, initialKind }: { slug: string; initialKi
     }
   }
 
-  const shareUrl = typeof window !== "undefined" ? `${window.location.origin}/give/${slug}` : `/give/${slug}`;
+  const shareUrl = typeof window !== "undefined" ? `${window.location.origin}${publicPath}` : publicPath;
   const shareText = cause ? `${cause.title} — ${ugx(cause.raisedUgx)} raised of ${ugx(cause.goalUgx)}.` : "";
 
   async function recordShareSafe() {
@@ -336,6 +340,7 @@ export function CausePageClient({ slug, initialKind }: { slug: string; initialKi
     }
   }
 
+  if (error && !cause && webPath) return <section className="cw-empty"><h1>Campaign not available</h1><p>{error}</p></section>;
   if (error && !cause) {
     return (
       <PublicFrame returnTo={`/give/${slug}`}>
@@ -437,8 +442,25 @@ export function CausePageClient({ slug, initialKind }: { slug: string; initialKi
       })()
     : null;
 
+  const Wrap = webPath ? WebCauseWrap : PublicFrame;
   return (
-    <PublicFrame returnTo={`/give/${slug}`} wide>
+    <Wrap returnTo={publicPath} wide>
+      {webPath ? (
+        <WebDetailStory title={cause.title} label={isProject ? "Community project" : "Campaign"} image={cause.coverUrl ?? "/clarion/school-kits.webp"}
+          action={<>
+            <span className="cw-kicker">{statusLabel}</span><h2>{isProject ? "Support this project" : "Support this campaign"}</h2>
+            <p className="cw-total">{ugx(cause.raisedUgx)}</p><p>of {ugx(cause.goalUgx)} goal · {cause.donorCount} supporters</p>
+            {cause.goalUgx > 0 && <progress aria-label="Funding progress" value={Math.max(0, Math.min(100, cause.raisedUgx / cause.goalUgx * 100))} max={100} />}
+            {accepting ? <button className="cw-button" type="button" onClick={() => needsSignIn ? signIn() : setGiveOpen(true)}>{needsSignIn ? "Sign in to give" : isProject ? "Fund project" : "Give to this campaign"}</button> : <p>Not accepting contributions.</p>}
+            <button className="cw-secondary" type="button" onClick={() => setShareOpen(true)}>Share this page</button>
+            {receipt && <p role="status">Contribution {receipt.status}. Receipt: {receipt.code}</p>}
+          </>}>
+          <section><h2>{isProject ? "About the project" : "The campaign story"}</h2><p className="cw-storycopy">{cause.story}</p></section>
+          <section><h2>Organizer and beneficiary</h2><p>{organizerName}{organizerVerified ? " · Verified" : ""}</p>{cause.beneficiary && <p>Beneficiary: {cause.beneficiary}</p>}</section>
+          {isProject && projectModel && <section><h2>Funding stages</h2><ol className="cw-stages">{projectModel.stages.map(stage => <li key={stage.n}><strong>{stage.name}</strong><span>{stage.note}</span></li>)}</ol></section>}
+          <section><h2>Updates and discussion</h2><div className="cw-actions"><button className="cw-secondary" type="button" onClick={updatesSheet.show}>Updates ({totalUpdates})</button><button className="cw-secondary" type="button" onClick={() => setCommentsOpen(true)}>Comments</button><button className="cw-secondary" type="button" onClick={() => { setReportSent(false); setReportError(null); setReportOpen(true); }}>Report a concern</button></div></section>
+        </WebDetailStory>
+      ) : <>
       <div className="clr-desktop-stage hidden md:block">
         <ClarionDesktopHeader returnTo={`/give/${slug}${isProject ? "?kind=project" : ""}`} />
         {isProject && projectModel ? (
@@ -971,6 +993,12 @@ export function CausePageClient({ slug, initialKind }: { slug: string; initialKi
       </div>
       )}
 
+      </>}
+      {webPath && <>
+        <ClarionUpdatesSheet open={updatesSheet.open} onClose={updatesSheet.hide} title={cause.title} source={{ mode: "live", entityType: "cause", id: cause.id }} />
+        <ClarionCommentsDrawer open={commentsOpen} onClose={() => setCommentsOpen(false)} title={cause.title} kind="campaign" state={engagement} onAction={accepting ? () => (needsSignIn ? signIn() : setGiveOpen(true)) : undefined} onSignIn={signIn} />
+      </>}
+
       {/* Share Bottom Sheet */}
       {shareOpen && (
         <div className="cp-sheet-backdrop" onClick={() => setShareOpen(false)}>
@@ -1354,6 +1382,8 @@ export function CausePageClient({ slug, initialKind }: { slug: string; initialKi
           </form>
         </div>
       )}
-    </PublicFrame>
+    </Wrap>
   );
 }
+
+function WebCauseWrap({ children }: { children: React.ReactNode; returnTo: string; wide?: boolean }) { return <>{children}</>; }

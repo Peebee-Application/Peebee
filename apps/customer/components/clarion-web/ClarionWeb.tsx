@@ -14,36 +14,36 @@ type Card = { id: string; title: string; description: string; label: string; ima
 type Catalogue = { status: "loading" | "error" } | { status: "ready"; records: CauseView[] };
 const icons = { projects: FolderHeart, campaigns: Megaphone, celebrations: Cake, petitions: ScrollText, groups: UsersRound, circles: PiggyBank };
 const web = (section: WebSection | "home", practice: boolean) => "/clarion-web" + (section === "home" ? "" : "/" + section) + (practice ? "?practice=ui" : "");
-const demo = (id: string) => "/clarion-demo/index.html#" + id;
+const samplePath = (section: WebSection, id: string) => "/clarion-web/" + section + "/" + encodeURIComponent(id) + "?practice=ui";
 const ugx = (n: number) => "UGX " + n.toLocaleString("en-UG");
 const subscribe = () => () => {};
 const lookup = (s: WebSection) => sections.find(item => item.id === s)!;
 
-const book: Card = { id: "books", title: "Thirty books for our school", label: "Books wanted", image: "/clarion/practice-books-cover.webp", description: "Offer a primary-school storybook. The coordinator confirms the handover.", href: demo("project"), area: "Entebbe", detail: "30 books · no money" };
+const book: Card = { id: "books", title: "Thirty books for our school", label: "Books wanted", image: "/clarion/practice-books-cover.webp", description: "Offer a primary-school storybook. The coordinator confirms the handover.", href: samplePath("projects", "books"), area: "Entebbe", detail: "30 books · no money" };
 const occasions: Card[] = [
-  { id: "birthday", title: "Amina’s birthday", label: "Fictional birthday", image: "/demo-food/chocolate-celebration-cake.webp", description: "Send a wish or try an RSVP. Giving is never required to attend.", href: demo("birthday") },
-  { id: "wedding", title: "Maya and Daniel’s wedding", label: "Fictional wedding", image: "/clarion/update-garden.webp", description: "Try an RSVP or a simulated pledge and see what remains outstanding.", href: demo("wedding") },
+  { id: "birthday", title: "Amina’s birthday", label: "Fictional birthday", image: "/demo-food/chocolate-celebration-cake.webp", description: "Send a wish or try an RSVP. Giving is never required to attend.", href: samplePath("celebrations", "birthday") },
+  { id: "wedding", title: "Maya and Daniel’s wedding", label: "Fictional wedding", image: "/clarion/update-garden.webp", description: "Try an RSVP or a simulated pledge and see what remains outstanding.", href: samplePath("celebrations", "wedding") },
 ];
-const circle: Card = { id: "circle", title: "Katabi Neighbours Circle", label: "Invite-only example", image: "/clarion/circle-katabi.webp", description: "Try a mock approval request. Private records and balances are not shown.", href: demo("circle") };
+const circle: Card = { id: "circle", title: "Katabi Neighbours Circle", label: "Invite-only example", image: "/clarion/circle-katabi.webp", description: "Try a mock approval request. Private records and balances are not shown.", href: samplePath("circles", "circle") };
 function practiceCards(section: WebSection): Card[] {
   if (section === "celebrations") return occasions;
   if (section === "circles") return [circle];
   const cards = DEMO_LISTINGS.filter(r => r.section === section).map(r => ({
     id: r.id, title: r.title, description: r.summary, label: r.tag, image: r.image, area: r.area,
-    href: "/clarion/" + r.section + "?practice=ui&open=" + encodeURIComponent(r.id),
+    href: samplePath(r.section, r.id),
     detail: r.raised != null && r.goal ? ugx(r.raised) + " raised" : r.target ? r.supporters + " signatures" : r.supporters + " participants",
     percent: r.raised != null && r.goal ? r.raised / r.goal * 100 : r.target ? r.supporters / r.target * 100 : undefined,
   }));
   return section === "projects" ? [book, ...cards] : cards;
 }
-function liveCard(c: CauseView): Card {
+function liveCard(c: CauseView, section: "campaigns" | "projects"): Card {
   return { id: c.id, title: c.title, description: c.beneficiary ? "Beneficiary: " + c.beneficiary : "View the story, progress and organizer’s latest updates.", label: "Public fundraiser", image: c.coverUrl ?? "/clarion/school-kits.webp",
-    href: "/give/" + encodeURIComponent(c.slug), detail: ugx(c.raisedUgx) + " raised", percent: c.goalUgx > 0 ? c.raisedUgx / c.goalUgx * 100 : undefined };
+    href: "/clarion-web/" + section + "/" + encodeURIComponent(c.slug), detail: ugx(c.raisedUgx) + " raised", percent: c.goalUgx > 0 ? c.raisedUgx / c.goalUgx * 100 : undefined };
 }
 
 function CardView({ item }: { item: Card }) {
   const [share, setShare] = useState<"idle" | "copied" | "failed">("idle");
-  const shareable = item.href.startsWith("/give/");
+  const shareable = !item.href.includes("?practice=");
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(new URL(item.href, window.location.origin).href);
@@ -100,7 +100,7 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
     }, () => { if (active) setCatalogue({ status: "error" }); });
     return () => { active = false; };
   }, [practice, attempt]);
-  const live = catalogue.status === "ready" ? catalogue.records.map(liveCard) : [];
+  const live = catalogue.status === "ready" ? catalogue.records.map(c => liveCard(c, section === "projects" ? "projects" : "campaigns")) : [];
   const cards = section === "home" ? [] : inPractice ? practiceCards(section) : section === "projects" || section === "campaigns" ? live : [];
   const areas = [...new Set(cards.flatMap(item => item.area ? [item.area] : []))].sort();
   const sampleAreas = [...new Set(DEMO_LISTINGS.map(item => item.area))].sort();
@@ -108,7 +108,7 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
   const liveSection = section === "projects" || section === "campaigns";
   const f = featured[hero];
   const start = inPractice || (practice === false && config?.enabled && config.causes?.enabled);
-  const newCampaign = "/clarion/campaigns/new" + (inPractice ? "?practice=ui" : "");
+  const newCampaign = "/clarion-web/campaigns/new" + (inPractice ? "?practice=ui" : "");
   const activeSection = section === "home" ? null : lookup(section);
   const nav = [{ id:"home", title:"Discover", icon:Compass }, ...sections.map(x => ({ ...x, icon: icons[x.id] }))] as const;
   const modeLink = inPractice ? web(section, false) : web(section, true);
@@ -152,7 +152,7 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
         </> : <>
           <p className="cw-intro">{activeSection?.description}</p>
           {liveSection && !inPractice && <p className="cw-helper">Projects and campaigns currently share the published fundraiser catalogue. Verified location filters aren’t available yet.</p>}
-          {section === "campaigns" && <div className="cw-workspace">{start && <Link className="cw-button" href={newCampaign}><Plus size={18} aria-hidden /> Start a campaign</Link>}<Link href={"/clarion/campaigns/mine" + (inPractice ? "?practice=ui" : "")}>My campaigns</Link></div>}
+          {section === "campaigns" && <div className="cw-workspace">{start && <Link className="cw-button" href={newCampaign}><Plus size={18} aria-hidden /> Start a campaign</Link>}<Link href={"/clarion-web/campaigns/mine" + (inPractice ? "?practice=ui" : "")}>My campaigns</Link></div>}
           {(liveSection || inPractice) && <div className="cw-filters" role="search" aria-label={"Search " + currentTitle.toLowerCase()}>
             <label className="cw-search"><Search size={20} aria-hidden /><span className="sr-only">Search {currentTitle.toLowerCase()}</span><input type="search" placeholder={"Search " + currentTitle.toLowerCase()} maxLength={80} value={query} onChange={e => setQuery(e.target.value)} /></label>
             {areas.length > 1 && <label className="cw-select"><span className="sr-only">Area</span><select value={area} onChange={e => setArea(e.target.value)}><option value="">All sample areas</option>{areas.map(area => <option key={area}>{area}</option>)}</select></label>}
