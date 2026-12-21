@@ -133,8 +133,10 @@ try {
   });
   assert.ok(tabClear, "Search button overlaps the Circles tab");
 
-  // Practice copy must read like production.
-  for (const route of ["/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles"]) {
+  // Listing pages retain native copy; the sample-only celebration entry is clearly marked on Home.
+  await open("/clarion");
+  await page.getByRole("link", { name: /Amina’s garden birthday.*Practice/ }).waitFor();
+  for (const route of [ "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles"]) {
     await open(route);
     const text = await page.locator(".customer-content-pane").innerText();
     assert.doesNotMatch(text, /practice|sample|fictional|demo\b/i, `Practice wording on ${route}`);
