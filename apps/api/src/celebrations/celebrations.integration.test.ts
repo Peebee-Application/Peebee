@@ -122,6 +122,12 @@ test("older web guest verifies number, separate staff scan once, host reissue an
   await denied("", "guest", { proof, phone: "+256770000000" });
   await ok("", "rsvp", { ...auth, answer: "yes" });
   const pass = async () => String((await ok("", "guest", auth)).pass);
+  const beforeMove = await pass();
+  await ok(owner, "party", { venue: "Lake", time: "2099-12-31T13:00" });
+  assert.equal(
+    (await ok(staff, "scan", { pass: beforeMove })).result,
+    "Invalid/cancelled",
+  );
   const old = await pass();
   const roster = await ok(staff, "roster");
   assert.ok(!/giving|gift|phone|Garden/.test(JSON.stringify(roster)));
@@ -136,7 +142,13 @@ test("older web guest verifies number, separate staff scan once, host reissue an
     guest: (await ok(owner, "view")).party.guests[1].id,
   });
   assert.equal((await ok(staff, "roster")).guests.length, 2);
+  await denied(staff, "manual", { guest, version: roster.guests[0].version });
   await ok(owner, "manage", { guest, operation: "reissue" });
+  assert.equal(
+    (await ok(owner, "manual", { guest, version: roster.guests[0].version }))
+      .result,
+    "Invalid/cancelled",
+  );
   assert.equal(
     (await ok(staff, "scan", { pass: old })).result,
     "Invalid/cancelled",
@@ -164,6 +176,10 @@ test("older web guest verifies number, separate staff scan once, host reissue an
   await ok(friend, "wish", { text: "Best wishes!" });
   await ok(owner, "cancel");
   await denied(staff, "roster");
+  assert.equal(
+    (await ok(staff, "scan", { pass: current })).result,
+    "Invalid/cancelled",
+  );
   assert.equal((await ok(friend, "view")).wishes.length, 1);
   assert.equal((await read(id)).card.party?.cancelled, true);
 });
@@ -434,4 +450,32 @@ test("production remains closed even with pilot switches enabled", async () => {
       .enabled,
     false,
   );
+});
+
+test("known minors cannot be nominated or publish, even via the adult template", async () => {
+  const { owner, verify, client, ok, denied } = await fixture();
+  await verify();
+  await client.execute(
+    "UPDATE creator_kyc SET date_of_birth=date('now','-10 years')",
+  );
+  await ok(owner, "claim");
+  await denied(owner, "publish");
+  await denied(owner, "create", { id: undefined, day, message });
+});
+test("one optional reminder and an unpaid commitment cannot enable attendance", async () => {
+  const { ok, owner, friend, expected, id, client, denied } = await couple();
+  await ok(friend, "pledge", { expected, amount: 100000, remind: true });
+  await change(id, async (c) => {
+    c.proposal!.end = Date.now() + 3600000;
+  });
+  const { sweepCelebrations } = await import("./gifts.js");
+  await sweepCelebrations();
+  await sweepCelebrations();
+  const messages = await client.execute(
+    "SELECT COUNT(*) n FROM celebration_outbox WHERE recipient='friend' AND message LIKE '%optional wedding%'",
+  );
+  assert.equal(messages.rows[0].n, 1);
+  await denied(friend, "roster");
+  const roster = await ok(owner, "roster");
+  assert.equal(roster.guests[0].rsvp, "waiting");
 });

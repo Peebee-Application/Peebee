@@ -190,6 +190,10 @@ export async function party(
 ) {
   check(c.published && c.claimed && !c.archived);
   const host = isHost(c, user);
+  if (b.action === "scan" && c.party?.cancelled) {
+    check(host || c.staff.includes(user));
+    return { result: "Invalid/cancelled" };
+  }
   if (b.action === "party") {
     check(host && !c.party?.cancelled);
     c.party = {

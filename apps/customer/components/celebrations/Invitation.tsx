@@ -139,7 +139,14 @@ function Party({ id }: { id: string }) {
         <>
           <article>
             <h2>{visit.name}</h2>
-            <p>{visit.time.replace("T", " · ")} Kampala</p>
+            <p>
+              {new Date(visit.time + ":00+03:00").toLocaleString("en-GB", {
+                dateStyle: "long",
+                timeStyle: "short",
+                timeZone: "Africa/Kampala",
+              })}{" "}
+              Kampala
+            </p>
             <strong>{visit.venue}</strong>
           </article>
           {visit.checked ? (

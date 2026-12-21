@@ -28,6 +28,8 @@ type Wish = {
   mine: boolean;
 };
 type Giving = {
+  minimum: number;
+  maximum: number;
   choices?: { id: string; label: string }[];
   proposal?: { id: string; label: string; approved: boolean };
   pledge?: {
@@ -595,7 +597,8 @@ function Safety({ item, run }: { item: string; run: Run }) {
 }
 function Gifts({ view: v, run }: { view: View; run: Run }) {
   const g = v.giving;
-  const [request] = useState(() => crypto.randomUUID());
+  const [request, renew] = useState(() => crypto.randomUUID());
+  const [uncertain, hold] = useState(false);
   const end = new Date(g.end - 1000).toLocaleString("en-GB", {
     timeZone: "Africa/Kampala",
     dateStyle: "long",
@@ -680,11 +683,17 @@ function Gifts({ view: v, run }: { view: View; run: Run }) {
                 : ""}
             </p>
           )}
-          {g.status === "pending" ? (
-            <Form label="Check gift status" save={() => run("view")}>
+          {uncertain || g.status === "pending" ? (
+            <Form
+              label="Check gift status"
+              save={async () => {
+                await run("view");
+                hold(false);
+              }}
+            >
               <strong role="status">Pending · Please don’t pay again.</strong>
             </Form>
-          ) : g.status ? (
+          ) : g.status && g.status !== "failed" ? (
             <p>Gift {g.status}</p>
           ) : (
             !v.mine &&
@@ -693,17 +702,28 @@ function Gifts({ view: v, run }: { view: View; run: Run }) {
             !g.ended && (
               <Form
                 label={"Simulate gift to " + g.recipient}
-                save={(f) =>
-                  run("give", {
-                    request,
-                    expected: g.expected,
-                    amount: Number(f.get("amount")),
-                  })
-                }
+                save={async (f) => {
+                  try {
+                    await run("give", {
+                      request,
+                      expected: g.expected,
+                      amount: Number(f.get("amount")),
+                    });
+                    renew(crypto.randomUUID());
+                  } catch {
+                    hold(true);
+                  }
+                }}
               >
                 <label>
                   UGX
-                  <input required type="number" name="amount" min={1} />
+                  <input
+                    required
+                    type="number"
+                    name="amount"
+                    min={g.minimum}
+                    max={g.maximum}
+                  />
                 </label>
               </Form>
             )
@@ -878,7 +898,6 @@ function Wedding({ view: v, run }: { view: View; run: Run }) {
           save={async () => {
             await run("view");
             hold(false);
-            renew(crypto.randomUUID());
           }}
         >
           <strong role="status">Pending · Please don’t pay again.</strong>
@@ -896,15 +915,17 @@ function Wedding({ view: v, run }: { view: View; run: Run }) {
                     : "Give now · Sandbox"
                 }
                 save={async (f) => {
-                  hold(true);
-                  await run("give", {
-                    amount: Number(f.get("amount")),
-                    request,
-                    expected: g.expected,
-                    pledge: p?.balance ? p.id : undefined,
-                  });
-                  hold(false);
-                  renew(crypto.randomUUID());
+                  try {
+                    await run("give", {
+                      amount: Number(f.get("amount")),
+                      request,
+                      expected: g.expected,
+                      pledge: p?.balance ? p.id : undefined,
+                    });
+                    renew(crypto.randomUUID());
+                  } catch {
+                    hold(true);
+                  }
                 }}
               >
                 <label>
@@ -912,8 +933,8 @@ function Wedding({ view: v, run }: { view: View; run: Run }) {
                   <input
                     type="number"
                     name="amount"
-                    min={1}
-                    max={p?.balance || undefined}
+                    min={g.minimum}
+                    max={Math.min(p?.balance || g.maximum, g.maximum)}
                     required
                   />
                 </label>

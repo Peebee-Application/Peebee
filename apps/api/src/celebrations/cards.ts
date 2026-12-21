@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { db, executeBatch, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
+import { ageOn } from "../channels/kyc.js";
 import { dateString } from "../lib/validation.js";
 import { check, notify, hosts, isHost, type Card } from "./model.js";
 
@@ -65,9 +66,24 @@ function store(c: Card, jpeg: string, writes: DbStatement[]) {
   });
   return id;
 }
+async function adultHost(id: string) {
+  const row = (
+    await db.execute({
+      sql: "SELECT date_of_birth FROM creator_kyc WHERE user_id=?",
+      args: [id],
+    })
+  ).rows[0];
+  if (row?.date_of_birth)
+    check(
+      (ageOn(String(row.date_of_birth)) ?? 0) >= 18,
+      "Guardian verification is unavailable.",
+    );
+}
 export async function start(user: string, input: z.infer<typeof create>) {
   check(user);
   const owner = input.nominee ?? user;
+  await adultHost(owner);
+  if (input.partner) await adultHost(input.partner);
   const wedding = input.template === "wedding";
   check(wedding ? !input.nominee && !(input.partner === user) : !input.partner);
   const c: Card = {
@@ -160,6 +176,7 @@ export async function edit(
   check(c.claimed);
   if (b.action === "publish") {
     check(mine);
+    for (const id of hosts(c)) await adultHost(id);
     c.published = true;
     return;
   }
@@ -235,9 +252,7 @@ export async function edit(
     return;
   }
   if (b.action === "block") {
-    check(
-      (user !== author && !isHost(c, author)) || (!mine && user !== author),
-    );
+    check(user !== author && !(mine && isHost(c, author)));
     if (mine) {
       c.blocked.push(author);
       c.readers = c.readers.filter((id) => id !== author);

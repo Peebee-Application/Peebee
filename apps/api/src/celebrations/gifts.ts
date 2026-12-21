@@ -133,6 +133,8 @@ export async function summary(c: Card, user: string, cfg: ChannelsConfig) {
       (n, g) => n + (g.status === "confirmed" ? g.amount : 0),
       0,
     ),
+    minimum: cfg.causes.minDonationUgx,
+    maximum: cfg.causes.maxDonationUgx,
     status: last?.status,
     ...(c.template === "wedding"
       ? weddingView(c, user, mine ? await choices(c, cfg) : [])
@@ -248,6 +250,7 @@ export async function reconcile(id: string) {
   check(await pilot());
   await change(id, async (c, writes) => {
     for (const g of c.gifts) {
+      if (c.destination === "personal" && g.status === "confirmed") continue;
       if (g.status === "refunded" || g.status === "failed") continue;
       const result = mockCheckStatus(g.id, new Date(g.started).toISOString());
       if (c.destination !== "personal") {
