@@ -1,17 +1,18 @@
 "use client";
 
 import type { CauseView } from "@peebee/shared";
-import { ArrowRight, Cake, CalendarClock, ChevronLeft, ChevronRight, Compass, FolderHeart, HandHeart, Heart, LockKeyhole, MapPin, Megaphone, PiggyBank, Plus, ScrollText, Search, Share2, ShieldCheck, UsersRound } from "lucide-react";
+import { ArrowRight, Cake, CalendarClock, ChevronLeft, ChevronRight, Compass, FolderHeart, HandHeart, Heart, LockKeyhole, MapPin, Megaphone, Pause, PiggyBank, Play, Plus, ScrollText, Search, Share2, ShieldCheck, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../../lib/api";
 import { useChannelsConfig } from "../../lib/channels";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
+import { CampaignCard, GroupCard, PetitionCard, ProjectCard, type ClarionCardData } from "../clarion/ClarionCards";
 import { DEMO_LISTINGS } from "../clarion/clarion-practice-data";
 import { sections, type WebSection } from "./sections";
 
 type CardKind = WebSection | "birthday" | "wedding";
-type Card = { kind: CardKind; stage?: string; step?: readonly [number, number]; days?: number; people?: readonly string[]; id: string; title: string; description: string; label: string; image: string; href: string; detail?: string; area?: string; percent?: number };
+type Card = { app?: ClarionCardData; kind: CardKind; stage?: string; step?: readonly [number, number]; days?: number; people?: readonly string[]; id: string; title: string; description: string; label: string; image: string; href: string; detail?: string; area?: string; percent?: number };
 type Catalogue = { status: "loading" | "error" } | { status: "ready"; records: CauseView[] };
 const icons = { projects: FolderHeart, campaigns: Megaphone, celebrations: Cake, petitions: ScrollText, groups: UsersRound, circles: PiggyBank };
 const web = (section: WebSection | "home", practice: boolean) => "/clarion-web" + (section === "home" ? "" : "/" + section) + (practice ? "?practice=ui" : "");
@@ -30,7 +31,7 @@ function practiceCards(section: WebSection): Card[] {
   if (section === "celebrations") return occasions;
   if (section === "circles") return [circle];
   const cards = DEMO_LISTINGS.filter(r => r.section === section).map(r => ({
-    id: r.id, kind: r.section, stage: r.stage, step: r.step, days: r.daysLeft, people: r.people, title: r.title, description: r.summary, label: r.tag, image: r.image, area: r.area,
+    app: r, id: r.id, kind: r.section, stage: r.stage, step: r.step, days: r.daysLeft, people: r.people, title: r.title, description: r.summary, label: r.tag, image: r.image, area: r.area,
     href: samplePath(r.section, r.id),
     detail: r.raised != null && r.goal ? ugx(r.raised) + " raised" : r.target ? r.supporters + " signatures" : r.supporters + " participants",
     percent: r.raised != null && r.goal ? r.raised / r.goal * 100 : r.target ? r.supporters / r.target * 100 : undefined,
@@ -38,7 +39,7 @@ function practiceCards(section: WebSection): Card[] {
   return section === "projects" ? [book, ...cards] : cards;
 }
 function liveCard(c: CauseView, section: "campaigns" | "projects"): Card {
-  return { id: c.id, kind: section, stage: section === "projects" ? "Fundraising" : undefined, days: c.daysLeft, title: c.title, description: c.beneficiary ? "Beneficiary: " + c.beneficiary : "View the story, progress and organizer’s latest updates.", label: "Public fundraiser", image: c.coverUrl ?? "/clarion/school-kits.webp",
+  return { app: { id: c.id, title: c.title, image: c.coverUrl ?? "/clarion/school-kits.webp", organizer: c.channel?.displayName ?? c.beneficiary ?? undefined, raised: c.raisedUgx, goal: c.goalUgx, supporters: c.donorCount, daysLeft: c.daysLeft, stage: section === "projects" ? "Fundraising" : undefined }, id: c.id, kind: section, stage: section === "projects" ? "Fundraising" : undefined, days: c.daysLeft, title: c.title, description: c.beneficiary ? "Beneficiary: " + c.beneficiary : "View the story, progress and organizer’s latest updates.", label: "Public fundraiser", image: c.coverUrl ?? "/clarion/school-kits.webp",
     href: "/clarion-web/" + section + "/" + encodeURIComponent(c.slug), detail: ugx(c.raisedUgx) + " raised", percent: c.goalUgx > 0 ? c.raisedUgx / c.goalUgx * 100 : undefined };
 }
 
@@ -102,12 +103,86 @@ function Rail({ id, title, items, href, note }: { id: string; title: string; ite
     <ul ref={list} className="cw-rail" aria-label={title}>{items.map(item => <li key={item.id}><CardView item={item} /></li>)}</ul>
   </section>;
 }
+function SharedDiscoveryCard({ item }: { item: Card }) {
+  if (item.kind === "projects") {
+    const data = item.app ?? { id: item.id, title: item.title, image: item.image, tag: item.label, area: item.area, stage: item.stage, supporters: 0 };
+    return <ProjectCard item={data} href={item.href} />;
+  }
+  if (item.kind === "campaigns" && item.app) return <CampaignCard item={item.app} href={item.href} />;
+  if (item.kind === "petitions" && item.app) return <PetitionCard item={item.app} href={item.href} />;
+  if (item.kind === "groups" && item.app) return <GroupCard item={item.app} href={item.href} />;
+  return <CardView item={item} />;
+}
+
 const featured = [
-  { id: "projects", title: "Start something good.", description: "Find a project, give your time or offer what’s needed. See what your community gets done together.", image: "/clarion/practice-books-cover.webp", action: "Explore projects" },
-  { id: "campaigns", title: "Rally for a cause.", description: "Bring people together, volunteer for a campaign or help fund a clear goal.", image: "/clarion/practice-cleanup-cover.webp", action: "Explore campaigns" },
-  { id: "celebrations", title: "Make someone’s day.", description: "Explore fictional birthdays and weddings without making anyone’s private event public.", image: "/demo-food/chocolate-celebration-cake.webp", action: "View celebrations" },
-  { id: "petitions", title: "Give an idea a voice.", description: "Explore how people can come together behind a shared request.", image: "/clarion/zebra-crossing.webp", action: "View petitions" },
+  { id: "campaigns", title: "Good causes bring us together.", description: "Start a campaign, rally your community and give people a clear way to help.", image: "/clarion/practice-cleanup-cover.webp", action: "Explore campaigns", caption: "Rally people around a cause" },
+  { id: "projects", title: "Make good things happen.", description: "Give your time, offer supplies or help a community project reach its next milestone.", image: "/clarion/school-kits.webp", action: "Explore projects", caption: "Help a project move forward" },
+  { id: "celebrations", title: "Make someone’s day.", description: "Celebrate a birthday, bring wedding guests together or send a wish that means something.", image: "/clarion/practice-wedding-cover.webp", action: "View celebrations", caption: "Celebrate life together" },
+  { id: "petitions", title: "Give an idea a voice.", description: "Get behind a local change and follow what happens after the signatures.", image: "/clarion/zebra-crossing.webp", action: "View petitions", caption: "Stand up for change" },
+  { id: "groups", title: "Find your people.", description: "Meet others working on the things you care about and pitch in together.", image: "/clarion/garden.webp", action: "Explore groups", caption: "Connect with a community" },
+  { id: "circles", title: "Support each other.", description: "Explore how private, member-run Circles help people plan and save together.", image: "/clarion/circle-katabi.webp", action: "Explore Circles", caption: "Discover member-run Circles" },
 ] as const;
+
+function DesktopDiscover({ practice, catalogue, create, retry }: { practice: boolean; catalogue: Catalogue; create: string; retry: () => void }) {
+  const [hero, setHero] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [hovering, setHovering] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [category, setCategory] = useState<WebSection>("projects");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }, []);
+  useEffect(() => {
+    if (!playing || hovering || focused) return;
+    const tick = window.setInterval(() => { if (!document.hidden) setHero(index => (index + 1) % featured.length); }, 6500);
+    return () => window.clearInterval(tick);
+  }, [playing, hovering, focused]);
+  const f = featured[hero], HeroIcon = icons[f.id];
+  const section = lookup(category);
+  const fromCatalogue = category === "campaigns" || category === "projects";
+  const examples = practice || !fromCatalogue;
+  const cards = examples ? practiceCards(category) : catalogue.status === "ready" ? catalogue.records.map(c => liveCard(c, category)) : [];
+  const found = cards.filter(card => [card.title, card.label, card.area, card.description].join(" ").toLowerCase().includes(query.trim().toLowerCase())).slice(0, 3);
+  const destination = category === "celebrations" ? web(category, practice) : web(category, examples);
+  return <>
+    <section className="cw-hero cw-feature-stage" aria-label="Explore Clarion features"
+      onPointerEnter={() => setHovering(true)} onPointerLeave={() => setHovering(false)}
+      onFocusCapture={() => setFocused(true)} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
+      <div key={f.id} className="cw-feature-copy cw-feature-reveal">
+        <span className="cw-feature-kicker"><HeroIcon size={17} aria-hidden /> {lookup(f.id).title}</span>
+        <h2>{f.title}</h2><p>{f.description}</p>
+        <div className="cw-feature-actions"><Link className="cw-button" href={web(f.id, practice || f.id === "circles" || f.id === "groups" || f.id === "petitions")}>{f.action}<ArrowRight size={18} aria-hidden /></Link><Link className="cw-secondary" href={create}>Create</Link></div>
+      </div>
+      <div key={f.id + "-art"} className="cw-feature-art cw-feature-reveal" aria-hidden="true">
+        <img src={f.image} alt="" fetchPriority={hero === 0 ? "high" : "auto"} />
+        <div className="cw-feature-overlay"><span><HeroIcon size={36} /></span><strong>{lookup(f.id).title}</strong><small>{f.caption}</small></div>
+      </div>
+      <div className="cw-feature-controls" aria-label="Feature preview controls">
+        <button type="button" className="cw-feature-toggle" aria-label={playing ? "Pause feature preview" : "Play feature preview"} onClick={() => setPlaying(v => !v)}>{playing ? <Pause size={17} aria-hidden /> : <Play size={17} aria-hidden />}</button>
+        {featured.map((slide, index) => <button type="button" key={slide.id} aria-label={"Show " + lookup(slide.id).title} aria-pressed={hero === index} onClick={() => { setHero(index); setPlaying(false); }}>{lookup(slide.id).title}</button>)}
+      </div>
+    </section>
+    <section className="cw-discovery" aria-label="Browse Clarion">
+      <div className="cw-discovery-filter">
+        <div className="filter-bar cw-discovery-tabs" aria-label="Filter Clarion" role="group">{featured.map(({ id }) => <button key={id} type="button" aria-pressed={category === id} onClick={() => { setCategory(id); setQuery(""); }}>{lookup(id).title}</button>)}</div>
+        <label className="cw-discovery-search"><span className="sr-only">Search {section.title.toLowerCase()}</span><input type="search" placeholder={"Search " + section.title.toLowerCase()} maxLength={80} value={query} onChange={e => setQuery(e.currentTarget.value)} /><Search size={19} aria-hidden /></label>
+      </div>
+      <div className="cw-discovery-layout">
+        <div className="cw-discovery-intro">
+          <span>DISCOVER CLARION</span><h2>{section.title}</h2><p>{section.description}</p>
+          {examples && <p className="cw-example-note">Fictional examples</p>}
+          {!examples && <p className="cw-example-note">Published fundraisers</p>}
+          <Link className="cw-discovery-all" aria-label={"View all " + section.title.toLowerCase()} href={destination}>View all <ArrowRight size={17} aria-hidden /></Link>
+        </div>
+        {!examples && catalogue.status === "loading" ? <p role="status" className="cw-discovery-empty">Loading {section.title.toLowerCase()}…</p> :
+          !examples && catalogue.status === "error" ? <p className="cw-discovery-empty">Couldn’t load results. <button type="button" onClick={retry}>Try again</button></p> :
+          found.length ? <ul className="cw-discovery-cards" aria-label={section.title}>{found.map(item => <li key={item.id}><SharedDiscoveryCard item={item} /></li>)}</ul> :
+          <p className="cw-discovery-empty">{query ? "No matches. Try a different search." : "There’s nothing to show here yet."}</p>}
+      </div>
+    </section>
+  </>;
+}
 
 export function ClarionWeb({ section }: { section: "home" | WebSection }) {
   const practice = useSyncExternalStore(subscribe, isCustomerUiPractice, () => null);
@@ -117,9 +192,7 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
   const [attempt, retry] = useState(0);
   const [query, setQuery] = useState("");
   const [area, setArea] = useState("");
-  const [community, setCommunity] = useState("");
   const [giving, setGiving] = useState(false);
-  const [hero, setHero] = useState(0);
   useEffect(() => {
     if (practice !== false) return;
     let active = true;
@@ -131,10 +204,8 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
   const live = catalogue.status === "ready" ? catalogue.records.map(c => liveCard(c, section === "projects" ? "projects" : "campaigns")) : [];
   const cards = section === "home" ? [] : inPractice ? practiceCards(section) : section === "projects" || section === "campaigns" ? live : [];
   const areas = [...new Set(cards.flatMap(item => item.area ? [item.area] : []))].sort();
-  const sampleAreas = [...new Set(DEMO_LISTINGS.map(item => item.area))].sort();
   const found = cards.filter(item => (!area || item.area === area) && (!giving || item.percent != null) && [item.title, item.label, item.area, item.description].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const liveSection = section === "projects" || section === "campaigns";
-  const f = featured[hero];
   const start = inPractice || (practice === false && config?.enabled && config.causes?.enabled);
   const create = "/clarion-web/create" + (inPractice ? "?practice=ui" : "");
   const newCampaign = "/clarion-web/campaigns/new" + (inPractice ? "?practice=ui" : "");
@@ -144,7 +215,7 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
   const currentTitle = activeSection?.title ?? "Clarion";
   const loading = !inPractice && (practice === null || catalogue.status === "loading");
 
-  return <div className="cw">
+  return <div className={section === "home" ? "cw cw--desktop-home" : "cw"}>
     <a className="cw-skip" href="#clarion-main">Skip to content</a>
     <header className="cw-top"><div>
       <Link className="cw-brand" href={web("home", inPractice)} aria-label="Clarion home"><img src="/brand/peebee-logo-white.png" alt="" width="42" height="42" /><span><strong>Clarion</strong><small>by Peebee</small></span></Link>
@@ -158,27 +229,7 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
       <main id="clarion-main" className="cw-main">
         <h1 className="page-title">{currentTitle}</h1>
         {inPractice && <p className="cw-practice"><ShieldCheck size={17} aria-hidden /> <strong>Practice mode.</strong> Fictional examples. No real payments, signatures or invitations.</p>}
-        {section === "home" ? <>
-          <section aria-label="What you can do on Clarion" className="cw-hero">
-            <img key={f.id} src={f.image} alt="" />
-            <div className="cw-hero-copy"><span>GOOD GROWS TOGETHER</span><h2>{f.title}</h2><p>{f.description}</p>
-              <div><Link className="cw-button" href={web(f.id, inPractice)}>{f.action}<ArrowRight size={18} aria-hidden /></Link><Link className="cw-button cw-button-alt" href={create}>Create</Link></div>
-            </div>
-            <div className="cw-hero-options" aria-label="Choose a featured action">{featured.map((slide, index) => <button type="button" key={slide.id} aria-label={slide.action} aria-pressed={hero === index} onClick={() => setHero(index)} />)}</div>
-          </section>
-          <nav className="cw-shortcuts" aria-label="Browse Clarion">{sections.map(({ id, title }) => { const Icon = icons[id]; return <Link key={id} href={web(id, inPractice)}><span><Icon size={21} aria-hidden /></span>{title}</Link>; })}</nav>
-          {inPractice ? <>
-            <section className="cw-local" aria-labelledby="cw-local-title"><div><h2 id="cw-local-title">In the community</h2><p>Select a sample area. No location access is requested.</p></div><label className="cw-select"><span className="sr-only">Choose a sample area</span><select value={community} onChange={event => setCommunity(event.target.value)}><option value="">All sample areas</option>{sampleAreas.map(value => <option key={value}>{value}</option>)}</select></label></section>
-            {sections.map(s => {
-              const items = practiceCards(s.id).filter(card => !community || !card.area || card.area === community);
-              return items.length ? <Rail key={s.id} id={"rail-" + s.id} title={s.title} items={items} href={web(s.id, true)} note={s.id === "celebrations" || s.id === "circles" ? "Fictional examples, not local listings" : community || "Fictional examples from Entebbe and Wakiso"} /> : null;
-            })}
-          </> : <>
-            {loading ? <p role="status" className="cw-empty">Loading the public catalogue…</p> : catalogue.status === "error" ? <div className="cw-empty" role="status">The public catalogue couldn’t load. <button onClick={() => { setCatalogue({ status:"loading" }); retry(n => n + 1); }}>Try again</button></div> : live.length ? <Rail id="public-causes" title="Campaigns and funded projects" items={live} href={web("projects", false)} note="Published calls. Location is shown only when available." /> : <section className="cw-empty"><h2>No public fundraisers right now</h2><p>Try a fictional example while the public catalogue is empty.</p><a href={web("home", true)}>Open Practice</a></section>}
-            <Rail id="celebration-examples" title="Try Celebrations" items={occasions} href={web("celebrations", false)} note="Made-up events that show how the feature works. Real private events stay private." />
-            <div className="cw-invite"><HandHeart size={25} aria-hidden /><div><h2>Help in more than one way</h2><p>See what offering books, volunteering or signing a petition looks like before you take part.</p></div><a className="cw-button" href={web("home", true)}>Explore Practice</a></div>
-          </>}
-        </> : <>
+        {section === "home" ? <DesktopDiscover practice={inPractice} catalogue={catalogue} create={create} retry={() => { setCatalogue({ status:"loading" }); retry(n => n + 1); }} /> : <>
           <p className="cw-intro">{activeSection?.description}</p>
           {liveSection && !inPractice && <p className="cw-helper">Projects and campaigns currently share the published fundraiser catalogue. Verified location filters aren’t available yet.</p>}
           {section === "campaigns" && <div className="cw-workspace">{start && <Link className="cw-button" href={newCampaign}><Plus size={18} aria-hidden /> Start a campaign</Link>}<Link href={"/clarion-web/campaigns/mine" + (inPractice ? "?practice=ui" : "")}>My campaigns</Link></div>}
@@ -188,7 +239,7 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
             {inPractice && (section === "projects" || section === "campaigns") && <button type="button" className="cw-filter" aria-pressed={giving} onClick={() => setGiving(x => !x)}>Fundraising</button>}
           </div>}
           {liveSection && loading ? <p className="cw-empty" role="status">Loading…</p> : liveSection && !inPractice && catalogue.status === "error" ? <p className="cw-empty" role="status">Couldn’t load the catalogue. <button onClick={() => { setCatalogue({ status:"loading" }); retry(n => n + 1); }}>Try again</button></p>
-          : found.length ? <ul className="cw-list" aria-label={currentTitle}>{found.map(item => <li key={item.id}><CardView item={item} /></li>)}</ul>
+          : found.length ? <ul className="cw-list" aria-label={currentTitle}>{found.map(item => <li key={item.id}><SharedDiscoveryCard item={item} /></li>)}</ul>
           : section === "celebrations" && !inPractice ? <Rail id="examples" title="Celebration examples" items={occasions} href={web("celebrations", true)} note="Fictional birthdays and weddings, not public event listings." />
           : <div className="cw-empty"><h2>{liveSection || inPractice ? "No matching entries" : "Available in Practice"}</h2><p>{liveSection && query ? "Try a different search." : inPractice ? "Try another search or sample area." : "There’s no public live listing here yet. Explore the fictional examples without joining anything."}</p>{!inPractice && <a href={web(section, true)}>Open Practice</a>}</div>}
         </>}

@@ -16,3 +16,7 @@ The shared Android and iOS packaging step excludes the standalone `/clarion-web`
 ## Phone presentation
 
 On phones, Clarion discovery, section lists, and supported entity pages use the actual Customer Clarion screens and styles rather than a scaled-down desktop design. Shared screens route back into the standalone website. Campaign and project public details keep their standalone URL and social metadata while using the app’s existing detail components. The desktop sidebar is on interior pages only. The all-types Create chooser and demonstration-only pages (the school-books walkthrough and private Circle introduction) are web-specific.
+
+## Desktop discovery
+
+The desktop homepage starts with Campaigns, then rotates through Projects, Celebrations, Petitions, Groups and Circles. Visitors can pause the preview or select a feature directly; reduced-motion settings disable automatic rotation and entry animation. Below it, the category and search controls show up to three matching items. View all is on the left and opens the full category archive. Projects, campaigns, petitions and groups use the same card components as the app. Public campaign and project lists still share one catalogue; the website does not infer distinct kinds or verified areas from that catalogue.
