@@ -686,10 +686,19 @@ try {
 
   await open("/clarion/celebrations?open=wedding");
   await page.getByRole("heading", { name: "Maya and Daniel’s garden wedding", exact: true }).waitFor();
+  await page.locator(".customer-header").waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("button", { name: "Back", exact: true }).count(), 1);
   await dock.getByRole("button", { name: "RSVP to the wedding", exact: true }).click();
   await page.waitForFunction(() => document.activeElement?.id === "celebration-rsvp-yes");
   assert.equal(await page.getByText("Sample venue appears after RSVP.", { exact: true }).isVisible(), true);
-  await page.getByRole("dialog", { name: "Invitation", exact: true }).getByRole("button", { name: "Close sheet" }).click();
+  const weddingInvite = page.getByRole("dialog", { name: "Invitation", exact: true });
+  const weddingVenue = weddingInvite.getByText("Fictional lakeside garden, Entebbe", { exact: true });
+  assert.equal(await weddingVenue.count(), 0);
+  await weddingInvite.getByRole("button", { name: "I’m coming", exact: true }).click();
+  await weddingVenue.waitFor();
+  await weddingInvite.getByRole("button", { name: "Can’t make it", exact: true }).click();
+  await weddingVenue.waitFor({ state: "hidden" });
+  await weddingInvite.getByRole("button", { name: "Close sheet" }).click();
   await page.getByRole("button", { name: "Optional gift", exact: true }).click();
   await page.getByRole("button", { name: "Practice pledge of UGX 100,000", exact: true }).click();
   await page.getByRole("button", { name: "Try a simulated UGX 40,000 installment", exact: true }).click();
