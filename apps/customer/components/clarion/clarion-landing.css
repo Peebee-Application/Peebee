@@ -1,0 +1,29 @@
+.clarion-hero {
+  overflow:hidden; isolation:isolate; container-type:inline-size; border-radius:clamp(20px,4vw,36px); min-height:clamp(290px,48cqw,360px); display:flex; align-items:center;
+  color:#fff8e8; background:#153729;
+  background-image:linear-gradient(90deg,#102b20 1%,#122f23f5 32%,#16382958 86%),url('/clarion/clarion-home-hero.webp');
+  background-size:cover; background-position:center;
+}
+.clarion-hero-copy{padding:clamp(22px,6cqw,36px); max-width:39rem}
+.clarion-hero-brand{display:flex;align-items:center;gap:8px;color:#ffe09c;font-size:.77rem;font-weight:800;text-transform:uppercase;letter-spacing:.15em}
+.clarion-hero-brand span{width:8px;height:8px;border-radius:50%;background:#f6c96b}
+.clarion-hero-copy h1{margin:10px 0 14px;font-size:clamp(2.05rem,9cqw,3.35rem);font-weight:780;line-height:1;letter-spacing:-.05em;text-wrap:balance}
+.clarion-hero-copy > p:not(.clarion-hero-brand){font-size:clamp(.98rem,1.8vw,1.15rem);max-width:32ch;line-height:1.55;color:#f6edda}
+.clarion-hero-actions{display:flex;flex-wrap:wrap;gap:9px 12px;margin-top:21px}
+.clarion-hero-actions a{display:inline-flex;align-items:center;gap:7px;padding:0 14px;min-height:44px;border-radius:999px;font-weight:720;font-size:.83rem}
+.clarion-hero-primary{background:#f6ca70;color:#241b0e}
+.clarion-hero-secondary{border:1px solid #fff9;color:#fff8e8;background:#122c22aa}
+.clarion-start h2{margin:0 0 12px;color:rgb(var(--color-ink));font-weight:750;font-size:clamp(1.13rem,2vw,1.45rem)}
+.clarion-action-rail > li{flex-basis:58%;max-width:220px;display:flex}
+.clarion-action-card{width:100%;display:grid;align-content:start;gap:6px;text-align:left;padding:15px;border-radius:21px;background:rgb(var(--surface-card));border:1px solid var(--border-faint);color:rgb(var(--color-ink))}
+.clarion-action-card > span:not(.clarion-action-icon){font-size:.83rem;line-height:1.4;color:rgb(var(--color-ink-500))}
+.clarion-action-card small{font-size:.74rem;text-decoration:underline}
+.clarion-action-icon,.clarion-discover-icon{display:grid;place-items:center;flex:none;background:#f7e7c1;color:#4c3610;border-radius:12px;width:42px;height:42px}
+.clarion-discover{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:10px 18px}
+.clarion-discover > div{display:flex;align-items:center;gap:10px}
+.clarion-discover h2{color:rgb(var(--color-ink));font-weight:760;font-size:clamp(1.16rem,2vw,1.55rem)}
+.clarion-discover p,.clarion-discover label{font-size:.84rem;color:rgb(var(--color-ink-500));line-height:1.45}
+.clarion-discover label{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.clarion-discover select{min-height:44px;padding:0 9px;border-radius:9px;background:rgb(var(--surface-card));border:1px solid var(--border-faint);color:rgb(var(--color-ink))}
+.clarion-hero a:focus-visible,.clarion-action-card:focus-visible,.clarion-discover select:focus-visible{outline:3px solid #b07b00;outline-offset:3px}
+@media(max-width:639px){.clarion-hero{background-image:linear-gradient(90deg,#102b20f5,#153729bf 55%,#102b2040),url('/clarion/clarion-home-hero.webp');background-position:60% center}}

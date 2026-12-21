@@ -16,6 +16,7 @@ import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { useClarionSingleView } from "./clarion-single-view";
 import { circleCardProps, DsLaPractice } from "./DsLaPractice";
 import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, withPracticeListingResponses, type DemoAction, type DemoListing } from "./clarion-practice-data";
+import { ClarionLanding, ClarionDiscoveryHeading, practiceAreaMatches } from "./ClarionLanding";
 import { ClarionPracticeCelebrationsEntry } from "./ClarionCelebrationsPractice";
 import { ClarionMilestonesSetup } from "./ClarionMilestonesSetup";
 import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "./ClarionUpdates";
@@ -47,14 +48,16 @@ export function ListingCard({ listing, onOpen, signed }: { listing: DemoListing;
   }
 }
 
-export function ClarionPractice({ section, onHome, query }: { section: ClarionSection; onHome: boolean; query: string }) {
+export function ClarionPractice({ section, onHome, query, projectFilter }: { section: ClarionSection; onHome: boolean; query: string; projectFilter: string }) {
   const router = useRouter();
   const [responses, setResponses] = useState<Responses>({});
   const [published, setPublished] = useState<DemoListing[]>([]);
   const [groups, setGroups] = useState<DsLaGroup[]>(initialGroups);
   const [pending, setPending] = useState<Pending>(null);
   // An item attached to a stream links here with ?open=<id>, straight to its detail.
-  const openParam = useSearchParams().get("open");
+  const params = useSearchParams();
+  const openParam = params.get("open");
+  const startParam = params.get("start") === "1" && !onHome && section === "projects";
   const [seenOpen, setSeenOpen] = useState<string | null>(null);
   if (openParam !== seenOpen) {
     setSeenOpen(openParam);
@@ -83,11 +86,11 @@ export function ClarionPractice({ section, onHome, query }: { section: ClarionSe
   return (
     <>
       {onHome ? (
-        <ClarionPracticeHome {...{ query, responses, published, groups }} open={(s, id) => go({ section: s, open: id })} />
+        <ClarionPracticeHome {...{ responses, published, groups }} open={(s, id) => go({ section: s, open: id })} start={section => go({ section, create: true })} />
       ) : section === "dsla" ? (
         <DsLaPractice key={`dsla-${take?.open ?? ""}-${take?.create ? 1 : 0}`} groups={groups} setGroups={setGroups} query={query} initialId={take?.open} initialCreating={take?.create} />
       ) : (
-        <PracticeSection key={`${section}-${take?.open ?? ""}-${take?.create ? 1 : 0}`} {...{ section, responses, setResponses, published, setPublished, query }} initialOpen={take?.open} initialCreating={take?.create} />
+        <PracticeSection key={`${section}-${take?.open ?? ""}-${take?.create || startParam ? 1 : 0}`} {...{ section, responses, setResponses, published, setPublished, query, projectFilter }} initialOpen={take?.open} initialCreating={take?.create || startParam} />
       )}
       <BottomDrawer isOpen={startSheet} onClose={() => setStartSheet(false)} title="Start something new">
         <div className="clr-start-grid">
@@ -108,40 +111,43 @@ function SectionHeading({ id, children }: { id: ClarionSection; children: ReactN
   return <div className="clr-sec"><h2><Icon aria-hidden />{children}</h2><Link href={href}>See all <span aria-hidden>›</span></Link></div>;
 }
 
-function ClarionPracticeHome({ query, responses, published, groups, open }: { query: string; responses: Responses; published: DemoListing[]; groups: DsLaGroup[]; open: (section: ClarionSection, id: string) => void }) {
-  const listings = [...published, ...DEMO_LISTINGS].filter(item => matches(query, item.title, item.area, item.tag));
-  const circles = groups.filter(g => g.members.includes(ME) && matches(query, g.name));
+function ClarionPracticeHome({ responses, published, groups, open, start }: { responses: Responses; published: DemoListing[]; groups: DsLaGroup[]; open: (section: ClarionSection, id: string) => void; start: (section: ClarionSection) => void }) {
+  const [area, setArea] = useState("");
+  const listings = [...published, ...DEMO_LISTINGS].filter(item => practiceAreaMatches(item.area, area));
+  const circles = groups.filter(g => g.members.includes(ME));
+  // Private Circles and sample celebrations are not part of public local rankings.
+  const sections = ["projects", "campaigns", "petitions", "groups"] as const;
   return (
     <div className="clr-home">
-      {!query.trim() && <ClarionPracticeCelebrationsEntry />}
-      {CLARION_SECTIONS.map(({ id, label }) => {
-        if (id === "dsla") return circles.length ? (
-          <section key={id} aria-label={label}>
-            <SectionHeading id={id}>{label}</SectionHeading>
-            <div className="clr-rail clr-rail--wide">{circles.map(g => <CircleCard key={g.id} {...circleCardProps(g)} onOpen={() => open("dsla", g.id)} />)}</div>
-          </section>
-        ) : null;
+      <ClarionLanding practice onStart={start} />
+      <ClarionDiscoveryHeading practice area={area} setArea={setArea} />
+      {sections.map(id => {
+        const label = CLARION_SECTIONS.find(section => section.id === id)!.label;
         const items = listings.filter(item => item.section === id);
         if (!items.length) return null;
-        return (
-          <section key={id} aria-label={label}>
-            <SectionHeading id={id}>{label}</SectionHeading>
-            <div className={`clr-rail ${id === "petitions" ? "clr-rail--wide" : ""}`}>{items.map(item => <ListingCard key={item.id} listing={withPracticeListingResponses(item, responses[item.id])} signed={!!responses[item.id]?.sign} onOpen={() => open(id, item.id)} />)}</div>
-          </section>
-        );
+        return <section key={id} aria-label={label}>
+          <SectionHeading id={id}>{label}{area ? ` in ${area}` : ""}</SectionHeading>
+          <div className={`clr-rail ${id === "petitions" ? "clr-rail--wide" : ""}`}>{items.map(item => <ListingCard key={item.id} listing={withPracticeListingResponses(item, responses[item.id])} signed={!!responses[item.id]?.sign} onOpen={() => open(id, item.id)} />)}</div>
+        </section>;
       })}
-      {!listings.length && !circles.length && <p className="clr-empty">No matches</p>}
+      {!listings.length && <p role="status" className="clr-empty">No sample listings in this area. Try another area.</p>}
+      <ClarionPracticeCelebrationsEntry />
+      {!!circles.length && <section aria-label="Your private Practice Circles">
+        <SectionHeading id="dsla">Your private Practice Circles</SectionHeading>
+        <div className="clr-rail clr-rail--wide">{circles.map(g => <CircleCard key={g.id} {...circleCardProps(g)} onOpen={() => open("dsla", g.id)} />)}</div>
+      </section>}
     </div>
   );
 }
 
-function PracticeSection({ section, responses, setResponses, published, setPublished, query, initialOpen, initialCreating }: {
+function PracticeSection({ section, responses, setResponses, published, setPublished, query, projectFilter, initialOpen, initialCreating }: {
   section: Exclude<ClarionSection, "dsla">;
   responses: Responses;
   setResponses: Dispatch<SetStateAction<Responses>>;
   published: DemoListing[];
   setPublished: Dispatch<SetStateAction<DemoListing[]>>;
   query: string;
+  projectFilter: string;
   initialOpen?: string;
   initialCreating?: boolean;
 }) {
@@ -266,7 +272,8 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
       secondary={pendingActions.filter(kind => kind !== main)} run={run} onAction={main ? () => run(main) : undefined} />;
   }
 
-  const listings = all.filter(listing => listing.section === section && matches(query, listing.title, listing.area, listing.tag));
+  const listings = all.filter(listing => listing.section === section && matches(query, listing.title, listing.area, listing.tag, listing.summary)
+    && (section !== "projects" || projectFilter === "all" || (projectFilter === "give" && listing.actions.includes("give")) || (projectFilter === "volunteer" && listing.actions.includes("volunteer"))));
   return (
     <ul className="clr-list" aria-label={CLARION_SECTIONS.find(item => item.id === section)!.label}>
       {listings.map(listing => <li key={listing.id}><ListingCard listing={withPracticeListingResponses(listing, responses[listing.id])} signed={!!responses[listing.id]?.sign} onOpen={() => open(listing)} /></li>)}

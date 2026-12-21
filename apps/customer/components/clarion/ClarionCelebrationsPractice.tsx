@@ -37,13 +37,14 @@ const format = (n: number) => "UGX " + n.toLocaleString("en-UG");
 export function ClarionPracticeCelebrationsEntry() {
   return <section aria-label="Celebrations" className="space-y-3">
     <div className="clr-sec"><h2><Cake aria-hidden />Celebrations</h2><Link href={practiceHref()}>See all <span aria-hidden>›</span></Link></div>
-    <CelebrationCards />
+    <p className="mb-2 text-sm text-ink-500">A sample of how birthdays and weddings look. Private invitations are not listed here.</p>
+    <CelebrationCards horizontal />
   </section>;
 }
 
-function CelebrationCards({ query = "" }: { query?: string }) {
+function CelebrationCards({ query = "", horizontal = false }: { query?: string; horizontal?: boolean }) {
   const rows = (Object.keys(examples) as Key[]).filter(key => (key + " " + examples[key].title).toLowerCase().includes(query.trim().toLowerCase()));
-  return <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{rows.map(key => {
+  return <div className={horizontal ? "clr-rail clr-rail--wide" : "grid grid-cols-1 gap-4 sm:grid-cols-2"}>{rows.map(key => {
     const item = examples[key];
     return <Link key={key} href={practiceHref(key)} className="home-card block overflow-hidden rounded-3xl !p-0">
       <img src={item.image} alt={item.alt} className="aspect-[16/9] w-full object-cover" />
