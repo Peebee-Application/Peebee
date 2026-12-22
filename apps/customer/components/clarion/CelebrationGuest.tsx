@@ -1,10 +1,12 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { api,errorMessage,getStoredToken } from "../../lib/api";
 import { CHECKOUT_METHODS,CheckoutMethodCards,type CheckoutMethod } from "../CheckoutMethodCards";
 import { BottomDrawer } from "../BottomDrawer";
+import { CalendarDays, Gift, Heart, LockKeyhole, MapPin, MessageCircle } from "lucide-react";
+import "./clarion-celebrations.css";
 import { CodeQr } from "../CodeQr";
 
 type GuestContent = {entries:{id:string;kind:"update"|"comment";text:string;name:string|null}[];wishes:{name:string;text:string;updated_at:string}[]};
@@ -23,13 +25,14 @@ export function CelebrationGuest() {
   const eventId = params.get("event") ?? "";
   const invite = params.get("invite") ?? "";
   const path = `/guest/celebration/${encodeURIComponent(eventId)}`;
+  const lock=useRef(false);
   const [phone, setPhone] = useState("");
   const [challenge, setChallenge] = useState("");
   const [code, setCode] = useState("");
   const [proof, setProof] = useState("");
   const [wishDraft, setWishDraft] = useState("");
   const [view, setView] = useState<GuestView | null>(null);
-  const [panel,setPanel]=useState<"Guestbook"|"Comments"|"Updates"|"Gift"|null>(null);
+  const [panel,setPanel]=useState<"Guestbook"|"Comments"|"Updates"|"Gift"|"Wish"|"RSVP"|null>(null);
   const [content,setContent]=useState<GuestContent|null>(null);
   const [comment,setComment]=useState("");
   const [giftAmount,setGiftAmount]=useState("");
@@ -47,9 +50,10 @@ export function CelebrationGuest() {
   const [error, setError] = useState("");
   const auth = { invite, phone, proof };
   async function run(action: () => Promise<void>) {
+    if(lock.current)return; lock.current=true;
     setBusy(true); setError("");
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : "Please try again."); }
-    finally { setBusy(false); }
+    finally { lock.current=false;setBusy(false); }
   }
   async function requestCode(e: FormEvent) {
     e.preventDefault();
@@ -69,14 +73,14 @@ export function CelebrationGuest() {
   async function rsvp(answer: "yes" | "no") {
     await run(async () => {
       await send(path + "/rsvp", { ...auth, answer });
-      setView(await send<GuestView>(path + "/view", auth));
+      setView(await send<GuestView>(path + "/view", auth));setPanel(null);
     });
   }
   async function saveWish(e: FormEvent) {
     e.preventDefault();
     await run(async () => {
       await send(path + "/wish", { ...auth, text: wishDraft });
-      setView(await send<GuestView>(path + "/view", auth));
+      setView(await send<GuestView>(path + "/view", auth));setPanel(null);
     });
   }
   async function openContent(next:"Guestbook"|"Comments"|"Updates") {
@@ -124,13 +128,12 @@ export function CelebrationGuest() {
   async function reopen() {
     await run(async () => setView(await send<GuestView>(path + "/view", auth)));
   }
-  return <main className="clr mx-auto max-w-xl space-y-5 p-5 text-[rgb(var(--ink))]">
+  return <main className="clr celebration-guest text-[rgb(var(--color-ink))]">
     <meta name="referrer" content="no-referrer" />
-    <h1 className="text-2xl font-bold">Private invitation</h1>
-    <p>Verify the invited phone number to see the details. You can open this link in a browser without installing Peebee.</p>
+    {!view&&<header className="celebration-hero celebration-live-hero"><div className="celebration-hero-copy"><LockKeyhole aria-hidden size={34}/><h1>Private invitation</h1><p>Verify the invited phone number to see the details. No Peebee installation required.</p></div></header>}
     {!eventId || !invite ? <p role="alert">This invitation link is incomplete.</p> : !view ? <>
       <form onSubmit={requestCode} className="space-y-3">
-        <label className="block">Invited phone number<input className="clr-field w-full" type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} required /></label>
+        <label className="block">Invited phone number<input className="clr-field w-full" type="tel" autoComplete="tel" value={phone} onChange={e => {setPhone(e.target.value);setChallenge("");setCode("");}} required /></label>
         <button className="clr-btn clr-btn--gold" type="submit" disabled={busy}>Send verification code</button>
       </form>
       {challenge && <form onSubmit={verify} className="space-y-3">
@@ -138,20 +141,15 @@ export function CelebrationGuest() {
         <button className="clr-btn clr-btn--gold" type="submit" disabled={busy}>Verify and open invitation</button>
       </form>}
     </> : <section className="space-y-4" aria-label="Your invitation">
-      <p className="clr-meta">{(labels[view.occasion??view.template]??"Celebration")+(view.template==="birthday"?" · wish first":" · RSVP first")}</p>
-      <h2 className="text-xl font-semibold">{view.title}</h2>
-      {view.story && <p>{view.story}</p>}<p>{new Date(view.startsAt).toLocaleString()}</p>
-      <p><strong>Venue:</strong> {view.venue ?? "Shown after RSVP yes"}</p>
-      <p><strong>Invited guest:</strong> {view.guestName}</p>
-      <p role="status">{view.admitted ? "Admitted" : view.rsvp === "yes" ? "RSVP yes · not admitted" : view.rsvp === "no" ? "RSVP no" : "Invitation opened · RSVP pending"}</p>
-      {(view.template === "birthday" || view.rsvp !== "invited") && (view.wish ? <p><strong>Your wish:</strong> {view.wish}</p> : <form className="space-y-2" onSubmit={saveWish}><label className="block">{view.template==="birthday"?"Write a birthday wish":view.occasion==="wedding" || !view.occasion?"Leave a wedding wish":"Leave a message"}<textarea className="clr-field w-full" maxLength={1000} value={wishDraft} onChange={e => setWishDraft(e.target.value)} required /></label><button className="clr-btn clr-btn--gold" disabled={busy}>Save wish</button></form>)}
-      {!view.admitted && <div className="flex gap-2">
-        {(view.template === "wedding" || view.wish) && <button className="clr-btn clr-btn--gold" disabled={busy} onClick={() => rsvp("yes")}>RSVP yes</button>}
-        <button className="clr-btn" disabled={busy} onClick={() => rsvp("no")}>RSVP no</button>
-      </div>}
-      <div className="flex flex-wrap gap-2">{(["Guestbook","Comments","Updates"] as const).map(name=><button type="button" key={name} className="clr-btn" aria-haspopup="dialog" onClick={()=>openContent(name)}>{name}</button>)}</div>
+      <header className="celebration-detail-head"><span className="celebration-kind">{labels[view.occasion??view.template]??"Celebration"}</span><h1>{view.title}</h1>{view.story&&<p className="celebration-story">{view.story}</p>}<p><CalendarDays size={18} aria-hidden/> {new Date(view.startsAt).toLocaleString("en-UG",{timeZone:"Africa/Kampala"})}</p><p><MapPin size={18} aria-hidden/> {view.venue??"Venue shown after RSVP yes"}</p></header>
+      <div className="clr-inset"><strong>Invited guest: {view.guestName}</strong><p role="status">{view.admitted?"Admitted":view.rsvp==="yes"?"RSVP yes · not admitted":view.rsvp==="no"?"RSVP no":"Invitation opened · RSVP pending"}</p></div>
+      <div className="celebration-quicklinks">{(["Guestbook","Comments","Updates"] as const).map(name=><button type="button" key={name} className="clr-btn" aria-haspopup="dialog" onClick={()=>openContent(name)}>{name==="Guestbook"?<Heart size={18} aria-hidden/>:<MessageCircle size={18} aria-hidden/>}{name}</button>)}</div>
+      {(view.template==="birthday"||view.rsvp!=="invited")&&<button className="clr-btn" type="button" onClick={()=>{setWishDraft(view.wish??"");setPanel("Wish");}}>{view.wish?"Edit wish":"Write a wish"}</button>}
+      <BottomDrawer isOpen={panel==="Wish"} onClose={()=>setPanel(null)} title="Leave a wish"><form className="space-y-2" onSubmit={saveWish}><label className="block">{view.template==="birthday"?"Write a birthday wish":"Leave a message"}<textarea className="clr-field w-full" maxLength={1000} value={wishDraft} onChange={e=>setWishDraft(e.target.value)} required /></label><button className="clr-btn clr-btn--gold" disabled={busy}>Save wish</button></form>{error&&<p role="alert">{error}</p>}</BottomDrawer>
+      <BottomDrawer isOpen={panel==="RSVP"} onClose={()=>setPanel(null)} title="Respond to invitation"><p>RSVP and admission are free. Optional gifts are separate.</p>{view.template==="birthday"&&!view.wish&&<p>Write a birthday wish before accepting.</p>}<button className="clr-btn clr-btn--gold" disabled={busy||(view.template==="birthday"&&!view.wish)} onClick={()=>rsvp("yes")}>RSVP yes</button><button className="clr-btn" disabled={busy} onClick={()=>rsvp("no")}>RSVP no</button>{error&&<p role="alert">{error}</p>}</BottomDrawer>
+      {!view.admitted&&<div className="celebration-guest-dock"><button className="clr-btn" type="button" disabled={busy} onClick={reopen}>Refresh</button><button className="clr-btn clr-btn--gold" type="button" disabled={busy} onClick={()=>{if(view.template==="birthday"&&!view.wish){setWishDraft("");setPanel("Wish");}else setPanel("RSVP");}}>{view.template==="birthday"&&!view.wish?"Write a birthday wish":view.rsvp==="invited"?"RSVP":"Change RSVP"}</button>{view.template==="birthday"&&!view.wish&&<button className="clr-btn" disabled={busy} onClick={()=>setPanel("RSVP")}>Decline</button>}</div>}
       {view.birthdayReminderAvailable && <div className="clr-inset space-y-2"><p>Would you like a reminder on this birthday?</p><label className="flex gap-2 items-center"><input type="checkbox" checked={birthdayPush} onChange={e=>setBirthdayPush(e.target.checked)}/>Also notify my device if allowed</label><button type="button" className="clr-btn" disabled={busy} onClick={()=>subscribeBirthday(true)}>Remind me</button><button type="button" className="clr-btn" disabled={busy} onClick={()=>subscribeBirthday(false)}>Turn off</button>{birthdayNotice&&<p role="status">{birthdayNotice}</p>}{!getStoredToken()&&<a href="/login" target="_blank" rel="noreferrer" className="underline">Sign in to Peebee</a>}</div>}
-      {view.gift && <button type="button" className="clr-btn" aria-haspopup="dialog" onClick={openGift}>Send an optional gift</button>}
+      {view.gift && <button type="button" className="clr-btn" aria-haspopup="dialog" onClick={openGift}><Gift aria-hidden size={18}/> Send an optional gift</button>}
       <BottomDrawer isOpen={panel==="Gift"} onClose={()=>setPanel(null)} title="Optional gift">
         {giftReceipt ? <div role="status"><strong>Gift received</strong><p>UGX {giftReceipt.amountUgx.toLocaleString("en-UG")} · Reference {giftReceipt.giftId}</p><p>Both wallet entries are recorded. You can find your gift in Wallet activity.</p><button type="button" className="clr-btn" onClick={()=>{try{sessionStorage.removeItem(giftStoreKey);setGiftReceipt(null);setGiftReview(false);setGiftAttempted(false);setGiftReference("");setGiftAmount("");}catch{setError("Could not start another gift.");}}}>Send another gift</button></div> : <>
           <p>Recipient: <strong>{view.gift?.recipientName}</strong>. You can RSVP and write wishes without giving.</p>
@@ -163,17 +161,18 @@ export function CelebrationGuest() {
         </>}
         {error && <p role="alert">{error}</p>}
       </BottomDrawer>
-      <BottomDrawer isOpen={!!panel && panel!=="Gift"} onClose={()=>setPanel(null)} title={panel??""}>
+      <BottomDrawer isOpen={panel==="Guestbook"||panel==="Comments"||panel==="Updates"} onClose={()=>setPanel(null)} title={panel??""}>
         {panel==="Comments" && content && <form onSubmit={e=>{e.preventDefault();void run(async()=>{await send(path+"/comments",{...auth,text:comment});setComment("");setContent(await send<GuestContent>(path+"/content",auth));});}}><label className="block">Write a comment<textarea className="clr-field w-full" value={comment} onChange={e=>setComment(e.target.value)} maxLength={1000} required/></label><button className="clr-btn clr-btn--gold" disabled={busy}>Post comment</button></form>}
         {!content ? <p>{busy?"Loading…":"Content is not available."}</p> : panel==="Guestbook" ? content.wishes.map((row,i)=><article className="clr-inset" key={i}><strong>{row.name}</strong><p>{row.text}</p></article>) : content.entries.filter(row=>row.kind===(panel==="Updates"?"update":"comment")).map(row=><article className="clr-inset" key={row.id}><strong>{row.name??"Organizer"}</strong><p>{row.text}</p></article>)}
         {error && <p role="alert">{error}</p>}
       </BottomDrawer>
       {view.pass && !view.admitted && <div className="space-y-2">
-        <p>Show this pass to staff. It expires in {view.passSeconds} seconds.</p>
+        <p>Show this pass to staff. Passes are valid for up to {view.passSeconds} seconds after issuance; refresh before arriving.</p>
         <CodeQr value={view.pass} />
         <button className="clr-btn" disabled={busy} onClick={reopen}>Reopen fresh pass</button>
       </div>}
     </section>}
     {error && <p role="alert">{error}</p>}
+    {view&&error&&<button type="button" className="clr-btn" disabled={busy} onClick={()=>{setView(null);setProof("");setChallenge("");setCode("");setPanel(null);setContent(null);setError("");}}>Verify invited number again</button>}
   </main>;
 }

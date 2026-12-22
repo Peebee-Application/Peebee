@@ -38,3 +38,24 @@
 .celebration-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 @media(min-width:640px){.celebration-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:650px){.celebration-engagement{grid-template-columns:repeat(5,minmax(0,1fr))}}
+
+/* Authenticated organizer workspace and no-install invitation share the app's card language. */
+.celebration-live{max-width:960px;margin:0 auto;min-width:0}
+.celebration-live-hero{min-height:210px;background:radial-gradient(ellipse at 95% 10%,rgb(var(--color-gold)/.35),transparent 50%),rgb(var(--color-black-700))}
+.celebration-live-hero h1{font-size:clamp(1.5rem,5vw,2rem);font-weight:780;margin:10px 0 0;color:white}
+.celebration-event-card{min-width:0;display:flex;align-items:center;gap:12px;padding:16px;width:100%;text-align:left;background:rgb(var(--surface-card));border-radius:22px;border:1px solid rgb(var(--color-ink-500)/.14);box-shadow:var(--shadow-card);color:rgb(var(--color-ink))}
+.celebration-event-icon{display:grid;place-items:center;width:48px;height:48px;flex:none;border-radius:16px;background:rgb(var(--color-gold)/.18);color:rgb(var(--color-ink))}
+.celebration-event-text{flex:1;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}.celebration-event-text span{font-size:.82rem;color:rgb(var(--color-ink-500))}
+.celebration-detail-head{display:grid;gap:10px;background:rgb(var(--surface-card));border:1px solid rgb(var(--color-ink-500)/.14);border-radius:26px;padding:clamp(18px,4vw,28px);box-shadow:var(--shadow-card);overflow-wrap:anywhere}
+.celebration-detail-head h1,.celebration-detail-head h2{font-size:clamp(1.45rem,5vw,2rem);font-weight:780;line-height:1.16;margin:0}
+.celebration-detail-head p{display:flex;gap:8px;align-items:center;margin:0;color:rgb(var(--color-ink-500))}
+.celebration-detail-head svg{flex:none}.celebration-story{white-space:pre-wrap}
+.celebration-detail-head .celebration-kind{justify-self:start}
+.celebration-statgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.celebration-statgrid>div{min-width:0;display:grid;gap:4px;padding:12px;text-align:center;justify-items:center;border-radius:18px;background:rgb(var(--surface-card));border:1px solid rgb(var(--color-ink-500)/.14)}
+.celebration-statgrid strong{font-size:1.2rem}.celebration-statgrid span{font-size:.76rem;color:rgb(var(--color-ink-500))}
+.celebration-guest{display:grid;max-width:640px;margin:0 auto;gap:16px;padding:clamp(12px,4vw,24px);padding-bottom:calc(120px + env(safe-area-inset-bottom));min-width:0}
+.celebration-guest form{background:rgb(var(--surface-card));border-radius:20px;padding:16px;border:1px solid rgb(var(--color-ink-500)/.14)}
+.celebration-quicklinks{display:flex;gap:6px;flex-wrap:wrap}.celebration-quicklinks button{flex:1;min-width:90px}
+.celebration-guest-dock{position:fixed;z-index:20;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,640px);display:flex;align-items:center;gap:8px;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:rgb(var(--surface-card));border-top:1px solid rgb(var(--color-ink-500)/.16);box-shadow:0 -5px 18px #0001}
+.celebration-guest-dock .clr-btn--gold{flex:1;min-width:0}.celebration-live button:focus-visible,.celebration-guest button:focus-visible{outline:2px solid rgb(var(--color-gold));outline-offset:2px}

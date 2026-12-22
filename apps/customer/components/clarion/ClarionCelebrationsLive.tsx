@@ -1,6 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type FormEvent } from "react";
+import { Cake, CalendarDays, ChevronRight, Heart, Plus, TicketCheck, UsersRound } from "lucide-react";
+import { useRegisterNavPrimaryAction, useRegisterNavBack } from "../../lib/nav-primary-action";
+import { ClarionWebSurface } from "../../lib/clarion-web-surface";
+import { useClarionSingleView } from "./clarion-single-view";
+import "./clarion-celebrations.css";
 import { ClarionBirthdayReminders } from "./ClarionBirthdayReminders";
 import { BottomDrawer } from "../BottomDrawer";
 import { startQrCamera,type QrCameraHandle } from "@peebee/shared/qr";
@@ -23,11 +28,16 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
   return response.json() as Promise<T>;
 }
 
-export function ClarionCelebrationsLive() {
+export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
+  const web=useContext(ClarionWebSurface);
+  const [creating,setCreating]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const [inviteOpen,setInviteOpen]=useState(false);
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [profilesReady,setProfilesReady]=useState(false);
   const [selected, setSelected] = useState("");
   const detailRequest = useRef(0);
+  const actionLock = useRef(false);
   const [detail, setDetail] = useState<EventDetail | null>(null);
   const [link, setLink] = useState("");
   const [notice, setNotice] = useState("");
@@ -55,6 +65,7 @@ export function ClarionCelebrationsLive() {
   const load = useCallback(async () => {
     try { const result=await request<{ events: EventSummary[]; profilesReady:boolean }>("/clarion/celebrations");setEvents(result.events);setProfilesReady(result.profilesReady); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not load Celebrations."); }
+    finally {setLoading(false);}
   }, []);
   const loadDetail = useCallback(async (eventId: string) => {
     const generation=++detailRequest.current;
@@ -64,14 +75,15 @@ export function ClarionCelebrationsLive() {
   useEffect(() => {
     let active = true;
     void request<{ events: EventSummary[];profilesReady:boolean }>("/clarion/celebrations")
-      .then(result => { if (active) {setEvents(result.events);setProfilesReady(result.profilesReady);} })
-      .catch(e => { if (active) setError(e instanceof Error ? e.message : "Could not load Celebrations."); });
+      .then(result => { if (active) {setEvents(result.events);setProfilesReady(result.profilesReady);setLoading(false);} })
+      .catch(e => { if (active) {setError(e instanceof Error ? e.message : "Could not load Celebrations.");setLoading(false);} });
     return () => { active = false; };
   }, []);
   async function run(action: () => Promise<void>) {
+    if(actionLock.current)return; actionLock.current=true;
     setBusy(true); setError(""); setNotice("");
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : "Please try again."); }
-    finally { setBusy(false); }
+    finally { actionLock.current=false;setBusy(false); }
   }
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -80,9 +92,9 @@ export function ClarionCelebrationsLive() {
     await run(async () => {
       const result = await request<{ id: string }>("/clarion/celebrations", "POST", {
         template: kind==="birthday"?"birthday":"wedding", occasion:kind, ...(profilesReady?{story:data.get("story")} : {}), title: data.get("title"),
-        startsAt: new Date(String(data.get("startsAt"))).toISOString(), venue: data.get("venue"),
+        startsAt: new Date(String(data.get("startsAt"))+":00+03:00").toISOString(), venue: data.get("venue"),
       });
-      form.reset(); await load(); setSelected(result.id); await loadDetail(result.id); setNotice("Draft created. Add guests, then publish.");
+      form.reset(); setCreating(false); await load(); setSelected(result.id); await loadDetail(result.id); setNotice("Draft created. Add guests, then publish.");
     });
   }
   async function invite(e: FormEvent<HTMLFormElement>) {
@@ -92,7 +104,7 @@ export function ClarionCelebrationsLive() {
     await run(async () => {
       const result = await request<{ link: string }>(`/clarion/celebrations/${selected}/invites`, "POST", { name: data.get("name"), phone: data.get("phone") });
       setLink(new URL(result.link, window.location.origin).toString());
-      setNotice("Invite link ready. It has not been sent.");
+      setNotice("Invite link ready. It has not been sent."); setInviteOpen(false);
       form.reset(); await loadDetail(selected);
     });
   }
@@ -146,37 +158,49 @@ export function ClarionCelebrationsLive() {
       await loadDetail(selected);
     });
   }
-  return <div className="space-y-5">
-    <ClarionBirthdayReminders/>
-    <p className="clr-meta">Private Celebrations · Guest access requires phone verification. Invitations are shared explicitly. Gifts are always optional.</p>
-    <form onSubmit={create} className="clr-inset space-y-3" aria-label="Create private Celebration">
+  function back(){if(actionLock.current)return;detailRequest.current++;setSelected("");setDetail(null);setLink("");setPanel(null);setNotice("");setError("");setConfirmCancel(false);setStaffOpen(false);setScannerOpen(false);setInviteOpen(false);}
+  useClarionSingleView(!!selected);
+  useRegisterNavBack(!!selected,back);
+  useRegisterNavPrimaryAction(web?null:detail && selected ? (detail.event.status==="draft"&&detail.owner?{tone:"gold",label:"Publish privately",icon:Heart,disabled:busy,onClick:()=>run(async()=>{await request(`/clarion/celebrations/${selected}/publish`,"POST");await loadDetail(selected);await load();setNotice("Published privately. No invitations sent.");})}:detail.event.status==="published"?{tone:"gold",label:detail.owner?"Prepare invite":"Scan guest pass",icon:detail.owner?UsersRound:TicketCheck,disabled:busy,onClick:()=>detail.owner?setInviteOpen(true):(setScanError(""),setScannerOpen(true))}:null):!selected?{tone:"gold",label:"Create celebration",icon:Plus,onClick:()=>setCreating(true)}:null);
+  const visibleEvents=events.filter(item=>item.title.toLowerCase().includes(query.trim().toLowerCase()));
+  return <div className="celebration-live space-y-4" {...(selected?{"data-clarion-immersive":""}:{})}>
+    {!selected&&<>
+      <section className="celebration-hero celebration-live-hero"><div className="celebration-hero-copy"><Cake aria-hidden size={32}/><h2>Make the moment count</h2><p>Bring your loved ones together for the occasions that matter. Invite privately, collect wishes and manage your guests.</p></div><button className="ph-primary" type="button" onClick={()=>setCreating(true)}>Create celebration</button></section>
+      <ClarionBirthdayReminders/>
+      <p className="clr-meta">Private invitations · Phone verification · Optional gifts</p>
+    </>}
+    <BottomDrawer isOpen={creating} onClose={()=>setCreating(false)} title="Create private Celebration">
+    <form onSubmit={create} className="space-y-3" aria-label="Create private Celebration">
       <h2 className="clr-h3">Create private Celebration</h2>
       <fieldset><legend>Occasion</legend><div className="filter-bar flex flex-wrap gap-2">{(Object.keys(OCCASIONS) as Occasion[]).filter(value=>profilesReady||value==="birthday"||value==="wedding").map(value=><button key={value} type="button" className="clr-btn" aria-pressed={kind===value} onClick={()=>setKind(value)}>{OCCASIONS[value]}</button>)}</div></fieldset>
       <label className="block">Title<input name="title" className="clr-field w-full" required maxLength={120} /></label>
       {profilesReady && <label className="block">Invitation story<textarea name="story" className="clr-field w-full" maxLength={2000}/></label>}
-      <label className="block">Date and time<input name="startsAt" type="datetime-local" className="clr-field w-full" required /></label>
+      <label className="block">Date and time (Uganda)<input name="startsAt" type="datetime-local" className="clr-field w-full" required /></label>
       <label className="block">Exact venue<input name="venue" className="clr-field w-full" required maxLength={240} /></label>
       <button className="clr-btn clr-btn--gold" disabled={busy}>Create draft</button>
-    </form>
-    <section className="space-y-2" aria-label="Your Celebrations">
+    </form></BottomDrawer>
+    {!selected&&<section className="space-y-3" aria-label="Your Celebrations">
       <h2 className="clr-h3">Your Celebrations</h2>
-      {events.map(item => <button key={item.id} type="button" className="clr-btn block w-full text-left" disabled={busy} onClick={() => { setSelected(item.id); setDetail(null); setLink(""); setPanel(null); setConfirmCancel(false); void loadDetail(item.id).catch(e => setError(String(e))); }}>{item.title} · {item.status}</button>)}
-    </section>
-    {detail && selected && <section className="clr-inset space-y-4" aria-label="Manage Celebration">
-      <h2 className="clr-h3">{detail.event.title}</h2>
-      <p>{detail.profile?OCCASIONS[detail.profile.occasion]+" · ":""}{detail.event.status} · {new Date(detail.event.starts_at).toLocaleString()} · {detail.event.venue}</p>
-      {detail.profile?.story && <p>{detail.profile.story}</p>}
+      {loading?<p role="status">Loading your celebrations…</p>:!error&&!visibleEvents.length?<p className="clr-empty">{events.length?"No matching celebrations.":"Your celebrations will appear here."}</p>:null}
+      <div className="celebration-grid">{visibleEvents.map(item => <button key={item.id} type="button" className="celebration-event-card" disabled={busy} onClick={() => { setSelected(item.id); setDetail(null); setLink(""); setPanel(null); setError("");setNotice("");setConfirmCancel(false); void loadDetail(item.id).catch(e => setError(String(e))); }}><div className="celebration-event-icon">{item.template==="birthday"?<Cake aria-hidden/>:<Heart aria-hidden/>}</div><div className="celebration-event-text"><strong>{item.title}</strong><span>{new Date(item.starts_at).toLocaleString("en-UG",{timeZone:"Africa/Kampala"})} · {item.status}</span></div><ChevronRight aria-hidden/></button>)}</div>
+      {error&&<button className="clr-btn" type="button" onClick={()=>{setError("");setLoading(true);void load();}}>Try again</button>}
+    </section>}
+    {selected&&!detail&&<div className="clr-inset">{error?<button className="clr-btn" onClick={()=>{setError("");void loadDetail(selected).catch(e=>setError(String(e)));}}>Try again</button>:<p role="status">Opening celebration…</p>}</div>}
+    {detail && selected && <section className="celebration-page space-y-4" aria-label="Manage Celebration">
+      {web&&<button type="button" className="clr-btn" onClick={back} disabled={busy}>Back to celebrations</button>}<header className="celebration-detail-head"><span className="celebration-kind">{detail.profile?OCCASIONS[detail.profile.occasion]:OCCASIONS[detail.event.template]} · {detail.event.status}</span><h2>{detail.event.title}</h2><p><CalendarDays aria-hidden size={18}/> {new Date(detail.event.starts_at).toLocaleString()}</p>{detail.event.venue&&<p>{detail.event.venue}</p>}{detail.profile?.story && <p className="celebration-story">{detail.profile.story}</p>}</header>
+      <div className="celebration-statgrid"><div><UsersRound aria-hidden/><strong>{detail.guests.length}</strong><span>Guests</span></div><div><Heart aria-hidden/><strong>{detail.guests.filter(g=>g.status==="yes").length}</strong><span>RSVP yes</span></div><div><TicketCheck aria-hidden/><strong>{detail.guests.filter(g=>g.checked_in_at).length}</strong><span>Admitted</span></div></div>
       {detail.owner && <><div className="clr-inset" aria-label="Organizer guest-view preview">
         <strong>Guest-view preview before verification</strong>
         <p>{detail.preview.title}</p><p>Venue and attendees hidden before verification. The exact venue follows the configured RSVP policy.</p>
       </div>
-      {detail.event.status === "draft" && <button type="button" className="clr-btn clr-btn--gold" disabled={busy} onClick={() => run(async () => { await request(`/clarion/celebrations/${selected}/publish`, "POST"); await loadDetail(selected); await load(); setNotice("Published privately. No invitations sent."); })}>Publish privately</button>}
-      {detail.event.status!=="cancelled" && <form onSubmit={invite} className="space-y-2" aria-label="Prepare guest invite">
+      
+      {detail.event.status==="draft"&&web&&<button type="button" className="clr-btn clr-btn--gold" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/publish`,"POST");await loadDetail(selected);await load();setNotice("Published privately. No invitations sent.");})}>Publish privately</button>}
+      {detail.event.status!=="cancelled" && <><button className="clr-btn" type="button" onClick={()=>setInviteOpen(true)}>Prepare invite</button><BottomDrawer isOpen={inviteOpen} onClose={()=>setInviteOpen(false)} title="Prepare guest invite"><form onSubmit={invite} className="space-y-2" aria-label="Prepare guest invite">
         <h3 className="clr-h3">Prepare invite</h3>
         <label className="block">Guest name<input name="name" className="clr-field w-full" required /></label>
         <label className="block">Invited phone<input name="phone" type="tel" className="clr-field w-full" required /></label>
-        <button className="clr-btn" disabled={busy}>Create invite link</button>
-      </form>}
+        <button className="clr-btn clr-btn--gold" disabled={busy}>Create invite link</button>
+      </form></BottomDrawer></>}
       {link && <div className="space-y-2"><p className="break-all">{link}</p><button className="clr-btn" type="button" onClick={copyLink}>Copy link</button><button type="button" className="clr-btn" onClick={shareInvite}>Share invitation</button></div>}{detail.event.status!=="cancelled" && <button type="button" className="clr-btn" onClick={()=>setConfirmCancel(true)}>Cancel celebration</button>}</>}
       {detail.owner && detail.event.status!=="cancelled" && <button type="button" className="clr-btn" onClick={()=>{setStaffOpen(true);void api.getWalletContacts().then(r=>setContacts(r.contacts)).catch(()=>setError("Saved contacts could not load."));}}>Manage check-in staff</button>}
       <BottomDrawer isOpen={staffOpen} onClose={()=>setStaffOpen(false)} title="Check-in staff">
