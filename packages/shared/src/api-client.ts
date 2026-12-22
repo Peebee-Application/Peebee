@@ -193,6 +193,8 @@ import type {
   SavedMobileNumber,
   Stage,
   StageContribution,
+  StageCashReview,
+  StageFinanceAdjustment,
   StageDetail,
   AdminStageDetail,
   AdminStageSummary,
@@ -3985,8 +3987,8 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getStageReports(stageId: string) {
       return request<StageReports>(`/v1/stages/${stageId}/reports`);
     },
-    async createStageContribution(stageId: string, input: { shares: number; method: "cash" | "momo" }) {
-      return request<{ contributionId: string; amount: number; momoRecipientMsisdn: string | null }>(`/v1/stages/${stageId}/contributions`, {
+    async createStageContribution(stageId: string, input: { shares: number; method: "cash" | "momo"; idempotencyKey?: string }) {
+      return request<{ contributionId: string; amount: number; momoRecipientMsisdn: string | null; alreadyRecorded?: boolean }>(`/v1/stages/${stageId}/contributions`, {
         method: "POST",
         body: JSON.stringify(input),
       });
@@ -4002,7 +4004,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       return json<{ ok: true }>(res);
     },
     async confirmStageContribution(contributionId: string) {
-      return request<{ ok: true }>(`/v1/stages/contributions/${contributionId}/confirm`, { method: "POST" });
+      return request<{ ok: true; awaitingReview?: boolean }>(`/v1/stages/contributions/${contributionId}/confirm`, { method: "POST" });
     },
     async cancelStageContribution(contributionId: string) {
       return request<{ ok: true }>(`/v1/stages/contributions/${contributionId}/cancel`, { method: "POST" });
@@ -4010,11 +4012,14 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getStageContributions(stageId: string) {
       return request<{ contributions: StageContribution[] }>(`/v1/stages/${stageId}/contributions`);
     },
-    async requestStageLoan(stageId: string, input: { amount: number; reason?: string; numberOfInstallments?: number }) {
+    async requestStageLoan(stageId: string, input: { amount: number; reason?: string; numberOfInstallments?: number; idempotencyKey?: string }) {
       return request<{ loanId: string }>(`/v1/stages/${stageId}/loans`, { method: "POST", body: JSON.stringify(input) });
     },
     async voteStageLoan(loanId: string, input: { status: "approved" | "rejected"; comment?: string }) {
       return request<{ ok: true }>(`/v1/stages/loans/${loanId}/vote`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async recordStageLoanHandover(loanId:string) {
+      return request<{ok:true}>(`/v1/stages/loans/${loanId}/handover`,{method:"POST"});
     },
     async confirmStageLoanDisbursement(loanId: string) {
       return request<{ ok: true }>(`/v1/stages/loans/${loanId}/disbursement-confirm`, { method: "POST" });
@@ -4022,8 +4027,8 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getStageLoans(stageId: string) {
       return request<{ loans: StageLoan[] }>(`/v1/stages/${stageId}/loans`);
     },
-    async requestStageRepayment(loanId: string, input: { amount: number; method: "cash" | "momo" }) {
-      return request<{ repaymentId: string; momoRecipientMsisdn: string | null }>(`/v1/stages/loans/${loanId}/repayments`, {
+    async requestStageRepayment(loanId: string, input: { amount: number; method: "cash" | "momo"; idempotencyKey?: string }) {
+      return request<{ repaymentId: string; momoRecipientMsisdn: string | null; alreadyRecorded?: boolean }>(`/v1/stages/loans/${loanId}/repayments`, {
         method: "POST",
         body: JSON.stringify(input),
       });
@@ -4039,13 +4044,36 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       return json<{ ok: true }>(res);
     },
     async confirmStageRepayment(repaymentId: string) {
-      return request<{ ok: true }>(`/v1/stages/repayments/${repaymentId}/confirm`, { method: "POST" });
+      return request<{ ok: true; awaitingReview?: boolean }>(`/v1/stages/repayments/${repaymentId}/confirm`, { method: "POST" });
+    },
+    async getMyStageFinanceHistory() {
+      type Base={id:string;stage_id:string;stage_name:string;amount:number;status:string};
+      return request<{
+        contributions:(Base & {cycle_id:string;method:"cash"|"momo";created_at:string;confirmed_at:string|null})[];
+        loans:(Base & {cycle_id:string;total_repayment:number;remaining:number;requested_at:string;due_date:string|null})[];
+        repayments:(Base & {loan_id:string;method:"cash"|"momo";created_at:string;confirmed_at:string|null})[];
+        journal:(Omit<Base,"status"> & {cycle_id:string;type:StageTransaction["type"];created_at:string;narrative:string|null})[];
+      }>("/v1/stages/finance/history");
+    },
+    async getStageCashReview(stageId: string) {
+      return request<StageCashReview>(`/v1/stages/${stageId}/finance/review`);
+    },
+    async getStageCashProof(stageId: string, kind: "contribution" | "repayment", recordId: string): Promise<Blob> {
+      const res = await f(`${root}/v1/stages/${encodeURIComponent(stageId)}/finance/${kind}/${encodeURIComponent(recordId)}/proof`, {headers:authHeaders()});
+      if (!res.ok) throw new Error("This private receipt is unavailable.");
+      return res.blob();
+    },
+    async getStageAdjustments(stageId: string) {
+      return request<{adjustments:StageFinanceAdjustment[]; available:boolean}>(`/v1/stages/${stageId}/finance/adjustments`);
+    },
+    async decideStageAdjustment(stageId:string, id:string, approve:boolean) {
+      return request<{ok:true}>(`/v1/stages/${stageId}/finance/adjustments/${id}/decision`, {method:"POST",body:JSON.stringify({approve})});
     },
     async getStageLedger(stageId: string) {
       return request<{ transactions: StageTransaction[] }>(`/v1/stages/${stageId}/ledger`);
     },
-    async createStageTransaction(stageId: string, input: { type: StageTransaction["type"]; amount: number; memberId?: string | null; narrative: string }) {
-      return request<{ transactionId: string }>(`/v1/stages/${stageId}/transactions`, { method: "POST", body: JSON.stringify(input) });
+    async createStageTransaction(stageId: string, input: { type: StageTransaction["type"]; amount: number; memberId?: string | null; narrative: string; idempotencyKey?:string }) {
+      return request<{ transactionId: string; awaitingReview?: boolean }>(`/v1/stages/${stageId}/transactions`, { method: "POST", body: JSON.stringify(input) });
     },
     async getStageMessages(stageId: string, withRiderId?: string) {
       const qs = withRiderId ? `?with=${encodeURIComponent(withRiderId)}` : "";

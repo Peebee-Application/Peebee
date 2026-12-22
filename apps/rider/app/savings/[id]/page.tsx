@@ -214,6 +214,10 @@ export default function StageDetailPage() {
         </div>
       )}
 
+      {(OFFICER_ROLES as readonly string[]).includes(detail.myRole) && (
+        <Link href={`/savings/${stageId}/review`} className="block rounded-full border border-[var(--border-faint)] px-4 py-3 text-center text-sm font-bold text-ink">Review cash records</Link>
+      )}
+
       <div className="flex gap-2">
         <Link
           href={`/savings/${stageId}/elections`}

@@ -86,6 +86,7 @@ export default function SavingsIndexPage() {
   return (
     <div className="space-y-5 px-4 pb-6 pt-4">
       <h1 className="text-xl font-bold text-ink">RSLA</h1>
+      <Link href="/savings/history" className="block rounded-full border border-[var(--border-faint)] px-4 py-3 text-center text-sm font-bold text-ink">My savings history</Link>
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {pendingNotice && <p className="rounded-lg bg-gold/10 px-3 py-2 text-sm text-ink">{pendingNotice}</p>}
 

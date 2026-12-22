@@ -8,6 +8,8 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../../../lib/api";
 import { formatUgx } from "../../../../lib/order-display";
+import { rslaIntentKey, clearRslaIntentKey } from "../../../../lib/rsla-intent";
+import { useAuth } from "../../../../lib/auth-context";
 import { useCalls } from "../../../../lib/calls-context";
 
 function hoursSince(iso: string): number {
@@ -19,6 +21,7 @@ export default function ContributePage() {
   const stageId = params.id;
   const router = useRouter();
   const { startCall } = useCalls();
+  const { user } = useAuth();
   const [shares, setShares] = useState("");
   const [sharePrice, setSharePrice] = useState(1000);
   const [method, setMethod] = useState<"cash" | "momo">("cash");
@@ -36,7 +39,7 @@ export default function ContributePage() {
       api.getStage(stageId).catch(() => null),
       api.getSettings().catch(() => null),
     ]);
-    setPending(contributions.contributions.filter((c) => c.status === "pending"));
+    setPending(contributions.contributions.filter((c) => c.status === "pending" && c.member_id === user?.id));
     const treasurer = stage?.members.find((m) => m.role === "treasurer");
     setTreasurerId(treasurer?.rider_id ?? null);
     if (stage?.cycle) setSharePrice(stage.cycle.share_price);
@@ -45,7 +48,7 @@ export default function ContributePage() {
 
   useEffect(() => {
     loadPending().catch(() => {});
-  }, [stageId]);
+  }, [stageId, user?.id]);
 
   const shareCount = Number(shares);
   const previewAmount = shareCount > 0 ? Math.round(shareCount * sharePrice) : 0;
@@ -56,9 +59,11 @@ export default function ContributePage() {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.createStageContribution(stageId, { shares: shareCount, method });
+      const scope = `contribution:${user?.id}:${stageId}`;
+      const res = await api.createStageContribution(stageId, { shares: shareCount, method, idempotencyKey:rslaIntentKey(scope,{shares:shareCount,method}) });
+      clearRslaIntentKey(scope);
       setShares("");
-      if (method === "momo" && res.momoRecipientMsisdn) {
+      if (!res.alreadyRecorded && method === "momo" && res.momoRecipientMsisdn) {
         window.location.href = providerPath(`tel:*165*3*${res.momoRecipientMsisdn}*${res.amount}%23`);
       }
       await loadPending();

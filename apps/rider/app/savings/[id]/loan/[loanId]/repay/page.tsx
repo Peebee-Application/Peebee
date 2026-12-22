@@ -4,6 +4,7 @@ import { providerPath } from "@peebee/shared/provider-path";
 
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
+import { rslaIntentKey, clearRslaIntentKey } from "../../../../../../lib/rsla-intent";
 import { api, errorMessage } from "../../../../../../lib/api";
 
 export default function RepayLoanPage() {
@@ -23,8 +24,10 @@ export default function RepayLoanPage() {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.requestStageRepayment(loanId, { amount: value, method });
-      if (method === "momo" && res.momoRecipientMsisdn) {
+      const scope = `repayment:${loanId}`;
+      const res = await api.requestStageRepayment(loanId, { amount: value, method, idempotencyKey:rslaIntentKey(scope,{amount:value,method}) });
+      clearRslaIntentKey(scope);
+      if (!res.alreadyRecorded && method === "momo" && res.momoRecipientMsisdn) {
         window.location.href = providerPath(`tel:*165*3*${res.momoRecipientMsisdn}*${value}%23`);
       }
       setDone(true);
