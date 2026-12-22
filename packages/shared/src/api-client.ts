@@ -703,6 +703,21 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async accountUsername() {
       return request<import("./account-username.js").AccountUsername>("/v1/users/me/username");
     },
+    discoverySettings(settings?: import("./account-username.js").DiscoverySettings) {
+      return request<import("./account-username.js").DiscoverySettings>("/v1/users/discovery/settings",
+        settings ? { method: "PUT", body: JSON.stringify(settings) } : {});
+    },
+    async discoveryPhoto(id: string) {
+      const response = await f(`${root}/v1/users/discovery/photo/${encodeURIComponent(id)}`, { headers: authHeaders() });
+      if (!response.ok) throw new Error("Photo unavailable");
+      return response.blob();
+    },
+    peopleMessages(peer = "") {
+      return request<{messages: import("./account-username.js").PeopleMessage[]}>("/v1/users/discovery/messages?peer="+encodeURIComponent(peer));
+    },
+    sendPeopleMessage(peer: string, body: string, campaign?: string) {
+      return request<{ok:boolean}>("/v1/users/discovery/messages",{method:"POST", body: JSON.stringify({peer,body,campaign})});
+    },
     async searchAccountUsernames(username: string) {
       return request<{ profiles: import("./account-username.js").DiscoverableProfile[]; minPrefixLength: number }>(
         `/v1/users/discovery/search?q=${encodeURIComponent(username)}`,

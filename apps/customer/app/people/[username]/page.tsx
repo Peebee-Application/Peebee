@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Avatar, Actions } from "../People";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { normalizeUsername, type DiscoverableProfile } from "@peebee/shared/account-username";
@@ -12,7 +13,7 @@ export default function AccountPublicProfilePage() {
   const { user, ready } = useAuth();
   const { username: handle } = useParams<{ username: string }>();
   const username = normalizeUsername(handle);
-  if (user) return <Profile key={`${user.id}:${username}`} username={username} />;
+  if (user) return <Profile key={`${user.id}:${username}`} username={username} viewer={user.id} />;
   return <main className="space-y-5 px-5 pb-6 pt-6">
     <h1 className="page-title">Profile</h1>
     {ready && <Link href="/login" onClick={() => rememberReturnTo(`/people/@${encodeURIComponent(username)}`)}
@@ -20,7 +21,7 @@ export default function AccountPublicProfilePage() {
   </main>;
 }
 
-function Profile({ username }: { username: string }) {
+function Profile({ username, viewer }: { username: string; viewer: string }) {
   const [profile, setProfile] = useState<DiscoverableProfile | null>(null);
   const [error, setError] = useState("");
 
@@ -35,14 +36,13 @@ function Profile({ username }: { username: string }) {
   return <main className="space-y-5 px-5 pb-6 pt-6">
     <h1 className="page-title">Profile</h1>
     {profile ? <section className="home-card flex items-center gap-4">
-      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gold/15 text-xl font-semibold text-ink" aria-hidden>
-        {(profile.displayName || profile.username).slice(0, 1).toUpperCase()}
-      </span>
+      <Avatar profile={profile} />
       <div className="min-w-0 break-words">
         <h2 className="font-semibold text-ink">{profile.displayName || `@${profile.username}`}</h2>
         {profile.displayName && <p className="text-sm text-ink-500">@{profile.username}</p>}
       </div>
     </section> : error ? <p role="alert" className="text-sm text-ink">{error}</p> : <p role="status" className="text-sm text-ink-500">Loading profile…</p>}
+    {profile && profile.id !== viewer && <Actions profile={profile} />}
     <Link href="/people" className="inline-flex text-sm font-semibold text-ink underline">Find people</Link>
   </main>;
 }
