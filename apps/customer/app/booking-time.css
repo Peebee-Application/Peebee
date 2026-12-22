@@ -66,3 +66,14 @@
 @media (prefers-reduced-motion: reduce) {
   .booking-prompt-overlay, .booking-prompt-sheet { animation: none; }
 }
+
+/* Optional direct calendar navigation for long historical and future ranges. */
+.booking-calendar-jump{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px;align-items:start;margin-bottom:8px}
+.booking-year-field{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;min-height:44px;padding:8px 12px;border:1px solid var(--border-faint);border-radius:16px;background:rgb(var(--surface-card));color:rgb(var(--color-ink));font-size:14px;font-weight:650}
+.booking-year-field input{width:4.4em;min-width:0;margin:0;text-align:center;font-variant-numeric:tabular-nums;font-weight:700;padding:3px 5px;min-height:30px;border-radius:10px;background:rgb(var(--surface-muted));border:1px solid transparent}
+.booking-year-field input:focus-visible{outline:2px solid rgb(var(--color-gold));outline-offset:1px}
+
+.booking-year-shortcuts{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-items:center}
+.booking-year-step,.booking-year-select{min-height:44px;min-width:0;width:100%;padding-inline:5px;border:1px solid var(--border-faint);border-radius:14px;background:rgb(var(--surface-card));color:rgb(var(--color-ink));font-size:.78rem;font-weight:650}
+.booking-year-step:disabled{opacity:.42;cursor:not-allowed}.booking-year-step:not(:disabled):hover{background:rgb(var(--color-gold)/.13)}
+.booking-year-step:focus-visible,.booking-year-select:focus-visible{outline:2px solid rgb(var(--color-gold));outline-offset:2px}

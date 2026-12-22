@@ -49,8 +49,8 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
   const [content, setContent] = useState<Content|null>(null);
   const [kind,setKind] = useState<Occasion>("birthday");
   const [startsAt,setStartsAt] = useState<string|null>(null);
-  const [ugandaMinimum,setUgandaMinimum]=useState(()=>new Date(Date.now()+3*60*60*1000+60*1000).toISOString().slice(0,16));
-  const openCreate=()=>{setUgandaMinimum(new Date(Date.now()+3*60*60*1000+60*1000).toISOString().slice(0,16));setCreating(true);};
+  const [ugandaInitial,setUgandaInitial]=useState(()=>new Date(Date.now()+3*60*60*1000+60*1000).toISOString().slice(0,16));
+  const openCreate=()=>{setUgandaInitial(new Date(Date.now()+3*60*60*1000+60*1000).toISOString().slice(0,16));setCreating(true);};
   const [confirmCancel,setConfirmCancel] = useState(false);
   const [staffOpen,setStaffOpen]=useState(false);
   const [contacts,setContacts]=useState<{recipientId:string;name:string}[]>([]);
@@ -181,7 +181,7 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
       <div className="celebration-field"><span id="celebration-occasion-label">Occasion</span><Select value={kind} onValueChange={(value)=>setKind(value as Occasion)} aria-labelledby="celebration-occasion-label" aria-label="Occasion" sizing="stretch" className="celebration-select">{(Object.keys(OCCASIONS) as Occasion[]).filter(value=>profilesReady||value==="birthday"||value==="wedding").map(value=><option key={value} value={value}>{OCCASIONS[value]}</option>)}</Select></div>
       <label className="block">Title<input name="title" className="clr-field w-full" required maxLength={120} /></label>
       {profilesReady && <label className="block">Invitation story<textarea name="story" className="clr-field w-full" maxLength={2000}/></label>}
-      <div className="celebration-field"><BookingDateTimePicker label="Date and time (Uganda)" value={startsAt} min={ugandaMinimum} onChange={setStartsAt}/><small>All event times are in East Africa Time (EAT).</small></div>
+      <div className="celebration-field"><BookingDateTimePicker label="Date and time (Uganda)" value={startsAt} min="1900-01-01T00:00" max="2199-12-31T23:59" initial={ugandaInitial} quickNavigate onChange={setStartsAt}/><small>All event times are in East Africa Time (EAT).</small></div>
       <label className="block">Exact venue<input name="venue" className="clr-field w-full" required maxLength={240} /></label>
       <button className="clr-btn clr-btn--gold" disabled={busy||!startsAt}>Create draft</button>
     </form></BottomDrawer>

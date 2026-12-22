@@ -48,8 +48,13 @@ try {
  await form.getByRole('combobox',{name:'Occasion'}).click();await page.getByRole('option',{name:'Wedding',exact:true}).click();
  await form.getByRole('combobox',{name:'Occasion'}).click();await page.getByRole('option',{name:'Birthday',exact:true}).click();
  await form.getByText('Date and time (Uganda)',{exact:true}).click();
- const dateName=new Date(`${fixtureDay}T12:00`).toLocaleDateString('en-UG',{weekday:'long',month:'long',day:'numeric',year:'numeric'});
- let day=form.getByRole('button',{name:dateName,exact:true});if(!(await day.count()))await form.getByRole('button',{name:'Next month'}).click();await day.click();
+ const year=form.getByRole('textbox',{name:'Calendar year'});
+ await year.fill('1980');await year.press('Enter');await form.getByRole('button',{name:/^Month:/}).click();await form.getByRole('group',{name:'Month'}).getByRole('button',{name:'February',exact:true}).click();await form.getByRole('button',{name:new Date('1980-02-29T12:00').toLocaleDateString('en-UG',{weekday:'long',month:'long',day:'numeric',year:'numeric'}),exact:true}).waitFor();
+ await form.getByRole('combobox',{name:'Choose year from list'}).click();await page.getByRole('option',{name:'1990',exact:true}).click();await form.getByText('February 1990',{exact:true}).waitFor();
+ await form.getByRole('button',{name:'Ten years later'}).click();await form.getByText('February 2000',{exact:true}).waitFor();
+ await year.fill('2090');await year.press('Enter');await form.getByText('February 2090',{exact:true}).waitFor();
+ await year.fill(fixtureDay.slice(0,4));await year.press('Enter');await form.getByRole('button',{name:/^Month:/}).click();const monthName=new Date(`${fixtureDay}T12:00`).toLocaleDateString('en-UG',{month:'long'});await form.getByRole('group',{name:'Month'}).getByRole('button',{name:monthName,exact:true}).click();
+ const dateName=new Date(`${fixtureDay}T12:00`).toLocaleDateString('en-UG',{weekday:'long',month:'long',day:'numeric',year:'numeric'});await form.getByRole('button',{name:dateName,exact:true}).click();
  await form.getByRole('button',{name:/^Hour:/}).click();await form.getByRole('group',{name:'Hour'}).getByRole('button',{name:'12',exact:true}).click();
  await form.getByRole('button',{name:/^Minute:/}).click();await form.getByRole('group',{name:'Minute'}).getByRole('button',{name:'00',exact:true}).click();await form.getByRole('button',{name:'Use this time'}).click();
  await form.getByLabel('Exact venue').fill(event.venue);await form.getByRole('button',{name:'Create draft'}).click();
