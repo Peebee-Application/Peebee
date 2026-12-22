@@ -294,6 +294,29 @@ test("Projects: private family, group school resources, public road observation 
   await result(await post(queue+"/"+claimId+"/review","admin-test",{decision:"revoked",reason:"Synthetic authority expired",confirmSyntheticOnly:true}),200);
   await result(await post(inst+"/reports","owner",official),409);
   assert.equal((await result(await call(inst),200)).reports[0].authority_state,"revoked");
+  // Investment plan and external asset results never authorize or touch funds.
+  const asset=(await result(await post("","owner",{title:"Synthetic rental property",objective:"Build rental units",template:"business",financeMode:"external",audience:"private",complexity:"advanced"}),201)).id,assetApi="/"+asset+"/assets";
+  await result(await post("/"+asset+"/invite","owner",{userId:"inspector",role:"inspector"}),200);
+  await result(await post("/"+asset+"/invite/accept","inspector",{}),200);
+  const plan={assetLabel:"Rental units",sourceKind:"circle_proposed",sourceNote:"No verified member mandate; independent assessment required.",proposedCapUgx:50000,ownership:"Proposed members' asset",maintenance:"Reserve external maintenance",riskNote:"Vacancy and conflicts",liquidityNote:"Never withdraw member savings automatically",returnsNote:"Proposed distribution after costs",lossExitNote:"Vote and independently review losses and exits",changeReason:"Initial feasibility",confirmPlanningOnly:true};
+  await result(await post(assetApi+"/plan","outsider",plan),404);
+  const draft=await result(await post(assetApi+"/plan","owner",plan),201);assert.equal(draft.investmentAuthorized,false);assert.equal(draft.paymentsEnabled,false);
+  await result(await post(assetApi+"/plan","owner",{...plan,sourceKind:"group_proposed"}),400);
+  await result(await post(assetApi+"/plan","owner",{...plan,changeReason:"Revised estimates",proposedCapUgx:45000}),201);
+  const observation={periodStart:"2026-01-01",periodEnd:"2026-01-31",reportedIncome:2000,reportedCost:1000,evidenceNote:"Synthetic external rent statements",confirmExternalReport:true};
+  await result(await post(assetApi+"/report","owner",observation),409);
+  await result(await post("/"+asset+"/state","owner",{status:"active",reason:"Finish synthetic project"}),200);
+  await result(await post("/"+asset+"/state","owner",{status:"completed",reason:"Synthetic handover",assetOwner:"Declared custodian",maintenance:"External maintenance"}),200);
+  const assetReport=(await result(await post(assetApi+"/report","owner",observation),201)).id;
+  await result(await post(assetApi+"/report","owner",observation),409);
+  await result(await post(assetApi+"/report/"+assetReport+"/review","owner",{disposition:"evidence_reviewed",reason:"Self review",confirmNoSettlement:true}),404);
+  await result(await post(assetApi+"/report/"+assetReport+"/review","inspector",{disposition:"disputed",reason:"Synthetic evidence requires correction",confirmNoSettlement:true}),200);
+  const correction=(await result(await post(assetApi+"/report","owner",{...observation,previousReportId:assetReport,reportedIncome:1800,evidenceNote:"Corrected external statement"}),201)).id;
+  await result(await post(assetApi+"/report/"+assetReport+"/review","inspector",{disposition:"evidence_reviewed",reason:"Superseded",confirmNoSettlement:true}),409);
+  await result(await post(assetApi+"/report/"+correction+"/review","inspector",{disposition:"evidence_reviewed",reason:"External evidence reviewed",confirmNoSettlement:true}),200);
+  const observed=await result(await call(assetApi,"GET","inspector"),200);assert.equal(observed.plans.length,2);assert.equal(observed.reports.find((r:{id:string})=>r.id===assetReport).superseded,1);assert.equal(observed.reviews.length,2);assert.equal(observed.investmentAuthorized,false);
+  await result(await call(assetApi,"GET","outsider"),404);
+  await result(await post(assetApi+"/plan","owner",plan),409);
   assert.deepEqual((await result(await call(""),200)).projects.map((x:{id:string})=>x.id),[road]);
   assert.equal(Number((await client.execute("SELECT COUNT(*) n FROM clarion_project_audit")).rows[0].n)>20,true);
  }finally{setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();client.close();}
