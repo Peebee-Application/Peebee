@@ -20,12 +20,17 @@ import {isResendConfigured,sendVerificationEmail} from '../verify/email.js';
 import {isAfricasTalkingConfigured,sendVerificationSms} from '../verify/sms.js';
 import {maskTarget} from '../verify/service.js';
 import {toAuthUser} from '../auth/serialize.js';
+import { inPractice } from "../db/practice-context.js";
 import {getCustomerTools,DEFAULT_PUSH,pushPreferencesSchema} from './settings.js';
 type Row=Record<string,any>;
 export const accountToolsRoutes=new Hono();
 accountToolsRoutes.use('/account-tools/*',async(c,next)=>{c.header('Cache-Control','no-store');await next();});
 accountToolsRoutes.use('/admin/customer-cases*',async(c,next)=>{c.header('Cache-Control','no-store');await next();});
-accountToolsRoutes.use('/account-tools/*',requireAuth,requireRole('customer'));
+const customerOnly = requireRole("customer");
+accountToolsRoutes.use("/account-tools/*", requireAuth, (c, next) => {
+  const selfContactUpdate = c.req.method === "POST" && /^\/v1\/account-tools\/contact\/(request|confirm)$/.test(c.req.path);
+  return selfContactUpdate ? next() : customerOnly(c, next);
+});
 accountToolsRoutes.use('/admin/customer-cases*',requireAuth,requireRole('admin'),requirePermission('chat.view_support'));
 const body=(c:Context)=>c.req.json().catch(()=>null);
 const missing=(c:Context)=>c.json({message:'Account tools upgrade is pending. Please try again later.'},503);
@@ -57,6 +62,7 @@ accountToolsRoutes.put('/account-tools/preferences',async c=>{
 });
 const contactSchema=z.object({channel:z.enum(['sms','email']),target:z.string().trim().min(3).max(160),password:z.string().min(1).max(100)}).strict();
 accountToolsRoutes.post('/account-tools/contact/request',async c=>{
+ if(inPractice()||c.get("user").sub.startsWith("prac_"))return c.json({message:"Contact details cannot be changed in Practice."},403);
  if(!(await hasTable('account_contact_changes')))return missing(c);const s=await getCustomerTools();if(!s.contactChangesEnabled)return c.json({message:'Contact changes are disabled.'},403);
  const p=contactSchema.safeParse(await body(c));if(!p.success)return c.json({message:'Enter the new contact and current password.'},400);const d=p.data,u=c.get('user'),target=d.channel==='email'?d.target.toLowerCase():d.target;
  if(!(d.channel==='email'?z.string().email().safeParse(target).success:/^\+[1-9][0-9]{7,14}$/.test(target)))return c.json({message:'Enter a valid email or phone in international format.'},400);
@@ -71,6 +77,7 @@ accountToolsRoutes.post('/account-tools/contact/request',async c=>{
  return c.json({id,target:maskTarget(d.channel,target),...(process.env.ENVIRONMENT==='development'&&!configured?{devCode:code}:{})});
 });
 accountToolsRoutes.post('/account-tools/contact/confirm',async c=>{
+ if(inPractice()||c.get("user").sub.startsWith("prac_"))return c.json({message:"Contact details cannot be changed in Practice."},403);
  if(!(await hasTable('account_contact_changes')))return missing(c);const s=await getCustomerTools();if(!s.contactChangesEnabled)return c.json({message:'Contact changes are disabled.'},403);
  const p=z.object({id:z.string(),code:z.string().regex(/^\d{6}$/)}).safeParse(await body(c));if(!p.success)return c.json({message:'Enter the six-digit code.'},400);
  const u=c.get('user'),r=(await db.execute({sql:'SELECT * FROM account_contact_changes WHERE id=? AND user_id=? AND consumed_at IS NULL',args:[p.data.id,u.sub]})).rows[0] as Row;
@@ -78,7 +85,7 @@ accountToolsRoutes.post('/account-tools/contact/confirm',async c=>{
  if(!timingSafeEqual(await hashCode(p.data.code),r.code_hash)){await db.execute({sql:'UPDATE account_contact_changes SET attempts=attempts+1 WHERE id=?',args:[r.id]});return c.json({message:'Incorrect code.'},400);}
  const col=r.channel==='email'?'email':'phone';
  try{const result=await executeBatch([{sql:`UPDATE users SET ${col}=?,${col}_verified_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND EXISTS(SELECT 1 FROM account_contact_changes WHERE id=? AND consumed_at IS NULL AND attempts<? AND expires_at>?)`,args:[r.target,u.sub,r.id,s.otpAttempts,new Date().toISOString()]},requireChangedRow,{sql:"UPDATE account_contact_changes SET consumed_at=datetime('now') WHERE user_id=? AND channel=? AND consumed_at IS NULL",args:[u.sub,r.channel]}]);if(!result[0])return c.json({message:'The code has already been used.'},409);}catch{return c.json({message:'This contact cannot be used.'},409);}
- return c.json({user:toAuthUser((await db.execute({sql:'SELECT * FROM users WHERE id=?',args:[u.sub]})).rows[0] as Row)});
+ return c.json({user:toAuthUser((await db.execute({sql:'SELECT * FROM users WHERE id=?',args:[u.sub]})).rows[0] as Row,u.role)});
 });
 // Real providers only. These wrappers bind calls to the authenticated customer's actual booking/assigned driver.
 accountToolsRoutes.post('/account-tools/calls',async c=>{

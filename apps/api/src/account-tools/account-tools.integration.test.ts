@@ -43,6 +43,11 @@ test('customer account security, real-call eligibility and lost-property ownersh
   assert.equal((await call('account-tools/contact/confirm','a',{id:request.id,code:'999999'})).status,400);
   const result=await json(await call('account-tools/contact/confirm','a',{id:request.id,code:request.devCode}));assert.equal(result.user.email,'new@example.test');assert.ok(result.user.emailVerifiedAt);
   assert.equal((await call('account-tools/contact/confirm','a',{id:request.id,code:request.devCode})).status,400);
+  assert.equal((await call('account-tools/sessions','rider')).status,403);
+  const riderRequest=await json(await call('account-tools/contact/request','rider',{channel:'email',target:'rider@example.test',password:'old-password'}));
+  assert.ok(riderRequest.devCode);
+  const riderUpdate=await json(await call('account-tools/contact/confirm','rider',{id:riderRequest.id,code:riderRequest.devCode}));
+  assert.equal(riderUpdate.user.email,'rider@example.test');assert.equal(riderUpdate.user.role,'rider');
   process.env.ENVIRONMENT='production';assert.equal((await call('account-tools/contact/request','b',{channel:'sms',target:'+256799000111',password:'old-password'})).status,503);process.env.ENVIRONMENT='development';
  });
  await t.test('notification preferences persist per owner; unsubscribe cannot remove another user’s browser',async()=>{

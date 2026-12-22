@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, ChevronRight, KeyRound, Pencil, Settings2, X } from "lucide-react";
 import type { AuthUser } from "@peebee/shared";
 import { AccountUsernameSettings } from "@peebee/shared/account-username-settings";
+import { AccountProfileDetails } from "@peebee/shared/account-profile-details";
 import type { ProviderProfile, ProviderProfileAccount } from "@peebee/shared/provider-profile";
 import type { ProviderDirectory, ProviderType } from "@peebee/shared/provider-workspaces";
 import { api, TOKEN_KEY } from "../../lib/api";
@@ -40,27 +41,26 @@ function usePhoto(userId: string, hasPhoto: boolean, version: number) {
   return photo && photo.key === key ? photo.url : null;
 }
 
-/** General details every service shares: name, photo, email and password. Never a phone number. */
-export function ProfileCard({ user, profile, onChanged }: { user: AuthUser; profile: ProviderProfile | null; onChanged: () => void }) {
+/** Private account details for the signed-in provider. */
+export function ProfileCard({ user, profile, onChanged, onUserUpdated }: {
+  user: AuthUser; profile: ProviderProfile | null; onChanged: () => void; onUserUpdated: (user: AuthUser) => void;
+}) {
   const identity = profile?.identity;
   const [photoVersion, setPhotoVersion] = useState(0);
   const photo = usePhoto(user.id, identity?.hasPhoto ?? !!user.hasProfilePhoto, photoVersion);
-  const [editing, setEditing] = useState<"profile" | "password" | null>(null);
-  const [name, setName] = useState(user.name);
+  const [editing, setEditing] = useState<"password" | null>(null);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const file = useRef<HTMLInputElement>(null);
-  const displayName = identity?.name || user.name;
-  const email = identity?.email ?? user.email ?? null;
+  const displayName = user.name || identity?.name || "Your profile";
 
   async function run(task: () => Promise<void>, done: string) {
     setBusy(true); setError(""); setNotice("");
     try { await task(); setNotice(done); onChanged(); } catch (cause) { setError(message(cause)); } finally { setBusy(false); }
   }
-  const saveName = (event: React.FormEvent) => { event.preventDefault(); void run(async () => { await api.updateMyDisplayName(name.trim()); setEditing(null); }, "Name saved"); };
   const savePassword = (event: React.FormEvent) => {
     event.preventDefault();
     void run(async () => { const result = await api.changePassword(current, next); localStorage.setItem(TOKEN_KEY, result.token); setCurrent(""); setNext(""); setEditing(null); }, "Password changed");
@@ -83,19 +83,12 @@ export function ProfileCard({ user, profile, onChanged }: { user: AuthUser; prof
       <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event => { pickPhoto(event.target.files?.[0]); event.target.value = ""; }} />
       <div className="pv-row-text">
         <h2 id="pv-profile-name">{displayName}</h2>
-        {email && <p className="pv-muted">{email}{identity?.emailVerified && <> · <span className="pv-verified">Verified</span></>}</p>}
         <p className="pv-muted">One Provider profile for every service you provide.</p>
       </div>
-      <button type="button" className="pv-icon-button" aria-label="Edit profile" aria-expanded={editing === "profile"} onClick={() => { setEditing(editing === "profile" ? null : "profile"); setName(displayName); }}><Pencil size={16} aria-hidden /></button>
+      {photo && <button type="button" className="pv-button pv-button--quiet" onClick={removePhoto} disabled={busy}>Remove photo</button>}
     </div>
-    {editing === "profile" && <form className="pv-profile-form" onSubmit={saveName}>
-      <label className="pv-field"><span>Name</span><input value={name} onChange={event => setName(event.target.value)} required maxLength={80} autoComplete="name" /></label>
-      <div className="pv-actions">
-        <button className="pv-button pv-button--primary" disabled={busy || !name.trim()}>Save name</button>
-        {photo && <button type="button" className="pv-button" onClick={removePhoto} disabled={busy}>Remove photo</button>}
-        <button type="button" className="pv-button pv-button--quiet" onClick={() => setEditing(null)}><X size={16} aria-hidden />Cancel</button>
-      </div>
-    </form>}
+    <AccountProfileDetails key={user.id} user={user} api={api} onUpdated={onUserUpdated} recoveryHref="/forgot-password"
+      className="pv-profile-form pv-field space-y-4" inputClassName="w-full" buttonClassName="pv-button pv-button--primary" />
     <AccountUsernameSettings key={user.id} api={api} className="pv-profile-form pv-field" inputClassName="w-full" buttonClassName="pv-button pv-button--primary" />
     {editing === "password" && <form className="pv-profile-form" onSubmit={savePassword}>
       <label className="pv-field"><span>Current password</span><input type="password" value={current} onChange={event => setCurrent(event.target.value)} required autoComplete="current-password" /></label>
