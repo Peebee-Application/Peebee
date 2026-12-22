@@ -20,6 +20,7 @@ export function clarionWebsiteUrl(raw: unknown): string {
 }
 
 export type ChannelsConfig = {
+  projects: { sandboxEnabled: boolean };
   celebrations: { enabled: boolean; giftsEnabled:boolean; birthdayRemindersEnabled:boolean; birthdayRemindersPush:boolean; birthdayReminderHour:number; passSeconds: number; venueAfterRsvp: boolean };
   groups: { enabled: boolean; chatPerMinute:number; reportsPerHour:number; maxOfferQuantity: number; allowedAdmissions: string[]; allowedPublishRoles: string[]; allowMemberListVisible: boolean; allowComments: boolean };
   website: ClarionWebsiteLinks;
@@ -259,6 +260,7 @@ export const CHANNELS_FIELDS: ChannelsField[] = [
   N("causes","celebrations.birthdayReminderHour","Birthday reminder hour (EAT)","Earliest local hour on the birthday for push delivery.",8,0,23,"hour"),
   N("causes", "celebrations.passSeconds", "Guest pass lifetime", "Seconds before a guest must reopen their pass.", 60, 15, 300, "seconds"),
   B("causes", "celebrations.venueAfterRsvp", "Show venue after RSVP yes", "Verified guests see the exact venue after confirming attendance.", true),
+  B("causes", "projects.sandboxEnabled", "Clarion Projects sandbox", "Allows persistent synthetic delivery planning in the sandbox only. Pooled payments remain inactive.", false),
   B("causes", "groups.enabled", "Free Clarion Groups pilot", "Persistent free membership, chat, posts, polls and reservations. Paid tiers remain unavailable.", false),
   N("causes", "groups.chatPerMinute","Group chat rate limit","Messages allowed per member per minute.",30,1,120,"messages"),
   N("causes","groups.reportsPerHour","Group reports rate limit","Reports allowed per member per hour.",20,1,100,"reports"),

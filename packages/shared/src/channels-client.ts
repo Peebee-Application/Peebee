@@ -317,6 +317,11 @@ export function channelsMethods(request: Request) {
     reactToClarion(targetType: "update" | "media", targetId: string, emoji: string) { return send<{ reacted: boolean; reactions: ClarionReactionCount[]; mine: string[] }>("POST", "/v1/clarion/reactions", { targetType, targetId, emoji }); },
     donationStatus(code: string) { return request<{ code: string; status: string; amountUgx: number; tipUgx: number; causeTitle: string; causeSlug: string; createdAt: string }>(`/v1/public/donations/${enc(code)}`); },
 
+    clarionProjects<T>(path = "", method: "GET" | "POST" = "GET", body?: unknown) {
+      const url = "/v1/clarion/projects" + path;
+      return method === "GET" ? request<T>(url) : send<T>("POST", url, body);
+    },
+
     // --- Private Clarion Groups (authenticated, shared API error/retry handling)
     clarionGroups<T>(path = "", method: "GET" | "POST" = "GET", body?: unknown) {
       const url = "/v1/clarion/groups" + path;
