@@ -49,22 +49,38 @@ export function ClarionPracticeCelebrationsEntry() {
 
 function CelebrationCards({ query = "", horizontal = false }: { query?: string; horizontal?: boolean }) {
   const rows = (Object.keys(examples) as Key[]).filter(key => (key + " " + examples[key].title).toLowerCase().includes(query.trim().toLowerCase()));
-  return <div className={horizontal ? "clr-rail clr-rail--wide" : "grid grid-cols-1 gap-4 sm:grid-cols-2"}>{rows.map(key => {
+  return <div className={horizontal ? "clr-rail clr-rail--wide" : "celebration-grid"}>{rows.map(key => {
     const item = examples[key];
-    return <Link key={key} href={practiceHref(key)} className="home-card block overflow-hidden rounded-3xl !p-0">
-      <img src={item.image} alt={item.alt} className="aspect-[16/9] w-full object-cover" />
-      <div className="p-4"><span className="text-sm font-semibold capitalize text-ink-500">{key} · Practice</span>
-        <h3 className="mt-1 text-lg font-bold text-ink">{item.title}</h3><p className="text-sm text-ink-500">{item.host}</p>
+    return <Link key={key} href={practiceHref(key)} className="clr-card celebration-card">
+      <div className="clr-cover">
+        <img src={item.image} alt={item.alt} />
+        <span className="clr-glass-chip">{key === "birthday" ? <Cake size={14} aria-hidden /> : <Heart size={14} aria-hidden />}{key === "birthday" ? "Birthday" : "Wedding"}</span>
+      </div>
+      <div className="clr-body">
+        <span className="clr-title">{item.title}</span>
+        <span className="clr-meta">{item.host}</span>
+        <span className="clr-meta"><CalendarDays size={14} aria-hidden />{item.schedule}</span>
       </div>
     </Link>;
   })}{rows.length === 0 && <p className="clr-empty">No celebrations match.</p>}</div>;
 }
 
 export function ClarionCelebrationsUnavailable() {
-  return <section className="home-card space-y-3">
-    <p>Celebrations are available to try in Clarion Practice. No real invitations or gifts are sent.</p>
-    <button type="button" className="rounded-full border border-[var(--border-faint)] px-4 py-2 font-semibold" onClick={() => openCustomerPractice(window.location.pathname.startsWith("/clarion-web") ? "/clarion-web/celebrations" : PATH)}>Try Celebrations in Practice</button>
-  </section>;
+  return (
+    <div className="clr-screen-stack">
+      <section className="celebration-hero" aria-labelledby="celebrations-unavailable-title">
+        <img src="/clarion/practice-birthday-cover.webp" alt="" />
+        <span className="celebration-hero-shade" aria-hidden />
+        <div className="celebration-hero-copy">
+          <h2 id="celebrations-unavailable-title">Celebrate the moments that matter.</h2>
+          <p>Explore sample birthdays and weddings in Clarion Practice. No real invitations or gifts are sent.</p>
+        </div>
+        <button type="button" className="ph-primary" onClick={() => openCustomerPractice(window.location.pathname.startsWith("/clarion-web") ? "/clarion-web/celebrations" : PATH)}>
+          <Cake size={18} aria-hidden /> Try Celebrations in Practice
+        </button>
+      </section>
+    </div>
+  );
 }
 
 export function ClarionCelebrationsPractice({ query, initialOpen }: { query: string; initialOpen?: string }) {
@@ -109,7 +125,25 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
     onClick: () => openPanel("Invitation"),
   } : null, 2);
 
-  if (!kind) return <CelebrationCards query={query} />;
+  if (!kind) return (
+    <div className="clr-screen-stack">
+      <section className="celebration-hero" aria-labelledby="celebrations-hero-title">
+        <img src="/clarion/practice-wedding-cover.webp" alt="" />
+        <span className="celebration-hero-shade" aria-hidden />
+        <div className="celebration-hero-copy">
+          <h2 id="celebrations-hero-title">Celebrate together.</h2>
+          <p>Share invitations, collect guestbook wishes, and keep everyone updated in one place.</p>
+        </div>
+        <Link className="ph-primary" href={practiceHref("birthday")}>
+          <Cake size={18} aria-hidden /> Explore a birthday
+        </Link>
+      </section>
+      <section aria-label="Featured celebrations">
+        <div className="ph-section-heading"><h2>Featured celebrations</h2></div>
+        <CelebrationCards query={query} />
+      </section>
+    </div>
+  );
   const data = examples[kind];
   const state = results[kind] ?? {};
   const save = (update: (prior: Result) => Result) => setResults(prior => ({ ...prior, [kind]: update(prior[kind] ?? {}) }));

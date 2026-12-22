@@ -56,7 +56,7 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
   useRegisterNavBack(creating, () => setCreating(false), 5);
   useRegisterNavPrimaryAction(creating
     ? { tone: "gold", label: "Create circle", icon: Plus, onClick: () => form.current?.requestSubmit() }
-    : group ? null : { tone: "gold", label: "Start a Circle", icon: Plus, onClick: () => setCreating(true) }, 1);
+    : null, 1);
 
   if (creating) return (
     <form ref={form} onSubmit={create} className={card} aria-label="New circle">
@@ -74,14 +74,32 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
     meeting={meetingFor(group)} initiallyOpen={openMeeting}
     updateMeeting={next => setMeetings(current => ({...current,[group.id + ":" + group.cycle]:next}))} act={(role, action) => setGroups(current => current.map(item => item.id === group.id ? applyAction(item, role, action) : item))} />;
 
-  const mine = groups.filter(g => g.members.includes(ME) && g.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const allMine = groups.filter(g => g.members.includes(ME));
+  const totalSaved = allMine.reduce((sum, g) => sum + g.balance, 0);
+  const mine = allMine.filter(g => g.name.toLowerCase().includes(query.trim().toLowerCase()));
   return (
-    <div className="space-y-4">
+    <div className="clr-screen-stack">
+      <section className="clr-circles-hero" aria-label="Circles overview">
+        <div className="clr-circles-hero-top">
+          <div>
+            <p className="clr-circles-hero-label">Total circle savings</p>
+            <h2 className="clr-circles-hero-total">{ugx(totalSaved)}</h2>
+            <p className="clr-circles-hero-sub">{allMine.length} {allMine.length === 1 ? "active circle" : "active circles"} · Invite-only</p>
+          </div>
+          <span className="clr-circles-hero-badge" aria-hidden><UsersRound size={22} /></span>
+        </div>
+        <button type="button" className="ph-primary" onClick={() => setCreating(true)}>
+          <Plus size={18} aria-hidden /> Start a Circle
+        </button>
+      </section>
       {mine.filter(g => meetingFor(g).status !== "ready").map(g => <CircleMeetingCard key={g.id} group={g} meeting={meetingFor(g)} onOpen={() => { setOpenMeeting(true); setId(g.id); }} />)}
-    <ul className="clr-list" aria-label="My circles">
-      {mine.map(g => <li key={g.id}><CircleCard {...circleCardProps(g)} onOpen={() => setId(g.id)} /></li>)}
-      {!mine.length && <li className="clr-empty">No matches</li>}
-    </ul>
+      <section aria-label="My circles">
+        <div className="ph-section-heading"><h2>Your circles</h2></div>
+        <ul className="clr-list" style={{ marginTop: 0 }}>
+          {mine.map(g => <li key={g.id}><CircleCard {...circleCardProps(g)} onOpen={() => setId(g.id)} /></li>)}
+          {!mine.length && <li className="clr-empty">No matches</li>}
+        </ul>
+      </section>
     </div>
   );
 }
