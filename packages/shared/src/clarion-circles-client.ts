@@ -1,3 +1,4 @@
+import type { CircleFinanceCycle,CircleFinanceDetail,CircleFinanceCollection,CircleFinanceCollectionInput,CircleFinanceLoan } from "./clarion-circle-finance.js";
 import type {
   CircleMeetingJoinMode,
   CircleMemberRole,
@@ -21,7 +22,43 @@ import type {
 type Req = <T>(path: string, init?: RequestInit) => Promise<T>;
 
 export function clarionCirclesMethods(request: Req) {
+  const finance=(id:string,cycle?:string)=>"/v1/clarion/circles/"+encodeURIComponent(id)+"/finance"+(cycle?"/"+encodeURIComponent(cycle):"");
+  const post=<T>(path:string,body:unknown={})=>request<T>(path,{method:"POST",body:JSON.stringify(body)});
   return {
+    circleFormerFinanceList(){return request<{circles:{id:string;name:string;membership_status:string}[]}>("/v1/clarion/circle-finance/former");},
+    circleFinanceList(id:string){return request<{cycles:CircleFinanceCycle[];role:"admin"|"member";former:boolean}>(finance(id));},
+    circleFinanceCreate(id:string,input:{name:string;sharePrice:number;maxLoanMultiple:number;reserveAmount:number;interestBps?:number;loanTermDays?:number}){return post<CircleFinanceCycle>(finance(id),input);},
+    circleFinanceCancelProposal(id:string,cycle:string){return post(finance(id,cycle)+"/cancel-proposal");},
+    circleFinanceVoteOpen(id:string,cycle:string){return post(finance(id,cycle)+"/open/vote");},
+    circleFinanceOpen(id:string,cycle:string){return post(finance(id,cycle)+"/open");},
+    circleFinanceWithdrawLoan(id:string,cycle:string,loan:string){return post<CircleFinanceLoan>(finance(id,cycle)+"/loans/"+encodeURIComponent(loan)+"/withdraw");},
+    circleFinanceAccept(id:string,cycle:string){return post<{accepted:boolean}>(finance(id,cycle)+"/accept");},
+    circleFinanceDetail(id:string,cycle:string){return request<CircleFinanceDetail>(finance(id,cycle));},
+    circleFinanceCollect(id:string,cycle:string,input:CircleFinanceCollectionInput){return post<CircleFinanceCollection>(finance(id,cycle)+"/collections",input);},
+    circleFinanceReconcileCollection(id:string,cycle:string,collection:string){return post<CircleFinanceCollection>(finance(id,cycle)+"/collections/"+encodeURIComponent(collection)+"/reconcile");},
+    circleFinanceCheck(id:string,cycle:string,collection:string){return post<CircleFinanceCollection>(finance(id,cycle)+"/collections/"+encodeURIComponent(collection)+"/check");},
+    circleFinanceLoan(id:string,cycle:string,input:{amount:number;reason:string;requestKey:string}){return post<CircleFinanceLoan>(finance(id,cycle)+"/loans",input);},
+    circleFinanceVote(id:string,cycle:string,loan:string,decision:"approve"|"decline"){return post<CircleFinanceLoan>(finance(id,cycle)+"/loans/"+encodeURIComponent(loan)+"/vote",{decision});},
+    circleFinanceRelease(id:string,cycle:string,loan:string){return post<CircleFinanceLoan>(finance(id,cycle)+"/loans/"+encodeURIComponent(loan)+"/release");},
+    circleFinanceVoteClose(id:string,cycle:string){return post(finance(id,cycle)+"/close/vote");},
+    circleFinanceClose(id:string,cycle:string){return post(finance(id,cycle)+"/close");},
+    circleFinancePayout(id:string,cycle:string,member:string){return post(finance(id,cycle)+"/payouts/"+encodeURIComponent(member)+"/release");},
+    circleFinanceReconcile(id:string,cycle:string,input:{period:string;note:string}){return post(finance(id,cycle)+"/reconciliation",input);},
+    circleFinanceCorrection(id:string,cycle:string,input:{referenceId:string;note:string}){return post(finance(id,cycle)+"/corrections",input);},
+    circleFinanceProposeAdjustment(id:string,cycle:string,correction:string,reason:string){return post(finance(id,cycle)+"/corrections/"+encodeURIComponent(correction)+"/adjustment",{reason});},
+    circleFinanceCancelAdjustment(id:string,cycle:string,adjustment:string){return post(finance(id,cycle)+"/adjustments/"+encodeURIComponent(adjustment)+"/cancel");},
+    circleFinanceVoteAdjustment(id:string,cycle:string,adjustment:string){return post(finance(id,cycle)+"/adjustments/"+encodeURIComponent(adjustment)+"/vote");},
+    circleFinanceReleaseAdjustment(id:string,cycle:string,adjustment:string){return post(finance(id,cycle)+"/adjustments/"+encodeURIComponent(adjustment)+"/release");},
+    circleFinanceResolve(id:string,cycle:string,correction:string,note:string){return post(finance(id,cycle)+"/corrections/"+encodeURIComponent(correction)+"/resolve",{note});},
+    circleInvitationInbox(){return request<{enabled:boolean;invitations:{id:string;circle_id:string;circle_name:string;role:"member"|"admin";inviter_name:string;created_at:string}[]}>("/v1/clarion/circle-invitations");},
+    circleInvitationRespond(id:string,accept:boolean){return post<{status:string;circleId?:string}>("/v1/clarion/circle-invitations/"+encodeURIComponent(id)+"/respond",{accept});},
+    circleInvitations(id:string){return request<{officer:boolean;invitations:{id:string;role:"member"|"admin";status:string;target_name:string;approvals:number}[]}>("/v1/clarion/circles/"+encodeURIComponent(id)+"/private-invitations");},
+    circleInvite(id:string,input:{accountCode:string;role:"member"|"admin"}){return post("/v1/clarion/circles/"+encodeURIComponent(id)+"/private-invitations",input);},
+    circleInviteApprove(id:string,invitation:string){return post("/v1/clarion/circles/"+encodeURIComponent(id)+"/private-invitations/"+encodeURIComponent(invitation)+"/approve");},
+    circleInviteRevoke(id:string,invitation:string){return post("/v1/clarion/circles/"+encodeURIComponent(id)+"/private-invitations/"+encodeURIComponent(invitation)+"/revoke");},
+    adminCircleInvitesConfig(enabled:boolean){return request<{enabled:boolean}>("/v1/admin/clarion/circle-finance/invites",{method:"PUT",body:JSON.stringify({enabled})});},
+    adminCircleFinanceConfig(){return request<{enabled:boolean;liveEnabled:boolean;invitesEnabled:boolean;environment:"sandbox"|"live";schemaReady:boolean}>("/v1/admin/clarion/circle-finance/config");},
+    adminSaveCircleFinanceConfig(enabled:boolean){return request<{enabled:boolean}>("/v1/admin/clarion/circle-finance/config",{method:"PUT",body:JSON.stringify({enabled})});},
     // ── Member & Host Circle Meetings ─────────────────────────────────────
     clarionCirclesList() {
       return request<{
@@ -54,6 +91,7 @@ export function clarionCirclesMethods(request: Req) {
         { method: "POST", body: JSON.stringify(input) },
       );
     },
+    clarionCircleLeave(circleId:string){return post<{ok:boolean}>("/v1/clarion/circles/"+encodeURIComponent(circleId)+"/leave");},
     clarionCircleRemoveMember(circleId: string, userId: string) {
       return request<{ ok: true }>(
         `/v1/clarion/circles/${encodeURIComponent(circleId)}/members/${encodeURIComponent(userId)}`,
