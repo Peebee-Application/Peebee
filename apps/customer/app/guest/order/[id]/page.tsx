@@ -225,7 +225,14 @@ export default function GuestOrderPage() {
             stamp={{ label: "PENDING", tone: "pending" }}
           >
             {quote?.delivery && quote.items && quote.itemsSubtotal != null ? (
-              <OrderBreakdown items={quote.items} itemsSubtotal={quote.itemsSubtotal} delivery={quote.delivery} fees={amount != null ? amount - quote.baseAmount : 0} total={amount} />
+              <OrderBreakdown
+                items={quote.items}
+                itemsSubtotal={quote.itemsSubtotal}
+                delivery={quote.delivery}
+                fees={amount != null ? amount - quote.baseAmount : 0}
+                feeLines={quote.feeBreakdown?.byMethod?.mobile_money ?? quote.feeBreakdown?.lines}
+                total={amount}
+              />
             ) : (
               <div className="flex items-baseline justify-between">
                 <span className="text-xs font-extrabold uppercase tracking-wider text-ink">Total</span>

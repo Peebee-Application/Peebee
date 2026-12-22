@@ -16,7 +16,7 @@ import { CardFields, CardHostedNote, CardPaymentSteps, cardFromForm, emptyCard, 
 import { MobileNumberPicker } from "../../../../components/MobileNumberPicker";
 import { CarpoolSeatSummary, useCarpoolSeatHold } from "../../../../components/CarpoolSeatSummary";
 import { MoveBookingSummary, VipBookingSummary } from "../../../../components/ride/RideTripCard";
-import { OrderBreakdown } from "../../../../components/OrderBreakdown";
+import { FeeBreakdownLines, OrderBreakdown } from "../../../../components/OrderBreakdown";
 import { PaperReceipt } from "../../../../components/PaperReceipt";
 import { api, errorMessage } from "../../../../lib/api";
 import { formatUgx } from "../../../../lib/order-display";
@@ -241,16 +241,17 @@ function OrderPaymentPage({ id }: { id: string }) {
   // Pay step: nav Back returns to the order.
   const isGoodsParcel = detail?.order.type === "parcel" && !isRide && !ticketId.current;
   const parcelDescription = isGoodsParcel ? detail?.items.find(item => item.name === "Parcel")?.note : null;
+  const openRideSearch = isRide && waitingForRider;
   useRegisterNavBack(true, () => (moving || vipBooking || isGoodsParcel) ? router.replace(`/orders/${id}`) : goBackOr(router, afterPay(id, ticketId.current)));
   useRegisterNavPrimaryAction({
     tone: "gold",
     confirmation: !waitingForRider,
     label: waitingForRider ? "Finding rider…" : method === "cash" ? "Confirm cash" : "Pay",
     detail: !waitingForRider && amount != null ? formatUgx(amount) : undefined,
-    sublabel: waitingForRider ? "Pay once matched" : !busy && !pending && method === "mobile_money" && network ? mobileMoneyNetworkLabel(network) : method === "wallet" && !busy && !pending ? "Wallet" : undefined,
-    disabled,
-    busy: busy || pending,
-    onClick: pay,
+    sublabel: openRideSearch ? "View ride search" : waitingForRider ? "Pay once matched" : !busy && !pending && method === "mobile_money" && network ? mobileMoneyNetworkLabel(network) : method === "wallet" && !busy && !pending ? "Wallet" : undefined,
+    disabled: openRideSearch ? false : disabled,
+    busy: openRideSearch ? false : busy || pending,
+    onClick: openRideSearch ? () => router.push(`/orders/${id}`) : pay,
   });
 
   return (
@@ -353,42 +354,59 @@ function OrderPaymentPage({ id }: { id: string }) {
         stamp={{ label: "PENDING", tone: "pending" }}
         aria-live="polite"
       >
-        {!isRide && quote?.delivery && quote.items && quote.itemsSubtotal != null ? (
-          <OrderBreakdown
-            items={quote.items}
-            itemsSubtotal={quote.itemsSubtotal}
-            delivery={quote.delivery}
-            fees={amount != null ? amount - quote.baseAmount : 0}
-            total={amount}
-            deliveryLabel={detail?.order.is_ride ? "Fare" : undefined}
-          />
-        ) : (
-          <div className="space-y-2">
-            {quote && amount != null && amount > quote.baseAmount && (
-              <>
-                <div className="flex items-baseline justify-between gap-2 text-xs text-ink-500">
-                  <span>{isRide ? "Fare" : "Order amount"}</span>
-                  <span className="receipt-leader" aria-hidden />
-                  <span className="font-mono tabular-nums text-ink">{formatUgx(quote.baseAmount)}</span>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 text-xs text-ink-500">
-                  <span>Payment and service fees</span>
-                  <span className="receipt-leader" aria-hidden />
-                  <span className="font-mono tabular-nums text-ink">{formatUgx(amount - quote.baseAmount)}</span>
-                </div>
-                <div className="receipt-rule" aria-hidden />
-              </>
-            )}
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-ink">
-                {isRide ? "Total fare" : "Total"}
-              </span>
-              <span className="font-mono text-xl font-black tabular-nums text-ink">
-                {amount == null ? "Loading…" : formatUgx(amount)}
-              </span>
+        {(() => {
+          const activeFeeLines = quote?.feeBreakdown?.byMethod?.[method] ?? quote?.feeBreakdown?.lines ?? [
+            { key: "service_fee", label: "Service fee", amount: null, active: false },
+            { key: "vat", label: "VAT", amount: null, active: false },
+          ];
+          if (!isRide && quote?.delivery && quote.items && quote.itemsSubtotal != null) {
+            return (
+              <OrderBreakdown
+                items={quote.items}
+                itemsSubtotal={quote.itemsSubtotal}
+                delivery={quote.delivery}
+                fees={amount != null ? amount - quote.baseAmount : 0}
+                feeLines={activeFeeLines}
+                total={amount}
+                deliveryLabel={quote.feeBreakdown?.baseLabel}
+              />
+            );
+          }
+          const baseLabel = quote?.feeBreakdown?.baseLabel ?? (isRide ? (booking ? "Ride fee" : "Boda fee") : "Order amount");
+          const baseDisplay = quote ? (quote.offer?.discount ? quote.fullAmount ?? quote.baseAmount : quote.baseAmount) : null;
+          return (
+            <div className="space-y-2.5">
+              {quote && baseDisplay != null && (
+                <>
+                  <div className="space-y-1.5">
+                    <div className="flex items-baseline justify-between gap-1 text-xs text-ink">
+                      <span className="font-bold">{baseLabel}</span>
+                      <span className="receipt-leader" aria-hidden />
+                      <span className="shrink-0 font-mono font-bold tabular-nums">{formatUgx(baseDisplay)}</span>
+                    </div>
+                    {quote.offer && quote.offer.discount > 0 && (
+                      <div className="flex items-baseline justify-between gap-1 text-xs text-green">
+                        <span>Discount</span>
+                        <span className="receipt-leader" aria-hidden />
+                        <span className="shrink-0 font-mono font-bold tabular-nums">−{formatUgx(quote.offer.discount)}</span>
+                      </div>
+                    )}
+                    <FeeBreakdownLines lines={activeFeeLines} />
+                  </div>
+                  <div className="receipt-rule" aria-hidden />
+                </>
+              )}
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-ink">
+                  {isRide ? "Total fare" : "Total"}
+                </span>
+                <span className="font-mono text-xl font-black tabular-nums text-ink">
+                  {amount == null ? "Loading…" : formatUgx(amount)}
+                </span>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </PaperReceipt>
       {detail && !detail.order.rider_id && !payFirst && (
         <section className="home-card">

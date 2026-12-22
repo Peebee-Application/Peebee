@@ -860,6 +860,7 @@ export default function OrderDetailPage() {
                 items={breakdown.items}
                 itemsSubtotal={breakdown.itemsSubtotal}
                 delivery={breakdown.delivery}
+                feeLines={breakdown.feeBreakdown?.lines}
                 total={breakdown.total}
               />
             </PaperReceipt>

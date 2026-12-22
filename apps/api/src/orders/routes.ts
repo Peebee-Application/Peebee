@@ -2243,7 +2243,7 @@ orderRoutes.get("/orders/:id/checkout", async (c) => {
     mobileMoney: baseAmount + computeCheckoutFees(settings, { ...input, payingWithWallet: false }).totalSurcharge,
     wallet: baseAmount + computeCheckoutFees(settings, { ...input, payingWithWallet: true }).totalSurcharge,
     cash: baseAmount,
-    ...(await checkoutBreakdown([order])),
+    ...(await checkoutBreakdown([order], { baseAmountOverride: baseAmount })),
     payBeforeRider,
     ...(await parcelRequiresDigitalPayment(order) ? { parcelDigitalOnly: true } : {}),
     // TaxiPress: whether cash is allowed (switch and per-passenger limit) and the ticket to return to.

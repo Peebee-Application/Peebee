@@ -1,4 +1,4 @@
-import type { CheckoutDelivery, CheckoutDeliveryLeg, CheckoutItem } from "@peebee/shared";
+import type { CheckoutDelivery, CheckoutDeliveryLeg, CheckoutItem, ReceiptFeeLine } from "@peebee/shared";
 import { deliverySectionTitle } from "../lib/delivery-modes";
 import { formatUgx } from "../lib/order-display";
 
@@ -19,6 +19,34 @@ export function relayLegLabel(leg: CheckoutDeliveryLeg, index: number, count: nu
   if (toDoor && index > 0 && index === count - 1) return `Boda to you${km(leg.distanceKm)}`;
   const from = index === 0 && pickups.length > 1 ? pickupList(pickups) : leg.fromName ?? "Pickup";
   return `Boda: ${from} → ${leg.toName ?? "Stage"}${km(leg.distanceKm)}`;
+}
+
+/** Admin-controlled fee & tax lines (Service fee, Processing fee when enabled, VAT). Inactive fees show "—". */
+export function FeeBreakdownLines({ lines }: { lines: ReceiptFeeLine[] }) {
+  if (!lines.length) return null;
+  return (
+    <div className="space-y-1.5">
+      {lines.map((line) => {
+        const hasAmount = line.active && line.amount != null && line.amount > 0;
+        return (
+          <div key={line.key} className="flex items-baseline justify-between gap-1 text-xs text-ink-500">
+            <span>
+              {line.label}
+              {hasAmount && line.inclusive ? <span className="ml-1 text-[10px]">(incl.)</span> : null}
+            </span>
+            <span className="receipt-leader" aria-hidden />
+            <span
+              className={`shrink-0 font-mono tabular-nums ${
+                hasAmount ? "font-semibold text-ink" : "text-ink-500"
+              }`}
+            >
+              {hasAmount ? formatUgx(line.amount) : "—"}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 /** The faint lines under "Delivery": each relay leg, or which pickups one rider collects. */
@@ -93,6 +121,7 @@ export function OrderBreakdown({
   itemsSubtotal,
   delivery,
   fees = 0,
+  feeLines,
   total,
   deliveryLabel,
   showDeliveryLines = true,
@@ -101,8 +130,10 @@ export function OrderBreakdown({
   items: CheckoutItem[];
   itemsSubtotal: number;
   delivery: CheckoutDelivery;
-  /** Payment and service fees, shown only when above zero. */
+  /** Payment and service fees, shown only when above zero (fallback when feeLines is not supplied). */
   fees?: number;
+  /** Admin-controlled fee & tax lines (Service fee, Processing fee, VAT). Inactive lines show "—". */
+  feeLines?: ReceiptFeeLine[];
   /** The amount to pay; null while it's loading. */
   total: number | null;
   /** Defaults to "Delivery", or "Delivery · Relay" / "Delivery · Direct" where the customer chose. */
@@ -122,17 +153,23 @@ export function OrderBreakdown({
         </>
       )}
       <div className="space-y-1.5">
-        <div className="flex items-baseline justify-between gap-2 text-xs text-ink">
+        <div className="flex items-baseline justify-between gap-1 text-xs text-ink">
           <span className="font-bold">{deliveryLabel ?? deliverySectionTitle(delivery)}</span>
-          <span className="font-mono font-bold tabular-nums">{formatUgx(delivery.total)}</span>
+          <span className="receipt-leader" aria-hidden />
+          <span className="shrink-0 font-mono font-bold tabular-nums">{formatUgx(delivery.total)}</span>
         </div>
         {showDeliveryLines && <DeliveryLines delivery={delivery} />}
       </div>
-      {fees > 0 && (
-        <div className="flex items-baseline justify-between gap-2 text-xs text-ink-500">
-          <span>Payment and service fees</span>
-          <span className="font-mono tabular-nums">{formatUgx(fees)}</span>
-        </div>
+      {feeLines && feeLines.length > 0 ? (
+        <FeeBreakdownLines lines={feeLines} />
+      ) : (
+        fees > 0 && (
+          <div className="flex items-baseline justify-between gap-1 text-xs text-ink-500">
+            <span>Payment and service fees</span>
+            <span className="receipt-leader" aria-hidden />
+            <span className="shrink-0 font-mono tabular-nums text-ink">{formatUgx(fees)}</span>
+          </div>
+        )
       )}
       <div className="receipt-rule" aria-hidden />
       <div className="flex items-baseline justify-between gap-3">

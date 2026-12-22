@@ -1,5 +1,16 @@
+import {
+  computeWaterfall,
+  type OrderType,
+  type ReceiptFeeBreakdown,
+  type ReceiptFeeLine,
+} from "@peebee/shared";
+import { getMoneyFlowConfig } from "../costing/config.js";
+import { moduleOfOrder } from "../costing/splits.js";
 import { db } from "../db/client.js";
+import { computeCheckoutFees } from "../lib/monetization.js";
 import { hasTable } from "../lib/schema.js";
+import { getMonetizationSettings } from "../lib/settings.js";
+import { serviceOfOrder } from "../offers/service.js";
 import { legDirections } from "../relay/direction.js";
 import { relayLegs, relayRow, stationDisplayName } from "../relay/service.js";
 
@@ -42,7 +53,12 @@ export type CheckoutDelivery = {
   marketplace?: boolean;
 };
 
-export type CheckoutBreakdown = { items: CheckoutItem[]; itemsSubtotal: number; delivery: CheckoutDelivery };
+export type CheckoutBreakdown = {
+  items: CheckoutItem[];
+  itemsSubtotal: number;
+  delivery: CheckoutDelivery;
+  feeBreakdown?: ReceiptFeeBreakdown;
+};
 
 const amount = (value: unknown) => {
   const n = Number(value ?? 0);
@@ -132,6 +148,141 @@ async function relayDelivery(lead: Row): Promise<Pick<CheckoutDelivery, "legs" |
   };
 }
 
+async function buildFeeBreakdown(
+  orders: Row[],
+  baseAmount: number,
+  deliveryFee: number,
+): Promise<ReceiptFeeBreakdown | undefined> {
+  const lead = orders[0];
+  if (!lead) return undefined;
+  const [meta, settings, flow] = await Promise.all([
+    serviceOfOrder(lead),
+    getMonetizationSettings(),
+    getMoneyFlowConfig(),
+  ]);
+  const module = moduleOfOrder(meta);
+  const baseLabel =
+    meta.service === "ride.boda"
+      ? "Boda fee"
+      : meta.service === "ride.car" || Boolean(lead.is_ride)
+        ? "Ride fee"
+        : "Delivery fee";
+  const orderType: OrderType = lead.type === "shopping" ? "shopping" : "parcel";
+  const taxRuleMap = new Map(flow.taxes.map((t) => [t.id, t]));
+
+  const buildTaxLines = (rail: "mobile_money" | "card" | "wallet" | "cash"): ReceiptFeeLine[] => {
+    const w = computeWaterfall(flow, {
+      gross: baseAmount,
+      module,
+      rail,
+      provider: null,
+      network: null,
+    });
+    const vatTax = w.taxes.find((t) => /vat/i.test(t.id) || /vat/i.test(t.name));
+    const vatRule = vatTax ? taxRuleMap.get(vatTax.id) : undefined;
+    const out: ReceiptFeeLine[] = [
+      vatTax && vatTax.amount > 0
+        ? {
+            key: vatTax.id,
+            label: "VAT",
+            amount: vatTax.amount,
+            active: true,
+            ...(vatRule?.mode === "inclusive" ? { inclusive: true } : {}),
+          }
+        : { key: "vat", label: "VAT", amount: null, active: false },
+    ];
+    for (const t of w.taxes) {
+      if (vatTax && t.id === vatTax.id) continue;
+      if (t.amount <= 0) continue;
+      const rule = taxRuleMap.get(t.id);
+      out.push({
+        key: t.id,
+        label: t.name,
+        amount: t.amount,
+        active: true,
+        ...(rule?.mode === "inclusive" ? { inclusive: true } : {}),
+      });
+    }
+    return out;
+  };
+
+  const buildMethodLines = (rail: "mobile_money" | "card" | "wallet" | "cash"): ReceiptFeeLine[] => {
+    const isCash = rail === "cash";
+    const fees = isCash
+      ? { serviceFee: 0, processingFeeCustomer: 0 }
+      : computeCheckoutFees(settings, {
+          baseAmount,
+          deliveryFee,
+          orderType,
+          payingWithWallet: rail === "wallet",
+        });
+    const lines: ReceiptFeeLine[] = [
+      {
+        key: "service_fee",
+        label: "Service fee",
+        amount: !isCash && settings.serviceFeeEnabled && fees.serviceFee > 0 ? fees.serviceFee : null,
+        active: !isCash && settings.serviceFeeEnabled && fees.serviceFee > 0,
+      },
+    ];
+    if (settings.processingFeeEnabled || fees.processingFeeCustomer > 0) {
+      const procActive = !isCash && rail !== "wallet" && fees.processingFeeCustomer > 0;
+      lines.push({
+        key: "processing_fee",
+        label: "Processing fee",
+        amount: procActive ? fees.processingFeeCustomer : null,
+        active: procActive,
+      });
+    }
+    return [...lines, ...buildTaxLines(rail)];
+  };
+
+  const byMethod = {
+    mobile_money: buildMethodLines("mobile_money"),
+    card: buildMethodLines("card"),
+    wallet: buildMethodLines("wallet"),
+    cash: buildMethodLines("cash"),
+  };
+
+  const defaultRail: "mobile_money" | "cash" = lead.payment_rail === "float" ? "cash" : "mobile_money";
+  let lines = byMethod[defaultRail];
+
+  // If the order was already funded and fees were recorded in order_fees, show the exact recorded fees.
+  if (await hasTable("order_fees").catch(() => false)) {
+    const ids = orders.map((o) => String(o.id));
+    const feeRes = await db
+      .execute({
+        sql: `SELECT COALESCE(SUM(service_fee), 0) AS service_fee, COALESCE(SUM(processing_fee_customer), 0) AS processing_fee_customer, COUNT(*) AS n
+              FROM order_fees WHERE order_id IN (${ids.map(() => "?").join(",")})`,
+        args: ids,
+      })
+      .catch(() => null);
+    const feeRow = feeRes?.rows[0] as Row | undefined;
+    if (feeRow && Number(feeRow.n ?? 0) > 0) {
+      const recService = amount(feeRow.service_fee);
+      const recProc = amount(feeRow.processing_fee_customer);
+      const recorded: ReceiptFeeLine[] = [
+        {
+          key: "service_fee",
+          label: "Service fee",
+          amount: recService > 0 ? recService : null,
+          active: recService > 0,
+        },
+      ];
+      if (settings.processingFeeEnabled || recProc > 0) {
+        recorded.push({
+          key: "processing_fee",
+          label: "Processing fee",
+          amount: recProc > 0 ? recProc : null,
+          active: recProc > 0,
+        });
+      }
+      lines = [...recorded, ...buildTaxLines(defaultRail)];
+    }
+  }
+
+  return { baseLabel, baseAmount, lines, byMethod };
+}
+
 /**
  * What the customer pays for, line by line, for one order or every order of a
  * combined delivery (first pickup first): the items, their subtotal, and the
@@ -139,10 +290,14 @@ async function relayDelivery(lead: Row): Promise<Pick<CheckoutDelivery, "legs" |
  * totals, so adding the payment fees gives what is charged. Never throws for
  * missing relay data: the delivery is then shown without its legs.
  */
-export async function checkoutBreakdown(orders: Row[]): Promise<CheckoutBreakdown> {
+export async function checkoutBreakdown(
+  orders: Row[],
+  options?: { baseAmountOverride?: number },
+): Promise<CheckoutBreakdown> {
   const parts = orders.map(split);
   const itemsSubtotal = parts.reduce((sum, part) => sum + part.items, 0);
   const total = parts.reduce((sum, part) => sum + part.delivery, 0);
+  const baseAmount = options?.baseAmountOverride ?? (itemsSubtotal + total);
   const pickups = [...new Set(orders.map(pickupName).filter((name): name is string => !!name))];
   const items = await itemsOf(orders).catch((error) => {
     console.error("Could not load the checkout items", error);
@@ -155,11 +310,16 @@ export async function checkoutBreakdown(orders: Row[]): Promise<CheckoutBreakdow
       return null;
     });
   }
+  const feeBreakdown = await buildFeeBreakdown(orders, baseAmount, total).catch((error) => {
+    console.error("Could not compute order fee breakdown", error);
+    return undefined;
+  });
   const marketplace = orders.some((order) => !!order.store_id) ? { marketplace: true } : {};
   return {
     items,
     itemsSubtotal,
     delivery: relay ? { total, mode: "relay", pickups, ...relay, ...marketplace } : { total, mode: "rider", pickups, ...marketplace },
+    ...(feeBreakdown ? { feeBreakdown } : {}),
   };
 }
 

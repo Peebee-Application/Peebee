@@ -2208,8 +2208,42 @@ export type CheckoutDelivery = {
   marketplace?: boolean;
 };
 
+export type ReceiptFeeLine = {
+  /** Machine key: "service_fee" | "processing_fee" | "vat" | tax rule id */
+  key: string;
+  /** Customer-facing label, e.g. "Service fee", "Processing fee", "VAT" */
+  label: string;
+  /** Active UGX amount when enabled and > 0; null when inactive in Admin (display "—"). */
+  amount: number | null;
+  /** Whether this fee/tax is currently active in Admin for this module/method. */
+  active: boolean;
+  /** True when the tax is inclusive in the base fare rather than added on top. */
+  inclusive?: boolean;
+};
+
+export type ReceiptFeeBreakdown = {
+  /** Primary fare/fee label for this module (e.g. "Boda fee", "Ride fee", "Delivery fee"). */
+  baseLabel: string;
+  /** Base order/fare amount before surcharges. */
+  baseAmount: number;
+  /** Default/recorded fee lines (Service fee, Processing fee if enabled, VAT, and any active Admin tax). */
+  lines: ReceiptFeeLine[];
+  /** Per-payment-method fee lines for checkout screens where switching rail changes surcharges. */
+  byMethod?: {
+    mobile_money: ReceiptFeeLine[];
+    card: ReceiptFeeLine[];
+    wallet: ReceiptFeeLine[];
+    cash: ReceiptFeeLine[];
+  };
+};
+
 /** Items, their subtotal and the delivery: itemsSubtotal + delivery.total (+ payment fees) is what is charged. */
-export type CheckoutBreakdown = { items: CheckoutItem[]; itemsSubtotal: number; delivery: CheckoutDelivery };
+export type CheckoutBreakdown = {
+  items: CheckoutItem[];
+  itemsSubtotal: number;
+  delivery: CheckoutDelivery;
+  feeBreakdown?: ReceiptFeeBreakdown;
+};
 
 export type OrderDetail = {
   timeFees?: OrderTimeFees;
