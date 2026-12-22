@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { CircleInvitationInbox,CircleInviteManager } from "./CircleInvitations";
 import { CircleFinanceLive, type FinancePanel } from "./CircleFinanceLive";
 import { CircleMeetingLive, formatCountdown, formatLocalDateTime } from "./CircleMeetingLive";
 import "./circle-meeting.css";
@@ -444,6 +445,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
           )}
         </section>
 
+        {!openMeetingId&&selectedCircle.myRole==="admin"&&<CircleInviteManager circleId={selectedCircle.id}/>}
         {/* Active Members (never exposes phone numbers) */}
         <section className="clm-panel" aria-label="Circle members">
           <strong>Circle members ({members.length})</strong>
@@ -483,6 +485,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
   // Circles List View
   return (
     <section aria-label="Your private Clarion Circles" className="clm-stack" style={{ marginTop: 16 }}>
+      <CircleInvitationInbox onAccepted={id=>{void loadCircles();setSelectedCircleId(id);}}/>
       {reminders.map((rem) => (
         <button
           key={rem.id}

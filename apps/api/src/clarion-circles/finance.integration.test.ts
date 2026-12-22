@@ -9,6 +9,7 @@ import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { invalidateSettingsCache,setSetting } from "../lib/settings.js";
 import { clarionCirclesRoutes } from "./routes.js";
+import { getPaymentAdapter,checkPaymentStatus } from "../payments/service.js";
 import { circleFinanceRoutes } from "./finance-routes.js";
 
 async function setupTestDb() {
@@ -65,6 +66,7 @@ async function setupTestDb() {
       ('u_platform_admin', '+256700000099', 'Platform Admin', 'h', 'admin', 'super_admin')`,
   );
 
+  await client.execute("UPDATE users SET account_code='PB-'||upper(id)");
   const [tAdmin, tHost, tMember, tOutsider, tRemoved, tPlatformAdmin] = await Promise.all([
     signToken({ sub: "u_admin", role: "customer" }),
     signToken({ sub: "u_host", role: "customer" }),
@@ -94,21 +96,41 @@ async function setupTestDb() {
 
 
 test("SACCO wallet lifecycle is atomic, private, isolated, and idempotent",async()=>{
- const {client,call,tokens:{tAdmin,tHost,tMember,tOutsider}}=await setupTestDb();
+ const {client,call,tokens:{tAdmin,tHost,tMember,tOutsider,tRemoved:tokensForRemoved}}=await setupTestDb();
  try {
  await setSetting("platform_environment","sandbox");
  await setSetting("clarion_circle_finance_enabled","1");
+ await setSetting("clarion_circle_invites_enabled","1");
  await client.execute("UPDATE users SET wallet_balance_sandbox=100000 WHERE id IN ('u_member','u_admin','u_host')");
  await client.execute("INSERT INTO personal_wallets(user_id,activated_by) VALUES ('u_member','u_member'),('u_admin','u_admin'),('u_host','u_host')");
  const res=await call("/clarion/circles","POST",tAdmin,{name:"Test savings circle"});
  assert.equal(res.status,201,await res.clone().text());const id=(await res.json()).circle.id;
- for(const [userId,role] of [["u_host","admin"],["u_member","member"]]){
-  const r=await call("/clarion/circles/"+id+"/members","POST",tAdmin,{userId,role});assert.ok(r.ok,await r.text());
+ // A member and a finance officer both consent through private account-code invites.
+ for(const [accountCode,role,token] of [["PB-U_HOST","admin",tHost],["PB-U_MEMBER","member",tMember]]){
+ const r=await call("/clarion/circles/"+id+"/private-invitations","POST",tAdmin,{accountCode,role});assert.ok(r.ok,await r.clone().text());
+ const invitation=(await r.json()).id;
+ assert.equal((await call("/clarion/circle-invitations/"+invitation+"/respond","POST",tOutsider,{accept:true})).status,404);
+ const response=await call("/clarion/circle-invitations/"+invitation+"/respond","POST",token,{accept:true});assert.ok(response.ok,await response.clone().text());
  }
+ const extraOfficer=await call("/clarion/circles/"+id+"/private-invitations","POST",tAdmin,{accountCode:"PB-U_REMOVED",role:"admin"});assert.ok(extraOfficer.ok,await extraOfficer.clone().text());const officerInvite=(await extraOfficer.json()).id;
+ assert.equal((await call("/clarion/circle-invitations/"+officerInvite+"/respond","POST",tokensForRemoved,{accept:true})).status,409);
+ assert.ok((await call("/clarion/circles/"+id+"/private-invitations/"+officerInvite+"/approve","POST",tHost)).ok);
+ assert.ok((await call("/clarion/circle-invitations/"+officerInvite+"/respond","POST",tokensForRemoved,{accept:true})).ok);
+ // A legacy meeting admin cannot see finance admin records or approve a cycle.
+ assert.ok((await call("/clarion/circles/"+id+"/members","POST",tAdmin,{userId:"u_outsider",role:"admin"})).ok);
  const base="/clarion/circles/"+id+"/finance";
- const c=await call(base,"POST",tAdmin,{name:"Test cycle",sharePrice:1000,maxLoanMultiple:3,reserveAmount:1000});
+ const proposal=await call(base,"POST",tAdmin,{name:"Discarded terms",sharePrice:1000,maxLoanMultiple:3,reserveAmount:1000});assert.ok(proposal.ok,await proposal.clone().text());const proposalId=(await proposal.json()).id;
+ assert.ok((await call(base+"/"+proposalId+"/cancel-proposal","POST",tAdmin)).ok);
+ const c=await call(base,"POST",tAdmin,{name:"Test cycle",sharePrice:1000,maxLoanMultiple:3,reserveAmount:1000,interestBps:1000,loanTermDays:45});
  assert.ok(c.ok,await c.clone().text());const cycle=base+"/"+(await c.json()).id;
- const outsider=await call(cycle,"GET",tOutsider);assert.equal(outsider.status,403);
+ assert.ok((await call("/clarion/circles/"+id+"/members/u_removed","DELETE",tAdmin)).ok);
+ assert.ok((await call("/clarion/circles/"+id+"/members","POST",tAdmin,{userId:"u_removed",role:"admin"})).ok);
+ assert.equal((await call(cycle+"/open/vote","POST",tokensForRemoved)).status,403);
+ const outsider=await call(cycle,"GET",tOutsider);assert.equal(outsider.status,200);assert.equal((await outsider.json()).role,"member");
+ assert.equal((await call(cycle+"/open/vote","POST",tOutsider)).status,403);
+ assert.equal((await call(cycle+"/accept","POST",tMember)).status,409);
+ assert.ok((await call(cycle+"/open/vote","POST",tAdmin)).ok);assert.equal((await call(cycle+"/open","POST",tAdmin)).status,409);
+ assert.ok((await call(cycle+"/open/vote","POST",tHost)).ok);assert.ok((await call(cycle+"/open","POST",tAdmin)).ok);
  assert.equal((await call(cycle+"/collections","POST",tMember,{kind:"shares",shares:1,method:"wallet",requestKey:"before_acceptance"})).status,409);
  for(const token of [tMember,tAdmin,tHost])assert.ok((await call(cycle+"/accept","POST",token)).ok);
  const pay={kind:"shares",shares:10,method:"wallet",requestKey:"shares_member_001"};
@@ -118,16 +140,32 @@ test("SACCO wallet lifecycle is atomic, private, isolated, and idempotent",async
  assert.ok(p2.ok,await p2.clone().text());
  const bal=async(id:string)=>Number((await client.execute({sql:"SELECT wallet_balance_sandbox FROM users WHERE id=?",args:[id]})).rows[0].wallet_balance_sandbox);
  assert.equal(await bal("u_member"),90000);
+ const extra=await call(cycle+"/collections","POST",tMember,{...pay,shares:2,requestKey:"shares_extra_001"});assert.ok(extra.ok,await extra.clone().text());const extraId=(await extra.json()).id;
+ const extraJournal=(await (await call(cycle,"GET",tMember)).json()).journal.find((j:{reference_id:string})=>j.reference_id===extraId);
+ const correction=await call(cycle+"/corrections","POST",tMember,{referenceId:extraJournal.id,note:"Duplicate contribution, request reversal"});assert.ok(correction.ok,await correction.clone().text());
+ const adjustment=await call(cycle+"/corrections/"+(await correction.json()).id+"/adjustment","POST",tAdmin,{reason:"Confirmed wallet-only correction"});assert.ok(adjustment.ok,await adjustment.clone().text());const adjustmentPath=cycle+"/adjustments/"+(await adjustment.json()).id;
+ assert.equal((await call(adjustmentPath+"/vote","POST",tMember)).status,403);
+ assert.ok((await call(adjustmentPath+"/vote","POST",tAdmin)).ok);
+ assert.equal((await call(adjustmentPath+"/release","POST",tAdmin)).status,409);
+ assert.ok((await call(adjustmentPath+"/vote","POST",tHost)).ok);
+ const adj=await call(adjustmentPath+"/release","POST",tHost);assert.ok(adj.ok,await adj.clone().text());
+ assert.ok((await call(adjustmentPath+"/release","POST",tHost)).ok);
+ assert.equal(await bal("u_member"),90000);
+ assert.equal((await client.execute({sql:"SELECT status FROM clarion_circle_collections WHERE id=?",args:[extraId]})).rows[0].status,"confirmed");
+ const adjustmentJournal=(await (await call(cycle,"GET",tMember)).json()).journal.find((j:{kind:string})=>j.kind==="adjustment");assert.equal(adjustmentJournal.amount,-2000);
+ await assert.rejects(client.execute({sql:"DELETE FROM clarion_circle_finance_journal WHERE id=?",args:[adjustmentJournal.id]}));
  const l=await call(cycle+"/loans","POST",tMember,{amount:5000,reason:"Synthetic equipment",requestKey:"loan_001"});assert.ok(l.ok,await l.clone().text());
- const loan=cycle+"/loans/"+(await l.json()).id;
+ const requested=await l.json();assert.equal(requested.interest_amount,500);assert.equal(requested.term_days,45);
+ await assert.rejects(client.execute({sql:"UPDATE clarion_circle_loans SET interest_amount=0 WHERE id=?",args:[requested.id]}));
+ const loan=cycle+"/loans/"+requested.id;
  assert.equal((await call(loan+"/vote","POST",tMember,{decision:"approve"})).status,403);
  assert.ok((await call(loan+"/vote","POST",tAdmin,{decision:"approve"})).ok);
  assert.equal((await call(loan+"/release","POST",tAdmin)).status,409);
  assert.ok((await call(loan+"/vote","POST",tHost,{decision:"approve"})).ok);
- const release=await call(loan+"/release","POST",tAdmin);assert.ok(release.ok,await release.clone().text());assert.equal(await bal("u_member"),95000);
+ const release=await call(loan+"/release","POST",tAdmin);assert.ok(release.ok,await release.clone().text());assert.ok((await release.json()).due_at);assert.equal(await bal("u_member"),95000);
  assert.ok((await call(loan+"/release","POST",tAdmin)).ok);assert.equal(await bal("u_member"),95000);
- const repayment=await call(cycle+"/collections","POST",tMember,{kind:"repayment",amount:5000,loanId:loan.split("/").at(-1),method:"wallet",requestKey:"repay_001"});
- assert.ok(repayment.ok,await repayment.clone().text());assert.equal(await bal("u_member"),90000);
+ const repayment=await call(cycle+"/collections","POST",tMember,{kind:"repayment",amount:5500,loanId:loan.split("/").at(-1),method:"wallet",requestKey:"repay_001"});
+ assert.ok(repayment.ok,await repayment.clone().text());assert.equal(await bal("u_member"),89500);
  const recon=await call(cycle+"/reconciliation","POST",tAdmin,{period:"2026-12",note:"Synthetic month end"});assert.ok(recon.ok,await recon.clone().text());
  const memberView=await (await call(cycle,"GET",tMember)).json();assert.equal(memberView.holdings.length,1);assert.equal(memberView.reconciliation.balanced,true);
  const corr=await call(cycle+"/corrections","POST",tMember,{referenceId:memberView.journal[0].id,note:"Review this receipt"});assert.ok(corr.ok,await corr.clone().text());
@@ -139,7 +177,7 @@ test("SACCO wallet lifecycle is atomic, private, isolated, and idempotent",async
  assert.ok((await call(cycle+"/corrections/"+corrId+"/resolve","POST",tAdmin,{note:"Verified statement; no balance correction required"})).ok);
  const close=await call(cycle+"/close","POST",tAdmin);assert.ok(close.ok,await close.clone().text());
  for(const id of ["u_member","u_admin"]){const release=await call(cycle+"/payouts/"+id+"/release","POST",tHost);assert.ok(release.ok,await release.clone().text());}
- assert.equal(await bal("u_member"),100000);assert.equal(await bal("u_admin"),100000);
+ assert.equal(await bal("u_member"),99750);assert.equal(await bal("u_admin"),100250);
  const final=await (await call(cycle,"GET",tAdmin)).json();assert.equal(final.cycle.status,"closed");assert.equal(final.reconciliation.balanced,true);
  assert.equal((await client.execute("SELECT SUM(wallet_balance) s FROM users")).rows[0].s,0);
  await setSetting("platform_environment","live");assert.equal((await call(cycle,"GET",tMember)).status,503);
@@ -147,14 +185,18 @@ test("SACCO wallet lifecycle is atomic, private, isolated, and idempotent",async
  }finally{setD1Binding(undefined);client.close();invalidateSettingsCache();resetSchemaCache();}
 });
 test("sandbox external payment stays unconfirmed without provider proof, then settles exactly once", async()=>{
- const {client,call,tokens:{tAdmin,tMember}}=await setupTestDb();
+ const {client,call,tokens:{tAdmin,tMember,tHost}}=await setupTestDb();
  try{
  await setSetting("platform_environment","sandbox");await setSetting("clarion_circle_finance_enabled","1");
+ await setSetting("clarion_circle_invites_enabled","1");
  const circle=(await (await call("/clarion/circles","POST",tAdmin,{name:"Sandbox external"})).json()).circle.id;
  assert.ok((await call("/clarion/circles/"+circle+"/members","POST",tAdmin,{userId:"u_member"})).ok);
+ const invite=await call("/clarion/circles/"+circle+"/private-invitations","POST",tAdmin,{accountCode:"PB-U_HOST",role:"admin"});assert.ok(invite.ok,await invite.clone().text());
+ assert.ok((await call("/clarion/circle-invitations/"+(await invite.json()).id+"/respond","POST",tHost,{accept:true})).ok);
  const base="/clarion/circles/"+circle+"/finance";
  const created=await call(base,"POST",tAdmin,{name:"External",sharePrice:1000,maxLoanMultiple:2,reserveAmount:0});assert.ok(created.ok,await created.clone().text());
  const cycle=base+"/"+(await created.json()).id;
+ assert.ok((await call(cycle+"/open/vote","POST",tAdmin)).ok);assert.ok((await call(cycle+"/open/vote","POST",tHost)).ok);assert.ok((await call(cycle+"/open","POST",tAdmin)).ok);
  assert.ok((await call(cycle+"/accept","POST",tMember)).ok);
  const input={kind:"shares",shares:2,method:"mobile_money",msisdn:"+256770000001",requestKey:"mobile_001"};
  const payment=await call(cycle+"/collections","POST",tMember,input);assert.ok(payment.ok,await payment.clone().text());const p=await payment.json();assert.equal(p.status,"pending");
@@ -170,4 +212,22 @@ test("sandbox external payment stays unconfirmed without provider proof, then se
  const final=await (await call(cycle,"GET",tMember)).json();assert.equal(final.cycle.pool_balance,status==="confirmed"?2000:0);assert.equal(final.reconciliation.balanced,true);
  assert.equal(final.journal.length,status==="confirmed"?1:0);
  }finally{setD1Binding(undefined);client.close();invalidateSettingsCache();resetSchemaCache();}
+});
+
+test("provider proof mismatch never becomes a successful collection",async()=>{
+ // Replace the adapter method in memory only; no provider credentials or network.
+ for(const provider of ["mtn","yo","flutterwave"]){
+ const adapter=getPaymentAdapter(provider)!;const original=adapter.checkStatus;
+ try{
+ const input={provider,provider_ref:"reference-test",created_at:"2026-12-22 00:00:00",type:"collection" as const,expectedAmount:1000,expectedCurrency:"UGX",walletExternalReference:"durable-request-test"};
+ adapter.checkStatus=async()=>({status:"SUCCEEDED",transactionReference:"reference-test",verification:{reference:"different",amount:1000,currency:"UGX"}});
+ assert.equal(await checkPaymentStatus(input),"unknown");
+ adapter.checkStatus=async()=>({status:"SUCCEEDED",transactionReference:"reference-test",verification:{reference:"reference-test",amount:999,currency:"UGX"}});
+ assert.equal(await checkPaymentStatus(input),"unknown");
+ adapter.checkStatus=async()=>({status:"SUCCEEDED",transactionReference:"reference-test",verification:{reference:"reference-test",amount:1000,currency:"USD"}});
+ assert.equal(await checkPaymentStatus(input),"unknown");
+ adapter.checkStatus=async()=>({status:"SUCCEEDED",transactionReference:"reference-test",verification:{reference:"reference-test",amount:1000,currency:"UGX"}});
+ assert.equal(await checkPaymentStatus(input),"successful");
+ }finally{adapter.checkStatus=original;}
+ }
 });
