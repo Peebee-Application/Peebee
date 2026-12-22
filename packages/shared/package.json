@@ -65,6 +65,7 @@
     "./account-id": "./src/account-id.ts",
     "./account-username": "./src/account-username.ts",
     "./account-username-settings": "./src/AccountUsernameSettings.tsx",
+    "./account-profile-details": "./src/AccountProfileDetails.tsx",
     "./auth-notice": "./src/auth-notice.ts",
     "./account-google": "./src/AccountGoogleButton.tsx",
     "./account-auth.css": "./account-auth.css",

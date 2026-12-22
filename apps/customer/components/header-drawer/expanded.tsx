@@ -24,7 +24,6 @@ import {
   LogOut,
   Map,
   MessageCircle,
-  Pencil,
   Shield,
   Truck,
   Wallet,
@@ -34,6 +33,7 @@ import { exitCustomerPractice, isCustomerUiPractice, openCustomerPractice } from
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { AccountUsernameSettings } from "@peebee/shared/account-username-settings";
+import { AccountProfileDetails } from "@peebee/shared/account-profile-details";
 import { useAuth } from "../../lib/auth-context";
 import { useChannelsConfig } from "../../lib/channels";
 import { useHeaderDrawer } from "../../lib/header-drawer";
@@ -435,70 +435,9 @@ function DrawerChannelRow() {
   );
 }
 
-function DrawerEditProfile() {
-  const { user, updateUser } = useAuth();
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(user?.name ?? "");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  useEffect(() => { // eslint-disable-next-line react-hooks/set-state-in-effect -- keep the field in sync when the account name changes elsewhere
-    setName(user?.name ?? "");
-  }, [user?.name]);
-  function cancel() {
-    setName(user?.name ?? "");
-    setMessage(null);
-    setEditing(false);
-  }
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
-    if (!user) return;
-    setBusy(true);
-    setMessage(null);
-    try {
-      const saved = await api.updateMyDisplayName(name);
-      updateUser({ ...user, name: saved.name });
-      setMessage("Display name saved.");
-      setEditing(false);
-    } catch (error) {
-      setMessage(errorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (!editing) {
-    return (
-      <button type="button" className="d-edit" onClick={() => { setMessage(null); setEditing(true); }}>
-        Edit profile
-        <Pencil size={14} strokeWidth={2.2} aria-hidden />
-      </button>
-    );
-  }
-  return (
-    <form onSubmit={save} className="d-card d-form" style={{ width: "100%", textAlign: "left" }}>
-      <div className="d-field-label">Display name</div>
-      <input
-        aria-label="Display name"
-        autoComplete="name"
-        placeholder="Your display name"
-        required
-        maxLength={80}
-        value={name}
-        disabled={busy}
-        onChange={(event) => { setName(event.target.value); setMessage(null); }}
-        className="d-field"
-      />
-      <div className="d-actions">
-        <button type="button" onClick={cancel} disabled={busy} className="d-btn d-btn-outline">Cancel</button>
-        <button type="submit" disabled={busy || !name.trim() || name.trim() === user?.name} className="d-btn d-btn-gold">{busy ? "Saving…" : "Save display name"}</button>
-      </div>
-      {message && <p className="d-hint">{message}</p>}
-    </form>
-  );
-}
-
 export function ProfileExpanded() {
   const t = useTranslate();
-  const { user, logout } = useAuth();
+  const { user, logout, updateUser } = useAuth();
   const drawer = useHeaderDrawer();
   const initial = (user?.name?.trim()?.[0] ?? "P").toUpperCase();
   return (
@@ -507,10 +446,10 @@ export function ProfileExpanded() {
       <section className="d-hero">
         <ProfilePhoto size="lg" initials={initial} />
         <span className="d-hero-name">{user?.name ?? "—"}</span>
-        {user?.phone && <span className="d-hero-meta">{user.phone}</span>}
         {user?.accountCode && <span className="d-hero-id">Peebee ID · {user.accountCode}</span>}
-        <DrawerEditProfile />
       </section>
+      {user && <AccountProfileDetails key={user.id} user={user} api={api} onUpdated={updateUser} recoveryHref="/forgot-password"
+        className="d-card d-form" inputClassName="d-field" buttonClassName="d-btn d-btn-gold" />}
       {user && <AccountUsernameSettings key={user.id} api={api} className="d-card d-form" inputClassName="d-field" buttonClassName="d-btn d-btn-gold" />}
       <div className="d-card">
         <button type="button" className="d-row" onClick={() => drawer.openSection("wallet")}>

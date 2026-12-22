@@ -702,6 +702,16 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async accountUsername() {
       return request<import("./account-username.js").AccountUsername>("/v1/users/me/username");
     },
+    async requestAccountContactChange(channel: "email" | "sms", target: string, password: string) {
+      return request<{ id: string; target: string }>("/v1/account-tools/contact/request", {
+        method: "POST", body: JSON.stringify({ channel, target, password }),
+      });
+    },
+    async confirmAccountContactChange(id: string, code: string) {
+      return request<{ user: AuthUser }>("/v1/account-tools/contact/confirm", {
+        method: "POST", body: JSON.stringify({ id, code }),
+      });
+    },
     async saveAccountUsername(username: string) {
       return request<{ username: string }>("/v1/users/me/username", { method: "PATCH", body: JSON.stringify({ username }) });
     },

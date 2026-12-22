@@ -179,7 +179,7 @@ export default function ProviderHome() {
           <p className="pv-muted">Your accounts could not be loaded. Please try again.</p>
           <div className="pv-actions">{token && <button type="button" className="pv-button pv-button--primary" onClick={() => void load(token)}>Try again</button>}<button type="button" className="pv-button" onClick={() => { clearSession(); }}>Sign out</button></div>
         </section>
-      : view.tab === "account" && !selected ? <AccountView user={user!} directory={directory!} busy={busy} onRefresh={() => token && void load(token)} onSignOut={() => void signOut()} onOpen={openService} />
+      : view.tab === "account" && !selected ? <AccountView user={user!} directory={directory!} busy={busy} onRefresh={() => token && void load(token)} onUserUpdated={setUser} onSignOut={() => void signOut()} onOpen={openService} />
       : <>
         {/* Desktop: the greeting across the top, then Your workspaces beside All services. */}
         <div className={`pv-stack pv-row-then-cols${selected ? " pv-behind-detail" : ""}`}>
@@ -296,15 +296,15 @@ function WorkspaceDetail({ service, directory, choice, onChoose, onClose }: { se
   </div>;
 }
 
-function AccountView({ user, directory, busy, onRefresh, onSignOut }: { user: AuthUser; directory: ProviderDirectory; busy: boolean; onRefresh: () => void; onSignOut: () => void; onOpen: (key: ProviderType) => void }) {
+function AccountView({ user, directory, busy, onRefresh, onUserUpdated, onSignOut }: { user: AuthUser; directory: ProviderDirectory; busy: boolean; onRefresh: () => void; onUserUpdated: (user: AuthUser) => void; onSignOut: () => void; onOpen: (key: ProviderType) => void }) {
   const verified = isUserVerified(user);
   const { profile, error: profileError, reload } = useProviderProfile();
   const count = profile ? businessSections(profile, directory).reduce((total, section) => total + section.accounts.length, 0) : directory.accounts.length;
-  // Account lives only here: the person (name and photo, never a phone number), then every business they run.
+  // The signed-in person's private account details sit above their businesses.
   // Desktop: the profile across the top, then the businesses (main) beside verification and settings (side).
   return <div className="pv-stack pv-account">
     <header className="pv-page-head"><div><p className="pv-kicker">Peebee Provider</p><h1 className="pv-title">Account</h1></div></header>
-    <ProfileCard user={user} profile={profile} onChanged={reload} />
+    <ProfileCard user={user} profile={profile} onChanged={reload} onUserUpdated={onUserUpdated} />
     {profileError && <p role="alert" className="pv-alert">{profileError}</p>}
     <div className="pv-cols-main-side">
       <section aria-labelledby="pv-businesses" className="pv-col">
