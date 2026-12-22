@@ -1,8 +1,8 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { logActivity } from "../admin/activity.js";
-import { requirePermission } from "../admin/permissions.js";
-import { requireAuth, requireRole, resolveOptionalAuth } from "../auth/middleware.js";
+import { requirePermission,hasPermission } from "../admin/permissions.js";
+import { requireAuth, requireRole, resolveOptionalAuth,type RequestUser } from "../auth/middleware.js";
 import { db } from "../db/client.js";
 import { makeChallenge, newCode, phoneChallengeIdentity, proofIsValid, redeemChallenge } from "../lib/phone-proof.js";
 import { clientIp, consume, hashKey } from "../lib/ratelimit.js";
@@ -23,6 +23,8 @@ import {
   isPetitionsSchemaReady,
   listAdminReviews,
   listAuditLog,
+  LIVE_PETITION_OPERATIONS_APPROVED,
+  listPetitionNotices, markPetitionNoticeRead, listPetitionRetention,setPetitionRetentionHold,purgeDuePetitionRegister,
   listMyPetitions,
   listPetitionPackages,
   listPetitions,
@@ -47,6 +49,7 @@ import {
 import { getClarionPetitionsConfig, saveClarionPetitionsConfig } from "./settings.js";
 
 export const clarionPetitionsRoutes = new Hono();
+function permissionScopedRole(user:RequestUser){return user.role==="admin"&&!hasPermission(user.adminRole,"settings.manage")?"restricted_staff":user.role;}
 
 function handleError(c: Context, err: unknown) {
   if (err instanceof PetitionError) {
@@ -119,7 +122,7 @@ clarionPetitionsRoutes.get("/clarion/petitions/config", async (c) => {
       practiceEnabled: config.practiceEnabled,
       liveEnabled: config.liveEnabled,
       liveCreationEnabled: config.liveCreationEnabled,
-      liveSigningEnabled: config.liveSigningEnabled,
+      liveSigningEnabled: LIVE_PETITION_OPERATIONS_APPROVED && config.liveSigningEnabled,
       guestSigningEnabled: config.guestSigningEnabled,
       assistedVerificationEnabled: config.assistedVerificationEnabled,
       allowedEligibilityModes: config.allowedEligibilityModes,
@@ -143,7 +146,7 @@ clarionPetitionsRoutes.get("/clarion/petitions", async (c) => {
       q: c.req.query("q") || undefined,
       category: c.req.query("category") || undefined,
       status: (c.req.query("status") as never) || undefined,
-      viewer: user ? { userId: user.sub, role: user.role } : null,
+      viewer: user ? { userId: user.sub, role: permissionScopedRole(user) } : null,
     });
     c.header("Cache-Control", "no-store");
     return c.json({ petitions });
@@ -154,10 +157,16 @@ clarionPetitionsRoutes.get("/clarion/petitions", async (c) => {
 
 // ── Signed-In User's Own Petitions & Opt-In Address ─────────────────────────
 
+clarionPetitionsRoutes.get("/clarion/petitions/notices",requireAuth,async c=>{
+ try {const notices=await listPetitionNotices(c.get("user").sub);c.header("Cache-Control","private, no-store");return c.json({notices});}catch(e){return handleError(c,e);}
+});
+clarionPetitionsRoutes.post("/clarion/petitions/notices/:id/read",requireAuth,async c=>{
+ try{await markPetitionNoticeRead(c.get("user").sub,c.req.param("id")!);c.header("Cache-Control","private, no-store");return c.json({ok:true});}catch(e){return handleError(c,e);}
+});
 clarionPetitionsRoutes.get("/clarion/petitions/mine", requireAuth, async (c) => {
   try {
     const user = c.get("user");
-    const petitions = await listMyPetitions({ userId: user.sub, role: user.role });
+    const petitions = await listMyPetitions({ userId: user.sub, role: permissionScopedRole(user) });
     return c.json({ petitions });
   } catch (err) {
     return handleError(c, err);
@@ -267,7 +276,7 @@ clarionPetitionsRoutes.get("/clarion/petitions/packages/:packageId/download", as
   try {
     const token = c.req.query("token") || "";
     const ipHash = await hashKey(clientIp(c));
-    const { bytes, filename, packageKind } = await renderPackagePdfByToken(c.req.param("packageId")!, token, ipHash, await resolveOptionalAuth(c).then(u=>u?{userId:u.sub,role:u.role}:null));
+    const { bytes, filename, packageKind } = await renderPackagePdfByToken(c.req.param("packageId")!, token, ipHash, await resolveOptionalAuth(c).then(u=>u?{userId:u.sub,role:permissionScopedRole(u)}:null));
     return new Response(Buffer.from(bytes), {
       status: 200,
       headers: {
@@ -293,7 +302,7 @@ clarionPetitionsRoutes.post("/clarion/petitions", requireAuth, async (c) => {
     }
     const uRes = await db.execute({ sql: "SELECT name FROM users WHERE id = ? LIMIT 1", args: [user.sub] });
     const displayName = String(uRes.rows[0]?.name || "Peebee Organizer");
-    const petition = await createPetitionDraft({ userId: user.sub, role: user.role, displayName }, parsed.data);
+    const petition = await createPetitionDraft({ userId: user.sub, role: permissionScopedRole(user), displayName }, parsed.data);
     return c.json({ petition }, 201);
   } catch (err) {
     return handleError(c, err);
@@ -305,7 +314,7 @@ clarionPetitionsRoutes.get("/clarion/petitions/:slugOrId", async (c) => {
     const user = await resolveOptionalAuth(c);
     const petition = await getPetitionBySlugOrId(
       c.req.param("slugOrId")!,
-      user ? { userId: user.sub, role: user.role } : null,
+      user ? { userId: user.sub, role: permissionScopedRole(user) } : null,
     );
     c.header("Cache-Control", "no-store");
     return c.json({ petition });
@@ -319,7 +328,7 @@ clarionPetitionsRoutes.patch("/clarion/petitions/:id", requireAuth, async (c) =>
     const user = c.get("user");
     const parsed = createPetitionSchema.partial().safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "invalid_body", message: "Invalid draft update." }, 400);
-    const petition = await updatePetitionDraft(c.req.param("id")!, { userId: user.sub, role: user.role }, parsed.data);
+    const petition = await updatePetitionDraft(c.req.param("id")!, { userId: user.sub, role: permissionScopedRole(user) }, parsed.data);
     return c.json({ petition });
   } catch (err) {
     return handleError(c, err);
@@ -329,7 +338,7 @@ clarionPetitionsRoutes.patch("/clarion/petitions/:id", requireAuth, async (c) =>
 clarionPetitionsRoutes.post("/clarion/petitions/:id/publish", requireAuth, async (c) => {
   try {
     const user = c.get("user");
-    const petition = await publishPetition(c.req.param("id")!, { userId: user.sub, role: user.role });
+    const petition = await publishPetition(c.req.param("id")!, { userId: user.sub, role: permissionScopedRole(user) });
     return c.json({ petition });
   } catch (err) {
     return handleError(c, err);
@@ -351,7 +360,7 @@ clarionPetitionsRoutes.post("/clarion/petitions/:id/versions", requireAuth, asyn
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "invalid_body", message: "Provide a clear reason for the petition wording change." }, 400);
-    const result = await amendPetitionVersion(c.req.param("id")!, { userId: user.sub, role: user.role }, parsed.data);
+    const result = await amendPetitionVersion(c.req.param("id")!, { userId: user.sub, role: permissionScopedRole(user) }, parsed.data);
     return c.json(result);
   } catch (err) {
     return handleError(c, err);
@@ -363,7 +372,7 @@ clarionPetitionsRoutes.post("/clarion/petitions/:id/backup/respond", requireAuth
     const user = c.get("user");
     const parsed = z.object({ accept: z.boolean() }).safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
-    const petition = await respondBackupInvitation(c.req.param("id")!, { userId: user.sub, role: user.role }, parsed.data.accept);
+    const petition = await respondBackupInvitation(c.req.param("id")!, { userId: user.sub, role: permissionScopedRole(user) }, parsed.data.accept);
     return c.json({ petition });
   } catch (err) {
     return handleError(c, err);
@@ -382,7 +391,7 @@ clarionPetitionsRoutes.post("/clarion/petitions/:id/evidence", requireAuth, asyn
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "invalid_body", message: "Provide evidence title and type." }, 400);
-    const evidence = await addPetitionEvidence(c.req.param("id")!, { userId: user.sub, role: user.role }, parsed.data);
+    const evidence = await addPetitionEvidence(c.req.param("id")!, { userId: user.sub, role: permissionScopedRole(user) }, parsed.data);
     return c.json({ evidence }, 201);
   } catch (err) {
     return handleError(c, err);
@@ -400,7 +409,7 @@ clarionPetitionsRoutes.post("/clarion/petitions/:id/status", requireAuth, async 
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
-    const petition = await setPetitionLifecycleStatus(c.req.param("id")!, { userId: user.sub, role: user.role }, parsed.data);
+    const petition = await setPetitionLifecycleStatus(c.req.param("id")!, { userId: user.sub, role: permissionScopedRole(user) }, parsed.data);
     return c.json({ petition });
   } catch (err) {
     return handleError(c, err);
@@ -420,7 +429,7 @@ clarionPetitionsRoutes.post("/clarion/petitions/:slugOrId/phone-code", async (c)
     const config = await getClarionPetitionsConfig();
     const petition = await getPetitionBySlugOrId(c.req.param("slugOrId")!, null);
     if (!["collecting","target_reached"].includes(petition.status)) return c.json({error:"not_collecting"},409);
-    if (petition.environment === "live" && !(config.liveEnabled && config.liveSigningEnabled && petition.authorityStatus==="verified" && petition.legalFormatProfile.confirmationStatus==="confirmed" && petition.legalFormatProfile.acceptsDigitalAssent)) return c.json({error:"live_signing_disabled"},403);
+    if (petition.environment === "live" && !(LIVE_PETITION_OPERATIONS_APPROVED && config.liveEnabled && config.liveSigningEnabled && petition.authorityStatus==="verified" && petition.legalFormatProfile.confirmationStatus==="confirmed" && petition.legalFormatProfile.acceptsDigitalAssent)) return c.json({error:"live_signing_disabled"},403);
     if (petition.environment==="practice" && !/^\+256700910\d{3}$/.test(phone)) return c.json({error:"synthetic_phone_required",message:"Use a fictional Practice phone +256700910000–999."},400);
     const limit = await consume(`pet:otp:${await hashKey(phone)}`, config.rateLimitOtpPerHour, 3600);
     if (!limit.allowed) {
@@ -495,7 +504,7 @@ clarionPetitionsRoutes.post("/clarion/petitions/:slugOrId/sign", async (c) => {
       return c.json({ error: "rate_limited", message: "Too many signing attempts. Please wait before trying again." }, 429);
     }
 
-    const petition=await getPetitionBySlugOrId(c.req.param("slugOrId")!,user?{userId:user.sub,role:user.role}:null);
+    const petition=await getPetitionBySlugOrId(c.req.param("slugOrId")!,user?{userId:user.sub,role:permissionScopedRole(user)}:null);
     let verifiedPhone: string | null = null;
     if (parsed.data.phoneProofToken && (await proofIsValid(parsed.data.phoneProofToken, parsed.data.phone, petition.environment === "practice" ? "clarion_petition_practice" : "clarion_petition"))) {
       verifiedPhone = normalizePhone(parsed.data.phone);
@@ -511,7 +520,7 @@ clarionPetitionsRoutes.post("/clarion/petitions/:slugOrId/sign", async (c) => {
 
     const result = await signPetition({
       slugOrId: c.req.param("slugOrId")!,
-      viewer: user ? { userId: user.sub, role: user.role } : null,
+      viewer: user ? { userId: user.sub, role: permissionScopedRole(user) } : null,
       verifiedPhoneFromProof: verifiedPhone,
       input: parsed.data,
     });
@@ -529,7 +538,7 @@ clarionPetitionsRoutes.get("/clarion/petitions/:id/register", requireAuth, async
     const user = c.get("user");
     const purpose = c.req.query("purpose") || "Authorized organizer review";
     const ipHash = await hashKey(clientIp(c));
-    const data = await getRestrictedRegister(c.req.param("id")!, { userId: user.sub, role: user.role }, purpose, ipHash);
+    const data = await getRestrictedRegister(c.req.param("id")!, { userId: user.sub, role: permissionScopedRole(user) }, purpose, ipHash);
     c.header("Cache-Control", "private, no-store, max-age=0");
     return c.json(data);
   } catch (err) {
@@ -550,7 +559,7 @@ clarionPetitionsRoutes.post("/clarion/petitions/:id/packages", async (c) => {
     const ipHash = await hashKey(clientIp(c));
     const result = await createPetitionPackage(
       c.req.param("id")!,
-      user ? { userId: user.sub, role: user.role } : null,
+      user ? { userId: user.sub, role: permissionScopedRole(user) } : null,
       parsed.data,
       ipHash,
     );
@@ -564,7 +573,7 @@ clarionPetitionsRoutes.post("/clarion/petitions/:id/packages", async (c) => {
 clarionPetitionsRoutes.get("/clarion/petitions/:id/packages", requireAuth, async (c) => {
   try {
     const user = c.get("user");
-    const packages = await listPetitionPackages(c.req.param("id")!, { userId: user.sub, role: user.role });
+    const packages = await listPetitionPackages(c.req.param("id")!, { userId: user.sub, role: permissionScopedRole(user) });
     return c.json({ packages });
   } catch (err) {
     return handleError(c, err);
@@ -588,7 +597,7 @@ clarionPetitionsRoutes.post("/clarion/petitions/:id/submissions", requireAuth, a
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "invalid_body", message: "Provide package ID, authority, and channel." }, 400);
-    const result = await recordPetitionSubmission(c.req.param("id")!, { userId: user.sub, role: user.role }, parsed.data);
+    const result = await recordPetitionSubmission(c.req.param("id")!, { userId: user.sub, role: permissionScopedRole(user) }, parsed.data);
     return c.json(result, 201);
   } catch (err) {
     return handleError(c, err);
@@ -620,7 +629,7 @@ clarionPetitionsRoutes.post("/clarion/petitions/:id/submissions/:subId/acknowled
     const result = await recordSubmissionAcknowledgment(
       c.req.param("id")!,
       c.req.param("subId")!,
-      { userId: user.sub, role: user.role },
+      { userId: user.sub, role: permissionScopedRole(user) },
       parsed.data,
     );
     return c.json(result);
@@ -643,7 +652,7 @@ clarionPetitionsRoutes.post("/clarion/petitions/:id/submissions/:subId/redirect"
     const result = await recordSubmissionRedirection(
       c.req.param("id")!,
       c.req.param("subId")!,
-      { userId: user.sub, role: user.role },
+      { userId: user.sub, role: permissionScopedRole(user) },
       parsed.data,
     );
     return c.json(result);
@@ -666,7 +675,7 @@ clarionPetitionsRoutes.post("/clarion/petitions/:id/submissions/:subId/outcome",
     const result = await recordSubmissionOutcome(
       c.req.param("id")!,
       c.req.param("subId")!,
-      { userId: user.sub, role: user.role },
+      { userId: user.sub, role: permissionScopedRole(user) },
       parsed.data,
     );
     return c.json(result);
@@ -676,6 +685,16 @@ clarionPetitionsRoutes.post("/clarion/petitions/:id/submissions/:subId/outcome",
 });
 
 // ── Admin Routes (Settings, Queues, Moderation, Backup Access, Audit) ───────
+
+clarionPetitionsRoutes.get("/admin/clarion/petitions/retention",requireAuth,requireRole("admin"),requirePermission("settings.manage"),async c=>{
+ try{const cases=await listPetitionRetention();c.header("Cache-Control","private, no-store");return c.json({cases});}catch(e){return handleError(c,e);}
+});
+clarionPetitionsRoutes.post("/admin/clarion/petitions/retention/:id/hold",requireAuth,requireRole("admin"),requirePermission("settings.manage"),async c=>{
+ try{const parsed=z.object({holdReason:z.string().trim().min(3).max(300).nullable()}).safeParse(await c.req.json().catch(()=>null));if(!parsed.success)return c.json({error:"invalid_body"},400);await setPetitionRetentionHold(c.req.param("id")!,c.get("user").sub,parsed.data.holdReason);return c.json({ok:true});}catch(e){return handleError(c,e);}
+});
+clarionPetitionsRoutes.post("/admin/clarion/petitions/retention/:id/dispose-practice",requireAuth,requireRole("admin"),requirePermission("settings.manage"),async c=>{
+ try{const parsed=z.object({confirm:z.literal("DISPOSE SYNTHETIC REGISTER")}).safeParse(await c.req.json().catch(()=>null));if(!parsed.success)return c.json({error:"confirmation_required"},400);const counts=await purgeDuePetitionRegister(c.req.param("id")!,c.get("user").sub);return c.json({counts});}catch(e){return handleError(c,e);}
+});
 
 clarionPetitionsRoutes.get(
   "/admin/clarion/petitions/config",

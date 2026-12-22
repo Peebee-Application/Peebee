@@ -9,7 +9,7 @@ import {splitSqlStatements} from "../db/split-sql.js";
 import {resetSchemaCache} from "../lib/schema.js";
 import {invalidateSettingsCache,setPlatformEnvironment} from "../lib/settings.js";
 import {clarionPetitionsRoutes} from "./routes.js";
-import {amendPetitionVersion,createPetitionPackage,getPetitionBySlugOrId,renderPackagePdfByToken,withdrawSignerReceipt,setPetitionLifecycleStatus,recordPetitionSubmission} from "./service.js";
+import {amendPetitionVersion,createPetitionPackage,getPetitionBySlugOrId,renderPackagePdfByToken,withdrawSignerReceipt,setPetitionLifecycleStatus,recordPetitionSubmission,listPetitionNotices,markPetitionNoticeRead,sweepClarionPetitions,listPetitionRetention,setPetitionRetentionHold,purgeDuePetitionRegister,getRestrictedRegister} from "./service.js";
 
 test("Uganda synthetic pilot: isolated OTP, consent, idempotent receipt, restricted immutable export",async()=>{
  process.env.JWT_SECRET="synthetic-petition-test-secret";
@@ -45,5 +45,24 @@ test("Uganda synthetic pilot: isolated OTP, consent, idempotent receipt, restric
  await setPetitionLifecycleStatus(petition.id,admin,{status:"closed"});
  await assert.rejects(recordPetitionSubmission(petition.id,admin,{packageId:pkg.pkg.id,recipientAuthorityName:petition.authorityName,recipientOffice:petition.authorityOffice,channel:"practice_simulation"}),/Signer details or eligibility changed/);
  const renewed=await amendPetitionVersion(petition.id,admin,{summary:"Synthetic revised summary",changeReason:"Synthetic change",requiresReconsent:false});assert.ok(renewed.invalidatedConsents>0);assert.notEqual(renewed.petition.currentVersionHash,petition.currentVersionHash);assert.equal((await getPetitionBySlugOrId(petition.id)).counts.eligible,0);
+ await client.execute({sql:"UPDATE clarion_petitions SET planned_submission_at='2000-01-01 00:00:00' WHERE id=?",args:[petition.id]});
+ await sweepClarionPetitions();await sweepClarionPetitions();
+ const ownerNotices=await listPetitionNotices("practice_org_nakiwogo");assert.equal(ownerNotices.filter(n=>n.kind==="handover_overdue").length,1);
+ assert.equal((await listPetitionNotices("practice_backup_nakiwogo")).filter(n=>n.kind==="handover_overdue").length,1);
+ assert.equal((await listPetitionNotices("synthetic-other")).length,0);
+ await assert.rejects(markPetitionNoticeRead("synthetic-other",ownerNotices[0].id),/not found/i);
+ await markPetitionNoticeRead("practice_org_nakiwogo",ownerNotices[0].id);assert.ok((await listPetitionNotices("practice_org_nakiwogo"))[0].readAt);
+ await setPetitionLifecycleStatus(petition.id,admin,{status:"not_submitted"});
+ const retention=(await listPetitionRetention()).find(r=>r.petitionId===petition.id);assert.ok(retention);assert.equal(retention!.purgedAt,null);
+ await assert.rejects(purgeDuePetitionRegister(petition.id,admin.userId),/Retention is not due/);
+ await client.execute({sql:"UPDATE clarion_petition_retention SET due_at='2000-01-01 00:00:00' WHERE petition_id=?",args:[petition.id]});
+ await setPetitionRetentionHold(petition.id,admin.userId,"Synthetic hold");await assert.rejects(purgeDuePetitionRegister(petition.id,admin.userId),/on hold/);
+ await setPetitionRetentionHold(petition.id,admin.userId,null);
+ const priorCounts=(await getPetitionBySlugOrId(petition.id)).counts;
+ const disposed=await purgeDuePetitionRegister(petition.id,admin.userId);assert.deepEqual(disposed,priorCounts);
+ assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM clarion_petition_signatures")).rows[0].n),0);
+ assert.deepEqual((await getPetitionBySlugOrId(petition.id)).counts,priorCounts);
+ await assert.rejects(getRestrictedRegister(petition.id,admin,"expired"),/disposed/);
+ await assert.rejects(renderPackagePdfByToken(pkg.pkg.id,pkg.pkg.downloadToken!,null,admin),/disposed/);
  }finally{setD1Binding(undefined);client.close();}
 });

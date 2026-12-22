@@ -16,7 +16,7 @@ import { SettingsPageShell, SettingsSaveBar } from "../../../../components/Setti
 import { api, errorMessage } from "../../../../lib/api";
 import { useAuth } from "../../../../lib/auth-context";
 
-type TabId = "policy" | "authorities" | "reviews" | "audit";
+type TabId = "policy" | "authorities" | "reviews" | "audit" | "retention";
 
 const ALL_FIELDS: { value: PetitionRequiredField; label: string }[] = [
   { value: "legal_name", label: "Legal name" },
@@ -42,6 +42,8 @@ export default function ClarionPetitionsAdminPage() {
     totalEligibleSignatures: number;
   } | null>(null);
   const [reviews, setReviews] = useState<PetitionReviewItemView[]>([]);
+  const [retention,setRetention]=useState<Awaited<ReturnType<typeof api.adminClarionPetitionRetention>>["cases"]>([]);
+  const [retentionNotes,setRetentionNotes]=useState<Record<string,string>>({});
   const [auditEntries, setAuditEntries] = useState<PetitionAuditLogEntry[]>([]);
   const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
   const [newAuth, setNewAuth] = useState({
@@ -68,12 +70,14 @@ export default function ClarionPetitionsAdminPage() {
       setSchemaReady(res.schemaReady);
       setStats(res.stats);
       if (res.schemaReady) {
-        const [revRes, audRes] = await Promise.all([
+        const [revRes, audRes,retRes] = await Promise.all([
           api.adminClarionPetitionsReviews(),
           api.adminClarionPetitionsAuditLog(),
+          api.adminClarionPetitionRetention(),
         ]);
         setReviews(revRes.reviews);
         setAuditEntries(audRes.entries);
+        setRetention(retRes.cases);
       }
     } catch (e) {
       setError(errorMessage(e));
@@ -143,7 +147,7 @@ export default function ClarionPetitionsAdminPage() {
         <div className="mb-4 flex items-center gap-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
           <AlertCircle className="h-5 w-5 shrink-0" />
           <p>
-            Database migration <code>0227_clarion_petitions.sql</code> has not been applied to this database yet.
+            Database migration <code>0237_clarion_petitions.sql</code> has not been applied to this database yet.
             Settings can be saved, and petition tables will activate automatically once the migration is applied.
           </p>
         </div>
@@ -180,6 +184,7 @@ export default function ClarionPetitionsAdminPage() {
             ["authorities", "Authorities & Legal Formats"],
             ["reviews", `Review Queue (${reviews.filter((r) => r.status === "pending").length})`],
             ["audit", "Register Audit Log"],
+            ["retention","Retention & holds"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -547,6 +552,10 @@ export default function ClarionPetitionsAdminPage() {
         </section>
       )}
 
+      {tab==="retention"&&<section className={CARD}><SectionHead icon={<ShieldCheck className="h-5 w-5"/>} title="Retention & legal holds" hint="Closure-anchored deadlines. Only due synthetic registers can be disposed here; no live disposal is enabled."/>
+      {retention.length===0&&<p className="text-sm text-ink-500">No terminal petition retention cases.</p>}
+      {retention.map(r=><div key={r.petitionId} className="mt-3 rounded-2xl bg-[rgb(var(--surface-muted))] p-3"><strong>{r.title}</strong><p className="text-sm">{r.environment} · Due {r.dueAt} · {r.purgedAt?"Disposed":r.holdReason?"On hold":"Retained"}</p>{!r.purgedAt&&canManage&&<div className="flex flex-wrap gap-2"><input aria-label="Hold reason" placeholder="Legal hold reason" value={retentionNotes[r.petitionId]??""} onChange={e=>setRetentionNotes({...retentionNotes,[r.petitionId]:e.target.value})}/><button type="button" onClick={async()=>{try{await api.adminClarionPetitionRetentionHold(r.petitionId,retentionNotes[r.petitionId]??"");await load();}catch(e){setError(errorMessage(e));}}}>Apply hold</button>{r.holdReason&&<button type="button" onClick={async()=>{try{await api.adminClarionPetitionRetentionHold(r.petitionId,null);await load();}catch(e){setError(errorMessage(e));}}}>Release hold</button>}{r.environment==="practice"&&!r.holdReason&&Date.parse(r.dueAt.replace(" ","T")+"Z")<=Date.now()&&<button type="button" className="text-red-700" onClick={async()=>{if(!window.confirm("Dispose this due synthetic register permanently? Historical counts are retained."))return;try{await api.adminClarionPetitionDisposePracticeRegister(r.petitionId);await load();}catch(e){setError(errorMessage(e));}}}>Dispose due synthetic register</button>}</div>}</div>)}
+      </section>}
       {tab === "audit" && (
         <section className={CARD}>
           <SectionHead

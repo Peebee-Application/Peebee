@@ -24,7 +24,7 @@ interface Props {
   webShareBasePath?: string;
 }
 
-type HubView = "browse" | "create" | "receipt" | "mine";
+type HubView = "browse" | "create" | "receipt" | "mine" | "notices";
 
 export function ClarionPetitionsHub({
   environment,
@@ -37,6 +37,7 @@ export function ClarionPetitionsHub({
   const [view, setView] = useState<HubView>(initialCreating ? "create" : "browse");
   const [openSlug, setOpenSlug] = useState<string | null>(initialOpenSlug ?? null);
   const [petitions, setPetitions] = useState<PublicPetitionView[]>([]);
+  const [notices,setNotices]=useState<Awaited<ReturnType<typeof api.clarionPetitionNotices>>["notices"]>([]);
   const [myPetitions, setMyPetitions] = useState<PublicPetitionView[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [loading, setLoading] = useState(true);
@@ -53,7 +54,8 @@ export function ClarionPetitionsHub({
       });
       setPetitions(res.petitions);
       if (user) {
-        const mine = await api.clarionPetitionsMine().catch(() => ({ petitions: [] }));
+        const [mine,noticeRes] = await Promise.all([api.clarionPetitionsMine().catch(() => ({ petitions: [] })),api.clarionPetitionNotices().catch(()=>({notices:[]}))]);
+        setNotices(noticeRes.notices);
         setMyPetitions(mine.petitions.filter((p) => p.environment === environment));
       }
     } catch (e) {
@@ -116,6 +118,9 @@ export function ClarionPetitionsHub({
         </div>
       </div>
 
+      {user&&<div className="cp-pet-card"><button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={()=>setView(view==="notices"?"browse":"notices")}>Private notices ({notices.filter(n=>!n.readAt).length} unread)</button>
+      {view==="notices"&&<div>{!notices.length&&<p>No private notices yet.</p>}{notices.map(n=><div key={n.id} className="cp-pet-card"><strong>{n.title}</strong><p>{n.body}</p><p className="text-xs">{n.createdAt}</p><button type="button" className="cp-pet-btn cp-pet-btn--gold" onClick={async()=>{try{await api.clarionPetitionMarkNoticeRead(n.id);setOpenSlug(n.slug);setView("browse");}catch(e){setError(friendlyErrorMessage(e));}}}>Open petition</button></div>)}</div>}
+      </div>}
       {view === "create" && (
         user ? (
           <PetitionCreateWizard

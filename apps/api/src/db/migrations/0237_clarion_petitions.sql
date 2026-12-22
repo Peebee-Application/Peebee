@@ -280,3 +280,31 @@ CREATE TRIGGER IF NOT EXISTS trg_pet_signature_active_review_guard BEFORE UPDATE
 BEGIN
  SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM clarion_petitions p WHERE p.id=NEW.petition_id AND p.current_version_id=NEW.version_id AND p.status IN ('collecting','target_reached')) THEN RAISE(ABORT,'petition_version_or_state_changed') END;
 END;
+
+-- Private in-app notices: delivery means the addressed account can view the
+-- notice, never that SMS/push or an authority received anything.
+CREATE TABLE IF NOT EXISTS clarion_petition_notices (
+ id TEXT PRIMARY KEY,
+ petition_id TEXT NOT NULL REFERENCES clarion_petitions(id) ON DELETE CASCADE,
+ user_id TEXT NOT NULL,
+ environment TEXT NOT NULL CHECK (environment IN ('practice','live')),
+ kind TEXT NOT NULL,
+ title TEXT NOT NULL,
+ body TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT (datetime('now')),
+ read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_petition_notices_user ON clarion_petition_notices(user_id,environment,read_at,created_at DESC);
+
+-- Closure time and data retention are independent of mutable updated_at. A
+-- terminal case's counts survive removal of its restricted personal records.
+CREATE TABLE IF NOT EXISTS clarion_petition_retention (
+ petition_id TEXT PRIMARY KEY REFERENCES clarion_petitions(id) ON DELETE CASCADE,
+ closed_at TEXT NOT NULL,
+ due_at TEXT NOT NULL,
+ hold_reason TEXT,
+ counts_json TEXT,
+ purged_at TEXT,
+ purged_by_user_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_petition_retention_due ON clarion_petition_retention(due_at,purged_at);

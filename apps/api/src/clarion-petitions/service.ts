@@ -29,12 +29,14 @@ import {
   type StructuredUgandaAddress,
   type SubmissionChannel,
 } from "@peebee/shared";
-import { db } from "../db/client.js";
+import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { tablesExist } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { normalizePhone } from "../lib/validation.js";
 import { generatePublicPetitionPdf, generateRestrictedRegisterPdf } from "./pdf.js";
 import { getClarionPetitionsConfig } from "./settings.js";
+
+export const LIVE_PETITION_OPERATIONS_APPROVED = false; // Explicit release review required; this draft must not collect real signatures.
 
 export class PetitionError extends Error {
   constructor(
@@ -58,6 +60,8 @@ const REQUIRED_TABLES = [
   "clarion_petition_timeline",
   "clarion_petition_audit_log",
   "clarion_user_addresses",
+  "clarion_petition_notices",
+  "clarion_petition_retention",
 ] as const;
 
 export async function isPetitionsSchemaReady(): Promise<boolean> {
@@ -78,6 +82,8 @@ async function ensureSchemaReady(): Promise<void> {
     );
   }
 }
+
+function keyedFingerprint(value:string):string { return crypto.createHmac("sha256",hmacSecret()).update(value).digest("hex"); }
 
 function sha256Hex(value: string): string {
   return crypto.createHash("sha256").update(value).digest("hex");
@@ -280,7 +286,79 @@ export async function addPetitionAudit(opts: {
   });
 }
 
+async function queuePetitionNotice(petitionId:string,eventKey:string,userId:string|null|undefined,title:string,body:string):Promise<void>{
+  if(!userId) return;
+  await db.execute({sql:`INSERT OR IGNORE INTO clarion_petition_notices(id,petition_id,user_id,environment,kind,title,body)
+      SELECT ?,id,?,environment,?,?,? FROM clarion_petitions WHERE id=?`,args:[sha256Hex(petitionId+":"+eventKey+":"+userId),userId,eventKey,title,body,petitionId]});
+}
+export async function listPetitionNotices(userId:string){
+  await ensureSchemaReady();
+  const env=await getPlatformEnvironment()==="sandbox"?"practice":"live";
+  const r=await db.execute({sql:"SELECT n.id,n.petition_id,n.kind,n.title,n.body,n.created_at,n.read_at,p.slug FROM clarion_petition_notices n JOIN clarion_petitions p ON p.id=n.petition_id WHERE n.user_id=? AND n.environment=? ORDER BY n.created_at DESC LIMIT 100",args:[userId,env]});
+  return r.rows.map(x=>({id:String(x.id),petitionId:String(x.petition_id),slug:String(x.slug),kind:String(x.kind),title:String(x.title),body:String(x.body),createdAt:String(x.created_at),readAt:x.read_at?String(x.read_at):null}));
+}
+export async function markPetitionNoticeRead(userId:string,id:string){
+  await ensureSchemaReady();
+  const env=await getPlatformEnvironment()==="sandbox"?"practice":"live";
+  const r=await db.execute({sql:"UPDATE clarion_petition_notices SET read_at=COALESCE(read_at,datetime('now')) WHERE id=? AND user_id=? AND environment=?",args:[id,userId,env]});
+  if(!r.rowsAffected) throw new PetitionError("not_found","Notice not found.",404);
+}
+async function queueOrganizerNotices(petitionId:string,key:string,title:string,body:string){
+ const r=await db.execute({sql:"SELECT organizer_user_id,backup_organizer_user_id,backup_organizer_status FROM clarion_petitions WHERE id=?",args:[petitionId]}),row=r.rows[0];
+ if(!row) return;
+ await queuePetitionNotice(petitionId,key,String(row.organizer_user_id),title,body);
+ if(row.backup_organizer_status==="accepted"&&row.backup_organizer_user_id) await queuePetitionNotice(petitionId,key,String(row.backup_organizer_user_id),title,body);
+}
+const TERMINAL_RETENTION_STATES=["resolved","partly_resolved","declined","not_submitted","redirected"];
+async function scheduleRetention(petitionId:string){
+ const r=await db.execute({sql:"SELECT status,policy_version_snapshot_json FROM clarion_petitions WHERE id=?",args:[petitionId]}),row=r.rows[0];
+ if(!row||!TERMINAL_RETENTION_STATES.includes(String(row.status))) return;
+ const policy=safeJsonParse<{retentionDays?:number}>(row.policy_version_snapshot_json,{});
+ const days=Number(policy.retentionDays);
+ // No guessed retroactive deletion deadline. Original consent policy must specify a duration.
+ if(!Number.isInteger(days)||days<30||days>1825) return;
+ await db.execute({sql:"INSERT OR IGNORE INTO clarion_petition_retention(petition_id,closed_at,due_at) VALUES(?,datetime('now'),datetime('now',?))",args:[petitionId,`+${days} days`]});
+}
+async function assertRegisterRetained(petitionId:string){
+ const r=await db.execute({sql:"SELECT purged_at FROM clarion_petition_retention WHERE petition_id=?",args:[petitionId]});
+ if(r.rows[0]?.purged_at) throw new PetitionError("register_retention_expired","Private signer records have been disposed of under the retention policy.",409);
+}
+export async function listPetitionRetention(){
+ await ensureSchemaReady();
+ const r=await db.execute({sql:`SELECT r.petition_id,r.closed_at,r.due_at,r.hold_reason,r.purged_at,p.title,p.environment,p.status FROM clarion_petition_retention r JOIN clarion_petitions p ON p.id=r.petition_id ORDER BY r.due_at LIMIT 100`,args:[]});
+ return r.rows.map(x=>({petitionId:String(x.petition_id),title:String(x.title),environment:String(x.environment),status:String(x.status),closedAt:String(x.closed_at),dueAt:String(x.due_at),holdReason:x.hold_reason?String(x.hold_reason):null,purgedAt:x.purged_at?String(x.purged_at):null}));
+}
+export async function setPetitionRetentionHold(petitionId:string,adminId:string,holdReason:string|null){
+ await ensureSchemaReady();
+ const r=await db.execute({sql:"UPDATE clarion_petition_retention SET hold_reason=? WHERE petition_id=? AND purged_at IS NULL",args:[holdReason,petitionId]});
+ if(!r.rowsAffected)throw new PetitionError("not_found","Active retention case not found.",404);
+ await addPetitionAudit({petitionId,actorUserId:adminId,actorRole:"admin",action:holdReason?"retention_hold":"retention_hold_released",targetType:"retention",targetId:petitionId,purpose:holdReason?"Legal/operational retention hold applied":"Retention hold released"});
+}
+export async function purgeDuePetitionRegister(petitionId:string,adminId:string){
+ await ensureSchemaReady();
+ const r=await db.execute({sql:`SELECT r.*,p.status,p.environment FROM clarion_petition_retention r JOIN clarion_petitions p ON p.id=r.petition_id WHERE r.petition_id=? AND r.purged_at IS NULL AND r.hold_reason IS NULL AND r.due_at<=datetime('now')`,args:[petitionId]});
+ const row=r.rows[0];
+ if(!row||!TERMINAL_RETENTION_STATES.includes(String(row.status)))throw new PetitionError("retention_not_due","Retention is not due, is on hold, or the case is not terminal.",409);
+ // Until an authority-specific retention procedure is verified, no live-record purge can execute.
+ if(row.environment!=="practice") throw new PetitionError("live_retention_review_required","Live disposal requires approved authority-specific retention procedures.",403);
+ const counts=await computePetitionCounts(petitionId);
+ await executeBatch([
+ {sql:"UPDATE clarion_petition_retention SET counts_json=?,purged_at=datetime('now'),purged_by_user_id=? WHERE petition_id=? AND purged_at IS NULL AND hold_reason IS NULL AND due_at<=datetime('now')",args:[JSON.stringify(counts),adminId,petitionId]},
+ requireChangedRow,
+ {sql:"DELETE FROM clarion_petition_signature_amendments WHERE petition_id=?",args:[petitionId]},
+ {sql:"DELETE FROM clarion_petition_reviews WHERE petition_id=? AND signature_id IS NOT NULL",args:[petitionId]},
+ {sql:"DELETE FROM clarion_petition_signatures WHERE petition_id=?",args:[petitionId]},
+ // Keep package identifiers, counts, and hashes proving historical handover;
+ // discard the entire personal snapshot so no stale signed link can reconstruct it.
+ {sql:"UPDATE clarion_petition_packages SET manifest_json='{}' WHERE petition_id=? AND package_kind='restricted_register'",args:[petitionId]},
+ {sql:"UPDATE clarion_petition_audit_log SET ip_hash=NULL,details_json='{}',purpose='Retention disposal: restricted detail removed' WHERE petition_id=? AND target_type IN ('signature','register','package','review')",args:[petitionId]},
+ ]);
+ await addPetitionAudit({petitionId,actorUserId:adminId,actorRole:"admin",action:"retention_disposed",targetType:"retention",targetId:petitionId,purpose:"Synthetic private register disposed; historical counts retained."});
+ return counts;
+}
 async function computePetitionCounts(petitionId: string): Promise<PetitionCounts> {
+  const archived=await db.execute({sql:"SELECT counts_json FROM clarion_petition_retention WHERE petition_id=? AND purged_at IS NOT NULL",args:[petitionId]});
+  if(archived.rows[0]?.counts_json) return safeJsonParse<PetitionCounts>(archived.rows[0].counts_json, {} as PetitionCounts);
   const res = await db.execute({
     sql: `SELECT
             SUM(CASE WHEN signature_state = 'eligible' THEN 1 ELSE 0 END) AS eligible,
@@ -336,6 +414,7 @@ async function recomputePetitionTargetStatus(petitionId: string): Promise<void> 
       body: `Eligible signatures reached ${counts.eligible} of ${target}. Reaching target does NOT submit the petition; the organizer must prepare the package and confirm submission.`,
       actorRole: "system",
     });
+    await queueOrganizerNotices(petitionId,"target_reached","Petition target reached","Review the submission package and confirm handover. Nothing was submitted automatically.");
   } else if (status === "target_reached" && counts.eligible < target) {
     await db.execute({
       sql: "UPDATE clarion_petitions SET status = 'collecting', updated_at = datetime('now') WHERE id = ?",
@@ -755,7 +834,7 @@ export async function ensurePracticePilotPetition(): Promise<void> {
         s.village,
         s.landmark,
         s.phone,
-        sha256Hex(s.phone),
+        keyedFingerprint("phone:"+s.phone),
         s.phoneStatus,
         s.residencyStatus,
         s.state,
@@ -1107,6 +1186,7 @@ export async function createPetitionDraft(
     actorRole: "organizer",
   });
 
+  await queuePetitionNotice(petitionId,"backup_invited",input.backupOrganizerUserId,"Backup organizer invitation","Review the petition and accept or decline. Access to personal signer records is not granted by invitation.");
   return getPetitionBySlugOrId(petitionId, actor);
 }
 
@@ -1587,6 +1667,7 @@ export async function setPetitionLifecycleStatus(
     actorRole: actor.role === "admin" ? "admin" : "organizer",
   });
 
+  await scheduleRetention(petitionId);
   return getPetitionBySlugOrId(petitionId, actor);
 }
 
@@ -1699,7 +1780,7 @@ export async function signPetition(opts: {
   const status = String(pet.status) as PetitionStatus;
   await enforceEnvironment(env);
   if(env==="practice"&&(!/^Synthetic\b/i.test(opts.input.legalName)||!/^\+256700910\d{3}$/.test(normalizePhone(opts.input.phone)??""))) throw new PetitionError("synthetic_only","Use a name beginning Synthetic and a fictional phone +256700910000–999.",400);
-  if (env === "live" && (!config.liveEnabled || !config.liveSigningEnabled || pet.authority_status!=="verified" || !config.legalFormatProfiles.some(p=>p.id===pet.legal_format_profile_id&&p.confirmationStatus==="confirmed"&&p.acceptsDigitalAssent) || !config.authoritiesDirectory.some(a=>a.id===pet.authority_id&&a.environment==="live"&&a.confirmationStatus==="verified"&&a.acceptedFormatProfileId===pet.legal_format_profile_id))) {
+  if (env === "live" && (!LIVE_PETITION_OPERATIONS_APPROVED || !config.liveEnabled || !config.liveSigningEnabled || pet.authority_status!=="verified" || !config.legalFormatProfiles.some(p=>p.id===pet.legal_format_profile_id&&p.confirmationStatus==="confirmed"&&p.acceptsDigitalAssent) || !config.authoritiesDirectory.some(a=>a.id===pet.authority_id&&a.environment==="live"&&a.confirmationStatus==="verified"&&a.acceptedFormatProfileId===pet.legal_format_profile_id))) {
     throw new PetitionError(
       "live_signing_disabled",
       "Live petition signing is currently disabled until authority acceptance and privacy sign-off are complete.",
@@ -1774,7 +1855,7 @@ export async function signPetition(opts: {
     );
   }
 
-  const attemptHash=sha256Hex(JSON.stringify({versionId:opts.input.versionId,versionHash:opts.input.versionHash,address:addr,phone:normalizedPhone,legalName,consentAssent:opts.input.consentAssent,consentDisclosure:opts.input.consentDisclosure,assisted:Boolean(opts.input.assistedVerification),assistedNote:opts.input.assistedNote?.trim()||null,viewerId:opts.viewer?.userId??null}));
+  const attemptHash=keyedFingerprint(JSON.stringify({versionId:opts.input.versionId,versionHash:opts.input.versionHash,address:addr,phone:normalizedPhone,legalName,consentAssent:opts.input.consentAssent,consentDisclosure:opts.input.consentDisclosure,assisted:Boolean(opts.input.assistedVerification),assistedNote:opts.input.assistedNote?.trim()||null,viewerId:opts.viewer?.userId??null}));
   const existingIdem=await db.execute({sql:"SELECT * FROM clarion_petition_signatures WHERE petition_id=? AND version_id=? AND idempotency_key=? LIMIT 1",args:[petitionId,opts.input.versionId,idemKey]});
   if(existingIdem.rows[0]){
     const existing=existingIdem.rows[0] as Record<string,unknown>;
@@ -1785,7 +1866,7 @@ export async function signPetition(opts: {
   if(opts.input.versionId!==versionId) throw new PetitionError("version_changed","Read and consent to latest wording.",409);
 
   // Duplicate & shared-phone detection (flag for review rather than rejecting families)
-  const phoneHash = sha256Hex(normalizedPhone);
+  const phoneHash = keyedFingerprint("phone:"+normalizedPhone);
   const dupPhoneRes = await db.execute({
     sql: `SELECT id, legal_name, signature_state FROM clarion_petition_signatures
           WHERE petition_id = ? AND version_id=? AND (phone_hash = ? OR (user_id IS NOT NULL AND user_id=?)) AND signature_state != 'withdrawn' LIMIT 1`,
@@ -2084,7 +2165,7 @@ export async function reconsentSignerReceipt(
   const petitionId = String(row.petition_id);
 
   const petRes = await db.execute({
-    sql: "SELECT current_version_id, current_version_number, authority_name, authority_office, status FROM clarion_petitions WHERE id = ?",
+    sql: "SELECT current_version_id, current_version_number, authority_name, authority_office, status,eligibility_mode,eligibility_area_code FROM clarion_petitions WHERE id = ?",
     args: [petitionId],
   });
   const pet = petRes.rows[0];
@@ -2099,15 +2180,16 @@ export async function reconsentSignerReceipt(
     ? `${String(pet.authority_name)}${pet.authority_office ? ` — ${String(pet.authority_office)}` : ""}`
     : "Unresolved authority";
 
+  if(pet.eligibility_mode==="area_restricted"&&!matchesGeographicEligibility(String(pet.eligibility_area_code),{districtCode:String(row.address_district_code),districtName:String(row.address_district_name),municipalityCode:row.address_municipality_code?String(row.address_municipality_code):null,municipalityName:row.address_municipality_name?String(row.address_municipality_name):null}).eligible) throw new PetitionError("ineligible_area","Your saved address is outside the petition area.",400);
   const nextState: SignatureState =
     Number(row.duplicate_flag) === 1 || Number(row.assisted_verification) === 1 ? "pending_review" : "eligible";
 
-  await db.execute({
+  await executeBatch([{
     sql: `UPDATE clarion_petition_signatures
           SET version_id = ?, version_number = ?, consent_recipient = ?, consent_text_hash = ?,
               consent_scope_json = ?, signature_state = ?, eligible_at = COALESCE(eligible_at, datetime('now')),
               updated_at = datetime('now')
-          WHERE id = ?`,
+          WHERE id = ? AND signature_state='superseded_reconsent_required' AND submitted_in_package_id IS NULL`,
     args: [
       String(pet.current_version_id),
       Number(pet.current_version_number),
@@ -2117,13 +2199,11 @@ export async function reconsentSignerReceipt(
       nextState,
       sigId,
     ],
-  });
-
-  await db.execute({
+  },requireChangedRow,{
     sql: `INSERT INTO clarion_petition_signature_amendments (id, signature_id, petition_id, kind, post_submission, payload_json, reason, actor_type, actor_id)
           VALUES (?, ?, ?, 'reconsent', 0, ?, 'Signer explicitly re-consented to updated petition version/recipient.', 'signer', ?)`,
-    args: [makeId("pamd"), sigId, petitionId, JSON.stringify({ versionNumber: Number(pet.current_version_number) }), signerRef],
-  });
+    args: [makeId("pamd"), sigId, petitionId, JSON.stringify({ previousVersionId:row.version_id,previousVersionHash:row.consent_text_hash,previousRecipient:row.consent_recipient,previousScope:safeJsonParse(row.consent_scope_json,[]),versionNumber:Number(pet.current_version_number),versionId:input.versionId,versionHash:input.versionHash,recipient:recipientSnapshot,consentAssent:true,consentDisclosure:true }), signerRef],
+  }]);
 
   await recomputePetitionTargetStatus(petitionId);
   const refreshed = await db.execute({ sql: "SELECT * FROM clarion_petition_signatures WHERE id = ?", args: [sigId] });
@@ -2165,6 +2245,7 @@ export async function getRestrictedRegister(
 ): Promise<{ signers: RestrictedSignerRow[]; total: number }> {
   await ensureSchemaReady();
   await requireOrganizerOrAdmin(petitionId, actor, { requireRegisterAccess: true });
+  await assertRegisterRetained(petitionId);
 
   await addPetitionAudit({
     petitionId,
@@ -2178,20 +2259,21 @@ export async function getRestrictedRegister(
   });
 
   const res = await db.execute({
-    sql: "SELECT * FROM clarion_petition_signatures WHERE petition_id = ? ORDER BY created_at ASC",
+    sql: "SELECT * FROM clarion_petition_signatures WHERE petition_id = ? AND signature_state='eligible' AND consent_assent=1 AND consent_disclosure=1 ORDER BY created_at ASC",
     args: [petitionId],
   });
 
   const signers: RestrictedSignerRow[] = res.rows.map((s) => {
+    const scope=new Set(safeJsonParse<PetitionRequiredField[]>(s.consent_scope_json,[]));
     const address: StructuredUgandaAddress = {
       districtCode: String(s.address_district_code),
       districtName: String(s.address_district_name),
-      municipalityCode: s.address_municipality_code ? String(s.address_municipality_code) : null,
-      municipalityName: s.address_municipality_name ? String(s.address_municipality_name) : null,
-      ward: s.address_ward ? String(s.address_ward) : null,
-      village: s.address_village ? String(s.address_village) : null,
-      landmark: s.address_landmark ? String(s.address_landmark) : null,
-      streetAddress: s.address_street ? String(s.address_street) : null,
+      municipalityCode: scope.has("municipality") && s.address_municipality_code ? String(s.address_municipality_code) : null,
+      municipalityName: scope.has("municipality") && s.address_municipality_name ? String(s.address_municipality_name) : null,
+      ward: scope.has("ward") && s.address_ward ? String(s.address_ward) : null,
+      village: scope.has("village") && s.address_village ? String(s.address_village) : null,
+      landmark: scope.has("landmark") && s.address_landmark ? String(s.address_landmark) : null,
+      streetAddress: null,
     };
     return {
       signatureId: String(s.id),
@@ -2200,15 +2282,15 @@ export async function getRestrictedRegister(
       legalName: String(s.legal_name),
       formattedAddress: formatUgandaAddress(address),
       address,
-      phoneMasked: maskPhone(String(s.phone_e164)),
+      phoneMasked: scope.has("phone") ? maskPhone(String(s.phone_e164)) : "Not disclosed",
       phoneStatus: String(s.phone_status) as RestrictedSignerRow["phoneStatus"],
       identityStatus: String(s.identity_status) as RestrictedSignerRow["identityStatus"],
       residencyStatus: String(s.residency_status) as RestrictedSignerRow["residencyStatus"],
       signatureState: String(s.signature_state) as SignatureState,
       duplicateFlag: Number(s.duplicate_flag) === 1,
-      duplicateReason: s.duplicate_reason ? String(s.duplicate_reason) : null,
+      duplicateReason: null,
       assistedVerification: Number(s.assisted_verification) === 1,
-      assistedNote: s.assisted_note ? String(s.assisted_note) : null,
+      assistedNote: null,
       consentAssent: Number(s.consent_assent) === 1,
       consentDisclosure: Number(s.consent_disclosure) === 1,
       consentRecipient: String(s.consent_recipient),
@@ -2253,9 +2335,9 @@ export async function createPetitionPackage(
     args: [petitionId],
   });
   const manifest = {
-    petition:{...petition,timeline:petition.timeline.filter(t=>t.visibility==="public")},
+    petition:{...await getPetitionBySlugOrId(petitionId,null),timeline:petition.timeline.filter(t=>t.visibility==="public")},
     signers:eligibleSigners,
-    amendmentManifest:amendRes.rows.map(a=>({signerRef:String(a.signer_ref),kind:String(a.kind),postSubmission:Number(a.post_submission)===1,reason:null,createdAt:String(a.created_at)})),
+    amendmentManifest:(input.packageKind==="restricted_register"?amendRes.rows:[]).map(a=>({signerRef:String(a.signer_ref),kind:String(a.kind),postSubmission:Number(a.post_submission)===1,reason:null,createdAt:String(a.created_at)})),
     petitionId,
     versionId: petition.currentVersionId,
     versionNumber: petition.currentVersionNumber,
@@ -2364,6 +2446,7 @@ export async function renderPackagePdfByToken(
   }
 
   if(packageKind==="restricted_register"){
+    await assertRegisterRetained(petitionId);
     if(!actor||actor.userId!==verified.actorId||actor.userId!==String(pkg.generated_by_user_id)) throw new PetitionError("forbidden","Sign in as the authorized exporting account.",403);
     await requireOrganizerOrAdmin(petitionId,actor,{requireRegisterAccess:true});
   }
@@ -2494,6 +2577,7 @@ export async function recordPetitionSubmission(
     );
   }
 
+  await assertRegisterRetained(petitionId);
   if(!["closed","ready"].includes(String(row.status))) throw new PetitionError("submission_not_ready","Close and prepare the petition first.",409);
   if(String(pkg.version_id)!==String(row.current_version_id)||input.recipientAuthorityName.trim()!==String(row.authority_name)||(input.recipientOffice?.trim()||null)!==(row.authority_office||null)) throw new PetitionError("stale_package","Generate a register matching the consented version and authority.",409);
   if(row.environment==="live"&&(row.authority_status!=="verified"||Number(pkg.legal_format_confirmed)!==1||input.channel==="practice_simulation")) throw new PetitionError("authority_unconfirmed","Live submission requires verified acceptance.",403);
@@ -2666,6 +2750,7 @@ export async function recordSubmissionRedirection(
     actorRole: actor.role === "admin" ? "admin" : "organizer",
   });
 
+  await scheduleRetention(petitionId);
   const petition = await getPetitionBySlugOrId(petitionId, actor);
   const submission = petition.submissions.find((s) => s.id === submissionId)!;
   return { submission, petition, invalidatedConsents: upd.rowsAffected };
@@ -2708,6 +2793,7 @@ export async function recordSubmissionOutcome(
     actorRole: actor.role === "admin" ? "admin" : "organizer",
   });
 
+  await scheduleRetention(petitionId);
   const petition = await getPetitionBySlugOrId(petitionId, actor);
   const submission = petition.submissions.find((s) => s.id === submissionId)!;
   return { submission, petition };
@@ -2954,6 +3040,7 @@ export async function sweepClarionPetitions(): Promise<{ missedHandoversFlagged:
   for (const row of res.rows) {
     if (!isMissedHandover(row as Record<string, unknown>, config.backupReminderGraceHours)) continue;
     const petitionId = String(row.id);
+    await queueOrganizerNotices(petitionId,"handover_overdue","Petition handover overdue","Review the petition and agree a submission date or close as not submitted. Nothing is sent automatically.");
     await db.execute({
       sql: "UPDATE clarion_petitions SET missed_handover_notified_at = datetime('now'), updated_at = datetime('now') WHERE id = ?",
       args: [petitionId],

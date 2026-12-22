@@ -112,6 +112,7 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
 
   return (
     <article className="cp-pet-wrap" aria-label={petition.title}>
+      {petition.viewerIsBackup&&petition.backupOrganizerStatus==="invited"&&<div className="cp-pet-card"><strong>Backup organizer invitation</strong><p>Accept responsibility for follow-through, not automatic access to private signer information.</p><div className="flex gap-2"><button type="button" className="cp-pet-btn cp-pet-btn--gold" onClick={async()=>{try{const res=await api.clarionPetitionBackupRespond(petition.id,true);setPetition(res.petition);}catch(e){setError(friendlyErrorMessage(e));}}}>Accept</button><button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={async()=>{try{const res=await api.clarionPetitionBackupRespond(petition.id,false);setPetition(res.petition);}catch(e){setError(friendlyErrorMessage(e));}}}>Decline</button></div></div>}
       {petition.environment === "practice" && (
         <div className="cp-pet-banner cp-pet-banner--warn">
           <span>

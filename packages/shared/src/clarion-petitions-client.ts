@@ -96,6 +96,12 @@ export function clarionPetitionsMethods(request: Req) {
       );
     },
 
+    clarionPetitionNotices() {
+      return request<{notices:{id:string;petitionId:string;slug:string;kind:string;title:string;body:string;createdAt:string;readAt:string|null}[]}>("/v1/clarion/petitions/notices");
+    },
+    clarionPetitionMarkNoticeRead(id:string) {
+      return request<{ok:boolean}>(`/v1/clarion/petitions/notices/${encodeURIComponent(id)}/read`,{method:"POST"});
+    },
     clarionPetitionsMine() {
       return request<{ petitions: PublicPetitionView[] }>("/v1/clarion/petitions/mine");
     },
@@ -338,6 +344,15 @@ export function clarionPetitionsMethods(request: Req) {
     },
 
     // ── Admin Settings, Queues & Audit ────────────────────────────────────
+    adminClarionPetitionRetention() {
+      return request<{cases:{petitionId:string;title:string;environment:string;status:string;closedAt:string;dueAt:string;holdReason:string|null;purgedAt:string|null}[]}>("/v1/admin/clarion/petitions/retention");
+    },
+    adminClarionPetitionRetentionHold(id:string,holdReason:string|null) {
+      return request<{ok:boolean}>(`/v1/admin/clarion/petitions/retention/${encodeURIComponent(id)}/hold`,{method:"POST",body:JSON.stringify({holdReason})});
+    },
+    adminClarionPetitionDisposePracticeRegister(id:string) {
+      return request<{counts:unknown}>(`/v1/admin/clarion/petitions/retention/${encodeURIComponent(id)}/dispose-practice`,{method:"POST",body:JSON.stringify({confirm:"DISPOSE SYNTHETIC REGISTER"})});
+    },
     adminClarionPetitionsConfig() {
       return request<{
         config: ClarionPetitionsConfig;

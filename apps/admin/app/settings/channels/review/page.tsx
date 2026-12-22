@@ -166,12 +166,30 @@ function CauseReports({ canModerate }: { canModerate: boolean }) {
   ))}</div>;
 }
 
+function GroupReports({canModerate}:{canModerate:boolean}){
+  const read=useCallback(async()=>(await api.adminGroupReports()).reports,[]);
+  const {rows,failed,reload}=useReviewRows(read);
+  if(failed)return <ReviewLoadError message="Group reports couldn’t load." retry={reload}/>;
+  if(rows===null)return <Empty text="Loading escalated Group reports…"/>;
+  if(!rows.length)return <Empty text="No escalated Group reports."/>;
+  return <div className="space-y-3">{rows.map(r=><div className="rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-4" key={r.id}>
+    <p className="text-sm font-bold text-ink">{r.group_name} · {r.kind}</p><p className="text-xs text-ink-500">{r.reason} · {when(r.created_at)}</p>
+    <p className="mt-2 whitespace-pre-wrap break-words text-sm text-ink">{r.snapshot}</p>
+    {canModerate&&<div className="mt-2 flex gap-2"><Act label="Dismiss" onRun={()=>api.adminResolveGroupReport(r.id,"dismiss")} done={reload}/><Act label="Hide reported content" tone="red" onRun={()=>api.adminResolveGroupReport(r.id,"hide")} done={reload}/></div>}
+  </div>)}</div>;
+}
+
 function ReportsTab({ canModerate }: { canModerate: boolean }) {
   return <div className="space-y-5">
     <section aria-label="Fundraiser reports">
       <h2 className="mb-2 text-sm font-bold text-ink">Fundraiser reports</h2>
       <p className="mb-2 text-xs text-ink-500">Reviewing a report does not change the fundraiser. Any separate action belongs in Causes.</p>
       <CauseReports canModerate={canModerate} />
+    </section>
+    <section aria-label="Escalated Group reports">
+      <h2 className="mb-2 text-sm font-bold text-ink">Group reports</h2>
+      <p className="mb-2 text-xs text-ink-500">Only content specifically reported to Peebee appears here. Private group rooms are not exposed.</p>
+      <GroupReports canModerate={canModerate}/>
     </section>
     <section aria-label="Post reports">
       <h2 className="mb-2 text-sm font-bold text-ink">Post reports</h2>

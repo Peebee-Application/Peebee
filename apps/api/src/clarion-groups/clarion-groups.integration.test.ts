@@ -7,7 +7,7 @@ import { signToken } from "../auth/jwt.js";
 import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
-import { invalidateSettingsCache } from "../lib/settings.js";
+import { invalidateSettingsCache,setPlatformEnvironment } from "../lib/settings.js";
 import { saveChannelsConfig } from "../channels/settings.js";
 import { clarionGroupsRoutes } from "./routes.js";
 
@@ -19,6 +19,7 @@ test("free Groups: admission, role boundaries, chat, articles, polls, offer stoc
     for (const sql of splitSqlStatements(readFileSync(new URL(file, folder), "utf8"))) await client.execute(sql);
   }
   for (const sql of splitSqlStatements(readFileSync(new URL("0228_clarion_groups_free.sql", folder), "utf8"))) await client.execute(sql);
+  for(const sql of splitSqlStatements(readFileSync(new URL("0236_clarion_groups_operations.sql",folder),"utf8")))await client.execute(sql);
   setD1Binding({
     prepare(sql: string) { return { bind(...args: unknown[]) { return { sql, args, async all() {
       const r = await client.execute({ sql, args: args as InArgs });
@@ -56,6 +57,17 @@ test("free Groups: admission, role boundaries, chat, articles, polls, offer stoc
     assert.equal((await detail.json()).members.length, 0, "member list private by default");
     const chat = await call(path + "/messages", "POST", "free1", { body: "Are the seed packs ready?" });
     assert.equal(chat.status, 201, "approved free members can chat");
+    const repeatBody={body:"Retry-safe message",requestId:"stable_req_123456"};
+    const repeated=await Promise.all([call(path+"/messages","POST","free1",repeatBody),call(path+"/messages","POST","free1",repeatBody)]);
+    assert.deepEqual(repeated.map(r=>r.status).sort((a,b)=>a-b),[200,201]);
+    const receipts=await Promise.all(repeated.map(r=>r.json()));assert.equal(receipts[0].id,receipts[1].id);
+    const report={kind:"message",targetId:receipts[0].id,scope:"group",reason:"Synthetic concern"};
+    assert.equal((await call(path+"/report","POST","other",report)).status,404);
+    assert.equal((await call(path+"/report","POST","free1",report)).status,200);
+    assert.equal((await call(path+"/reports","GET","free1")).status,404);
+    const queue=await call(path+"/reports","GET","owner");assert.equal(queue.status,200);
+    const reportId=(await queue.json()).reports[0].id;
+    assert.equal((await call(path+"/reports/"+reportId,"POST","owner",{action:"hide"})).status,200);
     assert.equal((await call(path + "/posts", "POST", "free1", { kind: "article", title: "Article", body: "Body" })).status, 404, "publish role enforced");
     assert.equal((await call(path + "/posts", "POST", "owner", { kind: "article", title: "VIP offer", body: "Paid not on", visibilityTier: "vip" })).status, 409);
     const article = await call(path + "/posts", "POST", "owner", { kind: "article", title: "Growing notes", body: "Text article", thumbnail: "/clarion/garden.webp" });
@@ -103,6 +115,14 @@ test("free Groups: admission, role boundaries, chat, articles, polls, offer stoc
     const privateGroup = await call("/clarion/groups", "POST", "owner", { name: "Private group", admission: "private" });
     const privateId = (await privateGroup.json()).id as string;
     assert.equal((await call(`/clarion/groups/${privateId}/join`, "POST", "other")).status, 404);
+    assert.equal((await call(`/clarion/groups/${privateId}/members/other`, "POST", "owner", {action:"add_private"})).status,200);
+    assert.equal((await call(`/clarion/groups/${privateId}`,"GET","other")).status,404,"pending invited member can't see private data");
+    const invitedList=await call("/clarion/groups","GET","other");
+    assert.equal((await invitedList.json()).groups.some((g:{id:string;my_status:string})=>g.id===privateId&&g.my_status==="pending"),true);
+    assert.equal((await call(`/clarion/groups/${privateId}/join`,"POST","other")).status,200,"invited member explicitly accepts");
+    assert.equal((await call(`/clarion/groups/${privateId}`,"GET","other")).status,200);
+    assert.equal((await call(`/clarion/groups/${privateId}/leave`,"POST","other")).status,200);
+    assert.equal((await call(`/clarion/groups/${privateId}`,"GET","other")).status,404);
     const otherList = await call("/clarion/groups", "GET", "other");
     assert.equal(((await otherList.json()) as { groups: { id: string }[] }).groups.some(g => g.id === privateId), false);
     await client.execute({ sql: "INSERT INTO clarion_group_posts(id,group_id,author_id,kind,title,body,visibility_tier,comment_tier) VALUES('vip_fixture',?,'owner','article','VIP notes','Synthetic only','vip','vip')", args: [groupId] });
@@ -116,6 +136,15 @@ test("free Groups: admission, role boundaries, chat, articles, polls, offer stoc
     assert.equal(Number(afterRemoval.rows[0]?.offer_reserved), 0, "removal releases a held offer");
     assert.equal((await call(path, "GET", loser)).status, 404, "old direct link denied");
     assert.equal((await call(path + `/posts/${pollId}/vote`, "POST", loser, { option: 0 })).status, 404, "old notification action denied");
+    assert.equal((await call(path+"/settings","POST","free1",{name:"Bad update",admission:"open"})).status,404);
+    assert.equal((await call(path+"/settings","POST","owner",{name:"Updated growers",admission:"open",publishRole:"publisher"})).status,200);
+    await setPlatformEnvironment("sandbox");
+    assert.equal((await call(path,"GET","owner")).status,404,"live groups are not visible in sandbox");
+    const sandbox=await call("/clarion/groups","POST","owner",{name:"Sandbox group",admission:"open"});
+    assert.equal(sandbox.status,201);
+    const sandboxId=(await sandbox.json()).id;
+    await setPlatformEnvironment("live");
+    assert.equal((await call("/clarion/groups/"+sandboxId,"GET","owner")).status,404,"sandbox groups are not visible in live");
     await saveChannelsConfig({ groups: { enabled: false } });
     assert.equal((await call(path, "GET", "owner")).status, 404);
   } finally {
