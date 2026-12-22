@@ -666,9 +666,10 @@ clarionProjectsRoutes.post(mandatePath+"/:mandateId/bind-sandbox",...customer,pr
 // not project details, other members, balances or supplier records.
 clarionProjectsRoutes.get(base+"/:projectId/my-funding-receipt",...customer,protectedRoute(async c=>{
  const p=c.req.param("projectId")!,u=actor(c);if(!id.safeParse(p).success||!await hasTable("clarion_project_group_finance_bindings"))throw unavailable();
- const rows=(await db.execute({sql:`SELECT c.id,c.amount,c.method,c.created_at,c.restriction,r.terms,b.label AS category,f.amount AS refund_amount,f.status AS refund_status
+ const allocated=await hasTable("clarion_project_contribution_allocations");
+ const rows=(await db.execute({sql:`SELECT c.id,c.amount,c.method,c.created_at,c.restriction,${allocated?"COALESCE(alloc.restriction,c.restriction)":"c.restriction"} AS effective_restriction,r.terms,b.label AS category,f.amount AS refund_amount,f.status AS refund_status
  FROM clarion_project_contributions c JOIN clarion_projects p ON p.id=c.project_id JOIN clarion_project_group_finance_bindings g ON g.project_id=p.id JOIN clarion_project_finance_rules r ON r.id=c.rule_id
- LEFT JOIN clarion_project_budget_categories b ON b.id=c.restriction AND b.project_id=p.id LEFT JOIN clarion_project_refunds f ON f.contribution_id=c.id AND f.recipient=c.user_id
+ ${allocated?"LEFT JOIN clarion_project_contribution_allocations alloc ON alloc.contribution_id=c.id":""} LEFT JOIN clarion_project_budget_categories b ON b.id=c.restriction AND b.project_id=p.id LEFT JOIN clarion_project_refunds f ON f.contribution_id=c.id AND f.recipient=c.user_id
  WHERE p.id=? AND p.environment='sandbox' AND c.user_id=? ORDER BY c.created_at DESC`,args:[p,u]})).rows;
  if(!rows.length)throw unavailable();return c.json({projectReference:p,contributions:rows,sandbox:true});
 }));

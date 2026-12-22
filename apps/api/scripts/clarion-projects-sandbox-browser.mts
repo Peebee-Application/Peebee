@@ -35,7 +35,7 @@ try{
  await setPlatformEnvironment("sandbox");await saveChannelsConfig({projects:{sandboxEnabled:true,sandboxWalletEnabled:true}});
  const p=await call("","owner",{title:"Synthetic family roof",objective:"Complete a safe roof",template:"construction",audience:"private",complexity:"collaborative",financeMode:"pooled"}),root="/"+p.id,finance=root+"/finance";
  for(const [u,role] of [["app1","approver"],["app2","approver"],["payer","member"]]){await call(root+"/invite","owner",{userId:u,role});await call(root+"/invite/accept",u,{});}
- const rule=await call(finance+"/rules","owner",{terms:"Synthetic voluntary contributions; proportional unused returns.",thresholdUgx:5000,disposition:"proportional_return",categories:[{label:"Roof",cap:10000}]});
+ const rule=await call(finance+"/rules","owner",{terms:"Synthetic voluntary contributions; proportional unused returns.",thresholdUgx:5000,disposition:"proportional_return",categories:[{label:"Roof",cap:10000},{label:"Furniture",cap:10000}]});
  for(const u of ["app1","app2","payer"])await call(finance+"/accept",u,{ruleId:rule.id,confirmed:true});
  await call(finance+"/open","owner",{});
  const budget=(await call(finance,"owner")).budgets[0];
@@ -62,16 +62,24 @@ try{
  await context.addInitScript(({user,token})=>{localStorage.setItem("peebee_customer_user",JSON.stringify(user));localStorage.setItem("peebee_customer_token",token);localStorage.setItem("peebee_platform_environment","sandbox");},{user,token:tokens.payer});
  const settings=JSON.parse(readFileSync(new URL("../../customer/lib/practice/settings.fixture.json",import.meta.url),"utf8"));settings.platformEnvironment="sandbox";settings.practiceModeEnabled=false;
  const requests:{path:string;method:string;status:number}[]=[],errors:string[]=[],external:string[]=[];
+ const initiated:{method:string;path:string;practiceDocument:boolean}[]=[];
+ let pendingProjectRequests=0,practiceDocumentCommitted=false;
  await context.route("**/*",async route=>{
   const req=route.request(),url=new URL(req.url());
   if(url.origin!==origin){external.push(url.origin);return route.abort();}
   if(!url.pathname.startsWith("/v1/"))return route.continue();
   if(url.pathname==="/v1/settings")return route.fulfill({json:{settings}});
   if(url.pathname==="/v1/auth/me")return route.fulfill({json:{user}});
-  if(/^\/v1\/clarion\/projects(?:\/|$)/.test(url.pathname)){const result=await app.request(url.pathname+url.search,{method:req.method(),headers:req.headers(),body:req.postData()??undefined});requests.push({path:url.pathname,method:req.method(),status:result.status});return route.fulfill({status:result.status,contentType:"application/json",body:await result.text()});}
+  if(/^\/v1\/clarion\/projects(?:\/|$)/.test(url.pathname)){
+   pendingProjectRequests++;
+   try{const result=await app.request(url.pathname+url.search,{method:req.method(),headers:req.headers(),body:req.postData()??undefined});requests.push({path:url.pathname,method:req.method(),status:result.status});return await route.fulfill({status:result.status,contentType:"application/json",body:await result.text()});}
+   finally{pendingProjectRequests--;}
+  }
   return route.fulfill({status:404,json:{error:"synthetic_fixture_unavailable"}});
  });
  const page=await context.newPage();page.on("pageerror",err=>errors.push(err.message));page.on("console",message=>{if(message.type()==="error"&&message.text().includes("same key"))errors.push(message.text());});
+ page.on("framenavigated",frame=>{if(frame===page.mainFrame())practiceDocumentCommitted=new URL(frame.url()).searchParams.get("practice")==="ui";});
+ page.on("request",request=>{const url=new URL(request.url());if(/^\/v1\/clarion\/projects(?:\/|$)/.test(url.pathname))initiated.push({path:url.pathname,method:request.method(),practiceDocument:practiceDocumentCommitted||new URL(request.frame().url()).searchParams.get("practice")==="ui"});});
  const full=origin+"/clarion/projects?open="+encodeURIComponent(p.id);
  const balance=async()=>Number((await db.execute("SELECT wallet_balance_sandbox n FROM users WHERE id='payer'")).rows[0].n);
  await page.goto(full,{waitUntil:"domcontentloaded",timeout:120000});
@@ -112,6 +120,15 @@ try{
  assert.equal(Number((await db.execute("SELECT COUNT(*) n FROM clarion_project_contributions")).rows[0].n),1);
  assert.equal(Number((await db.execute("SELECT SUM(wallet_balance) n FROM users")).rows[0].n),0);
  assert.equal((await call(finance,"payer")).available,1000);
+ const cats=(await call(finance,"owner")).budgets,source=cats.find((x:{label:string})=>x.label==="Roof").id,target=cats.find((x:{label:string})=>x.label==="Furniture").id;
+ await call(finance+"/contribute","owner",{amount:500,restriction:source,ruleId:rule.id,requestKey:"browser-restriction",method:"wallet",confirm:true});
+ const change=await call(finance+"/restriction-changes","owner",{sourceCategory:source,targetCategory:target,reason:"Synthetic purpose redirection",confirmAffectedDisclosure:true});
+ await page.getByRole("button",{name:"Review purpose change decisions"}).click();
+ await page.getByText("Synthetic purpose redirection",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Consent to exact redirection"}).click();
+ await page.getByText(/1 of 4 approved/).waitFor();
+ assert.equal((await call("/my-restriction-decisions/list","payer")).decisions.find((x:{id:string})=>x.id===change.id).decision,"approve");
+
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);
  await page.setViewportSize({width:390,height:844});
  await page.goto(origin+"/clarion/projects?open="+encodeURIComponent(gp.id),{waitUntil:"domcontentloaded",timeout:120000});
@@ -150,6 +167,8 @@ try{
  await page.getByRole("button",{name:"Confirm sandbox contribution",exact:true}).click();
  await page.getByText(/Sandbox receipt:/).waitFor();
  assert.equal(await balance(),98000);
+ assert.equal(requests.filter(r=>r.path==="/v1/clarion/projects"+gf+"/contribute"&&r.method==="POST"&&r.status>=200&&r.status<300).length,1);
+ assert.equal(Number((await db.execute({sql:"SELECT COUNT(*) n FROM clarion_project_contributions WHERE project_id=? AND user_id='payer'",args:[gp.id]})).rows[0].n),1);
  assert.equal((await call(gf,"payer")).available,1000);
  assert.equal(Number((await db.execute("SELECT SUM(wallet_balance) n FROM users")).rows[0].n),0);
  await page.goto(origin+"/clarion-web/projects?open="+encodeURIComponent(road.id),{waitUntil:"domcontentloaded",timeout:120000});
@@ -159,13 +178,30 @@ try{
  await page.getByText("Synthetic institution progress",{exact:true}).waitFor();
  await page.getByText("Not verified real-world authority.",{exact:true}).waitFor();
  assert.equal(await page.getByText("Private internal note",{exact:true}).count(),0);
- const persistentCalls=requests.length;
+ // Distinguish outgoing sandbox reads (the previous document can still be alive
+ // until navigation commits) from requests initiated by the Practice document.
+ // This directly exercises the transition, and then independently tests a
+ // clean Practice document with the original strict request-count assertion.
+ const transitionStart=initiated.length;
  await page.setViewportSize({width:390,height:844});
  await page.goto(origin+"/clarion/projects?practice=ui",{waitUntil:"domcontentloaded",timeout:120000});
  await page.getByRole("heading",{name:"Projects",exact:true}).first().waitFor({timeout:30000});
+ assert.equal(await page.evaluate(()=>window.__peebeePracticeSession?.role==="customer"),true);
  await page.waitForTimeout(1200);
+ assert.equal(practiceDocumentCommitted,true);
+ assert.deepEqual(initiated.slice(transitionStart).filter(r=>r.practiceDocument||r.method!=="GET"),[],"Neither the Practice document nor the transition may initiate persistent writes; the Practice document must initiate no persistent reads either");
+ await page.close();
+ for(let i=0;i<100&&pendingProjectRequests;i++)await new Promise(resolve=>setTimeout(resolve,50));
+ assert.equal(pendingProjectRequests,0,"Outgoing sandbox requests must finish before independent count check");
+ const persistentCalls=requests.length;
+ const cleanPractice=await context.newPage();cleanPractice.on("pageerror",err=>errors.push(err.message));
+ await cleanPractice.goto(origin+"/clarion/projects?practice=ui",{waitUntil:"domcontentloaded",timeout:120000});
+ await cleanPractice.getByRole("heading",{name:"Projects",exact:true}).first().waitFor({timeout:30000});
+ assert.equal(await cleanPractice.evaluate(()=>window.__peebeePracticeSession?.role==="customer"),true);
+ await cleanPractice.waitForTimeout(1200);
  assert.equal(requests.length,persistentCalls,"UI-only Practice must not contact persistent sandbox projects");
+ assert.equal(pendingProjectRequests,0);
  assert.equal(await balance(),98000);
  assert.deepEqual(errors,[]);
- console.log("PASS real migrated sandbox database: mobile review, web reload, one confirmed synthetic wallet debit, balanced project ledger, zero live movement; UI Practice no persistent calls; no browser errors or overflow.");
+ console.log("PASS real migrated sandbox database: private and group mobile/web checkout each confirmed once, restricted-purpose consent, institution report privacy, zero live movement; direct Practice transition no writes or Practice-document reads, clean Practice request count unchanged; no browser errors or overflow.");
 }finally{await browser?.close();setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();db.close();}
