@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api } from "../../lib/api";
+import { CircleContribution } from "./CircleCashRecords";
 import {
   CircleMeetingAudio,
   type AudioConnectionState,
@@ -1599,7 +1600,9 @@ export function CircleMeetingLive({
           />
         )}
 
-        {/* ICON-FIRST BOTTOM DOCK (NO financial Contribution button inside the room) */}
+        {inRoom && <CircleContribution circleId={circleId} />}
+
+        {/* ICON-FIRST BOTTOM DOCK */}
         {meeting && !concluded && !cancelled && (
           <div className="clm-dock-wrap clm-no-print">
             <div className="clm-dock">

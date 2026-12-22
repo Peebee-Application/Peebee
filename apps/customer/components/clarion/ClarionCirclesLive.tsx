@@ -12,6 +12,7 @@ import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { CircleMeetingLive, formatCountdown, formatLocalDateTime } from "./CircleMeetingLive";
+import { CircleCashStatement } from "./CircleCashRecords";
 import "./circle-meeting.css";
 
 function durationLabel(mins: number | null): string {
@@ -412,6 +413,8 @@ export function ClarionCirclesLive({ query }: { query: string }) {
             )}
           </div>
         )}
+
+        <CircleCashStatement circleId={selectedCircle.id} role={selectedCircle.myRole} currentUserId={user.id} />
 
         {/* Past Meetings Archive (Date/time, Duration, Attendees, Minutes) */}
         <section className="clm-stack" style={{ gap: 10 }} aria-label="Meeting archive">

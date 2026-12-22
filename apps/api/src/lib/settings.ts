@@ -8,6 +8,7 @@ import { db } from "../db/client.js";
 import { inPractice } from "../db/practice-context.js";
 
 const DEFAULTS = {
+  clarion_circle_cash_config: JSON.stringify({ enabled: false, maxCashUgx: 1000000, allowCorrections: true }),
   bundle_shortfall_policy: "platform",
   bundle_no_response_action: "return_store",
   bundle_return_fee: "2000",
