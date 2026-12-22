@@ -6,9 +6,9 @@ import {creditAvailable} from "./credit.js";
 const invalidOrder = "EXISTS(SELECT 1 FROM orders o WHERE o.id=invite_reward_holds.order_id AND o.stage<>'Settle') OR EXISTS(SELECT 1 FROM payments p WHERE p.order_id=invite_reward_holds.order_id AND p.type='refund' AND p.status='successful')";
 export async function sweepInviteRewards(){
  if(!(await hasTable("invite_reward_holds"))||!(await creditAvailable()))return {released:0,reversed:0};
- await db.execute({sql:"UPDATE invite_reward_holds SET state='void' WHERE state='pending' AND ("+invalidOrder+" OR NOT EXISTS(SELECT 1 FROM users WHERE id=invite_reward_holds.referrer_id AND status='active') OR NOT EXISTS(SELECT 1 FROM users WHERE id=invite_reward_holds.invitee_id AND status='active'))"});
+ await db.execute({sql:"UPDATE invite_reward_holds SET state='void' WHERE state='pending' AND ("+invalidOrder+" OR NOT EXISTS(SELECT 1 FROM users WHERE id=invite_reward_holds.referrer_id AND status='active') OR NOT EXISTS(SELECT 1 FROM users WHERE id=invite_reward_holds.invitee_id AND status='active'))",args:[]});
  let released=0,reversed=0;
- const reversedRows=await db.execute({sql:"SELECT invitee_id,referrer_id,environment,amount_ugx FROM invite_reward_holds WHERE state='released' AND ("+invalidOrder+") LIMIT 100"});
+ const reversedRows=await db.execute({sql:"SELECT invitee_id,referrer_id,environment,amount_ugx FROM invite_reward_holds WHERE state='released' AND ("+invalidOrder+") LIMIT 100",args:[]});
  for(const h of reversedRows.rows){
   const id=String(h.invitee_id),user=String(h.referrer_id),env=String(h.environment),lot="invite_"+env+"_"+id,col=env==="sandbox"?"credit_balance_sandbox":"credit_balance";
   const campaign="invite_reward:"+lot;
@@ -30,7 +30,7 @@ export async function sweepInviteRewards(){
  }
  const settings=await getOffersConfig();
  if(!settings.referral.releaseEnabled||!(await getCreditConfig()).enabled)return {released,reversed};
- const pending=await db.execute({sql:"SELECT invitee_id,referrer_id,environment,amount_ugx,order_id,expires_days FROM invite_reward_holds WHERE state='pending' AND release_after<=datetime('now') LIMIT 100"});
+ const pending=await db.execute({sql:"SELECT invitee_id,referrer_id,environment,amount_ugx,order_id,expires_days FROM invite_reward_holds WHERE state='pending' AND release_after<=datetime('now') LIMIT 100",args:[]});
  for(const h of pending.rows){
   const id=String(h.invitee_id),user=String(h.referrer_id),env=String(h.environment),amount=Number(h.amount_ugx),lot="invite_"+env+"_"+id,col=env==="sandbox"?"credit_balance_sandbox":"credit_balance";
   try{
