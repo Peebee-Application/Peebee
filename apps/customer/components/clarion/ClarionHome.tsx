@@ -71,7 +71,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
   const workspace = campaignScreenForPath(pathname);
   const introduction = (
     <>
-      {!onHome && !singleView && <div className="clr-titlerow"><h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1></div>}
+      {!singleView && <div className="clr-titlerow"><h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1></div>}
       {!onHome && !workspace && !singleView && <FilterSearchDock className="mt-4">
         {section === "projects" && !celebrations ? <FilterSearchBar
           tabs={[
@@ -147,11 +147,8 @@ function ClarionLive({ section, onHome, query, projectFilter }: { section: Clari
   const { config } = useChannelsConfig();
   const { projects, retry } = useLiveProjects();
   const canStart = !!(config?.enabled && config.causes?.enabled);
-  // Starting a campaign stays in the Clarion workspace; it no longer opens the studio.
   const campaignsTab = !onHome && section === "campaigns";
-  useRegisterNavPrimaryAction(canStart && (onHome || campaignsTab || section === "projects")
-    ? { tone: "gold", label: campaignsTab || onHome ? "Start a Campaign" : "Start a fundraiser", icon: Plus, onClick: () => router.push(CAMPAIGN_NEW) }
-    : canStart ? null : { tone: "gold", label: "Give", icon: HandHeart, onClick: () => router.push("/give") });
+  useRegisterNavPrimaryAction(null);
 
   if (campaignsTab) return <ClarionLiveCampaigns query={query} />;
   if (!onHome && section !== "projects") {

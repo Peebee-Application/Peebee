@@ -75,7 +75,7 @@ import { filterByModule, useModules } from "../lib/modules";
 import { SPOTLIGHT_FILTERS, setSpotlightFilter, useSpotlightFilter, type SpotlightFilter } from "../lib/spotlight-filter";
 import { webClarionHref } from "../lib/clarion-web-surface";
 import { isCustomerUiPractice } from "../lib/practice/mode";
-import { clarionSectionForPath } from "../lib/clarion-nav";
+import { CLARION_NAV_ITEMS, clarionNavItemForPath } from "../lib/clarion-nav";
 import { SPACE_PAGES, selectedMenuScroll } from "../lib/nav-layout";
 import { useOrderNavContext } from "../lib/order-nav-context";
 import { useFoodVenueNavType } from "../lib/food-venue-nav-context";
@@ -185,7 +185,7 @@ function groupForPath(pathname: string): MenuGroup {
 }
 
 function itemForPath(pathname: string): string | null {
-    if (groupForPath(pathname) === "clarion") return clarionSectionForPath(pathname);
+    if (groupForPath(pathname) === "clarion") return clarionNavItemForPath(pathname);
     if (groupForPath(pathname) === "studio") return "studio";
     if (pathname.startsWith("/spaces/")) return pathname.split("/")[2] ?? null;
     else if (pathname === "/restaurants" || pathname.startsWith("/restaurants/")) return "restaurant";
@@ -283,8 +283,12 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
     : menuGroup === "ride" ? rideItems(special, taxipress.enabled)
     : menuGroup === "hive" ? hiveItems(homeMenu, hireAvailability)
     : menuGroup === "learn" ? learnItems
-    // Clarion sections live in the page tabs; each Clarion screen registers its own CTA here.
-    : menuGroup === "clarion" ? []
+    : menuGroup === "clarion" ? CLARION_NAV_ITEMS.map((item) => ({
+        id: item.id,
+        label: item.label,
+        icon: item.icon,
+        href: clarionWeb ? webClarionHref(item.href, isCustomerUiPractice()) : item.href,
+      }))
     // Studio sections live in its page tabs and each Studio screen registers "Create a post" here;
     // a screen without that action (the composer) keeps the module strip with Studio selected.
     : menuGroup === "studio" ? originalMenu(homeMenu)

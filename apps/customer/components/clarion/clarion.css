@@ -109,6 +109,15 @@
 .clr-circle-saved small{font-size:14px;font-weight:600;color:#fff;opacity:.85}
 .clr-circle-cta{display:flex !important;align-items:center;justify-content:center;gap:6px;min-height:52px;border-radius:999px;background:rgb(var(--color-gold));color:rgb(var(--color-ink-gold));font-size:17px;font-weight:700}
 .clr-circle-cta svg{width:20px;height:20px}
+.clr-screen-stack{display:flex;flex-direction:column;gap:24px;margin-top:20px}
+.clr-circles-hero{display:flex;flex-direction:column;gap:18px;padding:22px 20px 20px;border-radius:28px;background:rgb(var(--color-black-700));color:#fff;border:1px solid rgb(var(--color-gold)/.22);box-shadow:var(--shadow-card)}
+:root[data-theme="dark"] .clr-circles-hero{background:rgb(var(--surface-card));border-color:rgb(var(--color-gold)/.35)}
+.clr-circles-hero-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.clr-circles-hero-label{margin:0;font-size:13px;font-weight:650;color:rgb(255 255 255/.72)}
+.clr-circles-hero-total{margin:4px 0 0;font-size:28px;font-weight:800;line-height:1.1;letter-spacing:-.02em;color:rgb(var(--color-gold))}
+.clr-circles-hero-sub{margin:6px 0 0;font-size:14px;font-weight:500;color:rgb(255 255 255/.82)}
+.clr-circles-hero-badge{flex:0 0 44px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:rgb(var(--color-gold)/.18);color:rgb(var(--color-gold))}
+.clr-circles-hero .ph-primary{min-height:52px;font-size:17px}
 
 /* Detail */
 .clr-detail{display:flex;flex-direction:column;gap:14px;margin-top:20px}

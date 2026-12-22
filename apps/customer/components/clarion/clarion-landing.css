@@ -1,30 +1,49 @@
+/* Clarion Home — aligned to PersonalizedHome (.ph-home) tokens and card rhythm. */
 .clarion-hero {
-  overflow:hidden; isolation:isolate; container-type:inline-size; border-radius:clamp(20px,4vw,36px); min-height:clamp(290px,48cqw,360px); display:flex; align-items:center;
-  color:#fff8e8; background:#153729;
-  background-image:linear-gradient(90deg,#102b20 1%,#122f23f5 32%,#16382958 86%),url('/clarion/clarion-home-hero.webp');
-  background-size:cover; background-position:center;
+  position: relative; isolation: isolate; min-height: 248px; border-radius: 28px; overflow: hidden;
+  background: rgb(var(--color-black-700)); color: #fff;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 20px;
+  padding: 24px 20px 20px; border: 1px solid rgb(var(--color-gold) / .18);
+  box-shadow: var(--shadow-card);
 }
-.clarion-hero-copy{padding:clamp(22px,6cqw,36px); max-width:39rem}
-.clarion-hero-brand{display:flex;align-items:center;gap:8px;color:#ffe09c;font-size:.77rem;font-weight:800;text-transform:uppercase;letter-spacing:.15em}
-.clarion-hero-brand span{width:8px;height:8px;border-radius:50%;background:#f6c96b}
-.clarion-hero-copy h1{margin:10px 0 14px;font-size:clamp(2.05rem,9cqw,3.35rem);font-weight:780;line-height:1;letter-spacing:-.05em;text-wrap:balance}
-.clarion-hero-copy > p:not(.clarion-hero-brand){font-size:clamp(.98rem,1.8vw,1.15rem);max-width:32ch;line-height:1.55;color:#f6edda}
-.clarion-hero-actions{display:flex;flex-wrap:wrap;gap:9px 12px;margin-top:21px}
-.clarion-hero-actions a{display:inline-flex;align-items:center;gap:7px;padding:0 14px;min-height:44px;border-radius:999px;font-weight:720;font-size:.83rem}
-.clarion-hero-primary{background:#f6ca70;color:#241b0e}
-.clarion-hero-secondary{border:1px solid #fff9;color:#fff8e8;background:#122c22aa}
-.clarion-start h2{margin:0 0 12px;color:rgb(var(--color-ink));font-weight:750;font-size:clamp(1.13rem,2vw,1.45rem)}
-.clarion-action-rail > li{flex-basis:58%;max-width:220px;display:flex}
-.clarion-action-card{width:100%;display:grid;align-content:start;gap:6px;text-align:left;padding:15px;border-radius:21px;background:rgb(var(--surface-card));border:1px solid var(--border-faint);color:rgb(var(--color-ink))}
-.clarion-action-card > span:not(.clarion-action-icon){font-size:.83rem;line-height:1.4;color:rgb(var(--color-ink-500))}
-.clarion-action-card small{font-size:.74rem;text-decoration:underline}
-.clarion-action-icon,.clarion-discover-icon{display:grid;place-items:center;flex:none;background:#f7e7c1;color:#4c3610;border-radius:12px;width:42px;height:42px}
-.clarion-discover{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:10px 18px}
-.clarion-discover > div{display:flex;align-items:center;gap:10px}
-.clarion-discover h2{color:rgb(var(--color-ink));font-weight:760;font-size:clamp(1.16rem,2vw,1.55rem)}
-.clarion-discover p{font-size:.84rem;color:rgb(var(--color-ink-500));line-height:1.45}
-.clarion-hero a:focus-visible,.clarion-action-card:focus-visible,.clarion-discover button:focus-visible{outline:3px solid #b07b00;outline-offset:3px}
-@media(max-width:639px){.clarion-hero{background-image:linear-gradient(90deg,#102b20f5,#153729bf 55%,#102b2040),url('/clarion/clarion-home-hero.webp');background-position:60% center}}
+:root[data-theme="dark"] .clarion-hero { background: rgb(var(--surface-card)); border-color: rgb(var(--color-gold) / .35); }
+.clarion-hero > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% center; z-index: -2; }
+.clarion-hero-shade {
+  position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, rgb(var(--color-black) / .92), rgb(var(--color-black) / .58) 54%, rgb(var(--color-black) / .14)),
+              linear-gradient(0deg, rgb(var(--color-black) / .72), transparent 62%);
+}
+.clarion-hero-copy { max-width: 28rem; text-shadow: 0 1px 8px rgb(0 0 0 / .45); }
+.clarion-hero-copy h2 { margin: 0; font-size: 28px; font-weight: 750; line-height: 1.08; letter-spacing: -.02em; text-wrap: balance; color: #fff; }
+.clarion-hero-copy p { margin: 10px 0 0; font-size: 15px; line-height: 1.45; color: rgb(255 255 255 / .9); max-width: 34ch; }
+.clarion-hero-actions { display: flex; flex-direction: column; gap: 10px; }
+.clarion-hero-actions .ph-primary { min-height: 52px; font-size: 17px; }
+
+.clarion-module-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.clarion-module-tile {
+  min-width: 0; min-height: 80px; border-radius: 24px; padding: 12px 14px;
+  display: flex; align-items: center; gap: 12px;
+  background: rgb(var(--surface-card)); border: 1px solid var(--border-faint);
+  box-shadow: var(--shadow-card); color: rgb(var(--color-ink));
+  transition: transform 150ms;
+}
+.clarion-module-tile:active { transform: scale(.98); }
+.clarion-module-copy { min-width: 0; display: grid; gap: 2px; }
+.clarion-module-copy strong { font-size: 16px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.clarion-module-copy span { font-size: 12px; line-height: 1.3; color: rgb(var(--color-ink-500)); overflow-wrap: anywhere; }
+@media (max-width: 374px) {
+  .clarion-hero-copy h2 { font-size: 25px; }
+  .clarion-module-tile { gap: 8px; padding: 10px; }
+  .clarion-module-copy strong { font-size: 15px; }
+}
+
+.clarion-discover-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: rgb(var(--color-gold) / .14); color: rgb(var(--color-ink)); }
+:root[data-theme="dark"] .clarion-discover-icon { color: rgb(var(--color-gold)); }
+.clarion-discover { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px 18px; }
+.clarion-discover > div { display: flex; align-items: center; gap: 12px; }
+.clarion-discover h2 { margin: 0; color: rgb(var(--color-ink)); font-weight: 700; font-size: 22px; line-height: 1.2; }
+.clarion-discover p { margin: 3px 0 0; font-size: 14px; color: rgb(var(--color-ink-500)); line-height: 1.45; }
+.clarion-hero a:focus-visible, .clarion-module-tile:focus-visible, .clarion-discover button:focus-visible { outline: 3px solid rgb(var(--color-gold)); outline-offset: 3px; }
 
 .clarion-area-trigger{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:52px;max-width:100%;padding:8px 13px;border-radius:16px;border:1px solid var(--border-faint);background:rgb(var(--surface-card));color:rgb(var(--color-ink));text-align:left;box-shadow:0 2px 8px #1510080a}
 .clarion-area-trigger small,.clarion-area-trigger strong{display:block;line-height:1.3}

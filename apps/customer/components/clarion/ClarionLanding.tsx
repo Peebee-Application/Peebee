@@ -1,50 +1,64 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element */
 import { ClarionLink as Link } from "../../lib/clarion-web-surface";
-import { ArrowRight, Cake, Check, ChevronDown, FolderHeart, HandHeart, MapPin, Megaphone, PiggyBank, ScrollText, UsersRound, X } from "lucide-react";
+import { ArrowRight, Cake, Check, ChevronDown, FolderHeart, MapPin, Megaphone, PiggyBank, ScrollText, UsersRound, X } from "lucide-react";
 import { useId, useRef, type ReactNode } from "react";
 import type { ClarionSection } from "../../lib/clarion-nav";
 import "./clarion-landing.css";
 
 type Start = Exclude<ClarionSection, "dsla">;
 const practicePath = (path: string, start = false) => path + "?practice=ui" + (start ? "&start=1" : "");
-const actions = [
-  { label: "Start a campaign", detail: "Rally people around a shared goal.", icon: Megaphone, path: "/clarion/campaigns/new", start: "campaigns" as const, live: "publish" },
-  { label: "Start a project", detail: "Ask for supplies, skills or time.", icon: FolderHeart, path: "/clarion/projects", start: "projects" as const, live: "practice" },
-  { label: "Celebrate someone", detail: "Send wishes or share an invitation.", icon: Cake, path: "/clarion/celebrations", live: "practice" },
-  { label: "Raise funds", detail: "Explain who benefits and what the money does.", icon: HandHeart, path: "/clarion/campaigns/new", start: "campaigns" as const, live: "publish" },
-  { label: "Sign a petition", detail: "Support a change your community needs.", icon: ScrollText, path: "/clarion/petitions", live: "practice" },
-  { label: "Find a group", detail: "Meet people working on the same things.", icon: UsersRound, path: "/clarion/groups", live: "practice" },
-  { label: "Explore Circles", detail: "See how a private, member-run Circle works.", icon: PiggyBank, path: "/clarion/circles", live: "practice" },
+const modules = [
+  { label: "Campaigns", detail: "Rally people around a goal", icon: Megaphone, path: "/clarion/campaigns", start: "campaigns" as const, live: "publish" },
+  { label: "Projects", detail: "Supplies, skills or time", icon: FolderHeart, path: "/clarion/projects", start: "projects" as const, live: "publish" },
+  { label: "Groups", detail: "Work together locally", icon: UsersRound, path: "/clarion/groups", live: "practice" },
+  { label: "Petitions", detail: "Support community change", icon: ScrollText, path: "/clarion/petitions", live: "practice" },
+  { label: "Circles", detail: "Private savings circles", icon: PiggyBank, path: "/clarion/circles", live: "practice" },
+  { label: "Celebrations", detail: "Birthdays & weddings", icon: Cake, path: "/clarion/celebrations", live: "practice" },
 ] as const;
 
 export function ClarionLanding({ practice, canPublish = false, onStart }: { practice: boolean; canPublish?: boolean; onStart?: (type: Start) => void }) {
+  const startHref = practice ? practicePath("/clarion/campaigns/new") : canPublish ? "/clarion/campaigns/new" : "/give";
   return <>
     <section className="clarion-hero" aria-labelledby="clarion-hero-title">
+      <img src="/clarion/clarion-home-hero.webp" alt="" />
+      <span className="clarion-hero-shade" aria-hidden />
       <div className="clarion-hero-copy">
-        <p className="clarion-hero-brand"><span aria-hidden /> Clarion{practice ? " · Practice" : ""}</p>
-        <h1 id="clarion-hero-title">Good things happen together.</h1>
-        <p>Get a local project moving. Give what you can, rally support, or show up for someone.</p>
-        <div className="clarion-hero-actions">
-          <a className="clarion-hero-primary" href="#clarion-start">Start something <ArrowRight size={17} aria-hidden /></a>
-          <a className="clarion-hero-secondary" href="#clarion-discover">Find ways to help</a>
-        </div>
+        <h2 id="clarion-hero-title">Good things happen together.</h2>
+        <p>Get a local project moving, rally support, or show up for someone.</p>
+      </div>
+      <div className="clarion-hero-actions">
+        {practice && onStart ? (
+          <button type="button" className="ph-primary" onClick={() => onStart("campaigns")}>
+            Start a Campaign <ArrowRight size={18} aria-hidden />
+          </button>
+        ) : (
+          <Link className="ph-primary" href={startHref}>
+            {canPublish ? "Start a Campaign" : "Find ways to help"} <ArrowRight size={18} aria-hidden />
+          </Link>
+        )}
       </div>
     </section>
     <section id="clarion-start" className="clarion-start" aria-labelledby="clarion-start-title">
-      <h2 id="clarion-start-title">What would you like to do?</h2>
-      <ul className="clr-rail clarion-action-rail">
-        {actions.map(item => {
+      <div className="ph-section-heading">
+        <h2 id="clarion-start-title">Explore Clarion</h2>
+      </div>
+      <div className="clarion-module-grid">
+        {modules.map(item => {
           const Icon = item.icon;
-          const inPractice = practice || item.live === "practice" || !canPublish;
-          const starter = "start" in item ? item.start : undefined;
-          const label = <><span className="clarion-action-icon"><Icon size={22} aria-hidden /></span><strong>{item.label}</strong><span>{item.detail}</span>{!practice && inPractice && <small>Try in Practice</small>}</>;
-          return <li key={item.label}>{practice && onStart && starter
-            ? <button type="button" className="clarion-action-card" onClick={() => onStart(starter)}>{label}</button>
-            : <Link className="clarion-action-card" href={inPractice ? practicePath(item.path, starter === "projects") : item.path}>{label}</Link>}
-          </li>;
+          const inPractice = practice || item.live === "practice";
+          return (
+            <Link key={item.label} className="clarion-module-tile" href={inPractice ? practicePath(item.path) : item.path}>
+              <span className="ph-icon-chip"><Icon size={24} strokeWidth={2} aria-hidden /></span>
+              <span className="clarion-module-copy">
+                <strong>{item.label}</strong>
+                <span>{item.detail}</span>
+              </span>
+            </Link>
+          );
         })}
-      </ul>
+      </div>
     </section>
   </>;
 }

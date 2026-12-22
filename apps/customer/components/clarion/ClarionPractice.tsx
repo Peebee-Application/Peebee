@@ -72,13 +72,8 @@ export function ClarionPractice({ section, onHome, query, projectFilter, initial
     if (next) router.push(next.create && next.section === "campaigns" ? "/clarion/campaigns/new" : CLARION_SECTIONS.find(item => item.id === next.section)!.href);
   }
 
-  // On All the button names the first type and opens the sheet so another type can be picked;
-  // with a type tab selected on the home, it starts that type directly.
-  const homeType: ClarionSection = onHome && section !== "projects" ? section : "campaigns";
-  useRegisterNavPrimaryAction(onHome ? {
-    tone: "gold", label: startLabel(homeType), icon: Plus,
-    onClick: () => homeType === "campaigns" && section === "projects" ? setStartSheet(true) : go({ section: homeType, create: true }),
-  } : null);
+  // Clarion module links stay in the bottom nav on Home; creation actions live on the page.
+  useRegisterNavPrimaryAction(null);
 
   // Forget a pending open/create once the person moves to another section.
   if (pending && !onHome && pending.section !== section) setPending(null);
@@ -233,7 +228,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
         icon: main === "give" ? HandHeart : main === "join" || main === "paid" ? UsersRound : main === "rsvp" ? CalendarClock : undefined,
         onClick: () => run(main),
       } : { tone: "gold", label: done ?? "Done", disabled: true, onClick: () => {} }
-      : { tone: "gold", label: startLabel(section), icon: Plus, onClick: () => section === "campaigns" ? router.push("/clarion/campaigns/new") : setCreating(true) },
+      : null,
     1,
   );
 
