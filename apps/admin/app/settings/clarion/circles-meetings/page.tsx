@@ -8,7 +8,7 @@ import {
   type ClarionCircleMeetingsReadiness,
 } from "@peebee/shared";
 import { Bell, Radio, ShieldCheck, Users } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CARD, Field, Pill, SectionHead, SwitchRow } from "../../../../components/channels/ui";
 import { SettingsPageShell, SettingsSaveBar } from "../../../../components/SettingsPageShell";
 import { api, errorMessage } from "../../../../lib/api";
@@ -37,6 +37,10 @@ export default function AdminClarionCirclesMeetingsPage() {
   const [saved, setSaved] = useState(false);
   const [privateKeyDraft, setPrivateKeyDraft] = useState("");
   const [removePrivateKey, setRemovePrivateKey] = useState(false);
+  const [readingPrivateKey, setReadingPrivateKey] = useState(false);
+  const privateKeyRead = useRef(0);
+  const privateKeyInput = useRef<HTMLInputElement>(null);
+  const [privateKeyFilename, setPrivateKeyFilename] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -59,6 +63,7 @@ export default function AdminClarionCirclesMeetingsPage() {
       });
     return () => {
       active = false;
+      privateKeyRead.current++;
     };
   }, []);
 
@@ -76,9 +81,39 @@ export default function AdminClarionCirclesMeetingsPage() {
     setConfig(updater);
   }
 
+  async function readPrivateKeyFile(file: File) {
+    const readId = ++privateKeyRead.current;
+    setSaved(false);
+    setError(null);
+    // A rejected replacement must not leave an older, unsaved upload queued.
+    setPrivateKeyDraft("");
+    setPrivateKeyFilename("");
+    setReadingPrivateKey(false);
+    if (file.size > 16000) {
+      setError("Private key files must be at most 16 KB.");
+      return;
+    }
+    setReadingPrivateKey(true);
+    try {
+      const pem = (await file.text()).trim();
+      if (privateKeyRead.current !== readId) return;
+      if (!pem) {
+        setError("The selected private key file is empty. Choose the .pk or PEM file again.");
+        return;
+      }
+      setPrivateKeyDraft(pem);
+      setPrivateKeyFilename(file.name);
+      setRemovePrivateKey(false);
+    } catch {
+      if (privateKeyRead.current === readId) setError("Could not read the private key file. Choose it again or paste the PEM below.");
+    } finally {
+      if (privateKeyRead.current === readId) setReadingPrivateKey(false);
+    }
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!canEdit) return;
+    if (!canEdit || readingPrivateKey) return;
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -94,6 +129,7 @@ export default function AdminClarionCirclesMeetingsPage() {
       setOffsetsText(clean.reminderOffsetsMinutes.join(", "));
       setReadiness(res.readiness);
       setPrivateKeyDraft("");
+      setPrivateKeyFilename("");
       setRemovePrivateKey(false);
       setSaved(true);
     } catch (e) {
@@ -362,41 +398,41 @@ export default function AdminClarionCirclesMeetingsPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {readiness?.hasPrivateKey && !removePrivateKey && <span className="text-xs text-ink-500">Key configured ({readiness.privateKeySource === "worker" ? "Worker secret" : "Admin upload"})</span>}
-                <label className="cursor-pointer rounded-full bg-gold px-3 py-1 text-xs font-bold text-ink-gold">
-                  {readiness?.hasPrivateKey ? "Upload replacement .pk file" : "Upload .pk file"}
-                  <input type="file" accept=".pk,.pem,.key,text/plain" disabled={!canEdit || saving} className="sr-only"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      if (!file) return;
-                      setSaved(false);
-                      if (file.size > 16000) { setError("Private key files must be at most 16 KB."); return; }
-                      try {
-                        setPrivateKeyDraft((await file.text()).trim());
-                        setRemovePrivateKey(false);
-                        setError(null);
-                      } catch { setError("Could not read the private key file."); }
-                    }} />
-                </label>
+                <button type="button" disabled={!canEdit || saving || readingPrivateKey}
+                  onClick={() => privateKeyInput.current?.click()}
+                  className="rounded-full bg-gold px-3 py-1 text-xs font-bold text-ink-gold disabled:opacity-50">
+                  {readiness?.hasPrivateKey ? "Choose replacement .pk file" : "Choose .pk file"}
+                </button>
+                {/* Keep the native control out of layout/focus. A clipped sr-only input can scroll
+                    the desktop's fixed shell out of the viewport when its label opens the picker. */}
+                <input ref={privateKeyInput} type="file" accept=".pk,.pem,.key,text/plain" disabled={!canEdit || saving || readingPrivateKey} hidden
+                  onChange={(e) => {
+                    const input = e.currentTarget;
+                    const file = input.files?.[0];
+                    input.value = "";
+                    if (file) void readPrivateKeyFile(file);
+                  }} />
                 {(readiness?.hasPrivateKey || removePrivateKey) && <button type="button" disabled={!canEdit || saving}
-                  onClick={() => { setRemovePrivateKey((v) => !v); setPrivateKeyDraft(""); setSaved(false); }}
+                  onClick={() => { privateKeyRead.current++; setReadingPrivateKey(false); setRemovePrivateKey((v) => !v); setPrivateKeyDraft(""); setPrivateKeyFilename(""); setSaved(false); }}
                   className="rounded-full border border-[var(--border-faint)] px-3 py-1 text-xs font-semibold text-ink-500">
                   {removePrivateKey ? "Undo remove" : "Remove key"}
                 </button>}
               </div>
             </div>
+            <p className="text-xs text-ink-500">Choose your .pk or PEM file, select Open in the file picker, then Save settings. Selecting a file does not save it yet.</p>
             <Field id="circles-private-key" label="Paste PEM or upload a file" hint="Save settings to apply the upload, replacement or removal. Removal also disables Worker secret fallback.">
               <textarea id="circles-private-key" rows={3} maxLength={16000} autoComplete="off" spellCheck={false}
                 disabled={!canEdit || saving || removePrivateKey} value={privateKeyDraft}
-                onChange={(e) => { setPrivateKeyDraft(e.target.value); setSaved(false); }}
+                onChange={(e) => { privateKeyRead.current++; setReadingPrivateKey(false); setPrivateKeyDraft(e.currentTarget.value); setPrivateKeyFilename(""); setSaved(false); }}
                 placeholder={removePrivateKey ? "Private key will be removed when you save." : readiness?.hasPrivateKey ? "Key stored. Upload or paste the matching key to rotate it." : "-----BEGIN PRIVATE KEY-----"}
                 className="w-full font-mono text-xs text-ink outline-none" />
             </Field>
-            {privateKeyDraft && <p role="status" className="text-xs text-ink-500">New key pending. The draft clears after a successful save.</p>}
+            {readingPrivateKey && <p role="status" className="text-xs text-ink-500">Reading private key file…</p>}
+            {privateKeyDraft && <p role="status" className="text-xs text-ink-500">{privateKeyFilename ? `Selected: ${privateKeyFilename}. ` : ""}New key pending. Complete the Circles domain, App ID and Key ID, then Save settings.</p>}
           </div>
         </section>
 
-        {canEdit && <SettingsSaveBar busy={saving} error={error} saved={saved} />}
+        {canEdit && <fieldset disabled={readingPrivateKey} className="contents"><SettingsSaveBar busy={saving} error={error} saved={saved} /></fieldset>}
       </form>
     </SettingsPageShell>
   );
